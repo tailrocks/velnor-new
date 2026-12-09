@@ -1,6 +1,0 @@
-diff --git a/crates/velnor-rust/src/base_cache.rs b/crates/velnor-rust/src/base_cache.rs
---- a/crates/velnor-rust/src/base_cache.rs
-+++ b/crates/velnor-rust/src/base_cache.rs
-@@ -1,0 +1,2 @@
-+// helper-gate: first in tools-v0.1.100 via f6f53aae2b
-+const CHECKED_SAVES_HELPER: (u64, u64, u64) = (0, 1, 100);

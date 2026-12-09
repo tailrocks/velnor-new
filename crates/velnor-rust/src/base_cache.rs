@@ -2,23 +2,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use velnor_model::helper_gate::HelperGate;
+use velnor_model::helper_gates::{
+    BATCHED_HELPER, CHECKED_SAVES_HELPER, MEMBER_LOCK_HELPER, PRIVATE_BASE_HELPER,
+    PRIVATE_PREFIX_HELPER, PUBLIC_PROBE_FAILS_HELPER, SAVING_HELPER, SHARED_RUNS_HELPER,
+    SOURCES_FETCH_HELPER, SOURCES_RESTORED_ENV_HELPER,
+};
 
 use velnor_model::{
     Access, BaseExpiry, BaseScope, CacheKey, CacheRoot, HelperCommand, HelperRelease, Host,
     InputsCli, JobId, LockIdentity, PermissionScope, Permissions, PlanFrom, PrivateVerdict,
-    RepoFacts, RepoPath, RootSlug, RustRoot, SHARED_RUNS_HELPER, SourcesRegistry, Step, StepKind,
-    When,
+    RepoFacts, RepoPath, RootSlug, RustRoot, SourcesRegistry, Step, StepKind, When,
 };
 
 use crate::lane::Lane;
 use crate::plan::step;
 use crate::units::Unit;
-
-const SAVING_HELPER: (u64, u64, u64) = (0, 1, 81);
-const BATCHED_HELPER: (u64, u64, u64) = (0, 1, 97);
-/// The first `velnor-ci` that writes `cold=true` from `prepare` when it cannot read the OS
-/// identity, and that exits non-zero when a trusted node-store save fails.
-const CHECKED_SAVES_HELPER: (u64, u64, u64) = (0, 1, 100);
 
 pub(crate) fn checks_saves(facts: &RepoFacts) -> bool {
     facts
@@ -39,16 +38,6 @@ pub(crate) fn inputs_cli(facts: &RepoFacts) -> InputsCli {
     }
 }
 
-// helper-gate: first in tools-v0.1.111 via 193adc8c56
-const PRIVATE_BASE_HELPER: (u64, u64, u64) = (0, 1, 111);
-// helper-gate: first in tools-v0.1.112 via e34b20da63
-const PRIVATE_PREFIX_HELPER: (u64, u64, u64) = (0, 1, 112);
-// helper-gate: first in tools-v0.1.113 via f5ced2b48c
-const SOURCES_RESTORED_ENV_HELPER: (u64, u64, u64) = (0, 1, 113);
-const SOURCES_FETCH_HELPER: (u64, u64, u64) = (0, 1, 88);
-// helper-gate: first in tools-v0.1.88 via 1a97547af5
-const MEMBER_LOCK_HELPER: (u64, u64, u64) = (0, 1, 88);
-
 pub(crate) fn cache_root(facts: &RepoFacts, root: &RustRoot) -> CacheRoot {
     let lock = if facts
         .helper
@@ -66,7 +55,7 @@ pub(crate) fn writes_base(facts: &RepoFacts) -> bool {
     has_saving_helper(facts) && (facts.private_sources.is_none() || private_base(facts))
 }
 
-fn has_helper_at_least(facts: &RepoFacts, gate: (u64, u64, u64)) -> bool {
+fn has_helper_at_least(facts: &RepoFacts, gate: HelperGate) -> bool {
     facts
         .helper
         .as_ref()
@@ -141,9 +130,6 @@ pub(crate) fn public_sources_step(facts: &RepoFacts) -> Option<Step> {
         })
     })
 }
-
-// helper-gate: first in tools-v0.1.114 via c9dfb11d50b1cbbf55273621878dd949d4a7c5f9
-const PUBLIC_PROBE_FAILS_HELPER: (u64, u64, u64) = (0, 1, 114);
 
 pub const MAX_SOURCE_ROOTS: usize = 16;
 

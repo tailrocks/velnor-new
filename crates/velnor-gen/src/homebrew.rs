@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use velnor_model::helper_gates::TAP_HELPER;
 
 use velnor_model::{
     HOMEBREW_CONFIG_PATH, HelperRelease, MiseBinary, Owner, RepoPath, RepoView, owner_of,
@@ -10,9 +11,6 @@ use velnor_release::{HomebrewError, parse_config};
 use velnor_render::{HOMEBREW_HEADER, render_homebrew};
 
 use crate::GenerateError;
-
-// helper-gate: first in tools-v0.1.125 via 7d2f13abbd
-pub const TAP_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 pub(crate) fn homebrew_workflow(
     view: &RepoView,

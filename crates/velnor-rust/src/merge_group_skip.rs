@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::PER_ROOT_SETUP_HELPER;
 use velnor_model::{
     Access, CargoCommand, HelperCommand, Job, PermissionScope, PlanFrom, RepoFacts, RepoPath,
     RustRoot, Step, StepKind,
@@ -9,9 +10,6 @@ use velnor_model::{
 use crate::lane::{PLAN_JOB, POLICY_JOB};
 use crate::plan::{RUST_JOB, step};
 use crate::test_setup;
-
-// helper-gate: first in tools-v0.1.112 via b465708228
-const PER_ROOT_SETUP_HELPER: (u64, u64, u64) = (0, 1, 112);
 
 pub(crate) fn apply(
     facts: &RepoFacts,

@@ -34,14 +34,13 @@ pub use crate::lock::{
     LOCK_PATH, LockError, binary_sums_url, commit_url, lists_binary_sums, pin_lock,
     release_version, sums_url,
 };
-pub use crate::lock::{UBUNTU_2604_HELPER, release_runners_for, release_runners_of};
+pub use crate::lock::{release_runners_for, release_runners_of};
 pub use crate::lock_affected::lock_affected;
 pub use crate::lock_check::{
     RunningGenerator, check_generator_binary, check_generator_entry, lock_version,
     running_platform, verify_release,
 };
 pub use crate::lock_key::lock_key;
-pub use crate::lock_scope::SCOPED_LOCKS_HELPER;
 pub use crate::mbx_layout::{Layout, Provider, Split, check_mbx};
 pub use crate::mbx_pin::exact_release;
 pub use crate::metadata::{MetadataError, reduce_metadata};
@@ -58,14 +57,14 @@ pub use crate::plan::complete_profile;
 pub use crate::plan::{plan, plan_without_deltas};
 pub use crate::plan_check::check_required_check;
 pub use crate::plan_tools::read_own_anchors;
-pub use crate::plan_tools::{TOOLS_VERIFY_HELPER, tools_verified, unverified_tools_note};
+pub use crate::plan_tools::{tools_verified, unverified_tools_note};
 pub use crate::policy::{DENY_OFF_NOTE, PolicyRuns, deny_off_note, policy_runs, policy_unread};
 pub use crate::private_sources::{base_cache_note, cacheable_config, cacheable_private_lock};
 pub use crate::public_git::{LockAdmission, PinnedGit, lock_admission, merge_pinned};
 pub use crate::reads::{
-    INPUTS_IDENTITY_HELPER, INPUTS_LOCK, Located, dep_info_paths, format_inputs_lock,
-    inputs_lock_text, locate, lock_is_identified, normalize, parse_inputs_lock, rerun_if_changed,
-    resolve, unlisted, without_identity,
+    INPUTS_LOCK, Located, dep_info_paths, format_inputs_lock, inputs_lock_text, locate,
+    lock_is_identified, normalize, parse_inputs_lock, rerun_if_changed, resolve, unlisted,
+    without_identity,
 };
 pub use crate::repo_profile::{cargo_config_paths, check_runtime_configs, repo_profile};
 pub use crate::report::finish_present;

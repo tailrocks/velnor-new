@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
+use velnor_model::helper_gates::GROUP_HELPER;
 
 use serde::Deserialize;
 use velnor_model::{
@@ -13,8 +14,6 @@ use crate::config::CONFIG_PATH;
 use crate::error::{DetectError, Reason};
 
 const ROOT_MANIFEST: RepoPath = RepoPath::from_static("Cargo.toml");
-// helper-gate: first in tools-v0.1.96 via 61067c17fc
-const GROUP_HELPER: (u64, u64, u64) = (0, 1, 96);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

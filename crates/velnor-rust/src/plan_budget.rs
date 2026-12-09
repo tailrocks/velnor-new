@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use velnor_model::helper_gates::{
+    BUDGET_MODES_HELPER, BUDGET_REQUIRED_CHECK_HELPER, BUDGET_STEP_HELPER,
+};
 
 use velnor_model::{
-    Access, BUDGET_JOB_NAME, BUDGET_MODES_HELPER, BUDGET_STEP_HELPER, Concurrency, FullRun,
-    GateNeed, Job, JobId, PermissionScope, Permissions, PlanFrom, PrCi, PullRequestType,
-    PushAfterMergeGroup, RepoFacts, RootSlug, SelectionName, Step, StepKind, Triggers,
-    WORKFLOW_NAME, When, WorkflowPlan,
+    Access, BUDGET_JOB_NAME, Concurrency, FullRun, GateNeed, Job, JobId, PermissionScope,
+    Permissions, PlanFrom, PrCi, PullRequestType, PushAfterMergeGroup, RepoFacts, RootSlug,
+    SelectionName, Step, StepKind, Triggers, WORKFLOW_NAME, When, WorkflowPlan,
 };
 
 use crate::lane::PLAN_JOB;
@@ -15,8 +17,6 @@ use crate::plan::{BUDGET_JOB, CHECKOUT_DEPTH, RUST_JOB, job, step};
 use crate::schedule::schedule;
 use crate::units::Unit;
 
-// helper-gate: first in tools-v0.1.125 via 5fe4cb2316
-const BUDGET_REQUIRED_CHECK_HELPER: (u64, u64, u64) = (0, 1, 125);
 const BUDGET_RUNS: usize = 10;
 const BUDGET_TIMEOUT_MINUTES: u16 = 10;
 

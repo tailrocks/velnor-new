@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{MACHO_HELPER};
 use std::error::Error;
 
 use crate::release_family_fixture::generate;
@@ -279,7 +280,7 @@ fn the_individual_sums_job_has_one_unconditional_checksum_step() -> TestResult {
 fn the_family_sums_job_lists_each_optional_macos_asset_once_gated_by_presence_alone()
 -> TestResult {
     let config = "family_tag = \"tools-v{{ version }}\"\nroots = [\".\", \"tools\"]\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\", \"macos-arm64\", \"macos-x64\"]\noptional_platforms = [\"macos-arm64\", \"macos-x64\"]\n[[binaries]]\npackage = \"tools\"\nplatforms = [\"linux-x64\"]\n";
-    let (_, tree) = generate(&format!("0.1.{}", velnor_gen::MACHO_HELPER.2), config)?;
+    let (_, tree) = generate(&format!("0.1.{}", MACHO_HELPER.patch()), config)?;
     let sums = job(&tree, "sums-family")?;
     let all = steps(sums);
     let writes: Vec<&Node> = all

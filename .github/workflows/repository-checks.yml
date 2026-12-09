@@ -63,7 +63,7 @@ jobs:
   helper-gates:
     name: Helper gates
     runs-on: [velnor, ubuntu-26.04-scale-set]
-    timeout-minutes: 5
+    timeout-minutes: 10
     defaults:
       run:
         shell: bash -e {0}
@@ -78,105 +78,20 @@ jobs:
           persist-credentials: "false"
       - name: Fetch release tags
         run: git fetch --force --tags --quiet origin
-      - name: Self-test the gate check
-        run: |
-          fixtures=scripts/fixtures
-          if bash scripts/check-helper-gates.sh --diff "$fixtures/gate-bad.diff" --current 0.1.100; then
-            echo "the check accepted a gate that is already released" >&2
-            exit 1
-          fi
-          if bash scripts/check-helper-gates.sh --diff "$fixtures/gate-correction-unmarked.diff" --current 0.1.100; then
-            echo "the check accepted an unmarked correction of a released gate" >&2
-            exit 1
-          fi
-          if bash scripts/check-helper-gates.sh --diff "$fixtures/gate-correction-wrong-tag.diff" --current 0.1.100; then
-            echo "the check accepted a correction marker that names the wrong tag" >&2
-            exit 1
-          fi
-          if bash scripts/check-helper-gates.sh --diff "$fixtures/gate-correction-previous.diff" --current 0.1.100; then
-            echo "the check accepted a correction whose commit already shipped in the previous release" >&2
-            exit 1
-          fi
-          if bash scripts/check-helper-gates.sh --diff "$fixtures/gate-prose.diff" --current 0.1.100; then
-            echo "the check accepted the prose gate marker" >&2
-            exit 1
-          fi
-          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-good.diff" --current 0.1.100
-          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-non-helper-tag.diff" --current 0.1.101
-          for f in gate-model gate-min-threshold gate-since-threshold; do
-            if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.101; then
-              echo "the check accepted $f.diff" >&2
-              exit 1
-            fi
-          done
-          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-correction-good.diff" --current 0.1.100
-          out=$(bash scripts/check-helper-gates.sh --diff "$fixtures/gate-correction-untagged.diff" --current 0.1.111)
-          case "$out" in
-            *"first in tools-v0.1.111 via 19e135fac1"*) ;;
-            *) echo "the check did not name the release tag tools-v0.1.111: $out" >&2; exit 1 ;;
-          esac
-          if bash scripts/check-helper-gates.sh --diff "$fixtures/gate-correction-legacy-rust-ci.diff" --current 0.1.100; then
-            echo "the check accepted a rust-ci 0.1.82 correction citing 6d583dd497, which does not add that gate" >&2
-            exit 1
-          fi
-          for f in gate-unreleased-untagged gate-unreleased-released-marker gate-prose-released gate-released-unmarked gate-marker-unchanged-wrong-commit gate-marker-unchanged-wrong-version; do
-            if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.110; then
-              echo "the check accepted $f.diff" >&2
-              exit 1
-            fi
-          done
-          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-unreleased-none.diff" --current 0.1.110
-          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-released-marked.diff" --current 0.1.110
-          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-marker-unchanged-good.diff" --current 0.1.110
-          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-prose-in-code.diff" --current 0.1.110
-          for f in gate-visibility-edit gate-rename-same-version gate-reorder; do
-            bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.100
-          done
-          if out=$(bash scripts/check-helper-gates.sh --diff "$fixtures/gate-version-change.diff" --current 0.1.100 2>&1); then
-            echo "the check accepted a gate whose version changed to a released one" >&2
-            exit 1
-          fi
-          case "$out" in
-            *"already released"*) ;;
-            *) echo "the check did not name the released gate: $out" >&2; exit 1 ;;
-          esac
-          for f in gate-visibility-plus-new gate-nongate-removal gate-moved-file gate-version-move-unrelated-removal gate-new-with-removed-comment gate-rename-plus-new gate-bogus-marker-existing; do
-            if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.100; then
-              echo "the check accepted $f.diff" >&2
-              exit 1
-            fi
-          done
-          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-bump-marked.diff" --current 0.1.111
-          if bash scripts/check-helper-gates.sh --diff "$fixtures/gate-bump-unmarked.diff" --current 0.1.111; then
-            echo "the check accepted an unmarked gate in the release bump" >&2
-            exit 1
-          fi
-          rel=(--base-version 0.1.110 --tag-version 0.1.110 --current 0.1.111)
-          if bash scripts/check-helper-gates.sh --diff /dev/null --tree "$fixtures/gate-tree-unmarked.diff" "${rel[@]}"; then
-            echo "the check accepted an unmarked gate already in the tree at the release bump" >&2
-            exit 1
-          fi
-          bash scripts/check-helper-gates.sh --diff /dev/null --tree "$fixtures/gate-tree-marked.diff" "${rel[@]}"
-          bash scripts/check-helper-gates.sh --diff /dev/null --tree "$fixtures/gate-tree-future.diff" "${rel[@]}"
-          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-marker-in-code.diff" --current 0.1.110
-          if bash scripts/check-helper-gates.sh --diff "$fixtures/gate-marker-malformed.diff" --current 0.1.110; then
-            echo "the check accepted a malformed marker comment" >&2
-            exit 1
-          fi
-          if bash scripts/check-helper-gates.sh --diff "$fixtures/gate-released-unmarked.diff" --current 0.1.109 --base-version 0.1.110 --tag-version 0.1.110; then
-            echo "the check let a lowered head version hide a released gate" >&2
-            exit 1
-          fi
-      - name: Test the gate check against a release cut before the queue entry
-        run: bash scripts/test-helper-gates-merge-queue.sh
-      - name: Test the gate check's marker and identity rules
-        run: bash scripts/test-helper-gates-findings.sh
+      - name: Install tools
+        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+        with:
+          version: '2026.11.10'
+          cache: false
+          install_args: bun
+      - name: Test the gate check
+        run: bun test ./scripts/check-helper-gates.test.ts ./scripts/check-helper-gates-controls.test.ts
       - name: Check the added gates against the base
         env:
           BASE_REF: ${{ github.event.merge_group.base_ref || github.base_ref }}
         run: |
           git fetch --force --tags --quiet origin
-          bash scripts/check-helper-gates.sh "origin/${BASE_REF#refs/heads/}"
+          bun scripts/check-helper-gates.ts "origin/${BASE_REF#refs/heads/}"
   secret-scan:
     name: Secret scanners
     runs-on: [velnor, ubuntu-26.04-scale-set]

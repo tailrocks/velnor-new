@@ -343,12 +343,6 @@ pub struct CratesMirror {
     pub cainfo: String,
 }
 
-pub const PRIVATE_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 112);
-// helper-gate: first in tools-v0.1.126 via dccd0bac1f
-pub const PRIVATE_HANDOFF_HELPER: (u64, u64, u64) = (0, 1, 126);
-// helper-gate: first in tools-v0.1.111 via 6f9fabf5e1
-pub const SHARED_RUNS_HELPER: (u64, u64, u64) = (0, 1, 111);
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateSources {
     pub app_id: String,

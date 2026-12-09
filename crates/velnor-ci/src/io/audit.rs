@@ -27,13 +27,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+use velnor_model::helper_gates::INPUTS_IDENTITY_HELPER;
 
 use velnor_gen::io::{Checkout, read_checkout};
 use velnor_model::{CompileInputs, MemberDependency, RepoFacts, RepoPath};
-use velnor_rust::{
-    INPUTS_IDENTITY_HELPER, INPUTS_LOCK, Owners, detect, inputs_lock_text, parse_inputs_lock,
-    unlisted,
-};
+use velnor_rust::{INPUTS_LOCK, Owners, detect, inputs_lock_text, parse_inputs_lock, unlisted};
 
 use super::unit_platforms::platforms;
 use super::units::{apart, outside_tracked};

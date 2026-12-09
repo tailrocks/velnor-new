@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::MBX_PIN_HELPER;
 use velnor_model::{MBX_ACTION_RELEASE, MbxRemote, RepoFacts};
 
 use crate::error::{DetectError, Reason};
 use crate::mise::MISE_CONFIG;
 
 pub(crate) const MBX_TOOL: &str = "mr-boxington";
-pub(crate) const MBX_PIN_HELPER: (u64, u64, u64) = (0, 1, 109);
 
 #[must_use]
 pub fn exact_release(text: &str) -> Option<&str> {
@@ -33,7 +33,7 @@ pub(crate) fn check_mbx_pin(facts: &RepoFacts) -> Result<(), DetectError> {
         .tools
         .get(MBX_TOOL)
         .map(|pin| &pin.requested[..]);
-    let (major, minor, patch) = MBX_PIN_HELPER;
+    let (major, minor, patch) = MBX_PIN_HELPER.first();
     if facts
         .helper
         .as_ref()

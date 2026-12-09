@@ -7,6 +7,7 @@ mod lanes;
 mod lint_reads;
 mod timeouts;
 
+use velnor_model::helper_gates::BUILT_RECORD_HELPER;
 use velnor_model::{
     CargoCommand, Gate, Job, JobId, RepoFacts, RepoPath, Shape, ShapeDecision, Step, StepKind, When,
 };
@@ -20,10 +21,6 @@ use crate::units::Unit;
 
 const ARCHIVE_ID: JobId = JobId::from_static("nextest-archive");
 const ARCHIVE_FILE: RepoPath = RepoPath::from_static("nextest-archive.tar.zst");
-/// The first `velnor-ci` whose test step records the build in `steps.<test>.outputs.built`,
-/// so a save waits for that record and the lane needs no separate build step.
-// helper-gate: first in tools-v0.1.107 via 4ee933bf35
-pub(crate) const BUILT_RECORD_HELPER: (u64, u64, u64) = (0, 1, 107);
 
 struct RootJobs<'a> {
     facts: &'a RepoFacts,

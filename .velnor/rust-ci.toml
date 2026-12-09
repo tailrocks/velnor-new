@@ -117,3 +117,7 @@ gate_on_plan = true
 [[inputs]]
 glob = ".mise-version"
 packages = ["velnor-gen"]
+
+[[inputs]]
+glob = "crates/*/src/**"
+packages = ["velnor-gen"]

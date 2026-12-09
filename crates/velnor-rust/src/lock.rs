@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use velnor_model::helper_gates::{GENERATOR_BINARY_RELEASE, UBUNTU_2604_HELPER};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256 as Hasher};
@@ -13,9 +14,6 @@ const RELEASES: &str = "https://github.com/tailrocks/velnor-new/releases/downloa
 pub(crate) const CI: &str = "velnor-ci";
 pub(crate) const GENERATOR: &str = "velnor-gen";
 const BINARY_SUMS: &str = "BINARY-SHA256SUMS";
-
-// helper-gate: first in tools-v0.1.111 via 1e48e76705
-pub(crate) const GENERATOR_BINARY_RELEASE: (u64, u64, u64) = (0, 1, 111);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockError(String);
@@ -349,9 +347,6 @@ fn digest(found: &BTreeMap<String, String>, platform: Platform) -> Result<Sha256
         ))
     })
 }
-
-// helper-gate: first in tools-v0.1.125 via 7ee22a983b
-pub const UBUNTU_2604_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 #[must_use]
 pub fn release_runners_for(release: &HelperRelease) -> velnor_model::ReleaseRunners {

@@ -8,6 +8,7 @@ mod drifts;
 mod entry;
 mod error;
 mod external;
+mod gate_dump;
 mod helper_gate;
 mod homebrew;
 mod image;
@@ -31,31 +32,17 @@ pub use entry::{
 };
 pub use error::{ExternalWorkflowError, GenerateError, PrivateSourcesRefusal};
 pub use external::external_skips;
+pub use gate_dump::helper_gates_tsv;
 pub use helper_gate::require_compatible;
-pub use homebrew::TAP_HELPER;
 pub use image_error::ImageError;
 pub use job_authority::{
     Identity as JobAuthorityIdentity, JobAuthorityError, identity_of as job_authority_identity,
     workflows as job_authority_workflows,
 };
 pub use key_gates::{ConfigFile, KeyGate, check_config_keys, key_gates, required_helper};
-pub use release::MACHO_HELPER;
 pub use tag::check_tag;
-pub use velnor_rust::UBUNTU_2604_HELPER;
 pub use velnor_workflows::HELPER_COMMANDS;
 
 pub const COMPATIBLE_HELPER_SERIES: (u64, u64) = (0, 1);
-pub const HELPER_MINIMUM: (u64, u64, u64) = (0, 1, 81);
-pub const TAG_PUSH_HELPER: (u64, u64, u64) = (0, 1, 98);
-pub const BUDGET_HELPER: (u64, u64, u64) = (0, 1, 92);
-/// The first release whose `velnor-ci` accepts the `test_lane` key (and runs `lane-guard`).
-pub const TEST_LANE_HELPER: (u64, u64, u64) = (0, 1, 93);
-/// The first release whose `velnor-ci` accepts `job` in a `[[test_lane]]` table.
-// helper-gate: first in tools-v0.1.107 via 9d5c60385d
-pub const TEST_LANE_JOB_HELPER: (u64, u64, u64) = (0, 1, 107);
-pub const SPARSE_HINT_HELPER: (u64, u64, u64) = (0, 1, 103);
-pub const NEXTEST_WEAKENINGS_HELPER: (u64, u64, u64) = (0, 1, 126);
-// helper-gate: first in tools-v0.1.125 via b4b3f10d8d
-pub const CLEANUP_RUNNER_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 mod zigbuild;

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::helper_gate::HelperGate;
+use crate::helper_gates::FIRST_TOOLS_TAG;
 use std::borrow::Cow;
 use std::fmt;
 
@@ -232,8 +234,6 @@ fn wildcard(pattern: &str, text: &str) -> bool {
     rest.ends_with(last)
 }
 
-const FIRST_TOOLS_TAG: (u64, u64, u64) = (0, 1, 85);
-
 impl HelperVersion {
     #[must_use]
     pub fn series(&self) -> Option<(u64, u64)> {
@@ -252,14 +252,29 @@ impl HelperVersion {
     }
 
     #[must_use]
-    pub fn at_least(&self, minimum: (u64, u64, u64)) -> bool {
+    pub fn at_least_tool_version(&self, major: u64, minor: u64, patch: u64) -> bool {
+        self.triple()
+            .is_some_and(|version| version >= (major, minor, patch))
+    }
+
+    fn triple(&self) -> Option<(u64, u64, u64)> {
+        let mut parts = self.0.split('.').map(|part| part.parse::<u64>().ok());
+        Some((
+            parts.next().flatten()?,
+            parts.next().flatten()?,
+            parts.next().flatten()?,
+        ))
+    }
+
+    #[must_use]
+    pub fn at_least(&self, gate: HelperGate) -> bool {
         let mut parts = self.0.split('.').map(|part| part.parse::<u64>().ok());
         match (
             parts.next().flatten(),
             parts.next().flatten(),
             parts.next().flatten(),
         ) {
-            (Some(major), Some(minor), Some(patch)) => (major, minor, patch) >= minimum,
+            (Some(major), Some(minor), Some(patch)) => (major, minor, patch) >= gate.first(),
             _ => false,
         }
     }

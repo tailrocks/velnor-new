@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fmt;
+use velnor_model::helper_gates::{
+    HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER,
+    REQUIRED_CHECK_HELPER,
+};
 
-use velnor_model::{HelperVersion, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath};
+use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RepoPath};
 use velnor_release::{HomebrewError, ReleaseError};
 use velnor_render::RuleViolation;
 use velnor_rust::{DetectError, MAX_SOURCE_ROOTS, MetadataFileError};
 use velnor_workflows::WorkflowsError;
 
-use crate::helper_gate::REQUIRED_CHECK_HELPER;
-use crate::{COMPATIBLE_HELPER_SERIES, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER};
+use crate::COMPATIBLE_HELPER_SERIES;
 
 mod display;
 
@@ -102,7 +105,7 @@ pub enum GenerateError {
 }
 
 fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
-    let (major, minor, patch) = PRIVATE_SOURCES_HELPER;
+    let (major, minor, patch) = PRIVATE_SOURCES_HELPER.first();
     write!(
         f,
         "[private_sources] requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned: older helpers run repository code before the private App key is used; pin a newer release with velnor-gen pin-helper"
@@ -110,7 +113,7 @@ fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion
 }
 
 fn fmt_private_handoff_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
-    let (major, minor, patch) = velnor_model::PRIVATE_HANDOFF_HELPER;
+    let (major, minor, patch) = PRIVATE_HANDOFF_HELPER.first();
     write!(
         f,
         "the sealed private-sources hand-off requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned; pin a newer release with velnor-gen pin-helper"
@@ -188,13 +191,13 @@ impl fmt::Display for GenerateError {
                 f,
                 version,
                 "is older than this generator supports",
-                HELPER_MINIMUM,
+                HELPER_MINIMUM.first(),
             ),
             Self::NextestWeakeningHelperTooOld(version) => fmt_helper_floor(
                 f,
                 version,
                 "does not report inherited Nextest settings or platform default-filter overrides",
-                NEXTEST_WEAKENINGS_HELPER,
+                NEXTEST_WEAKENINGS_HELPER.first(),
             ),
             Self::ConfigKeyHelperTooOld { file, key, value, first: (major, minor, patch), pinned } => write!(
                 f,
@@ -296,7 +299,7 @@ fn incompatible_helper(version: &HelperVersion) -> String {
 }
 
 fn required_check_too_old(version: &HelperVersion) -> String {
-    let (major, minor, patch) = REQUIRED_CHECK_HELPER;
+    let (major, minor, patch) = REQUIRED_CHECK_HELPER.first();
     format!(
         "velnor-ci {version} does not name a required_check other than Required for a merge queue run; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
     )

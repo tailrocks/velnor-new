@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::CASE_INSENSITIVE_LABEL_HELPER;
 use velnor_model::{
     HelperRelease, MISE_BINARIES, MISE_VERSION, MiseBinary, MisePlatform, UnknownMiseVersion,
     mise_binary,
@@ -66,9 +67,6 @@ fn selecting(binary: &MiseBinary) -> Value {
         "${{{{ runner.os != 'Windows' && runner.os != 'Linux' && ({chain}'{NO_DIGEST}') || '' }}}}"
     ))
 }
-
-// helper-gate: first in tools-v0.1.112 via 106a05c994
-const CASE_INSENSITIVE_LABEL_HELPER: (u64, u64, u64) = (0, 1, 112);
 
 pub(crate) fn pin_to_runner_platform(
     mut job: RenderedJob,

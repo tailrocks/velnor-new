@@ -1,15 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::RELEASE_APP_HELPER_MINT;
 use velnor_model::{HelperRelease, RELEASE_PLZ_FILE};
 use velnor_release::{ReleasePlan, RootPlan};
 
 use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation, Value};
 use crate::steps::{CHECKOUT, MISE};
 
-pub(crate) const RECORD_RECOVERY_HELPER: (u64, u64, u64) = (0, 1, 93);
-pub(crate) const RECORD_GROUPS_HELPER: (u64, u64, u64) = (0, 1, 97);
-pub(crate) const RELEASE_APP_HELPER_MINT: (u64, u64, u64) = (0, 1, 114);
 const APP_STEP: &str = "app";
 pub(crate) const COMMIT_OUTPUT_SUFFIX: &str = "_commit";
 pub(crate) const APP_TOKEN_COMMIT: &str = "64ab729a6294000f5aa4a4bc0b73d1f32bc45510";

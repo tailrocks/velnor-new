@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use velnor_model::helper_gates::LITERAL_ROOTS_HELPER;
 
 use velnor_model::{Job, RepoPath, StepKind, WorkflowPlan, sha256_hex};
 
@@ -37,9 +38,6 @@ pub(crate) fn roots_env(manifests: &[RepoPath]) -> Option<(String, String)> {
         && value.chars().count() > MIN_CHARACTERS)
         .then(|| (name_of(&value), value))
 }
-
-// helper-gate: first in tools-v0.1.112 via 106a05c994
-const LITERAL_ROOTS_HELPER: (u64, u64, u64) = (0, 1, 112);
 
 pub(crate) fn literal_roots(job: &Job, plan: &WorkflowPlan) -> bool {
     crate::job_helper::at_least(job, plan, LITERAL_ROOTS_HELPER)

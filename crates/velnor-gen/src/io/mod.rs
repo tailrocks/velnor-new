@@ -116,6 +116,10 @@ pub fn main() -> Exit {
             return ruleset::drift(&cli.root, live);
         }
         Command::SuggestGroups => return suggest(&cli.root),
+        Command::HelperGates => {
+            print!("{}", crate::helper_gates_tsv());
+            return Exit::SUCCESS;
+        }
         Command::Generate | Command::Check { .. } => {}
     }
     match execute(&cli) {

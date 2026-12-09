@@ -2,23 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use velnor_model::helper_gate::HelperGate;
+use velnor_model::helper_gates::{
+    CACHE_AFTER_PRODUCER_HELPER, NOT_GENERATED_HELPER, REPORT_FIELDS_HELPER, TOOLS_SAVED_KEY_HELPER,
+};
 
 use crate::lane::{PLAN_JOB, present_plan_job, used_outputs};
 use crate::plan::{HELPER_JOB, job, step};
-use crate::plan_tools::TOOLS_SAVED_KEY_HELPER;
 use velnor_model::{
     Access, CI_RUN_LABEL, CacheKey, HelperVersion, Job, JobId, PermissionScope, Permissions, PrCi,
     PrRun, PushAfterMergeGroup, RepoFacts, Step, StepKind, ToolsLocalVerb, ToolsTelemetry, When,
 };
 
-// helper-gate: first in tools-v0.1.111 via 2c70d48ddc
-const NOT_GENERATED_HELPER: (u64, u64, u64) = (0, 1, 111);
-// helper-gate: first in tools-v0.1.112 via d937e8dfc6
-const CACHE_AFTER_PRODUCER_HELPER: (u64, u64, u64) = (0, 1, 112);
-// helper-gate: first in tools-v0.1.112 via 9ae30da2fc
-const REPORT_FIELDS_HELPER: (u64, u64, u64) = (0, 1, 112);
-
-fn helper_at_least(facts: &RepoFacts, gate: (u64, u64, u64)) -> bool {
+fn helper_at_least(facts: &RepoFacts, gate: HelperGate) -> bool {
     facts
         .helper
         .as_ref()
@@ -39,7 +35,7 @@ fn attach(facts: &RepoFacts, jobs: &mut [Job], maintenance: Option<&Job>) -> Job
             !pin.locked.is_empty()
                 && pin.locked.iter().all(|lock| {
                     HelperVersion::new(lock.version.clone())
-                        .is_ok_and(|version| version.at_least((0, 9, 123)))
+                        .is_ok_and(|version| version.at_least_tool_version(0, 9, 123))
                 })
         });
     let not_generated = not_generated(facts);

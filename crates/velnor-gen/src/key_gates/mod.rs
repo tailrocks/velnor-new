@@ -10,10 +10,9 @@
 mod release;
 mod rust_ci;
 
-use velnor_model::{
-    HelperVersion, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath,
-    RepoView,
-};
+use velnor_model::helper_gate::HelperGate;
+use velnor_model::helper_gates::{PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER};
+use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RepoPath, RepoView};
 use velnor_rust::CONFIG_PATH;
 
 use crate::GenerateError;
@@ -26,6 +25,14 @@ pub enum ConfigFile {
 }
 
 impl ConfigFile {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::RustCi => "rust-ci",
+            Self::Release => "release",
+        }
+    }
+
     #[must_use]
     pub fn path(self) -> RepoPath {
         match self {
@@ -42,47 +49,55 @@ pub struct KeyGate {
     pub file: ConfigFile,
     pub key: &'static str,
     pub value: Option<&'static str>,
-    pub first: (u64, u64, u64),
     pub filled: bool,
+    pub gate: HelperGate,
 }
 
-const fn gate(file: ConfigFile, key: &'static str, first: (u64, u64, u64)) -> KeyGate {
-    KeyGate {
-        file,
-        key,
-        value: None,
-        first,
-        filled: false,
+impl KeyGate {
+    #[must_use]
+    pub const fn via(mut self, commit: &'static str) -> Self {
+        self.gate = self.gate.via(commit);
+        self
+    }
+
+    #[must_use]
+    pub const fn scoped(mut self, scope: &'static str) -> Self {
+        self.gate = self.gate.scoped(scope);
+        self
     }
 }
 
-const fn gate_filled(file: ConfigFile, key: &'static str, first: (u64, u64, u64)) -> KeyGate {
+const fn row(
+    file: ConfigFile,
+    key: &'static str,
+    value: Option<&'static str>,
+    filled: bool,
+    patch: u64,
+) -> KeyGate {
     KeyGate {
         file,
         key,
-        value: None,
-        first,
-        filled: true,
+        value,
+        filled,
+        gate: HelperGate::config(file.name(), key, value, filled, patch),
     }
 }
 
-const fn gate_untagged(file: ConfigFile, key: &'static str, first: (u64, u64, u64)) -> KeyGate {
-    gate(file, key, first)
+const fn gate(file: ConfigFile, key: &'static str, patch: u64) -> KeyGate {
+    row(file, key, None, false, patch)
+}
+
+const fn gate_filled(file: ConfigFile, key: &'static str, patch: u64) -> KeyGate {
+    row(file, key, None, true, patch)
 }
 
 const fn gate_value(
     file: ConfigFile,
     key: &'static str,
     value: &'static str,
-    first: (u64, u64, u64),
+    patch: u64,
 ) -> KeyGate {
-    KeyGate {
-        file,
-        key,
-        value: Some(value),
-        first,
-        filled: false,
-    }
+    row(file, key, Some(value), false, patch)
 }
 
 /// Every row, `rust-ci.toml` first.
@@ -136,7 +151,7 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
         let root = toml::Value::Table(table);
         for row in key_gates().filter(|row| row.file == file && !skip(row)) {
             let segments: Vec<&str> = row.key.split('.').collect();
-            let present = if row.key == "lint.tools" && row.first == (0, 1, 126) {
+            let present = if row.gate.id() == rust_ci::LINT_TOOLS_ALINT.gate.id() {
                 root.get("lint")
                     .and_then(toml::Value::as_array)
                     .is_some_and(|entries| {
@@ -150,7 +165,7 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
             };
             if present
                 && (!row.filled || filled(&root, &segments))
-                && newest.is_none_or(|best| row.first > best.first)
+                && newest.is_none_or(|best| row.gate.first() > best.gate.first())
             {
                 newest = Some(row);
             }
@@ -186,19 +201,19 @@ fn writes_private_handoff(view: &RepoView) -> bool {
 #[must_use]
 pub fn required_helper(view: &RepoView) -> Option<(u64, u64, u64)> {
     newest(view, |_| false)
-        .map(|row| row.first)
-        .max(writes_private_sources(view).then_some(PRIVATE_SOURCES_HELPER))
-        .max(writes_private_handoff(view).then_some(PRIVATE_HANDOFF_HELPER))
+        .map(|row| row.gate.first())
+        .max(writes_private_sources(view).then_some(PRIVATE_SOURCES_HELPER.first()))
+        .max(writes_private_handoff(view).then_some(PRIVATE_HANDOFF_HELPER.first()))
 }
 
 /// Refuses a pin older than the newest key the repository's config writes.
 pub fn check_config_keys(view: &RepoView, pinned: &HelperVersion) -> Result<(), GenerateError> {
-    match newest(view, |row| pinned.at_least(row.first)) {
+    match newest(view, |row| pinned.at_least(row.gate)) {
         Some(row) => Err(GenerateError::ConfigKeyHelperTooOld {
             file: row.file.path().to_string(),
             key: row.key,
             value: row.value,
-            first: row.first,
+            first: row.gate.first(),
             pinned: pinned.clone(),
         }),
         None => Ok(()),

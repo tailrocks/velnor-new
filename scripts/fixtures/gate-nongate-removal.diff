@@ -1,6 +1,0 @@
-diff --git a/crates/velnor-gen/src/helper_gate.rs b/crates/velnor-gen/src/helper_gate.rs
---- a/crates/velnor-gen/src/helper_gate.rs
-+++ b/crates/velnor-gen/src/helper_gate.rs
-@@ -16,1 +16,1 @@
--const EXPECTED_VERSION: (u64, u64, u64) = (0, 1, 99);
-+const NEW_HELPER: (u64, u64, u64) = (0, 1, 99);

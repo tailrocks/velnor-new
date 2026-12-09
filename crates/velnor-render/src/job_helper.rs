@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gate::HelperGate;
 use velnor_model::{HelperRelease, Job, StepKind, WorkflowPlan};
 
 fn own_release(job: &Job) -> Option<&HelperRelease> {
@@ -14,6 +15,6 @@ pub(crate) fn release_of<'a>(job: &'a Job, plan: &'a WorkflowPlan) -> Option<&'a
     own_release(job).or_else(|| plan.jobs.iter().find_map(own_release))
 }
 
-pub(crate) fn at_least(job: &Job, plan: &WorkflowPlan, version: (u64, u64, u64)) -> bool {
+pub(crate) fn at_least(job: &Job, plan: &WorkflowPlan, version: HelperGate) -> bool {
     release_of(job, plan).is_some_and(|release| release.version().at_least(version))
 }

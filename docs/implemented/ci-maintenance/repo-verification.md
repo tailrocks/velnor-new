@@ -78,9 +78,8 @@ The table applies the translation rule to the steps of the `rust` job and lists 
 | `lint-mise-binary-digests` | `mise run test-mise-binary-digests` |
 | `lint-validate-hk` | `mise run validate-hk` |
 | `lint-generated-check` | `cargo run --locked -p velnor-gen --bin velnor-gen -- --root . check --verify-release` |
-| `helper-gates`, fetch and check the added gates | `git fetch --force --tags --quiet origin`, then `bash scripts/check-helper-gates.sh origin/<base>`, where `<base>` is the branch your pull request targets |
-| `helper-gates`, self-test the gate check | The `run:` block of the self-test step of the `helper-gates` job in `repository-checks.yml`, run verbatim under `bash -e` |
-| `helper-gates`, merge-queue test | `bash scripts/test-helper-gates-merge-queue.sh` |
+| `helper-gates`, fetch and check the added gates | `git fetch --force --tags --quiet origin`, then `bun scripts/check-helper-gates.ts origin/<base>`, where `<base>` is the branch your pull request targets |
+| `helper-gates`, test the gate check | `bun test ./scripts/check-helper-gates.test.ts ./scripts/check-helper-gates-controls.test.ts`, with the Bun that `mise install bun` installs from `mise.toml` |
 | `secret-scan`, scans | Every step of the job in `repository-checks.yml` except the two installers, run in this order with the scanners that `mise install` installs from `mise.toml`: `bash scripts/test-secret-scan-worktree.sh`, the `Print scanner versions` step (`gitleaks version`, `betterleaks version` and `kingfisher --version`), `bash scripts/test-secret-scan-config.sh`, `gitleaks git . --redact --no-banner --config .gitleaks.toml --log-opts="--full-history --diff-merges=first-parent HEAD"`, `betterleaks git . --redact -c .betterleaks.toml --log-opts="--full-history --diff-merges=first-parent HEAD"` and `bash scripts/secret-scan-worktree.sh`. The unshallow step is handled above |
 
 `cargo doc` is the third exception in [Everything goes through mbx](#everything-goes-through-mbx).

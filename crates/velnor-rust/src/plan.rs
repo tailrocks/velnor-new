@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use velnor_model::helper_gates::{
+    BUILT_RECORD_HELPER, CHAINED_SAVES_HELPER, EARLY_POLICY_HELPER, IGNORED_COUNT_HELPER,
+    MBX_OUT_DIR_HELPER, MBX_SELECTED_STORE_HELPER, MBX_STORE_OUT_DIR_HELPER,
+};
 
 use velnor_model::{
     Access, BuildRecord, CacheDebug, CacheKey, CargoCommand, Gate, HelperCommand, Host, Job, JobId,
@@ -14,10 +18,8 @@ use crate::audit_job::audit_job;
 use crate::base_cache::sources_locks;
 use crate::detect::HELPER_PACKAGE;
 use crate::lane::{
-    EARLY_POLICY_HELPER, Lane, PLAN_JOB, expose_read_outputs, plan_job, policy_job,
-    used_group_outputs, used_outputs,
+    Lane, PLAN_JOB, expose_read_outputs, plan_job, policy_job, used_group_outputs, used_outputs,
 };
-use crate::mbx_steps::MBX_OUT_DIR_HELPER;
 use crate::plan_budget::{draft_guard, expose_selection, workflow};
 use crate::plan_tools::{mirror_step_on, sources_registry, tools_save, tools_tree};
 use crate::required_job::{expose_in_single, gate_outputs};
@@ -28,18 +30,11 @@ use crate::units::{Unit, units};
 pub(crate) const RUST_JOB: JobId = JobId::from_static("rust");
 pub(crate) const LINT_JOB: JobId = JobId::from_static("rust-lint");
 pub(crate) const TEST_JOB: JobId = JobId::from_static("rust-test");
-// helper-gate: first in tools-v0.1.112 via e4e4c86f21
-const MBX_SELECTED_STORE_HELPER: (u64, u64, u64) = (0, 1, 112);
-pub(crate) const MBX_STORE_OUT_DIR_HELPER: (u64, u64, u64) = (0, 1, 112);
-pub(crate) const TOOLS_LOCAL_HELPER: (u64, u64, u64) = (0, 1, 89);
-// helper-gate: first in tools-v0.1.110 via c14fa4818f
-pub(crate) const CHAINED_SAVES_HELPER: (u64, u64, u64) = (0, 1, 110);
 pub(crate) const DEFAULT_GROUP_JOB: JobId = JobId::from_static("rust-test-default");
 pub(crate) const HELPER_JOB: JobId = JobId::from_static("rust-helper");
 pub(crate) const BUDGET_JOB: JobId = JobId::from_static(velnor_model::BUDGET_JOB);
 pub(crate) const CHECKOUT_DEPTH: u32 = 1;
 pub(crate) const PLAN_DEPTH: u32 = 2;
-const IGNORED_COUNT_HELPER: (u64, u64, u64) = (0, 1, 86);
 
 #[must_use]
 pub fn plan(facts: &RepoFacts) -> WorkflowPlan {
@@ -345,11 +340,11 @@ pub(crate) fn job(facts: &RepoFacts, id: JobId) -> Job {
             .helper
             .as_ref()
             .is_some_and(|helper| helper.version().at_least(IGNORED_COUNT_HELPER)),
-        build_record: if facts.helper.as_ref().is_some_and(|helper| {
-            helper
-                .version()
-                .at_least(crate::root_jobs::BUILT_RECORD_HELPER)
-        }) {
+        build_record: if facts
+            .helper
+            .as_ref()
+            .is_some_and(|helper| helper.version().at_least(BUILT_RECORD_HELPER))
+        {
             BuildRecord::Tests
         } else {
             BuildRecord::Unrecorded

@@ -11,6 +11,8 @@ mod check_configurations;
 mod cron;
 mod handoff;
 mod helper;
+pub mod helper_gate;
+pub mod helper_gates;
 mod hosted;
 mod ids;
 mod image;
@@ -51,8 +53,8 @@ pub use artifact_paths::{
     selects,
 };
 pub use budget_mode::{
-    BUDGET_JOB_NAME, BUDGET_MODES_HELPER, BUDGET_SELECTION_VARIABLE, BUDGET_STEP_HELPER,
-    BUDGET_STEP_NAME, ModeBudget, Selection, SelectionName,
+    BUDGET_JOB_NAME, BUDGET_SELECTION_VARIABLE, BUDGET_STEP_NAME, ModeBudget, Selection,
+    SelectionName,
 };
 pub use cache::{
     AnchorSource, BaseScope, CacheKey, CachePath, CacheRoot, Host, LockIdentity, SourcesRegistry,
@@ -106,12 +108,11 @@ pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
     DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,
     InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain,
-    PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PackageDependency, PolicyTable, PolicyTools,
-    PrCi, PrivateHandoff, PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts, RepoView,
-    RepositoryIdentity, RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember, RustMetadata,
-    RustPackage, RustRoot, SHARED_RUNS_HELPER, SetupPhase, SpeedBudget, Target, TargetKind,
-    TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage,
-    Unread, Weakening, WorkspaceGroup,
+    PackageDependency, PolicyTable, PolicyTools, PrCi, PrivateHandoff, PrivateSources,
+    PublicSources, PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature,
+    ReusePrVerdict, RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SetupPhase,
+    SpeedBudget, Target, TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest,
+    Toolchain, UnownedPackage, Unread, Weakening, WorkspaceGroup,
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use routing::{ADMITTED_EVENTS, Route, Routing};
@@ -131,10 +132,7 @@ pub use test_group::{
     ARTIFACT_RETENTION_DEFAULT, ArtifactWhen, GroupArtifact, GroupEvent, GroupRoot, NoTests,
     TestGroup, TestNeed,
 };
-pub use test_lane::{
-    APART_LANE_HELPER, APART_WASTE_HELPER, LaneJob, LaneKeysWritten, LaneRunner, LaneScope,
-    ParallelLane, TestLane,
-};
+pub use test_lane::{LaneJob, LaneKeysWritten, LaneRunner, LaneScope, ParallelLane, TestLane};
 pub use token_permission::{
     token_permission_accesses, token_permission_accesses_prose, token_permission_scopes,
 };

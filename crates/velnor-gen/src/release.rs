@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
+use velnor_model::helper_gates::{MACHO_HELPER, VERSION_GROUPS_HELPER};
 
 use crate::workflow_triggers::{WorkflowFacts, workflow_facts};
 use velnor_model::{
@@ -18,8 +19,6 @@ use velnor_rust::{
 
 use crate::GenerateError;
 
-// helper-gate: first in tools-v0.1.125 via 8cf64f9126
-pub const MACHO_HELPER: (u64, u64, u64) = (0, 1, 125);
 pub(crate) fn release_runners(helper: &HelperRelease) -> ReleaseRunners {
     velnor_rust::release_runners_for(helper)
 }
@@ -81,7 +80,7 @@ pub(crate) fn release_workflow(
         .roots
         .iter()
         .any(|root| !root.version_groups.is_empty());
-    if grouped && !helper.version().at_least((0, 1, 97)) {
+    if grouped && !helper.version().at_least(VERSION_GROUPS_HELPER) {
         return Err(GenerateError::VersionGroupsHelperTooOld(
             helper.version().clone(),
         ));
