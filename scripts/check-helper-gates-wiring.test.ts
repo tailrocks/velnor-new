@@ -124,48 +124,6 @@ const CASES: readonly Case[] = [
     },
   },
   {
-    name: "C7 an include with a comment before the bang",
-    path: "crates/velnor-model/src/shadow.rs",
-    fragments: ["include!"],
-    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'include /* spacing */ !("shadow_extra.rs");\n'),
-  },
-  {
-    name: "C7 an include with a line comment before the bang",
-    path: "crates/velnor-model/src/shadow.rs",
-    fragments: ["include!"],
-    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'include // spacing\n!("shadow_extra.rs");\n'),
-  },
-  {
-    name: "C7 include_str with a comment before the bang",
-    path: "crates/velnor-model/src/shadow.rs",
-    fragments: ["include_str!"],
-    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'pub const X: &str = include_str /* spacing */ !("../evil.tsv");\n'),
-  },
-  {
-    name: "C7 include_bytes with a comment before the bang",
-    path: "crates/velnor-model/src/shadow.rs",
-    fragments: ["include_bytes!"],
-    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'pub const X: &[u8] = include_bytes /* spacing */ !("../evil.bin");\n'),
-  },
-  {
-    name: "a path attribute in a velnor-model source points at another file",
-    path: "crates/velnor-model/src/shadow.rs",
-    fragments: ["path attribute"],
-    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", '#[path = "../../velnor-gen/src/evil.rs"]\nmod gates;\n'),
-  },
-  {
-    name: "a path attribute split over lines",
-    path: "crates/velnor-model/src/shadow.rs",
-    fragments: ["path attribute"],
-    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", '#[\n    path = "../../velnor-gen/src/evil.rs"\n]\nmod gates;\n'),
-  },
-  {
-    name: "cfg_attr in a velnor-model source",
-    path: "crates/velnor-model/src/shadow.rs",
-    fragments: ["cfg_attr"],
-    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", '#[cfg_attr(all(), path = "../../velnor-gen/src/evil.rs")]\nmod gates;\n'),
-  },
-  {
     name: "a module named velnor_model in a crate root",
     path: "crates/velnor-gen/src/lib.rs",
     fragments: ["velnor_model"],
@@ -176,18 +134,6 @@ const CASES: readonly Case[] = [
     path: "crates/velnor-gen/src/lib.rs",
     fragments: ["extern crate"],
     apply: (tree) => tree.repo.write("crates/velnor-gen/src/lib.rs", "extern crate velnor_evil as velnor_model;\n"),
-  },
-  {
-    name: "an include_str! in a velnor-model source",
-    path: "crates/velnor-model/src/shadow.rs",
-    fragments: ["include_str!"],
-    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'pub const X: &str = include_str!("../evil.tsv");\n'),
-  },
-  {
-    name: "an include! in a velnor-model source",
-    path: "crates/velnor-model/src/shadow.rs",
-    fragments: ["include!"],
-    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'include!("../evil.rs");\n'),
   },
   {
     name: "a build script beside the velnor-model manifest",
@@ -209,6 +155,14 @@ describe("wiring: the gate sources reach the binary only through the expected pa
     const tree = realTree();
     tree.repo.write("crates/velnor-gen/src/lib.rs", '#[path = "tests/it/main.rs"]\nmod suite;\n#[cfg_attr(test, derive(Debug))]\nstruct S;\nconst X: &str = include_str!("../helper-gates.tsv");\ninclude!("gen.rs");\n');
     accepted(launchPr(tree, "other crates keep their attributes"));
+  });
+
+  test("a path attribute and an include! in cron.rs that define TAP_HELPER are accepted, because lib.rs is pinned", () => {
+    const tree = realTree();
+    tree.repo.write(`${MODEL}/src/cron.rs`, '#[path = "cron_shadow.rs"]\nmod shadow;\ninclude!("cron_extra.rs");\npub const TAP_HELPER: u32 = 100;\n');
+    tree.repo.write(`${MODEL}/src/cron_shadow.rs`, "pub const TAP_HELPER: u32 = 100;\n");
+    tree.repo.write(`${MODEL}/src/cron_extra.rs`, "pub const TAP_HELPER_EXTRA: u32 = 100;\n");
+    accepted(launchPr(tree, "a velnor-model module with its own TAP_HELPER"));
   });
 
   test("the real checkout has no wiring finding", () => {

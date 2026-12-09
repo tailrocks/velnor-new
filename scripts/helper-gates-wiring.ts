@@ -15,15 +15,6 @@ const SOURCE = /^crates\/[^/]+\/src\/.+\.rs$/;
 const MANIFEST = /^(?:crates\/(?:.+\/)?)?Cargo\.toml$/;
 const CARGO_CONFIG = /^(?:crates\/(?:.+\/)?)?\.cargo\/config(?:\.toml)?$/;
 const MISE_CONFIG = /^(?:crates\/(?:.+\/)?)?\.?mise(?:\.local)?\.toml$/;
-const OPAQUE = "(?:\\s|/\\*[\\s\\S]*?\\*/|//[^\\n]*)*";
-const MODEL_SOURCE = /^crates\/velnor-model\/src\/.+\.rs$/;
-const MODEL_RULES: readonly (readonly [string, RegExp])[] = [
-  ["path attribute", new RegExp(`#\\s*!?${OPAQUE}\\[${OPAQUE}(?:r#)?path\\b`)],
-  ["cfg_attr", /\bcfg_attr\b/],
-  ["include!", new RegExp(`\\binclude${OPAQUE}!`)],
-  ["include_str!", new RegExp(`\\binclude_str${OPAQUE}!`)],
-  ["include_bytes!", new RegExp(`\\binclude_bytes${OPAQUE}!`)],
-];
 const ALIAS_RULES: readonly (readonly [string, RegExp])[] = [
   ["extern crate", /\bextern\s+crate\b/],
   ["as velnor_model", /\bas\s+velnor_model\b/],
@@ -123,8 +114,7 @@ function sourceErrors(tree: Tree): string[] {
     const bytes = tree.read(path);
     if (bytes === null) continue;
     const text = decode(bytes);
-    const rules = MODEL_SOURCE.test(path) ? [...MODEL_RULES, ...ALIAS_RULES] : ALIAS_RULES;
-    for (const [name, pattern] of rules) {
+    for (const [name, pattern] of ALIAS_RULES) {
       const found = pattern.exec(text);
       if (found !== null) {
         const line = text.slice(0, found.index).split("\n").length;
