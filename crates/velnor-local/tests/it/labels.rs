@@ -50,8 +50,8 @@ fn the_built_in_labels_are_the_26_04_pair() {
 
 #[test]
 fn a_retired_label_is_refused_at_the_command_line() {
-    let retired = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04-arm"];
-    for label in retired {
+    let retired = ["latest", "24.04", "22.04-arm"].map(|suffix| format!("ubuntu-{suffix}"));
+    for label in &retired {
         for argv in [
             vec![
                 "velnor-local",
@@ -61,7 +61,7 @@ fn a_retired_label_is_refused_at_the_command_line() {
                 "--repo",
                 "r",
                 "--label",
-                label,
+                label.as_str(),
             ],
             vec!["velnor-local", "supervise", "--dir", "s", "--label", label],
         ] {
@@ -72,7 +72,8 @@ fn a_retired_label_is_refused_at_the_command_line() {
         }
     }
     let list = ["velnor-local", "up", "--dir", "s", "--repo", "r", "--label"];
-    assert!(Cli::try_parse_from(list.into_iter().chain(["ci-fast,ubuntu-24.04-arm"])).is_err());
+    let mixed = format!("ci-fast,{}", retired[1]);
+    assert!(Cli::try_parse_from(list.into_iter().chain([mixed.as_str()])).is_err());
 }
 
 #[test]

@@ -211,7 +211,7 @@ fn the_dockerfile_must_be_tracked_and_the_runner_must_be_linux() -> TestResult {
             "runner = \"macos-15\"\nhosted = true",
         )
     })?;
-    crate::image_workflow::with_macos_digest(&mut view)?;
+    crate::image_runner_gate::with_macos_digest(&mut view)?;
     assert!(matches!(
         expected_files(&view),
         Err(GenerateError::Image(ImageError::NotLinuxRunner { .. }))

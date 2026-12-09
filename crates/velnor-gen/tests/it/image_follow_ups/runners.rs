@@ -122,7 +122,7 @@ fn images_cannot_disagree_on_the_one_gate_and_every_runner_must_be_linux_x64() -
                 &format!("{key} = \"macos-15\"\n"),
             )
         })?;
-        crate::image_workflow::with_macos_digest(&mut view)?;
+        crate::image_runner_gate::with_macos_digest(&mut view)?;
         assert!(
             matches!(
                 expected_files(&view),

@@ -53,8 +53,6 @@ fn assert_runners(tree: &Node, pin: &str, native_macos: bool, listed: &[&str]) -
             RUNNER_ARM64
         } else if id.starts_with("build-") && id.contains("macos") && native_macos {
             "macos-15"
-        } else if id.starts_with("build-") {
-            RUNNER_X64
         } else {
             RUNNER_X64
         };

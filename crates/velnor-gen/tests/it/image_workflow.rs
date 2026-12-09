@@ -28,20 +28,6 @@ pub(crate) fn edited(
     Ok(view)
 }
 
-pub(crate) fn with_macos_digest(view: &mut RepoView) -> Result<(), Box<dyn std::error::Error>> {
-    let lock = String::from_utf8(
-        view.files
-            .remove(&velnor_rust::LOCK_PATH)
-            .ok_or("no helper lock")?,
-    )?;
-    let row = format!("[velnor-ci]\nmacos-arm64 = \"{}\"\n", "ab".repeat(32));
-    view.files.insert(
-        velnor_rust::LOCK_PATH,
-        lock.replace("[velnor-ci]\n", &row).into_bytes(),
-    );
-    Ok(())
-}
-
 pub(crate) fn image(view: &RepoView) -> Result<Value, Box<dyn std::error::Error>> {
     let mut files = expected_files(view)?;
     let text = files

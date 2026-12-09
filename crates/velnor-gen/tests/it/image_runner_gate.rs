@@ -23,6 +23,20 @@ pub(crate) fn repin(view: &mut velnor_model::RepoView, pin: &str) -> TestResult 
     Ok(())
 }
 
+pub(crate) fn with_macos_digest(view: &mut velnor_model::RepoView) -> TestResult {
+    let lock = String::from_utf8(
+        view.files
+            .remove(&velnor_rust::LOCK_PATH)
+            .ok_or("no helper lock")?,
+    )?;
+    let row = format!("[velnor-ci]\nmacos-arm64 = \"{}\"\n", "ab".repeat(32));
+    view.files.insert(
+        velnor_rust::LOCK_PATH,
+        lock.replace("[velnor-ci]\n", &row).into_bytes(),
+    );
+    Ok(())
+}
+
 const HAND_OFF_KEYS: &str = "environment = \"private-sources\"\nsigning_public_key = \"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a\"\nrepositories = [";
 const BELOW: [&str; 2] = ["0.1.123", "0.1.124"];
 const AT_OR_ABOVE: [&str; 2] = ["0.1.126", "0.1.200"];
