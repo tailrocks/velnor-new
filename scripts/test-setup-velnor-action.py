@@ -465,12 +465,14 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.runner_temp = self.root / "runner-temp"
         self.tool_cache = self.root / "tool-cache"
         self.github_path = self.root / "github-path"
+        self.github_env = self.root / "github-env"
         self.stub_log = self.root / "curl-calls.log"
         self.payload = self.root / "payload"
         self.tar_log = self.root / "tar-calls.log"
         for directory in (self.stub_bin, self.runner_temp, self.tool_cache):
             directory.mkdir()
         self.github_path.touch()
+        self.github_env.touch()
         self.archive = archive_bytes()
         self.payload.write_bytes(self.archive)
         for name, body in (("curl", STUB_CURL), ("tar", STUB_TAR)):
@@ -502,8 +504,16 @@ class SetupVelnorInstallTests(unittest.TestCase):
         Path(f"{self.stub_log}.served").unlink(missing_ok=True)
         self.tar_log.unlink(missing_ok=True)
         self.github_path.write_text("")
+        self.github_env.write_text("")
 
-    def install(self, expected_digest, path=None, extra_env=None, runner=("Linux", "X64")):
+    def install(
+        self,
+        expected_digest,
+        path=None,
+        extra_env=None,
+        runner=("Linux", "X64"),
+        runner_temp=True,
+    ):
         digest_variable = next(
             (variable for os_name, arch, _, variable in PLATFORMS if (os_name, arch) == runner),
             "SHA256_LINUX_X64",
@@ -519,9 +529,9 @@ class SetupVelnorInstallTests(unittest.TestCase):
             "RELEASES": "https://github.com/tailrocks/velnor-new/releases/download",
             "RUNNER_OS": runner[0],
             "RUNNER_ARCH": runner[1],
-            "RUNNER_TEMP": str(self.runner_temp),
             "RUNNER_TOOL_CACHE": str(self.tool_cache),
             "GITHUB_PATH": str(self.github_path),
+            "GITHUB_ENV": str(self.github_env),
             "STUB_PAYLOAD": str(self.payload),
             "STUB_LOG": str(self.stub_log),
             "STUB_TAR_LOG": str(self.tar_log),
@@ -530,6 +540,10 @@ class SetupVelnorInstallTests(unittest.TestCase):
             "REAL_WC": shutil.which("wc"),
             "REAL_FIND": shutil.which("find"),
         }
+        if runner_temp is True:
+            env["RUNNER_TEMP"] = str(self.runner_temp)
+        elif runner_temp is not False:
+            env["RUNNER_TEMP"] = runner_temp
         result = subprocess.run(
             ["bash", "-c", install_script()],
             env=env,
@@ -558,8 +572,11 @@ class SetupVelnorInstallTests(unittest.TestCase):
         return self.tool_cache / "velnor-ci" / "0.1.79" / "x64" / ARCHIVE
 
     def installed_binary(self):
-        bin_dir = Path(self.github_path.read_text().strip())
+        bin_dir = Path(self.github_path.read_text().splitlines()[0])
         return bin_dir / "velnor-ci"
+
+    def installed_dirs(self):
+        return [Path(path) for path in self.github_path.read_text().splitlines()]
 
     def test_each_runner_downloads_the_archive_named_after_its_rust_target_triple(self):
         for os_name, arch, triple, _ in PLATFORMS:
@@ -576,6 +593,53 @@ class SetupVelnorInstallTests(unittest.TestCase):
                     calls,
                 )
                 self.assertEqual(self.installed_binary().read_bytes(), PAYLOAD)
+
+    def test_each_install_uses_a_unique_directory_and_exports_it(self):
+        for _ in range(2):
+            result = self.install(sha256(self.archive))
+            self.assertEqual(result.returncode, 0, result.output)
+        directories = self.installed_dirs()
+        self.assertEqual(len(directories), 2, directories)
+        self.assertNotEqual(directories[0], directories[1])
+        for directory in directories:
+            self.assertEqual(directory.parent, self.runner_temp)
+            self.assertRegex(directory.name, r"^velnor-ci-bin\.[A-Za-z0-9]+$")
+            binary = directory / "velnor-ci"
+            self.assertEqual(binary.read_bytes(), PAYLOAD)
+            self.assertTrue(os.access(binary, os.X_OK))
+        exported = [
+            line.removeprefix("VELNOR_CI_BIN=")
+            for line in self.github_env.read_text().splitlines()
+            if line.startswith("VELNOR_CI_BIN=")
+        ]
+        self.assertEqual(exported, [str(directory) for directory in directories])
+
+    def test_a_failed_binary_write_removes_its_new_install_directory(self):
+        cp = self.stub_bin / "cp"
+        cp.write_text(
+            "#!/bin/sh\n"
+            "for arg; do destination=$arg; done\n"
+            "case $destination in */velnor-ci-bin.*/velnor-ci) exit 23 ;; esac\n"
+            "exec \"$REAL_CP\" \"$@\"\n"
+        )
+        cp.chmod(0o755)
+        result = self.install(
+            sha256(self.archive), extra_env={"REAL_CP": shutil.which("cp")}
+        )
+        self.assertEqual(result.returncode, 23, result.output)
+        self.assertEqual(list(self.runner_temp.glob("velnor-ci-bin.*")), [])
+
+    def test_an_unset_or_empty_runner_temp_is_refused_before_installing(self):
+        for runner_temp in (False, ""):
+            with self.subTest(runner_temp=runner_temp):
+                self.reset()
+                result = self.install(sha256(self.archive), runner_temp=runner_temp)
+                self.assertEqual(result.returncode, 1, result.output)
+                self.assertIn("RUNNER_TEMP must be set", result.output)
+                self.assertEqual(self.curl_calls(), [])
+                self.assertEqual(self.github_path.read_text(), "")
+                self.assertEqual(self.github_env.read_text(), "")
+                self.assertEqual(installed_files(self.runner_temp), [])
 
     def test_a_download_that_keeps_returning_502_names_the_host_the_curl_exit_code_and_the_http_status(self):
         result = self.install(sha256(self.archive), extra_env={"STUB_FAIL_STATUS": "502"})
@@ -1538,7 +1602,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.output)
         self.assertIn("could not publish velnor-ci 0.1.79 to the tool cache", result.output)
         self.assertNotIn(f"installed velnor-ci 0.1.79 in {self.cached_archive().parent}", result.output)
-        self.assertIn(f"installed velnor-ci 0.1.79 in {self.runner_temp}/velnor-ci-bin", result.output)
+        self.assertRegex(result.output, r"installed velnor-ci 0\.1\.79 in .*/velnor-ci-bin\.[A-Za-z0-9]+")
         self.assertEqual(self.installed_binary().read_bytes(), PAYLOAD)
 
     def test_a_directory_planted_at_the_store_entry_path_makes_publish_fail_and_is_not_moved_into(self):

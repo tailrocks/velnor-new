@@ -30,6 +30,7 @@ runs:
       run: |
         set -euo pipefail
         fail() { echo "::error title=setup-velnor::$1"; exit 1; }
+        [[ -n "${RUNNER_TEMP:-}" ]] || fail "RUNNER_TEMP must be set"
         digest() {
           if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1
         }
@@ -170,7 +171,8 @@ runs:
           mkdir -p "$dir" 2> /dev/null || dir=
         fi
         staging="$(mktemp -d "$RUNNER_TEMP/velnor-ci-staging.XXXXXX")"
-        trap 'rm -rf "$staging"' EXIT
+        bin=
+        trap 'status=$?; rm -rf "$staging" || true; if [ "$status" -ne 0 ] && [ -n "$bin" ]; then rm -rf "$bin" || true; fi; exit "$status"' EXIT
         verified=
         archive_file=
         last=
@@ -263,11 +265,10 @@ runs:
         (ulimit -f "$((MAX_BYTES / 1024 + 1))"; env -u TAR_OPTIONS tar --extract --gzip --no-same-owner --no-recursion --file "$archive_file" --directory "$extract" velnor-ci) || fail "extracting velnor-ci from $archive failed. velnor-ci was not installed"
         [ -f "$extract/velnor-ci" ] && [ ! -L "$extract/velnor-ci" ] || fail "$archive does not hold velnor-ci as a regular file. velnor-ci was not installed"
         copy_extracted "$extract/velnor-ci" "$staging/velnor-ci" || fail "velnor-ci in $archive is larger than $MAX_BYTES bytes. velnor-ci was not installed"
-        bin="$RUNNER_TEMP/velnor-ci-bin"
-        rm -rf "$bin"
-        mkdir -p "$bin"
+        bin="$(mktemp -d "$RUNNER_TEMP/velnor-ci-bin.XXXXXX")"
         cp "$staging/velnor-ci" "$bin/velnor-ci"
         chmod +x "$bin/velnor-ci"
+        printf 'VELNOR_CI_BIN=%s\n' "$bin" >> "$GITHUB_ENV"
         if [ "$verified" = cache ]; then
           echo "$archive for velnor-ci $VERSION is in the tool cache at $dir, so the download is skipped"
         else

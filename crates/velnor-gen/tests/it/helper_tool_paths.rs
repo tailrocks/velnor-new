@@ -67,7 +67,12 @@ fn setup_records_non_default_tools_and_rendered_calls_use_them() -> TestResult {
     for tool in ["mktemp", "cp", "chmod", "mkdir", "env", "shasum"] {
         assert!(recorded.contains(&fixture.work.join("tools").join(tool).display().to_string()));
     }
-    let binary = fixture.work.join("temp/velnor-ci-bin/velnor-ci");
+    let exported = fs::read_to_string(fixture.work.join("env"))?;
+    let bin = exported
+        .lines()
+        .find_map(|line| line.strip_prefix("VELNOR_CI_BIN="))
+        .ok_or("setup action did not export VELNOR_CI_BIN")?;
+    let binary = Path::new(bin).join("velnor-ci");
     let digest = Command::new(program("shasum"))
         .args(["-a", "256"])
         .arg(binary)
@@ -75,6 +80,10 @@ fn setup_records_non_default_tools_and_rendered_calls_use_them() -> TestResult {
     assert!(digest.status.success());
     let digest = String::from_utf8(digest.stdout)?;
     let digest = digest.split_whitespace().next().ok_or("no digest")?;
+    let helper_bindings = [
+        ("PATH", tool_path.to_str().ok_or("path encoding")?),
+        ("VELNOR_CI_BIN", bin),
+    ];
     let yaml = workflow(digest)?;
     fs::write(fixture.work.join("tools-used"), "")?;
     let temp = fixture.work.join("temp");
@@ -84,7 +93,13 @@ fn setup_records_non_default_tools_and_rendered_calls_use_them() -> TestResult {
                 fs::write(fixture.work.join("tools-used"), "")?;
             }
             let output =
-                execute_environment(step, &temp, &fixture.work.join("tools"), digest, &bindings)?;
+                execute_environment(
+                    step,
+                    &temp,
+                    &fixture.work.join("tools"),
+                    digest,
+                    &helper_bindings,
+                )?;
             assert!(
                 output.status.success(),
                 "{step:?}: {}",
@@ -131,7 +146,8 @@ fn setup_names_a_missing_required_tool_before_publishing_the_helper() -> TestRes
             stdout.trim(),
             format!("::error title=setup-velnor::required tool '{missing}' was not found on PATH")
         );
-        assert!(!fixture.work.join("temp/velnor-ci-bin/velnor-ci").exists());
+        let exported = fs::read_to_string(fixture.work.join("env")).unwrap_or_default();
+        assert!(!exported.contains("VELNOR_CI_BIN="));
         assert!(!fixture.work.join("path").exists());
         assert!(
             !fixture
