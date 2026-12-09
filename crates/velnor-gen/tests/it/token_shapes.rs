@@ -1,0 +1,222 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::collections::BTreeSet;
+use std::sync::OnceLock;
+
+use serde_json::Value;
+
+pub(crate) const STEPS_FILE: &str = "crates/velnor-gen/tests/token_shapes/steps.json";
+pub(crate) const JOBS_FILE: &str = "crates/velnor-gen/tests/token_shapes/jobs.json";
+pub(crate) const WORKFLOWS_FILE: &str = "crates/velnor-gen/tests/token_shapes/workflows.json";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Region {
+    Before,
+    Window,
+    Between,
+    After,
+}
+
+impl Region {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Before => "before",
+            Self::Window => "window",
+            Self::Between => "between",
+            Self::After => "after",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    Mint,
+    Revoke,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Shape {
+    pub(crate) label: Option<String>,
+    pub(crate) role: Option<Role>,
+    pub(crate) regions: BTreeSet<Region>,
+    pub(crate) requires_before: Vec<String>,
+    pub(crate) step: Value,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Shapes {
+    pub(crate) steps: Vec<Shape>,
+    pub(crate) jobs: Vec<Value>,
+    pub(crate) workflows: Vec<Value>,
+}
+
+fn region_of(name: &str) -> Result<Region, String> {
+    [Region::Before, Region::Window, Region::Between, Region::After]
+        .into_iter()
+        .find(|region| region.name() == name)
+        .ok_or_else(|| format!("unknown region {name}"))
+}
+
+fn role_of(name: Option<&str>) -> Result<Option<Role>, String> {
+    match name {
+        None => Ok(None),
+        Some("mint") => Ok(Some(Role::Mint)),
+        Some("revoke") => Ok(Some(Role::Revoke)),
+        Some(other) => Err(format!("unknown role {other}")),
+    }
+}
+
+const SHAPE_KEYS: [&str; 5] = ["label", "role", "regions", "requires_before", "step"];
+
+impl Shape {
+    fn parse(value: &Value) -> Result<Self, String> {
+        let map = value.as_object().ok_or("a step shape is not an object")?;
+        if let Some(key) = map.keys().find(|key| !SHAPE_KEYS.contains(&key.as_str())) {
+            return Err(format!("a step shape has the unknown key {key}"));
+        }
+        let strings = |key: &str| -> Result<Vec<&str>, String> {
+            map.get(key)
+                .and_then(Value::as_array)
+                .ok_or_else(|| format!("a step shape has no {key} list"))?
+                .iter()
+                .map(|item| item.as_str().ok_or_else(|| format!("{key} holds a non-string")))
+                .collect()
+        };
+        let regions = strings("regions")?
+            .into_iter()
+            .map(region_of)
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        let requires_before = map
+            .get("requires_before")
+            .map(|_| strings("requires_before"))
+            .transpose()?
+            .unwrap_or_default()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        Ok(Self {
+            label: map.get("label").and_then(Value::as_str).map(str::to_owned),
+            role: role_of(map.get("role").and_then(Value::as_str))?,
+            regions,
+            requires_before,
+            step: map.get("step").cloned().ok_or("a step shape has no step")?,
+        })
+    }
+}
+
+impl Shapes {
+    pub(crate) fn parse(steps: &str, jobs: &str, workflows: &str) -> Result<Self, String> {
+        let list = |text: &str, file: &str| -> Result<Vec<Value>, String> {
+            match serde_json::from_str::<Value>(text).map_err(|error| format!("{file}: {error}"))? {
+                Value::Array(items) => Ok(items),
+                _ => Err(format!("{file} is not a list")),
+            }
+        };
+        Ok(Self {
+            steps: list(steps, STEPS_FILE)?
+                .iter()
+                .map(Shape::parse)
+                .collect::<Result<_, _>>()?,
+            jobs: list(jobs, JOBS_FILE)?,
+            workflows: list(workflows, WORKFLOWS_FILE)?,
+        })
+    }
+
+    pub(crate) fn reviewed() -> &'static Self {
+        static REVIEWED: OnceLock<Shapes> = OnceLock::new();
+        REVIEWED.get_or_init(|| {
+            Self::parse(
+                include_str!("../token_shapes/steps.json"),
+                include_str!("../token_shapes/jobs.json"),
+                include_str!("../token_shapes/workflows.json"),
+            )
+            .unwrap_or_else(|error| panic!("the reviewed token shapes do not parse: {error}"))
+        })
+    }
+
+    pub(crate) fn matching(&self, step: &Value) -> impl Iterator<Item = &Shape> {
+        self.steps.iter().filter(move |shape| shape.step == *step)
+    }
+}
+
+fn first_difference(expected: &Value, actual: &Value) -> Option<(String, Value, Value)> {
+    let (Some(expected), Some(actual)) = (expected.as_object(), actual.as_object()) else {
+        return Some((String::from("value"), expected.clone(), actual.clone()));
+    };
+    let keys: BTreeSet<&String> = expected.keys().chain(actual.keys()).collect();
+    keys.into_iter().find_map(|key| {
+        let (left, right) = (expected.get(key), actual.get(key));
+        (left != right).then(|| {
+            (
+                key.clone(),
+                left.cloned().unwrap_or(Value::Null),
+                right.cloned().unwrap_or(Value::Null),
+            )
+        })
+    })
+}
+
+fn agreement(expected: &Value, actual: &Value) -> usize {
+    match (expected.as_object(), actual.as_object()) {
+        (Some(expected), Some(actual)) => expected
+            .iter()
+            .filter_map(|(key, value)| actual.get(key).map(|other| (key, other == value)))
+            .map(|(key, equal)| match (equal, key.as_str()) {
+                (true, "name") => 1000,
+                (true, _) => 10,
+                (false, _) => 1,
+            })
+            .sum(),
+        _ => 0,
+    }
+}
+
+pub(crate) fn nearest<'a>(
+    candidates: impl Iterator<Item = &'a Value>,
+    actual: &Value,
+) -> Option<&'a Value> {
+    candidates
+        .map(|candidate| (agreement(candidate, actual), candidate))
+        .filter(|(score, _)| *score > 0)
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, candidate)| candidate)
+}
+
+pub(crate) fn review_request(file: &str, what: &str, actual: &Value) -> String {
+    format!("review {what} and add it to {file}: {actual}")
+}
+
+pub(crate) fn describe_difference(expected: Option<&Value>, actual: &Value) -> String {
+    match expected.and_then(|expected| first_difference(expected, actual)) {
+        Some((field, expected, actual)) => {
+            format!("the field {field} is {actual} where the nearest reviewed shape has {expected}")
+        }
+        None => String::from("no reviewed shape resembles it"),
+    }
+}
+
+pub(crate) fn step_without_reviewed_shape(shapes: &Shapes, step: &Value) -> String {
+    let near = nearest(shapes.steps.iter().map(|shape| &shape.step), step);
+    format!(
+        "{}; {}",
+        describe_difference(near, step),
+        review_request(STEPS_FILE, "the new step shape", step)
+    )
+}
+
+pub(crate) fn job_without_reviewed_shape(shapes: &Shapes, scope: &Value) -> String {
+    format!(
+        "{}; {}",
+        describe_difference(nearest(shapes.jobs.iter(), scope), scope),
+        review_request(JOBS_FILE, "the new job shape", scope)
+    )
+}
+
+pub(crate) fn workflow_without_reviewed_shape(shapes: &Shapes, parts: &Value) -> String {
+    format!(
+        "{}; {}",
+        describe_difference(nearest(shapes.workflows.iter(), parts), parts),
+        review_request(WORKFLOWS_FILE, "the new workflow shape", parts)
+    )
+}

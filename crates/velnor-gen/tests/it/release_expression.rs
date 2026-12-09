@@ -137,12 +137,3 @@ pub(crate) fn names_token_output(tokens: &[Token]) -> bool {
         _ => false,
     })
 }
-
-pub(crate) fn names_step_exactly(tokens: &[Token], id: &str) -> bool {
-    roots(tokens, "steps").any(|rest| match rest {
-        [Token::Dot, Token::Ident(ident), ..] | [Token::Open, Token::Literal(ident), ..] => {
-            ident.eq_ignore_ascii_case(id)
-        }
-        _ => false,
-    })
-}

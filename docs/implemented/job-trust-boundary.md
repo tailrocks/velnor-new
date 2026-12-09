@@ -635,13 +635,13 @@ until the version check lands it describes the target for that part.
   every package config (`release_plz/src/args/release.rs:114`,
   `release_plz/src/config.rs:117-130`), and `cargo publish --no-verify` skips
   `verify::run_verify` (cargo 0.101.0, `ops/cargo_package/mod.rs:348`). The
-  token-order check in `release_token_excuse.rs` excuses a step that runs while
-  a token is alive only when a constant names its job and step, every field of the
-  step equals the rendered one, and a generated `check-config` step for the same
-  config comes before the first mint. For the
-  `tag` step the constant also requires the `--no-verify` flag; the `release-pr`
-  step has no such flag and rests on the `check-config` guard alone. A renderer
-  mark does not excuse a step by itself.
+  token-order check in `release_token_pin.rs` admits a step that runs while a token is
+  alive only when it equals a reviewed shape of `steps.json`, field for field.
+  The two release-plz steps are such shapes. Each carries the label of the
+  `check-config` shape for its config, and the check refuses it unless a step
+  with that label comes before it. For the `tag` step the reviewed value holds
+  the `--no-verify` flag; the `release-pr` step has no such flag and rests on
+  the `check-config` guard alone. A renderer mark does not admit a step.
 - Every rendered step that runs repository code, repository config through
   cargo or mise, or a binary built from the repository is `Trust::Configured`:
   the smoke and `check-tag` steps, the `release_checks` commands, the cargo
@@ -653,41 +653,29 @@ until the version check lands it describes the target for that part.
   argument, so no shared helper chooses it. `jdx/mr-boxington-action` is
   `Configured`: its post step runs `cargo metadata` without `--no-deps`, which
   runs the repository's `build.rustc` wrapper.
-- Every guard of the token order is an allowlist. A form outside the list is
-  refused by construction, and no case is added to a blocklist.
-  - Before the first mint, a `Generated` `run` step may call only the programs
-    of `release_token_argv.rs`, read as argv: `echo`, `printf`, `test`, `[`,
-    `[[`, `true`, `false`, `exit`, `mkdir`, `cd`, `gh`, `git`, `curl`, `tar`,
-    `sha256sum`, `rustup toolchain|target|component`, `velnor-ci`, `cp`, `mv`,
-    `rm`, `chmod`, `cat` and `. "$VELNOR_EXEC"`. A wrapper, `eval`, `source`, a
-    reserved word, a variable program, an assignment prefix, `mise` and
-    `rustup run` are not on the list, so a step that uses one is `Configured`.
-  - A `Generated` `uses:` step must name an action of `release_token_repo_code.rs`
-    with only the inputs the renderer emits: the checkout with
-    `persist-credentials: false`, `setup-velnor`, `create-github-app-token`, the
-    cache restore and save, the artifact upload and download,
-    `docker/login-action`, `actions/attest-build-provenance` and
-    `docker/setup-buildx-action` with only the rendered `driver-opts`.
-  - While a token is alive, a step must equal a rendered shape of
-    `release_token_window.rs` field for field: the mint, `fetch`, `fetch-assets`
-    and revoke steps, the `velnor-ci` release, gate and staging steps, and the
-    two literal steps `exit 1` and the tag-version echo. The key set, the
-    `env` key set and values, `if`, `continue-on-error` and the lack of
-    `working-directory` and `shell` are all compared. The two release-plz
-    steps are compared the same way in `release_token_excuse.rs`, against the
-    renderer's `RELEASE_PLZ_BIN`, `RELEASE_PLZ_TOOLCHAIN`,
-    `NO_PROGRAM_VARIABLES` and `APP_TOKEN_OUTPUT`. A step between two token
-    windows is held to the pre-mint lists.
-  - A `Generated` step before the first mint may write `GITHUB_ENV` only as
-    `echo "NAME=VALUE" >> "$GITHUB_ENV"` with a name that is `MBX_CACHE_DIR` or
-    `MBX_SHARE_OUT_DIR` and a value that is `[A-Za-z0-9_.-]+` or
-    `$RUNNER_TEMP/<segment>` with no `..`. Any other text that names
-    `GITHUB_*` by any spelling, or contains `${!`, is refused; the one reference
-    kept is `>> "$GITHUB_OUTPUT"`. The two helper-integrity steps are exempt
-    only as whole steps: their name, `run`, key set and `env` key set and values
-    must equal the renderer's constants.
-  - A job `outputs:` may not name `steps.<mint id>` in any form, and a job with
-    `secrets: inherit` is a token job, which no reusable-workflow job can satisfy.
+- The guard of the token order does not read shell. A job is a token job when
+  it mints, inherits every secret, or names the App key or a step output called
+  `token` in any expression. Every token job must then equal reviewed values,
+  compared as parsed YAML:
+  - Every step equals one complete step shape of
+    `crates/velnor-gen/tests/token_shapes/steps.json`: `name`, `id`, `if`,
+    `uses`, `with`, `run`, `shell`, `env`, `working-directory`,
+    `continue-on-error` and `timeout-minutes`. Each shape lists the regions it
+    may sit in: before the first mint, in a window (from a mint to the last step
+    that names its token), between two windows, or after the last window. A shape
+    that varies by sample or by helper version is one literal shape per value; no
+    class, prefix or free argument exists. A shape may also name a role (`mint`
+    or `revoke`) and the labels of the shapes that must precede it.
+  - The job, apart from its steps, equals one entry of `jobs.json`, so `env`,
+    `if`, `outputs`, `permissions`, `container`, `services`, `secrets`,
+    `defaults`, `runs-on` and `needs` are reviewed values. The workflow `env`
+    and `defaults` equal one entry of `workflows.json`.
+  - A mint step must match a shape with the role `mint`, and the last step that
+    names each token must match a shape with the role `revoke`.
+  - A change to a token job that the renderer makes fails the guard. The failure
+    names the job, the step, the field and the nearest reviewed value, and says
+    to review the new shape and add it to the file. The data files are reviewed
+    like code; the test refuses a shape or a region that no sample renders.
 - `check-metadata` (`cargo metadata --no-deps --offline`) stays `Generated`: it
   compiles nothing and runs no rustc wrapper. `velnor-ci inputs audit` runs
   `cargo metadata` with dependencies after the revoke, so it holds no token;

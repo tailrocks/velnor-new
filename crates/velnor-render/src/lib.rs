@@ -96,7 +96,6 @@ mod yaml;
 pub use crate::base_steps::SOURCES_LOCKS_RUN;
 pub use crate::cache::{RenderedKey, render_key, render_key_with_mise};
 pub use crate::delta_cleanup::{DELTA_CLEANUP_HELPER, DELTA_CLEANUP_PATH, delta_cleanup};
-use crate::document::document;
 pub use crate::document::{
     render, render_with_mise, render_workflow, rendered_workflow, trusted_workflow_steps,
 };
