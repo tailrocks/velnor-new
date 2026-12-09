@@ -69,6 +69,7 @@ mod pinned_generator_cases;
 mod pinned_generator_guard;
 mod trust_configs;
 mod trust_mutants;
+mod trust_review_cases;
 mod trust_scan;
 mod trust_scan_cases;
 mod trust_snapshot;
