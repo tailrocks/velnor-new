@@ -30,12 +30,12 @@ fn private_sources_keep_working_without_the_sealed_hand_off_keys() -> TestResult
 #[test]
 fn private_sources_handoff_requires_the_first_helper_that_implements_it() -> TestResult {
     let both = format!("{SECTION}{ENVIRONMENT}{SIGNING}");
-    let repo = private_repo(&["Cargo.toml"], &both, "0.1.126")?;
+    let repo = private_repo(&["Cargo.toml"], &both, "0.1.127")?;
     assert!(workflow(&repo).is_ok());
     assert!(check_config_keys(&repo, &HelperVersion::new("0.1.125")?).is_ok());
     assert!(check_config_keys(&repo, &HelperVersion::new("0.1.124")?).is_err());
     let below_handoff = format!("0.1.{}", velnor_model::PRIVATE_HANDOFF_HELPER.2 - 1);
-    refused(&both, &below_handoff, "requires velnor-ci 0.1.126")?;
+    refused(&both, &below_handoff, "requires velnor-ci 0.1.127")?;
     Ok(())
 }
 
@@ -43,12 +43,12 @@ fn private_sources_handoff_requires_the_first_helper_that_implements_it() -> Tes
 fn private_sources_with_one_key_but_not_the_other_are_refused_naming_the_missing_key() -> TestResult {
     refused(
         &format!("{SECTION}{SIGNING}"),
-        "0.1.126",
+        "0.1.127",
         "private_sources.environment",
     )?;
     refused(
         &format!("{SECTION}{ENVIRONMENT}"),
-        "0.1.126",
+        "0.1.127",
         "private_sources.signing_public_key",
     )
 }
@@ -66,7 +66,7 @@ fn private_sources_refuse_a_bad_environment_or_signing_key_naming_the_key() -> T
     ] {
         refused(
             &format!("{SECTION}{environment}{signing}"),
-            "0.1.126",
+            "0.1.127",
             key,
         )?;
     }

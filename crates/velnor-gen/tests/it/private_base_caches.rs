@@ -23,7 +23,7 @@ fn consumer(
     lock: &str,
     config: &str,
 ) -> Result<RepoView, Box<dyn std::error::Error>> {
-    let section = if helper == "0.1.126" {
+    let section = if helper == "0.1.127" {
         HANDOFF_SECTION
     } else {
         SECTION
@@ -177,7 +177,7 @@ fn a_lane_that_saves_no_sources_still_tells_the_decision_that_the_sources_restor
     let mut repo = private_repo(
         &["Cargo.toml"],
         &format!("shape = \"lint-test\"\n{HANDOFF_SECTION}"),
-        "0.1.126",
+        "0.1.127",
     )?;
     repo.files
         .insert(path("Cargo.lock")?, GIT_LOCK.as_bytes().to_vec());
