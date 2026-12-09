@@ -154,4 +154,57 @@ git_pre commit -q -am "attempt marker pointing at previous tag commit that touch
 if check_pre; then got=accepted; else got=rejected; fi
 expect "marker naming previous release commit itself is rejected even when it introduced the gate" rejected "$got"
 
+
+# inline markers: the comment delimiter that carries the marker must not leak into the gate identity
+git_inl() { git -C "$work/inline" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
+mkdir -p "$work/inline/crates/velnor-ci" "$work/inline/crates/velnor-gen/src"
+git init -q "$work/inline"
+printf 'version = "0.1.110"\n' > "$work/inline/crates/velnor-ci/Cargo.toml"
+printf 'pub const BASE: () = ();\n' > "$work/inline/crates/velnor-gen/src/base.rs"
+git_inl add -A; git_inl commit -q -m base; git_inl tag tools-v0.1.110
+inline_base=$(git_inl rev-parse HEAD)
+printf 'pub const SLASH_GATE: (u32, u32, u32) = (0, 1, 112);\n' > "$work/inline/crates/velnor-gen/src/slash.rs"
+printf 'pub const BLOCK_GATE: (u32, u32, u32) = (0, 1, 112);\n' > "$work/inline/crates/velnor-gen/src/block.rs"
+git_inl add -A; git_inl commit -q -m "pre-target 0.1.112 gates before 0.1.111"
+inline_pre=$(git_inl rev-parse HEAD)
+printf 'version = "0.1.111"\n' > "$work/inline/crates/velnor-ci/Cargo.toml"
+git_inl commit -q -am "prepare tools-v0.1.111"
+inline_prev=$(git_inl rev-parse HEAD); git_inl tag tools-v0.1.111
+printf 'version = "0.1.112"\n' > "$work/inline/crates/velnor-ci/Cargo.toml"
+git_inl commit -q -am "bump 0.1.112"
+
+check_inline() { (cd "$work/inline" && bash "$repo/scripts/check-helper-gates.sh" "$inline_prev" >/dev/null 2>&1); }
+# each case sets the gate under test and neutralises the other file (a version-free line, so the tree scan ignores it),
+# then amends the bump commit with -am so HEAD and the working tree agree
+neutral="pub const NEUTRAL: () = ();"
+inline_case() {
+  printf '%s\n' "$1" > "$work/inline/crates/velnor-gen/src/slash.rs"
+  printf '%s\n' "$2" > "$work/inline/crates/velnor-gen/src/block.rs"
+  git_inl commit -q --amend -am "$3"
+}
+
+inline_case "pub const SLASH_GATE: (u32, u32, u32) = (0, 1, 112); // helper-gate: first in tools-v0.1.112 via $inline_pre" \
+  "$neutral" "slash-style marker on a gate introduced before the previous release"
+if check_inline; then got=accepted; else got=rejected; fi
+expect "inline // marker on a gate introduced before the previous release passes" accepted "$got"
+
+inline_case "$neutral" \
+  "pub const BLOCK_GATE: (u32, u32, u32) = (0, 1, 112); /* helper-gate: first in tools-v0.1.112 via $inline_pre */" "block-style marker on a gate introduced before the previous release"
+if check_inline; then got=accepted; else got=rejected; fi
+expect "inline /* */ marker on a gate introduced before the previous release passes" accepted "$got"
+
+inline_case "pub const SLASH_GATE: (u32, u32, u32) = (0, 1, 112); // helper-gate: first in tools-v0.1.112 via $inline_base" \
+  "$neutral" "inline marker citing a commit that does not add the gate"
+if check_inline; then got=accepted; else got=rejected; fi
+expect "inline // marker citing a commit that does not add the gate is rejected" rejected "$got"
+
+inline_case "pub const OTHER_GATE: (u32, u32, u32) = (0, 1, 112); // helper-gate: first in tools-v0.1.112 via $inline_pre" \
+  "$neutral" "inline marker on a different gate expression than the cited commit added"
+if check_inline; then got=accepted; else got=rejected; fi
+expect "inline // marker whose gate expression differs from the cited commit is rejected" rejected "$got"
+
+inline_case "pub const SLASH_GATE: (u32, u32, u32) = (0, 1, 112); // helper-gate: first in tools-v0.1.112 via $inline_pre // helper-gate: first in tools-v0.1.112 via $inline_pre" \
+  "$neutral" "two inline markers on one line"
+if check_inline; then got=accepted; else got=rejected; fi
+expect "two markers on one line stays rejected" rejected "$got"
 [ "$fails" = 0 ]
