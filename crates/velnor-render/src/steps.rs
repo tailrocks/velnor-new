@@ -195,7 +195,7 @@ fn job_steps(
                     && step.private_repo
                     && matches!(step.kind, StepKind::CacheSave(_))
                 {
-                    crate::private_steps::guard_private_cache_save(
+                    crate::private_steps::recheck::guard_private_cache_save(
                         &mut rendered,
                         format!("private_recheck_{index}"),
                         false,
@@ -210,7 +210,7 @@ fn job_steps(
                         }
                     )
                 {
-                    crate::private_steps::guard_private_cache_save(
+                    crate::private_steps::recheck::guard_private_cache_save(
                         &mut rendered,
                         format!("private_asset_recheck_{index}"),
                         false,
