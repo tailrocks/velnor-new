@@ -4,7 +4,7 @@
 use velnor_model::PrivateSources;
 
 use super::KEY_STEP;
-use super::producer::{Candidate, Name, any_selected, steps, timeout_minutes, tokened};
+use super::producer::{Candidate, Guards, Name, any_selected, steps, timeout_minutes, tokened};
 use crate::rules::{RenderedJob, RenderedStep};
 
 pub(crate) struct Derived<'a> {
@@ -80,7 +80,10 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
         &[],
         &candidates,
         derived.restore.as_deref(),
-        derived.checked,
+        Guards {
+            checked: derived.checked,
+            saves: false,
+        },
     ));
     let producer = RenderedJob {
         id: velnor_model::PRIVATE_SOURCES_JOB.to_string(),

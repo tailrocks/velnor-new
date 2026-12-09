@@ -34,7 +34,7 @@ fn private_sources_handoff_requires_the_first_helper_that_implements_it() -> Tes
     assert!(workflow(&repo).is_ok());
     assert!(check_config_keys(&repo, &HelperVersion::new("0.1.125")?).is_ok());
     assert!(check_config_keys(&repo, &HelperVersion::new("0.1.124")?).is_err());
-    let below_handoff = format!("0.1.{}", velnor_model::PRIVATE_HANDOFF_HELPER.2 - 1);
+    let below_handoff = format!("0.1.{}", velnor_model::PRIVATE_CACHE_RECHECK_HELPER.2 - 1);
     refused(&both, &below_handoff, "requires velnor-ci 0.1.129")?;
     Ok(())
 }

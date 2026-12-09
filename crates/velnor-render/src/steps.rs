@@ -194,19 +194,6 @@ fn job_steps(
                         false,
                     );
                 }
-                if matches!(
-                    step.kind,
-                    StepKind::ReleaseAssets {
-                        part: velnor_model::ReleaseAssetPart::Save(_),
-                        ..
-                    }
-                ) {
-                    crate::private_steps::recheck::guard_private_cache_save(
-                        &mut rendered,
-                        format!("private_asset_recheck_{index}"),
-                        false,
-                    );
-                }
                 let tools_key = matches!(
                     &step.kind,
                     StepKind::CacheRestore(velnor_model::CacheKey::Tools { .. })

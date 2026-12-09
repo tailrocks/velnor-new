@@ -134,10 +134,9 @@ fn rendered_shared_subgraphs_reuse_queue_budgets() {
     assert_recipient_budget(&recipients, "layer_0_0", 30);
 }
 
-#[test]
-fn rendered_producer_asset_recheck_fails_when_visibility_is_unavailable() {
+fn rendered_asset_producer(version: &str) -> String {
     let helper = HelperRelease::new(
-        HelperVersion::new("0.1.128").expect("valid helper version"),
+        HelperVersion::new(version).expect("valid helper version"),
         CommitSha::new("a".repeat(40)).expect("valid helper commit"),
         BTreeMap::from([(
             Platform::LinuxX64,
@@ -180,10 +179,15 @@ fn rendered_producer_asset_recheck_fails_when_visibility_is_unavailable() {
             dest: "target".to_owned(),
         });
 
-    let yaml: String = render(&plan)
+    render(&plan)
         .expect("workflow renders")
         .into_values()
-        .collect();
+        .collect()
+}
+
+#[test]
+fn rendered_producer_asset_recheck_fails_when_visibility_is_unavailable() {
+    let yaml = rendered_asset_producer("0.1.129");
 
     assert!(yaml.contains("private_asset_producer_recheck_0"), "{yaml}");
     assert!(
@@ -261,4 +265,13 @@ fn rendered_workflow_reports_needs_cycles_as_rule_violations() {
             rule: Rule::NeedsCycle("first".to_owned()),
         }]
     );
+}
+
+#[test]
+fn rendered_producer_saves_no_asset_and_rechecks_nothing_below_the_recheck_floor() {
+    let yaml = rendered_asset_producer("0.1.128");
+
+    assert!(yaml.contains("release-asset-0"), "{yaml}");
+    assert!(!yaml.contains("Save the verified release asset"), "{yaml}");
+    assert!(!yaml.contains("private-recheck"), "{yaml}");
 }

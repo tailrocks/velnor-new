@@ -50,24 +50,34 @@ pub(crate) fn timeout_minutes(candidates: &[Candidate]) -> u16 {
         })
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Guards {
+    pub(crate) checked: bool,
+    pub(crate) saves: bool,
+}
+
 pub(crate) fn steps(
     sources: &PrivateSources,
     assets: &[ReleaseAsset],
     candidates: &[Candidate],
     restore: Option<&str>,
-    checked: bool,
+    guards: Guards,
 ) -> Vec<RenderedStep> {
     let recipients = recipients::value(candidates, assets.len());
     let mut steps = vec![budget(&recipients)];
-    steps.extend(asset_phase(sources, assets));
+    steps.extend(asset_phase(sources, assets, guards.saves));
     for candidate in candidates {
-        steps.extend(candidate_steps(sources, candidate, restore, checked));
+        steps.extend(candidate_steps(sources, candidate, restore, guards.checked));
     }
     steps.push(seal(&recipients, assets));
     steps
 }
 
-fn asset_phase(sources: &PrivateSources, assets: &[ReleaseAsset]) -> Vec<RenderedStep> {
+fn asset_phase(
+    sources: &PrivateSources,
+    assets: &[ReleaseAsset],
+    saves: bool,
+) -> Vec<RenderedStep> {
     if assets.is_empty() {
         return Vec::new();
     }
@@ -79,7 +89,7 @@ fn asset_phase(sources: &PrivateSources, assets: &[ReleaseAsset]) -> Vec<Rendere
             ReleaseAssetPart::Token(sources.clone()),
             ReleaseAssetPart::Fetch,
         ])
-        .chain((0..count).map(ReleaseAssetPart::Save))
+        .chain((0..if saves { count } else { 0 }).map(ReleaseAssetPart::Save))
         .flat_map(|part| {
             let step = release_asset_steps::render(assets, &part);
             let save_index = match &part {
@@ -268,7 +278,7 @@ fn seal(recipients: &Value, assets: &[ReleaseAsset]) -> RenderedStep {
 mod tests {
     use velnor_model::{PrivateSources, ReleaseAsset};
 
-    use super::{Candidate, Name, steps};
+    use super::{Candidate, Guards, Name, steps};
 
     #[test]
     fn asset_only_recipient_keeps_asset_steps_without_a_source_token() {
@@ -298,7 +308,16 @@ mod tests {
             assets: true,
         }];
 
-        let rendered = steps(&sources, &assets, &candidates, None, false);
+        let rendered = steps(
+            &sources,
+            &assets,
+            &candidates,
+            None,
+            Guards {
+                checked: false,
+                saves: true,
+            },
+        );
 
         assert!(
             !rendered
@@ -345,7 +364,16 @@ mod tests {
             sha256: "a".repeat(64),
             dest: "target".to_owned(),
         }];
-        let rendered = steps(&sources, &assets, &[], None, false);
+        let rendered = steps(
+            &sources,
+            &assets,
+            &[],
+            None,
+            Guards {
+                checked: false,
+                saves: true,
+            },
+        );
         let recheck = rendered
             .iter()
             .find(|step| step.id.as_deref() == Some("private_asset_producer_recheck_0"))

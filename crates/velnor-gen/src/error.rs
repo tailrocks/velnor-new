@@ -110,7 +110,7 @@ fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion
 }
 
 fn fmt_private_handoff_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
-    let (major, minor, patch) = velnor_model::PRIVATE_HANDOFF_HELPER;
+    let (major, minor, patch) = velnor_model::PRIVATE_CACHE_RECHECK_HELPER;
     write!(
         f,
         "the sealed private-sources hand-off requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned; pin a newer release with velnor-gen pin-helper"
