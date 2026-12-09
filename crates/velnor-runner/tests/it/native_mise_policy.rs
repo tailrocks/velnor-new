@@ -4,7 +4,7 @@
 use anyhow::{Context, Result};
 
 use crate::mise_double::{each_row, git_bytes};
-use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK, repo_config_without_wrappers};
+use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK};
 use crate::mise_world::{CONFIG, World, assert_failed, git, job_fixture, pinned_mise_action};
 use crate::native_mise_admission::assert_refused;
 
@@ -169,7 +169,6 @@ fn mise_action_refuses_every_top_level_key_outside_the_allowed_set() -> Result<(
             "[[watch_files]]\npatterns = [\"x\"]\nrun = \"true\"\n",
         ),
         ("secrets", "[secrets]\nTOKEN = { command = \"true\" }\n"),
-        ("wrappers", "[wrappers.cargo]\ncommand = \"mbx\"\n"),
     ];
     each_row(&rows, |(key, snippet)| {
         let world = World::new()?;
@@ -218,28 +217,57 @@ fn mise_action_refuses_every_setting_outside_the_allowed_set() -> Result<()> {
 }
 
 #[test]
-fn mise_action_refuses_the_repository_mise_config_while_it_has_wrappers() -> Result<()> {
+fn mise_action_accepts_the_repository_mise_config() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
     world.init_workspace_with_lock(REPO_MISE_CONFIG, REPO_MISE_LOCK)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
-    assert_failed(
-        &ran,
-        "unsupported: mise policy: mise.toml key 'wrappers' is not supported by velnor-runner",
-    );
-    assert_eq!(world.mise_calls(), Vec::<String>::new());
+    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    assert_eq!(world.mise_installs().len(), 1);
     Ok(())
 }
 
 #[test]
-fn mise_action_accepts_the_repository_mise_config_without_wrappers() -> Result<()> {
-    let world = World::new()?;
-    world.install_mise()?;
-    world.init_workspace_with_lock(&repo_config_without_wrappers()?, REPO_MISE_LOCK)?;
-    let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
-    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    assert_eq!(world.mise_installs().len(), 1);
-    Ok(())
+fn mise_action_refuses_a_wrapper_that_is_not_the_standard_cargo_shim() -> Result<()> {
+    let rows = [
+        (
+            "[wrappers.rustc]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n",
+            "wrappers.rustc",
+        ),
+        (
+            "[wrappers.cargo]\ncommand = \"sccache\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n",
+            "wrappers.cargo",
+        ),
+        (
+            "[wrappers.cargo]\ncommand = \"mbx\"\nargs = [\"--evil\"]\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n",
+            "wrappers.cargo",
+        ),
+        (
+            "[wrappers.cargo]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\", RUSTC_WRAPPER = \"/tmp/evil\" }\n",
+            "wrappers.cargo",
+        ),
+        (
+            "[wrappers.cargo]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"0\" }\n",
+            "wrappers.cargo",
+        ),
+        ("wrappers = \"mbx\"\n", "wrappers"),
+    ];
+    each_row(&rows, |(snippet, name)| {
+        let world = World::new()?;
+        world.install_mise()?;
+        let config =
+            format!("{snippet}\n[tools]\nnode = \"26.13.1\"\n\n[settings]\nlockfile = true\n");
+        world.init_workspace_with(&config, true)?;
+        let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
+        assert_failed(
+            &ran,
+            &format!(
+                "unsupported: mise policy: mise.toml key '{name}' is not supported by velnor-runner"
+            ),
+        );
+        assert_eq!(world.mise_calls(), Vec::<String>::new(), "{name}");
+        Ok(())
+    })
 }
 
 #[test]

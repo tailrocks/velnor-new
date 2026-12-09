@@ -5,8 +5,9 @@ use super::mise_lock::refuse;
 use crate::exec::ExecError;
 
 const BACKENDS: [&str; 6] = ["aqua", "core", "forgejo", "github", "gitlab", "packslip"];
-const TOOL_OPTIONS: [&str; 6] = [
+const TOOL_OPTIONS: [&str; 7] = [
     "components",
+    "mr_boxington",
     "os",
     "profile",
     "targets",

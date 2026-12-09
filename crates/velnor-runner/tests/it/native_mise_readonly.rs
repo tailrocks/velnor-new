@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use crate::mise_double::each_row;
 use crate::mise_real::{RealMise, canonical, real_mise};
-use crate::mise_repo::{REPO_MISE_LOCK, repo_config_without_wrappers};
+use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK};
 use crate::mise_store::{Dir, StoreMode};
 use crate::mise_world::{World, assert_failed, job_fixture};
 
@@ -86,7 +86,7 @@ fn preinstall(world: &World, real: &RealMise, skip: Option<&str>) -> Result<()> 
 fn repository_world(real: &RealMise, skip: Option<&str>) -> Result<World> {
     let world = World::new()?;
     world.install_real_mise(real)?;
-    world.init_workspace_with_lock(&repo_config_without_wrappers()?, REPO_MISE_LOCK)?;
+    world.init_workspace_with_lock(REPO_MISE_CONFIG, REPO_MISE_LOCK)?;
     world.install_store_homes()?;
     std::fs::remove_dir_all(world.data_dir().join("installs/rust"))
         .context("remove the fixture rust installs")?;

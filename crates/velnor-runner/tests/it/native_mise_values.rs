@@ -9,7 +9,6 @@ use crate::mise_world::{World, assert_failed, job_fixture};
 const HEAD: &str = "[settings]\nlockfile = true\n\n";
 const GO_LOCK: &str = "[[tools.go]]\nversion = \"1.22.0\"\nbackend = \"core:go\"\n";
 const NODE_LOCK: &str = "[[tools.node]]\nversion = \"26.13.1\"\nbackend = \"core:node\"\n";
-const RUST_LOCK: &str = "[[tools.rust]]\nversion = \"1.90.0\"\nbackend = \"core:rust\"\n";
 const NODE: &str = "[tools]\nnode = { version = \"26.13.1\", ";
 
 type Row = (&'static str, &'static str, &'static str, &'static str);
@@ -102,7 +101,7 @@ fn mise_action_refuses_tool_specs_that_name_a_local_or_remote_code_source() -> R
 
 #[test]
 fn mise_action_refuses_tool_options_outside_the_safe_set() -> Result<()> {
-    let rows: [Row; 7] = [
+    let rows: [Row; 6] = [
         (
             "postinstall",
             "postinstall = \"touch /tmp/x\" }\n",
@@ -139,12 +138,6 @@ fn mise_action_refuses_tool_options_outside_the_safe_set() -> Result<()> {
             NODE_LOCK,
             "tool option 'os' of 'node'",
         ),
-        (
-            "mr_boxington",
-            "mr_boxington = true }\n",
-            NODE_LOCK,
-            "tool option 'mr_boxington' of 'node'",
-        ),
     ];
     each_row(&rows, |row| {
         refused(row.0, &format!("{NODE}{}", row.1), row.2, row.3)
@@ -155,13 +148,6 @@ fn mise_action_refuses_tool_options_outside_the_safe_set() -> Result<()> {
         inline,
         "",
         "tool 'npm:foo[scripts=true]' with inline options",
-    )?;
-    let rust = "[tools]\nrust = { version = \"1.90.0\", mr_boxington = true }\n";
-    refused(
-        "rust",
-        rust,
-        RUST_LOCK,
-        "tool option 'mr_boxington' of 'rust'",
     )
 }
 

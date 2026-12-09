@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use velnor_model::standard_wrapper;
 
 use super::git;
 use super::mise_policy::require_supported_values;
@@ -15,7 +16,15 @@ use crate::store::store_root;
 
 const CONFIG: &str = "mise.toml";
 const LOCK: &str = "mise.lock";
-const TOP_LEVEL_KEYS: [&str; 6] = ["env", "min_version", "settings", "tasks", "tools", "vars"];
+const TOP_LEVEL_KEYS: [&str; 7] = [
+    "env",
+    "min_version",
+    "settings",
+    "tasks",
+    "tools",
+    "vars",
+    "wrappers",
+];
 const SETTINGS: [&str; 8] = [
     "cargo.binstall",
     "http_retries",
@@ -169,6 +178,23 @@ fn require_supported_keys(config: &toml::Table) -> Result<(), ExecError> {
     }
     match names.iter().find(|name| !SETTINGS.contains(&name.as_str())) {
         Some(name) => Err(refuse(&format!("[settings] key '{name}'"))),
+        None => require_standard_wrappers(config),
+    }
+}
+
+/// Only the owner's standard `[wrappers.cargo]` entry (shared with the
+/// generator through `velnor_model::standard_wrapper`) is trusted.
+fn require_standard_wrappers(config: &toml::Table) -> Result<(), ExecError> {
+    let refused = match config.get("wrappers") {
+        None => None,
+        Some(toml::Value::Table(wrappers)) => wrappers
+            .iter()
+            .find(|(name, wrapper)| name.as_str() != "cargo" || !standard_wrapper(wrapper))
+            .map(|(name, _)| format!("wrappers.{name}")),
+        Some(_) => Some("wrappers".to_owned()),
+    };
+    match refused {
+        Some(name) => Err(refuse(&format!("{CONFIG} key '{name}'"))),
         None => Ok(()),
     }
 }

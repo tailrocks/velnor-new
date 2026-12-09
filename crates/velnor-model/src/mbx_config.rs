@@ -5,6 +5,7 @@ use toml::{Table, Value};
 
 pub const MBX_TOOL: &str = "mr-boxington";
 pub const MBX_ACTION_RELEASE: &str = "1.30.0";
+pub const MBX_SHIM_MODE: &str = "MBX_CARGO_SHIM_MODE";
 const MBX_TOOL_COMMAND: &str = "mbx";
 const RUST_TOOLS: &[&str] = &["rust", "core:rust"];
 const MBX_KEYS: &[&str] = &["tools.rust", "wrappers.cargo", "tools.mr-boxington"];
@@ -63,6 +64,24 @@ pub fn mbx_declaration<'a>(
     } else {
         MbxDeclaration::Absent
     }
+}
+
+/// The owner's standard `[wrappers.cargo]` entry: exactly `command = "mbx"` and
+/// an `env` table whose only key is `MBX_CARGO_SHIM_MODE = "1"`.
+#[must_use]
+pub fn standard_wrapper(wrapper: &Value) -> bool {
+    let Some(table) = wrapper.as_table() else {
+        return false;
+    };
+    let env_ok = table
+        .get("env")
+        .and_then(Value::as_table)
+        .is_some_and(|env| {
+            env.len() == 1 && env.get(MBX_SHIM_MODE).and_then(Value::as_str) == Some("1")
+        });
+    table.len() == 2
+        && table.get("command").and_then(Value::as_str) == Some(MBX_TOOL_COMMAND)
+        && env_ok
 }
 
 fn tools(config: &Table) -> Option<&Table> {
