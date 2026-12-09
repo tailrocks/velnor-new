@@ -86,7 +86,7 @@ pub use lint::{LintCommand, LintJob, LintKind};
 pub use mbx::{MbxMode, MbxStats};
 pub use mbx_config::{
     MBX_ACTION_RELEASE, MBX_SHIM_MODE, MBX_TOOL, MbxConflict, MbxDeclaration, MbxRule,
-    mbx_declaration, standard_wrapper,
+    mbx_declaration, rust_option_accepted, standard_wrapper,
 };
 pub use mise::MisePlatform;
 pub use mise_binary::{MISE_BINARIES, MISE_VERSION, MiseBinary, UnknownMiseVersion, mise_binary};

@@ -3,11 +3,11 @@
 
 use super::mise_lock::refuse;
 use crate::exec::ExecError;
+use velnor_model::rust_option_accepted;
 
 const BACKENDS: [&str; 6] = ["aqua", "core", "forgejo", "github", "gitlab", "packslip"];
-const TOOL_OPTIONS: [&str; 7] = [
+const TOOL_OPTIONS: [&str; 6] = [
     "components",
-    "mr_boxington",
     "os",
     "profile",
     "targets",
@@ -48,6 +48,10 @@ fn strings<'a>(value: &'a toml::Value, found: &mut Vec<&'a str>) {
         toml::Value::Table(table) => table.values().for_each(|entry| strings(entry, found)),
         _ => {}
     }
+}
+
+fn option_allowed(tool: &str, name: &str, value: &toml::Value) -> bool {
+    rust_option_accepted(tool, name, value) || (TOOL_OPTIONS.contains(&name) && is_plain(value))
 }
 
 fn is_plain(value: &toml::Value) -> bool {
@@ -145,7 +149,7 @@ fn require_supported_tool(
         if let Some(options) = spec.options {
             if let Some(name) = options
                 .iter()
-                .find(|(name, value)| !TOOL_OPTIONS.contains(&name.as_str()) || !is_plain(value))
+                .find(|(name, value)| !option_allowed(key, name, value))
                 .map(|(name, _)| name)
             {
                 return Err(refuse(&format!("tool option '{name}' of '{key}'")));

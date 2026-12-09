@@ -8,6 +8,7 @@ pub const MBX_ACTION_RELEASE: &str = "1.30.0";
 pub const MBX_SHIM_MODE: &str = "MBX_CARGO_SHIM_MODE";
 const MBX_TOOL_COMMAND: &str = "mbx";
 const RUST_TOOLS: &[&str] = &["rust", "core:rust"];
+const MBX_OPTION: &str = "mr_boxington";
 const MBX_KEYS: &[&str] = &["tools.rust", "wrappers.cargo", "tools.mr-boxington"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,9 +145,14 @@ fn wide_option(config: &Table) -> bool {
     tools(config).is_some_and(|tools| tools.values().any(routes_through_mbx))
 }
 
+#[must_use]
+pub fn rust_option_accepted(tool: &str, option: &str, value: &Value) -> bool {
+    RUST_TOOLS.contains(&tool) && option == MBX_OPTION && *value == Value::Boolean(true)
+}
+
 fn option_table(tool: &Value) -> bool {
     tool.as_table()
-        .is_some_and(|options| options.get("mr_boxington") == Some(&Value::Boolean(true)))
+        .is_some_and(|options| options.get(MBX_OPTION) == Some(&Value::Boolean(true)))
 }
 
 fn routes_through_mbx(tool: &Value) -> bool {
