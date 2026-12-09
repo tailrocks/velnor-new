@@ -31,7 +31,8 @@ pub(super) fn refuse_without_units(
             file,
             UnitFile::Directory { .. }
                 | UnitFile::ForeignTargetRoot
-                | UnitFile::ForeignTargetDepInfo
+                | UnitFile::ForeignTargetDepInfo { .. }
+                | UnitFile::ForeignBuildOutput
         )
     };
     if built && !found.iter().any(|(file, _)| unit(file)) {

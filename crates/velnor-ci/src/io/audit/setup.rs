@@ -124,7 +124,7 @@ pub(super) fn gathered_files(
     workspaces: &[Workspace],
     shared: &[Vec<usize>],
     groups: &[PathBuf],
-    target_triples: &[String],
+    test_targets: &[PathBuf],
     chosen: &[bool],
 ) -> Result<Vec<(UnitFile, PathBuf, Vec<usize>)>, CiError> {
     let mut scans: BTreeMap<(PathBuf, PathBuf), Scan> = BTreeMap::new();
@@ -161,12 +161,14 @@ pub(super) fn gathered_files(
     let mut files: Vec<(UnitFile, PathBuf, Vec<usize>)> = Vec::new();
     for scan in scans.into_values() {
         let indices: Vec<usize> = scan.indices.into_iter().collect();
-        for (unit, file) in unit_files_apart(
-            &scan.target,
-            &scan.build,
-            &facts.config.nested_target_dirs,
-            target_triples,
-        )? {
+        // A declared nested target root is exempt only below a target directory that a
+        // recorded test run built into; otherwise the declaration is ignored and the root is audited.
+        let declared = if test_targets.contains(&resolved(&scan.target)?) {
+            facts.config.nested_target_dirs.as_slice()
+        } else {
+            &[]
+        };
+        for (unit, file) in unit_files_apart(&scan.target, &scan.build, declared)? {
             files.push((unit, file, indices.clone()));
         }
     }

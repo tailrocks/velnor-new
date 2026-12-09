@@ -179,7 +179,7 @@ A Cargo root at the repository root builds into `target`. A root in a subdirecto
 nested_target_dirs = ["tests/trybuild"]
 ```
 
-The inputs audit reports and skips only these declared directories. Cargo marker files do not declare a directory. Entries must be normalized relative paths below the target root; the target root, parent traversal, absolute paths, profile directories and duplicate entries are refused. The audit reads `.velnor/rust-ci.toml` directly, so generated audit commands need no extra argument. The key needs `velnor-ci` 0.1.126 or later, and the generator refuses an older helper.
+The inputs audit reports and skips only these declared directories, and only below a target directory that this job's recorded `cargo test`, `cargo nextest run` or `cargo-nextest nextest run` built into; a directory without such a record is audited like any other. A Cargo marker file declares nothing. Entries are normalized relative paths of two or more components below the target root, so `tests/trybuild` is valid and `trybuild` is not; the target root, parent traversal, absolute paths, profile directories and duplicate entries are refused. Below a declared root the audit credits the tracked files that absolute dep-info prerequisites name, and it refuses a nested build that it cannot account for: a relative dep-info path that names a tracked file or has no `Cargo.toml` above it, a build script compiled from a tracked file, or a `rerun-if-changed` that names a path in the repository. The audit reads `.velnor/rust-ci.toml` directly, so generated audit commands need no extra argument. The key needs `velnor-ci` 0.1.128 or later, and the generator refuses an older helper.
 
 ## Optional crates mirror
 

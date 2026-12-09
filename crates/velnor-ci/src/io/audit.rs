@@ -13,6 +13,7 @@ mod read_roots;
 mod record;
 mod selection;
 mod setup;
+mod test_runs;
 mod timing;
 mod tracked;
 mod unhashed;
@@ -46,108 +47,6 @@ use record::modified;
 use selection::{selected, within};
 
 const REBUILD: &str = "velnor-ci inputs build -- cargo clippy --workspace --all-targets, then velnor-ci inputs build -- cargo build --workspace --all-targets";
-
-pub(super) fn target_triples(facts: &RepoFacts) -> &[String] {
-    facts
-        .toolchain
-        .as_ref()
-        .map_or(&[], |toolchain| toolchain.targets.as_slice())
-}
-
-fn protected_target_triples(
-    facts: &RepoFacts,
-    invocations: &[crate::telemetry::Invocation],
-    roots: &[&Path],
-    view: &velnor_model::RepoView,
-) -> Result<Vec<String>, CiError> {
-    let mut targets = BTreeSet::new();
-    for root in roots {
-        targets.extend(super::unit_platforms::target_triples(root)?);
-    }
-    targets.extend(target_triples(facts).iter().cloned());
-    if let Some(target) = build_target_from_env()? {
-        targets.insert(target);
-    }
-    for rust_root in &facts.rust_roots {
-        targets.extend(
-            velnor_rust::configured_build_targets(view, &rust_root.manifest)
-                .map_err(|error| CiError::new(error.to_string()))?,
-        );
-    }
-    for invocation in invocations {
-        targets.extend(command_target_triples(&invocation.argv)?);
-        if let Some(target) = invocation.execution.get("CARGO_BUILD_TARGET") {
-            targets.insert(checked_target(target, "CARGO_BUILD_TARGET")?);
-        }
-    }
-    if targets.remove("host-tuple") {
-        for root in roots {
-            targets.insert(super::unit_platforms::host_triple(root)?);
-        }
-    }
-    Ok(targets
-        .iter()
-        .map(|target| target_directory_name(target))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect())
-}
-
-fn rustc_roots<'a>(
-    workspaces: &'a [super::units::Workspace],
-    directory: &'a Path,
-) -> Vec<&'a Path> {
-    let roots: Vec<&Path> = workspaces
-        .iter()
-        .map(|workspace| workspace.root.as_path())
-        .collect();
-    if roots.is_empty() {
-        vec![directory]
-    } else {
-        roots
-    }
-}
-
-fn target_directory_name(target: &str) -> String {
-    let path = Path::new(target);
-    match (path.extension(), path.file_stem()) {
-        (Some(extension), Some(stem)) if extension == "json" => stem.to_string_lossy().into_owned(),
-        _ => target.to_owned(),
-    }
-}
-
-fn build_target_from_env() -> Result<Option<String>, CiError> {
-    let Some(target) = std::env::var_os("CARGO_BUILD_TARGET") else {
-        return Ok(None);
-    };
-    let target = target
-        .into_string()
-        .map_err(|_| CiError::new("CARGO_BUILD_TARGET is not valid UTF-8"))?;
-    Ok(Some(checked_target(&target, "CARGO_BUILD_TARGET")?))
-}
-
-fn checked_target(target: &str, source: &str) -> Result<String, CiError> {
-    if target.trim().is_empty() {
-        return Err(CiError::new(format!("{source} is empty")));
-    }
-    Ok(target.to_owned())
-}
-
-fn command_target_triples(argv: &[String]) -> Result<BTreeSet<String>, CiError> {
-    let mut targets = BTreeSet::new();
-    let mut words = argv.iter().take_while(|word| word.as_str() != "--");
-    while let Some(word) = words.next() {
-        if let Some(target) = word.strip_prefix("--target=") {
-            targets.insert(checked_target(target, "recorded --target")?);
-        } else if word == "--target" {
-            let target = words
-                .next()
-                .ok_or_else(|| CiError::new("recorded --target has no value"))?;
-            targets.insert(checked_target(target, "recorded --target")?);
-        }
-    }
-    Ok(targets)
-}
 
 mod dep_info;
 
@@ -255,12 +154,6 @@ fn observe_inputs<'a>(
     let inherit = audit_inheriting(facts, &checkout.root, directory, options)?;
     let invocations = super::activity::invocations()?;
     let workspaces = workspaces(facts, &checkout.root, directory, None, &inherit)?;
-    let target_triples = protected_target_triples(
-        facts,
-        invocations.as_deref().unwrap_or_default(),
-        &rustc_roots(&workspaces, directory),
-        &checkout.view,
-    )?;
     let shared = shared_groups(facts);
     apart(&workspaces, &shared)?;
     outside_tracked(&workspaces, &checkout.root, &checkout.view.tracked_paths)?;
@@ -280,11 +173,11 @@ fn observe_inputs<'a>(
         super::restored_units::head(directory).as_deref(),
     )?;
     let gathered = setup::gathered_files(
-        &facts,
+        facts,
         &workspaces,
         &shared,
         &groups,
-        &target_triples,
+        &test_runs::target_directories(invocations.as_deref()),
         &chosen,
     )?;
     audit.note_build_outputs(&gathered)?;

@@ -16,11 +16,10 @@ use velnor_model::RepoPath;
 pub(super) fn proven(
     workspaces: &[Workspace],
     nested_target_dirs: &[RepoPath],
-    target_triples: &[String],
 ) -> Result<BTreeSet<PathBuf>, CiError> {
     let base = inventory::exclusions(workspaces)?;
     let mut found = BTreeSet::new();
-    let roots = Roots::new(workspaces, nested_target_dirs, target_triples);
+    let roots = Roots::new(workspaces, nested_target_dirs);
     for target in scan_dirs(workspaces) {
         for (unit, path) in roots.unit_files(&target)? {
             if output(&unit)
@@ -37,12 +36,11 @@ pub(super) fn proven(
 pub(super) fn targets(
     workspaces: &[Workspace],
     nested_target_dirs: &[RepoPath],
-    target_triples: &[String],
     evidence: &Evidence,
     before: &BTreeMap<PathBuf, (String, SystemTime)>,
 ) -> Result<BTreeSet<PathBuf>, CiError> {
     let mut found = BTreeSet::new();
-    let roots = Roots::new(workspaces, nested_target_dirs, target_triples);
+    let roots = Roots::new(workspaces, nested_target_dirs);
     for target in scan_dirs(workspaces) {
         for (unit, path) in roots.unit_files(&target)? {
             let (UnitFile::Fingerprint { configuration, .. }

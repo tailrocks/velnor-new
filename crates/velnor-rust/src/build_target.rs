@@ -22,20 +22,6 @@ pub(crate) fn build_targets(
     config_targets(view, manifest).map(|config| config.named)
 }
 
-pub fn configured_build_targets(
-    view: &RepoView,
-    manifest: &RepoPath,
-) -> Result<Vec<String>, DetectError> {
-    config_targets(view, manifest).map(|config| {
-        config
-            .named
-            .into_iter()
-            .map(|(_, target)| target)
-            .chain(config.host.map(|_| HOST.to_owned()))
-            .collect()
-    })
-}
-
 pub(crate) fn host_tuple_config(
     view: &RepoView,
     manifest: &RepoPath,
@@ -157,9 +143,6 @@ fn config_targets(view: &RepoView, manifest: &RepoPath) -> Result<ConfigTargets,
         };
         match value {
             toml::Value::String(one) => {
-                if one.trim().is_empty() {
-                    return Err(invalid());
-                }
                 if kind == Some(true) {
                     return Err(invalid());
                 }
@@ -177,9 +160,6 @@ fn config_targets(view: &RepoView, manifest: &RepoPath) -> Result<ConfigTargets,
                 kind = Some(true);
                 for item in many {
                     let name = item.as_str().ok_or_else(invalid)?;
-                    if name.trim().is_empty() {
-                        return Err(invalid());
-                    }
                     if !scalar_seen {
                         named.push((file.clone(), name.to_owned()));
                         if name == HOST {

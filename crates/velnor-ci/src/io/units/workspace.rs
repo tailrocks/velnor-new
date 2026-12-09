@@ -20,30 +20,17 @@ pub(super) struct Printed {
 pub(in crate::io) fn unchecked_unit_files(
     target: &Path,
     nested_target_dirs: &[RepoPath],
-    target_triples: &[String],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    Ok(scan(
-        target,
-        directory_limit()?,
-        None,
-        nested_target_dirs,
-        target_triples,
-    )?
-    .found)
+    Ok(scan(target, directory_limit()?, None, nested_target_dirs)?.found)
 }
 
 pub(in crate::io) struct Roots {
     resolved: Vec<[PathBuf; 2]>,
     nested_target_dirs: Vec<RepoPath>,
-    target_triples: Vec<String>,
 }
 
 impl Roots {
-    pub(in crate::io) fn new(
-        workspaces: &[Workspace],
-        nested_target_dirs: &[RepoPath],
-        target_triples: &[String],
-    ) -> Self {
+    pub(in crate::io) fn new(workspaces: &[Workspace], nested_target_dirs: &[RepoPath]) -> Self {
         Self {
             resolved: workspaces
                 .iter()
@@ -53,7 +40,6 @@ impl Roots {
                 })
                 .collect(),
             nested_target_dirs: nested_target_dirs.to_vec(),
-            target_triples: target_triples.to_vec(),
         }
     }
 
@@ -65,11 +51,7 @@ impl Roots {
         if checked {
             self.unit_files(directory)
         } else {
-            unchecked_unit_files(
-                directory,
-                self.declarations(directory),
-                &self.target_triples,
-            )
+            unchecked_unit_files(directory, self.declarations(directory))
         }
     }
 
@@ -88,17 +70,9 @@ impl Roots {
                 .iter()
                 .all(|resolved| resolved.iter().all(|path| *path == wanted));
         if plain {
-            return super::unit_files_with_nested_targets(
-                directory,
-                self.declarations(directory),
-                &self.target_triples,
-            );
+            return super::unit_files_with_nested_targets(directory, self.declarations(directory));
         }
-        unchecked_unit_files(
-            directory,
-            self.declarations(directory),
-            &self.target_triples,
-        )
+        unchecked_unit_files(directory, self.declarations(directory))
     }
 
     fn declarations(&self, directory: &Path) -> &[RepoPath] {
@@ -131,27 +105,15 @@ struct Apart {
     built: bool,
 }
 
-fn apart(
-    target: &Path,
-    build: &Path,
-    nested_target_dirs: &[RepoPath],
-    target_triples: &[String],
-) -> Result<Apart, CiError> {
+fn apart(target: &Path, build: &Path, nested_target_dirs: &[RepoPath]) -> Result<Apart, CiError> {
     let limit = directory_limit()?;
     let in_target = scan(
         target,
         limit,
         inside(target, build).as_deref(),
         nested_target_dirs,
-        target_triples,
     )?;
-    let in_build = scan(
-        build,
-        limit,
-        inside(build, target).as_deref(),
-        &[],
-        target_triples,
-    )?;
+    let in_build = scan(build, limit, inside(build, target).as_deref(), &[])?;
     let (target_built, build_built) = (in_target.built, in_build.built);
     let mut found = in_build.found;
     found.extend(in_target.found.into_iter().filter(|(unit, _)| {
@@ -159,7 +121,8 @@ fn apart(
             unit,
             UnitFile::Directory { .. }
                 | UnitFile::ForeignTargetRoot
-                | UnitFile::ForeignTargetDepInfo
+                | UnitFile::ForeignTargetDepInfo { .. }
+                | UnitFile::ForeignBuildOutput
         )
     }));
     Ok(Apart {
@@ -172,12 +135,11 @@ pub(in crate::io) fn unit_files_apart(
     target: &Path,
     build: &Path,
     nested_target_dirs: &[RepoPath],
-    target_triples: &[String],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
     if same(target, build) {
-        return super::unit_files_with_nested_targets(target, nested_target_dirs, target_triples);
+        return super::unit_files_with_nested_targets(target, nested_target_dirs);
     }
-    let Apart { found, built } = apart(target, build, nested_target_dirs, target_triples)?;
+    let Apart { found, built } = apart(target, build, nested_target_dirs)?;
     built::refuse_without_units(build, built, &found)?;
     Ok(found)
 }
@@ -229,17 +191,14 @@ impl Workspace {
         &self,
         workspaces: &[Workspace],
         nested_target_dirs: &[RepoPath],
-        target_triples: &[String],
     ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
         if self.shares_build_directory() {
-            return Roots::new(workspaces, nested_target_dirs, target_triples)
-                .unit_files(&self.build_directory);
+            return Roots::new(workspaces, nested_target_dirs).unit_files(&self.build_directory);
         }
         Ok(apart(
             &self.target_directory,
             &self.build_directory,
             nested_target_dirs,
-            target_triples,
         )?
         .found)
     }

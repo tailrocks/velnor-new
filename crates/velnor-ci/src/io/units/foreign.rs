@@ -15,7 +15,6 @@ use crate::error::CiError;
 pub(super) fn roots(
     target: &Path,
     declared: &[RepoPath],
-    target_triples: &[String],
     found: &[(UnitFile, PathBuf)],
 ) -> Result<Vec<PathBuf>, CiError> {
     let profiles = profile_directories(target, found);
@@ -33,14 +32,7 @@ pub(super) fn roots(
                 )));
             }
         };
-        if exists && !has_rustc_info(&path)? {
-            return Err(not_target_root(entry, &path));
-        }
-        if profiles.iter().any(|profile| {
-            path.starts_with(profile)
-                || (profile.starts_with(&path)
-                    && target_triple_profile(target, profile, target_triples))
-        }) {
+        if profiles.iter().any(|profile| path.starts_with(profile)) {
             return Err(CiError::new(
                 Reason::InvalidNestedTargetDir {
                     value: entry.to_string(),
@@ -62,41 +54,6 @@ pub(super) fn roots(
         }
     }
     Ok(roots)
-}
-
-fn has_rustc_info(path: &Path) -> Result<bool, CiError> {
-    match fs::symlink_metadata(path.join(".rustc_info.json")) {
-        Ok(metadata) => Ok(metadata.is_file()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(CiError::new(format!(
-            "cannot inspect Cargo target root marker in {}: {error}",
-            path.display()
-        ))),
-    }
-}
-
-fn not_target_root(entry: &RepoPath, path: &Path) -> CiError {
-    let reason = Reason::InvalidNestedTargetDir {
-        value: entry.to_string(),
-        fault: NestedTargetDirFault::NotTargetRoot,
-    }
-    .to_string();
-    CiError::new(format!("{reason}: {}", path.display()))
-}
-
-fn target_triple_profile(target: &Path, profile: &Path, target_triples: &[String]) -> bool {
-    let Ok(relative) = profile.strip_prefix(target) else {
-        return false;
-    };
-    let mut parts = relative.iter();
-    let Some(triple) = parts.next().and_then(OsStr::to_str) else {
-        return false;
-    };
-    target_triples
-        .iter()
-        .any(|target| target.as_str() == triple)
-        && parts.next().is_some()
-        && parts.next().is_none()
 }
 
 fn invalid_directory(entry: &RepoPath) -> CiError {
@@ -126,7 +83,8 @@ fn configuration(unit: &UnitFile, path: &Path, target: &Path) -> Option<String> 
         UnitFile::Script { .. } => script_configuration(path, target),
         UnitFile::Directory { .. }
         | UnitFile::ForeignTargetRoot
-        | UnitFile::ForeignTargetDepInfo => None,
+        | UnitFile::ForeignBuildOutput
+        | UnitFile::ForeignTargetDepInfo { .. } => None,
     }
 }
 

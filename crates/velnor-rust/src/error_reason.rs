@@ -19,8 +19,8 @@ impl Reason {
                     crate::error::NestedTargetDirFault::Profile => {
                         "must not overlap a Cargo profile directory"
                     }
-                    crate::error::NestedTargetDirFault::NotTargetRoot => {
-                        "is not a Cargo target root"
+                    crate::error::NestedTargetDirFault::SingleComponent => {
+                        "needs two or more path components"
                     }
                     crate::error::NestedTargetDirFault::Duplicate => "is duplicated",
                     crate::error::NestedTargetDirFault::NotDirectory => {

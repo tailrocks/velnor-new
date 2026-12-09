@@ -27,7 +27,6 @@ pub(super) fn record(
         evidence.targets.extend(generated::targets(
             &builder.workspaces,
             &builder.facts.config.nested_target_dirs,
-            builder.target_triples(),
             entries,
             before,
         )?);
@@ -35,7 +34,6 @@ pub(super) fn record(
     let roots = Roots::new(
         &builder.workspaces,
         &builder.facts.config.nested_target_dirs,
-        builder.target_triples(),
     );
     let scan = |directory: &PathBuf| roots.scan(directory, status.success());
     let scanned = builder

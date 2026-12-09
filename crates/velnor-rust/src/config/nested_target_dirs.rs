@@ -26,6 +26,9 @@ pub(super) fn parse(values: Vec<String>) -> Result<Vec<RepoPath>, Reason> {
         }
         let path = RepoPath::new(value.clone())
             .map_err(|_| invalid(NestedTargetDirFault::NotNormalized))?;
+        if value.split('/').count() < 2 {
+            return Err(invalid(NestedTargetDirFault::SingleComponent));
+        }
         if profile_path(&value) {
             return Err(invalid(NestedTargetDirFault::Profile));
         }

@@ -140,10 +140,6 @@ impl Builder<'_> {
         invoked_root(&self.facts.rust_roots, &repository, &self.location)
     }
 
-    fn target_triples(&self) -> &[String] {
-        super::target_triples(&self.facts)
-    }
-
     fn selection(&self, invocation: &Invocation) -> Option<invocation::Selection> {
         let root = self.invoked();
         let members = root.map_or(&[][..], |root| root.members.as_slice());
@@ -184,11 +180,7 @@ impl Builder<'_> {
         invalidate: bool,
     ) -> Result<(), Stop> {
         self.targets.extend(timing::phase("proven", || {
-            generated::proven(
-                &self.workspaces,
-                &self.facts.config.nested_target_dirs,
-                self.target_triples(),
-            )
+            generated::proven(&self.workspaces, &self.facts.config.nested_target_dirs)
         })?);
         for _ in 0..if replayable { 2 } else { 1 } {
             let declared = timing::phase("declared", || self.declared())?;
@@ -279,11 +271,7 @@ impl Builder<'_> {
 
     fn identities(&self) -> Result<Identities, CiError> {
         let mut before = BTreeMap::new();
-        let roots = Roots::new(
-            &self.workspaces,
-            &self.facts.config.nested_target_dirs,
-            self.target_triples(),
-        );
+        let roots = Roots::new(&self.workspaces, &self.facts.config.nested_target_dirs);
         for directory in &self.directories {
             for (unit, path) in roots.unit_files(directory)? {
                 if output(&unit) {

@@ -3,7 +3,8 @@
 
 use std::fs;
 
-use super::{audit, placed, unit};
+use super::nested_target::{absolute, audit_recorded, record_test_run};
+use super::{placed, unit};
 use crate::io::Repo;
 
 const TARGET: &str = "rust/target/debug";
@@ -15,13 +16,15 @@ fn nested_dep_info_attributes_tracked_reads_to_every_workspace_member() {
     library_units(&repo);
     unit(&repo, &format!("{NESTED}/CACHEDIR.TAG"), "");
     unit(&repo, &format!("{NESTED}/.rustc_info.json"), "{}");
+    let source = absolute(&repo, "rust/lib/src/lib.rs");
     unit(
         &repo,
         &format!("{NESTED}/debug/deps/trybuild-f00000000000000d.d"),
-        "out.d: lib/src/lib.rs\n",
+        &format!("out.d: {source}\n"),
     );
+    record_test_run(&repo);
 
-    let output = audit(&repo, &["--write"]);
+    let output = audit_recorded(&repo);
     assert!(output.status.success(), "{output:?}");
     let lock = fs::read_to_string(repo.root().join(".velnor/rust-inputs.lock"))
         .unwrap_or_else(|error| unreachable!("{error}"));
@@ -48,7 +51,8 @@ fn an_unreadable_or_symlinked_nested_dep_info_fails_closed() {
                 .unwrap_or_else(|error| unreachable!("{error}"));
         }
 
-        let output = audit(&repo, &["--write"]);
+        record_test_run(&repo);
+        let output = audit_recorded(&repo);
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(
             String::from_utf8_lossy(&output.stderr).contains("trybuild-f00000000000000d.d"),
@@ -63,7 +67,8 @@ fn an_empty_nested_dot_d_file_records_no_reads_and_passes() {
     let repo = nested_repo();
     unit(&repo, &format!("{NESTED}/debug/deps/unrelated.d"), "");
 
-    let output = audit(&repo, &["--write"]);
+    record_test_run(&repo);
+    let output = audit_recorded(&repo);
     assert!(output.status.success(), "{output:?}");
 }
 

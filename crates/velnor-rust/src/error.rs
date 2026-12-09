@@ -176,7 +176,7 @@ pub enum NestedTargetDirFault {
     NotNormalized,
     TargetRoot,
     Profile,
-    NotTargetRoot,
+    SingleComponent,
     Duplicate,
     NotDirectory,
 }

@@ -75,7 +75,10 @@ pub(super) enum UnitFile {
         package: String,
         hash: String,
     },
-    ForeignTargetDepInfo,
+    ForeignTargetDepInfo {
+        root: PathBuf,
+    },
+    ForeignBuildOutput,
     Directory {
         name: String,
         root: bool,
@@ -90,14 +93,8 @@ pub(super) fn unit_files(target: &Path) -> Result<Vec<(UnitFile, PathBuf)>, CiEr
 pub(super) fn unit_files_with_nested_targets(
     target: &Path,
     nested_target_dirs: &[RepoPath],
-    target_triples: &[String],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    unit_files_within_declared(
-        target,
-        directory_limit()?,
-        nested_target_dirs,
-        target_triples,
-    )
+    unit_files_within_declared(target, directory_limit()?, nested_target_dirs)
 }
 
 fn directory_limit() -> Result<usize, CiError> {
@@ -121,20 +118,19 @@ fn limit_from(value: Option<&OsStr>) -> Result<usize, CiError> {
 }
 
 fn unit_files_within(target: &Path, limit: usize) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    unit_files_within_declared(target, limit, &[], &[])
+    unit_files_within_declared(target, limit, &[])
 }
 
 fn unit_files_within_declared(
     target: &Path,
     limit: usize,
     nested_target_dirs: &[RepoPath],
-    target_triples: &[String],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
     let Scanned {
         found,
         built,
         artifacts,
-    } = scan(target, limit, None, nested_target_dirs, target_triples)?;
+    } = scan(target, limit, None, nested_target_dirs)?;
     built::refuse_without_units(target, built, &found)?;
     built::refuse_orphan(target, &found, &artifacts)?;
     Ok(found)
@@ -151,7 +147,6 @@ fn scan(
     limit: usize,
     skip: Option<&Path>,
     nested_target_dirs: &[RepoPath],
-    target_triples: &[String],
 ) -> Result<Scanned, CiError> {
     let mut found = Vec::new();
     let mut artifacts = Vec::new();
@@ -226,7 +221,6 @@ fn scan(
         dep_infos,
         &output_directories,
         nested_target_dirs,
-        target_triples,
     )
 }
 
@@ -237,15 +231,22 @@ fn finish_scan(
     dep_infos: Vec<PathBuf>,
     output_directories: &BTreeSet<PathBuf>,
     nested_target_dirs: &[RepoPath],
-    target_triples: &[String],
 ) -> Result<Scanned, CiError> {
-    let foreign = foreign::roots(target, nested_target_dirs, target_triples, &found)?;
+    let foreign = foreign::roots(target, nested_target_dirs, &found)?;
     let foreign_dep_infos: Vec<(UnitFile, PathBuf)> = dep_infos
         .into_iter()
-        .filter(|path| foreign.iter().any(|root| path.starts_with(root)))
-        .map(|path| (UnitFile::ForeignTargetDepInfo, path))
+        .filter_map(|path| {
+            let root = foreign.iter().find(|root| path.starts_with(root))?.clone();
+            Some((UnitFile::ForeignTargetDepInfo { root }, path))
+        })
         .collect();
-    found.retain(|(_, path)| !foreign.iter().any(|root| path.starts_with(root)));
+    let under = |path: &Path| foreign.iter().any(|root| path.starts_with(root));
+    let foreign_outputs: Vec<(UnitFile, PathBuf)> = found
+        .iter()
+        .filter(|(unit, path)| matches!(unit, UnitFile::BuildOutput { .. }) && under(path))
+        .map(|(_, path)| (UnitFile::ForeignBuildOutput, path.clone()))
+        .collect();
+    found.retain(|(_, path)| !under(path));
     artifacts.retain(|path| !foreign.iter().any(|root| path.starts_with(root)));
     let built = output_directories
         .iter()
@@ -254,7 +255,8 @@ fn finish_scan(
         foreign
             .into_iter()
             .map(|path| (UnitFile::ForeignTargetRoot, path))
-            .chain(foreign_dep_infos),
+            .chain(foreign_dep_infos)
+            .chain(foreign_outputs),
     );
     Ok(Scanned {
         found,
