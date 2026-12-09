@@ -222,7 +222,7 @@ fn attested(
             continue;
         }
         limited(&child.described)?;
-        let read = read_attestation(scan, source, &child.described, &runtime.described)?;
+        let read = read_attestation(scan, source, &child.described, &runtime.described, revision)?;
         for (hex, (size, media)) in &read.referenced {
             record_blob(&mut referenced, hex, *size, media)?;
         }

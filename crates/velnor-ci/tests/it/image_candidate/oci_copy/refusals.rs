@@ -209,10 +209,17 @@ fn input_rows() -> Vec<Row> {
     let mut revision = row(
         "a revision other than the label",
         "OCI image configuration revision label is not the source commit.",
-        REAL.to_vec(),
+        Model::plain().rebuilt().bytes(),
     );
     revision.revision = WRONG_REVISION;
-    vec![plain, unexpected, revision]
+    revision.attested = false;
+    let mut provenance = row(
+        "a revision other than the provenance",
+        "OCI provenance revision is not the source commit.",
+        REAL.to_vec(),
+    );
+    provenance.revision = WRONG_REVISION;
+    vec![plain, unexpected, revision, provenance]
 }
 
 fn rows() -> Vec<Row> {
@@ -241,6 +248,14 @@ fn an_archive_that_breaks_the_graph_rules_is_refused_before_any_request() {
         let rig = Rig::new("row");
         let mut job = Job::new(&row.bytes).revision(row.revision);
         job.attestations = row.attested;
+        let sealed = rig.seal(&job);
+        assert_eq!(
+            sealed.result,
+            Err(row.message.to_owned()),
+            "seal: {}",
+            row.label
+        );
+        assert_eq!(sealed.output, "", "seal: {}", row.label);
         let outcome = rig.push(&job);
         assert_eq!(outcome.result, Err(row.message.to_owned()), "{}", row.label);
         assert_eq!(rig.requests(), 0, "{}", row.label);

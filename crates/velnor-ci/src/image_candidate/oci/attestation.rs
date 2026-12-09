@@ -20,6 +20,8 @@ const NAMES_OTHER: &str = "OCI attestation does not name the runtime manifest.";
 const STATEMENT: &str = "https://in-toto.io/Statement/v1";
 const STATEMENT_INCORRECT: &str = "OCI attestation statement is incorrect.";
 const STATEMENT_OTHER_IMAGE: &str = "OCI attestation statement names another image.";
+const PROVENANCE_REVISION: &str = "OCI provenance revision is not the source commit.";
+const REVISION_ARG: &str = "label:org.opencontainers.image.revision";
 
 pub(super) struct Attestation {
     pub(super) referenced: BTreeMap<String, (u64, String)>,
@@ -44,6 +46,7 @@ fn check_statement(
     entry: &Descriptor,
     predicate: &str,
     runtime: &Descriptor,
+    revision: &str,
 ) -> Result<(), CiError> {
     let Some(blob) = scan.blobs.get(&entry.hex) else {
         return fail("OCI archive has missing or unreferenced blobs.");
@@ -65,11 +68,15 @@ fn check_statement(
         return fail(STATEMENT_INCORRECT);
     }
     let names_runtime = |subject: &Value| subject["digest"]["sha256"] == runtime.hex.as_str();
-    if subjects.iter().all(names_runtime) {
-        Ok(())
-    } else {
-        fail(STATEMENT_OTHER_IMAGE)
+    if !subjects.iter().all(names_runtime) {
+        return fail(STATEMENT_OTHER_IMAGE);
     }
+    let recorded = &statement["predicate"]["buildDefinition"]["externalParameters"]["request"]["args"]
+        [REVISION_ARG];
+    if predicate == SLSA && recorded != revision {
+        return fail(PROVENANCE_REVISION);
+    }
+    Ok(())
 }
 
 pub(super) fn read_attestation(
@@ -77,6 +84,7 @@ pub(super) fn read_attestation(
     source: &dyn BlobSource,
     described: &Descriptor,
     runtime: &Descriptor,
+    revision: &str,
 ) -> Result<Attestation, CiError> {
     let Some(blob) = scan.blobs.get(&described.hex) else {
         return fail("OCI manifest blob is missing.");
@@ -148,7 +156,7 @@ pub(super) fn read_attestation(
             return fail("OCI attestation predicate type is not allowed.");
         }
         record_blob(&mut referenced, &entry.hex, entry.size, &entry.media_type)?;
-        check_statement(scan, source, &entry, predicate, runtime)?;
+        check_statement(scan, source, &entry, predicate, runtime, revision)?;
         predicates.push(predicate.to_owned());
     }
     Ok(Attestation {

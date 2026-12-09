@@ -51,6 +51,9 @@ impl Fake {
         let (host, tail) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
         let (path, query) = tail.split_once('?').unwrap_or((tail, ""));
         if host == flavor.cdn() {
+            if request.authorization.is_some() {
+                return Ok(reply(403, &[], vec![]));
+            }
             return Ok(self.download(path));
         }
         match (host, request.method.as_str(), path) {

@@ -52,9 +52,9 @@ fn seal_refuses_a_mismatch_a_wrong_revision_a_missing_output_and_an_oversize_blo
             "OCI archive has attestation manifests but none were expected.",
         ),
         (
-            "a revision other than the label",
+            "a revision other than the provenance",
             rig.seal(&Job::new(REAL).attested().revision(wrong_revision)),
-            "OCI image configuration revision label is not the source commit.",
+            "OCI provenance revision is not the source commit.",
         ),
         (
             "no GITHUB_OUTPUT",
