@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { REGISTRY_PATH } from "./helper-gates-rules";
 import { OTHER, Repo, tsv, without } from "./helper-gates-repo.testlib";
 import type { Row, Timeline } from "./helper-gates-repo.testlib";
@@ -137,6 +136,31 @@ describe("rule 2: a released gate is lowered only to its floor, citing the commi
     accepted(r.check(base));
   });
 
+  test("T2-6d a listing from before the tag that precedes the first listing is out of range", () => {
+    const build = () => {
+      const r = track(new Repo());
+      r.release(97, [OTHER]);
+      r.state(97, [OTHER, ["OLD_HELPER", 100]]);
+      const early = r.commit("list OLD_HELPER at 100");
+      r.state(97, [OTHER]);
+      r.commit("drop OLD_HELPER");
+      r.release(98, [OTHER]);
+      r.state(98, [OTHER, ["OLD_HELPER", 100]]);
+      const again = r.commit("list OLD_HELPER again");
+      r.release(100, [OTHER, ["OLD_HELPER", 100]]);
+      const base = r.release(127, [OTHER, ["OLD_HELPER", 120]]);
+      return { r, early, again, base };
+    };
+    const right = build();
+    right.r.state(127, [OTHER, ["OLD_HELPER", 100, right.again]]);
+    right.r.commit("pr");
+    accepted(right.r.check(right.base));
+    const wrong = build();
+    wrong.r.state(127, [OTHER, ["OLD_HELPER", 100, wrong.early]]);
+    wrong.r.commit("pr");
+    refusedWith(wrong.r.check(wrong.base), say.wrongVia("OLD_HELPER", wrong.early, 100, wrong.again));
+  });
+
   test("T2-6c a gate listed before its tag is attributed to the first listing", () => {
     const { r, listed, release126, base } = pretargeted();
     refusedWith(lowerTo(r, base, 127, release126), say.wrongVia("EARLY_HELPER", release126, 127, listed));
@@ -171,6 +195,36 @@ describe("rule 2: a released gate is lowered only to its floor, citing the commi
     const outcome = pr(t, 127, [...without(t.rows, TAP, "BRAVO_HELPER"), [TAP, 100], ["BRAVO_HELPER", 100]]);
     refusedWith(outcome, say.needsVia(TAP, 100, 100, t.intro), say.floor("BRAVO_HELPER", 100, 127));
     expect(stderrLines(outcome)[0]).toContain("BRAVO_HELPER");
+  });
+
+  test("T2-9b findings from the added side and the removed side come out in one id order", () => {
+    const t = fresh();
+    const outcome = pr(t, 127, [...without(t.rows, "ALPHA_HELPER", TAP), [TAP, 100, "0123456"]]);
+    expect(stderrLines(outcome)).toEqual([say.removedShipped("ALPHA_HELPER", 127), say.wrongVia(TAP, "0123456", 100, t.intro)]);
+    expect(outcome.code).toBe(1);
+  });
+
+  test("T2-10 clearing the via of a gate that sits at its floor is a change that needs no via", () => {
+    const r = track(new Repo());
+    r.release(97, [OTHER]);
+    r.state(97, [OTHER, ["G_HELPER", 100]]);
+    const intro = r.commit("list G_HELPER at 100");
+    r.release(100, [OTHER, ["G_HELPER", 100]]);
+    const base = r.release(127, [OTHER, ["G_HELPER", 100, intro]]);
+    r.state(127, [OTHER, ["G_HELPER", 100]]);
+    r.commit("pr");
+    accepted(r.check(base));
+  });
+
+  test("T2-11 a gate that the base branch gained after the branch point is not a removal by the pull request", () => {
+    const t = fresh();
+    t.repo.git("checkout", "-q", "-b", "pr");
+    t.repo.state(127, t.rows);
+    t.repo.commit("pr work");
+    t.repo.git("checkout", "-q", "main");
+    t.repo.release(128, [...t.rows, ["NEWER_HELPER", 128]]);
+    t.repo.git("checkout", "-q", "pr");
+    accepted(t.repo.check("main"));
   });
 });
 

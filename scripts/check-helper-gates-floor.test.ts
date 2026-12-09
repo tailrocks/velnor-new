@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { REGISTRY_PATH } from "./helper-gates-rules";
 import { OTHER, Repo, without } from "./helper-gates-repo.testlib";
+import type { Row } from "./helper-gates-repo.testlib";
 import { accepted, disposeAll, fresh, lowered, lowerTo, pr, pretargeted, refusedWith, say, track } from "./helper-gates-harness.testlib";
 
 setDefaultTimeout(120_000);
@@ -120,6 +120,13 @@ describe("the floor is computed from release tags only", () => {
     const u = fresh();
     for (const tag of u.repo.git("tag", "-l").split("\n")) u.repo.git("tag", "-d", tag);
     refusedWith(pr(u, 127, lowered(u, u.intro)), say.fetchTags(127));
+  });
+
+  test("F-14 a tag that names a missing object is an error naming the tag, not a silent skip", () => {
+    const t = fresh();
+    accepted(pr(t, 127, t.rows));
+    t.repo.write(".git/refs/tags/tools-v0.1.128", "1111111111111111111111111111111111111111\n");
+    refusedWith(t.repo.check(t.base), "cannot read refs/tags/tools-v0.1.128^{commit}; the tag names a missing object");
   });
 
   test("F-11 a gate first recorded by a tag after untagged releases has that later tag as its floor", () => {

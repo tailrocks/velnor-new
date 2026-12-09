@@ -9,17 +9,12 @@ export type GateId = string & { readonly __id: unique symbol };
 export type Commit = string & { readonly __commit: unique symbol };
 export type Gate = { readonly id: GateId; readonly patch: number; readonly via: Commit | null };
 export type Registry = ReadonlyMap<GateId, Gate>;
-export type Anchor = { readonly kind: "tag"; readonly ref: string } | { readonly kind: "head" };
-export type Release = { readonly released: number; readonly bump: { readonly from: number; readonly to: number } | null };
 
 export interface Git {
-  anchor(patch: number): Anchor | null;
-  resolve(commit: Commit): Commit | null;
-  isAncestor(commit: Commit, anchor: Anchor): boolean;
-  sameCommit(commit: Commit, anchor: Anchor): boolean;
-  registryAt(commit: Commit): Registry | null;
-  parentRegistry(commit: Commit): Registry | null;
-  manifestPatch(anchor: Anchor): number;
+  tags(): readonly number[];
+  registryAtTag(tag: number): Registry | null;
+  firstParentRange(after: number | null, upTo: number): readonly Commit[];
+  registryAtCommit(commit: Commit): Registry | null;
 }
 
 const NAME = /^[A-Z][A-Z0-9_]*$/;
@@ -46,64 +41,89 @@ export function parseRegistry(text: string, source: string): Registry {
   return gates;
 }
 
-function tagName(anchor: Anchor, patch: number): string {
-  return anchor.kind === "tag" ? anchor.ref : `HEAD (0.1.${patch} in progress)`;
-}
+const tagText = (tag: number): string => `tools-v0.1.${tag}`;
 
-function verify(gate: Gate, via: Commit, git: Git): string | null {
-  const n = gate.patch;
-  const id = gate.id;
-  const target = git.anchor(n);
-  if (target === null) return `${id}: no tag for 0.1.${n}; fetch tags`;
-  const previous = git.anchor(n - 1);
-  if (previous === null) return `${id}: no tag for 0.1.${n - 1}; fetch tags`;
-  const commit = git.resolve(via);
-  if (commit === null) return `${id}: via ${via} is not a commit in this checkout`;
-  if (!git.isAncestor(commit, target)) return `${id}: via ${via} is not an ancestor of ${tagName(target, n)}`;
-  if (git.sameCommit(commit, previous)) return `${id}: via ${via} is already in ${tagName(previous, n - 1)}`;
-  const at = git.registryAt(commit);
-  if (at === null) return `${id}: via ${via} has no registry to verify against`;
-  const parent = git.parentRegistry(commit);
-  if (parent === null) return `${id}: via ${via} has no registry to verify against`;
-  if (parent.get(id)?.patch === n) return `${id}: via ${via} does not add ${id} (present in its parent)`;
-  const listed = at.get(id);
-  if (listed === undefined) return `${id}: via ${via} does not list ${id} at 0.1.${n}`;
-  if (listed.patch !== n) return `${id}: via ${via} lists patch ${listed.patch}, not ${n}`;
-  if (git.isAncestor(commit, previous) && git.manifestPatch(previous) >= n) {
-    return `${id}: via ${via} is already in ${tagName(previous, n - 1)}`;
+function floorOf(id: GateId, git: Git): number | null {
+  for (const tag of git.tags()) {
+    const listed = git.registryAtTag(tag)?.get(id);
+    if (listed !== undefined && listed.patch <= tag) return tag;
   }
   return null;
 }
 
-export function evaluate(base: Registry, head: Registry, release: Release, git: Git): { errors: string[]; notes: string[] } {
-  const errors: string[] = [];
-  const notes: string[] = [];
-  const stamped = (gate: Gate): boolean => release.bump !== null && gate.patch > release.bump.from && gate.patch <= release.bump.to;
+function introducedBy(id: GateId, floor: number, git: Git): Commit | null {
+  const tags = git.tags();
+  const first = tags.find((tag) => git.registryAtTag(tag)?.has(id) === true) ?? floor;
+  const index = tags.indexOf(first);
+  const after = index > 0 ? (tags[index - 1] ?? null) : null;
+  for (const commit of git.firstParentRange(after, floor)) {
+    if (git.registryAtCommit(commit)?.get(id)?.patch === floor) return commit;
+  }
+  return null;
+}
+
+export type Verdict = { errors: string[]; notes: string[] };
+
+function lowering(gate: Gate, floor: number, git: Git, verdict: Verdict): void {
+  const { id, patch, via } = gate;
+  if (patch !== floor) {
+    verdict.errors.push(`${id}: lowering to 0.1.${patch} is refused; the floor is 0.1.${floor} (first listed by ${tagText(floor)})`);
+    return;
+  }
+  const expected = introducedBy(id, floor, git);
+  if (expected === null) {
+    verdict.errors.push(`${id}: gate 0.1.${patch} is released (${tagText(floor)}) and lowered, but no commit before ${tagText(floor)} lists it at 0.1.${patch}`);
+  } else if (via === null) {
+    verdict.errors.push(`${id}: gate 0.1.${patch} is released (${tagText(floor)}) and lowered; it needs via ${expected}`);
+  } else if (!expected.startsWith(via)) {
+    verdict.errors.push(`${id}: via ${via} is not the commit that introduced it at 0.1.${patch}; expected ${expected}`);
+  } else {
+    verdict.notes.push(`helper gate correction: OK (0.1.${patch} first in ${tagText(floor)} via ${via})`);
+  }
+}
+
+function released(gate: Gate, prior: Gate | undefined, floor: number, git: Git, verdict: Verdict): void {
+  const { id, patch, via } = gate;
+  if (prior !== undefined && patch < prior.patch) return lowering(gate, floor, git, verdict);
+  if (prior !== undefined && patch === prior.patch) {
+    if (via === null) return;
+    if (patch === floor) return lowering(gate, floor, git, verdict);
+  } else if (patch < floor) {
+    verdict.errors.push(`${id}: gate 0.1.${patch} is below its floor ${tagText(floor)}`);
+    return;
+  }
+  if (via !== null) verdict.errors.push(`${id}: gate 0.1.${patch} is released (${tagText(floor)}) and not lowered; it must carry no via`);
+}
+
+export function evaluate(base: Registry, head: Registry, latest: number, git: Git): Verdict {
+  const verdict: Verdict = { errors: [], notes: [] };
+  const floors = new Map<GateId, number | null>();
+  const floor = (id: GateId): number | null => {
+    if (!floors.has(id)) floors.set(id, floorOf(id, git));
+    return floors.get(id) ?? null;
+  };
   for (const gate of [...head.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const prior = base.get(gate.id);
-    const changed = prior === undefined || prior.patch !== gate.patch || prior.via !== gate.via;
-    if (gate.patch > release.released) {
-      if (changed && gate.via !== null) {
-        errors.push(`${gate.id}: gate 0.1.${gate.patch} is unreleased (latest tools-v0.1.${release.released}) and must carry no via`);
-      }
-      continue;
+    if (prior !== undefined && prior.patch === gate.patch && prior.via === gate.via) continue;
+    const shipped = floor(gate.id);
+    if (shipped !== null) released(gate, prior, shipped, git, verdict);
+    else if (gate.patch <= latest) {
+      verdict.errors.push(`${gate.id}: gate 0.1.${gate.patch} is at or below the latest release 0.1.${latest} and no release tag lists it; a new gate must be above 0.1.${latest}`);
+    } else if (gate.via !== null) {
+      verdict.errors.push(`${gate.id}: gate 0.1.${gate.patch} is unreleased (latest 0.1.${latest}) and must carry no via`);
     }
-    if (!changed && !stamped(gate)) continue;
-    if (gate.via === null) {
-      errors.push(
-        changed
-          ? `${gate.id}: gate 0.1.${gate.patch} is released (tools-v0.1.${release.released}) and changed; it needs via <commit>`
-          : `${gate.id}: version bump to 0.1.${release.bump?.to} stamps gate 0.1.${gate.patch} and needs a verified via`,
-      );
-      continue;
+  }
+  for (const gate of [...base.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    if (head.has(gate.id)) continue;
+    const shipped = floor(gate.id);
+    if (shipped !== null) {
+      verdict.errors.push(`${gate.id}: removed; it shipped in ${tagText(shipped)} and a released gate cannot be removed`);
+    } else if (gate.patch <= latest) {
+      verdict.errors.push(`${gate.id}: removed; it is at 0.1.${gate.patch}, at or below the latest release 0.1.${latest}, and no release tag lists it yet; a released gate cannot be removed`);
+    } else {
+      verdict.notes.push(`removed gate ${gate.id} (reported, not failed)`);
     }
-    const refusal = verify(gate, gate.via, git);
-    if (refusal !== null) errors.push(refusal);
-    else notes.push(`helper gate correction: OK (0.1.${gate.patch} first in tools-v0.1.${gate.patch} via ${gate.via})`);
   }
-  for (const id of [...base.keys()].sort()) {
-    if (!head.has(id)) notes.push(`removed gate ${id} (reported, not failed)`);
-  }
-  errors.sort();
-  return { errors, notes };
+  verdict.errors.sort();
+  return verdict;
 }

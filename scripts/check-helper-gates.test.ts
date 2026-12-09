@@ -39,7 +39,11 @@ describe("round 1 findings stay refused", () => {
     t.repo.write(REGISTRY_PATH, tsv(lowered(t, t.intro)));
     t.repo.write("crates/velnor-gen/src/tap.rs", "// helper-gate: first in tools-v0.1.100 via 0000000000\n// helper-gate: first in tools-v0.1.100 via 0000000001\npub const TAP: () = ();\n");
     t.repo.commit("pr");
-    refusedWith(t.repo.check(t.base), "crates/velnor-gen/src/tap.rs:1: helper-gate: text is not allowed in crates");
+    refusedWith(
+      t.repo.check(t.base),
+      "crates/velnor-gen/src/tap.rs:1: helper-gate: text is not allowed in crates",
+      "crates/velnor-gen/src/tap.rs:2: helper-gate: text is not allowed in crates",
+    );
   });
 
   test("R1-3 a gate id without a keyword is judged like any other", () => {
