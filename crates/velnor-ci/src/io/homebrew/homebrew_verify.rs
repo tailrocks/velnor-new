@@ -40,9 +40,11 @@ fn parse_gated(text: &str) -> Result<BTreeSet<FormulaName>, CiError> {
         .collect()
 }
 
-fn read_event(repository: &str) -> Result<Option<String>, CiError> {
+fn read_event(repository: &str) -> Result<crate::homebrew_verify::PullRequestEvent, CiError> {
     let Some(path) = std::env::var_os(EVENT_VARIABLE).filter(|path| !path.is_empty()) else {
-        return Ok(None);
+        return Err(CiError::new(format!(
+            "set {EVENT_VARIABLE} to the pull request event"
+        )));
     };
     let path = Path::new(&path);
     let file = open_regular(path)
@@ -51,18 +53,24 @@ fn read_event(repository: &str) -> Result<Option<String>, CiError> {
         .map_err(|error| CiError::new(format!("cannot read {}: {error}", path.display())))?;
     let text = String::from_utf8(bytes)
         .map_err(|_| CiError::new(format!("{} is not UTF-8", path.display())))?;
-    same_repository_head(&text, repository).map_err(|error| failure(&error))
+    same_repository_head(&text, repository)
+        .map_err(|error| failure(&error))?
+        .ok_or_else(|| CiError::new("GITHUB_EVENT_PATH is not a pull request event"))
 }
 
-fn guard(changes: &[Change], tree: &Tree, repository: &str) -> Result<Classification, CiError> {
+fn guard(
+    changes: &[Change],
+    tree: &Tree,
+    event: &crate::homebrew_verify::PullRequestEvent,
+) -> Result<Classification, CiError> {
     let classification = classify(changes).map_err(|error| failure(&error))?;
-    if let Some(head_ref) = read_event(repository)? {
-        check_proposal(&head_ref, changes, tree).map_err(|error| failure(&error))?;
+    if let Some(head_ref) = &event.head_ref {
+        check_proposal(head_ref, changes, tree).map_err(|error| failure(&error))?;
     }
     classification
         .check_regular(tree)
         .map_err(|error| failure(&error))?;
-    check_case_collisions(tree).map_err(|error| failure(&error))?;
+    check_case_collisions(tree.entries().map(|(path, _)| path)).map_err(|error| failure(&error))?;
     Ok(classification)
 }
 
@@ -126,6 +134,19 @@ fn verify_all<'a>(
     changed: &[&'a FormulaConfig],
     environment: &Environment,
 ) -> Result<Vec<Verified<'a>>, CiError> {
+    let base_tree = snapshot.tree(Side::Base)?;
+    for (name, kind) in &classification.formulas {
+        let path = format!("{FORMULA_DIRECTORY}/{name}.rb");
+        if *kind != ChangeKind::Added
+            && *kind != ChangeKind::Deleted
+            && !matches!(
+                base_tree.get(&path),
+                Some(EntryKind::File | EntryKind::Executable)
+            )
+        {
+            return Err(failure(&HomebrewVerifyError::NotRegularFile { path }));
+        }
+    }
     let source = GitHubTapSource::new(HttpGitHub::new(
         environment.api.clone(),
         environment.token.clone(),
@@ -203,10 +224,14 @@ fn publish(
 pub(super) fn verify(args: &VerifyArgs) -> Result<String, CiError> {
     let gated = parse_gated(&args.gated)?;
     let environment = environment()?;
-    let snapshot = Snapshot::open(&current_dir()?)?;
+    let event = read_event(&environment.tap.to_string())?;
+    let snapshot = Snapshot::open(
+        &current_dir()?,
+        (event.base_sha.as_str(), event.head_sha.as_str()),
+    )?;
     let changes = snapshot.changes()?;
-    let tree = snapshot.tree()?;
-    let classification = guard(&changes, &tree, &environment.tap.to_string())?;
+    let tree = snapshot.tree(Side::Head)?;
+    let classification = guard(&changes, &tree, &event)?;
     let side = if classification.formulas.is_empty() {
         Side::Head
     } else {

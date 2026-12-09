@@ -211,11 +211,7 @@ fn the_tag_job_is_serialized_across_commits_and_both_jobs_with_the_app_token_ref
         );
         let token = all
             .iter()
-            .position(|step| {
-                step.get("uses")
-                    .and_then(Node::text)
-                    .is_some_and(|uses| uses.starts_with("actions/create-github-app-token"))
-            })
+            .position(crate::release_fixture::is_app_token)
             .ok_or("no token step")?;
         assert!(refuse < token, "{id}");
     }

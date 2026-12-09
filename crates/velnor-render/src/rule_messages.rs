@@ -27,6 +27,12 @@ pub(crate) fn whole_workflow(rule: &Rule, job: &str) -> Option<String> {
         Rule::DistFileCollision(name) => Some(format!(
             "job {job} downloads two artifacts that both contain {name} into the same dist folder, so one would overwrite the other; give the binaries distinct asset names"
         )),
+        Rule::ReleaseAppKeyHelperTooOld(version) => {
+            let (major, minor, patch) = crate::release_steps::RELEASE_APP_HELPER_MINT;
+            Some(format!(
+                "a job holds the release App key, which only `velnor-ci app-token` may receive, and velnor-ci {version} lacks it; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
+            ))
+        }
         _ => None,
     }
 }
