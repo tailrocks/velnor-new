@@ -23,6 +23,8 @@ const ROOT_RUNNER: &str = "runner = 'ubuntu-26.04'\nhosted = true\nneeds = ['doc
 const ROOT_RUNNER_CASED: &str = "runner = 'Ubuntu-26.04'\nhosted = true\nneeds = ['docker']\n";
 const EXCLUSIVE: &str = "exclusive = true\n";
 const LANE_JOB: &str = "rust-lane-local-mode";
+/// The first helper whose release runners include `ubuntu-26.04`, so the root runner is valid.
+const GATE_HELPER: &str = "0.1.125";
 
 fn rendered(config: &str, helper: &str) -> Result<Result<Value, String>, Box<dyn Error>> {
     let mut repo = repository(&["Cargo.toml"], &format!("{WORKSPACE}{config}"))?;
@@ -39,6 +41,7 @@ fn refused_as_duplicate(config: &str) -> Result<bool, Box<dyn Error>> {
     let mut repo = repository(&["Cargo.toml"], &format!("{WORKSPACE}{config}"))?;
     repo.files
         .insert(RepoPath::new("Cargo.toml")?, MANIFEST.as_bytes().to_vec());
+    pin_helper(&mut repo, GATE_HELPER)?;
     Ok(matches!(
         detect(&repo),
         Err(DetectError::Invalid {
