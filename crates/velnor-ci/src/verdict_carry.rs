@@ -51,10 +51,9 @@ pub fn carried_run(jobs: &[JobEvidence], required: &str) -> bool {
     let Some(job) = jobs.iter().find(|job| job.name == required) else {
         return false;
     };
-    let step_ran = job.steps.iter().any(|(name, conclusion)| {
+    job.steps.iter().any(|(name, conclusion)| {
         name == CARRY_VERDICT_STEP && conclusion.as_deref().is_some_and(|text| text != "skipped")
-    });
-    step_ran
+    })
 }
 
 pub fn delays(initial: u64) -> impl Iterator<Item = u64> {
@@ -177,6 +176,11 @@ impl<'a> Carrier<'a> {
         let mut skipped = 0;
         let mut newest_real: Option<(String, Verdict, String)> = None;
         for run in runs {
+            if newest_real.as_ref().is_some_and(|(newest_started, _, _)| {
+                run.started.as_deref() != Some(newest_started)
+            }) {
+                break;
+            }
             let Kind::Real(verdict) = self.kind(run)? else {
                 skipped += 1;
                 if skipped > MAX_CARRIED_RUNS {
@@ -188,16 +192,13 @@ impl<'a> Carrier<'a> {
                 continue;
             };
             if let Some((newest_started, newest_verdict, _)) = newest_real.as_ref() {
-                if run.started.as_deref() == Some(newest_started) {
-                    if !same_verdict(&verdict, newest_verdict) {
-                        return Err(CiError::new(format!(
-                            "real runs of this commit started at the same time ({newest_started}) with different conclusions; no {} verdict can be carried",
-                            self.check
-                        )));
-                    }
-                    continue;
+                if !same_verdict(&verdict, newest_verdict) {
+                    return Err(CiError::new(format!(
+                        "real runs of this commit started at the same time ({newest_started}) with different conclusions; no {} verdict can be carried",
+                        self.check
+                    )));
                 }
-                break;
+                continue;
             }
             let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
             if run.status != "completed" || run.started.is_none() {

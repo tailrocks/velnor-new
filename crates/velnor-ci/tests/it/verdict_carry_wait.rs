@@ -69,7 +69,7 @@ fn a_carry_run_in_progress_is_never_waited_for() {
         job(
             "Required",
             None,
-            &[(crate::verdict_carry_world::CARRY, None)],
+            &[(crate::verdict_carry_world::CARRY, Some("success"))],
         ),
     ]);
     let carried = scene(
@@ -300,7 +300,7 @@ fn carry_runs_still_in_progress_are_read_once_across_polls() {
             id,
             jobs(&[
                 job("rust-plan", Some("skipped"), &[]),
-                job("Required", None, &[(CARRY, None)]),
+                job("Required", None, &[(CARRY, Some("success"))]),
             ]),
         ));
     }
