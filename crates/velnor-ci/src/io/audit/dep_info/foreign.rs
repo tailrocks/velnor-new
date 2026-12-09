@@ -6,11 +6,11 @@ use std::path::Path;
 use velnor_model::{InputKey, InputOwner};
 use velnor_rust::{Located, dep_info_paths, locate, rerun_if_changed};
 
+mod evidence;
 mod relative;
 
-use super::{Audit, UnitIdentity, modified, read};
+use super::{Audit, UnitIdentity};
 use crate::error::CiError;
-use crate::io::SOURCE_LIMIT;
 use crate::io::units::build_package;
 use relative::{climbs, is_external_package, lies_inside_project};
 
@@ -24,19 +24,10 @@ impl Audit<'_> {
         let Some(&budget) = indices.first() else {
             return Ok(());
         };
-        refuse_symlink(file)?;
-        let text = read(
-            file,
-            &mut self.target_bytes[budget],
-            SOURCE_LIMIT,
-            "dep-info file",
-        )?;
+        let (text, built) = evidence::dep_info(file, &mut self.target_bytes[budget])?;
         let (relative, paths): (Vec<String>, Vec<String>) = dep_info_paths(&text)
             .into_iter()
             .partition(|path| Path::new(path).is_relative());
-        if paths.is_empty() && relative.is_empty() {
-            return refuse_unparsed(file, &text);
-        }
         refuse_unproven_relative(file, root, &relative)?;
         if paths.is_empty() {
             return Ok(());
@@ -44,7 +35,6 @@ impl Audit<'_> {
         if is_build_script(file) {
             self.refuse_repository_script(file, &paths)?;
         }
-        let built = modified(file)?;
         let mut recorded = false;
         for index in indices {
             let base = self.roots[*index].clone();
@@ -81,16 +71,12 @@ impl Audit<'_> {
         let Some(&budget) = indices.first() else {
             return Ok(());
         };
-        refuse_irregular(file)?;
-        let text = read(
-            file,
-            &mut self.target_bytes[budget],
-            SOURCE_LIMIT,
-            "nested build-script output",
-        )?;
+        let text = evidence::build_output(file, &mut self.target_bytes[budget])?;
         let changed = rerun_if_changed(&text);
-        let external =
-            build_package(file).is_some_and(|package| is_external_package(root, &package));
+        let external = match build_package(file) {
+            Some(package) => is_external_package(root, &package)?,
+            None => false,
+        };
         if let Some(path) = changed
             .iter()
             .filter(|path| Path::new(path).is_relative())
@@ -152,26 +138,6 @@ impl Audit<'_> {
     }
 }
 
-fn refuse_symlink(file: &Path) -> Result<(), CiError> {
-    if std::fs::symlink_metadata(file).is_ok_and(|metadata| metadata.is_symlink()) {
-        return Err(CiError::new(format!(
-            "{} is a symbolic link below a declared nested target directory; Cargo writes these files in place, so the audit does not follow it",
-            file.display()
-        )));
-    }
-    Ok(())
-}
-
-fn refuse_irregular(file: &Path) -> Result<(), CiError> {
-    if std::fs::symlink_metadata(file).is_ok_and(|metadata| metadata.is_file()) {
-        return Ok(());
-    }
-    Err(CiError::new(format!(
-        "{} is not a regular file, below a declared nested target directory; Cargo writes build-script output in place, so the audit does not follow or skip it",
-        file.display()
-    )))
-}
-
 fn is_build_script(file: &Path) -> bool {
     file.file_name()
         .and_then(|name| name.to_str())
@@ -179,28 +145,14 @@ fn is_build_script(file: &Path) -> bool {
 }
 
 fn refuse_unproven_relative(file: &Path, root: &Path, relative: &[String]) -> Result<(), CiError> {
-    match relative
-        .iter()
-        .find(|path| !lies_inside_project(root, file, path))
-    {
-        Some(path) => Err(CiError::new(format!(
-            "{} names the relative path {path}, which does not resolve to a file inside the one project of {} that owns this unit; the audit does not credit it",
-            file.display(),
-            root.display()
-        ))),
-        None => Ok(()),
+    for path in relative {
+        if !lies_inside_project(root, file, path)? {
+            return Err(CiError::new(format!(
+                "{} names the relative path {path}, which does not resolve to a file inside the one project of {} that owns this unit; the audit does not credit it",
+                file.display(),
+                root.display()
+            )));
+        }
     }
-}
-
-fn refuse_unparsed(file: &Path, text: &str) -> Result<(), CiError> {
-    let target_line = text
-        .lines()
-        .any(|line| !line.starts_with('#') && line.contains(':'));
-    if text.trim().is_empty() || target_line {
-        return Ok(());
-    }
-    Err(CiError::new(format!(
-        "{} is not dep-info, and sits below a declared nested target directory",
-        file.display()
-    )))
+    Ok(())
 }

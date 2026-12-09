@@ -63,13 +63,19 @@ fn an_unreadable_or_symlinked_nested_dep_info_fails_closed() {
 }
 
 #[test]
-fn an_empty_nested_dot_d_file_records_no_reads_and_passes() {
+fn an_empty_nested_dot_d_file_is_refused() {
     let repo = nested_repo();
-    unit(&repo, &format!("{NESTED}/debug/deps/unrelated.d"), "");
+    let file = format!("{NESTED}/debug/deps/unrelated.d");
+    unit(&repo, &file, "");
 
     record_test_run(&repo);
     let output = audit_recorded(&repo);
-    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("unrelated.d"),
+        "{output:?}"
+    );
+    assert!(!repo.root().join(".velnor/rust-inputs.lock").exists());
 }
 
 fn nested_repo() -> Repo {

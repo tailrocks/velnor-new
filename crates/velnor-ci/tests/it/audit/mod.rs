@@ -26,6 +26,7 @@ mod migration;
 mod nested_roots;
 mod nested_target;
 mod nested_target_attribution;
+mod nested_target_census;
 mod new_layout;
 mod optional;
 mod outside_reads;

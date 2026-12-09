@@ -155,6 +155,7 @@ fn reported_target_directory(argv: &[String]) -> Option<String> {
     for config in config_arguments(argv) {
         metadata.args(["--config", config]);
     }
+    crate::cargo_run::leave_cargo_run(&mut metadata);
     let output = metadata
         .output()
         .ok()

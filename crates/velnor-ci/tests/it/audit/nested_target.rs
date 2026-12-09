@@ -8,6 +8,7 @@ use std::process::Output;
 use super::{audit, own_units, unit, velnor_ci, workspace_below_the_root};
 use crate::io::Repo;
 
+mod evidence;
 mod outputs;
 mod recording;
 mod refusals;

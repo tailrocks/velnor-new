@@ -3,51 +3,33 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use super::evidence::{Project, canonical, projects};
+use crate::error::CiError;
 use crate::io::units::build_package;
 
-fn project_directories(root: &Path) -> Vec<PathBuf> {
-    let children = std::fs::read_dir(root)
+fn owning_project(projects: Vec<Project>, package: &str) -> Option<Project> {
+    let mut owners = projects
         .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path());
-    std::iter::once(root.to_path_buf())
-        .chain(children)
-        .filter(|directory| directory.join("Cargo.toml").is_file())
-        .collect()
-}
-
-fn package_name(project: &Path) -> Option<String> {
-    let manifest: toml::Table = std::fs::read_to_string(project.join("Cargo.toml"))
-        .ok()?
-        .parse()
-        .ok()?;
-    manifest
-        .get("package")?
-        .get("name")?
-        .as_str()
-        .map(str::to_owned)
-}
-
-fn owning_project(root: &Path, package: &str) -> Option<PathBuf> {
-    let mut owners = project_directories(root)
-        .into_iter()
-        .filter(|project| package_name(project).as_deref() == Some(package));
+        .filter(|project| project.package.as_deref() == Some(package));
     let owner = owners.next()?;
     owners.next().is_none().then_some(owner)
 }
 
-pub(in crate::io::audit) fn lies_inside_project(root: &Path, file: &Path, path: &str) -> bool {
-    let (Ok(root), Some(package)) = (std::fs::canonicalize(root), build_package(file)) else {
-        return false;
+pub(in crate::io::audit) fn lies_inside_project(
+    root: &Path,
+    file: &Path,
+    path: &str,
+) -> Result<bool, CiError> {
+    let (Some(root), Some(package)) = (canonical(root), build_package(file)) else {
+        return Ok(false);
     };
-    owning_project(&root, &package)
-        .and_then(|project| std::fs::canonicalize(project).ok())
-        .is_some_and(|project| {
-            project.starts_with(&root)
-                && std::fs::canonicalize(project.join(path))
-                    .is_ok_and(|resolved| resolved.starts_with(&project))
-        })
+    let Some(owner) = owning_project(projects(&root)?, &package) else {
+        return Ok(false);
+    };
+    Ok(canonical(&owner.directory).is_some_and(|project: PathBuf| {
+        project.starts_with(&root)
+            && canonical(&project.join(path)).is_some_and(|resolved| resolved.starts_with(&project))
+    }))
 }
 
 pub(in crate::io::audit) fn climbs(path: &str) -> bool {
@@ -56,11 +38,7 @@ pub(in crate::io::audit) fn climbs(path: &str) -> bool {
         .any(|part| part == Component::ParentDir)
 }
 
-fn locked_sources(project: &Path, name: &str) -> Option<Vec<Option<String>>> {
-    let text = std::fs::read_to_string(project.join("Cargo.lock")).ok()?;
-    let Ok(lock) = text.parse::<toml::Table>() else {
-        return Some(vec![None]);
-    };
+fn locked_sources(lock: &toml::Table, name: &str) -> Option<Vec<Option<String>>> {
     let sources: Vec<Option<String>> = lock
         .get("package")
         .and_then(toml::Value::as_array)
@@ -84,15 +62,16 @@ fn external_source(source: &str) -> bool {
         .any(|prefix| source.starts_with(prefix))
 }
 
-pub(in crate::io::audit) fn is_external_package(root: &Path, name: &str) -> bool {
-    let holders: Vec<Vec<Option<String>>> = project_directories(root)
+pub(in crate::io::audit) fn is_external_package(root: &Path, name: &str) -> Result<bool, CiError> {
+    let holders: Vec<Vec<Option<String>>> = projects(root)?
         .iter()
-        .filter_map(|project| locked_sources(project, name))
+        .filter_map(|project| project.lock.as_ref())
+        .filter_map(|lock| locked_sources(lock, name))
         .collect();
-    match holders.as_slice() {
+    Ok(match holders.as_slice() {
         [sources] => sources
             .iter()
             .all(|source| source.as_deref().is_some_and(external_source)),
         _ => false,
-    }
+    })
 }

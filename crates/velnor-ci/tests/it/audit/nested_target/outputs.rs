@@ -4,7 +4,8 @@
 use std::os::unix::fs::symlink;
 
 use super::{
-    NESTED_TARGET, audit_recorded, prepared, record_test_run, refused, refused_by_build_or_audit,
+    NESTED_TARGET, absolute, audit_recorded, prepared, record_test_run, refused,
+    refused_by_build_or_audit,
 };
 use crate::io::Repo;
 
@@ -15,7 +16,12 @@ const OUTPUT: &str = "debug/build/lib/f00000000000000a/run/stdout";
 
 fn compiled_script(repo: &Repo) -> String {
     let path = format!("{NESTED_TARGET}/{SCRIPT}");
-    unit(repo, &path, "");
+    unit(repo, "elsewhere/build.rs", "fn main() {}\n");
+    unit(
+        repo,
+        &path,
+        &format!("x.d: {}\n", absolute(repo, "elsewhere/build.rs")),
+    );
     path
 }
 
