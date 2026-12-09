@@ -142,23 +142,71 @@ pub(super) fn base_files(
     base: &str,
     wanted: &[RepoPath],
 ) -> BTreeMap<RepoPath, String> {
-    let mut kept = BTreeMap::new();
-    let mut bytes = 0;
+    if wanted.is_empty() {
+        return BTreeMap::new();
+    }
+    let mut input = String::new();
     for path in wanted {
-        let object = format!("{base}:{}", path.as_str());
-        let Some(text) = git(root, &["show", &object])
-            .ok()
-            .and_then(|bytes| String::from_utf8(bytes).ok())
-        else {
+        input.push_str(base);
+        input.push(':');
+        input.push_str(path.as_str());
+        input.push('\0');
+    }
+    git_with_input(
+        root,
+        &["cat-file", "-Z", "--batch"],
+        input.as_bytes(),
+        |stdout| read_base_blobs(stdout, wanted),
+    )
+    .unwrap_or_default()
+}
+
+fn read_base_blobs(
+    mut stdout: impl BufRead,
+    paths: &[RepoPath],
+) -> Option<BTreeMap<RepoPath, String>> {
+    let mut kept = BTreeMap::new();
+    let mut total = 0;
+    let mut capped = false;
+    let mut header = Vec::new();
+    let mut bytes = Vec::new();
+    for path in paths {
+        header.clear();
+        stdout.read_until(0, &mut header).ok()?;
+        let header = std::str::from_utf8(header.strip_suffix(&[0])?).ok()?;
+        if header.ends_with(" missing") {
+            continue;
+        }
+        let (oid, object) = header.split_once(' ')?;
+        let (kind, size) = object.split_once(' ')?;
+        if !object_name(oid) || kind != "blob" {
+            return None;
+        }
+        let size = size.parse::<u64>().ok()?;
+        bytes.clear();
+        stdout.by_ref().take(size).read_to_end(&mut bytes).ok()?;
+        if u64::try_from(bytes.len()).ok()? != size {
+            return None;
+        }
+        let mut delimiter = [0];
+        stdout.read_exact(&mut delimiter).ok()?;
+        if delimiter != [0] {
+            return None;
+        }
+        let Ok(text) = String::from_utf8(std::mem::take(&mut bytes)) else {
             continue;
         };
-        bytes += text.len();
-        if bytes > BASE_BYTES_CAP {
-            break;
+        if capped {
+            continue;
+        }
+        total += text.len();
+        if total > BASE_BYTES_CAP {
+            capped = true;
+            continue;
         }
         kept.insert(path.clone(), text);
     }
-    kept
+    stdout.fill_buf().ok()?.is_empty().then_some(kept)
 }
 
 pub(super) fn unplain_paths(root: &Path, base: &str) -> Result<BTreeSet<RepoPath>, CiError> {

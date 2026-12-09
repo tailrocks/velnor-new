@@ -10,6 +10,8 @@ use crate::io::Repo;
 pub(super) struct Planned {
     pub(super) decision: String,
     pub(super) calls: Vec<String>,
+    pub(super) output: std::process::Output,
+    pub(super) values: std::collections::BTreeMap<String, String>,
 }
 
 impl Planned {
@@ -43,7 +45,7 @@ pub(super) fn planned(repo: &Repo, failing: &str) -> Planned {
     .unwrap_or_else(|e| unreachable!("{e}"));
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755))
         .unwrap_or_else(|e| unreachable!("{e}"));
-    let (_, values) = plan_with(repo, Some(&bin));
+    let (output, values) = plan_with(repo, Some(&bin));
     let calls = fs::read_to_string(&log)
         .unwrap_or_default()
         .lines()
@@ -55,7 +57,46 @@ pub(super) fn planned(repo: &Repo, failing: &str) -> Planned {
             .cloned()
             .unwrap_or_else(|| "absent".to_owned()),
         calls,
+        output,
+        values,
     }
+}
+
+#[test]
+fn base_files_use_one_batched_git_read_without_changing_the_plan() {
+    let repo = world_over("gc-base-reads", FLAT, PINNED, |repo| {
+        repo.write_unstaged(".github/workflows/ci.yml", "name: CI\non: push\njobs: {}\n");
+        repo.write_unstaged(
+            ".github/workflows/release.yml",
+            "name: Release\non: push\njobs: {}\n",
+        );
+    });
+    merge(&repo, |repo| {
+        repo.write(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"crates/velnor-gen\", \"crates/engine\", \"crates/other\"]\nresolver = \"3\"\n\n[workspace.package]\nversion = \"0.1.1\"\n",
+        );
+        repo.write(
+            "crates/engine/Cargo.toml",
+            &manifest("engine", None).replace("0.1.0", "0.1.1"),
+        );
+        repo.write(
+            "crates/other/Cargo.toml",
+            &manifest("other", None).replace("0.1.0", "0.1.1"),
+        );
+        repo.write(".github/workflows/ci.yml", "name: CI\non: [push, pull_request]\njobs: {}\n");
+        repo.write(
+            ".github/workflows/release.yml",
+            "name: Release\non: [push, pull_request]\njobs: {}\n",
+        );
+    });
+    let (expected_output, expected_values) = super::plan(&repo);
+    let actual = planned(&repo, "none");
+    assert_eq!(actual.output.stdout, expected_output.stdout);
+    assert_eq!(actual.output.stderr, expected_output.stderr);
+    assert_eq!(actual.values, expected_values);
+    assert_eq!(actual.count("show"), 0, "{:?}", actual.calls);
+    assert!((1..=2).contains(&actual.count("cat-file")), "{:?}", actual.calls);
 }
 
 pub(super) fn many(name: &str, count: usize, pad: usize) -> Planned {
