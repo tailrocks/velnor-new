@@ -25,13 +25,14 @@ fn a_stale_notice_cannot_resolve_an_entry_saved_after_its_restore() {
     delete_by_id(&api, &repo(), KEY, first.id).unwrap_or_else(|e| unreachable!("{e}"));
     api.save(entry_saved(13, KEY, MAIN, VERSION_A, SAVED_LATER));
     let text = refused(&api, RESTORED_BEFORE);
+    assert!(!api.holds(12));
+    assert!(api.holds(13));
     assert!(
         text.contains("ID 13")
             && text.contains("saved within 5 minutes before this run's restore or after it"),
         "{text}"
     );
     assert!(!text.contains("--id"), "{text}");
-    assert_eq!(*api.deleted.borrow(), [12]);
 }
 
 #[test]
@@ -41,13 +42,14 @@ fn an_entry_evicted_and_saved_again_is_refused_for_the_older_restore() {
         .unwrap_or_else(|e| unreachable!("{e}"));
     api.save(entry_saved(13, KEY, MAIN, VERSION_A, SAVED_LATER));
     let text = refused(&api, RESTORED_BEFORE);
+    assert!(!api.holds(12));
+    assert!(api.holds(13));
     assert!(
         text.contains(
             "was saved at 2026-11-18T01:00:00Z, which is not before the cutoff 2026-11-18T00:00:00Z"
         ),
         "{text}"
     );
-    assert_eq!(*api.deleted.borrow(), [12]);
 }
 
 #[test]

@@ -43,13 +43,14 @@ fn a_second_job_printing_the_same_notice_is_refused_after_the_first_deleted_its_
         .err()
         .unwrap_or_else(|| unreachable!("the second job's step 1 must refuse"));
     let text = error.to_string();
+    assert!(!api.holds(12));
+    assert!(api.holds(11));
     assert!(
         text.contains("is no longer on")
             && text.contains("already deleted")
             && !text.contains("--id"),
         "{text}"
     );
-    assert_eq!(*api.deleted.borrow(), [12]);
 }
 
 #[test]

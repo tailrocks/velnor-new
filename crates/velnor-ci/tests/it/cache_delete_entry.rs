@@ -140,6 +140,10 @@ impl Api {
     pub(crate) fn save(&self, row: Value) {
         self.entries.borrow_mut().push(row);
     }
+
+    pub(crate) fn holds(&self, id: u64) -> bool {
+        self.entries.borrow().iter().any(|row| row["id"] == id)
+    }
 }
 
 pub(crate) fn api(entries: Vec<Value>) -> Api {
