@@ -63,7 +63,7 @@ pub(crate) fn builds_take_the_token_before_untrusted_steps(
             if !is_token_job_of(&rendered.workflow, id) {
                 return Err(format!("{id} does not take a token").into());
             }
-            token_job_is_pinned(&rendered.workflow, &rendered.trusted, id, job)?;
+            token_job_is_pinned(&rendered.workflow, id, job)?;
         }
     }
     assert!(builds > 0);
