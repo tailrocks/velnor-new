@@ -3,12 +3,13 @@
 
 use std::error::Error;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::io::Repo;
 
-use super::fixture::{TestResult, active_toolchain, rustup_binary, setup};
+use super::fixture::{TestResult, active_toolchain, rustup_binary};
 
 const REGISTRY: &str = "sparse+https://mirror.example/index/";
 
@@ -30,7 +31,23 @@ fn recorded_build() -> Result<(Repo, PathBuf), Box<dyn Error>> {
     std::fs::write(std::env::var("MIRROR_CARGO_RECORD").unwrap(), cargo).unwrap();
 }"#,
     );
-    let output = setup(root, REGISTRY);
+    let recorder = root.join("commands.txt");
+    let command_bin = root.join("command-bin");
+    fs::create_dir(&command_bin)?;
+    for name in ["cargo", "mise"] {
+        let command = command_bin.join(name);
+        fs::write(
+            &command,
+            format!(
+                "#!/bin/sh\nprintf '%s' '{name}' >> '{}'\nprintf ' %s' \"$@\" >> '{}'\nprintf '\\n' >> '{}'\nexit 97\n",
+                recorder.display(),
+                recorder.display(),
+                recorder.display()
+            ),
+        )?;
+        fs::set_permissions(command, fs::Permissions::from_mode(0o755))?;
+    }
+    let output = super::fixture::setup_command(root, REGISTRY).output()?;
     assert!(output.status.success(), "{output:?}");
     let wrapper = fs::canonicalize(root.join("velnor-cargo/cargo"))?;
     let config = job_config(root)?;
@@ -55,6 +72,11 @@ fn recorded_build() -> Result<(Repo, PathBuf), Box<dyn Error>> {
         .env_remove("VELNOR_CARGO_RUSTUP")
         .output()?;
     assert!(output.status.success(), "{output:?}");
+    assert!(
+        !recorder.exists(),
+        "offline fixture setup invoked a command that can resolve dependencies or run mise: {}",
+        fs::read_to_string(&recorder).unwrap_or_default()
+    );
     let recorded = PathBuf::from(fs::read_to_string(root.join("recorded-cargo.txt"))?);
     let mirror = fs::canonicalize(root.join("velnor-cargo"))?;
     assert!(
