@@ -21,16 +21,26 @@ fn sealed_copy(f: &Fixture) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     Ok(unzip(&zip, "sources.sealed"))
 }
 
+fn assert_refusal(message: &str, wanted: &str) {
+    let line = message
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert_eq!(line.strip_prefix("velnor-ci: "), Some(wanted), "{message}");
+}
+
 fn refused(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResult {
     f.world.server.put_artifact("velnor-sources-test-a-1", zip);
     let output = f.open_a()?;
     assert!(!output.status.success(), "{output:?}");
-    assert!(stderr(&output).contains(wanted), "{}", stderr(&output));
+    assert_refusal(&stderr(&output), wanted);
+    assert!(!f.a.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&f.a);
     Ok(())
 }
 
-fn signed_for_a(sealed: &[u8]) -> Vec<u8> {
+pub(super) fn signed_for_a(sealed: &[u8]) -> Vec<u8> {
     copy_zip(sealed, &resign(sealed, SIGNING_SEED, "test-a", RUN, 1))
 }
 
@@ -39,19 +49,26 @@ fn handoff_a_forged_copy_with_a_bad_signature_extracts_nothing() -> TestResult {
     let f = fixture("handoff-bad-signature")?;
     let sealed = sealed_copy(&f)?;
     let forged = copy_zip(&sealed, &resign(&sealed, OTHER_SEED, "test-a", RUN, 1));
-    refused(&f, forged, "signature does not verify")
+    refused(
+        &f,
+        forged,
+        "the signature does not verify for this job, attempt and run",
+    )
 }
 
 #[test]
 fn handoff_a_signature_over_another_run_or_attempt_is_refused() -> TestResult {
     let f = fixture("handoff-other-tuple")?;
     let sealed = sealed_copy(&f)?;
-    for (run, attempt) in [(RUN + 1, 1), (RUN, 2)] {
+    for (index, (run, attempt)) in [(RUN + 1, 1), (RUN, 2)].into_iter().enumerate() {
+        if index > 0 {
+            f.world.keygen(&f.a)?;
+        }
         let signature = resign(&sealed, SIGNING_SEED, "test-a", run, attempt);
         refused(
             &f,
             copy_zip(&sealed, &signature),
-            "signature does not verify",
+            "the signature does not verify for this job, attempt and run",
         )?;
     }
     Ok(())
@@ -74,44 +91,59 @@ fn handoff_a_copy_signed_for_another_job_is_refused_and_a_copy_for_another_key_d
         .put_artifact("velnor-sources-test-b-1", for_a);
     let output = f.world.open(&b, "test-b", &["--asset", &f.asset])?;
     assert!(!output.status.success());
-    assert!(
-        stderr(&output).contains("signature does not verify"),
-        "{}",
-        stderr(&output)
+    assert_refusal(
+        &stderr(&output),
+        "the signature does not verify for this job, attempt and run",
     );
+    assert!(!b.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&b);
+    f.world.keygen(&b)?;
     let signed_for_b = copy_zip(&sealed, &resign(&sealed, SIGNING_SEED, "test-b", RUN, 1));
     f.world
         .server
         .put_artifact("velnor-sources-test-b-1", signed_for_b);
     let output = f.world.open(&b, "test-b", &["--asset", &f.asset])?;
     assert!(!output.status.success());
-    assert!(
-        stderr(&output).contains("does not decrypt"),
-        "{}",
-        stderr(&output)
+    assert_refusal(
+        &stderr(&output),
+        "the sealed bundle is damaged: the sealed file does not decrypt with this key or was changed",
     );
+    assert!(!b.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&b);
     Ok(())
 }
 
 #[test]
 fn handoff_one_flipped_byte_and_a_truncated_file_leave_nothing() -> TestResult {
-    let f = fixture("handoff-damaged")?;
+    let f = fixture("handoff-damaged-flipped")?;
     let sealed = sealed_copy(&f)?;
     let mut flipped = sealed.clone();
     flipped[HEADER.len() + 32 + 10] ^= 1;
-    refused(&f, signed_for_a(&flipped), "does not decrypt")?;
+    refused(
+        &f,
+        signed_for_a(&flipped),
+        "the sealed bundle is damaged: the sealed file does not decrypt with this key or was changed",
+    )?;
+
+    let f = fixture("handoff-damaged-boundary")?;
+    let sealed = sealed_copy(&f)?;
     let boundary = HEADER.len() + 32 + CHUNK + 16;
     assert!(
         sealed.len() > boundary + 16,
         "the bundle must span several chunks"
     );
-    refused(&f, signed_for_a(&sealed[..boundary]), "does not decrypt")?;
+    refused(
+        &f,
+        signed_for_a(&sealed[..boundary]),
+        "the sealed bundle is damaged: the sealed file does not decrypt with this key or was changed",
+    )?;
+
+    let f = fixture("handoff-damaged-truncated")?;
+    let sealed = sealed_copy(&f)?;
     refused(
         &f,
         signed_for_a(&sealed[..sealed.len() - 20]),
-        "does not decrypt",
+        "the sealed bundle is damaged: the sealed file does not decrypt with this key or was changed",
     )
 }
 
@@ -164,12 +196,22 @@ fn handoff_a_symbolic_link_entry_and_a_parent_entry_are_refused_before_anything_
             Some("/etc"),
         );
     })?;
-    refused(&f, signed_for_a(&link), "sealed bundle holds")?;
+    refused(
+        &f,
+        signed_for_a(&link),
+        "the sealed bundle holds a link, device file or other entry that is not a regular file or directory",
+    )?;
+
+    let f = fixture("handoff-parent-entry")?;
     let parent = crafted(&f, |builder| {
         entry(builder, b"git/db/dep-1/HEAD", tar::EntryType::Regular, None);
         entry(builder, b"git/db/../evil", tar::EntryType::Regular, None);
     })?;
-    refused(&f, signed_for_a(&parent), "sealed bundle holds")
+    refused(
+        &f,
+        signed_for_a(&parent),
+        "the sealed bundle holds a path part \"..\"",
+    )
 }
 
 #[test]
@@ -183,11 +225,11 @@ fn handoff_a_declared_asset_the_bundle_lacks_is_refused_and_leaves_git_db_alone(
     assert!(output.status.success(), "{}", stderr(&output));
     let opened = f.open_a()?;
     assert!(!opened.status.success());
-    assert!(
-        stderr(&opened).contains("lacks the declared asset"),
-        "{}",
-        stderr(&opened)
+    assert_refusal(
+        &stderr(&opened),
+        "the sealed bundle lacks the declared asset tool.bin",
     );
+    assert!(!f.a.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&f.a);
     Ok(())
 }
@@ -199,7 +241,16 @@ fn handoff_an_asset_with_the_wrong_digest_is_refused_and_leaves_git_db_alone() -
     let wrong = asset_argument(&"0".repeat(64));
     let output = f.world.open(&f.a, "test-a", &["--asset", &wrong])?;
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("sha256"), "{}", stderr(&output));
+    let message = stderr(&output);
+    assert_refusal(
+        &message,
+        &format!(
+            "acme/lib v1 tool.bin has sha256 {}, and the configuration requires {}",
+            super::world::sha256(super::ASSET_BYTES),
+            "0".repeat(64)
+        ),
+    );
+    assert!(!f.a.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&f.a);
     Ok(())
 }

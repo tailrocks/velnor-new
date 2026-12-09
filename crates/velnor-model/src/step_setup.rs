@@ -12,6 +12,7 @@ impl StepKind {
             | Self::PublicSources { .. }
             | Self::RepositoryPrivacy
             | Self::PrivateCheck
+            | Self::Handoff(_)
             | Self::ReleaseAssets { .. }
             | Self::MbxRemote { .. }
             | Self::MbxPin
@@ -48,11 +49,15 @@ impl StepKind {
             | Self::RustTargets(_)
             | Self::UploadArchive { .. }
             | Self::UploadGroupArtifact(_)
+            | Self::InputsReadsExport { .. }
+            | Self::UploadInputsReads { .. }
+            | Self::DownloadInputsReads { .. }
             | Self::DownloadArchive { .. }
             | Self::Cargo(_)
             | Self::Prepare(_)
             | Self::ToolsComponents
             | Self::InputsAuditRoot(_)
+            | Self::InputsAuditRootWithLintReads { .. }
             | Self::InputsSave { .. }
             | Self::InputsRestore { .. }
             | Self::TestGroupsCheck(_)
