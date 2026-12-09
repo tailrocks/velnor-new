@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { MANIFEST_PATH, REGISTRY_PATH } from "./helper-gates-rules";
@@ -9,7 +9,10 @@ import { MANIFEST_PATH, REGISTRY_PATH } from "./helper-gates-rules";
 export type Row = readonly [id: string, patch: number, via?: string];
 export type Outcome = { readonly code: number; readonly stdout: string; readonly stderr: string };
 
-const CHECKER = join(import.meta.dir, "check-helper-gates.ts");
+const SCRIPTS = import.meta.dir;
+const CHECKER = join(SCRIPTS, "check-helper-gates.ts");
+const LAUNCHER = join(SCRIPTS, "run-helper-gates.ts");
+export const CHECKER_FILES = ["check-helper-gates.ts", "helper-gates-rules.ts", "helper-gates-git.ts"] as const;
 
 export function tsv(rows: readonly Row[]): string {
   return rows.map(([id, patch, via]) => `${id}\t${patch}\t${via ?? "-"}\n`).join("");
@@ -60,6 +63,38 @@ export class Repo {
     return { code: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
   }
 
+  manifest(text: string): void {
+    this.write(MANIFEST_PATH, text);
+  }
+
+  tagOnly(tag: string): void {
+    this.git("tag", tag);
+  }
+
+  installChecker(): void {
+    for (const file of CHECKER_FILES) this.write(`scripts/${file}`, readFileSync(join(SCRIPTS, file), "utf8"));
+  }
+
+  remote(name: string, sha: string): void {
+    this.git("update-ref", `refs/remotes/origin/${name}`, sha);
+  }
+
+  merge(side: string, build: () => void): string {
+    const trunk = this.git("rev-parse", "--abbrev-ref", "HEAD");
+    this.git("checkout", "-q", "-b", side);
+    build();
+    this.git("checkout", "-q", trunk);
+    this.git("merge", "-q", "--no-ff", "-m", `merge ${side}`, side);
+    return this.git("rev-parse", "HEAD");
+  }
+
+  launch(env: Record<string, string>, tmp?: string): Outcome {
+    const clean: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env };
+    if (tmp !== undefined) clean.TMPDIR = tmp;
+    const child = Bun.spawnSync(["bun", LAUNCHER], { cwd: this.dir, env: clean, stdout: "pipe", stderr: "pipe" });
+    return { code: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
+  }
+
   dispose(): void {
     rmSync(this.dir, { recursive: true, force: true });
   }
@@ -76,6 +111,7 @@ export type Timeline = {
 };
 
 export const OTHER: Row = ["OTHER_HELPER", 50];
+export const CONFIG: Row = ["rust-ci:lint.tools@alint", 126];
 
 export function timeline(): Timeline {
   const repo = new Repo();
@@ -93,6 +129,7 @@ export function timeline(): Timeline {
   const rows: Row[] = [
     ["ALPHA_HELPER", 100],
     ["BRAVO_HELPER", 120],
+    CONFIG,
     ["FIRST_ARCHIVE_RELEASE", 127],
     OTHER,
     ["SCOPED_HELPER", 127],
