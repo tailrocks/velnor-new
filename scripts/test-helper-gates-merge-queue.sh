@@ -207,4 +207,102 @@ inline_case "pub const SLASH_GATE: (u32, u32, u32) = (0, 1, 112); // helper-gate
   "$neutral" "two inline markers on one line"
 if check_inline; then got=accepted; else got=rejected; fi
 expect "two markers on one line stays rejected" rejected "$got"
+
+# identity fixtures: release 0.1.99, the introducing commit c, an unrelated commit u, release 0.1.100, prev 0.1.101.
+# CSHA and USHA in later contents stand for c and u.
+rg() { git -C "$rr_dir" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
+range_repo() { # <dir> <introduced s.rs> <prev s.rs> <introduced o.rs>
+  rr_dir=$1
+  mkdir -p "$rr_dir/crates/velnor-ci" "$rr_dir/crates/velnor-gen/src"; git init -q "$rr_dir"
+  printf 'version = "0.1.99"\n' > "$rr_dir/crates/velnor-ci/Cargo.toml"
+  printf 'pub const BASE: () = ();\n' > "$rr_dir/crates/velnor-gen/src/base.rs"
+  rg add -A; rg commit -q -m r99; rg tag tools-v0.1.99
+  printf '%s\n' "$2" > "$rr_dir/crates/velnor-gen/src/s.rs"; printf '%s\n' "$4" > "$rr_dir/crates/velnor-gen/src/o.rs"
+  rg add -A; rg commit -q -m introduce; rr_c=$(rg rev-parse HEAD)
+  printf 'unrelated\n' > "$rr_dir/NOTES.md"; rg add -A; rg commit -q -m unrelated; rr_u=$(rg rev-parse HEAD)
+  printf 'version = "0.1.100"\n' > "$rr_dir/crates/velnor-ci/Cargo.toml"; rg commit -q -am r100; rg tag tools-v0.1.100
+  printf 'version = "0.1.101"\n' > "$rr_dir/crates/velnor-ci/Cargo.toml"
+  printf '%s\n' "${3//CSHA/$rr_c}" > "$rr_dir/crates/velnor-gen/src/s.rs"
+  rg add -A; rg commit -q -m r101; rr_prev=$(rg rev-parse HEAD); rg tag tools-v0.1.101
+}
+rr_head() { # <contents of s.rs>
+  local c=${1//CSHA/$rr_c}; c=${c//USHA/$rr_u}
+  printf '%s\n' "$c" > "$rr_dir/crates/velnor-gen/src/s.rs"; rg add -A; rg commit -q -m head
+}
+verdict() { if (cd "$rr_dir" && bash "$repo/scripts/check-helper-gates.sh" "$rr_prev" >/dev/null 2>&1); then echo accepted; else echo rejected; fi; }
+
+range_repo "$work/c1" "" "" ""
+rr_head "pub const NEW_FEATURE_HELPER: (u64, u64, u64) = (0, 1, 100); // helper-gate: first in tools-v0.1.100 via USHA"
+expect "a new gate citing an unrelated in-range commit is rejected" rejected "$(verdict)"
+
+range_repo "$work/c2" "" "" ""
+rr_head "pub const NEW_FEATURE_HELPER: (u64, u64, u64) = (0, 1, 100);"
+expect "a new gate with no marker is rejected (control)" rejected "$(verdict)"
+
+range_repo "$work/c3" "pub const EXISTING_HELPER: (u64, u64, u64) = (0, 1, 100);" "// helper-gate: first in tools-v0.1.100 via CSHA
+pub const EXISTING_HELPER: (u64, u64, u64) = (0, 1, 100);" ""
+rr_head "// helper-gate: first in tools-v0.1.100 via CSHA
+pub const NEW_FEATURE_HELPER: (u64, u64, u64) = (0, 1, 100);
+pub const EXISTING_HELPER: (u64, u64, u64) = (0, 1, 100);"
+expect "a new gate under an unchanged marker that cites another gate's commit is rejected" rejected "$(verdict)"
+
+range_repo "$work/c4" "pub const A_HELPER: (u64, u64, u64) = (0, 1, 100);
+pub const B_HELPER: (u64, u64, u64) = (0, 1, 100);" "pub const A_HELPER: (u64, u64, u64) = (0, 1, 100);" ""
+rr_head "pub const A_HELPER: (u64, u64, u64) = (0, 1, 100); // helper-gate: first in tools-v0.1.100 via CSHA
+pub const B_HELPER: (u64, u64, u64) = (0, 1, 100);"
+expect "an inline marker on A does not excuse an unmarked B re-added below it" rejected "$(verdict)"
+
+range_repo "$work/c4b" "pub const A_HELPER: (u64, u64, u64) = (0, 1, 100);
+pub const B_HELPER: (u64, u64, u64) = (0, 1, 100);" "pub const A_HELPER: (u64, u64, u64) = (0, 1, 100);
+pub const B_HELPER: (u64, u64, u64) = (0, 1, 100);" ""
+rr_head "pub const A_HELPER: (u64, u64, u64) = (0, 1, 100); // helper-gate: first in tools-v0.1.100 via CSHA
+pub const B_HELPER: (u64, u64, u64) = (0, 1, 100); // helper-gate: first in tools-v0.1.100 via CSHA"
+expect "each gate with its own inline marker citing the introducing commit is accepted (control)" accepted "$(verdict)"
+
+range_repo "$work/c5" "pub const EXISTING_HELPER: (u64, u64, u64) = (0, 1, 100);" "pub const EXISTING_HELPER: (u64, u64, u64) = (0, 1, 100);" ""
+rr_head "// helper-gate: first in tools-v0.1.100 via CSHA
+pub const EXISTING_HELPER: (u64, u64, u64) = (0, 1, 100);"
+expect "own-line marker citing the real introducing in-range commit is accepted (control)" accepted "$(verdict)"
+
+range_repo "$work/c5b" "pub const X_HELPER: (u64,u64,u64)=(0,1,100);" "pub const X_HELPER: (u64,u64,u64)=(0,1,100);" ""
+rr_head "pub(crate) const X_HELPER: (u64, u64, u64) = (0, 1, 100); // helper-gate: first in tools-v0.1.100 via CSHA"
+expect "reformatted gate with an inline marker citing its in-range introducing commit is accepted (control)" accepted "$(verdict)"
+
+range_repo "$work/c5c" "pub const X1_HELPER: (u64,u64,u64)=(0,1,100);
+pub const X2_HELPER: (u64,u64,u64)=(0,1,100);" "pub const X1_HELPER: (u64,u64,u64)=(0,1,100);
+pub const X2_HELPER: (u64,u64,u64)=(0,1,100);" ""
+rr_head "// helper-gate: first in tools-v0.1.100 via CSHA
+pub(crate) const X1_HELPER: (u64, u64, u64) = (0, 1, 100);
+pub(crate) const X2_HELPER: (u64, u64, u64) = (0, 1, 100); /* helper-gate: first in tools-v0.1.100 via CSHA */"
+expect "own-line // and inline /* */ markers on reformatted gates are accepted (control)" accepted "$(verdict)"
+
+range_repo "$work/c9" "pub const V_HELPER: (u64, u64, u64) = (0, 1, 50);" "pub const V_HELPER: (u64, u64, u64) = (0, 1, 50);" ""
+rr_head "pub const V_HELPER: (u64, u64, u64) = (0, 1, 100); // helper-gate: first in tools-v0.1.100 via CSHA"
+expect "a marker citing a commit that adds the same expression at another version is rejected" rejected "$(verdict)"
+
+range_repo "$work/c10" "pub const E_HELPER: (u64, u64, u64) = (0, 1, 100);" "// helper-gate: first in tools-v0.1.100 via CSHA
+pub const E_HELPER: (u64, u64, u64) = (0, 1, 100);" ""
+rr_head "pub const N_HELPER: (u64, u64, u64) = (0, 1, 100);
+pub const E_HELPER: (u64, u64, u64) = (0, 1, 100);"
+expect "removing a marker does not excuse an unmarked gate put in its place" rejected "$(verdict)"
+
+range_repo "$work/c11" "" "" "pub const O_HELPER: (u64, u64, u64) = (0, 1, 100);"
+rr_head "pub const O_HELPER: (u64, u64, u64) = (0, 1, 100); // helper-gate: first in tools-v0.1.100 via CSHA"
+expect "a marker citing a commit that added the expression in another file is rejected" rejected "$(verdict)"
+
+# pre-targeted gate (introduced before the previous release) whose line carries a backslash
+bs_case() { # <dir> <gate line>: pre-target 0.1.112, own-line marker added in the bump
+  local d=$1 line=$2 pre prev h=(git -C "$1" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c tag.gpgsign=false)
+  mkdir -p "$d/crates/velnor-ci" "$d/crates/velnor-gen/src"; git init -q "$d"
+  printf 'version = "0.1.110"\n' > "$d/crates/velnor-ci/Cargo.toml"; printf 'pub const BASE: () = ();\n' > "$d/crates/velnor-gen/src/base.rs"
+  "${h[@]}" add -A; "${h[@]}" commit -q -m base; "${h[@]}" tag tools-v0.1.110
+  printf '%s\n' "$line" > "$d/crates/velnor-gen/src/path.rs"; "${h[@]}" add -A; "${h[@]}" commit -q -m pre; pre=$("${h[@]}" rev-parse HEAD)
+  printf 'version = "0.1.111"\n' > "$d/crates/velnor-ci/Cargo.toml"; "${h[@]}" commit -q -am prev; prev=$("${h[@]}" rev-parse HEAD); "${h[@]}" tag tools-v0.1.111
+  printf 'version = "0.1.112"\n' > "$d/crates/velnor-ci/Cargo.toml"
+  printf '// helper-gate: first in tools-v0.1.112 via %s\n%s\n' "$pre" "$line" > "$d/crates/velnor-gen/src/path.rs"
+  "${h[@]}" commit -q -am bump
+  if (cd "$d" && bash "$repo/scripts/check-helper-gates.sh" "$prev" >/dev/null 2>&1); then echo accepted; else echo rejected; fi
+}
+expect "a pre-targeted gate with a backslash in its line is accepted" accepted "$(bs_case "$work/c6" 'pub const PATH_HELPER: (u64, u64, u64) = (0, 1, 112); pub const PATH_SEP: &str = "\\";')"
+expect "a pre-targeted gate with a slash in its line is accepted (control)" accepted "$(bs_case "$work/c7" 'pub const PATH_HELPER: (u64, u64, u64) = (0, 1, 112); pub const PATH_SEP: &str = "/";')"
 [ "$fails" = 0 ]
