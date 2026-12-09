@@ -1,23 +1,33 @@
 {
   "job": {
     "cache-mode": "read",
-    "if": "${{ inputs.mode == 'oidc' }}",
-    "name": "OIDC / GitHub hosted",
+    "if": "${{ inputs.mode == 'features' || inputs.mode == 'artifacts' }}",
+    "name": "Artifacts / Velnor Scale Set",
     "permissions": {
-      "contents": "read",
-      "id-token": "write"
+      "actions": "write",
+      "contents": "read"
     },
-    "runs-on": "ubuntu-26.04",
+    "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+    "steps": [
+      {
+        "name": "Write proof",
+        "run": "echo g4-artifact > g4-proof.txt"
+      },
+      {
+        "name": "Upload proof",
+        "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+        "with": {
+          "if-no-files-found": "error",
+          "name": "g4-proof-scale-set",
+          "path": "g4-proof.txt"
+        }
+      }
+    ],
     "timeout-minutes": 5
   },
   "producers": {},
-  "step": {
-    "name": "Require OIDC request URL",
-    "run": "test -n \"$ACTIONS_ID_TOKEN_REQUEST_URL\""
-  },
   "workflow": {
-    "defaults": null,
-    "env": null,
+    "name": "Qualification",
     "on": {
       "workflow_dispatch": {
         "inputs": {

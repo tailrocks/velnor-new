@@ -1,0 +1,249 @@
+{
+  "job": {
+    "cache-mode": "read",
+    "if": "${{ inputs.mode == 'stable-sources' && github.event_name == 'workflow_dispatch' && github.repository == 'tailrocks/velnor-new' && startsWith(github.ref, 'refs/heads/') && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
+    "name": "Stable sources / linux / warm",
+    "needs": [
+      "stable-sources-producer-linux"
+    ],
+    "permissions": {
+      "actions": "read",
+      "contents": "read"
+    },
+    "runs-on": "ubuntu-26.04",
+    "steps": [
+      {
+        "name": "Check out",
+        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "with": {
+          "persist-credentials": false
+        }
+      },
+      {
+        "name": "Verify branch source",
+        "run": "bash qualification/stable-sources.sh verify-source"
+      },
+      {
+        "name": "Set up Mise",
+        "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+        "with": {
+          "cache": false,
+          "cache_save": false,
+          "env": "false",
+          "install": "false",
+          "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+          "version": "2026.11.10"
+        }
+      },
+      {
+        "name": "Resolve project tool versions",
+        "run": "bash qualification/stable-sources.sh resolve-tools"
+      },
+      {
+        "env": {
+          "GITHUB_TOKEN": "${{ github.token }}"
+        },
+        "name": "Install pinned qualification tools",
+        "run": "bash qualification/stable-sources.sh install-tools"
+      },
+      {
+        "name": "Verify Rust channel manifest",
+        "run": "bash qualification/stable-sources.sh verify-rust"
+      },
+      {
+        "name": "Install pinned GitHub CLI",
+        "run": "mise --no-config --no-env --no-hooks install gh@2.104.0"
+      },
+      {
+        "env": {
+          "GH_TOKEN": "${{ github.token }}",
+          "SOURCES_ID": "${{ needs.stable-sources-producer-linux.outputs.artifact_id }}"
+        },
+        "name": "Fetch exact source artifact metadata",
+        "run": "bash qualification/stable-sources.sh fetch-metadata"
+      },
+      {
+        "env": {
+          "SOURCES_ATTEMPT": "${{ needs.stable-sources-producer-linux.outputs.attempt }}",
+          "SOURCES_DIGEST": "${{ needs.stable-sources-producer-linux.outputs.artifact_digest }}",
+          "SOURCES_ID": "${{ needs.stable-sources-producer-linux.outputs.artifact_id }}",
+          "SOURCES_NAME": "proof-linux",
+          "SOURCES_ROOT_LOCK": "${{ needs.stable-sources-producer-linux.outputs.root_lock }}",
+          "SOURCES_RUNNER_LOCK": "${{ needs.stable-sources-producer-linux.outputs.runner_lock }}",
+          "SOURCES_TREE": "${{ needs.stable-sources-producer-linux.outputs.tree }}"
+        },
+        "id": "admission",
+        "name": "Admit same-run source artifact",
+        "run": "bash qualification/stable-sources.sh admit"
+      },
+      {
+        "env": {
+          "SOURCES_ADMITTED": "${{ steps.admission.outputs.admitted }}"
+        },
+        "name": "Require source artifact admission",
+        "run": "test \"$SOURCES_ADMITTED\" = true"
+      },
+      {
+        "env": {
+          "VELNOR_EVIDENCE_ARTIFACT_ID": "${{ needs.stable-sources-producer-linux.outputs.artifact_id }}"
+        },
+        "id": "validate",
+        "name": "Validate exact artifact ID",
+        "run": "bash qualification/stable-sources.sh validate-id"
+      },
+      {
+        "id": "download",
+        "name": "Download exact admitted sources",
+        "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+        "with": {
+          "artifact-ids": "${{ needs.stable-sources-producer-linux.outputs.artifact_id }}",
+          "path": "${{ steps.validate.outputs.download_path }}"
+        }
+      },
+      {
+        "env": {
+          "SOURCES_TREE": "${{ needs.stable-sources-producer-linux.outputs.tree }}"
+        },
+        "name": "Measure source preparation",
+        "run": "bash qualification/stable-sources.sh measure-warm"
+      },
+      {
+        "name": "Require source provenance and fetch mode",
+        "run": "bash qualification/stable-sources.sh provenance-warm"
+      },
+      {
+        "name": "Measure offline archive guard build",
+        "run": "bash qualification/stable-sources.sh archive-guard"
+      }
+    ],
+    "timeout-minutes": 30
+  },
+  "producers": {
+    "stable-sources-producer-linux": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'stable-sources' && github.event_name == 'workflow_dispatch' && github.repository == 'tailrocks/velnor-new' && startsWith(github.ref, 'refs/heads/') && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
+      "name": "Stable sources / linux / producer",
+      "outputs": {
+        "artifact_digest": "${{ steps.upload.outputs.artifact-digest }}",
+        "artifact_id": "${{ steps.upload.outputs.artifact-id }}",
+        "attempt": "${{ steps.identity.outputs.attempt }}",
+        "root_lock": "${{ steps.identity.outputs.root_lock }}",
+        "runner_lock": "${{ steps.identity.outputs.runner_lock }}",
+        "tree": "${{ steps.identity.outputs.tree }}"
+      },
+      "permissions": {
+        "actions": "read",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Verify branch source",
+          "run": "bash qualification/stable-sources.sh verify-source"
+        },
+        {
+          "name": "Set up Mise",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "cache_save": false,
+            "env": "false",
+            "install": "false",
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10"
+          }
+        },
+        {
+          "name": "Resolve project tool versions",
+          "run": "bash qualification/stable-sources.sh resolve-tools"
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Install pinned qualification tools",
+          "run": "bash qualification/stable-sources.sh install-tools"
+        },
+        {
+          "name": "Verify Rust channel manifest",
+          "run": "bash qualification/stable-sources.sh verify-rust"
+        },
+        {
+          "name": "Prepare cold producer sources",
+          "run": "bash qualification/stable-sources.sh prepare-producer"
+        },
+        {
+          "id": "identity",
+          "name": "Record producer identity",
+          "run": "bash qualification/stable-sources.sh record-identity"
+        },
+        {
+          "id": "upload",
+          "name": "Upload exact source artifact",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "include-hidden-files": "true",
+            "name": "${{ steps.identity.outputs.upload_name }}",
+            "path": "${{ steps.identity.outputs.upload_path }}",
+            "retention-days": "1"
+          }
+        }
+      ],
+      "timeout-minutes": 30
+    }
+  },
+  "workflow": {
+    "name": "Qualification",
+    "on": {
+      "workflow_dispatch": {
+        "inputs": {
+          "mode": {
+            "default": "both",
+            "options": [
+              "both",
+              "features",
+              "js",
+              "artifacts",
+              "buildx",
+              "negative",
+              "composite",
+              "docker-action",
+              "post-fail",
+              "oidc",
+              "cancel",
+              "compose",
+              "bind",
+              "testcontainers",
+              "submodule",
+              "pressure",
+              "mask",
+              "outputs",
+              "js-pin",
+              "services",
+              "container",
+              "cancel-service",
+              "ports",
+              "secret",
+              "mise-pin",
+              "stable-sources",
+              "cache",
+              "empty-cache",
+              "mbx-cache-roundtrip"
+            ],
+            "required": false,
+            "type": "choice"
+          }
+        }
+      }
+    },
+    "permissions": {}
+  }
+}

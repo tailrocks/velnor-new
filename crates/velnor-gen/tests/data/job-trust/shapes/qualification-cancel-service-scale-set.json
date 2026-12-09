@@ -17,19 +17,40 @@
         ]
       }
     },
+    "steps": [
+      {
+        "name": "Probe service",
+        "run": "nc -z -w 1 127.0.0.1 6379"
+      },
+      {
+        "name": "Announce service",
+        "run": "echo service-up"
+      },
+      {
+        "name": "Sleep before the cancel",
+        "run": "sleep 10"
+      },
+      {
+        "env": {
+          "GITHUB_TOKEN": "${{ github.token }}"
+        },
+        "name": "Cancel the run mid-step",
+        "run": "curl --fail --silent --show-error --request POST --header \"Accept: application/vnd.github+json\" --header @- \"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel\" <<<\"Authorization: Bearer $GITHUB_TOKEN\""
+      },
+      {
+        "name": "Wait for the cancel",
+        "run": "sleep 120"
+      },
+      {
+        "name": "Fail when the cancel was not delivered",
+        "run": "exit 1"
+      }
+    ],
     "timeout-minutes": 5
   },
   "producers": {},
-  "step": {
-    "env": {
-      "GITHUB_TOKEN": "${{ github.token }}"
-    },
-    "name": "Cancel the run mid-step",
-    "run": "curl --fail --silent --show-error --request POST --header \"Accept: application/vnd.github+json\" --header @- \"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel\" <<<\"Authorization: Bearer $GITHUB_TOKEN\""
-  },
   "workflow": {
-    "defaults": null,
-    "env": null,
+    "name": "Qualification",
     "on": {
       "workflow_dispatch": {
         "inputs": {

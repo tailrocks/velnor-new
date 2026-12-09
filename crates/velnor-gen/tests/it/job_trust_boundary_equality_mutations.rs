@@ -108,7 +108,7 @@ fn mutations_at(node: &Value) -> Vec<(String, Value)> {
 
 fn refuse_every_single_change(entry: &Exception, workflow: &mut Value, dir: &Path) -> Result<usize, String> {
     let snapshot = workflow.clone();
-    let mut scope: Vec<String> = actual_shape(&snapshot, entry, None)["producers"]
+    let mut scope: Vec<String> = actual_shape(&snapshot, entry)["producers"]
         .as_object()
         .map_or_else(Vec::new, |producers| producers.keys().cloned().collect());
     scope.push(entry.job.to_owned());

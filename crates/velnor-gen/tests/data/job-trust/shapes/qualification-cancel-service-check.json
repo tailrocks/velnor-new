@@ -1,0 +1,179 @@
+{
+  "job": {
+    "cache-mode": "read",
+    "if": "${{ always() && inputs.mode == 'cancel-service' }}",
+    "name": "Check cancel-service / cancelled, not timed out",
+    "needs": [
+      "cancel-service-hosted",
+      "cancel-service-scale-set"
+    ],
+    "permissions": {
+      "actions": "read",
+      "contents": "read"
+    },
+    "runs-on": "ubuntu-26.04",
+    "steps": [
+      {
+        "name": "Check out",
+        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "with": {
+          "persist-credentials": false
+        }
+      },
+      {
+        "env": {
+          "GITHUB_TOKEN": "${{ github.token }}"
+        },
+        "name": "Check the cancelled runs",
+        "run": "bash qualification/cancel-service-check.sh"
+      }
+    ],
+    "timeout-minutes": 5
+  },
+  "producers": {
+    "cancel-service-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'cancel-service' }}",
+      "name": "Cancel service / GitHub hosted",
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "name": "Probe service",
+          "run": "nc -z -w 1 127.0.0.1 6379"
+        },
+        {
+          "name": "Announce service",
+          "run": "echo service-up"
+        },
+        {
+          "name": "Sleep before the cancel",
+          "run": "sleep 10"
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Cancel the run mid-step",
+          "run": "curl --fail --silent --show-error --request POST --header \"Accept: application/vnd.github+json\" --header @- \"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel\" <<<\"Authorization: Bearer $GITHUB_TOKEN\""
+        },
+        {
+          "name": "Wait for the cancel",
+          "run": "sleep 120"
+        },
+        {
+          "name": "Fail when the cancel was not delivered",
+          "run": "exit 1"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "cancel-service-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'cancel-service' }}",
+      "name": "Cancel service / Velnor Scale Set",
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "name": "Probe service",
+          "run": "nc -z -w 1 127.0.0.1 6379"
+        },
+        {
+          "name": "Announce service",
+          "run": "echo service-up"
+        },
+        {
+          "name": "Sleep before the cancel",
+          "run": "sleep 10"
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Cancel the run mid-step",
+          "run": "curl --fail --silent --show-error --request POST --header \"Accept: application/vnd.github+json\" --header @- \"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel\" <<<\"Authorization: Bearer $GITHUB_TOKEN\""
+        },
+        {
+          "name": "Wait for the cancel",
+          "run": "sleep 120"
+        },
+        {
+          "name": "Fail when the cancel was not delivered",
+          "run": "exit 1"
+        }
+      ],
+      "timeout-minutes": 5
+    }
+  },
+  "workflow": {
+    "name": "Qualification",
+    "on": {
+      "workflow_dispatch": {
+        "inputs": {
+          "mode": {
+            "default": "both",
+            "options": [
+              "both",
+              "features",
+              "js",
+              "artifacts",
+              "buildx",
+              "negative",
+              "composite",
+              "docker-action",
+              "post-fail",
+              "oidc",
+              "cancel",
+              "compose",
+              "bind",
+              "testcontainers",
+              "submodule",
+              "pressure",
+              "mask",
+              "outputs",
+              "js-pin",
+              "services",
+              "container",
+              "cancel-service",
+              "ports",
+              "secret",
+              "mise-pin",
+              "stable-sources",
+              "cache",
+              "empty-cache",
+              "mbx-cache-roundtrip"
+            ],
+            "required": false,
+            "type": "choice"
+          }
+        }
+      }
+    },
+    "permissions": {}
+  }
+}

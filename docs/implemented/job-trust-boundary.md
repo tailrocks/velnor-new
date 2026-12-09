@@ -46,10 +46,10 @@ release preparation, checksums and selected archive operations. An expression
 or unexpected option value does not match a safe command. A custom shell or
 an overridden launcher or helper variable makes a `run` step repository code.
 So does an env that is not a map, or one that sets the launcher, a loader or a startup
-variable. A job container also makes action steps repository code. A call to a local reusable
-workflow is repository code that runs with the caller's grants: it is a violation unless the
-caller's permissions are all `read` or `none`. Local actions, Docker builds with any context,
-and reusable workflow calls also run repository code.
+variable. A job container also makes action steps repository code. Local actions, Docker
+builds with any context and reusable workflow calls also run repository code, and a call to a
+reusable workflow in a job that holds a write permission is a violation of the write rule below.
+`jdx/mise-action` is repository code after a checkout unless it is isolated (see "The mise action").
 
 ### Plumbing shapes
 
@@ -82,11 +82,18 @@ A forged verdict by an accepted helper is a separate bug, tracked in
 
 The committed workflows are the trust data. Under the generator-owned store each sample's `expected/` is a
 golden compared byte for byte by the golden tests, and the repository's own `.github/workflows` are checked
-by `velnor-gen check`; there is no second copy. Every exception matches a reviewed shape: a JSON file under
-`tests/data/job-trust/shapes/` that holds the workflow's trigger, environment, defaults and permissions, the
-job, and the step (or, for the publish and release-assets exceptions, the whole job and every job it needs).
-The step is matched by its full mapping, never by name, and the `if` text is compared as parsed. Tests only
-compare. `velnor-gen bless` is the only writer: it needs `--root` to contain `generator/samples`, never searches
+by `velnor-gen check`; there is no second copy. Every exception covers a whole job and matches a reviewed
+shape: a JSON file under `tests/data/job-trust/shapes/` that holds every workflow key but `jobs` (name, triggers,
+environment, defaults, permissions, concurrency), the job with all its steps in order, and every job it needs,
+directly or through other jobs. There is no step-level exception: a step added, removed, moved or changed
+anywhere in the job, or a change to the workflow header or a needed job, returns the job to the ordinary rules,
+and an exception whose job no longer has a violation of its class is stale and fails. The exception table is
+`job_trust_boundary_job_exceptions.rs`; one entry is `(workflow, job, class, reason, shape)` with the class
+`token`, `write` or `secret`. The three copies of `qualification.yml` (the `qualification` and `velnor-new`
+samples and the repository's own) and of `tag-ruleset-drift.yml` carry the same job and share one shape file.
+Tests only compare. `mise run job-shapes` rewrites the shape files from the committed workflows (an ignored
+test, `write_the_job_shapes`); review its diff before committing. `velnor-gen bless` is the only writer of the
+goldens: it needs `--root` to contain `generator/samples`, never searches
 the ancestors of the directory, stages every file before it renames any of them, and refuses under `CI` or
 `GITHUB_ACTIONS`. The behavioural proof is the `velnor-gen-tree-clean` job of `repository-checks.yml` (and
 `mise run test-clean-tree` locally): after the `velnor-gen` tests the working tree, ignored files included,
@@ -124,12 +131,67 @@ a changed working directory or a wrapper that changes directory prevents this
 classification. The refusal must precede the release step and must not be
 skipped when the release step runs.
 
-A job with effective `id-token: write` or `attestations: write`, including
-workflow permissions inherited by the job or `write-all`, cannot run
-repository code. A declared provenance job also runs on a GitHub-hosted
-runner, has no shell, helper, service or container, and has only
-`download-artifact` with a plain path and `attest` steps. Any shell there
-could use the OIDC request variables to mint a token that an attest step signs.
+### Credentialed jobs
+
+A job is credentialed when it references a secret, or its effective permissions (the job's own, else the
+workflow's) hold any scope at `write` (`contents`, `packages`, `actions`, `id-token`, `attestations` and the
+rest), are `write-all`, or are absent at both levels: the repository default for the workflow token is `write`
+(the live setting is `default_workflow_permissions: write`), so a job without `permissions` holds it. A
+credentialed job cannot run repository code, and a call to a reusable workflow, local or remote, counts as
+repository code. This is the write rule (`no_job_that_holds_a_write_permission_runs_repository_code`); it
+replaces the earlier `id-token` and `attestations` rule and the local-call rule, and it needs no list of
+credential-bearing inputs, because the permission itself is the trigger: an action's default `token` input
+and a persisted checkout token exist only in a job whose permissions already made it credentialed. A declared
+provenance job also runs on a GitHub-hosted runner, has no shell, helper, service or container, and has only
+`download-artifact` with a plain path and `attest` steps. Any shell there could use the OIDC request
+variables to mint a token that an attest step signs.
+
+### The environment of a credentialed job
+
+In a credentialed job, and in a job that references a token (the workflow `env`, the job `env`, `services`
+or `container`, or the `env`, `with` or `run` of any step), every job-level and workflow-level `env` entry
+must be a row of `tests/data/job-trust/job_envs.txt`: one exact `NAME=value` per line, digits not collapsed
+(`MISE_NO_CONFIG=0` is not `MISE_NO_CONFIG=1`), sorted, and every row is used. Any other entry is a
+violation, `{job}: env NAME=value is not a reviewed credentialed-job env`, and a whole-map expression fails
+closed. A blank value is not an entry, because an empty string carries nothing (`GH_TOKEN: ""` only removes a
+token); `token_reference` also ignores blanks, so a workflow that blanks the token variables is not a token
+holder. No exception exists for this scan (`no_credentialed_job_has_an_unreviewed_env`). It replaces the
+eight-name denylist that the execution-context check used at job and workflow scope: a denylist cannot name
+`SHELLOPTS`, `PS4`, `GIT_CONFIG_*`, `BASH_FUNC_*`, `LD_LIBRARY_PATH`, `GIT_EXEC_PATH`, `HOME` or
+`MISE_CONFIG_DIR`, and an allowlist does not need to. A step's own `env` keeps the short denylist (`BASH_ENV`,
+`ENV`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `NODE_OPTIONS`, `PATH`, `PERL5OPT`, `PERL5LIB`), because step
+`env` is too varied for a table.
+
+### The mise action
+
+`jdx/mise-action` is repository code when an `actions/checkout` step precedes it in the job and it is not
+isolated (the name is compared case-insensitively, as for `docker/build-push-action`). Before any checkout the
+workspace is empty and the step is plumbing, as before. The action runs `mise ls --json --current` in its
+working directory whatever `install` and `env` say (upstream `src/index.ts` at the pinned commit
+`236a21c3`), and mise executes the repository's `mise.toml` `exec()` templates and sourced scripts while it
+reads the config. So `install: false` with `env: false` is not an isolation. The step reads nothing only when its
+`working_directory` is `${{ runner.temp }}` or a path under it with no `..` segment, or its own `env` sets
+`MISE_NO_CONFIG` to exactly `"1"`. The rule is a predicate in `job_trust_boundary_mise.rs`, not a family row,
+because isolation is a disjunction over three places (a path prefix with a `..` rule, a step `env` value and
+`with` inputs) that a row per spelling cannot state. The ignored test
+`the_oracle_mise_runs_repository_config_only_where_the_predicate_says_it_reads_it` runs a real mise against a
+repository config with an `exec()` and a sourced script and pins the list to observed behaviour: run it with
+`VELNOR_ORACLE_MISE=<path to mise> cargo nextest run -p velnor-gen --run-ignored only -E 'test(the_oracle_mise)'`.
+
+### What the scans cover
+
+Every `*.yml` and `*.yaml` directly in `.github/workflows`, whatever its first line says, and every golden. A
+file that cannot be read or parsed fails the scan, and a directory or a symbolic link there fails it too. A
+string that opens an expression (`${{`) and names `secrets` once whitespace is removed and the case folded is a
+secret reference, and so is a string with an unterminated `${{`; the text is not parsed, so a `}}` inside a string
+literal cannot hide the name. The whole `github` context (`${{ github }}`, `format('{0}', github)`) is a token
+reference like `toJSON(github)`. A recorded `release-plz` config refusal holds only until a step that may write
+the workspace (a checkout, an artifact download, an extraction or any unknown step); only an echo and an exact
+generated helper invocation leave it standing.
+
+Out of scope, tracked in [#3792](https://github.com/tailrocks/velnor-new/issues/3792): the
+`velnor-gen-tree-clean` job runs the `velnor-gen` tests only, so a test in another workspace crate that writes
+into the source tree is not caught by it.
 
 The whole-job rule fails when a job references a secret anywhere, including
 container or service registry credentials, and runs repository code before or
@@ -138,18 +200,14 @@ after that reference. It recognizes `secrets.`, `secrets[` and
 reusable-workflow secrets. A signing-key job's fetch must have its exact token
 condition.
 
-The token and secret rules accept only the guarded exceptions below and
-the temporary legacy entries. Both reject unlisted violations and listed
-entries that no longer occur. A helper pin below 0.1.125 predates the
-private-sources hand-off and keeps the App token in compiling jobs: six
-`image-ghcr` entries in `LEGACY_PER_JOB_TOKEN` cover those violations. Remove
-them when the sample pin is bumped after the `tools-v0.1.125` release.
+The token, write and secret rules accept only the whole-job exceptions below. Each rejects unlisted
+violations and listed entries that no longer occur. There is no name-only list: the six `image-ghcr` rows of the
+former `LEGACY_PER_JOB_TOKEN` are now the whole-job `secret` exceptions of Class 7.
 
 ## Decisions: guarded same-job exceptions
 
-The classifier accepts only the listed sample, workflow, job and step when
-its guard holds. A listed violation that disappears is stale and fails the test.
-The legacy entries above are separate from these guarded exceptions.
+The classifier accepts only the listed sample, workflow and job, for the listed class, while the whole job
+equals its reviewed shape. A listed violation that disappears is stale and fails the test.
 
 - Class 1: image publish is accepted as a guarded exception pending the
   build/push split tracked in [#3722](https://github.com/tailrocks/velnor-new/issues/3722).
@@ -167,24 +225,24 @@ The legacy entries above are separate from these guarded exceptions.
   returns the job to the ordinary rules, which report the listed secret violation.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533436066).
 - Class 2: the listed jobs in `qualification.yml` in the `qualification` and
-  `velnor-new` samples are accepted only when `workflow_dispatch` is the
-  workflow's only trigger and each job's permissions match its pinned map:
+  `velnor-new` samples and in the repository's own copy are accepted, as `token` jobs or `write` jobs (the
+  `actions: write` and `id-token: write` jobs: `artifacts`, `cache`, `cancel-service`, `empty-cache`,
+  `mbx-cache-write` and `oidc`), only while the whole job and the workflow header equal the shape, which pins
+  `workflow_dispatch` as the workflow's only trigger and each job's permissions to its map:
   `oidc-hosted` and `oidc-scale-set` have `contents: read` and
   `id-token: write`; `cancel-service-hosted` and `cancel-service-scale-set`
   have `actions: write` and `contents: read`; `cancel-service-check`,
   `stable-sources-producer-linux`, `stable-sources-linux-warm` and
   `stable-sources-linux-cold` have `actions: read` and `contents: read`.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612).
-- Class 3: the `Check tag immutability rulesets` step in
-  `tag-ruleset-drift.yml` is accepted only when the job requires the
-  default-branch ref, has no inherited secrets or provenance write permissions,
-  and that step is the sole token or secret holder in the job. It runs exactly
-  `node scripts/tag-ruleset-drift.mjs` with no step-level condition and with
-  only the generated repository and ruleset-token environment values, with no
-  inherited workflow or job environment or working-directory override.
+- Class 3: the `tag-ruleset-drift` job of `tag-ruleset-drift.yml` (`token` and `secret` classes) is accepted
+  only while the whole job equals its shape. The shape pins that the job requires the default-branch ref,
+  holds no write permission, and runs exactly `node scripts/tag-ruleset-drift.mjs` with no step-level
+  condition and with only the generated repository and ruleset-token environment values, with no inherited
+  workflow or job environment or working-directory override.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532551438).
 - Class 4: the `assets` job in the `declared-workflows` sample's
-  `release-checks.yml` is accepted only when its `uses` is a local reusable
+  `release-checks.yml` (`token` and `write` classes) is accepted only when its `uses` is a local reusable
   workflow path and the called workflow grants `id-token: write` and
   `attestations: write` only to its `attest` job. The caller has no secrets
   mapping and passes exactly the generated `dry_run` and `version` inputs.
@@ -197,6 +255,39 @@ The legacy entries above are separate from these guarded exceptions.
   `. "$VELNOR_EXEC" cache check --success "$CACHE_OK"`, with `CACHE_OK` set
   to the generated expression that checks the local and remote save outcomes.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737).
+- Class 6: the `write` exceptions of the generated image publish jobs `image-cluster-svc-publish` in the
+  `image-ghcr` and `image-private-handoff` samples, which hold `packages: write` to push the image and run
+  the pinned build-push step; the same shapes as Class 1.
+- Class 7: two whole-job `secret` exceptions, `image-ghcr/ci.yml` job `rust` and `image-ghcr/image.yml` job
+  `image-cluster-svc-build`. Their `Install tools` step (`jdx/mise-action`, unisolated) must read the repository
+  `mise.toml`, so it cannot be isolated and is repository code. The exception is accepted only because the
+  App key cannot be reached from it, and the shape pins each link of that argument:
+  1. The only reference to `secrets.VELNOR_DEPS_APP_PRIVATE_KEY` is the step-level `env` of the step
+     `private-token` (`velnor-ci app-token`). No job or workflow `env` holds it, and step `env` is not inherited
+     by a later step.
+  2. `velnor-ci app-token` (`crates/velnor-ci/src/io/app_token.rs`) reads the key into a zeroizing buffer, mints
+     an installation token, prints `::add-mask::` and writes only the token to `GITHUB_OUTPUT`; the key is not
+     written anywhere.
+  3. One step, `Fetch the dependencies, then drop the token`, consumes the token through
+     `VELNOR_PRIVATE_TOKEN`. `velnor-ci fetch` revokes it with `DELETE /installation/token` before it exits
+     (`crates/velnor-ci/src/io/fetch.rs`; the revocation also runs on a panic through `Drop`, and a failed
+     revocation fails the step), and a failed step stops the job before `Install tools`, which has no
+     `always()`.
+  4. The mint step runs only when the fetch step runs: the conjuncts of the fetch step's `if` are a subset of
+     the conjuncts of the mint step's `if`, so no run mints a token that is not revoked.
+  5. The order is `private-token`, fetch, `Install tools`, and no step other than fetch names
+     `steps.private-token.outputs`.
+  Facts 2 and 3 are properties of `velnor-ci` pinned by its own tests (`revocation_tests.rs`). Facts 1, 4 and 5
+  are the shape: moving the fetch step after `Install tools`, adding a later reader of the token output, dropping
+  the fetch condition from the mint condition or adding a job-level secret changes the job and withdraws the
+  exception (`the_secret_exceptions_withdraw_when_the_job_changes_in_a_way_that_could_expose_the_key`). A key
+  that stays unreachable by this argument is why Class 7 exists and a wider rule does not.
+- Class 8: four whole-job `token` exceptions for the generated image build jobs `image-cluster-svc-build`
+  (`image-ghcr` and `image-private-handoff`), `image-plain-svc-build` and `image-multi-bin-svc-build`. After the
+  unisolated `Install tools` step, which must read the repository config to build it, they run the second
+  tip gate (`velnor-ci image gate --only=tip`) with the read-only job token. They hold no secret and no write
+  permission (`contents: read`). The alternative, moving the second gate before `Install tools`, changes what
+  the gate proves, because it must sit right before the compile.
 
 ## Where the generated workflows put the boundary
 
@@ -832,8 +923,8 @@ is not met in full.
   the like), release packaging and the hand-written qualification steps. They are accepted by their
   exact shape, and a forged verdict is tracked in
   [#3782](https://github.com/tailrocks/velnor-new/issues/3782).
-- The repository's own generated workflows, listed in `job_trust_boundary_repository_exceptions.rs`,
-  each tied to its reviewed shape. `qualification.yml`: manual `workflow_dispatch` qualification jobs that run committed
+- The repository's own generated workflows, listed in `job_trust_boundary_job_exceptions.rs`,
+  each tied to its reviewed whole-job shape. `qualification.yml`: manual `workflow_dispatch` qualification jobs that run committed
   qualification scripts with the job token (read-only permissions), two fixed `curl` cancel steps with
   `actions: write`, and two `test -n` probes in the `id-token: write` jobs. `tag-ruleset-drift.yml`: the
   scheduled default-branch check that runs the committed `scripts/tag-ruleset-drift.mjs` with the

@@ -6,6 +6,7 @@ use std::cell::Cell;
 use serde_json::Value;
 
 use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
+use crate::job_trust_boundary_mise::{is_checkout, is_mise_action, mise_reads_repository_config};
 use crate::release_plz_run::{refused_configs, release_plz_configs};
 
 const TOKEN_MARKERS: &[&str] = &[
@@ -18,9 +19,6 @@ const TOKEN_MARKERS: &[&str] = &[
     "velnor_app_token",
     "actions_runtime_token",
 ];
-pub(crate) const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
-pub(crate) const PROVENANCE_VIOLATION: &str =
-    "runs repository code in a job that holds id-token or attestations write";
 
 pub(crate) fn text(value: &Value) -> String {
     value.to_string()
@@ -196,27 +194,6 @@ pub(crate) fn calls_repository_workflow(job: &Value) -> bool {
     job["uses"].is_string()
 }
 
-pub(crate) fn holds_provenance_write(job: &Value, workflow: &Value) -> bool {
-    let permissions = if job["permissions"].is_null() {
-        &workflow["permissions"]
-    } else {
-        &job["permissions"]
-    };
-    if permissions.is_null() {
-        return false;
-    }
-    if let Some(permissions) = permissions.as_str() {
-        return permissions != "read-all";
-    }
-    if !permissions.is_object() {
-        return true;
-    }
-    PROVENANCE_SCOPES.iter().any(|scope| {
-        let permission = &permissions[scope];
-        !permission.is_null() && permission != "read" && permission != "none"
-    })
-}
-
 fn in_another_directory(step: &Value, job: &Value, workflow: &Value) -> bool {
     !step["working-directory"].is_null()
         || !job["defaults"]["run"]["working-directory"].is_null()
@@ -297,11 +274,13 @@ fn leaves_the_workspace_alone(step: &Value) -> bool {
 pub(crate) fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a Value, bool)> {
     let mut refused: Vec<(String, Value)> = Vec::new();
     let mut steps = Vec::new();
+    let mut checked_out = false;
     for step in job["steps"].as_array().map_or(&[][..], Vec::as_slice) {
         let moved = in_another_directory(step, job, workflow);
         steps.push((
             step,
             runs_repository_code(step)
+                || (checked_out && is_mise_action(step) && mise_reads_repository_config(step))
                 || crate::job_trust_boundary_context::unsafe_execution_context(step, job, workflow)
                 || runs_unrefused_release_plz(step, &refused, moved)
                 || fetch_with_the_signing_key(job, step, workflow),
@@ -309,6 +288,7 @@ pub(crate) fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a 
         if !leaves_the_workspace_alone(step) {
             refused.clear();
         }
+        checked_out |= is_checkout(step);
         if !moved
             && !crate::job_trust_boundary_context::unsafe_execution_context(step, job, workflow)
             && crate::job_trust_boundary_scripts::safe_generated_invocation(step)
@@ -361,18 +341,5 @@ pub(crate) fn value_references_secret(value: &Value) -> bool {
         Value::Array(values) => values.iter().any(value_references_secret),
         Value::Object(fields) => fields.values().any(value_references_secret),
         _ => false,
-    }
-}
-
-pub(crate) fn callers_grants_write(job: &Value, workflow: &Value) -> bool {
-    let permissions = if job["permissions"].is_null() {
-        &workflow["permissions"]
-    } else {
-        &job["permissions"]
-    };
-    match permissions {
-        Value::String(value) => value != "read-all",
-        Value::Object(scopes) => scopes.values().any(|scope| scope != "read" && scope != "none"),
-        _ => true,
     }
 }

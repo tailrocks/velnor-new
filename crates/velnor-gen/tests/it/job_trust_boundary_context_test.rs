@@ -33,8 +33,6 @@ fn effective_shell_launcher_and_container_are_part_of_the_execution_context() ->
             ("workflow env", "workflow_env"),
             ("job env", "job_env"),
             ("step env", "step_env"),
-            ("bash startup", "bash_env"),
-            ("executable path", "path_env"),
             ("helper tool", "helper_env"),
             ("workflow shell", "workflow_shell"),
             ("job shell", "job_shell"),
@@ -48,8 +46,6 @@ fn effective_shell_launcher_and_container_are_part_of_the_execution_context() ->
                 "step_env" => {
                     changed["jobs"]["j"]["steps"][0]["env"] = json!({"VELNOR_EXEC": "./launcher"});
                 }
-                "bash_env" => changed["env"] = json!({"BASH_ENV": "./startup"}),
-                "path_env" => changed["jobs"]["j"]["env"] = json!({"PATH": "."}),
                 "helper_env" => {
                     changed["jobs"]["j"]["steps"][0]["env"] = json!({"VELNOR_HELPER_CP": "./cp"});
                 }
@@ -62,18 +58,6 @@ fn effective_shell_launcher_and_container_are_part_of_the_execution_context() ->
                 _ => unreachable!(),
             }
             assert_token_violation(&changed, case)?;
-        }
-        for key in [
-            "ENV",
-            "LD_PRELOAD",
-            "DYLD_INSERT_LIBRARIES",
-            "NODE_OPTIONS",
-            "PERL5OPT",
-            "PERL5LIB",
-        ] {
-            let mut changed = base.clone();
-            changed["env"] = json!({(key): "./injected"});
-            assert_token_violation(&changed, key)?;
         }
         Ok(())
     })
@@ -168,4 +152,24 @@ fn tar_options_at_any_scope_make_generated_extraction_repository_code() -> TestR
         }
         Ok(())
     })
+}
+
+#[test]
+fn startup_and_loader_variables_at_job_or_workflow_scope_are_unreviewed_env_of_a_token_job() -> TestResult {
+    let base = guarded(&json!({"name": "helper", "run": ". \"$VELNOR_EXEC\" plan"}));
+    for key in ["BASH_ENV", "PATH", "ENV", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "PERL5OPT", "PERL5LIB"] {
+        for scope in ["workflow", "job"] {
+            let mut changed = base.clone();
+            match scope {
+                "workflow" => changed["env"] = json!({(key): "./injected"}),
+                _ => changed["jobs"]["j"]["env"] = json!({(key): "./injected"}),
+            }
+            assert_eq!(
+                crate::job_trust_boundary_credential::credential_env_violations(&changed.to_string())?,
+                vec![format!("j: env {key}=./injected is not a reviewed credentialed-job env")],
+                "{scope} {key}"
+            );
+        }
+    }
+    Ok(())
 }

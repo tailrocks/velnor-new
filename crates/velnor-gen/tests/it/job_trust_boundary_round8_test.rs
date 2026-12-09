@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::io::TestResult;
-use crate::job_trust_boundary::{secret_job_violations, violations};
+use crate::job_trust_boundary::violations;
 
 fn after_repository_code(step: &Value) -> String {
     let build = json!({"name": "build", "run": "make test"});
@@ -46,8 +46,11 @@ fn a_local_reusable_call_is_repository_code_with_the_callers_grants() -> TestRes
             job["permissions"] = permissions.clone();
         }
         let workflow = json!({"on": "push", "jobs": {"call": job}}).to_string();
-        let found = violations(&workflow)?.len() + secret_job_violations(&workflow)?.len();
-        assert!(found > 0, "no violation for permissions {permissions}");
+        assert_eq!(
+            crate::job_trust_boundary_credential::write_job_violations(&workflow)?,
+            vec![format!("call: reusable workflow {}", crate::job_trust_boundary_credential::WRITE_VIOLATION)],
+            "permissions {permissions}"
+        );
     }
     Ok(())
 }

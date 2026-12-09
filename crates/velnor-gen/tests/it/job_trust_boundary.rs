@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use serde_json::Value;
 
 use crate::facts::TestResult;
 use crate::golden::samples;
-use crate::job_trust_boundary_exceptions::{Check, listed_and_allowed};
+use crate::job_trust_boundary_credential::{WRITE_VIOLATION, write_job_violations};
+use crate::job_trust_boundary_exceptions::{Class, found_jobs, listed_and_allowed};
 use crate::job_trust_boundary_helpers::*;
 
 pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
@@ -29,14 +30,7 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
             || value_references_secret(&job["container"])
             || (calls_repository_workflow(job) && value_references_secret(&job["with"]))
             || job["secrets"] == "inherit";
-        let provenance = holds_provenance_write(job, &parsed);
         let mut executed = calls_repository_workflow(job);
-        if provenance && executed {
-            found.push(format!("{id}: reusable workflow {PROVENANCE_VIOLATION}"));
-        }
-        if job["uses"].as_str().is_some_and(|uses| uses.starts_with("./")) && !provenance && callers_grants_write(job, &parsed) {
-            found.push(format!("{id}: local reusable workflow runs with the caller's write grants"));
-        }
         if executed && reusable_workflow_has_credentials(job) {
             found.push(format!("{id}: reusable workflow carries a token"));
         }
@@ -45,9 +39,6 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
                 && let Some(why) = needs_a_clean_job(step, inherited, inherited_secret)
             {
                 found.push(format!("{id}: {} {why}", step["name"]));
-            }
-            if provenance && runs_code {
-                found.push(format!("{id}: {} {PROVENANCE_VIOLATION}", step["name"]));
             }
             executed |= runs_code;
         }
@@ -134,49 +125,40 @@ pub(crate) fn exception_verdict(
     ))
 }
 
-#[test]
-fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestResult {
-    let mut found = BTreeSet::new();
+type Scan = fn(&str) -> Result<Vec<String>, Box<dyn std::error::Error>>;
+
+/// The violation lines of every workflow, by the job they belong to (`workflow: job`).
+fn found_in_every_workflow(scan: Scan) -> Result<BTreeMap<String, Vec<String>>, Box<dyn std::error::Error>> {
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
-        for violation in violations(&fs::read_to_string(&path)?)? {
-            found.insert(format!("{id}: {violation}"));
+        let lines = scan(&fs::read_to_string(&path)?)?;
+        for key in found_jobs(&id, &lines) {
+            let prefix = format!("{}: ", key.rsplit(": ").next().unwrap_or_default());
+            found.entry(key).or_default().extend(lines.iter().filter(|line| line.starts_with(&prefix)).cloned());
         }
     }
-    let (listed, allowed) = listed_and_allowed(Check::Token)?;
-    exception_verdict(&found, &listed, &allowed)?;
+    Ok(found)
+}
+
+fn the_verdict_of(class: Class, scan: Scan) -> TestResult {
+    let found = found_in_every_workflow(scan)?;
+    let (listed, allowed) = listed_and_allowed(class)?;
+    let keys: BTreeSet<String> = found.keys().cloned().collect();
+    exception_verdict(&keys, &listed, &allowed).map_err(|error| {
+        let details: Vec<_> = found.iter().filter(|(key, _)| !allowed.contains(*key)).collect();
+        format!("{error}\nthe violations of the unlisted jobs: {details:#?}")
+    })?;
     Ok(())
 }
 
-const LEGACY_PER_JOB_TOKEN: [(&str, &str, &str); 6] = [
-    (
-        "image-ghcr/image.yml",
-        "image-cluster-svc-build",
-        "Compile cluster-svc with zigbuild",
-    ),
-    ("image-ghcr/ci.yml", "rust", "Format"),
-    ("image-ghcr/ci.yml", "rust", "Lint"),
-    ("image-ghcr/ci.yml", "rust", "Documentation"),
-    ("image-ghcr/ci.yml", "rust", "Check cluster-svc alone"),
-    ("image-ghcr/ci.yml", "rust", "Test"),
-];
+#[test]
+fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestResult {
+    the_verdict_of(Class::Token, violations)
+}
 
 #[test]
 fn no_job_that_references_a_secret_runs_repository_code() -> TestResult {
-    let mut found = BTreeSet::new();
-    for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
-        for violation in secret_job_violations(&fs::read_to_string(&path)?)? {
-            found.insert(format!("{id}: {violation}"));
-        }
-    }
-    let (mut listed, mut allowed) = listed_and_allowed(Check::Secret)?;
-    let legacy: BTreeSet<String> = LEGACY_PER_JOB_TOKEN
-        .iter()
-        .map(|(file, job, step)| format!("{file}: {}", secret_violation(job, step)))
-        .collect();
-    listed.extend(legacy.iter().cloned());
-    allowed.extend(legacy);
-    exception_verdict(&found, &listed, &allowed)?;
-    Ok(())
+    the_verdict_of(Class::Secret, secret_job_violations)
 }
 
 #[test]
@@ -247,18 +229,18 @@ fn a_token_in_the_workflow_or_job_environment_reaches_every_step() -> TestResult
 }
 
 #[test]
-fn a_job_that_holds_provenance_write_and_runs_repository_code_is_a_violation() -> TestResult {
-    for scope in PROVENANCE_SCOPES {
+fn a_job_that_holds_a_write_permission_and_runs_repository_code_is_a_violation() -> TestResult {
+    for scope in ["id-token", "attestations", "contents", "packages"] {
         let workflow = format!(
             "jobs:\n  j:\n    permissions:\n      {scope}: write\n    steps:\n      - name: build\n        run: cargo build\n"
         );
         assert_eq!(
-            violations(&workflow)?,
-            vec![format!("j: \"build\" {PROVENANCE_VIOLATION}")]
+            write_job_violations(&workflow)?,
+            vec![format!("j: \"build\" {WRITE_VIOLATION}")]
         );
     }
     let read_only = "jobs:\n  j:\n    permissions:\n      id-token: read\n      contents: read\n    steps:\n      - name: build\n        run: cargo build\n";
-    assert_eq!(violations(read_only)?, Vec::<String>::new());
+    assert_eq!(write_job_violations(read_only)?, Vec::<String>::new());
     Ok(())
 }
 
@@ -271,7 +253,7 @@ fn a_build_step_injected_into_a_generated_attest_job_is_a_violation() -> TestRes
         &format!("      - name: Build\n        run: cargo build\n{marker}"),
         1,
     );
-    assert_eq!(violations(&injected)?, vec![format!("sums-app: \"Build\" {PROVENANCE_VIOLATION}")]);
+    assert_eq!(write_job_violations(&injected)?, vec![format!("sums-app: \"Build\" {WRITE_VIOLATION}")]);
     Ok(())
 }
 
@@ -323,14 +305,7 @@ fn reusable_workflow_calls_with_explicit_credentials_are_token_holders() -> Test
 
 #[test]
 fn no_job_that_holds_a_write_permission_runs_repository_code() -> TestResult {
-    let mut found = BTreeSet::new();
-    for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
-        for violation in crate::job_trust_boundary_credential::write_job_violations(&fs::read_to_string(&path)?)? {
-            found.insert(format!("{id}: {violation}"));
-        }
-    }
-    assert!(found.is_empty(), "{found:#?}");
-    Ok(())
+    the_verdict_of(Class::Write, crate::job_trust_boundary_credential::write_job_violations)
 }
 
 #[test]

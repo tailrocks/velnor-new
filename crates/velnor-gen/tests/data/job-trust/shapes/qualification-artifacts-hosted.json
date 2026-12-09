@@ -1,30 +1,33 @@
 {
   "job": {
     "cache-mode": "read",
-    "if": "${{ always() && inputs.mode == 'cancel-service' }}",
-    "name": "Check cancel-service / cancelled, not timed out",
-    "needs": [
-      "cancel-service-hosted",
-      "cancel-service-scale-set"
-    ],
+    "if": "${{ inputs.mode == 'features' || inputs.mode == 'artifacts' }}",
+    "name": "Artifacts / GitHub hosted",
     "permissions": {
-      "actions": "read",
+      "actions": "write",
       "contents": "read"
     },
     "runs-on": "ubuntu-26.04",
+    "steps": [
+      {
+        "name": "Write proof",
+        "run": "echo g4-artifact > g4-proof.txt"
+      },
+      {
+        "name": "Upload proof",
+        "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+        "with": {
+          "if-no-files-found": "error",
+          "name": "g4-proof-hosted",
+          "path": "g4-proof.txt"
+        }
+      }
+    ],
     "timeout-minutes": 5
   },
   "producers": {},
-  "step": {
-    "env": {
-      "GITHUB_TOKEN": "${{ github.token }}"
-    },
-    "name": "Check the cancelled runs",
-    "run": "bash qualification/cancel-service-check.sh"
-  },
   "workflow": {
-    "defaults": null,
-    "env": null,
+    "name": "Qualification",
     "on": {
       "workflow_dispatch": {
         "inputs": {

@@ -6,26 +6,6 @@ use std::path::{Component, Path};
 
 use serde_json::{Value, json};
 
-pub(crate) fn qualification_guard(workflow: &Value, job: &Value, job_id: &str) -> bool {
-    let Some(triggers) = workflow["on"].as_object() else {
-        return false;
-    };
-    let expected = match job_id {
-        "oidc-hosted" | "oidc-scale-set" => json!({"contents": "read", "id-token": "write"}),
-        "cancel-service-hosted" | "cancel-service-scale-set" => {
-            json!({"actions": "write", "contents": "read"})
-        }
-        "cancel-service-check"
-        | "stable-sources-producer-linux"
-        | "stable-sources-linux-warm"
-        | "stable-sources-linux-cold" => json!({"actions": "read", "contents": "read"}),
-        _ => return false,
-    };
-    triggers.len() == 1
-        && triggers.contains_key("workflow_dispatch")
-        && job["permissions"] == expected
-}
-
 fn writes_provenance(permissions: &Value) -> Option<bool> {
     if permissions == "read-all" {
         return Some(false);
@@ -91,19 +71,4 @@ pub(crate) fn build_assets_guard(job: &Value, workflows: &Path) -> bool {
         };
         writes_provenance(permissions) == Some(false)
     })
-}
-
-pub(crate) fn ruleset_operation_guard(step: &Value, job: &Value, workflow: &Value) -> bool {
-    step["run"] == "node scripts/tag-ruleset-drift.mjs"
-        && step["if"].is_null()
-        && step.get("working-directory").is_none()
-        && job["defaults"]["run"].get("working-directory").is_none()
-        && workflow["defaults"]["run"].get("working-directory").is_none()
-        && job["env"].is_null()
-        && workflow["env"].is_null()
-        && step["env"]
-            == json!({
-                "GITHUB_REPOSITORY": "${{ github.repository }}",
-                "TAG_RULESET_ADMIN_READ_TOKEN": "${{ secrets.TAG_RULESET_ADMIN_READ_TOKEN }}"
-            })
 }

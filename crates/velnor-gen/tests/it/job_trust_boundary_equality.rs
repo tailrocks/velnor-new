@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
@@ -9,14 +8,13 @@ use serde_json::{Value, json};
 
 use crate::io::TestResult;
 use crate::job_trust_boundary::{secret_job_violations, violations};
-use crate::job_trust_boundary_exceptions::{Exception, Guard, entries, guard};
-use crate::job_trust_boundary_helpers::secret_violation;
+use crate::job_trust_boundary_exceptions::{Class, Exception, entries, guard};
 
 pub(crate) const BUILD_SHA: &str = "c3c9e263c25d99ce0380d002d59b67737d91b0dc";
 const BUILDX_SHA: &str = "f87e5991a6d7451dcb8d9637bfbc97413f497069";
 
 pub(crate) fn publish_entries() -> impl Iterator<Item = &'static Exception> {
-    entries().filter(|entry| matches!(entry.guard, Guard::ImagePublish))
+    entries().filter(|entry| entry.class == Class::Secret && entry.job.ends_with("-publish"))
 }
 
 pub(crate) fn load(entry: &Exception) -> Result<(Value, PathBuf), Box<dyn std::error::Error>> {
@@ -26,36 +24,12 @@ pub(crate) fn load(entry: &Exception) -> Result<(Value, PathBuf), Box<dyn std::e
 }
 
 pub(crate) fn golden_verdict(entry: &Exception, workflow: &Value, dir: &std::path::Path) -> Result<(), String> {
-    let (text, rel) = (workflow.to_string(), entry.workflow);
-    let prefixed = |found: Vec<String>| -> BTreeSet<String> {
-        found.into_iter().map(|violation| format!("{rel}: {violation}")).collect()
-    };
-    let token = prefixed(violations(&text).map_err(|e| e.to_string())?);
-    let secret = prefixed(secret_job_violations(&text).map_err(|e| e.to_string())?);
-    let (mut listed, mut allowed) = (BTreeSet::new(), BTreeSet::new());
-    for other in publish_entries().filter(|other| other.workflow == rel) {
-        let key = format!("{rel}: {}", secret_violation(other.job, other.step));
-        listed.insert(key.clone());
-        if guard(workflow, other, dir) {
-            allowed.insert(key);
-        }
-    }
-    if rel == "image-ghcr/image.yml" {
-        let key = format!("{rel}: {}", secret_violation("image-cluster-svc-build", "Compile cluster-svc with zigbuild"));
-        listed.insert(key.clone());
-        allowed.insert(key);
-    }
-    let unlisted: Vec<_> = token.iter().chain(&secret).filter(|f| !allowed.contains(*f)).collect();
-    let stale: Vec<_> = listed.difference(&secret).collect();
-    if unlisted.is_empty() && stale.is_empty() {
-        return Ok(());
-    }
-    Err(format!("unlisted={unlisted:?} stale={stale:?}"))
+    crate::job_trust_boundary_exceptions::workflow_verdict(entry.workflow, workflow, dir)
 }
 
 fn publish_index(workflow: &Value, entry: &Exception) -> Option<usize> {
     let steps = workflow["jobs"][entry.job]["steps"].as_array()?;
-    steps.iter().position(|step| step["name"] == entry.step)
+    steps.iter().position(|step| step["uses"].as_str().is_some_and(|uses| uses.starts_with("docker/build-push-action@")))
 }
 
 fn insert_step(workflow: &mut Value, entry: &Exception, before: bool, step: Value) -> TestResult {

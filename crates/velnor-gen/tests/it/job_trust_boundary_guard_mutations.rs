@@ -8,80 +8,44 @@ use serde_json::{Value, json};
 
 use crate::io::TestResult;
 use crate::job_trust_boundary::{exception_differences, exception_verdict, violations};
-use crate::job_trust_boundary_exceptions::{Exception, Guard, entries, operation_guard};
+use crate::job_trust_boundary_exceptions::{entries, guard};
 
-fn exception_step_mut<'a>(
-    workflow: &'a mut Value,
-    entry: &Exception,
-) -> Result<&'a mut Value, Box<dyn std::error::Error>> {
-    let steps = workflow["jobs"][entry.job]["steps"]
-        .as_array_mut()
-        .ok_or("steps")?;
+type Change = Box<dyn Fn(&mut Value) -> TestResult>;
+
+fn ruleset_step_mut(workflow: &mut Value) -> Result<&mut Value, Box<dyn std::error::Error>> {
+    let steps = workflow["jobs"]["tag-ruleset-drift"]["steps"].as_array_mut().ok_or("steps")?;
     steps
         .iter_mut()
-        .find(|step| step["name"] == entry.step)
+        .find(|step| step["run"] == "node scripts/tag-ruleset-drift.mjs")
         .ok_or_else(|| "step".into())
 }
 
 #[test]
-fn ruleset_exceptions_require_the_original_operation() -> TestResult {
-    for entry in entries().filter(|entry| matches!(entry.guard, Guard::Ruleset))
-    {
+fn ruleset_exceptions_require_the_original_job() -> TestResult {
+    for entry in entries().filter(|entry| entry.job == "tag-ruleset-drift") {
         let (workflows, file) = crate::job_trust_boundary_view::workflow_location(entry.workflow).ok_or("workflow")?;
         let workflow = crate::yaml_tree::document(&fs::read_to_string(workflows.join(file))?)?;
-        assert!(operation_guard(&workflow, entry, &workflows), "{}", entry.workflow);
-        let mut changed = workflow.clone();
-        exception_step_mut(&mut changed, entry)?["run"] = json!("node scripts/attacker.mjs");
-        assert!(!operation_guard(&changed, entry, &workflows), "{}", entry.workflow);
-        let mut changed = workflow.clone();
-        if matches!(entry.guard, Guard::Ruleset) {
-            changed["jobs"][entry.job]["if"] = json!("${{ always() }}");
-        } else {
-            exception_step_mut(&mut changed, entry)?["if"] = json!("${{ always() }}");
-        }
-        assert!(
-            !operation_guard(&changed, entry, &workflows),
-            "{}: condition",
-            entry.workflow
-        );
-        if matches!(entry.guard, Guard::Ruleset) {
+        assert!(guard(&workflow, entry, &workflows), "{}", entry.workflow);
+        let cases: Vec<(&str, Change)> = vec![
+            ("run", Box::new(|w| { ruleset_step_mut(w)?["run"] = json!("node scripts/attacker.mjs"); Ok(()) })),
+            ("job condition", Box::new(|w| { w["jobs"]["tag-ruleset-drift"]["if"] = json!("${{ always() }}"); Ok(()) })),
+            ("step condition", Box::new(|w| { ruleset_step_mut(w)?["if"] = json!("${{ always() }}"); Ok(()) })),
+            ("step node preload", Box::new(|w| { ruleset_step_mut(w)?["env"]["NODE_OPTIONS"] = json!("--require ./scripts/preload.js"); Ok(()) })),
+            ("workflow node preload", Box::new(|w| { w["env"]["NODE_OPTIONS"] = json!("--require ./scripts/preload.js"); Ok(()) })),
+            ("job node preload", Box::new(|w| { w["jobs"]["tag-ruleset-drift"]["env"]["NODE_OPTIONS"] = json!("--require ./scripts/preload.js"); Ok(()) })),
+            ("shell", Box::new(|w| { ruleset_step_mut(w)?["shell"] = json!("./scripts/shell {0}"); Ok(()) })),
+            ("inherited write-all", Box::new(|w| {
+                w["jobs"]["tag-ruleset-drift"].as_object_mut().ok_or("job")?.remove("permissions");
+                w["permissions"] = json!("write-all");
+                Ok(())
+            })),
+            ("write permission", Box::new(|w| { w["jobs"]["tag-ruleset-drift"]["permissions"]["contents"] = json!("write"); Ok(()) })),
+        ];
+        for (label, change) in cases {
             let mut changed = workflow.clone();
-            exception_step_mut(&mut changed, entry)?["if"] = json!("${{ always() }}");
-            assert!(
-                !operation_guard(&changed, entry, &workflows),
-                "{}: step condition",
-                entry.workflow
-            );
-            let mut changed = workflow.clone();
-            exception_step_mut(&mut changed, entry)?["env"]["NODE_OPTIONS"] =
-                json!("--require ./scripts/preload.js");
-            assert!(
-                !operation_guard(&changed, entry, &workflows),
-                "{}: node preload",
-                entry.workflow
-            );
-            for level in ["workflow", "job"] {
-                let mut changed = workflow.clone();
-                let env = if level == "workflow" {
-                    &mut changed["env"]
-                } else {
-                    &mut changed["jobs"][entry.job]["env"]
-                };
-                env["NODE_OPTIONS"] = json!("--require ./scripts/preload.js");
-                assert!(
-                    !operation_guard(&changed, entry, &workflows),
-                    "{}: {level} node preload",
-                    entry.workflow
-                );
-            }
+            change(&mut changed)?;
+            assert!(!guard(&changed, entry, &workflows), "{} {:?}: {label}", entry.workflow, entry.class);
         }
-        let mut changed = workflow.clone();
-        exception_step_mut(&mut changed, entry)?["shell"] = json!("./scripts/shell {0}");
-        assert!(
-            !operation_guard(&changed, entry, &workflows),
-            "{}: shell",
-            entry.workflow
-        );
     }
     Ok(())
 }

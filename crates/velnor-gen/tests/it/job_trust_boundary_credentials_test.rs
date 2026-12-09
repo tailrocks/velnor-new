@@ -6,7 +6,7 @@ use std::fs;
 
 use crate::facts::TestResult;
 use crate::job_trust_boundary::{secret_job_violations, violations};
-use crate::job_trust_boundary_exceptions::{Check, listed_and_allowed};
+use crate::job_trust_boundary_exceptions::{Class, found_jobs, listed_and_allowed};
 use crate::job_trust_boundary_view::repository_workflows;
 
 const BUILD_AFTER: &str = "    steps:\n      - name: build\n        run: cargo build\n";
@@ -44,14 +44,12 @@ fn registry_credentials_that_are_not_secrets_leave_repository_code_alone() -> Te
 
 #[test]
 fn the_secret_rule_covers_every_generated_repository_workflow() -> TestResult {
-    let (listed, allowed) = listed_and_allowed(Check::Secret)?;
+    let (listed, allowed) = listed_and_allowed(Class::Secret)?;
     let mut found = BTreeSet::new();
     let workflows = repository_workflows()?;
     assert!(workflows.len() >= 5, "{workflows:?}");
     for (id, path) in workflows {
-        for violation in secret_job_violations(&fs::read_to_string(path)?)? {
-            found.insert(format!("{id}: {violation}"));
-        }
+        found.extend(found_jobs(&id, &secret_job_violations(&fs::read_to_string(path)?)?));
     }
     let repository = |set: &BTreeSet<String>| -> BTreeSet<String> {
         set.iter().filter(|key| key.starts_with("repository/")).cloned().collect()

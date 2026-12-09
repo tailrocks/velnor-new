@@ -7,11 +7,11 @@ use serde_json::{Value, json};
 
 use crate::golden::samples;
 use crate::io::TestResult;
-use crate::job_trust_boundary_exceptions::{Guard, entries, guard};
+use crate::job_trust_boundary_exceptions::{Class, entries, guard};
 
 #[test]
 fn image_exception_rejects_case_insensitive_forbidden_inputs() -> TestResult {
-    for entry in entries().filter(|entry| matches!(entry.guard, Guard::ImagePublish)) {
+    for entry in entries().filter(|entry| entry.class == Class::Secret && entry.job.ends_with("-publish")) {
         let (sample, file) = entry.workflow.split_once('/').ok_or("workflow")?;
         let workflows = samples().join(sample).join("expected/.github/workflows");
         let workflow = crate::yaml_tree::document(&fs::read_to_string(workflows.join(file))?)?;
@@ -29,7 +29,7 @@ fn image_exception_rejects_case_insensitive_forbidden_inputs() -> TestResult {
                 .ok_or("steps")?;
             let step = steps
                 .iter_mut()
-                .find(|step| step["name"] == entry.step)
+                .find(|step| step["uses"].as_str().is_some_and(|uses| uses.starts_with("docker/build-push-action@")))
                 .ok_or("step")?;
             step["with"][input] = json!("attacker");
             assert!(
@@ -44,7 +44,7 @@ fn image_exception_rejects_case_insensitive_forbidden_inputs() -> TestResult {
 
 #[test]
 fn ruleset_exception_rejects_working_directory_overrides() -> TestResult {
-    for entry in entries().filter(|entry| matches!(entry.guard, Guard::Ruleset)) {
+    for entry in entries().filter(|entry| entry.job == "tag-ruleset-drift" && entry.class == Class::Secret) {
         let (workflows, file) = crate::job_trust_boundary_view::workflow_location(entry.workflow).ok_or("workflow")?;
         let workflow: Value =
             crate::yaml_tree::document(&fs::read_to_string(workflows.join(file))?)?;
@@ -58,7 +58,7 @@ fn ruleset_exception_rejects_working_directory_overrides() -> TestResult {
                         .ok_or("steps")?;
                     let step = steps
                         .iter_mut()
-                        .find(|step| step["name"] == entry.step)
+                        .find(|step| step["run"] == "node scripts/tag-ruleset-drift.mjs")
                         .ok_or("step")?;
                     step["working-directory"] = json!("attacker");
                 }

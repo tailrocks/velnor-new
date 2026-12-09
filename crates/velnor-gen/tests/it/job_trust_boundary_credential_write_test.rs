@@ -64,7 +64,9 @@ fn synthetic(permissions: Value, extra: Vec<Value>) -> Result<Value, Box<dyn std
     let checkout = step(&build_job()?, JOB, "Check out")?;
     let mut steps = vec![checkout];
     steps.extend(extra);
-    Ok(json!({"on": "push", "permissions": {}, "jobs": {"j": {"permissions": permissions, "steps": steps}}}))
+    let mut workflow = json!({"on": "push", "permissions": {}, "jobs": {"j": {"steps": steps}}});
+    workflow["jobs"]["j"]["permissions"] = permissions;
+    Ok(workflow)
 }
 
 #[test]

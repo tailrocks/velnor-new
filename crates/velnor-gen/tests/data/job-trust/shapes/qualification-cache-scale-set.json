@@ -1,23 +1,36 @@
 {
   "job": {
-    "cache-mode": "read",
-    "if": "${{ inputs.mode == 'oidc' }}",
-    "name": "OIDC / Velnor Scale Set",
+    "cache-mode": "write",
+    "env": {
+      "MISE_NO_CONFIG": "1",
+      "MISE_NO_ENV": "1"
+    },
+    "if": "${{ inputs.mode == 'cache' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
+    "name": "Cache / Velnor Scale Set",
     "permissions": {
-      "contents": "read",
-      "id-token": "write"
+      "actions": "write",
+      "contents": "read"
     },
     "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+    "steps": [
+      {
+        "name": "Write cache file",
+        "run": "echo cache-ok > g4-cache.txt"
+      },
+      {
+        "name": "Save cache",
+        "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+        "with": {
+          "key": "g4-cache-${{ github.run_id }}",
+          "path": "g4-cache.txt"
+        }
+      }
+    ],
     "timeout-minutes": 5
   },
   "producers": {},
-  "step": {
-    "name": "Require OIDC request URL",
-    "run": "test -n \"$ACTIONS_ID_TOKEN_REQUEST_URL\""
-  },
   "workflow": {
-    "defaults": null,
-    "env": null,
+    "name": "Qualification",
     "on": {
       "workflow_dispatch": {
         "inputs": {

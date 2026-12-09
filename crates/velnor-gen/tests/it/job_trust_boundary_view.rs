@@ -37,7 +37,7 @@ pub(crate) fn repository_workflows() -> Result<Vec<(String, PathBuf)>, Box<dyn s
         if kind.is_symlink() || kind.is_dir() {
             return Err(format!("{name} in .github/workflows is a symlink or a directory; Actions does not load it and the trust scan cannot read it").into());
         }
-        if name.ends_with(".yml") || name.ends_with(".yaml") {
+        if path.extension().is_some_and(|extension| extension == "yml" || extension == "yaml") {
             found.push((format!("{REPOSITORY_PREFIX}{name}"), path));
         }
     }

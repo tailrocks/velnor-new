@@ -40,7 +40,7 @@ fn flagged(field: &str, value: &str) -> Result<Vec<String>, Box<dyn std::error::
         _ => step["env"] = json!({"K": value}),
     }
     let workflow: Value = json!({"on": "push", "jobs": {"j": {"steps": [step, {"name": "build", "run": "cargo build"}]}}});
-    Ok(secret_job_violations(&workflow.to_string())?)
+    secret_job_violations(&workflow.to_string())
 }
 
 #[test]

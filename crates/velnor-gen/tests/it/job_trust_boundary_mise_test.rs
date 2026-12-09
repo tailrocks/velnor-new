@@ -13,7 +13,8 @@ use crate::job_trust_boundary_probe::{findings, golden, insert, names, position,
 const PIN: &str = "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d";
 
 fn mise(with: Value, env: Value) -> Value {
-    let mut step = json!({"name": "Install mise", "uses": PIN, "with": with});
+    let mut step = json!({"name": "Install mise", "uses": PIN});
+    step["with"] = with;
     if !env.is_null() {
         step["env"] = env;
     }
@@ -44,7 +45,7 @@ fn an_unisolated_mise_step_after_a_checkout_makes_the_token_steps_after_it_viola
 }
 
 #[test]
-fn the_isolation_of_the_mise_action_is_a_value_rule() -> TestResult {
+fn the_isolation_of_the_mise_action_is_a_value_rule() {
     let temp = "${{ runner.temp }}";
     let reads = |label: &str, step: Value| assert!(mise_reads_repository_config(&step), "{label} must read the repository config");
     let isolated = |label: &str, step: Value| assert!(!mise_reads_repository_config(&step), "{label} must not read the repository config");
@@ -64,7 +65,6 @@ fn the_isolation_of_the_mise_action_is_a_value_rule() -> TestResult {
     reads("install false and env false: the action still runs mise ls in the working directory", mise(json!({"install": false, "env": false}), Value::Null));
     reads("the strings false and false", mise(json!({"install": "false", "env": "false"}), Value::Null));
     reads("install_dir is not the working directory the predicate trusts", mise(json!({"install_dir": temp}), Value::Null));
-    Ok(())
 }
 
 #[test]

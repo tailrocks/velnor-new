@@ -44,8 +44,8 @@ fn without_labels(step: &Value) -> Value {
 }
 
 pub(crate) fn corpus() -> Result<Corpus, Box<dyn Error>> {
-    let excepted: BTreeSet<(String, String, String)> = entries()
-        .map(|entry| (entry.workflow.to_owned(), entry.job.to_owned(), entry.step.to_owned()))
+    let excepted: BTreeSet<(String, String)> = entries()
+        .map(|entry| (entry.workflow.to_owned(), entry.job.to_owned()))
         .collect();
     let mut seen = BTreeSet::new();
     let mut seen_every = BTreeSet::new();
@@ -64,8 +64,7 @@ pub(crate) fn corpus() -> Result<Corpus, Box<dyn Error>> {
                 if seen_every.insert(without_labels(step).to_string()) {
                     every.push(step.clone());
                 }
-                let name = step["name"].as_str().unwrap_or_default().to_owned();
-                if excepted.contains(&(id.clone(), job_id.clone(), name)) {
+                if excepted.contains(&(id.clone(), job_id.clone())) && !accepted(step)? {
                     continue;
                 }
                 let guarded_by_its_job = step["run"].as_str().is_some_and(|run| run.starts_with(GUARDED_BY_ITS_JOB));

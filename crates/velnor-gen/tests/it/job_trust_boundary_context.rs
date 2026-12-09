@@ -11,20 +11,18 @@ pub(crate) fn unsafe_execution_context(step: &Value, job: &Value, workflow: &Val
             || [step, job, workflow]
                 .iter()
                 .any(|value| !value["env"].is_null() && !value["env"].is_object())
-            || [step, job, workflow].iter().any(|value| {
-                [
-                    "BASH_ENV",
-                    "ENV",
-                    "LD_PRELOAD",
-                    "DYLD_INSERT_LIBRARIES",
-                    "NODE_OPTIONS",
-                    "PATH",
-                    "PERL5OPT",
-                    "PERL5LIB",
-                ]
-                .iter()
-                .any(|key| !value["env"][*key].is_null())
-            }))
+            || !step["env"]["BASH_ENV"].is_null()
+            || [
+                "ENV",
+                "LD_PRELOAD",
+                "DYLD_INSERT_LIBRARIES",
+                "NODE_OPTIONS",
+                "PATH",
+                "PERL5OPT",
+                "PERL5LIB",
+            ]
+            .iter()
+            .any(|key| !step["env"][*key].is_null()))
     {
         return true;
     }

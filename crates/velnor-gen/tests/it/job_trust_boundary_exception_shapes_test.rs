@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::facts::TestResult;
 use crate::golden_modes::copy;
-use crate::job_trust_boundary_exceptions::{Exception, Guard, entries, guard};
+use crate::job_trust_boundary_exceptions::{Class, Exception, entries, guard};
 use crate::job_trust_boundary_scan::{SECRET_SCAN, Scratch, TOKEN_SCAN, samples_copy, scan, text};
 use crate::job_trust_boundary_view::workflow_location;
 
@@ -17,22 +17,9 @@ fn load(entry: &Exception) -> Result<(Value, PathBuf), Box<dyn std::error::Error
     Ok((crate::yaml_tree::document(&fs::read_to_string(dir.join(file))?)?, dir))
 }
 
-fn job_level(entry: &Exception) -> bool {
-    matches!(entry.guard, Guard::ImagePublish | Guard::BuildAssets)
-}
-
-fn step_position(workflow: &Value, entry: &Exception) -> Option<usize> {
-    workflow["jobs"][entry.job]["steps"]
-        .as_array()?
-        .iter()
-        .position(|step| step["name"] == entry.step)
-}
-
-fn step_mutants(workflow: &Value, entry: &Exception) -> Vec<(String, Value)> {
-    let Some(at) = step_position(workflow, entry) else {
-        return Vec::new();
-    };
+fn step_mutants(workflow: &Value, entry: &Exception, at: usize) -> Vec<(String, Value)> {
     let step = workflow["jobs"][entry.job]["steps"][at].clone();
+    let name = step["name"].clone();
     let edit = |label: &str, change: &dyn Fn(&mut Value)| {
         let mut mutant = workflow.clone();
         change(&mut mutant["jobs"][entry.job]["steps"][at]);
@@ -40,7 +27,7 @@ fn step_mutants(workflow: &Value, entry: &Exception) -> Vec<(String, Value)> {
     };
     let mut mutants = vec![
         edit("the body is replaced by a build", &|step| {
-            *step = json!({"name": entry.step, "run": "cargo build"});
+            *step = json!({"name": name, "run": "cargo build"});
         }),
         edit("an unknown key", &|step| step["frobnicate"] = json!("y")),
         edit("an env pair", &|step| step["env"]["FOO"] = json!("y")),
@@ -79,7 +66,7 @@ fn step_mutants(workflow: &Value, entry: &Exception) -> Vec<(String, Value)> {
     let mut twin = workflow.clone();
     let steps = twin["jobs"][entry.job]["steps"].as_array_mut();
     if let Some(steps) = steps {
-        steps.push(json!({"name": entry.step, "run": "cargo build"}));
+        steps.push(json!({"name": name, "run": "cargo build"}));
     }
     mutants.push(("a second step with the same name and another body".to_owned(), twin));
     mutants
@@ -151,7 +138,7 @@ fn accepted_mutants(entry: &Exception, mutants: Vec<(String, Value)>, dir: &Path
     mutants
         .into_iter()
         .filter(|(_, mutant)| guard(mutant, entry, dir))
-        .map(|(label, _)| format!("{} / {} / {}: {label}", entry.workflow, entry.job, entry.step))
+        .map(|(label, _)| format!("{} / {} / {:?}: {label}", entry.workflow, entry.job, entry.class))
         .collect()
 }
 
@@ -159,24 +146,27 @@ fn accepted_mutants(entry: &Exception, mutants: Vec<(String, Value)>, dir: &Path
 fn every_exception_is_allowed_on_the_committed_workflows() -> TestResult {
     for entry in entries() {
         let (workflow, dir) = load(entry)?;
-        assert!(guard(&workflow, entry, &dir), "{} {} {}", entry.workflow, entry.job, entry.step);
+        assert!(guard(&workflow, entry, &dir), "{} {} {:?}", entry.workflow, entry.job, entry.class);
     }
     Ok(())
 }
 
 #[test]
-fn every_key_of_every_excepted_step_is_part_of_its_shape() -> TestResult {
+fn every_key_of_every_step_of_an_excepted_job_is_part_of_its_shape() -> TestResult {
     let mut accepted = Vec::new();
     for entry in entries() {
         let (workflow, dir) = load(entry)?;
-        accepted.extend(accepted_mutants(entry, step_mutants(&workflow, entry), &dir));
+        let steps = workflow["jobs"][entry.job]["steps"].as_array().map_or(0, Vec::len);
+        for at in 0..steps {
+            accepted.extend(accepted_mutants(entry, step_mutants(&workflow, entry, at), &dir));
+        }
     }
     assert!(accepted.is_empty(), "{} changed steps keep their exception:\n{:#?}", accepted.len(), &accepted[..accepted.len().min(15)]);
     Ok(())
 }
 
 #[test]
-fn the_workflow_and_job_around_an_excepted_step_are_part_of_its_shape() -> TestResult {
+fn the_workflow_and_job_around_the_steps_of_an_excepted_job_are_part_of_its_shape() -> TestResult {
     let mut accepted = Vec::new();
     for entry in entries() {
         let (workflow, dir) = load(entry)?;
@@ -187,15 +177,15 @@ fn the_workflow_and_job_around_an_excepted_step_are_part_of_its_shape() -> TestR
 }
 
 #[test]
-fn every_step_of_an_excepted_job_is_part_of_its_shape_when_the_exception_covers_the_job() -> TestResult {
+fn the_steps_of_an_excepted_job_are_part_of_its_shape() -> TestResult {
     let mut accepted = Vec::new();
     let mut covered = 0;
-    for entry in entries().filter(|entry| job_level(entry)) {
+    for entry in entries() {
         let (workflow, dir) = load(entry)?;
         covered += 1;
         accepted.extend(accepted_mutants(entry, job_mutants(&workflow, entry), &dir));
     }
-    assert!(covered >= 7, "{covered}");
+    assert!(covered >= 30, "{covered}");
     assert!(accepted.is_empty(), "{} changed jobs keep their exception:\n{:#?}", accepted.len(), &accepted[..accepted.len().min(15)]);
     Ok(())
 }
@@ -206,11 +196,11 @@ fn a_publish_step_with_the_same_name_and_another_body_is_not_excepted() -> TestR
     let samples = samples_copy(&scratch, &[])?;
     let control = scan(SECRET_SCAN, Some(&samples), None)?;
     assert!(control.status.success(), "the unchanged copy must pass first:\n{}", text(&control));
-    let entry = entries().find(|entry| entry.workflow == "image-plain/image.yml" && matches!(entry.guard, Guard::ImagePublish)).ok_or("entry")?;
+    let entry = entries().find(|entry| entry.workflow == "image-plain/image.yml" && entry.job.ends_with("-publish") && entry.class == Class::Secret).ok_or("entry")?;
     let file = samples.join("image-plain/expected/.github/workflows/image.yml");
     let mut workflow: Value = crate::yaml_tree::document(&fs::read_to_string(&file)?)?;
-    let at = step_position(&workflow, entry).ok_or("publish step")?;
-    workflow["jobs"][entry.job]["steps"][at] = json!({"name": entry.step, "run": "cargo build"});
+    let at = workflow["jobs"][entry.job]["steps"].as_array().and_then(|steps| steps.iter().position(|step| step["uses"].as_str().is_some_and(|uses| uses.starts_with("docker/build-push-action@")))).ok_or("publish step")?;
+    workflow["jobs"][entry.job]["steps"][at] = json!({"name": "Build and push", "run": "cargo build"});
     fs::write(&file, workflow.to_string())?;
     let output = scan(SECRET_SCAN, Some(&samples), None)?;
     let report = text(&output);
@@ -219,7 +209,7 @@ fn a_publish_step_with_the_same_name_and_another_body_is_not_excepted() -> TestR
         "the publish step now runs `cargo build` under the same name and the secret scan still accepts it:\n{report}"
     );
     let unlisted = report.split("unlisted violations").nth(1).unwrap_or_default();
-    assert!(unlisted.contains(entry.step), "the failure does not name the step:\n{report}");
+    assert!(unlisted.contains(entry.job), "the failure does not name the job:\n{report}");
     Ok(())
 }
 
@@ -242,6 +232,6 @@ fn the_admin_token_drift_step_is_matched_by_its_full_shape() -> TestResult {
         !output.status.success(),
         "the admin-read token step now runs `echo changed-by-probe` and the token scan still accepts it:\n{report}"
     );
-    assert!(report.contains("Check tag immutability rulesets"), "{report}");
+    assert!(report.contains("tag-ruleset-drift"), "{report}");
     Ok(())
 }

@@ -4,9 +4,8 @@
 use serde_json::{Value, json};
 
 use crate::facts::TestResult;
-use crate::golden::samples;
 use crate::job_trust_boundary::{secret_job_violations, violations};
-use crate::job_trust_boundary_exceptions::{Exception, Guard, operation_guard};
+use crate::job_trust_boundary_credential::{WRITE_VIOLATION, write_job_violations};
 
 #[test]
 fn a_revoke_step_after_repository_code_carries_the_app_token() -> TestResult {
@@ -78,54 +77,21 @@ fn a_refusal_with_a_custom_shell_does_not_guard_the_release() -> TestResult {
 }
 
 #[test]
-fn inherited_and_write_all_provenance_permissions_reach_the_build() -> TestResult {
-    let expected = vec![
-        "j: \"build\" runs repository code in a job that holds id-token or attestations write"
-            .to_owned(),
-    ];
+fn inherited_and_write_all_permissions_reach_the_build() -> TestResult {
+    let expected = vec![format!("j: \"build\" {WRITE_VIOLATION}")];
     for permissions in [
         json!({"id-token": "write"}),
         json!({"attestations": "write"}),
+        json!({"contents": "write"}),
         json!("write-all"),
     ] {
         let workflow = json!({"permissions": permissions, "jobs": {"j": {"steps": [{"name": "build", "run": "cargo build"}]}}});
-        assert_eq!(violations(&workflow.to_string())?, expected, "{workflow}");
+        assert_eq!(write_job_violations(&workflow.to_string())?, expected, "{workflow}");
     }
     let job_write_all = json!({"jobs": {"j": {"permissions": "write-all", "steps": [{"name": "build", "run": "cargo build"}]}}});
-    assert_eq!(violations(&job_write_all.to_string())?, expected);
+    assert_eq!(write_job_violations(&job_write_all.to_string())?, expected);
     let overridden = json!({"permissions": "write-all", "jobs": {"j": {"permissions": {"contents": "read"}, "steps": [{"name": "build", "run": "cargo build"}]}}});
-    assert_eq!(violations(&overridden.to_string())?, Vec::<String>::new());
-    Ok(())
-}
-
-#[test]
-fn ruleset_exception_rejects_inherited_provenance_write() -> TestResult {
-    let workflows = samples().join("qualification/expected/.github/workflows");
-    let mut workflow: Value = crate::yaml_tree::document(&std::fs::read_to_string(
-        workflows.join("tag-ruleset-drift.yml"),
-    )?)?;
-    let entry = Exception {
-        workflow: "qualification/tag-ruleset-drift.yml",
-        job: "tag-ruleset-drift",
-        step: "Check tag immutability rulesets",
-        guard: Guard::Ruleset,
-        violation: "token",
-        reason: "test",
-        shape: "",
-    };
-    assert!(operation_guard(&workflow, &entry, &workflows));
-    workflow["jobs"]["tag-ruleset-drift"]
-        .as_object_mut()
-        .ok_or("job")?
-        .remove("permissions");
-    for permissions in [
-        json!("write-all"),
-        json!({"id-token": "write"}),
-        json!({"attestations": "write"}),
-    ] {
-        workflow["permissions"] = permissions;
-        assert!(!operation_guard(&workflow, &entry, &workflows), "{workflow}");
-    }
+    assert_eq!(write_job_violations(&overridden.to_string())?, Vec::<String>::new());
     Ok(())
 }
 

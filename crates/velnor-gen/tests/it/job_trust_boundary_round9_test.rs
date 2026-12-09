@@ -8,17 +8,16 @@ use serde_json::json;
 
 use crate::io::TestResult;
 use crate::job_trust_boundary::violations;
-use crate::job_trust_boundary_exceptions::{Check, listed_and_allowed};
+use crate::job_trust_boundary_exceptions::{Class, found_jobs, listed_and_allowed};
 use crate::job_trust_boundary_view::repository_workflows;
 
 #[test]
 fn the_generated_repository_workflows_have_no_unlisted_violation() -> TestResult {
-    let (_, allowed) = listed_and_allowed(Check::Token)?;
+    let (_, allowed) = listed_and_allowed(Class::Token)?;
     let mut unlisted = BTreeSet::new();
     for (id, path) in repository_workflows()? {
         let text = fs::read_to_string(path)?;
-        for violation in crate::job_trust_boundary::violations(&text)? {
-            let key = format!("{id}: {violation}");
+        for key in found_jobs(&id, &crate::job_trust_boundary::violations(&text)?) {
             if !allowed.contains(&key) {
                 unlisted.insert(key);
             }

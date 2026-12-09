@@ -11,16 +11,17 @@ use crate::job_trust_boundary_scan::{ENV_SCAN, SECRET_SCAN, Scratch, TOKEN_SCAN,
 const HANDWRITTEN: &str = "handwritten-scope-probe.yml";
 
 fn probe(permissions: serde_json::Value, env: serde_json::Value) -> String {
-    json!({
+    let mut workflow = json!({
         "name": "Probe",
         "on": "push",
-        "permissions": permissions,
-        "jobs": {"j": {"runs-on": "ubuntu-26.04", "env": env, "steps": [
+        "jobs": {"j": {"runs-on": "ubuntu-26.04", "steps": [
             {"name": "Mint", "env": {"K": "${{ secrets.K }}"}, "run": "echo minted"},
             {"name": "Build", "run": "cargo build"}
         ]}}
-    })
-    .to_string()
+    });
+    workflow["permissions"] = permissions;
+    workflow["jobs"]["j"]["env"] = env;
+    workflow.to_string()
 }
 
 #[test]
