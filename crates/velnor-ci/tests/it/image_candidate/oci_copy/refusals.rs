@@ -62,13 +62,11 @@ fn index_json(archive: &Archive, manifests: impl FnOnce(Value) -> Value) -> Vec<
 fn archive_rows() -> Vec<Row> {
     vec![
         built(
-            "blob bytes do not match the key",
+            "empty config bytes that do not match their key",
             "OCI blob bytes are not the same as the bytes identified by their descriptor.",
-            |archive, base| {
-                let name = Archive::blob_name(&base.layers[0]);
-                let mut data = archive.get(&name);
-                data[0] ^= 1;
-                archive.set(&name, &data);
+            |archive, _| {
+                let name = Archive::blob_name(&digest(b"{}"));
+                archive.set(&name, b"|}");
             },
         ),
         built(
@@ -113,7 +111,7 @@ fn archive_rows() -> Vec<Row> {
         ),
         built(
             "another layout version",
-            "OCI layout has unknown or missing fields.",
+            "Unsupported OCI layout version.",
             |archive, _| {
                 archive.set("oci-layout", br#"{"imageLayoutVersion":"1.1.0"}"#);
             },
