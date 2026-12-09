@@ -107,7 +107,7 @@ The always-on jobs run for every change:
 
 - `Jactionlint` (`lint-jactionlint` job in `ci.yml`). Its `if:` checks the event, the draft state, the labels and the merge-queue skip output, and no path.
 - `Alint` (`lint-alint` job in `ci.yml`). Its `if:` is the same as the `Jactionlint` job.
-- `Helper gates` (`helper-gates` job in `repository-checks.yml`). It runs for a pull request from the same repository and for a merge group.
+- `Helper gates` (`helper-gates` job in `repository-checks.yml`). It runs for a pull request from the same repository and for a merge group. It never runs a fork's code, so the job sets `MISE_NO_CONFIG=0` and `MISE_LOCKFILE=1` and installs `bun` at the version and checksum that `mise.toml` and `mise.lock` pin. The workflow-level `MISE_NO_CONFIG=1` would make `mise install --locked bun` resolve `bun@latest` and fail.
 - `Secret scanners` (`secret-scan` job in `repository-checks.yml`). It runs for a pull request from the same repository, for a push and for a merge group.
 
 The `required` job in `ci.yml` collects the results of the other jobs and runs no check. Run the table rows for the always-on jobs locally: the `alint` and `jactionlint` rows, the three `helper-gates` rows and the `secret-scan` row. `rumdl` is not a CI job. `mise.toml` pins it and `hk.pkl` runs it, so run `rumdl check` on the changed Markdown files as well.

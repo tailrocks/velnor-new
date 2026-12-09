@@ -254,6 +254,13 @@ describe("the helper gates job", () => {
     expect(job?.if ?? "").toContain("merge_group");
   });
 
+  test("the job reads the pinned config only because it never runs a fork", () => {
+    const env = (Bun.YAML.parse(workflow) as { jobs: Record<string, { env?: Record<string, string> }> }).jobs["helper-gates"]?.env;
+    expect(env?.MISE_NO_CONFIG).toBe("0");
+    expect(env?.MISE_LOCKFILE).toBe("1");
+    expect(job?.if ?? "").toContain("github.event.pull_request.head.repo.full_name == github.repository");
+  });
+
   test("G-12 the checker gets the base ref of the PR or of the merge group", () => {
     const step = job?.steps.find((candidate) => candidate.name === "Check the added gates against the base");
     expect(step?.env?.BASE_REF).toBe("${{ github.event.merge_group.base_ref || github.base_ref }}");
