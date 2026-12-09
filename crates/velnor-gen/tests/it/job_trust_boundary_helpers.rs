@@ -283,6 +283,17 @@ pub(crate) fn needs_a_clean_job(
     None
 }
 
+/// A refusal of the release-plz config holds only until a step that may write the workspace: a checkout, an
+/// artifact download, an extraction or any unknown step can replace the refused file. Only an echo and an exact
+/// generated helper invocation (the app-token mint and revoke between the refusal and release-plz) are known not to.
+fn leaves_the_workspace_alone(step: &Value) -> bool {
+    let run = step["run"].as_str().unwrap_or_default();
+    step["uses"].is_null()
+        && !run.is_empty()
+        && (crate::job_trust_boundary_scripts::safe_generated_invocation(step)
+            || crate::job_trust_boundary_scripts::safe_echo(run))
+}
+
 pub(crate) fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a Value, bool)> {
     let mut refused: Vec<(String, Value)> = Vec::new();
     let mut steps = Vec::new();
@@ -295,6 +306,9 @@ pub(crate) fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a 
                 || runs_unrefused_release_plz(step, &refused, moved)
                 || fetch_with_the_signing_key(job, step, workflow),
         ));
+        if !leaves_the_workspace_alone(step) {
+            refused.clear();
+        }
         if !moved
             && !crate::job_trust_boundary_context::unsafe_execution_context(step, job, workflow)
             && crate::job_trust_boundary_scripts::safe_generated_invocation(step)
