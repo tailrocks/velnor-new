@@ -4,6 +4,13 @@
 use serde_json::Value;
 
 pub(crate) fn unsafe_execution_context(step: &Value, job: &Value, workflow: &Value) -> bool {
+    // An expression-valued `env` can inject any variable, so it is never a safe context.
+    if [step, job, workflow]
+        .iter()
+        .any(|value| !value["env"].is_null() && !value["env"].is_object())
+    {
+        return true;
+    }
     let executable = step["run"].is_string() || step["uses"].is_string();
     if executable
         && (!job["container"].is_null()

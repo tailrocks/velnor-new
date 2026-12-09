@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use crate::golden::samples;
 use crate::io::TestResult;
 use crate::job_trust_boundary::{exception_differences, exception_verdict, violations};
-use crate::job_trust_boundary_exception_guards::image_publish_guard;
 use crate::job_trust_boundary_exceptions::{Exception, Guard, entries, guard};
 
 fn exception_step_mut<'a>(
@@ -23,82 +22,6 @@ fn exception_step_mut<'a>(
         .iter_mut()
         .find(|step| step["name"] == entry.step)
         .ok_or_else(|| "step".into())
-}
-
-#[test]
-fn image_publish_rejects_token_build_arguments() -> TestResult {
-    let path = samples().join("image-ghcr/expected/.github/workflows/image.yml");
-    let mut workflow = crate::yaml_tree::document(&fs::read_to_string(path)?)?;
-    let steps = workflow["jobs"]["image-cluster-svc-publish"]["steps"]
-        .as_array_mut()
-        .ok_or("steps")?;
-    let step = steps
-        .iter_mut()
-        .find(|step| step["name"] == "Build and push the cluster-svc image")
-        .ok_or("step")?;
-    assert!(image_publish_guard(step));
-    for argument in [
-        "TOKEN=${{ github['token'] }}",
-        "TOKEN=${{ steps.mint.outputs.token }}",
-        "TOKEN=${{ env.SOME_TOKEN }}",
-        "FEATURE=unexpected",
-    ] {
-        step["with"]["build-args"] = json!(argument);
-        assert!(!image_publish_guard(step), "{argument}");
-    }
-    Ok(())
-}
-
-fn cluster_svc_publish_step() -> Result<Value, Box<dyn std::error::Error>> {
-    let path = samples().join("image-ghcr/expected/.github/workflows/image.yml");
-    let workflow = crate::yaml_tree::document(&fs::read_to_string(path)?)?;
-    let steps = workflow["jobs"]["image-cluster-svc-publish"]["steps"]
-        .as_array()
-        .ok_or("steps")?;
-    steps
-        .iter()
-        .find(|step| step["name"] == "Build and push the cluster-svc image")
-        .cloned()
-        .ok_or_else(|| "step".into())
-}
-
-#[test]
-fn image_publish_rejects_a_context_other_than_the_generators_exact_one() -> TestResult {
-    let base = cluster_svc_publish_step()?;
-    assert!(image_publish_guard(&base));
-    let mut cases: Vec<(String, Value)> = Vec::new();
-    for context in [
-        json!("https://github.com/acme/project.git"),
-        json!("git@github.com:acme/project.git"),
-        json!("./docker"),
-        json!(" ."),
-        json!(".\n"),
-        json!("./"),
-        json!(".."),
-        json!("${{ inputs.context }}"),
-        json!(null),
-        json!(true),
-        json!(["."]),
-    ] {
-        let mut step = base.clone();
-        step["with"]["context"] = context.clone();
-        cases.push((format!("context {context}"), step));
-    }
-    let mut absent = base.clone();
-    absent["with"].as_object_mut().ok_or("with")?.remove("context");
-    cases.push(("absent context".to_owned(), absent));
-    for key in ["Context", "CONTEXT"] {
-        let mut duplicate = base.clone();
-        duplicate["with"][key] = json!("https://github.com/acme/project.git");
-        cases.push((format!("{key} beside the exact context"), duplicate));
-    }
-    let mut env = base.clone();
-    env["env"] = json!({"DOCKER_CONTEXT": "ssh://builder.example.com"});
-    cases.push(("DOCKER_CONTEXT step env".to_owned(), env));
-    for (label, step) in &cases {
-        assert!(!image_publish_guard(step), "{label}");
-    }
-    Ok(())
 }
 
 #[test]

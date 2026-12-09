@@ -7,12 +7,16 @@ use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
 use crate::release_plz_run::{refused_configs, release_plz_configs};
 
 const SECRET_REFERENCES: [&str; 3] = ["secrets.", "secrets[", "tojson(secrets)"];
-const SECRET_MARKERS: &[&str] = &[
-    "GITHUB_TOKEN",
-    "GH_TOKEN",
-    "VELNOR_APP_TOKEN",
+// Matched on text lowercased with its whitespace removed, so one definition covers
+// every spelling of the job token: `GITHUB.TOKEN`, `github["token"]`, `toJSON(github)`.
+const TOKEN_MARKERS: &[&str] = &[
     "github.token",
-    "ACTIONS_RUNTIME_TOKEN",
+    "github[",
+    "tojson(github",
+    "github_token",
+    "gh_token",
+    "velnor_app_token",
+    "actions_runtime_token",
 ];
 pub(crate) const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
 pub(crate) const PROVENANCE_VIOLATION: &str =
@@ -28,6 +32,19 @@ const VERDICT_MARKERS: &[&str] = &[
 
 pub(crate) fn text(value: &Value) -> String {
     value.to_string()
+}
+
+pub(crate) fn token_text(text: &str) -> bool {
+    let normalized: String = text
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect();
+    TOKEN_MARKERS.iter().any(|marker| normalized.contains(marker))
+}
+
+pub(crate) fn token_reference(value: &Value) -> bool {
+    token_text(&text(value))
 }
 
 pub(crate) fn single_shell_invocation(run: &str) -> bool {
@@ -82,7 +99,11 @@ pub(crate) fn runs_repository_code(step: &Value) -> bool {
 pub(crate) fn is_docker_build_action(step: &Value) -> bool {
     step["uses"]
         .as_str()
-        .is_some_and(|uses| uses.split('@').next() == Some("docker/build-push-action"))
+        .is_some_and(|uses| {
+            uses.split('@')
+                .next()
+                .is_some_and(|name| name.trim().trim_end_matches('/').eq_ignore_ascii_case("docker/build-push-action"))
+        })
 }
 
 pub(crate) fn calls_repository_workflow(job: &Value) -> bool {
@@ -165,10 +186,8 @@ pub(crate) fn needs_a_clean_job(
     inherited: &str,
     inherited_secret: bool,
 ) -> Option<&'static str> {
-    let own = text(step);
-    if SECRET_MARKERS
-        .iter()
-        .any(|marker| own.contains(marker) || inherited.contains(marker))
+    if token_reference(step)
+        || token_text(inherited)
         || field_references_secret(step)
         || inherited_secret
     {

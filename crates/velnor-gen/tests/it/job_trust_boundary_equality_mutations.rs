@@ -128,14 +128,29 @@ fn refuse_every_single_change(entry: &Exception, workflow: &mut Value, dir: &Pat
     Ok(ran)
 }
 
-#[test]
-fn any_single_field_change_to_a_generated_publish_job_refuses_the_exception() -> TestResult {
-    for entry in publish_entries() {
-        let (mut workflow, dir) = load(entry)?;
-        assert!(guard(&workflow, entry, &dir), "{}: control", entry.workflow);
-        let ran = refuse_every_single_change(entry, &mut workflow, &dir)?;
-        assert!(ran > 500, "{}: only {ran} mutations ran", entry.workflow);
-        assert!(guard(&workflow, entry, &dir), "{}: the workflow was restored", entry.workflow);
-    }
+fn every_single_field_change_is_refused(workflow_file: &str, job: &str) -> TestResult {
+    let entry = publish_entries()
+        .find(|entry| entry.workflow == workflow_file && entry.job == job)
+        .ok_or("entry")?;
+    let (mut workflow, dir) = load(entry)?;
+    assert!(guard(&workflow, entry, &dir), "{}: control", entry.workflow);
+    let ran = refuse_every_single_change(entry, &mut workflow, &dir)?;
+    assert!(ran > 500, "{}: only {ran} mutations ran", entry.workflow);
+    assert!(guard(&workflow, entry, &dir), "{}: the workflow was restored", entry.workflow);
     Ok(())
 }
+
+macro_rules! every_single_field_change {
+    ($name:ident, $workflow:literal, $job:literal) => {
+        #[test]
+        fn $name() -> TestResult {
+            every_single_field_change_is_refused($workflow, $job)
+        }
+    };
+}
+
+every_single_field_change!(any_single_field_change_to_the_ghcr_publish_job_refuses_the_exception, "image-ghcr/image.yml", "image-cluster-svc-publish");
+every_single_field_change!(any_single_field_change_to_the_handoff_publish_job_refuses_the_exception, "image-private-handoff/image.yml", "image-cluster-svc-publish");
+every_single_field_change!(any_single_field_change_to_the_plain_publish_job_refuses_the_exception, "image-plain/image.yml", "image-plain-svc-publish");
+every_single_field_change!(any_single_field_change_to_the_multi_bin_publish_job_refuses_the_exception, "image-workspace/image.yml", "image-multi-bin-svc-publish");
+every_single_field_change!(any_single_field_change_to_the_ops_job_publish_job_refuses_the_exception, "image-workspace/image.yml", "image-ops-job-publish");

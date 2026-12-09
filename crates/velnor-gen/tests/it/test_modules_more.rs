@@ -17,7 +17,6 @@ mod job_trust_boundary_exceptions_test;
 mod job_trust_boundary_review_tests;
 mod job_trust_boundary_round2_exceptions;
 mod job_trust_boundary_guard_mutations;
-mod job_trust_boundary_image_scope;
 mod job_trust_boundary_snapshot;
 mod job_trust_boundary_snapshot_test;
 mod job_trust_boundary_equality;

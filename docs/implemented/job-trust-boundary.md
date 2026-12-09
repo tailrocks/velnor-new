@@ -32,6 +32,9 @@ step carries a token or produces a verdict while it runs repository code or
 after such code has run in the job. A token includes `GITHUB_TOKEN`, `GH_TOKEN`,
 `github.token`, `ACTIONS_RUNTIME_TOKEN`, `VELNOR_APP_TOKEN`, secret expressions, inherited
 environment values and explicit credentials passed to a reusable workflow.
+Token detection is one normaliser (`token_reference`): the text is lowercased and its whitespace
+removed, so `GITHUB.TOKEN`, `github["token"]`, `github . token` and `toJSON(github)` are the same
+reference everywhere, including the ruleset guard.
 A verdict includes `velnor-ci gate`, `velnor-ci cache check` and
 `velnor-ci verify`.
 
@@ -53,14 +56,17 @@ write. For `run` steps it fails closed: a command that is not one of the
 generator's exact emitted commands is repository code. For `uses` steps the
 rule does not verify what the action runs. An external action counts as
 repository code only when its job or step overrides the execution context, as
-described above. Local `./` actions and `docker/build-push-action` steps always
-count as repository code. The regression tests reject these crafted forms:
+described above. Local `./` actions and `docker/build-push-action` steps (in any
+case) count as repository code. An `env` that is an expression instead of a map
+is never a safe context. The regression tests reject these crafted forms:
 
 - Differently cased forbidden Docker inputs: `image_exception_rejects_case_insensitive_forbidden_inputs`.
-- Publish contexts other than the generator's `.`: `image_publish_rejects_a_context_other_than_the_generators_exact_one`.
-- Publish inputs the generator does not emit: `image_publish_accepts_exactly_the_inputs_the_generator_emits`.
-- `DOCKER_CONTEXT` or `BUILDX_BUILDER` at workflow, job or step scope: `image_publish_refuses_docker_environment_overrides_at_every_level`.
-- A buildx setup step with any input but the generated `driver-opts`: `image_publish_refuses_a_setup_buildx_step_with_any_input_but_the_generated_one`.
+- Any single-field change to a generated publish job (one test per publish job): `any_single_field_change_to_the_plain_publish_job_refuses_the_exception` and four siblings.
+- Docker endpoint environment at any scope: `docker_endpoint_environment_at_any_level_refuses_the_exception`; expression-valued `env`: `a_whole_map_env_expression_refuses_the_exception_and_is_unsafe_context`.
+- Buildx setup and second build steps in any spelling: `a_setup_buildx_step_in_any_spelling_refuses_the_exception`, `a_second_build_push_step_in_any_spelling_refuses_the_exception`.
+- Contexts, `file`, `sbom` and `provenance` values other than the generated ones: `build_inputs_other_than_the_generated_values_refuse_the_exception`.
+- A changed `needs` producer: `a_changed_producer_job_refuses_the_publish_exception`; an unreadable snapshot: `a_snapshot_that_cannot_be_read_refuses_the_exception`.
+- Token spellings after repository code: `token_spellings_after_repository_code_are_a_violation`.
 - Step or inherited working directories for the ruleset command: `ruleset_exception_rejects_working_directory_overrides`.
 - `TAR_OPTIONS` at step, job or workflow scope: `tar_options_at_any_scope_make_generated_extraction_repository_code`.
 - Docker URLs, paths and default contexts: `docker_contexts_including_urls_run_repository_code`.
@@ -106,16 +112,16 @@ The legacy entries above are separate from these guarded exceptions.
   The five accepted steps are `image-cluster-svc-publish` in the
   `image-ghcr` and `image-private-handoff` samples, `image-plain-svc-publish`
   in `image-plain`, and `image-multi-bin-svc-publish` and
-  `image-ops-job-publish` in `image-workspace`. Each step must use
-  `docker/build-push-action`; its `with` map must have only the inputs the
-  generator emits (`context`, `file`, `labels`, `platforms`, `provenance`,
-  `push`, `sbom`, `tags`), and `context` must be exactly `.`. The step must
-  have no `env` key. The workflow, the job and every step of the job must not
-  set `DOCKER_CONTEXT` or `BUILDX_BUILDER`. Each `docker/setup-buildx-action`
-  step in the job may carry only `driver-opts` with the generated value, and no
-  `env`. `file` is not value-pinned: the samples use per-service Dockerfile
-  paths, and the build runs the reviewed checkout in either case. The accepted
-  generated steps emit no build args.
+  `image-ops-job-publish` in `image-workspace`. The exception holds only when
+  the publish job, every job it reaches through `needs` (transitively) and the
+  workflow's top-level keys equal, as YAML values, the committed snapshot in
+  `crates/velnor-gen/tests/it/job_trust_snapshots/`. Key order and YAML style do
+  not matter. Everything else does: array order, scalar type and text, `uses`
+  case and ref, and `env` at every level. A missing or unreadable snapshot
+  refuses the exception. `the_committed_snapshots_equal_the_head_render` fails when the
+  generator output drifts from a snapshot, so a generator change that alters a
+  publish job needs a visible snapshot edit (`UPDATE_GOLDENS=1`). Any difference
+  returns the job to the ordinary rules, which report the listed secret violation.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533436066).
 - Class 2: the listed jobs in `qualification.yml` in the `qualification` and
   `velnor-new` samples are accepted only when `workflow_dispatch` is the

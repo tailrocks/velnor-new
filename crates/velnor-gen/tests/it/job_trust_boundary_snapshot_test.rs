@@ -25,7 +25,7 @@ fn the_committed_snapshots_equal_the_head_render() -> TestResult {
     for entry in publish_entries() {
         let (sample, file) = entry.workflow.split_once('/').ok_or("workflow")?;
         let (files, _) = expected_with_notes(&load_sample(&samples().join(sample))?)?;
-        let path = RepoPath::new(&format!(".github/workflows/{file}"))?;
+        let path = RepoPath::new(format!(".github/workflows/{file}"))?;
         let rendered = crate::yaml_tree::document(files.get(&path).ok_or("rendered workflow")?)?;
         let snapshot = snapshot_of(&rendered, entry.job).ok_or("snapshot")?;
         let text = format!("{}\n", serde_json::to_string_pretty(&snapshot)?);

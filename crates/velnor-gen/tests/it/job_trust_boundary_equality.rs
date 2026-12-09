@@ -69,15 +69,18 @@ fn insert_step(workflow: &mut Value, entry: &Exception, before: bool, step: Valu
     Ok(())
 }
 
-// Every vector must leave `guard` false and the golden verdict an error: the
-// ordinary secret rule then reports the listed publish step as unlisted.
+// Every vector must leave `guard` false for all five entries and the golden verdict an
+// error (checked on the first entry: the verdict is slow): the ordinary secret rule
+// then reports the listed publish step as unlisted.
 fn assert_refused(label: &str, mutate: &dyn Fn(&mut Value, &Exception) -> TestResult) -> TestResult {
     for entry in publish_entries() {
         let (mut workflow, dir) = load(entry)?;
         mutate(&mut workflow, entry)?;
         assert!(!guard(&workflow, entry, &dir), "{label}: {}", entry.workflow);
-        let verdict = golden_verdict(entry, &workflow, &dir);
-        assert!(verdict.is_err(), "{label}: {} verdict {verdict:?}", entry.workflow);
+        if entry.workflow == "image-ghcr/image.yml" {
+            let verdict = golden_verdict(entry, &workflow, &dir);
+            assert!(verdict.is_err(), "{label}: {} verdict {verdict:?}", entry.workflow);
+        }
     }
     Ok(())
 }

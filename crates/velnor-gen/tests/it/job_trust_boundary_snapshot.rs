@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
@@ -43,9 +44,43 @@ pub(crate) fn snapshot_of(workflow: &Value, job_id: &str) -> Option<Value> {
     Some(json!({"workflow": top, "jobs": jobs}))
 }
 
-pub(crate) fn matches_snapshot(workflow: &Value, entry: &Exception, _dir: &Path) -> bool {
-    let job = &workflow["jobs"][entry.job];
-    job["steps"].as_array().is_some_and(|steps| {
-        steps.iter().any(|step| step["name"] == entry.step && crate::job_trust_boundary_exception_guards::image_publish_guard(step))
-    }) && crate::job_trust_boundary_exception_guards::image_publish_job_is_clean(job, workflow)
+thread_local! {
+    // Parsed snapshots by file text, so the mutation test does not parse one per case.
+    static PARSED: RefCell<HashMap<String, Value>> = RefCell::new(HashMap::new());
+}
+
+fn parsed(text: String) -> Option<Value> {
+    PARSED.with_borrow_mut(|cache| {
+        if let Some(value) = cache.get(&text) {
+            return Some(value.clone());
+        }
+        let value = serde_json::from_str::<Value>(&text).ok()?;
+        cache.insert(text, value.clone());
+        Some(value)
+    })
+}
+
+// Every job of the snapshot (the publish job and its producers) must equal the
+// workflow's job of the same id, and the remaining top-level keys must be equal.
+// A closed snapshot (the drift test builds it with `snapshot_of`) makes this the
+// same comparison as `snapshot_of(workflow, job) == expected`, without the clone.
+fn equals_snapshot(workflow: &Value, job_id: &str, expected: &Value) -> bool {
+    let (Some(top), Some(jobs), Some(actual)) = (
+        expected["workflow"].as_object(),
+        expected["jobs"].as_object(),
+        workflow.as_object(),
+    ) else {
+        return false;
+    };
+    jobs.contains_key(job_id)
+        && actual.len() == top.len() + 1
+        && top.iter().all(|(key, value)| actual.get(key) == Some(value))
+        && jobs.iter().all(|(id, job)| workflow["jobs"].get(id) == Some(job))
+}
+
+pub(crate) fn matches_snapshot(workflow: &Value, entry: &Exception, dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join(snapshot_name(entry)))
+        .ok()
+        .and_then(parsed)
+        .is_some_and(|expected| equals_snapshot(workflow, entry.job, &expected))
 }

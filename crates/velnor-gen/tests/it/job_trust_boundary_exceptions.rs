@@ -8,12 +8,11 @@ use serde_json::Value;
 
 use crate::golden::samples;
 use crate::job_trust_boundary_exception_guards::{
-    build_assets_guard, image_publish_guard, image_publish_job_is_clean, qualification_guard,
-    ruleset_operation_guard, tools_operation_guard,
+    build_assets_guard, qualification_guard, ruleset_operation_guard, tools_operation_guard,
 };
 use crate::job_trust_boundary_helpers::{
     PROVENANCE_VIOLATION, holds_provenance_write, needs_a_clean_job, secret_violation, text,
-    value_references_secret,
+    token_reference, value_references_secret,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -282,17 +281,6 @@ fn violation(entry: &Exception, check: Check) -> Option<String> {
 
 const DEFAULT_REF: &str =
     "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
-
-fn token_reference(value: &Value) -> bool {
-    let normalized: String = text(value)
-        .to_ascii_lowercase()
-        .chars()
-        .filter(|character| !character.is_whitespace())
-        .collect();
-    ["github.token", "github[", "tojson(github"]
-        .iter()
-        .any(|marker| normalized.contains(marker))
-}
 
 fn ruleset_guard(workflow: &Value, job: &Value, entry: &Exception) -> bool {
     let expected = format!("\x24{{{{ {DEFAULT_REF} }}}}");
