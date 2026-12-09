@@ -26,11 +26,10 @@ fn needs(job: &Value) -> Vec<String> {
     }
 }
 
-/// The whole job: the workflow header (every key but `jobs`), the job with all its steps, and every job that
-/// it needs, directly or through other jobs.
-pub(crate) fn actual_shape(workflow: &Value, entry: &Exception) -> Value {
+/// Every job that `job` needs, directly or through other jobs.
+pub(crate) fn producers_of(workflow: &Value, job: &str) -> Map<String, Value> {
     let mut producers = Map::new();
-    let mut pending = vec![entry.job.to_owned()];
+    let mut pending = vec![job.to_owned()];
     while let Some(id) = pending.pop() {
         for need in needs(&workflow["jobs"][id.as_str()]) {
             if !producers.contains_key(&need) {
@@ -39,6 +38,11 @@ pub(crate) fn actual_shape(workflow: &Value, entry: &Exception) -> Value {
             }
         }
     }
+    producers
+}
+
+/// The whole job: the workflow header (every key but `jobs`), the job with all its steps, and its producers.
+pub(crate) fn actual_shape(workflow: &Value, entry: &Exception) -> Value {
     let header: Map<String, Value> = workflow
         .as_object()
         .into_iter()
@@ -47,7 +51,7 @@ pub(crate) fn actual_shape(workflow: &Value, entry: &Exception) -> Value {
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     serde_json::json!({
-        "producers": producers,
+        "producers": producers_of(workflow, entry.job),
         "workflow": header,
         "job": workflow["jobs"][entry.job].clone(),
     })
