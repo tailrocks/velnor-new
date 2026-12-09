@@ -22,7 +22,7 @@ mod pinned;
 
 use crate::image_publish::publish_job;
 use crate::image_release::{authority_job, promote_job};
-use crate::release_steps::revoke_app_token;
+use crate::release_steps::{require_app_token_helper, revoke_app_token};
 use crate::rules::{RenderedJob, RuleViolation, check_rules};
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
@@ -183,6 +183,19 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
             jobs.push(promote_job(workflow, build));
         }
     }
+    if let Some(sources) = workflow.private {
+        let (head, restore) = crate::image_build::producer_head(workflow);
+        crate::private_handoff::derived::insert(
+            &mut jobs,
+            crate::private_handoff::derived::Derived {
+                sources,
+                runner: velnor_model::RUNNER_X64,
+                head,
+                restore,
+                checked: true,
+            },
+        );
+    }
     jobs.into_iter()
         .map(|job| {
             let job = match admin_position(&job) {
@@ -221,6 +234,7 @@ pub fn render_image_with_mise(
     }
     let rendered = RenderedWorkflow { jobs };
     check_rules(&rendered)?;
+    require_app_token_helper(&rendered.jobs, workflow.helper)?;
     let document = [
         Some(entry("name", text("Image"))),
         Some(entry("on", triggers(workflow))),
@@ -231,7 +245,7 @@ pub fn render_image_with_mise(
                 entry(
                     "group",
                     Yaml::Expr(
-                        "image-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
+                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
                             .to_owned(),
                     ),
                 ),

@@ -229,6 +229,7 @@ impl Parser<'_> {
                 "true" => Value::Bool(true),
                 "false" => Value::Bool(false),
                 "null" => Value::Null,
+                _ if word.parse::<f64>().is_ok() => Value::Str(word.clone()),
                 _ => return (self.resolve)(&word),
             }),
             other => Err(format!("unexpected {other:?}")),
