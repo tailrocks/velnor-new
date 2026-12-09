@@ -70,6 +70,7 @@ mod release_token_argv;
 mod release_token_env;
 mod release_token_excuse;
 mod release_token_repo_code;
+mod release_token_round9;
 mod release_token_order;
 mod release_token_order_pin;
 mod release_token_order_probes;

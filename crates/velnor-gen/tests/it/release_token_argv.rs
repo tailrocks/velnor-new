@@ -1,10 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-const PROGRAMS: [&str; 22] = [
-    "echo", "printf", "test", "[", "[[", "true", "false", "exit", "mkdir", "cd", "gh", "git", "curl", "tar",
-    "sha256sum", "rustup", "velnor-ci", "cp", "mv", "rm", "chmod", "cat",
-];
+const PROGRAMS: &str = "echo printf test [ [[ true false exit mkdir cd gh git curl tar sha256sum rustup velnor-ci cp mv rm chmod cat";
 const RUSTUP_SUBCOMMANDS: [&str; 3] = ["toolchain", "target", "component"];
 const LAUNCHER_ARGUMENT: &str = "$VELNOR_EXEC";
 
@@ -78,7 +75,7 @@ fn command_is_listed(words: &[String]) -> bool {
     match program {
         "." => words.get(1).is_some_and(|word| word == LAUNCHER_ARGUMENT),
         "rustup" => words.get(1).is_some_and(|sub| RUSTUP_SUBCOMMANDS.contains(&sub.as_str())),
-        _ => PROGRAMS.contains(&program),
+        _ => PROGRAMS.split_whitespace().any(|listed| listed == program),
     }
 }
 
