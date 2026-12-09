@@ -1,6 +1,6 @@
 # Hand-maintained. Generated CI is .github/workflows/ci.yml (velnor-gen, .velnor/rust-ci.toml).
 # What stays here: the workflow_dispatch contract inputs (the qualification code addresses this
-# workflow path) and the helper-gates check.
+# workflow path) and the secret scanners.
 name: Repository checks
 "on":
   pull_request:
@@ -60,40 +60,6 @@ concurrency:
   group: velnor-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  helper-gates:
-    name: Helper gates
-    runs-on: [velnor, ubuntu-26.04-scale-set]
-    timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash -e {0}
-    env:
-      VELNOR_RUN_KEY_ATTEMPT: ${{ github.run_attempt }}
-      MISE_NO_CONFIG: "0"
-      MISE_LOCKFILE: "1"
-    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'merge_group'
-    steps:
-      - name: Checkout with history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: "0"
-          persist-credentials: "false"
-      - name: Fetch release tags
-        run: git fetch --force --tags --quiet origin
-      - name: Install tools
-        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
-        with:
-          version: '2026.11.10'
-          cache: false
-          install_args: bun
-      - name: Test the gate check
-        run: bun test ./scripts/check-helper-gates.test.ts ./scripts/check-helper-gates-controls.test.ts
-      - name: Check the added gates against the base
-        env:
-          BASE_REF: ${{ github.event.merge_group.base_ref || github.base_ref }}
-        run: |
-          git fetch --force --tags --quiet origin
-          bun scripts/check-helper-gates.ts "origin/${BASE_REF#refs/heads/}"
   secret-scan:
     name: Secret scanners
     runs-on: [velnor, ubuntu-26.04-scale-set]

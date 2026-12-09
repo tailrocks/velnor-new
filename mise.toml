@@ -123,6 +123,14 @@ description = "Check that the compiled REUSE requirements match their input"
 tools = { uv = "0.13.10", bun = "1.4.5" }
 run = "bun run scripts/check-reuse-requirements.ts \"$(git rev-parse --show-toplevel)\""
 
+[tasks.lint-helper-gates]
+description = "Judge the helper gates of this tree against the base branch with the base branch's checker, after running the checker tests of this tree"
+run = [
+  "git fetch --force --tags --quiet --unshallow origin '+refs/heads/*:refs/remotes/origin/*' || git fetch --force --tags --quiet origin '+refs/heads/*:refs/remotes/origin/*'",
+  "bun test ./scripts/check-helper-gates.test.ts ./scripts/check-helper-gates-controls.test.ts ./scripts/check-helper-gates-floor.test.ts ./scripts/check-helper-gates-rules.test.ts ./scripts/run-helper-gates.test.ts ./scripts/helper-gates-ci.test.ts",
+  "bun scripts/run-helper-gates.ts",
+]
+
 [tasks.validate-hk]
 description = "Validate hk.pkl: fail when hk cannot load the config"
 run = "hk validate --deny-warnings"

@@ -78,8 +78,7 @@ The table applies the translation rule to the steps of the `rust` job and lists 
 | `lint-mise-binary-digests` | `mise run test-mise-binary-digests` |
 | `lint-validate-hk` | `mise run validate-hk` |
 | `lint-generated-check` | `cargo run --locked -p velnor-gen --bin velnor-gen -- --root . check --verify-release` |
-| `helper-gates`, fetch and check the added gates | `git fetch --force --tags --quiet origin`, then `bun scripts/check-helper-gates.ts origin/<base>`, where `<base>` is the branch your pull request targets |
-| `helper-gates`, test the gate check | `bun test ./scripts/check-helper-gates.test.ts ./scripts/check-helper-gates-controls.test.ts`, with the Bun that `mise install bun` installs from `mise.toml` |
+| `lint-helper-gates` | `mise run lint-helper-gates` |
 | `secret-scan`, scans | Every step of the job in `repository-checks.yml` except the two installers, run in this order with the scanners that `mise install` installs from `mise.toml`: `bash scripts/test-secret-scan-worktree.sh`, the `Print scanner versions` step (`gitleaks version`, `betterleaks version` and `kingfisher --version`), `bash scripts/test-secret-scan-config.sh`, `gitleaks git . --redact --no-banner --config .gitleaks.toml --log-opts="--full-history --diff-merges=first-parent HEAD"`, `betterleaks git . --redact -c .betterleaks.toml --log-opts="--full-history --diff-merges=first-parent HEAD"` and `bash scripts/secret-scan-worktree.sh`. The unshallow step is handled above |
 
 `cargo doc` is the third exception in [Everything goes through mbx](#everything-goes-through-mbx).
@@ -107,10 +106,16 @@ The always-on jobs run for every change:
 
 - `Jactionlint` (`lint-jactionlint` job in `ci.yml`). Its `if:` checks the event, the draft state, the labels and the merge-queue skip output, and no path.
 - `Alint` (`lint-alint` job in `ci.yml`). Its `if:` is the same as the `Jactionlint` job.
-- `Helper gates` (`helper-gates` job in `repository-checks.yml`). It runs for a pull request from the same repository and for a merge group. It never runs a fork's code, so the job sets `MISE_NO_CONFIG=0` and `MISE_LOCKFILE=1` and installs `bun` at the version and checksum that `mise.toml` and `mise.lock` pin. The workflow-level `MISE_NO_CONFIG=1` would make `mise install --locked bun` resolve `bun@latest` and fail.
+- `Helper gates` (`lint-helper-gates` job in `ci.yml`, generated from the `helper-gates` entry of `.velnor/rust-ci.toml`). It blocks `Required` like the other always-on lints and its `if:` is the same as the `Alint` job. The mise task runs the tests of the checker in this tree, then `scripts/run-helper-gates.ts`, which judges this tree with the checker that the base branch holds: it copies `check-helper-gates.ts`, `helper-gates-rules.ts` and `helper-gates-git.ts` from `origin/<base>` into a fresh temporary directory and runs them with this tree as the working directory. Only the first pull request that adds the TypeScript checker runs its own copy, and only while the base still holds `scripts/check-helper-gates.sh`. The checker computes the release of each gate from the `tools-v0.1.N` tags and refuses to remove a released gate, to lower one anywhere but to its first release, or to cite a commit other than the one that introduced it. The job runs for a pull request, a merge group and a push, and for a fork pull request it runs on a GitHub-hosted runner with `contents: read`, no secrets and `persist-credentials: false`, after the repository's fork-contributor approval policy has approved the run. No `if:` excludes a fork.
 - `Secret scanners` (`secret-scan` job in `repository-checks.yml`). It runs for a pull request from the same repository, for a push and for a merge group.
 
-The `required` job in `ci.yml` collects the results of the other jobs and runs no check. Run the table rows for the always-on jobs locally: the `alint` and `jactionlint` rows, the three `helper-gates` rows and the `secret-scan` row. `rumdl` is not a CI job. `mise.toml` pins it and `hk.pkl` runs it, so run `rumdl check` on the changed Markdown files as well.
+The `required` job in `ci.yml` collects the results of the other jobs and runs no check. Run the table rows for the always-on jobs locally: the `alint` and `jactionlint` rows, the `lint-helper-gates` row and the `secret-scan` row. `rumdl` is not a CI job. `mise.toml` pins it and `hk.pkl` runs it, so run `rumdl check` on the changed Markdown files as well.
+
+### Residual risks of the Helper gates job
+
+- A pull request from this repository can edit `lint-helper-gates` out of `Required` (the `needs` list and the gate step of `ci.yml`), or edit the mise task or the launcher. Running the checker from the base closes only the path where a pull request edits the checker. Review protection on `.github/`, `mise.toml` and `scripts/` is a separate task (#3770). A root `CODEOWNERS` exists, and whether its review is enforced is unverified.
+- The generated job does not pin the Linux mise binary digest: the generator omits the Linux digest for a job whose runner is chosen by an expression ([mise platform pins](../mise-platform-pins.md)), and this job inherits that policy.
+- Because the job is generated, fork pull requests run this job on GitHub-hosted runners. The boundary for a fork's code is the repository's fork-contributor approval policy and the job's read-only token, not an `if:`.
 
 ---
 

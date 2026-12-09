@@ -60,7 +60,7 @@ describe("rule 5: the helper gates block Required", () => {
     expect(run).not.toContain("bun scripts/check-helper-gates.ts");
     const config = Bun.TOML.parse(read(".velnor/rust-ci.toml")) as { lint: Record<string, unknown>[] };
     const entry = config.lint.find((lint) => lint.id === "helper-gates");
-    expect(entry).toEqual({ kind: "mise-task", id: "helper-gates", name: "Helper gates", task: "lint-helper-gates", tools: ["bun"], timeout_minutes: 10 });
+    expect(entry).toEqual({ kind: "mise-task", id: "helper-gates", name: "Helper gates", task: "lint-helper-gates", tools: ["bun"], timeout_minutes: 15 });
   });
 
   test("T5-6 the documented local command is the task the job runs", () => {
