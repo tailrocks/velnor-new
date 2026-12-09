@@ -242,21 +242,6 @@ async fn download(
         .map_err(|source| ExecError::io(format!("install {}", destination.display()), source))
 }
 
-async fn remove_stale_partials(directory: &Path) {
-    let Ok(mut entries) = tokio::fs::read_dir(directory).await else {
-        return;
-    };
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        if entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with(PARTIAL_PREFIX)
-        {
-            let _ = tokio::fs::remove_file(entry.path()).await;
-        }
-    }
-}
-
 pub(super) async fn fetch_verified(
     version: &str,
     url: &str,
@@ -277,7 +262,6 @@ pub(super) async fn fetch_verified(
         .create(parent)
         .await
         .map_err(|source| ExecError::io(format!("create {}", parent.display()), source))?;
-    remove_stale_partials(parent).await;
     let partial = parent.join(format!("{PARTIAL_PREFIX}{}", Uuid::new_v4()));
     let transfer = download(
         version,
