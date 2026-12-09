@@ -33,7 +33,7 @@ after such code has run in the job. A token includes `GITHUB_TOKEN`, `GH_TOKEN`,
 `github.token`, `ACTIONS_RUNTIME_TOKEN`, `VELNOR_APP_TOKEN`, secret expressions, inherited
 environment values and explicit credentials passed to a reusable workflow.
 Token detection is one normaliser (`token_reference`): the text is lowercased and its whitespace
-removed, so `GITHUB.TOKEN`, `github["token"]`, `github . token` and `toJSON(github)` are the same
+removed, so `GITHUB.TOKEN`, `github["token"]`, `github . token`, `toJSON(github)` and `github.*` are the same
 reference everywhere, including the ruleset guard.
 A verdict includes `velnor-ci gate`, `velnor-ci cache check` and
 `velnor-ci verify`.
@@ -43,8 +43,11 @@ It recognizes only the generator's specific safe commands and their literal
 arguments, including helper invocations, installer payloads and launcher,
 release preparation, checksums and selected archive operations. An expression
 or unexpected option value does not match a safe command. A custom shell or
-an overridden launcher, helper variable, shell startup or executable search
-environment makes a `run` step repository code. A job container also makes
+an overridden launcher or helper variable makes a `run` step repository code.
+So does any env name the generator does not emit, at workflow, job or step
+level (`job_trust_boundary_env_keys.rs` lists them and a test keeps the list equal
+to the samples; a few names such as `RUSTC_WRAPPER` are accepted only with their
+generated value), and an env that is not a map. A job container also makes
 action steps repository code. Local actions, Docker builds with any context,
 and reusable workflow calls also run repository code.
 
@@ -120,7 +123,7 @@ The legacy entries above are separate from these guarded exceptions.
   case and ref, and `env` at every level. A missing or unreadable snapshot
   refuses the exception. `the_committed_snapshots_equal_the_head_render` fails when the
   generator output drifts from a snapshot, so a generator change that alters a
-  publish job needs a visible snapshot edit (`UPDATE_GOLDENS=1`). Any difference
+  publish job needs a visible snapshot edit (`UPDATE_TRUST_SNAPSHOTS=1`, which `UPDATE_GOLDENS=1` does not set). Any difference
   returns the job to the ordinary rules, which report the listed secret violation.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533436066).
 - Class 2: the listed jobs in `qualification.yml` in the `qualification` and

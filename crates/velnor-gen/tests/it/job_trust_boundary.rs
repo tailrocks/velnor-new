@@ -14,10 +14,10 @@ use crate::job_trust_boundary_helpers::*;
 pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let parsed: Value = crate::yaml_tree::document(workflow)?;
     let mut found = Vec::new();
-    let workflow_env = text(&parsed["env"]);
+    let workflow_token = token_reference(&parsed["env"]);
     let workflow_has_secret = value_references_secret(&parsed["env"]);
     for (id, job) in parsed["jobs"].as_object().ok_or("jobs")? {
-        let inherited = format!("{workflow_env}{}", text(&job["env"]));
+        let inherited = workflow_token || token_reference(&job["env"]);
         let inherited_secret = workflow_has_secret
             || value_references_secret(&job["env"])
             || value_references_secret(&job["if"])
@@ -34,7 +34,7 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
         }
         for (step, runs_code) in steps_with_code(job, &parsed) {
             if (executed || runs_code)
-                && let Some(why) = needs_a_clean_job(step, &inherited, inherited_secret)
+                && let Some(why) = needs_a_clean_job(step, inherited, inherited_secret)
             {
                 found.push(format!("{id}: {} {why}", step["name"]));
             }
@@ -210,7 +210,7 @@ fn no_job_that_references_a_secret_runs_repository_code() -> TestResult {
 fn a_secret_reached_through_an_index_or_to_json_is_a_secret() -> TestResult {
     for reference in ["secrets['KEY']", "toJSON(secrets)"] {
         let workflow = format!(
-            "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          KEY: ${{{{ {reference} }}}}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n"
+            "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{{{ {reference} }}}}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n"
         );
         assert_eq!(
             secret_job_violations(&workflow)?,
@@ -223,7 +223,7 @@ fn a_secret_reached_through_an_index_or_to_json_is_a_secret() -> TestResult {
 
 #[test]
 fn a_secret_step_before_a_cargo_step_is_a_violation() -> TestResult {
-    let workflow = "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          KEY: ${{ secrets.KEY }}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n";
+    let workflow = "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{ secrets.KEY }}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n";
     assert_eq!(
         secret_job_violations(workflow)?,
         vec!["j: references a secret and runs repository code in \"build\"".to_owned()]

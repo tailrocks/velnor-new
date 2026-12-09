@@ -10,11 +10,12 @@ const RUST_FETCH_CONDITION: &str = "${{ needs.rust-plan.outputs.rust_root_mode !
 const IMAGE_FETCH_CONDITION: &str = "${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure'))) && steps.private-token-image-cluster-svc-build.outputs.token != '' }}";
 
 pub(crate) fn fetch_with_the_signing_key(job: &Value, step: &Value, workflow: &Value) -> bool {
-    (references_signing_key(job) || references_signing_key(&workflow["env"]))
-        && step["run"]
-            .as_str()
-            .is_some_and(|run| run.contains("$VELNOR_EXEC\" fetch "))
+    // The cheap test on the step comes first: the key search walks the whole job.
+    step["run"]
+        .as_str()
+        .is_some_and(|run| run.contains("$VELNOR_EXEC\" fetch "))
         && !fetch_checks_own_token(step)
+        && (references_signing_key(job) || references_signing_key(&workflow["env"]))
 }
 
 fn references_signing_key(value: &Value) -> bool {

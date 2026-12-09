@@ -24,23 +24,29 @@ fn needed_jobs(job: &Value) -> Option<Vec<&str>> {
     }
 }
 
+fn closure<'a>(workflow: &'a Value, job_id: &'a str) -> Option<BTreeSet<&'a str>> {
+    let mut seen = BTreeSet::new();
+    let mut pending = vec![job_id];
+    while let Some(id) = pending.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let job = workflow["jobs"].get(id).filter(|job| job.is_object())?;
+        pending.extend(needed_jobs(job)?);
+    }
+    Some(seen)
+}
+
 // The publish job, every job it reaches through `needs` (transitively), and the
 // workflow keys the job inherits. A producer's output can change what the publish
 // job runs, so the producers are part of what the exception vouches for.
 pub(crate) fn snapshot_of(workflow: &Value, job_id: &str) -> Option<Value> {
     let mut top = workflow.as_object()?.clone();
     top.remove("jobs");
-    let mut jobs = Map::new();
-    let mut pending = vec![job_id.to_owned()];
-    let mut seen = BTreeSet::new();
-    while let Some(id) = pending.pop() {
-        if !seen.insert(id.clone()) {
-            continue;
-        }
-        let job = workflow["jobs"].get(&id).filter(|job| job.is_object())?;
-        pending.extend(needed_jobs(job)?.into_iter().map(str::to_owned));
-        jobs.insert(id, job.clone());
-    }
+    let jobs = closure(workflow, job_id)?
+        .into_iter()
+        .map(|id| (id.to_owned(), workflow["jobs"][id].clone()))
+        .collect::<Map<_, _>>();
     Some(json!({"workflow": top, "jobs": jobs}))
 }
 
@@ -60,22 +66,22 @@ fn parsed(text: String) -> Option<Value> {
     })
 }
 
-// Every job of the snapshot (the publish job and its producers) must equal the
-// workflow's job of the same id, and the remaining top-level keys must be equal.
-// A closed snapshot (the drift test builds it with `snapshot_of`) makes this the
-// same comparison as `snapshot_of(workflow, job) == expected`, without the clone.
+// `snapshot_of(workflow, job_id) == expected`, compared by reference: the closure of
+// the workflow must be exactly the snapshot's jobs, each equal, and the remaining
+// top-level keys equal.
 fn equals_snapshot(workflow: &Value, job_id: &str, expected: &Value) -> bool {
-    let (Some(top), Some(jobs), Some(actual)) = (
+    let (Some(top), Some(jobs), Some(actual), Some(ids)) = (
         expected["workflow"].as_object(),
         expected["jobs"].as_object(),
         workflow.as_object(),
+        closure(workflow, job_id),
     ) else {
         return false;
     };
-    jobs.contains_key(job_id)
+    ids.len() == jobs.len()
         && actual.len() == top.len() + 1
         && top.iter().all(|(key, value)| actual.get(key) == Some(value))
-        && jobs.iter().all(|(id, job)| workflow["jobs"].get(id) == Some(job))
+        && jobs.iter().all(|(id, job)| ids.contains(id.as_str()) && workflow["jobs"].get(id) == Some(job))
 }
 
 pub(crate) fn matches_snapshot(workflow: &Value, entry: &Exception, dir: &Path) -> bool {
@@ -88,9 +94,8 @@ pub(crate) fn matches_snapshot(workflow: &Value, entry: &Exception, dir: &Path) 
 // Snapshots are rewritten only by their own switch, so a snapshot change is its own
 // diff and never rides along with a golden update.
 pub(crate) fn update_snapshots(
-    goldens: Option<&std::ffi::OsStr>,
+    _goldens: Option<&std::ffi::OsStr>,
     snapshots: Option<&std::ffi::OsStr>,
 ) -> bool {
-    let _ = snapshots;
-    crate::golden::update_requested(goldens)
+    crate::golden::update_requested(snapshots)
 }

@@ -3,48 +3,21 @@
 
 use serde_json::Value;
 
+use crate::job_trust_boundary_env_keys::env_is_generated;
+
 pub(crate) fn unsafe_execution_context(step: &Value, job: &Value, workflow: &Value) -> bool {
-    // An expression-valued `env` can inject any variable, so it is never a safe context.
-    if [step, job, workflow]
-        .iter()
-        .any(|value| !value["env"].is_null() && !value["env"].is_object())
-    {
-        return true;
-    }
     let executable = step["run"].is_string() || step["uses"].is_string();
+    // Any env name the generator does not emit, or a non-map env, can change what a
+    // generated command runs: the step counts as repository code.
     if executable
         && (!job["container"].is_null()
             || helper_override(step, job, workflow)
-            || [step, job, workflow].iter().any(|value| {
-                [
-                    "BASH_ENV",
-                    "ENV",
-                    "LD_PRELOAD",
-                    "DYLD_INSERT_LIBRARIES",
-                    "NODE_OPTIONS",
-                    "PATH",
-                    "PERL5OPT",
-                    "PERL5LIB",
-                ]
-                .iter()
-                .any(|key| !value["env"][*key].is_null())
-            }))
+            || !env_is_generated(step, job, workflow))
     {
         return true;
     }
     if !step["run"].is_string() {
         return false;
-    }
-    if step["run"]
-        .as_str()
-        .is_some_and(|run| run.starts_with("tar "))
-        && [step, job, workflow].iter().any(|value| {
-            value["env"]
-                .as_object()
-                .is_some_and(|env| env.contains_key("TAR_OPTIONS"))
-        })
-    {
-        return true;
     }
     let shell = [
         &step["shell"],
@@ -54,9 +27,6 @@ pub(crate) fn unsafe_execution_context(step: &Value, job: &Value, workflow: &Val
     .into_iter()
     .find(|shell| !shell.is_null());
     shell.is_some_and(|shell| !matches!(shell.as_str(), Some("bash" | "sh" | "bash -p {0}")))
-        || [step, job, workflow]
-            .iter()
-            .any(|value| !value["env"]["VELNOR_EXEC"].is_null())
 }
 
 fn helper_override(step: &Value, job: &Value, workflow: &Value) -> bool {

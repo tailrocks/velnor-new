@@ -12,6 +12,7 @@ const SECRET_REFERENCES: [&str; 3] = ["secrets.", "secrets[", "tojson(secrets)"]
 const TOKEN_MARKERS: &[&str] = &[
     "github.token",
     "github[",
+    "github.*",
     "tojson(github",
     "github_token",
     "gh_token",
@@ -183,11 +184,11 @@ fn runs_unrefused_release_plz(step: &Value, refused: &[(String, Value)], moved: 
 
 pub(crate) fn needs_a_clean_job(
     step: &Value,
-    inherited: &str,
+    inherited_token: bool,
     inherited_secret: bool,
 ) -> Option<&'static str> {
     if token_reference(step)
-        || token_text(inherited)
+        || inherited_token
         || field_references_secret(step)
         || inherited_secret
     {

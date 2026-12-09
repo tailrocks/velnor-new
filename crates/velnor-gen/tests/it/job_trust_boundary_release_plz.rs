@@ -205,7 +205,7 @@ fn a_generated_release_workflow_without_its_config_refusal_hands_the_app_token_t
 fn holding_the_release_key(steps: &[(&str, &str)]) -> Result<String, Box<dyn std::error::Error>> {
     let mut workflow: Value = serde_json::from_str(&job(steps))?;
     workflow["jobs"]["j"]["steps"][0]["env"] =
-        serde_json::json!({ "KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}" });
+        serde_json::json!({ "VELNOR_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}" });
     Ok(workflow.to_string())
 }
 

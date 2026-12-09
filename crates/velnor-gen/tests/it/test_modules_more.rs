@@ -22,6 +22,7 @@ mod job_trust_boundary_snapshot_test;
 mod job_trust_boundary_equality;
 mod job_trust_boundary_equality_mutations;
 mod job_trust_boundary_equality_text;
+mod job_trust_boundary_env_keys;
 mod job_trust_boundary_env_allowlist_test;
 mod private_base_caches;
 mod private_base_http;

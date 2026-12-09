@@ -185,7 +185,7 @@ fn token_spellings_after_repository_code_are_a_violation() -> TestResult {
     ];
     let build = json!({"name": "build", "run": "make test"});
     for spelling in spellings {
-        let as_env = json!({"name": "publish", "env": {"X": spelling}, "run": "true"});
+        let as_env = json!({"name": "publish", "env": {"VERSION": spelling}, "run": "true"});
         let as_with = json!({"name": "publish", "uses": "x/y@aaaa", "with": {"token": spelling}});
         for step in [as_env, as_with] {
             let workflow = json!({"jobs": {"j": {"steps": [build.clone(), step]}}});
@@ -194,7 +194,7 @@ fn token_spellings_after_repository_code_are_a_violation() -> TestResult {
         }
     }
     for control in ["${{ github.event.pull_request.title }}", "${{ vars.X }}"] {
-        let step = json!({"name": "publish", "env": {"X": control}, "run": "true"});
+        let step = json!({"name": "publish", "env": {"VERSION": control}, "run": "true"});
         let workflow = json!({"jobs": {"j": {"steps": [build.clone(), step]}}});
         assert_eq!(violations(&workflow.to_string()).map_err(|e| e.to_string())?, Vec::<String>::new(), "{control}");
     }

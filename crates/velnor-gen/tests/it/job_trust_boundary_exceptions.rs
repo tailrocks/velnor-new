@@ -11,7 +11,7 @@ use crate::job_trust_boundary_exception_guards::{
     build_assets_guard, qualification_guard, ruleset_operation_guard, tools_operation_guard,
 };
 use crate::job_trust_boundary_helpers::{
-    PROVENANCE_VIOLATION, holds_provenance_write, needs_a_clean_job, secret_violation, text,
+    PROVENANCE_VIOLATION, holds_provenance_write, needs_a_clean_job, secret_violation,
     token_reference, value_references_secret,
 };
 
@@ -287,7 +287,7 @@ fn ruleset_guard(workflow: &Value, job: &Value, entry: &Exception) -> bool {
     if job["if"] != expected || !job["secrets"].is_null() || holds_provenance_write(job, workflow) {
         return false;
     }
-    let inherited = format!("{}{}", text(&workflow["env"]), text(&job["env"]));
+    let inherited = token_reference(&workflow["env"]) || token_reference(&job["env"]);
     let inherited_secret =
         value_references_secret(&workflow["env"]) || value_references_secret(&job["env"]);
     let mut job_fields = job.clone();
@@ -297,7 +297,7 @@ fn ruleset_guard(workflow: &Value, job: &Value, entry: &Exception) -> bool {
     if value_references_secret(&job_fields)
         || token_reference(&job_fields)
         || token_reference(&workflow["env"])
-        || needs_a_clean_job(&job_fields, &inherited, inherited_secret) == Some("carries a token")
+        || needs_a_clean_job(&job_fields, inherited, inherited_secret) == Some("carries a token")
     {
         return false;
     }
@@ -309,7 +309,7 @@ fn ruleset_guard(workflow: &Value, job: &Value, entry: &Exception) -> bool {
         .filter(|step| {
             value_references_secret(step)
                 || token_reference(step)
-                || needs_a_clean_job(step, &inherited, inherited_secret) == Some("carries a token")
+                || needs_a_clean_job(step, inherited, inherited_secret) == Some("carries a token")
         })
         .collect();
     holders.len() == 1
