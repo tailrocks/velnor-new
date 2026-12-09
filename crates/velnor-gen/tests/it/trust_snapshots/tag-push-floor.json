@@ -1,0 +1,43 @@
+{
+  "jobs": {
+    "build-app-linux-x64": {
+      "job": {"cache-mode":"read","env":{"MISE_AUTO_INSTALL":"0","MISE_NO_CONFIG":"1","MISE_NO_ENV":"1","MISE_NO_HOOKS":"1"},"if":"${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}","needs":["gate","family"],"permissions":{"contents":"read"},"runs-on":"ubuntu-24.04","timeout-minutes":60},
+      "steps": [
+        {"id":"source","name":"Check out","uses":"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1","with":{"fetch-depth":1,"persist-credentials":false,"ref":"refs/tags/${{ needs.family.outputs.tag }}"}},
+        {"name":"Private mbx store","run":"echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-linux-x64\" >> \"$GITHUB_ENV\""},
+        {"env":{"CHECKED_OUT":"${{ steps.source.outputs.commit }}","FAMILY":"${{ needs.family.outputs.commit }}","VERIFIED":"${{ github.sha }}"},"name":"Check that the family tag is on the verified commit itself","run":"test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\""},
+        {"name":"Install velnor-ci 0.1.114","uses":"tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36","with":{"sha256-linux-arm64":"56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6","sha256-linux-x64":"10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e","sha256-macos-arm64":"39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607","version":"0.1.114"}},
+        {"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_CLIENT_ID":"${{ vars.DEPS_APP_ID }}","VELNOR_APP_PRIVATE_KEY":"${{ secrets.DEPS_APP_PRIVATE_KEY }}"},"id":"private-token","name":"Create a read-only token for the private repositories","run":"velnor-ci app-token --owner=acme --repository=shared-lib --repository=other-lib"},
+        {"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_PRIVATE_TOKEN":"${{ steps.private-token.outputs.token }}","VELNOR_SERVER_URL":"${{ github.server_url }}"},"name":"Fetch the dependencies, then drop the token","run":"velnor-ci fetch --manifest-path Cargo.toml"},
+        {"name":"Install mise","uses":"jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d","with":{"add_shims_to_path":false,"cache":false,"env":false,"export_path":false,"install":false,"sha256":"b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9","version":"2026.11.10","working_directory":"${{ runner.temp }}"}},
+        {"name":"Make the build tools folder","run":"mkdir \"$RUNNER_TEMP/mise-release\""},
+        {"name":"Write an empty mise config","run":": > \"$RUNNER_TEMP/mise-release/empty.toml\""},
+        {"env":{"VELNOR_MISE_CONFIG":"tools = { \"rust\" = { version = \"1.99.1\", mr_boxington = true }, \"mr-boxington\" = \"v1.30.0\", \"zig\" = \"0.17.1\", \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }"},"name":"Write the build tools config","run":"printf '%s\\n' \"$VELNOR_MISE_CONFIG\" > \"$RUNNER_TEMP/mise-release/mise.toml\""},
+        {"env":{"VELNOR_MISE_LOCK":"tools = { \"rust\" = [ { version = \"1.99.1\", backend = \"core:rust\", specifiers = [\"1.99.1\"] } ], \"mr-boxington\" = [ { version = \"1.30.0\", backend = \"packslip:github.com/jdx/mr-boxington\", specifiers = [\"v1.30.0\"], \"platforms.linux-x64\" = { checksum = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", url = \"https://github.com/jdx/mr-boxington/releases/download/v1.30.0/mbx-x86_64-unknown-linux-gnu.tar.gz\", signer = \"sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml\" } } ], \"zig\" = [ { version = \"0.17.1\", backend = \"core:zig\", specifiers = [\"0.17.1\"], \"platforms.linux-x64\" = { checksum = \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", url = \"https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz\" } } ], \"aqua:rust-cross/cargo-zigbuild\" = [ { version = \"0.24.1\", backend = \"aqua:rust-cross/cargo-zigbuild\", specifiers = [\"0.24.1\"], \"platforms.linux-x64\" = { checksum = \"sha256:6666666666666666666666666666666666666666666666666666666666666666\", url = \"https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.24.1/cargo-zigbuild-x86_64-unknown-linux-gnu.tar.xz\" } } ] }"},"name":"Write the build tools lock","run":"printf 'lockfile_version = 3\\n%s\\n' \"$VELNOR_MISE_LOCK\" > \"$RUNNER_TEMP/mise-release/mise.lock\""},
+        {"env":{"MISE_CEILING_PATHS":"${{ runner.temp }}","MISE_GLOBAL_CONFIG_FILE":"${{ runner.temp }}/mise-release/empty.toml","MISE_NO_CONFIG":"false","MISE_SYSTEM_CONFIG_FILE":"${{ runner.temp }}/mise-release/empty.toml","MISE_TRUSTED_CONFIG_PATHS":"${{ runner.temp }}/mise-release"},"name":"Install the build tools","run":"mise -C \"$RUNNER_TEMP/mise-release\" --no-env --no-hooks install --locked"},
+        {"env":{"RUSTUP_TOOLCHAIN":"stable"},"name":"Add the x86_64-unknown-linux-musl target","run":"mise --no-config --no-env --no-hooks exec 'rust[mr_boxington=true]@1.99.1' 'mr-boxington@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1' -- rustup target add x86_64-unknown-linux-musl"},
+        {"env":{"VELNOR_COMMIT":"${{ github.sha }}"},"name":"Build app for linux-x64","run":"mise --no-config --no-env --no-hooks exec 'rust[mr_boxington=true]@1.99.1' 'mr-boxington@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1' -- cargo zigbuild --release --locked --offline --manifest-path Cargo.toml --package app --bin app --target x86_64-unknown-linux-musl --target-dir target"},
+        {"name":"Pack app-x86_64-unknown-linux-musl.tar.gz","run":"tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf app-x86_64-unknown-linux-musl.tar.gz -C target/x86_64-unknown-linux-musl/release app"},
+        {"name":"Upload app-linux-x64","uses":"actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9","with":{"if-no-files-found":"error","name":"app-linux-x64","path":"app-x86_64-unknown-linux-musl.tar.gz","retention-days":1}}
+      ]
+    },
+    "family": {
+      "job": {"cache-mode":"read","environment":"release","if":"${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' }}","needs":["gate","family-versions"],"outputs":{"build":"${{ steps.family.outputs.build }}","commit":"${{ steps.family.outputs.commit }}","tag":"${{ steps.family.outputs.tag }}"},"permissions":{"contents":"read"},"runs-on":"ubuntu-latest","timeout-minutes":30},
+      "steps": [
+        {"name":"Install velnor-ci 0.1.114","uses":"tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36","with":{"sha256-linux-arm64":"56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6","sha256-linux-x64":"10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e","sha256-macos-arm64":"39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607","version":"0.1.114"}},
+        {"name":"Download family-versions","uses":"actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333","with":{"name":"family-versions","path":"family-versions"}},
+        {"env":{"OWNER":"${{ github.repository_owner }}","REPOSITORY":"${{ github.event.repository.name }}","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_CLIENT_ID":"${{ secrets.RELEASE_APP_ID }}","VELNOR_APP_PRIVATE_KEY":"${{ secrets.RELEASE_APP_PRIVATE_KEY }}"},"id":"app","name":"Create the release App token","run":"velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write"},
+        {"env":{"COMMIT":"${{ github.sha }}","GITHUB_TOKEN":"${{ steps.app.outputs.token }}","PUSHED_TAG":"${{ github.ref_name }}","REPOSITORY":"${{ github.repository }}"},"id":"family","name":"Bind the family tag to the verified commit and open its draft release","run":"velnor-ci release family-tag --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --pushed-tag=\"$PUSHED_TAG\" --tag-pattern='family-v{{ version }}' --package=app family-versions/family-0.json"},
+        {"continue-on-error":true,"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_TOKEN":"${{ steps.app.outputs.token }}"},"if":"${{ always() && steps.app.outputs.token != '' }}","name":"Revoke the release App token","run":"velnor-ci revoke-token"}
+      ]
+    }
+  },
+  "mint_secrets": ["deps_app_private_key","release_app_id","release_app_private_key"],
+  "workflow": {
+    "concurrency": {
+      "cancel-in-progress": false,
+      "group": "release-${{ github.sha }}"
+    },
+    "permissions": {}
+  }
+}

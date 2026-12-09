@@ -14,6 +14,8 @@ const ZIG: &str = "zig = \"0.17.1\"\n";
 const CARGO_ZIG: &str = "\"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\"\n";
 const BOTH: &str =
     "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\n";
+const ZIGBUILD_TOOLS_HELPER: &str = "0.1.125";
+const ARM_UBUNTU_2604: &str = "ubuntu-26.04-arm";
 
 fn change(view: &mut RepoView, path: &str, from: &str, to: &str) -> TestResult {
     let path = RepoPath::new(path)?;
@@ -225,13 +227,10 @@ fn unrelated_tool_requires_arm_lock_unless_restricted_to_x64() -> TestResult {
 const ZIG_ARM: &str = "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz\"\nchecksum = \"sha256:5555555555555555555555555555555555555555555555555555555555555555\"\n";
 const EXTRA: &str = "additional_artifacts = [{ url = \"https://example.invalid/extra\" }]\n";
 
-fn zig_arm_refused(view: &RepoView) -> bool {
+fn zig_arm_refused(view: &RepoView, arm: &str) -> bool {
     matches!(
         expected_files(view),
-        Err(GenerateError::ReleaseToolMissing {
-            tool: "zig",
-            runner: LEGACY_ARM
-        })
+        Err(GenerateError::ReleaseToolMissing { tool: "zig", runner }) if runner == arm
     )
 }
 
@@ -256,7 +255,7 @@ fn a_defective_arm_lock_row_is_refused_until_repaired() -> TestResult {
     for (name, defect) in defects {
         let mut view = fixture(BOTH)?;
         change(&mut view, "mise.lock", ZIG_ARM, &defect)?;
-        assert!(zig_arm_refused(&view), "{name} was accepted");
+        assert!(zig_arm_refused(&view, LEGACY_ARM), "{name} was accepted");
         change(&mut view, "mise.lock", &defect, ZIG_ARM)?;
         workflow(&view)?;
     }

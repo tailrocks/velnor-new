@@ -1,0 +1,22 @@
+{
+  "jobs": {
+    "family": {
+      "job": {"cache-mode":"read","environment":"release","if":"${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' }}","needs":["gate","family-versions"],"outputs":{"build":"${{ steps.family.outputs.build }}","commit":"${{ steps.family.outputs.commit }}","tag":"${{ steps.family.outputs.tag }}"},"permissions":{"contents":"read"},"runs-on":"ubuntu-26.04","timeout-minutes":30},
+      "steps": [
+        {"name":"Install velnor-ci 0.1.125","uses":"tailrocks/velnor-new/actions/setup-velnor@911bef6ec7c6d84f864369d6dad43b8ae1edf702","with":{"sha256-linux-arm64":"a5d66effbe6557b97541ca466c24abcde731043508d3db6e1336edf2d6d0117a","sha256-linux-x64":"79357c15479702f6b9da8a7d5ec93076a8ca090c16f8e62ecdb616caf636d2a6","sha256-macos-arm64":"3ec8b464d1ffb7a479ec295ef7bcf978696b9fe9f5363177d665d0aa479ce6a4","version":"0.1.125"}},
+        {"name":"Download family-versions","uses":"actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333","with":{"name":"family-versions","path":"family-versions"}},
+        {"env":{"OWNER":"${{ github.repository_owner }}","REPOSITORY":"${{ github.event.repository.name }}","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_CLIENT_ID":"${{ secrets.RELEASE_APP_ID }}","VELNOR_APP_PRIVATE_KEY":"${{ secrets.RELEASE_APP_PRIVATE_KEY }}"},"id":"app","name":"Create the release App token","run":"velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write"},
+        {"env":{"COMMIT":"${{ github.sha }}","GITHUB_TOKEN":"${{ steps.app.outputs.token }}","PUSHED_TAG":"${{ github.ref_name }}","REPOSITORY":"${{ github.repository }}"},"id":"family","name":"Bind the family tag to the verified commit and open its draft release","run":"velnor-ci release family-tag --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --pushed-tag=\"$PUSHED_TAG\" --tag-pattern='tools-v{{ version }}' --package=app --package=tools family-versions/family-0.json"},
+        {"continue-on-error":true,"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_TOKEN":"${{ steps.app.outputs.token }}"},"if":"${{ always() && steps.app.outputs.token != '' }}","name":"Revoke the release App token","run":"velnor-ci revoke-token"}
+      ]
+    }
+  },
+  "mint_secrets": ["release_app_id","release_app_private_key"],
+  "workflow": {
+    "concurrency": {
+      "cancel-in-progress": false,
+      "group": "release-${{ github.sha }}"
+    },
+    "permissions": {}
+  }
+}

@@ -12,7 +12,7 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::private_sources::section_at;
 use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
-use crate::release_token_order::builds_take_the_token_before_untrusted_steps;
+use crate::trust_window::verdict;
 use crate::yaml_tree::document;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -68,7 +68,8 @@ fn a_release_plz_release_with_private_sources_needs_a_helper_that_mints_the_rele
 #[test]
 fn a_release_plz_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_floor()
 -> TestResult {
-    builds_take_the_token_before_untrusted_steps(&release_at(&floor(), true)?)
+    verdict("release-plz-floor", &release_at(&floor(), true)?)?;
+    Ok(())
 }
 
 fn steps(tree: &serde_json::Value, job: &str) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {

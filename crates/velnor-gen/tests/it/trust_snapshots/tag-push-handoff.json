@@ -1,0 +1,34 @@
+{
+  "jobs": {
+    "family": {
+      "job": {"cache-mode":"read","environment":"release","if":"${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' }}","needs":["gate","family-versions"],"outputs":{"build":"${{ steps.family.outputs.build }}","commit":"${{ steps.family.outputs.commit }}","tag":"${{ steps.family.outputs.tag }}"},"permissions":{"contents":"read"},"runs-on":"ubuntu-26.04","timeout-minutes":30},
+      "steps": [
+        {"name":"Install velnor-ci 0.1.126","uses":"tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36","with":{"sha256-linux-arm64":"56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6","sha256-linux-x64":"10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e","sha256-macos-arm64":"39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607","version":"0.1.126"}},
+        {"name":"Download family-versions","uses":"actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333","with":{"name":"family-versions","path":"family-versions"}},
+        {"env":{"OWNER":"${{ github.repository_owner }}","REPOSITORY":"${{ github.event.repository.name }}","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_CLIENT_ID":"${{ secrets.RELEASE_APP_ID }}","VELNOR_APP_PRIVATE_KEY":"${{ secrets.RELEASE_APP_PRIVATE_KEY }}"},"id":"app","name":"Create the release App token","run":"velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write"},
+        {"env":{"COMMIT":"${{ github.sha }}","GITHUB_TOKEN":"${{ steps.app.outputs.token }}","PUSHED_TAG":"${{ github.ref_name }}","REPOSITORY":"${{ github.repository }}"},"id":"family","name":"Bind the family tag to the verified commit and open its draft release","run":"velnor-ci release family-tag --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --pushed-tag=\"$PUSHED_TAG\" --tag-pattern='family-v{{ version }}' --package=app family-versions/family-0.json"},
+        {"continue-on-error":true,"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_TOKEN":"${{ steps.app.outputs.token }}"},"if":"${{ always() && steps.app.outputs.token != '' }}","name":"Revoke the release App token","run":"velnor-ci revoke-token"}
+      ]
+    },
+    "private-sources": {
+      "job": {"cache-mode":"read","environment":{"deployment":false,"name":"private-sources"},"if":"${{ ((needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true')) }}","needs":["gate","family"],"permissions":{"actions":"read","contents":"read","pull-requests":"read"},"runs-on":"ubuntu-26.04","timeout-minutes":75},
+      "steps": [
+        {"name":"Check out","uses":"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1","with":{"fetch-depth":1,"persist-credentials":false,"ref":"${{ github.sha }}"}},
+        {"name":"Install velnor-ci 0.1.126","uses":"tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36","with":{"sha256-linux-arm64":"56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6","sha256-linux-x64":"10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e","sha256-macos-arm64":"39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607","version":"0.1.126"}},
+        {"env":{"GITHUB_TOKEN":"${{ github.token }}","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_SOURCES_RECIPIENTS":"[${{ (needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"},"name":"Check the request budget of the hand-off","run":"velnor-ci sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"},
+        {"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_CLIENT_ID":"${{ vars.DEPS_APP_ID }}","VELNOR_APP_PRIVATE_KEY":"${{ secrets.DEPS_APP_PRIVATE_KEY }}"},"id":"private-token-build-app-linux-x64","if":"${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}","name":"Create a read-only token for the private repositories","run":"velnor-ci app-token --owner=acme --repository=shared-lib --repository=other-lib"},
+        {"if":"${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}","name":"Stage the sources of build-app-linux-x64","run":"velnor-ci sources stage --job-key build-app-linux-x64 --empty"},
+        {"env":{"CARGO_HOME":"${{ runner.temp }}/velnor-sources/build-app-linux-x64","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_PRIVATE_TOKEN":"${{ steps.private-token-build-app-linux-x64.outputs.token }}","VELNOR_SERVER_URL":"${{ github.server_url }}"},"if":"${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' && steps.private-token-build-app-linux-x64.outputs.token != '' }}","name":"Fetch the dependencies, then drop the token","run":"velnor-ci fetch --manifest-path Cargo.toml"},
+        {"env":{"GITHUB_TOKEN":"${{ github.token }}","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_SOURCES_RECIPIENTS":"[${{ (needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]","VELNOR_SOURCES_SIGNING_KEY":"${{ secrets.sources_signing_key }}"},"if":"${{ !cancelled() }}","name":"Seal the private sources to each job","run":"velnor-ci sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS"}
+      ]
+    }
+  },
+  "mint_secrets": ["deps_app_private_key","release_app_id","release_app_private_key"],
+  "workflow": {
+    "concurrency": {
+      "cancel-in-progress": false,
+      "group": "release-${{ github.ref }}"
+    },
+    "permissions": {}
+  }
+}
