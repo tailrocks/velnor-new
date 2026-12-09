@@ -88,6 +88,20 @@ pub(super) struct AcceptedConfig {
     pub(super) rust_toolchain: Option<String>,
 }
 
+pub(super) struct KeyFiles {
+    pub(super) lock: Option<String>,
+    pub(super) rust_toolchain: Option<String>,
+}
+
+impl From<&AcceptedConfig> for KeyFiles {
+    fn from(accepted: &AcceptedConfig) -> Self {
+        Self {
+            lock: Some(accepted.lock.clone()),
+            rust_toolchain: accepted.rust_toolchain.clone(),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct LoadedConfig {
     path: PathBuf,
@@ -125,27 +139,65 @@ fn require_regular_file(listing: &str, name: &str) -> Result<(), ExecError> {
     )))
 }
 
+fn is_listed(listing: &str, name: &str) -> bool {
+    listing
+        .lines()
+        .any(|line| line.split_once('\t').is_some_and(|(_, path)| path == name))
+}
+
+async fn read_optional(
+    ctx: &mut StepContext<'_>,
+    mirror: &Path,
+    sha: &str,
+    listing: &str,
+    name: &str,
+) -> Result<Option<String>, ExecError> {
+    if !is_listed(listing, name) {
+        return Ok(None);
+    }
+    require_regular_file(listing, name)?;
+    Ok(Some(git::read_blob(ctx, mirror, sha, name).await?))
+}
+
+async fn list_committed(
+    ctx: &mut StepContext<'_>,
+    facts: &TrustedFacts,
+) -> Result<(PathBuf, String), ExecError> {
+    let mirror =
+        mirror_path(&store_root(), facts).map_err(|error| invalid(format!("{error:#}")))?;
+    let args = [
+        "ls-tree",
+        facts.sha.as_str(),
+        "--",
+        CONFIG,
+        LOCK,
+        RUST_TOOLCHAIN,
+    ];
+    let listing = git::capture(ctx, Some(&mirror), &args).await?;
+    Ok((mirror, listing))
+}
+
+pub(super) async fn read_key_files(
+    ctx: &mut StepContext<'_>,
+    facts: &TrustedFacts,
+) -> Result<KeyFiles, ExecError> {
+    let (mirror, listing) = list_committed(ctx, facts).await?;
+    let sha = facts.sha.as_str();
+    Ok(KeyFiles {
+        lock: read_optional(ctx, &mirror, sha, &listing, LOCK).await?,
+        rust_toolchain: read_optional(ctx, &mirror, sha, &listing, RUST_TOOLCHAIN).await?,
+    })
+}
+
 pub(super) async fn read_committed(
     ctx: &mut StepContext<'_>,
     facts: &TrustedFacts,
 ) -> Result<AcceptedConfig, ExecError> {
-    let mirror =
-        mirror_path(&store_root(), facts).map_err(|error| invalid(format!("{error:#}")))?;
+    let (mirror, listing) = list_committed(ctx, facts).await?;
     let sha = facts.sha.as_str();
-    let args = ["ls-tree", sha, "--", CONFIG, LOCK, RUST_TOOLCHAIN];
-    let listing = git::capture(ctx, Some(&mirror), &args).await?;
     require_regular_file(&listing, CONFIG)?;
     require_regular_file(&listing, LOCK)?;
-    let toolchain_listed = listing.lines().any(|line| {
-        line.split_once('\t')
-            .is_some_and(|(_, path)| path == RUST_TOOLCHAIN)
-    });
-    let rust_toolchain = if toolchain_listed {
-        require_regular_file(&listing, RUST_TOOLCHAIN)?;
-        Some(git::read_blob(ctx, &mirror, sha, RUST_TOOLCHAIN).await?)
-    } else {
-        None
-    };
+    let rust_toolchain = read_optional(ctx, &mirror, sha, &listing, RUST_TOOLCHAIN).await?;
     Ok(AcceptedConfig {
         config: git::read_blob(ctx, &mirror, sha, CONFIG).await?,
         lock: git::read_blob(ctx, &mirror, sha, LOCK).await?,

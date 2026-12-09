@@ -88,6 +88,7 @@ const BASE_URL_VARIABLE: &str = "VELNOR_TEST_MISE_BASE_URL";
 const SHA256_VARIABLE: &str = "VELNOR_TEST_MISE_SHA256";
 const MAX_BYTES: u64 = 268_435_456;
 const PARTIAL_PREFIX: &str = ".mise-download-";
+const LOCK_POLL: Duration = Duration::from_millis(50);
 const MAX_REDIRECTS: usize = 5;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -242,6 +243,32 @@ async fn download(
         .map_err(|errno| ExecError::io(format!("install {destination}"), errno.into()))
 }
 
+async fn acquire(
+    directory: &OwnedFd,
+    parent: &Path,
+    cancel: Option<&JobCancel>,
+) -> Result<bool, ExecError> {
+    let waiting = async {
+        loop {
+            let locked = nofollow::try_lock(directory).map_err(|errno| {
+                ExecError::io(format!("lock {}", parent.display()), errno.into())
+            })?;
+            if locked {
+                return Ok(true);
+            }
+            tokio::time::sleep(LOCK_POLL).await;
+        }
+    };
+    match cancel {
+        Some(cancel) => tokio::select! {
+            biased;
+            () = cancel.cancelled() => Ok(false),
+            result = waiting => result,
+        },
+        None => waiting.await,
+    }
+}
+
 pub(super) async fn fetch_verified(
     version: &str,
     url: &str,
@@ -259,6 +286,15 @@ pub(super) async fn fetch_verified(
         .and_then(std::ffi::OsStr::to_str)
         .ok_or_else(|| ExecError::Invalid(format!("{} has no file name", destination.display())))?;
     let directory = nofollow::create_below(home, parent, Mode::from_raw_mode(0o755)).await?;
+    if !acquire(&directory, parent, cancel).await? {
+        return Ok(Fetched::Cancelled);
+    }
+    nofollow::remove_prefixed(&directory, PARTIAL_PREFIX).map_err(|errno| {
+        ExecError::io(
+            format!("remove stale downloads in {}", parent.display()),
+            errno.into(),
+        )
+    })?;
     if matches_existing(&directory, name, expected_sha256).await {
         return Ok(Fetched::Done);
     }

@@ -5,7 +5,10 @@ use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::path::{Component, Path};
 
-use rustix::fs::{AtFlags, CWD, Mode, OFlags, mkdirat, open, openat, renameat, unlinkat};
+use rustix::fs::{
+    AtFlags, CWD, Dir, FlockOperation, Mode, OFlags, flock, mkdirat, open, openat, renameat,
+    unlinkat,
+};
 use rustix::io::Errno;
 
 use crate::exec::ExecError;
@@ -113,4 +116,26 @@ pub(in crate::native::mise) fn rename_within(
 
 pub(in crate::native::mise) fn remove_file(directory: &OwnedFd, name: &str) {
     let _ = unlinkat(directory, name, AtFlags::empty());
+}
+
+pub(in crate::native::mise) fn try_lock(directory: &OwnedFd) -> Result<bool, Errno> {
+    match flock(directory, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => Ok(true),
+        Err(Errno::WOULDBLOCK) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+pub(in crate::native::mise) fn remove_prefixed(
+    directory: &OwnedFd,
+    prefix: &str,
+) -> Result<(), Errno> {
+    for entry in Dir::read_from(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_bytes().starts_with(prefix.as_bytes()) {
+            unlinkat(directory, name, AtFlags::empty())?;
+        }
+    }
+    Ok(())
 }
