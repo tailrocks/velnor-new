@@ -350,6 +350,7 @@ fn digest(found: &BTreeMap<String, String>, platform: Platform) -> Result<Sha256
     })
 }
 
+// helper-gate: first in tools-v0.1.125 via 7ee22a983b
 pub const UBUNTU_2604_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 #[must_use]

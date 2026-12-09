@@ -23,6 +23,7 @@ export const MEASUREMENT_OF_LOG: Record<string, number> = { fresh: 3, rerun: 4, 
 export const mergeWindowOf = (prefix: string): "merge_observation" | "queue" => (prefix === "fresh" ? "merge_observation" : "queue");
 
 export const BRANCH_OF_CASE: Record<string, string> = { fresh: "velnor/formula/fresh", rerun: "velnor/formula/rerun", "strict-a": "velnor/formula/strict-a", "strict-b": "velnor/formula/strict-b", owned: "velnor/formula/owned", "negative-control": "velnor/formula/negative-control" };
+export const BRANCH_OF_DISPATCH_LABEL: Record<string, string> = { fresh: BRANCH_OF_CASE.fresh, "rerun-a": BRANCH_OF_CASE.rerun, "rerun-b": BRANCH_OF_CASE.rerun, "rerun-c": BRANCH_OF_CASE.rerun, "strict-a-open": BRANCH_OF_CASE["strict-a"], "strict-a-merge": BRANCH_OF_CASE["strict-a"], "strict-b-open": BRANCH_OF_CASE["strict-b"], "strict-b-merge": BRANCH_OF_CASE["strict-b"], "owned-1": BRANCH_OF_CASE.owned, "owned-2": BRANCH_OF_CASE.owned, "owned-3": BRANCH_OF_CASE.owned, "owned-neg": BRANCH_OF_CASE["negative-control"] };
 
 export const BRANCH_MEASUREMENT: Record<string, number> = { "velnor/formula/fresh": 3, "velnor/formula/rerun": 4, "velnor/formula/strict-a": 5, "velnor/formula/strict-b": 5, "velnor/formula/owned": 6, "velnor/formula/negative-control": 6 };
 
@@ -183,6 +184,9 @@ export function makeDispatch(env: Env) {
       return "unreadable";
     }
     if (found.refs.length !== 1 || obj(found.refs[0]!.object).sha !== head) return "not_ours";
+    const pushed = obj(L.intents.pushed_heads);
+    L.intents.pushed_heads = { ...pushed, [branch]: [...new Set([...arr(pushed[branch]), head])] };
+    save();
     record("branches", branch);
     return "recorded";
   }

@@ -21,7 +21,7 @@ rust = { version = "1.100.0", profile = "minimal", components = [
 mr-boxington = { version = "v1.31.0", workflow = "release.yml@refs/heads/main" }
 bun = "1.4.5"
 hk = "2.14.0"
-cargo-binstall = "1.28.0"
+cargo-binstall = "1.29.0"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.152"
 # Workflow linting (hard decision 10): CI reads these versions at run time,
 # and hk's check-only jactionlint step runs the same binaries locally.
@@ -39,8 +39,8 @@ python = "3.15.2"
 kingfisher = "v2.20.0"
 betterleaks = "v1.10.1"
 gitleaks = "8.30.1"
-rumdl = "v0.3.6"
-cargo-deny = "0.22.1"
+rumdl = "v0.3.11"
+cargo-deny = "0.22.3"
 "github:bnjbvr/cargo-machete" = "v0.10.1"
 opentofu = "1.13.10"
 # Release PRs and tags: release-plz.toml at the repository root (the tools and
