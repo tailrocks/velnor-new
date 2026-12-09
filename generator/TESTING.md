@@ -109,11 +109,13 @@ Record a sample from a real checkout. Never type one by hand.
 cargo run -p velnor-gen -- --root . record-sample <checkout> <name>
 ```
 
-Add one sample for each behavior a change introduces, not one for each case. After a change of the output, rewrite `expected/` and review its diff in the pull request, because that diff is the review of what users get.
+Add one sample for each behavior a change introduces, not one for each case. After a change of the output, rewrite `expected/` and review its diff in the pull request, because that diff is the review of what users get. The tests only compare; they never write a golden. The command that rewrites every sample is explicit and refuses to run under CI:
 
 ```sh
-UPDATE_GOLDENS=1 cargo nextest run
+cargo run -p velnor-gen -- --root . bless
 ```
+
+`bless` refuses when `CI` or `GITHUB_ACTIONS` is set, renders every sample before it writes anything (a render error leaves the tree untouched), rewrites only the files that differ, removes orphans under `expected/`, and prints each path it writes or removes. `no_test_writes` fails when a test reads an `UPDATE_*` variable or writes into `generator/samples`, `expected/` or the committed trust data, and `bless_command` drives the command, including under `CI=true`.
 
 The check `generator-samples` lints every `expected/` workflow with `jactionlint`.
 

@@ -4,92 +4,35 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-pub(crate) const VIEW_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/job_trust_views");
 const REPOSITORY_PREFIX: &str = "repository/";
-
-/// Keys the view leaves out, each with the level it sits at and the reason it cannot matter for
-/// trust. Every other key of the workflow header, of a job and of a step is part of the view.
-pub(crate) const DROPPED: &[(&str, &str, &str)] = &[
-    ("workflow", "name", "display label of the workflow; grants nothing and runs nothing"),
-    ("workflow", "run-name", "display label of a run; grants nothing and runs nothing"),
-];
-
-/// Keys reviewed as part of the view. A key of a golden that is in neither list fails a test, so
-/// a new generator key gets a decision instead of passing unseen.
-pub(crate) const KEPT_WORKFLOW: &[&str] = &["on", "concurrency", "permissions", "env", "defaults", "cache-mode"];
-pub(crate) const KEPT_JOB: &[&str] = &[
-    "name", "permissions", "env", "secrets", "uses", "with", "needs", "if", "container", "defaults", "environment",
-    "strategy", "outputs", "runs-on", "cache-mode", "services", "snapshot", "concurrency", "timeout-minutes",
-    "continue-on-error",
-];
-pub(crate) const KEPT_STEP: &[&str] = &[
-    "name", "id", "if", "uses", "with", "run", "env", "working-directory", "shell", "continue-on-error",
-    "timeout-minutes",
-];
 
 thread_local! {
     static COMMITTED: RefCell<BTreeMap<String, Option<Value>>> = const { RefCell::new(BTreeMap::new()) };
 }
 
-pub(crate) fn is_dropped(level: &str, key: &str) -> bool {
-    DROPPED.iter().any(|(at, name, _)| *at == level && *name == key)
-}
-
-pub(crate) fn view_name(id: &str) -> String {
-    format!("{}.json", id.replace('/', "--"))
-}
-
-fn without_dropped(source: &Value, level: &str, skip: &[&str]) -> Map<String, Value> {
-    source
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter(|(key, _)| !skip.contains(&key.as_str()) && !is_dropped(level, key))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect()
-}
-
-pub(crate) fn trust_view(workflow: &Value) -> Value {
-    let mut view = without_dropped(workflow, "workflow", &["jobs"]);
-    let mut jobs = Map::new();
-    for (id, job) in workflow["jobs"].as_object().into_iter().flatten() {
-        let mut job_view = without_dropped(job, "job", &["steps"]);
-        if let Some(steps) = job["steps"].as_array() {
-            let steps = steps.iter().map(|step| Value::Object(without_dropped(step, "step", &[]))).collect();
-            job_view.insert("steps".to_owned(), Value::Array(steps));
-        }
-        jobs.insert(id.clone(), Value::Object(job_view));
-    }
-    view.insert("jobs".to_owned(), Value::Object(jobs));
-    Value::Object(view)
-}
-
-fn committed(id: &str) -> Option<Value> {
-    COMMITTED.with(|cache| {
-        cache
-            .borrow_mut()
-            .entry(id.to_owned())
-            .or_insert_with(|| {
-                let text = fs::read_to_string(Path::new(VIEW_DIR).join(view_name(id))).ok()?;
-                serde_json::from_str(&text).ok()
-            })
-            .clone()
-    })
+fn committed_text(id: &str) -> Option<String> {
+    let (dir, file) = workflow_location(id)?;
+    fs::read_to_string(dir.join(file)).ok()
 }
 
 pub(crate) fn view_matches(id: &str, workflow: &Value) -> bool {
-    committed(id).is_some_and(|stored| stored == trust_view(workflow))
+    COMMITTED.with_borrow_mut(|cache| {
+        cache
+            .entry(id.to_owned())
+            .or_insert_with(|| committed_text(id).and_then(|text| crate::yaml_tree::document(&text).ok()))
+            .as_ref()
+            .is_some_and(|stored| stored == workflow)
+    })
 }
 
 fn repository_workflow_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows")
 }
 
-/// The directory and file name of a workflow id: `<sample>/<file>` or `repository/<file>`.
 pub(crate) fn workflow_location(id: &str) -> Option<(PathBuf, String)> {
     let (head, file) = id.split_once('/')?;
     let dir = if format!("{head}/") == REPOSITORY_PREFIX {
@@ -100,7 +43,6 @@ pub(crate) fn workflow_location(id: &str) -> Option<(PathBuf, String)> {
     Some((dir, file.to_owned()))
 }
 
-/// The repository's own workflows that velnor-gen generates from `.velnor/*.toml`.
 pub(crate) fn repository_workflows() -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
     for item in fs::read_dir(repository_workflow_dir()).into_iter().flatten().flatten() {
@@ -114,7 +56,6 @@ pub(crate) fn repository_workflows() -> Vec<(String, PathBuf)> {
     found
 }
 
-/// Every workflow the views cover: the samples' expected workflows and the repository's generated ones.
 pub(crate) fn all_workflow_files() -> Result<Vec<(String, PathBuf)>, Box<dyn std::error::Error>> {
     let mut found = Vec::new();
     for dir in crate::golden::sample_dirs(&crate::golden::samples())? {

@@ -41,7 +41,7 @@ fn qualification_and_build_assets_violations_are_registered_as_accepted() -> Tes
                 .join(sample)
                 .join("expected/.github/workflows/qualification.yml"),
         )?;
-        let found = violations(&text)?;
+        let found = crate::job_trust_boundary_ordered_corpus::unlisted(&format!("{sample}/qualification.yml"), &text)?;
         for id in QUALIFICATION_JOBS {
             let prefix = format!("{id}: ");
             let matching: Vec<_> = found

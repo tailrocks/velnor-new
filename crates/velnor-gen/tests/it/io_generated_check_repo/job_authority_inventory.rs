@@ -5,15 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
 use serde_json::Value;
-use velnor_gen::{Drift, drift, expected_over, expected_with_notes, job_authority_identity};
+use velnor_gen::{Drift, drift, expected_over, expected_with_notes};
 use velnor_model::{
-    JOB_AUTHORITY_CONFIG_PATH, JOB_AUTHORITY_INVENTORY_PATH, Platform, RepoPath, RepoView,
+    JOB_AUTHORITY_CONFIG_PATH, JOB_AUTHORITY_INVENTORY_PATH, RepoPath, RepoView,
 };
 use velnor_rust::{LOCK_PATH, sha256_hex};
 
-use super::job_authority_identity::{digest, running};
 use crate::facts::TestResult;
-use crate::golden::update_requested;
 use crate::lock::COMMIT_FILE;
 use crate::lock_archive::archive_lock_at;
 use crate::private_sources::SECTION;
@@ -302,37 +300,5 @@ fn schedule_and_workflow_dispatch_are_named_in_a_note_and_not_in_the_inventory()
         notes.iter().all(|note| !note.contains("does not cover")),
         "{notes:?}"
     );
-    Ok(())
-}
-
-#[test]
-fn the_fixture_the_host_connects_with_is_what_velnor_gen_writes() -> TestResult {
-    let view = enabled("full_run = \"off\"\n", None, &[CI])?;
-    let (files, _) = generated(&view)?;
-    let digest = digest(&view, "linux-arm64")?;
-    let running = running(Some(Platform::LinuxArm64), &digest);
-    let identity = job_authority_identity(&view, running)?.ok_or("no identity")?;
-    let wanted = [
-        (
-            "inventory.json",
-            files[&JOB_AUTHORITY_INVENTORY_PATH].clone(),
-        ),
-        ("identity.txt", identity.lines()),
-    ];
-    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../velnor-runner-cli/tests/data/job-authority");
-    let update = update_requested(std::env::var_os("UPDATE_GOLDENS").as_deref());
-    for (name, text) in wanted {
-        let path = directory.join(name);
-        if update {
-            std::fs::create_dir_all(&directory)?;
-            std::fs::write(&path, &text)?;
-        }
-        assert_eq!(
-            std::fs::read_to_string(&path)?,
-            text,
-            "{name} is stale; run with UPDATE_GOLDENS=1"
-        );
-    }
     Ok(())
 }

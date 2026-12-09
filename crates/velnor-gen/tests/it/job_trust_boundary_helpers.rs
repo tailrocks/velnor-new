@@ -20,17 +20,6 @@ const TOKEN_MARKERS: &[&str] = &[
 pub(crate) const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
 pub(crate) const PROVENANCE_VIOLATION: &str =
     "runs repository code in a job that holds id-token or attestations write";
-const VERDICT_MARKERS: &[&str] = &[
-    "velnor-ci verify",
-    "velnor-ci gate",
-    "velnor-ci cache check",
-    "cache verify",
-    "$VELNOR_EXEC\" gate ",
-    "$VELNOR_EXEC\" cache check ",
-    "image verify",
-    "image gate",
-    "tools-verify check",
-];
 
 pub(crate) fn text(value: &Value) -> String {
     value.to_string()
@@ -215,10 +204,6 @@ pub(crate) fn needs_a_clean_job(
         || inherited_secret
     {
         return Some("carries a token");
-    }
-    let run = step["run"].as_str().unwrap_or_default();
-    if VERDICT_MARKERS.iter().any(|marker| run.contains(marker)) {
-        return Some("produces a verdict");
     }
     None
 }

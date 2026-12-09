@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -10,7 +9,7 @@ use velnor_gen::{GenerateError, expected_with_notes};
 use velnor_model::RepoPath;
 
 use crate::facts::TestResult;
-use crate::golden::{check_sample, load, samples, update_requested};
+use crate::golden::{check_sample, load, samples};
 
 struct Copy(PathBuf);
 
@@ -47,21 +46,13 @@ pub(crate) fn copy(from: &Path, to: &Path) -> TestResult {
 }
 
 #[test]
-fn only_the_value_one_turns_the_golden_update_on() {
-    assert!(update_requested(Some(OsStr::new("1"))));
-    for off in [None, Some(OsStr::new("0")), Some(OsStr::new(""))] {
-        assert!(!update_requested(off), "{off:?}");
-    }
-}
-
-#[test]
-fn a_different_render_is_a_failure_and_leaves_expected_alone_unless_updating() -> TestResult {
+fn a_different_render_is_a_failure_and_leaves_expected_alone() -> TestResult {
     let copy = Copy::of("single-crate", "modes")?;
     let workflow = copy.0.join("expected/.github/workflows/ci.yml");
     let path = RepoPath::new(".github/workflows/ci.yml")?;
     fs::write(&workflow, "stale\n")?;
 
-    let failures = check_sample(&copy.0, update_requested(Some(OsStr::new("0"))))?;
+    let failures = check_sample(&copy.0)?;
     assert!(
         failures
             .iter()
@@ -69,18 +60,6 @@ fn a_different_render_is_a_failure_and_leaves_expected_alone_unless_updating() -
         "{failures:?}"
     );
     assert_eq!(fs::read_to_string(&workflow)?, "stale\n");
-
-    check_sample(&copy.0, update_requested(Some(OsStr::new("1"))))?;
-    let rendered = expected_with_notes(&load(&copy.0)?)?
-        .0
-        .get(&path)
-        .ok_or("the sample renders no workflow")?
-        .clone();
-    let written = fs::read_to_string(&workflow)?;
-    assert!(
-        written == rendered,
-        "the expected file was rewritten with other content"
-    );
     Ok(())
 }
 

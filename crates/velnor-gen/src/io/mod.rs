@@ -14,6 +14,7 @@ use clap::{CommandFactory, FromArgMatches};
 use velnor_model::{JOB_AUTHORITY_INVENTORY_PATH, RepoPath, RepoView, SAMPLES};
 use velnor_rust::METADATA_PATH;
 
+mod bless;
 mod check;
 mod error;
 mod identity;
@@ -32,6 +33,7 @@ use crate::{
     Drift, JobAuthorityIdentity, check_tag, job_authority_identity, job_authority_workflows, notes,
     plan_generate,
 };
+pub use bless::{BLESS_REFUSAL, bless, files_under, load_sample, sample_dirs};
 pub use check::{Cargo, check_metadata};
 pub use error::Error;
 use pin::{check_lock, pin_helper, with_running};
@@ -109,6 +111,7 @@ pub fn main() -> Exit {
                 }),
             );
         }
+        Command::Bless => return finish(bless(&cli.root)),
         Command::PinHelper { version } => return finish(pin_helper(&cli.root, version)),
         Command::CheckTag { tag } => return tag_verdict(tag),
         Command::Release(ReleaseCommand::Ruleset) => return ruleset::print(&cli.root),

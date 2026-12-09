@@ -54,7 +54,7 @@ fn release_plz_holding_a_token_without_the_config_refusal_before_it_is_a_violati
 #[test]
 fn a_config_refusal_after_release_plz_does_not_guard_it() -> TestResult {
     let workflow = job(&[("tag", TAG_SPELLINGS[0]), ("refuse", REFUSAL)]);
-    assert_eq!(violations(&workflow)?, flagged());
+    assert_eq!(crate::job_trust_boundary_ordered_corpus::without_ordering(violations(&workflow)?), flagged());
     Ok(())
 }
 
@@ -180,7 +180,7 @@ fn a_generated_release_workflow_without_its_config_refusal_hands_the_app_token_t
 -> TestResult {
     let path = samples().join("release-bin/expected/.github/workflows/release.yml");
     let original = fs::read_to_string(path)?;
-    assert_eq!(violations(&original)?, Vec::<String>::new());
+    assert_eq!(crate::job_trust_boundary_ordered_corpus::unlisted("release-bin/release.yml", &original)?, Vec::<String>::new());
     for unguarded in [
         original.replace(
             "velnor-ci release check-config",

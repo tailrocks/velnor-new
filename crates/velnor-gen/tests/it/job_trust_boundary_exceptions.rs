@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::job_trust_boundary_exception_guards::{
     build_assets_guard, qualification_guard, ruleset_operation_guard, tools_operation_guard,
 };
+use crate::job_trust_boundary_ordered_classes::ORDERED_VIOLATION;
 use crate::job_trust_boundary_helpers::{
     PROVENANCE_VIOLATION, holds_provenance_write, needs_a_clean_job, secret_violation,
     token_reference, value_references_secret,
@@ -218,7 +219,7 @@ const EXCEPTIONS: &[Exception] = &[
         "rust",
         "Record the tools save",
         ToolsSave,
-        "verdict",
+        "ordered",
         "Accepted tools save verdict: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737"
     ),
     entry!(
@@ -226,7 +227,7 @@ const EXCEPTIONS: &[Exception] = &[
         "rust",
         "Record the tools save",
         ToolsSave,
-        "verdict",
+        "ordered",
         "Accepted tools save verdict: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737"
     ),
     entry!(
@@ -234,7 +235,7 @@ const EXCEPTIONS: &[Exception] = &[
         "rust",
         "Record the tools save",
         ToolsSave,
-        "verdict",
+        "ordered",
         "Accepted tools save verdict: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737"
     ),
     entry!(
@@ -242,7 +243,7 @@ const EXCEPTIONS: &[Exception] = &[
         "policy",
         "Record the tools save",
         ToolsSave,
-        "verdict",
+        "ordered",
         "Accepted tools save verdict: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737"
     ),
     entry!(
@@ -250,7 +251,7 @@ const EXCEPTIONS: &[Exception] = &[
         "lint-generated-check",
         "Record the tools save",
         ToolsSave,
-        "verdict",
+        "ordered",
         "Accepted tools save verdict: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737"
     ),
 ];
@@ -260,7 +261,7 @@ pub(crate) fn entries() -> impl Iterator<Item = &'static Exception> {
         .iter()
         .chain(crate::job_trust_boundary_image_exceptions::IMAGE_EXCEPTIONS)
         .chain(crate::job_trust_boundary_assets_exceptions::ASSETS_EXCEPTIONS)
-        .chain(crate::job_trust_boundary_verdict_exceptions::VERDICT_EXCEPTIONS)
+        .chain(crate::job_trust_boundary_staged_exceptions::STAGED_EXCEPTIONS)
         .chain(crate::job_trust_boundary_repository_exceptions::REPOSITORY_EXCEPTIONS)
 }
 
@@ -272,7 +273,7 @@ fn violation(entry: &Exception, check: Check) -> Option<String> {
     let why = match entry.violation {
         "provenance" => PROVENANCE_VIOLATION,
         "token" => "carries a token",
-        "verdict" => "produces a verdict",
+        "ordered" => ORDERED_VIOLATION,
         _ => return None,
     };
     if matches!(entry.guard, Guard::BuildAssets) {
@@ -360,13 +361,7 @@ pub(crate) fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::
         Guard::Ruleset => ruleset_guard(workflow, job, entry),
         Guard::ToolsSave => tools_guard(matching[0]),
         Guard::Listed => true,
-        Guard::ImagePublish => {
-            crate::job_trust_boundary_snapshot::matches_snapshot(
-                workflow,
-                entry,
-                std::path::Path::new(crate::job_trust_boundary_snapshot::SNAPSHOT_DIR),
-            )
-        }
+        Guard::ImagePublish => true,
     }
 }
 

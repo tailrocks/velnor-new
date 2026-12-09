@@ -13,10 +13,9 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use velnor_gen::expected_with_notes;
 use velnor_model::RepoPath;
 
-use crate::golden::{files_under, load, sample_dirs, samples};
+use crate::golden::{files_under, sample_dirs, samples};
 use crate::yaml_tree::parse;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -129,18 +128,8 @@ struct Generated {
     writers: BTreeSet<String>,
 }
 
-fn sample_workflows(
-    sample: &Path,
-    updating: bool,
-) -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
+fn sample_workflows(sample: &Path) -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
     let workflows = ".github/workflows";
-    if updating {
-        let Ok((mut rendered, _)) = expected_with_notes(&load(sample)?) else {
-            return Ok(BTreeMap::new());
-        };
-        rendered.retain(|path, _| path.as_str().starts_with(".github/workflows/"));
-        return Ok(rendered);
-    }
     files_under(&sample.join("expected").join(workflows))?
         .into_iter()
         .map(|(path, bytes)| {
@@ -168,10 +157,9 @@ fn generated() -> Result<Vec<Generated>, Box<dyn Error>> {
             });
         }
     }
-    let updating = crate::job_trust_boundary_update_guard::update_switch("UPDATE_GOLDENS")?;
     for sample in sample_dirs(&samples())? {
         let writers = config_at(&sample.join("view"))?;
-        for (path, text) in sample_workflows(&sample, updating)? {
+        for (path, text) in sample_workflows(&sample)? {
             files.push(Generated {
                 label: format!("{}:{path}", sample.display()),
                 text,

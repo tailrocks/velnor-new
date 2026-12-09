@@ -8,7 +8,6 @@ use serde_json::{Map, Value, json};
 use crate::io::TestResult;
 use crate::job_trust_boundary_equality::{load, publish_entries};
 use crate::job_trust_boundary_exceptions::{Exception, guard};
-use crate::job_trust_boundary_snapshot::snapshot_of;
 
 fn pointers(snapshot: &Value) -> Vec<String> {
     fn walk(value: &Value, at: &str, out: &mut Vec<String>) {
@@ -107,7 +106,7 @@ fn mutations_at(node: &Value) -> Vec<(String, Value)> {
 }
 
 fn refuse_every_single_change(entry: &Exception, workflow: &mut Value, dir: &Path) -> Result<usize, String> {
-    let snapshot = snapshot_of(workflow, entry.job).ok_or("snapshot")?;
+    let snapshot = workflow.clone();
     let mut ran = 0;
     for pointer in pointers(&snapshot) {
         let original = workflow.pointer(&pointer).ok_or(pointer.clone())?.clone();

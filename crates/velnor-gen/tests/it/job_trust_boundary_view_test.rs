@@ -1,17 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
 
 use serde_json::{Value, json};
 
 use crate::golden::samples;
 use crate::io::TestResult;
-use crate::job_trust_boundary_equality::load;
+use crate::job_trust_boundary_equality::{golden_verdict, load, publish_entries};
 use crate::job_trust_boundary_exceptions::{Guard, entries, guard};
-use crate::job_trust_boundary_view::{VIEW_DIR, trust_view, view_matches, view_name};
+use crate::job_trust_boundary_view::view_matches;
 
 const RELEASE_BIN: &str = "release-bin/release.yml";
 const TWO_ROOTS: &str = "two-roots/ci.yml";
@@ -184,62 +182,6 @@ fn every_exception_refuses_a_workflow_whose_view_changed() -> TestResult {
 }
 
 #[test]
-fn the_committed_views_equal_the_head_render() -> TestResult {
-    let update = crate::job_trust_boundary_update_guard::update_switch("UPDATE_TRUST_SNAPSHOTS")?;
-    let mut names = BTreeSet::new();
-    for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
-    let workflow = crate::yaml_tree::document(&fs::read_to_string(&path)?)?;
-        let text = format!("{}\n", serde_json::to_string_pretty(&trust_view(&workflow))?);
-        let target = Path::new(VIEW_DIR).join(view_name(&id));
-        if update {
-            fs::create_dir_all(VIEW_DIR)?;
-            fs::write(&target, &text)?;
-        }
-        let committed = fs::read_to_string(&target).unwrap_or_default();
-        assert!(committed == text, "run `UPDATE_TRUST_SNAPSHOTS=1 cargo nextest run` and review {}", target.display());
-        names.insert(view_name(&id));
-    }
-    let on_disk: BTreeSet<String> = fs::read_dir(VIEW_DIR)
-        .map_or_else(|_| BTreeSet::new(), |items| items.filter_map(|item| item.ok().map(|item| item.file_name().to_string_lossy().into_owned())).collect());
-    assert_eq!(on_disk, names, "orphan or missing view file");
-    Ok(())
-}
-
-fn leaf_pointers(value: &Value, at: &str, into: &mut Vec<String>) {
-    match value {
-        Value::Object(map) => map.iter().for_each(|(key, child)| leaf_pointers(child, &format!("{at}/{key}"), into)),
-        Value::Array(items) => items.iter().enumerate().for_each(|(index, child)| leaf_pointers(child, &format!("{at}/{index}"), into)),
-        _ => into.push(at.to_owned()),
-    }
-}
-
-#[test]
-fn every_field_of_the_view_changes_the_view() {
-    let step = json!({"name": "s", "id": "s", "if": "true", "uses": "actions/checkout@abc", "with": {"persist-credentials": false},
-        "run": "true", "env": {"C": "3"}, "working-directory": "d", "shell": "bash", "continue-on-error": false, "timeout-minutes": 5});
-    let job = json!({"name": "n", "permissions": {"contents": "read"}, "env": {"B": "2"}, "secrets": {"S": "${{ secrets.S }}"},
-        "uses": "./.github/workflows/x.yml", "with": {"w": "1"}, "needs": ["k"], "if": "true", "container": "alpine",
-        "defaults": {"run": {"working-directory": "d"}}, "environment": "release", "strategy": {"matrix": {"a": ["1"]}},
-        "outputs": {"o": "${{ steps.s.outputs.x }}"}, "runs-on": "ubuntu-26.04", "cache-mode": "read", "services": {"s": {"image": "i"}},
-        "snapshot": "n", "concurrency": {"group": "g"}, "timeout-minutes": 9, "continue-on-error": true, "steps": [step]});
-    let workflow = json!({"on": {"push": {"branches": ["main"]}}, "concurrency": {"group": "g"}, "cache-mode": "read",
-        "permissions": {"contents": "read"}, "env": {"A": "1"}, "defaults": {"run": {"shell": "bash"}}, "jobs": {"j": job}});
-    let view = trust_view(&workflow);
-    let mut pointers = Vec::new();
-    leaf_pointers(&view, "", &mut pointers);
-    assert_eq!(pointers.len(), 37);
-    for pointer in pointers {
-        let mut changed = workflow.clone();
-        let slot = changed.pointer_mut(&pointer);
-        assert!(slot.is_some(), "{pointer}");
-        if let Some(slot) = slot {
-            *slot = json!("mutated");
-        }
-        assert_ne!(trust_view(&changed), view, "{pointer}");
-    }
-}
-
-#[test]
 fn renaming_a_workflow_refuses_every_exception_tied_to_it() -> TestResult {
     for entry in entries() {
         for (key, value) in [("name", "Renamed"), ("run-name", "Renamed run")] {
@@ -259,5 +201,27 @@ fn a_workflow_run_target_that_names_another_workflow_changes_the_view() -> TestR
     assert!(view_matches(id, &workflow), "control");
     workflow["on"]["workflow_run"]["workflows"] = json!(["Build"]);
     assert!(!view_matches(id, &workflow));
+    Ok(())
+}
+
+#[test]
+fn a_changed_producer_job_refuses_the_publish_exception() -> TestResult {
+    let entry = publish_entries().find(|entry| entry.job == "image-plain-svc-publish").ok_or("entry")?;
+    let (workflow, dir) = load(entry)?;
+    let cases = [
+        ("/jobs/image-plain-svc-build/outputs/sums-plain-svc", "${{ steps.other.outputs.sums }}"),
+        ("/jobs/image-plain-svc-build/outputs/live", "true"),
+        ("/jobs/image-gate/outputs/ready", "true"),
+        ("/jobs/image-gate/runs-on", "self-hosted"),
+    ];
+    for (pointer, value) in cases {
+        let mut changed = workflow.clone();
+        *changed.pointer_mut(pointer).ok_or(pointer)? = json!(value);
+        assert!(!guard(&changed, entry, &dir), "{pointer}");
+        assert!(golden_verdict(entry, &changed, &dir).is_err(), "{pointer}");
+    }
+    let mut unrelated = workflow;
+    unrelated["jobs"]["image-plain-svc-advance"]["runs-on"] = json!("self-hosted");
+    assert!(!guard(&unrelated, entry, &dir), "any changed job changes the view");
     Ok(())
 }

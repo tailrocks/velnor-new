@@ -10,7 +10,7 @@ const OIDC_PROBE: &str = "Listed in the doc's Remaining same-job gaps: a manual 
 const DRIFT_TOKEN: &str = "Listed in the doc's Remaining same-job gaps: a scheduled and manual default-branch check with contents read runs the committed scripts/tag-ruleset-drift.mjs with the admin-read token secret by design; tied to the committed view";
 
 const fn tools_save(job: &'static str) -> Exception {
-    Exception { workflow: "repository/ci.yml", job, step: "Record the tools save", guard: Guard::ToolsSave, violation: "verdict", reason: TOOLS_SAVE }
+    Exception { workflow: "repository/ci.yml", job, step: "Record the tools save", guard: Guard::ToolsSave, violation: "ordered", reason: TOOLS_SAVE }
 }
 
 const fn listed(workflow: &'static str, job: &'static str, step: &'static str, violation: &'static str, reason: &'static str) -> Exception {
