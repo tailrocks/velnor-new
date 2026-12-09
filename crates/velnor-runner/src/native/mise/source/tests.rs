@@ -79,30 +79,3 @@ fn a_ready_link_or_directory_selects_the_job_home() {
     symlink(&real, &directory).unwrap_or_else(|error| panic!("link the key: {error}"));
     assert!(!ready(&tools), "a linked key directory was accepted");
 }
-
-#[tokio::test]
-async fn create_homes_refuses_a_link_at_a_leaf_and_writes_nothing_through_it() {
-    let scratch = Scratch::new("homes-link");
-    let home = scratch.0.join("home");
-    let outside = scratch.0.join("outside");
-    make(&outside);
-    make(&home.join(".local/share"));
-    symlink(&outside, home.join(".local/share/mise")).unwrap_or_else(|error| panic!("{error}"));
-    let install = Install {
-        tools: scratch.0.join("tools"),
-        binary: home.join(".local/share/velnor/mise/x/mise"),
-        store: StoreEnv {
-            bin: home.join(".local/share/velnor/mise/x"),
-            data: home.join(".local/share/mise"),
-            shims: scratch.0.join("shims"),
-            cargo_home: home.join(".cargo"),
-            rustup_home: home.join(".rustup"),
-        },
-        exports: Vec::new(),
-    };
-
-    let result = install.create_homes_below(&home).await;
-
-    assert!(matches!(result, Err(ExecError::Invalid(_))), "{result:?}");
-    assert_eq!(scratch.entries("outside"), Vec::<String>::new());
-}

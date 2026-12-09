@@ -118,16 +118,13 @@ impl Install {
 
 impl Install {
     pub(super) async fn create_homes(&self) -> Result<(), ExecError> {
-        self.create_homes_below(&job_home().await?).await
-    }
-
-    async fn create_homes_below(&self, root: &Path) -> Result<(), ExecError> {
+        let root = job_home().await?;
         for home in [
             &self.store.data,
             &self.store.rustup_home,
             &self.store.cargo_home,
         ] {
-            create_below(root, home, Mode::from_raw_mode(0o755)).await?;
+            create_below(&root, home, Mode::from_raw_mode(0o755)).await?;
         }
         Ok(())
     }

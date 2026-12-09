@@ -316,3 +316,38 @@ fn mise_action_installs_into_the_job_home_when_the_ready_store_lacks_the_binary(
     );
     Ok(())
 }
+
+#[test]
+fn mise_action_refuses_a_link_at_a_home_leaf_and_writes_nothing_through_it() -> Result<()> {
+    for link in [".cargo", ".local/share/mise"] {
+        let world = unfilled()?;
+        world.configure_job_double(&[])?;
+        std::fs::create_dir_all(world.job_binary_dir())?;
+        std::fs::write(world.job_binary(), double_bytes()?)?;
+        std::fs::set_permissions(world.job_binary(), std::fs::Permissions::from_mode(0o755))?;
+        let outside = world.root.join("outside");
+        std::fs::create_dir_all(&outside)?;
+        let at = world.home().join(link);
+        std::fs::create_dir_all(at.parent().context("a link needs a parent")?)?;
+        std::os::unix::fs::symlink(&outside, &at)?;
+        let server = double_server()?;
+        let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
+        let ran = world.run_downloading(&job, &server)?;
+        let refusal = format!(
+            "mise policy: {} is a link or not a directory; refusing to install through it",
+            world.home().join(link).display()
+        );
+        assert_failed(&ran, &refusal);
+        ensure!(
+            std::fs::read_dir(&outside)?.next().is_none(),
+            "{link}: the step wrote through the link: {:?}",
+            tree(&outside)?
+        );
+        ensure!(
+            server.requests().is_empty(),
+            "{link}: {:?}",
+            server.requests()
+        );
+    }
+    Ok(())
+}
