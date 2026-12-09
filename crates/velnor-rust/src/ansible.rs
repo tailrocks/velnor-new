@@ -33,6 +33,7 @@ const RUN_LIMIT: usize = 2000;
 pub const ANSIBLE_SLUG: RootSlug = RootSlug::from_static("ansible");
 // helper-gate: first in tools-v0.1.113 via 3a4114ea3d
 pub(crate) const ANSIBLE_SELECT_HELPER: (u64, u64, u64) = (0, 1, 113);
+// helper-gate: first in tools-v0.1.128 via d65de7e246
 pub(crate) const ANSIBLE_PIP_WHEEL_HELPER: (u64, u64, u64) = (0, 1, 128);
 
 fn yaml_name(name: &str) -> bool {
