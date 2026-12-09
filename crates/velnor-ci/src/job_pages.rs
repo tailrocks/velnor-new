@@ -37,7 +37,8 @@ pub fn list_jobs<T: DeserializeOwned + Listed>(
     let mut seen = BTreeSet::new();
     let mut advertised = None;
     for page in 1..=JOB_PAGES {
-        let ApiPage { total_count, items } = parse(&github.get(&path(page))?, "jobs")?;
+        let ApiPage { total_count, items } =
+            parse::<ApiPage<T>>(&github.get(&path(page))?, "jobs")?;
         match advertised {
             None if total_count > MAX_JOBS => {
                 return Err(CiError::new(format!(
@@ -54,7 +55,7 @@ pub fn list_jobs<T: DeserializeOwned + Listed>(
         }
         advertised = Some(total_count);
         let empty = items.is_empty();
-        all.extend(items.into_iter().filter(|job| seen.insert(job.id())));
+        all.extend(items.into_iter().filter(|job: &T| seen.insert(job.id())));
         if all.len() == total_count {
             return Ok(all);
         }
