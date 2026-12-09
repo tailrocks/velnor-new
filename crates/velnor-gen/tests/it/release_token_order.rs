@@ -87,6 +87,7 @@ fn token_precedes_untrusted(steps: &[Value]) -> Result<(), String> {
     }
 }
 
+/// One `velnor-ci` command and nothing else: no second line, chaining, pipe or substitution.
 fn helper_command(step: &Value, subcommand: &str) -> bool {
     let single = step["run"].as_str().is_some_and(|run| {
         !run.contains(['\n', ';', '&', '|', '`']) && !run.contains("$(")
