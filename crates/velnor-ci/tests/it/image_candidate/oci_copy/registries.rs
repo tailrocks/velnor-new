@@ -197,3 +197,33 @@ fn a_ghcr_blob_that_reads_back_with_other_bytes_stops_the_copy_before_any_manife
         accepted.report()
     );
 }
+
+#[test]
+fn a_ghcr_blob_read_follows_one_redirect_to_the_download_host_without_credentials() {
+    let redirected = Flaws {
+        redirect: Some(
+            "https://pkg-containers.githubusercontent.com/ghcr1/blobs/{digest}?se=1".to_owned(),
+        ),
+        ..Flaws::default()
+    };
+    let rig = Rig::with("blob-redirect", redirected, Flaws::default());
+    let outcome = rig.push(&Job::new(REAL).attested());
+    assert!(outcome.result.is_ok(), "{}", outcome.report());
+    let downloads: Vec<_> = rig
+        .ghcr
+        .seen()
+        .into_iter()
+        .filter(|seen| {
+            seen.url
+                .starts_with("https://pkg-containers.githubusercontent.com/")
+        })
+        .collect();
+    assert!(
+        !downloads.is_empty(),
+        "every blob is read through the redirect"
+    );
+    for seen in downloads {
+        assert_eq!(seen.method, "GET", "{}", seen.url);
+        assert_eq!(seen.authorization, None, "{}", seen.url);
+    }
+}
