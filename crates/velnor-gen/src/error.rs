@@ -145,13 +145,13 @@ impl fmt::Display for PrivateSourcesRefusal {
             ),
             Self::ProducerNotHosted { label, source } => write!(
                 f,
-                "the private-sources job runs on the GitHub-hosted label {label}, but {source} declares {label} self-hosted (`hosted = false`): it would hold the App key and the signing key on that pool; use another label for the self-hosted runner, or declare it `hosted = true`"
+                "the private-sources job runs on the GitHub-hosted label {label}, but {source} declares {label} self-hosted (`hosted = false`): it would hold the App key and the signing key on that pool; use another label for the self-hosted runner, declare it `hosted = true`, or set [private_sources] `runner` to a label whose runners are ephemeral"
             ),
             Self::CratesMirror => f.write_str(
                 "[private_sources] with the sealed hand-off cannot be combined with [crates_mirror]: the private-sources job would fetch from crates.io while the compiling job reads the mirror",
             ),
             Self::TrustedRunner => f.write_str(
-                "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job runs on a GitHub-hosted runner of its own",
+                "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job does not run on a trusted pool",
             ),
         }
     }

@@ -254,6 +254,7 @@ rust-ci:private_sources.app_id	88	eb3f4deda4
 rust-ci:private_sources.environment	125	4d1c3aee51
 rust-ci:private_sources.private_key	88	eb3f4deda4
 rust-ci:private_sources.repositories	88	eb3f4deda4
+rust-ci:private_sources.runner	128	-
 rust-ci:private_sources.signing_public_key	125	4d1c3aee51
 rust-ci:public_sources	111	d4ec926378
 rust-ci:public_sources.git	111	d4ec926378

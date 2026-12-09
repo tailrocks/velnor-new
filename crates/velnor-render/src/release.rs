@@ -90,12 +90,7 @@ pub fn render_release_with_mise(
         None => binary_jobs(plan, helper, private, tools),
     });
     if let Some(sources) = private {
-        crate::private_handoff::derived::release(
-            &mut jobs,
-            sources,
-            velnor_model::RUNNER_X64,
-            (source.verified, helper),
-        );
+        crate::private_handoff::derived::release(&mut jobs, sources, (source.verified, helper));
     }
     jobs.extend(publish_stage(plan));
     jobs.extend(finalize_job(plan, helper));

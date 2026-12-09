@@ -47,7 +47,7 @@ pub fn expected_over(
                 .config
                 .private_sources
                 .as_ref()
-                .is_some_and(|sources| sources.handoff().is_some()),
+                .is_some_and(velnor_model::PrivateSources::requires_hosted_default_runner),
             cleanup_runner.as_ref(),
             &listed,
         )?;

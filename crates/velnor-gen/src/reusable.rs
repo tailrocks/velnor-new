@@ -17,7 +17,7 @@ pub(crate) fn reusable_workflows(
     view: &RepoView,
     helper: &HelperRelease,
     rust_ci: &WorkflowPlan,
-    private_handoff: bool,
+    hosted_default_producer: bool,
     cleanup_runner: Option<&RunnerLabel>,
     listed: &[RepoPath],
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
@@ -28,7 +28,7 @@ pub(crate) fn reusable_workflows(
         .map_err(|_| GenerateError::ReleaseFileNotUtf8(WORKFLOWS_CONFIG_PATH))?;
     let mut plan = WorkflowsPlan::read_for(text, crate::release::release_runners(helper))
         .map_err(GenerateError::Workflows)?;
-    if private_handoff
+    if hosted_default_producer
         && plan
             .self_hosted_labels()
             .iter()

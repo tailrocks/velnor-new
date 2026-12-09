@@ -267,6 +267,7 @@ mod tests {
             signing_public_key: Some("public".to_owned()),
             owner: "acme".to_owned(),
             repositories: vec!["private".to_owned()],
+            runner: None,
         };
         let assets = [ReleaseAsset {
             owner: "acme".to_owned(),

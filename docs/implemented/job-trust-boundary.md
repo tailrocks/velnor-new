@@ -172,12 +172,13 @@ from that job as a sealed artifact and never references `private_key`.
   `private-sources` seals only to those. Its `if:` also requires that the plan
   selects at least one compiling job that needs private sources, so a run with
   no Rust changes mints no token and fetches nothing.
-- `runs-on` is the fixed GitHub-hosted label `ubuntu-26.04` in `ci.yml`,
-  `release.yml` and `image.yml`, independent of `fork_runner` (a GitHub
-  Enterprise Server host cannot be detected at generation, so the hand-off is
-  for github.com hosted runners), so it
-  needs no fork fence and never shares a pool with a self-hosted pool of the
-  compiling jobs: a consumer that holds the only slot of a pool while it waits
+- `runs-on` is the GitHub-hosted label `ubuntu-26.04` in `ci.yml`,
+  `release.yml` and `image.yml`, unless `[private_sources].runner` names
+  another label (see "A self-hosted producer"). The label is independent of
+  `fork_runner`: the job's `if:` already excludes a fork, so it needs no fork
+  fence. A GitHub Enterprise Server host cannot be detected at generation, so
+  the default is for github.com hosted runners. The default never shares a pool
+  with a self-hosted pool of the compiling jobs: a consumer that holds the only slot of a pool while it waits
   for its copy would keep the producer from starting. A repository whose
   compiling jobs run on the same hosted label shares that account's hosted
   concurrency (see "Remaining same-job gaps"). Generation refuses the
@@ -375,8 +376,8 @@ before it mints any token. There is no fixed cap on jobs.
 Cost of a long-lived producer. Because the deadline follows each job's queue
 time, `private-sources` can stay alive for up to the longest
 `timeout-minutes` of a selected job plus 15 minutes, for example on a
-serialized pool. It holds one hosted runner for that time, which counts against
-the account's hosted concurrency and bills its minutes, and it polls about once
+serialized pool. It holds one runner for that time (a hosted one by default,
+which counts against the account's hosted concurrency and bills its minutes), and it polls about once
 a minute at the backoff ceiling, at most two requests per poll. The budget check
 prices that worst case: 2 requests per minute of the longest deadline, plus 18
 per selected job.
@@ -483,7 +484,8 @@ by this decision.
 
 ### Preconditions
 
-`private-sources` runs only on an ephemeral runner. Generation puts it on the
+`private-sources` runs only on an ephemeral runner. Without
+`[private_sources].runner`, generation puts it on the
 GitHub-hosted label `ubuntu-26.04` and refuses the hand-off when `rust-ci.toml`
 declares that label self-hosted on `runner` or a test lane `runner`, or
 `workflows.toml` declares it on a workflow runner, job runner, matrix runner
@@ -497,6 +499,39 @@ with an issue that shows `private-sources` must run there. These shared-host
 preconditions apply only to `private-sources`; the compiling jobs run on
 whatever runners the workflow already uses.
 
+### A self-hosted producer
+
+A project that may not use GitHub-hosted runners names the producer's label in
+`[private_sources].runner`, accepted from helper 0.1.128. The key changes only
+`runs-on`: the job still runs no repository code, keeps its trust `if:` and
+keeps its environment. Generation does not refuse a self-hosted label for it,
+`ubuntu-26.04` included, because the key is the project's statement of two
+preconditions that generation cannot check:
+
+- Each runner of the label takes one job on a fresh runner and is destroyed
+  after it. An earlier job then leaves no process, file or tool behind that
+  could read the App key or replace `git` or `cargo`.
+- A compiling job that waits for its copy cannot starve the producer's pool.
+  Either the producer has a label of its own with room for one runner for each
+  run in progress, or the shared pool is large enough for every waiting job and
+  every producer. A pool that is too small makes the compiling jobs fail after
+  their 15 minute wait.
+
+The risk that remains is that an ephemeral self-hosted runner is weaker
+isolation than a fresh GitHub-hosted virtual machine:
+
+- Runner pods of a scale set share the kernel of their node, and the node also
+  runs jobs that execute repository code and dependency build scripts. A
+  container escape, a privileged pod (Docker-in-Docker is one), a mounted
+  container socket or a host path lets such a job read the App key and the
+  signing key of a producer on the same node. A node pool of its own for the
+  producer's label narrows this.
+- GitHub sends the job, with its secrets, to any runner that holds the label.
+  Whoever can register such a runner for the repository receives the App key.
+- The fresh runner is only as clean as its image and its volumes. A tool cache
+  or work directory that survives the pod carries state from job to job and
+  breaks the first precondition.
+
 ### Why this design
 
 - The secret, not the token, is the asset at risk. The token is read-only,
@@ -509,6 +544,7 @@ whatever runners the workflow already uses.
 - Each GitHub-hosted job runs on a fresh virtual machine, so repository code
   in a compiling job cannot reach the memory of the `private-sources` job.
   It can read only its own job's private key, which gives it only the copy it already holds.
+  A self-hosted producer gets this only as far as its pool isolates jobs.
 - A key exchange per run leaves no standing secret: a leak in one run decrypts
   nothing of another run. A long-lived passphrase in the compiling jobs was
   ruled out for that reason.

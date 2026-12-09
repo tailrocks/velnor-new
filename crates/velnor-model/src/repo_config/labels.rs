@@ -11,6 +11,9 @@ impl RustCiConfig {
             Some(&self.fork_runner),
             self.cleanup_runner.as_ref(),
             self.crates_mirror.as_ref().map(|mirror| &mirror.runner),
+            self.private_sources
+                .as_ref()
+                .and_then(|sources| sources.runner.as_ref()),
         ]
         .into_iter()
         .flatten()

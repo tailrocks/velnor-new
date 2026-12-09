@@ -189,7 +189,6 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
             &mut jobs,
             crate::private_handoff::derived::Derived {
                 sources,
-                runner: velnor_model::RUNNER_X64,
                 head,
                 restore,
                 checked: true,

@@ -12,6 +12,7 @@ use crate::mbx::MbxMode;
 use crate::os::Os;
 use crate::policy_table::PolicyTable;
 pub use crate::public_sources::{GitRepository, PublicSources};
+use crate::runner_refusal::RUNNER_X64;
 use crate::shape::Shape;
 use crate::test_lane::TestLane;
 
@@ -357,6 +358,7 @@ pub struct PrivateSources {
     pub signing_public_key: Option<String>,
     pub owner: String,
     pub repositories: Vec<String>,
+    pub runner: Option<RunnerLabel>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -372,6 +374,18 @@ impl PrivateSources {
             environment: self.environment.as_deref()?,
             signing_public_key: self.signing_public_key.as_deref()?,
         })
+    }
+
+    #[must_use]
+    pub fn producer_runner(&self) -> RunnerLabel {
+        self.runner
+            .clone()
+            .unwrap_or(RunnerLabel::from_static(RUNNER_X64))
+    }
+
+    #[must_use]
+    pub fn requires_hosted_default_runner(&self) -> bool {
+        self.handoff().is_some() && self.runner.is_none()
     }
 }
 
