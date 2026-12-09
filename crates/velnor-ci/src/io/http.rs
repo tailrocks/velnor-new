@@ -32,13 +32,22 @@ pub(super) fn agent(timeout: Duration) -> ureq::Agent {
         .into()
 }
 
-pub(super) fn verdict_agent(timeout: Duration) -> ureq::Agent {
+#[derive(Clone, Copy)]
+pub(super) enum Route {
+    Environment,
+    Direct,
+}
+
+pub(super) fn verdict_agent(timeout: Duration, route: Route) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .http_status_as_error(false)
         .max_redirects(0)
         .max_redirects_will_error(false)
-        .proxy(None)
+        .proxy(match route {
+            Route::Environment => ureq::Proxy::try_from_env(),
+            Route::Direct => None,
+        })
         .tls_config(
             ureq::tls::TlsConfig::builder()
                 .root_certs(ureq::tls::RootCerts::WebPki)

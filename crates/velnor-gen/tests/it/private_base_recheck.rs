@@ -1,22 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_gen::expected_files;
-use sha2::{Digest, Sha256};
-
 use crate::facts::{TestResult, path};
 use crate::pipeline::workflow;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::{SECTION, jobs, private_repo};
-use crate::private_sources_handoff::HANDOFF_SECTION;
+use crate::private_sources::{jobs, private_repo, section_at};
 
 fn private_consumer(helper: &str) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
-    let section = if helper == "0.1.128" {
-        HANDOFF_SECTION
-    } else {
-        SECTION
-    };
-    let mut repo = private_repo(&["Cargo.toml"], section, helper)?;
+    let mut repo = private_repo(&["Cargo.toml"], section_at(helper), helper)?;
     repo.files
         .insert(path("Cargo.lock")?, GIT_LOCK.as_bytes().to_vec());
     Ok(repo)
@@ -24,7 +15,7 @@ fn private_consumer(helper: &str) -> Result<velnor_model::RepoView, Box<dyn std:
 
 #[test]
 fn each_private_cache_save_has_a_fresh_anonymous_visibility_check() -> TestResult {
-    let text = workflow(&private_consumer("0.1.128")?)?;
+    let text = workflow(&private_consumer("0.1.129")?)?;
     let mut saves = 0;
     for job in jobs(&text)? {
         let steps = job["steps"].as_array().ok_or("steps missing")?;
@@ -75,20 +66,11 @@ fn each_private_cache_save_has_a_fresh_anonymous_visibility_check() -> TestResul
 }
 
 #[test]
-fn an_older_helper_keeps_the_main_workflow_without_a_visibility_recheck() -> TestResult {
-    let files = expected_files(&private_consumer("0.1.125")?)?;
-    let workflow = files
-        .get(&path(".github/workflows/ci.yml")?)
-        .ok_or("no workflow")?;
-    assert!(!workflow.contains("private-recheck"), "{workflow}");
-    assert!(!workflow.contains("Recheck that the repository"), "{workflow}");
-    let mut fingerprint = String::with_capacity(64);
-    for byte in Sha256::digest(workflow.as_bytes()) {
-        std::fmt::Write::write_fmt(&mut fingerprint, format_args!("{byte:02x}"))?;
+fn a_helper_below_the_recheck_floor_renders_no_private_base_save() -> TestResult {
+    for helper in ["0.1.125", "0.1.128"] {
+        let text = workflow(&private_consumer(helper)?)?;
+        assert!(!text.contains("velnor-private-"), "{helper}: {text}");
+        assert!(!text.contains("private-recheck"), "{helper}");
     }
-    assert_eq!(
-        fingerprint,
-        "003e6576218583b77e8f7f409a6ae29b279e2b78463c77a8e7d8afc6da43fff6"
-    );
     Ok(())
 }

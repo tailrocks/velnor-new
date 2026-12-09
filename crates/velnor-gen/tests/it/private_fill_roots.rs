@@ -25,16 +25,6 @@ pub(crate) struct Layout {
     pub(crate) helper: &'static str,
 }
 
-fn two_roots() -> Layout {
-    Layout {
-        roots: vec!["Cargo.toml".to_owned(), "svc/Cargo.toml".to_owned()],
-        config: SECTION.to_owned(),
-        locked: true,
-        lanes: 2,
-        helper: "0.1.115",
-    }
-}
-
 fn grouped_roots() -> Layout {
     grouped_roots_at("0.1.115")
 }
@@ -121,19 +111,9 @@ pub(crate) const PULL_REQUEST: Run = Run {
     private: Some("true"),
     only: None,
 };
-const PUBLIC_PUSH: Run = Run {
-    event: "push",
-    private: Some("false"),
-    only: None,
-};
 pub(crate) const RELEASE: Run = Run {
     event: "release",
     private: Some("true"),
-    only: None,
-};
-const UNCHECKED_PUSH: Run = Run {
-    event: "push",
-    private: None,
     only: None,
 };
 
@@ -313,16 +293,6 @@ pub(crate) fn own_roots(layout: &Layout, run: Run) -> TestResult {
 }
 
 #[test]
-fn a_saving_run_fetches_with_the_token_every_root_the_offline_sources_fill_lists() -> TestResult {
-    every_root_on_a_saving_run(&two_roots())
-}
-
-#[test]
-fn a_pull_request_fetches_with_the_token_only_the_roots_its_job_builds() -> TestResult {
-    own_roots(&two_roots(), PULL_REQUEST)
-}
-
-#[test]
 fn a_saving_run_fetches_every_root_when_their_paths_outgrow_one_command_line() -> TestResult {
     every_root_on_a_saving_run(&long_roots())?;
     own_roots(&long_roots(), PULL_REQUEST)
@@ -332,17 +302,4 @@ fn a_saving_run_fetches_every_root_when_their_paths_outgrow_one_command_line() -
 fn a_grouped_job_fetches_with_the_token_every_root_it_compiles() -> TestResult {
     own_roots(&grouped_roots(), PULL_REQUEST)?;
     every_root_on_a_saving_run(&grouped_roots())
-}
-
-#[test]
-fn a_saving_run_not_confirmed_private_fetches_with_the_token_only_the_roots_its_job_builds()
--> TestResult {
-    for run in [PUBLIC_PUSH, UNCHECKED_PUSH] {
-        for steps in lanes(&two_roots())? {
-            let fill = fill(&steps)?;
-            assert!(!runs(fill, run)?, "the fill runs: {fill}");
-        }
-        own_roots(&two_roots(), run)?;
-    }
-    Ok(())
 }

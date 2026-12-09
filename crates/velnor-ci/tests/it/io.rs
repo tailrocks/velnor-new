@@ -1,19 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
 use std::fs::{self, File, FileTimes, Permissions};
-use std::io::{Cursor, Read, Write};
-use std::net::TcpListener;
+use std::io::Cursor;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
 use std::time::SystemTime;
 
 use velnor_ci::io::read_limited;
+
+pub(crate) mod api;
+mod helper;
+mod serve;
+
+pub(crate) use helper::{read_repo_file, run_helper_with_outputs, run_public_sources};
+pub(crate) use serve::{hang_up, serve, serve_recording, serve_tls, serve_with_status};
 
 use crate::support::{DEAD_PID, assert_dead, fresh_dir, fresh_dir_in};
 
@@ -292,123 +295,4 @@ fn copy_tree(from: &Path, to: &Path) {
             fs::copy(entry.path(), &target).unwrap_or_else(|e| unreachable!("{e}"));
         }
     }
-}
-
-pub(crate) fn hang_up() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
-    let address = listener
-        .local_addr()
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    thread::spawn(move || listener.incoming().for_each(drop));
-    format!("http://{address}")
-}
-
-pub(crate) fn serve(responses: BTreeMap<String, String>) -> String {
-    serve_with_status(
-        responses
-            .into_iter()
-            .map(|(path, body)| (path, (200, body)))
-            .collect(),
-    )
-}
-
-pub(crate) fn serve_with_status(responses: BTreeMap<String, (u16, String)>) -> String {
-    serve_recording(responses).0
-}
-
-pub(crate) fn serve_recording(
-    responses: BTreeMap<String, (u16, String)>,
-) -> (String, Arc<Mutex<Vec<String>>>) {
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&log);
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
-    let address = listener
-        .local_addr()
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let mut request = Vec::new();
-            let mut byte = [0_u8; 1];
-            while !request.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
-                request.push(byte[0]);
-            }
-            let text = String::from_utf8_lossy(&request).into_owned();
-            let path = text.split_whitespace().nth(1).unwrap_or_default();
-            seen.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(path.to_owned());
-            let (code, body) = responses
-                .get(path)
-                .map_or((404, String::new()), |(code, body)| (*code, body.clone()));
-            let status = match code {
-                200 => "200 OK".to_owned(),
-                404 => "404 Not Found".to_owned(),
-                other => format!("{other} Error"),
-            };
-            let reply = format!(
-                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            stream.write_all(reply.as_bytes()).ok();
-        }
-    });
-    (format!("http://{address}"), log)
-}
-
-pub(crate) fn read_repo_file(name: &str) -> String {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::read_to_string(root.join(name)).unwrap_or_else(|e| unreachable!("{name}: {e}"))
-}
-
-/// Serves `reply(request)` as a 200 response to each TLS connection on a loopback port and returns the `https://` URL.
-pub(crate) fn serve_tls(
-    config: Arc<rustls::ServerConfig>,
-    reply: fn(&str) -> &'static str,
-) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
-    let url = format!(
-        "https://{}",
-        listener
-            .local_addr()
-            .unwrap_or_else(|e| unreachable!("{e}"))
-    );
-    thread::spawn(move || {
-        for tcp in listener.incoming().flatten() {
-            let Ok(connection) = rustls::ServerConnection::new(Arc::clone(&config)) else {
-                continue;
-            };
-            let mut stream = rustls::StreamOwned::new(connection, tcp);
-            let mut request = [0_u8; 4096];
-            let read = stream.read(&mut request).unwrap_or(0);
-            let body = reply(&String::from_utf8_lossy(&request[..read]));
-            drop(write!(
-                stream,
-                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            ));
-            stream.conn.send_close_notify();
-            drop(stream.flush());
-        }
-    });
-    url
-}
-
-/// Runs `velnor-ci` with exactly `env` in an empty checkout and returns its output and the `GITHUB_OUTPUT` file.
-pub(crate) fn run_helper_with_outputs(
-    name: &str,
-    args: &[&str],
-    env: &[(&str, &str)],
-) -> (Output, String) {
-    let repo = Repo::empty(name);
-    let outputs = repo.root().join("github-output");
-    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
-        .current_dir(repo.root())
-        .args(args)
-        .env_clear()
-        .env("GITHUB_OUTPUT", &outputs)
-        .envs(env.iter().copied())
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    let written = fs::read_to_string(outputs).unwrap_or_default();
-    (output, written)
 }

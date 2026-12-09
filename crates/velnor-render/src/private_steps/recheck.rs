@@ -12,6 +12,10 @@ pub(crate) fn guard_private_cache_save(
         .iter()
         .position(|step| step.uses.as_deref() == Some(crate::steps::CACHE_SAVE))
     else {
+        steps.push(RenderedStep {
+            name: "Missing cache save for the private recheck to guard".to_owned(),
+            ..RenderedStep::default()
+        });
         return;
     };
     let Some(save) = steps.get_mut(index) else {
@@ -62,7 +66,7 @@ pub(crate) fn guard_private_cache_save(
 #[cfg(test)]
 mod tests {
     use super::guard_private_cache_save;
-    use crate::rules::RenderedStep;
+    use crate::rules::{RenderedJob, RenderedStep, RenderedWorkflow, Rule, check_rules};
 
     #[test]
     fn saved_key_recording_requires_the_visibility_recheck() {
@@ -88,5 +92,33 @@ mod tests {
         );
         assert_eq!(steps[1].condition, expected);
         assert_eq!(steps[2].condition, expected);
+    }
+
+    #[test]
+    fn a_private_save_without_a_cache_save_step_fails_the_render_check() {
+        let mut steps = vec![RenderedStep {
+            run: Some("true".to_owned()),
+            ..RenderedStep::default()
+        }];
+
+        guard_private_cache_save(&mut steps, "private_recheck".to_owned(), false);
+
+        let workflow = RenderedWorkflow {
+            jobs: vec![RenderedJob {
+                id: "job".to_owned(),
+                steps,
+                ..RenderedJob::default()
+            }],
+        };
+        let Err(violations) = check_rules(&workflow) else {
+            unreachable!("an unguarded save must fail the render check")
+        };
+        assert_eq!(
+            violations
+                .iter()
+                .map(|violation| (violation.step, &violation.rule))
+                .collect::<Vec<_>>(),
+            [(1, &Rule::NotExactlyOneOfRunAndUses)]
+        );
     }
 }
