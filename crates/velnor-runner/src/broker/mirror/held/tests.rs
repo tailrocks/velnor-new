@@ -97,7 +97,7 @@ async fn a_lock_entry_that_is_not_a_regular_file_is_replaced() {
     drop(held);
     std::fs::remove_file(&path).expect("remove lock file");
     symlink(root.path().join("missing-target"), &path).expect("create dangling symlink");
-    let held = Held::acquire(&path)
+    let _held = Held::acquire(&path)
         .await
         .expect("replace dangling symlink");
     assert!(is_regular_file(&path));
