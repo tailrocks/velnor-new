@@ -6,15 +6,16 @@ use anyhow::Result;
 use crate::mise_double::each_row;
 use crate::mise_world::{World, assert_failed, job_fixture};
 
-const HEAD: &str = "[settings]\nlockfile = true\n\n";
+pub(crate) const HEAD: &str = "[settings]\nlockfile = true\n\n";
 const GO_LOCK: &str = "[[tools.go]]\nversion = \"1.22.0\"\nbackend = \"core:go\"\n";
-const NODE_LOCK: &str = "[[tools.node]]\nversion = \"26.13.1\"\nbackend = \"core:node\"\n";
+pub(crate) const NODE_LOCK: &str =
+    "[[tools.node]]\nversion = \"26.13.1\"\nbackend = \"core:node\"\n";
 const RUST_LOCK: &str = "[[tools.rust]]\nversion = \"1.90.0\"\nbackend = \"core:rust\"\n";
 const NODE: &str = "[tools]\nnode = { version = \"26.13.1\", ";
 
-type Row = (&'static str, &'static str, &'static str, &'static str);
+pub(crate) type Row = (&'static str, &'static str, &'static str, &'static str);
 
-fn refused(label: &str, body: &str, lock: &str, expected: &str) -> Result<()> {
+pub(crate) fn refused(label: &str, body: &str, lock: &str, expected: &str) -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
     world.init_workspace_with_lock(&format!("{HEAD}{body}"), lock)?;
@@ -57,7 +58,7 @@ fn mise_action_refuses_tool_specs_that_name_a_local_or_remote_code_source() -> R
         (
             "file url in an option",
             "[tools]\n\"packslip:github.com/jdx/mr-boxington\" = { version = \"1\", workflow = \"file:///tmp/w\" }\n",
-            "",
+            "[[tools.\"packslip:github.com/jdx/mr-boxington\"]]\nversion = \"1\"\nbackend = \"packslip:github.com/jdx/mr-boxington\"\n",
             "tool 'packslip:github.com/jdx/mr-boxington' source 'file:///tmp/w'",
         ),
         (
@@ -193,8 +194,28 @@ fn mise_action_refuses_a_ubi_tool_that_names_an_http_url() -> Result<()> {
 }
 
 #[test]
-fn mise_action_refuses_reserved_env_names() -> Result<()> {
+fn mise_action_refuses_every_env_name_outside_the_allowlist() -> Result<()> {
     let names = [
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_SSH_COMMAND",
+        "HOST_CC",
+        "TARGET_CC",
+        "RANLIB",
+        "PKG_CONFIG",
+        "PKG_CONFIG_PATH",
+        "CMAKE_C_COMPILER",
+        "COMPILER_PATH",
+        "GCC_EXEC_PREFIX",
+        "GITHUB_ENV",
+        "GITHUB_PATH",
+        "GITHUB_OUTPUT",
+        "RUNNER_TEMP",
+        "GOTOOLCHAIN",
+        "NODE_OPTIONS",
+        "GREETING",
         "CARGO_HOME",
         "RUSTUP_HOME",
         "RUSTUP_TOOLCHAIN",
@@ -202,13 +223,39 @@ fn mise_action_refuses_reserved_env_names() -> Result<()> {
         "Path",
         "HOME",
         "MISE_DATA_DIR",
-        "MISE_SHIMS_DIR",
+        "BASH_ENV",
+        "LD_PRELOAD",
+        "CC",
+        "RUSTFLAGS",
+        "cflags",
+        "bash_env",
     ];
     each_row(&names, |name| {
-        for section in ["[env]", "[[env]]"] {
-            let body = format!("{section}\n{name} = \"/x\"\n");
-            refused("env", &body, "", &format!("[env] name '{name}'"))?;
-        }
+        let body = format!("[env]\n{name} = \"/x\"\n");
+        refused("env", &body, "", &format!("[env] name '{name}'"))?;
+        let rows = format!("[[env]]\n{name} = \"/x\"\n");
+        refused("env", &rows, "", "[env] that is not a table")?;
+        Ok(())
+    })
+}
+
+#[test]
+fn mise_action_refuses_env_names_that_are_not_identifiers() -> Result<()> {
+    let names = [
+        (r"BASH_ENV=/x\nFOO", r"BASH_ENV=/x\nFOO"),
+        (r"X\nBASH_ENV", r"X\nBASH_ENV"),
+        ("BASH_FUNC_cargo%%", "BASH_FUNC_cargo%%"),
+        (r"A\rB", r"A\rB"),
+        ("A B", "A B"),
+        ("A-B", "A-B"),
+        ("1A", "1A"),
+        ("", ""),
+    ];
+    each_row(&names, |(key, shown)| {
+        let body = format!("[env]\n\"{key}\" = \"/x\"\n");
+        refused("env", &body, "", &format!("[env] name '{shown}'"))?;
+        let rows = format!("[[env]]\n\"{key}\" = \"/x\"\n");
+        refused("env", &rows, "", "[env] that is not a table")?;
         Ok(())
     })
 }
@@ -217,9 +264,8 @@ fn mise_action_refuses_reserved_env_names() -> Result<()> {
 fn mise_action_accepts_table_options_inside_the_safe_set() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
-    let config = format!(
-        "{HEAD}[env]\nGREETING = \"hi\"\n_.path = [\"bin\"]\n\n[tools]\nnode = {{ version = \"26.13.1\", os = [\"linux\", \"macos\"] }}\n"
-    );
+    let config =
+        format!("{HEAD}[tools]\nnode = {{ version = \"26.13.1\", os = [\"linux\", \"macos\"] }}\n");
     world.init_workspace_with_lock(&config, NODE_LOCK)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
@@ -267,6 +313,50 @@ fn mise_action_refuses_a_lock_entry_without_a_backend_that_install_args_names() 
         assert_failed(
             &ran,
             &format!("unsupported: mise policy: {expected} is not supported by velnor-runner"),
+        );
+        assert_eq!(world.mise_calls(), Vec::<String>::new(), "{label}");
+        Ok(())
+    })
+}
+
+#[test]
+fn mise_action_refuses_a_colon_keyed_tool_that_has_no_lock_entry() -> Result<()> {
+    let other = "[[tools.node]]\nversion = \"1\"\nbackend = \"core:node\"\n";
+    let rows = [
+        ("aqua:nextest-rs/nextest/cargo-nextest", ""),
+        ("github:tailrocks/alint", other),
+        ("packslip:github.com/jdx/mr-boxington", other),
+    ];
+    each_row(&rows, |(key, lock)| {
+        let body = format!("[tools]\n\"{key}\" = \"1\"\n");
+        refused(
+            key,
+            &body,
+            lock,
+            &format!("tool '{key}' without a backend in mise.lock"),
+        )
+    })
+}
+
+#[test]
+fn mise_action_refuses_a_top_level_env_that_is_not_a_table() -> Result<()> {
+    let rows = [
+        ("string array", "env = [\"A\", \"B\"]\n"),
+        ("empty array", "env = []\n"),
+        ("string", "env = \"A=1\"\n"),
+        ("integer", "env = 1\n"),
+        ("boolean", "env = true\n"),
+        ("array of tables", "[[env]]\nA = \"1\"\n"),
+        ("empty array of tables", "[[env]]\n"),
+    ];
+    each_row(&rows, |(label, body)| {
+        let world = World::new()?;
+        world.install_mise()?;
+        world.init_workspace_with_lock(&format!("{body}\n{HEAD}"), "")?;
+        let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
+        assert_failed(
+            &ran,
+            "unsupported: mise policy: [env] that is not a table is not supported by velnor-runner",
         );
         assert_eq!(world.mise_calls(), Vec::<String>::new(), "{label}");
         Ok(())

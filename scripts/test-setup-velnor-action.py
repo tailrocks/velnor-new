@@ -20,7 +20,7 @@ RELEASE_URL = f"{RELEASES}/tools-v0.1.79/velnor-ci-x86_64-unknown-linux-musl.tar
 LEGACY_RELEASE_URL = f"{RELEASES}/rust-ci-v0.1.79/velnor-ci-x86_64-unknown-linux-musl.tar.gz"
 PAYLOAD = b"the released velnor-ci binary\n"
 DIGEST_TOOLS = ("sha256sum", "shasum")
-SCRIPT_TOOLS = ("bash", "cut", "tr", "mktemp", "rm", "cp", "mkdir", "chmod", "mv", "wc", "gzip", "head", "sleep", "seq", "env", "sync", "find", "uname", "sort", "stat", "touch", "date", "tail")
+SCRIPT_TOOLS = ("bash", "cat", "cut", "tr", "mktemp", "rm", "cp", "mkdir", "chmod", "mv", "wc", "gzip", "head", "sleep", "seq", "env", "sync", "find", "uname", "sort", "stat", "touch", "date", "tail", "tee", "mkfifo")
 ARCHIVE = "velnor-ci-x86_64-unknown-linux-musl.tar.gz"
 PLATFORMS = (
     ("Linux", "X64", "x86_64-unknown-linux-musl", "SHA256_LINUX_X64"),
@@ -173,6 +173,13 @@ STUB_TAR = """#!/bin/sh
 if [ -p /dev/stdin ]; then pipe=pipe; else pipe=none; fi
 printf '%s\\t%s\\n' "$pipe" "$*" >> "$STUB_TAR_LOG"
 exec "$REAL_TAR" "$@"
+"""
+
+STUB_TEE = """#!/bin/sh
+if [ -n "$STUB_TAMPER_ARCHIVE" ]; then
+  cat "$STUB_TAMPER_ARCHIVE" | exec "$REAL_TEE" "$@"
+fi
+exec "$REAL_TEE" "$@"
 """
 
 STUB_DIGEST = """#!/bin/sh
@@ -503,7 +510,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.tar_log.unlink(missing_ok=True)
         self.github_path.write_text("")
 
-    def install(self, expected_digest, path=None, extra_env=None, runner=("Linux", "X64")):
+    def install(self, expected_digest, path=None, extra_env=None, runner=("Linux", "X64"), timeout=120):
         digest_variable = next(
             (variable for os_name, arch, _, variable in PLATFORMS if (os_name, arch) == runner),
             "SHA256_LINUX_X64",
@@ -526,6 +533,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
             "STUB_LOG": str(self.stub_log),
             "STUB_TAR_LOG": str(self.tar_log),
             "REAL_TAR": shutil.which("tar"),
+            "REAL_TEE": shutil.which("tee"),
             "REAL_HEAD": shutil.which("head"),
             "REAL_WC": shutil.which("wc"),
             "REAL_FIND": shutil.which("find"),
@@ -536,7 +544,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=timeout,
         )
         result.output = result.stdout + result.stderr
         return result
@@ -633,6 +641,61 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertEqual(self.tar_calls(), [])
         self.assertEqual(self.github_path.read_text(), "")
 
+    def test_an_archive_that_differs_during_extraction_is_never_published(self):
+        tampered = self.root / "tampered-archive"
+        tampered.write_bytes(archive_bytes([("velnor-ci", b"tampered binary\\n", 0o755)]))
+        digest_tool = "sha256sum" if shutil.which("sha256sum") else "shasum"
+        path = Path(self.path_with(digest_tool))
+        tee = path / "tee"
+        tee.unlink()
+        tee.write_text(STUB_TEE)
+        tee.chmod(0o755)
+        result = self.install(
+            sha256(self.archive),
+            str(path),
+            extra_env={"STUB_TAMPER_ARCHIVE": str(tampered)},
+        )
+        self.assertEqual(result.returncode, 1, result.output)
+        self.assertIn("SHA-256 mismatch", result.output)
+        self.assertTrue(self.extract_calls(), "tar did not extract into the private staging directory")
+        self.assertEqual(self.github_path.read_text(), "")
+        self.assertEqual(installed_files(self.tool_cache), [])
+
+    def write_stub(self, name, body):
+        stub = self.stub_bin / name
+        stub.write_text("#!/bin/bash\n" + body)
+        stub.chmod(0o755)
+
+    def test_a_binary_swapped_during_the_tool_cache_publish_never_reaches_github_path(self):
+        self.write_stub(
+            "cp",
+            'for last; do :; done\n'
+            'case "$last" in */.velnor-ci.*) printf "swapped binary\\n" > "$RUNNER_TEMP/velnor-ci-bin/velnor-ci" ;; esac\n'
+            f'exec {shutil.which("cp")} "$@"\n',
+        )
+        result = self.install(sha256(self.archive))
+        self.assertEqual(result.returncode, 1, result.output)
+        self.assertIn("velnor-ci was not installed", result.output)
+        self.assertEqual(self.github_path.read_text(), "")
+
+    def test_a_staged_archive_changed_before_the_tool_cache_copy_is_never_published(self):
+        self.write_stub(
+            "cp",
+            'for last; do :; done\n'
+            'case "$last" in */.velnor-ci.*) printf "CHANGED ARCHIVE\\n" > "$1" ;; esac\n'
+            f'exec {shutil.which("cp")} "$@"\n',
+        )
+        result = self.install(sha256(self.archive))
+        self.assertEqual(installed_files(self.tool_cache), [], result.output)
+
+    def test_a_failed_extraction_leaves_no_fifo_reader_holding_the_step_open(self):
+        self.write_stub("tee", "exit 1\n")
+        started = time.monotonic()
+        result = self.install(sha256(self.archive), timeout=30)
+        self.assertLess(time.monotonic() - started, 20, result.output)
+        self.assertEqual(result.returncode, 1, result.output)
+        self.assertEqual(self.github_path.read_text(), "")
+
     def test_a_cached_archive_whose_sha256_differs_is_not_used(self):
         cached = self.cached_archive()
         cached.parent.mkdir(parents=True)
@@ -665,18 +728,17 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertEqual(self.curl_calls(), [])
         self.assertEqual(self.installed_binary().read_bytes(), PAYLOAD)
 
-    def test_the_archive_is_extracted_by_one_tar_command_that_reads_a_file_not_a_pipe(self):
+    def test_the_extraction_tar_reads_from_the_hashed_stream(self):
         result = self.install(sha256(self.archive))
         self.assertEqual(result.returncode, 0, result.output)
         calls = self.extract_calls()
         self.assertEqual(len(calls), 1, calls)
         pipe, arguments = calls[0].split("\t", 1)
-        self.assertEqual(pipe, "none", "tar read its archive from a pipe")
+        self.assertEqual(pipe, "pipe", "tar did not read its archive from the hashed stream")
         words = arguments.split()
         self.assertIn("--extract", words)
         self.assertIn("--file", words)
-        self.assertEqual(words[-1], "velnor-ci")
-        self.assertIn(ARCHIVE, words[words.index("--file") + 1])
+        self.assertEqual(words[words.index("--file") + 1], "-")
 
     def test_the_archive_is_extracted_with_no_recursion(self):
         result = self.install(sha256(self.archive))
