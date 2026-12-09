@@ -70,7 +70,7 @@ Until the owner creates the fine-grained token, the host can register with the O
 gh auth token --hostname github.com | velnor-host connect ...
 ```
 
-The pipe sends the token straight to stdin, so it is never echoed or held in a shell variable. This token is broader than the host needs. It is not limited to one repository, and its scopes are `repo`, `read:org` and `gist`, and `repo` is read and write on every repository the owner can access. Use it only as a fallback, and replace it with the standard token.
+The pipe sends the token straight to stdin, so it is never echoed or held in a shell variable. This token is broader than the host needs. It is not limited to one repository, and its scopes are `repo`, `read:org` and `gist`, and `repo` is read and write on every repository the owner can access. Use it only as a fallback. To replace it with the standard token, follow [Rotate the token](#rotate-the-token), including the daemon restart. A running daemon keeps the credential it read at startup, so the Keychain update alone does not switch it.
 
 ## Later option
 
