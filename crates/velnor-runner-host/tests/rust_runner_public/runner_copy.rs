@@ -144,16 +144,26 @@ async fn rust_runner_records_the_digest_of_the_runner_copy_in_the_machine() -> C
     build(&fixture, "installed-build")?;
     let launcher = fixture.launcher();
     let user = launcher.ensure_machine()?;
-    build(&fixture, "replaced-on-the-host")?;
     let installed = hex_sha256(b"installed-build");
+    assert_eq!(launcher.installed_runner_digest()?, installed);
+    assert_eq!(launcher.runner_digest()?, installed);
+    let mut job = launcher.start_job(reservation(71)?, &jit(SECRET_JIT), &facts(), &user)?;
+    assert_eq!(job.binary(), installed);
+    assert!(job.wait().await?.success());
+
+    build(&fixture, "replaced-on-the-host")?;
     assert_eq!(launcher.installed_runner_digest()?, installed);
     assert_eq!(
         launcher.runner_digest()?,
         hex_sha256(b"replaced-on-the-host")
     );
-    let mut job = launcher.start_job(reservation(71)?, &jit(SECRET_JIT), &facts(), &user)?;
-    assert_eq!(job.binary(), installed);
-    assert!(job.wait().await?.success());
+    assert_eq!(
+        launcher
+            .start_job(reservation(72)?, &jit(SECRET_JIT), &facts(), &user)
+            .err(),
+        Some(HostError::RustRunner(RustRunnerFailure::BinaryCopy))
+    );
+    assert!(!fixture.seen("72.jit").exists());
     Ok(())
 }
 

@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 use velnor_runner_github::EncodedJit;
 
-use super::admission::JobExit;
+use super::admission::{Admission, JobExit};
 use super::cleanup::{CleanupProof, ProofInputs, prove};
 use super::{Event, MACHINE_PROBE, Run, blocking};
 use crate::error::{HostError, RustRunnerFailure};
@@ -61,7 +61,13 @@ impl Run<'_> {
         format!("{scale_set}-{reservation}")
     }
 
-    pub(super) fn launch(&mut self, reservation: ReservationId, jit: &EncodedJit) {
+    pub(super) fn launch(&mut self, reservation: ReservationId, jit: EncodedJit) {
+        if let Admission::Closed(reason) = self.admission() {
+            eprintln!("rust-runner refused to launch reservation {reservation}: {reason:?}");
+            drop(jit);
+            self.begin_proof(reservation, JobExit::Stopped);
+            return;
+        }
         let Some(facts) = self.slots.launching_facts(reservation) else {
             eprintln!("rust-runner has no trusted facts for reservation {reservation}");
             self.machine_ok = false;
@@ -71,7 +77,7 @@ impl Run<'_> {
         match self
             .cx
             .launcher
-            .start_job(reservation, jit, &facts, &self.guest)
+            .start_job(reservation, &jit, &facts, &self.guest)
         {
             Ok(job) => {
                 let (stop, stopped) = oneshot::channel();
