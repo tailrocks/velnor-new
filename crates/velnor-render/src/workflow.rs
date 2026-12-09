@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::fork_fence::fork_fence;
 use crate::routed::Fence;
 use crate::rules::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
@@ -11,9 +12,6 @@ use velnor_model::{
     Job, MERGE_GROUP_SKIP_OUTPUT, TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT,
     TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, WorkflowPlan,
 };
-
-/// True for every event except a pull request from a fork.
-pub(crate) const SAME_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
 /// Where the generated workflow tells jactionlint that `ShellCheck` cannot follow
 /// the launcher: on each launcher step, or, when that would push the file past
@@ -253,7 +251,7 @@ fn runs_on(job: &RenderedJob) -> Yaml {
         None => literal(&job.runs_on),
     };
     let fence = match job.fence {
-        Fence::SameRepository => SAME_REPOSITORY.to_owned(),
+        Fence::SameRepository => fork_fence(job.fork_runner.as_deref()).to_owned(),
         Fence::AdmittedEvents => crate::routed::admitted_for(job),
         Fence::HostedLegs => crate::routed::hosted_legs(job),
     };

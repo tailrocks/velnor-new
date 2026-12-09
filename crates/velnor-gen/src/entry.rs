@@ -43,11 +43,7 @@ pub fn expected_over(
             view,
             helper,
             &plan,
-            facts
-                .config
-                .private_sources
-                .as_ref()
-                .is_some_and(velnor_model::PrivateSources::requires_hosted_default_runner),
+            &facts.config,
             cleanup_runner.as_ref(),
             &listed,
         )?;
@@ -72,6 +68,9 @@ pub fn expected_over(
     };
     let inventory_notes = crate::job_authority::emit(view, &facts, helper, on_disk, &mut files)
         .map_err(GenerateError::JobAuthority)?;
+    if facts.config.only_self_hosted_runner().is_some() {
+        crate::self_hosted::require_no_hosted_runner(&files)?;
+    }
     let mut notes = crate::advice::expected_notes(&facts);
     notes.extend(facts.private_suggestion);
     notes.extend(release_notes);

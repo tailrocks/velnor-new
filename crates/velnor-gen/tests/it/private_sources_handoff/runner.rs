@@ -96,7 +96,7 @@ fn refusal(label: &str, helper: &str) -> Result<GenerateError, Box<dyn Error>> {
 
 #[test]
 fn a_runner_label_the_job_cannot_use_is_refused() -> TestResult {
-    for label in ["ubuntu-24.04", "ubuntu-latest", "windows-2025", "two words", ""] {
+    for label in ["windows-2025", "two words", ""] {
         let error = refusal(label, "0.1.128")?.to_string();
         assert!(error.contains("private_sources.runner"), "{label:?}: {error}");
     }

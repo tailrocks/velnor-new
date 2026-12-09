@@ -88,6 +88,11 @@ pub enum GenerateError {
     PrivateSourcesHelperTooOld(HelperVersion),
     PrivateHandoffHelperTooOld(HelperVersion),
     PrivateSources(PrivateSourcesRefusal),
+    HostedRunnerRefused {
+        workflow: RepoPath,
+        job: String,
+        label: String,
+    },
     MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
     Workflows(WorkflowsError),
@@ -243,6 +248,10 @@ impl fmt::Display for GenerateError {
             Self::PrivateSourcesHelperTooOld(version) => fmt_private_sources_floor(f, version),
             Self::PrivateHandoffHelperTooOld(version) => fmt_private_handoff_floor(f, version),
             Self::PrivateSources(refusal) => refusal.fmt(f),
+            Self::HostedRunnerRefused { workflow, job, label } => write!(
+                f,
+                "self_hosted_only = true, but job {job} of {workflow} runs on the GitHub-hosted label {label}: point the key that names its runner at a self-hosted label, or turn off the feature that needs a GitHub-hosted runner (see \"Self-hosted only\" in generator/CONFIG.md)"
+            ),
             Self::MacosRunnerHelperMissing => write!(
                 f,
                 "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"

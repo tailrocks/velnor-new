@@ -116,7 +116,9 @@ pub use repo::{
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use routing::{ADMITTED_EVENTS, Route, Routing};
 pub use runner_protocol::RUNNER_PROTOCOL_VERSION;
-pub use runner_refusal::{RUNNER_ARM64, RUNNER_X64, refused_runner_label};
+pub use runner_refusal::{
+    ForkFallback, REFUSED_FORK_RUNNER, RUNNER_ARM64, RUNNER_X64, refused_runner_label,
+};
 pub use sealed::{Owner, VELNOR_GEN_MARKER, lf_normalized, owner_of, seal, sha256_hex};
 pub use selection::{
     AllTrigger, CACHE_TRIM_WORKFLOW_PATH, ChangeSet, EventKind, HOMEBREW_CHECK_WORKFLOW_PATH,

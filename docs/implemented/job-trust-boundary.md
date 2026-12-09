@@ -633,6 +633,27 @@ isolation than a fresh GitHub-hosted virtual machine:
   by hard links for the read-only parts, run the per-job fetches in parallel,
   or seal the restore once and send each job only its own fetch on top.
 
+## Decision: self-hosted runners only
+
+`self_hosted_only = true` lets a private repository keep every generated job on
+its own pool. It trades one boundary for others, and generation cannot check
+any of them:
+
+- The fence of a fork pull request moves from "never the pool" to "the pool when
+  GitHub says the repository is private". In a public or internal repository
+  the fork's jobs ask for a label that no runner holds, so they stay queued and
+  the required check never passes. A skip was ruled out: GitHub counts a
+  skipped required job as passed.
+- A pull request can edit its own workflow, so the boundary is the runner group
+  (private repositories only) and the setting that keeps fork pull request
+  workflows off in private repositories.
+- Jobs that hold the release App key, the private-sources keys and registry
+  credentials run on the pool that also runs repository code. Everything under
+  "A self-hosted producer" applies to all of them.
+
+Jobs that sign an identity (`id-token: write`, `attestations: write`) stay
+GitHub-hosted, and generation refuses them under the key.
+
 ## Decision: the release App key in `release-pr` and `tag`
 
 The `release-pr` and `tag` jobs reference `RELEASE_APP_PRIVATE_KEY` and run

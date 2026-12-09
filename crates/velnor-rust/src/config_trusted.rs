@@ -6,7 +6,7 @@ use velnor_model::{
     TrustedRunners, looks_github_hosted,
 };
 
-use crate::config_fork::expression_safe;
+use crate::config_fork::{ForkKeys, expression_safe};
 use crate::config_mirror::RawCratesMirror;
 use crate::error::Reason;
 
@@ -24,7 +24,7 @@ pub(crate) struct Declared<'a> {
     pub(crate) runner: &'a RunnerLabel,
     pub(crate) explicit_runner: bool,
     pub(crate) hosted: Option<bool>,
-    pub(crate) fork_runner: Option<String>,
+    pub(crate) fork: ForkKeys,
     pub(crate) trusted_runner: Option<String>,
     pub(crate) cleanup_runner: Option<&'a RunnerLabel>,
     pub(crate) crates_mirror: Option<RawCratesMirror>,
@@ -64,8 +64,9 @@ impl Declared<'_> {
             crates_mirror.as_ref(),
             (self.test_groups, self.test_lanes),
         )?;
-        let fork_runner =
-            crate::config_fork::fork_runner(self.fork_runner, self.runner, self.runners)?;
+        let fork_runner = self
+            .fork
+            .resolve(self.runner, &hosted_runners, self.runners)?;
         let trusted_runners = resolve(
             (self.trusted_runner, mirror_key),
             (self.runner, &fork_runner, &hosted_runners),

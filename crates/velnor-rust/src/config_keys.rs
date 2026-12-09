@@ -12,6 +12,7 @@ pub const KEYS: &[&str] = &[
     "runner",
     "hosted",
     "fork_runner",
+    "self_hosted_only",
     "trusted_runner",
     "cleanup_runner",
     "crates_mirror",

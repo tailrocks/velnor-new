@@ -60,6 +60,7 @@ pub struct ImageWorkflow<'a> {
     pub required_check: &'a str,
     pub runner: &'a RunnerLabel,
     pub control_runner: Option<&'a RunnerLabel>,
+    pub self_hosted: Option<&'a RunnerLabel>,
     pub private: Option<&'a PrivateSources>,
     pub mirror: Option<&'a CratesMirror>,
     pub sources: Vec<Step>,
@@ -222,6 +223,9 @@ pub fn render_image_with_mise(
     mise: Option<&velnor_model::MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let mut jobs = image_jobs(workflow);
+    if let Some(runner) = workflow.self_hosted {
+        crate::fork_fence::replace_hosted_runner(&mut jobs, workflow.runners.hosted(), runner);
+    }
     if let Some(binary) = mise {
         for job in &mut jobs {
             crate::mise_digest::select_for_job(job, binary);

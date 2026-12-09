@@ -60,7 +60,7 @@ pub fn render_release(
     private: Option<&PrivateSources>,
     tools: &BuildTools,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    render_release_with_mise(plan, helper, branch, private, None, tools)
+    render_release_with_mise(plan, helper, branch, private, (None, None), tools)
 }
 
 pub fn render_release_with_mise(
@@ -68,7 +68,10 @@ pub fn render_release_with_mise(
     helper: &HelperRelease,
     branch: &str,
     private: Option<&PrivateSources>,
-    mise: Option<&velnor_model::MiseBinary>,
+    (mise, self_hosted): (
+        Option<&velnor_model::MiseBinary>,
+        Option<&velnor_model::RunnerLabel>,
+    ),
     tools: &BuildTools,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let source = source_of(plan);
@@ -94,6 +97,9 @@ pub fn render_release_with_mise(
     }
     jobs.extend(publish_stage(plan));
     jobs.extend(finalize_job(plan, helper));
+    if let Some(runner) = self_hosted {
+        crate::fork_fence::replace_hosted_runner(&mut jobs, plan.runners.hosted(), runner);
+    }
     let jobs = jobs
         .into_iter()
         .map(revoke_app_token)

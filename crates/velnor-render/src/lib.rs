@@ -22,6 +22,7 @@ mod env;
 mod event_gate;
 mod events;
 mod expression_length;
+mod fork_fence;
 mod gate;
 mod gate_needs;
 mod gate_packages;

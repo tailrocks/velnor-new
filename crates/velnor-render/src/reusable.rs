@@ -7,6 +7,7 @@ use velnor_workflows::{
     Workflow, WorkflowsPlan,
 };
 
+use crate::fork_fence::fork_fence;
 use crate::gate::all_conditions;
 use crate::pinned_actions::{
     ACTIONS_CACHE, DOCKER_BUILD_PUSH, DOCKER_LOGIN, GITHUB_SCRIPT, MR_BOXINGTON, PinnedAction,
@@ -23,7 +24,7 @@ use crate::steps::{
     ATTEST_BUILD_PROVENANCE, CACHE_RESTORE, CACHE_SAVE, CHECKOUT, DOWNLOAD_ARTIFACT, MISE,
     UPLOAD_ARTIFACT, install_helper,
 };
-use crate::workflow::{SAME_REPOSITORY, ShellcheckMarks, yaml_concurrency, yaml_job};
+use crate::workflow::{ShellcheckMarks, yaml_concurrency, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 
 const SELF_REPOSITORY_IGNORE: &str = "zizmor: ignore[self-repository]";
@@ -126,6 +127,7 @@ fn rendered_job(workflow: &Workflow, job: &Job, helper: &HelperRelease) -> Rende
         needs: job.needs.clone(),
         condition: call_fence(
             job,
+            &workflow.fork_runner,
             matrix_output_guard(
                 job,
                 condition(workflow.condition.as_deref(), job.condition.as_deref()),
@@ -242,11 +244,14 @@ fn matrix_output_guard(job: &Job, condition: Option<String>) -> Option<String> {
 
 /// A call job has no `runs-on` to put the fork fallback on, and the callee may run on a
 /// self-hosted runner, so a pull request from a fork skips the call.
-fn call_fence(job: &Job, condition: Option<String>) -> Option<String> {
+fn call_fence(job: &Job, fork_runner: &str, condition: Option<String>) -> Option<String> {
     if job.call.is_none() {
         return condition;
     }
-    all_conditions(Some(format!("${{{{ {SAME_REPOSITORY} }}}}")), condition)
+    all_conditions(
+        Some(format!("${{{{ {} }}}}", fork_fence(Some(fork_runner)))),
+        condition,
+    )
 }
 
 fn call_path(target: &CallTarget) -> String {

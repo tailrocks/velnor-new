@@ -11,6 +11,7 @@ use velnor_model::{
 
 use crate::config_events::{docs_run, on_main};
 use crate::config_external;
+use crate::config_fork::ForkKeys;
 use crate::config_glob::unsupported_glob;
 use crate::config_keys::KEYS;
 use crate::config_pr_ci::parse as parse_pr_ci;
@@ -38,6 +39,7 @@ struct RawConfig {
     hosted: Option<bool>,
     os: Option<String>,
     fork_runner: Option<String>,
+    self_hosted_only: Option<bool>,
     trusted_runner: Option<String>,
     cleanup_runner: Option<String>,
     crates_mirror: Option<crate::config_mirror::RawCratesMirror>,
@@ -141,7 +143,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         runner: &runner,
         explicit_runner: raw.runner.is_some(),
         hosted: raw.hosted,
-        fork_runner: raw.fork_runner,
+        fork: ForkKeys::new(raw.fork_runner, raw.self_hosted_only, raw.ci.as_ref()),
         trusted_runner: raw.trusted_runner,
         cleanup_runner: cleanup_runner.as_ref(),
         crates_mirror: raw.crates_mirror,
