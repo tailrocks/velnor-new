@@ -13,7 +13,11 @@ use crate::io::{Repo as Checkout, hang_up};
 
 const VERDICTS: &str = "VELNOR_PUBLIC_VERDICTS";
 
-fn public_sources(sources: &[(&str, String)], api: &str, env: &[(&str, &str)]) -> (Output, String) {
+pub(super) fn public_sources(
+    sources: &[(&str, String)],
+    api: &str,
+    env: &[(&str, &str)],
+) -> (Output, String) {
     declaring(sources, &repositories(sources), api, env)
 }
 
@@ -40,7 +44,7 @@ fn declaring(
     (output, written)
 }
 
-fn everything(output: &Output) -> String {
+pub(super) fn everything(output: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -236,12 +240,12 @@ fn a_failed_lookup_never_prints_the_token() {
 }
 
 #[test]
-fn the_authenticated_lookup_still_goes_through_the_jobs_proxy() {
+fn the_authenticated_lookup_connects_directly_whatever_proxy_the_job_names() {
     let mock = serve(public("acme/shared-lib"));
     let sources = [("dep", git("acme/shared-lib", SHA))];
     let env = [("GITHUB_TOKEN", TOKEN), ("ALL_PROXY", "http://127.0.0.1:9")];
     let (output, written) = public_sources(&sources, &mock.url, &env);
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(written, "verdicts={\"acme/shared-lib\":false}\n");
-    assert!(mock.requests().is_empty(), "{:?}", mock.requests());
+    assert_eq!(written, "verdicts={\"acme/shared-lib\":true}\n");
+    assert_eq!(mock.requests().len(), 1, "{:?}", mock.requests());
 }
