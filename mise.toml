@@ -150,16 +150,63 @@ python3 scripts/test_mise_binary_digests_entry.py
 '''
 
 [tasks.test-clean-tree]
-description = "Run the velnor-gen tests and fail when they changed the working tree; the same two commands as the velnor-gen-tree-clean job"
+description = "Run the velnor-gen tests and fail when they changed the working tree; the same record, test and check commands as the velnor-gen-tree-clean job"
+shell = "bash -c"
 run = '''
 set -eu
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
+GITHUB_OUTPUT=$(mktemp)
+export GITHUB_OUTPUT
+set -o pipefail
+export LC_ALL=C
+git_dir=$(git rev-parse --absolute-git-dir)
+config=$({ git hash-object --no-filters "$git_dir/config"; for hook in "$git_dir"/hooks/*; do if [ -f "$hook" ]; then printf '%s ' "${hook##*/}"; git hash-object --no-filters "$hook"; fi; done; } | git hash-object --stdin)
+gitlinks=$(git ls-files -s | awk '$1 == "160000" { print $4 }' | while IFS= read -r path; do printf '%s\n' "$path"; if [ -d "$path" ]; then find "$path" | sort; fi; done | git hash-object --stdin)
+{
+  printf 'head=%s\n' "$(git rev-parse HEAD)"
+  printf 'config=%s\n' "$config"
+  printf 'gitlinks=%s\n' "$gitlinks"
+} >> "$GITHUB_OUTPUT"
+START_HEAD=$(sed -n 's/^head=//p' "$GITHUB_OUTPUT")
+START_CONFIG=$(sed -n 's/^config=//p' "$GITHUB_OUTPUT")
+START_GITLINKS=$(sed -n 's/^gitlinks=//p' "$GITHUB_OUTPUT")
+rm -f "$GITHUB_OUTPUT"
+export START_HEAD START_CONFIG START_GITLINKS
 mise exec -- cargo nextest run --locked -j 4 -p velnor-gen
+if [ -z "$START_HEAD" ] || [ -z "$START_CONFIG" ] || [ -z "$START_GITLINKS" ]; then
+  printf 'the record step left no baseline, so the working tree cannot be checked\n' >&2
+  exit 1
+fi
+set -o pipefail
+export LC_ALL=C
+git_dir=$(git rev-parse --absolute-git-dir)
+config=$({ git hash-object --no-filters "$git_dir/config"; for hook in "$git_dir"/hooks/*; do if [ -f "$hook" ]; then printf '%s ' "${hook##*/}"; git hash-object --no-filters "$hook"; fi; done; } | git hash-object --stdin)
+gitlinks=$(git ls-files -s | awk '$1 == "160000" { print $4 }' | while IFS= read -r path; do printf '%s\n' "$path"; if [ -d "$path" ]; then find "$path" | sort; fi; done | git hash-object --stdin)
+problems=""
+if [ "$(git rev-parse HEAD)" != "$START_HEAD" ]; then
+  problems="$problems"$(printf 'HEAD moved from %s to %s\n' "$START_HEAD" "$(git rev-parse HEAD)")$'\n'
+fi
+if [ "$config" != "$START_CONFIG" ]; then
+  problems="$problems"$'.git/config or a file in .git/hooks changed\n'
+fi
+if [ "$gitlinks" != "$START_GITLINKS" ]; then
+  problems="$problems"$'the files inside a gitlink directory changed\n'
+fi
+hidden=$(git ls-files -v | grep -E '^[a-zS] ' || true)
+if [ -n "$hidden" ]; then
+  problems="$problems"$(printf 'files hidden from git status (assume-unchanged or skip-worktree):\n%s\n' "$hidden")$'\n'
+fi
+if ! git diff --quiet "$START_HEAD" --; then
+  problems="$problems"$(printf 'tracked files differ from the commit at the start:\n%s\n' "$(git diff --name-only "$START_HEAD" --)")$'\n'
+fi
 status=$(git status --porcelain --untracked-files=all --ignored=matching)
 out=$(printf '%s\n' "$status" | grep -Ev '^!! target/?$' || true)
 if [ -n "$out" ]; then
-  printf 'the tests changed the working tree:\n%s\n' "$out" >&2
+  problems="$problems"$(printf 'the working tree has changes:\n%s\n' "$out")$'\n'
+fi
+if [ -n "$problems" ]; then
+  printf 'the tests changed the working tree:\n%s' "$problems" >&2
   exit 1
 fi
 '''

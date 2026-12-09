@@ -53,18 +53,6 @@ impl Repository {
     pub(crate) fn runner_temp(&self) -> PathBuf {
         PathBuf::from(format!("{}-runner-temp", self.0.display()))
     }
-
-    pub(crate) fn check(&self, script: &str) -> Result<Output, Box<dyn std::error::Error>> {
-        fs::create_dir_all(self.runner_temp())?;
-        Ok(Command::new(crate::setup_action::program("bash"))
-            .args(["-e", "-c", script])
-            .current_dir(&self.0)
-            .env("PATH", TOOLS)
-            .env("RUNNER_TEMP", self.runner_temp())
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .output()?)
-    }
 }
 
 impl Drop for Repository {
@@ -90,4 +78,97 @@ pub(crate) fn steps() -> Result<Vec<Value>, Box<dyn std::error::Error>> {
 
 pub(crate) fn report(output: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
+}
+
+/// The three steps of the `velnor-gen-tree-clean` job that the tree check is made of.
+pub(crate) struct Check {
+    pub(crate) record: String,
+    pub(crate) verify: String,
+    pub(crate) verify_env: Vec<(String, String)>,
+}
+
+pub(crate) fn check_steps() -> Result<Check, Box<dyn std::error::Error>> {
+    let steps = steps()?;
+    let [.., record, tests, verify] = steps.as_slice() else { return Err("the job needs the record, test and check steps".into()) };
+    assert_eq!(record["id"], "record", "the record step must have the id record");
+    assert!(tests["run"].as_str().is_some_and(|run| run.contains("nextest") && run.contains("velnor-gen")), "the tests sit between the record and the check");
+    assert!(verify["if"].is_null() && verify["continue-on-error"].is_null(), "the tree check must run unconditionally after the tests and fail the job");
+    let env = verify["env"].as_object().ok_or("the tree check takes its baseline through env:")?;
+    let verify_env = env.iter().map(|(name, value)| (name.clone(), value.as_str().unwrap_or_default().to_owned())).collect();
+    Ok(Check {
+        record: record["run"].as_str().ok_or("the record step has no run")?.to_owned(),
+        verify: verify["run"].as_str().ok_or("the tree check has no run")?.to_owned(),
+        verify_env,
+    })
+}
+
+/// The values of a `GITHUB_OUTPUT` file, in the `name=value` form and the `name<<DELIMITER` form.
+fn outputs(text: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if let Some((name, delimiter)) = line.split_once("<<") {
+            let value: Vec<&str> = lines.by_ref().take_while(|next| *next != delimiter).collect();
+            found.push((name.to_owned(), value.join("\n")));
+        } else if let Some((name, value)) = line.split_once('=') {
+            found.push((name.to_owned(), value.to_owned()));
+        }
+    }
+    found
+}
+
+impl Repository {
+    pub(crate) fn run_script(&self, script: &str, env: &[(String, String)]) -> Result<Output, Box<dyn std::error::Error>> {
+        fs::create_dir_all(self.runner_temp())?;
+        Ok(Command::new(crate::setup_action::program("bash"))
+            .args(["-e", "-c", script])
+            .current_dir(&self.0)
+            .env("PATH", TOOLS)
+            .env("RUNNER_TEMP", self.runner_temp())
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .envs(env.iter().map(|(name, value)| (name, value)))
+            .output()?)
+    }
+
+    /// Runs the record step, then `tamper` (what a test could do), then the check, resolving only
+    /// `${{ steps.record.outputs.NAME }}` references in the check's `env:`; any other value fails the test.
+    pub(crate) fn record_tamper_verify(&self, check: &Check, tamper: &str) -> Result<Output, Box<dyn std::error::Error>> {
+        let env = self.record(check)?;
+        if !tamper.is_empty() {
+            let done = self.run_script(tamper, &[])?;
+            assert_eq!(done.status.code(), Some(0), "the tamper script itself must run: {}", report(&done));
+        }
+        self.run_script(&check.verify, &env)
+    }
+
+    /// Runs the record step and returns the environment that the check receives from its outputs.
+    pub(crate) fn record(&self, check: &Check) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+        let output_file = self.runner_temp().join("github-output");
+        fs::create_dir_all(self.runner_temp())?;
+        fs::write(&output_file, "")?;
+        let github_output = vec![("GITHUB_OUTPUT".to_owned(), output_file.display().to_string())];
+        let recorded = self.run_script(&check.record, &github_output)?;
+        assert_eq!(recorded.status.code(), Some(0), "the record step must pass on a clean tree: {}", report(&recorded));
+        let written = outputs(&fs::read_to_string(&output_file)?);
+        let mut env = Vec::new();
+        for (name, value) in &check.verify_env {
+            let output = value
+                .strip_prefix("${{ steps.record.outputs.")
+                .and_then(|rest| rest.strip_suffix(" }}"))
+                .ok_or_else(|| format!("the check env {name} is {value:?}, not a steps.record.outputs reference"))?;
+            let resolved = written.iter().find(|(key, _)| key == output).map(|(_, value)| value.clone());
+            env.push((name.clone(), resolved.ok_or_else(|| format!("the record step wrote no output {output}"))?));
+        }
+        Ok(env)
+    }
+
+    pub(crate) fn verify(&self, check: &Check, env: &[(String, String)]) -> Result<Output, Box<dyn std::error::Error>> {
+        self.run_script(&check.verify, env)
+    }
+
+    pub(crate) fn verify_without_record(&self, check: &Check) -> Result<Output, Box<dyn std::error::Error>> {
+        let env: Vec<(String, String)> = check.verify_env.iter().map(|(name, _)| (name.clone(), String::new())).collect();
+        self.run_script(&check.verify, &env)
+    }
 }

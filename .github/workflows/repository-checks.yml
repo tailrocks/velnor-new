@@ -234,13 +234,59 @@ jobs:
           version: '2026.11.10'
           sha256: b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9
           cache: false
+      - name: Record the repository state before the tests
+        id: record
+        run: |
+          set -o pipefail
+          export LC_ALL=C
+          git_dir=$(git rev-parse --absolute-git-dir)
+          config=$({ git hash-object --no-filters "$git_dir/config"; for hook in "$git_dir"/hooks/*; do if [ -f "$hook" ]; then printf '%s ' "${hook##*/}"; git hash-object --no-filters "$hook"; fi; done; } | git hash-object --stdin)
+          gitlinks=$(git ls-files -s | awk '$1 == "160000" { print $4 }' | while IFS= read -r path; do printf '%s\n' "$path"; if [ -d "$path" ]; then find "$path" | sort; fi; done | git hash-object --stdin)
+          {
+            printf 'head=%s\n' "$(git rev-parse HEAD)"
+            printf 'config=%s\n' "$config"
+            printf 'gitlinks=%s\n' "$gitlinks"
+          } >> "$GITHUB_OUTPUT"
       - name: Run the velnor-gen tests
         run: mise exec -- cargo nextest run --locked -j 4 -p velnor-gen
       - name: Fail when the tests changed the working tree
+        env:
+          START_HEAD: ${{ steps.record.outputs.head }}
+          START_CONFIG: ${{ steps.record.outputs.config }}
+          START_GITLINKS: ${{ steps.record.outputs.gitlinks }}
         run: |
+          if [ -z "$START_HEAD" ] || [ -z "$START_CONFIG" ] || [ -z "$START_GITLINKS" ]; then
+            printf 'the record step left no baseline, so the working tree cannot be checked\n' >&2
+            exit 1
+          fi
+          set -o pipefail
+          export LC_ALL=C
+          git_dir=$(git rev-parse --absolute-git-dir)
+          config=$({ git hash-object --no-filters "$git_dir/config"; for hook in "$git_dir"/hooks/*; do if [ -f "$hook" ]; then printf '%s ' "${hook##*/}"; git hash-object --no-filters "$hook"; fi; done; } | git hash-object --stdin)
+          gitlinks=$(git ls-files -s | awk '$1 == "160000" { print $4 }' | while IFS= read -r path; do printf '%s\n' "$path"; if [ -d "$path" ]; then find "$path" | sort; fi; done | git hash-object --stdin)
+          problems=""
+          if [ "$(git rev-parse HEAD)" != "$START_HEAD" ]; then
+            problems="$problems"$(printf 'HEAD moved from %s to %s\n' "$START_HEAD" "$(git rev-parse HEAD)")$'\n'
+          fi
+          if [ "$config" != "$START_CONFIG" ]; then
+            problems="$problems"$'.git/config or a file in .git/hooks changed\n'
+          fi
+          if [ "$gitlinks" != "$START_GITLINKS" ]; then
+            problems="$problems"$'the files inside a gitlink directory changed\n'
+          fi
+          hidden=$(git ls-files -v | grep -E '^[a-zS] ' || true)
+          if [ -n "$hidden" ]; then
+            problems="$problems"$(printf 'files hidden from git status (assume-unchanged or skip-worktree):\n%s\n' "$hidden")$'\n'
+          fi
+          if ! git diff --quiet "$START_HEAD" --; then
+            problems="$problems"$(printf 'tracked files differ from the commit at the start:\n%s\n' "$(git diff --name-only "$START_HEAD" --)")$'\n'
+          fi
           status=$(git status --porcelain --untracked-files=all --ignored=matching)
           out=$(printf '%s\n' "$status" | grep -Ev '^!! target/?$' || true)
           if [ -n "$out" ]; then
-            printf 'the tests changed the working tree:\n%s\n' "$out" >&2
+            problems="$problems"$(printf 'the working tree has changes:\n%s\n' "$out")$'\n'
+          fi
+          if [ -n "$problems" ]; then
+            printf 'the tests changed the working tree:\n%s' "$problems" >&2
             exit 1
           fi

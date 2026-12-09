@@ -15,7 +15,7 @@ fn probe(permissions: serde_json::Value, env: serde_json::Value) -> String {
         "name": "Probe",
         "on": "push",
         "permissions": permissions,
-        "jobs": {"j": {"runs-on": "ubuntu-latest", "env": env, "steps": [
+        "jobs": {"j": {"runs-on": "ubuntu-26.04", "env": env, "steps": [
             {"name": "Mint", "env": {"K": "${{ secrets.K }}"}, "run": "echo minted"},
             {"name": "Build", "run": "cargo build"}
         ]}}
@@ -59,7 +59,7 @@ fn a_hand_written_workflow_with_a_token_step_after_code_is_scanned() -> TestResu
     let scratch = Scratch::new("scope-token")?;
     let samples = samples_copy(&scratch, &[])?;
     let workflows = workflows_copy(&scratch)?;
-    let workflow = json!({"name": "Probe", "on": "push", "permissions": {"contents": "read"}, "jobs": {"j": {"runs-on": "ubuntu-latest", "steps": [
+    let workflow = json!({"name": "Probe", "on": "push", "permissions": {"contents": "read"}, "jobs": {"j": {"runs-on": "ubuntu-26.04", "steps": [
         {"name": "Build", "run": "cargo build"},
         {"name": "Publish", "env": {"GITHUB_TOKEN": "${{ github.token }}"}, "run": "gh release create"}
     ]}}});
