@@ -161,11 +161,7 @@ pub(super) async fn start(
                     }
                     _ => None,
                 };
-                cx.hold(Held {
-                    step: step.name().to_owned(),
-                    connection,
-                    reason: safe_reason(&error.to_string()),
-                });
+                cx.hold(Held::new(step.name(), connection, &error.to_string()));
                 held = true;
                 if let Step::Set(index) = step {
                     pending[index].set_held = definitively_held(&error);
@@ -239,24 +235,6 @@ fn definitively_held(error: &ListenFault) -> bool {
         error,
         ListenFault::Host(HostError::RustRunner(RustRunnerFailure::SetHeld))
     )
-}
-
-fn safe_reason(reason: &str) -> String {
-    let cleaned: String = reason
-        .chars()
-        .map(|character| {
-            if character.is_control() {
-                ' '
-            } else {
-                character
-            }
-        })
-        .collect();
-    let mut end = cleaned.len().min(512);
-    while !cleaned.is_char_boundary(end) {
-        end -= 1;
-    }
-    cleaned[..end].to_owned()
 }
 
 fn config_changed(cx: &Context) -> bool {

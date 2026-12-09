@@ -12,6 +12,7 @@ use crate::rust_runner::state_file::read_bounded;
 
 const FILE: &str = "rust-runner-controller.json";
 const MAX_BYTES: u64 = 4096;
+const MAX_REASON_BYTES: usize = 512;
 const FRESH: Duration = Duration::from_secs(30);
 const AHEAD: Duration = Duration::from_secs(5);
 
@@ -40,6 +41,30 @@ pub struct Held {
     pub step: String,
     pub connection: Option<String>,
     pub reason: String,
+}
+
+impl Held {
+    pub fn new(step: &str, connection: Option<String>, reason: &str) -> Self {
+        let cleaned: String = reason
+            .chars()
+            .map(|character| {
+                if character.is_control() {
+                    ' '
+                } else {
+                    character
+                }
+            })
+            .collect();
+        let mut end = cleaned.len().min(MAX_REASON_BYTES);
+        while !cleaned.is_char_boundary(end) {
+            end -= 1;
+        }
+        Self {
+            step: step.to_owned(),
+            connection,
+            reason: cleaned[..end].to_owned(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

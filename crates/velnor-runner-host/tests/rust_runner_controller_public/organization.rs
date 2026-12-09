@@ -215,8 +215,15 @@ pub(super) fn reports_a_refused_create_in_the_heartbeat(test: &str) -> TestResul
             .iter()
             .any(|event| event.label == "scaleset.create" && event.field("status") == "409")
     });
-    let held = controller_held(&world.state)
-        .ok_or_else(|| std::io::Error::other("held heartbeat missing"))?;
+    let mut held = controller_held(&world.state);
+    for _ in 0..100 {
+        if held.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        held = controller_held(&world.state);
+    }
+    let held = held.ok_or_else(|| std::io::Error::other("held heartbeat missing"))?;
     assert_eq!(held.step, "set");
     assert_eq!(held.connection.as_deref(), Some("lab"));
     assert!(

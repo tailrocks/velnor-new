@@ -337,11 +337,8 @@ impl Run<'_> {
                     }
                     Err(error) => {
                         eprintln!("rust-runner machine check held: {error}");
-                        self.cx.hold(Held {
-                            step: "machine_check".to_owned(),
-                            connection: None,
-                            reason: safe_reason(&error.to_string()),
-                        });
+                        self.cx
+                            .hold(Held::new("machine_check", None, &error.to_string()));
                         self.machine_ok = false;
                     }
                 }
@@ -381,22 +378,4 @@ impl Run<'_> {
     fn config_changed(&self) -> bool {
         host_toml_sha256(&self.cx.state).as_deref() != Some(self.cx.config_sha256.as_str())
     }
-}
-
-fn safe_reason(reason: &str) -> String {
-    let cleaned: String = reason
-        .chars()
-        .map(|character| {
-            if character.is_control() {
-                ' '
-            } else {
-                character
-            }
-        })
-        .collect();
-    let mut end = cleaned.len().min(512);
-    while !cleaned.is_char_boundary(end) {
-        end -= 1;
-    }
-    cleaned[..end].to_owned()
 }
