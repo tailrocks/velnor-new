@@ -6,7 +6,7 @@ use velnor_gen::{GenerateError, ImageError, expected_files};
 use crate::facts::TestResult;
 use crate::image_workflow::{SAMPLES, edited, image, jobs, name_of, rendered};
 
-const LEGACY_HOSTED: &str = concat!("ubuntu-", "latest");
+const HOSTED: &str = velnor_model::RUNNER_X64;
 const POOL: &str = "ubuntu-26.04-scale-set";
 const PUBLISH_POOL: &str = "ubuntu-26.04-scale-set-publish";
 
@@ -22,16 +22,16 @@ fn the_polling_gate_and_the_authority_job_never_hold_a_payload_runner() -> TestR
         }
     }
     let plain = rendered("image-plain")?;
-    assert_eq!(plain["jobs"]["image-gate"]["runs-on"], LEGACY_HOSTED);
+    assert_eq!(plain["jobs"]["image-gate"]["runs-on"], HOSTED);
     assert_eq!(
         plain["jobs"]["image-plain-svc-authority"]["runs-on"],
-        LEGACY_HOSTED
+        HOSTED
     );
     let ghcr = rendered("image-ghcr")?;
     assert_eq!(ghcr["jobs"]["image-gate"]["runs-on"], "ubuntu-slim");
     assert_eq!(
         ghcr["jobs"]["image-cluster-svc-authority"]["runs-on"],
-        LEGACY_HOSTED
+        HOSTED
     );
     Ok(())
 }
@@ -116,12 +116,13 @@ fn images_cannot_disagree_on_the_one_gate_and_every_runner_must_be_linux_x64() -
         ))
     ));
     for key in ["control_runner", "publish_runner"] {
-        let view = edited("image-plain", |text| {
+        let mut view = edited("image-plain", |text| {
             text.replace(
                 "publish_runner = \"ubuntu-26.04-scale-set-publish\"\n",
                 &format!("{key} = \"macos-15\"\n"),
             )
         })?;
+        crate::image_workflow::with_macos_digest(&mut view)?;
         assert!(
             matches!(
                 expected_files(&view),

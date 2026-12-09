@@ -263,7 +263,7 @@ fn an_image_needs_a_pin_that_reads_the_key_and_an_external_entry_cannot_name_its
     )?;
     view.files.insert(
         velnor_rust::LOCK_PATH,
-        lock.replace("0.1.116", "0.1.115").into_bytes(),
+        lock.replace("0.1.125", "0.1.115").into_bytes(),
     );
     assert!(matches!(
         expected_files(&view),

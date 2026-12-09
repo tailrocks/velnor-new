@@ -27,16 +27,8 @@ const HAND_OFF_KEYS: &str = "environment = \"private-sources\"\nsigning_public_k
 const BELOW: [&str; 2] = ["0.1.123", "0.1.124"];
 const AT_OR_ABOVE: [&str; 2] = ["0.1.126", "0.1.200"];
 
-fn hosted(pin: &str) -> String {
-    if AT_OR_ABOVE.contains(&pin) {
-        "ubuntu-26.04".to_owned()
-    } else {
-        format!("ubuntu-{}", "latest")
-    }
-}
-
 #[test]
-fn the_image_jobs_that_take_the_control_runner_follow_the_gate_at_every_pin() -> TestResult {
+fn the_image_jobs_that_take_the_control_runner_run_on_the_pinned_runner_at_every_pin() -> TestResult {
     let mut seen = BTreeSet::new();
     for pin in BELOW.into_iter().chain(AT_OR_ABOVE) {
         for sample in SAMPLES {
@@ -61,7 +53,7 @@ fn the_image_jobs_that_take_the_control_runner_follow_the_gate_at_every_pin() ->
                     continue;
                 }
                 if runs_on.starts_with("ubuntu-") && !runs_on.contains("slim") {
-                    assert_eq!(runs_on, hosted(pin), "{pin} {sample} {id}");
+                    assert_eq!(runs_on, velnor_model::RUNNER_X64, "{pin} {sample} {id}");
                     seen.insert(id.clone());
                 }
             }

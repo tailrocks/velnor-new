@@ -9,7 +9,7 @@ use serde_json::Value;
 
 mod pinned;
 
-const LEGACY_HOSTED: &str = concat!("ubuntu-", "latest");
+const HOSTED: &str = velnor_model::RUNNER_X64;
 
 #[test]
 fn the_staged_binaries_get_their_executable_bits_back_before_the_image_is_built() -> TestResult {
@@ -212,7 +212,7 @@ fn pr_only_checks_are_verified_by_hosted_jobs_with_the_app_key_and_waited_for_wi
     let workflow = rendered("image-ghcr")?;
     for id in ["image-exemptions", "image-cluster-svc-authority"] {
         let job = &workflow["jobs"][id];
-        assert_eq!(job["runs-on"], LEGACY_HOSTED, "{id}");
+        assert_eq!(job["runs-on"], HOSTED, "{id}");
         assert_eq!(job["environment"], "release", "{id}");
         let app = step_named(job, "Create the release App token")?;
         let run = app["run"].as_str().ok_or("no app step")?;
@@ -281,7 +281,7 @@ fn pr_only_checks_are_verified_by_hosted_jobs_with_the_app_key_and_waited_for_wi
         let job = &plain["jobs"][id];
         assert!(job.get("environment").is_none(), "{id}");
         assert!(!job.to_string().contains("RELEASE_APP"), "{id}");
-        assert_eq!(job["runs-on"], LEGACY_HOSTED, "{id}");
+        assert_eq!(job["runs-on"], HOSTED, "{id}");
     }
     Ok(())
 }

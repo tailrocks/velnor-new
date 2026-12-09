@@ -3,7 +3,7 @@
 
 use std::error::Error;
 
-use velnor_model::{RELEASE_WORKFLOW_PATH, RepoView};
+use velnor_model::{RELEASE_WORKFLOW_PATH, RUNNER_ARM64, RUNNER_X64, RepoView};
 use velnor_rust::LOCK_PATH;
 
 use crate::release_family_fixture::{generate, tools_like};
@@ -17,28 +17,6 @@ const BELOW: [&str; 2] = [APP_MINT_FLOOR, "0.1.124"];
 const AT_OR_ABOVE: [&str; 2] = ["0.1.125", "0.1.200"];
 const LINUX: &str = "platforms = [\"linux-x64\", \"linux-arm64\"]\n";
 const CHECK: &str = "[[checks]]\nname = \"Lint the repository\"\nrun = \"bash scripts/lint.sh\"\n";
-
-struct Tier {
-    hosted: String,
-    x64: String,
-    arm: String,
-}
-
-fn tier(pin: &str) -> Tier {
-    if AT_OR_ABOVE.contains(&pin) {
-        Tier {
-            hosted: "ubuntu-26.04".to_owned(),
-            x64: "ubuntu-26.04".to_owned(),
-            arm: "ubuntu-26.04-arm".to_owned(),
-        }
-    } else {
-        Tier {
-            hosted: format!("ubuntu-{}", "latest"),
-            x64: format!("ubuntu-{}", "24.04"),
-            arm: format!("ubuntu-{}-arm", "24.04"),
-        }
-    }
-}
 
 fn render(pin: &str, roots: &[Root], config: &str) -> Result<Node, Box<dyn Error>> {
     let mut view: RepoView = release_view(roots, Some(config))?;
@@ -62,8 +40,7 @@ fn runs_on(tree: &Node, id: &str) -> Result<String, Box<dyn Error>> {
         .to_owned())
 }
 
-fn assert_gate(tree: &Node, pin: &str, native_macos: bool, listed: &[&str]) -> TestResult {
-    let tier = tier(pin);
+fn assert_runners(tree: &Node, pin: &str, native_macos: bool, listed: &[&str]) -> TestResult {
     for id in listed {
         runs_on(tree, id).map_err(|error| format!("{pin}: {error}"))?;
     }
@@ -73,13 +50,13 @@ fn assert_gate(tree: &Node, pin: &str, native_macos: bool, listed: &[&str]) -> T
             .and_then(Node::text)
             .ok_or("no runs-on")?;
         let wanted = if id.starts_with("build-") && id.ends_with("linux-arm64") {
-            tier.arm.as_str()
+            RUNNER_ARM64
         } else if id.starts_with("build-") && id.contains("macos") && native_macos {
             "macos-15"
         } else if id.starts_with("build-") {
-            tier.x64.as_str()
+            RUNNER_X64
         } else {
-            tier.hosted.as_str()
+            RUNNER_X64
         };
         assert_eq!(actual, wanted, "{pin}: {id}");
     }
@@ -95,7 +72,7 @@ fn macos(pin: &str) -> &'static str {
 }
 
 #[test]
-fn the_binary_jobs_follow_the_gate_at_every_pin() -> TestResult {
+fn the_binary_jobs_run_on_the_pinned_runners_at_every_pin() -> TestResult {
     let listed = [
         "gate",
         "release-pr",
@@ -113,42 +90,42 @@ fn the_binary_jobs_follow_the_gate_at_every_pin() -> TestResult {
             macos(pin)
         );
         let tree = render(pin, &[APP], &config)?;
-        assert_gate(&tree, pin, false, &listed)?;
+        assert_runners(&tree, pin, false, &listed)?;
     }
     Ok(())
 }
 
 #[test]
-fn a_package_without_a_binary_finalizes_on_the_gated_runner() -> TestResult {
+fn a_package_without_a_binary_finalizes_on_the_pinned_runner() -> TestResult {
     for pin in BELOW.into_iter().chain(AT_OR_ABOVE) {
         let tree = render(pin, &[APP], "roots = [\".\"]\n")?;
-        assert_gate(&tree, pin, false, &["gate", "release-pr", "tag", "finalize"])?;
+        assert_runners(&tree, pin, false, &["gate", "release-pr", "tag", "finalize"])?;
     }
     Ok(())
 }
 
 #[test]
-fn the_family_jobs_follow_the_gate_at_every_pin() -> TestResult {
+fn the_family_jobs_run_on_the_pinned_runners_at_every_pin() -> TestResult {
     let listed = ["gate", "sums-family", "verify-family", "publish-family"];
     let tag_push = "family_trigger = \"tag_push\"\ncommit_file = true\nattest = true\n";
     for required_checks in ["", "family_required_checks = false\n"] {
         for pin in [APP_MINT_FLOOR, "0.1.124", "0.1.125", "0.1.200"] {
             let (_, tree) = generate(pin, &tools_like(&format!("{required_checks}{tag_push}")))?;
-            assert_gate(&tree, pin, false, &listed)?;
+            assert_runners(&tree, pin, false, &listed)?;
         }
     }
     Ok(())
 }
 
 #[test]
-fn a_native_macos_runner_keeps_macos_15_and_the_linux_jobs_follow_the_gate() -> TestResult {
+fn a_native_macos_runner_keeps_macos_15_and_the_linux_jobs_run_on_the_pinned_runner() -> TestResult {
     for pin in AT_OR_ABOVE {
         let config = format!(
             "[[binaries]]\npackage = \"app\"\nbin = \"rg\"\n{}macos_runner = true\n",
             macos(pin)
         );
         let tree = render(pin, &[APP], &config)?;
-        assert_gate(&tree, pin, true, &["build-app-macos-arm64", "build-app-macos-x64"])?;
+        assert_runners(&tree, pin, true, &["build-app-macos-arm64", "build-app-macos-x64"])?;
         assert_eq!(runs_on(&tree, "build-app-macos-arm64")?, "macos-15");
         assert_eq!(runs_on(&tree, "build-app-linux-x64")?, "ubuntu-26.04");
     }
@@ -156,7 +133,7 @@ fn a_native_macos_runner_keeps_macos_15_and_the_linux_jobs_follow_the_gate() -> 
 }
 
 #[test]
-fn an_explicit_check_runner_follows_the_gate() -> TestResult {
+fn a_retired_explicit_check_runner_is_refused_at_every_pin() -> TestResult {
     let labels: Vec<String> = ["latest", "24.04", "24.04-arm", "22.04", "20.04"]
         .map(|suffix| format!("ubuntu-{suffix}"))
         .to_vec();
@@ -164,11 +141,7 @@ fn an_explicit_check_runner_follows_the_gate() -> TestResult {
         let config = format!(
             "[[binaries]]\npackage = \"app\"\nbin = \"rg\"\n{LINUX}[[checks]]\nname = \"Lint the repository\"\nrun = \"bash scripts/lint.sh\"\nruns_on = \"{label}\"\n"
         );
-        for pin in BELOW {
-            let tree = render(pin, &[APP], &config)?;
-            assert_eq!(&runs_on(&tree, "check-lint-the-repository")?, label, "{pin}");
-        }
-        for pin in AT_OR_ABOVE {
+        for pin in BELOW.into_iter().chain(AT_OR_ABOVE) {
             let message = render(pin, &[APP], &config)
                 .err()
                 .ok_or_else(|| format!("{pin} {label}: accepted"))?
