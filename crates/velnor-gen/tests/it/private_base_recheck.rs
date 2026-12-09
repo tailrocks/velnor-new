@@ -48,6 +48,7 @@ fn each_private_cache_save_has_a_fresh_anonymous_visibility_check() -> TestResul
                 "{recheck}"
             );
             assert_eq!(recheck["env"]["VELNOR_API_URL"], "${{ github.api_url }}");
+            assert_eq!(recheck["env"]["GITHUB_REPOSITORY"], "${{ github.repository }}");
             assert!(recheck["env"]["GITHUB_TOKEN"].is_null(), "{recheck}");
             assert!(
                 save["if"]
