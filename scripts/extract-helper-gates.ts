@@ -183,7 +183,7 @@ function collect(root: string): { gates: Gate[]; markers: Map<string, Marker[]>;
     const seen = new Map<string, number>();
     f.toks.forEach((t, k) => {
       if (t.text === "const" && f.toks[k + 2]?.text === ":" && f.toks[k + 4]?.text === "u64") {
-        const type = f.toks.slice(k + 3, k + 11).map((x) => x.text).join("");
+        const type = f.toks.slice(k + 3, k + 10).map((x) => x.text).join("");
         if (type === "(u64,u64,u64)") headers.set(`${f.rel}#${f.toks[k + 1]?.text}`, k);
       }
       const end = t.text === "(" ? isTuple(f.toks, k) : null;
