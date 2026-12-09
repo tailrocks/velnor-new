@@ -502,7 +502,7 @@ whatever runners the workflow already uses.
 ### A self-hosted producer
 
 A project that may not use GitHub-hosted runners names the producer's label in
-`[private_sources].runner`, accepted from helper 0.1.128. The key changes only
+`[private_sources].runner`, accepted from helper 0.1.129. The key changes only
 `runs-on`: the job still runs no repository code, keeps its trust `if:` and
 keeps its environment. Generation does not refuse a self-hosted label for it,
 `ubuntu-26.04` included, because the key is the project's statement of two

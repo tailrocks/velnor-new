@@ -39,7 +39,7 @@ fn a_configured_runner_changes_only_where_each_private_sources_job_runs() -> Tes
     let scale_set = format!("runner = '{LABEL}'\nhosted = false\n{HANDOFF_SECTION}");
     let mut moved = BTreeSet::new();
     for view in [release_repo(&scale_set)?, sample("image-private-handoff")?] {
-        let view = pinned(view, "0.1.128")?;
+        let view = pinned(view, "0.1.129")?;
         let default = expected_files(&view)?;
         let configured = expected_files(&with_runner(view, LABEL)?)?;
         assert!(default.keys().eq(configured.keys()));
@@ -97,11 +97,11 @@ fn refusal(label: &str, helper: &str) -> Result<GenerateError, Box<dyn Error>> {
 #[test]
 fn a_runner_label_the_job_cannot_use_is_refused() -> TestResult {
     for label in ["windows-2025", "two words", ""] {
-        let error = refusal(label, "0.1.128")?.to_string();
+        let error = refusal(label, "0.1.129")?.to_string();
         assert!(error.contains("private_sources.runner"), "{label:?}: {error}");
     }
     for label in ["ubuntu-26.04-arm", "arc-sources"] {
-        let error = refusal(label, "0.1.128")?.to_string();
+        let error = refusal(label, "0.1.129")?.to_string();
         assert!(
             error.contains("job private-sources") && error.contains("not a linux x64 runner"),
             "{label}: {error}"
@@ -111,7 +111,7 @@ fn a_runner_label_the_job_cannot_use_is_refused() -> TestResult {
         refusal(LABEL, "0.1.127")?,
         GenerateError::ConfigKeyHelperTooOld {
             key: "private_sources.runner",
-            first: (0, 1, 128),
+            first: (0, 1, 129),
             ..
         }
     ));

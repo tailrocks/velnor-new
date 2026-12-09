@@ -30,7 +30,7 @@ fn family() -> Result<RepoView, Box<dyn Error>> {
         format!("full_run = \"off\"\n{ONLY}").into_bytes(),
     );
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.128").into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.129").into_bytes());
     Ok(view)
 }
 

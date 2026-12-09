@@ -41,7 +41,7 @@ fn edit(
 
 fn image_repo() -> Result<RepoView, Box<dyn Error>> {
     let mut view = sample("image-private-handoff")?;
-    edit(&mut view, &LOCK_PATH, "0.1.126", "0.1.128")?;
+    edit(&mut view, &LOCK_PATH, "0.1.126", "0.1.129")?;
     Ok(view)
 }
 
@@ -114,7 +114,7 @@ fn every_job_names_the_self_hosted_pool_and_no_job_gains_a_skip() -> TestResult 
 }
 
 fn declared(config: &str, workflows: &str) -> Result<RepoView, Box<dyn Error>> {
-    let mut repo = private_repo(&["Cargo.toml"], config, "0.1.128")?;
+    let mut repo = private_repo(&["Cargo.toml"], config, "0.1.129")?;
     repo.tracked_paths.insert(WORKFLOWS_CONFIG_PATH);
     repo.files
         .insert(WORKFLOWS_CONFIG_PATH, workflows.as_bytes().to_vec());
@@ -129,7 +129,7 @@ fn release(extra: &str) -> Result<RepoView, Box<dyn Error>> {
         format!("full_run = \"off\"\n{ONLY}").into_bytes(),
     );
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.128").into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.129").into_bytes());
     Ok(view)
 }
 
@@ -172,7 +172,7 @@ fn a_configuration_that_would_still_use_a_hosted_runner_is_refused() -> TestResu
         "runner = 'ubuntu-26.04'\nhosted = false\nself_hosted_only = true\n".to_owned(),
         format!("{ONLY}[ci]\nroute_by_job_authority = true\n"),
     ] {
-        let error = refused(&private_repo(&["Cargo.toml"], &config, "0.1.128")?)?.to_string();
+        let error = refused(&private_repo(&["Cargo.toml"], &config, "0.1.129")?)?.to_string();
         assert!(error.contains("self_hosted_only = true"), "{config}: {error}");
     }
     let mut hosted_producer = self_hosted_image_repo()?;
@@ -218,7 +218,7 @@ fn a_configuration_that_would_still_use_a_hosted_runner_is_refused() -> TestResu
         refused(&private_repo(&["Cargo.toml"], ONLY, "0.1.127")?)?,
         GenerateError::ConfigKeyHelperTooOld {
             key: "self_hosted_only",
-            first: (0, 1, 128),
+            first: (0, 1, 129),
             ..
         }
     ));
@@ -328,7 +328,7 @@ fn credential_runner_needs_self_hosted_only_and_a_self_hosted_label() -> TestRes
         format!("runner = '{RUNNER}'\ncredential_runner = '{CREDENTIALS}'\n"),
         format!("{ONLY}credential_runner = 'ubuntu-26.04'\n"),
     ] {
-        let error = refused(&private_repo(&["Cargo.toml"], &config, "0.1.128")?)?.to_string();
+        let error = refused(&private_repo(&["Cargo.toml"], &config, "0.1.129")?)?.to_string();
         assert!(error.contains("`credential_runner`"), "{config}: {error}");
     }
     Ok(())
