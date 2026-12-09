@@ -87,7 +87,6 @@ fn token_precedes_untrusted(steps: &[Value]) -> Result<(), String> {
     }
 }
 
-/// One `velnor-ci` command and nothing else: no second line, chaining, pipe or substitution.
 fn helper_command(step: &Value, subcommand: &str) -> bool {
     let single = step["run"].as_str().is_some_and(|run| {
         !run.contains(['\n', ';', '&', '|', '`']) && !run.contains("$(")
@@ -97,11 +96,6 @@ fn helper_command(step: &Value, subcommand: &str) -> bool {
             || run_starts_with(step, &format!(". \"$VELNOR_EXEC\" {subcommand}")))
 }
 
-/// The handoff shape (helper 0.1.126 and later): the App key and the minted token live only in
-/// the environment-gated `private-sources` job. Secrets are scoped to a step, so `actions/checkout`
-/// and the cache restore may run before the first step that holds one; from the first secret to the
-/// last token holder every step is a `velnor-ci` helper command, the first mints and the last
-/// fetches. No `build-` job holds any secret or the token: it only receives the sealed sources.
 pub(crate) fn handoff_holds_the_key_and_token_only_in_the_private_sources_job(
     workflow: &Value,
 ) -> Result<(), Box<dyn Error>> {
