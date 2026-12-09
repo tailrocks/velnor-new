@@ -34,15 +34,10 @@ impl StoreEnv {
 
 pub(super) struct Isolation {
     root: PathBuf,
-    workspace: PathBuf,
 }
 
 fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
-}
-
-fn is_boundary(next: char) -> bool {
-    next.is_whitespace() || matches!(next, '/' | ':' | ',' | ';' | '"' | '\'')
 }
 
 fn io(action: &str, path: &Path) -> impl FnOnce(std::io::Error) -> ExecError {
@@ -63,18 +58,11 @@ fn declared_name() -> Option<String> {
 }
 
 impl Isolation {
-    pub(super) async fn create(
-        temp: &Path,
-        workspace: &Path,
-        accepted: &AcceptedConfig,
-    ) -> Result<Self, ExecError> {
+    pub(super) async fn create(temp: &Path, accepted: &AcceptedConfig) -> Result<Self, ExecError> {
         let name = declared_name().unwrap_or_else(|| format!("velnor-mise-{}", Uuid::new_v4()));
         let candidate = temp.join(name);
         make_private(&candidate)?;
-        let mut isolation = Self {
-            root: candidate,
-            workspace: workspace.to_path_buf(),
-        };
+        let mut isolation = Self { root: candidate };
         isolation.root = tokio::fs::canonicalize(&isolation.root)
             .await
             .map_err(io("resolve", &isolation.root))?;
@@ -123,23 +111,6 @@ impl Isolation {
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value))
         .collect()
-    }
-
-    pub(super) fn to_workspace(&self, value: &str) -> String {
-        let private = text(&self.config_dir());
-        let workspace = text(&self.workspace);
-        let mut rewritten = String::with_capacity(value.len());
-        let mut rest = value;
-        while let Some(index) = rest.find(&private) {
-            let (head, tail) = rest.split_at(index);
-            let after = &tail[private.len()..];
-            rewritten.push_str(head);
-            let boundary = after.chars().next().is_none_or(is_boundary);
-            rewritten.push_str(if boundary { &workspace } else { &private });
-            rest = after;
-        }
-        rewritten.push_str(rest);
-        rewritten
     }
 
     pub(super) async fn remove(self) -> Result<(), ExecError> {

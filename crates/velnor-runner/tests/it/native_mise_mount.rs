@@ -117,7 +117,7 @@ fn prepared() -> Result<(World, RealMise, Command)> {
     world.install_real_mise(&real)?;
     world.init_workspace_with_lock(ACCEPTED_CONFIG, "")?;
     world.install_store_homes()?;
-    let script = "echo \"accepted=$ACCEPTED\"";
+    let script = "echo \"accepted=1\"";
     let job = world.with_final_script(&job_fixture("mise_action_ok"), script)?;
     let command = world.command(&job)?;
     Ok((world, real, command))

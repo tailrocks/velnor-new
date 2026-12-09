@@ -73,7 +73,7 @@ pub(super) struct Install {
 impl Install {
     fn new(ctx: &StepContext<'_>, tools: &Path, binary: PathBuf, homes: Homes) -> Self {
         let store = store_env(ctx, &binary, homes);
-        let mut exports = vec![
+        let exports = vec![
             (
                 "MISE_DATA_DIR".to_owned(),
                 store.data.to_string_lossy().into_owned(),
@@ -96,17 +96,6 @@ impl Install {
                 store.rustup_home.to_string_lossy().into_owned(),
             ),
         ];
-        for (name, value) in [
-            (
-                "MISE_TRUSTED_CONFIG_PATHS",
-                ctx.workspace.to_string_lossy().into_owned(),
-            ),
-            ("MISE_YES", "1".to_owned()),
-        ] {
-            if ctx.env.get(name).is_none_or(String::is_empty) {
-                exports.push((name.to_owned(), value));
-            }
-        }
         Self {
             tools: tools.to_path_buf(),
             binary,
