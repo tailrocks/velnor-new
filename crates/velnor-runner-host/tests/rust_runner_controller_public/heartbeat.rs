@@ -14,7 +14,7 @@ use super::harness::World;
 const STALE_MS: u64 = 31_000;
 const STATUS_HELD: &str = concat!(
     r#"{"state":"reconciling","held":{"connection":"conn-test-1","step":"set","#,
-    r#"reason":"registration rejected"}}"#
+    r#""reason":"registration rejected"}}"#
 );
 const DOCTOR_HELD: &str = concat!(
     r#"{"state":"reconciling","probe":false,"held":{"connection":"conn-test-1","step":"set","#,

@@ -37,14 +37,14 @@ struct Record {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Held {
+pub(crate) struct Held {
     pub step: String,
     pub connection: Option<String>,
     pub reason: String,
 }
 
 impl Held {
-    pub fn new(step: &str, connection: Option<String>, reason: &str) -> Self {
+    pub(crate) fn new(step: &str, connection: Option<String>, reason: &str) -> Self {
         let cleaned: String = reason
             .chars()
             .map(|character| {
@@ -135,6 +135,7 @@ fn is_fresh(record: &Record) -> bool {
     fresh(record.updated_unix_ms, now_unix_ms())
 }
 
+#[must_use]
 pub fn controller_held(state: &Path) -> Option<HeldReport> {
     let record = read(state)?;
     if !is_fresh(&record) || !matches!(record.phase, Phase::Startup | Phase::MachineUnavailable) {

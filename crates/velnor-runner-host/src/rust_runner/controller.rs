@@ -30,7 +30,7 @@ mod jobs;
 pub(in crate::rust_runner) mod owned;
 mod pats;
 mod publish;
-pub mod readiness;
+pub(super) mod readiness;
 mod retire;
 mod run_blocking;
 mod runner;

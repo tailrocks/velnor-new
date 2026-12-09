@@ -73,6 +73,9 @@ enum Done {
     Cleared(usize),
 }
 
+mod apply;
+use apply::{apply, held_of};
+
 #[cfg(test)]
 mod tests;
 
@@ -130,38 +133,11 @@ pub(super) async fn start(
         match outcome.value {
             Some(Ok(done)) => {
                 cx.release();
-                match done {
-                    Done::Held(acquired) => store_lock = Some(acquired),
-                    Done::Machine(user) => guest = Some(user),
-                    Done::Swept(wedged) => swept = Some(wedged),
-                    Done::Set(index, admin, id) => {
-                        pending[index].set_held = false;
-                        pending[index].set = Some((admin, id));
-                        pending[index].admin_at = Instant::now();
-                    }
-                    Done::Renewed(index, admin) => {
-                        if let Some((current, _)) = pending[index].set.as_mut() {
-                            *current = admin;
-                        }
-                        pending[index].admin_at = Instant::now();
-                        pending[index].renew = false;
-                    }
-                    Done::Session(index, session) => pending[index].session = Some(session),
-                    Done::Cleared(index) => pending[index].cleared = true,
-                }
+                apply(done, &mut pending, &mut store_lock, &mut guest, &mut swept);
             }
             Some(Err(error)) => {
                 eprintln!("rust-runner startup held: {error}");
-                let connection = match step {
-                    Step::Set(index)
-                    | Step::Renew(index)
-                    | Step::Session(index)
-                    | Step::Clear(index) => {
-                        Some(pending[index].binding.connection_id.as_str().to_owned())
-                    }
-                    _ => None,
-                };
-                cx.hold(Held::new(step.name(), connection, &error.to_string()));
+                cx.hold(held_of(step, &pending, &error));
                 held = true;
                 if let Step::Set(index) = step {
                     pending[index].set_held = definitively_held(&error);
