@@ -32,10 +32,6 @@ fn commands(text: &str) -> Vec<Vec<String>> {
                 flush_word(&mut words, &mut word, &mut started);
                 commands.push(std::mem::take(&mut words));
             }
-            Some(_) => {
-                word.push(character);
-                started = true;
-            }
             None if character == '\'' || character == '"' => {
                 quote = Some(character);
                 started = true;
@@ -45,7 +41,7 @@ fn commands(text: &str) -> Vec<Vec<String>> {
                 commands.push(std::mem::take(&mut words));
             }
             None if character.is_whitespace() => flush_word(&mut words, &mut word, &mut started),
-            None => {
+            _ => {
                 word.push(character);
                 started = true;
             }
