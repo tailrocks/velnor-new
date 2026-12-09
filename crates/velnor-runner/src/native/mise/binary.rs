@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::inputs::MiseInputs;
 use super::source::job_home;
 use super::tools::Tools;
-use crate::exec::{ExecError, JobCancel};
+use crate::exec::{ExecError, JobCancel, StepContext};
 use crate::expr::hex_digest;
 
 pub(super) const BINARY: &str = "mise";
@@ -88,6 +88,7 @@ const BASE_URL_VARIABLE: &str = "VELNOR_TEST_MISE_BASE_URL";
 const SHA256_VARIABLE: &str = "VELNOR_TEST_MISE_SHA256";
 const MAX_BYTES: u64 = 268_435_456;
 const PARTIAL_PREFIX: &str = ".mise-download-";
+const LOCK_POLL: Duration = Duration::from_millis(50);
 const MAX_REDIRECTS: usize = 5;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -242,15 +243,48 @@ async fn download(
         .map_err(|errno| ExecError::io(format!("install {destination}"), errno.into()))
 }
 
+async fn acquire(
+    directory: &OwnedFd,
+    parent: &Path,
+    cancel: Option<&JobCancel>,
+    contended: &mut (dyn FnMut(&Path) + Send),
+) -> Result<bool, ExecError> {
+    let waiting = async {
+        let mut announced = false;
+        loop {
+            let locked = nofollow::try_lock(directory).map_err(|errno| {
+                ExecError::io(format!("lock {}", parent.display()), errno.into())
+            })?;
+            if locked {
+                return Ok(true);
+            }
+            if !announced {
+                announced = true;
+                contended(parent);
+            }
+            tokio::time::sleep(LOCK_POLL).await;
+        }
+    };
+    match cancel {
+        Some(cancel) => tokio::select! {
+            biased;
+            () = cancel.cancelled() => Ok(false),
+            result = waiting => result,
+        },
+        None => waiting.await,
+    }
+}
+
 pub(super) async fn fetch_verified(
     version: &str,
-    url: &str,
-    expected_sha256: &str,
+    verified: &Verified,
     allow_http: bool,
     home: &Path,
     destination: &Path,
     cancel: Option<&JobCancel>,
+    contended: &mut (dyn FnMut(&Path) + Send),
 ) -> Result<Fetched, ExecError> {
+    let (url, expected_sha256) = (verified.url.as_str(), verified.expected.as_str());
     let parent = destination.parent().ok_or_else(|| {
         ExecError::Invalid(format!("{} has no parent directory", destination.display()))
     })?;
@@ -259,6 +293,10 @@ pub(super) async fn fetch_verified(
         .and_then(std::ffi::OsStr::to_str)
         .ok_or_else(|| ExecError::Invalid(format!("{} has no file name", destination.display())))?;
     let directory = nofollow::create_below(home, parent, Mode::from_raw_mode(0o755)).await?;
+    if !acquire(&directory, parent, cancel, contended).await? {
+        return Ok(Fetched::Cancelled);
+    }
+    nofollow::remove_prefixed(&directory, parent, PARTIAL_PREFIX)?;
     if matches_existing(&directory, name, expected_sha256).await {
         return Ok(Fetched::Done);
     }
@@ -307,21 +345,28 @@ pub(super) fn verify_inputs(inputs: &MiseInputs) -> Result<Verified, ExecError> 
 }
 
 pub(super) async fn provision(
-    cancel: Option<&JobCancel>,
+    ctx: &mut StepContext<'_>,
     inputs: &MiseInputs,
     verified: &Verified,
     binary: &Path,
 ) -> Result<Fetched, ExecError> {
     let home = job_home().await?;
     let allow_http = test_override(BASE_URL_VARIABLE).is_some();
+    let cancel = ctx.cancel.clone();
+    let mut announce = |directory: &Path| {
+        ctx.log(&format!(
+            "velnor: waiting for the mise download lock on {}",
+            directory.display()
+        ));
+    };
     fetch_verified(
         &inputs.version,
-        &verified.url,
-        &verified.expected,
+        verified,
         allow_http,
         &home,
         binary,
-        cancel,
+        cancel.as_ref(),
+        &mut announce,
     )
     .await
 }

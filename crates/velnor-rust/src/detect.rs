@@ -27,6 +27,7 @@ use crate::weaken::{is_nextest_config, weakenings};
 
 pub(crate) const HELPER_PACKAGE: &str = "velnor-ci";
 pub(crate) const GENERATOR_PACKAGE: &str = "velnor-gen";
+// helper-gate: first in tools-v0.1.128 via 1ad4169a74
 const PATCH_CONSUMERS_HELPER: (u64, u64, u64) = (0, 1, 128);
 const CARGO_MANIFEST: &str = "Cargo.toml";
 
