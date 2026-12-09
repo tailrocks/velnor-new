@@ -79,13 +79,10 @@ pub(super) fn pinned_lock(repo: &Repo) {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.velnor/rust-ci.lock"),
     )
     .unwrap_or_else(|e| unreachable!("{e}"));
-    let version = committed
-        .lines()
-        .find(|line| line.starts_with("version = "))
-        .and_then(|line| line.split('"').nth(1))
+    let (_, rest) = committed
+        .split_once('\n')
         .unwrap_or_else(|| unreachable!("{committed}"));
-    let lock = committed.replacen(version, PIN, 1);
-    assert!(lock.starts_with(&format!("version = \"{PIN}\"")), "{lock}");
+    let lock = format!("version = \"{PIN}\"\n{rest}");
     unit(repo, ".velnor/rust-ci.lock", &lock);
 }
 

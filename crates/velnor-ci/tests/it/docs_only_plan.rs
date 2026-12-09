@@ -16,15 +16,14 @@ fn planned_at(pin: Option<&str>, file: &str) -> Vec<(String, String)> {
         .unwrap_or_else(|e| unreachable!("{e}"))
         .view;
     let lock = String::from_utf8_lossy(&view.files[&LOCK_PATH]).into_owned();
-    let current = lock
-        .lines()
-        .find_map(|line| line.strip_prefix("version = \""))
-        .and_then(|rest| rest.split('"').next())
-        .unwrap_or_else(|| unreachable!("{lock}"))
-        .to_owned();
     if let Some(pin) = pin {
-        view.files
-            .insert(LOCK_PATH, lock.replacen(&current, pin, 1).into_bytes());
+        let (_, rest) = lock
+            .split_once('\n')
+            .unwrap_or_else(|| unreachable!("{lock}"));
+        view.files.insert(
+            LOCK_PATH,
+            format!("version = \"{pin}\"\n{rest}").into_bytes(),
+        );
     }
     let facts = detect(&view).unwrap_or_else(|e| unreachable!("{e}"));
     let changes = ChangeSet {
