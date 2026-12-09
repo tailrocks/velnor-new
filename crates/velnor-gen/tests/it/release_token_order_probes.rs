@@ -14,7 +14,7 @@ fn fetch(id: &str) -> Value {
     json!({"run": "velnor-ci fetch --manifest-path Cargo.toml", "env": {"T": format!("${{{{ steps.{id}.outputs.token }}}}")}})
 }
 
-fn workflow(producer: Vec<Value>, build: Vec<Value>) -> Value {
+fn workflow(producer: &[Value], build: &[Value]) -> Value {
     json!({"jobs": {
         "private-sources": {"steps": producer},
         "build-app": {"steps": build},
@@ -27,22 +27,22 @@ fn checkout() -> Value {
 
 fn clean() -> Value {
     workflow(
-        vec![checkout(), mint("private-token"), fetch("private-token")],
-        vec![json!({"run": "cargo build"})],
+        &[checkout(), mint("private-token"), fetch("private-token")],
+        &[json!({"run": "cargo build"})],
     )
 }
 
 fn build_with(run: &str) -> Value {
     workflow(
-        vec![checkout(), mint("private-token"), fetch("private-token")],
-        vec![json!({"run": run})],
+        &[checkout(), mint("private-token"), fetch("private-token")],
+        &[json!({"run": run})],
     )
 }
 
 fn inside_window(step: Value) -> Value {
     workflow(
-        vec![checkout(), mint("private-token"), step, fetch("private-token")],
-        vec![json!({"run": "cargo build"})],
+        &[checkout(), mint("private-token"), step, fetch("private-token")],
+        &[json!({"run": "cargo build"})],
     )
 }
 
@@ -96,13 +96,13 @@ fn release_token_order_refuses_a_window_step_that_changes_command_resolution() {
 fn release_token_order_allows_other_steps_between_two_token_windows() {
     let save = json!({"uses": "actions/cache/save@v5", "with": {"path": "asset"}});
     let workflow = workflow(
-        vec![checkout(), mint("asset-token"), fetch("asset-token"), save.clone(), mint("private-token"), fetch("private-token")],
-        vec![json!({"run": "cargo build"})],
+        &[checkout(), mint("asset-token"), fetch("asset-token"), save.clone(), mint("private-token"), fetch("private-token")],
+        &[json!({"run": "cargo build"})],
     );
     assert!(invariant(&workflow).is_ok());
     let inside = self::workflow(
-        vec![checkout(), mint("asset-token"), save, fetch("asset-token"), mint("private-token"), fetch("private-token")],
-        vec![json!({"run": "cargo build"})],
+        &[checkout(), mint("asset-token"), save, fetch("asset-token"), mint("private-token"), fetch("private-token")],
+        &[json!({"run": "cargo build"})],
     );
     assert!(invariant(&inside).is_err());
 }
