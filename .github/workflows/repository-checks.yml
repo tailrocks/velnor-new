@@ -219,6 +219,7 @@ jobs:
       run:
         shell: bash -e {0}
     env:
+      MISE_LOCKFILE: "1"
       MISE_NO_CONFIG: "0"
     if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'push' || github.event_name == 'merge_group'
     steps:
