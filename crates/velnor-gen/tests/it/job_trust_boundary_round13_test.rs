@@ -64,7 +64,7 @@ fn a_consumer_of_a_credentialed_producer_is_reported_in_every_reference_form() -
     let root = scratch_repository(&scratch)?;
     let consumers = [
         "c-step-token", "c-job-token", "c-bracket-token", "c-tojson-outputs", "c-tojson-needs", "c-dynamic-needs",
-        "c-step-auth", "c-job-auth", "c-run-text", "c-with-input", "c-if-condition", "c-through-relay",
+        "c-step-auth", "c-job-auth", "c-run-text", "c-with-input", "c-if-condition", "c-through-relay", "c-through-launder",
     ];
     assert_named("token scan", &scan_of(TOKEN_SCAN, &root)?, "probe-needs.yml", &consumers, &["c-clean"]);
     Ok(())
@@ -98,7 +98,7 @@ fn an_artifact_or_an_extraction_in_the_workspace_makes_the_mise_action_repositor
     let scratch = Scratch::new("round13-mise")?;
     let root = scratch_repository(&scratch)?;
     let output = scan_of(WRITE_SCAN, &root)?;
-    assert_named("write scan", &output, "probe-mise.yml", &["mise-after-artifact", "mise-after-extract", "mise-after-checkout-control"], &["mise-isolated-after-artifact"]);
+    assert_named("write scan", &output, "probe-mise.yml", &["mise-after-artifact", "mise-after-extract", "mise-after-checkout-control", "mise-after-config-artifact", "mise-after-dot-artifact", "mise-after-parent-artifact"], &["mise-isolated-after-artifact", "mise-after-dist-artifact"]);
     Ok(())
 }
 
@@ -121,11 +121,22 @@ fn a_changed_script_of_an_excepted_job_withdraws_the_exception() -> TestResult {
 #[test]
 fn the_mbx_qualification_jobs_keep_cargo_home_outside_the_workspace() -> TestResult {
     let workflow = crate::yaml_tree::document(&fs::read_to_string(repository_root().join(".github/workflows/qualification.yml"))?)?;
+    let script = fs::read_to_string(repository_root().join("qualification/mbx-cache-roundtrip.sh"))?;
+    let line = script.lines().find(|line| line.trim_start().starts_with("cargo-home)")).ok_or("cargo-home case")?;
+    for name in ["CARGO_HOME=%s", "MISE_CARGO_HOME=%s"] {
+        assert!(line.contains(name), "the cargo-home case must set {name}: {line}");
+    }
+    assert!(line.contains("$RUNNER_TEMP/") && !line.contains("GITHUB_WORKSPACE"), "{line}");
     for job in ["mbx-cache-write-hosted", "mbx-cache-read-hosted"] {
+        let env = &workflow["jobs"][job]["env"];
         for name in ["CARGO_HOME", "MISE_CARGO_HOME"] {
-            let value = workflow["jobs"][job]["env"][name].as_str().ok_or("env")?;
-            assert!(value.starts_with("${{ runner.temp }}/"), "{job} {name}: {value}");
+            assert!(env[name].is_null(), "{job} must not set {name} inside the workspace: {}", env[name]);
         }
+        let runs: Vec<&str> = workflow["jobs"][job]["steps"].as_array().ok_or("steps")?.iter().map(|step| step["run"].as_str().or_else(|| step["uses"].as_str()).unwrap_or_default()).collect();
+        let checkout = runs.iter().position(|run| run.starts_with("actions/checkout@")).ok_or("checkout")?;
+        let mover = runs.iter().position(|run| *run == "bash qualification/mbx-cache-roundtrip.sh cargo-home").ok_or("cargo-home step")?;
+        let first_tool = runs.iter().position(|run| run.starts_with("jdx/mise-action@") || run.ends_with(" resolve")).ok_or("tool step")?;
+        assert!(checkout < mover && mover < first_tool, "{job}: the cargo-home step must follow the checkout and precede every tool step: {runs:?}");
     }
     Ok(())
 }

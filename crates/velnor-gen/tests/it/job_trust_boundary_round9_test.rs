@@ -17,7 +17,7 @@ fn the_generated_repository_workflows_have_no_unlisted_violation() -> TestResult
     let mut unlisted = BTreeSet::new();
     for (id, path) in repository_workflows()? {
         let text = fs::read_to_string(path)?;
-        for key in found_jobs(&id, &crate::job_trust_boundary::violations(&text)?) {
+        for key in found_jobs(&id, &crate::job_trust_boundary_location::in_workflow(&id, || crate::job_trust_boundary::violations(&text))?) {
             if !allowed.contains(&key) {
                 unlisted.insert(key);
             }

@@ -59,6 +59,7 @@
       "timeout-minutes": 5
     }
   },
+  "scripts": {},
   "workflow": {
     "name": "Qualification",
     "on": {

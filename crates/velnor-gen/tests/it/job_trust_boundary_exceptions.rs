@@ -87,13 +87,17 @@ type Scan = fn(&str) -> Result<Vec<String>, Box<dyn std::error::Error>>;
 
 pub(crate) fn workflow_verdict(rel: &str, workflow: &Value, workflows: &Path) -> Result<(), String> {
     let text = workflow.to_string();
+    crate::job_trust_boundary_location::in_workflow(rel, || verdict_of_text(rel, workflow, workflows, &text))
+}
+
+fn verdict_of_text(rel: &str, workflow: &Value, workflows: &Path, text: &str) -> Result<(), String> {
     let scans: [(Class, Scan); 3] = [
         (Class::Token, crate::job_trust_boundary::violations),
         (Class::Secret, crate::job_trust_boundary::secret_job_violations),
         (Class::Write, crate::job_trust_boundary_credential::write_job_violations),
     ];
     for (class, scan) in scans {
-        let found = found_jobs(rel, &scan(&text).map_err(|error| error.to_string())?);
+        let found = found_jobs(rel, &scan(text).map_err(|error| error.to_string())?);
         let (mut listed, mut allowed) = (BTreeSet::new(), BTreeSet::new());
         for entry in entries().filter(|entry| entry.class == class && entry.workflow == rel) {
             let key = job_key(rel, entry.job);

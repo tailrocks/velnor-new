@@ -6,7 +6,7 @@ use std::cell::Cell;
 use serde_json::Value;
 
 use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
-use crate::job_trust_boundary_mise::{is_checkout, is_mise_action, mise_reads_repository_config};
+use crate::job_trust_boundary_mise::{is_mise_action, may_bring_a_mise_config, mise_reads_repository_config};
 use crate::release_plz_run::{refused_configs, release_plz_configs};
 
 const TOKEN_MARKERS: &[&str] = &[
@@ -92,26 +92,6 @@ fn without_blank_values(value: &Value) -> Value {
 
 pub(crate) fn token_reference(value: &Value) -> bool {
     token_text(&text(&without_blank_values(value)))
-}
-
-fn names_a_token_output(text: &str) -> bool {
-    let normalized: String = text
-        .to_ascii_lowercase()
-        .chars()
-        .filter(|character| !character.is_whitespace())
-        .collect();
-    let is_id = |character: char| character.is_ascii_alphanumeric() || matches!(character, '_' | '-');
-    normalized.match_indices(".outputs.").any(|(at, marker)| {
-        let before = &normalized[..at];
-        let id_start = before.rfind(|character| !is_id(character)).map_or(0, |index| index + 1);
-        let source = &before[..id_start];
-        let output: String = normalized[at + marker.len()..].chars().take_while(|character| is_id(*character)).collect();
-        (source.ends_with("steps.") || source.ends_with("needs.")) && output.contains("token")
-    })
-}
-
-fn step_values_name_a_token_output(step: &Value) -> bool {
-    ["env", "with", "run"].iter().any(|key| names_a_token_output(&text(&step[*key])))
 }
 
 pub(crate) fn single_shell_invocation(run: &str) -> bool {
@@ -250,7 +230,6 @@ pub(crate) fn needs_a_clean_job(
     inherited_secret: bool,
 ) -> Option<&'static str> {
     if token_reference(step)
-        || step_values_name_a_token_output(step)
         || inherited_token
         || field_references_secret(step)
         || inherited_secret
@@ -274,13 +253,13 @@ fn leaves_the_workspace_alone(step: &Value) -> bool {
 pub(crate) fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a Value, bool)> {
     let mut refused: Vec<(String, Value)> = Vec::new();
     let mut steps = Vec::new();
-    let mut checked_out = false;
+    let mut workspace_written = false;
     for step in job["steps"].as_array().map_or(&[][..], Vec::as_slice) {
         let moved = in_another_directory(step, job, workflow);
         steps.push((
             step,
             runs_repository_code(step)
-                || (checked_out && is_mise_action(step) && mise_reads_repository_config(step))
+                || (workspace_written && is_mise_action(step) && mise_reads_repository_config(step))
                 || crate::job_trust_boundary_context::unsafe_execution_context(step, job, workflow)
                 || runs_unrefused_release_plz(step, &refused, moved)
                 || fetch_with_the_signing_key(job, step, workflow),
@@ -288,7 +267,7 @@ pub(crate) fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a 
         if !leaves_the_workspace_alone(step) {
             refused.clear();
         }
-        checked_out |= is_checkout(step);
+        workspace_written |= may_bring_a_mise_config(step, leaves_the_workspace_alone(step));
         if !moved
             && !crate::job_trust_boundary_context::unsafe_execution_context(step, job, workflow)
             && crate::job_trust_boundary_scripts::safe_generated_invocation(step)

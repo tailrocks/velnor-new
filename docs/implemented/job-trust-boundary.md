@@ -35,9 +35,7 @@ environment values and explicit credentials passed to a reusable workflow.
 Token detection is one normaliser (`token_reference`): the text is lowercased and its whitespace
 removed, so `GITHUB.TOKEN`, `github["token"]`, `github . token`, `toJSON(github)` and `github.*` are the same
 reference everywhere, including the ruleset guard.
-A token is also an expression
-that reads a `token` output of a step or a needed job (`steps.*.outputs.*token*`,
-`needs.*.outputs.*token*`) in `env`, `with` or `run`, whatever the variable is named.
+A credential also travels through outputs, and no output name decides that (see "Credentials between jobs").
 
 The classifier fails closed: an unknown `run` command is repository code.
 It recognizes only the generator's specific safe commands and their literal
@@ -50,6 +48,8 @@ variable. A job container also makes action steps repository code. Local actions
 builds with any context and reusable workflow calls also run repository code, and a call to a
 reusable workflow in a job that holds a write permission is a violation of the write rule below.
 `jdx/mise-action` is repository code after a checkout unless it is isolated (see "The mise action").
+A `services.*.image` or `container.image` is code that runs before the first step, so it is repository code unless
+it is pinned by `@sha256:` digest, has no expression and equals a row of `images.txt` (see "Images and the release mint").
 
 ### Plumbing shapes
 
@@ -165,8 +165,12 @@ eight-name denylist that the execution-context check used at job and workflow sc
 ### The mise action
 
 `jdx/mise-action` is repository code when an `actions/checkout` step precedes it in the job and it is not
-isolated (the name is compared case-insensitively, as for `docker/build-push-action`). Before any checkout the
-workspace is empty and the step is plumbing, as before. The action runs `mise ls --json --current` in its
+isolated (the name is compared case-insensitively, as for `docker/build-push-action`). The same holds after any
+step that can write a mise config into the workspace root: an artifact download or a cache restore whose `path`
+is the root, `.config`, `.config/mise`, `.mise`, `mise`, `${{ github.workspace }}`, a path with `..`, or an
+absolute path (no `path` is the root), and any `run` that is not an echo or an exact generated helper invocation
+(an extraction, a copy). A download to a path under `${{ runner.temp }}/` or to another relative directory such as
+`dist` does not count. Before any such step the workspace is empty and the step is plumbing. The action runs `mise ls --json --current` in its
 working directory whatever `install` and `env` say (upstream `src/index.ts` at the pinned commit
 `236a21c3`), and mise executes the repository's `mise.toml` `exec()` templates and sourced scripts while it
 reads the config. So `install: false` with `env: false` is not an isolation. The step reads nothing only when its
@@ -177,6 +181,52 @@ because isolation is a disjunction over three places (a path prefix with a `..` 
 `the_oracle_mise_runs_repository_config_only_where_the_predicate_says_it_reads_it` runs a real mise against a
 repository config with an `exec()` and a sourced script and pins the list to observed behaviour: run it with
 `VELNOR_ORACLE_MISE=<path to mise> cargo nextest run -p velnor-gen --run-ignored only -E 'test(the_oracle_mise)'`.
+
+### Credentials between jobs
+
+A job that runs repository code must not read an output that bears a credential, in any reference form and at any
+scope. An output bears a credential when its expression references a secret or a token, a step that mints a
+credential (a `run` containing `app-token`), a step that runs repository code in a job that holds a credential
+(a secret, a token, or a write permission, where absent `permissions` is write), or a bearing output of another job.
+The set is the least fixed point over the job graph, so an output re-exported by a relay job still bears. A call of a
+reusable workflow in a holding job bears the outputs its callee declares from a bearing source (a local callee is
+read to depth three); a remote or unreadable callee bears every output. Every reference form counts:
+`needs.X.outputs.Y`, `needs['X'].outputs['Y']`, `toJSON(needs)`, `toJSON(needs.X.outputs)`, `needs.*`, and an index
+computed at run time, which reads every output. It counts in job and step `env`, `with`, `if`, `run`, `services`
+and `container`. `needs.X.result` and `steps.X.outcome` are not outputs. A step of a job reads a step output the same
+way: an output of a step that mints a credential, or of a step the job does not have, is a token. The generated
+report step (`. "$VELNOR_EXEC" report`) reads the whole `steps` context for cache outcomes
+(`crates/velnor-ci/src/io/report.rs`) and that one reviewed value is not a read. The unit is the output, not the
+job: `gate.ready: "true"` of a credentialed job is data. The first design flagged every consumer of a credentialed
+job (about 212 consumer lines in the generated workflows, all data outputs) and was refined to this rule.
+
+### Images and the release mint
+
+The reviewed shapes of services are `images.txt` (one digest-pinned image per row). A `services.*.image` or
+`container.image` that is not listed, is not pinned by digest, or contains an expression runs unreviewed code in the
+job before its first step: the token and secret scans report it, the write scan reports it, whatever the steps are.
+
+The release App mint (`velnor-ci app-token --permission=contents:write`, and any use of `RELEASE_APP_PRIVATE_KEY`) is
+valid only in `.github/workflows/release.yml` at a job id of `release_mints.txt` (a sample `release.yml` is the
+same file name). In another file or job it is an unreviewed mint, which is repository code that holds the key. A scan
+of text with no file name never satisfies the binding.
+
+### Script digests
+
+The shape of an excepted job also holds the SHA-256 of every shell script its `run` steps name (`bash qualification/mbx-cache-roundtrip.sh`),
+read from the repository root; a missing file or a path built at run time never matches. Editing a script withdraws the
+exception of the job that runs it until `mise run job-shapes` records the new digest in a reviewed change. The mbx
+cache jobs of `qualification.yml` set `CARGO_HOME` and `MISE_CARGO_HOME` under `runner.temp` through the pinned
+`cargo-home` step of that script (the generator does not allow `runner.temp` in a job `env`), so a repository
+`.cargo` folder cannot be the Cargo home. Cargo still reads `$GITHUB_WORKSPACE/.cargo/config.toml` in that job. That
+residual is covered only by the `workflow_dispatch` trigger of those jobs.
+
+### Residual: the gate certifies a same-repository change to itself
+
+The scans run from the pull request's own checkout, so a same-repository pull request that edits these tests, the
+tables or the shapes is judged by the edited copy. Only a required owner review of `.github/`, `mise.toml` and
+`scripts/` closes it, and that is an owner-only ruleset setting, tracked in
+[#3770](https://github.com/tailrocks/velnor-new/issues/3770). No base-owned copy of the trust tests is built here.
 
 ### What the scans cover
 

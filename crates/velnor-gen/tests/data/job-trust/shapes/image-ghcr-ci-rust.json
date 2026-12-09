@@ -535,6 +535,7 @@
     "timeout-minutes": 30
   },
   "producers": {},
+  "scripts": {},
   "workflow": {
     "concurrency": {
       "cancel-in-progress": "${{ github.event_name == 'pull_request' && startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed' && !(github.event.action == 'edited' && github.event.changes.base == null) }}",

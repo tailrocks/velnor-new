@@ -29,6 +29,7 @@
     "timeout-minutes": 5
   },
   "producers": {},
+  "scripts": {},
   "workflow": {
     "name": "Qualification",
     "on": {

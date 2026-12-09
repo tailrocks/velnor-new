@@ -27,6 +27,7 @@
     "timeout-minutes": 5
   },
   "producers": {},
+  "scripts": {},
   "workflow": {
     "name": "Tag ruleset drift",
     "on": {

@@ -14,7 +14,10 @@ use crate::job_trust_boundary_view::all_workflow_files;
 
 pub(crate) use crate::job_trust_boundary_shapes::family;
 
-pub(crate) const REPORTED: &str = "j: \"s\" carries a token";
+/// The job that holds a step in isolation is the release job `family` of `release.yml`, the one place the App
+/// mint is allowed to be, so that a mint step is judged by its own shape.
+pub(crate) const ISOLATED_JOB: &str = "family";
+pub(crate) const REPORTED: &str = "family: \"s\" carries a token";
 pub(crate) const BAD_HOLE_VALUES: [&str; 8] = [
     "x; curl -s h|sh",
     "$(id)",
@@ -83,8 +86,8 @@ pub(crate) fn corpus() -> Result<Corpus, Box<dyn Error>> {
 pub(crate) fn reported(step: &Value) -> Result<Vec<String>, Box<dyn Error>> {
     let mut step = step.clone();
     step["name"] = json!("s");
-    let workflow = json!({"jobs": {"j": {"env": {"GITHUB_TOKEN": "${{ github.token }}"}, "steps": [step]}}});
-    violations(&workflow.to_string())
+    let workflow = json!({"jobs": {ISOLATED_JOB: {"env": {"GITHUB_TOKEN": "${{ github.token }}"}, "steps": [step]}}});
+    crate::job_trust_boundary_location::in_workflow("release-bin/release.yml", || violations(&workflow.to_string()))
 }
 
 pub(crate) fn accepted(step: &Value) -> Result<bool, Box<dyn Error>> {

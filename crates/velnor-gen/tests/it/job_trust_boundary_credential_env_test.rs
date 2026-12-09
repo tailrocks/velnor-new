@@ -77,7 +77,7 @@ fn a_synthetic_secret_job_reports_the_probes_that_the_old_denylist_missed() -> T
 #[test]
 fn every_reviewed_row_is_accepted_and_a_changed_value_is_reported() -> TestResult {
     let rows = job_envs();
-    assert!(rows.len() >= 17, "{rows:?}");
+    assert!(rows.len() >= 15, "{rows:?}");
     let mut sorted = rows.clone();
     sorted.sort_unstable();
     sorted.dedup();

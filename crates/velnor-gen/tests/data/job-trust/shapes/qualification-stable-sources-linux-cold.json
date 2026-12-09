@@ -63,6 +63,9 @@
     "timeout-minutes": 30
   },
   "producers": {},
+  "scripts": {
+    "qualification/stable-sources.sh": "45a4e267e3fb312b0be0551bd35552ec08ecce6b32f056cfecb3de3953fca0a1"
+  },
   "workflow": {
     "name": "Qualification",
     "on": {

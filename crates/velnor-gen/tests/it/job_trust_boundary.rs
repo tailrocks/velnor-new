@@ -11,12 +11,15 @@ use crate::golden::samples;
 use crate::job_trust_boundary_credential::{WRITE_VIOLATION, write_job_violations};
 use crate::job_trust_boundary_exceptions::{Class, found_jobs, listed_and_allowed};
 use crate::job_trust_boundary_helpers::*;
+use crate::job_trust_boundary_prelude::code_before_steps;
+use crate::job_trust_boundary_taint::{bearing_outputs, Minted, tainted_reads};
 
 pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let parsed: Value = crate::yaml_tree::document(workflow)?;
     let mut found = Vec::new();
     let workflow_token = token_reference(&parsed["env"]);
     let workflow_has_secret = value_references_secret(&parsed["env"]);
+    let bearing = bearing_outputs(&parsed);
     for (id, job) in parsed["jobs"].as_object().ok_or("jobs")? {
         let inherited = workflow_token
             || token_reference(&job["env"])
@@ -30,17 +33,23 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
             || value_references_secret(&job["container"])
             || (calls_repository_workflow(job) && value_references_secret(&job["with"]))
             || job["secrets"] == "inherit";
-        let mut executed = calls_repository_workflow(job);
-        if executed && reusable_workflow_has_credentials(job) {
+        let mut executed = calls_repository_workflow(job) || !code_before_steps(id, job, &parsed).is_empty();
+        if calls_repository_workflow(job) && reusable_workflow_has_credentials(job) {
             found.push(format!("{id}: reusable workflow carries a token"));
         }
+        let minted = Minted::of(job);
         for (step, runs_code) in steps_with_code(job, &parsed) {
             if (executed || runs_code)
-                && let Some(why) = needs_a_clean_job(step, inherited, inherited_secret)
+                && let Some(why) = needs_a_clean_job(step, inherited || minted.read_by(step), inherited_secret)
             {
                 found.push(format!("{id}: {} {why}", step["name"]));
             }
             executed |= runs_code;
+        }
+        if executed {
+            for producer in tainted_reads(job, &bearing) {
+                found.push(format!("{id}: reads a credential-bearing output of {producer} and runs repository code"));
+            }
         }
     }
     Ok(found)
@@ -64,6 +73,9 @@ pub(crate) fn secret_job_violations(
                 id,
                 job["name"].as_str().unwrap_or("reusable workflow"),
             ));
+        }
+        for code in code_before_steps(id, job, &parsed) {
+            found.push(secret_violation(id, &code));
         }
         for (step, runs_code) in steps_with_code(job, &parsed) {
             if runs_code {
@@ -131,7 +143,7 @@ type Scan = fn(&str) -> Result<Vec<String>, Box<dyn std::error::Error>>;
 fn found_in_every_workflow(scan: Scan) -> Result<BTreeMap<String, Vec<String>>, Box<dyn std::error::Error>> {
     let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
-        let lines = scan(&fs::read_to_string(&path)?)?;
+        let lines = crate::job_trust_boundary_location::in_workflow(&id, || scan(&fs::read_to_string(&path)?))?;
         for key in found_jobs(&id, &lines) {
             let prefix = format!("{}: ", key.rsplit(": ").next().unwrap_or_default());
             found.entry(key).or_default().extend(lines.iter().filter(|line| line.starts_with(&prefix)).cloned());
@@ -181,7 +193,7 @@ fn a_secret_reached_through_an_index_or_to_json_is_a_secret() -> TestResult {
 #[test]
 fn a_secret_step_before_a_cargo_step_is_a_violation() -> TestResult {
     crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
-        let workflow = "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n";
+        let workflow = "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{ secrets.DEPLOY_KEY }}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n";
         assert_eq!(
             secret_job_violations(workflow)?,
             vec!["j: references a secret and runs repository code in \"build\"".to_owned()]
@@ -260,8 +272,8 @@ fn a_build_step_injected_into_a_generated_attest_job_is_a_violation() -> TestRes
 #[test]
 fn registry_credentials_anywhere_in_the_job_make_repository_code_a_violation() -> TestResult {
     for field in [
-        "container:\n      image: example\n      credentials:\n        password: ${{ secrets.REGISTRY }}",
-        "services:\n      db:\n        image: example\n        credentials:\n          password: ${{ secrets.REGISTRY }}",
+        "container:\n      image: alpine:3.24.4@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b\n      credentials:\n        password: ${{ secrets.REGISTRY }}",
+        "services:\n      db:\n        image: redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403\n        credentials:\n          password: ${{ secrets.REGISTRY }}",
     ] {
         let workflow = format!(
             "jobs:\n  j:\n    {field}\n    steps:\n      - name: build\n        run: cargo build\n"

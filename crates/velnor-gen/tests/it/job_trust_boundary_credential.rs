@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use crate::job_trust_boundary_prelude::code_before_steps;
 use crate::job_trust_boundary_helpers::{calls_repository_workflow, steps_with_code, token_reference, value_references_secret};
 
 pub(crate) const WRITE_VIOLATION: &str = "runs repository code in a job that holds a write permission";
@@ -28,6 +29,9 @@ pub(crate) fn write_job_violations(workflow: &str) -> Result<Vec<String>, Box<dy
         if calls_repository_workflow(job) {
             found.push(format!("{id}: reusable workflow {WRITE_VIOLATION}"));
         }
+        for code in code_before_steps(id, job, &parsed) {
+            found.push(format!("{id}: {code} {WRITE_VIOLATION}"));
+        }
         for (step, runs_code) in steps_with_code(job, &parsed) {
             if runs_code {
                 found.push(format!("{id}: {} {WRITE_VIOLATION}", step["name"]));
@@ -37,13 +41,13 @@ pub(crate) fn write_job_violations(workflow: &str) -> Result<Vec<String>, Box<dy
     Ok(found)
 }
 
-fn references_a_secret(job: &Value, workflow: &Value) -> bool {
+pub(crate) fn references_a_secret(job: &Value, workflow: &Value) -> bool {
     value_references_secret(&workflow["env"]) || value_references_secret(job) || job["secrets"] == "inherit"
 }
 
 /// A job that references a token: the workflow or job `env`, `services` or `container`, or the `env`, `with` or
 /// `run` of any step. Blank values are not references (`token_reference` strips them).
-fn references_a_token(job: &Value, workflow: &Value) -> bool {
+pub(crate) fn references_a_token(job: &Value, workflow: &Value) -> bool {
     token_reference(&workflow["env"])
         || ["env", "services", "container"].iter().any(|key| token_reference(&job[*key]))
         || job["steps"].as_array().into_iter().flatten().any(|step| ["env", "with", "run"].iter().any(|key| token_reference(&step[*key])))

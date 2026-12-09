@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::facts::TestResult;
-use crate::golden_modes::copy;
 use crate::job_trust_boundary_exceptions::{Class, Exception, entries, guard};
 use crate::job_trust_boundary_scan::{SECRET_SCAN, Scratch, TOKEN_SCAN, samples_copy, scan, text};
 use crate::job_trust_boundary_view::workflow_location;
@@ -216,9 +215,7 @@ fn a_publish_step_with_the_same_name_and_another_body_is_not_excepted() -> TestR
 #[test]
 fn the_admin_token_drift_step_is_matched_by_its_full_shape() -> TestResult {
     let scratch = Scratch::new("drift")?;
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
-    let workflows = scratch.0.join("workflows");
-    copy(&source, &workflows)?;
+    let workflows = crate::job_trust_boundary_scan::workflows_copy(&scratch)?;
     let control = scan(TOKEN_SCAN, None, Some(&workflows))?;
     assert!(control.status.success(), "the unchanged copy must pass first:\n{}", text(&control));
     let file = workflows.join("tag-ruleset-drift.yml");

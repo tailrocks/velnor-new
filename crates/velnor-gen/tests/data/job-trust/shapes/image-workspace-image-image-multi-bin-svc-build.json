@@ -269,6 +269,7 @@
       "timeout-minutes": 10
     }
   },
+  "scripts": {},
   "workflow": {
     "concurrency": {
       "cancel-in-progress": "${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null) }}",

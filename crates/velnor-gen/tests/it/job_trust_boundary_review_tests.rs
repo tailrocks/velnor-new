@@ -132,7 +132,7 @@ fn docker_contexts_including_urls_run_repository_code() -> TestResult {
 #[test]
 fn registry_credentials_with_whitespace_in_secret_access_are_detected() -> TestResult {
     let mut workflow = json!({"jobs": {"j": {
-        "container": {"image": "example", "credentials": {"password": "public"}},
+        "container": {"image": "alpine:3.24.4@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b", "credentials": {"password": "public"}},
         "steps": [{"name": "build", "run": "cargo build"}]
     }}});
     assert_eq!(secret_job_violations(&workflow.to_string())?, Vec::<String>::new());

@@ -130,6 +130,9 @@
       "timeout-minutes": 5
     }
   },
+  "scripts": {
+    "qualification/cancel-service-check.sh": "e5d10cbcbcae10872c433db4ceed5a1d1f1e0659d95de4077239a5bb06235540"
+  },
   "workflow": {
     "name": "Qualification",
     "on": {

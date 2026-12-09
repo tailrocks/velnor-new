@@ -1,0 +1,9 @@
+# The jobs that may mint the release App token or hold RELEASE_APP_PRIVATE_KEY: workflow file name, a tab, job id.
+# Anywhere else the mint and the key are repository code. A new row is a reviewed change.
+image.yml	image-cluster-svc-authority
+image.yml	image-exemptions
+release.yml	family
+release.yml	finalize
+release.yml	gate
+release.yml	release-pr
+release.yml	tag

@@ -248,3 +248,7 @@ mod job_trust_boundary_scope_test;
 mod job_trust_boundary_job_exceptions;
 mod job_trust_boundary_shape_writer;
 mod job_trust_boundary_round13_test;
+mod job_trust_boundary_location;
+mod job_trust_boundary_prelude;
+mod job_trust_boundary_taint;
+mod job_trust_boundary_refs;

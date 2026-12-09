@@ -49,7 +49,8 @@ fn the_secret_rule_covers_every_generated_repository_workflow() -> TestResult {
     let workflows = repository_workflows()?;
     assert!(workflows.len() >= 5, "{workflows:?}");
     for (id, path) in workflows {
-        found.extend(found_jobs(&id, &secret_job_violations(&fs::read_to_string(path)?)?));
+        let text = fs::read_to_string(path)?;
+        found.extend(found_jobs(&id, &crate::job_trust_boundary_location::in_workflow(&id, || secret_job_violations(&text))?));
     }
     let repository = |set: &BTreeSet<String>| -> BTreeSet<String> {
         set.iter().filter(|key| key.starts_with("repository/")).cloned().collect()

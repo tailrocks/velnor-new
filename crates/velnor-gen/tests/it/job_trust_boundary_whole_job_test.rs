@@ -128,7 +128,7 @@ fn release_pr_with(probe: Option<Value>, before_refusal: bool) -> Result<Vec<Str
         }
     }
     let text = workflow.to_string();
-    Ok(crate::job_trust_boundary::secret_job_violations(&text)?.into_iter().filter(|line| line.starts_with("release-pr: ")).collect())
+    Ok(crate::job_trust_boundary_location::in_workflow("release-bin/release.yml", || crate::job_trust_boundary::secret_job_violations(&text))?.into_iter().filter(|line| line.starts_with("release-pr: ")).collect())
 }
 
 #[test]

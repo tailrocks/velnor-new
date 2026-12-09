@@ -3,11 +3,9 @@
     "cache-mode": "write",
     "env": {
       "ACTIONS_CACHE_MODE": "write",
-      "CARGO_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo",
       "MBX_GC_AUTO": "0",
       "MBX_SHARE_OUT_DIR": "0",
       "MISE_AUTO_INSTALL": "false",
-      "MISE_CARGO_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo",
       "MISE_EXEC_AUTO_INSTALL": "false",
       "MISE_LOCKFILE": "0",
       "MISE_NO_CONFIG": "1",
@@ -30,6 +28,10 @@
         "with": {
           "persist-credentials": false
         }
+      },
+      {
+        "name": "Move the Cargo home out of the workspace",
+        "run": "bash qualification/mbx-cache-roundtrip.sh cargo-home"
       },
       {
         "name": "Set up Mise",
@@ -100,6 +102,9 @@
     "timeout-minutes": 5
   },
   "producers": {},
+  "scripts": {
+    "qualification/mbx-cache-roundtrip.sh": "c29871762f955f8c6646c442e2faea060e7251443031a30e92a5bfadfbbc62e0"
+  },
   "workflow": {
     "name": "Qualification",
     "on": {

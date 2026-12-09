@@ -1,12 +1,10 @@
 # Reviewed job-level and workflow-level env of a credentialed or token-referencing job: one NAME=value per line, exact (digits are not collapsed).
 ACTIONS_CACHE_MODE=write
-CARGO_HOME=${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo
 CARGO_TARGET_DIR=${{ github.workspace }}/target
 MBX_GC_AUTO=0
 MBX_SHARE_OUT_DIR=0
 MISE_AUTO_INSTALL=0
 MISE_AUTO_INSTALL=false
-MISE_CARGO_HOME=${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo
 MISE_EXEC_AUTO_INSTALL=false
 MISE_LOCKFILE=0
 MISE_NO_CONFIG=1

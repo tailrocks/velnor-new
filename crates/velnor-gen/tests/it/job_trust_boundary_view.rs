@@ -15,6 +15,12 @@ fn repository_workflow_dir() -> PathBuf {
     }
 }
 
+/// The repository root the scripts of an excepted job are read from. The workflows of a sample are copies of the
+/// repository's own, so they run the repository's scripts.
+pub(crate) fn script_root() -> PathBuf {
+    repository_workflow_dir().join("../..")
+}
+
 pub(crate) fn workflow_location(id: &str) -> Option<(PathBuf, String)> {
     let (head, file) = id.split_once('/')?;
     let dir = if format!("{head}/") == REPOSITORY_PREFIX {
