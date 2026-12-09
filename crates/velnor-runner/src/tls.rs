@@ -56,7 +56,7 @@ fn verifier(
     provider: &Arc<CryptoProvider>,
 ) -> Result<Arc<dyn ServerCertVerifier>> {
     let mut roots = extra;
-    roots.extend(ssl_cert_dir_roots()?);
+    roots.extend(ssl_cert_dir_roots());
     let verifier =
         rustls_platform_verifier::Verifier::new_with_extra_roots(roots, Arc::clone(provider))
             .context("build the platform certificate verifier")?;
@@ -143,9 +143,9 @@ fn extra_roots() -> Result<Vec<CertificateDer<'static>>> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn ssl_cert_dir_roots() -> Result<Vec<CertificateDer<'static>>> {
+fn ssl_cert_dir_roots() -> Vec<CertificateDer<'static>> {
     let Some(value) = std::env::var_os(SSL_CERT_DIR) else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
     let mut roots = Vec::new();
     for directory in std::env::split_paths(&value).filter(|path| !path.as_os_str().is_empty()) {
@@ -153,35 +153,27 @@ fn ssl_cert_dir_roots() -> Result<Vec<CertificateDer<'static>>> {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => {
-                return Err(error).with_context(|| {
-                    format!("read {SSL_CERT_DIR} directory {}", directory.display())
-                });
+                eprintln!(
+                    "warning: loading a CA certificate: {SSL_CERT_DIR} directory {}: {error}",
+                    directory.display()
+                );
+                continue;
             }
         };
-        for entry in entries {
-            let path = entry
-                .with_context(|| format!("read {SSL_CERT_DIR} directory {}", directory.display()))?
-                .path();
+        for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
             if !path.is_file() {
                 continue;
             }
-            let certificates = CertificateDer::pem_file_iter(&path).with_context(|| {
-                format!(
-                    "load PEM certificates from {SSL_CERT_DIR} directory {}",
-                    directory.display()
-                )
-            })?;
-            roots.extend(
-                certificates
-                    .collect::<Result<Vec<_>, _>>()
-                    .with_context(|| {
-                        format!(
-                            "load PEM certificates from {SSL_CERT_DIR} directory {}",
-                            directory.display()
-                        )
-                    })?,
-            );
+            match CertificateDer::pem_file_iter(&path)
+                .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+            {
+                Ok(certificates) => roots.extend(certificates),
+                Err(error) => eprintln!(
+                    "warning: loading a CA certificate: {}: {error}",
+                    path.display()
+                ),
+            }
         }
     }
-    Ok(roots)
+    roots
 }

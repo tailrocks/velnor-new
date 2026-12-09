@@ -148,6 +148,10 @@ async fn a_root_in_the_second_directory_of_ssl_cert_dir_is_trusted() -> Result<(
     }
     let (pki, first, second) = (pki()?, Scratch::new()?, Scratch::new()?);
     write_pem(second.path(), "a.pem", &pki.ca_pem)?;
+    std::fs::write(
+        second.path().join("broken.pem"),
+        "-----BEGIN CERTIFICATE-----\n!!notbase64!!\n-----END CERTIFICATE-----\n",
+    )?;
     std::fs::create_dir(second.path().join("nested"))?;
     std::os::unix::fs::symlink(
         second.path().join("missing.pem"),
