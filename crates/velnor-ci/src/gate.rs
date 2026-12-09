@@ -33,6 +33,13 @@ struct PushEvidence {
     jobs: Vec<ApiRunJob>,
     names: BTreeSet<String>,
     running: bool,
+    foreign_run: bool,
+}
+
+impl PushEvidence {
+    fn pending(&self, mode: GateMode<'_>) -> bool {
+        self.running || (mode.wait_for_unfinished && !self.foreign_run)
+    }
 }
 
 fn refuse_blank_pr_only(pr_only_checks: &[String]) -> Result<(), CiError> {
@@ -166,7 +173,7 @@ pub fn release_gate_with(
             continue;
         }
         match with_status(
-            judge(name, &push.jobs, push.running, &default_branch),
+            judge(name, &push.jobs, push.pending(mode), &default_branch),
             &named_states(&statuses, name),
         ) {
             Check::Passed => report.push(format!("check {} passed", escape(name, false))),
@@ -180,7 +187,7 @@ pub fn release_gate_with(
         }
     }
     if let Some(job) = mode.require_published {
-        match published(job, sha, &push, &default_branch) {
+        match published(job, sha, &push, mode, &default_branch) {
             Ok((done, line)) => {
                 ready &= done;
                 report.push(line);
@@ -232,9 +239,10 @@ fn published(
     job: &str,
     sha: &str,
     push: &PushEvidence,
+    mode: GateMode<'_>,
     branch: &str,
 ) -> Result<(bool, String), String> {
-    match judge(job, &push.jobs, push.running, branch) {
+    match judge(job, &push.jobs, push.pending(mode), branch) {
         Check::Passed => Ok((true, format!("the push run published through {job}"))),
         Check::Waiting(state) => Ok((false, format!("the publish job {job} {state}"))),
         Check::Failed(reason) => Err(format!(
@@ -274,6 +282,7 @@ fn push_evidence(
         jobs: Vec::new(),
         names: BTreeSet::new(),
         running: false,
+        foreign_run: false,
     };
     for run in &runs {
         let mut jobs =
@@ -284,6 +293,7 @@ fn push_evidence(
         }
         push.names.extend(jobs.iter().map(|job| job.name.clone()));
         if run.head_branch.as_deref() == Some(branch) {
+            push.foreign_run |= !own;
             push.running |= if own {
                 jobs.iter().any(|job| job.status != "completed")
             } else {
