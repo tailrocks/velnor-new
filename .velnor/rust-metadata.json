@@ -1516,10 +1516,6 @@
                 }
               ]
             }
-          ],
-          "features": [
-            "live-sandbox",
-            "test-support"
           ]
         },
         {
@@ -1855,9 +1851,6 @@
               "source": "crates/velnor-runner-cli/tests/job_authority_inventory.rs",
               "requires_features": false
             }
-          ],
-          "features": [
-            "local-mode"
           ]
         },
         {
@@ -2450,10 +2443,6 @@
               "source": "crates/velnor-runner-host/build.rs",
               "requires_features": false
             }
-          ],
-          "features": [
-            "local-mode",
-            "test-support"
           ]
         },
         {
