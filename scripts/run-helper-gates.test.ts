@@ -82,12 +82,20 @@ describe("rule 4: the checker that judges a PR is the base's checker", () => {
     expect(stderrLines(outcome)).toEqual([refused(intro)]);
   });
 
-  test("T4-4 the checker imports nothing outside the three files the launcher copies", () => {
+  test("T4-4b the launcher copies the five checker files, and the checker imports only those", () => {
+    const launcher = readFileSync(join(import.meta.dir, "run-helper-gates.ts"), "utf8");
+    const listed = /const CHECKER = \[([^\]]*)\] as const;/.exec(launcher)?.[1] ?? "";
+    expect([...listed.matchAll(/"([^"]+)"/g)].map((match) => match[1]).sort()).toEqual(
+      ["check-helper-gates.ts", "helper-gates-git.ts", "helper-gates-rules.ts", "helper-gates-rust.ts", "helper-gates-wiring.ts"],
+    );
+  });
+
+  test("T4-4 the checker imports nothing outside the files the launcher copies", () => {
     for (const file of CHECKER_FILES) {
       const text = readFileSync(join(import.meta.dir, file), "utf8");
       const specifiers = [...text.matchAll(/(?:from|import)\s+["']([^"']+)["']/g)].map((match) => match[1] ?? "");
       for (const specifier of specifiers) {
-        expect(specifier.startsWith("node:") || ["./helper-gates-rules", "./helper-gates-git"].includes(specifier)).toBe(true);
+        expect(specifier.startsWith("node:") || ["./helper-gates-rules", "./helper-gates-git", "./helper-gates-rust", "./helper-gates-wiring"].includes(specifier)).toBe(true);
       }
     }
   });

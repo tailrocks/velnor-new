@@ -89,5 +89,15 @@ describe("rule 8: the rationale names the boundary that holds", () => {
     expect(section).toContain("`.mise.toml`, `mise.local.toml`");
     expect(section).toContain("does not pin the Linux mise binary digest");
     expect(section).toContain("fork pull requests run this job on GitHub-hosted runners");
+    expect(section).toContain("visibility");
+    expect(section).toContain("#3770");
+    expect(section).toContain("RUSTFLAGS");
+    expect(section).toContain("rustc-wrapper");
+    expect(section).toContain("bootstrap carve-out");
+    expect(section).toContain("two steps");
+    expect(section).toContain("PR-A");
+    expect(section).toContain("PR-B");
+    expect(section).toContain("mise run generate-helper-gates");
+    expect(section).not.toMatch(/override/i);
   });
 });
