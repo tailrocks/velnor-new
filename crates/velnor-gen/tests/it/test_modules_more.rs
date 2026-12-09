@@ -25,6 +25,7 @@ mod private_fill_roots;
 mod private_helper_floor;
 mod private_sources;
 mod private_sources_advisory;
+mod private_sources_assert;
 mod private_sources_handoff;
 mod private_sources_keys;
 mod private_sources_phase;
