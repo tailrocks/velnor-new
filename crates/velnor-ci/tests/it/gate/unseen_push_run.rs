@@ -87,17 +87,49 @@ fn a_push_run_that_never_shows_up_fails_at_the_wait_and_names_the_missing_check(
     );
 }
 
-#[test]
-fn a_finished_push_run_without_the_check_is_still_a_failure_after_the_short_grace() {
-    let finished = at_tip(Recorded::new(), GREEN)
+fn another_workflow_finished() -> Recorded {
+    at_tip(Recorded::new(), GREEN)
         .green_job("Required", |job| job["name"] = json!("Other"))
-        .green_run(|run| run["workflow_id"] = json!(1));
-    let run = drive(&finished, &finished, 2400, 99);
+        .green_run(|run| run["workflow_id"] = json!(1))
+}
+
+#[test]
+fn a_finished_unrelated_push_run_does_not_end_the_wait_for_a_producer_that_is_not_listed_yet() {
+    let ci = at_tip(Recorded::new(), GREEN).green_run(|run| run["workflow_id"] = json!(1));
+    let run = drive(&another_workflow_finished(), &ci, 2400, 6);
+    assert!(
+        run.outcome.is_ok_and(|outcome| outcome.ready),
+        "{:?}",
+        run.pauses
+    );
+    assert_eq!(run.pauses, [30, 45, 67, 101, 120, 120]);
+}
+
+#[test]
+fn a_finished_unrelated_push_run_without_the_check_fails_at_the_wait_and_names_the_check() {
+    let finished = another_workflow_finished();
+    let run = drive(&finished, &finished, 300, 99);
     let message = run.outcome.err().map(|error| error.to_string());
     assert!(
         message
             .as_deref()
-            .is_some_and(|text| text.contains("no job of a push run on main reports it")),
+            .is_some_and(|text| text.contains("not all green after 300 seconds")
+                && text.contains("check Required has not started")),
+        "{message:?}"
+    );
+}
+
+#[test]
+fn a_required_check_that_concluded_skipped_still_fails_after_the_short_grace() {
+    let skipped = at_tip(Recorded::new(), GREEN)
+        .green_job("Required", |job| job["conclusion"] = json!("skipped"))
+        .green_run(|run| run["workflow_id"] = json!(1));
+    let run = drive(&skipped, &skipped, 2400, 99);
+    let message = run.outcome.err().map(|error| error.to_string());
+    assert!(
+        message
+            .as_deref()
+            .is_some_and(|text| text.contains("it concluded skipped")),
         "{message:?}"
     );
     assert_eq!(run.pauses, [30, 45, 67]);

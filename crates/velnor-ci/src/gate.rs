@@ -33,12 +33,23 @@ struct PushEvidence {
     jobs: Vec<ApiRunJob>,
     names: BTreeSet<String>,
     running: bool,
-    foreign_run: bool,
+}
+
+/// What a missing or unfinished job means: `running` is a push run on the branch that has not completed;
+/// `missing` (wait mode) is that a job no push run lists yet may still be listed, so it is awaited for the
+/// whole wait window instead of failing after the short grace.
+#[derive(Clone, Copy)]
+struct Awaiting {
+    running: bool,
+    missing: bool,
 }
 
 impl PushEvidence {
-    fn pending(&self, mode: GateMode<'_>) -> bool {
-        self.running || (mode.wait_for_unfinished && !self.foreign_run)
+    fn awaiting(&self, mode: GateMode<'_>) -> Awaiting {
+        Awaiting {
+            running: self.running,
+            missing: mode.wait_for_unfinished,
+        }
     }
 }
 
@@ -173,7 +184,7 @@ pub fn release_gate_with(
             continue;
         }
         match with_status(
-            judge(name, &push.jobs, push.pending(mode), &default_branch),
+            judge(name, &push.jobs, push.awaiting(mode), &default_branch),
             &named_states(&statuses, name),
         ) {
             Check::Passed => report.push(format!("check {} passed", escape(name, false))),
@@ -242,7 +253,7 @@ fn published(
     mode: GateMode<'_>,
     branch: &str,
 ) -> Result<(bool, String), String> {
-    match judge(job, &push.jobs, push.pending(mode), branch) {
+    match judge(job, &push.jobs, push.awaiting(mode), branch) {
         Check::Passed => Ok((true, format!("the push run published through {job}"))),
         Check::Waiting(state) => Ok((false, format!("the publish job {job} {state}"))),
         Check::Failed(reason) => Err(format!(
@@ -282,7 +293,6 @@ fn push_evidence(
         jobs: Vec::new(),
         names: BTreeSet::new(),
         running: false,
-        foreign_run: false,
     };
     for run in &runs {
         let mut jobs =
@@ -293,7 +303,6 @@ fn push_evidence(
         }
         push.names.extend(jobs.iter().map(|job| job.name.clone()));
         if run.head_branch.as_deref() == Some(branch) {
-            push.foreign_run |= !own;
             push.running |= if own {
                 jobs.iter().any(|job| job.status != "completed")
             } else {
@@ -333,15 +342,16 @@ fn with_status(by_jobs: Check, states: &[&str]) -> Check {
     by_jobs
 }
 
-fn judge(name: &str, jobs: &[ApiRunJob], running: bool, branch: &str) -> Check {
+fn judge(name: &str, jobs: &[ApiRunJob], awaiting: Awaiting, branch: &str) -> Check {
     let ours: Vec<&ApiRunJob> = jobs
         .iter()
         .filter(|job| job.name == name && job.conclusion.as_deref() != Some("skipped"))
         .collect();
     if ours.is_empty() {
-        return if running {
+        let listed = jobs.iter().any(|job| job.name == name);
+        return if awaiting.running || (awaiting.missing && !listed) {
             Check::Waiting("has not started".to_owned())
-        } else if jobs.iter().any(|job| job.name == name) {
+        } else if listed {
             Check::Failed("it concluded skipped".to_owned())
         } else {
             Check::Failed(format!("no job of a push run on {branch} reports it"))
