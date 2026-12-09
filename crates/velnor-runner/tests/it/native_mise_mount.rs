@@ -107,6 +107,7 @@ fn run_on_mount(world: &World, mut command: Command, mounted: &Mounted) -> Resul
         .env("MISE_CEILING_PATHS", world.ceiling())
         .env("VELNOR_TEST_STORE_TRUST", world.trust_declaration())
         .env("VELNOR_TEST_SCAN_LOG", world.root.join("scans.log"));
+    world.declare_host_digest(&mut command)?;
     World::finish(command.spawn().context("start velnor-runner exec")?)
 }
 

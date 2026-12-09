@@ -207,10 +207,6 @@ impl World {
         let mut command = self.command(job)?;
         self.seal_store()?;
         self.declare_read_only(&mut command);
-        let host = self.binary_dir().join("mise");
-        if host.is_file() {
-            command.env(crate::mise_job_home::DIGEST, sha256_hex(&host)?);
-        }
         command
             .env("VELNOR_STORE_ROOT", &self.store)
             .env_remove("MISE_TRUSTED_CONFIG_PATHS")
@@ -235,10 +231,20 @@ impl World {
             .arg(&self.temp)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        self.declare_host_digest(&mut command)?;
         if let Some(facts) = self.trusted_facts()? {
             command.arg("--trusted").arg(facts);
         }
         Ok(command)
+    }
+
+    /// Declares the digest of the installed host mise as the pinned one.
+    pub(crate) fn declare_host_digest(&self, command: &mut Command) -> Result<()> {
+        let host = self.binary_dir().join("mise");
+        if host.is_file() {
+            command.env(crate::mise_job_home::DIGEST, sha256_hex(&host)?);
+        }
+        Ok(())
     }
 
     pub(crate) fn run(&self, job: &Path, extra_env: &[(&str, &str)]) -> Result<Ran> {

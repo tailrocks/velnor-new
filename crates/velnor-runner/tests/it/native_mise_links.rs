@@ -58,6 +58,9 @@ fn mise_action_refuses_a_mise_binary_that_is_not_a_regular_file_in_the_store() -
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
         let why = match layout {
             Layout::DirectoryBinary => "is not a regular file",
+            Layout::LinkedVersion | Layout::LinkedFamily => {
+                "is reached through a link or a non-directory"
+            }
             _ => "is reached through a link",
         };
         let binary = world.binary_dir().join("mise");
