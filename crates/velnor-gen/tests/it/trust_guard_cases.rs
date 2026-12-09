@@ -11,7 +11,7 @@ use crate::facts::TestResult;
 use crate::io::Scratch;
 use crate::trust_cargo_env::{forbidden_cargo_env, sets_update_switch};
 use crate::trust_configs::{built, recorded, rendered_of};
-use crate::trust_snapshot::update_decision;
+use crate::trust_snapshot::{UPDATE_SWITCH, update_decision};
 use crate::trust_window::{SNAPSHOT_DIR, refusals, registry};
 
 #[test]
@@ -105,5 +105,43 @@ fn an_update_refuses_a_recorded_tree_that_inherits_every_secret_beside_a_mint_ke
     let tree = json!({"jobs": {"call": {"uses": "./.github/workflows/other.yml", "secrets": "inherit"}}});
     let refused = rendered_of(&built, &[("sample--inherit--ci".to_owned(), tree)]).err().ok_or("rendered")?;
     assert!(refused.to_string().contains("call: the job inherits every secret"), "{refused}");
+    Ok(())
+}
+
+#[test]
+fn an_update_refuses_a_minting_job_that_reads_the_whole_steps_context() -> TestResult {
+    let mut built = built()?;
+    let tree = &mut built[0].1;
+    let id = tree["jobs"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .find(|(_, job)| job["steps"].as_array().is_some_and(|steps| steps.iter().any(crate::trust_window::mints)))
+        .map(|(id, _)| id.clone())
+        .ok_or("no minting job")?;
+    tree["jobs"][&id]["steps"]
+        .as_array_mut()
+        .ok_or("no steps")?
+        .push(json!({"name": "Dump", "run": "make", "env": {"ALL": "${{ toJSON(steps) }}"}}));
+    let refused = rendered_of(&built, &[]).err().ok_or("rendered")?;
+    assert!(refused.to_string().contains("reads the whole steps context"), "{refused}");
+    Ok(())
+}
+
+#[test]
+fn the_snapshot_test_fails_when_the_update_switch_meets_ci_or_github_actions() -> TestResult {
+    let test = "trust_snapshot_cases::every_committed_trust_snapshot_equals_the_head_render";
+    for variable in ["CI", "GITHUB_ACTIONS"] {
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", test])
+            .env_remove("CI")
+            .env_remove("GITHUB_ACTIONS")
+            .env(variable, "true")
+            .env(UPDATE_SWITCH, "1")
+            .output()?;
+        let combined = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{variable}: {combined}");
+        assert!(combined.contains("is refused while CI or GITHUB_ACTIONS is set"), "{variable}: {combined}");
+    }
     Ok(())
 }
