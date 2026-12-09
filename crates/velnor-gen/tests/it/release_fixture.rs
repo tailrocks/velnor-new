@@ -207,7 +207,8 @@ pub(crate) fn pin_at_least(view: &mut RepoView, minimum: &str) -> Result<(), Box
     let lock = String::from_utf8(view.files.get(&LOCK_PATH).ok_or("no helper lock")?.clone())?;
     let current = lock
         .lines()
-        .find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
+        .find(|line| line.starts_with("version = "))
+        .and_then(|line| line.split('"').nth(1))
         .ok_or("no version in the helper lock")?
         .to_owned();
     if patch(&current) < patch(minimum) {
