@@ -23,9 +23,6 @@ fn flow(value: &Value, reversed: bool) -> String {
     }
 }
 
-// Value equality is the only normalisation: the same workflow written with its
-// keys reversed, in flow style, or re-emitted as block YAML still equals the
-// snapshot, after the re-parsed value is proved equal to the original.
 #[test]
 fn the_same_workflow_written_another_way_is_still_accepted() -> TestResult {
     for entry in publish_entries() {

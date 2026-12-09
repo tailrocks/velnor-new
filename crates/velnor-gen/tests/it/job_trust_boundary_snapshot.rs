@@ -37,9 +37,6 @@ fn closure<'a>(workflow: &'a Value, job_id: &'a str) -> Option<BTreeSet<&'a str>
     Some(seen)
 }
 
-// The publish job, every job it reaches through `needs` (transitively), and the
-// workflow keys the job inherits. A producer's output can change what the publish
-// job runs, so the producers are part of what the exception vouches for.
 pub(crate) fn snapshot_of(workflow: &Value, job_id: &str) -> Option<Value> {
     let mut top = workflow.as_object()?.clone();
     top.remove("jobs");
@@ -51,7 +48,6 @@ pub(crate) fn snapshot_of(workflow: &Value, job_id: &str) -> Option<Value> {
 }
 
 thread_local! {
-    // Parsed snapshots by file text, so the mutation test does not parse one per case.
     static PARSED: RefCell<HashMap<String, Value>> = RefCell::new(HashMap::new());
 }
 
@@ -66,9 +62,6 @@ fn parsed(text: String) -> Option<Value> {
     })
 }
 
-// `snapshot_of(workflow, job_id) == expected`, compared by reference: the closure of
-// the workflow must be exactly the snapshot's jobs, each equal, and the remaining
-// top-level keys equal.
 fn equals_snapshot(workflow: &Value, job_id: &str, expected: &Value) -> bool {
     let (Some(top), Some(jobs), Some(actual), Some(ids)) = (
         expected["workflow"].as_object(),
@@ -91,8 +84,6 @@ pub(crate) fn matches_snapshot(workflow: &Value, entry: &Exception, dir: &Path) 
         .is_some_and(|expected| equals_snapshot(workflow, entry.job, &expected))
 }
 
-// Snapshots are rewritten only by their own switch, so a snapshot change is its own
-// diff and never rides along with a golden update.
 pub(crate) fn update_snapshots(
     _goldens: Option<&std::ffi::OsStr>,
     snapshots: Option<&std::ffi::OsStr>,

@@ -7,7 +7,7 @@ use std::fs;
 use serde_json::{Value, json};
 
 use crate::golden::{sample_dirs, samples};
-use crate::job_trust_boundary_env_keys::allowed_pairs;
+use crate::job_trust_boundary_env_keys::{ENV_PAIRS_PATH, EnvPairs, allowed_pairs};
 
 use crate::io::TestResult;
 use crate::job_trust_boundary::violations;
@@ -41,7 +41,15 @@ fn workflow_with(level: &str, name: &str, value: &str) -> Value {
 }
 
 fn refuses_at_every_level(name: &str, value: &str) -> TestResult {
+    let emitted = emitted_pairs()?;
     for level in LEVELS {
+        if emitted.contains(&(level.to_owned(), name.to_owned(), value.to_owned())) {
+            let workflow = workflow_with(level, name, value);
+            let step = &workflow["jobs"]["j"]["steps"][0];
+            let job = &workflow["jobs"]["j"];
+            assert!(!unsafe_execution_context(step, job, &workflow), "{name}={value} is emitted at the {level} level");
+            continue;
+        }
         let workflow = workflow_with(level, name, value);
         let step = &workflow["jobs"]["j"]["steps"][0];
         let job = &workflow["jobs"]["j"];
@@ -118,11 +126,11 @@ fn the_tools_save_exception_refuses_any_env_name_the_generator_does_not_emit() -
     Ok(())
 }
 
-pub(crate) fn emitted_pairs() -> Result<BTreeSet<(String, String)>, Box<dyn std::error::Error>> {
+pub(crate) fn emitted_pairs() -> Result<EnvPairs, Box<dyn std::error::Error>> {
     let mut pairs = BTreeSet::new();
-    let mut collect = |env: &Value| {
+    let mut collect = |level: &str, env: &Value| {
         for (name, value) in env.as_object().into_iter().flatten() {
-            pairs.insert((name.clone(), value.as_str().unwrap_or_default().to_owned()));
+            pairs.insert((level.to_owned(), name.clone(), value.as_str().unwrap_or_default().to_owned()));
         }
     };
     for sample in sample_dirs(&samples())? {
@@ -131,11 +139,11 @@ pub(crate) fn emitted_pairs() -> Result<BTreeSet<(String, String)>, Box<dyn std:
         };
         for file in files {
             let workflow = crate::yaml_tree::document(&fs::read_to_string(file?.path())?)?;
-            collect(&workflow["env"]);
+            collect("workflow", &workflow["env"]);
             for job in workflow["jobs"].as_object().ok_or("jobs")?.values() {
-                collect(&job["env"]);
+                collect("job", &job["env"]);
                 for step in job["steps"].as_array().map_or(&[][..], Vec::as_slice) {
-                    collect(&step["env"]);
+                    collect("step", &step["env"]);
                 }
             }
         }
@@ -146,22 +154,25 @@ pub(crate) fn emitted_pairs() -> Result<BTreeSet<(String, String)>, Box<dyn std:
 #[test]
 fn an_emitted_name_with_any_other_value_makes_a_step_repository_code() -> TestResult {
     let emitted = emitted_pairs()?;
-    let names = emitted.iter().map(|(name, _)| name.as_str()).collect::<BTreeSet<_>>();
-    for name in names {
+    let names = emitted.iter().map(|(level, name, _)| (level.as_str(), name.as_str())).collect::<BTreeSet<_>>();
+    for (level, name) in names {
         let value = "./evil";
-        assert!(!emitted.contains(&(name.to_owned(), value.to_owned())));
-        for level in LEVELS {
             let workflow = workflow_with(level, name, value);
             let step = &workflow["jobs"]["j"]["steps"][0];
             let job = &workflow["jobs"]["j"];
             assert!(unsafe_execution_context(step, job, &workflow), "{name} at the {level} level");
-        }
     }
     Ok(())
 }
 
 #[test]
 fn the_env_allowlist_equals_the_pairs_the_generator_emits() -> TestResult {
-    assert_eq!(allowed_pairs(), emitted_pairs()?);
+    let emitted = emitted_pairs()?;
+    if crate::golden::update_requested(std::env::var_os("UPDATE_TRUST_SNAPSHOTS").as_deref()) {
+        let pairs = emitted.iter().collect::<Vec<_>>();
+        fs::write(ENV_PAIRS_PATH, format!("{}\n", serde_json::to_string_pretty(&pairs)?))?;
+        return Ok(());
+    }
+    assert_eq!(allowed_pairs(), &emitted, "run `UPDATE_TRUST_SNAPSHOTS=1 cargo nextest run` and review {ENV_PAIRS_PATH}");
     Ok(())
 }

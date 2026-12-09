@@ -44,10 +44,11 @@ arguments, including helper invocations, installer payloads and launcher,
 release preparation, checksums and selected archive operations. An expression
 or unexpected option value does not match a safe command. A custom shell or
 an overridden launcher or helper variable makes a `run` step repository code.
-So does any env name the generator does not emit, at workflow, job or step
-level (`job_trust_boundary_env_keys.rs` lists them and a test keeps the list equal
-to the samples; a few names such as `RUSTC_WRAPPER` are accepted only with their
-generated value), and an env that is not a map. A job container also makes
+So does any env pair (level, name, exact value) the generator does not emit:
+a step whose workflow, job or step env holds a pair outside
+`job_trust_boundary_env_pairs.json` is repository code, and so is an env that is
+not a map. A test keeps the file equal to the pairs in the samples;
+`UPDATE_TRUST_SNAPSHOTS=1` rewrites it. A job container also makes
 action steps repository code. Local actions, Docker builds with any context,
 and reusable workflow calls also run repository code.
 

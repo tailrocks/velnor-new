@@ -7,8 +7,6 @@ use crate::job_trust_boundary_env_keys::env_is_generated;
 
 pub(crate) fn unsafe_execution_context(step: &Value, job: &Value, workflow: &Value) -> bool {
     let executable = step["run"].is_string() || step["uses"].is_string();
-    // Any env name the generator does not emit, or a non-map env, can change what a
-    // generated command runs: the step counts as repository code.
     if executable
         && (!job["container"].is_null()
             || helper_override(step, job, workflow)

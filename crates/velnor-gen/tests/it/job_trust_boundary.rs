@@ -112,8 +112,6 @@ pub(crate) fn exception_differences<'a>(
     )
 }
 
-// The one verdict every golden exception check uses: an unlisted violation or a
-// listed entry that no longer occurs fails.
 pub(crate) fn exception_verdict(
     found: &BTreeSet<String>,
     listed: &BTreeSet<String>,
@@ -214,7 +212,7 @@ fn a_secret_reached_through_an_index_or_to_json_is_a_secret() -> TestResult {
         );
         assert_eq!(
             secret_job_violations(&workflow)?,
-            vec![secret_violation("j", "build")],
+            vec![secret_violation("j", "mint"), secret_violation("j", "build")],
             "{reference}"
         );
     }
@@ -223,7 +221,7 @@ fn a_secret_reached_through_an_index_or_to_json_is_a_secret() -> TestResult {
 
 #[test]
 fn a_secret_step_before_a_cargo_step_is_a_violation() -> TestResult {
-    let workflow = "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{ secrets.KEY }}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n";
+    let workflow = "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n";
     assert_eq!(
         secret_job_violations(workflow)?,
         vec!["j: references a secret and runs repository code in \"build\"".to_owned()]

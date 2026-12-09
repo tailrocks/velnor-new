@@ -15,9 +15,6 @@ use crate::job_trust_boundary_equality::{golden_verdict, load, publish_entries};
 use crate::job_trust_boundary_exceptions::guard;
 use crate::job_trust_boundary_snapshot::{SNAPSHOT_DIR, matches_snapshot, snapshot_name, snapshot_of};
 
-// The only place the head generator is rendered: the committed snapshots are the
-// reference the exception compares against, so a generator edit that changes a
-// publish job must show up as a snapshot edit.
 #[test]
 fn the_committed_snapshots_equal_the_head_render() -> TestResult {
     let update = crate::job_trust_boundary_snapshot::update_snapshots(
@@ -92,7 +89,6 @@ fn a_changed_producer_job_refuses_the_publish_exception() -> TestResult {
         assert!(!guard(&changed, entry, &dir), "{pointer}");
         assert!(golden_verdict(entry, &changed, &dir).is_err(), "{pointer}");
     }
-    // A job the publish job does not reach through `needs` is outside the exception.
     let mut unrelated = workflow;
     unrelated["jobs"]["image-plain-svc-advance"]["runs-on"] = json!("self-hosted");
     assert!(guard(&unrelated, entry, &dir));

@@ -27,8 +27,6 @@ pub(crate) fn load(entry: &Exception) -> Result<(Value, PathBuf), Box<dyn std::e
     Ok((workflow, workflows))
 }
 
-// The golden verdict restricted to one image workflow: the ordered and secret
-// checks against the listed entries whose guard holds on this workflow.
 pub(crate) fn golden_verdict(entry: &Exception, workflow: &Value, dir: &std::path::Path) -> Result<(), String> {
     let (text, rel) = (workflow.to_string(), entry.workflow);
     let prefixed = |found: Vec<String>| -> BTreeSet<String> {
@@ -69,9 +67,6 @@ fn insert_step(workflow: &mut Value, entry: &Exception, before: bool, step: Valu
     Ok(())
 }
 
-// Every vector must leave `guard` false for all five entries and the golden verdict an
-// error (checked on the first entry: the verdict is slow): the ordinary secret rule
-// then reports the listed publish step as unlisted.
 fn assert_refused(label: &str, mutate: &dyn Fn(&mut Value, &Exception) -> TestResult) -> TestResult {
     for entry in publish_entries() {
         let (mut workflow, dir) = load(entry)?;

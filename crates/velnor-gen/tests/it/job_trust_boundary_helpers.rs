@@ -7,8 +7,6 @@ use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
 use crate::release_plz_run::{refused_configs, release_plz_configs};
 
 const SECRET_REFERENCES: [&str; 3] = ["secrets.", "secrets[", "tojson(secrets)"];
-// Matched on text lowercased with its whitespace removed, so one definition covers
-// every spelling of the job token: `GITHUB.TOKEN`, `github["token"]`, `toJSON(github)`.
 const TOKEN_MARKERS: &[&str] = &[
     "github.token",
     "github[",

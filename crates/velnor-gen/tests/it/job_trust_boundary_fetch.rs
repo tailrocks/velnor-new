@@ -10,7 +10,6 @@ const RUST_FETCH_CONDITION: &str = "${{ needs.rust-plan.outputs.rust_root_mode !
 const IMAGE_FETCH_CONDITION: &str = "${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure'))) && steps.private-token-image-cluster-svc-build.outputs.token != '' }}";
 
 pub(crate) fn fetch_with_the_signing_key(job: &Value, step: &Value, workflow: &Value) -> bool {
-    // The cheap test on the step comes first: the key search walks the whole job.
     step["run"]
         .as_str()
         .is_some_and(|run| run.contains("$VELNOR_EXEC\" fetch "))
@@ -101,7 +100,7 @@ fn sealing_job(fetch_if: Option<&str>) -> String {
     let mut fetch = serde_json::json!({
         "name": "fetch",
         "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml",
-        "env": { "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-a.outputs.token }}" },
+        "env": { "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust.outputs.token }}" },
     });
     if let Some(condition) = fetch_if {
         fetch["if"] = serde_json::json!(condition);
@@ -126,7 +125,7 @@ fn a_fetch_without_a_token_gate_in_the_job_that_holds_the_signing_key_is_reposit
 
 #[test]
 fn a_fetch_gated_on_its_own_token_is_not_repository_code() -> TestResult {
-    let gated = sealing_job(Some("${{ steps.private-token-a.outputs.token != '' }}"));
+    let gated = sealing_job(Some("${{ steps.private-token-rust.outputs.token != '' }}"));
     assert_eq!(violations(&gated)?, Vec::<String>::new());
     Ok(())
 }
@@ -134,7 +133,7 @@ fn a_fetch_gated_on_its_own_token_is_not_repository_code() -> TestResult {
 #[test]
 fn a_broader_condition_does_not_gate_the_fetch_on_its_own_token() -> TestResult {
     let broad = sealing_job(Some(
-        "${{ steps.private-token-a.outputs.token != '' || true }}",
+        "${{ steps.private-token-rust.outputs.token != '' || true }}",
     ));
     assert_eq!(
         violations(&broad)?,
@@ -156,7 +155,7 @@ fn a_fetch_must_check_the_same_token_it_uses() -> TestResult {
 #[test]
 fn a_non_generated_conjunction_does_not_guard_the_signing_key_fetch() -> TestResult {
     let workflow = sealing_job(Some(
-        "${{ success() && steps.private-token-a.outputs.token != '' }}",
+        "${{ success() && steps.private-token-rust.outputs.token != '' }}",
     ));
     assert_eq!(
         violations(&workflow)?,
@@ -174,7 +173,7 @@ fn generated_selection_conditions_guard_their_own_fetch_token() -> TestResult {
             "private-token-image-cluster-svc-build",
         ),
     ] {
-        let workflow = sealing_job(Some(condition)).replace("private-token-a", id);
+        let workflow = sealing_job(Some(condition)).replace("private-token-rust", id);
         assert!(violations(&workflow)?.is_empty(), "{id}");
     }
     Ok(())
@@ -217,13 +216,17 @@ fn computed_secret_indices_require_the_signing_key_fetch_gate() -> TestResult {
             "{reference}"
         );
         workflow["jobs"]["j"]["steps"][0]["if"] =
-            "${{ steps.private-token-a.outputs.token != '' }}".into();
-        assert!(violations(&workflow.to_string())?.is_empty(), "{reference}");
+            "${{ steps.private-token-rust.outputs.token != '' }}".into();
+        assert_eq!(
+            violations(&workflow.to_string())?,
+            vec!["j: \"seal\" carries a token".to_owned()],
+            "{reference} after the gate"
+        );
     }
     let mut workflow: Value = serde_json::from_str(&sealing_job(None))?;
     workflow["jobs"]["j"]["steps"][1]["env"]["VELNOR_SOURCES_SIGNING_KEY"] =
         "${{ secrets['unrelated'] }}".into();
-    assert_eq!(violations(&workflow.to_string())?, Vec::<String>::new());
+    assert_eq!(violations(&workflow.to_string())?, vec!["j: \"seal\" carries a token".to_owned()]);
     Ok(())
 }
 
