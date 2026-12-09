@@ -42,6 +42,7 @@ mod steps;
 mod test_group;
 mod test_lane;
 mod token_permission;
+mod tools_store;
 mod trusted;
 mod verdict;
 
@@ -108,9 +109,9 @@ pub use repo::{
     PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PackageDependency, PolicyTable, PolicyTools,
     PrCi, PrivateHandoff, PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts, RepoView,
     RepositoryIdentity, RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember, RustMetadata,
-    RustPackage, RustRoot, SetupPhase, SpeedBudget, Target, TargetKind, TestSetup, Timings,
-    ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage, Unread, Weakening,
-    WorkspaceGroup,
+    RustPackage, RustRoot, SHARED_RUNS_HELPER, SetupPhase, SpeedBudget, Target, TargetKind,
+    TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage,
+    Unread, Weakening, WorkspaceGroup,
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use routing::{ADMITTED_EVENTS, Route, Routing};
@@ -137,6 +138,7 @@ pub use test_lane::{
 pub use token_permission::{
     token_permission_accesses, token_permission_accesses_prose, token_permission_scopes,
 };
+pub use tools_store::TOOLS_KEY_LOCK_STALE_AFTER;
 pub use trusted::{TRUSTED_EVENT, TrustedRunners};
 pub use verdict::{JobCondition, VerdictJob, VerdictSpec};
 

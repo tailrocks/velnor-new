@@ -46,7 +46,7 @@ describe("preflight and the trial before the first write", () => {
       expect(trial.env.ledger.created.auto_merge_intent).toBe(false);
       const summary = JSON.parse(String(trial.files.get("/raw/summary.json"))) as { verdict: string; measurements: Record<string, { status: string }> };
       expect(summary.verdict).toBe("FAIL");
-      expect(summary.measurements["1"]!.status).toBe("not_run");
+      expect(summary.measurements["1"]!.status).toBe("fail");
       expect(summary.measurements["3"]!.status).toBe("not_run");
     });
   }
@@ -94,6 +94,216 @@ describe("preflight and the trial before the first write", () => {
     const result = await makeLab(lab.env).preflight();
     expect(result.reasons).toContain("collision: branch tap-experiment exists");
   });
+
+  describe("the owner identity", () => {
+    test("a healthy preflight records the user that the administrator merge runs as", async () => {
+      const result = await makeLab(fakeEnv(healthyLab()).env).preflight();
+      expect(obj(obj(result.observed.prerequisites).owner_user)).toEqual({ login: "donbeave", id: 139017 });
+    });
+
+    test("a credential of another user fails the preflight", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([[endpointIs(/^user$/), { stdout: { id: 1, login: "someone-else" } }]])).env).preflight();
+      expect(result.status).toBe("fail");
+      expect(result.reasons).toEqual(["the owner credential is someone-else, not donbeave, so the administrator merge would not be the owner's"]);
+    });
+
+    test("an unreadable user fails the preflight", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([[endpointIs(/^user$/), { exit_code: 1, stdout: { message: "Bad credentials" } }]])).env).preflight();
+      expect(result.reasons).toEqual(["the owner credential is an unreadable user, not donbeave, so the administrator merge would not be the owner's"]);
+    });
+  });
+
+  describe("the permissions the lab App installation was granted", () => {
+    const installation = (permissions: Obj, extra: Obj = {}) => [(call: { kind: string; endpoint: string }) => call.kind === "list" && /^orgs\/tailrocks\/installations\?/.test(call.endpoint), { stdout: [{ total_count: 1, installations: [{ app_slug: "tailrocks-lab-tap-bot", suspended_at: null, permissions, ...extra }] }] }] as NonNullable<Parameters<typeof healthyLab>[0]>[number];
+    const write: Record<string, string> = { contents: "write", pull_requests: "write", workflows: "write" };
+
+    test("contents, pull_requests and workflows write pass and are recorded", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([installation(write, { repository_selection: "selected" })])).env).preflight();
+      expect(result.status).toBe("pass");
+      expect(obj(obj(result.observed.prerequisites).lab_app_installation)).toEqual({ app_slug: "tailrocks-lab-tap-bot", suspended_at: null, repository_selection: "selected", permissions: write });
+    });
+
+    for (const name of ["contents", "pull_requests", "workflows"]) {
+      test(`${name} granted read only fails the preflight`, async () => {
+        const result = await makeLab(fakeEnv(healthyLab([installation({ ...write, [name]: "read" })])).env).preflight();
+        expect(result.status).toBe("fail");
+        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted ${name} read, not write`]);
+      });
+
+      test(`${name} not granted at all fails the preflight`, async () => {
+        const { [name]: _removed, ...rest } = write;
+        const result = await makeLab(fakeEnv(healthyLab([installation(rest)])).env).preflight();
+        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted ${name} none, not write`]);
+      });
+    }
+
+    test("a permission that only the workflow text declares is not a grant", async () => {
+      const declared = healthyLab([installation({ contents: "write", pull_requests: "write" })]);
+      const result = await makeLab(fakeEnv(declared).env).preflight();
+      expect(result.reasons.some((reason) => reason.includes("workflows none"))).toBe(true);
+    });
+
+    test("a suspended installation fails the preflight", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([installation(write, { suspended_at: "2026-12-01T00:00:00Z" })])).env).preflight();
+      expect(result.reasons).toEqual(["the installation of tailrocks-lab-tap-bot is suspended"]);
+    });
+
+    test("an installation list without the lab App fails the preflight", async () => {
+      const none = [(call: { kind: string; endpoint: string }) => call.kind === "list" && /^orgs\/tailrocks\/installations\?/.test(call.endpoint), { stdout: [{ total_count: 0, installations: [] }] }] as NonNullable<Parameters<typeof healthyLab>[0]>[number];
+      const result = await makeLab(fakeEnv(healthyLab([none])).env).preflight();
+      expect(result.reasons).toEqual(["no installation of tailrocks-lab-tap-bot is visible to the owner credential"]);
+    });
+
+    test("an installation list that cannot be read is never a grant", async () => {
+      const broken = [(call: { kind: string; endpoint: string }) => call.kind === "list" && /^orgs\/tailrocks\/installations\?/.test(call.endpoint), { exit_code: 1, stdout: { message: "Forbidden" } }] as NonNullable<Parameters<typeof healthyLab>[0]>[number];
+      const result = await makeLab(fakeEnv(healthyLab([broken])).env).preflight();
+      expect(result.status).toBe("fail");
+      expect(result.reasons.some((reason) => reason.startsWith("the lab App installation could not be read"))).toBe(true);
+    });
+  });
+
+  describe("the installed workflow is the audited one", () => {
+    test("a healthy preflight records the pull request, its merge commit and both blobs", async () => {
+      const result = await makeLab(fakeEnv(healthyLab()).env).preflight();
+      expect(obj(obj(result.observed.prerequisites).workflow_identity)).toEqual({ pull_request: 442, merged: true, merge_commit_sha: "c".repeat(40), installed_blob: "b".repeat(40), merge_commit_blob: "b".repeat(40) });
+    });
+
+    test("lab pull request 442 that is not merged fails the preflight", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([[endpointIs(/pulls\/442$/), { stdout: { merged: false, merge_commit_sha: null } }]])).env).preflight();
+      expect(result.status).toBe("fail");
+      expect(result.reasons).toContain("velnor-lab pull request 442 is not merged");
+    });
+
+    test("an installed tap-experiment.yml that differs from the file at the merge commit fails the preflight", async () => {
+      const content = Buffer.from("name: Tap experiment\n").toString("base64");
+      const result = await makeLab(fakeEnv(healthyLab([[tagIs(/^preflight\.blob-fix$/), { stdout: { sha: "d".repeat(40), content } }]])).env).preflight();
+      expect(result.status).toBe("fail");
+      expect(result.reasons).toEqual(["the installed tap-experiment.yml is not the file at the merge commit of velnor-lab pull request 442"]);
+    });
+
+    test("a merge commit file that cannot be read is never equal to the installed file", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([[tagIs(/^preflight\.blob-fix$/), { exit_code: 1, stdout: { message: "Not Found" } }]])).env).preflight();
+      expect(result.reasons).toEqual(["the installed tap-experiment.yml is not the file at the merge commit of velnor-lab pull request 442"]);
+    });
+  });
+});
+
+describe("the collision check repeated right before the first write", () => {
+  const armedLab = (overrides: Parameters<typeof healthyLab>[0] = []) => {
+    const lab = fakeEnv(healthyLab(overrides));
+    lab.env.fs.writeFileSync("/state/watchdog.hb", new Date(Date.parse("2026-12-06T00:00:00Z")).toISOString());
+    return lab;
+  };
+  const read = (lab: ReturnType<typeof fakeEnv>, name: string) => JSON.parse(String(lab.files.get(`/raw/${name}`))) as { status: string; reason?: string; observed: Obj };
+
+  test("a lab that is still free lets setup start and records a passing recheck before the first write", async () => {
+    const lab = armedLab();
+    await makeTrial(lab.env).trial();
+    expect(read(lab, "collision-recheck.json").status).toBe("pass");
+    const tags = lab.calls.map((call) => call.tag);
+    expect(tags.lastIndexOf("recheck.refs.velnor/formula/negative-control")).toBeLessThan(lab.calls.findIndex((call) => call.method !== "GET" && call.kind !== "graphql"));
+    expect(lab.env.ledger.created.auto_merge_intent).toBe(true);
+  });
+
+  test("a branch that appeared after the preflight stops the trial before any write", async () => {
+    const lab = armedLab([[tagIs(/^recheck\.refs\.velnor\/formula\/negative-control$/), { stdout: [ref("velnor/formula/negative-control")] }]]);
+    await makeTrial(lab.env).trial();
+    expect(lab.writes()).toEqual([]);
+    expect(lab.env.ledger.created.auto_merge_intent).toBe(false);
+    expect(read(lab, "collision-recheck.json").status).toBe("fail");
+    const summary = JSON.parse(String(lab.files.get("/raw/summary.json"))) as { measurements: Record<string, { status: string; reason: string | null }> };
+    expect(summary.measurements["1"]!.status).toBe("fail");
+    expect(summary.measurements["1"]!.reason).toContain("collision: branch velnor/formula/negative-control exists");
+    expect(summary.measurements["3"]!.status).toBe("not_run");
+  });
+
+  test("a tap-experiment.yml run that started after the preflight stops the trial before any write", async () => {
+    const lab = armedLab([[tagIs(/^recheck\.inflight-queued$/), { stdout: { total_count: 1 } }]]);
+    await makeTrial(lab.env).trial();
+    expect(lab.writes()).toEqual([]);
+    expect(read(lab, "collision-recheck.json").reason).toContain("1 tap-experiment.yml run(s) are queued");
+  });
+
+  test("a ruleset or an open pull request that appeared after the preflight stops the trial before any write", async () => {
+    for (const override of [
+      [(call: { tag: string; kind: string }) => /^recheck\.rulesets$/.test(call.tag), { stdout: [[{ id: 9, name: "tap-experiment" }]] }],
+      [(call: { tag: string; kind: string }) => /^recheck\.open-pulls$/.test(call.tag), { stdout: [[{ number: 3, head: { ref: "velnor/formula/fresh" }, base: { ref: "main" } }]] }],
+    ] as Array<NonNullable<Parameters<typeof healthyLab>[0]>[number]>) {
+      const lab = armedLab([override]);
+      await makeTrial(lab.env).trial();
+      expect(lab.writes()).toEqual([]);
+      expect(read(lab, "collision-recheck.json").status).toBe("fail");
+    }
+  });
+
+  test("an inventory that cannot be read in the recheck is a collision", async () => {
+    const lab = armedLab([[tagIs(/^recheck\.open-pulls$/), { exit_code: 1, stdout: { message: "Server Error" } }]]);
+    await makeTrial(lab.env).trial();
+    expect(lab.writes()).toEqual([]);
+    expect(read(lab, "collision-recheck.json").reason).toContain("could not be read");
+  });
+
+  test("a resumed trial repeats a completed recheck before setup", async () => {
+    let collisionAppeared = false;
+    let interrupted = false;
+    const healthy = healthyLab();
+    const lab = fakeEnv((call) => collisionAppeared && call.tag === "recheck.refs.velnor/formula/negative-control" ? { stdout: [ref("velnor/formula/negative-control")] } : healthy(call));
+    lab.env.fs.writeFileSync("/state/watchdog.hb", new Date(Date.parse("2026-12-06T00:00:00Z")).toISOString());
+    const step = lab.env.step;
+    lab.env.step = async <T extends Json>(name: string, fn: () => Promise<T>): Promise<T> => {
+      const result = await step(name, fn);
+      if (name === "recheck" && !interrupted) {
+        interrupted = true;
+        collisionAppeared = true;
+        throw new Error("stopped after recheck");
+      }
+      return result;
+    };
+    await expect(makeTrial(lab.env).trial()).rejects.toThrow("stopped after recheck");
+    expect(lab.env.ledger.steps.recheck).toEqual(expect.objectContaining({ status: "pass" }));
+    expect(lab.writes()).toEqual([]);
+
+    await makeTrial(lab.env).trial();
+
+    expect(lab.calls.filter((call) => call.tag === "recheck.refs.velnor/formula/negative-control")).toHaveLength(2);
+    expect(lab.writes()).toEqual([]);
+    expect(read(lab, "collision-recheck.json").status).toBe("fail");
+    expect(lab.env.ledger.created.auto_merge_intent).toBe(false);
+  });
+});
+
+describe("a trial that aborts before any write shows the lab unchanged", () => {
+  const abortedLab = (overrides: Parameters<typeof healthyLab>[0] = []) => fakeEnv(healthyLab([[endpointIs(/git\/matching-refs\/heads\/tap-experiment$/), { stdout: [ref("tap-experiment")] }], ...overrides]));
+  const read = (lab: ReturnType<typeof fakeEnv>, name: string) => JSON.parse(String(lab.files.get(`/raw/${name}`))) as { status: string; reason?: string; observed: Obj | null };
+
+  test("a lab read after the abort that equals the lab before it passes lab-after.json, and cleanup.json is not_run", async () => {
+    const lab = abortedLab([[endpointIs(/git\/matching-refs\/heads\/tap-experiment$/), { stdout: [ref("tap-experiment")] }]]);
+    await makeTrial(lab.env).trial();
+    expect(lab.writes()).toEqual([]);
+    const after = read(lab, "lab-after.json");
+    expect(after.status).toBe("pass");
+    expect(obj(after.observed).projections_equal).toBe(true);
+    expect(read(lab, "cleanup.json").status).toBe("not_run");
+    expect(read(lab, "cleanup.json").reason).toContain("Measurement 1 failed");
+    expect(read(lab, "ruleset.json").reason).toContain("Measurement 1 failed");
+  });
+
+  test("a lab that changed after the abort fails lab-after.json", async () => {
+    let changed = false;
+    const lab = abortedLab([
+      [tagIs(/^unchanged\.repo$/), () => ((changed = true), { stdout: { permissions: { admin: true }, allow_auto_merge: true, default_branch: "main", delete_branch_on_merge: true, visibility: "private", allow_squash_merge: true, allow_merge_commit: false, allow_rebase_merge: false } })],
+    ]);
+    await makeTrial(lab.env).trial();
+    expect(changed).toBe(true);
+    expect(read(lab, "lab-after.json").status).toBe("fail");
+    expect(obj(read(lab, "lab-after.json").observed).projections_equal).toBe(false);
+  });
+
+  test("a lab that cannot be read after the abort is never shown unchanged", async () => {
+    const lab = abortedLab([[tagIs(/^unchanged\.repo$/), { exit_code: 1, stdout: { message: "Server Error" } }]]);
+    await makeTrial(lab.env).trial();
+    expect(read(lab, "lab-after.json").status).toBe("fail");
+  });
 });
 
 describe("setup starts only when the armed cleanup read the lab and matches the preflight", () => {
@@ -114,7 +324,7 @@ describe("setup starts only when the armed cleanup read the lab and matches the 
     expect(armed.status).toBe("fail");
     const summary = summaryOf(lab);
     expect(summary.verdict).toBe("FAIL");
-    expect(summary.measurements["1"]!.status).toBe("not_run");
+    expect(summary.measurements["1"]!.status).toBe("fail");
     expect(String(summary.measurements["1"]!.reason)).toContain("armed cleanup");
     expect(summary.measurements["3"]!.status).toBe("not_run");
   });
@@ -542,26 +752,151 @@ describe("setup records a branch only after creating it", () => {
 });
 
 describe("cleanup deletes only what it recorded and fails closed", () => {
-  const ledgerWith = (branches: string[], runs: number[] = []) => {
+  const ledgerWith = (branches: string[], runs: number[] = [], pushed: Record<string, string[]> = {}) => {
     const ledger = emptyLedger();
     ledger.created.branches = branches;
     ledger.created.runs = runs;
+    ledger.intents.pushed_heads = pushed;
+    for (const [branch, heads] of Object.entries(pushed)) {
+      if (heads.length > 0 && branch === "velnor/formula/owned") ledger.steps["done:owned-3"] = { label: "owned-3", record: { resultingHead: heads.at(-1)! } };
+    }
     return ledger;
   };
+  const OWNED = "velnor/formula/owned";
 
-  test("a recorded branch is deleted and an existing unrecorded branch is left alone", async () => {
+  test("a recorded branch at a head the trial pushed is deleted and an existing unrecorded branch is left alone", async () => {
     let deleted = false;
     const lab = fakeEnv(
       healthyLab([
         [(call) => call.method === "DELETE" && /heads\/velnor\/formula\/owned$/.test(call.endpoint), () => ((deleted = true), { stdout: {} })],
-        [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => ({ stdout: deleted ? [] : [ref("velnor/formula/owned")] })],
+        [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => ({ stdout: deleted ? [] : [ref(OWNED)] })],
         [endpointIs(/matching-refs\/heads\/tap-experiment$/), { stdout: [ref("tap-experiment")] }],
       ]),
-      ledgerWith(["velnor/formula/owned"]),
+      ledgerWith([OWNED], [], { [OWNED]: ["a".repeat(40)] }),
     );
     const result = await makeLab(lab.env).cleanup("cleanup");
     expect(lab.writes().map((call) => call.endpoint)).toEqual(["repos/tailrocks/velnor-lab/git/refs/heads/velnor/formula/owned"]);
     expect(cleanupOk(result)).toBe(true);
+  });
+
+  test("a recorded branch that no longer points at a commit the trial pushed is kept and fails the cleanup", async () => {
+    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref(OWNED, "9".repeat(40))] }]]), ledgerWith([OWNED], [], { [OWNED]: ["a".repeat(40)] }));
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes()).toEqual([]);
+    expect(cleanupOk(result)).toBe(false);
+    expect(result.remaining_recorded_refs).toEqual([ref(OWNED, "9".repeat(40))]);
+    expect(result.actions).toEqual([{ action: "keep branch", branch: OWNED, head: "9".repeat(40), reason: `its current head ${"9".repeat(40)} does not match the confirmed dispatch RECORD resultingHead ${"a".repeat(40)}` }]);
+  });
+
+  test("a later dispatch without a resulting commit does not hide an earlier confirmed head", async () => {
+    const head = "a".repeat(40);
+    const ledger = ledgerWith([OWNED]);
+    ledger.steps["done:owned-1"] = { label: "owned-1", record: { resultingHead: head } };
+    ledger.steps["done:owned-2"] = { label: "owned-2", record: { resultingHead: "" } };
+    let deleted = false;
+    const lab = fakeEnv(
+      healthyLab([
+        [(call) => call.method === "DELETE" && /heads\/velnor\/formula\/owned$/.test(call.endpoint), () => ((deleted = true), { stdout: {} })],
+        [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => ({ stdout: deleted ? [] : [ref(OWNED, head)] })],
+      ]),
+      ledger,
+    );
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(deleted).toBe(true);
+    expect(lab.writes().map((call) => call.endpoint)).toEqual(["repos/tailrocks/velnor-lab/git/refs/heads/velnor/formula/owned"]);
+    expect(cleanupOk(result)).toBe(true);
+  });
+
+  test("dispatch records without valid resulting heads do not authorize branch deletion", async () => {
+    const ledger = ledgerWith([OWNED]);
+    ledger.steps["done:owned-1"] = { label: "owned-1", record: { resultingHead: "" } };
+    ledger.steps["done:owned-2"] = { label: "owned-2", record: { resultingHead: "" } };
+    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref(OWNED)] }]]), ledger);
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes()).toEqual([]);
+    expect(cleanupOk(result)).toBe(false);
+    expect(result.actions).toContainEqual({ action: "keep branch", branch: OWNED, head: "a".repeat(40), reason: "no confirmed dispatch RECORD names a resultingHead for this branch" });
+  });
+
+  test("a branch moved back to an earlier pushed head is kept and fails cleanup", async () => {
+    const earlier = "a".repeat(40);
+    const current = "b".repeat(40);
+    const ledger = ledgerWith([OWNED], [], { [OWNED]: [earlier, current] });
+    ledger.steps["done:rerun-c"] = { label: "rerun-c", record: { resultingHead: current } };
+    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref(OWNED, earlier)] }]]), ledger);
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes()).toEqual([]);
+    expect(cleanupOk(result)).toBe(false);
+    expect(result.remaining_recorded_refs).toEqual([ref(OWNED, earlier)]);
+    expect(result.actions).toEqual([{ action: "keep branch", branch: OWNED, head: earlier, reason: `its current head ${earlier} does not match the confirmed dispatch RECORD resultingHead ${current}` }]);
+  });
+
+  test("a recorded branch with no pushed head is kept: only tap-experiment is deleted at any head", async () => {
+    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref(OWNED)] }]]), ledgerWith([OWNED]));
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes()).toEqual([]);
+    expect(cleanupOk(result)).toBe(false);
+  });
+
+  test("an unconfirmed push without a dispatch RECORD is kept and fails cleanup", async () => {
+    let deleted = false;
+    const ledger = ledgerWith([], [], {});
+    ledger.intents.unconfirmed_branches = [{ branch: OWNED, head: "a".repeat(40) }];
+    const lab = fakeEnv(
+      healthyLab([
+        [(call) => call.method === "DELETE" && /heads\/velnor\/formula\/owned$/.test(call.endpoint), () => ((deleted = true), { stdout: {} })],
+        [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => ({ stdout: deleted ? [] : [ref(OWNED)] })],
+      ]),
+      ledger,
+    );
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(deleted).toBe(false);
+    expect(cleanupOk(result)).toBe(false);
+  });
+
+  test("the tap-experiment branch is deleted whatever commit the merges left it at", async () => {
+    let deleted = false;
+    const lab = fakeEnv(
+      healthyLab([
+        [(call) => call.method === "DELETE" && /heads\/tap-experiment$/.test(call.endpoint), () => ((deleted = true), { stdout: {} })],
+        [endpointIs(/matching-refs\/heads\/tap-experiment$/), () => ({ stdout: deleted ? [] : [ref("tap-experiment", "7".repeat(40))] })],
+      ]),
+      ledgerWith(["tap-experiment"]),
+    );
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(deleted).toBe(true);
+    expect(cleanupOk(result)).toBe(true);
+  });
+
+  describe("pull requests", () => {
+    const pull = (state: string) => ({ state, merged: false, merged_at: null });
+    const labWith = (recorded: number[]) => {
+      const closed: number[] = [];
+      const ledger = ledgerWith([OWNED], [], { [OWNED]: ["a".repeat(40)] });
+      ledger.created.prs = recorded;
+      const lab = fakeEnv(
+        healthyLab([
+          [(call) => call.kind === "list" && /pulls\?state=open/.test(call.endpoint), { stdout: [[{ number: 7, head: { ref: OWNED }, base: { ref: "tap-experiment" } }, { number: 8, head: { ref: OWNED }, base: { ref: "tap-experiment" } }]] }],
+          [(call) => call.method === "PATCH" && /pulls\/(\d+)$/.test(call.endpoint), (call) => (closed.push(Number(/pulls\/(\d+)$/.exec(call.endpoint)![1])), { stdout: {} })],
+          [(call) => call.kind === "api" && call.method === "GET" && /pulls\/(\d+)$/.test(call.endpoint), (call) => ({ stdout: pull(closed.includes(Number(/pulls\/(\d+)$/.exec(call.endpoint)![1])) ? "closed" : "open") })],
+          [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [] }],
+        ]),
+        ledger,
+      );
+      return { lab, closed };
+    };
+
+    test("only the pull requests of a dispatch RECORD are closed, never one found by the branch name", async () => {
+      const { lab, closed } = labWith([7]);
+      await makeLab(lab.env).cleanup("cleanup");
+      expect(closed).toEqual([7]);
+    });
+
+    test("a pull request on a recorded branch that no RECORD named is left open", async () => {
+      const { lab, closed } = labWith([]);
+      await makeLab(lab.env).cleanup("cleanup");
+      expect(closed).toEqual([]);
+    });
   });
 
   test("a branch inventory that cannot be read is never deleted and fails the cleanup", async () => {
@@ -782,6 +1117,7 @@ describe("cleanup recovers an unconfirmed branch only when it is at the expected
   const unconfirmed = (...heads: string[]) => {
     const ledger = emptyLedger();
     ledger.intents.unconfirmed_branches = heads.map((entry) => ({ branch: "velnor/formula/owned", head: entry }));
+    ledger.steps["done:owned-1"] = { label: "owned-1", record: { resultingHead: head } } as never;
     return ledger;
   };
 
@@ -820,13 +1156,17 @@ describe("cleanup recovers an unconfirmed branch only when it is at the expected
     expect(cleanupOk(result)).toBe(true);
   });
 
-  test("a branch at any of the heads that were pushed is deleted, and one at another head is left alone", async () => {
-    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref("velnor/formula/owned", "d".repeat(40))] }]]), unconfirmed(head));
+  test("only the confirmed RECORD head is deleted; another pushed head is left alone", async () => {
+    let deleted = false;
+    const lab = fakeEnv(healthyLab([
+      [(call) => call.method === "DELETE" && /heads\/velnor\/formula\/owned$/.test(call.endpoint), () => ((deleted = true), { stdout: {} })],
+      [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => ({ stdout: deleted ? [] : [ref("velnor/formula/owned", head)] })],
+    ]), unconfirmed(head, "d".repeat(40)));
     await makeLab(lab.env).cleanup("cleanup");
-    expect(lab.writes()).toEqual([]);
-    const second = fakeEnv(healthyLab([[(call) => call.method === "DELETE", { stdout: {} }], [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref("velnor/formula/owned", "d".repeat(40))] }]]), unconfirmed(head, "d".repeat(40)));
-    await makeLab(second.env).cleanup("cleanup");
-    expect(second.writes().map((call) => call.method)).toEqual(["DELETE"]);
+    expect(lab.writes().map((call) => call.method)).toEqual(["DELETE"]);
+    const other = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref("velnor/formula/owned", "d".repeat(40))] }]]), unconfirmed(head));
+    await makeLab(other.env).cleanup("cleanup");
+    expect(other.writes()).toEqual([]);
   });
 
   test("an inventory that is still unreadable at cleanup fails the cleanup and deletes nothing", async () => {

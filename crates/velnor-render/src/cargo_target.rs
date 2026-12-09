@@ -16,7 +16,7 @@ pub(crate) fn hoist_target_dir(job: &Job, steps: &mut [RenderedStep]) -> Vec<(St
     vec![hoisted]
 }
 
-fn shared_target_dir(job: &Job) -> Option<&RepoPath> {
+pub(crate) fn shared_target_dir(job: &Job) -> Option<&RepoPath> {
     if job.steps.iter().any(|step| {
         matches!(
             step.kind,

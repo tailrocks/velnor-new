@@ -39,6 +39,7 @@ mod image_group;
 mod image_publish;
 mod image_release;
 mod image_stage;
+mod inputs_reads_steps;
 mod install_steps;
 mod job_helper;
 mod key_length;
@@ -71,6 +72,8 @@ mod release_source;
 mod release_steps;
 mod release_tools;
 mod rendered_pins;
+#[cfg(test)]
+mod restored_targets_tests;
 mod reusable;
 mod reusable_on;
 mod routed;
