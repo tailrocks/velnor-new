@@ -11,7 +11,7 @@ use crate::release_fixture::APP_MINT_FLOOR;
 use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job as invariant;
 use crate::release_token_probes::refuses;
 use crate::release_token_order_probes::{checkout, clean, fetch, helper, inside_window, mint, trusting, workflow};
-use crate::release_token_pin::{CONTAINER, ENV_REACHES, NOT_DROPPED, Rendered, SHELL_NOT_PINNED};
+use crate::release_token_pin::{CONTAINER, ENV_REACHES, IN_WINDOW, NOT_DROPPED, Rendered, SHELL_NOT_PINNED};
 use crate::release_yml_private::rendered_release_at;
 
 fn producer(rendered: &mut Rendered) -> &mut Value {
@@ -54,20 +54,17 @@ fn release_token_order_refuses_a_producer_job_without_the_privileged_shell() {
 }
 
 #[test]
-fn release_token_order_accepts_the_privileged_shell_at_job_or_step_level() {
+fn release_token_order_accepts_the_privileged_shell_at_job_level_and_refuses_a_step_shell_in_a_window() {
     let mut job = clean();
     job.workflow.as_object_mut().into_iter().for_each(|map| drop(map.remove("defaults")));
     producer(&mut job)["defaults"] = json!({"run": {"shell": PRIVILEGED_SHELL}});
     assert!(invariant(&job).is_ok());
-    let mut step = clean();
-    step.workflow["defaults"] = json!({"run": {"shell": "bash"}});
-    let mut shelled = Vec::new();
-    for at in 0..3 {
-        step.workflow["jobs"]["private-sources"]["steps"][at]["shell"] = json!(PRIVILEGED_SHELL);
-        shelled.push(step.workflow["jobs"]["private-sources"]["steps"][at].clone());
+    for at in 1..3 {
+        let mut windowed = clean();
+        windowed.workflow["jobs"]["private-sources"]["steps"][at]["shell"] = json!(PRIVILEGED_SHELL);
+        windowed.trusted = trusting(&[windowed.workflow["jobs"]["private-sources"]["steps"][at].clone()]);
+        refuses(invariant(&windowed), IN_WINDOW, "a step shell inside the window");
     }
-    step.trusted = trusting(&shelled);
-    assert!(invariant(&step).is_ok());
 }
 
 #[test]

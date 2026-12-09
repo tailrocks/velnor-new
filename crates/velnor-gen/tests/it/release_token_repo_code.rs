@@ -2,93 +2,107 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
-use std::fs;
-use std::path::Path;
 
 use serde_json::Value;
 use velnor_gen::expected_traced;
+use velnor_render::IMAGE_BUILDKIT;
 
 use crate::facts::TestResult;
 use crate::golden::{load, sample_dirs, samples};
-use crate::release_token_detector::offence;
-use crate::release_token_pin::Trusted;
+use crate::release_token_argv::program_refusal;
+use crate::release_token_env::{env_refusal, is_helper_integrity_step};
+use crate::release_token_pin::{mints, rendered_of, steps};
 
 const SETUP_VELNOR: &str = "tailrocks/velnor-new/actions/setup-velnor";
-const NEVER_LOAD_REPOSITORY_CONFIG: [&str; 11] = [
-    SETUP_VELNOR,
-    "docker/login-action",
-    "docker/setup-buildx-action",
-    "actions/attest-build-provenance",
-    "jdx/mr-boxington-action",
-    "actions/create-github-app-token",
-    "actions/cache/restore",
-    "actions/cache/save",
-    "actions/upload-artifact",
-    "actions/download-artifact",
-    "actions/checkout",
+const BUILDX: &str = "docker/setup-buildx-action";
+
+const ALLOWED_USES: [(&str, &[&str]); 10] = [
+    (SETUP_VELNOR, &["version", "sha256-linux-x64", "sha256-linux-arm64", "sha256-macos-arm64"]),
+    ("docker/login-action", &["registry", "username", "password"]),
+    (BUILDX, &["driver-opts"]),
+    ("actions/attest-build-provenance", &["subject-path", "subject-digest", "subject-name", "push-to-registry"]),
+    ("actions/create-github-app-token", &[]),
+    ("actions/cache/restore", &["path", "key", "restore-keys", "enableCrossOsArchive", "fail-on-cache-miss", "lookup-only"]),
+    ("actions/cache/save", &["path", "key", "enableCrossOsArchive"]),
+    ("actions/upload-artifact", &["name", "path", "if-no-files-found", "retention-days", "overwrite", "compression-level"]),
+    ("actions/download-artifact", &["name", "path", "pattern", "merge-multiple"]),
+    ("actions/checkout", &["persist-credentials", "fetch-depth", "ref", "path"]),
 ];
+
+fn with_keys(step: &Value) -> Vec<&str> {
+    step["with"].as_object().into_iter().flatten().map(|(key, _)| key.as_str()).collect()
+}
 
 pub(crate) fn uses_offence(step: &Value) -> Option<&'static str> {
     let uses = step["uses"].as_str()?;
     let action = uses.split('@').next().unwrap_or_default();
-    if !NEVER_LOAD_REPOSITORY_CONFIG.contains(&action) {
-        return Some("an action that may load repository config");
+    let Some((_, inputs)) = ALLOWED_USES.iter().find(|(name, _)| *name == action) else {
+        return Some("an action that is not on the list");
+    };
+    if !with_keys(step).iter().all(|key| inputs.contains(key)) {
+        return Some("an input the renderer does not emit");
     }
-    (action == "actions/checkout" && step["with"]["persist-credentials"] != false)
-        .then_some("a checkout that keeps credentials")
+    match action {
+        "actions/checkout" if step["with"]["persist-credentials"] != false => Some("a checkout that keeps credentials"),
+        BUILDX if step["with"]["driver-opts"] != Value::String(format!("image={IMAGE_BUILDKIT}")) => {
+            Some("a builder that is not the rendered one")
+        }
+        _ => None,
+    }
 }
 
-fn check_runs(sample: &Path) -> BTreeSet<String> {
-    fs::read_to_string(sample.join("view/.velnor/release.toml"))
-        .ok()
-        .and_then(|text| text.parse::<toml::Table>().ok())
-        .and_then(|table| table.get("checks").and_then(|checks| checks.as_array().cloned()))
-        .into_iter()
-        .flatten()
-        .filter_map(|check| check.get("run")?.as_str().map(str::to_owned))
-        .collect()
+fn run_offence(step: &Value) -> Option<String> {
+    if is_helper_integrity_step(step) {
+        return None;
+    }
+    let run = step["run"].as_str()?;
+    program_refusal(run).or_else(|| env_refusal(run))
+}
+
+pub(crate) fn pre_mint_offence(step: &Value) -> Option<String> {
+    uses_offence(step).map(str::to_owned).or_else(|| run_offence(step))
 }
 
 #[test]
-fn no_generated_step_of_any_sample_runs_repository_code() -> TestResult {
+fn the_pre_mint_steps_of_every_token_job_of_every_sample_are_on_the_allowlists() -> TestResult {
     let mut checked = 0;
-    let mut with_checks = 0;
     let mut offences = BTreeSet::new();
     for sample in sample_dirs(&samples())? {
-        let checks = check_runs(&sample);
-        with_checks += usize::from(!checks.is_empty());
-        for (path, manifest) in &expected_traced(&load(&sample)?)?.trusted {
-            for (job, step) in Trusted::parse(manifest)?.generated_steps() {
-                if let Some(found) = uses_offence(step) {
-                    offences.insert(format!("{path:?} {job}: {found}: {}", step["uses"]));
-                }
-                let Some(run) = step["run"].as_str() else { continue };
-                checked += 1;
-                if let Some(found) = offence(run, &checks) {
-                    let run: String = run.chars().take(70).collect();
-                    offences.insert(format!("{path:?} {job}: {found}: {run}"));
+        let generated = expected_traced(&load(&sample)?)?;
+        for path in generated.trusted.keys() {
+            let rendered = rendered_of(&generated, path)?;
+            for (id, job) in rendered.workflow["jobs"].as_object().into_iter().flatten() {
+                let list = steps(job);
+                let Some(first) = list.iter().position(mints) else { continue };
+                for step in &list[..first] {
+                    checked += 1;
+                    if let Some(found) = pre_mint_offence(step) {
+                        offences.insert(format!("{path:?} {id}: {found}: {}", step["name"]));
+                    }
                 }
             }
         }
     }
     assert_eq!(offences, BTreeSet::new());
-    assert!(checked >= 500, "{checked}");
-    assert!(with_checks >= 1, "{with_checks}");
+    assert!(checked >= 300, "{checked}");
     Ok(())
 }
 
 #[test]
-fn the_uses_rule_names_each_kind_of_step() {
+fn the_uses_rule_is_an_allowlist_of_action_and_inputs() {
     let step = |uses: &str, with: Value| serde_json::json!({"uses": uses, "with": with});
     let checkout = |keep: Value| step("actions/checkout@abc", serde_json::json!({"persist-credentials": keep}));
     assert_eq!(uses_offence(&checkout(false.into())), None);
     assert_eq!(uses_offence(&checkout(true.into())), Some("a checkout that keeps credentials"));
     assert_eq!(uses_offence(&step("actions/checkout@abc", Value::Null)), Some("a checkout that keeps credentials"));
-    for action in [SETUP_VELNOR, "actions/cache/save", "actions/cache/restore", "actions/upload-artifact", "actions/download-artifact", "actions/create-github-app-token", "docker/login-action", "docker/setup-buildx-action", "actions/attest-build-provenance", "jdx/mr-boxington-action"] {
-        assert_eq!(uses_offence(&step(&format!("{action}@abc"), Value::Null)), None, "{action}");
+    let buildx = |opts: String| step(&format!("{BUILDX}@abc"), serde_json::json!({"driver-opts": opts}));
+    assert_eq!(uses_offence(&buildx(format!("image={IMAGE_BUILDKIT}"))), None);
+    assert!(uses_offence(&buildx("image=attacker/buildkit".to_owned())).is_some());
+    assert!(uses_offence(&step(&format!("{BUILDX}@abc"), serde_json::json!({"buildkitd-config": "repo/buildkitd.toml"}))).is_some());
+    for action in ["jdx/mr-boxington-action", "jdx/mise-action", "docker/build-push-action", "actions/github-script", "./local", "docker://alpine:3", "Actions/Checkout", "actions/checkout/../evil"] {
+        assert_eq!(uses_offence(&step(&format!("{action}@abc"), Value::Null)), Some("an action that is not on the list"), "{action}");
     }
-    for action in ["jdx/mise-action", "docker/build-push-action", "actions/github-script", "./local"] {
-        assert!(uses_offence(&step(&format!("{action}@abc"), Value::Null)).is_some(), "{action}");
-    }
+    assert_eq!(uses_offence(&step("actions/checkout@abc", serde_json::json!({"persist-credentials": false, "repository": "attacker/x"}))), Some("an input the renderer does not emit"));
+    assert_eq!(uses_offence(&step("actions/checkout@abc", serde_json::json!({"persist-credentials": false, "submodules": "recursive"}))), Some("an input the renderer does not emit"));
     assert_eq!(uses_offence(&serde_json::json!({"run": "true"})), None);
 }

@@ -12,15 +12,32 @@ use crate::release_token_probes::refuses;
 pub(crate) const BUILD: &str = "build-app";
 
 pub(crate) fn mint(id: &str) -> Value {
-    json!({"id": id, "run": "velnor-ci app-token --owner=acme", "env": {"KEY": "${{ secrets.APP_KEY }}"}})
+    json!({
+        "id": id,
+        "name": "Create a token",
+        "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared",
+        "env": {
+            "VELNOR_API_URL": "${{ github.api_url }}",
+            "VELNOR_APP_CLIENT_ID": "${{ vars.APP_ID }}",
+            "VELNOR_APP_PRIVATE_KEY": "${{ secrets.APP_KEY }}",
+        },
+    })
 }
 
 pub(crate) fn fetch(id: &str) -> Value {
-    json!({"run": "velnor-ci fetch --manifest-path Cargo.toml", "env": {"T": format!("${{{{ steps.{id}.outputs.token }}}}")}})
+    json!({
+        "name": "Fetch the sources",
+        "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml",
+        "env": {
+            "VELNOR_API_URL": "${{ github.api_url }}",
+            "VELNOR_PRIVATE_TOKEN": format!("${{{{ steps.{id}.outputs.token }}}}"),
+            "VELNOR_SERVER_URL": "${{ github.server_url }}",
+        },
+    })
 }
 
 pub(crate) fn checkout() -> Value {
-    json!({"uses": "actions/checkout@v6"})
+    json!({"name": "Check out", "uses": "actions/checkout@v6", "with": {"persist-credentials": false}})
 }
 
 pub(crate) fn save() -> Value {
@@ -28,7 +45,7 @@ pub(crate) fn save() -> Value {
 }
 
 pub(crate) fn helper() -> Value {
-    json!({"run": ". \"$VELNOR_EXEC\" sources stage --job-key a"})
+    json!({"name": "Stage the sources", "run": ". \"$VELNOR_EXEC\" sources stage --job-key a"})
 }
 
 pub(crate) fn generated() -> Vec<Value> {
@@ -158,7 +175,7 @@ fn release_token_order_refuses_a_job_key_expression_in_a_window_step() {
 }
 
 #[test]
-fn release_token_order_allows_generated_steps_between_two_token_windows() {
+fn release_token_order_allows_listed_generated_steps_between_two_token_windows_only() {
     let between = |step: Value| {
         workflow(
             &[checkout(), mint("asset-token"), fetch("asset-token"), step, mint("private-token"), fetch("private-token")],
@@ -172,7 +189,7 @@ fn release_token_order_allows_generated_steps_between_two_token_windows() {
         &[checkout(), mint("asset-token"), save(), fetch("asset-token"), mint("private-token"), fetch("private-token")],
         &[json!({"run": "cargo build"})],
     );
-    assert!(invariant(&inside).is_ok());
+    refuses(invariant(&inside), IN_WINDOW, "a cache save inside a window");
 }
 
 #[test]

@@ -9,7 +9,8 @@ use velnor_gen::{Generated, expected_traced};
 use velnor_model::{RepoPath, RepoView};
 use velnor_render::PRIVILEGED_SHELL;
 
-use crate::release_token_env::{writes_environment_files, writes_only_constants};
+use crate::release_token_repo_code::pre_mint_offence;
+use crate::release_token_window::window_step_is_exact;
 use crate::release_token_excuse::config_of;
 use crate::release_expression::{
     expressions, names_key_secret, names_step, names_step_exactly, names_token_output,
@@ -128,7 +129,6 @@ impl Trusted {
             .jobs
             .get(id)
             .is_some_and(|job| job.exceptions.contains(step))
-            && !writes_environment_files(step)
             && !runs_commands(step)
     }
 }
@@ -224,9 +224,18 @@ fn without_steps(job: &Value) -> Value {
     scope
 }
 
+pub(crate) fn mint_ids(steps: &[Value]) -> Vec<String> {
+    steps
+        .iter()
+        .filter(|step| mints(step))
+        .filter_map(|step| step["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
 fn is_token_job(workflow: &Value, job: &Value) -> bool {
     let keys = key_secrets(workflow);
-    steps(job).iter().any(mints)
+    job["secrets"] == "inherit"
+        || steps(job).iter().any(mints)
         || [job, &workflow["env"]]
             .into_iter()
             .any(|scope| holds_key(scope, &keys) || holds_token(scope))
@@ -259,6 +268,7 @@ pub(crate) const SHELL_NOT_PINNED: &str = "is not the pinned shell";
 pub(crate) const NAMED_OUTSIDE: &str = "is named outside its steps";
 pub(crate) const NOT_DROPPED: &str = "is not dropped last by a generated step";
 pub(crate) const NOT_CONSUMED: &str = "nothing consumes the token";
+pub(crate) const INHERITS: &str = "inherits every secret, the App key included";
 pub(crate) const NOT_A_MINT: &str = "is not a generated mint";
 
 fn name(step: &Value) -> &Value {
@@ -277,8 +287,15 @@ fn scopes_are_clean(workflow: &Value, id: &str, job: &Value) -> Result<(), Strin
     }) {
         return Err(format!("{id}: the shell of {} {SHELL_NOT_PINNED} {PRIVILEGED_SHELL}", name(step)));
     }
+    if job["secrets"] == "inherit" {
+        return Err(format!("{id} {INHERITS}"));
+    }
     let scope = without_steps(job);
     let keys = key_secrets(workflow);
+    let ids = mint_ids(steps(job));
+    if expressions(&scope).iter().any(|tokens| ids.iter().any(|mint| names_step(tokens, mint))) {
+        return Err(format!("{id}: a step of the token window {NAMED_OUTSIDE}"));
+    }
     if holds_key(&scope, &keys) || holds_token(&scope) || holds_key(&workflow["env"], &keys) {
         return Err(format!("{id}: the key or the token {NAMED_OUTSIDE}"));
     }
@@ -300,6 +317,7 @@ pub(crate) fn token_job_is_pinned(
     let mints: Vec<usize> = (0..steps.len()).filter(|&at| mints(&steps[at])).collect();
     let first = *mints.first().ok_or_else(|| format!("{id}: no step mints a token"))?;
     let mut end = first;
+    let mut windows = Vec::new();
     for &mint in &mints {
         if !trusted.trusts(id, &steps[mint]) {
             return Err(format!("{id}: {} {NOT_A_MINT}", name(&steps[mint])));
@@ -315,18 +333,27 @@ pub(crate) fn token_job_is_pinned(
         if !(trusted.trusts(id, &steps[last]) && revokes(&steps[last])) {
             return Err(format!("{id}: the token of {token} {NOT_DROPPED}"));
         }
+        windows.push(mint..=last);
         end = end.max(last);
     }
     if let Some(step) = steps[..first]
         .iter()
-        .find(|step| !trusted.trusts(id, step) || !writes_only_constants(step)) {
+        .find(|step| !trusted.trusts(id, step) || pre_mint_offence(step).is_some())
+    {
         return Err(format!("{id}: {} {BEFORE_MINT}", name(step)));
     }
-    match steps[first..=end]
-        .iter()
-        .find(|step| !trusted.trusts(id, step) && !trusted.excuses(id, step, &steps[..first]))
-    {
-        Some(step) => Err(format!("{id}: {} {IN_WINDOW}", name(step))),
+    let ids = mint_ids(steps);
+    let allowed = |at: usize| {
+        let step = &steps[at];
+        if windows.iter().any(|window| window.contains(&at)) {
+            (trusted.trusts(id, step) && window_step_is_exact(step, &ids))
+                || trusted.excuses(id, step, &steps[..first])
+        } else {
+            trusted.trusts(id, step) && pre_mint_offence(step).is_none()
+        }
+    };
+    match (first..=end).find(|&at| !allowed(at)) {
+        Some(at) => Err(format!("{id}: {} {IN_WINDOW}", name(&steps[at]))),
         None => Ok(()),
     }
 }

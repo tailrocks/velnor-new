@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde_json::Value;
+use velnor_render::{APP_TOKEN_OUTPUT, NO_PROGRAM_VARIABLES, RELEASE_PLZ_BIN, RELEASE_PLZ_TOOLCHAIN};
 
-const BIN: &str = "\"$RUNNER_TEMP/release-plz\"";
-const SHELL_SYNTAX: [char; 11] = [';', '|', '&', '`', '$', '(', ')', '<', '>', '\n', '\r'];
+const STEP_KEYS: [&str; 4] = ["name", "if", "env", "run"];
+const ONLY_WHILE_NEWEST: &str = "${{ steps.newest.outputs.newest == 'true' }}";
 
 pub(crate) struct Excuse {
     pub(crate) job: &'static str,
@@ -28,11 +29,31 @@ pub(crate) const EXCUSED: [Excuse; 2] = [
     },
 ];
 
-fn invocation<'a>(run: &'a str, subcommand: &str) -> Option<Vec<&'a str>> {
-    let rest = run.strip_prefix(BIN)?;
+fn plain_word(word: &str) -> bool {
+    !word.is_empty()
+        && !word.starts_with('-')
+        && !word.contains("..")
+        && word.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | '/'))
+}
+
+fn argument_words<'a>(argv: &'a str, subcommand: &str, requires: &[&str]) -> Option<Vec<&'a str>> {
+    let words: Vec<&str> = argv.split(' ').collect();
+    let (head, tail) = words.split_first()?;
+    let (flags, tail) = tail.split_at(requires.len().min(tail.len()));
+    let [forge, github, manifest_flag, manifest, config_flag, config] = tail else { return None };
+    (*head == subcommand
+        && flags == requires
+        && [*forge, *github, *manifest_flag, *config_flag] == ["--forge", "github", "--manifest-path", "--config"]
+        && plain_word(manifest)
+        && plain_word(config))
+    .then_some(words)
+}
+
+fn invocation<'a>(run: &'a str, subcommand: &str, requires: &[&str]) -> Option<Vec<&'a str>> {
+    let rest = run.strip_prefix(RELEASE_PLZ_BIN)?.strip_prefix(' ')?;
     let argv = match subcommand {
         "release" => {
-            let (argv, output) = rest.split_once(" > ")?;
+            let (argv, output) = rest.split_once(" -o json > ")?;
             let index = output
                 .strip_prefix("\"$RUNNER_TEMP/release-")?
                 .strip_suffix(".json\"")?;
@@ -40,21 +61,25 @@ fn invocation<'a>(run: &'a str, subcommand: &str) -> Option<Vec<&'a str>> {
         }
         _ => rest,
     };
-    let words: Vec<&str> = argv.split_whitespace().collect();
-    (words.first() == Some(&subcommand) && !argv.contains(SHELL_SYNTAX)).then_some(words)
+    argument_words(argv, subcommand, requires)
+}
+
+fn environment_is_exact(step: &Value) -> bool {
+    let Some(env) = step["env"].as_object() else { return false };
+    let expected: Vec<(&str, &str)> = [("GITHUB_TOKEN", APP_TOKEN_OUTPUT), ("GIT_TOKEN", APP_TOKEN_OUTPUT), ("RUSTUP_TOOLCHAIN", RELEASE_PLZ_TOOLCHAIN)]
+        .into_iter()
+        .chain(NO_PROGRAM_VARIABLES.iter().copied())
+        .collect();
+    env.len() == expected.len() && expected.iter().all(|(key, value)| env.get(*key).and_then(Value::as_str) == Some(*value))
 }
 
 pub(crate) fn config_of(job: &str, step: &Value) -> Option<String> {
     let (name, run) = (step["name"].as_str()?, step["run"].as_str()?);
-    let excuse = EXCUSED
-        .iter()
-        .find(|excuse| excuse.job == job && excuse.step == name)?;
-    let words = invocation(run, excuse.subcommand)?;
-    excuse
-        .requires
-        .iter()
-        .all(|flag| words.contains(flag))
-        .then_some(())?;
+    let excuse = EXCUSED.iter().find(|excuse| excuse.job == job && excuse.step == name)?;
+    let whole = step.as_object()?.keys().all(|key| STEP_KEYS.contains(&key.as_str()))
+        && step["if"] == ONLY_WHILE_NEWEST
+        && environment_is_exact(step);
+    let words = whole.then(|| invocation(run, excuse.subcommand, excuse.requires)).flatten()?;
     let at = words.iter().position(|word| *word == "--config")?;
     words.get(at + 1).map(|file| (*file).to_owned())
 }
