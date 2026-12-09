@@ -11,7 +11,8 @@ mod relative;
 use super::{Audit, UnitIdentity, modified, read};
 use crate::error::CiError;
 use crate::io::SOURCE_LIMIT;
-use relative::{build_package, climbs, is_external_package, lies_inside_project};
+use crate::io::units::build_package;
+use relative::{climbs, is_external_package, lies_inside_project};
 
 impl Audit<'_> {
     pub(in crate::io::audit) fn record_foreign_dep_info(
@@ -80,7 +81,7 @@ impl Audit<'_> {
         let Some(&budget) = indices.first() else {
             return Ok(());
         };
-        refuse_symlink(file)?;
+        refuse_irregular(file)?;
         let text = read(
             file,
             &mut self.target_bytes[budget],
@@ -159,6 +160,16 @@ fn refuse_symlink(file: &Path) -> Result<(), CiError> {
         )));
     }
     Ok(())
+}
+
+fn refuse_irregular(file: &Path) -> Result<(), CiError> {
+    if std::fs::symlink_metadata(file).is_ok_and(|metadata| metadata.is_file()) {
+        return Ok(());
+    }
+    Err(CiError::new(format!(
+        "{} is not a regular file, below a declared nested target directory; Cargo writes build-script output in place, so the audit does not follow or skip it",
+        file.display()
+    )))
 }
 
 fn is_build_script(file: &Path) -> bool {

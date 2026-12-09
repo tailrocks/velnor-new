@@ -138,6 +138,8 @@ fn unit_files_within_declared(
     Ok(found)
 }
 
+pub(in crate::io) use foreign::build_package;
+
 struct Scanned {
     found: Vec<(UnitFile, PathBuf)>,
     built: bool,
@@ -153,6 +155,7 @@ fn scan(
     let mut found = Vec::new();
     let mut artifacts = Vec::new();
     let mut dep_infos = Vec::new();
+    let mut irregular = Vec::new();
     let mut output_directories = BTreeSet::new();
     let mut pending = vec![(target.to_path_buf(), 0)];
     let mut directories = 1;
@@ -177,6 +180,16 @@ fn scan(
                 .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?;
             if path.extension() == Some(OsStr::new("d")) && (kind.is_file() || kind.is_symlink()) {
                 dep_infos.push(path.clone());
+            }
+            if !kind.is_file()
+                && path
+                    .strip_prefix(target)
+                    .ok()
+                    .and_then(unit_file)
+                    .is_some_and(|unit| matches!(unit, UnitFile::BuildOutput { .. }))
+            {
+                irregular.push(path);
+                continue;
             }
             if kind.is_dir() && skip == Some(path.as_path()) {
                 continue;
@@ -221,6 +234,7 @@ fn scan(
         found,
         artifacts,
         dep_infos,
+        &irregular,
         &output_directories,
         nested_target_dirs,
     )

@@ -17,6 +17,7 @@ pub(super) fn finish_scan(
     mut found: Vec<(UnitFile, PathBuf)>,
     mut artifacts: Vec<PathBuf>,
     dep_infos: Vec<PathBuf>,
+    irregular: &[PathBuf],
     output_directories: &BTreeSet<PathBuf>,
     nested_target_dirs: &[RepoPath],
 ) -> Result<Scanned, CiError> {
@@ -37,13 +38,16 @@ pub(super) fn finish_scan(
     let foreign_outputs: Vec<(UnitFile, PathBuf)> = found
         .iter()
         .filter(|(unit, _)| matches!(unit, UnitFile::BuildOutput { .. }))
-        .filter_map(|(_, path)| {
+        .map(|(_, path)| path)
+        .chain(irregular)
+        .filter_map(|path| {
             Some((
                 UnitFile::ForeignBuildOutput { root: owner(path)? },
                 path.clone(),
             ))
         })
         .collect();
+    require_build_outputs(&foreign_dep_infos, &foreign_outputs)?;
     found.retain(|(_, path)| !under(path));
     artifacts.retain(|path| !under(path));
     let built = output_directories.iter().any(|directory| !under(directory));
@@ -59,6 +63,43 @@ pub(super) fn finish_scan(
         built,
         artifacts,
     })
+}
+
+pub(in crate::io) fn build_package(file: &Path) -> Option<String> {
+    let names: Vec<&str> = file.iter().filter_map(|part| part.to_str()).collect();
+    let build = names.iter().rposition(|name| *name == "build")?;
+    let unit = *names.get(build + 1)?;
+    let hashed = |name: &str| name.len() == 16 && name.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if names.get(build + 2).is_some_and(|next| hashed(next)) {
+        return Some(unit.to_owned());
+    }
+    let (package, hash) = unit.rsplit_once('-')?;
+    hashed(hash).then(|| package.to_owned())
+}
+
+fn require_build_outputs(
+    dep_infos: &[(UnitFile, PathBuf)],
+    outputs: &[(UnitFile, PathBuf)],
+) -> Result<(), CiError> {
+    let scripts = dep_infos.iter().map(|(_, path)| path).filter(|path| {
+        path.file_name()
+            .and_then(OsStr::to_str)
+            .is_some_and(|name| name.starts_with("build_script_"))
+    });
+    for script in scripts {
+        let package = build_package(script);
+        let present = package.is_some()
+            && outputs
+                .iter()
+                .any(|(_, output)| build_package(output) == package);
+        if !present {
+            return Err(CiError::new(format!(
+                "{} is a nested build script with no output file (run/stdout or output) beside it; the audit needs it as a regular file to read its rerun-if-changed lines",
+                script.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn roots(

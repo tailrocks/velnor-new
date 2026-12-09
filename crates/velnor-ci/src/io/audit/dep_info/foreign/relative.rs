@@ -3,6 +3,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use crate::io::units::build_package;
+
 fn project_directories(root: &Path) -> Vec<PathBuf> {
     let children = std::fs::read_dir(root)
         .into_iter()
@@ -46,18 +48,6 @@ pub(in crate::io::audit) fn lies_inside_project(root: &Path, file: &Path, path: 
                 && std::fs::canonicalize(project.join(path))
                     .is_ok_and(|resolved| resolved.starts_with(&project))
         })
-}
-
-pub(in crate::io::audit) fn build_package(file: &Path) -> Option<String> {
-    let names: Vec<&str> = file.iter().filter_map(|part| part.to_str()).collect();
-    let build = names.iter().rposition(|name| *name == "build")?;
-    let unit = *names.get(build + 1)?;
-    let hashed = |name: &str| name.len() == 16 && name.bytes().all(|byte| byte.is_ascii_hexdigit());
-    if names.get(build + 2).is_some_and(|next| hashed(next)) {
-        return Some(unit.to_owned());
-    }
-    let (package, hash) = unit.rsplit_once('-')?;
-    hashed(hash).then(|| package.to_owned())
 }
 
 pub(in crate::io::audit) fn climbs(path: &str) -> bool {

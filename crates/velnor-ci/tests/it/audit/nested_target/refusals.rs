@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{
-    DEBUG, NESTED_TARGET, TRIPLE, absolute, declaration, record_test_run, refused, try_record,
-    trybuild_tree,
+    DEBUG, NESTED_TARGET, TRIPLE, absolute, declaration, record_test_run, refused,
+    refused_by_build_or_audit, try_record, trybuild_tree,
 };
 use crate::io::Repo;
 
@@ -47,9 +47,7 @@ fn a_nested_build_script_that_names_the_repository_is_refused() {
                 compiled
             }
         };
-        record_test_run(&repo);
-
-        refused(&repo, &named);
+        refused_by_build_or_audit(&repo, &named);
     }
 }
 

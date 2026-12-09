@@ -8,11 +8,14 @@ use std::process::Output;
 use super::{audit, own_units, unit, velnor_ci, workspace_below_the_root};
 use crate::io::Repo;
 
+mod outputs;
 mod recording;
 mod refusals;
 mod relative;
 
-pub(super) use recording::{record, record_test_run, try_record, try_record_in, try_run};
+pub(super) use recording::{
+    record, record_test_run, refused_by_build_or_audit, try_record, try_record_in, try_run,
+};
 
 pub(super) const DEBUG: &str = "rust/target/debug";
 pub(super) const NESTED_TARGET: &str = "rust/target/tests/trybuild";

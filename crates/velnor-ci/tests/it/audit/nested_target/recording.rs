@@ -100,3 +100,19 @@ pub(in crate::audit) fn try_run(repo: &Repo, args: &[&str]) -> Output {
         .output()
         .unwrap_or_else(|error| unreachable!("{error}"))
 }
+
+pub(in crate::audit) fn refused_by_build_or_audit(repo: &Repo, named: &str) {
+    let built = try_record(repo, "cargo-nextest", &["nextest", "run"], None);
+    if built.status.success() {
+        super::refused(repo, named);
+    } else {
+        assert!(
+            String::from_utf8_lossy(&built.stderr).contains(named),
+            "{named}: {built:?}"
+        );
+        assert!(
+            !repo.root().join(".velnor/rust-inputs.lock").exists(),
+            "{named}: a lock was written"
+        );
+    }
+}
