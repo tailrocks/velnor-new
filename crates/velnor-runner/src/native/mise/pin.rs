@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{ACTION, PREFIX};
+use super::ACTION;
 use crate::exec::ExecError;
 
 const VERSION_POLICY: &str = include_str!("../../../../../.velnor/version-policy.toml");
@@ -35,7 +35,7 @@ pub(super) fn require_pinned_revision(reference: &str) -> Result<(), ExecError> 
     let pinned = pinned_revision()?;
     let revision = reference
         .split_once('@')
-        .and_then(|(name, revision)| name.eq_ignore_ascii_case(PREFIX).then_some(revision));
+        .and_then(|(name, revision)| name.eq_ignore_ascii_case(ACTION).then_some(revision));
     if revision == Some(pinned.as_str()) {
         return Ok(());
     }

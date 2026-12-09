@@ -48,7 +48,6 @@ use crate::exec::{
 use crate::store::store_root;
 
 const ACTION: &str = "jdx/mise-action";
-const PREFIX: &str = "jdx/mise-action";
 const INSTALL_FAILED: &str = "mise install --locked failed; see the mise output above";
 
 pub(super) fn register(registry: &mut AdapterRegistry, store: &Arc<StoreWriter>) {
@@ -315,7 +314,7 @@ impl MiseAction {
 
 impl StepAdapter for MiseAction {
     fn handles(&self, reference: &str) -> bool {
-        super::names_repository(reference, PREFIX)
+        super::names_repository(reference, ACTION)
     }
 
     fn problem(&self, reference: &str, inputs: &DeclaredInputs) -> Option<String> {
