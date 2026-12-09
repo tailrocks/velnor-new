@@ -1,18 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! The rows that start at `HELPER_MINIMUM` are a closed set.
-//!
-//! The floor is the first release the table knows, so a row there says no released key gate
-//! applies. A new key must name the release that first parses it, or the next unreleased one,
-//! never the floor. This list is the baseline as it stood at 0.1.81; an edit to it is a reviewed
-//! decision, because it is the only place a floor row can be added on purpose.
 
 use std::collections::BTreeSet;
 
 use velnor_gen::{HELPER_MINIMUM, key_gates};
 
-/// `(config file, key)` for every row at the floor, as the table stood at 0.1.81.
 const BASELINE: &[(&str, &str)] = &[
     (".velnor/release.toml", "after"),
     (".velnor/release.toml", "binaries"),

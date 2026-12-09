@@ -1,0 +1,22 @@
+{
+  "jobs": {
+    "secret-hosted": {
+      "job": {"cache-mode":"read","if":"${{ inputs.mode == 'secret' }}","name":"Secret / GitHub hosted","permissions":{},"runs-on":"ubuntu-26.04","timeout-minutes":5},
+      "steps": [
+        {"env":{"G3_CANARY":"${{ secrets.G3_CANARY }}"},"name":"Require secret canary","run":"test -n \"$G3_CANARY\""},
+        {"env":{"G3_CANARY":"${{ secrets.G3_CANARY }}"},"name":"Hold secret canary","run":"sleep 180"}
+      ]
+    },
+    "secret-scale-set": {
+      "job": {"cache-mode":"read","if":"${{ inputs.mode == 'secret' }}","name":"Secret / Velnor Scale Set","permissions":{},"runs-on":"${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}","timeout-minutes":5},
+      "steps": [
+        {"env":{"G3_CANARY":"${{ secrets.G3_CANARY }}"},"name":"Require secret canary","run":"test -n \"$G3_CANARY\""},
+        {"env":{"G3_CANARY":"${{ secrets.G3_CANARY }}"},"name":"Hold secret canary","run":"sleep 180"}
+      ]
+    }
+  },
+  "mint_secrets": [],
+  "workflow": {
+    "permissions": {}
+  }
+}

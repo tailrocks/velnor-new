@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs;
 use std::path::Path;
@@ -17,7 +17,7 @@ use crate::release_yml_family_tag_push::tag_push_with_private_sources;
 use crate::release_yml_private::release_at;
 use crate::step_refs_sweep::gate_patch;
 use crate::trust_snapshot::file;
-use crate::trust_window::snapshot_of;
+use crate::trust_window::{mint_secrets, refusals, snapshot_of, token_exposures};
 use crate::yaml_tree::document;
 
 type Tree = (String, Value);
@@ -85,21 +85,37 @@ pub(crate) fn recorded() -> Result<Vec<Tree>, Box<dyn Error>> {
     Ok(found)
 }
 
-pub(crate) fn rendered() -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
+pub(crate) fn rendered_of(built: &[Tree], recorded: &[Tree]) -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
+    let known: BTreeSet<String> = built.iter().chain(recorded).flat_map(|(_, tree)| mint_secrets(tree)).collect();
+    let mut refused = Vec::new();
+    for (name, tree) in built.iter().chain(recorded) {
+        refused.extend(refusals(tree, &known).into_iter().map(|problem| format!("{name}: {problem}")));
+    }
+    for (name, tree) in built {
+        refused.extend(token_exposures(tree).into_iter().map(|problem| format!("{name}: {problem}")));
+    }
+    if !refused.is_empty() {
+        return Err(refused.join("\n").into());
+    }
     let mut files = BTreeMap::new();
-    for (name, tree) in built()? {
-        let snapshot = snapshot_of(&tree);
+    for (name, tree) in built {
+        let snapshot = snapshot_of(tree);
         if snapshot["jobs"].as_object().is_none_or(serde_json::Map::is_empty) {
-            return Err(format!("{name} has no minting job").into());
+            return Err(format!("{name} has no job that holds a secret").into());
         }
-        files.extend([file(&name, &snapshot)?]);
+        files.extend([file(name, &snapshot)?]);
     }
-    for (name, tree) in recorded()? {
-        let snapshot = snapshot_of(&tree);
+    for (name, tree) in recorded {
+        let snapshot = snapshot_of(tree);
         if snapshot["jobs"].as_object().is_some_and(|jobs| !jobs.is_empty()) {
-            files.extend([file(&name, &snapshot)?]);
+            files.extend([file(name, &snapshot)?]);
         }
     }
+    Ok(files)
+}
+
+pub(crate) fn rendered() -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
+    let mut files = rendered_of(&built()?, &recorded()?)?;
     files.extend([file("pinned-generator", &pinned_snapshot(&document(&committed()?)?))?]);
     Ok(files)
 }

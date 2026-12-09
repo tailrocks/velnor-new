@@ -2,8 +2,7 @@
   "jobs": {
     "finalize": {
       "job": {"cache-mode":"read","environment":"release","if":"${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && (needs.tag.outputs.helper != '') }}","needs":["gate","tag"],"permissions":{"contents":"read"},"runs-on":"ubuntu-26.04","timeout-minutes":30},
-      "outside_secrets": [],
-      "window": [
+      "steps": [
         {"name":"Install velnor-ci 0.1.125","uses":"tailrocks/velnor-new/actions/setup-velnor@46f7a043952f82ef1a78d8ebb63143faca8f268c","with":{"sha256-linux-arm64":"de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c","sha256-linux-x64":"659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c","sha256-macos-arm64":"21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51","version":"0.1.125"}},
         {"env":{"OWNER":"${{ github.repository_owner }}","REPOSITORY":"${{ github.event.repository.name }}","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_CLIENT_ID":"${{ secrets.RELEASE_APP_ID }}","VELNOR_APP_PRIVATE_KEY":"${{ secrets.RELEASE_APP_PRIVATE_KEY }}"},"id":"app","name":"Create the release App token","run":"velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write"},
         {"continue-on-error":true,"env":{"GITHUB_TOKEN":"${{ steps.app.outputs.token }}","REPOSITORY":"${{ github.repository }}","TAG":"${{ needs.tag.outputs.helper }}"},"id":"publish_0","if":"${{ needs.tag.outputs.helper != '' }}","name":"Publish the draft release of helper","run":"velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app=velnor-release --no-files"},
@@ -13,8 +12,7 @@
     },
     "release-pr": {
       "job": {"cache-mode":"read","concurrency":{"cancel-in-progress":false,"group":"release-pr"},"environment":"release","if":"${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}","needs":["gate"],"permissions":{"contents":"read"},"runs-on":"ubuntu-26.04","timeout-minutes":30},
-      "outside_secrets": [],
-      "window": [
+      "steps": [
         {"name":"Download release-plz","run":"curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/release-plz.tar.gz\" 'https://github.com/release-plz/release-plz/releases/download/release-plz-v0.4.3/release-plz-x86_64-unknown-linux-gnu.tar.gz'"},
         {"name":"Write the release-plz digest","run":"printf '%s  %s/release-plz.tar.gz\\n' a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90 \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\""},
         {"name":"Verify the release-plz digest","run":"sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\""},
@@ -32,8 +30,7 @@
     },
     "tag": {
       "job": {"cache-mode":"read","concurrency":{"cancel-in-progress":false,"group":"release-tag"},"environment":"release","if":"${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}","needs":["gate"],"outputs":{"helper":"${{ steps.record.outputs.helper }}","host":"${{ steps.record.outputs.host }}","host_commit":"${{ steps.record.outputs.host_commit }}"},"permissions":{"contents":"read","pull-requests":"read"},"runs-on":"ubuntu-26.04","timeout-minutes":30},
-      "outside_secrets": [],
-      "window": [
+      "steps": [
         {"name":"Download release-plz","run":"curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/release-plz.tar.gz\" 'https://github.com/release-plz/release-plz/releases/download/release-plz-v0.4.3/release-plz-x86_64-unknown-linux-gnu.tar.gz'"},
         {"name":"Write the release-plz digest","run":"printf '%s  %s/release-plz.tar.gz\\n' a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90 \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\""},
         {"name":"Verify the release-plz digest","run":"sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\""},
@@ -51,7 +48,12 @@
       ]
     }
   },
+  "mint_secrets": ["release_app_id","release_app_private_key"],
   "workflow": {
+    "concurrency": {
+      "cancel-in-progress": false,
+      "group": "release-${{ github.event.workflow_run.head_sha }}"
+    },
     "permissions": {}
   }
 }

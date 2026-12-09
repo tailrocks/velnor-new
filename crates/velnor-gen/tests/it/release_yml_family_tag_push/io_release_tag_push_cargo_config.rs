@@ -93,6 +93,6 @@ fn a_second_command_between_the_mint_and_the_fetch_is_refused() -> TestResult {
             }
         }
     })?;
-    assert!(refusal.contains("window differs from the committed snapshot"), "{refusal}");
+    assert!(refusal.contains("job private-sources: steps differ from the committed snapshot"), "{refusal}");
     Ok(())
 }

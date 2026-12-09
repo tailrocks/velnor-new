@@ -2,7 +2,7 @@
   "jobs": {
     "pinned-generator": {
       "job": {"defaults":{"run":{"shell":"bash -e {0}"}},"name":"Pinned generator","permissions":{"contents":"read"},"runs-on":"ubuntu-26.04","timeout-minutes":10},
-      "window": [
+      "steps": [
         {"name":"Checkout","uses":"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1","with":{"persist-credentials":false}},
         {"name":"Check repository configuration with the pinned generator","run":"readarray -t lock_values < <(awk '\n  BEGIN { section = \"\"; version_count = 0; digest_count = 0 }\n  /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }\n  /^\\[[^]]+\\]$/ { section = substr($0, 2, length($0) - 2); next }\n  section == \"\" && /^version = \"[0-9]+\\.[0-9]+\\.[0-9]+\"$/ {\n    value = $3\n    gsub(/\"/, \"\", value)\n    version = value\n    version_count++\n    next\n  }\n  section == \"velnor-gen\" && /^linux-x64 = \"[0-9a-f]{64}\"$/ {\n    value = $3\n    gsub(/\"/, \"\", value)\n    digest = value\n    digest_count++\n    next\n  }\n  END {\n    if (version_count != 1 || digest_count != 1) exit 1\n    print version\n    print digest\n  }\n' .velnor/rust-ci.lock)\n[[ ${#lock_values[@]} -eq 2 ]]\nversion=${lock_values[0]}\ndigest=${lock_values[1]}\narchive=\"$RUNNER_TEMP/velnor-gen-x86_64-unknown-linux-musl.tar.gz\"\ncurl --fail --location --silent --show-error \\\n  \"https://github.com/tailrocks/velnor-new/releases/download/tools-v${version}/velnor-gen-x86_64-unknown-linux-musl.tar.gz\" \\\n  --output \"$archive\"\nprintf '%s  %s\\n' \"$digest\" \"$archive\" | sha256sum --check --status\ntar -xzf \"$archive\" -C \"$RUNNER_TEMP\"\n\"$RUNNER_TEMP/velnor-gen\" --root . check --verify-release\n"}
       ]

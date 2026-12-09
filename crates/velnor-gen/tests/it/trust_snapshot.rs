@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::ffi::OsStr;
 use std::path::Path;
 
 use serde_json::Value;
@@ -42,8 +43,22 @@ pub(crate) fn file(name: &str, value: &Value) -> Result<(RepoPath, String), Box<
     Ok((RepoPath::new(format!("{name}.json"))?, render(value)))
 }
 
-pub(crate) fn update_wanted() -> bool {
-    update_requested(std::env::var_os("UPDATE_TRUST_SNAPSHOTS").as_deref())
+pub(crate) const UPDATE_SWITCH: &str = "UPDATE_TRUST_SNAPSHOTS";
+
+pub(crate) fn update_decision(requested: Option<&OsStr>, ci: Option<&OsStr>, actions: Option<&OsStr>) -> Result<bool, String> {
+    let set = |value: Option<&OsStr>| value.is_some_and(|text| !text.is_empty());
+    match (update_requested(requested), set(ci) || set(actions)) {
+        (true, true) => Err(format!("{UPDATE_SWITCH} is refused while CI or GITHUB_ACTIONS is set")),
+        (requested, _) => Ok(requested),
+    }
+}
+
+pub(crate) fn update_wanted() -> Result<bool, String> {
+    update_decision(
+        std::env::var_os(UPDATE_SWITCH).as_deref(),
+        std::env::var_os("CI").as_deref(),
+        std::env::var_os("GITHUB_ACTIONS").as_deref(),
+    )
 }
 
 pub(crate) fn sync(dir: &Path, generated: &BTreeMap<RepoPath, String>, update: bool) -> Result<Vec<String>, Box<dyn Error>> {

@@ -13,7 +13,7 @@ use crate::trust_window::SNAPSHOT_DIR;
 
 #[test]
 fn every_committed_trust_snapshot_equals_the_head_render() -> TestResult {
-    let failures = sync(Path::new(SNAPSHOT_DIR), &rendered()?, update_wanted())?;
+    let failures = sync(Path::new(SNAPSHOT_DIR), &rendered()?, update_wanted()?)?;
     assert!(
         failures.is_empty(),
         "run `UPDATE_TRUST_SNAPSHOTS=1 cargo nextest run -p velnor-gen` and review the diff of trust_snapshots/\n{}",

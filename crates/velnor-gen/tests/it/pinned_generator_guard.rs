@@ -23,7 +23,7 @@ pub(crate) fn pinned_snapshot(workflow: &Value) -> Value {
         .filter(|key| !workflow[**key].is_null())
         .map(|key| ((*key).to_owned(), workflow[*key].clone()))
         .collect();
-    json!({"jobs": {JOB: {"job": meta, "window": job["steps"]}}, "workflow": inherited})
+    json!({"jobs": {JOB: {"job": meta, "steps": job["steps"]}}, "workflow": inherited})
 }
 
 pub(crate) fn pinned_generator_gaps(workflow: &Value) -> Vec<String> {
@@ -37,7 +37,7 @@ pub(crate) fn pinned_generator_gaps(workflow: &Value) -> Vec<String> {
     };
     let have = pinned_snapshot(workflow);
     let mut gaps = Vec::new();
-    for (part, label) in [("job", "keys"), ("window", "steps")] {
+    for (part, label) in [("job", "keys"), ("steps", "steps")] {
         if committed["jobs"][JOB][part] != have["jobs"][JOB][part] {
             gaps.push(format!("the {label} of the job {JOB} differ from the committed snapshot"));
         }

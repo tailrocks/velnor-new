@@ -337,7 +337,6 @@ fn the_externals_list_of_this_repository_covers_the_generator_closure() -> TestR
     Ok(())
 }
 
-/// The version the committed `.velnor/rust-ci.lock` pins, as a triple.
 fn pinned_lock_version(root: &Path) -> Result<(u64, u64, u64), Box<dyn Error>> {
     let lock = fs::read_to_string(root.join(LOCK_PATH.as_str()))?;
     let version = lock

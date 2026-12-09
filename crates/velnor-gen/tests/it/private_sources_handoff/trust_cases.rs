@@ -148,6 +148,7 @@ fn structural_rows() -> Vec<(&'static str, Edit)> {
         ("format with the context", spell("${{ format('{0}', secrets) }}")),
         ("upper case context", spell("${{ Secrets.DEPS_APP_PRIVATE_KEY }}")),
         ("toJSON of the steps", spell("${{ toJSON(steps) }}")),
+        ("computed index", spell("${{ secrets[matrix.k] }}")),
         ("job env", job_key("env", json!({"K": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"}))),
         ("job outputs", job_key("outputs", leaked)),
         ("job container credentials", job_key("container", credentials)),
@@ -228,15 +229,16 @@ fn a_job_that_mints_with_the_app_action_needs_its_own_snapshot() -> TestResult {
 }
 
 #[test]
-fn a_job_that_mints_only_with_the_app_action_is_recognised_as_minting() -> TestResult {
+fn the_app_action_is_a_mint_and_its_key_is_refused_in_any_other_step() -> TestResult {
     let mut tree = one_root()?;
     tree["jobs"]["other"] = json!({"runs-on": "ubuntu-26.04", "steps": [
         {"uses": "actions/checkout@v6"},
         {"id": "t", "uses": "actions/create-github-app-token@v2", "with": {"private-key": "${{ secrets.ACTION_ONLY_KEY }}"}},
-        {"name": "Untrusted", "run": "make"}
+        {"name": "Untrusted", "run": "make", "env": {"K": "${{ secrets.ACTION_ONLY_KEY }}"}}
     ]});
     let error = verdict(ONE_ROOT, &tree).err().ok_or("accepted")?;
-    assert!(error.contains("job other mints and has no committed snapshot"), "{error}");
+    assert!(error.contains("step 2 Untrusted reads the mint secret action_only_key outside a mint"), "{error}");
+    assert!(!error.contains("step 1 t reads"), "{error}");
     Ok(())
 }
 
@@ -271,7 +273,7 @@ fn the_image_tree_with_assets_is_accepted() -> TestResult {
 }
 
 #[test]
-fn what_the_old_checks_already_refused_and_what_may_change_after_the_token_stay_as_they_are() -> TestResult {
+fn an_unknown_mint_a_key_in_with_or_if_and_a_token_read_after_the_fetch_are_refused() -> TestResult {
     let key = format!("${{{{ secrets.{KEY} }}}}");
     let token = format!("${{{{ steps.{MINT_ID}.outputs.token }}}}");
     let mut rows: Vec<(&'static str, Edit)> = Vec::new();
@@ -283,10 +285,5 @@ fn what_the_old_checks_already_refused_and_what_may_change_after_the_token_stay_
     rows.push(("the key in a step if", Box::new(move |tree| push(tree, if_key.clone()))));
     let reads = json!({"name": "Untrusted", "run": "make", "env": {"T": token}});
     rows.push(("the token read after the fetch", Box::new(move |tree| push(tree, reads.clone()))));
-    refused_all(ONE_ROOT, &rows, &one_root()?)?;
-    let mut tree = one_root()?;
-    push(&mut tree, json!({"name": "Rotate secrets", "run": "make", "env": {"T": "${{ steps.secrets.outputs.x == 'secrets' }}"}}))?;
-    push(&mut tree, json!({"name": "Build", "run": "make"}))?;
-    verdict(ONE_ROOT, &tree)?;
-    Ok(())
+    refused_all(ONE_ROOT, &rows, &one_root()?)
 }

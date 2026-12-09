@@ -340,10 +340,8 @@ fn pr_only_checks_key_gate_and_generator_agree_at_0_1_81() -> Result<(), Box<dyn
     Ok(())
 }
 
-/// The task the repository's `.velnor/release.toml` names, defined as `mise.toml` defines it.
 const RELEASE_TASK: &str = "\n[tasks.\"velnor-runner:install\"]\ntools = { zig = \"0.17.1\", \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }\nrun = \"true\"\n";
 
-/// The refusal for a `.velnor/release.toml` that writes `config`, under a pin of `version`.
 fn release_refusal(config: &str, version: &str) -> Result<Option<GenerateError>, Box<dyn Error>> {
     let mut repo = release_view(&[APP], Some(config))?;
     let mise = RepoPath::new("mise.toml")?;

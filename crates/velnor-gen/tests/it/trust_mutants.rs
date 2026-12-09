@@ -140,3 +140,11 @@ pub(crate) fn accepted_report(total: usize, accepted: &[String], what: &str) -> 
         &accepted[..accepted.len().min(5)]
     )
 }
+
+pub(crate) fn refused_report(total: usize, refused: &[String], what: &str) -> String {
+    format!(
+        "{} of {total} {what} were refused: {:?}",
+        refused.len(),
+        &refused[..refused.len().min(5)]
+    )
+}

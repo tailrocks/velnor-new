@@ -2,8 +2,7 @@
   "jobs": {
     "family": {
       "job": {"cache-mode":"read","environment":"release","if":"${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' }}","needs":["gate","family-versions"],"outputs":{"build":"${{ steps.family.outputs.build }}","commit":"${{ steps.family.outputs.commit }}","tag":"${{ steps.family.outputs.tag }}"},"permissions":{"contents":"read"},"runs-on":"ubuntu-26.04","timeout-minutes":30},
-      "outside_secrets": [],
-      "window": [
+      "steps": [
         {"name":"Install velnor-ci 0.1.126","uses":"tailrocks/velnor-new/actions/setup-velnor@a9c2264ef598f31626bd4043dd04e09bcbe15a2a","with":{"sha256-linux-arm64":"0aa89f0e5b4d6af1021a2d907cfe968e4ef5d676f53c5f824fe954ddb50d2cba","sha256-linux-x64":"ae9a6f828fd8b9d3f4b8f542ba5f3433d675472e94832b8fbaa2c0838a14ba98","version":"0.1.126"}},
         {"name":"Download family-versions","uses":"actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333","with":{"name":"family-versions","path":"family-versions"}},
         {"env":{"OWNER":"${{ github.repository_owner }}","REPOSITORY":"${{ github.event.repository.name }}","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_CLIENT_ID":"${{ secrets.RELEASE_APP_ID }}","VELNOR_APP_PRIVATE_KEY":"${{ secrets.RELEASE_APP_PRIVATE_KEY }}"},"id":"app","name":"Create the release App token","run":"velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write"},
@@ -12,7 +11,12 @@
       ]
     }
   },
+  "mint_secrets": ["release_app_id","release_app_private_key"],
   "workflow": {
+    "concurrency": {
+      "cancel-in-progress": false,
+      "group": "release-${{ github.ref }}"
+    },
     "permissions": {}
   }
 }

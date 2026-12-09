@@ -143,7 +143,7 @@ fn secrets_inherit_in_a_tree_that_holds_the_app_key_is_refused() -> TestResult {
     let mut tree = tree("handoff-1-root")?;
     tree["jobs"]["inheriting"] = json!({"uses": "./.github/workflows/other.yml", "secrets": "inherit"});
     let message = refusal("handoff-1-root", &tree)?;
-    assert!(message.contains("inheriting"), "{message}");
+    assert!(message.contains("inheriting: the job inherits every secret"), "{message}");
     Ok(())
 }
 
