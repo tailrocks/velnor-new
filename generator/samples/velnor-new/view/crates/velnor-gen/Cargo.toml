@@ -3,7 +3,7 @@
 
 [package]
 name = "velnor-gen"
-version = "0.1.132"
+version = "0.1.133"
 description = "Generate GitHub Actions workflows for Rust repositories"
 edition.workspace = true
 rust-version.workspace = true

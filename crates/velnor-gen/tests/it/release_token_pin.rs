@@ -1,20 +1,105 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeMap;
+use std::error::Error;
+
 use serde_json::Value;
-use velnor_render::{
-    FAMILY_CHECK_RUN, INSTALL_LAUNCHER, INSTALL_LAUNCHER_RUN, INSTALL_TOOLS, LAUNCHER,
-    MBX_PRIVATE_RUN, PRIVILEGED_SHELL, RESOLVE_TOOLS_RUN, SAME_COMMIT_RUN, SOURCES_LOCKS_RUN,
-    private_mbx_store_run,
+use velnor_gen::{Generated, expected_traced};
+use velnor_model::{RepoPath, RepoView};
+use velnor_render::PRIVILEGED_SHELL;
+
+use crate::release_expression::{
+    expressions, names_key_secret, names_step, names_step_exactly, names_token_output,
+    secrets_named,
 };
+use crate::yaml_tree::document;
 
 pub(crate) const CHECKOUT: &str = "actions/checkout";
 pub(crate) const PRODUCER: &str = "private-sources";
 const APP_TOKEN: &str = "actions/create-github-app-token";
-const SETUP_HELPER: &str = "tailrocks/velnor-new/actions/setup-velnor";
-const CACHE_ACTIONS: [&str; 2] = ["actions/cache/restore", "actions/cache/save"];
 const HELPER_WORDS: [&str; 2] = ["velnor-ci ", ". \"$VELNOR_EXEC\" "];
+const REVOKERS: [&str; 3] = ["fetch ", "fetch-assets ", "revoke-token"];
 const FORBIDDEN_ENV: [&str; 3] = ["path", "bash_env", "velnor_exec"];
+
+#[derive(Clone, Default)]
+struct Manifest {
+    steps: Vec<Value>,
+    exceptions: Vec<Value>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Trusted {
+    jobs: BTreeMap<String, Manifest>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Rendered {
+    pub(crate) workflow: Value,
+    pub(crate) trusted: Trusted,
+}
+
+impl Trusted {
+    pub(crate) fn parse(text: &str) -> Result<Self, Box<dyn Error>> {
+        let tree = document(text)?;
+        let list = |job: &Value, key: &str| job[key].as_array().cloned().unwrap_or_default();
+        let jobs = tree["jobs"]
+            .as_object()
+            .ok_or("no trusted jobs")?
+            .iter()
+            .map(|(id, job)| {
+                let manifest = Manifest {
+                    steps: list(job, "steps"),
+                    exceptions: list(job, "exceptions"),
+                };
+                (id.clone(), manifest)
+            })
+            .collect();
+        Ok(Self { jobs })
+    }
+
+    pub(crate) fn for_jobs(ids: &[&str], steps: &[Value], exceptions: &[Value]) -> Self {
+        let manifest = Manifest {
+            steps: steps.to_vec(),
+            exceptions: exceptions.to_vec(),
+        };
+        Self {
+            jobs: ids
+                .iter()
+                .map(|id| ((*id).to_owned(), manifest.clone()))
+                .collect(),
+        }
+    }
+
+    pub(crate) fn exceptions(&self, id: &str) -> &[Value] {
+        self.jobs.get(id).map_or(&[], |job| job.exceptions.as_slice())
+    }
+
+    fn trusts(&self, id: &str, step: &Value) -> bool {
+        self.jobs.get(id).is_some_and(|job| job.steps.contains(step)) && !runs_commands(step)
+    }
+
+    fn excuses(&self, id: &str, step: &Value) -> bool {
+        self.jobs
+            .get(id)
+            .is_some_and(|job| job.exceptions.contains(step))
+            && !writes_environment_files(step)
+            && !runs_commands(step)
+    }
+}
+
+pub(crate) fn rendered_of(generated: &Generated, path: &RepoPath) -> Result<Rendered, Box<dyn Error>> {
+    let text = generated.files.get(path).ok_or("the workflow was not rendered")?;
+    let manifest = generated.trusted.get(path).ok_or("no trusted steps")?;
+    Ok(Rendered {
+        workflow: document(text)?,
+        trusted: Trusted::parse(manifest)?,
+    })
+}
+
+pub(crate) fn rendered_view(view: &RepoView, path: &RepoPath) -> Result<Rendered, Box<dyn Error>> {
+    rendered_of(&expected_traced(view)?, path)
+}
 
 pub(crate) fn steps(job: &Value) -> &[Value] {
     job["steps"].as_array().map_or(&[], Vec::as_slice)
@@ -26,73 +111,68 @@ pub(crate) fn uses(step: &Value, action: &str) -> bool {
         .is_some_and(|used| used.split('@').next() == Some(action))
 }
 
-fn plain_run(run: &str) -> bool {
-    !run.contains(['\n', ';', '&', '|', '`'])
-        && !["$(", "<(", ">("].iter().any(|word| run.contains(word))
+fn helper_subcommand(step: &Value) -> Option<&str> {
+    let run = step["run"].as_str()?;
+    HELPER_WORDS.iter().find_map(|word| run.strip_prefix(word))
 }
 
-pub(crate) fn helper_command(step: &Value, subcommands: &[&str]) -> bool {
-    step["run"].as_str().is_some_and(|run| {
-        plain_run(run)
-            && HELPER_WORDS.iter().any(|word| {
-                subcommands
-                    .iter()
-                    .any(|subcommand| run.starts_with(&format!("{word}{subcommand}")))
-            })
-    })
+fn runs_commands(step: &Value) -> bool {
+    helper_subcommand(step).is_some_and(|rest| rest == "run" || rest.starts_with("run "))
 }
 
 pub(crate) fn mints(step: &Value) -> bool {
-    uses(step, APP_TOKEN) || helper_command(step, &["app-token "])
+    uses(step, APP_TOKEN) || step["run"].as_str().is_some_and(|run| run.contains("app-token"))
 }
 
-pub(crate) fn fetches(step: &Value) -> bool {
-    helper_command(step, &["fetch "])
+pub(crate) fn revokes(step: &Value) -> bool {
+    helper_subcommand(step).is_some_and(|rest| REVOKERS.iter().any(|word| rest.starts_with(word)))
 }
 
-pub(crate) fn cache_helper(step: &Value) -> bool {
-    CACHE_ACTIONS.iter().any(|action| uses(step, action))
-}
-
-fn env_keys_are(step: &Value, keys: &[&str]) -> bool {
-    step["env"].as_object().is_some_and(|env| {
-        env.len() == keys.len() && keys.iter().all(|key| env.contains_key(*key))
+fn consumes(trusted: &Trusted, job: &str, step: &Value, id: &str) -> bool {
+    let generated = trusted.trusts(job, step);
+    expressions(step).iter().any(|tokens| {
+        if generated {
+            names_step_exactly(tokens, id)
+        } else {
+            names_step(tokens, id)
+        }
     })
 }
 
-fn env_is(step: &Value, key: &str, value: &str) -> bool {
-    step["env"][key].as_str() == Some(value)
+fn key_secrets(workflow: &Value) -> Vec<String> {
+    workflow["jobs"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(_, job)| steps(job))
+        .filter(|step| mints(step))
+        .flat_map(expressions)
+        .flat_map(|tokens| secrets_named(&tokens))
+        .collect()
 }
 
-fn generated_run(job: &str, step: &Value, run: &str) -> bool {
-    [MBX_PRIVATE_RUN, SAME_COMMIT_RUN, FAMILY_CHECK_RUN, SOURCES_LOCKS_RUN].contains(&run)
-        || run == private_mbx_store_run(job)
-        || (run == RESOLVE_TOOLS_RUN
-            && env_keys_are(step, &["VELNOR_HELPER_INSTALL_TOOLS"])
-            && env_is(step, "VELNOR_HELPER_INSTALL_TOOLS", INSTALL_TOOLS))
-        || (run == INSTALL_LAUNCHER_RUN
-            && env_keys_are(
-                step,
-                &[
-                    "VELNOR_HELPER_INSTALL_LAUNCHER",
-                    "VELNOR_HELPER_LAUNCHER",
-                    "VELNOR_HELPER_SHA256",
-                ],
-            )
-            && env_is(step, "VELNOR_HELPER_INSTALL_LAUNCHER", INSTALL_LAUNCHER)
-            && env_is(step, "VELNOR_HELPER_LAUNCHER", LAUNCHER))
+fn holds_key(value: &Value, keys: &[String]) -> bool {
+    expressions(value).iter().any(|tokens| names_key_secret(tokens, keys))
 }
 
-pub(crate) fn trusted(job: &str, step: &Value) -> bool {
-    if step.get("uses").is_some() {
-        return [CHECKOUT, SETUP_HELPER, APP_TOKEN]
-            .iter()
-            .any(|action| uses(step, action))
-            || cache_helper(step);
+fn holds_token(value: &Value) -> bool {
+    expressions(value).iter().any(|tokens| names_token_output(tokens))
+}
+
+fn without_steps(job: &Value) -> Value {
+    let mut scope = job.clone();
+    if let Some(map) = scope.as_object_mut() {
+        map.remove("steps");
     }
-    step["run"]
-        .as_str()
-        .is_some_and(|run| helper_command(step, &[""]) || generated_run(job, step, run))
+    scope
+}
+
+fn is_token_job(workflow: &Value, job: &Value) -> bool {
+    let keys = key_secrets(workflow);
+    steps(job).iter().any(mints)
+        || [job, &workflow["env"]]
+            .into_iter()
+            .any(|scope| holds_key(scope, &keys) || holds_token(scope))
 }
 
 fn forbidden_key(key: &str) -> bool {
@@ -118,41 +198,84 @@ fn writes_environment_files(step: &Value) -> bool {
     text.contains("GITHUB_ENV") || text.contains("GITHUB_PATH")
 }
 
-pub(crate) fn token_job_is_pinned(workflow: &Value, id: &str, job: &Value) -> Result<(), String> {
+fn name(step: &Value) -> &Value {
+    &step["name"]
+}
+
+fn scopes_are_clean(workflow: &Value, id: &str, job: &Value) -> Result<(), String> {
     if job.get("container").is_some() || job.get("services").is_some() {
         return Err(format!("{id} has a container or services"));
     }
-    let steps = steps(job);
-    if ![workflow, job].into_iter().chain(steps).all(env_is_safe) {
+    if ![workflow, job].into_iter().chain(steps(job)).all(env_is_safe) {
         return Err(format!("{id}: an env reaches PATH, BASH_ENV, VELNOR_EXEC or BASH_FUNC_*"));
     }
-    if let Some(step) = steps.iter().find(|step| {
+    if let Some(step) = steps(job).iter().find(|step| {
         step.get("run").is_some() && effective_shell(workflow, job, step) != Some(PRIVILEGED_SHELL)
     }) {
-        return Err(format!("{id}: the shell of {} is not {PRIVILEGED_SHELL}", step["name"]));
+        return Err(format!("{id}: the shell of {} is not {PRIVILEGED_SHELL}", name(step)));
     }
-    let first = steps
-        .iter()
-        .position(mints)
-        .ok_or_else(|| format!("{id}: no step mints a token"))?;
-    if let Some(step) = steps[..first].iter().find(|step| !trusted(id, step)) {
-        return Err(format!("{id}: {} runs before the first mint", step["name"]));
+    let scope = without_steps(job);
+    let keys = key_secrets(workflow);
+    if holds_key(&scope, &keys) || holds_token(&scope) || holds_key(&workflow["env"], &keys) {
+        return Err(format!("{id}: the key or the token is named outside its steps"));
     }
-    match steps
+    Ok(())
+}
+
+pub(crate) fn token_job_is_pinned(
+    workflow: &Value,
+    trusted: &Trusted,
+    id: &str,
+    job: &Value,
+) -> Result<(), String> {
+    scopes_are_clean(workflow, id, job)?;
+    let steps = steps(job);
+    let keys = key_secrets(workflow);
+    if let Some(step) = steps.iter().find(|step| holds_key(step, &keys) && !mints(step)) {
+        return Err(format!("{id}: {} holds the App key without minting", name(step)));
+    }
+    let mints: Vec<usize> = (0..steps.len()).filter(|&at| mints(&steps[at])).collect();
+    let first = *mints.first().ok_or_else(|| format!("{id}: no step mints a token"))?;
+    let mut end = first;
+    for &mint in &mints {
+        if !trusted.trusts(id, &steps[mint]) {
+            return Err(format!("{id}: {} is not a generated mint", name(&steps[mint])));
+        }
+        let token = steps[mint]["id"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: a mint step has no id"))?;
+        let last = steps
+            .iter()
+            .rposition(|step| consumes(trusted, id, step, token))
+            .filter(|&last| last > mint)
+            .ok_or_else(|| format!("{id}: nothing consumes the token of {token}"))?;
+        if !(trusted.trusts(id, &steps[last]) && revokes(&steps[last])) {
+            return Err(format!("{id}: the token of {token} is not dropped last by a generated step"));
+        }
+        end = end.max(last);
+    }
+    if let Some(step) = steps[..first].iter().find(|step| !trusted.trusts(id, step)) {
+        return Err(format!("{id}: {} runs before the first mint", name(step)));
+    }
+    match steps[first..=end]
         .iter()
-        .find(|step| step.get("run").is_some() && writes_environment_files(step) && !trusted(id, step))
+        .find(|step| !trusted.trusts(id, step) && !trusted.excuses(id, step))
     {
-        Some(step) => Err(format!("{id}: {} writes GITHUB_ENV or GITHUB_PATH", step["name"])),
+        Some(step) => Err(format!("{id}: {} runs while a token is alive", name(step))),
         None => Ok(()),
     }
 }
 
-pub(crate) fn pinned_token_jobs(workflow: &Value) -> Result<(), String> {
-    let jobs = workflow["jobs"].as_object().ok_or("no jobs")?;
-    for (id, job) in jobs {
-        if id == PRODUCER || (id.starts_with("build-") && steps(job).iter().any(mints)) {
-            token_job_is_pinned(workflow, id, job)?;
-        }
+pub(crate) fn token_jobs_are_pinned(rendered: &Rendered) -> Result<usize, String> {
+    let jobs = rendered.workflow["jobs"].as_object().ok_or("no jobs")?;
+    let mut checked = 0;
+    for (id, job) in jobs.iter().filter(|(_, job)| is_token_job(&rendered.workflow, job)) {
+        token_job_is_pinned(&rendered.workflow, &rendered.trusted, id, job)?;
+        checked += 1;
     }
-    Ok(())
+    Ok(checked)
+}
+
+pub(crate) fn is_token_job_of(workflow: &Value, id: &str) -> bool {
+    workflow["jobs"].get(id).is_some_and(|job| is_token_job(workflow, job))
 }

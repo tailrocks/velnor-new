@@ -78,17 +78,16 @@ pub(crate) fn tools_resolved(
     Ok(())
 }
 
-pub fn render_release_with_mise(
+fn rendered_release(
     plan: &ReleasePlan,
     helper: &HelperRelease,
-    branch: &str,
     private: Option<&PrivateSources>,
     (mise, self_hosted): (
         Option<&velnor_model::MiseBinary>,
         Option<velnor_model::SelfHostedPools<'_>>,
     ),
     tools: Option<&BuildTools>,
-) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
     let source = source_of(plan);
     let mut collisions = output_collisions(plan, "tag");
     collisions.extend(dist_collisions(plan));
@@ -129,6 +128,33 @@ pub fn render_release_with_mise(
     if !isolation.is_empty() {
         return Err(isolation);
     }
+    Ok(rendered)
+}
+
+pub fn trusted_release_steps(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    private: Option<&PrivateSources>,
+    mise: Option<&velnor_model::MiseBinary>,
+    tools: Option<&BuildTools>,
+) -> Result<String, Vec<RuleViolation>> {
+    rendered_release(plan, helper, private, (mise, None), tools)
+        .map(|rendered| crate::token_trust::trusted_steps(&rendered))
+}
+
+pub fn render_release_with_mise(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    branch: &str,
+    private: Option<&PrivateSources>,
+    (mise, self_hosted): (
+        Option<&velnor_model::MiseBinary>,
+        Option<velnor_model::SelfHostedPools<'_>>,
+    ),
+    tools: Option<&BuildTools>,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    let source = source_of(plan);
+    let rendered = rendered_release(plan, helper, private, (mise, self_hosted), tools)?;
     let workflow = [
         Some(entry("name", text("Release"))),
         Some(entry("on", trigger(plan, branch, &source))),
@@ -157,7 +183,7 @@ pub fn render_release_with_mise(
                 entry("cancel-in-progress", Yaml::Bool(false)),
             ]),
         )),
-        private.map(|_| entry("defaults", crate::helper_integrity::privileged_shell())),
+        crate::helper_integrity::defaults(&rendered.jobs).map(|value| entry("defaults", value)),
         Some(entry(
             "jobs",
             Yaml::Map(

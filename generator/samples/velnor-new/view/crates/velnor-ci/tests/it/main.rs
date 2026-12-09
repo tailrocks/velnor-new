@@ -59,6 +59,7 @@ mod cargo_artifacts;
 mod check_configurations;
 mod check_metadata;
 mod check_metadata_gen;
+mod check_metadata_mise;
 mod collect;
 mod compare;
 mod configuration_targets;

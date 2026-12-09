@@ -19,13 +19,53 @@ use crate::install_steps::{
     generator_check_step, install_generator_step, install_mise, install_step_helper, install_tools,
 };
 
+use crate::rules::Trust;
 use crate::tools_steps::{tools_local_step, tools_lookup};
 use velnor_model::{Job, WorkflowPlan};
 
 const A_NEED_FAILED: &str =
     "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}";
 
+fn runs_repository_commands(kind: &StepKind) -> bool {
+    matches!(
+        kind,
+        StepKind::Cargo(_)
+            | StepKind::Lint(_)
+            | StepKind::TestSetup { .. }
+            | StepKind::Ansible { .. }
+            | StepKind::GeneratorCheck { .. }
+            | StepKind::Reuse(_)
+    )
+}
+
 pub(super) fn step_body(
+    step: &Step,
+    audit: bool,
+    tests: &Tests,
+    lane: CargoLane,
+    mise: &str,
+    context: (&Job, &WorkflowPlan),
+    (tools_save_timeout, target_dir_hoisted): (bool, bool),
+) -> RenderedStep {
+    let body = dispatch_body(
+        step,
+        audit,
+        tests,
+        lane,
+        mise,
+        context,
+        (tools_save_timeout, target_dir_hoisted),
+    );
+    if runs_repository_commands(&step.kind) {
+        return RenderedStep {
+            trust: Trust::Configured,
+            ..body
+        };
+    }
+    body
+}
+
+fn dispatch_body(
     step: &Step,
     audit: bool,
     tests: &Tests,

@@ -10,6 +10,14 @@ pub enum Value {
     Bool(bool),
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Trust {
+    #[default]
+    Generated,
+    Configured,
+    ThirdParty,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RenderedStep {
     pub id: Option<String>,
@@ -29,6 +37,7 @@ pub struct RenderedStep {
     pub shared: bool,
     pub share_run: bool,
     pub reuse: Option<RenderedReuse>,
+    pub trust: Trust,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

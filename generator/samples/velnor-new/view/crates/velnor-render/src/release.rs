@@ -78,17 +78,16 @@ pub(crate) fn tools_resolved(
     Ok(())
 }
 
-pub fn render_release_with_mise(
+fn rendered_release(
     plan: &ReleasePlan,
     helper: &HelperRelease,
-    branch: &str,
     private: Option<&PrivateSources>,
     (mise, self_hosted): (
         Option<&velnor_model::MiseBinary>,
         Option<velnor_model::SelfHostedPools<'_>>,
     ),
     tools: Option<&BuildTools>,
-) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
     let source = source_of(plan);
     let mut collisions = output_collisions(plan, "tag");
     collisions.extend(dist_collisions(plan));
@@ -129,11 +128,38 @@ pub fn render_release_with_mise(
     if !isolation.is_empty() {
         return Err(isolation);
     }
+    Ok(rendered)
+}
+
+pub fn trusted_release_steps(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    private: Option<&PrivateSources>,
+    mise: Option<&velnor_model::MiseBinary>,
+    tools: Option<&BuildTools>,
+) -> Result<String, Vec<RuleViolation>> {
+    rendered_release(plan, helper, private, (mise, None), tools)
+        .map(|rendered| crate::token_trust::trusted_steps(&rendered))
+}
+
+pub fn render_release_with_mise(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    branch: &str,
+    private: Option<&PrivateSources>,
+    (mise, self_hosted): (
+        Option<&velnor_model::MiseBinary>,
+        Option<velnor_model::SelfHostedPools<'_>>,
+    ),
+    tools: Option<&BuildTools>,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    let source = source_of(plan);
+    let rendered = rendered_release(plan, helper, private, (mise, self_hosted), tools)?;
     let workflow = [
-        entry("name", text("Release")),
-        entry("on", trigger(plan, branch, &source)),
-        entry("permissions", Yaml::Map(Vec::new())),
-        entry(
+        Some(entry("name", text("Release"))),
+        Some(entry("on", trigger(plan, branch, &source))),
+        Some(entry("permissions", Yaml::Map(Vec::new()))),
+        Some(entry(
             "concurrency",
             Yaml::Map(vec![
                 entry(
@@ -156,8 +182,9 @@ pub fn render_release_with_mise(
                 ),
                 entry("cancel-in-progress", Yaml::Bool(false)),
             ]),
-        ),
-        entry(
+        )),
+        crate::helper_integrity::defaults(&rendered.jobs).map(|value| entry("defaults", value)),
+        Some(entry(
             "jobs",
             Yaml::Map(
                 rendered
@@ -166,8 +193,11 @@ pub fn render_release_with_mise(
                     .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs)))
                     .collect(),
             ),
-        ),
-    ];
+        )),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
     let file = crate::seal(RELEASE_HEADER, &emit(&workflow));
     if file.len() > MAX_WORKFLOW_BYTES {
         return Err(vec![crate::rule_messages::size_report::too_large(

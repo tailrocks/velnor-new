@@ -1,30 +1,35 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{ASSET, HANDOFF_SECTION, PRODUCER, ci, image_with_assets, release, steps};
-use crate::facts::TestResult;
+use velnor_model::{RELEASE_WORKFLOW_PATH, WORKFLOW_PATH};
+use velnor_render::IMAGE_WORKFLOW_PATH;
+
+use super::{ASSET, HANDOFF_SECTION, PRODUCER, ci_view, image_assets_view, release_config_view, steps};
+use crate::facts::{TestResult, lock_pinned_tools};
 use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job as invariant;
+use crate::release_token_pin::{Rendered, rendered_view};
+
+fn mints(rendered: &Rendered) -> usize {
+    steps(&rendered.workflow["jobs"][PRODUCER])
+        .iter()
+        .filter(|step| step["run"].as_str().is_some_and(|run| run.contains("app-token ")))
+        .count()
+}
 
 #[test]
 fn the_release_token_order_invariant_accepts_ci_and_release_trees_with_assets() -> TestResult {
     let config = format!("{HANDOFF_SECTION}{ASSET}");
+    let mut ci = ci_view(&["Cargo.toml", "tools/Cargo.toml"], &config)?;
+    lock_pinned_tools(&mut ci)?;
     let trees = [
-        ci(&["Cargo.toml", "tools/Cargo.toml"], &config)?,
-        release(&config)?,
-        image_with_assets()?,
+        rendered_view(&ci, &WORKFLOW_PATH)?,
+        rendered_view(&release_config_view(&config)?, &RELEASE_WORKFLOW_PATH)?,
+        rendered_view(&image_assets_view()?, &IMAGE_WORKFLOW_PATH)?,
     ];
     for tree in &trees {
         invariant(tree)?;
-        let tokens = steps(&tree["jobs"][PRODUCER])
-            .iter()
-            .filter(|step| step["run"].as_str().is_some_and(|run| run.contains("app-token ")))
-            .count();
-        assert!(tokens >= 1, "{tree}");
+        assert!(mints(tree) >= 1, "{}", tree.workflow);
     }
-    let tokens = steps(&trees[0]["jobs"][PRODUCER])
-        .iter()
-        .filter(|step| step["run"].as_str().is_some_and(|run| run.contains("app-token ")))
-        .count();
-    assert!(tokens >= 2, "the ci tree mints an asset token and a sources token");
+    assert!(mints(&trees[0]) >= 2, "the ci tree mints an asset token and a sources token");
     Ok(())
 }

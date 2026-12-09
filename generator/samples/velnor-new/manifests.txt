@@ -65,6 +65,9 @@ crates/velnor-gen/tests/data/job-trust/images.txt
 crates/velnor-gen/tests/data/job-trust/job_envs.txt
 crates/velnor-gen/tests/data/job-trust/release_mints.txt
 crates/velnor-gen/tests/data/job-trust/withs.txt
+crates/velnor-gen/tests/it/harness_conditional/cfg_pairs.rs
+crates/velnor-gen/tests/it/harness_conditional/weak.rs
+crates/velnor-gen/tests/it/harness_kinds/conditional.rs
 crates/velnor-gen/tests/it/test_modules.rs
 crates/velnor-gen/tests/it/test_modules_more.rs
 crates/velnor-local/Cargo.toml

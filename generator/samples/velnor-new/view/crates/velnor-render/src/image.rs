@@ -235,10 +235,10 @@ pub fn render_image(
     render_image_with_mise(workflow, None)
 }
 
-pub fn render_image_with_mise(
+fn rendered_image(
     workflow: &ImageWorkflow<'_>,
     mise: Option<&velnor_model::MiseBinary>,
-) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
     let mut jobs = image_jobs(workflow);
     if let Some(pools) = workflow.self_hosted {
         crate::self_hosted::move_default_hosted_jobs(&mut jobs, workflow.runners.hosted(), pools)?;
@@ -259,6 +259,21 @@ pub fn render_image_with_mise(
     let rendered = RenderedWorkflow { jobs };
     check_rules(&rendered)?;
     require_app_token_helper(&rendered.jobs, workflow.helper)?;
+    Ok(rendered)
+}
+
+pub fn trusted_image_steps(
+    workflow: &ImageWorkflow<'_>,
+    mise: Option<&velnor_model::MiseBinary>,
+) -> Result<String, Vec<RuleViolation>> {
+    rendered_image(workflow, mise).map(|rendered| crate::token_trust::trusted_steps(&rendered))
+}
+
+pub fn render_image_with_mise(
+    workflow: &ImageWorkflow<'_>,
+    mise: Option<&velnor_model::MiseBinary>,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    let rendered = rendered_image(workflow, mise)?;
     let document = [
         Some(entry("name", text("Image"))),
         Some(entry("on", triggers(workflow))),

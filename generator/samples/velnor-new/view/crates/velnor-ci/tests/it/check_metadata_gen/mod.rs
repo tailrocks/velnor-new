@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod hardening;
+mod wrappers;
+
 use std::error::Error;
 use std::fs;
 use std::path::Path;
@@ -9,17 +12,19 @@ use std::process::Command;
 use velnor_gen::io::{Error as IoError, check_metadata, write_metadata};
 use velnor_rust::MetadataFileError;
 
+use crate::check_metadata_mise::{MiseShimEnv, mise_binary, own_channel, write_wrapper};
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 const RECORDED: &str = ".velnor/rust-metadata.json";
 const LOCK: &str = ".velnor/rust-ci.lock";
 const SAMPLE_LOCK: &str =
-    include_str!("../../../../generator/samples/helper-lock/view/.velnor/rust-ci.lock");
+    include_str!("../../../../../generator/samples/helper-lock/view/.velnor/rust-ci.lock");
 
-struct Checkout(velnor_test_support::ScratchDir);
+pub(crate) struct Checkout(velnor_test_support::ScratchDir);
 
 impl Checkout {
-    fn new(name: &str) -> Result<Self, Box<dyn Error>> {
+    pub(crate) fn new(name: &str) -> Result<Self, Box<dyn Error>> {
         Self::pinned(name, None)
     }
 
@@ -42,7 +47,7 @@ impl Checkout {
         Ok(checkout)
     }
 
-    fn git(&self, arguments: &[&str]) -> TestResult {
+    pub(crate) fn git(&self, arguments: &[&str]) -> TestResult {
         let status = Command::new("git")
             .args(arguments)
             .current_dir(self.0.path())
@@ -50,14 +55,14 @@ impl Checkout {
         status.success().then_some(()).ok_or("git failed".into())
     }
 
-    fn write(&self, path: &str, text: &str) -> TestResult {
+    pub(crate) fn write(&self, path: &str, text: &str) -> TestResult {
         let file = self.0.join(path);
         fs::create_dir_all(file.parent().ok_or("no parent")?)?;
         fs::write(file, text)?;
         Ok(())
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -169,7 +174,7 @@ fn a_toolchain_path_in_the_repository_is_refused_and_its_cargo_never_runs() -> T
 #[test]
 fn a_toolchain_channel_in_the_repository_is_not_refused() -> TestResult {
     let checkout = Checkout::new("toolchain-channel")?;
-    let own: toml::Value = toml::from_str(include_str!("../../../../rust-toolchain.toml"))?;
+    let own: toml::Value = toml::from_str(include_str!("../../../../../rust-toolchain.toml"))?;
     let channel = own["toolchain"]["channel"]
         .as_str()
         .ok_or("the repository pins no channel")?;
@@ -193,10 +198,14 @@ fn a_mise_config_of_the_repository_never_runs_during_the_check() -> TestResult {
     )?;
     checkout.git(&["add", "."])?;
 
-    let mut control = Command::new("cargo");
-    velnor_test_support::trust_mise_dir(&mut control, checkout.path());
+    let mise = mise_binary()?;
+    let mut control = Command::new(&mise);
     control
-        .arg("--version")
+        .args(["exec", "--", "true"])
+        .env_remove("MISE_NO_CONFIG")
+        .env_remove("MISE_NO_ENV")
+        .env_remove("MISE_NO_HOOKS")
+        .env("MISE_TRUSTED_CONFIG_PATHS", checkout.path())
         .current_dir(checkout.path())
         .output()?;
     assert!(
@@ -207,5 +216,35 @@ fn a_mise_config_of_the_repository_never_runs_during_the_check() -> TestResult {
 
     check_metadata(checkout.path())?;
     assert!(!marker.exists(), "the repository's mise config ran");
+    Ok(())
+}
+
+#[test]
+fn check_metadata_succeeds_under_mise_shim_path_and_ignores_repo_mise() -> TestResult {
+    let channel = own_channel()?;
+    for (name, use_cargo_home) in [("cargo-home", true), ("shim-only", false)] {
+        let env = MiseShimEnv::new(name, &channel, use_cargo_home)?;
+        let checkout = Checkout::new(name)?;
+        let source_marker = checkout.path().join("source-ran");
+        let wrapper_marker = checkout.path().join("wrapper-ran");
+        checkout.write("src.sh", &format!("touch '{}'\n", source_marker.display()))?;
+        let wrapper = write_wrapper(checkout.path(), &wrapper_marker)?;
+        checkout.write(
+            "mise.toml",
+            &format!(
+                "[tools]\nrust = \"{channel}\"\n[env]\n_.source = \"src.sh\"\n[wrappers.cargo]\ncommand = \"{}\"\n",
+                wrapper.display()
+            ),
+        )?;
+        checkout.git(&["add", "."])?;
+        let output = env.run_check_metadata(checkout.path())?;
+        assert!(
+            output.status.success(),
+            "{name}: stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!source_marker.exists(), "{name}: sourced repo script ran");
+        assert!(!wrapper_marker.exists(), "{name}: repo cargo wrapper ran");
+    }
     Ok(())
 }

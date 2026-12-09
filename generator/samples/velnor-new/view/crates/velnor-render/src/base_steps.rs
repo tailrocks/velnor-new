@@ -91,6 +91,8 @@ pub(crate) fn cache_decide(
     rendered
 }
 
+pub const SOURCES_LOCKS_RUN: &str = "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\"";
+
 pub(crate) fn sources_locks(locks: &[RepoPath]) -> RenderedStep {
     RenderedStep {
         id: Some(SOURCES_LOCKS_STEP.to_owned()),
@@ -99,7 +101,7 @@ pub(crate) fn sources_locks(locks: &[RepoPath]) -> RenderedStep {
             "SOURCES_LOCKS".to_owned(),
             Value::Expr(crate::cache::hash_files(locks)),
         )],
-        run: Some("echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\"".to_owned()),
+        run: Some(SOURCES_LOCKS_RUN.to_owned()),
         ..RenderedStep::default()
     }
 }

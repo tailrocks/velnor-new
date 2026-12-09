@@ -20,8 +20,10 @@ use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
 use crate::release_steps::{checkout, expression, join, shell_word, variables};
-use crate::release_tools::{cargo, exec, isolation_env, project_toolchain_env, tool_steps};
-use crate::rules::{RenderedJob, RenderedStep, Value};
+use crate::release_tools::{
+    cargo, configured, exec, isolation_env, project_toolchain_env, tool_steps,
+};
+use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 use crate::steps::install_helper;
 
 mod private;
@@ -200,6 +202,7 @@ pub(crate) fn build_steps(
         RenderedStep {
             working_directory: (binary.root != ".").then(|| binary.root.clone()),
             env: build_env(binary, platform, tools),
+            trust: Trust::Configured,
             ..command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
@@ -232,10 +235,10 @@ fn setup_step(script: &str) -> RenderedStep {
     } else {
         format!("./{script}")
     };
-    command(
+    configured(command(
         "Install build dependencies".to_owned(),
         format!("bash {}", shell_word(&script)),
-    )
+    ))
 }
 
 fn packaging_steps(
@@ -323,16 +326,17 @@ fn tag_commit(binary: &BinaryPlan) -> String {
     )
 }
 
+pub const SAME_COMMIT_RUN: &str = "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"";
+
 fn same_commit(binary: &BinaryPlan) -> RenderedStep {
     let expected = tag_commit(binary);
     let name = "Check that the tag is on the verified commit itself";
-    let test = "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"";
     RenderedStep {
         env: variables(&[
             ("COMMIT", &expected),
             ("CHECKED_OUT", "${{ steps.source.outputs.commit }}"),
         ]),
-        ..command(name.to_owned(), test.to_owned())
+        ..command(name.to_owned(), SAME_COMMIT_RUN.to_owned())
     }
 }
 

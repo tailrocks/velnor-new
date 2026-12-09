@@ -4,7 +4,7 @@
 use velnor_model::{HelperRelease, RELEASE_PLZ_FILE};
 use velnor_release::{ReleasePlan, RootPlan};
 
-use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation, Value};
+use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation, Trust, Value};
 use crate::steps::{CHECKOUT, MISE};
 
 pub(crate) const RECORD_RECOVERY_HELPER: (u64, u64, u64) = (0, 1, 93);
@@ -277,6 +277,7 @@ pub(crate) fn release_plz_step(name: String, run: &str) -> RenderedStep {
     RenderedStep {
         name,
         env,
+        trust: Trust::ThirdParty,
         run: Some(format!(
             "{RELEASE_PLZ_BIN} {}",
             run.strip_prefix("release-plz ").unwrap_or(run)

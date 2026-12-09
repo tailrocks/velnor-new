@@ -163,6 +163,10 @@ impl Slots {
         true
     }
 
+    pub(super) fn connection_index(&self, reservation: ReservationId) -> Option<usize> {
+        self.entries.get(&reservation).map(|slot| slot.connection)
+    }
+
     pub(super) fn launching_facts(&self, reservation: ReservationId) -> Option<TrustedFacts> {
         match &self.entries.get(&reservation)?.phase {
             Phase::Launching { grant } => grant.trusted_facts(),
