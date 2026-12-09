@@ -19,7 +19,7 @@ fn mise_action_calls_mise_with_the_environment_of_a_ready_store_run() -> Result<
     world.init_workspace(true)?;
     let job = world.with_final_script(
         &job_fixture("mise_action_ok"),
-        "echo \"later=$MISE_CACHE_DIR $MISE_AUTO_INSTALL $MISE_TRUSTED_CONFIG_PATHS $MISE_YES $MISE_SHIMS_DIR\"",
+        "echo \"later=${MISE_CACHE_DIR-unset} $MISE_AUTO_INSTALL ${MISE_TRUSTED_CONFIG_PATHS-unset} ${MISE_YES-unset} ${MISE_SHIMS_DIR-unset}\"",
     )?;
     let ran = world.run(&job, &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
@@ -43,13 +43,8 @@ fn mise_action_calls_mise_with_the_environment_of_a_ready_store_run() -> Result<
             format!("{}/config", root.display())
         );
     }
-    let later = format!(
-        "later={}/mise-cache false {} 1 {}/mise-shims",
-        world.temp().display(),
-        world.workspace().display(),
-        world.temp().display()
-    );
-    assert!(ran.has_line(&later), "{later}\n{}", ran.stdout);
+    let later = "later=unset false unset unset unset";
+    assert!(ran.has_line(later), "{later}\n{}", ran.stdout);
     Ok(())
 }
 
@@ -143,13 +138,16 @@ fn mise_action_prepends_tool_dirs_in_mise_order_without_duplicating_the_inherite
     let binary = world.install_mise()?;
     world.init_workspace(true)?;
     let job = world.with_final_script(&job_fixture("mise_action_ok"), "echo \"path=$PATH\"")?;
-    world.configure_double(&[("EXTRA_DIR", "/zz-extra")])?;
+    let directory = world.binary_dir();
+    let extra = directory.join("zz-extra");
+    std::fs::create_dir_all(&extra)?;
+    world.configure_double(&[("EXTRA_DIR", &extra.to_string_lossy())])?;
     let ran = world.run(&job, &[("PATH", "/zz-inherited:/usr/bin:/bin")])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    let directory = world.binary_dir();
     let expected = format!(
-        "path={}/tool-bin:/zz-extra:{}/mise-shims:{}:/zz-inherited:/usr/bin:/bin",
+        "path={}/tool-bin:{}:{}/mise-shims:{}:/zz-inherited:/usr/bin:/bin",
         directory.display(),
+        extra.display(),
         world.temp().display(),
         binary
             .parent()
@@ -160,50 +158,29 @@ fn mise_action_prepends_tool_dirs_in_mise_order_without_duplicating_the_inherite
 }
 
 #[test]
-fn mise_action_keeps_an_inherited_entry_that_mise_promotes() -> Result<()> {
-    for no_paths in ["0", "1"] {
+fn mise_action_refuses_an_inherited_entry_that_mise_promotes() -> Result<()> {
+    let rows = [
+        ("/usr/bin", "0", ""),
+        ("/usr/bin", "1", ""),
+        ("/b", "1", "1"),
+    ];
+    for (promote, no_paths, drop_promoted) in rows {
         let world = World::new()?;
-        let binary = world.install_mise()?;
+        world.install_mise()?;
         world.init_workspace(true)?;
         let job = world.with_final_script(&job_fixture("mise_action_ok"), "echo \"path=$PATH\"")?;
-        world.configure_double(&[("PROMOTE", "/usr/bin"), ("NO_PATHS", no_paths)])?;
-        let ran = world.run(&job, &[("PATH", "/zz-inherited:/usr/bin:/bin")])?;
-        assert!(ran.has_line("job succeeded"), "{no_paths}\n{}", ran.stdout);
-        let expected = format!(
-            "path={}/tool-bin:/usr/bin:{}/mise-shims:{}:/zz-inherited:/usr/bin:/bin",
-            world.binary_dir().display(),
-            world.temp().display(),
-            binary
-                .parent()
-                .map_or_else(String::new, |dir| dir.display().to_string())
+        world.configure_double(&[
+            ("PROMOTE", promote),
+            ("NO_PATHS", no_paths),
+            ("DROP_PROMOTED", drop_promoted),
+        ])?;
+        let ran = world.run(&job, &[("PATH", "/a:/b:/usr/bin:/bin")])?;
+        assert_failed(
+            &ran,
+            &format!("mise policy: PATH entry {promote} is outside the read-only tools store"),
         );
-        assert!(
-            ran.has_line(&expected),
-            "{no_paths}\n{expected}\n{}",
-            ran.stdout
-        );
+        assert!(!ran.stdout.contains("path="), "{promote}\n{}", ran.stdout);
     }
-    Ok(())
-}
-
-#[test]
-fn mise_action_promotes_an_entry_mise_drops_from_its_inherited_position() -> Result<()> {
-    let world = World::new()?;
-    let binary = world.install_mise()?;
-    world.init_workspace(true)?;
-    let job = world.with_final_script(&job_fixture("mise_action_ok"), "echo \"path=$PATH\"")?;
-    world.configure_double(&[("PROMOTE", "/b"), ("DROP_PROMOTED", "1")])?;
-    let ran = world.run(&job, &[("PATH", "/a:/b:/usr/bin:/bin")])?;
-    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    let expected = format!(
-        "path={}/tool-bin:/b:{}/mise-shims:{}:/a:/b:/usr/bin:/bin",
-        world.binary_dir().display(),
-        world.temp().display(),
-        binary
-            .parent()
-            .map_or_else(String::new, |dir| dir.display().to_string())
-    );
-    assert!(ran.has_line(&expected), "{expected}\n{}", ran.stdout);
     Ok(())
 }
 

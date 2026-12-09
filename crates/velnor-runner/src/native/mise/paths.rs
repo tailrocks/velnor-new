@@ -20,13 +20,20 @@ pub(super) async fn require_confined(
         real.push(resolve(directory).await?);
     }
     for entry in entries {
+        if entry.contains(['\n', '\r']) {
+            return Err(ExecError::Invalid(format!(
+                "mise policy: PATH entry {} contains a newline",
+                entry.escape_debug()
+            )));
+        }
         let path = Path::new(entry);
         let in_store = directories
             .iter()
-            .map(|(_, directory)| *directory)
-            .any(|directory| path.starts_with(directory));
+            .any(|(_, directory)| path.starts_with(directory));
         if !in_store {
-            continue;
+            return Err(ExecError::Invalid(format!(
+                "mise policy: PATH entry {entry} is outside the read-only tools store"
+            )));
         }
         let resolved = resolve(path).await?;
         if !real.iter().any(|directory| resolved.starts_with(directory)) {
@@ -38,3 +45,6 @@ pub(super) async fn require_confined(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

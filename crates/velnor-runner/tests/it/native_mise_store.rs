@@ -3,8 +3,8 @@
 
 use anyhow::{Context, Result};
 
-use crate::mise_double::{each_row, prepared};
-use crate::mise_world::job_fixture;
+use crate::mise_double::{each_row, prepared, private_dirs};
+use crate::mise_world::{assert_failed, job_fixture};
 
 type Pairs<'a> = Vec<(&'a str, &'a str)>;
 
@@ -47,16 +47,11 @@ fn mise_action_takes_cargo_and_rustup_homes_only_from_the_store() -> Result<()> 
 }
 
 #[test]
-fn mise_action_rewrites_the_private_prefix_at_a_path_boundary() -> Result<()> {
+fn mise_action_refuses_a_path_entry_inside_the_private_copy() -> Result<()> {
     let world = prepared()?;
     world.configure_double(&[("EMBEDDED", "1"), ("NO_PATHS", "1")])?;
-    let job = world.with_final_script(
-        &job_fixture("mise_action_ok"),
-        "echo \"$PATH\" | tr ':' '\\n' | sed 's/^/pathentry=/'",
-    )?;
+    let job = world.with_final_script(&job_fixture("mise_action_ok"), "echo \"path=$PATH\"")?;
     let ran = world.run(&job, &[])?;
-    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    let workspace = world.workspace().display().to_string();
     let private = world
         .calls()
         .first()
@@ -64,17 +59,11 @@ fn mise_action_rewrites_the_private_prefix_at_a_path_boundary() -> Result<()> {
         .pwd
         .display()
         .to_string();
-    for expected in [
-        format!("pathentry={workspace}/bin"),
-        format!("pathentry={workspace}/late"),
-        format!("pathentry={private}2/bin"),
-    ] {
-        assert!(ran.has_line(&expected), "{expected}\n{}", ran.stdout);
-    }
-    assert!(
-        !ran.stdout.contains(&format!("{workspace}2")),
-        "{}",
-        ran.stdout
+    assert_failed(
+        &ran,
+        &format!("mise policy: PATH entry {private}/bin is outside the read-only tools store"),
     );
+    assert!(!ran.stdout.contains("path="), "{}", ran.stdout);
+    assert_eq!(private_dirs(&world)?, Vec::<String>::new());
     Ok(())
 }

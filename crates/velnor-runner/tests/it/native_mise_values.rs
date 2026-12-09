@@ -231,10 +231,10 @@ fn mise_action_refuses_every_env_name_outside_the_allowlist() -> Result<()> {
         "bash_env",
     ];
     each_row(&names, |name| {
-        for section in ["[env]", "[[env]]"] {
-            let body = format!("{section}\n{name} = \"/x\"\n");
-            refused("env", &body, "", &format!("[env] name '{name}'"))?;
-        }
+        let body = format!("[env]\n{name} = \"/x\"\n");
+        refused("env", &body, "", &format!("[env] name '{name}'"))?;
+        let rows = format!("[[env]]\n{name} = \"/x\"\n");
+        refused("env", &rows, "", "[env] that is not a table")?;
         Ok(())
     })
 }
@@ -252,10 +252,10 @@ fn mise_action_refuses_env_names_that_are_not_identifiers() -> Result<()> {
         ("", ""),
     ];
     each_row(&names, |(key, shown)| {
-        for section in ["[env]", "[[env]]"] {
-            let body = format!("{section}\n\"{key}\" = \"/x\"\n");
-            refused("env", &body, "", &format!("[env] name '{shown}'"))?;
-        }
+        let body = format!("[env]\n\"{key}\" = \"/x\"\n");
+        refused("env", &body, "", &format!("[env] name '{shown}'"))?;
+        let rows = format!("[[env]]\n\"{key}\" = \"/x\"\n");
+        refused("env", &rows, "", "[env] that is not a table")?;
         Ok(())
     })
 }
@@ -335,5 +335,30 @@ fn mise_action_refuses_a_colon_keyed_tool_that_has_no_lock_entry() -> Result<()>
             lock,
             &format!("tool '{key}' without a backend in mise.lock"),
         )
+    })
+}
+
+#[test]
+fn mise_action_refuses_a_top_level_env_that_is_not_a_table() -> Result<()> {
+    let rows = [
+        ("string array", "env = [\"A\", \"B\"]\n"),
+        ("empty array", "env = []\n"),
+        ("string", "env = \"A=1\"\n"),
+        ("integer", "env = 1\n"),
+        ("boolean", "env = true\n"),
+        ("array of tables", "[[env]]\nA = \"1\"\n"),
+        ("empty array of tables", "[[env]]\n"),
+    ];
+    each_row(&rows, |(label, body)| {
+        let world = World::new()?;
+        world.install_mise()?;
+        world.init_workspace_with_lock(&format!("{body}\n{HEAD}"), "")?;
+        let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
+        assert_failed(
+            &ran,
+            "unsupported: mise policy: [env] that is not a table is not supported by velnor-runner",
+        );
+        assert_eq!(world.mise_calls(), Vec::<String>::new(), "{label}");
+        Ok(())
     })
 }

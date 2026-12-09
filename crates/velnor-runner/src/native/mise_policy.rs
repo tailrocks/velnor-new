@@ -203,10 +203,12 @@ pub(super) fn is_env_name(name: &str) -> bool {
 }
 
 fn require_allowed_env(config: &toml::Table) -> Result<(), ExecError> {
-    for name in section_entries(config, "env")
-        .into_iter()
-        .flat_map(toml::Table::keys)
-    {
+    let env = match config.get("env") {
+        None => None,
+        Some(toml::Value::Table(env)) => Some(env),
+        Some(_) => return Err(refuse("[env] that is not a table")),
+    };
+    for name in env.into_iter().flat_map(toml::Table::keys) {
         if !is_env_name(name) {
             return Err(refuse(&format!("[env] name '{}'", name.escape_debug())));
         }

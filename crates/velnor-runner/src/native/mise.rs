@@ -28,7 +28,7 @@ mod walk;
 
 use self::binary::{Fetched, provision, verify_inputs};
 use self::executable_only::{binary_only, require_runner_temp};
-use self::forward::is_forwarded;
+use self::forward::{is_forwarded, is_later_step_mise};
 use self::inputs::MiseInputs;
 use self::isolation::Isolation;
 use self::key::ToolsKey;
@@ -103,7 +103,6 @@ impl Mise {
     async fn json(
         &self,
         ctx: &mut StepContext<'_>,
-        isolation: &Isolation,
         args: &[&str],
     ) -> Result<BTreeMap<String, String>, ExecError> {
         let output = self.capture(ctx, args).await?;
@@ -115,7 +114,7 @@ impl Mise {
             .into_iter()
             .filter_map(|(name, value)| {
                 let value = value.as_str()?;
-                Some((name, isolation.to_workspace(value)))
+                Some((name, value.to_owned()))
             })
             .collect())
     }
@@ -153,14 +152,13 @@ fn path_additions(computed: &str, current: &str, binary_dir: &str) -> Vec<String
 async fn managed_paths(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
-    isolation: &Isolation,
 ) -> Result<Option<Vec<String>>, ExecError> {
     match mise.capture(ctx, &["env", "--paths"]).await {
         Err(ExecError::Cancelled) => Err(ExecError::Cancelled),
         output => Ok(output.ok().map(|text| {
             text.lines()
                 .filter(|line| !line.is_empty())
-                .map(|line| isolation.to_workspace(line))
+                .map(str::to_owned)
                 .collect()
         })),
     }
@@ -169,18 +167,15 @@ async fn managed_paths(
 async fn export(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
-    isolation: &Isolation,
     source: &ToolsSource,
 ) -> Result<(), ExecError> {
     let install = source.install();
-    let redacted = mise
-        .json(ctx, isolation, &["env", "--redacted", "--json"])
-        .await?;
+    let redacted = mise.json(ctx, &["env", "--redacted", "--json"]).await?;
     for value in redacted.values() {
         ctx.add_mask(value);
     }
-    let computed = mise.json(ctx, isolation, &["env", "--json"]).await?;
-    let managed = managed_paths(ctx, mise, isolation).await?;
+    let computed = mise.json(ctx, &["env", "--json"]).await?;
+    let managed = managed_paths(ctx, mise).await?;
     let github_path = ctx.env.get("GITHUB_PATH").cloned().unwrap_or_default();
     let github_env = ctx.env.get("GITHUB_ENV").cloned().unwrap_or_default();
     let dir = install.store.bin.to_string_lossy().into_owned();
@@ -191,6 +186,7 @@ async fn export(
     let mut variables = install
         .exports
         .iter()
+        .filter(|(name, _)| is_later_step_mise(name))
         .map(|(name, value)| env_command(name, value))
         .collect::<Result<String, _>>()?;
     for (name, value) in &computed {
@@ -270,7 +266,7 @@ async fn mise_action(
     if inputs.binary_only.is_some() {
         return binary_only(ctx, source.install()).await;
     }
-    let isolation = Isolation::create(ctx.temp, ctx.workspace, &accepted).await?;
+    let isolation = Isolation::create(ctx.temp, &accepted).await?;
     let mise = Mise::new(source.install(), &isolation);
     let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;
     require_sole_config(&isolation.config_file(), &loaded)?;
@@ -290,7 +286,7 @@ async fn mise_action(
         }
     }
     source.require_read_only(false).await?;
-    export(ctx, &mise, &isolation, &source).await?;
+    export(ctx, &mise, &source).await?;
     isolation.remove().await?;
     Ok(StepResult::Succeeded)
 }

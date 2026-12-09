@@ -3,13 +3,13 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use crate::mise_double::{cancel_during_paths, each_row, git_bytes, prepared, private_dirs};
 use crate::mise_job_home::{double_bytes, unfilled};
 use crate::mise_repo::{REPO_MISE_LOCK, repo_config_without_wrappers};
 use crate::mise_server::{Reply, Server};
-use crate::mise_world::{CONFIG, World, job_fixture};
+use crate::mise_world::{CONFIG, World, assert_failed, job_fixture};
 
 const CALLS: [&str; 4] = [
     "config ls --json",
@@ -173,34 +173,22 @@ fn mise_runs_in_a_private_copy_of_the_accepted_config() -> Result<()> {
 }
 
 #[test]
-fn mise_action_rewrites_private_paths_to_the_workspace() -> Result<()> {
+fn mise_action_refuses_private_paths_on_the_later_path() -> Result<()> {
     let world = prepared()?;
     world.configure_double(&[("PATHS_IN_COPY", "1")])?;
-    let job = world.with_final_script(
-        &job_fixture("mise_action_ok"),
-        "echo \"foo=$FOO cfg=$CFG path=$PATH secret=$SECRET\"",
-    )?;
+    let job = world.with_final_script(&job_fixture("mise_action_ok"), "echo \"path=$PATH\"")?;
     let ran = world.run(&job, &[])?;
-    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    let workspace = world.workspace().display().to_string();
-    let prefix = format!(
-        "foo= cfg= path={workspace}/bin:{workspace}/tbin:{}/mise-shims:{}",
-        world.temp().display(),
-        world.binary_dir().display()
+    let private = world.calls()[0].root().display().to_string();
+    assert_failed(
+        &ran,
+        &format!(
+            "mise policy: PATH entry {private}/config/bin is outside the read-only tools store"
+        ),
     );
-    let line = ran
-        .lines()
-        .into_iter()
-        .find(|line| line.starts_with("foo="))
-        .context("the later step line")?;
+    assert!(!ran.stdout.contains("path="), "{}", ran.stdout);
     assert!(
-        line.starts_with(&prefix) && line.ends_with(" secret="),
-        "{prefix}\n{line}"
-    );
-    let root = world.calls()[0].root().display().to_string();
-    assert!(!ran.stdout.contains(&root), "{}", ran.stdout);
-    assert!(
-        !ran.stdout.contains(&format!("{workspace}/secret-token")),
+        !ran.stdout
+            .contains(&format!("{private}/config/secret-token")),
         "{}",
         ran.stdout
     );
