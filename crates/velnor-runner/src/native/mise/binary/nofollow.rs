@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::path::{Component, Path};
 
-use rustix::fs::{CWD, Mode, OFlags, mkdirat, open, openat};
+use rustix::fs::{AtFlags, CWD, Mode, OFlags, mkdirat, open, openat, renameat, unlinkat};
 use rustix::io::Errno;
 
 use crate::exec::ExecError;
@@ -13,7 +14,7 @@ fn directory() -> OFlags {
     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
 }
 
-fn walk(base: &Path, relative: &Path, mode: Mode) -> Result<(), ExecError> {
+fn walk(base: &Path, relative: &Path, mode: Mode) -> Result<OwnedFd, ExecError> {
     let mut current: OwnedFd = open(
         base,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
@@ -55,14 +56,14 @@ fn walk(base: &Path, relative: &Path, mode: Mode) -> Result<(), ExecError> {
             }
         };
     }
-    Ok(())
+    Ok(current)
 }
 
 pub(in crate::native::mise) async fn create_below(
     base: &Path,
     directory: &Path,
     mode: Mode,
-) -> Result<(), ExecError> {
+) -> Result<OwnedFd, ExecError> {
     let relative = directory.strip_prefix(base).map_err(|_| {
         ExecError::Invalid(format!(
             "mise policy: {} is outside {}",
@@ -79,4 +80,37 @@ pub(in crate::native::mise) async fn create_below(
 pub(in crate::native::mise) fn make_private(path: &Path) -> Result<(), ExecError> {
     mkdirat(CWD, path, Mode::from_raw_mode(0o700))
         .map_err(|error| ExecError::io(format!("create {}", path.display()), error.into()))
+}
+
+pub(in crate::native::mise) fn open_file(directory: &OwnedFd, name: &str) -> Option<File> {
+    openat(
+        directory,
+        name,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .ok()
+    .map(File::from)
+}
+
+pub(in crate::native::mise) fn create_file(directory: &OwnedFd, name: &str) -> Result<File, Errno> {
+    openat(
+        directory,
+        name,
+        OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::from_raw_mode(0o700),
+    )
+    .map(File::from)
+}
+
+pub(in crate::native::mise) fn rename_within(
+    directory: &OwnedFd,
+    from: &str,
+    to: &str,
+) -> Result<(), Errno> {
+    renameat(directory, from, directory, to)
+}
+
+pub(in crate::native::mise) fn remove_file(directory: &OwnedFd, name: &str) {
+    let _ = unlinkat(directory, name, AtFlags::empty());
 }

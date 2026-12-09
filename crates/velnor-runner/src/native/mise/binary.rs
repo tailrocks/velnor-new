@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -148,20 +149,19 @@ pub(super) enum Fetched {
     Cancelled,
 }
 
-struct Partial(PathBuf);
+struct Partial {
+    directory: OwnedFd,
+    name: String,
+}
 
 impl Drop for Partial {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        nofollow::remove_file(&self.directory, &self.name);
     }
 }
 
-async fn matches_existing(destination: &Path, expected: &str) -> bool {
-    let opened = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(destination);
-    let Ok(file) = opened else {
+async fn matches_existing(directory: &OwnedFd, name: &str, expected: &str) -> bool {
+    let Some(file) = nofollow::open_file(directory, name) else {
         return false;
     };
     let executable = file
@@ -170,7 +170,7 @@ async fn matches_existing(destination: &Path, expected: &str) -> bool {
     if !executable {
         return false;
     }
-    sha256_hex(file, destination)
+    sha256_hex(file, Path::new(name))
         .await
         .is_ok_and(|actual| actual.eq_ignore_ascii_case(expected))
 }
@@ -180,14 +180,14 @@ async fn download(
     url: &str,
     expected: &str,
     allow_http: bool,
-    partial: &Path,
-    destination: &Path,
+    directory: &OwnedFd,
+    partial: &str,
+    destination: &str,
 ) -> Result<(), ExecError> {
     let failed = |error: reqwest::Error| {
         ExecError::Invalid(format!("mise {version} download failed: {error}"))
     };
-    let io =
-        |action: &str, source| ExecError::io(format!("{action} {}", partial.display()), source);
+    let io = |action: &str, source| ExecError::io(format!("{action} {partial}"), source);
     let mut builder = reqwest::Client::builder().https_only(!allow_http);
     if allow_http {
         builder = builder.no_proxy();
@@ -204,14 +204,14 @@ async fn download(
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(failed)?;
-    let _partial = Partial(partial.to_path_buf());
-    let created = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(partial)
-        .map_err(|source| io("create", source))?;
+    let created =
+        nofollow::create_file(directory, partial).map_err(|errno| io("create", errno.into()))?;
+    let _partial = Partial {
+        directory: directory
+            .try_clone()
+            .map_err(|source| io("duplicate the directory for", source))?,
+        name: partial.to_owned(),
+    };
     let mut file = tokio::fs::File::from_std(created);
     let mut context = digest::Context::new(&digest::SHA256);
     let mut received: u64 = 0;
@@ -238,9 +238,8 @@ async fn download(
         .await
         .map_err(|source| io("chmod", source))?;
     drop(file);
-    tokio::fs::rename(partial, destination)
-        .await
-        .map_err(|source| ExecError::io(format!("install {}", destination.display()), source))
+    nofollow::rename_within(directory, partial, destination)
+        .map_err(|errno| ExecError::io(format!("install {destination}"), errno.into()))
 }
 
 pub(super) async fn fetch_verified(
@@ -252,21 +251,26 @@ pub(super) async fn fetch_verified(
     destination: &Path,
     cancel: Option<&JobCancel>,
 ) -> Result<Fetched, ExecError> {
-    if matches_existing(destination, expected_sha256).await {
-        return Ok(Fetched::Done);
-    }
     let parent = destination.parent().ok_or_else(|| {
         ExecError::Invalid(format!("{} has no parent directory", destination.display()))
     })?;
-    nofollow::create_below(home, parent, Mode::from_raw_mode(0o755)).await?;
-    let partial = parent.join(format!("{PARTIAL_PREFIX}{}", Uuid::new_v4()));
+    let name = destination
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .ok_or_else(|| ExecError::Invalid(format!("{} has no file name", destination.display())))?;
+    let directory = nofollow::create_below(home, parent, Mode::from_raw_mode(0o755)).await?;
+    if matches_existing(&directory, name, expected_sha256).await {
+        return Ok(Fetched::Done);
+    }
+    let partial = format!("{PARTIAL_PREFIX}{}", Uuid::new_v4());
     let transfer = download(
         version,
         url,
         expected_sha256,
         allow_http,
+        &directory,
         &partial,
-        destination,
+        name,
     );
     match cancel {
         Some(cancel) => tokio::select! {
@@ -312,6 +316,8 @@ pub(super) async fn provision(
 pub(super) mod nofollow;
 #[cfg(test)]
 mod nofollow_tests;
+#[cfg(test)]
+mod reuse_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

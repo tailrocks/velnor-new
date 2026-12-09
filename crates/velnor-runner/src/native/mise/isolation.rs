@@ -146,3 +146,5 @@ impl Drop for Isolation {
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
+#[cfg(test)]
+mod tests;
