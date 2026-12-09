@@ -173,7 +173,7 @@ const EAGER: Limits = Limits {
 };
 
 #[tokio::test]
-async fn fetch_replaces_a_symlinked_mirror_root_without_touching_its_target() {
+async fn a_symlinked_mirror_root_is_replaced_and_its_target_is_left_alone() {
     let upstream = Upstream::new("symlink-root");
     let tip = upstream.commit_blob("feature", 0);
     let facts = upstream.facts("feature", &tip);
@@ -195,7 +195,7 @@ async fn fetch_replaces_a_symlinked_mirror_root_without_touching_its_target() {
 }
 
 #[tokio::test]
-async fn fetch_replaces_a_regular_file_mirror_root_with_a_usable_mirror() {
+async fn a_mirror_root_that_is_a_regular_file_is_replaced_by_a_directory() {
     let upstream = Upstream::new("file-root");
     let tip = upstream.commit_blob("feature", 0);
     let facts = upstream.facts("feature", &tip);
