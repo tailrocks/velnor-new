@@ -6,15 +6,15 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use velnor_model::standard_wrapper;
+use velnor_model::{standard_wrapper, strip_mbx_routing};
 
 use super::git;
-use super::mise_policy::require_supported_values;
+use super::mise_policy::{require_pinned_mbx, require_supported_values};
 use crate::broker::{TrustedFacts, mirror_path};
 use crate::exec::{ExecError, StepContext};
 use crate::store::store_root;
 
-const CONFIG: &str = "mise.toml";
+pub(super) const CONFIG: &str = "mise.toml";
 const LOCK: &str = "mise.lock";
 const TOP_LEVEL_KEYS: [&str; 7] = [
     "env",
@@ -90,9 +90,16 @@ fn validate_install_args(install_args: &str, lock_toml: &str) -> Result<(), Exec
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CargoRoute {
+    Plain,
+    PinnedMbx,
+}
+
 pub(super) struct AcceptedConfig {
     pub(super) config: String,
     pub(super) lock: String,
+    pub(super) route: CargoRoute,
 }
 
 #[derive(Deserialize)]
@@ -132,10 +139,15 @@ fn require_regular_file(listing: &str, name: &str) -> Result<(), ExecError> {
     )))
 }
 
+struct Committed {
+    config: String,
+    lock: String,
+}
+
 async fn read_committed(
     ctx: &mut StepContext<'_>,
     facts: &TrustedFacts,
-) -> Result<AcceptedConfig, ExecError> {
+) -> Result<Committed, ExecError> {
     let mirror =
         mirror_path(&store_root(), facts).map_err(|error| invalid(format!("{error:#}")))?;
     let sha = facts.sha.as_str();
@@ -143,7 +155,7 @@ async fn read_committed(
     let listing = git::capture(ctx, Some(&mirror), &args).await?;
     require_regular_file(&listing, CONFIG)?;
     require_regular_file(&listing, LOCK)?;
-    Ok(AcceptedConfig {
+    Ok(Committed {
         config: git::read_blob(ctx, &mirror, sha, CONFIG).await?,
         lock: git::read_blob(ctx, &mirror, sha, LOCK).await?,
     })
@@ -182,8 +194,6 @@ fn require_supported_keys(config: &toml::Table) -> Result<(), ExecError> {
     }
 }
 
-/// Only the owner's standard `[wrappers.cargo]` entry (shared with the
-/// generator through `velnor_model::standard_wrapper`) is trusted.
 fn require_standard_wrappers(config: &toml::Table) -> Result<(), ExecError> {
     let refused = match config.get("wrappers") {
         None => None,
@@ -252,7 +262,20 @@ async fn resolve_locked_mise_config(
         .parse()
         .map_err(|error| invalid(format!("mise.lock is not valid TOML: {error}")))?;
     require_supported_values(&config, &lock)?;
-    Ok(accepted)
+    let stripped = strip_mbx_routing(&accepted.config)
+        .map_err(|error| invalid(format!("{CONFIG} is not valid TOML: {error}")))?;
+    let route = match stripped {
+        Some(_) => {
+            require_pinned_mbx(&config, &lock)?;
+            CargoRoute::PinnedMbx
+        }
+        None => CargoRoute::Plain,
+    };
+    Ok(AcceptedConfig {
+        config: stripped.unwrap_or(accepted.config),
+        lock: accepted.lock,
+        route,
+    })
 }
 
 pub(super) async fn enforce_locked_mise_policy(

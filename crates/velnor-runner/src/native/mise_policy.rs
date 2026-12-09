@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::mise_lock::refuse;
+use super::mise_lock::{CONFIG, refuse};
 use crate::exec::ExecError;
-use velnor_model::rust_option_accepted;
+use velnor_model::{MBX_BACKEND, MBX_TOOL, rust_option_accepted};
 
 const BACKENDS: [&str; 6] = ["aqua", "core", "forgejo", "github", "gitlab", "packslip"];
 const TOOL_OPTIONS: [&str; 6] = [
@@ -184,6 +184,34 @@ fn require_unreserved_env(config: &toml::Table) -> Result<(), ExecError> {
                 .any(|prefix| upper.starts_with(prefix))
         {
             return Err(refuse(&format!("[env] name '{name}'")));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn require_pinned_mbx(
+    config: &toml::Table,
+    lock: &toml::Table,
+) -> Result<(), ExecError> {
+    let declared = config
+        .get("tools")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|tools| tools.contains_key(MBX_TOOL));
+    if !declared {
+        return Err(refuse(&format!(
+            "MBX routing without tool '{MBX_TOOL}' in {CONFIG}"
+        )));
+    }
+    let locked = lock
+        .get("tools")
+        .and_then(toml::Value::as_table)
+        .and_then(|tools| tools.get(MBX_TOOL));
+    for entry in locked.map(entries).into_iter().flatten() {
+        let backend = backend_of(entry).unwrap_or_default();
+        if backend != MBX_BACKEND {
+            return Err(refuse(&format!(
+                "backend '{backend}' of tool '{MBX_TOOL}' for MBX routing"
+            )));
         }
     }
     Ok(())

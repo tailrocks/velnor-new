@@ -6,9 +6,10 @@ use toml::{Table, Value};
 pub const MBX_TOOL: &str = "mr-boxington";
 pub const MBX_ACTION_RELEASE: &str = "1.30.0";
 pub const MBX_SHIM_MODE: &str = "MBX_CARGO_SHIM_MODE";
+pub const MBX_BACKEND: &str = "packslip:github.com/jdx/mr-boxington";
 const MBX_TOOL_COMMAND: &str = "mbx";
-const RUST_TOOLS: &[&str] = &["rust", "core:rust"];
-const MBX_OPTION: &str = "mr_boxington";
+pub(crate) const RUST_TOOLS: &[&str] = &["rust", "core:rust"];
+pub(crate) const MBX_OPTION: &str = "mr_boxington";
 const MBX_KEYS: &[&str] = &["tools.rust", "wrappers.cargo", "tools.mr-boxington"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,8 +68,6 @@ pub fn mbx_declaration<'a>(
     }
 }
 
-/// The owner's standard `[wrappers.cargo]` entry: exactly `command = "mbx"` and
-/// an `env` table whose only key is `MBX_CARGO_SHIM_MODE = "1"`.
 #[must_use]
 pub fn standard_wrapper(wrapper: &Value) -> bool {
     let Some(table) = wrapper.as_table() else {
