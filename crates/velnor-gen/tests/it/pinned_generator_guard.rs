@@ -55,7 +55,7 @@ pub(crate) fn pinned_generator_gaps(workflow: &Value) -> Vec<String> {
     gaps
 }
 
-fn committed() -> Result<String, std::io::Error> {
+pub(crate) fn committed() -> Result<String, std::io::Error> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     fs::read_to_string(root.join(".github/workflows/repository-checks.yml"))
 }
