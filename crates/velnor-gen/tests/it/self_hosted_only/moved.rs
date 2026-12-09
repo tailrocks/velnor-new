@@ -112,3 +112,22 @@ fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResul
     }
     Ok(())
 }
+
+#[test]
+fn a_custom_arm_or_mac_label_is_refused_for_either_pool() -> TestResult {
+    let root = "runner = 'ubuntu-26.04-scale-set'\n";
+    for label in ["pool-aarch64", "build-arm64", "my-mac-pool"] {
+        let builds = format!("runner = '{label}'\ncredential_runner = 'ubuntu-26.04-scale-set-release'\n");
+        let credentials = format!("runner = 'ubuntu-26.04-scale-set'\ncredential_runner = '{label}'\n");
+        for keys in [builds, credentials] {
+            let mut view = release("")?;
+            edit(&mut view, &CONFIG_PATH, root, &keys)?;
+            let error = refused(&view)?.to_string();
+            assert!(
+                error.contains(label) && error.contains("x64"),
+                "{label}: {error}"
+            );
+        }
+    }
+    Ok(())
+}

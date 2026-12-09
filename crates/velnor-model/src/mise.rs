@@ -40,7 +40,7 @@ impl MisePlatform<'static> {
     pub fn runner(label: &str) -> Option<Self> {
         let label = label.to_ascii_lowercase();
         let has_token = |token| label.split('-').any(|part| part == token);
-        let arm = label.contains("arm") || label.contains("aarch64");
+        let arm = names_arm(&label);
         if has_token("ubuntu") || has_token("linux") {
             Some(Self::new("linux", if arm { "arm64" } else { "x64" }))
         } else if has_token("macos") {
@@ -57,6 +57,19 @@ impl MisePlatform<'static> {
             None
         }
     }
+
+    #[must_use]
+    pub fn may_be_linux_x64(label: &str) -> bool {
+        let label = label.to_ascii_lowercase();
+        let other_os = ["macos", "mac", "darwin", "windows", "win"]
+            .iter()
+            .any(|token| label.split('-').any(|part| part == *token));
+        !names_arm(&label) && !other_os
+    }
+}
+
+fn names_arm(label: &str) -> bool {
+    label.contains("arm") || label.contains("aarch64")
 }
 
 fn normalized_os(os: &str) -> &str {

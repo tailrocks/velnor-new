@@ -53,10 +53,7 @@ pub(crate) fn move_hosted_jobs(
             pools.builds
         };
         let os = pools.builds_os.filter(|_| pool == pools.builds);
-        if os.is_some_and(|os| os != Os::Linux)
-            || MisePlatform::runner(pool.as_str())
-                .is_some_and(|platform| platform.lock_key() != "linux-x64")
-        {
+        if os.is_some_and(|os| os != Os::Linux) || !MisePlatform::may_be_linux_x64(pool.as_str()) {
             violations.push(RuleViolation {
                 job: job.id.clone(),
                 step: 0,
