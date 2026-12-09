@@ -101,9 +101,20 @@ describe("rule 8: the rationale names the boundary that holds", () => {
     expect(section).not.toMatch(/override/i);
   });
 
+  test("T8-4 the doc states the guarantee exactly and names build-time code as one residual", () => {
+    const section = (doc.split("### Residual risks of the Helper gates job")[1] ?? "").split("\n## ")[0] ?? "";
+    expect(doc).toContain("The committed gate sources equal the TSV, and velnor-model's own module graph and manifest are fixed. How the build consumes those sources is review-protected.");
+    expect(doc).not.toContain("What the checker bounds is the value that");
+    expect(doc).not.toContain("The build environment is outside the checks");
+    for (const text of ["Build-time code", "build scripts", "proc macros", "path and git dependencies", "`.cargo/config`", "rustc-wrapper", "RUSTFLAGS", "CARGO_*", "a gate change", "`--locked`", "velnor-shim"]) expect(section).toContain(text);
+    expect(doc).toContain("`Cargo.lock`");
+    expect(doc).toContain("`.gitattributes`");
+  });
+
   test("T8-3 the doc names module-path redirection in the consumer crates as a residual and claims no more than the checker does", () => {
     const section = (doc.split("### Residual risks of the Helper gates job")[1] ?? "").split("\n## ")[0] ?? "";
     for (const text of ["module-path", "`#[path]`", "`cfg_attr`", "`include!`", "`[lib]`", "`[[bin]]`", "`build.rs`", "macros", "velnor-gen", "velnor-rust", "velnor-render", "a gate change"]) expect(section).toContain(text);
+    for (const text of ["velnor-ci", "`build =`"]) expect(section).toContain(text);
     expect(doc).not.toContain("other crates use these freely");
     expect(doc).not.toContain("The wiring is checked exactly");
     expect(doc).toContain("`crates/velnor-model/src/lib.rs`, which fixes the module graph of velnor-model");

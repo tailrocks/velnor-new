@@ -24,6 +24,27 @@ type Case = {
   readonly apply: (tree: RealTree) => void;
 };
 
+const MODEL_LOCK = 'name = "velnor-model"\nversion = "0.0.0"\ndependencies = [\n "sha2",\n "toml",\n]';
+const ROOT_TOML = 'toml = { version = "=1.2.1" }';
+const REGISTRY = "registry+https://github.com/rust-lang/crates.io-index";
+
+const lockEdit = (change: (text: string) => string) => (tree: RealTree) => edit(tree.repo, "Cargo.lock", change);
+const shimCrate = (tree: RealTree): void => {
+  tree.repo.write("crates/velnor-shim/Cargo.toml", '[package]\nname = "velnor-shim"\nversion = "0.0.0"\nbuild = "build.rs"\n\n[dependencies]\ntoml_upstream = { package = "toml", version = "=1.2.1" }\n');
+  tree.repo.write("crates/velnor-shim/src/lib.rs", "pub use toml_upstream::*;\n");
+  tree.repo.write("crates/velnor-shim/build.rs", "fn main() {}\n");
+};
+const shimManifest = (tree: RealTree): void =>
+  edit(tree.repo, "Cargo.toml", (text) => text.replace(ROOT_TOML, 'toml = { package = "velnor-shim", path = "crates/velnor-shim" }').replace("members = [\n", 'members = [\n    "crates/velnor-shim",\n'));
+const shimLock = lockEdit((text) => `${text.replace(MODEL_LOCK, MODEL_LOCK.replace('"toml"', '"velnor-shim"'))}\n[[package]]\nname = "velnor-shim"\nversion = "0.0.0"\ndependencies = [\n "toml",\n]\n`);
+const envCase = (name: string, path: string, body: string): Case => ({ name, path, fragments: ["CARGO_"], apply: (tree) => tree.repo.write(path, body) });
+const attributes = (name: string, path: string, line: string, fragments: readonly string[] = ["attribute pattern"]): Case => ({
+  name,
+  path,
+  fragments,
+  apply: (tree) => (existsSync(join(tree.repo.dir, path)) ? edit(tree.repo, path, (text) => `${text.replace(/\n*$/, "\n")}${line}\n`) : tree.repo.write(path, `${line}\n`)),
+});
+
 const append = (path: string, text: string) => (tree: RealTree) => edit(tree.repo, path, (before) => `${before.replace(/\n*$/, "\n")}${text}`);
 
 const CASES: readonly Case[] = [
@@ -141,6 +162,109 @@ const CASES: readonly Case[] = [
     fragments: ["build script"],
     apply: (tree) => tree.repo.write(`${MODEL}/build.rs`, "fn main() {}\n"),
   },
+  {
+    name: "the velnor-shim recipe: the root toml entry is a path crate with a build script, and the lock follows",
+    path: "Cargo.lock",
+    fragments: ["velnor-shim", "not from the crates.io registry"],
+    apply: (tree) => {
+      shimManifest(tree);
+      shimCrate(tree);
+      shimLock(tree);
+    },
+  },
+  {
+    name: "the velnor-shim recipe without the lock edit",
+    path: "Cargo.toml",
+    fragments: ["toml", "plain registry dependency"],
+    apply: (tree) => {
+      shimManifest(tree);
+      shimCrate(tree);
+    },
+  },
+  {
+    name: "a root workspace dependency of velnor-model with a path key",
+    path: "Cargo.toml",
+    fragments: ["sha2", "plain registry dependency"],
+    apply: (tree) => edit(tree.repo, "Cargo.toml", (text) => text.replace('sha2 = { version = "=0.11.1" }', 'sha2 = { version = "=0.11.1", path = "crates/evil" }')),
+  },
+  {
+    name: "a root workspace dependency of velnor-model with a git key",
+    path: "Cargo.toml",
+    fragments: ["toml", "plain registry dependency"],
+    apply: (tree) => edit(tree.repo, "Cargo.toml", (text) => text.replace(ROOT_TOML, 'toml = { version = "=1.2.1", git = "https://example.com/toml" }')),
+  },
+  {
+    name: "a package of the velnor-model closure in the lock has a git source",
+    path: "Cargo.lock",
+    fragments: ["toml", "not from the crates.io registry"],
+    apply: lockEdit((text) => text.replace(`name = "toml"\nversion = "1.2.1+spec-1.1.0"\nsource = "${REGISTRY}"`, 'name = "toml"\nversion = "1.2.1+spec-1.1.0"\nsource = "git+https://example.com/toml#0123456789abcdef"')),
+  },
+  {
+    name: "a package deeper in the closure has no source",
+    path: "Cargo.lock",
+    fragments: ["digest", "not from the crates.io registry"],
+    apply: lockEdit((text) => text.replace(`name = "digest"\nversion = "0.11.3"\nsource = "${REGISTRY}"\n`, 'name = "digest"\nversion = "0.11.3"\n')),
+  },
+  {
+    name: "a registry package of the closure has no checksum",
+    path: "Cargo.lock",
+    fragments: ["digest", "checksum"],
+    apply: lockEdit((text) => text.replace(/(name = "digest"\nversion = "0.11.3"\nsource = "[^"]+"\n)checksum = "[0-9a-f]+"\n/, "$1")),
+  },
+  {
+    name: "Cargo.lock is missing",
+    path: "Cargo.lock",
+    fragments: ["missing"],
+    apply: (tree) => tree.repo.remove("Cargo.lock"),
+  },
+  envCase("P9 a CARGO_ variable in .config/mise.toml", ".config/mise.toml", '[env]\nCARGO_BUILD_RUSTC_WRAPPER = "/tmp/wrap"\n'),
+  envCase("P9 a CARGO_ variable in .config/mise/config.toml", ".config/mise/config.toml", '[env]\nCARGO_BUILD_RUSTC_WRAPPER = "/tmp/wrap"\n'),
+  envCase("P9 a CARGO_ variable in mise/config.toml", "mise/config.toml", '[env]\nCARGO_HOME = "/tmp/home"\n'),
+  envCase("P9 a CARGO_ variable in .mise/config.toml", ".mise/config.toml", '[env]\nCARGO_HOME = "/tmp/home"\n'),
+  envCase("P9 a CARGO_ variable in mise.prod.toml", "mise.prod.toml", '[env]\nCARGO_HOME = "/tmp/home"\n'),
+  envCase("P9 a CARGO_ variable in .config/mise.local.toml", ".config/mise.local.toml", '[env]\nCARGO_HOME = "/tmp/home"\n'),
+  envCase("P9 a CARGO_ variable in .config/mise/conf.d/extra.toml", ".config/mise/conf.d/extra.toml", '[env]\nCARGO_HOME = "/tmp/home"\n'),
+  {
+    name: "P10 a CARGO_ variable in a task env table",
+    path: "mise.toml",
+    fragments: ["CARGO_", "tasks.probe-env"],
+    apply: append("mise.toml", '\n[tasks.probe-env.env]\nCARGO_BUILD_RUSTC_WRAPPER = "/tmp/wrap"\n'),
+  },
+  {
+    name: "P10 a CARGO_ variable in an inline task env",
+    path: "mise.toml",
+    fragments: ["CARGO_", "tasks.probe-inline"],
+    apply: append("mise.toml", '\n[tasks.probe-inline]\nrun = "true"\nenv = { CARGO_BUILD_RUSTC_WRAPPER = "/tmp/wrap" }\n'),
+  },
+  {
+    name: "an env file that sets a CARGO_ variable",
+    path: "mise.toml",
+    fragments: ["CARGO_", ".env.cargo"],
+    apply: (tree) => {
+      tree.repo.write(".env.cargo", "CARGO_BUILD_RUSTC_WRAPPER=/tmp/wrap\n");
+      edit(tree.repo, "mise.toml", (text) => `${text.replace(/\n*$/, "\n")}\n[env._]\nfile = ".env.cargo"\n`);
+    },
+  },
+  {
+    name: "an env file that the checker cannot read",
+    path: "mise.toml",
+    fragments: ["cannot read", "vars/cargo.json"],
+    apply: append("mise.toml", '\n[env._]\nfile = "vars/cargo.json"\n'),
+  },
+  {
+    name: "an env file that is missing from the tree",
+    path: "mise.toml",
+    fragments: ["cannot read", ".env.absent"],
+    apply: append("mise.toml", '\n[env._]\nfile = [".env.absent"]\n'),
+  },
+  attributes("P11 an attribute line for every velnor-model file", ".gitattributes", "crates/velnor-model/** text eol=crlf"),
+  attributes("P11 an attribute line for every Rust file", ".gitattributes", "*.rs eol=crlf"),
+  attributes("P11 an attribute line for every TSV file", ".gitattributes", "*.tsv filter=x"),
+  attributes("P11 an attribute line for the registry by name", ".gitattributes", "helper-gates.tsv -text"),
+  attributes("P11 an attribute line for every file", ".gitattributes", "* text=auto"),
+  attributes("P11 an attribute macro", ".gitattributes", "[attr]evil eol=crlf", ["attribute macro"]),
+  attributes("P11 a nested attributes file in velnor-model", "crates/velnor-model/.gitattributes", "* -text"),
+  attributes("P11 a nested attributes file beside the registry", "crates/velnor-gen/.gitattributes", "helper-gates.tsv -text"),
 ];
 
 describe("wiring: the gate sources reach the binary only through the expected paths", () => {
@@ -165,9 +289,17 @@ describe("wiring: the gate sources reach the binary only through the expected pa
     accepted(launchPr(tree, "a velnor-model module with its own TAP_HELPER"));
   });
 
+  test("attribute lines and an env file that cannot reach velnor-model or the registry are accepted", () => {
+    const tree = realTree();
+    edit(tree.repo, ".gitattributes", (text) => `${text.replace(/\n*$/, "\n")}docs/*.md text\n*.png binary\n`);
+    tree.repo.write(".env", "RUST_LOG=info\n");
+    edit(tree.repo, "mise.toml", (text) => `${text.replace(/\n*$/, "\n")}\n[env._]\nfile = ".env"\n`);
+    accepted(launchPr(tree, "harmless attributes and env file"));
+  });
+
   test("the real checkout has no wiring finding", () => {
     const root = join(import.meta.dir, "..");
-    const listed = Bun.spawnSync(["git", "ls-files", "-s", "-z", "--", "crates", "Cargo.toml", "mise.toml", ".mise.toml", "mise.local.toml", ".mise.local.toml", ".cargo"], { cwd: root }).stdout.toString();
+    const listed = Bun.spawnSync(["git", "ls-files", "-s", "-z"], { cwd: root, maxBuffer: 1 << 28 }).stdout.toString();
     const entries = listed.split("\0").filter((line) => line !== "").map((line) => ({ mode: line.slice(0, 6), path: line.slice(line.indexOf("\t") + 1) }));
     const tree = { entries, read: (path: string) => (existsSync(join(root, path)) ? new Uint8Array(readFileSync(join(root, path))) : null) };
     expect(wiringErrors(tree)).toEqual([]);

@@ -47,6 +47,10 @@ export class Repo {
     return child.stdout.toString().trim();
   }
 
+  remove(path: string): void {
+    rmSync(join(this.dir, path));
+  }
+
   writeRaw(path: string, text: string): void {
     mkdirSync(dirname(join(this.dir, path)), { recursive: true });
     writeFileSync(join(this.dir, path), text);

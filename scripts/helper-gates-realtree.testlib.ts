@@ -38,7 +38,7 @@ export function realTree(): RealTree {
     const manifest = `crates/${crate}/Cargo.toml`;
     if (crate !== "velnor-ci" && existsSync(join(ROOT, manifest))) repo.writeRaw(manifest, real(manifest));
   }
-  for (const path of [REGISTRY_PATH, "Cargo.toml", "mise.toml", ...GATE_SOURCES]) {
+  for (const path of [REGISTRY_PATH, "Cargo.toml", "Cargo.lock", ".gitattributes", "mise.toml", ...GATE_SOURCES]) {
     if (existsSync(join(ROOT, path))) repo.writeRaw(path, real(path));
   }
   repo.installProduction();
