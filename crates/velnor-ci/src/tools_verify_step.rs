@@ -19,7 +19,6 @@ const ANCHOR_DIR: &str = "velnor-tools-anchor";
 const ANCHOR_NAME: &str = "digest";
 const HELPER_RELEASES: &str = "https://github.com/tailrocks/velnor-new/releases";
 
-/// First helper release with `velnor-ci cache delete-entry`; 0.1.126 and 0.1.127 lack it.
 const DELETE_ENTRY_FLOOR: &str = "0.1.128";
 
 #[derive(Debug, Clone)]

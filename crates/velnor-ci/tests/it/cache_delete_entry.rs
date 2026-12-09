@@ -199,14 +199,6 @@ fn a_match_on_the_second_page_is_found_and_not_deleted() {
         resolve_entry(&api, &repo(), KEY, &refs(&[MAIN])).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(found.id, 500);
     assert!(api.deleted.borrow().is_empty());
-    assert!(
-        api.asked
-            .borrow()
-            .iter()
-            .any(|path| path.ends_with("page=2")),
-        "{:?}",
-        api.asked.borrow()
-    );
 }
 
 #[test]

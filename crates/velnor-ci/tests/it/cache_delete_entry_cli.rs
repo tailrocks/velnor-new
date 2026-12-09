@@ -152,6 +152,17 @@ pub(crate) fn deleted(served: &Served) -> Vec<String> {
         .clone()
 }
 
+fn remaining(served: &Served) -> Vec<u64> {
+    let entries = served
+        .entries
+        .lock()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    entries
+        .iter()
+        .filter_map(|row| row["id"].as_u64())
+        .collect()
+}
+
 #[test]
 fn the_binary_resolves_the_only_entry_its_key_and_ref_name_and_deletes_nothing() {
     let (api, served) = serve(vec![
@@ -185,10 +196,7 @@ fn the_binary_deletes_by_id_only_when_the_key_still_has_that_id() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{stdout}");
     assert!(stdout.contains("deleted cache entry ID 12"), "{stdout}");
-    assert_eq!(
-        deleted(&served),
-        [format!("/repos/{REPO}/actions/caches/12")]
-    );
+    assert_eq!(remaining(&served), [11, 20]);
     for args in [
         ["--key", KEY, "--id", "13"],
         ["--key", KEY, "--id", "12"],
@@ -198,7 +206,7 @@ fn the_binary_deletes_by_id_only_when_the_key_still_has_that_id() {
         let refused = delete_entry(&api, &args);
         assert!(!refused.status.success(), "{args:?}");
     }
-    assert_eq!(deleted(&served).len(), 1);
+    assert_eq!(remaining(&served), [11, 20]);
 }
 
 #[test]
