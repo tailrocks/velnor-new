@@ -17,6 +17,7 @@ fn with_cargo(repo: &Repo, cargo: &std::path::Path) -> std::process::Output {
 }
 
 const DEP: &str = "{\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"manifest_path\":\"/velnor-test-elsewhere/cargo-home/registry/src/index/dep-1.0.0/Cargo.toml\"}";
+const OPTIONAL: &str = "{\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"manifest_path\":\"/velnor-test-elsewhere/cargo-home/registry/src/index/optional-2.0.0/Cargo.toml\"}";
 const OWN: &str = "{\"source\":null,\"manifest_path\":\"/velnor-test-elsewhere/own/Cargo.toml\"}";
 
 fn lists(packages: &[&str]) -> String {
@@ -122,6 +123,34 @@ fn a_failing_default_listing_refuses_an_outside_read_even_when_the_all_features_
 fn a_read_that_only_the_failed_all_features_listing_would_name_is_refused() {
     let repo = reading("optional-2.0.0");
     let cargo = fake_cargo(&repo, &listing(&lists(&[DEP]), &fails("offline")));
+    let refused = with_cargo(&repo, &cargo);
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{message}");
+    assert!(message.contains("optional-2.0.0"), "{message}");
+    assert!(lock(&repo).is_none());
+}
+
+#[test]
+fn a_stale_locked_all_features_listing_does_not_retry_unlocked() {
+    let repo = reading("optional-2.0.0");
+    let all_features = format!(
+        "case \" $* \" in
+*\" --all-features \"*)
+    case \" $* \" in
+    *\" --locked \"*) {locked};;
+    *) {unlocked};;
+    esac;;
+*)
+    case \" $* \" in
+    *\" --locked \"*) {base};;
+    *) echo unlocked >&2; exit 1;;
+    esac;;
+esac",
+        locked = fails("stale lockfile"),
+        unlocked = lists(&[DEP, OPTIONAL, OWN]),
+        base = lists(&[OWN]),
+    );
+    let cargo = fake_cargo(&repo, &all_features);
     let refused = with_cargo(&repo, &cargo);
     let message = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(1), "{message}");

@@ -7,10 +7,13 @@ use velnor_model::{
 };
 
 use super::{ARCHIVE_FILE, ARCHIVE_ID, RootJobs};
+use crate::audit_job::{AuditLocation, audits_per_root};
 use crate::base_cache::sources_locks;
 use crate::members::Member;
 use crate::mise::nextest_tool;
-use crate::plan::{CHECKOUT_DEPTH, DEFAULT_GROUP_JOB, TEST_JOB, head, mbx, rust_additions, step};
+use crate::plan::{
+    CHECKOUT_DEPTH, DEFAULT_GROUP_JOB, LINT_JOB, TEST_JOB, head, mbx, rust_additions, step,
+};
 use crate::plan_tools::{mirror_step_on, sources_registry, tools_prime, tools_restore};
 
 impl RootJobs<'_> {
@@ -60,14 +63,22 @@ impl RootJobs<'_> {
             file: member.root.manifest.sibling(&ARCHIVE_FILE),
         }));
         build.extend(self.cargo(member, member.built_without_nextest(self.facts)));
-        build.extend(self.audit());
+        build.extend(self.audit_with_lint_reads());
         build.extend(self.saves(
             &build_id,
             Some(member.root.manifest.sibling(&ARCHIVE_FILE)),
             true,
         ));
+        let mut build_job = self.lane_job(build_id.clone(), build, true);
+        if self.lint_reads_enabled()
+            && audits_per_root(self.facts)
+            && self.audit == AuditLocation::Inline
+        {
+            build_job.needs.push(self.id(LINT_JOB));
+            build_job.when = velnor_model::When::NotCancelled;
+        }
         let mut jobs = vec![
-            self.inline_lanes_timeout(self.lane_job(build_id.clone(), build, true)),
+            self.inline_lanes_timeout(build_job),
             self.archive_runner(
                 self.id(DEFAULT_GROUP_JOB),
                 &build_id,

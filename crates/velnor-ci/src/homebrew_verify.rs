@@ -4,6 +4,7 @@
 mod change;
 mod error;
 mod proposal;
+pub use proposal::PullRequestEvent;
 mod record;
 mod resolver;
 mod tree;
@@ -98,7 +99,12 @@ impl Classification {
     pub fn check_regular(&self, tree: &Tree) -> Result<(), HomebrewVerifyError> {
         for (name, kind) in &self.formulas {
             let path = format!("{FORMULA_DIRECTORY}/{name}.rb");
-            if *kind != ChangeKind::Deleted && tree.get(&path) != Some(EntryKind::File) {
+            if *kind != ChangeKind::Deleted
+                && !matches!(
+                    tree.get(&path),
+                    Some(EntryKind::File | EntryKind::Executable)
+                )
+            {
                 return Err(HomebrewVerifyError::NotRegularFile { path });
             }
         }

@@ -50,7 +50,11 @@ pub(crate) fn tool_install(facts: &RepoFacts, lint: &LintJob) -> ToolInstall {
     match &lint.kind {
         LintKind::MiseTask { tools, .. } if tools.is_empty() => ToolInstall::All,
         LintKind::Jactionlint { .. } => ToolInstall::These(jactionlint_tools(facts)),
-        LintKind::Alint { .. } => ToolInstall::These(vec![resolved(facts, ALINT)]),
+        LintKind::Alint { tools, .. } => ToolInstall::These(
+            std::iter::once(resolved(facts, ALINT))
+                .chain(tools.iter().map(|tool| resolved(facts, tool)))
+                .collect(),
+        ),
         LintKind::MiseTask { tools, .. } => {
             ToolInstall::These(tools.iter().map(|tool| resolved(facts, tool)).collect())
         }
@@ -99,7 +103,7 @@ fn commands(facts: &RepoFacts, lint: &LintJob) -> Vec<LintCommand> {
             config: config.clone(),
             shellcheck: available(facts, SHELLCHECK),
         }],
-        LintKind::Alint { config, probe } => std::iter::once(LintCommand::Alint {
+        LintKind::Alint { config, probe, .. } => std::iter::once(LintCommand::Alint {
             config: config.clone(),
         })
         .chain(probe.iter().cloned().map(LintCommand::Probe))
