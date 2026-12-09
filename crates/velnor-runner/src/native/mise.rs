@@ -256,7 +256,7 @@ async fn mise_action(
     if let ToolsSource::Job(install) = &source {
         let verified = verify_inputs(inputs)?;
         install.create_homes().await?;
-        let fetched = provision(ctx.cancel.as_ref(), inputs, &verified, &install.binary).await?;
+        let fetched = provision(ctx, inputs, &verified, &install.binary).await?;
         if fetched == Fetched::Cancelled {
             return Ok(StepResult::Cancelled);
         }

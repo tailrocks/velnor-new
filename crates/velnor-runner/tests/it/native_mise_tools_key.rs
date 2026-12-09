@@ -47,6 +47,14 @@ const PINNED: Keys = Keys {
     empty_lock: "3956cc69a9f6a3d7",
 };
 
+#[cfg(not(any(
+    all(target_os = "linux", target_arch = "aarch64"),
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "macos", target_arch = "x86_64"),
+)))]
+compile_error!("native_mise_tools_key has no pinned keys for this target; add its row to PINNED");
+
 fn assert_keyed(world: &World, key: &str) -> Result<()> {
     let mut job = job_fixture("mise_action_ok");
     for name in ["install", "env", "export_path", "add_shims_to_path"] {

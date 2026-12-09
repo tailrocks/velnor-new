@@ -23,6 +23,7 @@ async fn fetch_verified_refuses_a_plain_http_url() {
         &scratch.0,
         &destination,
         None,
+        &mut |_| {},
     )
     .await;
 

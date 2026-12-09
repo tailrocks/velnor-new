@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::inputs::MiseInputs;
 use super::source::job_home;
 use super::tools::Tools;
-use crate::exec::{ExecError, JobCancel};
+use crate::exec::{ExecError, JobCancel, StepContext};
 use crate::expr::hex_digest;
 
 pub(super) const BINARY: &str = "mise";
@@ -247,14 +247,20 @@ async fn acquire(
     directory: &OwnedFd,
     parent: &Path,
     cancel: Option<&JobCancel>,
+    contended: &mut (dyn FnMut(&Path) + Send),
 ) -> Result<bool, ExecError> {
     let waiting = async {
+        let mut announced = false;
         loop {
             let locked = nofollow::try_lock(directory).map_err(|errno| {
                 ExecError::io(format!("lock {}", parent.display()), errno.into())
             })?;
             if locked {
                 return Ok(true);
+            }
+            if !announced {
+                announced = true;
+                contended(parent);
             }
             tokio::time::sleep(LOCK_POLL).await;
         }
@@ -277,6 +283,7 @@ pub(super) async fn fetch_verified(
     home: &Path,
     destination: &Path,
     cancel: Option<&JobCancel>,
+    contended: &mut (dyn FnMut(&Path) + Send),
 ) -> Result<Fetched, ExecError> {
     let parent = destination.parent().ok_or_else(|| {
         ExecError::Invalid(format!("{} has no parent directory", destination.display()))
@@ -286,7 +293,7 @@ pub(super) async fn fetch_verified(
         .and_then(std::ffi::OsStr::to_str)
         .ok_or_else(|| ExecError::Invalid(format!("{} has no file name", destination.display())))?;
     let directory = nofollow::create_below(home, parent, Mode::from_raw_mode(0o755)).await?;
-    if !acquire(&directory, parent, cancel).await? {
+    if !acquire(&directory, parent, cancel, contended).await? {
         return Ok(Fetched::Cancelled);
     }
     nofollow::remove_prefixed(&directory, parent, PARTIAL_PREFIX)?;
@@ -338,13 +345,20 @@ pub(super) fn verify_inputs(inputs: &MiseInputs) -> Result<Verified, ExecError> 
 }
 
 pub(super) async fn provision(
-    cancel: Option<&JobCancel>,
+    ctx: &mut StepContext<'_>,
     inputs: &MiseInputs,
     verified: &Verified,
     binary: &Path,
 ) -> Result<Fetched, ExecError> {
     let home = job_home().await?;
     let allow_http = test_override(BASE_URL_VARIABLE).is_some();
+    let cancel = ctx.cancel.clone();
+    let mut announce = |directory: &Path| {
+        ctx.log(&format!(
+            "velnor: waiting for the mise download lock on {}",
+            directory.display()
+        ));
+    };
     fetch_verified(
         &inputs.version,
         &verified.url,
@@ -352,7 +366,8 @@ pub(super) async fn provision(
         allow_http,
         &home,
         binary,
-        cancel,
+        cancel.as_ref(),
+        &mut announce,
     )
     .await
 }

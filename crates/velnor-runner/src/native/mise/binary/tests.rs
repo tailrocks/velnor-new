@@ -35,6 +35,7 @@ pub(super) async fn fetch(
         home,
         destination,
         None,
+        &mut |_| {},
     )
     .await
 }
@@ -96,6 +97,7 @@ async fn fetch_verified_stops_when_cancelled_and_leaves_nothing() {
     let cancel = JobCancel::new();
     let url = server.url(PATH);
     let expected = digest_of(b"any");
+    let mut ignore = |_: &Path| {};
     let fetching = fetch_verified(
         VERSION,
         &url,
@@ -104,6 +106,7 @@ async fn fetch_verified_stops_when_cancelled_and_leaves_nothing() {
         &scratch.0,
         &destination,
         Some(&cancel),
+        &mut ignore,
     );
     let watcher = async {
         while !scratch
