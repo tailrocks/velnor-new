@@ -168,6 +168,25 @@ function owned(guest: Guest, body: string, home: string): number {
   return 0;
 }
 
+const STOCK_SYSCTL = "fs.protected_hardlinks=1,fs.protected_symlinks=1,kernel.yama.ptrace_scope=0";
+
+function sysctl(guest: Guest, keys: string[]): number {
+  const settings = new Map(
+    (guest.setting("FAKE_GUEST_SYSCTL") || STOCK_SYSCTL).split(",").map((pair) => pair.split("=") as [string, string]),
+  );
+  let status = Number(guest.setting("FAKE_GUEST_SYSCTL_STATUS") || "0");
+  for (const key of keys) {
+    const value = settings.get(key);
+    if (value === undefined) {
+      complain(`sysctl: cannot stat /proc/sys/${key.replaceAll(".", "/")}: No such file or directory\n`);
+      status = 255;
+    } else {
+      say(`${value}\n`);
+    }
+  }
+  return status;
+}
+
 function script(guest: Guest, rest: string[]): number | undefined {
   const [, , body, , ...args] = rest;
   if (body.includes("fallocate -l")) return fallocate(guest, body, Number(args[0]), args[1]);
@@ -188,8 +207,7 @@ export function guestCommand(guest: Guest, rest: string[]): number | undefined {
     case "stat":
       return rest[1] === "-f" ? statFilesystem(guest, rest.slice(4)) : stat(guest, rest.slice(3));
     case "sysctl":
-      say(`${(guest.setting("FAKE_GUEST_SYSCTL") || "1,1,1").split(",").join("\n")}\n`);
-      return 0;
+      return sysctl(guest, rest.slice(2));
     case "install":
       return install(guest, rest.slice(1));
     case "sha256sum":

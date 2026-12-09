@@ -230,24 +230,46 @@ fn rust_runner_refuses_stores_that_are_not_on_btrfs() -> Check {
     Ok(())
 }
 
+fn kernel(hardlinks: &str, symlinks: &str, scope: &str) -> String {
+    let mut pairs = Vec::new();
+    for (key, value) in [
+        ("fs.protected_hardlinks", hardlinks),
+        ("fs.protected_symlinks", symlinks),
+        ("kernel.yama.ptrace_scope", scope),
+    ] {
+        if !value.is_empty() {
+            pairs.push(format!("{key}={value}"));
+        }
+    }
+    format!("FAKE_GUEST_SYSCTL={}\n", pairs.join(","))
+}
+
 #[test]
 fn rust_runner_refuses_a_machine_without_protected_links() -> Check {
-    for values in ["1,0,1", "0,1,1", "0,0,1"] {
+    for (hardlinks, symlinks) in [("1", "0"), ("0", "1"), ("0", "0"), ("1", ""), ("", "1")] {
         let fixture = Fixture::ready()?;
-        fixture.configure(&format!("FAKE_GUEST_SYSCTL={values}\n"))?;
+        fixture.configure(&kernel(hardlinks, symlinks, "1"))?;
         fixture.ensure_refused(RustRunnerFailure::MachineShape);
     }
     Ok(())
 }
 
 #[test]
-fn rust_runner_refuses_a_machine_that_lets_a_job_attach_to_its_runner() -> Check {
-    let open = Fixture::ready()?;
-    open.configure("FAKE_GUEST_SYSCTL=1,1,0\n")?;
-    open.ensure_refused(RustRunnerFailure::MachineShape);
-    for scope in ["1", "2", "3"] {
+fn rust_runner_refuses_a_machine_whose_sysctl_fails() -> Check {
+    let fixture = Fixture::ready()?;
+    fixture.configure(&format!(
+        "{}FAKE_GUEST_SYSCTL_STATUS=255\n",
+        kernel("1", "1", "1")
+    ))?;
+    fixture.ensure_refused(RustRunnerFailure::MachineShape);
+    Ok(())
+}
+
+#[test]
+fn rust_runner_provisions_a_machine_whatever_its_ptrace_scope() -> Check {
+    for scope in ["0", "1", "2", "3"] {
         let fixture = Fixture::ready()?;
-        fixture.configure(&format!("FAKE_GUEST_SYSCTL=1,1,{scope}\n"))?;
+        fixture.configure(&kernel("1", "1", scope))?;
         fixture.launcher().ensure_machine()?;
     }
     Ok(())
