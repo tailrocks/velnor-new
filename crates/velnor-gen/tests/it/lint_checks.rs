@@ -135,6 +135,24 @@ fn a_mise_task_named_by_a_tracked_file_path_is_accepted_and_an_untracked_path_is
 }
 
 #[test]
+fn an_explicit_task_path_that_is_a_symlink_or_a_gitlink_is_refused() -> TestResult {
+    let config = "[[lint]]\nkind = 'mise-task'\ntask = './scripts/lint.ts'\n";
+    let target = path("scripts/lint.ts")?;
+    let mut regular = with_mise(config, "")?;
+    regular.tracked_paths.insert(target.clone());
+    workflow(&regular)?;
+    let mut symlink = with_mise(config, "")?;
+    symlink.tracked_paths.insert(target.clone());
+    symlink.symlinks.insert(target.clone());
+    refused(&symlink, "./scripts/lint.ts")?;
+    let mut gitlink = with_mise(config, "")?;
+    gitlink.tracked_paths.insert(target.clone());
+    gitlink.gitlinks.insert(target);
+    refused(&gitlink, "./scripts/lint.ts")?;
+    Ok(())
+}
+
+#[test]
 fn a_task_that_uses_a_tool_lint_tools_omits_is_refused_even_through_depends() -> TestResult {
     let pins = "jq = \"1.8.1\"\njactionlint = \"2.4.0\"\n";
     let tasks = "\n[tasks.base]\nrun = \"true\"\ntools = { jq = \"1.8.1\" }\n\n[tasks.check]\nrun = \"true\"\ndepends = [\"base\"]\n";

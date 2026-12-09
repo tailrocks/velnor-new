@@ -159,6 +159,34 @@ fn the_tool_manifests_and_the_task_files_of_a_lint_count_as_its_inputs() -> Test
 }
 
 #[test]
+fn the_explicit_task_file_of_a_lint_counts_as_its_input_like_a_folder_task() -> TestResult {
+    let runs = |task: &str, path: &str| -> Result<bool, Box<dyn std::error::Error>> {
+        let config = format!(
+            "[[lint]]\nkind = 'mise-task'\nid = 'hk'\ntask = '{task}'\ntools = ['jactionlint']\ninputs = ['hk.pkl']\n"
+        );
+        let mut view = repo(&["Cargo.toml"], &config)?;
+        view.tracked_paths.insert(RepoPath::new("scripts/lint.ts")?);
+        let facts = detect(&view)?;
+        let paths = changed(&[path])?;
+        let runs = lint_runs(
+            &facts,
+            EventKind::PullRequest,
+            Some(&paths),
+            &tracked(),
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+        );
+        Ok(*runs.values().next().ok_or("no decision")?)
+    };
+    assert!(runs("check", "mise-tasks/check")?, "folder control");
+    assert!(runs("./scripts/lint.ts", "scripts/lint.ts")?);
+    assert!(!runs("./scripts/lint.ts", "scripts/other.ts")?);
+    assert!(!runs("./scripts/lint.ts", "src/lib.rs")?);
+    Ok(())
+}
+
+#[test]
 fn the_declared_config_and_probe_of_a_lint_count_as_its_inputs() -> TestResult {
     let config = "[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\nprobe = 'scripts/probe.sh'\ninputs = ['rules/**']\n";
     let facts = detect(&repo(&["Cargo.toml"], config)?)?;
