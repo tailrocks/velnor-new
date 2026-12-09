@@ -121,6 +121,7 @@ pub struct RustRunnerLauncher {
     deadline: Duration,
     redelivery: Duration,
     admin_renewal: Duration,
+    machine_probe: Duration,
     until: Option<Instant>,
     unchecked_orb: bool,
 }
@@ -139,6 +140,7 @@ impl RustRunnerLauncher {
             deadline: ORB_DEADLINE,
             redelivery: crate::launch::steady::RETRY,
             admin_renewal: controller::ADMIN_RENEWAL,
+            machine_probe: controller::MACHINE_PROBE,
             until: None,
             unchecked_orb: false,
         }
@@ -173,6 +175,17 @@ impl RustRunnerLauncher {
     pub const fn with_admin_renewal_for_tests(mut self, interval: Duration) -> Self {
         self.admin_renewal = interval;
         self
+    }
+
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub const fn with_machine_probe_for_tests(mut self, interval: Duration) -> Self {
+        self.machine_probe = interval;
+        self
+    }
+
+    pub(crate) const fn machine_probe(&self) -> Duration {
+        self.machine_probe
     }
 
     pub(crate) const fn admin_renewal(&self) -> Duration {

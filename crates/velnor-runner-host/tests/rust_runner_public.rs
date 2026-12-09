@@ -25,6 +25,8 @@ mod migration;
 mod orb_calls;
 #[path = "rust_runner_public/orb_trust.rs"]
 mod orb_trust;
+#[path = "rust_runner_public/refresh_race.rs"]
+mod refresh_race;
 #[path = "rust_runner_public/removal.rs"]
 mod removal;
 #[path = "rust_runner_public/runner_copy.rs"]

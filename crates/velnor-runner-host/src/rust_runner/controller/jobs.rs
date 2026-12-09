@@ -8,7 +8,7 @@ use velnor_runner_github::EncodedJit;
 
 use super::admission::{Admission, JobExit};
 use super::cleanup::{CleanupProof, ProofInputs, prove};
-use super::{Event, MACHINE_PROBE, Run, blocking};
+use super::{Event, Run, blocking};
 use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
 use crate::rust_runner::{ReservationId, RunningJob};
@@ -189,7 +189,7 @@ impl Run<'_> {
 
     pub(super) fn check_machine(&mut self) {
         if self.machine_checking
-            || (self.machine_ok && self.machine_probed.elapsed() < MACHINE_PROBE)
+            || (self.machine_ok && self.machine_probed.elapsed() < self.cx.launcher.machine_probe())
         {
             return;
         }

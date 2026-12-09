@@ -4,7 +4,7 @@
 use std::os::unix::fs::PermissionsExt;
 
 use crate::checks::assert_clean;
-use crate::child;
+use crate::child::{self, MACHINE_PROBE_MS};
 use crate::child_root;
 use crate::events::{Event, wait_for};
 use crate::fixtures::{TestResult, WORKFLOW, push_offer};
@@ -13,12 +13,14 @@ use crate::harness::World;
 const INSTALLED: &str = "guest/var/lib/velnor/bin/velnor-runner";
 const REPLACEMENT: &str = "a different runner build";
 
-fn stage_writes(world: &World) -> usize {
+const NO_PROBE_MS: &str = "3600000";
+
+fn stage_writes(world: &World) -> Vec<Event> {
     world
         .events()
-        .iter()
+        .into_iter()
         .filter(|event| event.is_orb("umask 077"))
-        .count()
+        .collect()
 }
 
 fn replace_host_runner(world: &World) -> TestResult<()> {
@@ -38,7 +40,7 @@ fn a_host_runner_replaced_after_ready_is_refreshed_and_the_offer_starts_with_the
     let mut world = World::new("T73", 1, true)?;
     world.spawn_controller(
         "launch_refresh::a_host_runner_replaced_after_ready_is_refreshed_and_the_offer_starts_with_the_new_copy",
-        &[],
+        &[(MACHINE_PROBE_MS, NO_PROBE_MS)],
     )?;
     wait_for("the ready heartbeat", 60, || {
         world.heartbeat_phase().as_deref() == Some("ready")
@@ -48,7 +50,7 @@ fn a_host_runner_replaced_after_ready_is_refreshed_and_the_offer_starts_with_the
         std::fs::read(world.root.join(INSTALLED))?,
         REPLACEMENT.as_bytes()
     );
-    assert_eq!(stage_writes(&world), 1);
+    assert_eq!(stage_writes(&world).len(), 1);
 
     world.queue_message(73, &[push_offer(1, 7301, "main", WORKFLOW)])?;
     wait_for("the job to start", 60, || {
@@ -62,7 +64,17 @@ fn a_host_runner_replaced_after_ready_is_refreshed_and_the_offer_starts_with_the
         std::fs::read(world.root.join(INSTALLED))?,
         REPLACEMENT.as_bytes()
     );
-    assert_eq!(stage_writes(&world), 2, "{stderr}");
+    let writes = stage_writes(&world);
+    let start = world
+        .events()
+        .into_iter()
+        .find(Event::is_runner_start)
+        .ok_or("the runner start")?;
+    assert_eq!(writes.len(), 2, "{stderr}");
+    assert!(
+        writes[1].seq < start.seq,
+        "the runner started before the guest copy was refreshed: {stderr}"
+    );
     assert!(world.seen.join("1.jit").exists(), "{stderr}");
     assert!(!stderr.contains("start failed"), "{stderr}");
     assert!(!stderr.contains("refused to launch"), "{stderr}");

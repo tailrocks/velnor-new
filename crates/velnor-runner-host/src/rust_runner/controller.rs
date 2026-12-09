@@ -59,7 +59,7 @@ pub use stop::CONTROLLER_STOP_BUDGET;
 
 const TICK: Duration = Duration::from_secs(2);
 const POLL_WAKE: Duration = Duration::from_millis(500);
-const MACHINE_PROBE: Duration = Duration::from_secs(10);
+pub(super) const MACHINE_PROBE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RustRunnerExit {

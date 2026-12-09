@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::HashMap;
+use std::fs::File;
 
 use self::parse::Entry;
 use super::machine::{failure, succeeds};
@@ -105,7 +106,7 @@ fn classify(entries: &HashMap<String, Entry>) -> Layout {
 }
 
 impl RustRunnerLauncher {
-    pub(super) fn provision(&self, runner_digest: &str) -> Result<GuestUser, HostError> {
+    pub(super) fn provision(&self, runner: File) -> Result<GuestUser, HostError> {
         self.require_no_mounts()?;
         self.ensure_layout()?;
         self.require_btrfs()?;
@@ -115,7 +116,7 @@ impl RustRunnerLauncher {
         self.check_inside()?;
         let user = self.job_user()?;
         self.ensure_cap()?;
-        self.refresh_runner(runner_digest)?;
+        self.refresh_runner(runner)?;
         Ok(user)
     }
 

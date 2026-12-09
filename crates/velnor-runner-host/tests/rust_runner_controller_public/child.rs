@@ -21,6 +21,7 @@ pub(super) const HOST_BLOCKING: &str = "VELNOR_CHILD_HOST_BLOCKING";
 pub(super) const ORB_DEADLINE_MS: &str = "VELNOR_CHILD_ORB_DEADLINE_MS";
 pub(super) const REDELIVERY_MS: &str = "VELNOR_CHILD_REDELIVERY_MS";
 pub(super) const RENEWAL_MS: &str = "VELNOR_CHILD_RENEWAL_MS";
+pub(super) const MACHINE_PROBE_MS: &str = "VELNOR_CHILD_MACHINE_PROBE_MS";
 pub(super) const SERVED_SECRET: &str = "VELNOR_CHILD_SERVED_SECRET";
 pub(super) const HOLD_STORE: &str = "VELNOR_CHILD_HOLD_STORE";
 pub(super) const SECRET_LOOKUPS: &str = "secret-lookups";
@@ -93,6 +94,10 @@ pub(super) fn run(root: &Path) -> TestResult<()> {
     if let Ok(milliseconds) = std::env::var(REDELIVERY_MS) {
         launcher = launcher
             .with_redelivery_interval_for_tests(Duration::from_millis(milliseconds.parse()?));
+    }
+    if let Ok(milliseconds) = std::env::var(MACHINE_PROBE_MS) {
+        launcher =
+            launcher.with_machine_probe_for_tests(Duration::from_millis(milliseconds.parse()?));
     }
     if let Ok(milliseconds) = std::env::var(RENEWAL_MS) {
         launcher =

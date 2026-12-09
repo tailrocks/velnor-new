@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::path::Path;
 use std::time::Duration;
 
@@ -43,7 +43,12 @@ pub(super) fn open(path: &Path, lister: &Path, deadline: Duration) -> Result<Fil
 }
 
 pub(super) fn digest(path: &Path, lister: &Path, deadline: Duration) -> Result<String, HostError> {
-    let mut file = open(path, lister, deadline)?;
+    digest_of(&mut open(path, lister, deadline)?)
+}
+
+pub(super) fn digest_of(file: &mut File) -> Result<String, HostError> {
+    file.rewind()
+        .map_err(|_| failure(RustRunnerFailure::HostStore))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 64 * 1024];
     loop {
@@ -51,6 +56,8 @@ pub(super) fn digest(path: &Path, lister: &Path, deadline: Duration) -> Result<S
             .read(&mut buffer)
             .map_err(|_| failure(RustRunnerFailure::HostStore))?;
         if read == 0 {
+            file.rewind()
+                .map_err(|_| failure(RustRunnerFailure::HostStore))?;
             return Ok(lowercase_hex(&hasher.finalize()));
         }
         hasher.update(&buffer[..read]);

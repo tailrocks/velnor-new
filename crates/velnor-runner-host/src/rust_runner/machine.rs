@@ -37,7 +37,7 @@ impl RustRunnerLauncher {
             }
         }
         Store::create(&self.host_store)?.require_no_acl(&self.lister, self.budget())?;
-        self.provision(&self.runner_digest()?)
+        self.provision(self.open_runner()?)
     }
 
     pub fn hold_host(&self) -> Result<HostHold, HostError> {

@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs::File;
 use std::process::Stdio;
+use std::sync::{Mutex, PoisonError};
 
 use super::parse;
 use crate::error::{HostError, RustRunnerFailure};
 use crate::rust_runner::machine::failure;
 use crate::rust_runner::{GUEST_RUNNER, RustRunnerLauncher, orb, runner_binary};
+
+static REFRESH: Mutex<()> = Mutex::new(());
 
 const RUNNER_STAGE: &str = "/var/lib/velnor/bin/.stage";
 const STAGE_WRITER: &str = r#"set -e; umask 077; rm -f -- "$1"; cat > "$1"; chmod 0700 -- "$1""#;
@@ -35,22 +39,27 @@ impl RustRunnerLauncher {
     }
 
     pub fn refresh_guest_runner(&self) -> Result<(), HostError> {
-        self.refresh_runner(&self.runner_digest()?)
+        self.refresh_runner(self.open_runner()?)
     }
 
-    pub(super) fn refresh_runner(&self, digest: &str) -> Result<(), HostError> {
-        if self.installed_digest()?.as_deref() == Some(digest) {
+    pub(in crate::rust_runner) fn open_runner(&self) -> Result<File, HostError> {
+        runner_binary::open(&self.runner_binary, &self.lister, self.budget())
+    }
+
+    pub(super) fn refresh_runner(&self, mut source: File) -> Result<(), HostError> {
+        let digest = runner_binary::digest_of(&mut source)?;
+        let _refreshing = REFRESH.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.installed_digest()?.as_deref() == Some(digest.as_str()) {
             return Ok(());
         }
-        let staged = self.stage_runner(digest);
+        let staged = self.stage_runner(source, &digest);
         if staged.is_err() {
             let _ = self.apply(&["rm", "-f", "--", RUNNER_STAGE]);
         }
         staged
     }
 
-    fn stage_runner(&self, digest: &str) -> Result<(), HostError> {
-        let source = runner_binary::open(&self.runner_binary, &self.lister, self.budget())?;
+    fn stage_runner(&self, source: File, digest: &str) -> Result<(), HostError> {
         let mut command = self.guest()?;
         command.args(["sh", "-c", STAGE_WRITER, "sh", RUNNER_STAGE]);
         let streamed = orb::run_with_stdin(command, self.budget(), false, Stdio::from(source))
