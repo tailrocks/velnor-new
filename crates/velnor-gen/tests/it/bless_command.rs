@@ -138,6 +138,28 @@ fn a_second_bless_writes_nothing() -> TestResult {
 }
 
 #[test]
+fn a_run_interrupted_mid_write_is_finished_by_the_next_run() -> TestResult {
+    let root = Root::with("interrupted", &["single-crate", "release-two-roots"])?;
+    assert_eq!(bless(&root, &[])?.status.code(), Some(0));
+    let settled = tree(&root.0)?;
+    fs::write(root.sample("single-crate/expected/.github/workflows/.ci.yml.velnor-gen"), "half")?;
+    fs::write(root.sample("release-two-roots/.ruleset.json.velnor-gen"), "half")?;
+    fs::write(root.sample("release-two-roots/ruleset.json"), "stale\n")?;
+    let output = bless(&root, &[])?;
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let leftovers = tree(&root.0)?;
+    assert!(
+        !leftovers.keys().any(|path| path.ends_with(".velnor-gen")),
+        "an interrupted write left a temporary file behind"
+    );
+    assert_eq!(leftovers.keys().collect::<Vec<_>>(), settled.keys().collect::<Vec<_>>());
+    for (path, (content, _)) in &leftovers {
+        assert_eq!(content, &settled[path].0, "{path}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_sample_that_cannot_render_stops_bless_before_any_write() -> TestResult {
     let root = Root::with("all-or-nothing", &["single-crate", "release-bin"])?;
     fs::write(root.sample("release-bin/expected/.github/workflows/release.yml"), "stale\n")?;
