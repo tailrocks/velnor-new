@@ -35,6 +35,16 @@ pub struct DeltaArgs {
 
 #[derive(Debug, Args)]
 pub struct TrimDeltasArgs {
-    #[arg(long, help = "Completed CI workflow run id")]
-    pub run_id: u64,
+    #[arg(
+        long,
+        conflicts_with = "sweep",
+        required_unless_present = "sweep",
+        help = "Completed CI workflow run id"
+    )]
+    pub run_id: Option<u64>,
+    #[arg(
+        long,
+        help = "Trim every pull request's deltas without a workflow run: delete all of a closed pull request's, keep the newest per lane of an open one's"
+    )]
+    pub sweep: bool,
 }

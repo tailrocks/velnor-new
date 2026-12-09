@@ -4,7 +4,7 @@
 use crate::error::CiError;
 use crate::github::Repo;
 
-pub(super) fn run(run_id: u64) -> Result<String, CiError> {
+pub(super) fn run(run_id: Option<u64>) -> Result<String, CiError> {
     let repo =
         std::env::var("GITHUB_REPOSITORY").map_err(|_| CiError::new("set GITHUB_REPOSITORY"))?;
     let github = super::http::HttpGitHub::new(
@@ -12,5 +12,9 @@ pub(super) fn run(run_id: u64) -> Result<String, CiError> {
         super::token()?,
         super::http::DEFAULT_TIMEOUT,
     );
-    crate::delta_trim::trim_deltas(&github, &Repo::parse(&repo)?, run_id)
+    let repo = Repo::parse(&repo)?;
+    match run_id {
+        Some(id) => crate::delta_trim::trim_deltas(&github, &repo, id),
+        None => crate::delta_sweep::sweep_deltas(&github, &repo),
+    }
 }

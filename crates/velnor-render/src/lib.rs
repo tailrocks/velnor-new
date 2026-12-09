@@ -93,7 +93,9 @@ mod workflow;
 mod yaml;
 
 pub use crate::cache::{RenderedKey, render_key, render_key_with_mise};
-pub use crate::delta_cleanup::{DELTA_CLEANUP_HELPER, DELTA_CLEANUP_PATH, delta_cleanup};
+pub use crate::delta_cleanup::{
+    DELTA_CLEANUP_HELPER, DELTA_CLEANUP_PATH, DELTA_SWEEP_HELPER, delta_cleanup,
+};
 use crate::document::document;
 pub use crate::document::{render, render_with_mise, rendered_workflow};
 pub use crate::homebrew::{HOMEBREW_HEADER, render_homebrew};

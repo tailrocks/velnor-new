@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[derive(Debug, Subcommand)]
 pub enum CacheCommand {
     #[command(
-        about = "In trusted workflow_run cleanup, validate the completed same-repository PR run and keep its newest delta per lane"
+        about = "In trusted cleanup, with --run-id validate the completed same-repository PR run and keep its newest delta per lane; with --sweep, for every same-repository pull request that has deltas, delete all of a closed one's and keep the newest per lane of an open one's"
     )]
     TrimDeltas(crate::delta_cli::TrimDeltasArgs),
     #[command(
