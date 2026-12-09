@@ -10,6 +10,9 @@ pub enum LintFault {
     ToolFiltered { tool: String, platform: String },
     ToolLockStale { tool: String, version: String },
     TaskMissing(String),
+    TaskFileSymlink { task: String, path: String },
+    TaskFileSubmodule { task: String, path: String },
+    TaskFileNotExecutable { task: String, path: String },
     TaskToolUndeclared { task: String, tool: String },
     NodeRequired,
 }
@@ -37,6 +40,18 @@ impl fmt::Display for LintFault {
             Self::TaskMissing(task) => write!(
                 f,
                 "lint runs the mise task {task}, which neither [tasks] in mise.toml nor a mise task folder defines"
+            ),
+            Self::TaskFileSymlink { task, path } => write!(
+                f,
+                "lint runs the mise task {task}, which {path} provides as a symlink; mise would run a target this check cannot read, so make it a regular file"
+            ),
+            Self::TaskFileSubmodule { task, path } => write!(
+                f,
+                "lint runs the mise task {task}, which {path} provides from a submodule; a submodule's files are not part of the tracked tree, so move the file into this repository"
+            ),
+            Self::TaskFileNotExecutable { task, path } => write!(
+                f,
+                "lint runs the mise task {task}, but {path} is not executable in the git index, so mise skips it; run `git update-index --chmod=+x {path}`"
             ),
             Self::TaskToolUndeclared { task, tool } => write!(
                 f,

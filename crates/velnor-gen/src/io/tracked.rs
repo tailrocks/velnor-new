@@ -33,15 +33,16 @@ const CONFIG_FILES: [RepoPath; 6] = [
     MISE_VERSION_PATH,
 ];
 
-pub(super) struct Listing {
-    pub(super) paths: BTreeSet<RepoPath>,
-    pub(super) symlinks: BTreeSet<RepoPath>,
-    pub(super) gitlinks: BTreeSet<RepoPath>,
-    pub(super) executables: BTreeSet<RepoPath>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    pub paths: BTreeSet<RepoPath>,
+    pub symlinks: BTreeSet<RepoPath>,
+    pub gitlinks: BTreeSet<RepoPath>,
+    pub executables: BTreeSet<RepoPath>,
 }
 
 pub(super) fn tracked(root: &Path) -> Result<Listing, Error> {
-    let listing = listed(root)?;
+    let listing = index_listing(root)?;
     refuse_untracked_config(root, &listing.paths)?;
     Ok(listing)
 }
@@ -61,7 +62,7 @@ fn refuse_untracked_config(root: &Path, tracked: &BTreeSet<RepoPath>) -> Result<
     Ok(())
 }
 
-fn listed(root: &Path) -> Result<Listing, Error> {
+pub fn index_listing(root: &Path) -> Result<Listing, Error> {
     let listing = program(
         root,
         "git",

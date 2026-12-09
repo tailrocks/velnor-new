@@ -28,7 +28,19 @@ struct Declared {
 #[derive(Default)]
 pub(crate) struct Catalog {
     declared: BTreeMap<String, Declared>,
-    files: BTreeSet<String>,
+    files: BTreeMap<String, Vec<Provider>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Defect {
+    Symlink,
+    Submodule,
+    NotExecutable,
+}
+
+struct Provider {
+    path: RepoPath,
+    defect: Option<Defect>,
 }
 
 fn words(value: Option<&Value>) -> Vec<String> {
@@ -61,17 +73,36 @@ fn declared(value: &Value) -> Declared {
     }
 }
 
-fn file_names(view: &RepoView) -> BTreeSet<String> {
-    view.tracked_paths
-        .iter()
-        .filter(|path| !view.symlinks.contains(*path) && !view.gitlinks.contains(*path))
-        .flat_map(|path| {
-            let executable = view.executables.contains(path);
-            task_names(path)
-                .into_iter()
-                .filter(move |name| executable || !name.starts_with("./"))
-        })
-        .collect()
+fn defect(view: &RepoView, path: &RepoPath) -> Option<Defect> {
+    if view.symlinks.contains(path) {
+        Some(Defect::Symlink)
+    } else if view.gitlinks.iter().any(|link| {
+        path == link
+            || path
+                .as_str()
+                .strip_prefix(link.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    }) {
+        Some(Defect::Submodule)
+    } else if !view.executables.contains(path) {
+        Some(Defect::NotExecutable)
+    } else {
+        None
+    }
+}
+
+fn providers(view: &RepoView) -> BTreeMap<String, Vec<Provider>> {
+    let mut names: BTreeMap<String, Vec<Provider>> = BTreeMap::new();
+    for path in &view.tracked_paths {
+        let defect = defect(view, path);
+        for name in task_names(path) {
+            names.entry(name).or_default().push(Provider {
+                path: path.clone(),
+                defect,
+            });
+        }
+    }
+    names
 }
 
 pub(crate) fn runs_as(task: &str, path: &RepoPath) -> bool {
@@ -112,7 +143,7 @@ pub(crate) fn catalog(view: &RepoView, tools: &ToolPins) -> Result<Catalog, Reas
     }
     Ok(Catalog {
         declared: declared_tasks,
-        files: file_names(view),
+        files: providers(view),
     })
 }
 
@@ -149,7 +180,16 @@ pub(crate) fn check(
     task: &str,
     named: &[String],
 ) -> Result<(), LintFault> {
-    if !catalog.declared.contains_key(task) && !catalog.files.contains(task) {
+    let providers = catalog.files.get(task);
+    if let Some(provider) = providers.and_then(|all| all.iter().find(|p| p.defect.is_some())) {
+        let (task, path) = (task.to_owned(), provider.path.as_str().to_owned());
+        return Err(match provider.defect {
+            Some(Defect::Symlink) => LintFault::TaskFileSymlink { task, path },
+            Some(Defect::Submodule) => LintFault::TaskFileSubmodule { task, path },
+            _ => LintFault::TaskFileNotExecutable { task, path },
+        });
+    }
+    if !catalog.declared.contains_key(task) && providers.is_none() {
         return Err(LintFault::TaskMissing(task.to_owned()));
     }
     let allowed: BTreeSet<&str> = named

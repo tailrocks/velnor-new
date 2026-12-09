@@ -3,8 +3,6 @@
 
 use crate::error::CiError;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use velnor_model::{RepoPath, RepoView};
 use velnor_rust::{METADATA_PATH, recorded_metadata, wanted_files};
@@ -19,31 +17,13 @@ fn ci(error: impl std::fmt::Display) -> CiError {
 }
 
 pub(super) fn read(directory: &Path) -> Result<ReportCheckout, CiError> {
-    let tracked = super::inputs::tracked_paths(directory)?;
-    let tracked_paths = tracked
-        .paths
-        .iter()
-        .filter_map(|path| path.to_str())
-        .map(RepoPath::new)
-        .collect::<Result<BTreeSet<_>, _>>()
-        .map_err(ci)?;
-    let symlinks: BTreeSet<_> = tracked_paths
-        .iter()
-        .filter(|path| {
-            fs::symlink_metadata(tracked.top.join(path.as_str()))
-                .is_ok_and(|metadata| metadata.file_type().is_symlink())
-        })
-        .cloned()
-        .collect();
-    let executables: BTreeSet<_> = tracked_paths
-        .iter()
-        .filter(|path| {
-            fs::symlink_metadata(tracked.top.join(path.as_str())).is_ok_and(|metadata| {
-                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-            })
-        })
-        .cloned()
-        .collect();
+    let top = super::inputs::toplevel(directory)?;
+    let velnor_gen::io::Listing {
+        paths: tracked_paths,
+        symlinks,
+        gitlinks,
+        executables,
+    } = velnor_gen::io::index_listing(&top).map_err(ci)?;
     let symlink_locks: BTreeSet<_> = symlinks
         .iter()
         .filter(|path| {
@@ -64,27 +44,22 @@ pub(super) fn read(directory: &Path) -> Result<ReportCheckout, CiError> {
         })
         .collect();
     let mut view = RepoView {
-        repository: velnor_gen::io::repository_name(&tracked.top),
-        files: velnor_gen::io::read_files(&tracked.top, &wanted).map_err(ci)?,
+        repository: velnor_gen::io::repository_name(&top),
+        files: velnor_gen::io::read_files(&top, &wanted).map_err(ci)?,
         tracked_paths,
         symlinks,
-        gitlinks: super::inputs::gitlinks(&tracked.top)?,
+        gitlinks,
         executables,
         rust_metadata: BTreeMap::new(),
     };
-    velnor_gen::io::add_manifests(&mut view, |paths| {
-        velnor_gen::io::read_files(&tracked.top, paths)
-    })
-    .map_err(ci)?;
-    let mut recorded = velnor_gen::io::read_files(&tracked.top, &[METADATA_PATH]).map_err(ci)?;
+    velnor_gen::io::add_manifests(&mut view, |paths| velnor_gen::io::read_files(&top, paths))
+        .map_err(ci)?;
+    let mut recorded = velnor_gen::io::read_files(&top, &[METADATA_PATH]).map_err(ci)?;
     view.rust_metadata =
         recorded_metadata(&view, recorded.remove(&METADATA_PATH).as_deref()).map_err(ci)?;
-    velnor_gen::io::add_module_files(&tracked.top, &mut view).map_err(ci)?;
+    velnor_gen::io::add_module_files(&top, &mut view).map_err(ci)?;
     Ok(ReportCheckout {
-        checkout: velnor_gen::io::Checkout {
-            root: tracked.top,
-            view,
-        },
+        checkout: velnor_gen::io::Checkout { root: top, view },
         symlink_locks,
     })
 }
