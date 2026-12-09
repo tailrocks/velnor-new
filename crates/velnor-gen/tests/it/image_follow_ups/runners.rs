@@ -11,28 +11,19 @@ const POOL: &str = "ubuntu-26.04-scale-set";
 const PUBLISH_POOL: &str = "ubuntu-26.04-scale-set-publish";
 
 #[test]
-fn the_polling_gate_and_the_authority_job_never_hold_a_payload_runner() -> TestResult {
-    for name in SAMPLES {
-        let workflow = rendered(name)?;
-        for (id, job) in jobs(&workflow)? {
-            if id == "image-gate" || id.ends_with("-authority") {
-                assert_ne!(job["runs-on"], POOL, "{name} {id}");
-                assert_ne!(job["runs-on"], PUBLISH_POOL, "{name} {id}");
-            }
-        }
-    }
+fn the_api_only_jobs_default_to_the_main_runner_and_the_token_jobs_stay_hosted() -> TestResult {
     let plain = rendered("image-plain")?;
-    assert_eq!(plain["jobs"]["image-gate"]["runs-on"], LEGACY_HOSTED);
-    assert_eq!(
-        plain["jobs"]["image-plain-svc-authority"]["runs-on"],
-        LEGACY_HOSTED
-    );
+    for id in ["image-gate", "image-plain-svc-authority"] {
+        assert_eq!(plain["jobs"][id]["runs-on"], POOL, "{id}");
+    }
+    let workspace = rendered("image-workspace")?;
+    assert_eq!(workspace["jobs"]["image-changes"]["runs-on"], POOL);
     let ghcr = rendered("image-ghcr")?;
+    assert_eq!(ghcr["jobs"]["image-changes"]["runs-on"], "ubuntu-slim");
     assert_eq!(ghcr["jobs"]["image-gate"]["runs-on"], "ubuntu-slim");
-    assert_eq!(
-        ghcr["jobs"]["image-cluster-svc-authority"]["runs-on"],
-        LEGACY_HOSTED
-    );
+    for id in ["image-exemptions", "image-cluster-svc-authority"] {
+        assert_eq!(ghcr["jobs"][id]["runs-on"], LEGACY_HOSTED, "{id}");
+    }
     Ok(())
 }
 

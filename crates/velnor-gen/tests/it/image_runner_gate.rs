@@ -67,9 +67,10 @@ fn the_image_jobs_that_take_the_control_runner_follow_the_gate_at_every_pin() ->
             }
         }
     }
-    for needed in ["image-gate", "image-exemptions", "image-changes"] {
-        assert!(seen.contains(needed), "no asserted job {needed}: {seen:?}");
-    }
+    assert!(
+        seen.contains("image-exemptions"),
+        "no exemptions job asserted: {seen:?}"
+    );
     assert!(
         seen.iter().any(|id| id.ends_with("-authority")),
         "no authority job asserted: {seen:?}"

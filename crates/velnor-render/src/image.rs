@@ -70,8 +70,7 @@ pub struct ImageWorkflow<'a> {
 
 impl ImageWorkflow<'_> {
     pub(crate) fn control_runner(&self) -> String {
-        self.control_runner
-            .map_or_else(|| self.runners.hosted().to_owned(), ToString::to_string)
+        self.control_runner.unwrap_or(self.runner).to_string()
     }
 
     pub(crate) fn publish_runner(&self, build: &ImageBuild<'_>) -> String {
