@@ -71,6 +71,11 @@ function gh(args: string[]): Json {
   return JSON.parse(result.stdout.toString()) as Json;
 }
 
+export function ghAbsent(args: string[]): boolean {
+  const result = Bun.spawnSync({ cmd: ["gh", ...args], env: { ...process.env, GH_HOST: "github.com" }, stdout: "pipe", stderr: "pipe" });
+  return result.exitCode !== 0 && result.stderr.toString().includes("HTTP 404");
+}
+
 function ghMaybe(args: string[]): Json | null {
   const result = Bun.spawnSync({ cmd: ["gh", ...args], env: { ...process.env, GH_HOST: "github.com" }, stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) return null;
@@ -188,7 +193,7 @@ function pullInventory(values: Json[]): RecordJson | undefined {
 }
 
 type Files = Record<string, RecordJson>;
-type Corroboration = { what: string; endpoint: string; jq: string; expected: Json; mode: "equal" | "includes" };
+type Corroboration = { what: string; endpoint: string; jq: string; expected: Json; mode: "equal" | "includes" | "absent" };
 
 const REQUIRED_CHECK_NAMES = ["Formula checks", "Other required", "DCO"];
 const EXPERIMENT_WORKFLOWS = [{ name: "Tap experiment check", path: ".github/workflows/tap-experiment-check.yml" }, { name: "Tap experiment other", path: ".github/workflows/tap-experiment-other.yml" }];
@@ -399,24 +404,36 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     const read = readList(owned, reviews);
     add(`reviews of ${reviews}`, `pulls/${String(obj(J(owned, pull)).number)}/reviews?per_page=100`, `[.[] | ${jqProjection(REVIEW_FIELDS)}]`, read.ok ? read.value.map((entry) => project(entry, REVIEW_FIELDS)) : null);
   }
+  const rulesetId = obj(files["ruleset.json"]?.observed?.readback).id;
   for (const tag of ["direct.suite-app", "direct.suite-owner"]) {
     const suite = recorded("direct.json", tag);
-    if (suite !== null) add(`rule suite of ${tag}`, `rulesets/rule-suites/${String(suite.id)}`, RULE_SUITE_JQ, ruleSuiteView(suite));
+    if (suite === null) continue;
+    add(`rule suite of ${tag}`, `rulesets/rule-suites/${String(suite.id)}`, RULE_SUITE_JQ, ruleSuiteView(suite));
+    for (const entry of arr(suite.rule_evaluations).map(obj).filter((evaluation) => obj(evaluation.rule_source).type === "ruleset")) {
+      if (obj(entry.rule_source).id !== rulesetId) problems.push(`direct.json ${tag} attributes the ${str(entry.rule_type)} evaluation to ruleset ${String(obj(entry.rule_source).id)}, not the experiment ruleset ${String(rulesetId)}`);
+    }
   }
+  if (typeof rulesetId === "number") {
+    add(`experiment ruleset ${rulesetId} (it must be deleted)`, `rulesets/${rulesetId}`, ".", null, "absent");
+    add(`rulesets without the experiment ruleset ${rulesetId}`, "rulesets?per_page=100", `[.[] | select(.id==${rulesetId}) | .id]`, []);
+  } else problems.push("ruleset.json readback does not record the experiment ruleset ID");
   return { reads, problems };
 }
 
-export function liveReads(dir: string): Array<{ args: string[] }> {
+export function liveReads(dir: string): Array<{ args: string[]; absent: boolean }> {
   const { files, ids } = loadPass(join(dir, "raw"));
-  return corroborations(files, ids).reads.map((read) => ({ args: ["api", read.endpoint, "--jq", read.jq] }));
+  return corroborations(files, ids).reads.map((read) => ({ args: ["api", read.endpoint, "--jq", read.jq], absent: read.mode === "absent" }));
 }
 
-const RULE_SUITE_JQ = `{"id":.id,"result":.result,"ref":.ref,"before_sha":.before_sha,"after_sha":.after_sha,"evaluations":[.rule_evaluations[] | select(.rule_type=="pull_request") | {"result":.result}]}`;
+const RULE_SUITE_JQ = `{"id":.id,"result":.result,"ref":.ref,"before_sha":.before_sha,"after_sha":.after_sha,"evaluations":[.rule_evaluations[] | {"rule_source_type":.rule_source.type,"enforcement":.enforcement,"rule_type":.rule_type,"result":.result,"details":.details}]}`;
 
 function ruleSuiteView(suite: RecordJson): RecordJson {
   return {
     ...project(suite, ["id", "result", "ref", "before_sha", "after_sha"]),
-    evaluations: arr(suite.rule_evaluations).map(obj).filter((entry) => entry.rule_type === "pull_request").map((entry) => ({ result: entry.result ?? null })),
+    evaluations: arr(suite.rule_evaluations).map(obj).map((entry) => {
+      const sourceType = obj(entry.rule_source).type ?? null;
+      return { rule_source_type: sourceType, enforcement: sourceType === "ruleset" ? "deleted ruleset" : entry.enforcement ?? null, rule_type: entry.rule_type ?? null, result: entry.result ?? null, details: entry.details ?? null };
+    }),
   };
 }
 
@@ -435,6 +452,7 @@ async function verifyPass(rawPath: string, result: string): Promise<string[]> {
   const offline = [...(outcome.ok ? [] : outcome.problems), ...unfinished, ...predicateProblems(files, ids), ...rulesetProblems(files, ids), ...heldRerunProblems(files), ...strictEnablementProblems(files), ...ownedWaitProblems(files)];
   const { reads, problems } = corroborations(files, ids);
   const live = reads.flatMap((read) => {
+    if (read.mode === "absent") return ghAbsent(["api", read.endpoint, "--jq", read.jq]) ? [] : [`live ${read.what} was not found absent`];
     const answer = ghMaybe(["api", read.endpoint, "--jq", read.jq]);
     if (answer === null) return [`live ${read.what} could not be read`];
     return matches(answer, read.expected, read.mode) ? [] : [`live ${read.what} differs from the recorded`];

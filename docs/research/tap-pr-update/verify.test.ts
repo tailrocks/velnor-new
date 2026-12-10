@@ -36,7 +36,7 @@ class Fixture {
     cpSync(join(evidence, "raw"), join(this.dir, "raw"), { recursive: true });
     cpSync(join(evidence, "result.md"), join(this.dir, "result.md"));
     mkdirSync(join(this.dir, "bin"));
-    const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, "call\\n");\nif (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || args.includes("-f") || args.includes("-F")) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nif (!Object.hasOwn(entries, key)) process.exit(65);\nprocess.stdout.write(JSON.stringify(entries[key]));\n`;
+    const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, "call\\n");\nif (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || args.includes("-f") || args.includes("-F")) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nif (!Object.hasOwn(entries, key)) process.exit(65);\nif (entries[key] !== null && typeof entries[key] === "object" && typeof entries[key].http_status === "number") { process.stderr.write("gh: Not Found (HTTP " + entries[key].http_status + ")"); process.exit(1); }\nprocess.stdout.write(JSON.stringify(entries[key]));\n`;
     writeFileSync(join(this.dir, "bin", "gh"), shim);
     chmodSync(join(this.dir, "bin", "gh"), 0o700);
     writeFileSync(join(this.dir, "bin", "touch"), `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], "");\n`);
@@ -278,6 +278,27 @@ test("B10 rejects a PASS over evidence with a fail status", () => rejectsPass((f
   file.reason = "forced failure";
   fixture.write("fresh.json", file);
 }, /fresh\.json has status fail/));
+
+const experimentRuleset = 29199078;
+
+function liveKey(fixture: Fixture, part: string): string {
+  const found = Object.keys(fixture.api).find((entry) => entry.includes(part));
+  if (found === undefined) throw new Error(`No live answer for ${part}`);
+  return found;
+}
+
+function liveSuite(fixture: Fixture, suite: number, change: (answer: ObjectJson, evaluations: ObjectJson[]) => void): void {
+  const answer = object(fixture.api[liveKey(fixture, `rule-suites/${suite}`)]);
+  change(answer, items(answer.evaluations).map(object));
+}
+
+test("B18 rejects a live rule suite whose evaluations are enforced by a live ruleset", () => rejectsPass((fixture) => liveSuite(fixture, 5720912686, (_answer, evaluations) => { for (const entry of evaluations) entry.enforcement = "active"; }), /live rule suite of direct\.suite-app differs from the recorded/));
+test("B18 rejects a live owner suite with one changed rule_type", () => rejectsPass((fixture) => liveSuite(fixture, 5720931740, (_answer, evaluations) => { object(evaluations[2]).rule_type = "required_signatures"; }), /live rule suite of direct\.suite-owner differs from the recorded/));
+test("B18 rejects a live app suite with one changed details", () => rejectsPass((fixture) => liveSuite(fixture, 5720912686, (_answer, evaluations) => { object(evaluations[1]).details = "2 of 3 required status checks are expected."; }), /live rule suite of direct\.suite-app differs from the recorded/));
+test("B18 rejects a live app suite with a dropped evaluation", () => rejectsPass((fixture) => liveSuite(fixture, 5720912686, (answer, evaluations) => { answer.evaluations = evaluations.slice(0, -1); }), /live rule suite of direct\.suite-app differs from the recorded/));
+test("B18 rejects a recorded evaluation attributed to another ruleset", () => rejectsPass((fixture) => editCommand(fixture, "direct.json", "direct.suite-app", (value) => { for (const entry of items(object(value).rule_evaluations).map(object)) object(entry.rule_source).id = 1; }), new RegExp(`direct\\.json direct\\.suite-app attributes the pull_request evaluation to ruleset 1, not the experiment ruleset ${experimentRuleset}`)));
+test("B18 rejects a live experiment ruleset that still exists", () => rejectsPass((fixture) => { fixture.api[liveKey(fixture, `rulesets/${experimentRuleset}`)] = { id: experimentRuleset, name: "tap-experiment" }; }, new RegExp(`live experiment ruleset ${experimentRuleset} \\(it must be deleted\\) was not found absent`)));
+test("B18 rejects a live ruleset list that contains the experiment ruleset", () => rejectsPass((fixture) => { fixture.api[liveKey(fixture, "rulesets?per_page=100")] = [experimentRuleset]; }, new RegExp(`live rulesets without the experiment ruleset ${experimentRuleset} differs from the recorded`)));
 
 function editChecks(fixture: Fixture, file: string, tag: string, change: (check: ObjectJson) => void, name = "Formula checks"): void {
   editCommand(fixture, file, tag, (value) => { for (const check of pages(value, "check_runs")) if (check.name === name) change(check); });
