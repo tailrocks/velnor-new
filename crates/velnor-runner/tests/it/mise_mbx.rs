@@ -90,10 +90,6 @@ impl World {
         self.mbx_root("1.31.0")
     }
 
-    pub(crate) fn pinned_mbx(&self) -> PathBuf {
-        self.pinned_mbx_root().join(".mise-bins/mbx")
-    }
-
     pub(crate) fn plant_pinned_mbx(&self) -> Result<PathBuf> {
         self.plant_mbx("1.31.0")
     }
