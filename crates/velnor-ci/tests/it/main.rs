@@ -148,6 +148,7 @@ mod macho;
 mod mbx_out_dirs;
 mod mbx_store;
 mod mbx_store_env;
+mod mbx_ticket;
 mod merge_group_http;
 mod merge_group_skip;
 mod merge_queue;

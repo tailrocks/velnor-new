@@ -69,6 +69,7 @@ mod inputs_batch;
 mod inputs_git;
 mod manifests;
 mod mbx_reports;
+mod mbx_ticket;
 pub(crate) use mbx_reports::assign as assign_mbx_report;
 mod merge_group;
 mod merge_queue;
@@ -259,6 +260,8 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::AppToken(args) => app_token::run(&args),
         Command::RevokeToken => app_token::revoke(),
         Command::MbxStore => crate::mbx_store::setup(),
+        Command::MbxGrant(args) => Ok(mbx_ticket::grant(&args)),
+        Command::MbxRedeem(args) => Ok(mbx_ticket::redeem(&args)),
         Command::MisePin(args) => crate::mise_pin::run(&args.tool),
         Command::ToolsLocal(args) => crate::tools_local::setup(args.verb, args.key.as_deref()),
         Command::ToolsVerify(args) => crate::tools_verify_step::setup(args.verb),
