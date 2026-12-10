@@ -24,7 +24,6 @@ pub(crate) struct PoolKeys {
 pub(crate) struct Pools {
     pub(crate) fork: RunnerLabel,
     pub(crate) credential: Option<RunnerLabel>,
-    pub(crate) self_hosted_only: bool,
 }
 
 impl PoolKeys {
@@ -56,11 +55,7 @@ impl PoolKeys {
                 return Err(Reason::Hosting(HostingError::CredentialRunnerAlone));
             }
             let fork = fork_runner(self.fork_runner, runner, runners)?;
-            return Ok(Pools {
-                fork,
-                credential,
-                self_hosted_only: false,
-            });
+            return Ok(Pools { fork, credential });
         }
         let fork = refused(
             self.fork_runner.as_deref(),
@@ -68,11 +63,7 @@ impl PoolKeys {
             hosted_runners,
             self.routing,
         )?;
-        Ok(Pools {
-            fork,
-            credential,
-            self_hosted_only: true,
-        })
+        Ok(Pools { fork, credential })
     }
 }
 

@@ -251,7 +251,23 @@ A Cargo root at the repository root builds into `target`. A root in a subdirecto
 
 ## Gate runner
 
-`gate_runner` names the runner of the two jobs that carry no build: the `Required` job, which reads the verdict of the other jobs, and the `Cache maintenance` job, which trims the caches. Every build job keeps `runner`. It defaults to `runner`, so a repository that does not write it renders as before. The value follows the rules of `runner` (letters, digits, `-`, `_` and `.`), and it may differ from the `trusted_runner` pool only where `self_hosted_only = true` is written and the gate is a linux x64 pool. That key is the project's statement that the gate pool is ephemeral, which generation cannot check; without it, or on another platform, the generator refuses both keys. Under `self_hosted_only` a GitHub-hosted gate label is refused too, as for every runner key. When `hosted = false` is written, a GitHub-hosted label is refused, because that declaration fences every label of the repository as self-hosted. The key needs `velnor-ci` 0.1.129, because `velnor-ci` reads `rust-ci.toml` at run time; an earlier pin is refused when the key is written.
+`gate_runner` names the runner of the two jobs that carry no build: the `Required` job, which reads the verdict of the other jobs, and the `Cache maintenance` job, which trims the caches. Every build job keeps `runner`. Unset, it defaults to `runner`, so a repository that does not write it renders as before.
+
+It takes a table that declares the pool as ephemeral:
+
+```toml
+gate_runner = { labels = ["ubuntu-26.04-gate"], ephemeral = true }
+```
+
+- `labels` holds exactly one label, which follows the rules of `runner` (letters, digits, `-`, `_` and `.`).
+- `ephemeral = true` is the repository's statement that every runner of the label takes one job on a fresh runner and is destroyed after it. Generation cannot verify that, so it enforces only what it can see: the label is linux x64 by spelling and it is the same platform as `runner`.
+- A plain string, or a table without `ephemeral = true`, is refused. The message names the table form.
+- The gate must be a different pool from every code job: `runner`, `fork_runner`, `cleanup_runner`, `credential_runner`, the mirror's runner, and the runner of every `[[test_groups]]` entry and parallel `[[test_lane]]`. A gate that equals one of them is refused, and the message names the key.
+- `trusted_runner` may be set or not. A gate that differs from it needs no more than the table form above; `trusted_runner` still has to differ from the gate.
+- `self_hosted_only = true` refuses a GitHub-hosted gate label, as for every runner key. It does not declare the gate pool ephemeral.
+- When `hosted = false` is written, a GitHub-hosted label is refused, because that declaration fences every label of the repository as self-hosted.
+
+The key needs `velnor-ci` 0.1.129, because `velnor-ci` reads `rust-ci.toml` at run time; an earlier pin is refused when the key is written.
 
 ## Optional crates mirror
 

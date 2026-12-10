@@ -44,7 +44,7 @@ struct RawConfig {
     credential_runner: Option<String>,
     trusted_runner: Option<String>,
     cleanup_runner: Option<String>,
-    gate_runner: Option<String>,
+    gate_runner: Option<crate::config_gate::RawGate>,
     crates_mirror: Option<crate::config_mirror::RawCratesMirror>,
     private_sources: Option<crate::config_private::RawPrivateSources>,
     public_sources: Option<crate::config_public::RawPublicSources>,

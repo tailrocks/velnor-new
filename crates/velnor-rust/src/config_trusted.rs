@@ -6,7 +6,7 @@ use velnor_model::{
     TrustedRunners, looks_github_hosted,
 };
 
-use crate::config_fork::{PoolKeys, expression_safe};
+use crate::config_fork::{PoolKeys, Pools, expression_safe};
 use crate::config_mirror::RawCratesMirror;
 use crate::error::Reason;
 
@@ -27,7 +27,7 @@ pub(crate) struct Declared<'a> {
     pub(crate) hosted: Option<bool>,
     pub(crate) pools: PoolKeys,
     pub(crate) trusted_runner: Option<String>,
-    pub(crate) labels: (Option<String>, Option<String>),
+    pub(crate) labels: (Option<String>, Option<crate::config_gate::RawGate>),
     pub(crate) crates_mirror: Option<RawCratesMirror>,
     pub(crate) test_groups: &'a [TestGroup],
     pub(crate) test_lanes: &'a [TestLane],
@@ -72,12 +72,21 @@ impl Declared<'_> {
         let pools = self
             .pools
             .resolve(self.runner, &hosted_runners, self.runners)?;
-        let gate = crate::config_runner::gate(
-            self.labels.1,
+        let code = code_labels(
             self.runner,
-            self.hosted,
-            self.trusted_runner.as_deref(),
-            pools.self_hosted_only,
+            &pools,
+            cleanup.as_ref(),
+            crates_mirror.as_ref(),
+            (self.test_groups, self.test_lanes),
+        );
+        let gate = crate::config_gate::resolve(
+            self.labels.1,
+            &crate::config_gate::Facts {
+                runner: self.runner,
+                hosted: &hosted_runners,
+                hosted_key: self.hosted,
+                code,
+            },
         )?;
         let trusted_runners = resolve(
             (self.trusted_runner, mirror_key),
@@ -211,4 +220,32 @@ pub(crate) fn resolve(
         pairs.push((mirror_runner.clone(), trusted));
     }
     Ok(TrustedRunners::new(pairs))
+}
+
+fn code_labels<'a>(
+    runner: &'a RunnerLabel,
+    pools: &'a Pools,
+    cleanup: Option<&'a RunnerLabel>,
+    mirror: Option<&'a CratesMirror>,
+    (groups, lanes): (&'a [TestGroup], &'a [TestLane]),
+) -> Vec<(&'static str, &'a RunnerLabel)> {
+    let mut code = vec![("runner", runner), ("fork_runner", &pools.fork)];
+    code.extend(cleanup.map(|label| ("cleanup_runner", label)));
+    code.extend(
+        pools
+            .credential
+            .as_ref()
+            .map(|label| ("credential_runner", label)),
+    );
+    code.extend(mirror.map(|mirror| ("crates_mirror.runner", &mirror.runner)));
+    code.extend(
+        groups
+            .iter()
+            .filter_map(|group| Some(("test_groups.runner", group.runner.as_ref()?))),
+    );
+    code.extend(lanes.iter().filter_map(|lane| {
+        let runner = lane.job.parallel()?.runner.as_ref()?;
+        Some(("test_lane.runner", &runner.label))
+    }));
+    code
 }

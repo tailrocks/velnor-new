@@ -24,6 +24,7 @@ mod config_events;
 mod config_exclude;
 mod config_external;
 mod config_fork;
+mod config_gate;
 mod config_glob;
 mod config_helper;
 mod config_hosting;
