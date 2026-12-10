@@ -126,6 +126,7 @@ mod ruleset;
 mod runner_label_refusal_config;
 mod rust_ci_doc_keys;
 mod sample_manifests;
+mod second_job_cost;
 mod save_after_build;
 mod save_after_compile;
 mod save_gate_outcomes;
