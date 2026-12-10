@@ -9,6 +9,7 @@ use velnor_model::{
 use crate::config::CONFIG_PATH;
 use crate::error::{DetectError, Reason};
 use crate::lint_error::LintFault;
+use crate::lint_task_check;
 use crate::lint_tasks::{self, Catalog};
 
 pub(crate) const JACTIONLINT: &str = "jactionlint";
@@ -196,7 +197,7 @@ fn check_job(
             for name in named {
                 check(name, Need::Required)?;
             }
-            lint_tasks::check(catalog, tools, task, named)
+            lint_task_check::check(catalog, tools, task, named)
         }
         LintKind::GeneratedCheck { from_source } => check(
             RUST,

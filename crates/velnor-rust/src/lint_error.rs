@@ -53,6 +53,15 @@ pub enum LintFault {
         task: String,
         path: String,
     },
+    TaskFolderToml {
+        task: String,
+        path: String,
+    },
+    TaskPattern {
+        task: String,
+        key: &'static str,
+        target: String,
+    },
     NodeRequired,
 }
 
@@ -78,7 +87,7 @@ impl fmt::Display for LintFault {
             ),
             Self::TaskMissing(task) => write!(
                 f,
-                "lint runs the mise task {task}, which neither [tasks] in mise.toml nor a mise task folder defines"
+                "lint runs the mise task {task}, which neither [tasks] in mise.toml nor an executable file in a mise task folder defines"
             ),
             Self::TaskFileSymlink { task, path } => write!(
                 f,
@@ -115,6 +124,14 @@ impl fmt::Display for LintFault {
             Self::TaskDefinedTwice { task, path } => write!(
                 f,
                 "lint runs the mise task {task}, which is defined twice: in a [tasks] table of the mise config and by {path}; define it once"
+            ),
+            Self::TaskFolderToml { task, path } => write!(
+                f,
+                "lint runs the mise task {task}, but {path} is a TOML file in a mise task folder, which mise loads as task definitions this check cannot read; move its tasks into [tasks] of mise.toml, or name the task by its file path (./<path>)"
+            ),
+            Self::TaskPattern { task, key, target } => write!(
+                f,
+                "lint runs the mise task {task}, which reaches {target} through {key}; mise expands a pattern or a tag to tasks this check cannot list, so name the tasks explicitly"
             ),
             Self::NodeRequired => f.write_str(
                 "a workflow uses actions/github-script (the private-sources hand-off renders one), and jactionlint checks its script only with node on PATH; pin node in mise.toml and run `mise lock`",

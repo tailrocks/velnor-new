@@ -3,7 +3,9 @@
 
 use std::fmt::Write as _;
 
+use velnor_gen::GenerateError;
 use velnor_model::RepoView;
+use velnor_rust::{DetectError, LintFault, Reason};
 
 use crate::facts::{TestResult, path};
 use crate::lint_lane::{MISE, repo, runs};
@@ -36,6 +38,26 @@ pub(crate) fn refused(view: &RepoView, mention: &str) -> TestResult {
     let error = workflow(view).err().ok_or("accepted")?;
     assert!(error.to_string().contains(mention), "{mention}: {error}");
     Ok(())
+}
+
+pub(crate) fn refusal(view: &RepoView) -> Result<GenerateError, Box<dyn std::error::Error>> {
+    let error = workflow(view).err().ok_or("accepted")?;
+    Ok(*error
+        .downcast::<GenerateError>()
+        .map_err(|other| other.to_string())?)
+}
+
+pub(crate) fn fault_is(view: &RepoView, expected: impl Fn(&LintFault) -> bool) -> TestResult {
+    match refusal(view)? {
+        GenerateError::Detect(DetectError::Invalid {
+            reason: Reason::Lint(found),
+            ..
+        }) => {
+            assert!(expected(&found), "{found:?}");
+            Ok(())
+        }
+        other => Err(format!("not a lint fault: {other:?}").into()),
+    }
 }
 
 fn install_args(view: &RepoView, job: &str) -> Result<String, Box<dyn std::error::Error>> {
@@ -106,11 +128,18 @@ fn a_lint_tool_name_that_matches_two_configured_tools_is_refused_until_it_is_qua
 #[test]
 fn a_mise_task_that_no_task_table_or_task_file_defines_is_refused() -> TestResult {
     let typo = "[[lint]]\nkind = 'mise-task'\ntask = 'chek'\n";
-    refused(&with_mise(typo, "")?, "chek")?;
+    fault_is(
+        &with_mise(typo, "")?,
+        |f| matches!(f, LintFault::TaskMissing(task) if task == "chek"),
+    )?;
     let known = "[[lint]]\nkind = 'mise-task'\ntask = 'docs:lint'\n";
-    refused(&with_mise(known, "")?, "docs:lint")?;
+    fault_is(
+        &with_mise(known, "")?,
+        |f| matches!(f, LintFault::TaskMissing(task) if task == "docs:lint"),
+    )?;
     let mut view = with_mise(known, "")?;
     view.tracked_paths.insert(path("mise-tasks/docs/lint.sh")?);
+    view.executables.insert(path("mise-tasks/docs/lint.sh")?);
     workflow(&view)?;
     let toml = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\n";
     workflow(&with_mise(toml, "")?)?;
@@ -121,19 +150,22 @@ fn a_mise_task_that_no_task_table_or_task_file_defines_is_refused() -> TestResul
 fn a_mise_task_named_by_a_tracked_file_path_is_accepted_and_an_untracked_path_is_refused()
 -> TestResult {
     let config = "[[lint]]\nkind = 'mise-task'\ntask = './scripts/lint.ts'\n";
-    refused(&with_mise(config, "")?, "./scripts/lint.ts")?;
+    fault_is(
+        &with_mise(config, "")?,
+        |f| matches!(f, LintFault::TaskMissing(task) if task == "./scripts/lint.ts"),
+    )?;
     let mut view = with_mise(config, "")?;
     view.tracked_paths.insert(path("scripts/lint.ts")?);
     view.executables.insert(path("scripts/lint.ts")?);
     workflow(&view)?;
     let mut elsewhere = with_mise(config, "")?;
     elsewhere.tracked_paths.insert(path("scripts/other.ts")?);
-    refused(&elsewhere, "./scripts/lint.ts")?;
+    fault_is(&elsewhere, |f| matches!(f, LintFault::TaskMissing(_)))?;
     let escaping = "[[lint]]\nkind = 'mise-task'\ntask = './scripts/../scripts/lint.ts'\n";
     let mut view = with_mise(escaping, "")?;
     view.tracked_paths.insert(path("scripts/lint.ts")?);
     view.executables.insert(path("scripts/lint.ts")?);
-    refused(&view, "./scripts/../scripts/lint.ts")?;
+    fault_is(&view, |f| matches!(f, LintFault::TaskMissing(_)))?;
     Ok(())
 }
 
@@ -149,12 +181,14 @@ fn an_explicit_task_path_that_is_a_symlink_or_a_gitlink_is_refused() -> TestResu
     symlink.tracked_paths.insert(target.clone());
     symlink.executables.insert(target.clone());
     symlink.symlinks.insert(target.clone());
-    refused(&symlink, "./scripts/lint.ts")?;
+    fault_is(&symlink, |f| matches!(f, LintFault::TaskFileSymlink { .. }))?;
     let mut gitlink = with_mise(config, "")?;
     gitlink.tracked_paths.insert(target.clone());
     gitlink.executables.insert(target.clone());
     gitlink.gitlinks.insert(target);
-    refused(&gitlink, "./scripts/lint.ts")?;
+    fault_is(&gitlink, |f| {
+        matches!(f, LintFault::TaskFileSubmodule { .. })
+    })?;
     Ok(())
 }
 
@@ -164,7 +198,9 @@ fn an_explicit_task_path_must_be_executable() -> TestResult {
     let target = path("scripts/lint.ts")?;
     let mut plain = with_mise(config, "")?;
     plain.tracked_paths.insert(target.clone());
-    refused(&plain, "./scripts/lint.ts")?;
+    fault_is(&plain, |f| {
+        matches!(f, LintFault::TaskFileNotExecutable { .. })
+    })?;
     plain.executables.insert(target);
     workflow(&plain)?;
     Ok(())
@@ -181,10 +217,16 @@ fn a_symlink_or_gitlink_in_a_task_folder_is_refused_under_every_name_of_the_path
         workflow(&regular)?;
         let mut symlink = regular.clone();
         symlink.symlinks.insert(target.clone());
-        refused(&symlink, task)?;
+        fault_is(
+            &symlink,
+            |f| matches!(f, LintFault::TaskFileSymlink { task: found, .. } if found == task),
+        )?;
         let mut gitlink = regular.clone();
         gitlink.gitlinks.insert(target.clone());
-        refused(&gitlink, task)?;
+        fault_is(
+            &gitlink,
+            |f| matches!(f, LintFault::TaskFileSubmodule { task: found, .. } if found == task),
+        )?;
     }
     Ok(())
 }
@@ -213,10 +255,10 @@ fn a_task_name_is_refused_when_any_file_that_provides_it_is_linked() -> TestResu
         let mut view = task_view("lint", &[(provider, true), (sibling, true)])?;
         workflow(&view)?;
         view.symlinks.insert(path(sibling)?);
-        refused(&view, "symlink")?;
+        fault_is(&view, |f| matches!(f, LintFault::TaskFileSymlink { .. }))?;
         view.symlinks.clear();
         view.gitlinks.insert(path(sibling)?);
-        refused(&view, "submodule")?;
+        fault_is(&view, |f| matches!(f, LintFault::TaskFileSubmodule { .. }))?;
     }
     Ok(())
 }
@@ -229,31 +271,28 @@ fn an_extensionless_task_file_does_not_hide_a_linked_sibling_of_the_same_name() 
     )?;
     workflow(&view)?;
     view.symlinks.insert(path("mise-tasks/lint.ts")?);
-    refused(&view, "symlink")?;
+    fault_is(&view, |f| matches!(f, LintFault::TaskFileSymlink { .. }))?;
     Ok(())
 }
 
 #[test]
-fn an_explicit_task_path_that_is_not_executable_is_refused_and_a_task_folder_file_is_not()
+fn a_task_folder_file_that_is_not_executable_is_skipped_by_mise_and_so_provides_nothing()
 -> TestResult {
-    let view = task_view("./scripts/lint.ts", &[("scripts/lint.ts", false)])?;
-    let error = workflow(&view).err().ok_or("accepted")?.to_string();
-    assert!(error.contains("not executable"), "{error}");
-    assert!(
-        error.contains("git update-index --chmod=+x scripts/lint.ts"),
-        "{error}"
-    );
-    assert!(!error.contains("neither"), "{error}");
     for (task, files) in [
         ("lint", vec![("mise-tasks/lint.ts", false)]),
         ("lint.ts", vec![("mise-tasks/lint.ts", false)]),
-        (
-            "lint",
-            vec![("mise-tasks/lint.sh", true), ("mise-tasks/lint.ts", false)],
-        ),
     ] {
-        workflow(&task_view(task, &files)?).map_err(|error| format!("{task}: {error}"))?;
+        let view = task_view(task, &files)?;
+        fault_is(
+            &view,
+            |f| matches!(f, LintFault::TaskMissing(found) if found == task),
+        )?;
     }
+    workflow(&task_view(
+        "lint",
+        &[("mise-tasks/lint.sh", true), ("mise-tasks/lint.ts", false)],
+    )?)?;
+    workflow(&task_view("check", &[("mise-tasks/check", false)])?)?;
     Ok(())
 }
 
@@ -265,10 +304,13 @@ fn a_task_file_below_a_gitlink_is_refused_whatever_the_view_lists() -> TestResul
     )?;
     workflow(&view)?;
     view.gitlinks.insert(path("vendor/sub")?);
-    refused(&view, "submodule")?;
+    fault_is(&view, |f| matches!(f, LintFault::TaskFileSubmodule { .. }))?;
     let mut folder = task_view("lint", &[("vendor/sub/mise-tasks/lint.ts", true)])?;
     folder.gitlinks.insert(path("vendor/sub")?);
-    refused(&folder, "lint")?;
+    fault_is(
+        &folder,
+        |f| matches!(f, LintFault::TaskMissing(task) if task == "lint"),
+    )?;
     Ok(())
 }
 
@@ -282,7 +324,10 @@ fn a_task_that_uses_a_tool_lint_tools_omits_is_refused_even_through_depends() ->
         path("mise.toml")?,
         format!("{}{tasks}", tools(pins)).into_bytes(),
     );
-    refused(&view, "jq")?;
+    fault_is(
+        &view,
+        |f| matches!(f, LintFault::TaskToolUndeclared { tool, .. } if tool == "jq"),
+    )?;
     let named = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\ntools = ['jq']\n";
     let mut view = replacing_tools(named, pins)?;
     view.files.insert(
