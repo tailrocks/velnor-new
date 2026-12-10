@@ -308,38 +308,6 @@ public_test!(
     rust_runner_controller_refuses_a_created_set_that_keeps_other_labels,
     organization::refuses_a_created_set_that_keeps_other_labels
 );
-public_test!(
-    rust_runner_controller_waits_while_another_controller_holds_the_store,
-    startup::waits_while_the_store_is_held
-);
-public_test!(
-    rust_runner_controller_finishes_machine_startup_work_before_shutdown,
-    startup::shutdown_waits_for_machine
-);
-public_test!(
-    rust_runner_controller_finishes_sweep_startup_work_before_shutdown,
-    startup::shutdown_waits_for_sweep
-);
-public_test!(
-    rust_runner_controller_finishes_clear_startup_work_before_shutdown,
-    startup::shutdown_waits_for_clear
-);
-public_test!(
-    rust_runner_controller_probes_the_machine_while_idle,
-    admission::probes_the_machine_while_idle
-);
-public_test!(
-    rust_runner_controller_closes_sessions_under_one_deadline,
-    shutdown::closes_sessions_under_one_deadline
-);
-public_test!(
-    rust_runner_controller_proves_a_job_that_will_not_stop,
-    shutdown::proves_a_job_that_will_not_stop
-);
-public_test!(
-    rust_runner_controller_leaves_a_runner_of_another_scale_set,
-    scope::leaves_a_runner_of_another_scale_set
-);
 macro_rules! public_tests {
     ($($name:ident => $run:path,)*) => {
         $(public_test!($name, $run);)*
@@ -347,6 +315,19 @@ macro_rules! public_tests {
 }
 
 public_tests! {
+    rust_runner_controller_waits_while_another_controller_holds_the_store
+        => startup::waits_while_the_store_is_held,
+    rust_runner_controller_probes_the_machine_while_idle
+        => admission::probes_the_machine_while_idle,
+    rust_runner_controller_closes_sessions_under_one_deadline
+        => shutdown::closes_sessions_under_one_deadline,
+    rust_runner_controller_proves_a_job_that_will_not_stop
+        => shutdown::proves_a_job_that_will_not_stop,
+    rust_runner_controller_leaves_a_runner_of_another_scale_set
+        => scope::leaves_a_runner_of_another_scale_set,
+    rust_runner_startup_shutdown_waits_for_the_machine_step => startup::shutdown_waits_for_machine,
+    rust_runner_startup_shutdown_waits_for_the_sweep_step => startup::shutdown_waits_for_sweep,
+    rust_runner_startup_shutdown_waits_for_the_clear_step => startup::shutdown_waits_for_clear,
     rust_runner_retired_connection_renews_its_bearer => renewal::run,
     rust_runner_restart_closes_a_session_whose_bearer_expired => renewal::serving_close,
     rust_runner_detach_of_a_replaced_connection_does_not_wait_for_the_held_replacement

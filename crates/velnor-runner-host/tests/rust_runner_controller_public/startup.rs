@@ -12,6 +12,7 @@ use super::events::{wait_for, wait_unless};
 use super::fixtures::TestResult;
 use super::harness::World;
 
+#[derive(Clone, Copy)]
 enum HeldStartupStep {
     Machine,
     Sweep,
