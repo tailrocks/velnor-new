@@ -63,6 +63,7 @@ mod delta_binding;
 mod delta_cap;
 mod delta_escape;
 mod delta_freshness;
+mod delta_freshness_target_source;
 mod delta_integrity;
 mod delta_metadata;
 mod delta_registry_fingerprints;

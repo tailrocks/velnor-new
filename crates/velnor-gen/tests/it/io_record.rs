@@ -201,3 +201,4 @@ impl Drop for WorktreeScratch {
 }
 
 mod metadata;
+mod target_source;
