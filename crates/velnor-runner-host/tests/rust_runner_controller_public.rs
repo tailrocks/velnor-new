@@ -55,6 +55,8 @@ mod launch_gate;
 mod launch_refresh;
 #[path = "rust_runner_controller_public/launch_stop.rs"]
 mod launch_stop;
+#[path = "rust_runner_controller_public/probe_stop.rs"]
+mod probe_stop;
 #[path = "rust_runner_controller_public/limit.rs"]
 mod limit;
 #[path = "rust_runner_controller_public/lost_create.rs"]
