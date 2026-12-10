@@ -6,17 +6,17 @@ use velnor_model::{
     TrustedRunners, looks_github_hosted,
 };
 
-use crate::config_fork::expression_safe;
+use crate::config_fork::{PoolKeys, expression_safe};
 use crate::config_mirror::RawCratesMirror;
 use crate::error::Reason;
 
 pub(crate) struct Fixed<'a> {
     runner: &'a RunnerLabel,
     fork_runner: &'a RunnerLabel,
+    gate_runner: &'a RunnerLabel,
     hosted_runners: &'a HostedRunners,
     mirror_runner: Option<&'a RunnerLabel>,
     cleanup_runner: Option<&'a RunnerLabel>,
-    gate_runner: &'a RunnerLabel,
     groups: &'a [TestGroup],
     lanes: &'a [TestLane],
 }
@@ -25,7 +25,7 @@ pub(crate) struct Declared<'a> {
     pub(crate) runner: &'a RunnerLabel,
     pub(crate) explicit_runner: bool,
     pub(crate) hosted: Option<bool>,
-    pub(crate) fork_runner: Option<String>,
+    pub(crate) pools: PoolKeys,
     pub(crate) trusted_runner: Option<String>,
     pub(crate) labels: (Option<String>, Option<String>),
     pub(crate) crates_mirror: Option<RawCratesMirror>,
@@ -36,15 +36,17 @@ pub(crate) struct Declared<'a> {
 
 pub(crate) struct Runners {
     pub(crate) crates_mirror: Option<CratesMirror>,
-    pub(crate) cleanup: Option<RunnerLabel>,
-    pub(crate) gate: RunnerLabel,
     pub(crate) hosted: HostedRunners,
     pub(crate) fork: RunnerLabel,
+    pub(crate) credential: Option<RunnerLabel>,
+    pub(crate) gate: RunnerLabel,
+    pub(crate) cleanup: Option<RunnerLabel>,
     pub(crate) trusted: TrustedRunners,
 }
 
 impl Declared<'_> {
     pub(crate) fn resolve(self) -> Result<Runners, Reason> {
+        let cleanup = crate::config_runner::cleanup(self.labels.0)?;
         let mirror_key = self
             .crates_mirror
             .as_ref()
@@ -67,29 +69,31 @@ impl Declared<'_> {
             crates_mirror.as_ref(),
             (self.test_groups, self.test_lanes),
         )?;
-        let fork_runner =
-            crate::config_fork::fork_runner(self.fork_runner, self.runner, self.runners)?;
-        let cleanup_runner = crate::config_runner::cleanup(self.labels.0)?;
-        let gate_runner = crate::config_runner::gate(
+        let pools = self
+            .pools
+            .resolve(self.runner, &hosted_runners, self.runners)?;
+        let gate = crate::config_runner::gate(
             self.labels.1,
             self.runner,
             self.hosted,
             self.trusted_runner.as_deref(),
+            pools.self_hosted_only,
         )?;
         let trusted_runners = resolve(
             (self.trusted_runner, mirror_key),
-            (self.runner, &fork_runner, &hosted_runners),
+            (self.runner, &pools.fork, &hosted_runners),
             crates_mirror.as_ref(),
             (self.test_groups, self.test_lanes),
-            cleanup_runner.as_ref(),
-            &gate_runner,
+            cleanup.as_ref(),
+            &gate,
         )?;
         Ok(Runners {
             crates_mirror,
-            cleanup: cleanup_runner,
-            gate: gate_runner,
             hosted: hosted_runners.with_key_written(hosted_key),
-            fork: fork_runner,
+            fork: pools.fork,
+            credential: pools.credential,
+            gate,
+            cleanup,
             trusted: trusted_runners,
         })
     }
@@ -117,9 +121,9 @@ fn label(
     let distinct = [
         Some(fixed.runner),
         Some(fixed.fork_runner),
+        Some(fixed.gate_runner),
         fixed.mirror_runner,
         fixed.cleanup_runner,
-        Some(fixed.gate_runner),
     ]
     .into_iter()
     .flatten()
@@ -160,11 +164,11 @@ pub(crate) fn resolve(
     let (runner, fork_runner, hosted_runners) = runners;
     let fixed = Fixed {
         runner,
+        gate_runner,
         fork_runner,
         hosted_runners,
         mirror_runner: mirror.map(|mirror| &mirror.runner),
         cleanup_runner,
-        gate_runner,
         groups,
         lanes,
     };

@@ -19,6 +19,8 @@ pub enum HostingError {
     Conflict(String),
     /// A test group with `hosted` but no `runner`.
     NoRunner(String),
+    SelfHostedOnly(&'static str),
+    CredentialRunnerAlone,
     GatePool {
         gate: String,
         trusted: String,
@@ -37,9 +39,14 @@ impl fmt::Display for HostingError {
                 "runner {label} is declared both hosted and self-hosted; one label has one `hosted` value"
             ),
             Self::NoRunner(group) => write!(f, "test group {group} sets `hosted` without `runner`"),
+            Self::SelfHostedOnly(why) => write!(f, "self_hosted_only = true {why}"),
+            Self::CredentialRunnerAlone => write!(
+                f,
+                "`credential_runner` needs `self_hosted_only = true`; without it the jobs it names run on the GitHub-hosted default"
+            ),
             Self::GatePool { gate, trusted } => write!(
                 f,
-                "gate_runner {gate} differs from trusted_runner {trusted}: a gate pool apart from the trusted pool needs the ephemeral-pool check, which comes with self_hosted_only; remove gate_runner or set it to trusted_runner"
+                "gate_runner {gate} differs from trusted_runner {trusted} and is not a linux x64 pool that `self_hosted_only = true` declares ephemeral: set `self_hosted_only = true` with a linux x64 gate pool, or set gate_runner to trusted_runner or remove it"
             ),
         }
     }

@@ -31,6 +31,7 @@ pub(crate) fn gate(
     runner: &RunnerLabel,
     hosted: Option<bool>,
     trusted: Option<&str>,
+    self_hosted_only: bool,
 ) -> Result<RunnerLabel, Reason> {
     let Some(label_text) = configured else {
         return Ok(runner.clone());
@@ -46,8 +47,10 @@ pub(crate) fn gate(
     if platform(&gate) != platform(runner) {
         return Err(refused);
     }
+    let ephemeral_pool = self_hosted_only && platform(&gate).as_deref() == Some("linux-x64");
     if let Some(trusted) = trusted
         && !gate.as_str().eq_ignore_ascii_case(trusted)
+        && !ephemeral_pool
     {
         return Err(Reason::Hosting(
             crate::config_hosting::HostingError::GatePool {

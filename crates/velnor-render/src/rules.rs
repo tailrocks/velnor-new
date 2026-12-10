@@ -78,6 +78,7 @@ pub enum Rule {
     UnreadableCommandInTokenJob,
     CombinedCacheNotLastStep,
     TokenJobRunnerNotX64(String),
+    SelfHostedPoolNotX64(String),
     ReleaseAppKeyHelperTooOld(String),
     WorkflowTooLarge(usize),
     SourceRootsEnvCollision(String),
@@ -193,9 +194,13 @@ impl fmt::Display for RuleViolation {
                 f,
                 "the step {name:?} has a command the build-only twin cannot be derived from, because it holds a command substitution, ANSI-C quoting, a backtick or an unbalanced quote; simplify the filter"
             ),
+            Rule::SelfHostedPoolNotX64(runner) => write!(
+                f,
+                "self_hosted_only moves this linux x64 job to {runner:?}, and nothing shows that pool is linux x64: rename the pool to name x64 (an x64, amd64, x86_64 or x86-64 token with ubuntu or linux), or declare `os = \"linux\"` in rust-ci.toml (`runner` only; `credential_runner` has no `os` key, so rename it)"
+            ),
             Rule::TokenJobRunnerNotX64(runner) => write!(
                 f,
-                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner to ubuntu-26.04 or another ubuntu x64 label for releases"
+                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner (for the private-sources job, [private_sources] runner) to ubuntu-26.04, or rename the pool to name x64 with ubuntu or linux"
             ),
         }
     }
