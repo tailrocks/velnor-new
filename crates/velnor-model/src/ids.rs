@@ -127,7 +127,18 @@ pub fn names_known_github_runner(label: &str) -> bool {
         .unwrap_or(&lower)
         .strip_prefix("xcode-")
         .is_some_and(version);
-    larger_macos || xcode || looks_github_hosted(label)
+    larger_macos
+        || xcode
+        || looks_github_hosted(label)
+        || core_count_base(&lower).is_some_and(looks_github_hosted)
+}
+
+fn core_count_base(lower: &str) -> Option<&str> {
+    let rest = lower
+        .strip_suffix("-cores")
+        .or_else(|| lower.strip_suffix("core"))?;
+    let (base, count) = rest.rsplit_once('-')?;
+    (!count.is_empty() && count.bytes().all(|byte| byte.is_ascii_digit())).then_some(base)
 }
 
 impl RunnerLabel {

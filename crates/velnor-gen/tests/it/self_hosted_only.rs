@@ -172,6 +172,14 @@ fn hosted_job(view: &RepoView) -> Result<String, Box<dyn Error>> {
 }
 
 #[test]
+fn a_github_hosted_larger_runner_is_refused_under_self_hosted_only() -> TestResult {
+    let config = "runner = 'ubuntu-latest-4-cores'\nself_hosted_only = true\n";
+    let error = refused(&private_repo(&["Cargo.toml"], config, "0.1.129")?)?.to_string();
+    assert!(error.contains("ubuntu-latest-4-cores"), "{error}");
+    Ok(())
+}
+
+#[test]
 fn a_configuration_that_would_still_use_a_hosted_runner_is_refused() -> TestResult {
     for config in [
         format!("{ONLY}fork_runner = 'ubuntu-26.04'\n"),
