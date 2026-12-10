@@ -185,6 +185,11 @@ fn graph_rows() -> Vec<Row> {
                 .retain(|(layer, _)| layer["annotations"][PREDICATE] != SPDX);
         }),
         modelled(
+            "an attestation descriptor repeated with another size",
+            "OCI manifest size is not the same as its descriptor size.",
+            |model| model.repeat_size = Some(1),
+        ),
+        modelled(
             "one child",
             "OCI index must have two to eight manifests.",
             |model| {

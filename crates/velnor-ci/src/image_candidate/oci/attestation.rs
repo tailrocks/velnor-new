@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use super::statement::{Predicate, Statement, judge, names_runtime_manifest};
 use super::{BlobSource, Descriptor, MANIFEST_TYPE, descriptor, fail, read_metadata, record_blob};
 use crate::error::CiError;
-use crate::image_candidate::archive::Scanned;
+use crate::image_candidate::archive::{Blob, Scanned};
 use crate::image_candidate::hashing::sha256_hex;
 use crate::image_candidate::json::{parse, uint};
 use crate::image_publish::pins::Revision;
@@ -28,6 +28,16 @@ pub(super) fn names_reference(runtime: &Descriptor, digest: &str) -> Result<(), 
     } else {
         fail(NAMES_OTHER)
     }
+}
+
+pub(super) fn listed<'a>(scan: &'a Scanned, described: &Descriptor) -> Result<&'a Blob, CiError> {
+    let Some(blob) = scan.blobs.get(&described.hex) else {
+        return fail("OCI manifest blob is missing.");
+    };
+    if blob.size != described.size {
+        return fail("OCI manifest size is not the same as its descriptor size.");
+    }
+    Ok(blob)
 }
 
 fn read_statement(
@@ -59,12 +69,7 @@ pub(super) fn read_attestation(
     runtime: &Descriptor,
     revision: &Revision,
 ) -> Result<Attestation, CiError> {
-    let Some(blob) = scan.blobs.get(&described.hex) else {
-        return fail("OCI manifest blob is missing.");
-    };
-    if blob.size != described.size {
-        return fail("OCI manifest size is not the same as its descriptor size.");
-    }
+    let blob = listed(scan, described)?;
     let raw = read_metadata(source, blob)?;
     if sha256_hex(&raw) != described.hex {
         return fail("OCI manifest blob has an incorrect digest.");

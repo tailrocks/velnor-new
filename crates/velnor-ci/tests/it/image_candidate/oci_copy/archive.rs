@@ -172,6 +172,7 @@ pub(crate) struct Model {
     pub(crate) layer_size: Option<u64>,
     pub(crate) subject_size: SubjectSize,
     pub(crate) sbom_only: bool,
+    pub(crate) repeat_size: Option<u64>,
 }
 
 fn parse(data: &[u8]) -> Value {
@@ -255,6 +256,7 @@ impl Model {
             layer_size: None,
             subject_size: SubjectSize::Honest,
             sbom_only: false,
+            repeat_size: None,
         }
     }
 
@@ -360,6 +362,13 @@ impl Model {
             wire(&mut extra, bytes);
             if let Some(children) = root["manifests"].as_array_mut() {
                 children.push(extra);
+            }
+        }
+        if let Some(size) = self.repeat_size {
+            let mut again = root["manifests"][1].clone();
+            again["size"] = json!(size);
+            if let Some(children) = root["manifests"].as_array_mut() {
+                children.push(again);
             }
         }
         let root_bytes = json_bytes(&root);

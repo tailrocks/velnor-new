@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use super::attestation::{names_reference, read_attestation};
+use super::attestation::{listed, names_reference, read_attestation};
 use super::statement::SPDX;
 use super::{
     BlobSource, Descriptor, INDEX_TYPE, MANIFEST_TYPE, Platform, amd64, check_content, check_index,
@@ -181,12 +181,7 @@ fn attested(
     revision: &Revision,
     described: &Descriptor,
 ) -> Result<Planned, CiError> {
-    let Some(blob) = scan.blobs.get(&described.hex) else {
-        return fail("OCI manifest blob is missing.");
-    };
-    if blob.size != described.size {
-        return fail("OCI manifest size is not the same as its descriptor size.");
-    }
+    let blob = listed(scan, described)?;
     let raw = read_metadata(source, blob)?;
     if sha256_hex(&raw) != described.hex {
         return fail("OCI manifest blob has an incorrect digest.");
@@ -220,10 +215,11 @@ fn attested(
             return fail("OCI attestation platform is incorrect.");
         }
         names_reference(&runtime.described, reference)?;
+        limited(&child.described)?;
+        listed(scan, &child.described)?;
         if !manifests.insert(child.described.hex.clone()) {
             continue;
         }
-        limited(&child.described)?;
         let read = read_attestation(scan, source, &child.described, &runtime.described, revision)?;
         for (hex, (size, media)) in &read.referenced {
             record_blob(&mut referenced, hex, *size, media)?;
