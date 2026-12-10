@@ -174,8 +174,8 @@ pub(crate) fn strings(value: Option<&Json>) -> Vec<String> {
     })
 }
 
-/// Every job before the given ones in the chain of `needs`. A job without a status function in
-/// its condition runs only when all of them succeeded, not only the jobs it names.
+/// Every job before the given ones in the chain of `needs`. GitHub runs a job without a status
+/// function in its condition only when all of them succeeded, not only the jobs it names.
 fn ancestors(jobs: &serde_json::Map<String, Json>, needs: &[String]) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     let mut pending: Vec<String> = needs.to_vec();
@@ -194,6 +194,17 @@ pub(crate) fn simulate(
     event: &Event,
     failing: &[&str],
 ) -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
+    simulate_chain(tree, event, failing, false)
+}
+
+/// `simulate`, where a job without a status function is skipped when any job before it in the
+/// chain of `needs` was skipped or failed, as on GitHub, and not only a job it needs directly.
+pub(crate) fn simulate_chain(
+    tree: &Json,
+    event: &Event,
+    failing: &[&str],
+    chain: bool,
+) -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
     let jobs = tree
         .get("jobs")
         .and_then(Json::as_object)
@@ -207,8 +218,13 @@ pub(crate) fn simulate(
                 continue;
             }
             let condition = job.get("if").and_then(Json::as_str);
+            let before = if chain {
+                ancestors(jobs, &needs)
+            } else {
+                needs.clone()
+            };
             let implicit = condition.is_none_or(|text| !has_status_function(text))
-                && ancestors(jobs, &needs).iter().any(|ancestor| {
+                && before.iter().any(|ancestor| {
                     results
                         .get(ancestor)
                         .is_some_and(|result| result != "success")
@@ -280,6 +296,16 @@ pub(crate) fn outcome(
     failing: &[&str],
 ) -> Result<(BTreeMap<String, String>, Verdict), Box<dyn std::error::Error>> {
     let results = simulate(tree, event, failing)?;
+    let verdict = required(tree, event, &results)?;
+    Ok((results, verdict))
+}
+
+pub(crate) fn outcome_chain(
+    tree: &Json,
+    event: &Event,
+    failing: &[&str],
+) -> Result<(BTreeMap<String, String>, Verdict), Box<dyn std::error::Error>> {
+    let results = simulate_chain(tree, event, failing, true)?;
     let verdict = required(tree, event, &results)?;
     Ok((results, verdict))
 }

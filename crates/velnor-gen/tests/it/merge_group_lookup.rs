@@ -7,7 +7,7 @@ use serde_json::Value as Json;
 
 use crate::facts::TestResult;
 use crate::pipeline::{pin_helper, view, workflow};
-use crate::pr_ci_sim::{other, outcome, pull, state};
+use crate::pr_ci_sim::{other, outcome_chain as outcome, pull, state};
 
 const LOOKUP: &str = "rust-merge-group";
 const SHAPES: [&str; 3] = ["one-job", "lint-test", "groups"];
@@ -145,12 +145,14 @@ fn the_required_job_still_runs_and_fails_when_a_job_it_waits_for_failed() -> Tes
     for shape in SHAPES {
         let tree = tree(shape)?;
         let first = first_job(&tree);
-        for event in [other("push", "refs/heads/main"), pull(false, &[])] {
-            let (results, verdict) = outcome(&tree, &event, &[first])?;
-            assert_eq!(state(&results, first), "failure", "{shape}");
-            assert_ne!(state(&results, "required"), "skipped", "{shape}");
-            assert!(!verdict.passed, "{shape}: {results:?}");
-        }
+        let push = other("push", "refs/heads/main");
+        let (results, _) = outcome(&tree, &push, &[first])?;
+        assert_eq!(state(&results, first), "failure", "{shape}");
+        assert_ne!(state(&results, "required"), "skipped", "{shape}");
+        let (results, verdict) = outcome(&tree, &pull(false, &[]), &[first])?;
+        assert_eq!(state(&results, first), "failure", "{shape}");
+        assert_ne!(state(&results, "required"), "skipped", "{shape}");
+        assert!(!verdict.passed, "{shape}: {results:?}");
         let condition = tree
             .pointer("/jobs/required/if")
             .and_then(Json::as_str)

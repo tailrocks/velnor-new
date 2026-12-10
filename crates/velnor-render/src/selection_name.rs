@@ -28,17 +28,16 @@ fn check_name(name: Option<&String>, pr: PrRun) -> Option<String> {
 
 fn guard(job: &Job, after_lookup: bool) -> String {
     let mut parts = vec![ACTIVE_EVENT.to_owned(), event_gate(job.when)];
-    parts.extend(crate::gate_needs::succeeded(
-        job.when,
-        &job.needs,
-        after_lookup,
-    ));
+    parts.extend(crate::gate_needs::succeeded(job.when, &job.needs));
     parts.extend(
         job.skip_after_merge_group
             .as_ref()
             .map(|from| merge_group_skipped(from, Setup::Before)),
     );
     parts.extend(pr_parts(job.pr));
+    if after_lookup && !crate::gate_needs::has_status_function(&parts.join(" && ")) {
+        parts.extend(crate::gate_needs::lookup_tolerant(&job.needs));
+    }
     parts.join(" && ")
 }
 

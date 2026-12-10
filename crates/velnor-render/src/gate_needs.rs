@@ -16,18 +16,27 @@ pub(crate) fn admission(
     skip: Option<&PlanFrom>,
     after_lookup: bool,
 ) -> String {
-    let mut plan_succeeded: Vec<String> = match gate.map(|gate| &gate.from) {
+    let mut waits: Vec<String> = match gate.map(|gate| &gate.from) {
         Some(PlanFrom::Job(job)) => vec![format!("needs.{job}.result == 'success'")],
         Some(PlanFrom::WorkJob(_)) => vec![NOT_CANCELLED.to_owned()],
         _ => Vec::new(),
     };
-    for part in succeeded(when, needs, after_lookup) {
-        if !plan_succeeded.contains(&part) {
-            plan_succeeded.push(part);
+    waits.extend(succeeded(when, needs));
+    let skipped = skip.map(|from| merge_group_skipped(from, Setup::Before));
+    let build = |waits: &[String]| {
+        let waits: Vec<String> = waits.iter().cloned().chain(skipped.clone()).collect();
+        condition(when, gate, Setup::Before, pr, &waits, &[])
+    };
+    let mut predicate = build(&waits);
+    if after_lookup && !predicate.as_deref().is_some_and(has_status_function) {
+        for part in lookup_tolerant(needs) {
+            if !waits.contains(&part) {
+                waits.push(part);
+            }
         }
+        predicate = build(&waits);
     }
-    plan_succeeded.extend(skip.map(|from| merge_group_skipped(from, Setup::Before)));
-    match condition(when, gate, Setup::Before, pr, &plan_succeeded, &[]) {
+    match predicate {
         Some(predicate) => format!(
             "${{{{ {ACTIVE_EVENT} && ({}) }}}}",
             predicate.trim_start_matches("${{ ").trim_end_matches(" }}")
@@ -36,9 +45,16 @@ pub(crate) fn admission(
     }
 }
 
-pub(crate) fn succeeded(when: When, needs: &[JobId], after_lookup: bool) -> Vec<String> {
+/// A condition with a status function runs whatever the jobs before it did; one without runs
+/// only when all of them succeeded.
+pub(crate) fn has_status_function(condition: &str) -> bool {
+    ["always()", "cancelled()", "failure()", "success()"]
+        .iter()
+        .any(|function| condition.contains(function))
+}
+
+pub(crate) fn succeeded(when: When, needs: &[JobId]) -> Vec<String> {
     match when {
-        When::Success if after_lookup => lookup_tolerant(needs),
         When::ScheduledOrDefaultBranchPushAfterNeeds | When::DefaultBranchPushAfterNeeds => needs
             .iter()
             .map(|need| format!("needs.{need}.result == 'success'"))
@@ -62,7 +78,7 @@ pub(crate) fn succeeded(when: When, needs: &[JobId], after_lookup: bool) -> Vec<
 /// jobs they need directly keeps the check the implicit one made. A job that has a status
 /// function of its own needs none of this: a gate that runs `always()` already runs after a
 /// skipped job, and a success check of its needs would stop it after a failed job.
-fn lookup_tolerant(needs: &[JobId]) -> Vec<String> {
+pub(crate) fn lookup_tolerant(needs: &[JobId]) -> Vec<String> {
     std::iter::once(NOT_CANCELLED.to_owned())
         .chain(
             needs
