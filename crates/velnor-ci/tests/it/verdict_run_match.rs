@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::verdict::refused;
-use crate::verdict_world::{HEAD, Job, World, jobs, json_body, linked, listed, path};
+use crate::verdict_world::{HEAD, Job, World, jobs, jobs_from, json_body, linked, listed, path};
 
 #[test]
 fn a_run_of_another_pull_request_is_refused() {
@@ -170,36 +170,38 @@ fn a_run_listing_longer_than_one_page_is_refused() {
 fn a_jobs_listing_that_fills_every_page_is_refused() {
     let mut world = World::new();
     let names: Vec<String> = (0..100).map(|n| format!("job-{n}")).collect();
-    let listed: Vec<Job<'_>> = std::iter::once(("Required", "success", &[][..]))
-        .chain(
-            names
-                .iter()
-                .skip(1)
-                .map(|name| (name.as_str(), "success", &[][..])),
-        )
+    let mut listed: Vec<Job<'_>> = names
+        .iter()
+        .map(|name| (name.as_str(), "success", &[][..]))
         .collect();
-    for page in 1..=5 {
+    for page in 1..=6 {
+        if page == 1 {
+            listed[0] = ("Required", "success", &[]);
+        } else {
+            listed[0] = (&names[0], "success", &[]);
+        }
         world.routes.insert(
             path(&format!(
                 "/actions/runs/100/jobs?filter=latest&per_page=100&page={page}"
             )),
-            jobs(&listed),
+            jobs_from((page - 1) * 100 + 1, &listed, 1, 600),
         );
     }
-    refused(&world, "500 jobs or more");
+    refused(&world, "refusing incomplete jobs data");
 }
 
 #[test]
 fn a_jobs_listing_shorter_than_its_total_count_is_refused() {
     let mut world = World::new();
-    let listed = jobs(&[("Required", "success", &[])]);
-    let mut body: serde_json::Value = serde_json::from_slice(&listed).unwrap_or_default();
-    body["total_count"] = json!(3);
     world.routes.insert(
         path("/actions/runs/100/jobs?filter=latest&per_page=100&page=1"),
-        json_body(&body),
+        jobs_from(1, &[("Required", "success", &[])], 1, 3),
     );
-    refused(&world, "has 3 jobs and the listing shows 1");
+    world.routes.insert(
+        path("/actions/runs/100/jobs?filter=latest&per_page=100&page=2"),
+        jobs_from(101, &[], 1, 3),
+    );
+    refused(&world, "refusing incomplete jobs data");
 }
 
 #[test]
