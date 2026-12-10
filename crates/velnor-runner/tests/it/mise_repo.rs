@@ -21,6 +21,14 @@ pub(crate) fn repo_config_without_wrappers() -> Result<String> {
     toml::to_string(&config).context("write mise.toml")
 }
 
+pub(crate) fn repo_node_version() -> Result<String> {
+    let config: toml::Table = REPO_MISE_CONFIG.parse().context("parse mise.toml")?;
+    config["tools"]["node"]
+        .as_str()
+        .map(str::to_owned)
+        .context("the node tool is pinned to a version string")
+}
+
 pub(crate) fn repo_rust_targets() -> Result<Vec<String>> {
     let config: toml::Table = REPO_MISE_CONFIG.parse().context("parse mise.toml")?;
     config["tools"]["rust"]["targets"]
