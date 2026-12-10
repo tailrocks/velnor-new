@@ -10,7 +10,7 @@ use crate::github::{
     ApiJob, ApiListedRun, ApiPage, ApiRun, GitHub, Repo, event_runs_path, jobs_path, parse,
     run_jobs_path, run_path,
 };
-use crate::job_pages::list_jobs;
+use crate::job_pages::{JobPages, list_jobs};
 use crate::run_verdict::{RequiredCheck, is_budget_job, measurable_conclusion, run_sampleable};
 use crate::time::{parse_utc, seconds_between};
 
@@ -244,7 +244,9 @@ fn job_seconds(job: &ApiJob, run_id: u64) -> Result<u64, CiError> {
 
 pub fn sample(github: &dyn GitHub, repo: &Repo, run_id: u64) -> Result<Sample, CiError> {
     let run: ApiRun = parse(&github.get(&run_path(repo, run_id))?, "run")?;
-    let jobs = list_jobs::<ApiJob>(github, run_id, |page| jobs_path(repo, run_id, 1, page))?;
+    let jobs = list_jobs::<ApiJob>(github, run_id, JobPages::All, |page| {
+        jobs_path(repo, run_id, 1, page)
+    })?;
     let mut runner_seconds = 0_u64;
     let mut setup: Option<u64> = None;
     let mut measured = Vec::new();
@@ -299,7 +301,9 @@ pub fn current(
     let mut runner_seconds = 0_u64;
     let mut setup: Option<u64> = None;
     let mut measured = Vec::new();
-    let jobs = list_jobs::<ApiJob>(github, run_id, |page| run_jobs_path(repo, run_id, page))?;
+    let jobs = list_jobs::<ApiJob>(github, run_id, JobPages::All, |page| {
+        run_jobs_path(repo, run_id, page)
+    })?;
     for job in &jobs {
         if job.conclusion.as_deref() == Some("skipped") {
             continue;

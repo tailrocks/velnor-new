@@ -26,21 +26,6 @@ pub(crate) struct PullRun {
 }
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct RunJobs {
-    pub(crate) total_count: usize,
-    pub(crate) jobs: Vec<RunJob>,
-}
-
-pub(crate) fn listing_complete(run: u64, total: usize, shown: usize) -> Result<(), CiError> {
-    if shown < total {
-        return Err(CiError::new(format!(
-            "run {run} has {total} jobs and the listing shows {shown}, so the required job cannot be told apart"
-        )));
-    }
-    Ok(())
-}
-
-#[derive(Debug, Deserialize)]
 pub(crate) struct RunJob {
     id: u64,
     name: String,

@@ -7,7 +7,7 @@ use crate::error::CiError;
 use crate::github::{
     ApiPage, ApiRule, GitHub, Repo, compare_path, encode, parse, rules_path, run_jobs_path,
 };
-use crate::job_pages::list_jobs;
+use crate::job_pages::{JobPages, list_jobs};
 use crate::merge_group::{commit, workflow_file};
 use crate::private_token::parse_queue_ref;
 use crate::verdict::{
@@ -111,12 +111,13 @@ fn forbids_force_push(github: &dyn GitHub, repo: &Repo, branch: &str) -> Result<
 }
 
 fn jobs_of(github: &dyn GitHub, repo: &Repo, run: u64) -> Result<Vec<JobEvidence>, Refusal> {
-    let jobs = list_jobs::<RunJob>(github, run, |page| run_jobs_path(repo, run, page)).map_err(
-        |error| Refusal::Unreadable {
-            what: "jobs",
-            reason: error.to_string(),
-        },
-    )?;
+    let jobs = list_jobs::<RunJob>(github, run, JobPages::Verdict, |page| {
+        run_jobs_path(repo, run, page)
+    })
+    .map_err(|error| Refusal::Unreadable {
+        what: "jobs",
+        reason: error.to_string(),
+    })?;
     Ok(jobs.into_iter().map(RunJob::evidence).collect())
 }
 

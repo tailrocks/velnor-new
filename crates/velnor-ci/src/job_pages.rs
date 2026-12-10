@@ -8,9 +8,24 @@ use serde::de::DeserializeOwned;
 use crate::error::CiError;
 use crate::github::{ApiJob, ApiPage, ApiRunJob, GitHub, parse};
 
-const JOB_PAGES: u32 = 6;
 const JOBS_PER_PAGE: usize = 100;
-const MAX_JOBS: usize = JOB_PAGES as usize * JOBS_PER_PAGE;
+
+#[derive(Clone, Copy)]
+pub enum JobPages {
+    Carry,
+    Verdict,
+    All,
+}
+
+impl JobPages {
+    fn data_limit(self) -> Option<u32> {
+        match self {
+            Self::Carry => Some(1),
+            Self::Verdict => Some(6),
+            Self::All => None,
+        }
+    }
+}
 
 pub trait Listed {
     fn id(&self) -> u64;
@@ -31,31 +46,34 @@ impl Listed for ApiRunJob {
 pub fn list_jobs<T: DeserializeOwned + Listed>(
     github: &dyn GitHub,
     run_id: u64,
+    pages: JobPages,
     path: impl Fn(u32) -> String,
 ) -> Result<Vec<T>, CiError> {
+    let page_limit = pages.data_limit();
+    let job_limit = page_limit.map(|limit| limit as usize * JOBS_PER_PAGE);
     let mut all = Vec::new();
     let mut seen = BTreeSet::new();
     let mut advertised = None;
-    for page in 1..=JOB_PAGES + 1 {
+    for page in 1..=u32::MAX {
         let ApiPage { total_count, items } =
             parse::<ApiPage<T>>(&github.get(&path(page))?, "jobs")?;
-        match advertised {
-            None if total_count > MAX_JOBS => {
-                return Err(CiError::new(format!(
-                    "run {run_id} lists {total_count} jobs, more than the {MAX_JOBS} that are read; \
-                     refusing incomplete jobs data"
-                )));
-            }
-            Some(first) if first != total_count => {
-                return Err(CiError::new(format!(
-                    "run {run_id} jobs listing changed during pagination; refusing inconsistent jobs data"
-                )));
-            }
-            _ => {}
+        if advertised.is_some_and(|first| first != total_count) {
+            return Err(CiError::new(format!(
+                "run {run_id} jobs listing changed during pagination; refusing inconsistent jobs data"
+            )));
+        }
+        if let Some(limit) = job_limit
+            && total_count > limit
+        {
+            return Err(CiError::new(format!(
+                "run {run_id} lists {total_count} jobs, more than the {limit} that are read; \
+                 refusing incomplete jobs data"
+            )));
         }
         advertised = Some(total_count);
         let page_len = items.len();
-        if page_len > JOBS_PER_PAGE || (page > JOB_PAGES && page_len != 0) {
+        let terminal_only = page_limit.is_some_and(|limit| page > limit);
+        if page_len > JOBS_PER_PAGE || (terminal_only && page_len != 0) {
             return Err(incomplete(run_id, total_count, all.len(), page));
         }
         if items.iter().any(|job| !seen.insert(job.id())) {
@@ -67,10 +85,9 @@ pub fn list_jobs<T: DeserializeOwned + Listed>(
         if all.len() == total_count && page_len < JOBS_PER_PAGE {
             return Ok(all);
         }
-        if page_len == 0
-            || all.len() > total_count
-            || (page == JOB_PAGES && all.len() < total_count)
-        {
+        let data_limit_reached = page_limit == Some(page)
+            && (all.len() < total_count || matches!(pages, JobPages::Verdict));
+        if page_len == 0 || all.len() > total_count || data_limit_reached {
             return Err(incomplete(run_id, total_count, all.len(), page));
         }
     }
@@ -78,7 +95,7 @@ pub fn list_jobs<T: DeserializeOwned + Listed>(
         run_id,
         advertised.unwrap_or_default(),
         all.len(),
-        JOB_PAGES + 1,
+        u32::MAX,
     ))
 }
 

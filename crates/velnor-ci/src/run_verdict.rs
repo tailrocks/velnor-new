@@ -4,7 +4,7 @@
 use velnor_model::BUDGET_JOB_NAME;
 
 use crate::github::{ApiJob, GitHub, Repo, run_jobs_path};
-use crate::job_pages::list_jobs;
+use crate::job_pages::{JobPages, list_jobs};
 
 const DEFAULT_REQUIRED_CHECK: &str = "Required";
 
@@ -30,7 +30,10 @@ impl RequiredCheck {
 
 #[must_use]
 pub fn latest_jobs(github: &dyn GitHub, repo: &Repo, run: u64) -> Option<Vec<ApiJob>> {
-    list_jobs(github, run, |page| run_jobs_path(repo, run, page)).ok()
+    list_jobs(github, run, JobPages::Verdict, |page| {
+        run_jobs_path(repo, run, page)
+    })
+    .ok()
 }
 
 #[must_use]

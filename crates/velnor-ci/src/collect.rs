@@ -7,7 +7,7 @@ use crate::error::CiError;
 use crate::github::{
     ApiJob, ApiRun, ApiStep, GitHub, Repo, job_log_path, jobs_path, parse, run_path,
 };
-use crate::job_pages::list_jobs;
+use crate::job_pages::{JobPages, list_jobs};
 use crate::logscan;
 use crate::metrics::{JobMetrics, METRICS_SCHEMA_VERSION, RunMetrics, StepMetrics};
 use crate::run_verdict::{RequiredCheck, measurable_conclusion, run_passed};
@@ -95,7 +95,7 @@ fn fetch_jobs(
     run_id: u64,
     attempt: u32,
 ) -> Result<Vec<ApiJob>, CiError> {
-    list_jobs(github, run_id, |page| {
+    list_jobs(github, run_id, JobPages::All, |page| {
         jobs_path(repo, run_id, attempt, page)
     })
 }

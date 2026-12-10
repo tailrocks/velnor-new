@@ -14,7 +14,7 @@ mod exemptions;
 mod pages;
 mod required;
 
-use crate::job_pages::list_jobs;
+use crate::job_pages::{JobPages, list_jobs};
 use pages::{EmptyPage, all_pages, pages};
 use required::required_checks;
 
@@ -296,8 +296,9 @@ fn push_evidence(
         running: false,
     };
     for run in &runs {
-        let mut jobs =
-            list_jobs::<ApiRunJob>(github, run.id, |page| run_jobs_path(repo, run.id, page))?;
+        let mut jobs = list_jobs::<ApiRunJob>(github, run.id, JobPages::All, |page| {
+            run_jobs_path(repo, run.id, page)
+        })?;
         let own = keep_own && own_workflow.is_some() && run.workflow_id == own_workflow;
         if own {
             jobs.retain(|job| !ignore_jobs.contains(&job.name));

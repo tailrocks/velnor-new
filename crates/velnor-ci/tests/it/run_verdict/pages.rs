@@ -83,16 +83,13 @@ fn a_full_fifth_page_requires_the_sixth_page_to_be_empty() {
 }
 
 #[test]
-fn exactly_six_hundred_jobs_require_an_empty_terminal_page() {
+fn a_full_sixth_page_fails_closed_at_the_request_limit() {
     let mut bodies = full_pages(6, 600);
     bodies[0] = filled(0, &[("Required", "success")], 600);
-    let mut complete = bodies.clone();
-    complete.push(tail(6, &[], 600));
-    let fake = pages(&complete);
-    assert!(passed(&fake));
-    assert_eq!(fake.verdict_lookups(), 7);
-    bodies.push(tail(6, &[("Required", "failure")], 600));
-    assert!(!passed(&pages(&bodies)));
+    bodies.push(tail(6, &[], 600));
+    let fake = pages(&bodies);
+    assert!(!passed(&fake));
+    assert_eq!(fake.verdict_lookups(), 6);
 }
 
 #[test]
