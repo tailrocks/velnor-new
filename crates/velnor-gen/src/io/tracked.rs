@@ -4,8 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::Path;
+use std::process::Stdio;
 
 use velnor_model::{
     HOMEBREW_CONFIG_PATH, JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, RELEASE_CONFIG_PATH,
@@ -33,11 +34,28 @@ const CONFIG_FILES: [RepoPath; 6] = [
     MISE_VERSION_PATH,
 ];
 
-type Listing = (BTreeSet<RepoPath>, BTreeSet<RepoPath>, BTreeSet<RepoPath>);
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Listing {
+    pub paths: BTreeSet<RepoPath>,
+    pub symlinks: BTreeSet<RepoPath>,
+    pub gitlinks: BTreeSet<RepoPath>,
+    pub executables: BTreeSet<RepoPath>,
+    pub filtered: BTreeSet<RepoPath>,
+}
+
+pub(super) fn index_blob(root: &Path, path: &RepoPath) -> Option<Vec<u8>> {
+    let object = format!(":0:{path}");
+    let output = Process::new("git")
+        .args(["cat-file", "blob", object.as_str()])
+        .current_dir(root)
+        .output()
+        .ok()?;
+    output.status.success().then_some(output.stdout)
+}
 
 pub(super) fn tracked(root: &Path) -> Result<Listing, Error> {
-    let listing = listed(root)?;
-    refuse_untracked_config(root, &listing.0)?;
+    let listing = index_listing(root)?;
+    refuse_untracked_config(root, &listing.paths)?;
     Ok(listing)
 }
 
@@ -56,7 +74,7 @@ fn refuse_untracked_config(root: &Path, tracked: &BTreeSet<RepoPath>) -> Result<
     Ok(())
 }
 
-fn listed(root: &Path) -> Result<Listing, Error> {
+pub fn index_listing(root: &Path) -> Result<Listing, Error> {
     let listing = program(
         root,
         "git",
@@ -65,6 +83,7 @@ fn listed(root: &Path) -> Result<Listing, Error> {
     let mut paths = BTreeSet::new();
     let mut symlinks = BTreeSet::new();
     let mut gitlinks = BTreeSet::new();
+    let mut executables = BTreeSet::new();
     for entry in listing
         .split(|byte| *byte == 0)
         .filter(|entry| !entry.is_empty())
@@ -85,9 +104,64 @@ fn listed(root: &Path) -> Result<Listing, Error> {
         if meta.starts_with(GITLINK_MODE) {
             gitlinks.insert(path.clone());
         }
+        if meta.starts_with(EXECUTABLE_MODE) {
+            executables.insert(path.clone());
+        }
         paths.insert(path);
     }
-    Ok((paths, symlinks, gitlinks))
+    let filtered = filtered(root, &paths)?;
+    Ok(Listing {
+        paths,
+        symlinks,
+        gitlinks,
+        executables,
+        filtered,
+    })
+}
+
+fn filtered(root: &Path, paths: &BTreeSet<RepoPath>) -> Result<BTreeSet<RepoPath>, Error> {
+    let label = "git check-attr (needs Git 2.40 or later)".to_owned();
+    let failed = |error: std::io::Error| Error::Program(label.clone(), error.to_string());
+    let mut child = Process::new("git")
+        .args(["check-attr", "--cached", "-z", "--stdin", "filter"])
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(failed)?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| Error::Program(label.clone(), "no standard input".to_owned()))?;
+    let output = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || {
+            paths.iter().try_for_each(|path| {
+                stdin
+                    .write_all(path.as_str().as_bytes())
+                    .and_then(|()| stdin.write_all(&[0]))
+            })
+        });
+        let output = child.wait_with_output();
+        writer.join().ok();
+        output
+    })
+    .map_err(failed)?;
+    if !output.status.success() {
+        return Err(Error::Program(
+            label,
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ));
+    }
+    let fields: Vec<&[u8]> = output.stdout.split(|byte| *byte == 0).collect();
+    Ok(fields
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|[_, _, value]| !matches!(*value, b"unspecified" | b"unset"))
+        .filter_map(|[path, _, _]| std::str::from_utf8(path).ok())
+        .filter_map(|path| RepoPath::new(path).ok())
+        .collect())
 }
 
 pub(super) fn build_setup_of(files: &BTreeMap<RepoPath, Vec<u8>>) -> Vec<String> {
