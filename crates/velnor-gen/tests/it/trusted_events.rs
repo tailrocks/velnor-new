@@ -19,6 +19,10 @@ pub(crate) struct Event {
 pub(crate) const REPOSITORY_ID: &str = "1";
 
 impl Event {
+    pub(crate) fn started_by_fork(&self) -> bool {
+        self.fork_run || matches!(self.head_repository, Some(FORK))
+    }
+
     pub(crate) const fn run_head_repository_id(&self) -> &'static str {
         if self.fork_run { "2" } else { REPOSITORY_ID }
     }
