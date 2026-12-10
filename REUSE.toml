@@ -6055,6 +6055,8 @@ path = [
   "scripts/fixtures/gate-rename-plus-new.diff",
   "scripts/fixtures/gate-rename-same-version.diff",
   "scripts/fixtures/gate-reorder.diff",
+  "scripts/fixtures/gate-reword-min-to-floor.diff",
+  "scripts/fixtures/gate-reword-pin-to-upgrade.diff",
   "scripts/fixtures/gate-since-threshold.diff",
   "scripts/fixtures/gate-tree-future.diff",
   "scripts/fixtures/gate-tree-marked.diff",

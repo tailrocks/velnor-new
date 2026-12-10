@@ -114,6 +114,9 @@ jobs:
             fi
           done < "$fixtures/gate-keyword-cases.tsv"
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-velnor-ci-edit.diff" --current 0.1.110
+          for f in gate-reword-pin-to-upgrade gate-reword-min-to-floor; do
+            bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.129
+          done
           for f in gate-greedy-pair-a gate-greedy-pair-b; do
             for current in 0.1.50 0.1.100 0.1.110 0.1.129; do
               if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current "$current"; then

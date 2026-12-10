@@ -171,7 +171,7 @@ scan() {
     if (counted) {
       rtext = substr($0, 2)
       nr = versions(rtext, rv)
-      if (nr > 0 && counts(rtext)) {
+      if (nr > 0 && (counts(rtext) || (second && tolower(rtext) ~ /velnor[-_]ci|tools-v/))) {
         ri = ++rmN[blk]
         fk = file SUBSEP rtext
         frN[fk] = frN[fk] + 1
