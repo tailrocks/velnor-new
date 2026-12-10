@@ -153,8 +153,17 @@ scan() {
   function kind(line) {
     return (line ~ /^[ \t]*(\/\/|\/\*|\*)/) ? "c" : "k"
   }
-  function gate_like(text) {
-    return tolower(text) ~ /helper|gate|minimum|at_least|(^|[^a-z])pin([^a-z]|$)|_since/ || text ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/
+  function gate_like(text,    low) {
+    low = tolower(text)
+    return low ~ /velnor-ci/ ||
+      low ~ /helper/ ||
+      low ~ /tools-v/ ||
+      low ~ /gate/ ||
+      low ~ /minimum/ ||
+      low ~ /at_least/ ||
+      low ~ /_since/ ||
+      text ~ /(^|[^A-Za-z0-9_])[Pp]in(s|ned|ning)?([^A-Za-z0-9_]|$)/ ||
+      text ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/
   }
   function strip(line,    s) {
     s = line
