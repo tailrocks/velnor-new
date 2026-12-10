@@ -4,7 +4,6 @@
 use std::error::Error;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use velnor_runner_host::{HostError, RustRunnerFailure};
 
@@ -89,12 +88,13 @@ fn a_host_runner_rewritten_in_place_during_the_refresh_installs_the_bytes_it_has
     host_runner(&fixture, "installed-build")?;
     fixture.launcher().ensure_machine()?;
     host_runner(&fixture, "first-contents")?;
-    fixture.configure("FAKE_ORB_SLOW_GUEST_MS=300\n")?;
+    let hold = fixture.hold_stage()?;
     let launcher = fixture.launcher();
     let refreshed = std::thread::scope(|scope| {
         let running = scope.spawn(|| launcher.refresh_guest_runner());
-        std::thread::sleep(Duration::from_millis(150));
+        fixture.wait_held().expect("the held stage write");
         host_runner(&fixture, "second-contents").expect("the rewrite");
+        std::fs::remove_file(&hold).expect("the release");
         running.join()
     });
     assert_eq!(refreshed.map_err(|_| "panic")?, Ok(()));

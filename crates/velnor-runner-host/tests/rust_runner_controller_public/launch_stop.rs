@@ -33,16 +33,13 @@ fn a_stop_during_a_launch_refresh_is_seen_by_the_controller_at_once() -> TestRes
     });
     replace_host_runner(&world)?;
     let hold = world.root.join("guest-hold");
+    let reached = world.root.join("guest-hold.reached");
+    std::fs::remove_file(&reached).ok();
     std::fs::write(&hold, "")?;
     world.configure_orb(&format!("FAKE_ORB_GUEST_HOLD={}\n", hold.display()))?;
     world.queue_message(74, &[push_offer(1, 7401, "main", WORKFLOW)])?;
     wait_for("the launch refresh to reach the guest", 60, || {
-        world
-            .events()
-            .iter()
-            .filter(|event| event.is_orb("umask 077"))
-            .count()
-            == 2
+        reached.exists()
     });
     let observed = world.seen.join("stop-observed");
     world.stop()?;

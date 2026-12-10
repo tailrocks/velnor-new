@@ -63,12 +63,13 @@ fn two_concurrent_refreshes_both_succeed_and_install_the_host_runner() -> Check 
 fn a_host_runner_replaced_mid_refresh_installs_the_bytes_it_hashed() -> Check {
     let fixture = provisioned("installed-build")?;
     replace_host(&fixture, "first-replacement")?;
-    fixture.configure(SLOW)?;
+    let hold = fixture.hold_stage()?;
     let launcher = fixture.launcher();
     let refreshed = std::thread::scope(|scope| {
         let running = scope.spawn(|| launcher.refresh_guest_runner());
-        std::thread::sleep(Duration::from_millis(150));
+        fixture.wait_held().expect("the held stage write");
         replace_host(&fixture, "second-replacement").expect("the replacement");
+        std::fs::remove_file(&hold).expect("the release");
         running.join()
     });
     assert_eq!(refreshed.map_err(|_| "panic")?, Ok(()));

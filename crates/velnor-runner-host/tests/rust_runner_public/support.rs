@@ -76,6 +76,26 @@ impl Fixture {
         Ok(())
     }
 
+    pub(super) fn hold_stage(&self) -> Result<PathBuf, Box<dyn Error>> {
+        let hold = self.root.join("guest-hold");
+        std::fs::remove_file(self.root.join("guest-hold.reached")).ok();
+        std::fs::write(&hold, "")?;
+        self.configure(&format!("FAKE_ORB_GUEST_HOLD={}\n", hold.display()))?;
+        Ok(hold)
+    }
+
+    pub(super) fn wait_held(&self) -> Result<(), Box<dyn Error>> {
+        let reached = self.root.join("guest-hold.reached");
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !reached.exists() {
+            if Instant::now() >= deadline {
+                return Err("timed out waiting for the held stage write".into());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    }
+
     pub(super) fn launcher(&self) -> RustRunnerLauncher {
         RustRunnerLauncher::new(
             self.root.join("orb"),
