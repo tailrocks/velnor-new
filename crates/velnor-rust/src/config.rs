@@ -23,6 +23,7 @@ use crate::config_trusted::resolve_declared;
 use crate::error::{DetectError, Reason};
 use crate::shape::parse_shape;
 use crate::toml_file::table;
+use nested_target_dirs::parse as nested_dirs;
 use values::{checkout_scope, required_check, timeout};
 
 mod nested_target_dirs;
@@ -135,7 +136,6 @@ pub(crate) fn parse_fields(
     let timeout_minutes =
         timeout(raw.timeout_minutes, defaults.timeout_minutes).map_err(invalid)?;
     let (non_inputs, inputs) = rules(raw.non_inputs, raw.inputs).map_err(invalid)?;
-    let nested_target_dirs = nested_target_dirs::parse(raw.nested_target_dirs).map_err(invalid)?;
     let shape = parse_shape(raw.shape.as_deref()).map_err(invalid)?;
     let required_check =
         required_check(raw.required_check, defaults.required_check).map_err(invalid)?;
@@ -223,7 +223,7 @@ pub(crate) fn parse_fields(
             timeout_minutes,
             root_timeouts: crate::config_root_timeouts::parse(raw.root_timeouts)
                 .map_err(invalid)?,
-            nested_target_dirs,
+            nested_target_dirs: nested_dirs(raw.nested_target_dirs).map_err(invalid)?,
             exclude: crate::config_exclude::excludes(raw.exclude).map_err(invalid)?,
         },
         gate_declared,

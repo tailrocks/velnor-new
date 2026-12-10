@@ -36,7 +36,7 @@ pub(super) fn markers(repo: &Repo, directory: &str) {
 }
 
 pub(super) fn audit_recorded(repo: &Repo) -> Output {
-    velnor_ci()
+    velnor_test_support::ci_safe_cargo_env(&mut velnor_ci())
         .current_dir(repo.root())
         .env("RUNNER_TEMP", repo.root().join("runner-temp"))
         .args(["inputs", "audit", "--write"])
