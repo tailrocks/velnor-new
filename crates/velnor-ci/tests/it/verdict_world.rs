@@ -85,7 +85,7 @@ pub(crate) fn recorded(repo: &Repo, plan: &str) -> String {
         .unwrap_or_else(|e| unreachable!("{e}"))
 }
 
-type Job<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+pub(crate) type Job<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
 
 pub(crate) fn jobs_on(entries: &[Job<'_>], attempt: u32) -> Vec<u8> {
     let jobs: Vec<Value> = entries
@@ -145,7 +145,8 @@ impl World {
                 )),
                 json_body(&json!({"total_count": 1, "workflow_runs": [{
                     "id": RUN, "event": "pull_request", "status": "completed",
-                    "head_sha": HEAD, "pull_requests": [{"number": 7}]}]})),
+                    "head_sha": HEAD, "run_attempt": 1, "pull_requests": [{"number": 7}],
+                    "head_repository": {"full_name": REPOSITORY}}]})),
             ),
             (
                 path(&format!(

@@ -13,6 +13,19 @@ pub(crate) struct Event {
     pub(crate) head_repository: Option<&'static str>,
     pub(crate) default_branch: Option<&'static str>,
     pub(crate) ref_protected: bool,
+    pub(crate) fork_run: bool,
+}
+
+pub(crate) const REPOSITORY_ID: &str = "1";
+
+impl Event {
+    pub(crate) fn started_by_fork(&self) -> bool {
+        self.fork_run || matches!(self.head_repository, Some(FORK))
+    }
+
+    pub(crate) const fn run_head_repository_id(&self) -> &'static str {
+        if self.fork_run { "2" } else { REPOSITORY_ID }
+    }
 }
 
 const fn event(name: &'static str, git_ref: &'static str) -> Event {
@@ -22,6 +35,7 @@ const fn event(name: &'static str, git_ref: &'static str) -> Event {
         head_repository: None,
         default_branch: Some(DEFAULT_BRANCH),
         ref_protected: true,
+        fork_run: false,
     }
 }
 
@@ -39,6 +53,14 @@ const fn bare(name: &'static str, git_ref: &'static str) -> Event {
         head_repository: None,
         default_branch: None,
         ref_protected: true,
+        fork_run: false,
+    }
+}
+
+const fn fork_run(name: &'static str, git_ref: &'static str) -> Event {
+    Event {
+        fork_run: true,
+        ..event(name, git_ref)
     }
 }
 
@@ -49,6 +71,7 @@ const fn pull(name: &'static str, git_ref: &'static str, head: &'static str) -> 
         head_repository: Some(head),
         default_branch: Some(DEFAULT_BRANCH),
         ref_protected: true,
+        fork_run: false,
     }
 }
 
@@ -94,6 +117,7 @@ pub(crate) fn events() -> Vec<(Event, &'static str)> {
             NORMAL,
         ),
         (event("workflow_run", "refs/heads/main"), NORMAL),
+        (fork_run("workflow_run", "refs/heads/main"), FORK_RUNNER),
         (event("issue_comment", "refs/heads/main"), NORMAL),
         (event("repository_dispatch", "refs/heads/main"), NORMAL),
         (event("release", "refs/heads/main"), NORMAL),
@@ -112,6 +136,8 @@ pub(crate) fn runs_on(
             "github.ref" => text(event.git_ref),
             "github.ref_protected" => Ok(Value::Bool(event.ref_protected)),
             "github.repository" => text(REPOSITORY),
+            "github.event.repository.id" => text(REPOSITORY_ID),
+            "github.event.workflow_run.head_repository.id" => text(event.run_head_repository_id()),
             "github.event.repository.default_branch" => Ok(event
                 .default_branch
                 .map_or(Value::Null, |branch| Value::Str(branch.to_owned()))),
