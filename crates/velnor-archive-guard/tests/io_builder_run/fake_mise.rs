@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-pub(super) const FAKE_MISE: &str = r##"#!/usr/bin/env bash
+pub(super) const FAKE_MISE: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 
 tool_state="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -117,4 +117,4 @@ EOF
     ;;
   *) exit 2 ;;
 esac
-"##;
+"#;
