@@ -7,7 +7,7 @@ use anyhow::Result;
 
 use crate::mise_double::{cancel_during_paths, each_row, git_bytes, prepared, private_dirs};
 use crate::mise_job_home::{double_bytes, unfilled};
-use crate::mise_repo::{REPO_MISE_LOCK, repo_config_without_wrappers};
+use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK};
 use crate::mise_server::{Reply, Server};
 use crate::mise_world::{CONFIG, World, assert_failed, job_fixture};
 
@@ -287,8 +287,9 @@ fn mise_action_rejects_unsupported_env_directives() -> Result<()> {
 fn mise_action_accepts_the_repository_mise_toml_settings() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
-    world.init_workspace_with_lock(&repo_config_without_wrappers()?, REPO_MISE_LOCK)?;
+    world.init_workspace_with_lock(REPO_MISE_CONFIG, REPO_MISE_LOCK)?;
     world.commit_rust_toolchain(b"[toolchain]\nchannel = \"stable\"\n")?;
+    world.plant_pinned_mbx()?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
     assert_eq!(world.calls()[0].ls, ["mise.lock", "mise.toml"]);
