@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use velnor_ci::image_candidate::archive::scan;
 use velnor_ci::image_candidate::hashing::Hashing;
 
-use super::model::Model;
 use super::harness::{Job, Rig};
+use super::model::Model;
 use crate::image_candidate::fixture::header_mode;
 
 const GIB: u64 = 1 << 30;

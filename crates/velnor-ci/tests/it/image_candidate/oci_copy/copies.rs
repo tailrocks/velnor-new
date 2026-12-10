@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::archive::{Archive, INDEX, MANIFEST, REAL, REAL_PLAIN};
-use super::model::Model;
 use super::harness::{GHCR, HUB, Job, Rig, TAG};
+use super::model::Model;
 use crate::registry_fake::{Fake, Flavor};
 
 fn assert_copied(fake: &Fake, archive: &Archive) {

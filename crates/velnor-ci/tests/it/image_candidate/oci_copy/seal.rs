@@ -4,9 +4,9 @@
 use velnor_ci::image_candidate::hashing::sha256_hex;
 
 use super::archive::{Archive, REAL, REAL_PLAIN};
-use super::model::Model;
 use super::harness::{Job, Rig};
 use super::limits::sparse_blob;
+use super::model::Model;
 
 #[test]
 fn seal_reports_the_pin_and_the_digest_and_both_feed_push_oci() {

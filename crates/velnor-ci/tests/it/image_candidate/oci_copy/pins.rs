@@ -6,8 +6,8 @@ use std::os::unix::fs::symlink;
 use velnor_ci::image_candidate::hashing::sha256_hex;
 
 use super::archive::{Archive, REAL};
-use super::model::Model;
 use super::harness::{GHCR, HUB, Job, REVISION, Rig, TAG};
+use super::model::Model;
 use crate::registry_fake::{ACTOR, TOKEN};
 
 const NOT_PINNED: &str = "OCI archive is not the sealed archive.";

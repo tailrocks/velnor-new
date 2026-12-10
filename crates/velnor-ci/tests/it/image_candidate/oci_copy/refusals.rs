@@ -4,8 +4,8 @@
 use serde_json::{Value, json};
 
 use super::archive::{Archive, INDEX, REAL, digest};
-use super::model::{Built, Model};
 use super::harness::{Job, REVISION, Rig};
+use super::model::{Built, Model};
 
 const SLSA: &str = "https://slsa.dev/provenance/v1";
 const SPDX: &str = "https://spdx.dev/Document";

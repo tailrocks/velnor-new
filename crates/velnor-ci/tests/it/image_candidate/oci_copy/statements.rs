@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use velnor_ci::image_candidate::hashing::sha256_hex;
 
 use super::archive::REAL;
-use super::model::{Model, SubjectSize};
 use super::harness::{Job, REVISION as COMMIT, Rig};
+use super::model::{Model, SubjectSize};
 
 const SLSA: &str = "https://slsa.dev/provenance/v1";
 const SPDX: &str = "https://spdx.dev/Document";
@@ -190,7 +190,9 @@ fn revision_rows() -> Vec<(&'static str, &'static str, Model)> {
     };
     let mut second: Value = serde_json::from_slice(&data).unwrap_or_else(|e| unreachable!("{e}"));
     recorded(&mut second, Some(&json!(other)), true);
-    model.att_layers.push((layer, second.to_string().into_bytes()));
+    model
+        .att_layers
+        .push((layer, second.to_string().into_bytes()));
     rows.push(("a second provenance of another commit", REVISION, model));
     rows
 }
@@ -273,10 +275,7 @@ fn an_attestation_subject_without_the_whole_runtime_size_is_refused() {
             "a subject size that is negative",
             SubjectSize::Is(json!(-476)),
         ),
-        (
-            "a subject size written as a float",
-            SubjectSize::Whole,
-        ),
+        ("a subject size written as a float", SubjectSize::Whole),
         (
             "a subject size of another whole number",
             SubjectSize::Is(json!(1)),
