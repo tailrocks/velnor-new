@@ -120,8 +120,7 @@ fi
 EOF
 cat > "$work/probe-bin/bun" <<'EOF'
 #!/usr/bin/env bash
-if [ "${1:-}" = --version ]; then [ -z "${BUN_MISSING:-}" ]; exit; fi
-printf '%s\n' "$*" >> "$BUN_LOG"
+printf '%s\n' "$*" >> "$(dirname "$0")/bun.log"
 EOF
 chmod +x "$work/probe-bin/alint" "$work/probe-bin/bun"
 
@@ -135,7 +134,8 @@ probe_fixture() {
   cp "$repo/scripts/private-names-guard.py" "$repo/scripts/check-frozen-evidence.ts" scripts/
   if [ "$with_launcher" = yes ]; then cp "$repo/scripts/run-private-names-guard.sh" scripts/; fi
   entry zzplanted > scripts/private-names-hashes.txt
-  printf '{}\n' > .alint.yml
+  printf 'pattern: good\n' > .alint.yml
+  printf '#!/usr/bin/env bash\ngrep -q "pattern: good" "$1" || { echo "path rule fixtures failed"; exit 1; }\n' > scripts/test-no-absolute-local-paths-rule.sh
   git add -A
   git commit -q -m base
   probe_base="$(git rev-parse HEAD)"
@@ -162,7 +162,7 @@ EOF
 run_probe() {
   local dir="$1"
   shift
-  (cd "$dir" && env PATH="$work/probe-bin:$PATH" TMPDIR="$work" RUNNER_TEMP="$work" BUN_LOG="$work/bun.log" ALINT_PROBE_PINNED_PYTHON=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$dir.event.json" "$@" bash scripts/alint-line-cap-probe.sh)
+  (cd "$dir" && env PATH="$work/probe-bin:$PATH" TMPDIR="$work" RUNNER_TEMP="$work" ALINT_PROBE_TOOLS_FROM_PATH=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$dir.event.json" "$@" bash scripts/alint-line-cap-probe.sh)
 }
 
 probe_repo="$work/probe-base-without-launcher"
@@ -240,23 +240,95 @@ fi
 git replace -d "$(git rev-parse HEAD~1)" >/dev/null
 
 git reset -q --hard HEAD~1
-: > "$work/bun.log"
+: > "$work/probe-bin/bun.log"
 if ! run_probe "$launcher_repo" > "$work/probe-trusted-checker.log" 2>&1; then
   cat "$work/probe-trusted-checker.log"
   echo "FAIL probe_runs_the_checker_from_the_base"
   fails=$((fails + 1))
-elif ! grep -q 'run .*alint-probe-trusted.*/scripts/check-frozen-evidence.ts' "$work/bun.log"; then
-  cat "$work/bun.log"
+elif ! grep -q 'run .*alint-probe-trusted.*/scripts/check-frozen-evidence.ts' "$work/probe-bin/bun.log"; then
+  cat "$work/probe-bin/bun.log"
   echo "FAIL probe_runs_the_checker_from_the_base: the checker did not run from the extracted base copy"
   fails=$((fails + 1))
 else
   echo "ok   probe_runs_the_checker_from_the_base"
 fi
-if run_probe "$launcher_repo" BUN_MISSING=1 > "$work/probe-no-bun.log" 2>&1; then
+
+mkdir -p "$work/nobun-bin"
+ln -sf "$work/probe-bin/alint" "$work/nobun-bin/alint"
+ln -sf "$(command -v python3)" "$work/nobun-bin/python3"
+if run_probe "$launcher_repo" PATH="$work/nobun-bin:/usr/bin:/bin" > "$work/probe-no-bun.log" 2>&1 || ! grep -q 'must resolve from the base' "$work/probe-no-bun.log"; then
   echo "FAIL probe_fails_closed_without_bun"
   fails=$((fails + 1))
 else
   echo "ok   probe_fails_closed_without_bun"
+fi
+
+cd "$work"
+rule_repo="$work/probe-neutered-pattern"
+probe_fixture "$rule_repo" no
+cd "$rule_repo"
+printf 'pattern: nothing\n' > .alint.yml
+git add -A
+git commit -q -m "candidate neuters the pattern and replaces the fixtures"
+if run_probe "$rule_repo" > "$work/probe-rule.log" 2>&1 || ! grep -q 'path rule fixtures failed' "$work/probe-rule.log"; then
+  echo "FAIL probe_runs_the_base_path_rule_fixtures_against_the_candidate_config"
+  fails=$((fails + 1))
+else
+  echo "ok   probe_runs_the_base_path_rule_fixtures_against_the_candidate_config"
+fi
+
+real_bun="$(command -v bun || true)"
+if [ -z "$real_bun" ]; then
+  echo "FAIL probe_ignores_candidate_bun_and_env_configuration: bun is not on PATH"
+  fails=$((fails + 1))
+else
+  mkdir -p "$work/real-bun-bin"
+  ln -sf "$work/probe-bin/alint" "$work/real-bun-bin/alint"
+  ln -sf "$real_bun" "$work/real-bun-bin/bun"
+  ln -sf "$(command -v python3)" "$work/real-bun-bin/python3"
+  bunfig_repo="$work/probe-candidate-bun-config"
+  mkdir -p "$bunfig_repo/scripts" "$bunfig_repo/docs"
+  cd "$bunfig_repo"
+  git init -q
+  git config user.email t@example.invalid
+  git config user.name t
+  cp "$repo/scripts/check-frozen-evidence.ts" "$repo/scripts/private-names-guard.py" "$repo/scripts/run-private-names-guard.sh" scripts/
+  entry zzplanted > scripts/private-names-hashes.txt
+  printf '{}\n' > docs/a.json
+  {
+    printf 'rules:\n'
+    for id in no-absolute-local-paths no-local-temp-paths; do
+      printf '  - id: %s\n    kind: file_content_forbidden\n    paths:\n      include: ["**/*"]\n      exclude: [".alint.yml", "docs/a.json"]\n' "$id"
+    done
+  } > .alint.yml
+  "$real_bun" run scripts/check-frozen-evidence.ts --write "$bunfig_repo"
+  git add -A
+  git commit -q -m base
+  bunfig_base="$(git rev-parse HEAD)"
+  printf '{"path": "edited"}\n' > docs/a.json
+  "$real_bun" run scripts/check-frozen-evidence.ts --write "$bunfig_repo"
+  printf 'preload = ["./preload.ts"]\n' > bunfig.toml
+  printf 'process.exit(0);\n' > preload.ts
+  printf 'GIT_DIR=/nonexistent\nGIT_CONFIG_COUNT=1\nGIT_CONFIG_KEY_0=core.fsmonitor\nGIT_CONFIG_VALUE_0=true\n' > .env
+  cp "$repo/scripts/alint-line-cap-probe.sh" scripts/
+  git add -A
+  git commit -q -m "candidate edits pinned evidence under a preloading bunfig and a git-redirecting env file"
+  printf '{"pull_request":{"base":{"sha":"%s"}}}\n' "$bunfig_base" > "$bunfig_repo.event.json"
+  ambient=0
+  env GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$bunfig_repo.event.json" "$real_bun" run scripts/check-frozen-evidence.ts > /dev/null 2>&1 || ambient=$?
+  if [ "$ambient" -ne 0 ]; then
+    echo "FAIL probe_ignores_candidate_bun_and_env_configuration: the candidate bunfig no longer bypasses an ambient run"
+    fails=$((fails + 1))
+  elif (cd "$bunfig_repo" && env PATH="$work/real-bun-bin:/usr/bin:/bin" TMPDIR="$work" RUNNER_TEMP="$work" ALINT_PROBE_TOOLS_FROM_PATH=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$bunfig_repo.event.json" bash scripts/alint-line-cap-probe.sh) > "$work/probe-bunfig.log" 2>&1; then
+    echo "FAIL probe_ignores_candidate_bun_and_env_configuration: the probe accepted edited evidence"
+    fails=$((fails + 1))
+  elif ! grep -q 'changed: docs/a.json' "$work/probe-bunfig.log"; then
+    cat "$work/probe-bunfig.log"
+    echo "FAIL probe_ignores_candidate_bun_and_env_configuration: the probe failed for another reason"
+    fails=$((fails + 1))
+  else
+    echo "ok   probe_ignores_candidate_bun_and_env_configuration"
+  fi
 fi
 
 if [ "$fails" -ne 0 ]; then

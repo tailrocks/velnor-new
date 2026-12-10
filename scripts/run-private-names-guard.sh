@@ -12,7 +12,7 @@ hashes=scripts/private-names-hashes.txt
 trusted="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/private-names-policy.XXXXXX")"
 trap 'rm -rf "$trusted"' EXIT
 
-cd "$(git rev-parse --show-toplevel)"
+cd "${1:-$(git rev-parse --show-toplevel)}"
 
 base=""
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then

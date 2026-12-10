@@ -7,7 +7,12 @@ import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const manifestRelative = "scripts/frozen-evidence.sha256";
-const gitEnvironment = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" };
+const gitEnvironment = {
+  PATH: process.env.PATH ?? "",
+  GIT_NO_REPLACE_OBJECTS: "1",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+};
 const protectedRules = ["no-absolute-local-paths", "no-local-temp-paths"] as const;
 type YamlValue = null | boolean | number | string | YamlValue[] | { [key: string]: YamlValue };
 type YamlObject = { [key: string]: YamlValue };
@@ -22,9 +27,167 @@ function canonical(value: YamlValue): string {
   return JSON.stringify(value) ?? "null";
 }
 
+const keyPattern = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[A-Za-z0-9_.\/-]+)[ \t]*:(?:[ \t]|$)/;
+const dashPattern = /^-(?: +|$)/;
+
+function unsupported(line: number, why: string): Error {
+  return new Error("unsupported YAML in a protected lint rule (line " + line + "): " + why);
+}
+
+function quotedEnd(text: string, at: number): number {
+  const quote = text[at];
+  for (let index = at + 1; index < text.length; index++) {
+    if (quote === '"' && text[index] === "\\") {
+      index++;
+    } else if (text[index] === quote) {
+      if (quote === "'" && text[index + 1] === "'") index++;
+      else return index + 1;
+    }
+  }
+  return -1;
+}
+
+function keyName(token: string): string {
+  return token.startsWith('"') || token.startsWith("'") ? token.slice(1, -1) : token;
+}
+
+function trailing(text: string, line: number): void {
+  const rest = text.trim();
+  if (rest !== "" && !rest.startsWith("#")) throw unsupported(line, "text after a value");
+}
+
+function scanFlow(text: string, line: number): void {
+  const frames: { brace: boolean; keys: Set<string>; entry: string }[] = [];
+  const close = (frame: { brace: boolean; keys: Set<string>; entry: string }): void => {
+    const entry = frame.entry.trim();
+    frame.entry = "";
+    if (!frame.brace || entry === "") return;
+    const token = entry.startsWith('"') || entry.startsWith("'") ? entry.slice(0, quotedEnd(entry, 0)) : entry.split(":")[0].trim();
+    const key = keyName(token);
+    if (key === "<<") throw unsupported(line, "merge key");
+    if (frame.keys.has(key)) throw unsupported(line, "duplicate key " + key);
+    frame.keys.add(key);
+  };
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    const frame = frames[frames.length - 1];
+    if (char === '"' || char === "'") {
+      const end = quotedEnd(text, index);
+      if (end < 0) throw unsupported(line, "unterminated quote");
+      if (frame !== undefined) frame.entry += text.slice(index, end);
+      index = end - 1;
+    } else if (char === "#" && (index === 0 || /\s/.test(text[index - 1]))) {
+      if (frames.length > 0) throw unsupported(line, "multi-line flow collection");
+      return;
+    } else if (char === "{" || char === "[") {
+      frames.push({ brace: char === "{", keys: new Set(), entry: "" });
+    } else if (char === "}" || char === "]") {
+      if (frame === undefined || frame.brace !== (char === "}")) throw unsupported(line, "unbalanced flow collection");
+      close(frame);
+      frames.pop();
+      if (frames.length === 0) return trailing(text.slice(index + 1), line);
+    } else if (char === ",") {
+      if (frame === undefined) throw unsupported(line, "comma outside a flow collection");
+      close(frame);
+    } else if (frame !== undefined) {
+      if ((char === "&" || char === "*" || char === "!") && /^\s*$/.test(frame.entry.split(":").pop() ?? "")) throw unsupported(line, "anchor, alias or tag");
+      frame.entry += char;
+    }
+  }
+  throw unsupported(line, "multi-line flow collection");
+}
+
+function scanValue(text: string, line: number): void {
+  const value = text.trim();
+  if (value === "" || value.startsWith("#")) return;
+  if (value.startsWith("[") || value.startsWith("{")) return scanFlow(value, line);
+  if (value.startsWith('"') || value.startsWith("'")) {
+    const end = quotedEnd(value, 0);
+    if (end < 0) throw unsupported(line, "multi-line quoted scalar");
+    return trailing(value.slice(end), line);
+  }
+  if (/^[&*!|>@`%]/.test(value)) throw unsupported(line, "anchor, alias, tag or block scalar");
+}
+
+function scanProtectedItem(lines: readonly string[], first: number): void {
+  const frames: { col: number; keys: Set<string> }[] = [];
+  lines.forEach((raw, offset) => {
+    const line = first + offset + 1;
+    if (raw.trim() === "" || /^\s*#/.test(raw)) return;
+    const indent = raw.length - raw.trimStart().length;
+    if (/\t/.test(raw.slice(0, indent))) throw unsupported(line, "tab indentation");
+    let rest = raw.slice(indent);
+    let col = indent;
+    let item = false;
+    for (let dash = dashPattern.exec(rest); dash !== null; dash = dashPattern.exec(rest)) {
+      item = true;
+      col += dash[0].length;
+      rest = rest.slice(dash[0].length);
+    }
+    const found = keyPattern.exec(rest);
+    if (found === null) {
+      if (!item || rest === "") throw unsupported(line, "not a key or a sequence item");
+      while (frames.length > 0 && frames[frames.length - 1].col > col) frames.pop();
+      return scanValue(rest, line);
+    }
+    const key = keyName(found[1]);
+    if (key === "<<") throw unsupported(line, "merge key");
+    while (frames.length > 0 && (frames[frames.length - 1].col > col || (item && frames[frames.length - 1].col === col))) frames.pop();
+    if (frames.length === 0 || frames[frames.length - 1].col !== col) frames.push({ col, keys: new Set() });
+    const keys = frames[frames.length - 1].keys;
+    if (keys.has(key)) throw unsupported(line, "duplicate key " + key);
+    keys.add(key);
+    scanValue(rest.slice(found[0].length), line);
+  });
+}
+
+function assertStrict(config: string, parsed: YamlObject): void {
+  const lines = config.split(/\r?\n/);
+  const top = new Set<string>();
+  let rulesAt = -1;
+  lines.forEach((raw, index) => {
+    if (raw.trim() === "" || /^\s*#/.test(raw) || /^\s/.test(raw)) return;
+    if (/^(---|\.\.\.)/.test(raw)) throw unsupported(index + 1, "document marker");
+    const found = keyPattern.exec(raw);
+    if (found === null) return;
+    const key = keyName(found[1]);
+    if (top.has(key)) throw unsupported(index + 1, "duplicate top-level key " + key);
+    top.add(key);
+    if (key === "rules") {
+      rulesAt = index;
+      if (raw.slice(found[0].length).trim().replace(/^#.*$/, "") !== "") throw unsupported(index + 1, "rules must be a block list");
+    }
+  });
+  if (!Array.isArray(parsed.rules) || rulesAt < 0) throw new Error(".alint.yml has no rules list");
+  const items: { first: number; lines: string[] }[] = [];
+  let itemIndent = -1;
+  for (let index = rulesAt + 1; index < lines.length; index++) {
+    const raw = lines[index];
+    if (raw.trim() === "" || /^\s*#/.test(raw)) {
+      if (items.length > 0) items[items.length - 1].lines.push(raw);
+      continue;
+    }
+    if (!/^\s/.test(raw) && !/^-/.test(raw)) break;
+    const indent = raw.length - raw.trimStart().length;
+    if (dashPattern.test(raw.slice(indent)) && (itemIndent < 0 || indent === itemIndent)) {
+      itemIndent = indent;
+      items.push({ first: index, lines: [raw] });
+    } else if (items.length > 0) {
+      items[items.length - 1].lines.push(raw);
+    }
+  }
+  if (items.length !== parsed.rules.length) throw new Error(".alint.yml rules list has an unsupported layout");
+  parsed.rules.forEach((rule, index) => {
+    if (isObject(rule) && typeof rule.id === "string" && protectedRules.includes(rule.id as typeof protectedRules[number])) {
+      scanProtectedItem(items[index].lines, items[index].first);
+    }
+  });
+}
+
 function parseConfig(config: string): YamlObject {
   const parsed = Bun.YAML.parse(config) as YamlValue;
   if (!isObject(parsed)) throw new Error(".alint.yml is not a mapping");
+  assertStrict(config, parsed);
   return parsed;
 }
 
@@ -130,7 +293,7 @@ export function write(directory: string, config: string, manifest: string): void
 }
 
 function toplevel(): string {
-  return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+  return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env: gitEnvironment }).trim();
 }
 
 function trustedBase(root: string, manifestPath: string): { config: string; manifest: string } {
@@ -150,10 +313,12 @@ function trustedBase(root: string, manifestPath: string): { config: string; mani
 }
 
 export function main(args: readonly string[]): number {
-  const root = toplevel();
+  const positional = args.filter((arg) => arg !== "--write");
+  if (positional.length > 1) throw new Error("usage: check-frozen-evidence.ts [--write] [repository root]");
+  const root = positional.length === 1 ? resolve(positional[0]) : toplevel();
   const manifestPath = resolve(root, manifestRelative);
   const config = resolve(root, ".alint.yml");
-  if (args.length === 1 && args[0] === "--write") {
+  if (args.includes("--write")) {
     write(root, config, manifestPath);
     return 0;
   }
