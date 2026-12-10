@@ -34,18 +34,23 @@ pub enum Carry {
 }
 
 #[must_use]
-pub fn carried_run(jobs: &[JobEvidence], required: &str) -> bool {
+pub(crate) fn carried_run(run: &PullRun, jobs: &[JobEvidence], required: &str) -> bool {
     let Some(job) = jobs.iter().find(|job| job.name == required) else {
         return false;
     };
+    let shaped = carry_shaped(jobs, required);
     let step_ran = job.steps.iter().any(|(name, conclusion)| {
-        name == CARRY_VERDICT_STEP && conclusion.as_deref().is_some_and(|text| text != "skipped")
+        name == CARRY_VERDICT_STEP
+            && conclusion
+                .as_deref()
+                .is_some_and(|text| text != "skipped" && (text != "cancelled" || shaped))
     });
-    let draft_gate = job.conclusion.as_deref() == Some("failure")
+    let draft_gate = run.status == "completed"
+        && job.conclusion.as_deref() == Some("failure")
         && job.steps.iter().any(|(name, conclusion)| {
             name == DRAFT_GUARD_STEP && conclusion.as_deref() == Some("failure")
         });
-    step_ran || (draft_gate && carry_shaped(jobs, required))
+    step_ran || (draft_gate && shaped)
 }
 
 fn carry_shaped(jobs: &[JobEvidence], required: &str) -> bool {
@@ -118,7 +123,7 @@ impl<'a> Carrier<'a> {
                 run.id, self.check
             )));
         }
-        let kind = if carried_run(&jobs, &self.check) {
+        let kind = if carried_run(run, &jobs, &self.check) {
             Kind::Carry
         } else {
             Kind::Real(

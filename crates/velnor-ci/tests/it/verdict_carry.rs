@@ -102,10 +102,30 @@ fn a_required_job_listed_alone_and_cancelled_is_a_real_run_and_fails_closed() {
 
 #[test]
 fn a_carry_step_that_concluded_marks_a_carry_whatever_it_concluded() {
-    for step in ["failure", "cancelled", "timed_out"] {
+    for step in ["failure", "timed_out"] {
         let carried = carried_over_success(alone(Some("failure"), Some(step)));
         assert_eq!(carried.code, Some(0), "{step}: {}", carried.output);
     }
+}
+
+#[test]
+fn a_cancelled_carry_step_marks_a_carry_only_when_every_other_job_was_skipped() {
+    let cancelled = |plan: &str, lint: &str| {
+        jobs(&[
+            job("rust-plan", Some(plan), &[]),
+            job("rust-lint", Some(lint), &[]),
+            job("Required", Some("cancelled"), &[(CARRY, Some("cancelled"))]),
+        ])
+    };
+    let carried = carried_over_success(cancelled("skipped", "skipped"));
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    let carried = carried_over_success(cancelled("cancelled", "success"));
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried.output.contains("was cancelled"),
+        "{}",
+        carried.output
+    );
 }
 
 #[test]

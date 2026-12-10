@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeMap;
+
 use serde_json::json;
+use velnor_ci::verdict::{Evidence, Refusal, RunEvidence, VerdictMatch, decide};
 
 use crate::resolve_wire::zip_of;
 use crate::verdict_world::{
@@ -131,6 +134,25 @@ fn a_pull_request_from_a_fork_is_refused() {
         .routes
         .insert(path("/pulls/7"), pull_of(HEAD, Some("someone/velnor-new")));
     refused(&world, "the pull request is not from this repository");
+}
+
+#[test]
+fn a_pull_request_from_a_fork_is_refused_before_any_run_job_or_artifact_is_read() {
+    let mut world = World::new();
+    world
+        .routes
+        .insert(path("/pulls/7"), pull_of(HEAD, Some("someone/velnor-new")));
+    let result = world.run();
+    assert_eq!(result.outputs["reuse"], "false", "{}", result.stdout());
+    assert!(
+        result.requests.iter().all(|request| {
+            !request.contains("/actions/")
+                && !request.contains("/artifacts")
+                && !request.contains("/compare")
+        }),
+        "{:?}",
+        result.requests
+    );
 }
 
 #[test]
@@ -331,4 +353,27 @@ fn record_writes_the_attempt_tree_and_plan_and_is_repeatable() {
         .map(|entry| entry.file_name())
         .collect();
     assert_eq!(files, ["verdict.json"]);
+}
+
+#[test]
+fn a_run_whose_jobs_report_no_attempt_is_refused_even_for_a_verdict_of_attempt_zero() {
+    let own = VerdictMatch {
+        format: 2,
+        attempt: 0,
+        tree: "tree".to_owned(),
+        plan: BTreeMap::new(),
+    };
+    let evidence = Evidence {
+        same_repository: true,
+        head_tree: "tree".to_owned(),
+        behind_by: 0,
+        target: "main".to_owned(),
+        forbids_force_push: true,
+        run: Some(RunEvidence {
+            url: RUN_URL.to_owned(),
+            jobs: Vec::new(),
+            verdict: Ok(own.clone()),
+        }),
+    };
+    assert_eq!(decide(&evidence, &own, &[]), Err(Refusal::NoAttempt));
 }
