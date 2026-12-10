@@ -85,6 +85,4 @@ pub enum HelperCommand {
     CheckMetadata,
     Restored(BaseExpiry),
     InputsAudit,
-    MbxBundleStart,
-    MbxBundleFinish,
 }

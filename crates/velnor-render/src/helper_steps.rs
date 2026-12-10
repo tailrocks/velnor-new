@@ -207,8 +207,6 @@ pub(crate) fn helper_step(command: HelperCommand) -> RenderedStep {
         HelperCommand::CheckMetadata => "check-metadata",
         HelperCommand::Restored(..) => "restored",
         HelperCommand::InputsAudit => "inputs audit",
-        HelperCommand::MbxBundleStart => "mbx-bundle start",
-        HelperCommand::MbxBundleFinish => "mbx-bundle finish",
     };
     let (id, env) = match command {
         HelperCommand::Plan => (Some(PLAN_STEP), Vec::new()),

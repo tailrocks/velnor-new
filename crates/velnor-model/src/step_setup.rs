@@ -24,9 +24,7 @@ impl StepKind {
                 HelperCommand::PlanFull
                 | HelperCommand::CheckMetadata
                 | HelperCommand::Restored(_)
-                | HelperCommand::InputsAudit
-                | HelperCommand::MbxBundleStart
-                | HelperCommand::MbxBundleFinish => false,
+                | HelperCommand::InputsAudit => false,
             },
             Self::InstallTools { .. }
             | Self::InstallMise

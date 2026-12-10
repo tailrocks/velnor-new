@@ -12,7 +12,6 @@ pub(crate) const MBX_OUT_DIR_HELPER: (u64, u64, u64) = (0, 1, 111);
 pub(crate) const MBX_COMPILING_ONLY_HELPER: (u64, u64, u64) = (0, 1, 112);
 // helper-gate: first in tools-v0.1.111 via 351e1f2a59
 const MBX_REPORTS_HELPER: (u64, u64, u64) = (0, 1, 111);
-const MBX_BUNDLE_HELPER: (u64, u64, u64) = (0, 1, 129);
 const MBX_REPORTS_RELEASE: (u64, u64, u64) = (1, 30, 0);
 
 pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
@@ -22,11 +21,6 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
         .as_ref()
         .is_some_and(|helper| helper.version().at_least(MBX_PIN_HELPER));
     let shared = facts.config.mbx_store == MbxStore::Shared;
-    let bundles = shared
-        && facts
-            .helper
-            .as_ref()
-            .is_some_and(|helper| helper.version().at_least(MBX_BUNDLE_HELPER));
     let isolated = facts.config.mbx.routed() && (shared || !remote);
     let out_dirs_in_target = facts
         .helper
@@ -86,23 +80,6 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
                 After::Helper,
             );
         }
-        if bundles
-            && job
-                .steps
-                .iter()
-                .any(|step| is_shared_store_step(&step.kind))
-        {
-            insert(
-                job,
-                &[StepKind::Helper(HelperCommand::MbxBundleStart)],
-                After::Tools,
-            );
-            insert(
-                job,
-                &[StepKind::Helper(HelperCommand::MbxBundleFinish)],
-                After::End,
-            );
-        }
     }
 }
 
@@ -133,7 +110,6 @@ fn pinned_before_reports(facts: &RepoFacts) -> bool {
 enum After {
     Tools,
     Helper,
-    End,
 }
 
 fn is_shared_store_step(kind: &StepKind) -> bool {
@@ -173,7 +149,6 @@ fn insert(job: &mut Job, kinds: &[StepKind], place: After) {
         .collect();
     let index = match place {
         After::Tools => at + 1,
-        After::End => job.steps.len(),
         After::Helper => job
             .steps
             .iter()
