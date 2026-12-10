@@ -27,6 +27,7 @@ TAG_CLOSE = r"</[A-Za-z][A-Za-z0-9-]*[ \t]*>"
 HTML_BLOCK7 = re.compile(r"[ ]{0,3}(?:" + TAG_OPEN + "|" + TAG_CLOSE + r")[ \t]*$")
 RAW_OPEN = re.compile(r"[ ]{0,3}(?:<((?i:script|pre|style|textarea))(?=[\s>]|$)|<!--|<\?|<!\[CDATA\[|<![A-Za-z])")
 RAW_END = {"<!--": "-->", "<?": "?>", "<![cdata[": "]]>"}
+SINGLE_QUOTE = re.compile(r" {0,3}>[ \t]?")
 QUOTE_PREFIX = re.compile(r"(?: {0,3}>[ \t]?)*")
 NON_PROSE = re.compile(r"[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|\[\^[^\]\s]+\]:[ \t]*$)")
 THEMATIC_BREAK = re.compile(r"[ ]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
@@ -161,13 +162,25 @@ def fragment_indent(lines):
     return min((lead_ws(line) for line in lines if line.strip()), default=None)
 
 
-def item_indents(frags):
+def world_indents(frags):
     add = 1 if len({sugared for sugared, _ in frags}) == 2 else 0
     widths = [indent + (0 if sugared else add) for sugared, indent in frags if indent is not None]
     if not widths:
         return 0, 0
     least = min(widths)
     return least, least - add if least > 0 else least
+
+
+def item_indents(frags):
+    sure = [(sugared, indent) for sugared, indent, maybe in frags if not maybe]
+    maybes = [(sugared, indent) for sugared, indent, maybe in frags if maybe]
+    if len(maybes) > 8:
+        return 0, 0
+    worlds = (
+        world_indents(sure + [m for m, keep in zip(maybes, mask) if keep])
+        for mask in itertools.product((False, True), repeat=len(maybes))
+    )
+    return tuple(map(min, zip(*worlds)))
 
 
 def strip_indent(line, count):
@@ -227,6 +240,15 @@ def raw_end(opener):
     return RAW_END.get(opener.group().lstrip(" ").lower(), ">")
 
 
+def quote_column(rel, depth):
+    pos = 0
+    for _ in range(depth):
+        pos = SINGLE_QUOTE.match(rel, pos).end()
+    rest = rel[pos:]
+    column = len(rest) - len(rest.lstrip(" "))
+    return column if rest[column : column + 1] == ">" else None
+
+
 def split_quote(rel, marked):
     depth = 0
     pos = 0
@@ -278,12 +300,19 @@ def doc_line(body, state, block=False):
     list_col = marked[1] if marked is not None and marked[0] == depth and indent >= marked[1] else 0
     if FOOTNOTE_DEF.match(text) and indent - list_col < 4:
         state["footnote"] = (depth, list_col)
-    elif state["footnote"] is not None and (depth != state["footnote"][0] or indent - state["footnote"][1] < 4):
+    elif state["footnote"] is not None and (
+        depth != state["footnote"][0]
+        or (indent - state["footnote"][1] < 4 and not (state["prose"] is not None and is_prose(text)))
+    ):
         state["footnote"] = None
     if THEMATIC_BREAK.match(text[list_col:]):
         state["list"] = None
         state["prose"] = None
         return False
+    if state["list"] is not None and depth > state["list"][0]:
+        column = quote_column(rel, state["list"][0])
+        if column is not None and column < state["list"][1]:
+            state["list"] = None
     item = LIST_ITEM.match(text)
     opener = text[item.end() :] if item else text[list_col:]
     prose_depth = state["prose"]
@@ -384,7 +413,7 @@ def scan_docs(src, frags, counting):
         if doc_parts and (not doc_value or i == len(src)):
             value = "".join(doc_parts)
             if counting:
-                frags[doc_state["id"]].append((False, fragment_indent(re.split(r"\r\n|\r|\n", value))))
+                frags[doc_state["id"]].append((False, fragment_indent(re.split(r"\r\n|\r|\n", value)), doc_maybe))
             elif value_has_fence(value, dict(doc_state) if doc_maybe else doc_state, item_indents(frags[doc_state["id"]])[1]):
                 yield doc_start
             if doc_maybe:
@@ -400,7 +429,7 @@ def scan_docs(src, frags, counting):
                 doc_state = doc_state_for(doc_state, "inner" if src.startswith("//!", i) else "outer", ids)
                 text = src[i + 3 : end]
                 if counting:
-                    frags[doc_state["id"]].append((True, fragment_indent([text])))
+                    frags[doc_state["id"]].append((True, fragment_indent([text]), False))
                 elif doc_line(" " + strip_indent(text, min(item_indents(frags[doc_state["id"]])[0], 1)), doc_state):
                     yield i
             i = end
@@ -411,7 +440,7 @@ def scan_docs(src, frags, counting):
                 raw_lines = NEWLINE.split(src[i + 3 : end - 2])
                 lines = [BLOCK_MARGIN.sub("", line, count=1) if len(raw_lines) > 1 and index else line for index, line in enumerate(raw_lines)]
                 if counting:
-                    frags[doc_state["id"]].append((True, fragment_indent(lines)))
+                    frags[doc_state["id"]].append((True, fragment_indent(lines), False))
                 else:
                     if len(frags[doc_state["id"]]) == 1:
                         tab_indented = [line.startswith("\t") for line in lines]
