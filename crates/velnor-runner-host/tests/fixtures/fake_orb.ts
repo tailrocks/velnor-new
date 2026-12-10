@@ -183,6 +183,7 @@ function inGuest(args: string[]): never {
 }
 
 function listProcesses(): never {
+  hang("ps");
   const failures = Number(setting("FAKE_ORB_PS_FAIL") || "0");
   if (failures > 0 && inTable("7001")) {
     const file = `${seen}/ps.failed`;
