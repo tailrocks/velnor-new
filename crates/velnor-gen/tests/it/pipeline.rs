@@ -152,7 +152,7 @@ fn two_cargo_roots_render_a_job_each_and_a_verdict_job_that_needs_both() -> Test
 fn the_config_file_sets_runner_time_limit_and_excluded_roots() -> TestResult {
     let config = b"runner = \"self-hosted\"\ntimeout_minutes = 12\nexclude = [\"lab/\"]\n";
     let text = workflow(&view(&["Cargo.toml", "lab/Cargo.toml"], Some(config))?)?;
-    assert!(text.contains(&legacy("    runs-on: '${{ (!startsWith(github.event_name, ''pull_request'') || github.event.pull_request.head.repo.full_name == github.repository) && ''self-hosted'' || ''ubuntu-26.04'' }}'\n    timeout-minutes: 12\n")));
+    assert!(text.contains(&legacy("    runs-on: '${{ (github.event_name != ''workflow_run'' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, ''pull_request'') || github.event.pull_request.head.repo.full_name == github.repository) && ''self-hosted'' || ''ubuntu-26.04'' }}'\n    timeout-minutes: 12\n")));
     let format = step_named(&text, "Format");
     assert!(format.contains("!cancelled() && steps.restored.outcome == ''success'' && steps.plan.outcome == ''success'' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != ''none''"));
     assert!(format.contains(r#""$VELNOR_EXEC" run -- cargo-fmt --all --check'"#));

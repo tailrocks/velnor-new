@@ -12,6 +12,7 @@ use velnor_model::{
 use crate::config_events::full_run_or;
 use crate::config_events::{docs_run, on_main};
 use crate::config_external;
+use crate::config_fork::PoolKeys;
 use crate::config_glob::unsupported_glob;
 use crate::config_keys::KEYS;
 use crate::config_pr_ci::parse as parse_pr_ci;
@@ -40,6 +41,8 @@ struct RawConfig {
     hosted: Option<bool>,
     os: Option<String>,
     fork_runner: Option<String>,
+    self_hosted_only: Option<bool>,
+    credential_runner: Option<String>,
     trusted_runner: Option<String>,
     cleanup_runner: Option<String>,
     crates_mirror: Option<crate::config_mirror::RawCratesMirror>,
@@ -100,19 +103,25 @@ struct RawInput {
     packages: Vec<String>,
 }
 
-fn raw_config(bytes: &[u8]) -> Result<RawConfig, Reason> {
+fn raw_config(bytes: &[u8]) -> Result<(RawConfig, PoolKeys), Reason> {
     let table = table(bytes)?;
     if let Some(key) = table.keys().find(|key| !KEYS.contains(&key.as_str())) {
         return Err(Reason::UnknownKey(key.clone()));
     }
-    table
+    let mut raw: RawConfig = table
         .try_into()
-        .map_err(|error: toml::de::Error| Reason::Syntax(error.message().to_owned()))
+        .map_err(|error: toml::de::Error| Reason::Syntax(error.message().to_owned()))?;
+    let pools = PoolKeys::new(
+        (raw.fork_runner.take(), raw.credential_runner.take()),
+        raw.self_hosted_only,
+        raw.ci.as_ref(),
+    );
+    Ok((raw, pools))
 }
 
 pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfig, DetectError> {
     let invalid = |reason| DetectError::invalid(&CONFIG_PATH, reason);
-    let raw = raw_config(bytes).map_err(invalid)?;
+    let (raw, pools) = raw_config(bytes).map_err(invalid)?;
     let defaults = RustCiConfig::default_for(runners);
     let timeout_minutes =
         timeout(raw.timeout_minutes, defaults.timeout_minutes).map_err(invalid)?;
@@ -138,14 +147,13 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
     let test_groups = crate::config_test_groups::parse(raw.test_groups).map_err(invalid)?;
     let test_lanes = crate::config_test_lane::parse(raw.test_lane).map_err(invalid)?;
     let runner = runner(raw.runner.clone(), defaults.runner).map_err(invalid)?;
-    let cleanup_runner = crate::config_runner::cleanup(raw.cleanup_runner).map_err(invalid)?;
     let runners = crate::config_trusted::Declared {
         runner: &runner,
         explicit_runner: raw.runner.is_some(),
         hosted: raw.hosted,
-        fork_runner: raw.fork_runner,
+        pools,
         trusted_runner: raw.trusted_runner,
-        cleanup_runner: cleanup_runner.as_ref(),
+        cleanup_runner: raw.cleanup_runner,
         crates_mirror: raw.crates_mirror,
         test_groups: &test_groups,
         test_lanes: &test_lanes,
@@ -203,10 +211,11 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         non_inputs,
         inputs,
         default_ignores: raw.default_ignores.unwrap_or(defaults.default_ignores),
-        os: crate::config_os::root(raw.os.as_deref(), &runner).map_err(invalid)?,
+        os: crate::config_os::root(raw.os.as_deref()).map_err(invalid)?,
         runner,
-        cleanup_runner,
+        cleanup_runner: runners.cleanup,
         fork_runner: runners.fork,
+        credential_runner: runners.credential,
         timeout_minutes,
         root_timeouts: crate::config_root_timeouts::parse(raw.root_timeouts).map_err(invalid)?,
         exclude: crate::config_exclude::excludes(raw.exclude).map_err(invalid)?,
