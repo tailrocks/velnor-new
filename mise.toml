@@ -68,7 +68,7 @@ exec bun --no-env-file scripts/gate/main.ts ${usage_args:-}
 description = "Type check scripts/gate with the toolchain pinned by scripts/gate/bun.lock"
 run = '''
 set -eu
-bun install --frozen-lockfile --ignore-scripts --cwd scripts/gate
+bun install --frozen-lockfile --ignore-scripts
 bun --no-env-file scripts/gate/typecheck.ts
 '''
 

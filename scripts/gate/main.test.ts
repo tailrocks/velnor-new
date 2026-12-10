@@ -99,7 +99,7 @@ describe("local gate process inputs", () => {
   test("typecheck runs the pinned local compiler and reports its failure without the network", async () => {
     const project = await mkdtemp(join(tmpdir(), "gate-typecheck-"))
     try {
-      await expect(typecheck(project)).rejects.toThrow("mise run gate-typecheck")
+      await expect(typecheck(project, project)).rejects.toThrow("mise run gate-typecheck")
       const marker = join(project, "argv")
       const tsc = join(project, "node_modules/.bin/tsc")
       const install = async (code: number) => {
@@ -107,19 +107,19 @@ describe("local gate process inputs", () => {
         await Bun.spawn(["chmod", "+x", tsc]).exited
       }
       await install(0)
-      await typecheck(project)
+      await typecheck(project, project)
       expect(await Bun.file(marker).text()).toBe(`-p ${project}`)
       await install(1)
-      await expect(typecheck(project)).rejects.toThrow("gate type check failed")
+      await expect(typecheck(project, project)).rejects.toThrow("gate type check failed")
     } finally {
       await rm(project, { recursive: true, force: true })
     }
   })
 
   test("pins the type check toolchain exactly with integrity-checked lock entries", async () => {
-    const manifest = await Bun.file("scripts/gate/package.json").json() as { devDependencies: Record<string, string> }
+    const manifest = await Bun.file("package.json").json() as { devDependencies: Record<string, string> }
     for (const version of Object.values(manifest.devDependencies)) expect(version).toMatch(/^\d+\.\d+\.\d+$/)
-    const lock = Bun.JSONC.parse(await Bun.file("scripts/gate/bun.lock").text()) as { packages: Record<string, unknown[]> }
+    const lock = Bun.JSONC.parse(await Bun.file("bun.lock").text()) as { packages: Record<string, unknown[]> }
     const tuples = Object.values(lock.packages)
     expect(tuples.length).toBeGreaterThan(0)
     for (const tuple of tuples) {
@@ -141,7 +141,7 @@ describe("local gate process inputs", () => {
     expect(gate.run.join("\n")).toContain("--list")
     expect((await info("gate-check")).depends).toEqual(["gate-typecheck"])
     expect((await info("gate-check")).run.join("\n")).toContain("bun --no-env-file test ./scripts/gate")
-    expect((await info("gate-typecheck")).run.join("\n")).toContain("bun install --frozen-lockfile --ignore-scripts --cwd scripts/gate")
+    expect((await info("gate-typecheck")).run.join("\n")).toContain("bun install --frozen-lockfile --ignore-scripts")
     expect((await info("test-maintenance-helpers")).run.join("\n")).toContain("mise run gate-check")
   })
 

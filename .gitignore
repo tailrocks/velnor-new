@@ -8,4 +8,4 @@ __pycache__/
 
 # rumdl (hk builtin) cache
 .rumdl_cache/
-/scripts/gate/node_modules/
+/node_modules/

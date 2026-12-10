@@ -1,8 +1,8 @@
 import { join } from "node:path"
 import { sanitizedEnvironment } from "./main.ts"
 
-export async function typecheck(project = import.meta.dir): Promise<void> {
-  const tsc = join(project, "node_modules/.bin/tsc")
+export async function typecheck(project = import.meta.dir, toolchain = join(import.meta.dir, "../..")): Promise<void> {
+  const tsc = join(toolchain, "node_modules/.bin/tsc")
   if (!(await Bun.file(tsc).exists())) {
     throw new Error(`${tsc} is missing; run mise run gate-typecheck to install the pinned toolchain`)
   }
