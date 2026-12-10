@@ -103,6 +103,7 @@ mod freshness;
 mod from_source_build;
 mod from_source_review;
 mod gate_eval;
+mod gate_runner;
 mod generated_check;
 mod generated_check_source;
 mod generated_selection;

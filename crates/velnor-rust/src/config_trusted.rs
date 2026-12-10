@@ -16,6 +16,7 @@ pub(crate) struct Fixed<'a> {
     hosted_runners: &'a HostedRunners,
     mirror_runner: Option<&'a RunnerLabel>,
     cleanup_runner: Option<&'a RunnerLabel>,
+    gate_runner: &'a RunnerLabel,
     groups: &'a [TestGroup],
     lanes: &'a [TestLane],
 }
@@ -26,7 +27,7 @@ pub(crate) struct Declared<'a> {
     pub(crate) hosted: Option<bool>,
     pub(crate) fork_runner: Option<String>,
     pub(crate) trusted_runner: Option<String>,
-    pub(crate) cleanup_runner: Option<&'a RunnerLabel>,
+    pub(crate) labels: (Option<String>, Option<String>),
     pub(crate) crates_mirror: Option<RawCratesMirror>,
     pub(crate) test_groups: &'a [TestGroup],
     pub(crate) test_lanes: &'a [TestLane],
@@ -35,6 +36,8 @@ pub(crate) struct Declared<'a> {
 
 pub(crate) struct Runners {
     pub(crate) crates_mirror: Option<CratesMirror>,
+    pub(crate) cleanup: Option<RunnerLabel>,
+    pub(crate) gate: RunnerLabel,
     pub(crate) hosted: HostedRunners,
     pub(crate) fork: RunnerLabel,
     pub(crate) trusted: TrustedRunners,
@@ -66,15 +69,20 @@ impl Declared<'_> {
         )?;
         let fork_runner =
             crate::config_fork::fork_runner(self.fork_runner, self.runner, self.runners)?;
+        let cleanup_runner = crate::config_runner::cleanup(self.labels.0)?;
+        let gate_runner = crate::config_runner::gate(self.labels.1, self.runner, self.hosted)?;
         let trusted_runners = resolve(
             (self.trusted_runner, mirror_key),
             (self.runner, &fork_runner, &hosted_runners),
             crates_mirror.as_ref(),
             (self.test_groups, self.test_lanes),
-            self.cleanup_runner,
+            cleanup_runner.as_ref(),
+            &gate_runner,
         )?;
         Ok(Runners {
             crates_mirror,
+            cleanup: cleanup_runner,
+            gate: gate_runner,
             hosted: hosted_runners.with_key_written(hosted_key),
             fork: fork_runner,
             trusted: trusted_runners,
@@ -106,6 +114,7 @@ fn label(
         Some(fixed.fork_runner),
         fixed.mirror_runner,
         fixed.cleanup_runner,
+        Some(fixed.gate_runner),
     ]
     .into_iter()
     .flatten()
@@ -140,6 +149,7 @@ pub(crate) fn resolve(
     mirror: Option<&CratesMirror>,
     (groups, lanes): (&[TestGroup], &[TestLane]),
     cleanup_runner: Option<&RunnerLabel>,
+    gate_runner: &RunnerLabel,
 ) -> Result<TrustedRunners, Reason> {
     let (trusted_runner, mirror_trusted_runner) = keys;
     let (runner, fork_runner, hosted_runners) = runners;
@@ -149,6 +159,7 @@ pub(crate) fn resolve(
         hosted_runners,
         mirror_runner: mirror.map(|mirror| &mirror.runner),
         cleanup_runner,
+        gate_runner,
         groups,
         lanes,
     };

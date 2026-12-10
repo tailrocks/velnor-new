@@ -14,6 +14,7 @@ pub const KEYS: &[&str] = &[
     "fork_runner",
     "trusted_runner",
     "cleanup_runner",
+    "gate_runner",
     "crates_mirror",
     "mbx_shared_store",
     "docs",

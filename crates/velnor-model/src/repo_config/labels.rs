@@ -10,6 +10,7 @@ impl RustCiConfig {
             Some(&self.runner),
             Some(&self.fork_runner),
             self.cleanup_runner.as_ref(),
+            Some(&self.gate_runner),
             self.crates_mirror.as_ref().map(|mirror| &mirror.runner),
         ]
         .into_iter()

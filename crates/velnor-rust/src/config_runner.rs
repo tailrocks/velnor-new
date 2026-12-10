@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::RunnerLabel;
+use velnor_model::{RunnerLabel, looks_github_hosted};
 
 use crate::error::Reason;
 
@@ -20,6 +20,24 @@ pub(crate) fn cleanup(configured: Option<String>) -> Result<Option<RunnerLabel>,
     configured
         .map(|label_text| label("cleanup_runner", label_text))
         .transpose()
+}
+
+pub(crate) fn gate(
+    configured: Option<String>,
+    runner: &RunnerLabel,
+    hosted: Option<bool>,
+) -> Result<RunnerLabel, Reason> {
+    let Some(label_text) = configured else {
+        return Ok(runner.clone());
+    };
+    let gate = label("gate_runner", label_text)?;
+    if hosted == Some(false) && looks_github_hosted(gate.as_str()) {
+        return Err(Reason::InvalidValue {
+            key: "gate_runner",
+            value: gate.as_str().to_owned(),
+        });
+    }
+    Ok(gate)
 }
 
 fn without_helper_build(label: &str) -> bool {

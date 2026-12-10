@@ -4,7 +4,7 @@
 //! Every key `.velnor/rust-ci.toml` accepts, with the first `velnor-ci` that parses it.
 
 use super::{ConfigFile::RustCi, KeyGate, gate, gate_untagged, gate_value};
-use crate::{CLEANUP_RUNNER_HELPER, HELPER_MINIMUM};
+use crate::{CLEANUP_RUNNER_HELPER, GATE_RUNNER_HELPER, HELPER_MINIMUM};
 
 // helper-gate: first in tools-v0.1.116 via 1adc10de34
 const IMAGE_HELPER: (u64, u64, u64) = (0, 1, 116);
@@ -79,6 +79,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "ci.skip_push_after_merge_group", (0, 1, 88)),
     gate(RustCi, "ci_debuginfo", HELPER_MINIMUM),
     gate(RustCi, "cleanup_runner", CLEANUP_RUNNER_HELPER),
+    gate(RustCi, "gate_runner", GATE_RUNNER_HELPER),
     // helper-gate: first in tools-v0.1.93 via 3147d5485a
     gate(RustCi, "crates_mirror", (0, 1, 93)),
     // helper-gate: first in tools-v0.1.93 via 3147d5485a

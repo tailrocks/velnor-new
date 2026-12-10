@@ -28,6 +28,7 @@ pub struct RustCiConfig {
     pub os: Option<Os>,
     pub fork_runner: RunnerLabel,
     pub cleanup_runner: Option<RunnerLabel>,
+    pub gate_runner: RunnerLabel,
     /// Labels declared `hosted = true`; every other runner is self-hosted and fenced.
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,

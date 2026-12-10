@@ -68,6 +68,7 @@ pub(crate) fn trim_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
             (PermissionScope::Actions, Access::Write),
             (PermissionScope::PullRequests, Access::Read),
         ])),
+        runs_on: facts.config.gate_runner.clone(),
         steps,
         ..job(facts, TRIM_JOB)
     })

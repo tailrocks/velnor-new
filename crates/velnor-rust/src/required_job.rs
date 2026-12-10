@@ -218,6 +218,7 @@ pub(crate) fn verdict_job(
         needs: jobs.iter().map(|job| job.id.clone()).collect(),
         when: When::Always,
         steps: draft_guard.into_iter().chain(steps).collect(),
+        runs_on: facts.config.gate_runner.clone(),
         ..job(facts, VERDICT_JOB)
     }
 }

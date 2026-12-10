@@ -40,6 +40,7 @@ struct RawConfig {
     fork_runner: Option<String>,
     trusted_runner: Option<String>,
     cleanup_runner: Option<String>,
+    gate_runner: Option<String>,
     crates_mirror: Option<crate::config_mirror::RawCratesMirror>,
     private_sources: Option<crate::config_private::RawPrivateSources>,
     public_sources: Option<crate::config_public::RawPublicSources>,
@@ -136,14 +137,13 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
     let test_groups = crate::config_test_groups::parse(raw.test_groups).map_err(invalid)?;
     let test_lanes = crate::config_test_lane::parse(raw.test_lane).map_err(invalid)?;
     let runner = runner(raw.runner.clone(), defaults.runner).map_err(invalid)?;
-    let cleanup_runner = crate::config_runner::cleanup(raw.cleanup_runner).map_err(invalid)?;
     let runners = crate::config_trusted::Declared {
         runner: &runner,
         explicit_runner: raw.runner.is_some(),
         hosted: raw.hosted,
         fork_runner: raw.fork_runner,
         trusted_runner: raw.trusted_runner,
-        cleanup_runner: cleanup_runner.as_ref(),
+        labels: (raw.cleanup_runner, raw.gate_runner),
         crates_mirror: raw.crates_mirror,
         test_groups: &test_groups,
         test_lanes: &test_lanes,
@@ -202,7 +202,8 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         default_ignores: raw.default_ignores.unwrap_or(defaults.default_ignores),
         os: crate::config_os::root(raw.os.as_deref(), &runner).map_err(invalid)?,
         runner,
-        cleanup_runner,
+        cleanup_runner: runners.cleanup,
+        gate_runner: runners.gate,
         fork_runner: runners.fork,
         timeout_minutes,
         root_timeouts: crate::config_root_timeouts::parse(raw.root_timeouts).map_err(invalid)?,
