@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "generator_source_sha": "bdfb45736c9f40f6420aac382ab228caaa9ec5dd",
-  "inventory_sha256": "caee294905916a6e18e4f2490a22349e4e6d9a440ad4931dbd5c6d3c5699d304",
+  "inventory_sha256": "32564794d2a5becdace7d991414180cb40bf584f6b67a00834d8843d1912fffb",
   "workflows": [
     {
       "path": ".github/workflows/ci.yml",
-      "content_sha256": "94cdfe462ff7ce19a9c2aec2792129b5bd0377f10c5a01fe425b2206c4733d44",
+      "content_sha256": "b9af4749fbb1a4a8d4e2e383be398f216c0b2591f09629c67f582f1a1c093000",
       "calls": [],
       "jobs": [
         {
@@ -431,6 +431,7 @@
             "policy",
             "rust",
             "rust-lane-local-mode",
+            "rust-merge-group",
             "rust-plan"
           ]
         },
@@ -465,7 +466,6 @@
           ],
           "permissions_declared": true,
           "permissions": {
-            "actions": "read",
             "contents": "read"
           },
           "secrets": [],
@@ -550,7 +550,6 @@
           ],
           "permissions_declared": true,
           "permissions": {
-            "actions": "read",
             "contents": "read"
           },
           "secrets": [],
@@ -564,7 +563,7 @@
         {
           "root_path": ".github/workflows/ci.yml",
           "workflow_path": ".github/workflows/ci.yml",
-          "job_key": "rust-plan",
+          "job_key": "rust-merge-group",
           "role": "verification",
           "contexts": [
             {
@@ -600,6 +599,47 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": []
+        },
+        {
+          "root_path": ".github/workflows/ci.yml",
+          "workflow_path": ".github/workflows/ci.yml",
+          "job_key": "rust-plan",
+          "role": "verification",
+          "contexts": [
+            {
+              "event": "pull_request",
+              "branch_filters": [],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "push",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "merge_group",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            }
+          ],
+          "permissions_declared": true,
+          "permissions": {
+            "contents": "read"
+          },
+          "secrets": [],
+          "environments": [],
+          "condition_sha256": null,
+          "concurrency": null,
+          "needs": [
+            "rust-merge-group"
+          ]
         }
       ]
     }

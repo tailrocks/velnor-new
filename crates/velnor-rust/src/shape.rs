@@ -8,15 +8,27 @@ use crate::error::Reason;
 use crate::timings::TIMINGS_PATH;
 use crate::units::{Unit, units};
 
-pub const SECOND_JOB_COST_SECONDS: u64 = 5;
+const HOSTED_SECOND_JOB_COST_SECONDS: u64 = 5;
+const SELF_HOSTED_SECOND_JOB_COST_SECONDS: u64 = 120;
+const RUNNER_COST_HELPER: (u64, u64, u64) = (0, 1, 130);
 pub const SHARD_THRESHOLD_SECONDS: Option<u64> = None;
 const CHECK_ALONE_PULL_REQUEST_LIMIT_SECONDS: u64 = 30;
 const CHECK_ALONE_MEASURED_SECONDS: u64 = 1;
 
 const _: () = assert!(CHECK_ALONE_MEASURED_SECONDS <= CHECK_ALONE_PULL_REQUEST_LIMIT_SECONDS);
 
+#[derive(Clone, Copy, Debug)]
+pub struct SecondJob {
+    pub seconds: u64,
+    pub runner_cost_pin: bool,
+}
+
 #[must_use]
-pub fn decide_shape(configured: Option<Shape>, timings: Option<&Timings>) -> ShapeDecision {
+pub fn decide_shape(
+    configured: Option<Shape>,
+    timings: Option<&Timings>,
+    second_job: SecondJob,
+) -> ShapeDecision {
     let decision = |shape, reason: String| ShapeDecision { shape, reason };
     if let Some(shape) = configured {
         let name = match shape {
@@ -36,24 +48,30 @@ pub fn decide_shape(configured: Option<Shape>, timings: Option<&Timings>) -> Sha
         return decision(
             Shape::BuildThenGroups,
             format!(
-                "build once, then test groups: the tests take {} s, longer than the {threshold} s shard threshold (#585)",
+                "build once, then test groups: the tests take {} s, longer than the {threshold} s shard threshold",
                 timings.test_seconds
             ),
         );
     }
     let shorter = timings.lint_build_seconds.min(timings.test_build_seconds);
-    if shorter > SECOND_JOB_COST_SECONDS {
+    let cost = second_job.seconds;
+    if shorter > cost {
         decision(
             Shape::LintAndTest,
             format!(
-                "lint and test jobs: the shorter build takes {shorter} s, longer than the {SECOND_JOB_COST_SECONDS} s a second job adds (#585)"
+                "lint and test jobs: the shorter build takes {shorter} s, longer than the {cost} s a second job adds"
             ),
         )
     } else {
+        let keeps_plan = if second_job.runner_cost_pin {
+            "; a planned lint, a parallel test lane, a helper root, gate_on_plan or a private-sources handoff keeps the plan job"
+        } else {
+            ""
+        };
         decision(
             Shape::OneJob,
             format!(
-                "one job: the shorter build takes {shorter} s, not longer than the {SECOND_JOB_COST_SECONDS} s a second job adds (#585)"
+                "one job: the shorter build takes {shorter} s, not longer than the {cost} s a second job adds{keeps_plan}"
             ),
         )
     }
@@ -93,6 +111,7 @@ pub(crate) fn decisions(facts: &RepoFacts, units: &[Unit]) -> Vec<ShapeDecision>
             let decision = decide_shape(
                 facts.config.shape,
                 crate::units::timings(facts, unit).as_ref(),
+                second_job_cost(facts),
             );
             if unit.grouped {
                 decision
@@ -152,5 +171,26 @@ pub(crate) fn parse_shape(configured: Option<&str>) -> Result<Option<Shape>, Rea
             key: "shape",
             value: other.to_owned(),
         }),
+    }
+}
+
+#[must_use]
+pub fn second_job_cost(facts: &RepoFacts) -> SecondJob {
+    let runner_cost_pin = facts
+        .helper
+        .as_ref()
+        .is_some_and(|release| release.version().at_least(RUNNER_COST_HELPER));
+    let seconds = if facts.config.hosted_runners.contains(&facts.config.runner) || !runner_cost_pin
+    {
+        HOSTED_SECOND_JOB_COST_SECONDS
+    } else {
+        facts
+            .config
+            .second_job_seconds
+            .unwrap_or(SELF_HOSTED_SECOND_JOB_COST_SECONDS)
+    };
+    SecondJob {
+        seconds,
+        runner_cost_pin,
     }
 }

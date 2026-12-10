@@ -248,6 +248,8 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     // helper-gate: first in tools-v0.1.109 via 7f64ddb2c4
     gate(RustCi, "root_timeouts", (0, 1, 109)),
     gate(RustCi, "runner", HELPER_MINIMUM),
+    gate(RustCi, "runner_cost", (0, 1, 130)),
+    gate(RustCi, "runner_cost.second_job_seconds", (0, 1, 130)),
     // helper-gate: first in tools-v0.1.110 via 7f7d94a6a4
     gate(RustCi, "trusted_runner", (0, 1, 110)),
     gate(RustCi, "shape", HELPER_MINIMUM),

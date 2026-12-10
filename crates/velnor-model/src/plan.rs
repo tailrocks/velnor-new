@@ -30,6 +30,7 @@ pub const TESTS_BY_PACKAGE_OUTPUT: &str = "tests_by_package";
 pub const EMPTY_PACKAGE_MAP: &str = "{}";
 pub const MERGE_GROUP_STEP: &str = "merge_group";
 pub const MERGE_GROUP_SKIP_OUTPUT: &str = "skip_push";
+pub const MERGE_GROUP_JOB: &str = "rust-merge-group";
 pub const REUSE_STEP: &str = "verdict_reuse";
 pub const REUSE_OUTPUT: &str = "reuse";
 pub const REUSE_RUN_OUTPUT: &str = "reuse_run";
@@ -346,5 +347,47 @@ impl CargoCommand {
             Self::Doctest => &[GateNeed::DoctestsKnown],
             _ => &[],
         }
+    }
+}
+
+impl Job {
+    #[must_use]
+    pub fn needs_merge_group_lookup(&self) -> bool {
+        self.needs
+            .iter()
+            .any(|need| need.as_str() == MERGE_GROUP_JOB)
+    }
+
+    #[must_use]
+    pub fn has_skip_push_output(&self) -> bool {
+        self.needs_merge_group_lookup()
+            || self
+                .steps
+                .iter()
+                .any(|step| matches!(step.kind, StepKind::MergeGroupPassed { .. }))
+    }
+}
+
+impl WorkflowPlan {
+    #[must_use]
+    pub fn follows_merge_group_lookup(&self, job: &Job) -> bool {
+        let mut seen: Vec<&JobId> = Vec::new();
+        let mut pending: Vec<&JobId> = job.needs.iter().collect();
+        while let Some(id) = pending.pop() {
+            if id.as_str() == MERGE_GROUP_JOB {
+                return true;
+            }
+            if seen.contains(&id) {
+                continue;
+            }
+            seen.push(id);
+            pending.extend(
+                self.jobs
+                    .iter()
+                    .filter(|other| &other.id == id)
+                    .flat_map(|other| other.needs.iter()),
+            );
+        }
+        false
     }
 }

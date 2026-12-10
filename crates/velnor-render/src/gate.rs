@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    CI_AUTO_LABEL, CI_RUN_LABEL, Gate, GateNeed, JobId, MERGE_GROUP_SKIP_OUTPUT, MERGE_GROUP_STEP,
+    CI_AUTO_LABEL, CI_RUN_LABEL, Gate, GateNeed, MERGE_GROUP_SKIP_OUTPUT, MERGE_GROUP_STEP,
     PlanFrom, PrRun, RootSlug, VerdictSpec, When, group_output_name,
 };
 
@@ -19,8 +19,9 @@ const NOT_DRAFT: &str = "github.event.pull_request.draft != true";
 const IS_PULL_REQUEST_NOT: &str = "github.event_name != 'pull_request'";
 const IS_PULL_REQUEST: &str = "github.event_name == 'pull_request'";
 const PULL_REQUEST_LABELS: &str = "github.event.pull_request.labels.*.name";
-pub(crate) const RELATED_EVENT: &str = "(github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)";
+pub(crate) const RELATED_EVENT: &str = "(github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)))";
 const SAME_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name == github.repository";
+const FORK_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name != github.repository";
 pub(crate) const POST_MERGE_EVENTS: &str = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')";
 pub(crate) const NOT_SELF_HOSTED: &str = "runner.environment != 'self-hosted'";
 pub(crate) const TOOLS_STEP: &str = "tools";
@@ -251,7 +252,7 @@ fn has_label(label: &str) -> String {
 
 fn requested_here() -> String {
     format!(
-        "({SAME_REPOSITORY} && ({} || {}))",
+        "({FORK_REPOSITORY} || {} || {})",
         has_label(CI_RUN_LABEL),
         has_label(CI_AUTO_LABEL)
     )
@@ -285,29 +286,6 @@ pub(crate) fn pr_parts(pr: PrRun) -> Vec<String> {
             NOT_DRAFT.to_owned(),
             format!("!{}", requested_here()),
         ],
-    }
-}
-
-pub(crate) fn admission(
-    when: When,
-    gate: Option<&Gate>,
-    pr: PrRun,
-    needs: &[JobId],
-    skip: Option<&PlanFrom>,
-) -> String {
-    let mut plan_succeeded: Vec<String> = match gate.map(|gate| &gate.from) {
-        Some(PlanFrom::Job(job)) => vec![format!("needs.{job}.result == 'success'")],
-        Some(PlanFrom::WorkJob(_)) => vec![NOT_CANCELLED.to_owned()],
-        _ => Vec::new(),
-    };
-    plan_succeeded.extend(crate::gate_needs::succeeded(when, needs));
-    plan_succeeded.extend(skip.map(|from| merge_group_skipped(from, Setup::Before)));
-    match condition(when, gate, Setup::Before, pr, &plan_succeeded, &[]) {
-        Some(predicate) => format!(
-            "${{{{ {ACTIVE_EVENT} && ({}) }}}}",
-            predicate.trim_start_matches("${{ ").trim_end_matches(" }}")
-        ),
-        None => format!("${{{{ {ACTIVE_EVENT} }}}}"),
     }
 }
 

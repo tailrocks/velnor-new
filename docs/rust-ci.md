@@ -85,12 +85,12 @@ Three families hold the work between runs. Each key is built from one typed valu
 | Event | What runs | `Required` |
 |---|---|---|
 | Draft pull request | nothing | fails with the annotation `CI is not requested on a draft pull request` |
-| Ready pull request | the quick set: plan, lint jobs (in a one-job workflow, every step except tests) and the policy job | passes when the quick set passes |
+| Ready pull request from this repository | the quick set: plan, lint jobs (in a one-job workflow, every step except tests) and the policy job | passes when the quick set passes |
 | Label `ci:run` | the full suite once for this commit; the job `ci-run-label` removes the label | the gate |
 | Label `ci:auto` | the full suite on every push; the label stays | the gate |
 | Merge queue, push to the default branch, schedule, manual run | the full suite | the gate |
 
-A pull request from a fork gets the quick set whatever its labels. The full suite runs when it reaches the merge queue. `ci-run-label` is the only job with `pull-requests: write`. It has no checkout and runs no code of the pull request.
+A pull request from a fork runs the full suite on every event that starts a run, with or without a label, and never carries an earlier verdict. `ci-run-label` is the only job with `pull-requests: write`. It has no checkout and runs no code of the pull request.
 
 ## Superseded pushes
 
@@ -129,6 +129,7 @@ Every key of `.velnor/rust-ci.toml`, with its default. `generator/CONFIG.md` has
 | Key | Default | Meaning |
 |---|---|---|
 | `shape` | `"auto"` | `one-job`, `lint-test`, `groups` or `auto` |
+| `runner_cost` | none | `[runner_cost] second_job_seconds`: what `auto` counts a second job as costing on a self-hosted `runner` (120 s by default, an estimate of a fresh pod's start, checkout and tool restore; a hosted runner, or a pin older than 0.1.130, always counts 5 s; 0 is refused), see `generator/CONFIG.md` (needs velnor-ci 0.1.130 or later) |
 | `test_groups` | none | `[[test_groups]]` entries, see above |
 | `test_lane` | none | `[[test_lane]]` feature test lanes; a lane with `filter` also gets a `Test lane guard` step, `job = "parallel"` runs the lane as its own job (needs velnor-ci 0.1.107 or later), `runner`, `hosted`, `needs = ["docker"]` and `exclusive` give that job its own runner and a Docker check and take the lane's tests out of the root's default steps (need velnor-ci 0.1.119 or later), and any lane needs velnor-ci 0.1.93 or later, see `generator/CONFIG.md` |
 | `workspace_features` | none | features the workspace-wide `Lint`, `Documentation`, `Test` and `Doctests` steps, the test archive, the audit build and `test-groups check` build with, so one compile serves them all (needs velnor-ci 0.1.117 or later; refused when a name is not a plain `[features]` key of a package of every root, or a package has a `harness = false` target with `required-features`), see `generator/CONFIG.md` |

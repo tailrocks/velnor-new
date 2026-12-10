@@ -39,6 +39,7 @@ mod cache_sources_restored;
 mod cargo_run_guard;
 mod io_cold_foreign;
 mod io_gate;
+mod io_gate_rendered_spec;
 mod io_report_privacy;
 mod io_secret_scan;
 mod run_escape;

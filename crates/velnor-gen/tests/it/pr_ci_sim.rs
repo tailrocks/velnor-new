@@ -75,7 +75,10 @@ pub(crate) fn labeled(added: &'static str, labels: &[&'static str]) -> Event {
 }
 
 pub(crate) fn fork_pull(labels: &[&'static str]) -> Event {
-    let mut event = pull(false, labels);
+    forked(pull(false, labels))
+}
+
+pub(crate) fn forked(mut event: Event) -> Event {
     if let Some(pull) = event.pull_request.as_mut() {
         pull.same_repository = false;
     }
@@ -116,8 +119,16 @@ pub(crate) fn context_in_mode(
             "github.ref" => text(event.git_ref),
             "github.repository" => text("owner/repo"),
             "github.run_id" => text("99"),
-            "github.run_attempt" | "github.event.repository.id" | "github.event.workflow_run.head_repository.id" => text("1"),
-            "github.event.pusher" => if event.name == "push" { text("octocat") } else { Value::Null },
+            "github.run_attempt"
+            | "github.event.repository.id"
+            | "github.event.workflow_run.head_repository.id" => text("1"),
+            "github.event.pusher" => {
+                if event.name == "push" {
+                    text("octocat")
+                } else {
+                    Value::Null
+                }
+            }
             "github.workflow_ref" => text("owner/repo/.github/workflows/ci.yml@refs/pull/7/merge"),
             "github.event.pull_request.number" => pull.map_or(Value::Null, |_| text("7")),
             "github.event.action" => pull.map_or(Value::Null, |pull| text(pull.action)),
@@ -127,6 +138,8 @@ pub(crate) fn context_in_mode(
             "github.event.label.name" => pull
                 .filter(|pull| pull.action == "labeled")
                 .map_or(Value::Null, |pull| text(pull.label)),
+            "github.actor" => text("octocat"),
+            "github.event.pull_request.user.login" => pull.map_or(Value::Null, |_| text("octocat")),
             "github.event.repository.default_branch" => text(event.default_branch),
             "github.event.pull_request.state" => pull.map_or(Value::Null, |_| text("open")),
             "github.event.pull_request.draft" => {
@@ -173,10 +186,32 @@ pub(crate) fn strings(value: Option<&Json>) -> Vec<String> {
     })
 }
 
+fn ancestors(jobs: &serde_json::Map<String, Json>, needs: &[String]) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut pending: Vec<String> = needs.to_vec();
+    while let Some(id) = pending.pop() {
+        if seen.contains(&id) {
+            continue;
+        }
+        pending.extend(strings(jobs.get(&id).and_then(|job| job.get("needs"))));
+        seen.push(id);
+    }
+    seen
+}
+
 pub(crate) fn simulate(
     tree: &Json,
     event: &Event,
     failing: &[&str],
+) -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
+    simulate_chain(tree, event, failing, false)
+}
+
+pub(crate) fn simulate_chain(
+    tree: &Json,
+    event: &Event,
+    failing: &[&str],
+    chain: bool,
 ) -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
     let jobs = tree
         .get("jobs")
@@ -191,8 +226,17 @@ pub(crate) fn simulate(
                 continue;
             }
             let condition = job.get("if").and_then(Json::as_str);
+            let before = if chain {
+                ancestors(jobs, &needs)
+            } else {
+                needs.clone()
+            };
             let implicit = condition.is_none_or(|text| !has_status_function(text))
-                && needs.iter().any(|need| results[need] != "success");
+                && before.iter().any(|ancestor| {
+                    results
+                        .get(ancestor)
+                        .is_some_and(|result| result != "success")
+                });
             let holds = match condition {
                 _ if implicit => false,
                 None => true,
@@ -264,6 +308,53 @@ pub(crate) fn outcome(
     Ok((results, verdict))
 }
 
+pub(crate) fn outcome_chain(
+    tree: &Json,
+    event: &Event,
+    failing: &[&str],
+) -> Result<(BTreeMap<String, String>, Verdict), Box<dyn std::error::Error>> {
+    let results = simulate_chain(tree, event, failing, true)?;
+    let verdict = required(tree, event, &results)?;
+    Ok((results, verdict))
+}
+
 pub(crate) fn state<'a>(results: &'a BTreeMap<String, String>, job: &str) -> &'a str {
     results.get(job).map_or("missing", String::as_str)
+}
+
+pub(crate) fn test_step_states(
+    tree: &Json,
+    event: &Event,
+    results: &BTreeMap<String, String>,
+) -> Result<Vec<bool>, Box<dyn std::error::Error>> {
+    let jobs = tree
+        .get("jobs")
+        .and_then(Json::as_object)
+        .ok_or("no jobs")?;
+    let mut runs = Vec::new();
+    for (id, job) in jobs {
+        let needs = strings(job.get("needs"));
+        let base = context(event, results, &needs);
+        let resolve = |path: &str| match path.split('.').collect::<Vec<_>>().as_slice() {
+            ["steps", _, "outcome"] => Ok(Value::Str("success".to_owned())),
+            ["steps", ..] => Ok(Value::Str(String::new())),
+            _ => base(path),
+        };
+        for step in job
+            .get("steps")
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if step.get("name").and_then(Json::as_str) != Some("Test") {
+                continue;
+            }
+            let holds = match step.get("if").and_then(Json::as_str) {
+                None => true,
+                Some(text) => evaluate(text, &resolve)?.truthy(),
+            };
+            runs.push(holds && state(results, id) != "skipped");
+        }
+    }
+    Ok(runs)
 }

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    Job, MERGE_GROUP_SKIP_OUTPUT, MERGE_GROUP_STEP, StepKind, TESTS_BY_PACKAGE_OUTPUT,
-    TESTS_IGNORED_OUTPUT, TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT,
+    Job, MERGE_GROUP_JOB, MERGE_GROUP_SKIP_OUTPUT, MERGE_GROUP_STEP, StepKind,
+    TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT, TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT,
 };
 
 use crate::cargo::reports_tests;
@@ -31,13 +31,16 @@ pub(super) fn test_outputs<'a>(
 }
 
 pub(super) fn merge_group_output(job: &Job) -> Option<(String, String)> {
-    job.steps
+    let value = if job
+        .steps
         .iter()
         .any(|step| matches!(step.kind, StepKind::MergeGroupPassed { .. }))
-        .then(|| {
-            (
-                MERGE_GROUP_SKIP_OUTPUT.to_owned(),
-                format!("${{{{ steps.{MERGE_GROUP_STEP}.outputs.skip }}}}"),
-            )
-        })
+    {
+        format!("${{{{ steps.{MERGE_GROUP_STEP}.outputs.skip }}}}")
+    } else if job.needs_merge_group_lookup() {
+        format!("${{{{ needs.{MERGE_GROUP_JOB}.outputs.{MERGE_GROUP_SKIP_OUTPUT} }}}}")
+    } else {
+        return None;
+    };
+    Some((MERGE_GROUP_SKIP_OUTPUT.to_owned(), value))
 }

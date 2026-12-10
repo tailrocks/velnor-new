@@ -11,13 +11,14 @@ use velnor_model::{
 
 use crate::config_cache::mbx_settings;
 use crate::config_ci::parse;
-use crate::config_events::{docs_run, on_main};
+use crate::config_events::{docs_run, full_run_or, on_main};
 use crate::config_external;
 use crate::config_fork::PoolKeys;
 use crate::config_glob::unsupported_glob;
 use crate::config_harnesses::harnesses;
 use crate::config_keys::KEYS;
 use crate::config_pr_ci::parse as parse_pr_ci;
+use crate::config_runner_cost::second_job_seconds;
 use crate::config_test_lane::workspace_features;
 use crate::config_trusted::resolve_declared;
 use crate::error::{DetectError, Reason};
@@ -65,6 +66,7 @@ struct RawConfig {
     inputs: Vec<RawInput>,
     default_ignores: Option<bool>,
     shape: Option<String>,
+    runner_cost: Option<crate::config_runner_cost::RawRunnerCost>,
     required_check: Option<String>,
     #[serde(default)]
     nextest_harnesses: Vec<String>,
@@ -143,8 +145,7 @@ pub(crate) fn parse_fields(
         crate::config_branch::default_branch(raw.default_branch, defaults.default_branch)
             .map_err(invalid)?;
     let on_main = on_main(raw.on_main.as_deref(), defaults.on_main).map_err(invalid)?;
-    let full_run =
-        crate::config_events::full_run_or(raw.full_run, defaults.full_run).map_err(invalid)?;
+    let full_run = full_run_or(raw.full_run, defaults.full_run).map_err(invalid)?;
     let helper = crate::config_helper::path(raw.helper).map_err(invalid)?;
     let test_setup = crate::config_test_setup::parse(raw.test_setup).map_err(invalid)?;
     let private_sources = crate::config_private::optional(raw.private_sources).map_err(invalid)?;
@@ -204,6 +205,7 @@ pub(crate) fn parse_fields(
             full_run,
             helper,
             shape,
+            second_job_seconds: second_job_seconds(raw.runner_cost).map_err(invalid)?,
             ci_debuginfo: debuginfo(raw.ci_debuginfo.as_deref(), defaults.ci_debuginfo)
                 .map_err(invalid)?,
             required_check,

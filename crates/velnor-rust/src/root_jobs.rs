@@ -157,7 +157,6 @@ impl RootJobs<'_> {
         steps = crate::test_setup::place_checks(self.facts, &self.members, grouped, checks, steps);
         crate::delta_cache::append(&mut steps, self.facts, self.unit, self.lane, &id);
         Job {
-            permissions: crate::base_cache::lane_permissions(self.facts),
             needs: self
                 .lane
                 .plan

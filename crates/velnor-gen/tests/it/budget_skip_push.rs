@@ -73,3 +73,27 @@ fn without_the_skip_the_budget_job_does_not_read_the_skip_output() -> TestResult
     }
     Ok(())
 }
+
+#[test]
+fn the_budget_job_title_holds_no_status_function_while_its_condition_does() -> TestResult {
+    let config = format!("{SKIP_PUSH}{BUDGET}");
+    for roots in [&["Cargo.toml"][..], &["Cargo.toml", "lab/Cargo.toml"][..]] {
+        for helper in ["0.1.104", "0.1.110", "0.1.115"] {
+            let job = budget_job(roots, &config, helper)?;
+            let name = job["name"].as_str().ok_or("the budget job has no name")?;
+            assert!(
+                name.contains("outputs."),
+                "{helper}: the title names the selection\n{name}"
+            );
+            assert!(
+                !velnor_test_support::gh_expr::has_status_function(name),
+                "{helper}: a job name cannot call a status function\n{name}"
+            );
+            assert!(
+                velnor_test_support::gh_expr::has_status_function(condition(&job)?),
+                "{helper}: the condition keeps the job running after the skipped lookup"
+            );
+        }
+    }
+    Ok(())
+}

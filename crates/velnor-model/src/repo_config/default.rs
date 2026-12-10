@@ -42,6 +42,7 @@ impl RustCiConfig {
             inputs: Vec::new(),
             default_ignores: true,
             shape: None,
+            second_job_seconds: None,
             required_check: "Required".to_owned(),
             nextest_harnesses: Vec::new(),
             default_branch: "main".to_owned(),

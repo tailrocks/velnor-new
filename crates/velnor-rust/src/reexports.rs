@@ -75,7 +75,7 @@ pub use crate::select::{configured_check_reasons, select, unknown_paths, unread_
 pub use crate::select_event::{select_event, selects_by_diff};
 pub use crate::sha256::sha256_hex;
 pub use crate::shape::{
-    SECOND_JOB_COST_SECONDS, SHARD_THRESHOLD_SECONDS, decide_shape, sparse_checkout_planned,
+    SHARD_THRESHOLD_SECONDS, SecondJob, decide_shape, second_job_cost, sparse_checkout_planned,
     untimed_auto_note,
 };
 pub use crate::sparse::bytes_outside_lanes;
