@@ -5,7 +5,7 @@ use std::error::Error;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
-use super::support::{Fixture, INSTALLED_STAT_CALL};
+use super::support::{FIRST_PROVISION_CALL, Fixture, INSTALLED_STAT_CALL};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -101,5 +101,26 @@ fn provisioning_and_a_refresh_at_launch_do_not_collide_on_the_stage() -> Check {
     assert_eq!(refreshed.map_err(|_| "panic")?, Ok(()));
     assert_eq!(installed(&fixture)?, "replaced-on-the-host");
     assert!(!fixture.guest(STAGE).exists());
+    Ok(())
+}
+
+#[test]
+fn a_machine_probe_that_was_held_before_its_refresh_never_rolls_the_runner_back() -> Check {
+    let fixture = provisioned("installed-build")?;
+    replace_host(&fixture, "probe-build")?;
+    let hold = fixture.hold_guest_call(FIRST_PROVISION_CALL)?;
+    let probe = fixture.launcher();
+    let launch = fixture.launcher();
+    let (probed, launched) = std::thread::scope(|scope| {
+        let probing = scope.spawn(|| probe.ensure_machine().map(|_| ()));
+        fixture.wait_held().expect("the held probe");
+        replace_host(&fixture, "newer-build").expect("the replacement");
+        let launched = launch.refresh_guest_runner();
+        std::fs::remove_file(&hold).expect("the release");
+        (probing.join(), launched)
+    });
+    assert_eq!(launched, Ok(()));
+    assert_eq!(probed.map_err(|_| "panic")?.map(drop), Ok(()));
+    assert_eq!(installed(&fixture)?, "newer-build");
     Ok(())
 }

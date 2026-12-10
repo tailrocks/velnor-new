@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tokio::sync::oneshot;
@@ -11,7 +13,7 @@ use super::cleanup::{CleanupProof, ProofInputs, prove};
 use super::{Event, Run, blocking};
 use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
-use crate::rust_runner::{ReservationId, RunningJob};
+use crate::rust_runner::{ReservationId, RunningJob, census};
 
 async fn supervise(
     reservation: ReservationId,
@@ -76,10 +78,21 @@ impl Run<'_> {
         };
         let launcher = self.cx.launcher.clone();
         let guest = self.guest.clone();
+        let open = Arc::clone(&self.launch_open);
+        let drain = self.cx.state.join("drain");
+        self.launches += 1;
         self.tasks.spawn(async move {
             let result = blocking(move || {
                 launcher.refresh_guest_runner()?;
-                Ok(launcher.start_job(reservation, &jit, &facts, &guest)?)
+                if !open.load(Ordering::SeqCst) || !census::marker_absent(&drain) {
+                    return Ok(None);
+                }
+                Ok(Some(launcher.start_job(
+                    reservation,
+                    &jit,
+                    &facts,
+                    &guest,
+                )?))
             })
             .await;
             Event::Started {
@@ -89,13 +102,19 @@ impl Run<'_> {
         });
     }
 
+    pub(super) fn sync_launch_gate(&self) {
+        let open = matches!(self.admission(), Admission::Open { .. });
+        self.launch_open.store(open, Ordering::SeqCst);
+    }
+
     pub(super) fn on_started(
         &mut self,
         reservation: ReservationId,
-        result: Result<RunningJob, ListenFault>,
+        result: Result<Option<RunningJob>, ListenFault>,
     ) {
+        self.launches = self.launches.saturating_sub(1);
         match result {
-            Ok(job) => {
+            Ok(Some(job)) => {
                 let (stop, stopped) = oneshot::channel();
                 if self.slots.start_running(reservation, stop) {
                     eprintln!("rust_runner_job=started reservation={reservation}");
@@ -105,7 +124,23 @@ impl Run<'_> {
                     if self.stopping {
                         self.slots.stop_all();
                     }
+                } else {
+                    let binary = job.binary().to_owned();
+                    self.tasks.spawn(async move {
+                        let _ = job.stop().await;
+                        Event::Ended {
+                            reservation,
+                            exit: JobExit::Stopped,
+                            binary,
+                        }
+                    });
                 }
+            }
+            Ok(None) => {
+                eprintln!(
+                    "rust-runner refused to start reservation {reservation}: admission closed during the launch"
+                );
+                self.begin_proof(reservation, JobExit::Stopped);
             }
             Err(error) => {
                 eprintln!("rust-runner start failed for reservation {reservation}: {error}");

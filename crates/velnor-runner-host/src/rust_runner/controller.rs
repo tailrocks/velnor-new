@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 
 use std::time::{Duration, Instant};
 
@@ -112,7 +114,7 @@ enum Event {
     },
     Started {
         reservation: ReservationId,
-        result: Result<RunningJob, ListenFault>,
+        result: Result<Option<RunningJob>, ListenFault>,
     },
     Ended {
         reservation: ReservationId,
@@ -158,6 +160,8 @@ struct Run<'a> {
     tasks: JoinSet<Event>,
     guest: GuestUser,
     machine_ok: bool,
+    launch_open: Arc<AtomicBool>,
+    launches: u32,
     machine_checking: bool,
     machine_probed: Instant,
     runner: &'a mut RunnerHealth,
@@ -237,6 +241,8 @@ async fn run_with_health(
         tasks: JoinSet::new(),
         guest,
         machine_ok: true,
+        launch_open: Arc::new(AtomicBool::new(true)),
+        launches: 0,
         machine_checking: false,
         machine_probed: Instant::now(),
         runner: health,
@@ -371,6 +377,7 @@ impl Run<'_> {
         } else {
             Phase::Ready
         });
+        self.sync_launch_gate();
         self.publish_census();
         self.spawn_due_proofs();
         self.spawn_due_renewals();

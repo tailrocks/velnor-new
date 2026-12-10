@@ -39,20 +39,12 @@ impl RustRunnerLauncher {
     }
 
     pub fn refresh_guest_runner(&self) -> Result<(), HostError> {
-        self.refresh_runner(self.snapshot_runner()?)
+        self.refresh_runner()
     }
 
-    pub(in crate::rust_runner) fn snapshot_runner(&self) -> Result<Snapshot, HostError> {
-        runner_binary::snapshot(
-            &self.runner_binary,
-            &self.lister,
-            self.budget(),
-            &self.host_store,
-        )
-    }
-
-    pub(super) fn refresh_runner(&self, runner: Snapshot) -> Result<(), HostError> {
+    pub(super) fn refresh_runner(&self) -> Result<(), HostError> {
         let _refreshing = REFRESH.lock().unwrap_or_else(PoisonError::into_inner);
+        let runner = self.snapshot_runner()?;
         if self.installed_digest()?.as_deref() == Some(runner.digest.as_str()) {
             return Ok(());
         }
@@ -61,6 +53,15 @@ impl RustRunnerLauncher {
             let _ = self.apply(&["rm", "-f", "--", RUNNER_STAGE]);
         }
         staged
+    }
+
+    fn snapshot_runner(&self) -> Result<Snapshot, HostError> {
+        runner_binary::snapshot(
+            &self.runner_binary,
+            &self.lister,
+            self.budget(),
+            &self.host_store,
+        )
     }
 
     fn stage_runner(&self, runner: Snapshot) -> Result<(), HostError> {
