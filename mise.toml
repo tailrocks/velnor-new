@@ -65,11 +65,16 @@ exec bun --no-env-file scripts/gate/main.ts ${usage_args:-}
 '''
 
 [tasks.gate-typecheck]
-description = "Type check scripts/gate with the toolchain pinned by scripts/gate/bun.lock"
+description = "Type check scripts/gate with exactly pinned compiler packages"
 run = '''
 set -eu
-bun install --frozen-lockfile --ignore-scripts
-bun --no-env-file scripts/gate/typecheck.ts
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+printf '{"private":true,"dependencies":{"bun-types":"1.4.5","typescript":"7.0.2"}}\n' > "$TMP/package.json"
+(cd "$TMP" && bun install --no-save --ignore-scripts)
+"$TMP/node_modules/.bin/tsc" -p scripts/gate --typeRoots "$TMP/node_modules"
 '''
 
 [tasks.gate-check]
