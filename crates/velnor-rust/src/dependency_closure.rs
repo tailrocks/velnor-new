@@ -280,12 +280,10 @@ mod tests {
     const LOCKED_GIT: &str = "git+https://github.com/tailrocks/schemalane?rev=2208dbc#2208dbc0123456789abcdef0123456789abcdef0";
     const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
 
-    fn app_only() -> Option<BTreeSet<RepoPath>> {
-        Some(
-            [RepoPath::from_static("app/Cargo.toml")]
-                .into_iter()
-                .collect(),
-        )
+    fn app_only() -> BTreeSet<RepoPath> {
+        [RepoPath::from_static("app/Cargo.toml")]
+            .into_iter()
+            .collect()
     }
 
     fn closure_of(lock: &str) -> Option<BTreeSet<RepoPath>> {
@@ -312,7 +310,7 @@ mod tests {
             format!("git+https://github.com/tailrocks/schemalane?branch=main#{COMMIT}"),
             format!("git+https://github.com/tailrocks/schemalane.git#{COMMIT}"),
         ] {
-            assert_eq!(source_closure(&source), app_only(), "{source}");
+            assert_eq!(source_closure(&source), Some(app_only()), "{source}");
         }
     }
 
@@ -330,7 +328,7 @@ mod tests {
 
     #[test]
     fn follows_the_dependencies_of_a_locked_git_package() {
-        assert_eq!(nested_closure(REGISTRY), app_only());
+        assert_eq!(nested_closure(REGISTRY), Some(app_only()));
         for child in [
             format!("git+https://gitlab.com/tailrocks/child#{COMMIT}"),
             "git+https://github.com/tailrocks/child?rev=2208dbc#2208dbc".to_owned(),
@@ -343,7 +341,7 @@ mod tests {
     #[test]
     fn admits_only_the_exact_public_registry_sources() {
         for source in [REGISTRY, "sparse+https://index.crates.io/"] {
-            assert_eq!(source_closure(source), app_only(), "{source}");
+            assert_eq!(source_closure(source), Some(app_only()), "{source}");
         }
         for source in [
             "sparse+https://index.crates.io/evil",
