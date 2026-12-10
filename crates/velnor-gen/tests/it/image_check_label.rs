@@ -8,7 +8,7 @@ use velnor_test_support::gh_expr::evaluate;
 
 use crate::facts::TestResult;
 use crate::image_workflow::{jobs, rendered, step_named};
-use crate::pr_ci_sim::{Event, context, labeled, pull, simulate, state};
+use crate::pr_ci_sim::{Event, context, edited, labeled, pull, simulate, state};
 
 const CHECK: &str = "image-plain-svc-check";
 const PUBLISH: &str = "image-plain-svc-publish";
@@ -93,3 +93,31 @@ fn image_check_label_an_unrelated_label_neither_builds_nor_cancels_the_run_in_pr
     Ok(())
 }
 
+
+pub(crate) fn the_build_gate_follows_the_label_and_the_edit(
+    name: &str,
+    workflow: &Json,
+) -> TestResult {
+    let builds: Vec<(&String, &str)> = jobs(workflow)?
+        .iter()
+        .filter(|(id, _)| id.ends_with("-build"))
+        .map(|(id, job)| Ok((id, job["if"].as_str().ok_or("no build condition")?)))
+        .collect::<Result<_, Box<dyn std::error::Error>>>()?;
+    assert!(!builds.is_empty(), "{name}");
+    let changes = BTreeMap::from([("image-changes".to_owned(), "failure".to_owned())]);
+    let needs = ["image-changes".to_owned()];
+    let label = ["image-check"];
+    let cases = [
+        (pull(false, &[]), false, "an unlabelled pull request"),
+        (pull(false, &label), true, "a labelled synchronize"),
+        (edited(true, &label), true, "a base change"),
+        (edited(false, &label), false, "a title-only edit"),
+    ];
+    for (event, runs, what) in cases {
+        for (build, condition) in &builds {
+            let held = evaluate(condition, &context(&event, &changes, &needs))?.truthy();
+            assert_eq!(held, runs, "{name} {build}: {what}");
+        }
+    }
+    Ok(())
+}

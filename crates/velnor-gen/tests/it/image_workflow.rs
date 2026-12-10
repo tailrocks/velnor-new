@@ -1,16 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
-
 use serde_json::Value;
 use velnor_gen::expected_files;
 use velnor_model::{RepoPath, RepoView};
-use velnor_test_support::gh_expr::evaluate;
 
 use crate::facts::TestResult;
 use crate::golden::{load, samples};
-use crate::pr_ci_sim::{context, edited as retarget, pull};
 use crate::yaml_tree::document;
 
 pub(crate) const SAMPLES: [&str; 3] = ["image-plain", "image-ghcr", "image-workspace"];
@@ -103,27 +99,7 @@ fn no_trigger_can_start_an_image_run_by_hand_or_from_another_workflow() -> TestR
             types.contains("edited"),
             "{name}: a retargeted pull request is checked again"
         );
-        let builds: Vec<(&String, &str)> = jobs(&workflow)?
-            .iter()
-            .filter(|(id, _)| id.ends_with("-build"))
-            .map(|(id, job)| Ok((id, job["if"].as_str().ok_or("no build condition")?)))
-            .collect::<Result<_, Box<dyn std::error::Error>>>()?;
-        assert!(!builds.is_empty(), "{name}");
-        let changes = BTreeMap::from([("image-changes".to_owned(), "failure".to_owned())]);
-        let needs = ["image-changes".to_owned()];
-        let label = ["image-check"];
-        let cases = [
-            (pull(false, &[]), false, "an unlabelled pull request"),
-            (pull(false, &label), true, "a labelled synchronize"),
-            (retarget(true, &label), true, "a base change"),
-            (retarget(false, &label), false, "a title-only edit"),
-        ];
-        for (event, runs, what) in cases {
-            for (build, condition) in &builds {
-                let held = evaluate(condition, &context(&event, &changes, &needs))?.truthy();
-                assert_eq!(held, runs, "{name} {build}: {what}");
-            }
-        }
+        crate::image_check_label::the_build_gate_follows_the_label_and_the_edit(name, &workflow)?;
     }
     Ok(())
 }
