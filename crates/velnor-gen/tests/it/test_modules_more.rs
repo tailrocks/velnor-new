@@ -8,6 +8,7 @@ mod policy_plan;
 mod pr_ci;
 mod pr_ci_labels;
 mod pr_ci_queue;
+mod cancel_superseded_push;
 mod pr_ci_sim;
 mod present_plan;
 mod present_tools;

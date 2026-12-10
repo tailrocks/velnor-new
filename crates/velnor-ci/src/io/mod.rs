@@ -127,8 +127,9 @@ pub use self::audit::{
 };
 pub use self::cache::{Decision, Expiry, decide, expire_old_bases};
 pub use self::cold::{cold_on_failure, every_root_target};
+pub use self::image_candidate::copy::{CopyRun, push_oci_with, seal_with};
 pub use self::image_candidate::publish::{
-    Body, Https, OpenBlob, Registry, Request, Response, Run, Transport, publish_with,
+    Body, Credential, Https, OpenBlob, Registry, Request, Response, Run, Transport, publish_with,
 };
 pub use self::input_target::{CaseSensitivity, check_input_target_with};
 pub use self::inputs::{restore_inputs, save_inputs};
