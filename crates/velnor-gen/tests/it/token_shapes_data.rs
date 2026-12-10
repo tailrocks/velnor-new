@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
-use crate::token_identity::{exports_runtime, mints_a_token, revokes_by_form};
+use crate::token_identity::{exports_runtime, is_the_revoke_of, mints_a_token};
 use crate::token_shapes::{Region, Role, Shapes};
 
 const STEP_KEYS: [&str; 11] = [
@@ -117,12 +117,12 @@ fn a_job_shape_has_no_steps_no_container_no_services_and_no_inherited_secrets() 
 }
 
 #[test]
-fn a_revoke_shape_has_the_exact_token_present_if_and_a_mint_shape_is_a_mint_by_identity() {
+fn a_revoke_shape_is_the_whole_reviewed_revoke_step_and_a_mint_shape_is_a_mint_by_identity() {
     let shapes = Shapes::reviewed().expect("the reviewed shapes parse");
     for shape in &shapes.steps {
         match (shape.role, shape.token.as_deref()) {
             (Some(Role::Revoke), Some(token)) => {
-                assert!(revokes_by_form(&shape.step, token), "{}", shape.step);
+                assert!(is_the_revoke_of(&shape.step, token), "{}", shape.step);
             }
             (Some(Role::Mint), _) => assert!(mints_a_token(&shape.step), "{}", shape.step),
             _ => assert!(!mints_a_token(&shape.step), "{}", shape.step),

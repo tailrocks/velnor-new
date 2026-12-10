@@ -203,7 +203,7 @@ from that job as a sealed artifact and never references `private_key`.
   today's fetch names them (only the members the run selects off the default
   branch, every member on it), and every root for the job that saves the
   Sources cache, on every run, in one fetch. That fetch is the only step that
-  uses the token and revokes it, and it runs whenever the token exists. The token
+  uses the token and revokes it, a `velnor-ci revoke-token` backstop step follows it, and it runs whenever the token exists. The token
   step carries `private_steps::unless_hit` over the restore: on an exact hit it
   mints no token and the fetch is skipped, and the compiling job's own Sources restore
   supplies the sources. The stage runs by selection: it needs only that the
@@ -730,9 +730,13 @@ until the version check lands it describes the target for that part.
   mints an App token, or reads a secret anywhere in the job or the workflow
   `env` (the reader is `velnor_workflows::reads_secret_in_value`, the one the
   job-authority check uses). A step mints by its identity, whatever its key
-  source: it runs `app-token` through the helper (read by
-  `velnor_workflows::invoked`) or uses `actions/create-github-app-token`. A
-  mint that no shape names is refused, and the recorder refuses to record it. Every secret job must
+  source or the spelling of its binary: it runs `app-token` as the command's
+  first argument or anywhere in a command the reader cannot follow (read by
+  `velnor_workflows::invoked`), or it uses an action that is not on the
+  reviewed list of actions that mint nothing (`actions/create-github-app-token`
+  in any letter case is never on it). A mint that no shape names is refused,
+  its shape must name the mint's own step `id` as its `token`, and the recorder
+  refuses to record it. Every secret job must
   equal reviewed values, compared as parsed YAML:
   - Every step equals one complete step shape of
     `crates/velnor-gen/tests/token_shapes/steps.json`: `name`, `id`, `if`,
@@ -748,24 +752,33 @@ until the version check lands it describes the target for that part.
     argument exists. A shape may also name a role (`mint` or `revoke`) with the
     `token` it opens or closes, a label, and the labels of the shapes that must
     precede it.
-  - A window ends at the revoke step of its token, a step that equals a shape
-    with the role `revoke` and that token and whose `if` is exactly
-    `${{ always() && steps.<token>.outputs.token != '' }}`, so the revoke runs
-    whenever the token exists. The generator renders every private-source fetch
-    that drops a token that way, and renders the same fetch without a token
-    as a separate step for the runs that mint none. Two mints of one token are
-    refused. It does not end at the last step
+  - A window ends at the revoke step of its token. That step is reviewed as a
+    whole: it equals a shape with the role `revoke` and that token, its `if` is
+    exactly `${{ always() && steps.<token>.outputs.token != '' }}`, its `run` is
+    `velnor-ci revoke-token` (or the helper launcher form), its `continue-on-error`
+    is true and its `env` holds the token only as
+    `steps.<token>.outputs.token` of the same id, plus `github.api_url`. The
+    generator renders it after every private-source fetch as a backstop, because
+    the helper revokes on a signal too, and a cancelled job still runs it. The
+    fetch that drops a token keeps the same `if` but is not a revoke; the same fetch
+    without a token is a separate step for the runs that mint none. A step
+    that revokes a token no mint of its job created is refused, as are two
+    mints of one token and any action inside a window. It does not end at the last step
     that names the token, so repository code that runs after the revoke step
     sits in `after`, and a shape reviewed for `after` only is refused anywhere
     between a mint and its revoke step. A mint without a revoke step after it
     is refused.
   - A step that names a guard label runs after a step with that label and the same
-    `if`, with no checkout between them.
+    `if`, and every step between them is a reviewed non-writing step (a helper
+    `app-token` or `release preflight`); any other step, a `git` run or an
+    action, is refused.
   - The job, apart from its steps, equals one entry of `jobs.json` with the same
     `mints` flag as the job, so `env`,
     `if`, `outputs`, `permissions`, `container`, `services`, `secrets`,
-    `defaults`, `runs-on` and `needs` are reviewed values. The workflow `env`
-    and `defaults` equal one entry of `workflows.json`.
+    `defaults`, `runs-on` and `needs` are reviewed values. The workflow `env`,
+    `defaults` and `permissions` equal one entry of `workflows.json`.
+    `ACTIONS_RUNTIME_TOKEN` in the job or workflow `env` is refused, and the
+    recorder never records such a scope.
   - A change to a secret job that the renderer makes fails the guard. The
     failure names the job, the step, the field and the nearest reviewed value,
     and says to review the new shape and add it to the file. The three files
@@ -773,7 +786,9 @@ until the version check lands it describes the target for that part.
     records from every rendering: it fails on a shape or a region that nothing
     renders, and `UPDATE_GOLDENS=1` rewrites the files for review. A new mint
     never gets its role from the recorder, and the recorder refuses it; a person
-    adds it. A new revoke gets its role only by its exact form.
+    adds it. A new revoke gets its role only when the whole step is the reviewed
+    revoke of a token its job mints; a step that names `revoke-token` and is not
+    that step is refused.
 - `check-metadata` (`cargo metadata --no-deps --offline`) stays `Generated`: it
   compiles nothing and runs no rustc wrapper. `velnor-ci inputs audit` runs
   `cargo metadata` with dependencies after the revoke, so it holds no token;

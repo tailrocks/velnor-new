@@ -10,6 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 
 use crate::cli::FetchArgs;
 use crate::error::CiError;
+use crate::github::GitHubWrite;
 use crate::trusted_roots::BUNDLE_VARIABLE;
 
 use super::revocation::Revocation;
@@ -19,6 +20,7 @@ pub(super) use super::fetch_server::Server;
 
 pub(super) const TOKEN_VARIABLE: &str = "VELNOR_PRIVATE_TOKEN";
 const API_VARIABLE: &str = "VELNOR_API_URL";
+const RUNNER_API_VARIABLE: &str = "GITHUB_API_URL";
 const SYSTEM_DIRECTORIES: &[&str] = &["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"];
 const FORWARDED_VARIABLES: &[&str] = &[
     BUNDLE_VARIABLE,
@@ -70,7 +72,7 @@ pub(super) fn fetch(args: &FetchArgs) -> Result<String, CiError> {
     let revocation = Revocation::new(
         token
             .clone()
-            .map(|token| api_client(token, super::http::DEFAULT_TIMEOUT)),
+            .map(|token| api_client_or_revoke(token, super::http::DEFAULT_TIMEOUT)),
         "the fetch token could not be revoked; it expires within the hour",
     )?;
     let outcome = fetch_with(args, access);
@@ -192,6 +194,20 @@ pub(super) fn api_client(
         .filter(|api| super::http::trusted_api(api))
         .ok_or_else(|| CiError::new(format!("set {API_VARIABLE} to github.api_url")))?;
     Ok(super::http::HttpGitHub::new(api, token, timeout))
+}
+
+pub(super) fn api_client_or_revoke(
+    token: String,
+    timeout: Duration,
+) -> Result<super::http::HttpGitHub, CiError> {
+    api_client(token.clone(), timeout).inspect_err(|_| {
+        if let Some(api) = std::env::var(RUNNER_API_VARIABLE)
+            .ok()
+            .filter(|api| super::http::trusted_api(api))
+        {
+            let _ = super::http::HttpGitHub::new(api, token, timeout).delete(REVOKE_PATH);
+        }
+    })
 }
 
 pub(super) struct Inherited {

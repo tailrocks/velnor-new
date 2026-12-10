@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use serde_json::Value;
 
-use crate::token_identity::revokes_by_form;
+use crate::token_identity::is_the_revoke_of;
 
 pub(crate) const STEPS_FILE: &str = "crates/velnor-gen/tests/token_shapes/steps.json";
 pub(crate) const JOBS_FILE: &str = "crates/velnor-gen/tests/token_shapes/jobs.json";
@@ -211,7 +211,7 @@ impl Shapes {
     }
 
     pub(crate) fn revokes(&self, step: &Value, token: &str) -> bool {
-        revokes_by_form(step, token)
+        is_the_revoke_of(step, token)
             && self
                 .matching(step)
                 .any(|shape| shape.role == Some(Role::Revoke) && shape.token.as_deref() == Some(token))

@@ -16,6 +16,7 @@ const CLIENT_VARIABLE: &str = "VELNOR_APP_CLIENT_ID";
 const KEY_VARIABLE: &str = "VELNOR_APP_PRIVATE_KEY";
 const TOKEN_VARIABLE: &str = "VELNOR_APP_TOKEN";
 const MINT_TIMEOUT: Duration = Duration::from_secs(60);
+const UNAUTHORIZED: &str = "http status: 401";
 
 fn valid_client_id(id: &str) -> bool {
     id.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -95,8 +96,13 @@ pub(super) fn revoke() -> Result<String, CiError> {
         .ok()
         .filter(|token| !token.is_empty())
         .ok_or_else(|| CiError::new(format!("set {TOKEN_VARIABLE} to the token to revoke")))?;
-    super::fetch::api_client(token, MINT_TIMEOUT)
+    match super::fetch::api_client(token, MINT_TIMEOUT)
         .and_then(|github| github.delete(super::fetch::REVOKE_PATH))
-        .map_err(|e| e.context("the token could not be revoked; it expires within the hour"))?;
-    Ok("Revoked the App token\n".to_owned())
+    {
+        Ok(()) => Ok("Revoked the App token\n".to_owned()),
+        Err(error) if error.to_string().contains(UNAUTHORIZED) => {
+            Ok("The App token was already revoked\n".to_owned())
+        }
+        Err(error) => Err(error.context("the token could not be revoked; it expires within the hour")),
+    }
 }

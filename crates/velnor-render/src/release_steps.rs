@@ -175,17 +175,8 @@ pub(crate) fn revoke_app_token(mut job: RenderedJob) -> RenderedJob {
         .iter()
         .any(|step| step.id.as_deref() == Some(APP_STEP))
     {
-        job.steps.push(RenderedStep {
-            name: "Revoke the release App token".to_owned(),
-            condition: Some(crate::revoking::condition(APP_STEP)),
-            continue_on_error: true,
-            env: variables(&[
-                ("VELNOR_APP_TOKEN", APP_TOKEN_OUTPUT),
-                ("VELNOR_API_URL", "${{ github.api_url }}"),
-            ]),
-            run: Some("velnor-ci revoke-token".to_owned()),
-            ..RenderedStep::generated()
-        });
+        job.steps
+            .push(crate::revoking::revoke("Revoke the release App token", APP_STEP));
     }
     job
 }

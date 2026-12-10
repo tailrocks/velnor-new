@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::release_steps::expression;
+use crate::release_steps::{expression, variables};
 use crate::rules::RenderedStep;
 
 const TOKEN_VARIABLE: &str = "VELNOR_PRIVATE_TOKEN";
@@ -12,6 +12,27 @@ pub(crate) fn held(token: &str) -> String {
 
 pub(crate) fn condition(token: &str) -> String {
     expression(&format!("always() && {}", held(token)))
+}
+
+pub(crate) fn revoke(name: &str, token: &str) -> RenderedStep {
+    RenderedStep {
+        name: name.to_owned(),
+        condition: Some(condition(token)),
+        continue_on_error: true,
+        env: variables(&[
+            (
+                "VELNOR_APP_TOKEN",
+                &format!("${{{{ steps.{token}.outputs.token }}}}"),
+            ),
+            ("VELNOR_API_URL", "${{ github.api_url }}"),
+        ]),
+        run: Some("velnor-ci revoke-token".to_owned()),
+        ..RenderedStep::generated()
+    }
+}
+
+pub(crate) fn backstop(token: &str) -> RenderedStep {
+    revoke("Revoke the private sources token", token)
 }
 
 fn bare(condition: &str) -> &str {
@@ -44,10 +65,14 @@ pub(crate) fn consume(
             ..step.clone()
         }
     });
-    std::iter::once(RenderedStep {
-        condition: Some(condition(token)),
-        ..step
-    })
+    [
+        RenderedStep {
+            condition: Some(condition(token)),
+            ..step
+        },
+        backstop(token),
+    ]
+    .into_iter()
     .chain(twin)
     .collect()
 }

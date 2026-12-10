@@ -9,10 +9,12 @@ use velnor_model::{RepoPath, RepoView};
 use velnor_workflows::reads_secret_in_value;
 
 use crate::token_shapes::{
-    Region, Shape, Shapes, job_without_reviewed_shape, step_without_reviewed_shape,
-    workflow_without_reviewed_shape,
+    Region, STEPS_FILE, Shape, Shapes, job_without_reviewed_shape, review_request,
+    step_without_reviewed_shape, workflow_without_reviewed_shape,
 };
-use crate::token_identity::{changes_workspace, exports_runtime, mints_a_token, revoke_condition};
+use crate::token_identity::{
+    changes_workspace, exports_runtime, holds_runtime_token, mints_a_token, revoke_condition, revoked_token,
+};
 use crate::yaml_tree::document;
 
 pub(crate) const PRODUCER: &str = "private-sources";
@@ -57,8 +59,29 @@ pub(crate) fn secret_job_ids(workflow: &Value) -> Vec<String> {
         .collect()
 }
 
+pub(crate) fn refuse_runtime_token_env(id: &str, workflow: &Value, job: &Value) -> Result<(), String> {
+    if holds_runtime_token(&workflow["env"]) || holds_runtime_token(&job["env"]) {
+        return Err(format!(
+            "{id}: the job or workflow env holds ACTIONS_RUNTIME_TOKEN, which every step of the job, repository code included, would read"
+        ));
+    }
+    Ok(())
+}
+
+fn refuse_foreign_revokes(id: &str, steps: &[Value], minted: &[&str]) -> Result<(), String> {
+    match steps
+        .iter()
+        .find(|step| step["if"].as_str().and_then(revoked_token).is_some_and(|token| !minted.contains(&token)))
+    {
+        Some(step) => Err(format!("{id}: the step {} revokes a token that no mint of this job created", label(step))),
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn layout(shapes: &Shapes, id: &str, steps: &[Value]) -> Result<Vec<Region>, String> {
     let mints: Vec<usize> = (0..steps.len()).filter(|&at| mints_a_token(&steps[at])).collect();
+    let minted: Vec<&str> = mints.iter().filter_map(|&at| steps[at]["id"].as_str()).collect();
+    refuse_foreign_revokes(id, steps, &minted)?;
     let exported = steps.iter().position(exports_runtime);
     let Some(&first) = mints.first() else {
         return Ok(vec![Region::Plain; steps.len()]);
@@ -68,7 +91,16 @@ pub(crate) fn layout(shapes: &Shapes, id: &str, steps: &[Value]) -> Result<Vec<R
     for &mint in &mints {
         let token = shapes
             .mint_token(&steps[mint])
-            .ok_or_else(|| format!("{id}: the step {} mints a token and has no reviewed mint shape", label(&steps[mint])))?;
+            .ok_or_else(|| {
+                format!(
+                    "{id}: the step {} mints a token and has no reviewed mint shape: {}",
+                    label(&steps[mint]),
+                    review_request(STEPS_FILE, "the new mint shape with the role mint and the token equal to its id", &steps[mint])
+                )
+            })?;
+        if steps[mint]["id"].as_str() != Some(token) {
+            return Err(format!("{id}: the step {} mints the token {token} under another step id", label(&steps[mint])));
+        }
         if tokens.contains(&token) {
             return Err(format!("{id}: the token {token} is minted twice"));
         }
@@ -77,6 +109,12 @@ pub(crate) fn layout(shapes: &Shapes, id: &str, steps: &[Value]) -> Result<Vec<R
             .rev()
             .find(|&at| shapes.revokes(&steps[at], token))
             .ok_or_else(|| format!("{id}: the token {token} is never revoked by a reviewed revoke step of the form {}", revoke_condition(token)))?;
+        if let Some(inside) = (mint + 1..=revoke).find(|&at| steps[at]["uses"].is_string()) {
+            return Err(format!(
+                "{id}: the step {} runs an action inside the window of the token {token}",
+                label(&steps[inside])
+            ));
+        }
         windows.push((mint, revoke));
     }
     let end = windows.iter().map(|&(_, revoke)| revoke).max().unwrap_or(first);
@@ -106,7 +144,7 @@ pub(crate) fn without_steps(job: &Value) -> Value {
 }
 
 pub(crate) fn workflow_parts(workflow: &Value) -> Value {
-    let kept: Map<String, Value> = ["env", "defaults"]
+    let kept: Map<String, Value> = ["env", "defaults", "permissions"]
         .into_iter()
         .filter_map(|key| workflow.get(key).map(|value| (key.to_owned(), value.clone())))
         .collect();
@@ -133,12 +171,13 @@ pub(crate) fn token_job_is_pinned_with(
     id: &str,
     job: &Value,
 ) -> Result<(), String> {
+    refuse_runtime_token_env(id, workflow, job)?;
     let steps = steps(job);
     let parts = workflow_parts(workflow);
     let mints = mints(job);
     if !shapes.workflows.iter().any(|reviewed| reviewed.admits(&parts, mints)) {
         return Err(format!(
-            "{id}: the workflow env and defaults match no reviewed shape: {}",
+            "{id}: the workflow env, defaults and permissions match no reviewed shape: {}",
             workflow_without_reviewed_shape(shapes, &parts)
         ));
     }

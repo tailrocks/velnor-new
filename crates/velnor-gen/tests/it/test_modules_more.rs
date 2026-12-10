@@ -175,6 +175,8 @@ mod test_setup_any_root;
 mod test_setup_lane_order;
 mod test_setup_phase;
 mod test_setup_skipped;
+mod token_attacks;
+mod token_backstop;
 mod token_identity;
 mod token_order;
 mod token_probe_runs;
