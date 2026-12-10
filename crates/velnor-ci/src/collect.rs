@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use crate::error::CiError;
 use crate::github::{
-    ApiJob, ApiJobs, ApiRun, ApiStep, GitHub, Repo, job_log_path, jobs_path, parse, run_path,
+    ApiJob, ApiRun, ApiStep, GitHub, Repo, job_log_path, jobs_path, parse, run_path,
 };
+use crate::job_pages::{JobPages, list_jobs};
 use crate::logscan;
 use crate::metrics::{JobMetrics, METRICS_SCHEMA_VERSION, RunMetrics, StepMetrics};
 use crate::run_verdict::{RequiredCheck, measurable_conclusion, run_passed};
@@ -94,41 +95,9 @@ fn fetch_jobs(
     run_id: u64,
     attempt: u32,
 ) -> Result<Vec<ApiJob>, CiError> {
-    all_jobs(github, run_id, |page| {
+    list_jobs(github, run_id, JobPages::All, |page| {
         jobs_path(repo, run_id, attempt, page)
     })
-}
-
-pub(crate) fn all_jobs(
-    github: &dyn GitHub,
-    run_id: u64,
-    path: impl Fn(u32) -> String,
-) -> Result<Vec<ApiJob>, CiError> {
-    let mut all = Vec::new();
-    let mut advertised = None;
-    for page in 1.. {
-        let body = github.get(&path(page))?;
-        let ApiJobs { total_count, jobs } = parse(&body, "jobs")?;
-        if advertised.is_some_and(|first| first != total_count) {
-            return Err(CiError::new(format!(
-                "run {run_id} jobs listing changed during pagination; refusing inconsistent jobs data"
-            )));
-        }
-        advertised = Some(total_count);
-        let empty = jobs.is_empty();
-        all.extend(jobs);
-        if all.len() == total_count {
-            break;
-        }
-        if empty || all.len() > total_count {
-            return Err(CiError::new(format!(
-                "run {run_id} lists {total_count} jobs and returned {} by page {page}; \
-                 refusing incomplete jobs data",
-                all.len()
-            )));
-        }
-    }
-    Ok(all)
 }
 
 fn predates(at: &str, attempt_start: &str) -> bool {

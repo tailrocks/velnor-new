@@ -6,7 +6,7 @@ use velnor_ci::github::{compare_path, merge_group_runs_path, run_jobs_path};
 use velnor_ci::merge_group::{Context, skip_push};
 use velnor_ci::run_verdict::RequiredCheck;
 
-use crate::support::{FakeGitHub, repo, required_jobs_total};
+use crate::support::{FakeGitHub, repo, required_jobs_from};
 
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const BEFORE: &str = "89abcdef0123456789abcdef0123456789abcdef";
@@ -26,9 +26,10 @@ fn context() -> Context {
 fn jobs(entries: &[(&str, &str)]) -> String {
     let jobs: Vec<_> = entries
         .iter()
-        .map(|(name, conclusion)| {
+        .enumerate()
+        .map(|(index, (name, conclusion))| {
             let conclusion = (!conclusion.is_empty()).then_some(*conclusion);
-            json!({"id": 9, "name": name, "conclusion": conclusion, "created_at": "2026-11-20T00:00:00Z"})
+            json!({"id": index + 1, "name": name, "conclusion": conclusion, "created_at": "2026-11-20T00:00:00Z"})
         })
         .collect();
     json!({"total_count": jobs.len(), "jobs": jobs}).to_string()
@@ -132,11 +133,11 @@ fn a_jobs_total_that_is_too_low_never_hides_a_failed_required_job_on_a_later_pag
     let mut github = run_with("failure", &jobs(&[]));
     github.respond(
         run_jobs_path(&repo(), 1, 1),
-        &required_jobs_total(&entries, 100),
+        &required_jobs_from(1, &entries, 100),
     );
     github.respond(
         run_jobs_path(&repo(), 1, 2),
-        &required_jobs_total(&[("Required", "failure")], 100),
+        &required_jobs_from(101, &[("Required", "failure")], 100),
     );
     assert!(!skip_push(&github, &context()).skip);
 }

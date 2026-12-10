@@ -7,10 +7,11 @@ use velnor_model::{CARRY_VERDICT_STEP, DRAFT_GUARD_STEP};
 
 use crate::error::CiError;
 use crate::github::{ApiPage, GitHub, Repo, parse, run_jobs_path};
+use crate::job_pages::{JobPages, list_jobs};
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
 use crate::verdict_pull::PullIdentity;
-use crate::verdict_runs::{PullRun, RunJob, RunJobs, listing_complete, newest_first};
+use crate::verdict_runs::{PullRun, RunJob, newest_first};
 
 pub const MAX_CARRIED_RUNS: usize = 30;
 
@@ -112,10 +113,10 @@ impl<'a> Carrier<'a> {
         if let Some(kind) = self.classified.get(&run.id) {
             return Ok(kind.clone());
         }
-        let body = self.github.get(&run_jobs_path(&self.repo, run.id, 1))?;
-        let listed: RunJobs = parse(&body, "run jobs")?;
-        listing_complete(run.id, listed.total_count, listed.jobs.len())?;
-        let jobs: Vec<JobEvidence> = listed.jobs.into_iter().map(RunJob::evidence).collect();
+        let jobs = list_jobs::<RunJob>(self.github, run.id, JobPages::Carry, |page| {
+            run_jobs_path(&self.repo, run.id, page)
+        })?;
+        let jobs: Vec<JobEvidence> = jobs.into_iter().map(RunJob::evidence).collect();
         run.same_attempt(&jobs)?;
         if jobs.iter().filter(|job| job.name == self.check).count() > 1 {
             return Err(CiError::new(format!(

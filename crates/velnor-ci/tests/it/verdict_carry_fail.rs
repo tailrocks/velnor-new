@@ -25,15 +25,39 @@ fn a_listing_longer_than_one_page_of_runs_fails_closed() {
 
 #[test]
 fn a_listing_longer_than_one_page_of_jobs_fails_closed() {
-    let listed = jobs_of(5, &[job("Required", Some("success"), &[])]);
-    let carried = scene(vec![runs(&[run(10, "completed")])], vec![one(10, listed)]);
-    assert!(carried.failed(), "{}", carried.output);
+    for total in [5, 101] {
+        let listed = jobs_of(total, &[job("Required", Some("success"), &[])]);
+        let carried = scene(vec![runs(&[run(10, "completed")])], vec![one(10, listed)]);
+        assert!(carried.failed(), "{}", carried.output);
+        assert!(
+            carried.output.contains("refusing incomplete jobs data"),
+            "{}",
+            carried.output
+        );
+        assert_eq!(carried.calls(&jobs_route(10)), 1);
+    }
+}
+
+#[test]
+fn a_full_carry_page_needs_an_empty_terminal_page() {
+    let mut jobs = vec![job("Required", Some("success"), &[])];
+    jobs.extend((1..100).map(|index| job(&format!("job-{index}"), Some("success"), &[])));
+    let first = jobs_of(100, &jobs);
+    let complete = scene(
+        vec![runs(&[run(10, "completed")])],
+        vec![(10, vec![first.clone(), jobs_of(100, &[])])],
+    );
+    assert_eq!(complete.code, Some(0), "{}", complete.output);
+    let extra = jobs_of(100, &[job("Required", Some("failure"), &[])]);
+    let incomplete = scene(
+        vec![runs(&[run(10, "completed")])],
+        vec![(10, vec![first, extra])],
+    );
+    assert!(incomplete.failed(), "{}", incomplete.output);
     assert!(
-        carried
-            .output
-            .contains("has 5 jobs and the listing shows 1"),
+        incomplete.output.contains("refusing incomplete jobs data"),
         "{}",
-        carried.output
+        incomplete.output
     );
 }
 

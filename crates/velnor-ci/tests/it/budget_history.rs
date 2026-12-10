@@ -39,8 +39,9 @@ fn run(fake: &mut FakeGitHub, id: u64) {
 }
 
 fn job(name: &str, completed_at: Option<&str>) -> Value {
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     json!({
-        "id": 1, "name": name, "conclusion": "success",
+        "id": NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed), "name": name, "conclusion": "success",
         "created_at": "2026-11-01T10:00:00Z",
         "started_at": "2026-11-01T10:00:10Z",
         "completed_at": completed_at,

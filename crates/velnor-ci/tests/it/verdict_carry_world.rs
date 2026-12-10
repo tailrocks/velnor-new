@@ -249,6 +249,15 @@ pub(crate) fn job(name: &str, conclusion: Option<&str>, steps: &[(&str, Option<&
 }
 
 pub(crate) fn jobs_of(total: usize, jobs: &[Value]) -> String {
+    let jobs: Vec<Value> = jobs
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(index, mut job)| {
+            job["id"] = json!(index + 1);
+            job
+        })
+        .collect();
     json!({"total_count": total, "jobs": jobs}).to_string()
 }
 

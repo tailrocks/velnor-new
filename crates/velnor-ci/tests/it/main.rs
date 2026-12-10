@@ -299,6 +299,7 @@ mod verdict_carry_world;
 mod verdict_draft_gate;
 mod verdict_gate;
 mod verdict_hostile;
+mod verdict_pages;
 mod verdict_reuse;
 mod verdict_run_identity;
 mod verdict_run_match;

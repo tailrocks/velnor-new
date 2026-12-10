@@ -31,14 +31,15 @@ fn in_the_gates_workflow() -> Recorded {
         })
         .set(
             run_jobs_path(&repo(), OWN, 1),
-            json!({"total_count": 1, "jobs": [{"name": GATE, "status": "in_progress", "conclusion": null}]}),
+            json!({"total_count": 1, "jobs": [{"id": 9_001, "name": GATE, "status": "in_progress", "conclusion": null}]}),
         )
 }
 
 fn with_job(recorded: Recorded, name: &str, status: &str, conclusion: &Value) -> Recorded {
     recorded.edit(&run_jobs_path(&repo(), GREEN_CI, 1), |jobs| {
         if let Some(list) = jobs["jobs"].as_array_mut() {
-            list.push(json!({"name": name, "status": status, "conclusion": conclusion}));
+            let id = 9_000 + list.len();
+            list.push(json!({"id": id, "name": name, "status": status, "conclusion": conclusion}));
             jobs["total_count"] = json!(list.len());
         }
     })

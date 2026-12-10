@@ -124,7 +124,7 @@ fn pr_only_checks_with_push_jobs_on_other_branches_of_the_commit_are_refused() {
             )
             .set(
                 run_jobs_path(&repo(), 7, 1),
-                json!({"total_count": 1, "jobs": [{"name": "DCO", "status": "completed", "conclusion": "success"}]}),
+                json!({"total_count": 1, "jobs": [{"id": 9_001, "name": "DCO", "status": "completed", "conclusion": "success"}]}),
             );
         assert_refused(
             &allowed(&recorded),

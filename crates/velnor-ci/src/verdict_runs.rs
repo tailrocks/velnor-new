@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use crate::error::CiError;
 use crate::github::ApiPage;
+use crate::job_pages::Listed;
 use crate::verdict::JobEvidence;
 use crate::verdict_pull::{Linked, PullIdentity, Repository, null_as_empty};
 
@@ -25,27 +26,19 @@ pub(crate) struct PullRun {
 }
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct RunJobs {
-    pub(crate) total_count: usize,
-    pub(crate) jobs: Vec<RunJob>,
-}
-
-pub(crate) fn listing_complete(run: u64, total: usize, shown: usize) -> Result<(), CiError> {
-    if shown < total {
-        return Err(CiError::new(format!(
-            "run {run} has {total} jobs and the listing shows {shown}, so the required job cannot be told apart"
-        )));
-    }
-    Ok(())
-}
-
-#[derive(Debug, Deserialize)]
 pub(crate) struct RunJob {
+    id: u64,
     name: String,
     run_attempt: u32,
     conclusion: Option<String>,
     #[serde(default)]
     steps: Vec<RunStep>,
+}
+
+impl Listed for RunJob {
+    fn id(&self) -> u64 {
+        self.id
+    }
 }
 
 #[derive(Debug, Deserialize)]

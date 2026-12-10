@@ -228,8 +228,7 @@ fn a_failing_required_check_on_a_later_page_of_rules_runs_or_jobs_is_seen() {
         )
         .green_job(VERDICT, failing);
     let extra_run = json!({"id": 7, "event": "push", "status": "completed", "head_branch": "main", "head_sha": GREEN, "head_repository": {"id": 1_390_620_900}});
-    let failed_job =
-        |name: &str| json!({"name": name, "status": "completed", "conclusion": "failure"});
+    let failed_job = |name: &str, id: u64| json!({"id": id, "name": name, "status": "completed", "conclusion": "failure"});
     let runs_page_2 = both()
         .total(&runs_path(&repo(), GREEN, 1), 7)
         .set(
@@ -238,11 +237,11 @@ fn a_failing_required_check_on_a_later_page_of_rules_runs_or_jobs_is_seen() {
         )
         .set(
             run_jobs_path(&repo(), 7, 1),
-            json!({"total_count": 1, "jobs": [failed_job("Required")]}),
+            json!({"total_count": 1, "jobs": [failed_job("Required", 9_001)]}),
         );
     let jobs_page_2 = both().total(&run_jobs_path(&repo(), GREEN_CI, 1), 4).set(
         run_jobs_path(&repo(), GREEN_CI, 2),
-        json!({"total_count": 4, "jobs": [failed_job(VERDICT)]}),
+        json!({"total_count": 4, "jobs": [failed_job(VERDICT, 9_002)]}),
     );
     for recorded in [rules_page_2, runs_page_2, jobs_page_2] {
         assert_refused(&recorded.gate(GREEN), ": it concluded failure");
