@@ -18,6 +18,12 @@ mod display;
 pub enum GenerateError {
     MiseVersion(velnor_model::UnknownMiseVersion),
     MiseVersionNotText,
+    MiseLockTooNew {
+        found: i64,
+        mise: &'static str,
+        max: u32,
+    },
+    MiseLockFormatInvalid,
     Detect(DetectError),
     IncompatibleHelper(HelperVersion),
     Release(ReleaseError),

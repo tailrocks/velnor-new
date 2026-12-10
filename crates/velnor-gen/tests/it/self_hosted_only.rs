@@ -7,6 +7,7 @@ use std::error::Error;
 use serde_json::Value;
 use velnor_gen::{GenerateError, expected_files};
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView, WORKFLOWS_CONFIG_PATH};
+use velnor_render::Rule;
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::facts::TestResult;
@@ -17,6 +18,8 @@ use crate::yaml_tree::document;
 
 mod moved;
 mod run_fence;
+mod token_job;
+mod token_os;
 mod written;
 
 const RUNNER: &str = "ubuntu-26.04-scale-set";
@@ -158,6 +161,13 @@ fn declared_and_release_workflows_follow_the_self_hosted_pool() -> TestResult {
         assert_eq!(job["runs-on"], RUNNER, "{id}");
     }
     Ok(())
+}
+
+fn refuses_pool(error: &GenerateError, label: &str) -> bool {
+    matches!(error, GenerateError::Rules(violations) if violations.iter().any(|violation| {
+        violation.rule == Rule::SelfHostedPoolNotX64(label.to_owned())
+            || violation.rule == Rule::TokenJobRunnerNotX64(label.to_owned())
+    }))
 }
 
 fn refused(view: &RepoView) -> Result<GenerateError, Box<dyn Error>> {
