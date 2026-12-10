@@ -113,6 +113,10 @@ jobs:
               exit 1
             fi
           done < "$fixtures/gate-keyword-cases.tsv"
+          if bash scripts/check-helper-gates.sh --diff "$fixtures/gate-absorbed-by-prose.diff" --current 0.1.110; then
+            echo "the check let a removed prose line absorb an added gate" >&2
+            exit 1
+          fi
           for f in gate-model gate-min-threshold gate-since-threshold; do
             if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.101; then
               echo "the check accepted $f.diff" >&2

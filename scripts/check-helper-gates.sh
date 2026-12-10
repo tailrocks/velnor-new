@@ -151,11 +151,12 @@ scan() {
     return s
   }
   function kind(line) {
-    return (line ~ /^[ \t]*(\/\/|\/\*|\*)/) ? "c" : "k"
+    if (line ~ /^[ \t]*(\/\/|\/\*|\*)/) return "c"
+    return (line ~ /(^|[[:space:]])(const|static)[[:space:]]/) ? "d" : "k"
   }
   function gate_like(text,    low) {
     low = tolower(text)
-    return low ~ /velnor-ci/ ||
+    return low ~ /velnor[-_]ci/ ||
       low ~ /helper/ ||
       low ~ /tools-v/ ||
       low ~ /gate/ ||

@@ -14,3 +14,5 @@ accept	let lock = "schemalane-core 0.1.0 ({PINNED})";
 accept	let spinning = "0.1.50";
 accept	let mapping = "0.1.50";
 accept	let version = "0.1.50";
+reject	let velnor_ci = "0.1.50";
+reject	let VELNOR_CI = "0.1.50";
