@@ -26,7 +26,7 @@ velnor-runner-host = { version = "=0.1.0", path = "../velnor-runner-host" }
 
 [dev-dependencies]
 tempfile = { version = "=3.27.0" }
-velnor-gen = { version = "=0.1.128", path = "../velnor-gen" }
+velnor-gen = { version = "=0.1.129", path = "../velnor-gen" }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 security-framework = { version = "=3.7.0" }
