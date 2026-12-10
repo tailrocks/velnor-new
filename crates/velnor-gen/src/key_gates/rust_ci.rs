@@ -9,6 +9,8 @@ use crate::{CLEANUP_RUNNER_HELPER, HELPER_MINIMUM};
 // helper-gate: first in tools-v0.1.116 via 1adc10de34
 const IMAGE_HELPER: (u64, u64, u64) = (0, 1, 116);
 
+const SECRET_PATTERNS_HELPER: (u64, u64, u64) = (0, 1, 129);
+
 pub(super) const RUST_CI: &[KeyGate] = &[
     // helper-gate: first in tools-v0.1.92 via 1605e9c34d
     gate(RustCi, "budget", (0, 1, 92)),
@@ -155,6 +157,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "inputs.packages", HELPER_MINIMUM),
     // helper-gate: first in tools-v0.1.89 via 330573ef6d
     gate(RustCi, "lint", (0, 1, 89)),
+    gate(RustCi, "lint.allow", SECRET_PATTERNS_HELPER),
     // helper-gate: first in tools-v0.1.89 via 330573ef6d
     gate(RustCi, "lint.config", (0, 1, 89)),
     // helper-gate: first in tools-v0.1.112 via 3b6bcec329
@@ -169,6 +172,12 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "lint.kind", (0, 1, 89)),
     // helper-gate: first in tools-v0.1.110 via ef61950555
     gate_value(RustCi, "lint.kind", "generated-check", (0, 1, 110)),
+    gate_value(
+        RustCi,
+        "lint.kind",
+        "secret-patterns",
+        SECRET_PATTERNS_HELPER,
+    ),
     // helper-gate: first in tools-v0.1.89 via 330573ef6d
     gate(RustCi, "lint.name", (0, 1, 89)),
     // helper-gate: first in tools-v0.1.89 via 330573ef6d

@@ -104,6 +104,7 @@ mod run_signals;
 mod runner_drift;
 mod saved_git_config;
 mod scope_cache;
+mod secret_scan;
 mod setup;
 mod small;
 mod sources;
@@ -266,6 +267,7 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Prepare(args) => setup::prepare(&args),
         Command::CheckMetadata => setup::check_metadata(),
         Command::CheckConfigurations(args) => configurations::check(&args),
+        Command::ScanSecrets(args) => secret_scan::run(&args),
         Command::Cache(CacheCommand::Decide(args)) => cache::run_decide(&args),
         Command::Cache(CacheCommand::PrivateRepo) => private_repo::run(),
         Command::Cache(CacheCommand::PublicSources(args)) => public_sources::run(&args),
