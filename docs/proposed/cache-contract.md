@@ -155,7 +155,7 @@ separately authorized `workflow_dispatch` qualification job grants `actions:writ
 and uses a run/attempt/source-SHA-bound generation.
 
 Velnor MUST NOT configure Mise `task.cache.remote_url`, remote namespaces, remote tokens, or OIDC task-cache
-credentials in V1. There is no Velnor cache server. The selected task-result transport is an opaque GitHub
+credentials in V1. There is no Velnor cache server for the Mise task-result cache. The mbx compile cache of a runner cluster (`[cache] mbx_remote = "cluster"`) is a separate cache with its own run-bound credential, described in `generator/CONFIG.md`. The selected task-result transport is an opaque GitHub
 archive of the Mise local directory above; Mise remains the only authority for task keys, checksums, output
 replay, and cache invalidation.
 

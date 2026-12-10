@@ -59,7 +59,7 @@ pub(crate) fn private_sources(
         })
     });
     match (config.mbx_remote, cause.as_deref()) {
-        (MbxRemote::GithubActions, Some(cause)) => Err(DetectError::invalid(
+        (MbxRemote::GithubActions | MbxRemote::Cluster, Some(cause)) => Err(DetectError::invalid(
             &CONFIG_PATH,
             Reason::MbxRemotePrivate(cause.to_owned()),
         )),

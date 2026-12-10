@@ -122,6 +122,7 @@ pub(crate) fn rendered_job(
             .chain(merge_group_output(job))
             .chain(crate::verdict_steps::outputs(job))
             .chain(crate::tools_steps::anchor_outputs(job))
+            .chain(crate::mbx_grant::ticket_outputs(job))
             .chain(lane_outputs(&job.steps))
             .chain(crate::base_steps::public::job_output(&job.steps))
             .collect(),

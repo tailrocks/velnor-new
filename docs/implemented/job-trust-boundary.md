@@ -56,6 +56,23 @@ reusable workflow in a job that holds a write permission is a violation of the w
 A `services.*.image` or `container.image` is code that runs before the first step, so it is repository code unless
 it is pinned by `@sha256:` digest, has no expression and equals a row of `images.txt` (see "Images and the release mint").
 
+The generated `mbx-grant` job of `[cache] mbx_remote = "cluster"` is the one other
+holder of `id-token: write`. A render rule, `IdTokenJobRunsOnlyTheGrant`, refuses any
+generated job with that scope that has a step other than the setup action (with the
+launcher steps it expands to) and the `velnor-ci mbx-grant` step. The job runs on a
+GitHub-hosted runner, has `needs: []` and no checkout, and it and its `needs` entry in
+the jobs that build exist only when a redeem step is inserted. The test has no
+exception for it, because the job runs no repository code.
+
+The redeem step of a job that builds holds no scope, no GitHub token and no secret:
+its only input is the ticket, a non-secret job output. The server binds the ticket to
+the run through the runner pod that presents it. The credential it returns is bound to
+the run and to the namespace of the repository, and allows only cache requests; it
+allows writes only for a push to the protected default branch. A run-bound cache
+credential for the run's own scope is not a secret under rule 4 of `docs/goals.md`:
+that rule classes cache writes by scope, and it forbids the private-dependency token,
+a write `GITHUB_TOKEN` and checkout credentials.
+
 ### Plumbing shapes
 
 A step is repository code unless its whole mapping is a known plumbing shape. A prefix, a name or a
