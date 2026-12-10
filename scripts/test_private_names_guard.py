@@ -7,6 +7,7 @@ import json
 import os
 import random
 import subprocess
+import sys
 import tempfile
 import tracemalloc
 import unittest
@@ -205,6 +206,18 @@ class LfsTests(unittest.TestCase):
                     self.store(root, payload)
                     self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:2"])
                     self.assertEqual(guard.scan(root, planted("zzother")), [])
+
+    def test_historical_version_identifiers_are_recognized(self):
+        payload = b"one\ntwo zzplanted\n"
+        current = self.pointer(payload)
+        for version in [b"https://hawser.github.com/spec/v1", b"http://git-media.io/v/2"]:
+            pointer = current.replace(b"https://git-lfs.github.com/spec/v1", version)
+            with self.subTest(version=version):
+                tmp, root = indexed({b"big.bin": pointer})
+                with tmp:
+                    self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:lfs-payload-unavailable"])
+                    self.store(root, payload)
+                    self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:2"])
 
     def test_a_pointer_whose_payload_is_not_fetched_fails_closed(self):
         pointer = self.pointer(b"one\ntwo zzplanted\n")
@@ -506,6 +519,27 @@ class LongTokenTests(unittest.TestCase):
             tracemalloc.stop()
         self.assertEqual(found, {b"zzplanted"})
         self.assertLess(peak, 2_000_000)
+
+
+class ReplaceRefTests(unittest.TestCase):
+    def test_a_replace_ref_cannot_hide_a_planted_blob_from_the_script(self):
+        with tempfile.TemporaryDirectory(prefix="private-names-replace-") as work:
+            root = Path(work)
+            (root / "scripts").mkdir()
+            script = root / "scripts" / SCRIPT.name
+            script.write_text(SCRIPT.read_text())
+            (root / "scripts" / "private-names-hashes.txt").write_text(guard.entry("zzplanted") + "\n")
+            (root / "leak.md").write_text("zzplanted\n")
+            git(root, "init", "-q")
+            git(root, "add", "-A")
+            planted_blob = git(root, "rev-parse", ":leak.md")
+            clean_blob = subprocess.run(
+                ["git", "-C", str(root), "hash-object", "-w", "--stdin"], input=b"clean\n", check=True, capture_output=True, env=GIT_ENV
+            ).stdout.decode().strip()
+            git(root, "replace", planted_blob, clean_blob)
+            result = subprocess.run([sys.executable, "-I", str(script)], cwd=root, capture_output=True, env=GIT_ENV)
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn(b"leak.md:1", result.stdout)
 
 
 if __name__ == "__main__":

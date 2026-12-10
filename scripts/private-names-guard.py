@@ -32,9 +32,13 @@ IGNORED_CATEGORIES = frozenset({"Cf", "Mn", "Me"})
 MAX_PERCENT_ROUNDS = 4
 EXEMPT_PATHS = frozenset({b"docs/hard-decisions.md", b".velnor/runner.lock"})
 MARKUP = re.compile(rb"[*`~]+")
-LFS_VERSION = b"version https://git-lfs.github.com/spec/v1"
+LFS_VERSIONS = (
+    b"version https://git-lfs.github.com/spec/v1",
+    b"version https://hawser.github.com/spec/v1",
+    b"version http://git-media.io/v/2",
+)
 LFS_POINTER = re.compile(
-    rb"\Aversion https://git-lfs\.github\.com/spec/v1\r?\n"
+    rb"\Aversion (?:https://git-lfs\.github\.com/spec/v1|https://hawser\.github\.com/spec/v1|http://git-media\.io/v/2)\r?\n"
     rb"((?:ext-[0-9]+-[^ \r\n]+ [^\r\n]*\r?\n)*?)"
     rb"oid sha256:([0-9a-f]{64})\r?\nsize ([0-9]+)\r?\n?\Z"
 )
@@ -262,7 +266,7 @@ def lfs_payload(root, content):
     pointer = LFS_POINTER.match(content)
     if content == UNFETCHED_LFS_FIXTURE:
         return b"", None
-    if content.startswith(LFS_VERSION):
+    if content.startswith(LFS_VERSIONS):
         if not pointer:
             return None, "lfs-pointer-invalid"
         if pointer.group(1):
@@ -413,6 +417,7 @@ def run(root, hashes, environ):
 
 
 def main():
+    os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
     root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, capture_output=True, text=True).stdout.strip())
     return run(root, load_hashes(), os.environ)
 

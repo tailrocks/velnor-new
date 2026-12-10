@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const manifestPath = resolve(dirname(fileURLToPath(import.meta.url)), "frozen-evidence.sha256");
+const manifestRelative = "scripts/frozen-evidence.sha256";
+const gitEnvironment = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" };
 const protectedRules = ["no-absolute-local-paths", "no-local-temp-paths"] as const;
 type YamlValue = null | boolean | number | string | YamlValue[] | { [key: string]: YamlValue };
 type YamlObject = { [key: string]: YamlValue };
@@ -90,6 +89,9 @@ export function check(directory: string, config: string, manifest: string, trust
   }
   const exempt = exemptPaths(trustedConfig);
   const pinned = load(trustedManifest);
+  if (canonical(Object.fromEntries(load(readFileSync(manifest, "utf8")))) !== canonical(Object.fromEntries(pinned))) {
+    problems.push("frozen manifest differs from the base revision's pins");
+  }
   for (const path of [...exempt].sort()) if (!pinned.has(path)) problems.push("exempt but not pinned: " + path);
   for (const path of [...pinned.keys()].sort()) if (!exempt.has(path)) problems.push("pinned but not exempt: " + path);
   for (const path of [...exempt].filter((item) => pinned.has(item)).sort()) {
@@ -113,12 +115,20 @@ export function check(directory: string, config: string, manifest: string, trust
   return problems;
 }
 
-export function write(directory: string, config: string, manifest: string): void {
-  const lines = [...exemptPaths(readFileSync(config, "utf8"))].sort().map((path) => digest(resolve(directory, path)) + "  " + path);
-  writeFileSync(manifest, lines.join("\n") + "\n");
+function render(config: string, read: (path: string) => Buffer): string {
+  const lines = [...exemptPaths(config)].sort().map((path) => createHash("sha256").update(read(path)).digest("hex") + "  " + path);
+  return lines.join("\n") + "\n";
 }
 
-function trustedBase(): { config: string; manifest: string } {
+export function write(directory: string, config: string, manifest: string): void {
+  writeFileSync(manifest, render(readFileSync(config, "utf8"), (path) => readFileSync(resolve(directory, path))));
+}
+
+function toplevel(): string {
+  return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+}
+
+function trustedBase(root: string, manifestPath: string): { config: string; manifest: string } {
   if (process.env.GITHUB_EVENT_NAME !== "pull_request") {
     return { config: readFileSync(resolve(root, ".alint.yml"), "utf8"), manifest: readFileSync(manifestPath, "utf8") };
   }
@@ -127,18 +137,23 @@ function trustedBase(): { config: string; manifest: string } {
   const event = JSON.parse(readFileSync(eventPath, "utf8")) as { pull_request?: { base?: { sha?: unknown } } };
   const sha = event.pull_request?.base?.sha;
   if (typeof sha !== "string" || !/^[a-f0-9]{40,64}$/i.test(sha)) throw new Error("invalid pull request base SHA");
-  const show = (path: string) => execFileSync("git", ["show", sha + ":" + path], { cwd: root, encoding: "utf8" });
-  return { config: show(".alint.yml"), manifest: show("scripts/frozen-evidence.sha256") };
+  const show = (path: string) => execFileSync("git", ["show", sha + ":" + path], { cwd: root, env: gitEnvironment, maxBuffer: 1 << 30 });
+  const config = show(".alint.yml").toString("utf8");
+  const pinned = spawnSync("git", ["cat-file", "-e", sha + ":" + manifestRelative], { cwd: root, env: gitEnvironment });
+  if (pinned.status === 0) return { config, manifest: show(manifestRelative).toString("utf8") };
+  return { config, manifest: render(config, show) };
 }
 
 export function main(args: readonly string[]): number {
+  const root = toplevel();
+  const manifestPath = resolve(root, manifestRelative);
   const config = resolve(root, ".alint.yml");
   if (args.length === 1 && args[0] === "--write") {
     write(root, config, manifestPath);
     return 0;
   }
   try {
-    const base = trustedBase();
+    const base = trustedBase(root, manifestPath);
     const problems = check(root, config, manifestPath, base.config, base.manifest);
     for (const problem of problems) process.stdout.write(problem + "\n");
     if (problems.length > 0) {

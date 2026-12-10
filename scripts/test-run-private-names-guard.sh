@@ -59,12 +59,6 @@ git commit -q -m "candidate replaces launcher"
 base_launcher="$work/base-run-private-names-guard.sh"
 git show "$base:scripts/run-private-names-guard.sh" > "$base_launcher"
 expect base_launcher_rejects_candidate_wrapper_bypass fail env GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$work/event.json" bash "$base_launcher"
-if grep -Fq 'git show "$BASE_SHA:scripts/run-private-names-guard.sh" > "$TRUSTED_LAUNCHER"' "$repo/scripts/alint-line-cap-probe.sh" && grep -Fq 'bash "$TRUSTED_LAUNCHER"' "$repo/scripts/alint-line-cap-probe.sh"; then
-  echo "ok   alint_probe_uses_base_launcher"
-else
-  echo "FAIL alint_probe_uses_base_launcher"
-  fails=$((fails + 1))
-fi
 git reset -q --hard "$base"
 : > scripts/private-names-hashes.txt
 git commit -q -am emptied
@@ -105,38 +99,17 @@ else
   fails=$((fails + 1))
 fi
 
-probe_repo="$work/probe-base-without-launcher"
-mkdir -p "$probe_repo/scripts" "$probe_repo/crates/velnor-ci/src" "$work/probe-bin"
-cd "$probe_repo"
-git init -q
-git config user.email t@example.invalid
-git config user.name t
-cp "$repo/scripts/private-names-guard.py" scripts/
-python3 -I -c '
+entry() {
+  python3 -I -c '
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("guard", sys.argv[1])
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
-print(guard.entry("zzplanted"))
-' "$repo/scripts/private-names-guard.py" > scripts/private-names-hashes.txt
-git add scripts/private-names-guard.py scripts/private-names-hashes.txt
-git commit -q -m "base before launcher"
-probe_base="$(git rev-parse HEAD)"
-cp "$repo/scripts/alint-line-cap-probe.sh" scripts/
-printf 'exit 0\n' > scripts/run-alint-frozen-evidence.sh
-printf 'exit 0\n' > scripts/test-run-private-names-guard.sh
-printf 'exit 0\n' > scripts/test-no-doctests-rule.sh
-printf 'exit 0\n' > scripts/test-no-absolute-local-paths-rule.sh
-cat > scripts/test_private_names_guard.py <<'EOF'
-import unittest
+print(guard.entry(sys.argv[2]))
+' "$repo/scripts/private-names-guard.py" "$1"
+}
 
-
-class ProbeFixture(unittest.TestCase):
-    def test_fixture(self):
-        self.assertTrue(True)
-EOF
-: > scripts/test_private_names_spellings.py
-printf '{}\n' > .alint.yml
+mkdir -p "$work/probe-bin"
 cat > "$work/probe-bin/alint" <<'EOF'
 #!/usr/bin/env bash
 lines="$(wc -l < crates/velnor-ci/src/alint_line_cap_probe.rs)"
@@ -145,11 +118,56 @@ if [ "$lines" -gt 400 ]; then
   exit 1
 fi
 EOF
-chmod +x "$work/probe-bin/alint"
-git add -A
-git commit -q -m "candidate runs probe"
-printf '{"pull_request":{"base":{"sha":"%s"}}}\n' "$probe_base" > "$work/probe-event.json"
-if ! env PATH="$work/probe-bin:$PATH" TMPDIR="$work" RUNNER_TEMP="$work" ALINT_PROBE_PINNED_PYTHON=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$work/probe-event.json" bash scripts/alint-line-cap-probe.sh > "$work/probe.log" 2>&1; then
+cat > "$work/probe-bin/bun" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then [ -z "${BUN_MISSING:-}" ]; exit; fi
+printf '%s\n' "$*" >> "$BUN_LOG"
+EOF
+chmod +x "$work/probe-bin/alint" "$work/probe-bin/bun"
+
+probe_fixture() {
+  local dir="$1" with_launcher="$2"
+  mkdir -p "$dir/scripts" "$dir/crates/velnor-ci/src"
+  cd "$dir"
+  git init -q
+  git config user.email t@example.invalid
+  git config user.name t
+  cp "$repo/scripts/private-names-guard.py" "$repo/scripts/check-frozen-evidence.ts" scripts/
+  if [ "$with_launcher" = yes ]; then cp "$repo/scripts/run-private-names-guard.sh" scripts/; fi
+  entry zzplanted > scripts/private-names-hashes.txt
+  printf '{}\n' > .alint.yml
+  git add -A
+  git commit -q -m base
+  probe_base="$(git rev-parse HEAD)"
+  cp "$repo/scripts/alint-line-cap-probe.sh" scripts/
+  printf 'exit 0\n' > scripts/test-run-private-names-guard.sh
+  printf 'exit 0\n' > scripts/test-no-doctests-rule.sh
+  printf 'exit 0\n' > scripts/test-no-absolute-local-paths-rule.sh
+  : > scripts/check-frozen-evidence.test.ts
+  : > scripts/test_private_names_spellings.py
+  cat > scripts/test_private_names_guard.py <<'EOF'
+import pathlib
+import unittest
+
+
+class ProbeFixture(unittest.TestCase):
+    def test_fixture(self):
+        pathlib.Path("candidate-tests-ran").write_text("")
+EOF
+  git add -A
+  git commit -q -m "candidate runs probe"
+  printf '{"pull_request":{"base":{"sha":"%s"}}}\n' "$probe_base" > "$dir.event.json"
+}
+
+run_probe() {
+  local dir="$1"
+  shift
+  (cd "$dir" && env PATH="$work/probe-bin:$PATH" TMPDIR="$work" RUNNER_TEMP="$work" BUN_LOG="$work/bun.log" ALINT_PROBE_PINNED_PYTHON=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$dir.event.json" "$@" bash scripts/alint-line-cap-probe.sh)
+}
+
+probe_repo="$work/probe-base-without-launcher"
+probe_fixture "$probe_repo" no
+if ! run_probe "$probe_repo" > "$work/probe.log" 2>&1; then
   cat "$work/probe.log"
   echo "FAIL probe_base_without_launcher"
   fails=$((fails + 1))
@@ -160,18 +178,85 @@ elif ! grep -q 'notice::base predates scripts/run-private-names-guard.sh' "$work
 else
   echo "ok   probe_base_without_launcher"
 fi
+cd "$probe_repo"
 echo zzplanted > leak.md
 git add leak.md
 git commit -q -m "candidate adds a protected name"
-if env PATH="$work/probe-bin:$PATH" TMPDIR="$work" RUNNER_TEMP="$work" ALINT_PROBE_PINNED_PYTHON=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$work/probe-event.json" bash scripts/alint-line-cap-probe.sh > "$work/probe-finding.log" 2>&1; then
+if run_probe "$probe_repo" > "$work/probe-finding.log" 2>&1; then
   echo "FAIL probe_base_guard_remains_enforced"
   fails=$((fails + 1))
-elif ! grep -q 'notice::base predates scripts/run-private-names-guard.sh' "$work/probe-finding.log" || ! grep -q 'finding(s):' "$work/probe-finding.log"; then
+elif ! grep -q 'finding(s):' "$work/probe-finding.log"; then
   cat "$work/probe-finding.log"
   echo "FAIL probe_base_guard_remains_enforced: fallback did not report the protected name"
   fails=$((fails + 1))
 else
   echo "ok   probe_base_guard_remains_enforced"
+fi
+git reset -q --hard HEAD~1
+entry zzother > scripts/private-names-hashes.txt
+echo zzother > leak.md
+git add -A
+git commit -q -m "candidate list adds a protected name"
+if run_probe "$probe_repo" > "$work/probe-candidate.log" 2>&1; then
+  echo "FAIL probe_bootstrap_applies_the_candidate_policy"
+  fails=$((fails + 1))
+elif ! grep -q 'finding(s):' "$work/probe-candidate.log"; then
+  cat "$work/probe-candidate.log"
+  echo "FAIL probe_bootstrap_applies_the_candidate_policy: candidate guard did not report its own name"
+  fails=$((fails + 1))
+else
+  echo "ok   probe_bootstrap_applies_the_candidate_policy"
+fi
+
+launcher_repo="$work/probe-base-with-launcher"
+probe_fixture "$launcher_repo" yes
+cd "$launcher_repo"
+printf 'exit 0\n' > scripts/run-private-names-guard.sh
+echo zzplanted > leak.md
+git add -A
+git commit -q -m "candidate disables the launcher and plants a name"
+rm -f candidate-tests-ran
+if run_probe "$launcher_repo" > "$work/probe-launcher.log" 2>&1; then
+  echo "FAIL probe_runs_the_base_launcher"
+  fails=$((fails + 1))
+elif ! grep -q 'finding(s):' "$work/probe-launcher.log"; then
+  cat "$work/probe-launcher.log"
+  echo "FAIL probe_runs_the_base_launcher: base policy did not report the protected name"
+  fails=$((fails + 1))
+elif [ -e candidate-tests-ran ]; then
+  echo "FAIL probe_runs_the_base_launcher: candidate tests ran before the trusted checks"
+  fails=$((fails + 1))
+else
+  echo "ok   probe_runs_the_base_launcher_before_candidate_code"
+fi
+
+git replace "$(git rev-parse HEAD~1)" HEAD
+if run_probe "$launcher_repo" > "$work/probe-replace.log" 2>&1; then
+  echo "FAIL probe_ignores_replace_refs"
+  fails=$((fails + 1))
+else
+  echo "ok   probe_ignores_replace_refs"
+fi
+git replace -d "$(git rev-parse HEAD~1)" >/dev/null
+
+git reset -q --hard HEAD~1
+: > "$work/bun.log"
+if ! run_probe "$launcher_repo" > "$work/probe-trusted-checker.log" 2>&1; then
+  cat "$work/probe-trusted-checker.log"
+  echo "FAIL probe_runs_the_checker_from_the_base"
+  fails=$((fails + 1))
+elif ! grep -q 'run .*alint-probe-trusted.*/scripts/check-frozen-evidence.ts' "$work/bun.log"; then
+  cat "$work/bun.log"
+  echo "FAIL probe_runs_the_checker_from_the_base: the checker did not run from the extracted base copy"
+  fails=$((fails + 1))
+else
+  echo "ok   probe_runs_the_checker_from_the_base"
+fi
+if run_probe "$launcher_repo" BUN_MISSING=1 > "$work/probe-no-bun.log" 2>&1; then
+  echo "FAIL probe_fails_closed_without_bun"
+  fails=$((fails + 1))
+else
+  echo "ok   probe_fails_closed_without_bun"
 fi
 
 if [ "$fails" -ne 0 ]; then
