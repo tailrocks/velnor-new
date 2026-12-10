@@ -5,7 +5,6 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::process::Output;
 
-const LISTING: &str = "/repos/owner/repo/actions/caches?key=velnor-dlt-pr&per_page=100&page=";
 type Routes = BTreeMap<String, (u16, String)>;
 
 fn entry(id: u64, pull: u64, lane: &str, reference: &str) -> Value {
@@ -21,20 +20,29 @@ fn pull(state: &str, base: u64, head: Option<u64>) -> (u16, String) {
         json!({"state":state, "base":{"repo":{"id":base}}, "head":{"repo":head}}).to_string(),
     )
 }
-fn page(total: usize, entries: Vec<Value>) -> (u16, String) {
+fn page(total: usize, entries: &[Value]) -> (u16, String) {
     (
         200,
         json!({"total_count":total, "actions_caches":entries}).to_string(),
     )
 }
 fn routes(pages: Vec<(u16, String)>) -> Routes {
+    routes_listing("velnor-dlt-pr", pages)
+}
+fn routes_listing(key: &str, pages: Vec<(u16, String)>) -> Routes {
     let mut routes = Routes::new();
     routes.insert(
         "/repos/owner/repo".to_owned(),
         (200, json!({"id":1}).to_string()),
     );
     for (index, reply) in pages.into_iter().enumerate() {
-        routes.insert(format!("{LISTING}{}", index + 1), reply);
+        routes.insert(
+            format!(
+                "/repos/owner/repo/actions/caches?key={key}&per_page=100&page={}",
+                index + 1
+            ),
+            reply,
+        );
     }
     for id in 1..=20 {
         routes.insert(
@@ -92,7 +100,7 @@ fn closed_and_open() -> Vec<Value> {
 #[test]
 fn a_scheduled_trim_deltas_sweep_deletes_a_closed_pull_requests_deltas_and_keeps_an_open_ones() {
     let routes = with_pulls(
-        routes(vec![page(4, closed_and_open())]),
+        routes(vec![page(4, &closed_and_open())]),
         &[
             (42, pull("closed", 1, Some(1))),
             (43, pull("open", 1, Some(1))),
@@ -119,7 +127,7 @@ fn a_trim_deltas_sweep_leaves_foreign_pull_requests_refs_and_keys_alone_while_tr
         json!({"id":9, "key":"velnor-other-pr49-x", "ref":"refs/pull/49/merge", "created_at":"2026-11-17T00:00:09Z"}),
     ]);
     let routes = with_pulls(
-        routes(vec![page(9, entries)]),
+        routes(vec![page(9, &entries)]),
         &[
             (42, pull("closed", 1, Some(1))),
             (43, pull("open", 1, Some(1))),
@@ -137,7 +145,7 @@ fn a_trim_deltas_sweep_that_cannot_read_a_pull_request_deletes_nothing() {
     let mut entries = closed_and_open();
     entries.truncate(2);
     let healthy = with_pulls(
-        routes(vec![page(2, entries.clone())]),
+        routes(vec![page(2, &entries)]),
         &[(42, pull("closed", 1, Some(1)))],
     );
     let (output, deleted) = run(healthy, &["--sweep"]);
@@ -145,7 +153,7 @@ fn a_trim_deltas_sweep_that_cannot_read_a_pull_request_deletes_nothing() {
     assert_eq!(deleted, [1, 2]);
     entries.push(on_pull(3, 43, "rust-test"));
     let broken = with_pulls(
-        routes(vec![page(3, entries)]),
+        routes(vec![page(3, &entries)]),
         &[(42, pull("closed", 1, Some(1))), (43, (500, String::new()))],
     );
     let (output, deleted) = run(broken, &["--sweep"]);
@@ -158,15 +166,12 @@ fn a_trim_deltas_sweep_with_a_bad_second_listing_page_deletes_nothing() {
     let first = vec![on_pull(1, 42, "rust-test")];
     let second = vec![on_pull(2, 42, "rust-lint")];
     let pulls = [(42, pull("closed", 1, Some(1)))];
-    let good = with_pulls(
-        routes(vec![page(2, first.clone()), page(2, second.clone())]),
-        &pulls,
-    );
+    let good = with_pulls(routes(vec![page(2, &first), page(2, &second)]), &pulls);
     let (output, deleted) = run(good, &["--sweep"]);
     assert!(output.status.success(), "{}", text(&output));
     assert_eq!(deleted, [1, 2]);
-    for second_page in [(500, String::new()), page(3, second)] {
-        let bad = with_pulls(routes(vec![page(2, first.clone()), second_page]), &pulls);
+    for second_page in [(500, String::new()), page(3, &second)] {
+        let bad = with_pulls(routes(vec![page(2, &first), second_page]), &pulls);
         let (output, deleted) = run(bad, &["--sweep"]);
         assert!(!output.status.success(), "{}", text(&output));
         assert!(deleted.is_empty(), "{deleted:?}");
@@ -174,7 +179,79 @@ fn a_trim_deltas_sweep_with_a_bad_second_listing_page_deletes_nothing() {
 }
 
 #[test]
-fn trim_deltas_takes_a_run_id_or_a_sweep_and_never_both_or_neither() {
+fn a_trim_deltas_pr_deletes_one_closed_pull_requests_deltas_and_skips_a_fork_pull_request() {
+    let pulls = [
+        (42, pull("closed", 1, Some(1))),
+        (44, pull("closed", 99, Some(1))),
+    ];
+    let own = routes_listing(
+        "velnor-dlt-pr42-",
+        vec![page(
+            2,
+            &[on_pull(1, 42, "rust-test"), on_pull(2, 42, "rust-lint")],
+        )],
+    );
+    let (output, deleted) = run(with_pulls(own, &pulls), &["--pr", "42"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(deleted, [1, 2]);
+    assert!(
+        text(&output).contains("swept 1 pull requests, deleted 2 delta entries"),
+        "{}",
+        text(&output)
+    );
+    let fork = routes_listing(
+        "velnor-dlt-pr44-",
+        vec![page(1, &[on_pull(3, 44, "rust-test")])],
+    );
+    let (output, deleted) = run(with_pulls(fork, &pulls), &["--pr", "44"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(deleted.is_empty(), "{deleted:?}");
+}
+
+#[test]
+fn a_trim_deltas_pr_keeps_the_newest_delta_per_lane_of_an_open_pull_request() {
+    let entries = vec![
+        on_pull(3, 43, "rust-test"),
+        on_pull(4, 43, "rust-test"),
+        on_pull(5, 43, "rust-lint"),
+    ];
+    let open = with_pulls(
+        routes_listing("velnor-dlt-pr43-", vec![page(3, &entries)]),
+        &[(43, pull("open", 1, Some(1)))],
+    );
+    let (output, deleted) = run(open, &["--pr", "43"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(deleted, [3]);
+    let closed = with_pulls(
+        routes_listing("velnor-dlt-pr43-", vec![page(3, &entries)]),
+        &[(43, pull("closed", 1, Some(1)))],
+    );
+    let (output, deleted) = run(closed, &["--pr", "43"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(deleted, [3, 4, 5]);
+}
+
+#[test]
+fn a_trim_deltas_pr_that_cannot_read_its_pull_request_deletes_nothing() {
+    let entries = vec![on_pull(1, 42, "rust-test")];
+    let healthy = with_pulls(
+        routes_listing("velnor-dlt-pr42-", vec![page(1, &entries)]),
+        &[(42, pull("closed", 1, Some(1)))],
+    );
+    let (output, deleted) = run(healthy, &["--pr", "42"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(deleted, [1]);
+    let broken = with_pulls(
+        routes_listing("velnor-dlt-pr42-", vec![page(1, &entries)]),
+        &[(42, (500, String::new()))],
+    );
+    let (output, deleted) = run(broken, &["--pr", "42"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(deleted.is_empty(), "{deleted:?}");
+}
+
+#[test]
+fn trim_deltas_takes_exactly_one_of_a_run_id_a_sweep_or_a_pull_request() {
     use clap::Parser;
     let parses = |extra: &[&str]| {
         let mut args = vec!["velnor-ci", "cache", "trim-deltas"];
@@ -183,6 +260,9 @@ fn trim_deltas_takes_a_run_id_or_a_sweep_and_never_both_or_neither() {
     };
     assert!(parses(&["--sweep"]));
     assert!(parses(&["--run-id", "1"]));
+    assert!(parses(&["--pr", "1"]));
     assert!(!parses(&["--sweep", "--run-id", "1"]));
+    assert!(!parses(&["--pr", "1", "--sweep"]));
+    assert!(!parses(&["--pr", "1", "--run-id", "1"]));
     assert!(!parses(&[]));
 }

@@ -18,10 +18,14 @@ struct Pull {
     head: Side,
 }
 
-pub fn sweep_deltas(github: &dyn GitHubWrite, repo: &Repo) -> Result<String, CiError> {
+pub fn sweep_deltas(
+    github: &dyn GitHubWrite,
+    repo: &Repo,
+    pull: Option<u64>,
+) -> Result<String, CiError> {
     let identity: Identity = decode(&github.get(&format!("/repos/{repo}"))?)?;
     let mut by_pull: BTreeMap<u64, Vec<Entry>> = BTreeMap::new();
-    for entry in list_caches(github, repo, "key=velnor-dlt-pr")? {
+    for entry in list_caches(github, repo, &listing_query(pull))? {
         if let Some(number) = pull_of(&entry) {
             by_pull.entry(number).or_default().push(entry);
         }
@@ -62,4 +66,11 @@ fn pull_of(entry: &Entry) -> Option<u64> {
         .ok()?;
     let rest = entry.key.strip_prefix(&format!("velnor-dlt-pr{number}-"))?;
     (number != 0 && !rest.is_empty()).then_some(number)
+}
+
+fn listing_query(pull: Option<u64>) -> String {
+    match pull {
+        Some(number) => format!("key=velnor-dlt-pr{number}-"),
+        None => "key=velnor-dlt-pr".to_owned(),
+    }
 }

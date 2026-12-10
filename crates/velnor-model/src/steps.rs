@@ -90,6 +90,7 @@ pub enum StepKind {
     DeltaStage(CacheRoot, Vec<PackageName>),
     CacheBudget(u64),
     CachePurgePrivate,
+    CacheSweep(SweepScope),
     RustComponents(Vec<String>),
     RustTargets(Vec<String>),
     UploadArchive {
@@ -266,6 +267,7 @@ impl StepKind {
             | Self::DeltaStage(_, _)
             | Self::CacheBudget(_)
             | Self::CachePurgePrivate
+            | Self::CacheSweep(_)
             | Self::RustComponents(_)
             | Self::RustTargets(_)
             | Self::UploadArchive { .. }

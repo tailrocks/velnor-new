@@ -115,6 +115,7 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::Failure
         | When::CacheDebug
         | When::ClearRunLabel
+        | When::ClosedPullRequest
         | When::RestoreToolsUnlessLocal
         | When::SaveToolsUnlessLocal
         | When::LookupToolsOnNodeHit
