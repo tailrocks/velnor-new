@@ -180,9 +180,8 @@ pub(crate) fn verdict_job(
         PrRun::Always
     };
     let install_run = match (carries, publishes_check) {
-        (true, true) => PrRun::Ready,
+        (_, true) => PrRun::Always,
         (true, false) => PrRun::RequestedOrIgnored,
-        (false, true) => crate::plan::quick(facts),
         (false, false) => strict,
     };
     let install = facts.helper.as_ref().map(|release| Step {
@@ -195,8 +194,15 @@ pub(crate) fn verdict_job(
         scopes.insert(PermissionScope::Actions, Access::Read);
     }
     let permissions = Permissions(scopes);
-    let steps: Vec<Step> = install
+    let (before_guard, after_guard) = if publishes_check {
+        (install, None)
+    } else {
+        (None, install)
+    };
+    let steps = before_guard
         .into_iter()
+        .chain(draft_guard)
+        .chain(after_guard)
         .chain([Step {
             pr: strict,
             ..step(StepKind::Verdict {
@@ -225,7 +231,7 @@ pub(crate) fn verdict_job(
         permissions,
         needs: jobs.iter().map(|job| job.id.clone()).collect(),
         when: When::Always,
-        steps: draft_guard.into_iter().chain(steps).collect(),
+        steps,
         ..gate_job(facts, VERDICT_JOB)
     }
 }

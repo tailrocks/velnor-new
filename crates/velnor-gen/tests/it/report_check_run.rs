@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde_json::Value;
+use velnor_model::DRAFT_GUARD_STEP;
 
 use crate::facts::TestResult;
 use crate::gate_eval::{Context, runs};
@@ -174,12 +175,44 @@ fn a_pull_request_without_the_run_label_still_publishes_the_cache_check() -> Tes
 
 #[test]
 fn a_draft_pull_request_still_publishes_the_cache_check_when_drafts_skip_the_suite() -> TestResult {
-    let parsed = rendered_with("0.1.130", "skip_draft_pull_requests = true\n")?;
-    for name in ["Download cache metrics", "Check cache waste"] {
-        let condition = step_named(&parsed, "required", name)?["if"]
-            .as_str()
-            .ok_or("condition")?;
-        assert!(!condition.contains("draft"), "{name}: {condition}");
+    for config in ["skip_draft_pull_requests = true\n", "pr_ci = 'label'\n"] {
+        let parsed = rendered_with("0.1.130", config)?;
+        let required = &parsed["jobs"]["required"];
+        let steps = required["steps"].as_array().ok_or("steps")?;
+        let mut context = Context::new(&[
+            ("github.event_name", "pull_request"),
+            ("github.event.action", "synchronize"),
+            ("github.event.pull_request.draft", "true"),
+            ("github.event.pull_request.state", "open"),
+            ("github.event.pull_request.head.repo.full_name", "example/project"),
+            ("github.repository", "example/project"),
+            ("github.ref", "refs/pull/1/merge"),
+        ]);
+        assert!(admitted(required, &context)?, "{config}");
+        let index = |name: &str| {
+            steps.iter().position(|step| step["name"] == name).ok_or_else(|| format!("missing {name}"))
+        };
+        let guard = index(DRAFT_GUARD_STEP)?;
+        for name in ["Install velnor-ci 0.1.130", "Install the released helper launcher"] {
+            let install = index(name)?;
+            assert!(install < guard, "{config}: {name}");
+            let condition = &steps[install]["if"];
+            assert!(condition.is_null() || admitted(&steps[install], &context)?, "{config}: {name}");
+        }
+        assert!(admitted(&steps[guard], &context)?, "{config}");
+        assert_eq!(steps[guard]["run"], "exit 1");
+        context.job_ok = false;
+        for name in ["Download cache metrics", "Check cache waste"] {
+            let report = index(name)?;
+            assert!(report > guard, "{config}: {name}");
+            assert!(admitted(&steps[report], &context)?, "{config}: {name}");
+            if config.contains("label") {
+                context.set("github.event.action", "labeled");
+                context.set("github.event.label.name", "unrelated");
+                assert!(!admitted(&steps[report], &context)?, "{name}");
+                context.set("github.event.action", "synchronize");
+            }
+        }
     }
     Ok(())
 }

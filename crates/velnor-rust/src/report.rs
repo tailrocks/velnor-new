@@ -164,7 +164,10 @@ fn publish_check(
     required.steps.extend(steps(
         verdict(false),
         before_merge,
-        crate::plan::quick(facts),
+        match facts.config.pr_ci {
+            PrCi::Always => PrRun::Always,
+            PrCi::Label => PrRun::Related,
+        },
         needs_max_bytes(facts, jobs.iter()),
     ));
     if let Some(maintenance) = maintenance {
