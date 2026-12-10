@@ -329,6 +329,43 @@ test("B13 corroborates the strict-a workflow runs", () => rejectsPass((fixture) 
 test("B14 rejects an emptied recorded check run list", () => rejectsPass((fixture) => editCommand(fixture, "fresh.json", "fresh.check-runs", (value) => { for (const page of items(value).map(object)) page.check_runs = []; }), /live check runs of fresh\.check-runs differs from the recorded/));
 test("B14 rejects an emptied recorded workflow run list", () => rejectsPass((fixture) => editCommand(fixture, "fresh.json", "fresh.runs", (value) => { for (const page of items(value).map(object)) page.workflow_runs = []; }), /live workflow runs of fresh\.runs differs from the recorded/));
 
+function recordedRead(fixture: Fixture, file: string, tag: string): { head: string; at: number } {
+  const commands = items(object(fixture.read(file).observed).commands).map(object);
+  const pull = commands.filter((entry) => entry.tag === tag.replace(/\.(check-runs|runs)$/, ".pr")).at(-1);
+  const read = commands.filter((entry) => entry.tag === tag).at(-1);
+  if (pull === undefined || read === undefined || typeof pull.stdout !== "string" || typeof read.at !== "string") throw new Error(`No recorded read ${tag}`);
+  return { head: String(object(object(JSON.parse(pull.stdout) as Json).head).sha), at: Date.parse(read.at) };
+}
+
+function addLiveExtra(fixture: Fixture, file: string, tag: string, kind: "check" | "run", offsetMs: number): void {
+  const { head, at } = recordedRead(fixture, file, tag);
+  const answer = items(fixture.api[liveKey(fixture, kind === "check" ? `commits/${head}/check-runs?per_page=100` : `head_sha=${head}&per_page=100`)]);
+  const template = object(answer.find((entry) => object(entry).name === (kind === "check" ? "Formula checks" : "Tap experiment check")));
+  const stamp = new Date(at + offsetMs).toISOString().replace(".000Z", "Z");
+  answer.push({ ...template, id: 987654321, status: "completed", conclusion: "failure", ...(kind === "check" ? { started_at: stamp, completed_at: stamp } : { created_at: stamp, run_started_at: stamp }) });
+}
+
+const extras = [
+  { kind: "check" as const, label: "check run", name: "Formula checks", file: "fresh.json", tag: "fresh.check-runs", what: "check runs of fresh\\.check-runs" },
+  { kind: "check" as const, label: "check run", name: "Formula checks", file: "strict.json", tag: "strict-a.check-runs", what: "check runs of strict-a\\.check-runs" },
+  { kind: "run" as const, label: "workflow run", name: "Tap experiment check", file: "fresh.json", tag: "fresh.runs", what: "workflow runs of fresh\\.runs" },
+  { kind: "run" as const, label: "workflow run", name: "Tap experiment check", file: "strict.json", tag: "strict-a.runs", what: "workflow runs of strict-a\\.runs" },
+];
+
+for (const extra of extras) {
+  test(`B19 rejects a live ${extra.name} ${extra.label} created before the recorded read of ${extra.tag}`, () => rejectsPass((fixture) => addLiveExtra(fixture, extra.file, extra.tag, extra.kind, -60_000), new RegExp(`live ${extra.what} omits live ${extra.label} 987654321 \\(${extra.name}\\) with \\w+ \\S+ before the recorded read at \\S+`)));
+  test(`B19 accepts a live ${extra.name} ${extra.label} created after the recorded read of ${extra.tag}`, () => {
+    const fixture = new Fixture(trial);
+    try {
+      addLiveExtra(fixture, extra.file, extra.tag, extra.kind, 60_000);
+      const result = fixture.run();
+      expect(result.stderr).toBe("");
+      expect(result.exit).toBe(0);
+      expect(result.stdout.trim()).toBe("evidence ok PASS");
+    } finally { fixture.dispose(); }
+  });
+}
+
 const nestedSecret = `ghp_${"a".repeat(30)}`;
 
 test("B15 rejects a credential in a nested raw file without disclosing it", () => rejectsPass((fixture) => {
