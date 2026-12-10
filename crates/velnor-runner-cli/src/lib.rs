@@ -10,6 +10,7 @@
     reason = "documentation comments are intentionally absent from this codebase"
 )]
 mod args;
+mod build_identity;
 mod compare;
 mod daemon_run;
 mod dispatch;

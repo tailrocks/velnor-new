@@ -32,8 +32,12 @@ impl Readiness {
 }
 
 #[must_use]
-pub fn status_json(readiness: Readiness) -> String {
-    format!(r#"{{"state":"{}"}}"#, readiness.as_str())
+pub fn status_json(readiness: Readiness, version: &str) -> String {
+    serde_json::json!({
+        "state": readiness.as_str(),
+        "version": version,
+    })
+    .to_string()
 }
 
 #[must_use]
