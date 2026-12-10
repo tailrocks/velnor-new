@@ -61,6 +61,16 @@ jobs:
         env:
           TOKEN: ${{ needs['mint'].outputs['token'] }}
         run: cargo build
+  c-quoted-close:
+    runs-on: ubuntu-26.04
+    needs: mint
+    permissions:
+      contents: read
+    steps:
+      - name: Build
+        env:
+          TOKEN: ${{ format('}}') || needs.mint.outputs.token }}
+        run: cargo build
   c-tojson-outputs:
     runs-on: ubuntu-26.04
     needs: mint

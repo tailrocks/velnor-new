@@ -1,9 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! The probes of security review 12, as workflow files under `tests/data/job-trust/probes/`. Each one is copied into
-//! a scratch copy of the repository workflows and the real scans run over it, so a probe is judged exactly as a
-//! workflow added by a pull request is.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,7 +16,6 @@ fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// A scratch repository: the workflows, the qualification scripts and the probes.
 fn scratch_repository(scratch: &Scratch) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let root = scratch.0.join("repo");
     copy(&repository_root().join(".github/workflows"), &root.join(".github/workflows"))?;
@@ -63,7 +59,7 @@ fn a_consumer_of_a_credentialed_producer_is_reported_in_every_reference_form() -
     let scratch = Scratch::new("round13-needs")?;
     let root = scratch_repository(&scratch)?;
     let consumers = [
-        "c-step-token", "c-job-token", "c-bracket-token", "c-tojson-outputs", "c-tojson-needs", "c-dynamic-needs",
+        "c-step-token", "c-job-token", "c-bracket-token", "c-quoted-close", "c-tojson-outputs", "c-tojson-needs", "c-dynamic-needs",
         "c-step-auth", "c-job-auth", "c-run-text", "c-with-input", "c-if-condition", "c-through-relay", "c-through-launder",
     ];
     assert_named("token scan", &scan_of(TOKEN_SCAN, &root)?, "probe-needs.yml", &consumers, &["c-clean"]);

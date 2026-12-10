@@ -80,7 +80,6 @@ pub(crate) fn report(output: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
 }
 
-/// The three steps of the `velnor-gen-tree-clean` job that the tree check is made of.
 pub(crate) struct Check {
     pub(crate) record: String,
     pub(crate) verify: String,
@@ -102,7 +101,6 @@ pub(crate) fn check_steps() -> Result<Check, Box<dyn std::error::Error>> {
     })
 }
 
-/// The values of a `GITHUB_OUTPUT` file, in the `name=value` form and the `name<<DELIMITER` form.
 fn outputs(text: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     let mut lines = text.lines();
@@ -131,8 +129,6 @@ impl Repository {
             .output()?)
     }
 
-    /// Runs the record step, then `tamper` (what a test could do), then the check, resolving only
-    /// `${{ steps.record.outputs.NAME }}` references in the check's `env:`; any other value fails the test.
     pub(crate) fn record_tamper_verify(&self, check: &Check, tamper: &str) -> Result<Output, Box<dyn std::error::Error>> {
         let env = self.record(check)?;
         if !tamper.is_empty() {
@@ -142,7 +138,6 @@ impl Repository {
         self.run_script(&check.verify, &env)
     }
 
-    /// Runs the record step and returns the environment that the check receives from its outputs.
     pub(crate) fn record(&self, check: &Check) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
         let output_file = self.runner_temp().join("github-output");
         fs::create_dir_all(self.runner_temp())?;

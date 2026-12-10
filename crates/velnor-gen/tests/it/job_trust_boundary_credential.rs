@@ -8,8 +8,6 @@ use crate::job_trust_boundary_helpers::{calls_repository_workflow, steps_with_co
 
 pub(crate) const WRITE_VIOLATION: &str = "runs repository code in a job that holds a write permission";
 
-/// The permissions a job runs with: its own, else the workflow's. Absent at both levels is the repository default,
-/// which is `write` (the live setting `default_workflow_permissions: write`), so absence is a write grant.
 pub(crate) fn holds_a_write_permission(job: &Value, workflow: &Value) -> bool {
     let permissions = if job["permissions"].is_null() { &workflow["permissions"] } else { &job["permissions"] };
     match permissions {
@@ -45,8 +43,6 @@ pub(crate) fn references_a_secret(job: &Value, workflow: &Value) -> bool {
     value_references_secret(&workflow["env"]) || value_references_secret(job) || job["secrets"] == "inherit"
 }
 
-/// A job that references a token: the workflow or job `env`, `services` or `container`, or the `env`, `with` or
-/// `run` of any step. Blank values are not references (`token_reference` strips them).
 pub(crate) fn references_a_token(job: &Value, workflow: &Value) -> bool {
     token_reference(&workflow["env"])
         || ["env", "services", "container"].iter().any(|key| token_reference(&job[*key]))

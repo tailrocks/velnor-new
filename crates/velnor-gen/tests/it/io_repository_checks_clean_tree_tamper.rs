@@ -66,6 +66,40 @@ fn a_file_added_inside_a_gitlink_directory_is_reported() -> TestResult {
 }
 
 #[test]
+fn a_file_changed_in_place_inside_a_gitlink_directory_is_reported() -> TestResult {
+    let repository = Repository::new("gitlink-content")?;
+    repository.git(&["update-index", "--add", "--cacheinfo", &format!("160000,{EMPTY_TREE},fixtures/submodule")])?;
+    repository.write("fixtures/submodule/file", "one\n")?;
+    repository.git(&["commit", "-q", "-m", "gitlink"])?;
+    let check = check_steps()?;
+    let clean = repository.record_tamper_verify(&check, "")?;
+    assert_eq!(clean.status.code(), Some(0), "control: an untouched gitlink directory passes: {}", report(&clean));
+    let tampered = repository.record_tamper_verify(&check, "echo two > fixtures/submodule/file")?;
+    assert_eq!(tampered.status.code(), Some(1), "{}", report(&tampered));
+    Ok(())
+}
+
+#[test]
+fn a_hook_or_config_change_in_the_common_directory_of_a_linked_worktree_is_reported() -> TestResult {
+    let main = Repository::new("linked-main")?;
+    let linked = main.0.with_file_name(format!("velnor-gen-clean-tree-linked-{}", std::process::id()));
+    let linked_path = linked.to_string_lossy().into_owned();
+    main.git(&["worktree", "add", "-q", "-b", "linked", &linked_path])?;
+    let worktree = Repository(linked);
+    let check = check_steps()?;
+    let clean = worktree.record_tamper_verify(&check, "")?;
+    assert_eq!(clean.status.code(), Some(0), "control: an untouched linked worktree passes: {}", report(&clean));
+    for (kind, tamper) in [
+        ("a hook", "mkdir -p \"$(git rev-parse --path-format=absolute --git-common-dir)/hooks\" && printf '#!/bin/sh\\n' > \"$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit\""),
+        ("the shared config", "git config core.hooksPath ./hooks"),
+    ] {
+        let output = worktree.record_tamper_verify(&check, tamper)?;
+        assert_eq!(output.status.code(), Some(1), "{kind}: {}", report(&output));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_tracked_file_written_and_restored_in_place_is_not_a_change() -> TestResult {
     let (code, shown) = after("cp README.md ../restore-copy && echo changed > README.md && cp ../restore-copy README.md")?;
     assert_eq!((code, shown.as_str()), (0, ""), "status is the contract, not write history");

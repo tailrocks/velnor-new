@@ -67,8 +67,6 @@ pub(crate) fn samples_copy(scratch: &Scratch, extra: &[&str]) -> Probe<PathBuf> 
     Ok(samples)
 }
 
-/// The repository's workflows in a scratch repository, with the scripts the excepted jobs run: the shapes pin
-/// their digests, which are read from two levels above the workflows.
 pub(crate) fn workflows_copy(scratch: &Scratch) -> Probe<PathBuf> {
     let root = scratch.0.join("repo");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

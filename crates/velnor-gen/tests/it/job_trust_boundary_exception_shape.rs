@@ -26,7 +26,6 @@ fn needs(job: &Value) -> Vec<String> {
     }
 }
 
-/// Every job that `job` needs, directly or through other jobs.
 pub(crate) fn producers_of(workflow: &Value, job: &str) -> Map<String, Value> {
     let mut producers = Map::new();
     let mut pending = vec![job.to_owned()];
@@ -41,10 +40,6 @@ pub(crate) fn producers_of(workflow: &Value, job: &str) -> Map<String, Value> {
     producers
 }
 
-/// The shell scripts a job's commands run: every word of a `run` that ends in `.sh`, by the path as written,
-/// with the SHA-256 of that file under the repository root. A script that is not in the repository records
-/// `missing`, and one whose path is built at run time (a `$` in it) records `unresolvable`, so a job that runs
-/// one never matches a reviewed shape unless the shape says so.
 fn script_digests(job: &Value, root: &Path) -> Map<String, Value> {
     let words = job["steps"].as_array().into_iter().flatten().filter_map(|step| step["run"].as_str()).flat_map(str::split_whitespace);
     words
@@ -61,8 +56,6 @@ fn script_digests(job: &Value, root: &Path) -> Map<String, Value> {
         .collect()
 }
 
-/// The whole job: the workflow header (every key but `jobs`), the job with all its steps, its producers, and the
-/// digest of every script it runs, read from the repository root.
 pub(crate) fn actual_shape(workflow: &Value, entry: &Exception) -> Value {
     let header: Map<String, Value> = workflow
         .as_object()

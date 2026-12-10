@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! What a job runs or holds before its first step: the images it starts and the release App key it names.
 
 use serde_json::Value;
 
@@ -16,7 +15,6 @@ fn rows(table: &'static str) -> impl Iterator<Item = &'static str> {
     table.lines().filter(|line| !line.is_empty() && !line.starts_with('#'))
 }
 
-/// Digest-pinned, literal and reviewed in `images.txt`: the only image that does not run repository-chosen code.
 fn reviewed(image: &str) -> bool {
     image.contains("@sha256:") && !image.contains("${{") && rows(IMAGES).any(|row| row == image)
 }
@@ -25,8 +23,6 @@ fn image_of(value: &Value) -> Option<&Value> {
     if value.is_string() { Some(value) } else { value.get("image") }
 }
 
-/// The service and container images of a job that are not reviewed. Each image is a container that starts
-/// before any step and runs what its tag names, with the service `env` the job gives it.
 pub(crate) fn unreviewed_images(job: &Value) -> Vec<String> {
     let services = job["services"].as_object().into_iter().flatten().map(|(name, service)| (format!("service {name}"), service));
     let container = (!job["container"].is_null()).then(|| ("container".to_owned(), &job["container"]));
@@ -39,8 +35,6 @@ pub(crate) fn unreviewed_images(job: &Value) -> Vec<String> {
         .collect()
 }
 
-/// A job that names the release App key or runs the contents-write mint, anywhere in the job or the workflow
-/// `env`, outside the (file, job) rows of `release_mints.txt`.
 pub(crate) fn unbound_release_mint(id: &str, job: &Value, workflow: &Value) -> bool {
     let text = format!("{job}{}", workflow["env"]).to_ascii_lowercase();
     let mints = text.contains(KEY) || (text.contains("app-token") && text.contains(MINT_PERMISSION));
@@ -48,7 +42,6 @@ pub(crate) fn unbound_release_mint(id: &str, job: &Value, workflow: &Value) -> b
     mints && !rows(RELEASE_MINTS).any(|row| row.split_once('\t') == Some((file.as_str(), id)))
 }
 
-/// The code a job runs before its first step, as the words a violation names it by.
 pub(crate) fn code_before_steps(id: &str, job: &Value, workflow: &Value) -> Vec<String> {
     let mut found = unreviewed_images(job);
     if unbound_release_mint(id, job, workflow) {

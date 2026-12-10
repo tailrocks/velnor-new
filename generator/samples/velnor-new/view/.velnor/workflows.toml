@@ -1034,7 +1034,7 @@ run = "bash qualification/stable-sources.sh archive-guard"
 [[workflow]]
 file = "tag-ruleset-drift"
 name = "Tag ruleset drift"
-runner = "ubuntu-24.04"
+runner = "ubuntu-26.04"
 hosted = true
 
 [workflow.on]

@@ -6,8 +6,6 @@ use serde_json::{Value, json};
 use crate::io::TestResult;
 use crate::job_trust_boundary::violations;
 
-/// A job that runs repository code and then reads `step`, beside a job `mint` whose steps mint a credential and
-/// a step `m` of its own job that does too (`plain` is a step that publishes nothing).
 fn after_repository_code(step: &Value, minting: bool) -> String {
     let mint = json!({"id": "mint", "name": "mint", "run": if minting { "velnor-ci app-token --owner=acme" } else { "echo ready" }});
     let build = json!({"name": "build", "run": "make test"});

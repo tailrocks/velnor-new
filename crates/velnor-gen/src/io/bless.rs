@@ -235,7 +235,25 @@ fn remove_file(file: &Path) -> Result<(), Error> {
     }
 }
 
+fn check_destinations(changes: &[Change]) -> Result<(), Error> {
+    for change in changes {
+        if let Change::Write(file, _) = change {
+            match fs::symlink_metadata(file) {
+                Ok(metadata) if !metadata.is_file() => {
+                    return Err(failed(format!("{} is not a regular file", file.display())));
+                }
+                Err(error) if error.kind() != ErrorKind::NotFound => {
+                    return Err(Error::File(file.clone(), error));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 fn stage_all(changes: &[Change]) -> Result<Vec<(PathBuf, PathBuf)>, Error> {
+    check_destinations(changes)?;
     let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new();
     for change in changes {
         if let Change::Write(file, bytes) = change {

@@ -27,8 +27,6 @@ const fn qualification_reason(class: Class) -> &'static str {
 }
 
 
-/// The qualification workflow exists as the generator sample, the velnor-new sample and the repository copy; the
-/// three carry the same job, so one shape file per job serves them.
 macro_rules! qualification_jobs {
     ($(($job:literal, $class:ident)),+ $(,)?) => {
         &[$(

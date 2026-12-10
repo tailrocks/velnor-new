@@ -1,10 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! Taint by the job graph. An output bears a credential when its expression reaches one: a secret or a token, the
-//! output of a step that mints a credential, or of a step that runs repository code in a job that holds one, or the
-//! bearing output of another job. A job that runs repository code must not read a bearing output, whatever the
-//! output is called and wherever the read is (job `env`, step `env`, `with`, `if`, `run`, `services`, `container`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,10 +11,8 @@ use crate::job_trust_boundary_helpers::{calls_repository_workflow, runs_reposito
 use crate::job_trust_boundary_location::current_directory;
 use crate::job_trust_boundary_refs::{JOBS, NEEDS, Read, STEPS, reads_of};
 
-/// Any output of the job, for a job whose outputs are not declared here (a call of a reusable workflow).
 const EVERY_OUTPUT: &str = "*";
 
-/// How many levels of reusable workflow are read; a deeper call counts as bearing every output.
 const CALL_DEPTH: usize = 3;
 
 type Bearing = BTreeMap<String, BTreeSet<String>>;
@@ -35,8 +29,6 @@ fn direct_needs(job: &Value) -> Vec<String> {
     }
 }
 
-/// The step that creates a credential: the helper that mints an App token. Every other step that is not
-/// repository code is a known generated step, which publishes nothing secret.
 fn mints_a_credential(step: &Value) -> bool {
     step["run"].as_str().is_some_and(|run| run.contains("app-token"))
 }
@@ -61,7 +53,6 @@ fn tainted_by(reads: Vec<Read>, direct: &[String], bearing: &Bearing) -> BTreeSe
     tainted
 }
 
-/// The jobs that `job` reads a bearing output of.
 pub(crate) fn tainted_reads(job: &Value, bearing: &Bearing) -> BTreeSet<String> {
     tainted_by(reads_of(job, NEEDS.0, NEEDS.1), &direct_needs(job), bearing)
 }
@@ -76,7 +67,6 @@ fn bearing_steps(job: &Value, holding: bool) -> BTreeSet<String> {
         .collect()
 }
 
-/// Whether the expression of a job output reaches a credential.
 fn expression_bears(expression: &Value, steps: &BTreeSet<String>, bearing: &Bearing, direct: &[String]) -> bool {
     value_references_secret(expression)
         || token_reference(expression)
@@ -84,8 +74,6 @@ fn expression_bears(expression: &Value, steps: &BTreeSet<String>, bearing: &Bear
         || !tainted_by(reads_of(expression, NEEDS.0, NEEDS.1), direct, bearing).is_empty()
 }
 
-/// The bearing outputs of a local reusable workflow, by the name its caller reads them under: those of
-/// `on.workflow_call.outputs` whose value reaches a credential. `None` when the file cannot be read.
 fn callee_outputs(uses: &str, depth: usize) -> Option<BTreeSet<String>> {
     let file = uses.strip_prefix("./.github/workflows/")?;
     let single = matches!(std::path::Path::new(file).components().collect::<Vec<_>>().as_slice(), [std::path::Component::Normal(_)]);
@@ -112,7 +100,6 @@ fn callee_outputs(uses: &str, depth: usize) -> Option<BTreeSet<String>> {
     )
 }
 
-/// The outputs of a workflow that bear a credential, by lowercase job id: the least fixed point of the rules above.
 pub(crate) fn bearing_outputs(workflow: &Value) -> Bearing {
     bearing_outputs_at(workflow, CALL_DEPTH)
 }
@@ -154,7 +141,6 @@ fn step_ids(job: &Value) -> BTreeSet<String> {
     job["steps"].as_array().into_iter().flatten().filter_map(|step| step["id"].as_str().map(lower)).collect()
 }
 
-/// The steps of one job that mint a credential, and every step id the job has.
 pub(crate) struct Minted {
     minting: BTreeSet<String>,
     known: BTreeSet<String>,
@@ -165,9 +151,6 @@ impl Minted {
         Self { minting: bearing_steps(job, false), known: step_ids(job) }
     }
 
-    /// Whether a step reads an output of a step of its own job that mints a credential. A step that runs code in
-    /// the job is not one: it already shares the job's credentials with the reader, and only the job's outputs
-    /// carry them elsewhere. A read of a step the job does not have cannot be resolved and counts as minting.
     pub(crate) fn read_by(&self, step: &Value) -> bool {
         let reviewed_report = is_the_reviewed_report(step);
         let reads = if reviewed_report { reads_of(&without_the_report_context(step), STEPS.0, STEPS.1) } else { reads_of(step, STEPS.0, STEPS.1) };
@@ -178,9 +161,6 @@ impl Minted {
     }
 }
 
-/// The generated report step (`. "$VELNOR_EXEC" report`) is given the whole steps context to read the cache
-/// outcomes of the job (`crates/velnor-ci/src/io/report.rs`, `observe_caches`), and `envs.txt` reviews that one value.
-/// It is not a read of a minted credential; the same value in any other step is.
 fn is_the_reviewed_report(step: &Value) -> bool {
     step["run"].as_str() == Some(". \"$VELNOR_EXEC\" report")
         && step["uses"].is_null()

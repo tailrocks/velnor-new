@@ -14,8 +14,6 @@ use crate::job_trust_boundary_view::all_workflow_files;
 
 pub(crate) use crate::job_trust_boundary_shapes::family;
 
-/// The job that holds a step in isolation is the release job `family` of `release.yml`, the one place the App
-/// mint is allowed to be, so that a mint step is judged by its own shape.
 pub(crate) const ISOLATED_JOB: &str = "family";
 pub(crate) const REPORTED: &str = "family: \"s\" carries a token";
 pub(crate) const BAD_HOLE_VALUES: [&str; 8] = [

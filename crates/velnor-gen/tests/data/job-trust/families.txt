@@ -4,6 +4,7 @@
 . "$VELNOR_EXEC" app-token	env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,if,run
 . "$VELNOR_EXEC" artifacts	if,run
 . "$VELNOR_EXEC" bench	env:GITHUB_TOKEN,env:VELNOR_BUDGET_SELECTION,run
+. "$VELNOR_EXEC" bench	env:GITHUB_TOKEN,env:VELNOR_BUDGET_SELECTION,env:VELNOR_REQUIRED_CHECK,run
 . "$VELNOR_EXEC" cache	continue-on-error,env:CACHE_KEY,env:GITHUB_TOKEN,if,run
 . "$VELNOR_EXEC" cache	continue-on-error,env:CACHE_OK,if,run
 . "$VELNOR_EXEC" cache	env:CACHE_OK,run
@@ -118,6 +119,7 @@ actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	uses,with:nam
 actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	uses,with:name,with:path
 actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	uses,with:path,with:pattern
 actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3	uses,with:script
+actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3	if,uses,with:script
 actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	continue-on-error,if,uses,with:if-no-files-found,with:name,with:overwrite,with:path,with:retention-days
 actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	if,uses,with:if-no-files-found,with:include-hidden-files,with:name,with:path,with:retention-days
 actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	if,uses,with:if-no-files-found,with:name,with:overwrite,with:path,with:retention-days
@@ -235,6 +237,7 @@ tailrocks/velnor-new/actions/setup-velnor@5dbd84e88c11132810803de5bffc862ba42807
 tailrocks/velnor-new/actions/setup-velnor@5dbd84e88c11132810803de5bffc862ba42807c5	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@6f1359196bb14dadee8cfdd4329536b36ce70ce7	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@911bef6ec7c6d84f864369d6dad43b8ae1edf702	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
+tailrocks/velnor-new/actions/setup-velnor@93496682832d26254a39635d69529df95c86e5fb	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
 tailrocks/velnor-new/actions/setup-velnor@deecd34963d017f58a6bccb190ee30f3e3332492	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tar --extract --gzip	run

@@ -33,9 +33,6 @@ pub(crate) fn token_text(text: &str) -> bool {
     TOKEN_MARKERS.iter().any(|marker| normalized.contains(marker)) || names_the_github_context(text)
 }
 
-/// The whole `github` context holds `github.token`, so `${{ github }}` and `format('{0}', github)` leak it
-/// although neither spells a marker. Only a bare `github` inside an expression counts: a property is judged by
-/// the markers (`github.token`) and a string literal such as `'github'` is not the context.
 fn names_the_github_context(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     let mut rest = lower.as_str();
@@ -49,8 +46,6 @@ fn names_the_github_context(text: &str) -> bool {
     false
 }
 
-/// The text of one expression with its string literals removed, and what follows its closing `}}`.
-/// A `}}` inside a literal does not close it; an unterminated expression runs to the end.
 fn outside_of_literals(after: &str) -> (String, &str) {
     let mut outside = String::new();
     let mut literal = false;
@@ -75,7 +70,6 @@ fn bare_github(outside: &str) -> bool {
     })
 }
 
-/// A blank value carries nothing: `GH_TOKEN: ""` only removes a token, so it is not a token reference.
 fn without_blank_values(value: &Value) -> Value {
     match value {
         Value::Object(fields) => Value::Object(
@@ -239,9 +233,6 @@ pub(crate) fn needs_a_clean_job(
     None
 }
 
-/// A refusal of the release-plz config holds only until a step that may write the workspace: a checkout, an
-/// artifact download, an extraction or any unknown step can replace the refused file. Only an echo and an exact
-/// generated helper invocation (the app-token mint and revoke between the refusal and release-plz) are known not to.
 fn leaves_the_workspace_alone(step: &Value) -> bool {
     let run = step["run"].as_str().unwrap_or_default();
     step["uses"].is_null()
@@ -288,9 +279,6 @@ pub(crate) fn secret_violation(job: &str, step: &str) -> String {
     format!("{job}: references a secret and runs repository code in \"{step}\"")
 }
 
-/// A string that opens an expression and names `secrets` anywhere is a secret reference. The text is not parsed:
-/// a `}}` inside a string literal, a function call, a parenthesis, an index or an unterminated expression
-/// cannot hide the name, and an unterminated `${{` fails closed whatever it says.
 fn expression_references_secret(value: &str) -> bool {
     let Some((_, last)) = value.rsplit_once("${{") else {
         return false;

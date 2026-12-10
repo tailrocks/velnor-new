@@ -1,14 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! Reads of the `needs` and `steps` contexts in workflow expressions, in every spelling: `needs.X.outputs.Y`,
-//! `needs['X'].outputs['Y']`, `toJSON(needs.X.outputs)`, `toJSON(needs)`, `needs.*.outputs`, an index that is
-//! not a literal. The text is lowercased: contexts and ids are case-insensitive.
 
 use serde_json::Value;
 
-/// One read. `id` is the job or step that is read (`None` for any of them), `output` the output that is read
-/// (`None` for any of them).
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Read {
     pub(crate) id: Option<String>,
@@ -49,8 +44,6 @@ fn name_of(accessor: Accessor) -> Option<String> {
     }
 }
 
-/// The read that follows a context word. A property that carries no output (`result` of a job, `outcome` and
-/// `conclusion` of a step) is not a read; anything else that is not an `outputs` access reads every output.
 fn read_after(rest: &str, clean: &[&str]) -> Option<Read> {
     let Some((first, after)) = accessor(rest) else {
         return Some(Read { id: None, output: None });
@@ -66,8 +59,6 @@ fn read_after(rest: &str, clean: &[&str]) -> Option<Read> {
     }
 }
 
-/// The reads of one context (`needs` or `steps`) in a piece of expression text. The word counts only as a whole
-/// word that is not a property of another context.
 pub(crate) fn reads_in(expression: &str, context: &str, clean: &[&str]) -> Vec<Read> {
     let lower = expression.to_ascii_lowercase();
     let mut reads = Vec::new();
@@ -85,8 +76,18 @@ pub(crate) fn reads_in(expression: &str, context: &str, clean: &[&str]) -> Vec<R
     reads
 }
 
-/// The expression text of a string: what is inside each `${{ }}` (an unterminated one runs to the end), or the
-/// whole string for an `if`, which is an expression without the braces.
+fn split_at_close(text: &str) -> (&str, &str) {
+    let mut literal = false;
+    for (at, byte) in text.bytes().enumerate() {
+        match byte {
+            b'\'' => literal = !literal,
+            b'}' if !literal && text.as_bytes().get(at + 1) == Some(&b'}') => return (&text[..at], &text[at + 2..]),
+            _ => {}
+        }
+    }
+    (text, "")
+}
+
 fn expressions(text: &str, whole: bool) -> Vec<&str> {
     if whole {
         return vec![text];
@@ -94,7 +95,7 @@ fn expressions(text: &str, whole: bool) -> Vec<&str> {
     let mut found = Vec::new();
     let mut rest = text;
     while let Some((_, after)) = rest.split_once("${{") {
-        let (inside, next) = after.split_once("}}").unwrap_or((after, ""));
+        let (inside, next) = split_at_close(after);
         found.push(inside);
         rest = next;
     }
@@ -110,7 +111,6 @@ fn collect(value: &Value, key: &str, context: &str, clean: &[&str], reads: &mut 
     }
 }
 
-/// Every read of a context anywhere in a job (or any part of it): all string values, never the keys.
 pub(crate) fn reads_of(value: &Value, context: &str, clean: &[&str]) -> Vec<Read> {
     let mut reads = Vec::new();
     collect(value, "", context, clean, &mut reads);

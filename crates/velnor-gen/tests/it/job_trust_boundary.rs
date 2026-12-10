@@ -139,7 +139,6 @@ pub(crate) fn exception_verdict(
 
 type Scan = fn(&str) -> Result<Vec<String>, Box<dyn std::error::Error>>;
 
-/// The violation lines of every workflow, by the job they belong to (`workflow: job`).
 fn found_in_every_workflow(scan: Scan) -> Result<BTreeMap<String, Vec<String>>, Box<dyn std::error::Error>> {
     let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {

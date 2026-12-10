@@ -10,19 +10,13 @@ use serde_json::Value;
 use crate::job_trust_boundary_exception_guards::build_assets_guard;
 use crate::job_trust_boundary_exception_shape::the_shape_matches;
 
-/// The class of a violation: what the job holds that repository code must not meet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Class {
-    /// A token step follows repository code in the same job.
     Token,
-    /// A job that holds a write permission runs repository code.
     Write,
-    /// A job that references a secret runs repository code.
     Secret,
 }
 
-/// An exception accepts every violation of its class in one job, and only while the whole job (its workflow
-/// header, every step in order and the jobs it needs) equals the reviewed shape. There is no step-level exception.
 pub(crate) struct Exception {
     pub(crate) workflow: &'static str,
     pub(crate) job: &'static str,
@@ -37,12 +31,10 @@ pub(crate) fn entries() -> impl Iterator<Item = &'static Exception> {
         .chain(crate::job_trust_boundary_job_exceptions::QUALIFICATION_EXCEPTIONS)
 }
 
-/// The identity of an exception and of a found violation: the workflow id and the job.
 pub(crate) fn job_key(workflow: &str, job: &str) -> String {
     format!("{workflow}: {job}")
 }
 
-/// The jobs of the violations found in one workflow; a violation line starts with `job: `.
 pub(crate) fn found_jobs(workflow: &str, violations: &[String]) -> BTreeSet<String> {
     violations
         .iter()
@@ -62,7 +54,6 @@ pub(crate) fn guard(workflow: &Value, entry: &Exception, workflows: &Path) -> bo
     the_shape_matches(workflow, entry) && operation_guard(workflow, entry, workflows)
 }
 
-/// The jobs listed for a class, and those of them whose whole job still equals the reviewed shape.
 pub(crate) fn listed_and_allowed(
     class: Class,
 ) -> Result<(BTreeSet<String>, BTreeSet<String>), Box<dyn std::error::Error>> {
@@ -81,8 +72,6 @@ pub(crate) fn listed_and_allowed(
     Ok((listed, allowed))
 }
 
-/// The three scans over one (possibly changed) workflow against the exceptions listed for it: every found job
-/// must be listed and still match its shape, and every listed job of a class must still be found.
 type Scan = fn(&str) -> Result<Vec<String>, Box<dyn std::error::Error>>;
 
 pub(crate) fn workflow_verdict(rel: &str, workflow: &Value, workflows: &Path) -> Result<(), String> {

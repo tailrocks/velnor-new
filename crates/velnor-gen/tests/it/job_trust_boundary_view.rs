@@ -15,8 +15,6 @@ fn repository_workflow_dir() -> PathBuf {
     }
 }
 
-/// The repository root the scripts of an excepted job are read from. The workflows of a sample are copies of the
-/// repository's own, so they run the repository's scripts.
 pub(crate) fn script_root() -> PathBuf {
     repository_workflow_dir().join("../..")
 }
@@ -31,8 +29,6 @@ pub(crate) fn workflow_location(id: &str) -> Option<(PathBuf, String)> {
     Some((dir, file.to_owned()))
 }
 
-/// Every `*.yml` and `*.yaml` directly in `.github/workflows`, which is what Actions loads, whatever its first line says.
-/// A directory or a symlink there is an error: Actions would not load it and a scan must not skip it silently.
 pub(crate) fn repository_workflows() -> Result<Vec<(String, PathBuf)>, Box<dyn std::error::Error>> {
     let mut found = Vec::new();
     for item in fs::read_dir(repository_workflow_dir())? {

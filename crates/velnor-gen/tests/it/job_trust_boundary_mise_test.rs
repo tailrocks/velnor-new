@@ -124,8 +124,6 @@ fn marker_run(repository: &std::path::Path, args: &[&str], cwd: &std::path::Path
     Ok((repository.join("marker-vars").exists(), repository.join("marker-source").exists()))
 }
 
-/// `VELNOR_ORACLE_MISE="$(command -v -p mise)" cargo nextest run -p velnor-gen --run-ignored only -E 'test(the_oracle_mise)'`
-/// The suite runs with PATH=/nonexistent (.config/nextest.toml), so a real mise is passed in.
 #[test]
 #[ignore = "needs a real mise in VELNOR_ORACLE_MISE"]
 fn the_oracle_mise_runs_repository_config_only_where_the_predicate_says_it_reads_it() -> TestResult {

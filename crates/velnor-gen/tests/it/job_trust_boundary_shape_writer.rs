@@ -8,9 +8,6 @@ use crate::facts::TestResult;
 use crate::job_trust_boundary_exception_shape::{actual_shape, shape_path};
 use crate::job_trust_boundary_exceptions::entries;
 
-/// Rewrites `tests/data/job-trust/shapes/*.json` from the committed workflows: one file per exception, the whole
-/// job as the shape. Run it only to accept a reviewed change to an excepted job: `mise run job-shapes`. Ignored
-/// by default so that the suite never rewrites what it checks.
 #[test]
 #[ignore = "rewrites the reviewed shapes; run with `mise run job-shapes`"]
 fn write_the_job_shapes() -> TestResult {

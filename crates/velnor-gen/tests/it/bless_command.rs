@@ -263,3 +263,19 @@ fn a_write_failure_in_a_later_sample_leaves_every_sample_unchanged() -> TestResu
     assert_eq!(tree(&root.0)?, before, "release-bin sorts before single-crate and was rewritten before the failure");
     Ok(())
 }
+
+#[test]
+fn a_directory_at_the_destination_of_a_later_sample_leaves_every_sample_unchanged() -> TestResult {
+    let root = Root::with("late-directory", &["single-crate", "release-bin"])?;
+    fs::write(root.sample("release-bin/expected/.github/workflows/release.yml"), "stale\n")?;
+    let destination = root.sample("single-crate").join(WORKFLOW);
+    fs::remove_file(&destination)?;
+    fs::create_dir_all(&destination)?;
+    fs::write(destination.join("keep"), "a directory sits where ci.yml goes\n")?;
+    let before = tree(&root.0)?;
+    let output = bless(&root, &[])?;
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(stderr(&output).contains("ci.yml is not a regular file"), "{}", stderr(&output));
+    assert_eq!(tree(&root.0)?, before, "release-bin sorts before single-crate and was rewritten before the failure");
+    Ok(())
+}
