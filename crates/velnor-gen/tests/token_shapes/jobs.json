@@ -1,5 +1,70 @@
 [
   {
+    "mints": false,
+    "name": "image-plain-svc-advance",
+    "shape": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-plain-svc-advance-${{ github.ref }}"
+      },
+      "environment": "images",
+      "needs": [
+        "image-plain-svc-publish"
+      ],
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
+      "timeout-minutes": 10
+    }
+  },
+  {
+    "mints": false,
+    "name": "image-plain-svc-promote",
+    "shape": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-plain-svc-promote-${{ github.ref }}"
+      },
+      "environment": "images",
+      "needs": [
+        "image-plain-svc-authority"
+      ],
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
+      "timeout-minutes": 10
+    }
+  },
+  {
+    "mints": false,
+    "name": "image-plain-svc-publish-2",
+    "shape": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-plain-svc-publish-${{ github.sha }}"
+      },
+      "environment": "images",
+      "if": "${{ needs.image-gate.outputs.ready == 'true' && needs.image-plain-svc-build.outputs.live == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'cancel-superseded-push' }}",
+      "needs": [
+        "image-plain-svc-build",
+        "image-gate"
+      ],
+      "outputs": {
+        "digest": "${{ steps.push.outputs.digest }}"
+      },
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
+      "timeout-minutes": 30
+    }
+  },
+  {
     "mints": true,
     "name": "rust-2",
     "shape": {
@@ -159,46 +224,6 @@
         "statuses": "read"
       },
       "runs-on": "ubuntu-latest",
-      "timeout-minutes": 10
-    }
-  },
-  {
-    "mints": false,
-    "name": "image-plain-svc-advance",
-    "shape": {
-      "cache-mode": "read",
-      "concurrency": {
-        "cancel-in-progress": false,
-        "group": "image-plain-svc-advance-${{ github.ref }}"
-      },
-      "environment": "images",
-      "needs": [
-        "image-plain-svc-publish"
-      ],
-      "permissions": {
-        "contents": "read"
-      },
-      "runs-on": "ubuntu-26.04-scale-set-publish",
-      "timeout-minutes": 10
-    }
-  },
-  {
-    "mints": false,
-    "name": "image-plain-svc-promote",
-    "shape": {
-      "cache-mode": "read",
-      "concurrency": {
-        "cancel-in-progress": false,
-        "group": "image-plain-svc-promote-${{ github.ref }}"
-      },
-      "environment": "images",
-      "needs": [
-        "image-plain-svc-authority"
-      ],
-      "permissions": {
-        "contents": "read"
-      },
-      "runs-on": "ubuntu-26.04-scale-set-publish",
       "timeout-minutes": 10
     }
   },
@@ -466,70 +491,24 @@
   },
   {
     "mints": true,
-    "name": "rust-root",
+    "name": "private-sources-6",
     "shape": {
-      "cache-mode": "write",
-      "env": {
-        "CARGO_TARGET_DIR": "${{ github.workspace }}/target",
-        "VELNOR_MBX_REPORTS": "true"
+      "cache-mode": "read",
+      "environment": {
+        "deployment": false,
+        "name": "private-sources"
       },
-      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (needs.rust-plan.result == 'success' && needs.rust-plan.outputs.rust_root_mode != 'none') }}",
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))) && ((needs.rust-plan.outputs.rust_root_mode != 'none') || (needs.rust-plan.outputs.rust_xtask_mode != 'none')) }}",
       "needs": [
         "rust-plan"
       ],
-      "outputs": {
-        "base_prefix": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-",
-        "base_save": "${{ steps.base.outputs.save }}",
-        "sources_key": "${{ steps.sources_root_key.outputs.key }}",
-        "sources_prefix": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-",
-        "sources_saved": "${{ steps.sources_save_root.outcome == 'success' }}",
-        "target_key": "${{ steps.target_key.outputs.key }}",
-        "tests_by_package": "${{ steps.test.outputs.tests_by_package }}",
-        "tests_ignored": "${{ steps.test.outputs.tests_ignored }}",
-        "tests_listed": "${{ steps.test.outputs.tests_listed }}",
-        "tests_run": "${{ steps.test.outputs.tests_run }}"
-      },
       "permissions": {
         "actions": "read",
         "contents": "read",
         "pull-requests": "read"
       },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
-      "timeout-minutes": 30
-    }
-  },
-  {
-    "mints": true,
-    "name": "rust-xtask",
-    "shape": {
-      "cache-mode": "write",
-      "env": {
-        "CARGO_TARGET_DIR": "${{ github.workspace }}/target/velnor-roots/xtask",
-        "VELNOR_MBX_REPORTS": "true"
-      },
-      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (needs.rust-plan.result == 'success' && needs.rust-plan.outputs.rust_xtask_mode != 'none') }}",
-      "needs": [
-        "rust-plan"
-      ],
-      "outputs": {
-        "base_prefix": "velnor-tgt-rust-xtask.xtask.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-",
-        "base_save": "${{ steps.base.outputs.save }}",
-        "sources_key": "${{ steps.sources_xtask_key.outputs.key }}",
-        "sources_prefix": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-",
-        "sources_saved": "${{ steps.sources_save_xtask.outcome == 'success' }}",
-        "target_key": "${{ steps.target_key.outputs.key }}",
-        "tests_by_package": "${{ steps.test.outputs.tests_by_package }}",
-        "tests_ignored": "${{ steps.test.outputs.tests_ignored }}",
-        "tests_listed": "${{ steps.test.outputs.tests_listed }}",
-        "tests_run": "${{ steps.test.outputs.tests_run }}"
-      },
-      "permissions": {
-        "actions": "read",
-        "contents": "read",
-        "pull-requests": "read"
-      },
-      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
-      "timeout-minutes": 30
+      "runs-on": "ubuntu-26.04",
+      "timeout-minutes": 75
     }
   },
   {
