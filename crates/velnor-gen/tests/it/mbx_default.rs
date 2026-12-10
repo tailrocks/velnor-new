@@ -354,7 +354,7 @@ fn a_shared_store_follows_the_private_store_and_a_remote_cache_keeps_its_own_wir
         ),
         (
             &b"[cache]\nmbx_remote = \"github-actions\"\n"[..],
-            "0.1.126",
+            "0.1.130",
             "jdx/mr-boxington-action@",
             true,
         ),

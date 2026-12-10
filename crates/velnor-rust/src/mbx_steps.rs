@@ -13,7 +13,7 @@ pub(crate) const MBX_COMPILING_ONLY_HELPER: (u64, u64, u64) = (0, 1, 112);
 // helper-gate: first in tools-v0.1.111 via 351e1f2a59
 const MBX_REPORTS_HELPER: (u64, u64, u64) = (0, 1, 111);
 const MBX_REPORTS_RELEASE: (u64, u64, u64) = (1, 30, 0);
-const MBX_REMOTE_PRIVATE_STORE_HELPER: (u64, u64, u64) = (0, 1, 126);
+const MBX_REMOTE_PRIVATE_STORE_HELPER: (u64, u64, u64) = (0, 1, 130);
 
 pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
     let remote = facts.config.mbx_remote == MbxRemote::GithubActions;
