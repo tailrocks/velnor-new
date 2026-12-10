@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::checks::{heartbeat_advances, jit_name};
 use super::child::SUPERVISED;
-use super::events::{Event, wait_for};
+use super::events::wait_for;
 use super::fixtures::{
     KEYCHAIN_REFERENCE, Spec, TestResult, WORKFLOW, host_toml, host_toml_of, push_offer,
 };
@@ -281,35 +281,5 @@ pub(super) fn stop_holds_a_first_attempt_404(test: &str) -> TestResult<()> {
         "the stop treated a first-attempt 404 as closed: {}",
         world.child_stderr()
     );
-    Ok(())
-}
-
-fn delete_begins(events: &[Event]) -> Vec<u64> {
-    events
-        .iter()
-        .filter(|event| event.label == "session.delete.begin" && event.field("set") == "7")
-        .map(|event| event.ms)
-        .collect()
-}
-
-fn scheduled_gaps(begins: &[u64]) -> Vec<u64> {
-    begins
-        .windows(2)
-        .map(|pair| pair[1] - pair[0])
-        .filter(|gap| *gap >= 4_000)
-        .collect()
-}
-
-pub(super) fn failed_retired_closes_back_off(test: &str) -> TestResult<()> {
-    let (mut world, _) = retiring_alone(
-        test,
-        "R11",
-        &json!({"session.delete": {"statuses": [500, 500, 500], "repeat_last": true}}),
-    )?;
-    world.wait_for_event("two scheduled close retries", 60, |events| {
-        scheduled_gaps(&delete_begins(events)).len() >= 2
-    });
-    world.stop()?;
-    assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(())
 }

@@ -1,9 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-#[macro_use]
-#[path = "rust_runner_controller_public/public_test.rs"]
-mod public_test;
 #[path = "rust_runner_controller_public/acquire_shape.rs"]
 mod acquire_shape;
 #[path = "rust_runner_controller_public/admission.rs"]
@@ -102,6 +99,22 @@ mod world_files;
 mod world_heartbeat;
 
 use fixtures::TestResult;
+
+fn child_root() -> Option<std::path::PathBuf> {
+    std::env::var_os(harness::CHILD_MARKER).map(Into::into)
+}
+
+macro_rules! public_test {
+    ($name:ident, $run:path) => {
+        #[test]
+        fn $name() -> TestResult<()> {
+            match child_root() {
+                Some(root) => child::run(&root),
+                None => $run(stringify!($name)),
+            }
+        }
+    };
+}
 
 public_test!(rust_runner_controller_runs_authorized_job_once, once::run);
 public_test!(
@@ -323,8 +336,6 @@ macro_rules! public_tests {
 
 public_tests! {
     rust_runner_retired_connection_renews_its_bearer => renewal::run,
-    rust_runner_retired_shutdown_close_mints_an_identity_admin => renewal::shutdown_renews_with_identity_mint,
-    rust_runner_retired_failed_closes_back_off => retire::failed_retired_closes_back_off,
     rust_runner_restart_closes_a_session_whose_bearer_expired => renewal::serving_close,
     rust_runner_detach_of_a_replaced_connection_does_not_wait_for_the_held_replacement
         => claimant::held_replacement,

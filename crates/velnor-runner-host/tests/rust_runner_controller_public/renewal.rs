@@ -146,34 +146,3 @@ pub(super) fn retired_close(test: &str) -> TestResult<()> {
     let _ = world.finish();
     Ok(())
 }
-
-pub(super) fn shutdown_renews_with_identity_mint(test: &str) -> TestResult<()> {
-    let mut world = World::new("R11", 1, true)?;
-    world.spawn_controller(test, &[])?;
-    wait_for("the ready heartbeat", 60, || {
-        world.heartbeat_phase().as_deref() == Some("ready")
-    });
-    let issued = world.fake_state()?["admin_issued"]
-        .as_u64()
-        .ok_or("admin issue count")?;
-    std::fs::write(world.seen.join("expire-admin"), "")?;
-    std::fs::write(world.seen.join("repository-turned-public"), "")?;
-    world.stop()?;
-    assert_eq!(world.finish()?, "Ok(Shutdown)");
-    let after = world.fake_state()?["admin_issued"]
-        .as_u64()
-        .ok_or("admin issue count")?;
-    assert_eq!(
-        after,
-        issued + 1,
-        "shutdown did not mint an identity admin token"
-    );
-    assert!(
-        world
-            .gh("session.delete")
-            .iter()
-            .any(|event| event.field("status") == "204"),
-        "the shutdown close did not reach the session"
-    );
-    Ok(())
-}

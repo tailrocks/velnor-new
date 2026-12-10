@@ -287,12 +287,11 @@ fn admin_preconditions(pat: &str, binding: &RepositoryConnection) -> Result<(), 
 pub(crate) fn open_binding_admin(
     pat: &str,
     binding: &RepositoryConnection,
-    deadline: Option<Instant>,
 ) -> Result<(support::Recording, velnor_runner_github::AdminConnection), EnsureError> {
     admin_preconditions(pat, binding)?;
-    let mut identity_transport = HttpsTransport::until(GITHUB_API, deadline).map_err(map_host)?;
+    let mut identity_transport = HttpsTransport::new(GITHUB_API).map_err(map_host)?;
     let scope = binding_scope(&mut identity_transport, binding, pat)?;
-    open_admin(pat, &scope, binding, deadline)
+    open_admin(pat, &scope, binding, None)
 }
 
 pub(crate) fn open_removed_binding_admin(
@@ -333,7 +332,7 @@ pub(crate) fn observe_scale_set_runners(
     binding: &RepositoryConnection,
     scale_set_id: i64,
 ) -> Result<Option<Vec<String>>, EnsureError> {
-    let (mut transport, admin) = open_binding_admin(pat, binding, None)?;
+    let (mut transport, admin) = open_binding_admin(pat, binding)?;
     if !binding_owns_set(&mut transport, admin.expose_token(), binding, scale_set_id)? {
         return Ok(None);
     }
