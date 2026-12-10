@@ -54,6 +54,11 @@ pub enum LintFault {
         path: String,
     },
     TaskExtends(String),
+    TaskFileHeader {
+        task: String,
+        path: String,
+        key: &'static str,
+    },
     TaskFolderToml {
         task: String,
         path: String,
@@ -125,6 +130,10 @@ impl fmt::Display for LintFault {
             Self::TaskDefinedTwice { task, path } => write!(
                 f,
                 "lint runs the mise task {task}, which is defined twice: in a [tasks] table of the mise config and by {path}; define it once"
+            ),
+            Self::TaskFileHeader { task, path, key } => write!(
+                f,
+                "lint runs the mise task {task}, but its file {path} sets {key} in a MISE header comment; mise applies it and this check does not follow it, so move it into [tasks] of mise.toml"
             ),
             Self::TaskExtends(task) => write!(
                 f,

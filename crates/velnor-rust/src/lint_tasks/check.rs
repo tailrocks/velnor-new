@@ -37,7 +37,8 @@ fn linked(catalog: &Catalog, task: &str) -> Result<(), LintFault> {
 fn guard(catalog: &Catalog, name: &str) -> Result<(), LintFault> {
     let task = name.to_owned();
     let providers = catalog.files.get(name);
-    if let Some(provider) = providers.and_then(|all| all.iter().find(|p| p.defect.is_some())) {
+    let used = || providers.into_iter().flatten().filter(|p| !p.skipped);
+    if let Some(provider) = used().find(|p| p.defect.is_some()) {
         let path = provider.path.as_str().to_owned();
         return Err(match provider.defect {
             Some(Defect::Symlink) => LintFault::TaskFileSymlink { task, path },
@@ -46,10 +47,14 @@ fn guard(catalog: &Catalog, name: &str) -> Result<(), LintFault> {
             _ => LintFault::TaskFileNotExecutable { task, path },
         });
     }
-    match (
-        catalog.declared.contains_key(name),
-        providers.and_then(|all| all.iter().find(|p| !p.skipped)),
-    ) {
+    if let Some((provider, key)) = used().find_map(|p| p.header.map(|key| (p, key))) {
+        return Err(LintFault::TaskFileHeader {
+            task,
+            path: provider.path.as_str().to_owned(),
+            key,
+        });
+    }
+    match (catalog.declared.contains_key(name), used().next()) {
         (true, Some(provider)) => Err(LintFault::TaskDefinedTwice {
             task,
             path: provider.path.as_str().to_owned(),

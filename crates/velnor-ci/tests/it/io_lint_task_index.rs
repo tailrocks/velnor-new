@@ -242,6 +242,15 @@ fn the_mise_layouts_that_follow_a_name_out_of_the_checked_file_are_refused_by_ev
 }
 
 #[test]
+fn a_mise_header_in_the_lint_file_is_refused_by_every_reader() {
+    let repo = file_repo("lint-header");
+    accepted(&repo);
+    repo.write("scripts/lint.ts", "#!/bin/sh\n#MISE depends=[\"gen\"]\n");
+    repo.git(&["add", "--all"]);
+    refused(&repo, "sets depends in a MISE header");
+}
+
+#[test]
 fn a_dependency_that_no_task_defines_is_refused_by_every_reader() {
     let repo = mise_task_repo(
         "lint-edge-depends-undefined",

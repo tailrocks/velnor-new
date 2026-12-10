@@ -12,6 +12,7 @@ use crate::toml_file::table;
 
 pub(crate) mod calls;
 pub(crate) mod check;
+pub(crate) mod headers;
 
 pub(crate) const TASK_FOLDERS: &[&str] = &[
     "mise-tasks/",
@@ -42,6 +43,7 @@ pub(crate) struct Provider {
     pub(crate) path: RepoPath,
     pub(crate) defect: Option<Defect>,
     pub(crate) skipped: bool,
+    pub(crate) header: Option<&'static str>,
 }
 
 pub(crate) struct FolderLink {
@@ -49,7 +51,7 @@ pub(crate) struct FolderLink {
     pub(crate) kind: &'static str,
 }
 
-fn folder_rest(path: &str) -> Option<&str> {
+pub(super) fn folder_rest(path: &str) -> Option<&str> {
     TASK_FOLDERS
         .iter()
         .find_map(|folder| path.strip_prefix(folder))
@@ -97,6 +99,10 @@ fn providers(view: &RepoView) -> (BTreeMap<String, Vec<Provider>>, Vec<String>) 
                 path: path.clone(),
                 defect: defect.or((explicit && !executable).then_some(Defect::NotExecutable)),
                 skipped: !explicit && !executable,
+                header: view
+                    .files
+                    .get(path)
+                    .and_then(|bytes| headers::defining_key(bytes)),
             });
         }
     }

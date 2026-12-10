@@ -210,6 +210,9 @@ fn a_provider_path_with_a_filter_attribute_is_refused() -> TestResult {
         view.filtered.insert(path(file)?);
         fault_is(&view, |f| matches!(f, LintFault::TaskFileFiltered { .. }))?;
     }
+    let mut skipped = task_view("check", &[("mise-tasks/check", false)])?;
+    skipped.filtered.insert(path("mise-tasks/check")?);
+    workflow(&skipped)?;
     let mut unrelated = task_view("lint", &[("mise-tasks/lint.ts", true)])?;
     unrelated.filtered.insert(path("docs/model.bin")?);
     workflow(&unrelated)?;

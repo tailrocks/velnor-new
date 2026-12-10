@@ -142,3 +142,55 @@ fn a_task_file_below_a_gitlink_is_refused_whatever_the_view_lists() -> TestResul
     )?;
     Ok(())
 }
+
+#[test]
+fn a_mise_header_that_adds_a_dependency_a_tool_or_a_template_to_a_task_file_is_refused()
+-> TestResult {
+    for (header, key) in [
+        ("#MISE depends=[\"gen\"]", "depends"),
+        ("// [MISE] tools={ jq = \"1.8\" }", "tools"),
+        ("# [MISE] depends_post=[\"gen\"]", "depends"),
+        ("#[MISE] extends=\"base\"", "extends"),
+        (
+            "#MISE description=\"x\"\n#MISE depends = [\n#MISE \"gen\"\n#MISE ]",
+            "depends",
+        ),
+    ] {
+        for (task, file) in [
+            ("./scripts/lint.ts", "scripts/lint.ts"),
+            ("lint", "mise-tasks/lint"),
+        ] {
+            let mut view = task_view(task, &[(file, true)])?;
+            view.files.insert(
+                path(file)?,
+                format!("#!/bin/sh\n{header}\ntrue\n").into_bytes(),
+            );
+            fault_is(&view, |f| {
+                matches!(f, LintFault::TaskFileHeader { key: found, path: at, .. }
+                    if *found == key && at == file)
+            })
+            .map_err(|error| format!("{header:?} in {file}: {error}"))?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_task_file_whose_header_sets_nothing_mise_follows_is_accepted() -> TestResult {
+    for body in [
+        "#!/bin/sh\n#MISE description=\"lint the docs\"\n#MISE env = { A = \"1\" }\ntrue\n",
+        "#!/bin/sh\n# mise depends=[\"gen\"]\ntrue\n",
+        "#!/bin/sh\n# the tools and depends of this script are plain words\ntrue\n",
+        "#!/bin/sh\necho done #MISE depends=[\"gen\"]\n",
+    ] {
+        for (task, file) in [
+            ("./scripts/lint.ts", "scripts/lint.ts"),
+            ("lint", "mise-tasks/lint"),
+        ] {
+            let mut view = task_view(task, &[(file, true)])?;
+            view.files.insert(path(file)?, body.as_bytes().to_vec());
+            workflow(&view).map_err(|error| format!("{body:?} in {file}: {error}"))?;
+        }
+    }
+    Ok(())
+}
