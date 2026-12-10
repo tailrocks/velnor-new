@@ -58,6 +58,11 @@ fn widen(step: &mut Step, policy: &[Gate]) {
     }
 }
 
+pub(crate) fn host(jobs: &mut [Job], single: bool) -> Option<&mut Job> {
+    jobs.iter_mut()
+        .find(|job| single && job.id == crate::plan::RUST_JOB)
+}
+
 pub(crate) fn policy(facts: &RepoFacts, host: &mut Job, deltas: bool) -> bool {
     let policy = policy_job(facts, &Lane::policy(true, true, deltas));
     if !shares(host, &policy) {

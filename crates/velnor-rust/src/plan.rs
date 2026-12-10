@@ -78,19 +78,13 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
             .helper
             .as_ref()
             .is_some_and(|release| release.version().at_least(EARLY_POLICY_HELPER));
-        let folded = single
-            && jobs
-                .iter_mut()
-                .find(|job| job.id == RUST_JOB)
-                .is_some_and(|host| crate::fold::policy(facts, host, deltas));
+        let folded = crate::fold::host(&mut jobs, single)
+            .is_some_and(|host| crate::fold::policy(facts, host, deltas));
         if !folded {
             jobs.push(policy_job(facts, &Lane::policy(single, early, deltas)));
         }
     }
-    let host = single
-        .then(|| jobs.iter_mut().find(|job| job.id == RUST_JOB))
-        .flatten();
-    let lints = crate::lint_jobs::lint_jobs(facts, host);
+    let lints = crate::lint_jobs::lint_jobs(facts, crate::fold::host(&mut jobs, single));
     jobs.extend(lints);
     let draft_guard = draft_guard(facts);
     if single {
