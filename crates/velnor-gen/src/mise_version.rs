@@ -36,13 +36,17 @@ pub(crate) fn check_lock(
     else {
         return Ok(());
     };
-    let Some(found) = text
+    let Some(value) = text
         .parse::<toml::Table>()
         .ok()
-        .and_then(|table| table.get("lockfile_version")?.as_integer())
+        .and_then(|table| table.get("lockfile_version").cloned())
     else {
         return Ok(());
     };
+    let found = value
+        .as_integer()
+        .filter(|n| u32::try_from(*n).is_ok())
+        .ok_or(GenerateError::MiseLockFormatInvalid)?;
     let binary = match pinned {
         Some(binary) => binary,
         None => mise_binary(MISE_VERSION).map_err(GenerateError::MiseVersion)?,

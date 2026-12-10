@@ -51,6 +51,18 @@ fn a_lock_newer_than_the_pinned_mise_reads_is_refused_with_the_fix() -> TestResu
 }
 
 #[test]
+fn a_string_or_negative_lockfile_version_is_refused() -> TestResult {
+    for value in ["\"5\"", "-1", "4.5"] {
+        let mut repo = with_lock(Some(4))?;
+        let text = SAMPLE.replace("lockfile_version = 4", &format!("lockfile_version = {value}"));
+        repo.files.insert(LOCK, text.into_bytes());
+        let error = expected_files(&repo).err().ok_or("accepted a bad format")?;
+        assert!(matches!(error, GenerateError::MiseLockFormatInvalid), "{value}: {error}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_lock_at_or_below_the_pinned_format_or_without_one_passes() -> TestResult {
     let max = pinned_format()?;
     for format in [Some(max), Some(3), None] {

@@ -23,6 +23,7 @@ pub enum GenerateError {
         mise: &'static str,
         max: u32,
     },
+    MiseLockFormatInvalid,
     Detect(DetectError),
     IncompatibleHelper(HelperVersion),
     Release(ReleaseError),
