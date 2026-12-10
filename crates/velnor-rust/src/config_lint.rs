@@ -155,6 +155,26 @@ fn allowed(raw: Option<Vec<String>>) -> Result<Vec<RepoPath>, Reason> {
     Ok(paths)
 }
 
+fn secret_patterns(
+    raw: &RawLint,
+    config: Option<&RepoPath>,
+    probe: Option<&RepoPath>,
+) -> Result<(LintKind, String, String), Reason> {
+    let kind = SECRET_PATTERNS;
+    foreign(kind, "inputs", raw.inputs.is_some())?;
+    foreign(kind, "config", config.is_some())?;
+    foreign(kind, "probe", probe.is_some())?;
+    foreign(kind, "task", raw.task.is_some())?;
+    foreign(kind, "tools", raw.tools.is_some())?;
+    Ok((
+        LintKind::SecretPatterns {
+            allow: allowed(raw.allow.clone())?,
+        },
+        SECRET_PATTERNS.to_owned(),
+        "Secret patterns".to_owned(),
+    ))
+}
+
 fn lint(raw: RawLint) -> Result<LintJob, Reason> {
     let kind = raw.kind.as_str();
     if kind != SECRET_PATTERNS {
@@ -222,20 +242,7 @@ fn lint(raw: RawLint) -> Result<LintJob, Reason> {
                 "Generated workflows".to_owned(),
             )
         }
-        SECRET_PATTERNS => {
-            foreign(kind, "inputs", raw.inputs.is_some())?;
-            foreign(kind, "config", config.is_some())?;
-            foreign(kind, "probe", probe.is_some())?;
-            foreign(kind, "task", raw.task.is_some())?;
-            foreign(kind, "tools", raw.tools.is_some())?;
-            (
-                LintKind::SecretPatterns {
-                    allow: allowed(raw.allow.clone())?,
-                },
-                SECRET_PATTERNS.to_owned(),
-                "Secret patterns".to_owned(),
-            )
-        }
+        SECRET_PATTERNS => secret_patterns(&raw, config.as_ref(), probe.as_ref())?,
         other => {
             return Err(Reason::InvalidValue {
                 key: "lint.kind",

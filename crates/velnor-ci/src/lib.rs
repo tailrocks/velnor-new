@@ -20,6 +20,7 @@ mod cli_homebrew;
 mod cli_image;
 mod cli_inputs;
 mod cli_release;
+mod cli_secrets;
 mod cli_test_groups;
 pub mod collect;
 pub mod compare;
