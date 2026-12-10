@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
 export type Step = { id?: string; name?: string; run?: string; uses?: string; if?: string }
 export type Job = { if?: string; steps?: Step[] }
 export type Workflow = { defaults?: { run?: { shell?: string } }; jobs?: Record<string, Job> }
@@ -24,6 +27,13 @@ const runnerSetupCommands = [
   "verdict carry",
 ]
 
+const ciOnlyConditions = [
+  /github\.event\.pull_request\.draft\s*==\s*true/,
+  /contains\(needs\.\*\.result,\s*['"]failure['"]\)/,
+  /steps\.[\w-]+\.outcome\s*==\s*'failure'/,
+  /github\.ref\s*==\s*format\('refs\/heads\/\{0\}'/,
+]
+
 export const SKIPPED = [
   {
     reason: "CI-only label mutation",
@@ -36,9 +46,8 @@ export const SKIPPED = [
   {
     reason: "workflow condition",
     match: (step: Step) =>
-      step.run?.trim() === "exit 1" &&
-      (/github\.event\.pull_request\.draft\s*==\s*true/.test(step.if ?? "") ||
-        /contains\(needs\.\*\.result,\s*['"]failure['"]\)/.test(step.if ?? "")),
+      /^(?:exit 1|echo (?:'[^']*'|"[^"]*"))$/.test(step.run?.trim() ?? "") &&
+      ciOnlyConditions.some((condition) => condition.test(step.if ?? "")),
   },
   { reason: "action step", match: (step: Step) => step.uses !== undefined },
   {

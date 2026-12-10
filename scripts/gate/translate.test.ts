@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
 import { describe, expect, test } from "bun:test"
 import { entries, type Guard, packageGuard, packageGuardAllows, shellCommand, translate, type Workflow } from "./translate.ts"
 import { spawnSanitized } from "./main.ts"

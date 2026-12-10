@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
 import { entries, packageGuardAllows, shellCommand, type Workflow } from "./translate.ts"
 import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
@@ -23,6 +26,7 @@ function options(args: string[]): Options {
 const allowedEnvironmentReasons = {
   PATH: "locates the commands run by the gate",
   HOME: "provides the home directory used by Rust tools",
+  MISE_TRUSTED_CONFIG_PATHS: "keeps the checkout trusted so mise puts the mbx cargo wrapper on PATH",
   TMPDIR: "provides the temporary directory used by subprocesses",
   LANG: "provides the locale used by subprocesses",
   CARGO_HOME: "locates Cargo configuration, registry data, and installed tools",

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { copyFile, mkdir, mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -13,7 +16,6 @@ const laneSteps = [
   laneTest,
   "Test lane guard (features: local-mode)",
   "velnor-ci inputs audit --root .",
-  "Record that the build can be saved",
 ]
 const fixturePaths = [".gitignore", ".github", ".velnor", ".config", "Cargo.toml", "Cargo.lock", "mise.toml", "crates"]
 

@@ -1,9 +1,12 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
 import { describe, expect, test } from "bun:test"
-import { mkdtemp, rm } from "node:fs/promises"
+import { chmod, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { changedPaths, hasMergeBase, parseHostTriple, resolveBase, sanitizedEnvironment, shellQuote, withRunnerTemp } from "./main.ts"
+import { changedPaths, hasMergeBase, parseHostTriple, resolveBase, sanitizedEnvironment, shellQuote, spawnSanitized, withRunnerTemp } from "./main.ts"
 
 async function git(root: string, ...args: string[]): Promise<void> {
   const child = Bun.spawn(["git", ...args], { cwd: root, stdout: "ignore", stderr: "ignore" })
@@ -89,13 +92,24 @@ describe("local gate process inputs", () => {
     }
   })
 
-  test("keeps the container-test Docker host in the child environment", () => {
-    const environment = sanitizedEnvironment({ PATH: "/bin", VELNOR_TEST_DOCKER_HOST: "unix:///tmp/docker.sock", GH_TOKEN: "secret" })
-    expect(environment.VELNOR_TEST_DOCKER_HOST).toBe("unix:///tmp/docker.sock")
-    expect(environment.GH_TOKEN).toBeUndefined()
+  test("forwards mise trust and the Docker settings to a child and drops credentials", async () => {
+    const forwarded = {
+      MISE_TRUSTED_CONFIG_PATHS: "/checkout",
+      VELNOR_TEST_DOCKER_HOST: "unix:///tmp/test.sock",
+      DOCKER_HOST: "unix:///tmp/docker.sock",
+      DOCKER_CONTEXT: "desktop-linux",
+      DOCKER_CONFIG: "/docker-config",
+      DOCKER_TLS_VERIFY: "1",
+      DOCKER_CERT_PATH: "/certs",
+    }
+    const child = spawnSanitized(["env"], { env: { PATH: process.env.PATH, GH_TOKEN: "sentinel-gh", ...forwarded } })
+    const lines = (await new Response(child.stdout).text()).split("\n")
+    expect(await child.exited).toBe(0)
+    for (const [name, value] of Object.entries(forwarded)) expect(lines).toContain(`${name}=${value}`)
+    expect(lines.filter((line) => line.startsWith("GH_TOKEN="))).toEqual([])
   })
 
-  test("mise run gate runs the gate checks, except for listing", async () => {
+  test("mise run gate runs the gate checks first, except when it only lists", async () => {
     const info = async (name: string) => {
       const child = Bun.spawn(["mise", "tasks", "info", name, "--json"], { stdout: "pipe", stderr: "ignore" })
       const text = await new Response(child.stdout).text()
@@ -104,11 +118,37 @@ describe("local gate process inputs", () => {
     }
     const gate = await info("gate")
     expect(gate.depends).toEqual([])
-    expect(gate.run.join("\n")).toContain("mise run gate-check")
-    expect(gate.run.join("\n")).toContain("--list")
     expect((await info("gate-check")).depends).toEqual(["gate-typecheck"])
     expect((await info("gate-check")).run.join("\n")).toContain("bun --no-env-file test ./scripts/gate")
     expect((await info("test-maintenance-helpers")).run.join("\n")).toContain("mise run gate-check")
+
+    const root = await mkdtemp(join(tmpdir(), "gate-task-"))
+    try {
+      const log = join(root, "calls")
+      for (const tool of ["mise", "bun"]) {
+        await Bun.write(join(root, tool), `#!/bin/sh\nprintf '%s\\n' "${tool} $*" >> '${log}'\n`)
+        await chmod(join(root, tool), 0o755)
+      }
+      const calls = async (args: string) => {
+        await rm(log, { force: true })
+        const child = Bun.spawn(["/bin/sh", "-c", gate.run.join("\n")], {
+          env: { PATH: `${root}:/usr/bin:/bin`, usage_args: args },
+          stdout: "ignore",
+          stderr: "inherit",
+        })
+        expect(await child.exited).toBe(0)
+        return (await Bun.file(log).text()).trimEnd().split("\n")
+      }
+      const run = (args: string) => `bun --no-env-file scripts/gate/main.ts${args && ` ${args}`}`
+      for (const args of ["", "--job rust", "--base origin/main"]) {
+        expect(await calls(args)).toEqual(["mise run gate-check", run(args)])
+      }
+      for (const args of ["--list", "--json", "--dry-run", "--job rust --list"]) {
+        expect(await calls(args)).toEqual([run(args)])
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   test("drops the untracked root target link but keeps other untracked links", async () => {

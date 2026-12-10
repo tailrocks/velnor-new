@@ -32,7 +32,7 @@ CI pins the released helper in the `Install velnor-ci <version>` step. Its publi
 
 `cargo doc` is the third exception in [Everything goes through mbx](#everything-goes-through-mbx).
 
-The nextest rows read `$TEST_FILTER`, which `velnor-ci plan` computes from the diff in CI, so set it as described above. The `test-support` and `local-mode` rows narrow it with their own `-E` condition and enable their feature. CI skips such a lane, with a `Skip test lane` step, when the plan selects none of its packages. The tests row passes `--ignore-default-filter`, as the generated `ci.yml` step does, so the default filter of the nextest profile skips no test. It passes `--no-tests=pass` because an empty selection is valid there. Both feature lanes pass `--no-tests=fail`. The `local-mode` lane is exclusive: it runs as the parallel job `rust-lane-local-mode` on a hosted runner after a `docker info` check, and the `rust` job's test step appends `and not (<lane filter>)` to its `-E` value, so the Docker-backed tests run in one job only.
+The nextest steps read `$TEST_FILTER`, which `velnor-ci plan` computes from the diff in CI and `mise run gate` computes the same way. The `test-support` and `local-mode` steps narrow it with their own `-E` condition and enable their feature. CI skips such a lane, with a `Skip test lane` step, when the plan selects none of its packages. The main test step passes `--ignore-default-filter`, as the generated `ci.yml` step does, so the default filter of the nextest profile skips no test. It passes `--no-tests=pass` because an empty selection is valid there. Both feature lanes pass `--no-tests=fail`. The `local-mode` lane is exclusive: it runs as the parallel job `rust-lane-local-mode` on a hosted runner after a `docker info` check, and the `rust` job's test step appends `and not (<lane filter>)` to its `-E` value, so the Docker-backed tests run in one job only.
 
 The `test-maintenance-helpers` mise task runs the repository-only maintenance helper tests. No generated workflow job runs it, so it is a local full run and not a required check. It first runs `scripts/test-setup-velnor-action.py`, the mise binary digest tests, the tag ruleset drift test and `cargo fetch --locked`, then runs `mise run gate-check`, then runs the `velnor-archive-guard` tests with `--no-tests fail`.
 
@@ -58,7 +58,7 @@ The always-on jobs run for every change:
 - `Helper gates` (`helper-gates` job in `repository-checks.yml`). It runs for a pull request from the same repository and for a merge group.
 - `Secret scanners` (`secret-scan` job in `repository-checks.yml`). It runs for a pull request from the same repository, for a push and for a merge group.
 
-The `required` job in `ci.yml` collects the results of the other jobs and runs no check. Run the table rows for the always-on jobs locally: the `alint` and `jactionlint` rows, the three `helper-gates` rows and the `secret-scan` row. `rumdl` is not a CI job. `mise.toml` pins it and `hk.pkl` runs it, so run `rumdl check` on the changed Markdown files as well.
+The `required` job in `ci.yml` collects the results of the other jobs and runs no check. Run the always-on jobs locally with `mise run gate -- --job lint-jactionlint --job lint-alint --job helper-gates --job secret-scan`. `rumdl` is not a CI job. `mise.toml` pins it and `hk.pkl` runs it, so run `rumdl check` on the changed Markdown files as well.
 
 ---
 
