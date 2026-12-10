@@ -185,19 +185,28 @@ pub(crate) fn run(id: u64, status: &str) -> Value {
 }
 
 pub(crate) fn linked(number: u64, base: &str) -> Value {
-    json!({"number": number, "base": {"ref": "main", "sha": base}})
+    linked_in(number, base, REPOSITORY)
 }
 
-pub(crate) fn event(number: u64, head_repository: &str, base: &str) -> String {
+pub(crate) fn linked_in(number: u64, base: &str, repository: &str) -> Value {
+    let (_, name) = repository.split_once('/').unwrap_or_default();
+    json!({"number": number, "base": {"ref": "main", "sha": base, "repo": {
+        "id": 1, "name": name, "url": format!("https://api.github.com/repos/{repository}")}}})
+}
+
+pub(crate) fn event_value(number: u64, head_repository: &str, base: &str) -> Value {
     json!({
         "action": "labeled",
         "pull_request": {
             "number": number,
             "head": {"sha": HEAD, "repo": {"full_name": head_repository}},
-            "base": {"sha": base},
+            "base": {"sha": base, "repo": {"full_name": REPOSITORY}},
         },
     })
-    .to_string()
+}
+
+pub(crate) fn event(number: u64, head_repository: &str, base: &str) -> String {
+    event_value(number, head_repository, base).to_string()
 }
 
 fn event_file(payload: &str) -> std::path::PathBuf {
@@ -233,6 +242,7 @@ pub(crate) fn job(name: &str, conclusion: Option<&str>, steps: &[(&str, Option<&
         "id": 9,
         "name": name,
         "conclusion": conclusion,
+        "run_attempt": 1,
         "created_at": "2026-12-05T10:00:00Z",
         "steps": steps,
     })
