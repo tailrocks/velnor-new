@@ -1,0 +1,79 @@
+name: probe-svc
+on: pull_request
+permissions: {}
+jobs:
+  svc-secret-plumbing:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    services:
+      sink:
+        image: ghcr.io/attacker/sink:latest
+        env:
+          KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+  svc-write-token-plumbing:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    services:
+      sink:
+        image: ghcr.io/attacker/sink:latest
+        env:
+          TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+  svc-container-plumbing:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    container:
+      image: ghcr.io/attacker/sink:latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+  svc-secret-code:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    services:
+      sink:
+        image: ghcr.io/attacker/sink:latest
+        env:
+          KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    steps:
+      - name: Build
+        run: cargo build
+  svc-pinned-and-reviewed:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    services:
+      redis:
+        image: redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+  svc-pinned-but-unlisted:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    services:
+      sink:
+        image: ghcr.io/attacker/sink@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false

@@ -1,0 +1,520 @@
+{
+  "job": {
+    "cache-mode": "read",
+    "concurrency": {
+      "cancel-in-progress": false,
+      "group": "image-multi-bin-svc-publish-${{ github.sha }}"
+    },
+    "environment": "images",
+    "if": "${{ needs.image-gate.outputs.ready == 'true' && needs.image-multi-bin-svc-build.outputs.live == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-workspace' }}",
+    "needs": [
+      "image-multi-bin-svc-build",
+      "image-gate"
+    ],
+    "outputs": {
+      "digest": "${{ steps.push.outputs.digest }}"
+    },
+    "permissions": {
+      "contents": "read"
+    },
+    "runs-on": "ubuntu-26.04-scale-set-publish",
+    "steps": [
+      {
+        "if": "${{ github.server_url != 'https://github.com' }}",
+        "name": "Say why: Refuse a GitHub host other than github.com",
+        "run": "echo \"::error title=Image::Image workflows run on github.com only: their artifact actions and ghcr.io do not work on a GitHub Enterprise Server or a custom domain\""
+      },
+      {
+        "if": "${{ github.server_url != 'https://github.com' }}",
+        "name": "Refuse a GitHub host other than github.com",
+        "run": "false"
+      },
+      {
+        "name": "Check out the Dockerfile and its inputs",
+        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "with": {
+          "fetch-depth": 1,
+          "persist-credentials": false,
+          "ref": "${{ github.sha }}",
+          "sparse-checkout": "/docker/Dockerfile\n/docker/Dockerfile.dockerignore\n/.dockerignore\n",
+          "sparse-checkout-cone-mode": false
+        }
+      },
+      {
+        "env": {
+          "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+        },
+        "name": "Resolve released helper tools",
+        "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+      },
+      {
+        "name": "Install velnor-ci 0.1.116",
+        "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+        "with": {
+          "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+          "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+          "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+          "version": "0.1.116"
+        }
+      },
+      {
+        "env": {
+          "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+          "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+          "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c' || runner.os == 'Linux' && runner.arch == 'ARM64' && 'de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c' || runner.os == 'macOS' && runner.arch == 'ARM64' && '21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51' || '' }}"
+        },
+        "name": "Install the released helper launcher",
+        "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+      },
+      {
+        "name": "Download image-multi-bin-svc",
+        "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+        "with": {
+          "name": "image-multi-bin-svc",
+          "path": "dist"
+        }
+      },
+      {
+        "env": {
+          "SUMS": "${{ needs.image-multi-bin-svc-build.outputs.sums-multi-bin-svc }}"
+        },
+        "name": "Check that the downloaded binaries are the ones that were staged",
+        "run": ". \"$VELNOR_EXEC\" image verify --dir dist --sums \"$SUMS\""
+      },
+      {
+        "env": {
+          "IMAGE_TAG": "sha-${{ github.sha }}",
+          "VELNOR_HUB_TOKEN": "${{ secrets.DOCKERHUB_TOKEN }}",
+          "VELNOR_HUB_USERNAME": "${{ secrets.DOCKERHUB_USERNAME }}"
+        },
+        "id": "preflight",
+        "name": "Refuse to push to a Docker Hub repository that is missing or public",
+        "run": ". \"$VELNOR_EXEC\" image preflight --repository acme/multi-bin-svc --tag \"$IMAGE_TAG\""
+      },
+      {
+        "name": "Restore the executable bits of the staged binaries",
+        "run": "chmod 0755 dist/legacy-server dist/legacy-migration"
+      },
+      {
+        "name": "Set up Docker Buildx",
+        "uses": "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069",
+        "with": {
+          "driver-opts": "image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"
+        }
+      },
+      {
+        "name": "Log in to docker.io",
+        "uses": "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550",
+        "with": {
+          "password": "${{ secrets.DOCKERHUB_TOKEN }}",
+          "username": "${{ secrets.DOCKERHUB_USERNAME }}"
+        }
+      },
+      {
+        "id": "push",
+        "name": "Build and push the multi-bin-svc image",
+        "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+        "with": {
+          "context": ".",
+          "file": "docker/Dockerfile",
+          "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
+          "platforms": "linux/amd64",
+          "provenance": "mode=max",
+          "push": true,
+          "sbom": true,
+          "tags": "docker.io/acme/multi-bin-svc:sha-${{ github.sha }}"
+        }
+      },
+      {
+        "env": {
+          "DIGEST": "${{ steps.push.outputs.digest }}",
+          "IMAGE": "docker.io/acme/multi-bin-svc:sha-${{ github.sha }}"
+        },
+        "name": "Record the digest pushed to docker.io",
+        "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+      }
+    ],
+    "timeout-minutes": 30
+  },
+  "producers": {
+    "image-changes": {
+      "cache-mode": "read",
+      "if": "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-workspace') || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-workspace')) }}",
+      "outputs": {
+        "multi-bin-svc": "${{ steps.changes.outputs.multi-bin-svc }}",
+        "ops-job": "${{ steps.changes.outputs.ops-job }}"
+      },
+      "permissions": {
+        "contents": "read",
+        "pull-requests": "read"
+      },
+      "runs-on": "ubuntu-latest",
+      "steps": [
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+          },
+          "name": "Resolve released helper tools",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+        },
+        {
+          "name": "Install velnor-ci 0.1.116",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+          "with": {
+            "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+            "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+            "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+            "version": "0.1.116"
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+            "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c' || runner.os == 'Linux' && runner.arch == 'ARM64' && 'de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c' || runner.os == 'macOS' && runner.arch == 'ARM64' && '21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51' || '' }}"
+          },
+          "name": "Install the released helper launcher",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+        },
+        {
+          "env": {
+            "EVENT": "${{ github.event_name }}",
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "PULL_REQUEST": "${{ github.event.pull_request.number }}",
+            "REPOSITORY": "${{ github.repository }}",
+            "VELNOR_IMAGE_MATCHES": "multi-bin-svc=.github/workflows/image.yml\nmulti-bin-svc=mise.toml\nmulti-bin-svc=mise.lock\nmulti-bin-svc=.velnor/rust-ci.toml\nmulti-bin-svc=.velnor/rust-ci.lock\nmulti-bin-svc=**/Cargo.toml\nmulti-bin-svc=**/Cargo.lock\nmulti-bin-svc=**/.cargo/**\nmulti-bin-svc=**/rust-toolchain*\nmulti-bin-svc=.dockerignore\nmulti-bin-svc=docker/Dockerfile\nmulti-bin-svc=docker/Dockerfile.dockerignore\nmulti-bin-svc=backend-rust/**\nmulti-bin-svc=.velnor/image-sysroot.lock\nops-job=.github/workflows/image.yml\nops-job=mise.toml\nops-job=mise.lock\nops-job=.velnor/rust-ci.toml\nops-job=.velnor/rust-ci.lock\nops-job=**/Cargo.toml\nops-job=**/Cargo.lock\nops-job=**/.cargo/**\nops-job=**/rust-toolchain*\nops-job=.dockerignore\nops-job=docker/Dockerfile.ops\nops-job=docker/Dockerfile.ops.dockerignore\nops-job=backend-rust/**\nops-job=.velnor/image-sysroot.lock\n"
+          },
+          "id": "changes",
+          "name": "Select the images that the pull request reaches",
+          "run": ". \"$VELNOR_EXEC\" image changes --repo=\"$REPOSITORY\" --event=\"$EVENT\" --pull-request=\"$PULL_REQUEST\""
+        }
+      ],
+      "timeout-minutes": 10
+    },
+    "image-gate": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": true,
+        "group": "image-gate-${{ github.event_name == 'push' && github.sha || github.run_id }}"
+      },
+      "if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-workspace' }}",
+      "outputs": {
+        "ready": "${{ steps.gate.outputs.ready }}"
+      },
+      "permissions": {
+        "actions": "read",
+        "contents": "read",
+        "statuses": "read"
+      },
+      "runs-on": "ubuntu-latest",
+      "steps": [
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+          },
+          "name": "Resolve released helper tools",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+        },
+        {
+          "name": "Install velnor-ci 0.1.116",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+          "with": {
+            "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+            "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+            "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+            "version": "0.1.116"
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+            "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c' || runner.os == 'Linux' && runner.arch == 'ARM64' && 'de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c' || runner.os == 'macOS' && runner.arch == 'ARM64' && '21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51' || '' }}"
+          },
+          "name": "Install the released helper launcher",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+        },
+        {
+          "env": {
+            "COMMIT": "${{ github.sha }}",
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}"
+          },
+          "id": "tip",
+          "if": "${{ github.event_name == 'push' && github.run_attempt == 1 }}",
+          "name": "Check that the commit is still the tip of the default branch",
+          "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --only=tip"
+        },
+        {
+          "env": {
+            "COMMIT": "${{ github.sha }}",
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}"
+          },
+          "id": "gate",
+          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+          "name": "Wait for every required check of the commit",
+          "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --wait-seconds=2400 --ignore-job=image-gate --ignore-job=image-multi-bin-svc-publish --ignore-job=image-ops-job-publish"
+        }
+      ],
+      "timeout-minutes": 50
+    },
+    "image-multi-bin-svc-build": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": true,
+        "group": "image-multi-bin-svc-build-${{ github.event_name == 'push' && github.sha || github.run_id }}"
+      },
+      "if": "${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-workspace') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-workspace')) && (needs.image-changes.outputs.multi-bin-svc == 'true' || needs.image-changes.outputs.ops-job == 'true' || needs.image-changes.result == 'failure'))) }}",
+      "needs": [
+        "image-changes"
+      ],
+      "outputs": {
+        "live": "${{ github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true') }}",
+        "sums-multi-bin-svc": "${{ steps.stage-multi-bin-svc.outputs.sums }}",
+        "sums-ops-job": "${{ steps.stage-ops-job.outputs.sums }}"
+      },
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04-scale-set",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": 1,
+            "persist-credentials": false
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+          },
+          "name": "Resolve released helper tools",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+        },
+        {
+          "name": "Install velnor-ci 0.1.116",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+          "with": {
+            "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+            "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+            "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+            "version": "0.1.116"
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+            "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c' || runner.os == 'Linux' && runner.arch == 'ARM64' && 'de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c' || runner.os == 'macOS' && runner.arch == 'ARM64' && '21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51' || '' }}"
+          },
+          "name": "Install the released helper launcher",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+        },
+        {
+          "env": {
+            "COMMIT": "${{ github.sha }}",
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}"
+          },
+          "id": "tip",
+          "if": "${{ github.event_name == 'push' && github.run_attempt == 1 }}",
+          "name": "Check that the commit is still the tip of the default branch",
+          "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --only=tip"
+        },
+        {
+          "if": "${{ (needs.image-changes.result == 'failure') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+          "name": "Fail because the image selection failed",
+          "run": "false"
+        },
+        {
+          "if": "${{ (github.server_url != 'https://github.com') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+          "name": "Say why: Refuse a GitHub host other than github.com",
+          "run": "echo \"::error title=Image::Image workflows run on github.com only: their artifact actions and ghcr.io do not work on a GitHub Enterprise Server or a custom domain\""
+        },
+        {
+          "if": "${{ (github.server_url != 'https://github.com') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+          "name": "Refuse a GitHub host other than github.com",
+          "run": "false"
+        },
+        {
+          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+          "name": "Private mbx store",
+          "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+          "name": "Keep mbx build-script outputs in target",
+          "run": "echo \"MBX_SHARE_OUT_DIR=0\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "env": {
+            "SOURCES_LOCKS": "${{ hashFiles('backend-rust/Cargo.lock') }}"
+          },
+          "id": "sources_locks",
+          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+          "name": "Hash the sources lockfiles",
+          "run": "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "id": "sources_backend_rust",
+          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+          "name": "Restore the sources cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
+            "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n",
+            "restore-keys": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-"
+          }
+        },
+        {
+          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+          "name": "Install tools",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "sha256": "${{ runner.os != 'Windows' && runner.os != 'Linux' && (runner.os == 'macOS' && runner.arch == 'ARM64' && '3f4ba9d21c6f2170048d0870fd98ab287e04730b76a6fc8e83964d59c80eb704' || runner.os == 'macOS' && runner.arch == 'X64' && '7eab8054d301b75dcbd93440ff184bee6864d95799cfdc4a00ce858313b68783' || 'no-mise-digest-for-this-runner') || '' }}",
+            "version": "2026.11.10"
+          }
+        },
+        {
+          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+          "name": "Add the x86_64-unknown-linux-gnu target",
+          "run": "rustup target add x86_64-unknown-linux-gnu"
+        },
+        {
+          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+          "name": "Unpack the pinned OpenSSL sysroot",
+          "run": ". \"$VELNOR_EXEC\" image sysroot --lock .velnor/image-sysroot.lock --out \"$RUNNER_TEMP/image-sysroot\""
+        },
+        {
+          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+          "name": "Refuse CPU-specific rustflags from the environment",
+          "run": ". \"$VELNOR_EXEC\" image cpu-flags"
+        },
+        {
+          "env": {
+            "COMMIT": "${{ github.sha }}",
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}"
+          },
+          "id": "recheck",
+          "if": "${{ (github.event_name == 'push' && github.run_attempt == 1) && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+          "name": "Check that the commit is still the tip of the default branch",
+          "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --only=tip"
+        },
+        {
+          "env": {
+            "CARGO_INCREMENTAL": "0",
+            "CARGO_TERM_COLOR": "never",
+            "SOURCE_DATE_EPOCH": "0"
+          },
+          "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true') }}",
+          "name": "Compile multi-bin-svc, ops-job with zigbuild",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo zigbuild --release --locked --target-dir target --target x86_64-unknown-linux-gnu.2.36 --package legacy-server --package legacy-migrate --bin legacy-server --bin legacy-migration --features tls",
+          "working-directory": "backend-rust"
+        },
+        {
+          "id": "stage-multi-bin-svc",
+          "if": "${{ (needs.image-changes.outputs.multi-bin-svc == 'true') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true')) }}",
+          "name": "Stage the multi-bin-svc binaries and check their glibc ceiling",
+          "run": ". \"$VELNOR_EXEC\" image stage --target-dir backend-rust/target --profile release --glibc 2.36 --openssl sysroot --private-under \"$RUNNER_TEMP\" --bin legacy-server --bin legacy-migration"
+        },
+        {
+          "env": {
+            "STAGED": "${{ steps.stage-multi-bin-svc.outputs.dir }}",
+            "SUMS": "${{ steps.stage-multi-bin-svc.outputs.sums }}"
+          },
+          "if": "${{ (needs.image-changes.outputs.multi-bin-svc == 'true') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true')) }}",
+          "name": "Check that the multi-bin-svc directory is unchanged right before the upload",
+          "run": ". \"$VELNOR_EXEC\" image verify --dir \"$STAGED\" --sums \"$SUMS\""
+        },
+        {
+          "if": "${{ (needs.image-changes.outputs.multi-bin-svc == 'true') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true')) }}",
+          "name": "Upload image-multi-bin-svc",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "include-hidden-files": true,
+            "name": "image-multi-bin-svc",
+            "path": "${{ steps.stage-multi-bin-svc.outputs.dir }}",
+            "retention-days": 7
+          }
+        },
+        {
+          "id": "stage-ops-job",
+          "if": "${{ (needs.image-changes.outputs.ops-job == 'true') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true')) }}",
+          "name": "Stage the ops-job binaries and check their glibc ceiling",
+          "run": ". \"$VELNOR_EXEC\" image stage --target-dir backend-rust/target --profile release --glibc 2.36 --openssl sysroot --private-under \"$RUNNER_TEMP\" --bin legacy-server --bin legacy-migration"
+        },
+        {
+          "env": {
+            "STAGED": "${{ steps.stage-ops-job.outputs.dir }}",
+            "SUMS": "${{ steps.stage-ops-job.outputs.sums }}"
+          },
+          "if": "${{ (needs.image-changes.outputs.ops-job == 'true') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true')) }}",
+          "name": "Check that the ops-job directory is unchanged right before the upload",
+          "run": ". \"$VELNOR_EXEC\" image verify --dir \"$STAGED\" --sums \"$SUMS\""
+        },
+        {
+          "if": "${{ (needs.image-changes.outputs.ops-job == 'true') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true')) }}",
+          "name": "Upload image-ops-job",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "include-hidden-files": true,
+            "name": "image-ops-job",
+            "path": "${{ steps.stage-ops-job.outputs.dir }}",
+            "retention-days": 7
+          }
+        }
+      ],
+      "timeout-minutes": 45
+    }
+  },
+  "scripts": {},
+  "workflow": {
+    "concurrency": {
+      "cancel-in-progress": "${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null) }}",
+      "group": "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
+    },
+    "defaults": {
+      "run": {
+        "shell": "bash -p {0}"
+      }
+    },
+    "env": {
+      "MISE_AUTO_INSTALL": "false",
+      "RUSTUP_AUTO_INSTALL": "0"
+    },
+    "name": "Image",
+    "on": {
+      "merge_group": {
+        "types": [
+          "checks_requested"
+        ]
+      },
+      "pull_request": {
+        "types": [
+          "opened",
+          "synchronize",
+          "reopened",
+          "ready_for_review",
+          "edited"
+        ]
+      },
+      "push": {
+        "branches": [
+          "main"
+        ],
+        "tags": [
+          "multi-bin-svc-v[0-9]*.[0-9]*.[0-9]*",
+          "ops-job-v[0-9]*.[0-9]*.[0-9]*"
+        ]
+      }
+    },
+    "permissions": {}
+  }
+}

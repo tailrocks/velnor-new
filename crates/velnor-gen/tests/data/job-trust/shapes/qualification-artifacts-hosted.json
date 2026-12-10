@@ -1,0 +1,76 @@
+{
+  "job": {
+    "cache-mode": "read",
+    "if": "${{ inputs.mode == 'features' || inputs.mode == 'artifacts' }}",
+    "name": "Artifacts / GitHub hosted",
+    "permissions": {
+      "actions": "write",
+      "contents": "read"
+    },
+    "runs-on": "ubuntu-26.04",
+    "steps": [
+      {
+        "name": "Write proof",
+        "run": "echo g4-artifact > g4-proof.txt"
+      },
+      {
+        "name": "Upload proof",
+        "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+        "with": {
+          "if-no-files-found": "error",
+          "name": "g4-proof-hosted",
+          "path": "g4-proof.txt"
+        }
+      }
+    ],
+    "timeout-minutes": 5
+  },
+  "producers": {},
+  "scripts": {},
+  "workflow": {
+    "name": "Qualification",
+    "on": {
+      "workflow_dispatch": {
+        "inputs": {
+          "mode": {
+            "default": "both",
+            "options": [
+              "both",
+              "features",
+              "js",
+              "artifacts",
+              "buildx",
+              "negative",
+              "composite",
+              "docker-action",
+              "post-fail",
+              "oidc",
+              "cancel",
+              "compose",
+              "bind",
+              "testcontainers",
+              "submodule",
+              "pressure",
+              "mask",
+              "outputs",
+              "js-pin",
+              "services",
+              "container",
+              "cancel-service",
+              "ports",
+              "secret",
+              "mise-pin",
+              "stable-sources",
+              "cache",
+              "empty-cache",
+              "mbx-cache-roundtrip"
+            ],
+            "required": false,
+            "type": "choice"
+          }
+        }
+      }
+    },
+    "permissions": {}
+  }
+}

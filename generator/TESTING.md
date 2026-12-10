@@ -109,11 +109,17 @@ Record a sample from a real checkout. Never type one by hand.
 cargo run -p velnor-gen -- --root . record-sample <checkout> <name>
 ```
 
-Add one sample for each behavior a change introduces, not one for each case. After a change of the output, rewrite `expected/` and review its diff in the pull request, because that diff is the review of what users get.
+Add one sample for each behavior a change introduces, not one for each case. After a change of the output, rewrite `expected/` and review its diff in the pull request, because that diff is the review of what users get. The tests only compare; they never write a golden. The command that rewrites every sample is explicit and refuses to run under CI:
 
 ```sh
-UPDATE_GOLDENS=1 cargo nextest run
+cargo run -p velnor-gen -- --root . bless
 ```
+
+`bless` refuses when `CI` or `GITHUB_ACTIONS` is set, renders every sample before it writes anything (a render error leaves the tree untouched), rewrites only the files that differ, removes orphans under `expected/`, and prints each path it writes or removes. `--root` must itself contain `generator/samples`: `bless` does not search the directories above it. It stages every changed file next to its target before it renames any of them, so a write failure leaves every sample unchanged. `bless_command` drives the command, including under `CI=true`.
+
+The tests never write the tree. The planned job `lint-test-clean-tree` of `.github/workflows/ci.yml` (the `[[lint]]` entry `test-clean-tree` of `.velnor/rust-ci.toml`; the `Required` check waits for it) runs the mise task `test-clean-tree` on a pull request only when the plan finds a changed file under `crates/` or in another path the `velnor-gen` tests read (`inputs` of the entry; `io_repository_checks_clean_tree::the_inputs_of_the_ci_job_cover_every_repository_path_the_velnor_gen_tests_read` scans the test sources for repository paths and fails when one is not covered) or in the files the plan always counts (`mise.toml`, `mise.lock`, `.velnor/rust-ci.toml`, `ci.yml`), and on every push, merge group, schedule and dispatch. The task runs `tree-clean-record` (`HEAD`, a digest of the `config` file and the `hooks` of the common git directory, the shared one in a linked worktree, and a digest of the path, kind and content of every entry inside each gitlink directory), then `cargo nextest run --locked -j 4 -p velnor-gen`, then `tree-clean-verify`, which fails when `HEAD` moved, the config, a hook or a gitlink digest changed, a file is hidden with `assume-unchanged` or `skip-worktree`, a tracked file differs from the starting commit, or `git status --porcelain --untracked-files=all --ignored=matching` lists anything but `target` (a directory, or the symlink a runner leaves there). A missing baseline fails the task. Run it locally with `mise run test-clean-tree`. The scope is the `velnor-gen` crate only; a test in another crate that writes into the tree is tracked in [#3792](https://github.com/tailrocks/velnor-new/issues/3792).
+
+The only writer of the job-trust shape files is `mise run job-shapes` (an ignored test, `write_the_job_shapes`): it rewrites `crates/velnor-gen/tests/data/job-trust/shapes/*.json` from the committed workflows, one whole-job shape per exception, and removes shape files that no exception names. The trust tests only compare.
 
 The check `generator-samples` lints every `expected/` workflow with `jactionlint`.
 

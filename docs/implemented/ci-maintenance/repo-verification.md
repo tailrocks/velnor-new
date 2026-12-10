@@ -82,6 +82,7 @@ The table applies the translation rule to the steps of the `rust` job and lists 
 | `helper-gates`, self-test the gate check | The `run:` block of the self-test step of the `helper-gates` job in `repository-checks.yml`, run verbatim under `bash -e` |
 | `helper-gates`, merge-queue test | `bash scripts/test-helper-gates-merge-queue.sh` |
 | `secret-scan`, scans | Every step of the job in `repository-checks.yml` except the two installers, run in this order with the scanners that `mise install` installs from `mise.toml`: `bash scripts/test-secret-scan-worktree.sh`, the `Print scanner versions` step (`gitleaks version`, `betterleaks version` and `kingfisher --version`), `bash scripts/test-secret-scan-config.sh`, `gitleaks git . --redact --no-banner --config .gitleaks.toml --log-opts="--full-history --diff-merges=first-parent HEAD"`, `betterleaks git . --redact -c .betterleaks.toml --log-opts="--full-history --diff-merges=first-parent HEAD"` and `bash scripts/secret-scan-worktree.sh`. The unshallow step is handled above |
+| `lint-test-clean-tree` | `mise run test-clean-tree`: it runs `mise run --skip-tools --quiet tree-clean-record` (`HEAD`, a digest of `.git/config` and `.git/hooks`, and a digest of the files inside each gitlink directory), then `cargo nextest run --locked -j 4 -p velnor-gen`, then `mise run --skip-tools --quiet tree-clean-verify`, which fails on a moved `HEAD`, a changed config, hook or gitlink digest, a file hidden with `assume-unchanged` or `skip-worktree`, a tracked file that differs from the starting commit, or any `git status --porcelain --untracked-files=all --ignored=matching` line other than `target`. CI runs the task through `mise run --force --skip-tools test-clean-tree` |
 
 `cargo doc` is the third exception in [Everything goes through mbx](#everything-goes-through-mbx).
 
@@ -111,7 +112,7 @@ The always-on jobs run for every change:
 - `Helper gates` (`helper-gates` job in `repository-checks.yml`). It runs for a pull request from the same repository and for a merge group.
 - `Secret scanners` (`secret-scan` job in `repository-checks.yml`). It runs for a pull request from the same repository, for a push and for a merge group.
 
-The `required` job in `ci.yml` collects the results of the other jobs and runs no check. Run the table rows for the always-on jobs locally: the `alint` and `jactionlint` rows, the three `helper-gates` rows and the `secret-scan` row. `rumdl` is not a CI job. `mise.toml` pins it and `hk.pkl` runs it, so run `rumdl check` on the changed Markdown files as well.
+The `required` job in `ci.yml` collects the results of the other jobs and runs no check. Run the table rows for the always-on jobs locally: the `alint` and `jactionlint` rows, the three `helper-gates` rows, and the `secret-scan` row. `rumdl` is not a CI job. `mise.toml` pins it and `hk.pkl` runs it, so run `rumdl check` on the changed Markdown files as well.
 
 ---
 

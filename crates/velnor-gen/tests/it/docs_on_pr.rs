@@ -4,21 +4,15 @@
 use std::error::Error;
 use std::fs;
 
-use velnor_gen::expected_files;
 use velnor_model::WORKFLOW_PATH;
 use velnor_test_support::gh_expr::{Value, evaluate};
 
-use crate::golden::{load, samples, update_requested};
+use crate::golden::samples;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn rust_ci_workflow() -> Result<String, Box<dyn Error>> {
     let sample = samples().join("velnor-new");
-    if update_requested(std::env::var_os("UPDATE_GOLDENS").as_deref()) {
-        return Ok(expected_files(&load(&sample)?)?
-            .remove(&WORKFLOW_PATH)
-            .ok_or("no generated workflow")?);
-    }
     Ok(fs::read_to_string(sample.join("expected").join(WORKFLOW_PATH.as_str()))?)
 }
 

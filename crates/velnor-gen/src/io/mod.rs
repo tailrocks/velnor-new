@@ -14,6 +14,7 @@ use clap::{CommandFactory, FromArgMatches};
 use velnor_model::{JOB_AUTHORITY_INVENTORY_PATH, RepoPath, RepoView, SAMPLES};
 use velnor_rust::METADATA_PATH;
 
+mod bless;
 mod check;
 mod error;
 mod identity;
@@ -32,6 +33,7 @@ use crate::{
     Drift, JobAuthorityIdentity, check_tag, job_authority_identity, job_authority_workflows, notes,
     plan_generate,
 };
+pub use bless::{BLESS_REFUSAL, bless, files_under, load_sample, sample_dirs};
 pub use check::{Cargo, check_metadata};
 pub use error::Error;
 use pin::{check_lock, pin_helper, with_running};
@@ -109,6 +111,7 @@ pub fn main() -> Exit {
                 }),
             );
         }
+        Command::Bless => return finish(bless(&cli.root)),
         Command::PinHelper { version } => return finish(pin_helper(&cli.root, version)),
         Command::CheckTag { tag } => return tag_verdict(tag),
         Command::Release(ReleaseCommand::Ruleset) => return ruleset::print(&cli.root),
@@ -235,15 +238,19 @@ pub fn apply(
     Ok(())
 }
 
-fn replace(file: &Path, content: &[u8]) -> Result<(), Error> {
+fn temporary_path(file: &Path) -> PathBuf {
+    let mut name = OsString::from(".");
+    name.push(file.file_name().unwrap_or_default());
+    name.push(".velnor-gen");
+    file.with_file_name(name)
+}
+
+fn stage(file: &Path, content: &[u8]) -> Result<PathBuf, Error> {
     let parent = file
         .parent()
         .ok_or_else(|| Error::File(file.into(), ErrorKind::InvalidInput.into()))?;
     fs::create_dir_all(parent).map_err(|e| Error::File(parent.into(), e))?;
-    let mut name = OsString::from(".");
-    name.push(file.file_name().unwrap_or_default());
-    name.push(".velnor-gen");
-    let temporary = parent.join(name);
+    let temporary = temporary_path(file);
     match fs::remove_file(&temporary) {
         Err(error) if error.kind() != ErrorKind::NotFound => {
             return Err(Error::File(temporary, error));
@@ -255,8 +262,16 @@ fn replace(file: &Path, content: &[u8]) -> Result<(), Error> {
         .create_new(true)
         .open(&temporary)
         .and_then(|mut handle| handle.write_all(content))
-        .and_then(|()| fs::rename(&temporary, file))
-        .map_err(|e| Error::File(file.into(), e))
+        .map_err(|e| {
+            fs::remove_file(&temporary).ok();
+            Error::File(temporary.clone(), e)
+        })?;
+    Ok(temporary)
+}
+
+fn replace(file: &Path, content: &[u8]) -> Result<(), Error> {
+    let temporary = stage(file, content)?;
+    fs::rename(&temporary, file).map_err(|e| Error::File(file.into(), e))
 }
 
 pub fn manifest_file(root: &Path, manifest: &RepoPath) -> Result<PathBuf, Error> {
@@ -329,6 +344,21 @@ fn program_trusting(
             .args(args)
             .current_dir(directory)
             .env("MISE_TRUSTED_CONFIG_PATHS", trusted),
+        name,
+        args,
+    )
+}
+
+fn program_ignoring_mise_config(
+    directory: &Path,
+    name: &str,
+    args: &[&OsStr],
+) -> Result<Vec<u8>, Error> {
+    run(
+        Process::new(name)
+            .args(args)
+            .current_dir(directory)
+            .env("MISE_NO_CONFIG", "1"),
         name,
         args,
     )

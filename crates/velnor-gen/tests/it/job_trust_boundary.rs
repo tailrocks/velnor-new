@@ -1,136 +1,60 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use serde_json::Value;
 
 use crate::facts::TestResult;
-use crate::golden::{sample_dirs, samples};
-use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
-use crate::release_plz_run::{refused_configs, release_plz_configs};
-
-const SECRET_VALUE: &str = "secrets.";
-const SECRET_REFERENCES: [&str; 3] = [SECRET_VALUE, "secrets[", "tojson(secrets)"];
-const SECRET_MARKERS: &[&str] = &[
-    "GITHUB_TOKEN",
-    "GH_TOKEN",
-    "github.token",
-    "ACTIONS_RUNTIME_TOKEN",
-    SECRET_VALUE,
-];
-const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
-const PROVENANCE_VIOLATION: &str =
-    "runs repository code in a job that holds id-token or attestations write";
-const VERDICT_MARKERS: &[&str] = &[
-    "velnor-ci verify",
-    "velnor-ci gate",
-    "velnor-ci cache check",
-    "cache verify",
-    "$VELNOR_EXEC\" gate ",
-    "$VELNOR_EXEC\" cache check ",
-];
-
-fn text(value: &Value) -> String {
-    value.to_string()
-}
-fn runs_repository_code(step: &Value) -> bool {
-    let run = step["run"].as_str().unwrap_or_default();
-    run.contains("$VELNOR_EXEC\" run ")
-        || run.contains("cargo")
-        || run.contains("mise run")
-        || step["uses"].as_str().is_some_and(|u| u.starts_with("./"))
-}
-
-fn holds_provenance_write(job: &Value) -> bool {
-    PROVENANCE_SCOPES
-        .iter()
-        .any(|scope| job["permissions"][scope] == "write")
-}
-
-fn in_another_directory(step: &Value, job: &Value, workflow: &Value) -> bool {
-    !step["working-directory"].is_null()
-        || !job["defaults"]["run"]["working-directory"].is_null()
-        || !workflow["defaults"]["run"]["working-directory"].is_null()
-}
-
-fn runs_unrefused_release_plz(step: &Value, refused: &[(String, Value)], moved: bool) -> bool {
-    release_plz_configs(step["run"].as_str().unwrap_or_default())
-        .iter()
-        .any(|config| {
-            moved
-                || config.as_ref().is_none_or(|path| {
-                    !refused.iter().any(|(refused_path, condition)| {
-                        refused_path == path && (condition.is_null() || *condition == step["if"])
-                    })
-                })
-        })
-}
-
-fn needs_a_clean_job(step: &Value, inherited: &str) -> Option<&'static str> {
-    let own = text(step);
-    if SECRET_MARKERS
-        .iter()
-        .any(|m| own.contains(m) || inherited.contains(m))
-    {
-        return Some("carries a token");
-    }
-    let run = step["run"].as_str().unwrap_or_default();
-    if VERDICT_MARKERS.iter().any(|m| run.contains(m)) {
-        return Some("produces a verdict");
-    }
-    None
-}
-
-fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a Value, bool)> {
-    let mut refused: Vec<(String, Value)> = Vec::new();
-    let mut steps = Vec::new();
-    for step in job["steps"].as_array().map_or(&[][..], Vec::as_slice) {
-        let moved = in_another_directory(step, job, workflow);
-        steps.push((
-            step,
-            runs_repository_code(step)
-                || runs_unrefused_release_plz(step, &refused, moved)
-                || fetch_with_the_signing_key(job, step),
-        ));
-        if !moved && step["continue-on-error"].is_null() {
-            let condition = step["if"].clone();
-            refused.extend(
-                refused_configs(step["run"].as_str().unwrap_or_default())
-                    .into_iter()
-                    .map(|path| (path, condition.clone())),
-            );
-        }
-    }
-    steps
-}
+use crate::golden::samples;
+use crate::job_trust_boundary_credential::{WRITE_VIOLATION, write_job_violations};
+use crate::job_trust_boundary_exceptions::{Class, found_jobs, listed_and_allowed};
+use crate::job_trust_boundary_helpers::*;
+use crate::job_trust_boundary_prelude::code_before_steps;
+use crate::job_trust_boundary_taint::{bearing_outputs, Minted, tainted_reads};
 
 pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let parsed: Value = crate::yaml_tree::document(workflow)?;
     let mut found = Vec::new();
-    let workflow_env = text(&parsed["env"]);
+    let workflow_token = token_reference(&parsed["env"]);
+    let workflow_has_secret = value_references_secret(&parsed["env"]);
+    let bearing = bearing_outputs(&parsed);
     for (id, job) in parsed["jobs"].as_object().ok_or("jobs")? {
-        let inherited = format!("{workflow_env}{}", text(&job["env"]));
-        let provenance = holds_provenance_write(job);
-        let mut executed = false;
+        let inherited = workflow_token
+            || token_reference(&job["env"])
+            || token_reference(&job["services"])
+            || token_reference(&job["container"]);
+        let inherited_secret = workflow_has_secret
+            || value_references_secret(&job["env"])
+            || value_references_secret(&job["if"])
+            || value_references_secret(&job["secrets"])
+            || value_references_secret(&job["services"])
+            || value_references_secret(&job["container"])
+            || (calls_repository_workflow(job) && value_references_secret(&job["with"]))
+            || job["secrets"] == "inherit";
+        let mut executed = calls_repository_workflow(job) || !code_before_steps(id, job, &parsed).is_empty();
+        if calls_repository_workflow(job) && reusable_workflow_has_credentials(job) {
+            found.push(format!("{id}: reusable workflow carries a token"));
+        }
+        let minted = Minted::of(job);
+        let mut exported = false;
         for (step, runs_code) in steps_with_code(job, &parsed) {
             if (executed || runs_code)
-                && let Some(why) = needs_a_clean_job(step, &inherited)
+                && let Some(why) = needs_a_clean_job(step, inherited || exported || minted.read_by(step), inherited_secret)
             {
                 found.push(format!("{id}: {} {why}", step["name"]));
             }
-            if provenance && runs_code {
-                found.push(format!("{id}: {} {PROVENANCE_VIOLATION}", step["name"]));
-            }
             executed |= runs_code;
+            exported |= exports_a_credential(step);
+        }
+        if executed {
+            for producer in tainted_reads(job, &bearing) {
+                found.push(format!("{id}: reads a credential-bearing output of {producer} and runs repository code"));
+            }
         }
     }
     Ok(found)
-}
-
-fn secret_violation(job: &str, step: &str) -> String {
-    format!("{job}: references a secret and runs repository code in \"{step}\"")
 }
 
 pub(crate) fn secret_job_violations(
@@ -138,105 +62,145 @@ pub(crate) fn secret_job_violations(
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let parsed: Value = crate::yaml_tree::document(workflow)?;
     let mut found = Vec::new();
-    let workflow_env = text(&parsed["env"]);
     for (id, job) in parsed["jobs"].as_object().ok_or("jobs")? {
-        let referenced = format!("{workflow_env}{}", text(job)).to_lowercase();
-        if !SECRET_REFERENCES.iter().any(|form| referenced.contains(form)) {
+        let references_secret = value_references_secret(&parsed["env"])
+            || value_references_secret(job)
+            || value_references_secret(&job["secrets"])
+            || job["secrets"] == "inherit";
+        if !references_secret {
             continue;
+        }
+        if calls_repository_workflow(job) {
+            found.push(secret_violation(
+                id,
+                job["name"].as_str().unwrap_or("reusable workflow"),
+            ));
+        }
+        for code in code_before_steps(id, job, &parsed) {
+            found.push(secret_violation(id, &code));
         }
         for (step, runs_code) in steps_with_code(job, &parsed) {
             if runs_code {
-                found.push(secret_violation(id, step["name"].as_str().unwrap_or_default()));
+                found.push(secret_violation(
+                    id,
+                    step["name"].as_str().unwrap_or_default(),
+                ));
             }
         }
     }
     Ok(found)
 }
 
-#[test]
-fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestResult {
-    let mut all = Vec::new();
-    for dir in sample_dirs(&samples())? {
-        let workflows = dir.join("expected/.github/workflows");
-        let Ok(entries) = fs::read_dir(&workflows) else {
-            continue;
-        };
-        for entry in entries {
-            let path = entry?.path();
-            for found in violations(&fs::read_to_string(&path)?)? {
-                all.push(format!("{}: {found}", path.display()));
-            }
+fn reusable_workflow_has_credentials(job: &Value) -> bool {
+    let secrets = &job["secrets"];
+    if !secrets.is_null()
+        && secrets.as_str().is_none_or(|value| !value.is_empty())
+        && secrets.as_object().is_none_or(|fields| !fields.is_empty())
+    {
+        return true;
+    }
+    job["with"].as_object().is_some_and(|inputs| {
+        inputs.iter().any(|(name, value)| {
+            let text = value.to_string().to_ascii_lowercase();
+            let name = name.to_ascii_lowercase();
+            (["token", "secret", "password", "api_key", "api-key"]
+                .iter()
+                .any(|part| name.contains(part))
+                && !value.is_null()
+                && value != "")
+                || text.contains("${{")
+                || value_references_secret(value)
+        })
+    })
+}
+
+pub(crate) fn exception_differences<'a>(
+    found: &'a BTreeSet<String>,
+    listed: &'a BTreeSet<String>,
+    allowed: &'a BTreeSet<String>,
+) -> (Vec<&'a String>, Vec<&'a String>) {
+    (
+        found.difference(allowed).collect(),
+        listed.difference(found).collect(),
+    )
+}
+
+pub(crate) fn exception_verdict(
+    found: &BTreeSet<String>,
+    listed: &BTreeSet<String>,
+    allowed: &BTreeSet<String>,
+) -> Result<(), String> {
+    let (unlisted, stale) = exception_differences(found, listed, allowed);
+    if unlisted.is_empty() && stale.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "unlisted violations: {unlisted:#?}\nlisted exceptions that no longer occur: {stale:#?}"
+    ))
+}
+
+type Scan = fn(&str) -> Result<Vec<String>, Box<dyn std::error::Error>>;
+
+fn found_in_every_workflow(scan: Scan) -> Result<BTreeMap<String, Vec<String>>, Box<dyn std::error::Error>> {
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
+        let lines = crate::job_trust_boundary_location::in_workflow(&id, || scan(&fs::read_to_string(&path)?))?;
+        for key in found_jobs(&id, &lines) {
+            let prefix = format!("{}: ", key.rsplit(": ").next().unwrap_or_default());
+            found.entry(key).or_default().extend(lines.iter().filter(|line| line.starts_with(&prefix)).cloned());
         }
     }
-    assert!(all.is_empty(), "{}", all.join("\n"));
+    Ok(found)
+}
+
+fn the_verdict_of(class: Class, scan: Scan) -> TestResult {
+    let found = found_in_every_workflow(scan)?;
+    let (listed, allowed) = listed_and_allowed(class)?;
+    let keys: BTreeSet<String> = found.keys().cloned().collect();
+    exception_verdict(&keys, &listed, &allowed).map_err(|error| {
+        let details: Vec<_> = found.iter().filter(|(key, _)| !allowed.contains(*key)).collect();
+        format!("{error}\nthe violations of the unlisted jobs: {details:#?}")
+    })?;
     Ok(())
 }
 
-const LEGACY_PER_JOB_TOKEN: [(&str, &str, &str); 6] = [
-    (
-        "image-ghcr/image.yml",
-        "image-cluster-svc-build",
-        "Compile cluster-svc with zigbuild",
-    ),
-    ("image-ghcr/ci.yml", "rust", "Format"),
-    ("image-ghcr/ci.yml", "rust", "Lint"),
-    ("image-ghcr/ci.yml", "rust", "Documentation"),
-    ("image-ghcr/ci.yml", "rust", "Check cluster-svc alone"),
-    ("image-ghcr/ci.yml", "rust", "Test"),
-];
+#[test]
+fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestResult {
+    the_verdict_of(Class::Token, violations)
+}
 
 #[test]
 fn no_job_that_references_a_secret_runs_repository_code() -> TestResult {
-    let mut found = BTreeSet::new();
-    for dir in sample_dirs(&samples())? {
-        let sample = dir.file_name().ok_or("sample")?.to_string_lossy().into_owned();
-        let Ok(entries) = fs::read_dir(dir.join("expected/.github/workflows")) else {
-            continue;
-        };
-        for entry in entries {
-            let path = entry?.path();
-            let file = path.file_name().ok_or("workflow")?.to_string_lossy().into_owned();
-            for violation in secret_job_violations(&fs::read_to_string(&path)?)? {
-                found.insert(format!("{sample}/{file}: {violation}"));
-            }
-        }
-    }
-    let listed: BTreeSet<String> = LEGACY_PER_JOB_TOKEN
-        .iter()
-        .map(|(file, job, step)| format!("{file}: {}", secret_violation(job, step)))
-        .collect();
-    let unlisted: Vec<_> = found.difference(&listed).collect();
-    let stale: Vec<_> = listed.difference(&found).collect();
-    assert!(
-        unlisted.is_empty() && stale.is_empty(),
-        "unlisted violations: {unlisted:#?}\nlisted exceptions that no longer occur: {stale:#?}"
-    );
-    Ok(())
+    the_verdict_of(Class::Secret, secret_job_violations)
 }
 
 #[test]
 fn a_secret_reached_through_an_index_or_to_json_is_a_secret() -> TestResult {
-    for reference in ["secrets['KEY']", "toJSON(secrets)"] {
-        let workflow = format!(
-            "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          KEY: ${{{{ {reference} }}}}\n        run: echo\n      - name: build\n        run: cargo build\n"
-        );
-        assert_eq!(
-            secret_job_violations(&workflow)?,
-            vec![secret_violation("j", "build")],
-            "{reference}"
-        );
-    }
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        for reference in ["secrets['KEY']", "toJSON(secrets)"] {
+            let workflow = format!(
+                "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{{{ {reference} }}}}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n"
+            );
+            assert_eq!(
+                secret_job_violations(&workflow)?,
+                vec![secret_violation("j", "build")],
+                "{reference}"
+            );
+        }
+        Ok(())
+    })
 }
 
 #[test]
 fn a_secret_step_before_a_cargo_step_is_a_violation() -> TestResult {
-    let workflow = "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          KEY: ${{ secrets.KEY }}\n        run: echo\n      - name: build\n        run: cargo build\n";
-    assert_eq!(
-        secret_job_violations(workflow)?,
-        vec!["j: references a secret and runs repository code in \"build\"".to_owned()]
-    );
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let workflow = "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{ secrets.DEPLOY_KEY }}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n";
+        assert_eq!(
+            secret_job_violations(workflow)?,
+            vec!["j: references a secret and runs repository code in \"build\"".to_owned()]
+        );
+        Ok(())
+    })
 }
 
 #[test]
@@ -278,47 +242,18 @@ fn a_token_in_the_workflow_or_job_environment_reaches_every_step() -> TestResult
 }
 
 #[test]
-fn the_generated_gate_and_cache_check_commands_are_verdicts() -> TestResult {
-    let workflow = "jobs:\n  j:\n    steps:\n      - name: build\n        run: cargo build\n      - name: gate\n        run: '. \"$VELNOR_EXEC\" gate --spec-env GATE_SPEC'\n      - name: check\n        run: '. \"$VELNOR_EXEC\" cache check --success \"$CACHE_OK\"'\n";
-    assert_eq!(
-        violations(workflow)?,
-        vec![
-            "j: \"gate\" produces a verdict".to_owned(),
-            "j: \"check\" produces a verdict".to_owned()
-        ]
-    );
-    Ok(())
-}
-
-#[test]
-fn a_verdict_step_injected_after_the_tests_of_a_generated_workflow_is_a_violation() -> TestResult {
-    let path = samples().join("two-roots/expected/.github/workflows/ci.yml");
-    let marker = "      - name: Upload cache metrics\n";
-    let injected = fs::read_to_string(path)?.replacen(
-        marker,
-        &format!("      - name: Verify\n        run: '. \"$VELNOR_EXEC\" cache verify'\n{marker}"),
-        1,
-    );
-    assert_eq!(
-        violations(&injected)?,
-        vec!["rust-root: \"Verify\" produces a verdict".to_owned()]
-    );
-    Ok(())
-}
-
-#[test]
-fn a_job_that_holds_provenance_write_and_runs_repository_code_is_a_violation() -> TestResult {
-    for scope in PROVENANCE_SCOPES {
+fn a_job_that_holds_a_write_permission_and_runs_repository_code_is_a_violation() -> TestResult {
+    for scope in ["id-token", "attestations", "contents", "packages"] {
         let workflow = format!(
-            "jobs:\n  j:\n    permissions:\n      {scope}: write\n    steps:\n      - name: build\n        run: cargo build\n      - name: after\n        run: echo\n"
+            "jobs:\n  j:\n    permissions:\n      {scope}: write\n    steps:\n      - name: build\n        run: cargo build\n"
         );
         assert_eq!(
-            violations(&workflow)?,
-            vec![format!("j: \"build\" {PROVENANCE_VIOLATION}")]
+            write_job_violations(&workflow)?,
+            vec![format!("j: \"build\" {WRITE_VIOLATION}")]
         );
     }
     let read_only = "jobs:\n  j:\n    permissions:\n      id-token: read\n      contents: read\n    steps:\n      - name: build\n        run: cargo build\n";
-    assert_eq!(violations(read_only)?, Vec::<String>::new());
+    assert_eq!(write_job_violations(read_only)?, Vec::<String>::new());
     Ok(())
 }
 
@@ -331,9 +266,69 @@ fn a_build_step_injected_into_a_generated_attest_job_is_a_violation() -> TestRes
         &format!("      - name: Build\n        run: cargo build\n{marker}"),
         1,
     );
-    assert_eq!(
-        violations(&injected)?,
-        vec![format!("sums-app: \"Build\" {PROVENANCE_VIOLATION}")]
-    );
+    assert_eq!(write_job_violations(&injected)?, vec![format!("sums-app: \"Build\" {WRITE_VIOLATION}")]);
+    Ok(())
+}
+
+#[test]
+fn registry_credentials_anywhere_in_the_job_make_repository_code_a_violation() -> TestResult {
+    for field in [
+        "container:\n      image: alpine:3.24.4@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b\n      credentials:\n        password: ${{ secrets.REGISTRY }}",
+        "services:\n      db:\n        image: redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403\n        credentials:\n          password: ${{ secrets.REGISTRY }}",
+    ] {
+        let workflow = format!(
+            "jobs:\n  j:\n    {field}\n    steps:\n      - name: build\n        run: cargo build\n"
+        );
+        assert_eq!(
+            secret_job_violations(&workflow)?,
+            vec![secret_violation("j", "build")],
+            "{field}"
+        );
+    }
+    let harmless = "jobs:\n  j:\n    container:\n      image: example\n      credentials:\n        password: public\n    steps:\n      - name: build\n        run: cargo build\n";
+    assert_eq!(secret_job_violations(harmless)?, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn reusable_workflow_calls_with_explicit_credentials_are_token_holders() -> TestResult {
+    for field in [
+        "with:\n      token: ${{ github.token }}",
+        "with:\n      token: ${{ github['token'] }}",
+        "with:\n      token: literal-token",
+        "with:\n      input: ${{ toJSON(github) }}",
+        "with:\n      input: ${{ steps.login.outputs['password'] }}",
+        "secrets:\n      api_key: ${{ secrets.API_KEY }}",
+        "secrets:\n      api_key: literal-secret",
+        "secrets: inherit",
+    ] {
+        let workflow = format!(
+            "jobs:\n  j:\n    uses: org/repo/.github/workflows/build.yml@main\n    {field}\n"
+        );
+        assert_eq!(
+            violations(&workflow)?,
+            vec!["j: reusable workflow carries a token".to_owned()],
+            "{field}"
+        );
+    }
+    let harmless = "jobs:\n  j:\n    uses: org/repo/.github/workflows/build.yml@main\n    with:\n      target: debug\n";
+    assert_eq!(violations(harmless)?, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn no_job_that_holds_a_write_permission_runs_repository_code() -> TestResult {
+    the_verdict_of(Class::Write, crate::job_trust_boundary_credential::write_job_violations)
+}
+
+#[test]
+fn no_credentialed_job_has_an_unreviewed_env() -> TestResult {
+    let mut found = BTreeSet::new();
+    for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
+        for violation in crate::job_trust_boundary_credential::credential_env_violations(&fs::read_to_string(&path)?)? {
+            found.insert(format!("{id}: {violation}"));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
     Ok(())
 }

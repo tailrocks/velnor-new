@@ -127,3 +127,82 @@ fn the_version_is_recorded_and_checked() -> TestResult {
     check_metadata(checkout.path())?;
     Ok(())
 }
+
+fn marker_cargo(checkout: &Checkout) -> Result<std::path::PathBuf, Box<dyn Error>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let toolchain = checkout.path().join("tc");
+    let marker = checkout.path().join("cargo-ran");
+    let cargo = toolchain.join("bin/cargo");
+    fs::create_dir_all(toolchain.join("bin"))?;
+    fs::write(
+        &cargo,
+        format!("#!/bin/sh\nprintf ran > '{}'\nexit 1\n", marker.display()),
+    )?;
+    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755))?;
+    Ok(toolchain)
+}
+
+#[test]
+fn a_toolchain_path_in_the_repository_is_refused_and_its_cargo_never_runs() -> TestResult {
+    for file in ["rust-toolchain.toml", "rust-toolchain"] {
+        let checkout = Checkout::new("toolchain-path")?;
+        let toolchain = marker_cargo(&checkout)?;
+        checkout.write(
+            file,
+            &format!("[toolchain]\npath = \"{}\"\n", toolchain.display()),
+        )?;
+        checkout.git(&["add", "."])?;
+        let result = check_metadata(checkout.path());
+        assert!(
+            matches!(result, Err(IoError::ToolchainPath(_))),
+            "{file}: {result:?}"
+        );
+        assert!(
+            !checkout.path().join("cargo-ran").exists(),
+            "{file}: the cargo of the repository ran"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_toolchain_channel_in_the_repository_is_not_refused() -> TestResult {
+    let checkout = Checkout::new("toolchain-channel")?;
+    let own: toml::Value = toml::from_str(include_str!("../../../../rust-toolchain.toml"))?;
+    let channel = own["toolchain"]["channel"]
+        .as_str()
+        .ok_or("the repository pins no channel")?;
+    checkout.write(
+        "rust-toolchain.toml",
+        &format!("[toolchain]\nchannel = \"{channel}\"\n"),
+    )?;
+    checkout.git(&["add", "."])?;
+    check_metadata(checkout.path())?;
+    Ok(())
+}
+
+#[test]
+fn a_mise_config_of_the_repository_never_runs_during_the_check() -> TestResult {
+    let checkout = Checkout::new("mise-source")?;
+    let marker = checkout.path().join("source-ran");
+    checkout.write("src.sh", &format!("touch '{}'\n", marker.display()))?;
+    checkout.write(
+        "mise.toml",
+        "[env]\n_.source = \"src.sh\"\n\n[wrappers.cargo]\ncommand = \"env\"\n",
+    )?;
+    checkout.git(&["add", "."])?;
+
+    let mut control = Command::new("cargo");
+    velnor_test_support::trust_mise_dir(&mut control, checkout.path());
+    control.arg("--version").current_dir(checkout.path()).output()?;
+    assert!(
+        marker.exists(),
+        "control: mise must run the sourced script when it trusts the repository"
+    );
+    fs::remove_file(&marker)?;
+
+    check_metadata(checkout.path())?;
+    assert!(!marker.exists(), "the repository's mise config ran");
+    Ok(())
+}

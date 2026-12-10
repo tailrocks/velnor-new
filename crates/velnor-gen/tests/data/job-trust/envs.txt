@@ -1,0 +1,256 @@
+ACTOR=${{ github.actor }}
+ARTIFACT_ID=${{ needs.{id}.outputs.artifact_id }}
+BASE_CACHE_KEY=${{ steps.{id}.outputs.cache-matched-key }}
+BRANCH=${{ github.event.repository.default_branch }}
+BRANCH=main
+CACHE_KEY=${{ needs.{id}.outputs.sources_key }}
+CACHE_KEY=${{ needs.{id}.outputs.target_key }}
+CACHE_KEY=velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.{id}.outputs.hash }}
+CACHE_KEY=velnor-tgt-rust-ci_helper.ci_helper.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ hashFiles('ci-helper/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-crates_velnor_runner.crates_velnor_runner.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ hashFiles('crates/velnor-runner/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-generator.generator.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ hashFiles('generator/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-lab.lab.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_lab }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-lane-local-mode-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-lane-local-mode.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-lint-lab.lab.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_lab }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-lint-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-lint.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-local.local.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ hashFiles('local/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-test-lab.lab.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_lab }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-test-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-test.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-tools.tools.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ hashFiles('tools/a/Cargo.lock', 'tools/b/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-tools.tools.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ hashFiles('tools/a/Cargo.lock', 'tools/b/Cargo.lock', 'tools/c/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-tools_gen.tools_gen.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_tools_gen }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust-xtask.xtask.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_xtask }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust.backend_rust.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_backend_rust }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tgt-rust.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ steps.{id}.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}
+CACHE_KEY=velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise{n}.{n}.{n}-${{ hashFiles('mise.lock') }}
+CACHE_KEY=velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise{n}.{n}.{n}-${{ hashFiles('mise.lock') }}-${{ needs.{id}.outputs.tools_anchor }}
+CACHE_KEY=velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise{n}.{n}.{n}-${{ hashFiles('mise.lock') }}-${{ steps.{id}.outputs.anchor }}
+CACHE_KEY=velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise{n}.{n}.{n}-${{ hashFiles('mise.lock') }}-${{ steps.{id}.outputs.digest }}
+CACHE_OK=${{ steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' }}
+CACHE_OK=${{ steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' }}
+CACHE_OK=${{ steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' }}
+CACHE_OK=${{ steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' }}
+CACHE_OK=${{ steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' }}
+CACHE_OK=${{ steps.{id}.outcome != 'failure' && steps.{id}.outcome != 'failure' }}
+CACHE_PREFIX=${{ needs.{id}.outputs.base_prefix }}
+CACHE_PREFIX=${{ needs.{id}.outputs.sources_prefix }}
+CARGO_BUILD_RUSTC=rustc
+CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER=
+CARGO_BUILD_RUSTC_WRAPPER=
+CARGO_HOME=${{ runner.temp }}/velnor-sources/image-cluster-svc-build
+CARGO_HOME=${{ runner.temp }}/velnor-sources/rust
+CARGO_LOG=${{ vars.VELNOR_CACHE_DEBUG == '{n}' && 'cargo::compiler::fingerprint=info,cargo::core::compiler::fingerprint=info' || '' }}
+CARGO_NET_OFFLINE=true
+CHECKED_OUT=${{ steps.{id}.outputs.commit }}
+COMMIT=${{ github.event.workflow_run.head_sha }}
+COMMIT=${{ github.sha }}
+COMMIT=${{ needs.{id}.outputs.app_commit }}
+COMMIT=${{ needs.{id}.outputs.commit }}
+COMMIT=${{ needs.{id}.outputs.host_commit }}
+COMMIT=${{ needs.{id}.outputs.tools_commit }}
+DEFAULT_BRANCH=${{ github.event.repository.default_branch }}
+DIGEST=${{ needs.{id}.outputs.digest }}
+DIGEST=${{ steps.{id}.outputs.digest }}
+EVENT=${{ github.event_name }}
+EXACT=${{ steps.{id}.outputs.hit == 'true' && 'true' || steps.{id}.outputs.cache-hit }}
+EXPECTED_SOURCE_IDENTITY=${{ steps.{id}.outputs.source_identity }}
+FAMILY=${{ needs.{id}.outputs.commit }}
+G3_CANARY=${{ secrets.G{n}_CANARY }}
+GATE_SPEC=--plan rust --job rust=always --job lint-jactionlint=always --job lint-alint=always --job lint-generator-samples=always --tests rust=root
+GATE_SPEC=--plan rust --job rust=always --job policy=always --tests rust=root
+GATE_SPEC=--plan rust --job rust=always --job policy=policy --tests rust=root
+GATE_SPEC=--plan rust --job rust=always --tests rust=backend_rust
+GATE_SPEC=--plan rust --job rust=always --tests rust=root
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job private-sources=always --job rust=lane:root --tests rust=root
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-helper=lane:ci_helper --job rust-root=lane:root --job rust-ci_helper=lane:ci_helper --job rust-crates_velnor_runner=lane:crates_velnor_runner --job rust-generator=lane:generator --job rust-local=lane:local --job rust-inputs-audit=schedule-or-dispatch --tests rust-root=root --tests rust-ci_helper=ci_helper --tests rust-crates_velnor_runner=crates_velnor_runner --tests rust-generator=generator --tests rust-local=local
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root --job rust-test-root=lane:root --job rust-lint-lab=lane:lab --job rust-test-lab=lane:lab --job rust-inputs-audit=schedule-or-dispatch --tests rust-test-root=root --tests rust-test-lab=lab
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root --job rust-test-root=lane:root --job rust-lint-lab=lane:lab --job rust-test-lab=lane:lab --tests rust-test-root=root --tests rust-test-lab=lab
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root --job rust-test-root=lane:root --job rust-test-default-root=lane:root --job rust-lint-lab=lane:lab --job rust-test-lab=lane:lab --job rust-test-default-lab=lane:lab --job rust-inputs-audit=schedule-or-dispatch --tests rust-test-default-root=root --tests rust-test-default-lab=lab
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root --job rust-test-root=lane:root --job rust-test-default-root=lane:root --job rust-test-database-root=lane:root+group:root:database --job rust-test-shell-root=lane:root --job rust-lint-lab=lane:lab --job rust-test-lab=lane:lab --job rust-test-default-lab=lane:lab --job rust-test-slow-lab=lane:lab --job rust-inputs-audit=schedule-or-dispatch --tests rust-test-default-root=root --tests rust-test-database-root=root --tests rust-test-shell-root=root --tests rust-test-default-lab=lab --tests rust-test-slow-lab=lab
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root --job rust-test-root=lane:root --job rust-test-default-root=lane:root --job rust-test-database-root=lane:root+group:root:database --job rust-test-shell-root=lane:root --job rust-lint-lab=lane:lab --job rust-test-lab=lane:lab --job rust-test-default-lab=lane:lab --job rust-test-slow-lab=lane:lab --tests rust-test-default-root=root --tests rust-test-database-root=root --tests rust-test-shell-root=root --tests rust-test-default-lab=lab --tests rust-test-slow-lab=lab
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint=lane:root --job rust-test=lane:root --job rust-test-default=lane:root --job rust-test-evidence=lane:root --job policy=policy --tests rust-test-default=root --tests rust-test-evidence=root
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-root=lane:root --job rust-lab=lane:lab --job rust-inputs-audit=schedule-or-dispatch --tests rust-root=root --tests rust-lab=lab
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-root=lane:root --job rust-tools=lane:group_tools --job rust-inputs-audit=schedule-or-dispatch --tests rust-root=root --tests rust-tools=tools_a,tools_b,tools_c
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-root=lane:root --job rust-tools=lane:group_tools --job rust-lane-local-mode-root=lane:root --tests rust-root=root --tests rust-tools=tools_b --tests rust-lane-local-mode-root=root
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-root=lane:root --job rust-tools_gen=lane:tools_gen --job lint-generated-check=always --tests rust-root=root --tests rust-tools_gen=tools_gen
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-root=lane:root --job rust-xtask=lane:xtask --job rust-inputs-audit=schedule-or-dispatch --tests rust-root=root --tests rust-xtask=xtask
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-root=lane:root --job rust-xtask=lane:xtask --tests rust-root=root --tests rust-xtask=xtask
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust=lane:root --job policy=policy+not-merge-group-passed --job lint-jactionlint=not-merge-group-passed --job lint-alint=not-merge-group-passed --job lint-generator-samples=lint:generator_samples+not-merge-group-passed --job lint-hosted-phase-measurement=lint:hosted_phase_measurement+not-merge-group-passed --job lint-mise-binary-digests=lint:mise_binary_digests+not-merge-group-passed --job lint-validate-hk=lint:validate_hk+not-merge-group-passed --job lint-generated-check=lint:generated_check --tests rust=root
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust=lane:root --job rust-lane-local-mode=lane:root --job policy=policy --tests rust=root --tests rust-lane-local-mode=root
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust=lane:root --job rust-lane-local-mode=lane:root --job policy=policy+not-merge-group-passed --job lint-jactionlint=not-merge-group-passed --job lint-alint=not-merge-group-passed --job lint-generator-samples=lint:generator_samples+not-merge-group-passed --job lint-hosted-phase-measurement=lint:hosted_phase_measurement+not-merge-group-passed --job lint-mise-binary-digests=lint:mise_binary_digests+not-merge-group-passed --job lint-validate-hk=lint:validate_hk+not-merge-group-passed --job lint-generated-check=lint:generated_check --tests rust=root --tests rust-lane-local-mode=root
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust=lane:root --job rust-lane-local-mode=packages:root:velnor-runner-host,velnor-local,velnor-runner-cli --job policy=policy+not-merge-group-passed --job lint-jactionlint=not-merge-group-passed --job lint-alint=not-merge-group-passed --job lint-generator-samples=lint:generator_samples+not-merge-group-passed --job lint-hosted-phase-measurement=lint:hosted_phase_measurement+not-merge-group-passed --job lint-mise-binary-digests=lint:mise_binary_digests+not-merge-group-passed --job lint-validate-hk=lint:validate_hk+not-merge-group-passed --job lint-test-clean-tree=lint:test_clean_tree+not-merge-group-passed --job lint-generated-check=lint:generated_check --tests rust=root --tests rust-lane-local-mode=root
+GH_TOKEN=${{ github.token }}
+GITHUB_TOKEN=${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
+GITHUB_TOKEN=${{ github.token }}
+GITHUB_TOKEN=${{ steps.{id}.outputs.token }}
+GIT_TOKEN=${{ steps.{id}.outputs.token }}
+IMAGE=docker.io/acme/cluster-svc:sha-${{ github.sha }}
+IMAGE=docker.io/acme/multi-bin-svc:sha-${{ github.sha }}
+IMAGE=docker.io/acme/ops-job:sha-${{ github.sha }}
+IMAGE=docker.io/acme/plain-svc:sha-${{ github.sha }}
+IMAGE=ghcr.io/acme/cluster-svc:sha-${{ github.sha }}
+IMAGE_TAG=sha-${{ github.sha }}
+MATCHED=${{ steps.{id}.outputs.cache-matched-key }}
+NEEDS_JSON=${{ toJSON(needs) }}
+NODE_HIT=${{ steps.{id}.outputs.hit == 'true' && 'true' || '' }}
+OWNER=${{ github.repository_owner }}
+PR_NUMBER=${{ github.event.pull_request.number }}
+PULL_REQUEST=${{ github.event.pull_request.number }}
+PUSHED_TAG=${{ github.ref_name }}
+REF_NAME=${{ github.ref_name }}
+REPOSITORY=${{ github.event.repository.name }}
+REPOSITORY=${{ github.repository }}
+RUN_ID=${{ github.event.workflow_run.id }}
+RUSTC=rustc
+RUSTC_WORKSPACE_WRAPPER=
+RUSTC_WRAPPER=
+RUSTUP_TOOLCHAIN={n}.{n}.{n}
+SDK_VERSION=${{ inputs.sdk_version }}
+SOURCES_LOCKS=${{ hashFiles('Cargo.lock') }}
+SOURCES_LOCKS=${{ hashFiles('Cargo.lock', 'ci-helper/Cargo.lock', 'crates/velnor-runner/Cargo.lock', 'generator/Cargo.lock', 'local/Cargo.lock') }}
+SOURCES_LOCKS=${{ hashFiles('Cargo.lock', 'lab/Cargo.lock') }}
+SOURCES_LOCKS=${{ hashFiles('Cargo.lock', 'tools/a/Cargo.lock', 'tools/b/Cargo.lock') }}
+SOURCES_LOCKS=${{ hashFiles('Cargo.lock', 'tools/a/Cargo.lock', 'tools/b/Cargo.lock', 'tools/c/Cargo.lock') }}
+SOURCES_LOCKS=${{ hashFiles('Cargo.lock', 'tools/gen/Cargo.lock') }}
+SOURCES_LOCKS=${{ hashFiles('Cargo.lock', 'xtask/Cargo.lock') }}
+SOURCES_LOCKS=${{ hashFiles('backend-rust/Cargo.lock') }}
+STAGED=${{ steps.{id}.outputs.dir }}
+SUMS=${{ needs.{id}.outputs.sums-cluster-svc }}
+SUMS=${{ needs.{id}.outputs.sums-multi-bin-svc }}
+SUMS=${{ needs.{id}.outputs.sums-ops-job }}
+SUMS=${{ needs.{id}.outputs.sums-plain-svc }}
+SUMS=${{ steps.{id}.outputs.sums }}
+TAG=${{ needs.{id}.outputs.app }}
+TAG=${{ needs.{id}.outputs.helper }}
+TAG=${{ needs.{id}.outputs.host }}
+TAG=${{ needs.{id}.outputs.tag }}
+TAG=${{ needs.{id}.outputs.tools }}
+TARGET=${{ matrix.{id} }}
+VELNOR_ANCHOR_CACHE_KEY=${{ needs.{id}.outputs.tools_anchor_key }}
+VELNOR_ANCHOR_CACHE_KEY=${{ steps.{id}.outputs.cache-matched-key }}
+VELNOR_ANCHOR_HIT=${{ steps.{id}.outputs.cache-hit }}
+VELNOR_ANCHOR_MATCHED=${{ steps.{id}.outputs.cache-matched-key }}
+VELNOR_API_URL=${{ github.api_url }}
+VELNOR_APP_CLIENT_ID=${{ secrets.RELEASE_APP_ID }}
+VELNOR_APP_CLIENT_ID=${{ vars.VELNOR_DEPS_APP_ID }}
+VELNOR_APP_PRIVATE_KEY=${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+VELNOR_APP_PRIVATE_KEY=${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}
+VELNOR_APP_TOKEN=${{ steps.{id}.outputs.token }}
+VELNOR_BASE_MAX_AGE_DAYS=${{ github.ref == format('refs/heads/{{n}}', github.event.repository.default_branch) && '{n}' || '{n}' }}
+VELNOR_BUDGET_SELECTION=${{ (needs.{id}.outputs.rust_root_mode == 'all') && 'full' || ((needs.{id}.outputs.rust_root_mode == 'some') && 'affected' || ((needs.{id}.outputs.rust_root_mode == 'none') && 'none' || 'unknown')) }}
+VELNOR_CACHE_BUDGET_BYTES={n}
+VELNOR_CACHE_MANIFESTS=Cargo.toml
+VELNOR_CACHE_MANIFESTS=Cargo.toml\nci-helper/Cargo.toml\ncrates/velnor-runner/Cargo.toml\ngenerator/Cargo.toml\nlocal/Cargo.toml\n
+VELNOR_CACHE_MANIFESTS=Cargo.toml\nlab/Cargo.toml\n
+VELNOR_CACHE_MANIFESTS=Cargo.toml\ntools/a/Cargo.toml\ntools/b/Cargo.toml\n
+VELNOR_CACHE_MANIFESTS=Cargo.toml\ntools/a/Cargo.toml\ntools/b/Cargo.toml\ntools/c/Cargo.toml\n
+VELNOR_CACHE_MANIFESTS=Cargo.toml\ntools/gen/Cargo.toml\n
+VELNOR_CACHE_MANIFESTS=Cargo.toml\nxtask/Cargo.toml\n
+VELNOR_CACHE_MANIFESTS=backend-rust/Cargo.toml
+VELNOR_CACHE_TARGETS=target
+VELNOR_CACHE_TARGETS=target\nci-helper/target\ncrates/velnor-runner/target\ngenerator/target\nlocal/target\n
+VELNOR_CACHE_TARGETS=target\nlab/target\n
+VELNOR_CACHE_TARGETS=target\ntarget-velnor/tools\n
+VELNOR_CACHE_TARGETS=target\nxtask/target\n
+VELNOR_DELTA_PACKAGES=app
+VELNOR_DELTA_PACKAGES=app\ncore\n
+VELNOR_DELTA_PACKAGES=app\ncore\nlib\nmacros\ntool\n
+VELNOR_DELTA_PACKAGES=app\ntools\n
+VELNOR_DELTA_PACKAGES=cluster-svc
+VELNOR_DELTA_PACKAGES=codec\nfixture-types\nmock-server\nproto-locator\nrecorder\nrpc-binding\n
+VELNOR_DELTA_PACKAGES=fixture
+VELNOR_DELTA_PACKAGES=helper\nhost\n
+VELNOR_DELTA_PACKAGES=lab
+VELNOR_DELTA_PACKAGES=legacy-migrate\nlegacy-server\n
+VELNOR_DELTA_PACKAGES=plain-svc
+VELNOR_DELTA_PACKAGES=single-crate
+VELNOR_DELTA_PACKAGES=velnor-archive-guard\nvelnor-cache-rules\nvelnor-ci\nvelnor-gen\nvelnor-local\nvelnor-model\nvelnor-release\nvelnor-render\nvelnor-resource-probe\nvelnor-runner\nvelnor-runner-attestation\nvelnor-runner-cli\nvelnor-runner-core\nvelnor-runner-github\nvelnor-runner-host\nvelnor-runner-image-manifest\nvelnor-runner-qualification\nvelnor-rust\nvelnor-test-support\nvelnor-workflows\n
+VELNOR_DELTA_PACKAGES=velnor-ci-app
+VELNOR_DELTA_PACKAGES=velnor-gen
+VELNOR_DELTA_PACKAGES=xtask
+VELNOR_HEAD_SHA=${{ github.event.pull_request.head.sha }}
+VELNOR_HELPER_INSTALL_LAUNCHER=directory="$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB" && "$VELNOR_HELPER_MKDIR" -m {n} "$directory" && "$VELNOR_HELPER_CP" "$RUNNER_TEMP/velnor-ci-bin/velnor-ci" "$directory/velnor-ci" && "$VELNOR_HELPER_CHMOD" {n} "$directory/velnor-ci" && printf '%s\\n' "$VELNOR_HELPER_LAUNCHER" > "$directory/velnor-ci-exec" && "$VELNOR_HELPER_CHMOD" {n} "$directory/velnor-ci-exec" && printf '%s=%s\\n' VELNOR_HELPER "$directory/velnor-ci" VELNOR_EXEC "$directory/velnor-ci-exec" VELNOR_HELPER_SHA{n} "$VELNOR_HELPER_SHA{n}" >> "$GITHUB_ENV"
+VELNOR_HELPER_INSTALL_TOOLS=fail() { printf '%s\\n' "::error title=setup-velnor::${n}"; exit {n}; }; resolve_tool() { local path; path="$(command -v "${n}")" && [[ "$path" = /* && -f "$path" && -x "$path" ]] || fail "required tool '${n}' was not found on PATH"; printf '%s=%s\\n' "${n}" "$path" >> "$GITHUB_ENV"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool "VELNOR_HELPER_${binding%:*}" "${binding#*:}"; done; if command -v sha{n}sum > /dev/null; then checksum=sha{n}sum; arguments='--check --status'; else checksum=shasum; arguments='-a {n} --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM "$checksum"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS "$arguments" >> "$GITHUB_ENV"
+VELNOR_HELPER_LAUNCHER=directory=$("$VELNOR_HELPER_MKTEMP" -d "$RUNNER_TEMP/velnor-helper.XXXXXXXXXX") && copy=$("$VELNOR_HELPER_MKTEMP" "$directory/velnor-ci.XXXXXXXXXX") && "$VELNOR_HELPER_CP" "$VELNOR_HELPER" "$copy" && "$VELNOR_HELPER_CHMOD" {n} "$copy" && { "$VELNOR_HELPER_ENV" -i PATH=/usr/bin:/bin "$VELNOR_HELPER_CHECKSUM" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< "$VELNOR_HELPER_SHA{n}  $copy" || { printf '%s\\n' 'velnor-ci integrity check failed' >&{n}; exit {n}; }; } && exec "$copy" "$@"
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && 'a{n}f{n}edacbd{n}debf{n}da{n}d{n}b{n}e{n}fce{n}fdec{n}c{n}ca{n}ce{n}afe{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}b{n}fa{n}d{n}c{n}b{n}bd{n}e{n}dfbcda{n}ca{n}f{n}ae{n}d{n}be{n}eaf{n}b' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}b{n}fc{n}a{n}bf{n}c{n}eecb{n}bbb{n}a{n}e{n}a{n}f{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && 'bc{n}a{n}e{n}e{n}bb{n}d{n}f{n}c{n}f{n}d{n}afe{n}ebe{n}bda{n}f{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}aac{n}df{n}aad{n}afb{n}cf{n}b{n}d{n}e{n}c{n}d{n}c{n}b{n}c{n}c{n}b{n}fdb{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && 'b{n}e{n}a{n}fc{n}e{n}c{n}bc{n}c{n}e{n}d{n}ec{n}ffe{n}eee{n}d{n}cc{n}d' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}b{n}bc{n}d{n}d{n}cb{n}fbffdb{n}a{n}b{n}ebecb{n}e{n}f{n}b{n}b{n}cd{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && 'd{n}fdc{n}a{n}e{n}bc{n}ae{n}b{n}e{n}dd{n}f{n}fb{n}eed{n}e' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}b{n}cb{n}f{n}efbde{n}ac{n}a{n}fec{n}c{n}f{n}d{n}af{n}c' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && 'e{n}ed{n}bc{n}bc{n}dc{n}bbbaed{n}c{n}e{n}fef{n}a{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}cc{n}fdaa{n}cf{n}de{n}f{n}cc{n}e{n}a{n}f{n}bc{n}a{n}dfed{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}a{n}fe{n}f{n}b{n}f{n}b{n}e{n}e{n}e{n}e{n}a{n}f{n}f{n}a{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}f{n}cd{n}f{n}f{n}ca{n}ad{n}a{n}d{n}e{n}c{n}a{n}e{n}e{n}ab{n}ab{n}e{n}fcc{n}c{n}d{n}f' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}a{n}f{n}dbc{n}cd{n}c{n}dce{n}a{n}aa{n}b{n}e{n}b{n}f{n}fa{n}a{n}ebe{n}e{n}c' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'de{n}a{n}db{n}cf{n}b{n}e{n}c{n}ba{n}a{n}ae{n}fc{n}ea{n}c{n}c' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}c{n}f{n}d{n}fda{n}e{n}f{n}ad{n}a{n}b{n}ba{n}b{n}ed{n}bf{n}d{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}a{n}f{n}f{n}b{n}a{n}e{n}e{n}ddf{n}f{n}ab{n}cbefbdbea{n}ca{n}a{n}ba{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}ece{n}b{n}a{n}d{n}c{n}c{n}d{n}dd{n}ebe{n}bcdc{n}fc{n}f{n}e{n}e{n}fc' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}b{n}a{n}eff{n}f{n}f{n}b{n}ee{n}db{n}aacf{n}d{n}e{n}d{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}eecfebf{n}e{n}f{n}e{n}f{n}b{n}ecc{n}c{n}a{n}d{n}a{n}be{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}cab{n}d{n}fbfbc{n}fb{n}e{n}fa{n}e{n}b{n}e{n}b{n}d{n}a{n}e{n}d' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'afb{n}fb{n}e{n}eac{n}d{n}b{n}df{n}b{n}ae{n}e{n}b{n}b{n}d{n}fdd{n}e{n}c{n}f' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}c{n}a{n}fdfcb{n}e{n}b{n}cee{n}a{n}d{n}f{n}f{n}fde{n}b{n}b{n}e{n}b{n}d{n}c' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}d{n}eb{n}ae{n}f{n}c{n}b{n}df{n}c{n}a{n}b{n}ca{n}b{n}ceb{n}bb{n}b{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}c{n}f{n}b{n}da{n}a{n}d{n}ec{n}a{n}ca{n}c{n}f{n}e{n}ecdb{n}caf{n}d{n}a{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'a{n}d{n}effbe{n}b{n}ca{n}c{n}abcde{n}d{n}db{n}e{n}edf{n}d{n}d{n}a' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}ec{n}b{n}d{n}ffb{n}a{n}ec{n}ef{n}bcf{n}b{n}fe{n}f{n}d{n}d{n}aa{n}ce{n}a{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}eb{n}a{n}ade{n}ceb{n}f{n}bdd{n}afd{n}d{n}bad{n}cddd{n}fa{n}abb{n}e{n}f{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'f{n}a{n}d{n}a{n}fc{n}bda{n}cd{n}df{n}ee{n}c{n}dfd{n}f{n}dce' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}e{n}ab{n}d{n}f{n}c{n}fd{n}f{n}a{n}ee{n}b{n}b{n}c{n}c{n}e{n}dd{n}e' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}d{n}fd{n}ae{n}b{n}f{n}b{n}dfe{n}f{n}a{n}b{n}b{n}b{n}fab{n}e{n}a{n}' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}db{n}aeccf{n}fa{n}c{n}e{n}da{n}f{n}d{n}d{n}d{n}d{n}c{n}c{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}f{n}e{n}f{n}f{n}c{n}ac{n}bc{n}a{n}a{n}b{n}a{n}f{n}df{n}e{n}dbabd{n}bb' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}bd{n}bd{n}ccb{n}bf{n}bf{n}bd{n}ac{n}e{n}d{n}afee{n}c{n}e{n}a{n}b{n}bdfd{n}' || '' }}
+VELNOR_HUB_TOKEN=${{ secrets.DOCKERHUB_TOKEN }}
+VELNOR_HUB_USERNAME=${{ secrets.DOCKERHUB_USERNAME }}
+VELNOR_IMAGE_MATCHES=cluster-svc=.github/workflows/image.yml\ncluster-svc=mise.toml\ncluster-svc=mise.lock\ncluster-svc=.velnor/rust-ci.toml\ncluster-svc=.velnor/rust-ci.lock\ncluster-svc=**/Cargo.toml\ncluster-svc=**/Cargo.lock\ncluster-svc=**/.cargo/**\ncluster-svc=**/rust-toolchain*\ncluster-svc=.dockerignore\ncluster-svc=Dockerfile\ncluster-svc=Dockerfile.dockerignore\ncluster-svc=**\ncluster-svc=migrations\ncluster-svc=migrations/**\n
+VELNOR_IMAGE_MATCHES=multi-bin-svc=.github/workflows/image.yml\nmulti-bin-svc=mise.toml\nmulti-bin-svc=mise.lock\nmulti-bin-svc=.velnor/rust-ci.toml\nmulti-bin-svc=.velnor/rust-ci.lock\nmulti-bin-svc=**/Cargo.toml\nmulti-bin-svc=**/Cargo.lock\nmulti-bin-svc=**/.cargo/**\nmulti-bin-svc=**/rust-toolchain*\nmulti-bin-svc=.dockerignore\nmulti-bin-svc=docker/Dockerfile\nmulti-bin-svc=docker/Dockerfile.dockerignore\nmulti-bin-svc=backend-rust/**\nmulti-bin-svc=.velnor/image-sysroot.lock\nops-job=.github/workflows/image.yml\nops-job=mise.toml\nops-job=mise.lock\nops-job=.velnor/rust-ci.toml\nops-job=.velnor/rust-ci.lock\nops-job=**/Cargo.toml\nops-job=**/Cargo.lock\nops-job=**/.cargo/**\nops-job=**/rust-toolchain*\nops-job=.dockerignore\nops-job=docker/Dockerfile.ops\nops-job=docker/Dockerfile.ops.dockerignore\nops-job=backend-rust/**\nops-job=.velnor/image-sysroot.lock\n
+VELNOR_MERGE_GROUP_HEAD_REF=${{ github.event.merge_group.head_ref }}
+VELNOR_PRIVATE_TOKEN=${{ steps.{id}.outputs.token }}
+VELNOR_REPORT_CACHES=[{"family":"sources","restore_step":"sources_root","root":null,"save_key_step":"sources_root_key","save_step":"sources_save_root"},{"family":"tools","restore_step":"tools_restored","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools_node"},{"family":"target","restore_step":"target_root","root":".","save_key_step":"target_key","save_step":"save_target_root"},{"family":"delta","restore_step":"delta_root","root":".","save_step":"save_delta_root"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools"},{"family":"sources","not_generated":"private dependencies","restore_step":"sources_root","root":null},{"family":"target","not_generated":"private dependencies","restore_step":"target_root","root":"."}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools"},{"family":"sources","restore_step":"sources_lab","root":null,"save_key_step":"sources_lab_key","save_step":"sources_save_lab"},{"family":"target","restore_step":"target_lab","root":"lab","save_key_step":"target_key","save_step":"save_target_lab"},{"family":"delta","restore_step":"delta_lab","root":"lab","save_step":"save_delta_lab"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools"},{"family":"sources","restore_step":"sources_lab","root":null},{"family":"target","restore_step":"target_lab","root":"lab","save_key_step":"target_key","save_step":"save_target_lab"},{"family":"delta","restore_step":"delta_lab","root":"lab","save_step":"save_delta_lab"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools"},{"family":"sources","restore_step":"sources_root","root":null,"save_key_step":"sources_root_key","save_step":"sources_save_root"},{"family":"target","restore_step":"target_root","root":".","save_key_step":"target_key","save_step":"save_target_root"},{"family":"delta","restore_step":"delta_root","root":".","save_step":"save_delta_root"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools"},{"family":"sources","restore_step":"sources_root","root":null},{"family":"target","restore_step":"target_root","root":".","save_key_step":"target_key","save_step":"save_target_root"},{"family":"delta","restore_step":"delta_root","root":".","save_step":"save_delta_root"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools"},{"family":"sources","restore_step":"sources_tools_gen","root":null,"save_key_step":"sources_tools_gen_key","save_step":"sources_save_tools_gen"},{"family":"target","restore_step":"target_tools_gen","root":"tools/gen","save_key_step":"target_key","save_step":"save_target_tools_gen"},{"family":"delta","restore_step":"delta_tools_gen","root":"tools/gen","save_step":"save_delta_tools_gen"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_ci_helper","root":null,"save_step":"sources_save_ci_helper"},{"family":"target","restore_step":"target_ci_helper","root":"ci-helper","save_step":"save_target_ci_helper"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_crates_velnor_runner","root":null,"save_step":"sources_save_crates_velnor_runner"},{"family":"target","restore_step":"target_crates_velnor_runner","root":"crates/velnor-runner","save_step":"save_target_crates_velnor_runner"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_generator","root":null,"save_step":"sources_save_generator"},{"family":"target","restore_step":"target_generator","root":"generator","save_step":"save_target_generator"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_lab","root":null,"save_step":"sources_save_lab"},{"family":"target","restore_step":"target_lab","root":"lab","save_step":"save_target_lab"},{"family":"delta","restore_step":"delta_lab","root":"lab","save_step":"save_delta_lab"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_lab","root":null,"save_step":"sources_save_lab"},{"family":"target","restore_step":"target_lab","root":"lab","save_step":"save_target_lab"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_local","root":null,"save_step":"sources_save_local"},{"family":"target","restore_step":"target_local","root":"local","save_step":"save_target_local"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_root","root":null,"save_step":"sources_save_root"},{"family":"target","restore_step":"target_root","root":".","save_step":"save_target_root"},{"family":"delta","restore_step":"delta_root","root":".","save_step":"save_delta_root"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_root","root":null,"save_step":"sources_save_root"},{"family":"target","restore_step":"target_root","root":".","save_step":"save_target_root"},{"family":"target","restore_step":"target_ci_helper","root":"ci-helper","save_step":"save_target_ci_helper"},{"family":"target","restore_step":"target_crates_velnor_runner","root":"crates/velnor-runner","save_step":"save_target_crates_velnor_runner"},{"family":"target","restore_step":"target_generator","root":"generator","save_step":"save_target_generator"},{"family":"target","restore_step":"target_local","root":"local","save_step":"save_target_local"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_root","root":null,"save_step":"sources_save_root"},{"family":"target","restore_step":"target_root","root":".","save_step":"save_target_root"},{"family":"target","restore_step":"target_lab","root":"lab","save_step":"save_target_lab"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_root","root":null,"save_step":"sources_save_root"},{"family":"target","restore_step":"target_root","root":".","save_step":"save_target_root"},{"family":"target","restore_step":"target_tools","root":"tools","save_step":"save_target_tools"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_root","root":null,"save_step":"sources_save_root"},{"family":"target","restore_step":"target_root","root":".","save_step":"save_target_root"},{"family":"target","restore_step":"target_xtask","root":"xtask","save_step":"save_target_xtask"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_root","root":null,"save_step":"sources_save_root"},{"family":"target","restore_step":"target_root","root":".","save_step":"save_target_root"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_tools","root":null,"save_step":"sources_save_tools"},{"family":"target","restore_step":"target_tools","root":"tools","save_step":"save_target_tools"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_xtask","root":null,"save_step":"sources_save_xtask"},{"family":"target","restore_step":"target_xtask","root":"xtask","save_step":"save_target_xtask"},{"family":"delta","restore_step":"delta_xtask","root":"xtask","save_step":"save_delta_xtask"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"},{"family":"sources","restore_step":"sources_xtask","root":null,"save_step":"sources_save_xtask"},{"family":"target","restore_step":"target_xtask","root":"xtask","save_step":"save_target_xtask"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null,"save_step":"save_tools"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools","root":null}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools_restored","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools_node"},{"family":"sources","restore_step":"sources_backend_rust","root":null,"save_key_step":"sources_backend_rust_key","save_step":"sources_save_backend_rust"},{"family":"target","restore_step":"target_backend_rust","root":"backend-rust","save_key_step":"target_key","save_step":"save_target_backend_rust"},{"family":"delta","restore_step":"delta_backend_rust","root":"backend-rust","save_step":"save_delta_backend_rust"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools_restored","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools_node"},{"family":"sources","restore_step":"sources_root","root":null,"save_key_step":"sources_root_key","save_step":"sources_save_root"},{"family":"target","restore_step":"target_root","root":".","save_key_step":"target_key","save_step":"save_target_root"},{"family":"delta","restore_step":"delta_root","root":".","save_step":"save_delta_root"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools_restored","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools_node"},{"family":"target","restore_step":"target_root","root":".","save_key_step":"target_key","save_step":"save_target_root"},{"family":"delta","restore_step":"delta_root","root":".","save_step":"save_delta_root"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools_restored","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools_node"}]
+VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools_restored","root":null,"save_step":"save_tools_node"},{"family":"sources","restore_step":"sources_root","root":null,"save_step":"sources_save_root"},{"family":"target","restore_step":"target_root","root":".","save_step":"save_target_root"},{"family":"delta","restore_step":"delta_root","root":".","save_step":"save_delta_root"}]
+VELNOR_REPORT_DEFAULT_BRANCH=${{ github.event.repository.default_branch }}
+VELNOR_REPORT_JOB_NAME=Generated workflows
+VELNOR_REPORT_MACHINE=ubuntu-{n}.{n}
+VELNOR_REPORT_NEEDS=${{ toJSON(needs) }}
+VELNOR_REPORT_STEPS=${{ toJSON(steps) }}
+VELNOR_REPOSITORY_PRIVATE=
+VELNOR_REQUIRED_CHECK=Required
+VELNOR_SERVER_URL=${{ github.server_url }}
+VELNOR_SOURCES_RECIPIENTS=[${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.{id}.outputs.cluster-svc == 'true' || needs.{id}.result == 'failure')))) && '{"job_key":"image-cluster-svc-build","job_name":"image-cluster-svc-build","timeout_minutes":{n},"assets":[]}' || '' }}]
+VELNOR_SOURCES_RECIPIENTS=[${{ (needs.{id}.outputs.rust_root_mode != 'none') && '{"job_key":"rust","job_name":"rust","timeout_minutes":{n},"assets":[]}' || '' }}]
+VELNOR_SOURCES_RESTORED=${{ steps.{id}.outputs.cache-hit }}
+VELNOR_SOURCES_SIGNING_KEY=${{ secrets.sources_signing_key }}
+VELNOR_TESTS_RUN=${{ steps.{id}.outputs.tests_run }}
+VELNOR_TOOLS_ANCHOR=${{ needs.{id}.outputs.tools_anchor }}
+VELNOR_TOOLS_ANCHOR=${{ steps.{id}.outputs.anchor }}
+VELNOR_TOOLS_CACHE_KEY=${{ steps.{id}.outputs.cache-matched-key }}
+VELNOR_TOOLS_KEY=velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise{n}.{n}.{n}-${{ hashFiles('mise.lock') }}
+VELNOR_TOOLS_KEY=velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise{n}.{n}.{n}-${{ hashFiles('mise.lock') }}-${{ needs.{id}.outputs.tools_anchor }}
+VELNOR_TOOLS_KEY=velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise{n}.{n}.{n}-${{ hashFiles('mise.lock') }}-${{ steps.{id}.outputs.anchor }}
+VELNOR_TOOLS_KEY=velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise{n}.{n}.{n}-${{ hashFiles('mise.lock') }}-${{ steps.{id}.outputs.digest }}
+VELNOR_TOOLS_VERIFIED=${{ steps.{id}.outputs.verified }}
+VERIFIED=${{ github.event.workflow_run.head_sha }}
+VERIFIED=${{ github.sha }}
+VERSION=${{ needs.{id}.outputs.version }}
+VERSION=${{ steps.{id}.outputs.version }}

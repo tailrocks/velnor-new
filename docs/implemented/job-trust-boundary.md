@@ -26,54 +26,325 @@ classification is the decision "the release App key in `release-pr` and
 
 ## What velnor-gen enforces
 
-`crates/velnor-gen/tests/it/job_trust_boundary.rs` reads every
-generated workflow in `generator/samples/*/expected/` and fails when a step
-that runs repository code, or follows a repository-code step in the same job,
-carries a token or produces a verdict. A token is `GITHUB_TOKEN`, `GH_TOKEN`,
-`github.token`, `ACTIONS_RUNTIME_TOKEN` or `secrets.`, in the step or in the
-workflow or job `env` the step inherits. A verdict is `velnor-ci gate` or
-`velnor-ci cache check` (as `"$VELNOR_EXEC" gate` and
-`"$VELNOR_EXEC" cache check`), or `velnor-ci verify`. A step counts as
-repository code when it runs `cargo`, `"$VELNOR_EXEC" run `, `mise run`, or a
-local action. A step that runs `release-plz` counts as repository code too,
-wherever the program stands in the script: after an assignment, `env`,
-`timeout` or `bash -c`, on any line of a multi-line `run`, or as a word of a
-script the test cannot read. It stops counting only when an earlier step of the
-same job runs `velnor-ci release check-config` with a file list that contains
-the `--config` path of that release-plz command. A release-plz command without
-`--config`, or with a path the refusal does not list, stays repository code.
-So does one that runs after `cd`, `pushd` or `popd` in the same script, or in a
-step, job or workflow with a `working-directory`, because its relative
-`--config` path then names a file the refusal may not have read.
+`crates/velnor-gen/tests/it/job_trust_boundary.rs` checks every generated
+workflow in `generator/samples/*/expected/`, and the repository's own workflows. The rule fails when a
+step carries a token while it runs repository code or after such code has run in
+the job. A step is repository code unless it is a recognised plumbing step (see "Plumbing shapes" below). A token includes `GITHUB_TOKEN`, `GH_TOKEN`,
+`github.token`, `ACTIONS_RUNTIME_TOKEN`, `VELNOR_APP_TOKEN`, secret expressions, inherited
+environment values and explicit credentials passed to a reusable workflow. A step that exports a
+token or secret to every later step (`core.exportVariable`, `$GITHUB_ENV`) makes the job carry that token from
+that step on, so repository code after the export is a violation. A step that is not plumbing and writes the job
+environment or path (`core.exportVariable`, `GITHUB_ENV`, `GITHUB_PATH`, `github.env`, `github.path`) counts as exporting a
+credential unless every write is a reviewed literal form with a reviewed non-credential name: it fails closed on
+an enumeration of `process.env`, a computed name or value, an alias of `core` and any other script statement.
+Token detection is one normaliser (`token_reference`): the text is lowercased and its whitespace
+removed, so `GITHUB.TOKEN`, `github["token"]`, `github . token`, `toJSON(github)` and `github.*` are the same
+reference everywhere, including the ruleset guard.
+A credential also travels through outputs, and no output name decides that (see "Credentials between jobs").
 
-A job that holds `id-token: write` or `attestations: write` is also a token
-marker: a declared job with these scopes runs on a GitHub-hosted runner, has no
-`run` step, helper, service or container, and only `download-artifact` (with a
-plain path) and `attest` steps, because any shell there could use the OIDC
-request variables to mint a token that the attest step then signs an artifact
-for. `velnor-gen` refuses a declared job that does not meet this, and the test
-fails on a generated job that runs repository code with these scopes.
+The classifier fails closed: an unknown `run` command is repository code.
+It recognizes only the generator's specific safe commands and their literal
+arguments, including helper invocations, installer payloads and launcher,
+release preparation, checksums and selected archive operations. An expression
+or unexpected option value does not match a safe command. A custom shell or
+an overridden launcher or helper variable makes a `run` step repository code.
+So does an env that is not a map, or one that sets the launcher, a loader or a startup
+variable. A job container also makes action steps repository code. Local actions, Docker
+builds with any context and reusable workflow calls also run repository code, and a call to a
+reusable workflow in a job that holds a write permission is a violation of the write rule below.
+`jdx/mise-action` is repository code after a checkout unless it is isolated (see "The mise action").
+A `services.*.image` or `container.image` is code that runs before the first step, so it is repository code unless
+it is pinned by `@sha256:` digest, has no expression and equals a row of `images.txt` (see "Images and the release mint").
 
-A second rule of the same test follows "A secret is held for the whole job":
-it fails when any job of a generated sample workflow references a `secrets.`
-value, in the job, in the job `env` or in the workflow `env`, and has a step
-that runs repository code at any position, before or after the step that uses
-the secret. It counts repository code as above, so a release-plz step that an
-earlier step of the same job guards with `velnor-ci release check-config` is
-not repository code. The rule matches `secrets.`, `secrets[` and
-`toJSON(secrets)`. No job is excepted by name, with one temporary exception
-for the legacy path below.
+### Plumbing shapes
 
-The sample test runs the rule over every sample. A pin below helper 0.1.125,
-the first helper with the private-sources hand-off, is the legacy path: a
-`[private_sources]` table there still mints the App token inside each compiling
-job, so the sample `image-ghcr` references the key in the jobs `rust` of
-`ci.yml` and `image-cluster-svc-build` of `image.yml` and runs repository code
-in them. The test lists those six (workflow, job, step) triples in
-`LEGACY_PER_JOB_TOKEN`. It fails on any violation outside the list, and it
-fails when a listed triple no longer occurs, so the list cannot go stale. The
-list is removed when the samples' pin is bumped after the `tools-v0.1.125`
-release.
+A step is repository code unless its whole mapping is a known plumbing shape. A prefix, a name or a
+matching command is never enough. A step is plumbing when both hold:
+
+- its kind is known: a `run` that is one of the generator's exact emitted commands (a helper
+  invocation, an installer payload, a release helper, a checksum or an exact `echo`), or a `uses`
+  string, and never both and never neither;
+- every part of the mapping is in the reviewed tables under `crates/velnor-gen/tests/data/job-trust/`.
+  `families.txt` lists, for the full `uses` string or the first three words of the `run`, the exact
+  set of keys the step may carry. `envs.txt`, `withs.txt` and `ifs.txt` list the allowed `env` pairs,
+  `with` pairs (per action) and `if` conditions as text. `dirs.txt` lists the allowed
+  `working-directory` values. `continue-on-error` must be `true` and `timeout-minutes` must be 30
+  where present. `name` and `id` are labels and are not compared.
+
+In the tables, a reference to a step, a needed job or a matrix value (`steps.<id>`, `needs.<id>`,
+`matrix.<id>`) is written `{id}` and a run of digits `{n}`, so the same row covers every step name and
+number. A value that already contains `{id}` or `{n}` is refused. Because a pinned `uses` is part of the
+family, a helper or action pin bump needs new rows. The failure message of the shape tests prints the
+missing rows. Actions that run code of their own, such as `actions/github-script`, are not plumbing
+unless a row lists their exact shape. A Docker build is repository code whatever its context.
+
+The tables were taken from the steps of the generated workflows that the previous classifier accepted,
+so a generator change that adds a new plumbing step is reported until its rows are reviewed and added.
+A forged verdict by an accepted helper is a separate bug, tracked in
+[#3782](https://github.com/tailrocks/velnor-new/issues/3782), and not part of this rule.
+
+### Trust data
+
+The committed workflows are the trust data. Under the generator-owned store each sample's `expected/` is a
+golden compared byte for byte by the golden tests, and the repository's own `.github/workflows` are checked
+by `velnor-gen check`; there is no second copy. Every exception covers a whole job and matches a reviewed
+shape: a JSON file under `tests/data/job-trust/shapes/` that holds every workflow key but `jobs` (name, triggers,
+environment, defaults, permissions, concurrency), the job with all its steps in order, and every job it needs,
+directly or through other jobs. There is no step-level exception: a step added, removed, moved or changed
+anywhere in the job, or a change to the workflow header or a needed job, returns the job to the ordinary rules,
+and an exception whose job no longer has a violation of its class is stale and fails. The exception table is
+`job_trust_boundary_job_exceptions.rs`; one entry is `(workflow, job, class, reason, shape)` with the class
+`token`, `write` or `secret`. The three copies of `qualification.yml` (the `qualification` and `velnor-new`
+samples and the repository's own) and of `tag-ruleset-drift.yml` carry the same job and share one shape file.
+Tests only compare. `mise run job-shapes` rewrites the shape files from the committed workflows (an ignored
+test, `write_the_job_shapes`); review its diff before committing. `velnor-gen bless` is the only writer of the
+goldens: it needs `--root` to contain `generator/samples`, never searches
+the ancestors of the directory, stages every file before it renames any of them, and refuses under `CI` or
+`GITHUB_ACTIONS`. The behavioural proof is the planned `lint-test-clean-tree` job of `ci.yml` (and
+`mise run test-clean-tree` locally): after the `velnor-gen` tests the working tree, ignored files included,
+must be clean apart from `target`. The check runs every git call with `GIT_NO_REPLACE_OBJECTS=1` and also compares the
+`refs/replace` refs, `info/grafts`, `shallow`, `objects/info/alternates` and the effective hooks directory (the one
+`core.hooksPath` selects) with their state at the start.
+
+### Threat model
+
+The rule guards the generator's committed output against regressions that let
+repository code run in a job holding a credential, a token or provenance
+write. For `run` steps it fails closed: a command that is not one of the
+generator's exact emitted commands is repository code. For `uses` steps the
+rule does not verify what the action runs. An external action counts as
+repository code only when its job or step overrides the execution context, as
+described above. Local `./` actions and `docker/build-push-action` steps (in any
+case) count as repository code. An `env` that is an expression instead of a map
+is never a safe context. The regression tests reject these crafted forms:
+
+- Differently cased forbidden Docker inputs: `image_exception_rejects_case_insensitive_forbidden_inputs`.
+- Any single-field change to a generated publish job (one test per publish job): `any_single_field_change_to_the_plain_publish_job_refuses_the_exception` and four siblings.
+- Docker endpoint environment at any scope: `docker_endpoint_environment_at_any_level_refuses_the_exception`; expression-valued `env`: `a_whole_map_env_expression_refuses_the_exception_and_is_unsafe_context`.
+- Buildx setup and second build steps in any spelling: `a_setup_buildx_step_in_any_spelling_refuses_the_exception`, `a_second_build_push_step_in_any_spelling_refuses_the_exception`.
+- Contexts, `file`, `sbom` and `provenance` values other than the generated ones: `build_inputs_other_than_the_generated_values_refuse_the_exception`.
+- A changed `needs` producer: `a_changed_producer_job_refuses_the_publish_exception`; a workflow that is not committed: `a_workflow_without_a_committed_view_does_not_match`.
+- Token spellings after repository code: `token_spellings_after_repository_code_are_a_violation`.
+- Step or inherited working directories for the ruleset command: `ruleset_exception_rejects_working_directory_overrides`.
+- `TAR_OPTIONS` at step, job or workflow scope: `tar_options_at_any_scope_make_generated_extraction_repository_code`.
+- Docker URLs, paths and default contexts: `docker_contexts_including_urls_run_repository_code`.
+- Computed secret indices without the signing-key fetch gate: `computed_secret_indices_require_the_signing_key_fetch_gate`.
+- Credentials forwarded through the assets reusable workflow: `build_assets_exception_rejects_forwarded_credentials`.
+
+The reviewed release-plz binary counts as repository code unless an earlier
+step in the same job runs `velnor-ci release check-config` on the exact config
+path that the release command reads. A missing config, an unknown executable,
+a changed working directory or a wrapper that changes directory prevents this
+classification. The refusal must precede the release step and must not be
+skipped when the release step runs.
+
+### Credentialed jobs
+
+A job is credentialed when it references a secret, or its effective permissions (the job's own, else the
+workflow's) hold any scope at `write` (`contents`, `packages`, `actions`, `id-token`, `attestations` and the
+rest), are `write-all`, or are absent at both levels: the repository default for the workflow token is `write`
+(the live setting is `default_workflow_permissions: write`), so a job without `permissions` holds it. A
+credentialed job cannot run repository code, and a call to a reusable workflow, local or remote, counts as
+repository code. This is the write rule (`no_job_that_holds_a_write_permission_runs_repository_code`); it
+replaces the earlier `id-token` and `attestations` rule and the local-call rule, and it needs no list of
+credential-bearing inputs, because the permission itself is the trigger: an action's default `token` input
+and a persisted checkout token exist only in a job whose permissions already made it credentialed. A declared
+provenance job also runs on a GitHub-hosted runner, has no shell, helper, service or container, and has only
+`download-artifact` with a plain path and `attest` steps. Any shell there could use the OIDC request
+variables to mint a token that an attest step signs.
+
+### The environment of a credentialed job
+
+In a credentialed job, and in a job that references a token (the workflow `env`, the job `env`, `services`
+or `container`, or the `env`, `with` or `run` of any step), every job-level and workflow-level `env` entry
+must be a row of `tests/data/job-trust/job_envs.txt`: one exact `NAME=value` per line, digits not collapsed
+(`MISE_NO_CONFIG=0` is not `MISE_NO_CONFIG=1`), sorted, and every row is used. Any other entry is a
+violation, `{job}: env NAME=value is not a reviewed credentialed-job env`, and a whole-map expression fails
+closed. A blank value is not an entry, because an empty string carries nothing (`GH_TOKEN: ""` only removes a
+token); `token_reference` also ignores blanks, so a workflow that blanks the token variables is not a token
+holder. No exception exists for this scan (`no_credentialed_job_has_an_unreviewed_env`). It replaces the
+eight-name denylist that the execution-context check used at job and workflow scope: a denylist cannot name
+`SHELLOPTS`, `PS4`, `GIT_CONFIG_*`, `BASH_FUNC_*`, `LD_LIBRARY_PATH`, `GIT_EXEC_PATH`, `HOME` or
+`MISE_CONFIG_DIR`, and an allowlist does not need to. A step's own `env` keeps the short denylist (`BASH_ENV`,
+`ENV`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `NODE_OPTIONS`, `PATH`, `PERL5OPT`, `PERL5LIB`), because step
+`env` is too varied for a table.
+
+### The mise action
+
+`jdx/mise-action` is repository code when an `actions/checkout` step precedes it in the job and it is not
+isolated (the name is compared case-insensitively, as for `docker/build-push-action`). The same holds after any
+step that can write a mise config into the workspace root: an artifact download or a cache restore whose `path`
+is the root, `.config`, `.config/mise`, `.mise`, `mise`, `${{ github.workspace }}`, a path with `..`, or an
+absolute path (no `path` is the root), and any `run` that is not an echo or an exact generated helper invocation
+(an extraction, a copy). A download to a path under `${{ runner.temp }}/` or to another relative directory such as
+`dist` does not count. Before any such step the workspace is empty and the step is plumbing. The action runs `mise ls --json --current` in its
+working directory whatever `install` and `env` say (upstream `src/index.ts` at the pinned commit
+`236a21c3`), and mise executes the repository's `mise.toml` `exec()` templates and sourced scripts while it
+reads the config. So `install: false` with `env: false` is not an isolation. The step reads nothing only when its
+`working_directory` is `${{ runner.temp }}` or a path under it with no `..` segment, or its own `env` sets
+`MISE_NO_CONFIG` to exactly `"1"`. The rule is a predicate in `job_trust_boundary_mise.rs`, not a family row,
+because isolation is a disjunction over three places (a path prefix with a `..` rule, a step `env` value and
+`with` inputs) that a row per spelling cannot state. The ignored test
+`the_oracle_mise_runs_repository_config_only_where_the_predicate_says_it_reads_it` runs a real mise against a
+repository config with an `exec()` and a sourced script and pins the list to observed behaviour: run it with
+`VELNOR_ORACLE_MISE=<path to mise> cargo nextest run -p velnor-gen --run-ignored only -E 'test(the_oracle_mise)'`.
+
+### Credentials between jobs
+
+A job that runs repository code must not read an output that bears a credential, in any reference form and at any
+scope. An output bears a credential when its expression references a secret or a token, a step that mints a
+credential (a `run` containing `app-token`), a step that runs repository code in a job that holds a credential
+(a secret, a token, or a write permission, where absent `permissions` is write), or a bearing output of another job.
+The set is the least fixed point over the job graph, so an output re-exported by a relay job still bears. A call of a
+reusable workflow in a holding job bears the outputs its callee declares from a bearing source (a local callee is
+read to depth three); a remote or unreadable callee bears every output. Every reference form counts:
+`needs.X.outputs.Y`, `needs['X'].outputs['Y']`, `toJSON(needs)`, `toJSON(needs.X.outputs)`, `needs.*`, and an index
+computed at run time, which reads every output. It counts in job and step `env`, `with`, `if`, `run`, `services`
+and `container`. `needs.X.result` and `steps.X.outcome` are not outputs. A step of a job reads a step output the same
+way: an output of a step that mints a credential, or of a step the job does not have, is a token. The generated
+report step (`. "$VELNOR_EXEC" report`) reads the whole `steps` context for cache outcomes
+(`crates/velnor-ci/src/io/report.rs`) and that one reviewed value is not a read. The unit is the output, not the
+job: `gate.ready: "true"` of a credentialed job is data. The first design flagged every consumer of a credentialed
+job (about 212 consumer lines in the generated workflows, all data outputs) and was refined to this rule.
+
+### Images and the release mint
+
+The reviewed shapes of services are `images.txt` (one digest-pinned image per row). A `services.*.image` or
+`container.image` that is not listed, is not pinned by digest, or contains an expression runs unreviewed code in the
+job before its first step: the token and secret scans report it, the write scan reports it, whatever the steps are.
+
+The release App mint (`velnor-ci app-token --permission=contents:write`, and any use of `RELEASE_APP_PRIVATE_KEY`) is
+valid only in `.github/workflows/release.yml` at a job id of `release_mints.txt` (a sample `release.yml` is the
+same file name). In another file or job it is an unreviewed mint, which is repository code that holds the key. A scan
+of text with no file name never satisfies the binding.
+
+### Script digests
+
+The shape of an excepted job also holds the SHA-256 of every shell script its `run` steps name (`bash qualification/mbx-cache-roundtrip.sh`),
+read from the repository root; a missing file or a path built at run time never matches. Editing a script withdraws the
+exception of the job that runs it until `mise run job-shapes` records the new digest in a reviewed change. The mbx
+cache jobs of `qualification.yml` set `CARGO_HOME` and `MISE_CARGO_HOME` under `runner.temp` through the pinned
+`cargo-home` step of that script (the generator does not allow `runner.temp` in a job `env`), so a repository
+`.cargo` folder cannot be the Cargo home. Cargo still reads `$GITHUB_WORKSPACE/.cargo/config.toml` in that job. That
+residual is covered only by the `workflow_dispatch` trigger of those jobs.
+
+### Residual: the gate certifies a same-repository change to itself
+
+The scans run from the pull request's own checkout, so a same-repository pull request that edits these tests, the
+tables or the shapes is judged by the edited copy. Only a required owner review of `.github/`, `mise.toml` and
+`scripts/` closes it, and that is an owner-only ruleset setting, tracked in
+[#3770](https://github.com/tailrocks/velnor-new/issues/3770). No base-owned copy of the trust tests is built here.
+
+### What the scans cover
+
+Every `*.yml` and `*.yaml` directly in `.github/workflows`, whatever its first line says, and every golden. A
+file that cannot be read or parsed fails the scan, and a directory or a symbolic link there fails it too. A
+string that opens an expression (`${{`) and names `secrets` once whitespace is removed and the case folded is a
+secret reference, and so is a string with an unterminated `${{`; the text is not parsed, so a `}}` inside a string
+literal cannot hide the name. The whole `github` context (`${{ github }}`, `format('{0}', github)`) is a token
+reference like `toJSON(github)`. A recorded `release-plz` config refusal holds only until a step that may write
+the workspace (a checkout, an artifact download, an extraction or any unknown step); only an echo and an exact
+generated helper invocation leave it standing.
+
+Out of scope, tracked in [#3792](https://github.com/tailrocks/velnor-new/issues/3792): the
+`lint-test-clean-tree` job runs the `velnor-gen` tests only, so a test in another workspace crate that writes
+into the source tree is not caught by it.
+
+The whole-job rule fails when a job references a secret anywhere, including
+container or service registry credentials, and runs repository code before or
+after that reference. It recognizes `secrets.`, `secrets[` and
+`toJSON(secrets)`, and applies inherited workflow environment values and
+reusable-workflow secrets. A signing-key job's fetch must have its exact token
+condition.
+
+The token, write and secret rules accept only the whole-job exceptions below. Each rejects unlisted
+violations and listed entries that no longer occur. There is no name-only list: the six `image-ghcr` rows of the
+former `LEGACY_PER_JOB_TOKEN` are now the whole-job `secret` exceptions of Class 7.
+
+## Decisions: guarded same-job exceptions
+
+The classifier accepts only the listed sample, workflow and job, for the listed class, while the whole job
+equals its reviewed shape. A listed violation that disappears is stale and fails the test.
+
+- Class 1: image publish is accepted as a guarded exception pending the
+  build/push split tracked in [#3722](https://github.com/tailrocks/velnor-new/issues/3722).
+  The five accepted steps are `image-cluster-svc-publish` in the
+  `image-ghcr` and `image-private-handoff` samples, `image-plain-svc-publish`
+  in `image-plain`, and `image-multi-bin-svc-publish` and
+  `image-ops-job-publish` in `image-workspace`. The exception holds only when
+  the publish job, every job it reaches through `needs` (transitively) and the
+  workflow's top-level keys equal, as YAML values, the reviewed shape file of that exception
+  (`crates/velnor-gen/tests/data/job-trust/shapes/`). Key order and YAML style do
+  not matter. Everything else does: array order, scalar type and text, `uses`
+  case and ref, and `env` at every level. A missing or unreadable shape
+  refuses the exception. A generator change that alters a publish job needs a visible
+  edit of the shape file. Any difference
+  returns the job to the ordinary rules, which report the listed secret violation.
+  [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533436066).
+- Class 2: the listed jobs in `qualification.yml` in the `qualification` and
+  `velnor-new` samples and in the repository's own copy are accepted, as `token` jobs or `write` jobs (the
+  `actions: write` and `id-token: write` jobs: `artifacts`, `cache`, `cancel-service`, `empty-cache`,
+  `mbx-cache-write` and `oidc`), only while the whole job and the workflow header equal the shape, which pins
+  `workflow_dispatch` as the workflow's only trigger and each job's permissions to its map:
+  `oidc-hosted` and `oidc-scale-set` have `contents: read` and
+  `id-token: write`; `cancel-service-hosted` and `cancel-service-scale-set`
+  have `actions: write` and `contents: read`; `cancel-service-check`,
+  `stable-sources-producer-linux`, `stable-sources-linux-warm` and
+  `stable-sources-linux-cold` have `actions: read` and `contents: read`.
+  [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612).
+- Class 3: the `tag-ruleset-drift` job of `tag-ruleset-drift.yml` (`token` and `secret` classes) is accepted
+  only while the whole job equals its shape. The shape pins that the job requires the default-branch ref,
+  holds no write permission, and runs exactly `node scripts/tag-ruleset-drift.mjs` with no step-level
+  condition and with only the generated repository and ruleset-token environment values, with no inherited
+  workflow or job environment or working-directory override.
+  [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532551438).
+- Class 4: the `assets` job in the `declared-workflows` sample's
+  `release-checks.yml` (`token` and `write` classes) is accepted only when its `uses` is a local reusable
+  workflow path and the called workflow grants `id-token: write` and
+  `attestations: write` only to its `attest` job. The caller has no secrets
+  mapping and passes exactly the generated `dry_run` and `version` inputs.
+  [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612).
+- Class 5: the `Record the tools save` step in `ci.yml` is accepted only
+  when its exact condition requires an uncancelled run, a local save failure
+  or a completed remote save, the default-branch ref, and a `push`, `schedule`
+  or `workflow_dispatch` event. One accepted condition also requires a
+  successful plan with `rust_root_mode != 'none'`. The step runs exactly
+  `. "$VELNOR_EXEC" cache check --success "$CACHE_OK"`, with `CACHE_OK` set
+  to the generated expression that checks the local and remote save outcomes.
+  [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737).
+- Class 6: the `write` exceptions of the generated image publish jobs `image-cluster-svc-publish` in the
+  `image-ghcr` and `image-private-handoff` samples, which hold `packages: write` to push the image and run
+  the pinned build-push step; the same shapes as Class 1.
+- Class 7: two whole-job `secret` exceptions, `image-ghcr/ci.yml` job `rust` and `image-ghcr/image.yml` job
+  `image-cluster-svc-build`. Their `Install tools` step (`jdx/mise-action`, unisolated) must read the repository
+  `mise.toml`, so it cannot be isolated and is repository code. The exception is accepted only because the
+  App key cannot be reached from it, and the shape pins each link of that argument:
+  1. The only reference to `secrets.VELNOR_DEPS_APP_PRIVATE_KEY` is the step-level `env` of the step
+     `private-token` (`velnor-ci app-token`). No job or workflow `env` holds it, and step `env` is not inherited
+     by a later step.
+  2. `velnor-ci app-token` (`crates/velnor-ci/src/io/app_token.rs`) reads the key into a zeroizing buffer, mints
+     an installation token, prints `::add-mask::` and writes only the token to `GITHUB_OUTPUT`; the key is not
+     written anywhere.
+  3. One step, `Fetch the dependencies, then drop the token`, consumes the token through
+     `VELNOR_PRIVATE_TOKEN`. `velnor-ci fetch` revokes it with `DELETE /installation/token` before it exits
+     (`crates/velnor-ci/src/io/fetch.rs`; the revocation also runs on a panic through `Drop`, and a failed
+     revocation fails the step), and a failed step stops the job before `Install tools`, which has no
+     `always()`.
+  4. The mint step runs only when the fetch step runs: the conjuncts of the fetch step's `if` are a subset of
+     the conjuncts of the mint step's `if`, so no run mints a token that is not revoked.
+  5. The order is `private-token`, fetch, `Install tools`, and no step other than fetch names
+     `steps.private-token.outputs`.
+  Facts 2 and 3 are properties of `velnor-ci` pinned by its own tests (`revocation_tests.rs`). Facts 1, 4 and 5
+  are the shape: moving the fetch step after `Install tools`, adding a later reader of the token output, dropping
+  the fetch condition from the mint condition or adding a job-level secret changes the job and withdraws the
+  exception (`the_secret_exceptions_withdraw_when_the_job_changes_in_a_way_that_could_expose_the_key`). A key
+  that stays unreachable by this argument is why Class 7 exists and a wider rule does not.
+- Class 8: four whole-job `token` exceptions for the generated image build jobs `image-cluster-svc-build`
+  (`image-ghcr` and `image-private-handoff`), `image-plain-svc-build` and `image-multi-bin-svc-build`. After the
+  unisolated `Install tools` step, which must read the repository config to build it, they run the second
+  tip gate (`velnor-ci image gate --only=tip`) with the read-only job token. They hold no secret and no write
+  permission (`contents: read`). The alternative, moving the second gate before `Install tools`, changes what
+  the gate proves, because it must sit right before the compile.
 
 ## Where the generated workflows put the boundary
 
@@ -776,6 +1047,24 @@ is not met in full.
   sources caches runs after the tests. A build script can tamper with the
   directory before the save. The trusted base cache is written by the `cache`
   job; the per-job saves are the gap.
+- Steps that follow repository code and are recognised plumbing rather than moved: the generated
+  verdict-shaped helpers (`inputs audit`, `check-metadata`, `image verify`, `tools-verify check` and
+  the like), release packaging and the hand-written qualification steps. They are accepted by their
+  exact shape, and a forged verdict is tracked in
+  [#3782](https://github.com/tailrocks/velnor-new/issues/3782).
+  `check-metadata` starts `cargo metadata`, so before it starts cargo it refuses a `rust-toolchain` or
+  `rust-toolchain.toml` that names a `path`, in the working folder or any folder above it up to the repository
+  root; rustup would otherwise run a cargo from the repository. It starts cargo with `MISE_NO_CONFIG=1` and
+  without adding the repository to `MISE_TRUSTED_CONFIG_PATHS`, so no mise config of the repository is read:
+  a `[env] _.source` script, an `exec()` template or a `[wrappers.cargo]` entry never runs, and the mise `cargo`
+  wrapper hands over to the next `cargo` on `PATH`. `velnor-gen generate` and `velnor-gen check` still trust
+  the checkout they are pointed at, because a developer runs them on their own repository.
+- The repository's own generated workflows, listed in `job_trust_boundary_job_exceptions.rs`,
+  each tied to its reviewed whole-job shape. `qualification.yml`: manual `workflow_dispatch` qualification jobs that run committed
+  qualification scripts with the job token (read-only permissions), two fixed `curl` cancel steps with
+  `actions: write`, and two `test -n` probes in the `id-token: write` jobs. `tag-ruleset-drift.yml`: the
+  scheduled default-branch check that runs the committed `scripts/tag-ruleset-drift.mjs` with the
+  admin-read token secret. The hand-written `repository-checks.yml` is covered by the same rules.
 - Folded verdict steps: in a one-job workflow the `Dependency policy` and
   `Unused dependencies` steps and every short `[[lint]]` (`jactionlint`,
   `alint`, a mise task) run as the last steps of the `rust` job, after Cargo

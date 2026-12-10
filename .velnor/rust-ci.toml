@@ -110,6 +110,15 @@ timeout_minutes = 5
 inputs = ["hk.pkl", "hk.local.pkl", ".hkrc.pkl", "mise.toml", "mise.lock"]
 
 [[lint]]
+kind = "mise-task"
+id = "test-clean-tree"
+name = "velnor-gen tests leave the tree clean"
+task = "test-clean-tree"
+tools = ["rust", "mr-boxington", "cargo-nextest"]
+timeout_minutes = 30
+inputs = ["crates/**", "Cargo.toml", "Cargo.lock", "clippy.toml", ".config/nextest.toml", ".gitignore", ".mise-version", "mise.toml", "mise.lock", "actions/setup-velnor/**", "docs/rust-ci.md", ".github/workflows/**", ".velnor/**", "generator/**", "qualification/**", "rust-toolchain.toml", "release-plz.toml", "images/*/Dockerfile", "images/*/*/Dockerfile", "local/docker/*/Dockerfile"]
+
+[[lint]]
 kind = "generated-check"
 from_source = true
 gate_on_plan = true

@@ -127,6 +127,10 @@ run = "bun run scripts/check-reuse-requirements.ts \"$(git rev-parse --show-topl
 description = "Validate hk.pkl: fail when hk cannot load the config"
 run = "hk validate --deny-warnings"
 
+[tasks.job-shapes]
+description = "Rewrite the reviewed whole-job shapes of the job-trust exceptions from the committed workflows; review the diff before committing"
+run = "cargo nextest run --locked -j 4 -p velnor-gen --run-ignored only -E 'test(write_the_job_shapes)'"
+
 [tasks.test-no-doctests-rule]
 description = "Check the alint no-doctests rule against doctest fixtures: every bypass form must fail, plain prose must pass"
 run = "bash scripts/test-no-doctests-rule.sh"
@@ -147,6 +151,81 @@ if [ -n "${CI:-}" ]; then
 fi
 python3 scripts/test_mise_binary_digests.py
 python3 scripts/test_mise_binary_digests_entry.py
+'''
+
+[tasks.tree-clean-record]
+description = "Print the repository state that tree-clean-verify compares against, as START_HEAD, START_CONFIG and START_GITLINKS lines"
+shell = "bash -c"
+run = '''
+set -eu
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+set -o pipefail
+export LC_ALL=C GIT_NO_REPLACE_OBJECTS=1
+git_dir=$(git rev-parse --path-format=absolute --git-common-dir)
+fingerprint_tree() { if [ -L "$1" ] || [ -d "$1" ]; then find -H "$1" -print0 | sort -z | while IFS= read -r -d '' entry; do if [ -L "$entry" ]; then printf '%s -> %s\n' "$entry" "$(readlink "$entry")"; elif [ -f "$entry" ]; then printf '%s %s %s\n' "$entry" "$(test -x "$entry" && echo x || echo -)" "$(git hash-object --no-filters "$entry")"; else printf '%s\n' "$entry"; fi; done; fi; }
+config=$({ git hash-object --no-filters "$git_dir/config" || exit 1; git config --list --show-origin --show-scope || exit 1; fingerprint_tree "$git_dir/hooks"; fingerprint_tree "$(git rev-parse --path-format=absolute --git-path hooks)"; git for-each-ref refs/replace || exit 1; for name in info/grafts shallow objects/info/alternates; do if [ -e "$git_dir/$name" ]; then printf '%s %s\n' "$name" "$(git hash-object --no-filters "$git_dir/$name")"; fi; done; } | git hash-object --stdin)
+gitlinks=$(git ls-files -s -z | while IFS= read -r -d '' record; do [ "${record%% *}" = 160000 ] || continue; path=${record#*$'\t'}; printf '%s\n' "$path"; if [ -d "$path" ]; then find "./$path" -print0 | sort -z | while IFS= read -r -d '' entry; do if [ -L "$entry" ]; then printf '%s -> %s\n' "$entry" "$(readlink "$entry")"; elif [ -f "$entry" ]; then printf '%s %s %s\n' "$entry" "$(test -x "$entry" && echo x || echo -)" "$(git hash-object --no-filters "$entry")"; else printf '%s\n' "$entry"; fi; done; fi; done | git hash-object --stdin)
+printf 'START_HEAD=%s\n' "$(git rev-parse HEAD)"
+printf 'START_CONFIG=%s\n' "$config"
+printf 'START_GITLINKS=%s\n' "$gitlinks"
+'''
+
+[tasks.tree-clean-verify]
+description = "Fail when the working tree, HEAD, the git configuration, a hook, a replace ref or a gitlink directory differs from the state tree-clean-record printed; every git call ignores replace refs"
+shell = "bash -c"
+run = '''
+set -eu
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+if [ -z "${START_HEAD:-}" ] || [ -z "${START_CONFIG:-}" ] || [ -z "${START_GITLINKS:-}" ]; then
+  printf 'the record step left no baseline, so the working tree cannot be checked\n' >&2
+  exit 1
+fi
+set -o pipefail
+export LC_ALL=C GIT_NO_REPLACE_OBJECTS=1
+git_dir=$(git rev-parse --path-format=absolute --git-common-dir)
+fingerprint_tree() { if [ -L "$1" ] || [ -d "$1" ]; then find -H "$1" -print0 | sort -z | while IFS= read -r -d '' entry; do if [ -L "$entry" ]; then printf '%s -> %s\n' "$entry" "$(readlink "$entry")"; elif [ -f "$entry" ]; then printf '%s %s %s\n' "$entry" "$(test -x "$entry" && echo x || echo -)" "$(git hash-object --no-filters "$entry")"; else printf '%s\n' "$entry"; fi; done; fi; }
+config=$({ git hash-object --no-filters "$git_dir/config" || exit 1; git config --list --show-origin --show-scope || exit 1; fingerprint_tree "$git_dir/hooks"; fingerprint_tree "$(git rev-parse --path-format=absolute --git-path hooks)"; git for-each-ref refs/replace || exit 1; for name in info/grafts shallow objects/info/alternates; do if [ -e "$git_dir/$name" ]; then printf '%s %s\n' "$name" "$(git hash-object --no-filters "$git_dir/$name")"; fi; done; } | git hash-object --stdin)
+gitlinks=$(git ls-files -s -z | while IFS= read -r -d '' record; do [ "${record%% *}" = 160000 ] || continue; path=${record#*$'\t'}; printf '%s\n' "$path"; if [ -d "$path" ]; then find "./$path" -print0 | sort -z | while IFS= read -r -d '' entry; do if [ -L "$entry" ]; then printf '%s -> %s\n' "$entry" "$(readlink "$entry")"; elif [ -f "$entry" ]; then printf '%s %s %s\n' "$entry" "$(test -x "$entry" && echo x || echo -)" "$(git hash-object --no-filters "$entry")"; else printf '%s\n' "$entry"; fi; done; fi; done | git hash-object --stdin)
+problems=""
+if [ "$(git rev-parse HEAD)" != "$START_HEAD" ]; then
+  problems="$problems"$(printf 'HEAD moved from %s to %s\n' "$START_HEAD" "$(git rev-parse HEAD)")$'\n'
+fi
+if [ "$config" != "$START_CONFIG" ]; then
+  problems="$problems"$'.git/config, the effective git configuration, a hook, a replace ref, or the grafts, shallow or alternates file changed\n'
+fi
+if [ "$gitlinks" != "$START_GITLINKS" ]; then
+  problems="$problems"$'the files inside a gitlink directory changed\n'
+fi
+hidden=$(git ls-files -v | grep -E '^[a-zS] ' || true)
+if [ -n "$hidden" ]; then
+  problems="$problems"$(printf 'files hidden from git status (assume-unchanged or skip-worktree):\n%s\n' "$hidden")$'\n'
+fi
+if ! git diff --quiet "$START_HEAD" --; then
+  problems="$problems"$(printf 'tracked files differ from the commit at the start:\n%s\n' "$(git diff --name-only "$START_HEAD" --)")$'\n'
+fi
+status=$(git status --porcelain --untracked-files=all --ignored=matching)
+out=$(printf '%s\n' "$status" | grep -Ev '^!! target/?$' || true)
+if [ -n "$out" ]; then
+  problems="$problems"$(printf 'the working tree has changes:\n%s\n' "$out")$'\n'
+fi
+if [ -n "$problems" ]; then
+  printf 'the tests changed the working tree:\n%s' "$problems" >&2
+  exit 1
+fi
+'''
+
+[tasks.test-clean-tree]
+description = "Run the velnor-gen tests and fail when they changed the working tree; CI runs this task as the lint-test-clean-tree job"
+shell = "bash -c"
+run = '''
+set -eu
+baseline=$(mise run --skip-tools --quiet tree-clean-record)
+eval "$baseline"
+export START_HEAD START_CONFIG START_GITLINKS
+cargo nextest run --locked -j 4 -p velnor-gen
+mise run --skip-tools --quiet tree-clean-verify
 '''
 
 [tasks."velnor-runner:install"]

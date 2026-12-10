@@ -707,11 +707,15 @@ runner = "ubuntu-26.04"
 timeout_minutes = 5
 permissions = { contents = "read", actions = "write" }
 cache_mode = "write"
-env = { MBX_GC_AUTO = "0", MBX_SHARE_OUT_DIR = "0", ACTIONS_CACHE_MODE = "write", CARGO_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo", MISE_AUTO_INSTALL = "false", MISE_CARGO_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo", MISE_EXEC_AUTO_INSTALL = "false", MISE_LOCKFILE = "0", MISE_NO_CONFIG = "1", MISE_NO_ENV = "1", MISE_NO_HOOKS = "1", MISE_RUSTUP_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup", RUSTUP_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup" }
+env = { MBX_GC_AUTO = "0", MBX_SHARE_OUT_DIR = "0", ACTIONS_CACHE_MODE = "write", MISE_AUTO_INSTALL = "false", MISE_EXEC_AUTO_INSTALL = "false", MISE_LOCKFILE = "0", MISE_NO_CONFIG = "1", MISE_NO_ENV = "1", MISE_NO_HOOKS = "1", MISE_RUSTUP_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup", RUSTUP_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup" }
 
 [[workflow.job.step]]
 name = "Check out"
 uses = "checkout"
+
+[[workflow.job.step]]
+name = "Move the Cargo home out of the workspace"
+run = "bash qualification/mbx-cache-roundtrip.sh cargo-home"
 
 [[workflow.job.step]]
 name = "Set up Mise"
@@ -768,11 +772,15 @@ timeout_minutes = 5
 needs = ["mbx-cache-write-hosted"]
 permissions = { contents = "read", actions = "read" }
 cache_mode = "read"
-env = { MBX_GC_AUTO = "0", MBX_SHARE_OUT_DIR = "0", ACTIONS_CACHE_MODE = "read", CARGO_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo", MISE_AUTO_INSTALL = "false", MISE_CARGO_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo", MISE_EXEC_AUTO_INSTALL = "false", MISE_LOCKFILE = "0", MISE_NO_CONFIG = "1", MISE_NO_ENV = "1", MISE_NO_HOOKS = "1", MISE_RUSTUP_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup", RUSTUP_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup" }
+env = { MBX_GC_AUTO = "0", MBX_SHARE_OUT_DIR = "0", ACTIONS_CACHE_MODE = "read", MISE_AUTO_INSTALL = "false", MISE_EXEC_AUTO_INSTALL = "false", MISE_LOCKFILE = "0", MISE_NO_CONFIG = "1", MISE_NO_ENV = "1", MISE_NO_HOOKS = "1", MISE_RUSTUP_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup", RUSTUP_HOME = "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup" }
 
 [[workflow.job.step]]
 name = "Check out"
 uses = "checkout"
+
+[[workflow.job.step]]
+name = "Move the Cargo home out of the workspace"
+run = "bash qualification/mbx-cache-roundtrip.sh cargo-home"
 
 [[workflow.job.step]]
 name = "Set up Mise"
@@ -1026,7 +1034,7 @@ run = "bash qualification/stable-sources.sh archive-guard"
 [[workflow]]
 file = "tag-ruleset-drift"
 name = "Tag ruleset drift"
-runner = "ubuntu-24.04"
+runner = "ubuntu-26.04"
 hosted = true
 
 [workflow.on]
