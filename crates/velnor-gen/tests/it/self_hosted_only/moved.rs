@@ -114,20 +114,38 @@ fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResul
 }
 
 #[test]
-fn a_custom_arm_or_mac_label_is_refused_for_either_pool() -> TestResult {
+fn only_a_label_that_names_linux_x64_receives_a_moved_job() -> TestResult {
     let root = "runner = 'ubuntu-26.04-scale-set'\n";
-    for label in ["pool-aarch64", "build-arm64", "my-mac-pool"] {
+    let labels = [
+        ("macbook-pro-pool", false),
+        ("osx-build", false),
+        ("win11-pool", false),
+        ("windows11-runner", false),
+        ("winnt-pool", false),
+        ("pool-aarch64", false),
+        ("build-arm64", false),
+        ("my-mac-pool", false),
+        ("build-pool", false),
+        ("ubuntu-26.04-scale-set", true),
+    ];
+    for (label, accepted) in labels {
         let builds = format!("runner = '{label}'\ncredential_runner = 'ubuntu-26.04-scale-set-release'\n");
         let credentials = format!("runner = 'ubuntu-26.04-scale-set'\ncredential_runner = '{label}'\n");
-        for keys in [builds, credentials] {
+        for (position, keys) in [("runner", builds), ("credential_runner", credentials)] {
             let mut view = release("")?;
             edit(&mut view, &CONFIG_PATH, root, &keys)?;
-            let error = refused(&view)?.to_string();
-            assert!(
-                error.contains(label) && error.contains("x64"),
-                "{label}: {error}"
-            );
+            let outcome = expected_files(&view).map(drop).map_err(|e| e.to_string());
+            if accepted {
+                assert_eq!(outcome, Ok(()), "{position} {label}");
+            } else {
+                let error = outcome.err().ok_or(format!("{position} {label} was accepted"))?;
+                assert!(error.contains(label), "{position} {label}: {error}");
+            }
         }
     }
+    let mut view = release("")?;
+    let declared = "runner = 'velnor-box'\nos = 'linux'\ncredential_runner = 'ubuntu-26.04-scale-set-release'\n";
+    edit(&mut view, &CONFIG_PATH, root, declared)?;
+    expected_files(&view).map(drop).map_err(|e| e.to_string())?;
     Ok(())
 }

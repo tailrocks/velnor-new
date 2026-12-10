@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{ToolLock, ToolPin, ToolRequest};
+use crate::{Os, ToolLock, ToolPin, ToolRequest};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MisePlatform<'a> {
@@ -59,12 +59,14 @@ impl MisePlatform<'static> {
     }
 
     #[must_use]
-    pub fn may_be_linux_x64(label: &str) -> bool {
+    pub fn is_linux_x64_pool(label: &str, declared_os: Option<Os>) -> bool {
         let label = label.to_ascii_lowercase();
-        let other_os = ["macos", "mac", "darwin", "windows", "win"]
-            .iter()
-            .any(|token| label.split('-').any(|part| part == *token));
-        !names_arm(&label) && !other_os
+        let names = |words: &[&str]| words.iter().any(|word| label.contains(word));
+        let linux = match declared_os {
+            Some(os) => os == Os::Linux,
+            None => names(&["ubuntu", "linux"]),
+        };
+        linux && !names_arm(&label) && !names(&["mac", "osx", "darwin", "win"])
     }
 }
 
@@ -164,4 +166,41 @@ fn version_matches(request: &str, version: &str) -> bool {
         || version
             .strip_prefix(request)
             .is_some_and(|rest| rest.starts_with('.'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MisePlatform;
+    use crate::Os;
+
+    #[test]
+    fn a_moved_linux_x64_job_needs_a_pool_that_names_linux_x64() {
+        let rows = [
+            ("ubuntu-26.04-scale-set", None, true),
+            ("velnor-linux-x64", None, true),
+            ("velnor-box", Some(Os::Linux), true),
+            ("ubuntu-26.04-scale-set", Some(Os::Linux), true),
+            ("velnor-box", None, false),
+            ("build-pool", None, false),
+            ("macbook-pro-pool", None, false),
+            ("osx-build", None, false),
+            ("win11-pool", None, false),
+            ("windows11-runner", None, false),
+            ("winnt-pool", None, false),
+            ("my-mac-pool", None, false),
+            ("pool-aarch64", None, false),
+            ("build-arm64", None, false),
+            ("ubuntu-26.04-arm-scale-set", None, false),
+            ("velnor-box", Some(Os::Macos), false),
+            ("velnor-box", Some(Os::Windows), false),
+            ("ubuntu-26.04-scale-set", Some(Os::Macos), false),
+        ];
+        for (label, declared_os, accepted) in rows {
+            assert_eq!(
+                MisePlatform::is_linux_x64_pool(label, declared_os),
+                accepted,
+                "{label} {declared_os:?}"
+            );
+        }
+    }
 }

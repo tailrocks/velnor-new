@@ -3,9 +3,7 @@
 
 //! What the self-hosted runner options change in rendered jobs.
 
-use velnor_model::{
-    MisePlatform, Os, PRIVATE_SOURCES_JOB_NAME, REFUSED_FORK_RUNNER, SelfHostedPools,
-};
+use velnor_model::{MisePlatform, PRIVATE_SOURCES_JOB_NAME, REFUSED_FORK_RUNNER, SelfHostedPools};
 
 use crate::release_attest::{GH_LINUX_X64_SHA256, GH_VERSION};
 use crate::release_steps::run_step;
@@ -26,8 +24,8 @@ pub(crate) fn fork_fence(fork_runner: Option<&str>) -> &'static str {
 /// Moves the jobs of the built-in hosted default to a self-hosted pool. A job that holds a
 /// credential, in an environment or as `contents: write`, goes to the credential pool.
 /// A job that signs an identity stays, and `private-sources` moves only by its own key.
-/// Every job of the default is a linux x64 job, so a pool whose label or `os` names another
-/// platform is refused.
+/// Every job of the default is a linux x64 job, so a pool is refused unless its label names
+/// Linux (or `os` declares it) and nothing in it names another platform.
 pub(crate) fn move_hosted_jobs(
     jobs: &mut [RenderedJob],
     hosted: &str,
@@ -53,7 +51,7 @@ pub(crate) fn move_hosted_jobs(
             pools.builds
         };
         let os = pools.builds_os.filter(|_| pool == pools.builds);
-        if os.is_some_and(|os| os != Os::Linux) || !MisePlatform::may_be_linux_x64(pool.as_str()) {
+        if !MisePlatform::is_linux_x64_pool(pool.as_str(), os) {
             violations.push(RuleViolation {
                 job: job.id.clone(),
                 step: 0,
