@@ -4,9 +4,9 @@
 import { describe, expect, test } from "bun:test"
 import { chmod, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { delimiter, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { changedPaths, hasMergeBase, parseHostTriple, resolveBase, sanitizedEnvironment, shellQuote, spawnSanitized, withRunnerTemp } from "./main.ts"
+import { changedPaths, hasMergeBase, parseHostTriple, pathAfterStep, resolveBase, sanitizedEnvironment, shellQuote, spawnSanitized, withRunnerTemp } from "./main.ts"
 
 async function git(root: string, ...args: string[]): Promise<void> {
   const child = Bun.spawn(["git", ...args], { cwd: root, stdout: "ignore", stderr: "ignore" })
@@ -243,6 +243,19 @@ describe("local gate process inputs", () => {
     await withRunnerTemp({ RUNNER_TEMP: "/provided/runner-temp" }, async (env) => {
       expect(env.RUNNER_TEMP).toBe("/provided/runner-temp")
     })
+  })
+
+  test("puts directories a step appends to GITHUB_PATH ahead of PATH for later steps and clears the file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "gate-github-path-"))
+    try {
+      const file = join(root, "github-path")
+      expect(await pathAfterStep("/bin", file)).toBe("/bin")
+      await Bun.write(file, "/first\n/second\n")
+      expect(await pathAfterStep("/bin", file)).toBe(["/second", "/first", "/bin"].join(delimiter))
+      expect(await Bun.file(file).exists()).toBe(false)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   test("disables checkout dotenv loading and filters dotenv aliases from gate children", async () => {

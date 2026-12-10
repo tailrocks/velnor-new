@@ -3,7 +3,7 @@
 
 import { entries, packageGuardAllows, shellCommand, type Workflow } from "./translate.ts"
 import { mkdtemp, readdir, rm } from "node:fs/promises"
-import { join } from "node:path"
+import { delimiter, join } from "node:path"
 
 type Options = { list: boolean; dryRun: boolean; json: boolean; base: string; jobs: string[]; platform?: string; shallow?: boolean }
 
@@ -34,6 +34,7 @@ const allowedEnvironmentReasons = {
   GITHUB_WORKSPACE: "provides the checkout root expected by workflow commands",
   RUNNER_TEMP: "provides the temporary directory expected by workflow commands",
   GITHUB_JOB: "identifies the selected workflow job to helper commands",
+  GITHUB_PATH: "lets a step add directories to the PATH of later steps as the runner does",
   GITHUB_OUTPUT: "lets the local planner write its workflow output",
   TEST_FILTER: "carries the planner test filter to workflow commands as CI does",
   VELNOR_TEST_JOB_HOOK_BINARY: "selects the job hook binary used by the Mac integration tests",
@@ -96,6 +97,12 @@ export async function withRunnerTemp<T>(env: NodeJS.ProcessEnv, run: (env: NodeJ
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+}
+
+export async function pathAfterStep(path: string | undefined, githubPath: string): Promise<string | undefined> {
+  const added = (await Bun.file(githubPath).text().catch(() => "")).split("\n").filter((line) => line !== "")
+  await rm(githubPath, { force: true })
+  return [...added.reverse(), ...(path ? [path] : [])].join(delimiter) || undefined
 }
 
 async function rustHostTriple(): Promise<string> {
@@ -231,34 +238,39 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
     }
   }
   if (executing && needsPlan) planned = await plan(opts.base, mergeBase)
-  for (const entry of selected) {
-    if (entry.reason || (entry.platforms && !entry.platforms.includes(platform))) {
-      console.log(`skip ${entry.job}: ${entry.step}: ${entry.reason ?? `requires ${entry.platforms!.join(" or ")}`}`)
-      continue
-    }
-    if (planned && entry.needsMode && planned.mode === "none") {
-      console.log(`skip ${entry.job}: ${entry.step}: plan selects no Rust packages`)
-      continue
-    }
-    if (planned && !packageGuardAllows(entry.guard, planned.packageArgs)) {
-      console.log(`skip ${entry.job}: ${entry.step}: plan selects ${planned.packageArgs}`)
-      continue
-    }
-    const command = entry.command!
-    if (opts.list) console.log(`${entry.job}: ${command}`)
-    else {
-      console.log(`${entry.job}: ${command}`)
-      await withRunnerTemp(process.env, async (env) => {
+  const execute = async (runnerEnv: NodeJS.ProcessEnv) => {
+    const githubPath = join(runnerEnv.RUNNER_TEMP ?? process.cwd(), "github-path")
+    let path = runnerEnv.PATH
+    for (const entry of selected) {
+      if (entry.reason || (entry.platforms && !entry.platforms.includes(platform))) {
+        console.log(`skip ${entry.job}: ${entry.step}: ${entry.reason ?? `requires ${entry.platforms!.join(" or ")}`}`)
+        continue
+      }
+      if (planned && entry.needsMode && planned.mode === "none") {
+        console.log(`skip ${entry.job}: ${entry.step}: plan selects no Rust packages`)
+        continue
+      }
+      if (planned && !packageGuardAllows(entry.guard, planned.packageArgs)) {
+        console.log(`skip ${entry.job}: ${entry.step}: plan selects ${planned.packageArgs}`)
+        continue
+      }
+      const command = entry.command!
+      if (opts.list) console.log(`${entry.job}: ${command}`)
+      else {
+        console.log(`${entry.job}: ${command}`)
         const child = spawnSanitized(shellCommand(entry.shell, command), {
           stdin: "inherit",
           stdout: "inherit",
           stderr: "inherit",
-          env: stepEnvironment(env, entry.job, planned?.filter),
+          env: stepEnvironment({ ...runnerEnv, PATH: path, GITHUB_PATH: githubPath }, entry.job, planned?.filter),
         })
         if (await child.exited !== 0) throw new Error(`gate command failed: ${entry.job}: ${entry.step}`)
-      })
+        path = await pathAfterStep(path, githubPath)
+      }
     }
   }
+  if (opts.list) await execute(process.env)
+  else await withRunnerTemp(process.env, execute)
 }
 
 if (import.meta.main) {
