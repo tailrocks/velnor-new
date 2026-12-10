@@ -13,7 +13,6 @@ use crate::error::CiError;
 
 pub const MAX_ARCHIVE_BYTES: u64 = 4 << 30;
 pub const MAX_BLOB_BYTES: u64 = 1 << 30;
-const MAX_MEMBERS: usize = 128;
 const MAX_BLOBS: usize = 64;
 const MAX_NAME: usize = 1024;
 const MAX_METADATA: u64 = 1 << 20;
@@ -48,9 +47,6 @@ struct Admission {
 
 impl Admission {
     fn admit(&mut self, entry: &Entry) -> Result<Slot, CiError> {
-        if self.seen.len() >= MAX_MEMBERS {
-            return Err(CiError::new("OCI archive has too many entries."));
-        }
         let name = safe_member(&entry.name)?;
         if name.len() > MAX_NAME {
             return Err(CiError::new("OCI archive path exceeds its size limit."));
