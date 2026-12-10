@@ -177,7 +177,7 @@ pub(crate) fn revoke_app_token(mut job: RenderedJob) -> RenderedJob {
     {
         job.steps.push(RenderedStep {
             name: "Revoke the release App token".to_owned(),
-            condition: Some(expression("always() && steps.app.outputs.token != ''")),
+            condition: Some(crate::revoking::condition(APP_STEP)),
             continue_on_error: true,
             env: variables(&[
                 ("VELNOR_APP_TOKEN", APP_TOKEN_OUTPUT),

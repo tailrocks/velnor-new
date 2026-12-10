@@ -9,14 +9,18 @@ use serde_json::{Value, json};
 
 use crate::facts::TestResult;
 use crate::golden::update_requested;
-use crate::release_token_pin::{Rendered, layout, secret_job_ids, steps, without_steps, workflow_parts};
+use crate::release_token_pin::{
+    Rendered, layout, mints, secret_job_ids, steps, without_steps, workflow_parts,
+};
+use crate::token_identity::{mints_a_token, revokes_by_form};
 use crate::token_shapes::{Region, Reviewed, Role, Shape, Shapes};
 use crate::token_shapes_real::every_rendering;
 
 #[derive(Default)]
 pub(crate) struct Observed {
-    pub(crate) steps: Vec<(Value, Region)>,
-    pub(crate) jobs: Vec<(Value, bool)>,
+    pub(crate) shapes: Shapes,
+    pub(crate) steps: Vec<(Value, Region, String)>,
+    pub(crate) jobs: Vec<(String, Value, bool)>,
     pub(crate) workflows: Vec<(Value, bool)>,
 }
 
@@ -26,32 +30,72 @@ fn remember<T: PartialEq>(list: &mut Vec<T>, item: T) {
     }
 }
 
-fn note(list: &mut Vec<(Value, bool)>, value: Value, mints: bool) {
-    match list.iter_mut().find(|(seen, _)| *seen == value) {
-        Some(entry) => entry.1 |= mints,
-        None => list.push((value, mints)),
+fn fresh_revokes(shapes: &mut Shapes, job: &Value) {
+    let tokens: Vec<&str> = steps(job)
+        .iter()
+        .filter(|step| mints_a_token(step))
+        .filter_map(|step| step["id"].as_str())
+        .collect();
+    for step in steps(job) {
+        let Some(token) = tokens.iter().find(|token| revokes_by_form(step, token)) else {
+            continue;
+        };
+        if shapes.matching(step).next().is_none() {
+            shapes.steps.push(Shape {
+                label: None,
+                role: Some(Role::Revoke),
+                token: Some((*token).to_owned()),
+                regions: BTreeSet::from([Region::Window]),
+                jobs: BTreeSet::new(),
+                requires_before: Vec::new(),
+                step: step.clone(),
+            });
+        }
     }
 }
 
+fn scope_name(known: &[Reviewed], seen: &[(String, Value, bool)], id: &str, scope: &Value, mints: bool) -> String {
+    let named = known
+        .iter()
+        .filter(|reviewed| reviewed.admits(scope, mints))
+        .filter_map(|reviewed| reviewed.name.clone())
+        .chain(seen.iter().filter(|(_, other, flag)| other == scope && *flag == mints).map(|(name, _, _)| name.clone()))
+        .next();
+    named.unwrap_or_else(|| {
+        let taken = |name: &str| {
+            known.iter().any(|reviewed| reviewed.name.as_deref() == Some(name)) || seen.iter().any(|(other, _, _)| other == name)
+        };
+        let mut name = id.to_owned();
+        let mut count = 1;
+        while taken(&name) {
+            count += 1;
+            name = format!("{id}-{count}");
+        }
+        name
+    })
+}
+
 pub(crate) fn observe(shapes: &Shapes, renderings: &[(String, Rendered)]) -> Result<Observed, String> {
-    let mut seen = Observed::default();
+    let mut seen = Observed { shapes: shapes.clone(), ..Observed::default() };
     for (label, rendered) in renderings {
-        for id in secret_job_ids(shapes, &rendered.workflow) {
+        for id in secret_job_ids(&rendered.workflow) {
             let job = &rendered.workflow["jobs"][&id];
-            let regions = layout(shapes, &id, steps(job)).map_err(|error| format!("{label}: {error}"))?;
+            fresh_revokes(&mut seen.shapes, job);
+            let regions = layout(&seen.shapes, &id, steps(job)).map_err(|error| format!("{label}: {error}"))?;
+            let (scope, flag) = (without_steps(job), mints(job));
+            let name = scope_name(&shapes.jobs, &seen.jobs, &id, &scope, flag);
+            remember(&mut seen.jobs, (name.clone(), scope, flag));
             for (step, region) in steps(job).iter().zip(regions) {
-                remember(&mut seen.steps, (step.clone(), region));
+                remember(&mut seen.steps, (step.clone(), region, name.clone()));
             }
-            let mints = steps(job).iter().any(|step| shapes.is_mint(step));
-            note(&mut seen.jobs, without_steps(job), mints);
-            note(&mut seen.workflows, workflow_parts(&rendered.workflow), mints);
+            remember(&mut seen.workflows, (workflow_parts(&rendered.workflow), flag));
         }
     }
     Ok(seen)
 }
 
-fn shape_value(shape: &Shape, regions: &[Region]) -> Value {
-    let mut value = json!({"regions": regions.iter().map(|region| region.name()).collect::<Vec<_>>(), "step": shape.step});
+fn shape_value(shape: &Shape, regions: &[Region], jobs: &[&str]) -> Value {
+    let mut value = json!({"regions": regions.iter().map(|region| region.name()).collect::<Vec<_>>(), "jobs": jobs, "step": shape.step});
     if let Some(label) = &shape.label {
         value["label"] = json!(label);
     }
@@ -70,62 +114,65 @@ fn shape_value(shape: &Shape, regions: &[Region]) -> Value {
     value
 }
 
-fn kept(known: &[Reviewed], observed: &[(Value, bool)]) -> Vec<Value> {
-    let flag = |shape: &Value| observed.iter().find(|(seen, _)| seen == shape).map(|(_, mints)| *mints);
-    let wrap = |shape: &Value, mints: bool| json!({"mints": mints, "shape": shape});
-    let mut list: Vec<Value> = known
-        .iter()
-        .filter_map(|reviewed| flag(&reviewed.shape).map(|mints| wrap(&reviewed.shape, mints)))
-        .collect();
-    for (shape, mints) in observed {
-        if !known.iter().any(|reviewed| reviewed.shape == *shape) {
-            list.push(wrap(shape, *mints));
-        }
-    }
-    list
-}
-
 fn pretty(list: &[Value]) -> String {
     format!("{}\n", serde_json::to_string_pretty(list).unwrap_or_default())
 }
 
-pub(crate) fn recorded(shapes: &Shapes, seen: &Observed) -> [String; 3] {
-    let regions_of = |step: &Value| -> Vec<Region> {
-        let mut regions: Vec<Region> = seen
-            .steps
-            .iter()
-            .filter(|(other, _)| other == step)
-            .map(|(_, region)| *region)
-            .collect();
-        regions.sort();
-        regions
-    };
-    let mut known: Vec<Value> = shapes
-        .steps
-        .iter()
-        .filter(|shape| !regions_of(&shape.step).is_empty())
-        .map(|shape| shape_value(shape, &regions_of(&shape.step)))
-        .collect();
-    for (step, _) in &seen.steps {
-        if !shapes.steps.iter().any(|shape| shape.step == *step) {
+fn ordered<T: Ord + Clone>(items: impl Iterator<Item = T>) -> Vec<T> {
+    items.collect::<BTreeSet<T>>().into_iter().collect()
+}
+
+pub(crate) fn recorded(seen: &Observed) -> Result<[String; 3], String> {
+    let mut steps_value = Vec::new();
+    let mut listed: Vec<&Value> = Vec::new();
+    for shape in &seen.shapes.steps {
+        let regions = ordered(seen.steps.iter().filter(|(step, ..)| *step == shape.step).map(|(_, region, _)| *region));
+        let jobs = ordered(seen.steps.iter().filter(|(step, ..)| *step == shape.step).map(|(_, _, name)| name.as_str()));
+        if !regions.is_empty() && !listed.contains(&&shape.step) {
+            listed.push(&shape.step);
+            steps_value.push(shape_value(shape, &regions, &jobs));
+        }
+    }
+    for (step, ..) in &seen.steps {
+        if mints_a_token(step) && !listed.contains(&step) {
+            return Err(format!(
+                "the new step {} mints a token: review it, give it the role mint and its token, and add it to steps.json by hand",
+                step["name"]
+            ));
+        }
+        if !listed.contains(&step) {
+            listed.push(step);
             let fresh = Shape {
                 label: None,
                 role: None,
                 token: None,
                 regions: BTreeSet::default(),
+                jobs: BTreeSet::default(),
                 requires_before: Vec::new(),
                 step: step.clone(),
             };
-            remember(&mut known, shape_value(&fresh, &regions_of(step)));
+            let regions = ordered(seen.steps.iter().filter(|(other, ..)| other == step).map(|(_, region, _)| *region));
+            let jobs = ordered(seen.steps.iter().filter(|(other, ..)| other == step).map(|(_, _, name)| name.as_str()));
+            steps_value.push(shape_value(&fresh, &regions, &jobs));
         }
     }
-    [pretty(&known), pretty(&kept(&shapes.jobs, &seen.jobs)), pretty(&kept(&shapes.workflows, &seen.workflows))]
+    let jobs: Vec<Value> = seen
+        .jobs
+        .iter()
+        .map(|(name, shape, mints)| json!({"name": name, "mints": mints, "shape": shape}))
+        .collect();
+    let workflows: Vec<Value> = seen
+        .workflows
+        .iter()
+        .map(|(shape, mints)| json!({"mints": mints, "shape": shape}))
+        .collect();
+    Ok([pretty(&steps_value), pretty(&jobs), pretty(&workflows)])
 }
 
 #[test]
 fn the_reviewed_shape_files_are_exactly_what_every_rendering_records() -> TestResult {
     let shapes = Shapes::reviewed()?;
-    let files = recorded(shapes, &observe(shapes, &every_rendering()?)?);
+    let files = recorded(&observe(shapes, &every_rendering()?)?)?;
     let committed = [
         include_str!("../token_shapes/steps.json"),
         include_str!("../token_shapes/jobs.json"),

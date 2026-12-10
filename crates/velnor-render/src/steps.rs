@@ -239,6 +239,22 @@ pub(super) struct Around<'a> {
     plan: &'a WorkflowPlan,
 }
 
+fn consuming(kind: &StepKind, rendered: Vec<RenderedStep>) -> Vec<RenderedStep> {
+    if matches!(
+        kind,
+        StepKind::PrivateFetch {
+            anonymous: false,
+            ..
+        }
+    ) {
+        return rendered
+            .into_iter()
+            .flat_map(crate::private_steps::consume_fetch)
+            .collect();
+    }
+    rendered
+}
+
 fn rendered_steps(
     step: &Step,
     setup: Setup,
@@ -314,6 +330,7 @@ fn rendered_steps(
             body.id = None;
         }
     }
+    rendered = consuming(&step.kind, rendered);
     attach_plan_reads(step, setup, &mut rendered);
     if let Some(verify) = rendered
         .first()
