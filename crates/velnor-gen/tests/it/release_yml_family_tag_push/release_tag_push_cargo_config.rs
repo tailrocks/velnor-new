@@ -8,12 +8,11 @@ use velnor_model::RELEASE_WORKFLOW_PATH;
 
 use super::tag_push_view;
 use crate::release_token_order::{
-    CHECKOUT, builds_take_the_token_before_untrusted_steps, holds_secret, jobs, steps, uses,
+    BUILD, CHECKOUT, MISE_ACTION, builds_take_the_token_before_untrusted_steps, holds_secret, jobs,
+    runs_action, steps,
 };
 use crate::release_token_pin::rendered_view;
 use crate::yaml_tree::document;
-
-const MISE_ACTION: &str = "jdx/mise-action";
 
 fn can_write(workflow: &Value, job: &Value) -> bool {
     let permissions = if job.get("permissions").is_some() {
@@ -43,11 +42,11 @@ fn runs_release_plz(workflow: &Value) -> bool {
 fn violations(workflow: &Value, skip_builds: bool) -> Result<Vec<String>, Box<dyn Error>> {
     let mut found = Vec::new();
     for (id, job) in jobs(workflow)? {
-        if (skip_builds && id.starts_with("build-")) || !holds_authority(workflow, job) {
+        if (skip_builds && id == BUILD) || !holds_authority(workflow, job) {
             continue;
         }
         for step in steps(job) {
-            if uses(step, CHECKOUT) || uses(step, MISE_ACTION) {
+            if runs_action(step, CHECKOUT) || runs_action(step, MISE_ACTION) {
                 found.push(format!("{id}: {}", step["uses"]));
             }
         }

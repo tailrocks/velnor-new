@@ -1,7 +1,7 @@
 [
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
@@ -125,7 +125,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -138,6 +138,7 @@
     }
   },
   {
+    "label": "checkout",
     "regions": [
       "before"
     ],
@@ -153,6 +154,7 @@
     }
   },
   {
+    "label": "checkout",
     "regions": [
       "before"
     ],
@@ -168,6 +170,7 @@
     }
   },
   {
+    "label": "checkout",
     "regions": [
       "before"
     ],
@@ -182,6 +185,7 @@
     }
   },
   {
+    "label": "checkout",
     "regions": [
       "before"
     ],
@@ -196,6 +200,7 @@
     }
   },
   {
+    "label": "checkout",
     "regions": [
       "before"
     ],
@@ -210,6 +215,7 @@
     }
   },
   {
+    "label": "checkout",
     "regions": [
       "before"
     ],
@@ -223,6 +229,7 @@
     }
   },
   {
+    "label": "checkout",
     "regions": [
       "before"
     ],
@@ -546,7 +553,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
@@ -585,7 +592,8 @@
       "if": "${{ (steps.release-asset-0.outputs.cache-hit != 'true') && ((github.event_name == 'merge_group' && steps.release-assets-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) }}",
       "name": "Create a read-only token for the private release assets",
       "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=fixtures"
-    }
+    },
+    "token": "release-assets-token"
   },
   {
     "regions": [
@@ -601,7 +609,8 @@
       "id": "private-token",
       "name": "Create a read-only token for the private repositories",
       "run": "velnor-ci app-token --owner=acme --repository=shared-lib --repository=other-lib"
-    }
+    },
+    "token": "private-token"
   },
   {
     "regions": [
@@ -618,7 +627,8 @@
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
       "name": "Create a read-only token for the private repositories",
       "run": "velnor-ci app-token --owner=acme --repository=shared-lib --repository=other-lib"
-    }
+    },
+    "token": "private-token-build-app-linux-x64"
   },
   {
     "regions": [
@@ -635,7 +645,8 @@
       "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}",
       "name": "Create a read-only token for the private repositories",
       "run": "velnor-ci app-token --owner=acme --repository=shared-lib --repository=other-lib"
-    }
+    },
+    "token": "private-token-build-app-linux-x64"
   },
   {
     "regions": [
@@ -652,7 +663,8 @@
       "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
       "name": "Create a read-only token for the private repositories",
       "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-lib --repository=other-lib"
-    }
+    },
+    "token": "private-token-rust-root"
   },
   {
     "regions": [
@@ -669,7 +681,8 @@
       "if": "${{ needs.rust-plan.outputs.rust_tools_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
       "name": "Create a read-only token for the private repositories",
       "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-lib --repository=other-lib"
-    }
+    },
+    "token": "private-token-rust-tools"
   },
   {
     "regions": [
@@ -686,7 +699,8 @@
       "if": "${{ (((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true')) && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
       "name": "Create a read-only token for the private repositories",
       "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
-    }
+    },
+    "token": "private-token"
   },
   {
     "regions": [
@@ -703,7 +717,8 @@
       "if": "${{ ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && ((steps.sources_root.outputs.cache-hit != 'true') && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none') }}",
       "name": "Create a read-only token for the private repositories",
       "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
-    }
+    },
+    "token": "private-token"
   },
   {
     "regions": [
@@ -720,7 +735,8 @@
       "if": "${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure'))) && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
       "name": "Create a read-only token for the private repositories",
       "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
-    }
+    },
+    "token": "private-token-image-cluster-svc-build"
   },
   {
     "regions": [
@@ -737,7 +753,8 @@
       "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
       "name": "Create a read-only token for the private repositories",
       "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
-    }
+    },
+    "token": "private-token-rust"
   },
   {
     "regions": [
@@ -756,7 +773,8 @@
       "if": "${{ steps.newest.outputs.newest == 'true' }}",
       "name": "Create the release App token",
       "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write --permission=pull_requests:read"
-    }
+    },
+    "token": "app"
   },
   {
     "regions": [
@@ -775,7 +793,8 @@
       "if": "${{ steps.newest.outputs.newest == 'true' }}",
       "name": "Create the release App token",
       "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write --permission=pull_requests:write"
-    }
+    },
+    "token": "app"
   },
   {
     "regions": [
@@ -794,7 +813,8 @@
       "if": "${{ steps.newest.outputs.newest == 'true' }}",
       "name": "Create the release App token",
       "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write"
-    }
+    },
+    "token": "app"
   },
   {
     "regions": [
@@ -812,7 +832,8 @@
       "id": "app",
       "name": "Create the release App token",
       "run": ". \"$VELNOR_EXEC\" app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=actions:read --permission=checks:read --permission=contents:read --permission=statuses:read --permission=administration:write"
-    }
+    },
+    "token": "app"
   },
   {
     "regions": [
@@ -830,7 +851,8 @@
       "id": "app",
       "name": "Create the release App token",
       "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=actions:read --permission=contents:read --permission=statuses:read --permission=checks:read --permission=administration:write"
-    }
+    },
+    "token": "app"
   },
   {
     "regions": [
@@ -848,11 +870,12 @@
       "id": "app",
       "name": "Create the release App token",
       "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write"
-    }
+    },
+    "token": "app"
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -869,7 +892,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -952,7 +975,8 @@
       "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.private_repo.outputs.private == 'true') && steps.private-token-rust-root.outputs.token != '' }}",
       "name": "Fetch the dependencies of every root, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml --manifest-path tools/Cargo.toml"
-    }
+    },
+    "token": "private-token-rust-root"
   },
   {
     "regions": [
@@ -969,7 +993,8 @@
       "if": "${{ needs.rust-plan.outputs.rust_tools_mode != 'none' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.private_repo.outputs.private == 'true') && steps.private-token-rust-tools.outputs.token != '' }}",
       "name": "Fetch the dependencies of every root, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path tools/Cargo.toml --manifest-path Cargo.toml"
-    }
+    },
+    "token": "private-token-rust-tools"
   },
   {
     "regions": [
@@ -986,7 +1011,8 @@
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' && steps.private-token-build-app-linux-x64.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": "velnor-ci fetch --manifest-path Cargo.toml"
-    }
+    },
+    "token": "private-token-build-app-linux-x64"
   },
   {
     "regions": [
@@ -1003,7 +1029,8 @@
       "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' && steps.private-token-build-app-linux-x64.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": "velnor-ci fetch --manifest-path Cargo.toml"
-    }
+    },
+    "token": "private-token-build-app-linux-x64"
   },
   {
     "regions": [
@@ -1020,7 +1047,8 @@
       "if": "${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure'))) && steps.private-token-image-cluster-svc-build.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
-    }
+    },
+    "token": "private-token-image-cluster-svc-build"
   },
   {
     "regions": [
@@ -1037,12 +1065,14 @@
       "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && steps.private-token-rust.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
-    }
+    },
+    "token": "private-token-rust"
   },
   {
     "regions": [
       "window"
     ],
+    "role": "revoke",
     "step": {
       "env": {
         "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-root",
@@ -1053,12 +1083,14 @@
       "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && (!(github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.private_repo.outputs.private == 'true')) && steps.private-token-rust-root.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
-    }
+    },
+    "token": "private-token-rust-root"
   },
   {
     "regions": [
       "window"
     ],
+    "role": "revoke",
     "step": {
       "env": {
         "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-tools",
@@ -1069,7 +1101,8 @@
       "if": "${{ needs.rust-plan.outputs.rust_tools_mode != 'none' && (!(github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.private_repo.outputs.private == 'true')) && steps.private-token-rust-tools.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path tools/Cargo.toml"
-    }
+    },
+    "token": "private-token-rust-tools"
   },
   {
     "regions": [
@@ -1085,12 +1118,14 @@
       "if": "${{ (steps.sources_root.outputs.cache-hit != 'true') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
-    }
+    },
+    "token": "private-token"
   },
   {
     "regions": [
       "window"
     ],
+    "role": "revoke",
     "step": {
       "env": {
         "VELNOR_API_URL": "${{ github.api_url }}",
@@ -1100,7 +1135,8 @@
       "if": "${{ (steps.sources_root.outputs.cache-hit != 'true') && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
-    }
+    },
+    "token": "private-token"
   },
   {
     "regions": [
@@ -1115,7 +1151,8 @@
       },
       "name": "Fetch the dependencies, then drop the token",
       "run": "velnor-ci fetch --manifest-path Cargo.toml"
-    }
+    },
+    "token": "private-token"
   },
   {
     "regions": [
@@ -1131,11 +1168,12 @@
       "if": "${{ (!(steps.release-asset-0.outputs.cache-hit != 'true') || steps.release-assets-token.outputs.token != '') }}",
       "name": "Fetch the release assets, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch-assets --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
-    }
+    },
+    "token": "release-assets-token"
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "continue-on-error": true,
@@ -1150,7 +1188,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "toolsanchor",
@@ -1166,7 +1204,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -1291,6 +1329,7 @@
   },
   {
     "regions": [
+      "plain",
       "before"
     ],
     "step": {
@@ -1320,7 +1359,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
@@ -1350,6 +1389,7 @@
   },
   {
     "regions": [
+      "plain",
       "before"
     ],
     "step": {
@@ -1454,6 +1494,7 @@
   },
   {
     "regions": [
+      "plain",
       "before"
     ],
     "step": {
@@ -1469,7 +1510,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -1483,7 +1524,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "toolslookup",
@@ -1521,7 +1562,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.save_target_root.outcome == 'success' && steps.test.outcome == 'failure' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
@@ -1610,7 +1651,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -1637,7 +1678,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -1652,7 +1693,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "saveable",
@@ -1680,7 +1721,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -1694,7 +1735,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -1708,7 +1749,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -1722,7 +1763,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "continue-on-error": true,
@@ -1737,7 +1778,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -1982,9 +2023,8 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
-    "role": "revoke",
     "step": {
       "continue-on-error": true,
       "env": {
@@ -2001,6 +2041,7 @@
   },
   {
     "regions": [
+      "plain",
       "before"
     ],
     "step": {
@@ -2013,7 +2054,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "delta_root",
@@ -2107,7 +2148,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "target_root",
@@ -2123,7 +2164,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "tools",
@@ -2138,7 +2179,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -2164,7 +2205,8 @@
       "if": "${{ always() && steps.app.outputs.token != '' }}",
       "name": "Revoke the release App token",
       "run": ". \"$VELNOR_EXEC\" revoke-token"
-    }
+    },
+    "token": "app"
   },
   {
     "regions": [
@@ -2180,11 +2222,12 @@
       "if": "${{ always() && steps.app.outputs.token != '' }}",
       "name": "Revoke the release App token",
       "run": "velnor-ci revoke-token"
-    }
+    },
+    "token": "app"
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.toolsrecord.outputs.recorded == 'true' && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
@@ -2198,7 +2241,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "save_delta_root",
@@ -2213,7 +2256,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "continue-on-error": true,
@@ -2229,7 +2272,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "continue-on-error": true,
@@ -2245,7 +2288,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "save_tools",
@@ -2260,7 +2303,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "continue-on-error": true,
@@ -2485,7 +2528,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -2583,7 +2626,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -2665,7 +2708,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
@@ -2675,7 +2718,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -2688,7 +2731,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -2702,7 +2745,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -2718,7 +2761,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "audit_1",
@@ -2729,7 +2772,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
@@ -2739,7 +2782,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "inputs_save",
@@ -2750,7 +2793,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
@@ -2790,7 +2833,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "replan",
@@ -2801,7 +2844,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "id": "prepare",
@@ -2812,7 +2855,7 @@
   },
   {
     "regions": [
-      "window"
+      "after"
     ],
     "step": {
       "env": {
@@ -2822,6 +2865,699 @@
       "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
       "name": "velnor-ci restored",
       "run": ". \"$VELNOR_EXEC\" restored --target-dir \"${GITHUB_WORKSPACE}\"/target"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "if": "${{ github.server_url != 'https://github.com' }}",
+      "name": "Say why: Refuse a GitHub host other than github.com",
+      "run": "echo \"::error title=Image::Image workflows run on github.com only: their artifact actions and ghcr.io do not work on a GitHub Enterprise Server or a custom domain\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "if": "${{ github.server_url != 'https://github.com' }}",
+      "name": "Refuse a GitHub host other than github.com",
+      "run": "false"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Set up Docker Buildx",
+      "uses": "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069",
+      "with": {
+        "driver-opts": "image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Log in to docker.io",
+      "uses": "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550",
+      "with": {
+        "password": "${{ secrets.DOCKERHUB_TOKEN }}",
+        "username": "${{ secrets.DOCKERHUB_USERNAME }}"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Log in to ghcr.io",
+      "uses": "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550",
+      "with": {
+        "password": "${{ github.token }}",
+        "registry": "ghcr.io",
+        "username": "${{ github.actor }}"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "BRANCH": "main",
+        "COMMIT": "${{ github.sha }}",
+        "DIGEST": "${{ needs.image-cluster-svc-publish.outputs.digest }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "advance",
+      "name": "Point the default-branch tag at the image of the tip",
+      "run": ". \"$VELNOR_EXEC\" image advance --repo \"$REPOSITORY\" --commit \"$COMMIT\" --digest \"$DIGEST\" --branch \"$BRANCH\" --image=docker.io/acme/cluster-svc --image=ghcr.io/acme/cluster-svc"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "if": "${{ steps.advance.outputs.moved != 'true' }}",
+      "name": "Say that the default-branch tag was withheld",
+      "run": "echo \"::notice title=Image::the main tag was not moved by this commit because the tip has no image to point it at\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}"
+      },
+      "if": "${{ steps.advance.outputs.moved != 'true' }}",
+      "name": "Record that the default-branch tag was withheld",
+      "run": "echo \"The main tag was not moved by this run: the tip of main has no image in every registry, so only sha-$COMMIT was pushed.\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REF_NAME": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "VERSION": "${{ needs.image-cluster-svc-authority.outputs.version }}"
+      },
+      "name": "Promote the pushed digest unless the version already names another",
+      "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/cluster-svc --image=ghcr.io/acme/cluster-svc"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Check out the Dockerfile and its inputs",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "${{ github.sha }}",
+        "sparse-checkout": "/Dockerfile\n/Dockerfile.dockerignore\n/.dockerignore\n/migrations\n",
+        "sparse-checkout-cone-mode": false
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Download image-cluster-svc",
+      "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "with": {
+        "name": "image-cluster-svc",
+        "path": "dist"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "SUMS": "${{ needs.image-cluster-svc-build.outputs.sums-cluster-svc }}"
+      },
+      "name": "Check that the downloaded binaries are the ones that were staged",
+      "run": ". \"$VELNOR_EXEC\" image verify --dir dist --sums \"$SUMS\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "IMAGE_TAG": "sha-${{ github.sha }}",
+        "VELNOR_HUB_TOKEN": "${{ secrets.DOCKERHUB_TOKEN }}",
+        "VELNOR_HUB_USERNAME": "${{ secrets.DOCKERHUB_USERNAME }}"
+      },
+      "id": "preflight",
+      "name": "Refuse to push to a Docker Hub repository that is missing or public",
+      "run": ". \"$VELNOR_EXEC\" image preflight --repository acme/cluster-svc --tag \"$IMAGE_TAG\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}"
+      },
+      "name": "Refuse to push to a ghcr.io package that is public",
+      "run": ". \"$VELNOR_EXEC\" image ghcr-preflight --repository ghcr.io/acme/cluster-svc"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Restore the executable bits of the staged binaries",
+      "run": "chmod 0755 dist/cluster-svc"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "id": "push",
+      "name": "Build and push the cluster-svc image",
+      "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+      "with": {
+        "context": ".",
+        "file": "Dockerfile",
+        "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
+        "platforms": "linux/amd64",
+        "provenance": "mode=max",
+        "push": true,
+        "sbom": true,
+        "tags": "docker.io/acme/cluster-svc:sha-${{ github.sha }}\nghcr.io/acme/cluster-svc:sha-${{ github.sha }}\n"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "DIGEST": "${{ steps.push.outputs.digest }}",
+        "IMAGE": "docker.io/acme/cluster-svc:sha-${{ github.sha }}"
+      },
+      "name": "Record the digest pushed to docker.io",
+      "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "DIGEST": "${{ steps.push.outputs.digest }}",
+        "IMAGE": "ghcr.io/acme/cluster-svc:sha-${{ github.sha }}"
+      },
+      "name": "Record the digest pushed to ghcr.io",
+      "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "BRANCH": "main",
+        "COMMIT": "${{ github.sha }}",
+        "DIGEST": "${{ needs.image-plain-svc-publish.outputs.digest }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "advance",
+      "name": "Point the default-branch tag at the image of the tip",
+      "run": ". \"$VELNOR_EXEC\" image advance --repo \"$REPOSITORY\" --commit \"$COMMIT\" --digest \"$DIGEST\" --branch \"$BRANCH\" --image=docker.io/acme/plain-svc"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REF_NAME": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "VERSION": "${{ needs.image-plain-svc-authority.outputs.version }}"
+      },
+      "name": "Promote the pushed digest unless the version already names another",
+      "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/plain-svc"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Check out the Dockerfile and its inputs",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "${{ github.sha }}",
+        "sparse-checkout": "/Dockerfile\n/Dockerfile.dockerignore\n/.dockerignore\n",
+        "sparse-checkout-cone-mode": false
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Download image-plain-svc",
+      "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "with": {
+        "name": "image-plain-svc",
+        "path": "dist"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "SUMS": "${{ needs.image-plain-svc-build.outputs.sums-plain-svc }}"
+      },
+      "name": "Check that the downloaded binaries are the ones that were staged",
+      "run": ". \"$VELNOR_EXEC\" image verify --dir dist --sums \"$SUMS\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "IMAGE_TAG": "sha-${{ github.sha }}",
+        "VELNOR_HUB_TOKEN": "${{ secrets.DOCKERHUB_TOKEN }}",
+        "VELNOR_HUB_USERNAME": "${{ secrets.DOCKERHUB_USERNAME }}"
+      },
+      "id": "preflight",
+      "name": "Refuse to push to a Docker Hub repository that is missing or public",
+      "run": ". \"$VELNOR_EXEC\" image preflight --repository acme/plain-svc --tag \"$IMAGE_TAG\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Restore the executable bits of the staged binaries",
+      "run": "chmod 0755 dist/plain-svc"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "id": "push",
+      "name": "Build and push the plain-svc image",
+      "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+      "with": {
+        "context": ".",
+        "file": "Dockerfile",
+        "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
+        "platforms": "linux/amd64",
+        "provenance": false,
+        "push": true,
+        "sbom": false,
+        "tags": "docker.io/acme/plain-svc:sha-${{ github.sha }}"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "DIGEST": "${{ steps.push.outputs.digest }}",
+        "IMAGE": "docker.io/acme/plain-svc:sha-${{ github.sha }}"
+      },
+      "name": "Record the digest pushed to docker.io",
+      "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ !cancelled() }}",
+      "name": "Give the seal step the artifact service",
+      "uses": "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3",
+      "with": {
+        "script": "core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL);\ncore.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN);\n"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "BRANCH": "main",
+        "COMMIT": "${{ github.sha }}",
+        "DIGEST": "${{ needs.image-multi-bin-svc-publish.outputs.digest }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "advance",
+      "name": "Point the default-branch tag at the image of the tip",
+      "run": ". \"$VELNOR_EXEC\" image advance --repo \"$REPOSITORY\" --commit \"$COMMIT\" --digest \"$DIGEST\" --branch \"$BRANCH\" --image=docker.io/acme/multi-bin-svc"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REF_NAME": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "VERSION": "${{ needs.image-multi-bin-svc-authority.outputs.version }}"
+      },
+      "name": "Promote the pushed digest unless the version already names another",
+      "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/multi-bin-svc"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Check out the Dockerfile and its inputs",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "${{ github.sha }}",
+        "sparse-checkout": "/docker/Dockerfile\n/docker/Dockerfile.dockerignore\n/.dockerignore\n",
+        "sparse-checkout-cone-mode": false
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Download image-multi-bin-svc",
+      "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "with": {
+        "name": "image-multi-bin-svc",
+        "path": "dist"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "SUMS": "${{ needs.image-multi-bin-svc-build.outputs.sums-multi-bin-svc }}"
+      },
+      "name": "Check that the downloaded binaries are the ones that were staged",
+      "run": ". \"$VELNOR_EXEC\" image verify --dir dist --sums \"$SUMS\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "IMAGE_TAG": "sha-${{ github.sha }}",
+        "VELNOR_HUB_TOKEN": "${{ secrets.DOCKERHUB_TOKEN }}",
+        "VELNOR_HUB_USERNAME": "${{ secrets.DOCKERHUB_USERNAME }}"
+      },
+      "id": "preflight",
+      "name": "Refuse to push to a Docker Hub repository that is missing or public",
+      "run": ". \"$VELNOR_EXEC\" image preflight --repository acme/multi-bin-svc --tag \"$IMAGE_TAG\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Restore the executable bits of the staged binaries",
+      "run": "chmod 0755 dist/legacy-server dist/legacy-migration"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "id": "push",
+      "name": "Build and push the multi-bin-svc image",
+      "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+      "with": {
+        "context": ".",
+        "file": "docker/Dockerfile",
+        "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
+        "platforms": "linux/amd64",
+        "provenance": "mode=max",
+        "push": true,
+        "sbom": true,
+        "tags": "docker.io/acme/multi-bin-svc:sha-${{ github.sha }}"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "DIGEST": "${{ steps.push.outputs.digest }}",
+        "IMAGE": "docker.io/acme/multi-bin-svc:sha-${{ github.sha }}"
+      },
+      "name": "Record the digest pushed to docker.io",
+      "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "BRANCH": "main",
+        "COMMIT": "${{ github.sha }}",
+        "DIGEST": "${{ needs.image-ops-job-publish.outputs.digest }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "advance",
+      "name": "Point the default-branch tag at the image of the tip",
+      "run": ". \"$VELNOR_EXEC\" image advance --repo \"$REPOSITORY\" --commit \"$COMMIT\" --digest \"$DIGEST\" --branch \"$BRANCH\" --image=docker.io/acme/ops-job"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REF_NAME": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "VERSION": "${{ needs.image-ops-job-authority.outputs.version }}"
+      },
+      "name": "Promote the pushed digest unless the version already names another",
+      "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/ops-job"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Check out the Dockerfile and its inputs",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "${{ github.sha }}",
+        "sparse-checkout": "/docker/Dockerfile.ops\n/docker/Dockerfile.ops.dockerignore\n/.dockerignore\n",
+        "sparse-checkout-cone-mode": false
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Download image-ops-job",
+      "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "with": {
+        "name": "image-ops-job",
+        "path": "dist-ops"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "SUMS": "${{ needs.image-multi-bin-svc-build.outputs.sums-ops-job }}"
+      },
+      "name": "Check that the downloaded binaries are the ones that were staged",
+      "run": ". \"$VELNOR_EXEC\" image verify --dir dist-ops --sums \"$SUMS\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "IMAGE_TAG": "sha-${{ github.sha }}",
+        "VELNOR_HUB_TOKEN": "${{ secrets.DOCKERHUB_TOKEN }}",
+        "VELNOR_HUB_USERNAME": "${{ secrets.DOCKERHUB_USERNAME }}"
+      },
+      "id": "preflight",
+      "name": "Refuse to push to a Docker Hub repository that is missing or public",
+      "run": ". \"$VELNOR_EXEC\" image preflight --repository acme/ops-job --tag \"$IMAGE_TAG\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Restore the executable bits of the staged binaries",
+      "run": "chmod 0755 dist-ops/legacy-server dist-ops/legacy-migration"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "id": "push",
+      "name": "Build and push the ops-job image",
+      "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+      "with": {
+        "context": ".",
+        "file": "docker/Dockerfile.ops",
+        "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
+        "platforms": "linux/amd64",
+        "provenance": "mode=max",
+        "push": true,
+        "sbom": true,
+        "tags": "docker.io/acme/ops-job:sha-${{ github.sha }}"
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "DIGEST": "${{ steps.push.outputs.digest }}",
+        "IMAGE": "docker.io/acme/ops-job:sha-${{ github.sha }}"
+      },
+      "name": "Record the digest pushed to docker.io",
+      "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "G3_CANARY": "${{ secrets.G3_CANARY }}"
+      },
+      "name": "Require secret canary",
+      "run": "test -n \"$G3_CANARY\""
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "G3_CANARY": "${{ secrets.G3_CANARY }}"
+      },
+      "name": "Hold secret canary",
+      "run": "sleep 180"
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Check out",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "persist-credentials": false
+      }
+    }
+  },
+  {
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_REPOSITORY": "${{ github.repository }}",
+        "TAG_RULESET_ADMIN_READ_TOKEN": "${{ secrets.TAG_RULESET_ADMIN_READ_TOKEN }}"
+      },
+      "name": "Check tag immutability rulesets",
+      "run": "node scripts/tag-ruleset-drift.mjs"
     }
   }
 ]

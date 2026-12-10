@@ -657,29 +657,41 @@ until the version check lands it describes the target for that part.
   argument, so no shared helper chooses it. `jdx/mr-boxington-action` is
   `Configured`: its post step runs `cargo metadata` without `--no-deps`, which
   runs the repository's `build.rustc` wrapper.
-- The guard of the token order does not read shell. A job is a token job when
-  it mints, inherits every secret, or names the App key or a step output called
-  `token` in any expression. Every token job must then equal reviewed values,
-  compared as parsed YAML:
+- The guard of the token order does not read shell and has no lexer of its
+  own. A job is a secret job when it inherits every secret, holds a step that
+  equals a reviewed mint shape, or reads a secret anywhere in the job or the
+  workflow `env` (the reader is `velnor_workflows::reads_secret_in_value`, the
+  one the job-authority check uses). A mint that reads another secret is still a
+  secret job, and no shape names it, so it is refused. Every secret job must
+  equal reviewed values, compared as parsed YAML:
   - Every step equals one complete step shape of
     `crates/velnor-gen/tests/token_shapes/steps.json`: `name`, `id`, `if`,
     `uses`, `with`, `run`, `shell`, `env`, `working-directory`,
     `continue-on-error` and `timeout-minutes`. Each shape lists the regions it
-    may sit in: before the first mint, in a window (from a mint to the last step
-    that names its token), between two windows, or after the last window. A shape
-    that varies by sample or by helper version is one literal shape per value; no
-    class, prefix or free argument exists. A shape may also name a role (`mint`
-    or `revoke`) and the labels of the shapes that must precede it.
+    may sit in: `plain` (a job that mints nothing), `before` the first mint,
+    `window` (from a mint to the revoke step of its own token), `between` two
+    windows, or `after` the last revoke step. A shape that varies by sample or
+    by helper version is one literal shape per value; no class, prefix or free
+    argument exists. A shape may also name a role (`mint` or `revoke`) with the
+    `token` it opens or closes, a label, and the labels of the shapes that must
+    precede it.
+  - A window ends at the revoke step of its token, a step that equals a shape
+    with the role `revoke` and that token. It does not end at the last step
+    that names the token, so repository code that runs after the revoke step
+    sits in `after`, and a shape reviewed for `after` only is refused anywhere
+    between a mint and its revoke step. A mint without a revoke step after it
+    is refused.
   - The job, apart from its steps, equals one entry of `jobs.json`, so `env`,
     `if`, `outputs`, `permissions`, `container`, `services`, `secrets`,
     `defaults`, `runs-on` and `needs` are reviewed values. The workflow `env`
     and `defaults` equal one entry of `workflows.json`.
-  - A mint step must match a shape with the role `mint`, and the last step that
-    names each token must match a shape with the role `revoke`.
-  - A change to a token job that the renderer makes fails the guard. The failure
-    names the job, the step, the field and the nearest reviewed value, and says
-    to review the new shape and add it to the file. The data files are reviewed
-    like code; the test refuses a shape or a region that no sample renders.
+  - A change to a secret job that the renderer makes fails the guard. The
+    failure names the job, the step, the field and the nearest reviewed value,
+    and says to review the new shape and add it to the file. The three files
+    are what the test `the_reviewed_shape_files_are_exactly_what_every_rendering_records`
+    records from every rendering: it fails on a shape or a region that nothing
+    renders, and `UPDATE_GOLDENS=1` rewrites the files for review. A new mint or
+    revoke shape never gets its role from the recorder; a person adds it.
 - `check-metadata` (`cargo metadata --no-deps --offline`) stays `Generated`: it
   compiles nothing and runs no rustc wrapper. `velnor-ci inputs audit` runs
   `cargo metadata` with dependencies after the revoke, so it holds no token;

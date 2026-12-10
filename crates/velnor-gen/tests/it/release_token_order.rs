@@ -4,50 +4,60 @@
 use std::error::Error;
 
 use serde_json::Value;
+use velnor_render::rendered_pins;
+use velnor_workflows::reads_secret_in_value;
 
-use crate::release_expression::{expressions, names_secrets};
-pub(crate) use crate::release_token_pin::{CHECKOUT, steps, uses};
-use crate::release_token_pin::{
-    PRODUCER, Rendered, is_token_job_of, mints, token_job_is_pinned, token_jobs_are_pinned,
-};
+pub(crate) use crate::release_token_pin::steps;
+use crate::release_token_pin::{PRODUCER, Rendered, is_secret_job, secret_job_ids, token_jobs_are_pinned};
+use crate::token_shapes::Shapes;
+
+pub(crate) const BUILD: &str = "build-app-linux-x64";
+pub(crate) const CHECKOUT_LABEL: &str = "checkout";
+pub(crate) const CHECKOUT: &str = "actions/checkout";
+pub(crate) const MISE_ACTION: &str = "jdx/mise-action";
+
+pub(crate) fn runs_action(step: &Value, action: &str) -> bool {
+    rendered_pins()
+        .iter()
+        .any(|pin| pin.action == action && step["uses"] == format!("{}@{}", pin.action, pin.commit))
+}
 
 pub(crate) fn jobs(workflow: &Value) -> Result<&serde_json::Map<String, Value>, Box<dyn Error>> {
     Ok(workflow["jobs"].as_object().ok_or("no jobs")?)
 }
 
-pub(crate) fn references_secrets(value: &Value) -> bool {
-    expressions(value).iter().any(|tokens| names_secrets(tokens))
+pub(crate) fn holds_secret(step: &Value) -> bool {
+    reads_secret_in_value(step)
 }
 
-pub(crate) fn holds_secret(step: &Value) -> bool {
-    references_secrets(step)
+fn consumes_the_producer(job: &Value) -> bool {
+    job["needs"]
+        .as_array()
+        .is_some_and(|needs| needs.iter().any(|need| need == PRODUCER))
 }
 
 pub(crate) fn handoff_holds_the_key_and_token_only_in_the_private_sources_job(
     rendered: &Rendered,
 ) -> Result<(), Box<dyn Error>> {
+    let shapes = Shapes::reviewed()?;
     let workflow = &rendered.workflow;
     let jobs = jobs(workflow)?;
     let producer = steps(jobs.get(PRODUCER).ok_or("no private-sources job")?);
     token_jobs_are_pinned(rendered)?;
     let checkout = producer
         .iter()
-        .position(|step| uses(step, CHECKOUT))
+        .position(|step| shapes.labelled(step, CHECKOUT_LABEL))
         .ok_or("no checkout")?;
     let first = producer
         .iter()
-        .position(mints)
+        .position(|step| shapes.is_mint(step))
         .ok_or("the producer mints no token")?;
     if checkout >= first {
         return Err(format!("checkout {checkout}, first mint {first}").into());
     }
     for (id, job) in jobs {
-        if id.starts_with("build-")
-            && [job, &workflow["env"]]
-                .into_iter()
-                .any(|part| references_secrets(part) || part.to_string().contains("private-token"))
-        {
-            return Err(format!("{id} holds a secret or the token").into());
+        if consumes_the_producer(job) && is_secret_job(shapes, workflow, job) {
+            return Err(format!("{id} consumes the sources and holds a secret or the token").into());
         }
     }
     Ok(())
@@ -56,16 +66,9 @@ pub(crate) fn handoff_holds_the_key_and_token_only_in_the_private_sources_job(
 pub(crate) fn builds_take_the_token_before_untrusted_steps(
     rendered: &Rendered,
 ) -> Result<(), Box<dyn Error>> {
-    let mut builds = 0;
-    for (id, job) in jobs(&rendered.workflow)? {
-        if id.starts_with("build-") {
-            builds += 1;
-            if !is_token_job_of(&rendered.workflow, id) {
-                return Err(format!("{id} does not take a token").into());
-            }
-            token_job_is_pinned(&rendered.workflow, id, job)?;
-        }
+    token_jobs_are_pinned(rendered)?;
+    if !secret_job_ids(Shapes::reviewed()?, &rendered.workflow).iter().any(|id| id == BUILD) {
+        return Err(format!("{BUILD} does not take a token").into());
     }
-    assert!(builds > 0);
     Ok(())
 }

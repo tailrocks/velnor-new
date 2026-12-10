@@ -127,6 +127,9 @@ fn a_secret_in_a_build_job_is_refused() -> TestResult {
             steps.push(serde_json::json!({"run": "echo ${{ secrets.DEPS_APP_KEY }}"}));
         }
     })?;
-    assert_eq!(refusal, "build-app-linux-x64 holds a secret or the token");
+    assert!(
+        refusal.starts_with("build-app-linux-x64: the job matches no reviewed shape"),
+        "{refusal}"
+    );
     Ok(())
 }

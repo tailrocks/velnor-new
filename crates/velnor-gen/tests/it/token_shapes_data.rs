@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use crate::release_token_pin::mints;
 use crate::token_shapes::{Region, Role, Shapes};
 
 const STEP_KEYS: [&str; 11] = [
@@ -59,19 +58,29 @@ fn every_step_shape_is_a_complete_value_of_known_fields_in_one_or_more_regions()
 }
 
 #[test]
-fn a_mint_shape_is_exactly_a_step_that_mints_and_lives_in_a_window() {
-    for shape in &Shapes::reviewed().expect("the reviewed shapes parse").steps {
-        assert_eq!(mints(&shape.step), shape.role == Some(Role::Mint), "{}", shape.step);
-        if shape.role.is_some() {
-            assert_eq!(shape.regions, BTreeSet::from([Region::Window]), "{}", shape.step);
+fn a_mint_and_a_revoke_shape_live_in_a_window_and_pair_by_token() {
+    let shapes = Shapes::reviewed().expect("the reviewed shapes parse");
+    let tokens = |role: Role| -> BTreeSet<&str> {
+        shapes
+            .steps
+            .iter()
+            .filter(|shape| shape.role == Some(role))
+            .filter_map(|shape| shape.token.as_deref())
+            .collect()
+    };
+    for shape in shapes.steps.iter().filter(|shape| shape.role.is_some()) {
+        assert_eq!(shape.regions, BTreeSet::from([Region::Window]), "{}", shape.step);
+        if shape.role == Some(Role::Mint) {
+            assert_eq!(shape.step["id"].as_str(), shape.token.as_deref(), "{}", shape.step);
         }
     }
+    assert!(!tokens(Role::Mint).is_empty());
+    assert_eq!(tokens(Role::Mint), tokens(Role::Revoke));
 }
 
 #[test]
-fn a_required_guard_is_a_label_some_shape_carries() {
+fn a_required_guard_is_a_before_region_label_some_shape_carries() {
     let shapes = Shapes::reviewed().expect("the reviewed shapes parse");
-    let labels: BTreeSet<&str> = shapes.steps.iter().filter_map(|shape| shape.label.as_deref()).collect();
     let required: BTreeSet<&str> = shapes
         .steps
         .iter()
@@ -79,10 +88,11 @@ fn a_required_guard_is_a_label_some_shape_carries() {
         .collect();
     assert!(!required.is_empty());
     for label in required {
-        assert!(labels.contains(label), "{label}");
-    }
-    for shape in shapes.steps.iter().filter(|shape| shape.label.is_some()) {
-        assert_eq!(shape.regions, BTreeSet::from([Region::Before]), "{}", shape.step);
+        let carriers: Vec<_> = shapes.steps.iter().filter(|shape| shape.label.as_deref() == Some(label)).collect();
+        assert!(!carriers.is_empty(), "{label}");
+        for shape in carriers {
+            assert_eq!(shape.regions, BTreeSet::from([Region::Before]), "{}", shape.step);
+        }
     }
 }
 
@@ -90,12 +100,13 @@ fn a_required_guard_is_a_label_some_shape_carries() {
 fn a_job_shape_has_no_steps_no_container_no_services_and_no_inherited_secrets() {
     let shapes = Shapes::reviewed().expect("the reviewed shapes parse");
     assert!(shapes.jobs.len() >= 10);
-    for job in &shapes.jobs {
+    for reviewed in &shapes.jobs {
+        let job = &reviewed.shape;
         let map = job.as_object().expect("a job shape is an object");
         for key in ["steps", "container", "services", "secrets", "uses"] {
             assert!(!map.contains_key(key), "{key}: {job}");
         }
     }
-    assert!(distinct(&shapes.jobs.iter().collect::<Vec<_>>()));
-    assert!(distinct(&shapes.workflows.iter().collect::<Vec<_>>()));
+    assert!(distinct(&shapes.jobs.iter().map(|reviewed| &reviewed.shape).collect::<Vec<_>>()));
+    assert!(distinct(&shapes.workflows.iter().map(|reviewed| &reviewed.shape).collect::<Vec<_>>()));
 }

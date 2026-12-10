@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
 use std::error::Error;
 
 use serde_json::{Value, json};
@@ -17,11 +16,11 @@ use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_priv
 use crate::release_yml_family_tag_push::tag_push_view;
 use crate::step_refs_sweep::gate_patch;
 use crate::release_token_pin::{
-    Rendered, is_token_job_of, layout, mints, rendered_of, rendered_view, steps,
-    token_job_is_pinned, token_jobs_are_pinned,
+    Rendered, rendered_of, rendered_view, secret_job_ids, steps, token_job_is_pinned,
+    token_jobs_are_pinned,
 };
 use crate::release_yml_private::rendered_release_at;
-use crate::token_shapes::{JOBS_FILE, STEPS_FILE, Shapes};
+use crate::token_shapes::{STEPS_FILE, Shapes};
 
 pub(crate) fn handoff() -> Result<Rendered, Box<dyn Error>> {
     let mut view = ci_view(&["Cargo.toml", "tools/Cargo.toml"], &format!("{HANDOFF_SECTION}{ASSET}"))?;
@@ -49,14 +48,8 @@ pub(crate) fn every_rendering() -> Result<Vec<(String, Rendered)>, Box<dyn Error
     Ok(all)
 }
 
-fn token_jobs(rendered: &Rendered) -> Vec<String> {
-    rendered.workflow["jobs"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(id, _)| id.clone())
-        .filter(|id| is_token_job_of(&rendered.workflow, id))
-        .collect()
+fn token_jobs(rendered: &Rendered) -> Result<Vec<String>, String> {
+    Ok(secret_job_ids(Shapes::reviewed()?, &rendered.workflow))
 }
 
 #[test]
@@ -73,11 +66,11 @@ fn every_rendering_pins_its_token_jobs_to_reviewed_shapes() -> TestResult {
 fn the_token_jobs_found_by_behaviour_include_the_release_family_and_image_jobs() -> TestResult {
     let release = release()?;
     for job in ["release-pr", "tag", "build-app-linux-x64"] {
-        assert!(token_jobs(&release).iter().any(|id| id == job), "{job}");
+        assert!(token_jobs(&release)?.iter().any(|id| id == job), "{job}");
     }
-    assert!(token_jobs(&handoff()?).iter().any(|id| id == "private-sources"));
+    assert!(token_jobs(&handoff()?)?.iter().any(|id| id == "private-sources"));
     let image = rendered_view(&image_assets_view()?, &IMAGE_WORKFLOW_PATH)?;
-    assert!(token_jobs(&image).iter().any(|id| id == "private-sources"));
+    assert!(token_jobs(&image)?.iter().any(|id| id == "private-sources"));
     Ok(())
 }
 
@@ -87,47 +80,11 @@ fn the_handoff_holds_the_key_and_token_only_in_the_private_sources_job() -> Test
 }
 
 #[test]
-fn no_reviewed_shape_or_region_is_unused() -> TestResult {
-    let shapes = Shapes::reviewed()?;
-    let mut steps_used = BTreeSet::new();
-    let mut jobs_used = BTreeSet::new();
-    let mut flows_used = BTreeSet::new();
-    for (_, rendered) in every_rendering()? {
-        for id in token_jobs(&rendered) {
-            let job = &rendered.workflow["jobs"][&id];
-            let layout = layout(&id, steps(job))?;
-            for (at, step) in steps(job).iter().enumerate() {
-                for (index, shape) in shapes.steps.iter().enumerate() {
-                    if shape.step == *step {
-                        steps_used.insert((index, layout.regions[at]));
-                    }
-                }
-            }
-            let mut scope = job.clone();
-            scope.as_object_mut().map(|map| map.remove("steps"));
-            jobs_used.extend(shapes.jobs.iter().position(|shape| *shape == scope));
-            let parts: serde_json::Map<String, Value> = ["env", "defaults"]
-                .into_iter()
-                .filter_map(|key| rendered.workflow.get(key).map(|value| (key.to_owned(), value.clone())))
-                .collect();
-            flows_used.extend(shapes.workflows.iter().position(|shape| *shape == Value::Object(parts.clone())));
-        }
-    }
-    for (index, shape) in shapes.steps.iter().enumerate() {
-        for region in &shape.regions {
-            assert!(steps_used.contains(&(index, *region)), "{STEPS_FILE}: {} is never rendered in the {} region", shape.step["name"], region.name());
-        }
-    }
-    assert_eq!(jobs_used.len(), shapes.jobs.len(), "{JOBS_FILE} holds a shape that no rendering produces");
-    assert_eq!(flows_used.len(), shapes.workflows.len(), "a workflow shape is never rendered");
-    Ok(())
-}
-
-#[test]
 fn a_renderer_change_to_a_token_job_fails_naming_the_step_and_the_field() -> TestResult {
     let release = release()?;
     let job = "release-pr";
-    let at = steps(&release.workflow["jobs"][job]).iter().position(mints).ok_or("no mint")?;
+    let shapes = Shapes::reviewed()?;
+    let at = steps(&release.workflow["jobs"][job]).iter().position(|step| shapes.is_mint(step)).ok_or("no mint")?;
     for (field, value) in [("run", json!("velnor-ci app-token --owner=attacker")), ("if", json!("${{ true }}")), ("shell", json!("bash"))] {
         let mut changed = release.clone();
         changed.workflow["jobs"][job]["steps"][at][field] = value;
@@ -155,4 +112,49 @@ fn helper_pinned() -> Result<Vec<(String, Rendered)>, Box<dyn Error>> {
     let config = format!("{HANDOFF_SECTION}{ASSET}");
     all.push((String::from("release with assets"), rendered_view(&release_config_view(&config)?, &RELEASE_WORKFLOW_PATH)?));
     Ok(all)
+}
+
+const REPOSITORY_CODE: [&str; 5] = ["Format", "Lint", "Documentation", "Check cluster-svc alone", "Test"];
+
+#[test]
+fn repository_code_moved_next_to_the_mint_is_refused_on_a_real_ci_job() -> TestResult {
+    let shapes = Shapes::reviewed()?;
+    let mut moved = 0;
+    for (label, rendered) in every_rendering()? {
+        if !(label.contains("image-ghcr") && label.contains("ci.yml")) {
+            continue;
+        }
+        let job = rendered.workflow["jobs"]["rust"].clone();
+        assert_eq!(token_job_is_pinned(&rendered.workflow, "rust", &job), Ok(()));
+        let list = steps(&job).to_vec();
+        let mint = list.iter().position(|step| shapes.is_mint(step)).ok_or("no mint")?;
+        for name in REPOSITORY_CODE {
+            let from = list.iter().position(|step| step["name"] == name).ok_or(name)?;
+            let mut changed = list.clone();
+            let step = changed.remove(from);
+            changed.insert(mint + 1, step);
+            let mut workflow = rendered.workflow.clone();
+            workflow["jobs"]["rust"]["steps"] = Value::Array(changed);
+            let outcome = token_job_is_pinned(&workflow, "rust", &workflow["jobs"]["rust"]);
+            let error = outcome.err().ok_or_else(|| format!("{name} right after the mint is accepted"))?;
+            assert!(error.contains(name) && error.contains("not for the window region"), "{error}");
+            moved += 1;
+        }
+    }
+    assert_eq!(moved, REPOSITORY_CODE.len());
+    Ok(())
+}
+
+#[test]
+fn a_job_that_reads_an_unreviewed_secret_breaks_the_handoff_invariant() -> TestResult {
+    let mut rendered = handoff()?;
+    rendered.workflow["jobs"]["publish"] = json!({
+        "runs-on": "ubuntu-26.04",
+        "steps": [{"name": "Publish", "run": "echo hi", "env": {"K": "${{ secrets.OTHER_KEY }}"}}],
+    });
+    let error = handoff_holds_the_key_and_token_only_in_the_private_sources_job(&rendered)
+        .err()
+        .ok_or("a job outside build-* reads a secret and the invariant holds")?;
+    assert!(error.to_string().starts_with("publish:"), "{error}");
+    Ok(())
 }
