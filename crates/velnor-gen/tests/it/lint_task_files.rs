@@ -83,8 +83,10 @@ fn a_symlink_or_gitlink_in_a_task_folder_is_a_link_fault_for_a_name_and_a_file_f
         fault_is(&symlink, |f| match f {
             LintFault::TaskFileSymlink { task: found, .. } => explicit && found == task,
             LintFault::TaskFolderLink {
-                kind: "symlink", ..
-            } => !explicit,
+                task: found,
+                path: linked,
+                kind: "symlink",
+            } => !explicit && found == task && linked == "mise-tasks/lint.ts",
             _ => false,
         })?;
         let mut gitlink = regular.clone();
@@ -92,8 +94,10 @@ fn a_symlink_or_gitlink_in_a_task_folder_is_a_link_fault_for_a_name_and_a_file_f
         fault_is(&gitlink, |f| match f {
             LintFault::TaskFileSubmodule { task: found, .. } => explicit && found == task,
             LintFault::TaskFolderLink {
-                kind: "submodule", ..
-            } => !explicit,
+                task: found,
+                path: linked,
+                kind: "submodule",
+            } => !explicit && found == task && linked == "mise-tasks/lint.ts",
             _ => false,
         })?;
     }

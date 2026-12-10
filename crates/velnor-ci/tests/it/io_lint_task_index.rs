@@ -227,11 +227,11 @@ fn the_mise_layouts_that_follow_a_name_out_of_the_checked_file_are_refused_by_ev
             "uses file",
         ),
         (
-            "lint-edge-depends-undefined",
+            "lint-edge-depends-link",
             "run = \"true\"\ndepends = [\"gen\"]",
-            "scripts/gen",
-            "real.sh",
-            "reaches gen through depends",
+            "mise-tasks/gen",
+            "../scripts/real.sh",
+            "mise-tasks/gen is a symlink on a mise task folder path",
         ),
     ] {
         let repo = mise_task_repo(name, task);
@@ -239,6 +239,16 @@ fn the_mise_layouts_that_follow_a_name_out_of_the_checked_file_are_refused_by_ev
         repo.git(&["add", "--all"]);
         refused(&repo, fault);
     }
+}
+
+#[test]
+fn a_dependency_that_no_task_defines_is_refused_by_every_reader() {
+    let repo = mise_task_repo(
+        "lint-edge-depends-undefined",
+        "run = \"true\"\ndepends = [\"gen\"]",
+    );
+    repo.git(&["add", "--all"]);
+    refused(&repo, "reaches gen through depends");
 }
 
 #[test]
