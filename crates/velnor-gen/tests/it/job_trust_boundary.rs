@@ -172,7 +172,7 @@ fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestRes
     Ok(())
 }
 
-const LEGACY_PER_JOB_TOKEN: [(&str, &str, &str); 6] = [
+const LEGACY_PER_JOB_TOKEN: [(&str, &str, &str); 19] = [
     (
         "image-ghcr/image.yml",
         "image-cluster-svc-build",
@@ -183,6 +183,19 @@ const LEGACY_PER_JOB_TOKEN: [(&str, &str, &str); 6] = [
     ("image-ghcr/ci.yml", "rust", "Documentation"),
     ("image-ghcr/ci.yml", "rust", "Check cluster-svc alone"),
     ("image-ghcr/ci.yml", "rust", "Test"),
+    ("private-two-roots/ci.yml", "rust-root", "Build every target"),
+    ("private-two-roots/ci.yml", "rust-root", "Check app alone"),
+    ("private-two-roots/ci.yml", "rust-root", "Check core alone"),
+    ("private-two-roots/ci.yml", "rust-root", "Doctests"),
+    ("private-two-roots/ci.yml", "rust-root", "Documentation"),
+    ("private-two-roots/ci.yml", "rust-root", "Format"),
+    ("private-two-roots/ci.yml", "rust-root", "Lint"),
+    ("private-two-roots/ci.yml", "rust-root", "Test"),
+    ("private-two-roots/ci.yml", "rust-xtask", "Check xtask alone"),
+    ("private-two-roots/ci.yml", "rust-xtask", "Documentation"),
+    ("private-two-roots/ci.yml", "rust-xtask", "Format"),
+    ("private-two-roots/ci.yml", "rust-xtask", "Lint"),
+    ("private-two-roots/ci.yml", "rust-xtask", "Test"),
 ];
 
 #[test]

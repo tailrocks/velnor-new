@@ -20,7 +20,7 @@ const SCOPE_FIELDS: [(&str, Make); 9] = [
     ("runs-on", || json!("self-hosted")),
 ];
 
-const STEP_FIELDS: [(&str, Make); 10] = [
+const STEP_FIELDS: [(&str, Make); 11] = [
     ("id", || json!("other")),
     ("if", || json!("${{ always() }}")),
     ("uses", || json!("attacker/action@v1")),
@@ -30,6 +30,7 @@ const STEP_FIELDS: [(&str, Make); 10] = [
     ("env", || json!({"PATH": "/tmp/evil"})),
     ("working-directory", || json!("tools")),
     ("continue-on-error", || json!(true)),
+    ("continue-on-error", || json!(false)),
     ("timeout-minutes", || json!(1)),
 ];
 
@@ -150,7 +151,11 @@ fn every_step_field_that_differs_from_the_reviewed_value_is_refused_by_name() {
     for at in 0..clean().len() {
         for (field, value) in STEP_FIELDS {
             let mut steps = clean();
-            steps[at][field] = value();
+            let changed = value();
+            if steps[at][field] == changed {
+                continue;
+            }
+            steps[at][field] = changed;
             refused_with(check(&workflow(&steps)), &["matches no reviewed shape", STEPS_FILE]);
         }
     }
@@ -206,8 +211,8 @@ fn a_reviewed_step_in_another_region_is_refused() {
     late.push(checkout());
     refused_with(check(&workflow(&late)), &["Check out", "not for the after region"]);
     let mut inside = clean();
-    inside.insert(4, checkout());
-    refused_with(check(&workflow(&inside)), &["Check out", "not for the window region"]);
+    inside.insert(4, between());
+    refused_with(check(&workflow(&inside)), &["Between", "not for the window region"]);
 }
 
 #[test]
@@ -233,7 +238,7 @@ fn a_mint_needs_its_own_reviewed_revoke_step_after_it() {
     refused_with(check(&workflow(&steps)), &["never revoked"]);
     let mut other = clean();
     other[5] = revoke("two");
-    refused_with(check(&workflow(&other)), &["the token app is never revoked"]);
+    refused_with(check(&workflow(&other)), &["revokes a token that no mint of this job created"]);
     let mut early = clean();
     early.swap(2, 5);
     refused_with(check(&workflow(&early)), &["never revoked"]);
