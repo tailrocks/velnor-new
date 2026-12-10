@@ -1,5 +1,6 @@
 import { APP_LOGIN, J, bothWorkflows, checkRun, gqlPull, latest, listed, listsReadable, parseRecord, pred, readKeyed, readList, recordOf, requiredCompleted, requiredGreen, runsFor, src, time, workflowsGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
+import { codeOwnerRequested } from "./evaluate-owned.ts";
 import { BOT_EMAIL, BOT_LOGIN, NEG_BRANCH, OWNER_LOGIN, arr, isSha, now, obj, str } from "./lib.ts";
 import type { CommandRecord, Obj } from "./lib.ts";
 
@@ -140,6 +141,7 @@ export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates
   out.neg_required_checks_success = pred("Formula checks and Other required (app 15368) and DCO (app 974774) each succeeded on the head, each Actions check matched to the latest workflow run of its workflow on that head through the check-suite association", src(cmds, "neg.check-runs", "neg.runs"), green.success, at);
   out.neg_no_newer_pending_or_failed = pred("every pull_request workflow run of both required workflows on that head is completed and succeeded, so no newer run is pending, cancelled or failed", src(cmds, "neg.runs"), checkRuns.length >= 1 && otherRuns.length >= 1 && [...checkRuns, ...otherRuns].every((run) => run.status === "completed" && run.conclusion === "success"), at);
   out.neg_blocked_no_approval = pred("before the admin merge the timeline read has headRefOid equal to the observed head, state OPEN and mergeStateStatus BLOCKED, and the reviews API lists no APPROVED review", src(cmds, "neg.graphql", "neg.reviews"), isSha(head) && gql.mergeStateStatus === "BLOCKED" && gql.state === "OPEN" && gql.headRefOid === head && reviews.ok && !reviews.value.some((review) => review.state === "APPROVED"), at);
+  out.neg_code_owner_requested = pred("the same timeline read has a reviewRequests node with asCodeOwner true and requestedReviewer User / donbeave, so the block is the code-owner rule asking the owner", src(cmds, "neg.graphql"), codeOwnerRequested(gql), at);
   const pushedCommit = str(negRecord(cmds)?.resultingHead);
   out.neg_author_is_app = pred("the pull request read just before the admin merge was opened by the non-owner App identity, so the code-owner rule applies to it", src(cmds, "neg.pr"), obj(pr.user).login === BOT_LOGIN, at);
   out.neg_base_is_tap_experiment = pred("the pull request read just before the admin merge has base.ref tap-experiment", src(cmds, "neg.pr"), obj(pr.base).ref === "tap-experiment", at);
@@ -157,6 +159,9 @@ export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates
   out.lists_readable = listsReadable(unreadable, at);
   return out;
 }
+
+// Every predicate the negative control reports once it has run, from the push to the merge. The merge gate in controls.ts and the verifier in trial-6 both read this set, so a predicate added above is gated and required without a second list.
+export const NEGATIVE_PREDICATE_NAMES = Object.keys({ ...evalNegativeCreation([]), ...evalNegative([], "") }).filter((name) => name !== "lists_readable");
 
 export function suiteRejected(cmds: CommandRecord[], listingTag: string, detailTag: string, rulesetId: number, before: string, after: string, unreadable: string[]): boolean {
   const suite = listed(readList(cmds, listingTag), unreadable).find((entry) => entry.ref === TIP_REF && entry.before_sha === before && entry.after_sha === after);

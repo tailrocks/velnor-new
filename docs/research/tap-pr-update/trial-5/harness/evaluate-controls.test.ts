@@ -32,6 +32,7 @@ const requiredChecks = (conclusion = "success", otherCompleted = iso(100)): Json
 const workflowRun = (id: number, name: string, head: string, conclusion: string): Json => ({ id, name, event: "pull_request", head_sha: head, status: "completed", conclusion, check_suite_id: SUITES[name === "Tap experiment check" ? "Formula checks" : "Other required"] ?? 0 });
 const runs = (head: string): Json => [{ workflow_runs: [workflowRun(1, "Tap experiment check", head, "success"), workflowRun(2, "Tap experiment other", head, "success")] }];
 const bot = { __typename: "Bot", login: "tailrocks-lab-tap-bot" };
+const codeOwnerNode = { asCodeOwner: true, requestedReviewer: { __typename: "User", login: "donbeave" } };
 
 function strictReceipts(): CommandRecord[] {
   const [T, MA, MB, OPENA, OLDB, NEWB] = [sha("1"), sha("2"), sha("3"), sha("6"), sha("4"), sha("5")];
@@ -211,7 +212,7 @@ function negativeReceipts(): CommandRecord[] {
     cmd("neg.runs", negRuns()),
     cmd("neg.jobs-check", [{ jobs: [{ run_id: 7, name: "Formula checks", conclusion: "success", steps: [{ name: "Negative control verifier ran", conclusion: "success" }] }] }]),
     cmd("neg.jobs-other", [{ jobs: [{ run_id: 8, name: "Other required", conclusion: "success", steps: [] }] }]),
-    cmd("neg.graphql", gql({ mergeStateStatus: "BLOCKED", state: "OPEN", headRefOid: HEAD })),
+    cmd("neg.graphql", gql({ mergeStateStatus: "BLOCKED", state: "OPEN", headRefOid: HEAD, reviewRequests: { nodes: [codeOwnerNode] } })),
     cmd("neg.reviews", [[]] as Json),
     cmd("neg.head-commit", { sha: HEAD, parents: [{ sha: TIP }] }),
     cmd("neg.tip-now", ref(TIP)),
@@ -263,8 +264,29 @@ describe("negative-control evaluator", () => {
   });
 
   test("a pull request that is already clean is not blocked", () => {
-    const broken = replace(negativeReceipts(), cmd("neg.graphql", gql({ mergeStateStatus: "CLEAN", state: "OPEN", headRefOid: sha("c") })));
+    const broken = replace(negativeReceipts(), cmd("neg.graphql", gql({ mergeStateStatus: "CLEAN", state: "OPEN", headRefOid: sha("c"), reviewRequests: { nodes: [codeOwnerNode] } })));
     expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_blocked_no_approval"]);
+  });
+
+  describe("the code-owner review request on the negative-control pull request", () => {
+    const withRequests = (reviewRequests: Json | undefined): CommandRecord[] => replace(negativeReceipts(), cmd("neg.graphql", gql({ mergeStateStatus: "BLOCKED", state: "OPEN", headRefOid: sha("c"), ...(reviewRequests === undefined ? {} : { reviewRequests }) })));
+
+    test("a BLOCKED read with the code-owner request for the owner passes", () => {
+      expect(evalNegative(negativeReceipts(), sha("d")).neg_code_owner_requested!.value).toBe(true);
+    });
+
+    const cases: Array<[string, Json | undefined]> = [
+      ["no request at all", { nodes: [] }],
+      ["a request that is not a code-owner request", { nodes: [{ ...codeOwnerNode, asCodeOwner: false }] }],
+      ["a code-owner request for another user", { nodes: [{ asCodeOwner: true, requestedReviewer: { __typename: "User", login: "someone-else" } }] }],
+      ["a code-owner request for a team", { nodes: [{ asCodeOwner: true, requestedReviewer: { __typename: "Team", login: "donbeave" } }] }],
+      ["a read without the reviewRequests field", undefined],
+    ];
+    for (const [name, requests] of cases) {
+      test(`${name} fails neg_code_owner_requested alone, though the pull request is BLOCKED`, () => {
+        expect(failedNames(evalNegative(withRequests(requests), sha("d")))).toEqual(["neg_code_owner_requested"]);
+      });
+    }
   });
 
   test("an unreadable reviews listing means the block cannot be attributed to the code-owner rule", () => {
@@ -286,6 +308,11 @@ describe("negative-control evaluator", () => {
 
   test("a successful dispatch whose RECORD names the pull request and the pushed commit passes the creation predicates", () => {
     expect(failedNames(evalNegativeCreation([...ownerPush(sha("c")), cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))]))).toEqual([]);
+  });
+
+  test("the latest branch read decides: a read after the first that shows another commit fails neg_branch_at_owner_push, which gates the merge", () => {
+    const receipts = [...ownerPush(sha("c")), cmd(`branch.read.${NEG_BRANCH}`, [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: sha("9") } }], { at: iso(5) }), cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))];
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_branch_at_owner_push"]);
   });
 
   test("a RECORD resultingHead that is not the commit the owner pushed fails neg_record_head_is_owner_push alone", () => {

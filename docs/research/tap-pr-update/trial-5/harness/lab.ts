@@ -3,7 +3,7 @@ import { APP_LOGIN, evalBranchRules, expectedReadback, failedNames, listOf, norm
 import { confirmTerminal, createBaseBranch, deletableBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
 import { completion, fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { APP_PERMISSIONS, BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, PRODUCTION_APP_SLUG, REPO, RULESET_PAYLOAD, SETUP_SHA, WORKFLOW_FIX_PULL_REQUEST, WORKFLOW_SCOPE, arr, isSha, now, oauthScopes, obj, parse, same, str } from "./lib.ts";
+import { APP_PERMISSIONS, BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, NEG_BRANCH, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, PRODUCTION_APP_SLUG, REPO, RULESET_PAYLOAD, SETUP_SHA, WORKFLOW_FIX_PULL_REQUEST, WORKFLOW_SCOPE, arr, isSha, now, oauthScopes, obj, parse, same, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -307,10 +307,16 @@ export function makeLab(env: Env) {
       }
       if (found.refs.length > 0) {
         const sha = str(obj(found.refs[0]!.object).sha);
-        const confirmedRecords = Object.values(ledger.steps).map(obj).filter((entry) => BRANCH_OF_DISPATCH_LABEL[str(entry.label)] === branch && isSha(obj(entry.record).resultingHead));
-        const resultingHead = str(obj(confirmedRecords.at(-1)?.record).resultingHead);
-        if (!deletableBranch(branch, sha, resultingHead)) {
-          actions.push({ action: "keep branch", branch, head: sha, reason: resultingHead === "" ? "no confirmed dispatch RECORD names a resultingHead for this branch" : `its current head ${sha} does not match the confirmed dispatch RECORD resultingHead ${resultingHead}` });
+        // The owner pushes the negative-control branch and enrolls its own commit; a dispatch RECORD only names what the run saw there, so it never decides which head is ours. Every other branch is the dispatch's own push.
+        const ownerPushed = branch === NEG_BRANCH;
+        const headSource = ownerPushed ? "the owner's pushed head" : "the confirmed dispatch RECORD resultingHead";
+        const noHead = ownerPushed ? "no pushed head of the owner is recorded for this branch" : "no confirmed dispatch RECORD names a resultingHead for this branch";
+        const confirmedHeads = ownerPushed
+          ? [...arr(obj(ledger.intents.pushed_heads)[branch]), ...unconfirmed.filter((entry) => entry.branch === branch).map((entry) => entry.head)].map(str).filter(isSha)
+          : Object.values(ledger.steps).map(obj).filter((entry) => BRANCH_OF_DISPATCH_LABEL[str(entry.label)] === branch).map((entry) => str(obj(entry.record).resultingHead)).filter(isSha);
+        const confirmedHead = confirmedHeads.at(-1) ?? "";
+        if (!deletableBranch(branch, sha, confirmedHead)) {
+          actions.push({ action: "keep branch", branch, head: sha, reason: confirmedHead === "" ? noHead : `its current head ${sha} does not match ${headSource} ${confirmedHead}` });
           continue;
         }
         const removed = await api(`cleanup.delete-ref.${branch}`, repoPath(`git/refs/heads/${branch}`), ["--method", "DELETE"]);

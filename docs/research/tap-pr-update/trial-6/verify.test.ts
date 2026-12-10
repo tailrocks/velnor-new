@@ -473,7 +473,7 @@ describe("missing or contradictory measurement evidence", () => {
   });
 
   test("a pass file without a predicate the plan requires is rejected", () => {
-    for (const [name, predicate] of [["owned.json", "neg_merged_by_owner"], ["owned.json", "neg_base_not_drifted"], ["owned.json", "neg_record_head_is_owner_push"], ["owned.json", "neg_git_steps_succeeded"], ["owned.json", "neg_branch_at_owner_push"], ["strict.json", "b_merged"], ["fresh.json", "measurement_complete"], ["branch-rules.json", "no_classic_protection"]] as const) {
+    for (const [name, predicate] of [["owned.json", "neg_merged_by_owner"], ["owned.json", "neg_base_not_drifted"], ["owned.json", "neg_record_head_is_owner_push"], ["owned.json", "neg_git_steps_succeeded"], ["owned.json", "neg_branch_at_owner_push"], ["owned.json", "neg_code_owner_requested"], ["strict.json", "b_merged"], ["fresh.json", "measurement_complete"], ["branch-rules.json", "no_classic_protection"]] as const) {
       const fixture = passing();
       delete obj(obj(fixture.files[name]!.observed).predicates)[predicate];
       expectRejected(verify(fixture), `${name} is pass without true evidence for ${predicate}`);

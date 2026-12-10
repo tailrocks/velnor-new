@@ -939,6 +939,61 @@ describe("cleanup deletes only what it recorded and fails closed", () => {
     expect(cleanupOk(result)).toBe(false);
   });
 
+  describe("the negative-control branch is the owner's push, so its enrollment decides what is deleted", () => {
+    const NEG = "velnor/formula/negative-control";
+    const pushed = "a".repeat(40);
+    const moved = "b".repeat(40);
+    const negLab = (ledger: ReturnType<typeof emptyLedger>, at: string) => {
+      let deleted = false;
+      const lab = fakeEnv(
+        healthyLab([
+          [(call) => call.method === "DELETE" && /heads\/velnor\/formula\/negative-control$/.test(call.endpoint), () => ((deleted = true), { stdout: {} })],
+          [endpointIs(/matching-refs\/heads\/velnor\/formula\/negative-control$/), () => ({ stdout: deleted ? [] : [ref(NEG, at)] })],
+        ]),
+        ledger,
+      );
+      return { lab, wasDeleted: () => deleted };
+    };
+
+    test("an owner push with no dispatch RECORD is deleted at the head the owner pushed", async () => {
+      const { lab, wasDeleted } = negLab(ledgerWith([NEG], [], { [NEG]: [pushed] }), pushed);
+      const result = await makeLab(lab.env).cleanup("cleanup");
+      expect(wasDeleted()).toBe(true);
+      expect(lab.writes().map((call) => call.endpoint)).toEqual([`repos/tailrocks/velnor-lab/git/refs/heads/${NEG}`]);
+      expect(cleanupOk(result)).toBe(true);
+    });
+
+    test("an owner push whose readback failed is recovered from the unconfirmed entry and deleted at that head", async () => {
+      const ledger = ledgerWith([]);
+      ledger.intents.unconfirmed_branches = [{ branch: NEG, head: pushed }];
+      const { lab, wasDeleted } = negLab(ledger, pushed);
+      const result = await makeLab(lab.env).cleanup("cleanup");
+      expect(wasDeleted()).toBe(true);
+      expect(cleanupOk(result)).toBe(true);
+    });
+
+    test("a branch moved to the head a dispatch RECORD names is not deleted as ours", async () => {
+      const ledger = ledgerWith([NEG], [], { [NEG]: [pushed] });
+      ledger.steps["done:owned-neg"] = { label: "owned-neg", record: { resultingHead: moved } };
+      const { lab, wasDeleted } = negLab(ledger, moved);
+      const result = await makeLab(lab.env).cleanup("cleanup");
+      expect(wasDeleted()).toBe(false);
+      expect(lab.writes()).toEqual([]);
+      expect(cleanupOk(result)).toBe(false);
+      expect(result.actions).toEqual([{ action: "keep branch", branch: NEG, head: moved, reason: `its current head ${moved} does not match the owner's pushed head ${pushed}` }]);
+    });
+
+    test("a dispatch RECORD alone never authorizes deleting the branch", async () => {
+      const ledger = ledgerWith([NEG]);
+      ledger.steps["done:owned-neg"] = { label: "owned-neg", record: { resultingHead: pushed } };
+      const { lab, wasDeleted } = negLab(ledger, pushed);
+      const result = await makeLab(lab.env).cleanup("cleanup");
+      expect(wasDeleted()).toBe(false);
+      expect(cleanupOk(result)).toBe(false);
+      expect(result.actions).toEqual([{ action: "keep branch", branch: NEG, head: pushed, reason: "no pushed head of the owner is recorded for this branch" }]);
+    });
+  });
+
   test("the tap-experiment branch is deleted whatever commit the merges left it at", async () => {
     let deleted = false;
     const lab = fakeEnv(

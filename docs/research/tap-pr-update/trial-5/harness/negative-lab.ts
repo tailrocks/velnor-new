@@ -1,15 +1,15 @@
 import { endpointIs, tagIs } from "./fake-env.ts";
 import type { Call, Reply } from "./fake-env.ts";
+import { NEG_BRANCH } from "./lib.ts";
 import type { Obj } from "./lib.ts";
 
 export const LOCAL = "1".repeat(40);
 export const OTHER = "2".repeat(40);
 export const TIP = "3".repeat(40);
 export const MERGED = "4".repeat(40);
-export const NEG_BRANCH = "velnor/formula/negative-control";
 const suites: Record<string, number> = { "Formula checks": 101, "Other required": 102, DCO: 103 };
 
-export type NegativeScenario = { branchReadExit?: number; prBase?: string; prHead?: string; secondPrHead?: string; branchSha?: string; runConclusion?: string; failedRunKeepsRecord?: boolean; prAuthor?: string; tipNow?: string; prBaseSha?: string; mergedBy?: string; baseMovesAfterFinalRead?: boolean; mergeDetailsLag?: boolean; pushExit?: number; ownerCommit?: string; recordHead?: string; branchAfterDispatch?: string };
+export type NegativeScenario = { branchReadExit?: number; prBase?: string; prHead?: string; secondPrHead?: string; branchSha?: string; runConclusion?: string; failedRunKeepsRecord?: boolean; prAuthor?: string; tipNow?: string; prBaseSha?: string; mergedBy?: string; baseMovesAfterFinalRead?: boolean; mergeDetailsLag?: boolean; pushExit?: number; noCodeOwnerRequest?: boolean; ownerCommit?: string; recordHead?: string; branchAfterDispatch?: string };
 export type Routes = Array<[(call: Call) => boolean, Reply | ((call: Call) => Reply)]>;
 
 export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
@@ -40,7 +40,7 @@ export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
       return { stdout: { merged: visible, merged_by: visible ? { login: scenario.mergedBy ?? "donbeave" } : null, merge_commit_sha: visible ? MERGED : null, user: { login: scenario.prAuthor ?? "tailrocks-lab-tap-bot[bot]" }, base: { ref: call.tag === "neg.pr" && prReads > 1 ? (scenario.prBase ?? "tap-experiment") : "tap-experiment", sha: scenario.prBaseSha ?? TIP }, head: { sha: call.tag === "neg.pr" && prReads > 1 ? (scenario.secondPrHead ?? prHead) : prHead } } };
     }],
     [endpointIs(new RegExp(`commits/${MERGED}$`)), () => ({ stdout: { sha: MERGED, parents: [{ sha: scenario.baseMovesAfterFinalRead === true ? OTHER : TIP }] } })],
-    [(call) => call.kind === "graphql" && call.endpoint === "9", () => ({ stdout: { data: { repository: { pullRequest: { mergeStateStatus: "BLOCKED", state: "OPEN", headRefOid: scenario.secondPrHead ?? prHead } } } } })],
+    [(call) => call.kind === "graphql" && call.endpoint === "9", () => ({ stdout: { data: { repository: { pullRequest: { mergeStateStatus: "BLOCKED", state: "OPEN", headRefOid: scenario.secondPrHead ?? prHead, reviewRequests: { nodes: scenario.noCodeOwnerRequest === true ? [] : [{ asCodeOwner: true, requestedReviewer: { __typename: "User", login: "donbeave" } }] } } } } } })],
     [endpointIs(new RegExp(`commits/${prHead}/check-runs`)), { stdout: [{ check_runs: [check("Formula checks", 15368, 1), check("Other required", 15368, 2), check("DCO", 974774, 3)] }] }],
     [endpointIs(new RegExp(`actions/runs\\?event=pull_request&head_sha=${prHead}`)), { stdout: [{ workflow_runs: [workflow("Tap experiment check", 7, 101), workflow("Tap experiment other", 8, 102)] }] }],
     [endpointIs(/actions\/runs\/7\/jobs/), { stdout: [{ jobs: [{ run_id: 7, name: "Formula checks", conclusion: "success", steps: [{ name: "Negative control verifier ran", conclusion: "success" }] }] }] }],

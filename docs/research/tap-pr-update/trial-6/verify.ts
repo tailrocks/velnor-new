@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { NEGATIVE_PREDICATE_NAMES } from "../trial-5/harness/evaluate-controls.ts";
 import { cleanupOk, projectionOf } from "../trial-5/harness/lab.ts";
 import { APP_PERMISSIONS, BOT_LOGIN, EXPERIMENT_WORKFLOW_PREFIX, NEG_BRANCH, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, SETUP_SHA, WAIT_BOUNDS, WORKFLOW_FIX_PULL_REQUEST, WORKFLOW_SCOPE, arr, containsSecret, isSha, obj, same, str } from "../trial-5/harness/lib.ts";
 import type { Json, Obj } from "../trial-5/harness/lib.ts";
@@ -31,7 +32,6 @@ const PASS_ID_KEYS = ID_KEYS;
 const PULL_REQUEST_KEYS = ["FRESH_PR", "RERUN_PR", "STRICT_A_PR", "STRICT_B_PR", "OWNED_PR", "NEG_PR"];
 const DISPATCH_LABELS = ["fresh", "rerun-a", "rerun-b", "rerun-c", "strict-a-open", "strict-b-open", "strict-a-merge", "strict-b-merge", "owned-1", "owned-2", "owned-3", "owned-neg", "direct-control"];
 const ID_DISPATCHES: Record<string, string> = { FIRST_RUN: "fresh", FRESH_RUN: "fresh", FRESH_PR: "fresh", RERUN_PR: "rerun-a", RERUN_RUN_C: "rerun-c", STRICT_A_PR: "strict-a-open", STRICT_A_RUN: "strict-a-open", STRICT_B_PR: "strict-b-open", STRICT_B_RUN: "strict-b-open", OWNED_PR: "owned-1", NEG_PR: "owned-neg", DIRECT_RUN: "direct-control" };
-const NEGATIVE_PREDICATES = ["neg_dispatch_succeeded", "neg_pull_request_created", "neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_author_is_app", "neg_base_is_tap_experiment", "neg_head_is_pushed_commit", "neg_git_steps_succeeded", "neg_branch_at_owner_push", "neg_record_head_is_owner_push", "neg_base_not_drifted", "neg_based_on_tip", "neg_admin_merged", "neg_merged_by_owner", "neg_base_matches_premerge_tip_after_merge"];
 
 function dispatchWaitCategories(): Record<string, keyof typeof WAIT_BOUNDS> {
   const categories: Record<string, keyof typeof WAIT_BOUNDS> = {};
@@ -86,7 +86,7 @@ export const REQUIRED_PREDICATES: Record<string, string[]> = {
   "fresh.json": ["author", "both_workflow_runs_success_no_approval", "required_checks_attached_success", "enabled_path_exact_head", "merged_by_bot", "timeline_actor_identity", "no_human_review", "merged_within_window", "merge_commit_recorded", "squash_commit_shape", "proposal_commit_identity", "lists_readable", "measurement_complete"],
   "rerun.json": ["a_opened_enabled", "a_enabled_while_pending", "a_other_required_failed", "a_open_blocked", "b_terminal_record", "b_same_pr", "b_same_head", "b_same_title", "b_same_request", "b_path_none", "c_disable_before_push", "c_lease_equals_a_head", "c_push_success", "c_new_head", "c_same_pr", "c_record_headline", "c_both_workflows_new_head", "c_title", "c_merged", "c_squash_subject", "lists_readable", "measurement_complete"],
   "strict.json": ["same_base", "opened_without_request", "both_clean", "a_merged_directly", "b_stale_after_a", "b_rebuilt_with_lease", "b_parent_is_a_merge", "a_file_in_parent", "b_fresh_checks", "b_enabled_while_pending", "b_merged", "no_person_update", "lists_readable", "measurement_complete"],
-  "owned.json": ["owned_opened_enabled", "p1_required_green", "p1_sampling", "p1_reads_blocked", "p1_code_owner_requested", "p1_no_review_at_end", "p1_base_unchanged", "owned_request_disabled", "t2_approval_bound_to_h1", "t2_visible_within_bound", "p2_pass_read", "p2_no_request_between", "p2_sampling", "p2_base_unchanged", "owned_new_head", "t3d_visible_within_bound", "p3_required_green", "p3_sampling", "p3_reads_blocked", "p3_no_approval_at_end", "p3_base_unchanged", ...NEGATIVE_PREDICATES, "lists_readable", "measurement_complete"],
+  "owned.json": ["owned_opened_enabled", "p1_required_green", "p1_sampling", "p1_reads_blocked", "p1_code_owner_requested", "p1_no_review_at_end", "p1_base_unchanged", "owned_request_disabled", "t2_approval_bound_to_h1", "t2_visible_within_bound", "p2_pass_read", "p2_no_request_between", "p2_sampling", "p2_base_unchanged", "owned_new_head", "t3d_visible_within_bound", "p3_required_green", "p3_sampling", "p3_reads_blocked", "p3_no_approval_at_end", "p3_base_unchanged", ...NEGATIVE_PREDICATE_NAMES, "lists_readable", "measurement_complete"],
   "direct.json": ["app_push_rejected", "app_rule_suite_pull_request_fail", "owner_push_rejected", "owner_rule_suite_pull_request_fail", "lists_readable", "measurement_complete"],
 };
 const RULESET_ASSERTIONS = ["active", "ref_exact", "tuple_ok", "norm_equal", "base_head_is_codeowners_commit", "base_change_is_codeowners_only"];

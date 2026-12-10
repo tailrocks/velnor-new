@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { AFTER_MERGE, NEGATIVE_WORKFLOW, OWNER_ENV, makeControls } from "./controls.ts";
 import { makeDispatch } from "./dispatch.ts";
+import { NEGATIVE_PREDICATE_NAMES } from "./evaluate-controls.ts";
 import { fakeEnv, route } from "./fake-env.ts";
-import { LOCAL, MERGED, OTHER, TIP, NEG_BRANCH as BRANCH, negativeRoutes } from "./negative-lab.ts";
+import { LOCAL, MERGED, OTHER, TIP, negativeRoutes } from "./negative-lab.ts";
 import type { NegativeScenario as Scenario } from "./negative-lab.ts";
 import { failedNames } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
+import { NEG_BRANCH as BRANCH } from "./lib.ts";
 import type { WaitRecord } from "./lib.ts";
 
 function negativeLab(scenario: Scenario = {}) {
@@ -255,14 +257,20 @@ describe("negative control admin merge", () => {
     expect(AFTER_MERGE).toEqual(["neg_admin_merged", "neg_merged_by_owner", "neg_base_matches_premerge_tip_after_merge", "lists_readable"]);
   });
 
-  test("a branch readback that no longer shows the owner's commit when the merge is about to run refuses the merge", async () => {
-    let late: () => void = () => undefined;
-    const lab = fakeEnv(route([(call) => call.tag === "neg.tip-now", () => (late(), { stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: TIP } }] })], ...negativeRoutes({}), [(call) => call.kind === "run", { stdout: "" }]));
-    late = () => lab.env.appendRecord("owned", { tag: `branch.read.${BRANCH}`, at: "2026-12-06T00:00:00.000Z", finished_at: "2026-12-06T00:00:00.000Z", argv: [], exit_code: 0, stdout: JSON.stringify([{ ref: `refs/heads/${BRANCH}`, object: { sha: OTHER } }]), stderr: "" });
-    const result = await makeControls(lab.env, makeDispatch(lab.env)).negativeControl("owned", []);
+  test("every negative-control predicate except the three the merge makes true gates the merge, and the code-owner request is one of them", () => {
+    const gating = NEGATIVE_PREDICATE_NAMES.filter((name) => !AFTER_MERGE.includes(name));
+    expect(gating).toContain("neg_code_owner_requested");
+    expect(gating).toContain("neg_branch_at_owner_push");
+    expect(gating).toContain("neg_blocked_no_approval");
+    expect(NEGATIVE_PREDICATE_NAMES.filter((name) => AFTER_MERGE.includes(name))).toEqual(["neg_admin_merged", "neg_merged_by_owner", "neg_base_matches_premerge_tip_after_merge"]);
+  });
+
+  test("a BLOCKED pull request with no code-owner review requested is never admin-merged and fails neg_code_owner_requested alone", async () => {
+    const { result, merges } = await runNegative({ noCodeOwnerRequest: true });
+    expect(merges).toEqual([]);
     expect(result.complete).toBe(false);
-    expect(failedOf(result.predicates).filter((name) => !AFTER_MERGE.includes(name))).toEqual(["neg_branch_at_owner_push"]);
-    expect(lab.calls.filter((call) => call.kind === "run" && call.argv.includes("merge"))).toEqual([]);
+    expect(result.predicates.neg_blocked_no_approval!.value).toBe(true);
+    expect(failedOf(result.predicates).filter((name) => !AFTER_MERGE.includes(name))).toEqual(["neg_code_owner_requested"]);
   });
 
   test("a tap-experiment ref that moved after the dispatch is never admin-merged", async () => {
