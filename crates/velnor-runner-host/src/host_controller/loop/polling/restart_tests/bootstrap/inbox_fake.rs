@@ -3,12 +3,9 @@
 
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
-
-use rustix::process::{Pid, Signal, kill_process_group};
 
 use super::super::{Prepared, TestResult};
 use velnor_runner_github::{
@@ -57,40 +54,12 @@ pub(super) fn isolated(name: &str) -> TestResult<bool> {
 
 struct Running {
     child: Child,
-    group: Option<Pid>,
-    reaped: bool,
-}
-
-impl Running {
-    fn spawn(command: &mut Command) -> TestResult<Self> {
-        let child = command.spawn()?;
-        let group = i32::try_from(child.id()).ok().and_then(Pid::from_raw);
-        Ok(Self {
-            child,
-            group,
-            reaped: false,
-        })
-    }
-
-    fn kill_group(&self) {
-        if let Some(group) = self.group {
-            let _killed = kill_process_group(group, Signal::KILL);
-        }
-    }
-
-    fn stop(&mut self) {
-        self.kill_group();
-        if !self.reaped {
-            let _killed = self.child.kill();
-            let _reaped = self.child.wait();
-            self.reaped = true;
-        }
-    }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        self.stop();
+        let _killed = self.child.kill();
+        let _reaped = self.child.wait();
     }
 }
 
@@ -98,15 +67,15 @@ fn run_bounded(command: &mut Command, limit: Duration) -> TestResult<Output> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
-    let mut running = Running::spawn(command)?;
+        .stderr(Stdio::piped());
+    let mut running = Running {
+        child: command.spawn()?,
+    };
     let stdout = drain(running.child.stdout.take().ok_or("child stdout")?)?;
     let stderr = drain(running.child.stderr.take().ok_or("child stderr")?)?;
     let started = Instant::now();
     let status = loop {
         if let Some(status) = running.child.try_wait()? {
-            running.reaped = true;
             break Some(status);
         }
         if started.elapsed() >= limit {
@@ -114,7 +83,8 @@ fn run_bounded(command: &mut Command, limit: Duration) -> TestResult<Output> {
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    running.stop();
+    let _killed = running.child.kill();
+    let _reaped = running.child.wait();
     let stdout = stdout.join().map_err(|_| "child stdout reader")?;
     let stderr = stderr.join().map_err(|_| "child stderr reader")?;
     let Some(status) = status else {
