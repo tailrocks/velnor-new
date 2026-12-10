@@ -1040,7 +1040,6 @@ is not met in full.
   sources caches runs after the tests. A build script can tamper with the
   directory before the save. The trusted base cache is written by the `cache`
   job; the per-job saves are the gap.
-<<<<<<< HEAD
 - Steps that follow repository code and are recognised plumbing rather than moved: the generated
   verdict-shaped helpers (`inputs audit`, `check-metadata`, `image verify`, `tools-verify check` and
   the like), release packaging and the hand-written qualification steps. They are accepted by their
@@ -1052,8 +1051,6 @@ is not met in full.
   `actions: write`, and two `test -n` probes in the `id-token: write` jobs. `tag-ruleset-drift.yml`: the
   scheduled default-branch check that runs the committed `scripts/tag-ruleset-drift.mjs` with the
   admin-read token secret. The hand-written `repository-checks.yml` is covered by the same rules.
-||||||| b862c7e6ff
-=======
 - Folded verdict steps: in a one-job workflow the `Dependency policy` and
   `Unused dependencies` steps and every short `[[lint]]` (`jactionlint`,
   `alint`, a mise task) run as the last steps of the `rust` job, after Cargo
@@ -1070,7 +1067,6 @@ is not met in full.
   and lint jobs held `contents: read`, plus `actions: read` where the merge-group
   skip adds it, and the `rust` job holds `actions: read` always (never a write scope: the fold refuses a host that
   holds one).
->>>>>>> origin/main
 - Hosted concurrency is a per-account limit, not a per-job one. The producer's
   hosted runner can queue behind the compiling jobs when the account is at its
   limit. The compiling jobs then wait out their 15 minutes and fail, and the
