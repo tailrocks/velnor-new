@@ -61,6 +61,10 @@ pub(crate) fn reusable_workflows(
         .collect();
     plan.reserve_against(&runners, &trusted)
         .map_err(GenerateError::Workflows)?;
+    if config.gate_declared() {
+        plan.reserve_gate(config.gate_runner.as_str())
+            .map_err(GenerateError::Workflows)?;
+    }
     let mut files = render_reusable(&plan, helper).map_err(GenerateError::Rules)?;
     let mut routed = false;
     for (workflow, (path, text)) in plan.workflows.iter_mut().zip(&files) {

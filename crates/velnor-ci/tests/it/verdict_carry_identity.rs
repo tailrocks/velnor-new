@@ -330,3 +330,67 @@ fn a_newer_run_whose_head_repository_name_is_padded_with_spaces_is_this_reposito
     assert_eq!(carried.code, Some(0), "{}", carried.output);
     assert!(carried.output.contains("runs/11"), "{}", carried.output);
 }
+
+#[test]
+fn an_owner_named_repos_is_told_from_its_repository() {
+    let repository = "repos/velnor";
+    let mut owned = run(10, "completed");
+    owned["head_repository"] = json!({"full_name": repository});
+    owned["pull_requests"] = json!([linked_in(PULL, BASE, repository)]);
+    let mut payload = event_value(PULL, repository, BASE);
+    payload["pull_request"]["base"]["repo"]["full_name"] = json!(repository);
+    let carried = carry_for(
+        vec![
+            (
+                format!("/repos/{repository}/actions/workflows/ci.yml/runs"),
+                vec![ok(runs(&[owned]))],
+            ),
+            (
+                format!("/repos/{repository}/actions/runs/10/jobs"),
+                vec![ok(real(Some("success")))],
+            ),
+        ],
+        &payload.to_string(),
+        &[
+            ("GITHUB_REPOSITORY", repository),
+            (
+                "GITHUB_WORKFLOW_REF",
+                "repos/velnor/.github/workflows/ci.yml@refs/pull/7/merge",
+            ),
+        ],
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.output.contains("runs/10"), "{}", carried.output);
+}
+
+#[test]
+fn a_repository_url_with_an_empty_owner_is_not_owned() {
+    let repository = "/velnor";
+    let mut owned = run(10, "completed");
+    owned["head_repository"] = json!({"full_name": repository});
+    owned["pull_requests"] = json!([linked_in(PULL, BASE, repository)]);
+    let mut payload = event_value(PULL, repository, BASE);
+    payload["pull_request"]["base"]["repo"]["full_name"] = json!(repository);
+    let carried = carry_for(
+        vec![
+            (
+                format!("/repos/{repository}/actions/workflows/ci.yml/runs"),
+                vec![ok(runs(&[owned]))],
+            ),
+            (
+                format!("/repos/{repository}/actions/runs/10/jobs"),
+                vec![ok(real(Some("success")))],
+            ),
+        ],
+        &payload.to_string(),
+        &[
+            ("GITHUB_REPOSITORY", repository),
+            (
+                "GITHUB_WORKFLOW_REF",
+                "/velnor/.github/workflows/ci.yml@refs/pull/7/merge",
+            ),
+        ],
+    );
+    assert_ne!(carried.code, Some(0), "{}", carried.output);
+    assert!(!carried.output.contains("runs/10"), "{}", carried.output);
+}
