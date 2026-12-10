@@ -129,12 +129,20 @@ pub(super) struct Stored {
     pub(super) content_type: String,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct Snapshot {
+    pub(crate) tag: String,
+    pub(crate) blobs: Vec<String>,
+    pub(crate) manifests: Vec<String>,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     pub(super) blobs: BTreeMap<String, Vec<u8>>,
     pub(super) manifests: BTreeMap<String, Stored>,
     pub(super) tags: BTreeMap<String, String>,
     pub(super) log: Vec<Seen>,
+    pub(super) at_tag: Vec<Snapshot>,
     pub(super) writes: usize,
 }
 
@@ -203,6 +211,10 @@ impl Fake {
                 },
             );
         }
+    }
+
+    pub(crate) fn tag_snapshots(&self) -> Vec<Snapshot> {
+        self.state().at_tag.clone()
     }
 
     pub(crate) fn blobs(&self) -> Vec<String> {

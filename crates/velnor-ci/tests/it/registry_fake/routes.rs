@@ -6,7 +6,7 @@ use velnor_ci::error::CiError;
 use velnor_ci::image_candidate::hashing::sha256_hex;
 use velnor_ci::io::Response;
 
-use super::{Fake, Seen, State, Stored, Tamper, reply};
+use super::{Fake, Seen, Snapshot, State, Stored, Tamper, reply};
 
 fn found(digest: &str, length: usize, content_type: Option<&str>, body: &[u8]) -> Response {
     let mut headers = vec![
@@ -158,6 +158,14 @@ impl Fake {
             || missing_reference(state, payload)
         {
             return reply(400, &[], vec![]);
+        }
+        if !by_digest {
+            let snapshot = Snapshot {
+                tag: reference.to_owned(),
+                blobs: state.blobs.keys().cloned().collect(),
+                manifests: state.manifests.keys().cloned().collect(),
+            };
+            state.at_tag.push(snapshot);
         }
         state.manifests.insert(
             digest.clone(),
