@@ -68,7 +68,9 @@ fn a_release_check_may_not_run_on_the_gate_runner() -> TestResult {
     Ok(())
 }
 
-const EVERY_POOL: &str = "[crates_mirror]\nrunner = 'velnor-mirror'\ntrusted_runner = 'velnor-mirror-trusted'\nregistry = 'sparse+https://crates-mirror.velnor-system.svc.cluster.local/index/'\ncainfo = '/opt/velnor/crates-mirror/ca-bundle.pem'\n[[test_groups]]\nroot = '.'\nname = 'slow'\nfilter = 'test(~slow)'\nrunner = 'ubuntu-26.04-group'\n[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['single-crate']\nfilter = 'package(single-crate) and test(~local::)'\nexclusive = true\nlint = true\ndoc = true\njob = 'parallel'\nrunner = 'ubuntu-26.04-lane'\n[private_sources]\napp_id = 'vars.VELNOR_DEPS_APP_ID'\nprivate_key = 'secrets.VELNOR_DEPS_APP_PRIVATE_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a'\nrunner = 'ubuntu-26.04-private'\nrepositories = ['acme/shared-proto']\n";
+const EVERY_POOL: &str = "[crates_mirror]\nrunner = 'velnor-mirror'\ntrusted_runner = 'velnor-mirror-trusted'\nregistry = 'sparse+https://crates-mirror.velnor-system.svc.cluster.local/index/'\ncainfo = '/opt/velnor/crates-mirror/ca-bundle.pem'\n[[test_groups]]\nroot = '.'\nname = 'slow'\nfilter = 'test(~slow)'\nrunner = 'ubuntu-26.04-group'\n[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['single-crate']\nfilter = 'package(single-crate) and test(~local::)'\nexclusive = true\nlint = true\ndoc = true\njob = 'parallel'\nrunner = 'ubuntu-26.04-lane'\n";
+
+const PRIVATE_POOL: &str = "[private_sources]\napp_id = 'vars.VELNOR_DEPS_APP_ID'\nprivate_key = 'secrets.VELNOR_DEPS_APP_PRIVATE_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a'\nrunner = 'ubuntu-26.04-private'\nrepositories = ['acme/shared-proto']\n";
 
 fn listed(config: &str) -> Result<BTreeSet<&'static str>, Box<dyn std::error::Error>> {
     let facts = velnor_rust::detect(&pinned(GATE, config)?).map_err(|error| error.to_string())?;
@@ -86,6 +88,7 @@ fn runner_keys_lists_every_runner_label_the_parser_accepts() -> TestResult {
     );
     let mut keys = listed(&pools)?;
     keys.extend(listed(&credential)?);
+    keys.extend(listed(&format!("runner = '{SCALE_SET}'\n{PRIVATE_POOL}"))?);
     for sample in ["image-plain", "image-private-handoff"] {
         let view = repinned(load(&samples().join(sample))?, None)?;
         let facts = velnor_rust::detect(&view).map_err(|error| error.to_string())?;
