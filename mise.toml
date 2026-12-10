@@ -52,6 +52,36 @@ cargo.binstall = true
 idiomatic_version_file_enable_tools = ["rust"]
 lockfile = true
 
+[tasks.gate]
+description = "Run the local gate: the run steps of ci.yml and repository-checks.yml, translated for a checkout"
+usage = 'arg "[args]" var=#true var_min=0'
+run = '''
+set -euf
+case " ${usage_args:-} " in
+  *" --list "* | *" --json "* | *" --dry-run "*) ;;
+  *) mise run gate-check >&2 ;;
+esac
+exec bun --no-env-file scripts/gate/main.ts ${usage_args:-}
+'''
+
+[tasks.gate-typecheck]
+description = "Type check scripts/gate with exactly pinned compiler packages"
+run = '''
+set -eu
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+printf '{"private":true,"dependencies":{"bun-types":"1.4.5","typescript":"7.0.2"}}\n' > "$TMP/package.json"
+(cd "$TMP" && bun install --no-save --ignore-scripts)
+"$TMP/node_modules/.bin/tsc" -p scripts/gate --typeRoots "$TMP/node_modules"
+'''
+
+[tasks.gate-check]
+description = "Test scripts/gate, including the golden of the translated workflows, and type check it"
+depends = ["gate-typecheck"]
+run = "bun --no-env-file test ./scripts/gate"
+
 [wrappers.cargo]
 command = "mbx"
 env = { MBX_CARGO_SHIM_MODE = "1" }
@@ -173,6 +203,8 @@ printf "maintenance-phase: tag-ruleset-drift\n"
 bun test ./scripts/tag-ruleset-drift.test.ts
 printf "maintenance-phase: velnor-runner-install\n"
 bun test ./scripts/install-velnor-runner.test.ts
+printf "maintenance-phase: gate-tool\n"
+mise run gate-check
 printf "maintenance-phase: source-fetch\n"
 cargo fetch --locked
 printf "maintenance-phase: velnor-archive-guard\n"
