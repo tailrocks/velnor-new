@@ -3,17 +3,19 @@
 
 use serde_json::Value as Json;
 use velnor_model::CARRY_VERDICT_STEP;
+use velnor_rust::LOCK_PATH;
 
 use crate::facts::TestResult;
+use crate::lint_lane::{LINT, repo as lint_repo};
+use crate::lock_archive::archive_lock_at;
 use crate::pr_ci::{GATE, render};
 use crate::pr_ci_sim::{Event, converted_to_draft, edited, other, outcome, pull, state};
 
 const BELOW: &str = "0.1.129";
 const AT: &str = "0.1.130";
 const SKIP_DRAFTS: &str = "shape = \"lint-test\"\nskip_draft_pull_requests = true\n";
-const CHECK: &str = "shape = \"lint-test\"\n[[lint]]\nkind = 'generated-check'\n";
-const GATED_CHECK: &str =
-    "shape = \"lint-test\"\n[[lint]]\nkind = 'generated-check'\ngate_on_plan = true\n";
+const CHECK: &str = "[[lint]]\nkind = 'generated-check'\n";
+const GATED_CHECK: &str = "[[lint]]\nkind = 'generated-check'\ngate_on_plan = true\n";
 const CONFIGS: [&str; 6] = [
     "shape = \"lint-test\"\n",
     "shape = \"groups\"\n",
@@ -23,8 +25,20 @@ const CONFIGS: [&str; 6] = [
     GATED_CHECK,
 ];
 
+fn rendered(version: &str, config: &str) -> Result<String, Box<dyn std::error::Error>> {
+    if !config.contains("[[lint]]") {
+        return render(version, config);
+    }
+    let mut repo = lint_repo(&format!("{LINT}\n{config}"))?;
+    crate::facts::lock_pinned_tools(&mut repo)?;
+    repo.tracked_paths.insert(LOCK_PATH);
+    repo.files
+        .insert(LOCK_PATH, archive_lock_at(version)?.into_bytes());
+    crate::pipeline::workflow(&repo)
+}
+
 fn workflow(version: &str, config: &str) -> Result<Json, Box<dyn std::error::Error>> {
-    Ok(crate::yaml_tree::document(&render(version, config)?)?)
+    Ok(crate::yaml_tree::document(&rendered(version, config)?)?)
 }
 
 fn drafted(mut event: Event) -> Event {
@@ -86,7 +100,7 @@ fn an_edit_carries_the_verdict_only_when_it_keeps_the_base_and_the_helper_knows_
         other("push", "refs/heads/main"),
     ];
     for config in CONFIGS {
-        let below_text = render(BELOW, config)?;
+        let below_text = rendered(BELOW, config)?;
         assert!(!below_text.contains(CARRY_VERDICT_STEP), "{config}");
         let below = crate::yaml_tree::document(&below_text)?;
         let at = workflow(AT, config)?;

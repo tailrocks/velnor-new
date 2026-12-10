@@ -4,8 +4,8 @@
 use serde_json::{Value, json};
 
 use crate::verdict_carry_world::{
-    BASE, Carried, HEAD, PULL, REPOSITORY, carry_for, event_value, job, jobs, jobs_route, linked,
-    linked_in, ok, one, real, run, runs, runs_route, scene, scene_with, with,
+    BASE, Carried, HEAD, PULL, REPOSITORY, base_tip, carry_for, event_value, job, jobs, jobs_route,
+    linked, linked_in, ok, one, real, run, runs, runs_route, scene, scene_with, with,
 };
 
 const FORK: &str = "someone/fork";
@@ -348,6 +348,10 @@ fn an_owner_named_repos_is_told_from_its_repository() {
             (
                 format!("/repos/{repository}/actions/runs/10/jobs"),
                 vec![ok(real(Some("success")))],
+            ),
+            (
+                format!("/repos/{repository}/git/ref/heads/main"),
+                vec![ok(base_tip(BASE))],
             ),
         ],
         &payload.to_string(),
