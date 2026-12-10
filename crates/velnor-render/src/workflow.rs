@@ -6,14 +6,12 @@ use crate::rules::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedStep, RenderedTrusted, Value,
 };
+use crate::self_hosted::fork_fence;
 use crate::yaml::{Yaml, entry, text};
 use velnor_model::{
     Job, MERGE_GROUP_SKIP_OUTPUT, TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT,
     TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, WorkflowPlan,
 };
-
-/// True for every event except a pull request from a fork.
-pub(crate) const SAME_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
 /// Where the generated workflow tells jactionlint that `ShellCheck` cannot follow
 /// the launcher: on each launcher step, or, when that would push the file past
@@ -41,7 +39,7 @@ pub(crate) fn yaml_job(job: &RenderedJob, marks: ShellcheckMarks) -> Yaml {
         items.push(entry("if", Yaml::Expr(condition.clone())));
     }
     if let Some(environment) = &job.environment {
-        let value = text(environment);
+        let value = crate::private_handoff::environment(environment, job.no_deployment);
         items.push(entry(
             "environment",
             match &job.environment_note {
@@ -253,7 +251,7 @@ fn runs_on(job: &RenderedJob) -> Yaml {
         None => literal(&job.runs_on),
     };
     let fence = match job.fence {
-        Fence::SameRepository => SAME_REPOSITORY.to_owned(),
+        Fence::SameRepository => fork_fence(),
         Fence::AdmittedEvents => crate::routed::admitted_for(job),
         Fence::HostedLegs => crate::routed::hosted_legs(job),
     };
@@ -314,6 +312,9 @@ fn yaml_step(step: &RenderedStep, marks: ShellcheckMarks) -> Yaml {
     }
     if step.continue_on_error {
         items.push(entry("continue-on-error", Yaml::Bool(true)));
+    }
+    if let Some(minutes) = step.timeout_minutes {
+        items.push(entry("timeout-minutes", Yaml::Int(u64::from(minutes))));
     }
     if let Some(uses) = &step.uses {
         let value = match &step.uses_comment {

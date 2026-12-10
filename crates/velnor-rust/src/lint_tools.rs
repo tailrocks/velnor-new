@@ -164,7 +164,7 @@ fn uses_github_script(view: &RepoView) -> bool {
 
 fn check_job(
     job: &LintJob,
-    view: &RepoView,
+    github_script: bool,
     tools: &ToolPins,
     platform: Option<MisePlatform<'_>>,
     catalog: &Catalog,
@@ -174,7 +174,7 @@ fn check_job(
         LintKind::Jactionlint { .. } => {
             check(JACTIONLINT, Need::Required)?;
             check(SHELLCHECK, Need::Optional)?;
-            if uses_github_script(view) {
+            if github_script {
                 check(NODE, Need::Required).map_err(|fault| match fault {
                     LintFault::ToolUnpinned(_) | LintFault::ToolFiltered { .. } => {
                         LintFault::NodeRequired
@@ -185,7 +185,13 @@ fn check_job(
                 check(NODE, Need::Optional)
             }
         }
-        LintKind::Alint { .. } => check(ALINT, Need::Required),
+        LintKind::Alint { tools: named, .. } => {
+            check(ALINT, Need::Required)?;
+            for name in named {
+                check(name, Need::Required)?;
+            }
+            Ok(())
+        }
         LintKind::MiseTask { task, tools: named } => {
             for name in named {
                 check(name, Need::Required)?;
@@ -200,6 +206,7 @@ fn check_job(
                 Need::Optional
             },
         ),
+        LintKind::SecretPatterns { .. } => Ok(()),
     }
 }
 
@@ -219,8 +226,13 @@ pub(crate) fn check(
     } else {
         Catalog::default()
     };
+    let github_script = uses_github_script(view)
+        || config
+            .private_sources
+            .as_ref()
+            .is_some_and(|sources| sources.handoff().is_some());
     config.lint.iter().try_for_each(|job| {
-        check_job(job, view, tools, platform, &catalog)
+        check_job(job, github_script, tools, platform, &catalog)
             .map_err(|fault| DetectError::invalid(&CONFIG_PATH, Reason::Lint(fault)))
     })
 }

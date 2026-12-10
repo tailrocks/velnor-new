@@ -60,6 +60,7 @@ pub struct ImageWorkflow<'a> {
     pub required_check: &'a str,
     pub runner: &'a RunnerLabel,
     pub control_runner: Option<&'a RunnerLabel>,
+    pub self_hosted: Option<velnor_model::SelfHostedPools<'a>>,
     pub private: Option<&'a PrivateSources>,
     pub mirror: Option<&'a CratesMirror>,
     pub sources: Vec<Step>,
@@ -183,6 +184,18 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
             jobs.push(promote_job(workflow, build));
         }
     }
+    if let Some(sources) = workflow.private {
+        let (head, restore) = crate::image_build::producer_head(workflow);
+        crate::private_handoff::derived::insert(
+            &mut jobs,
+            crate::private_handoff::derived::Derived {
+                sources,
+                head,
+                restore,
+                checked: true,
+            },
+        );
+    }
     jobs.into_iter()
         .map(|job| {
             let job = match admin_position(&job) {
@@ -210,6 +223,9 @@ pub fn render_image_with_mise(
     mise: Option<&velnor_model::MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let mut jobs = image_jobs(workflow);
+    if let Some(pools) = workflow.self_hosted {
+        crate::self_hosted::move_default_hosted_jobs(&mut jobs, workflow.runners.hosted(), pools)?;
+    }
     if let Some(binary) = mise {
         for job in &mut jobs {
             crate::mise_digest::select_for_job(job, binary);
@@ -232,7 +248,7 @@ pub fn render_image_with_mise(
                 entry(
                     "group",
                     Yaml::Expr(
-                        "image-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
+                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
                             .to_owned(),
                     ),
                 ),

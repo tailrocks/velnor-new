@@ -6,14 +6,13 @@ use std::fmt;
 
 use toml::Value;
 use velnor_model::{
-    MBX_TOOL, MbxDeclaration, MbxRule, RepoFacts, RepoPath, ToolPins, mbx_declaration,
+    MBX_SHIM_MODE, MBX_TOOL, MbxDeclaration, MbxRule, RepoFacts, RepoPath, ToolPins,
+    mbx_declaration, standard_wrapper,
 };
 
 use crate::error::DetectError;
 use crate::mise::{MISE_CONFIGS, rust_tool};
 use crate::toml_file::table;
-
-const SHIM_MODE: &str = "MBX_CARGO_SHIM_MODE";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wrapper {
@@ -66,24 +65,11 @@ impl Layout {
     }
 }
 
-pub(crate) fn standard_wrapper(wrapper: &Value) -> bool {
-    let Some(table) = wrapper.as_table() else {
-        return false;
-    };
-    let env_ok = table
-        .get("env")
-        .and_then(Value::as_table)
-        .is_some_and(|env| {
-            env.len() == 1 && env.get(SHIM_MODE).and_then(Value::as_str) == Some("1")
-        });
-    table.len() == 2 && table.get("command").and_then(Value::as_str) == Some("mbx") && env_ok
-}
-
 fn shim_env(table: &toml::Table) -> Option<&str> {
     table
         .get("env")
         .and_then(Value::as_table)
-        .and_then(|env| env.get(SHIM_MODE))
+        .and_then(|env| env.get(MBX_SHIM_MODE))
         .and_then(Value::as_str)
 }
 

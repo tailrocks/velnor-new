@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { failedNames } from "./evaluate.ts";
-import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./evaluate-controls.ts";
-import { BOT_EMAIL } from "./lib.ts";
+import { NEG_GIT_TAGS, evalDirect, evalNegative, evalNegativeCreation, evalNegativePush, evalStrict } from "./evaluate-controls.ts";
+import { BOT_EMAIL, NEG_BRANCH } from "./lib.ts";
 import type { CommandRecord, Json } from "./lib.ts";
 
 const sha = (char: string): string => char.repeat(40);
@@ -32,6 +32,7 @@ const requiredChecks = (conclusion = "success", otherCompleted = iso(100)): Json
 const workflowRun = (id: number, name: string, head: string, conclusion: string): Json => ({ id, name, event: "pull_request", head_sha: head, status: "completed", conclusion, check_suite_id: SUITES[name === "Tap experiment check" ? "Formula checks" : "Other required"] ?? 0 });
 const runs = (head: string): Json => [{ workflow_runs: [workflowRun(1, "Tap experiment check", head, "success"), workflowRun(2, "Tap experiment other", head, "success")] }];
 const bot = { __typename: "Bot", login: "tailrocks-lab-tap-bot" };
+const codeOwnerNode = { asCodeOwner: true, requestedReviewer: { __typename: "User", login: "donbeave" } };
 
 function strictReceipts(): CommandRecord[] {
   const [T, MA, MB, OPENA, OLDB, NEWB] = [sha("1"), sha("2"), sha("3"), sha("6"), sha("4"), sha("5")];
@@ -189,25 +190,36 @@ describe("strict queue evaluator", () => {
   });
 });
 
+function ownerPush(head: string, failing?: string, branchAt: string | "unreadable" | "absent" = head): CommandRecord[] {
+  const steps = NEG_GIT_TAGS.map((tag) => cmd(tag, null, { raw: tag === "neg.commit-sha" ? `${head}\n` : "", exit: tag === failing ? 128 : 0 }));
+  if (branchAt === "absent") return steps;
+  const body: Json = branchAt === "unreadable" ? { message: "Server Error" } : [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: branchAt } }];
+  return [...steps, cmd(`branch.read.${NEG_BRANCH}`, body, { exit: branchAt === "unreadable" ? 1 : 0 })];
+}
+
 function dispatchLog(head: string): CommandRecord {
   return cmd("dispatch.owned-neg.log", null, { raw: `probe\tRun\t2026-12-06T00:00:00.0000000Z RECORD ${JSON.stringify({ pullRequestNumber: 12, resultingHead: head })}\n` });
 }
 
 function negativeReceipts(): CommandRecord[] {
-  const [HEAD, TIP] = [sha("c"), sha("d")];
+  const [HEAD, TIP, MERGE] = [sha("c"), sha("d"), sha("e")];
   const negRuns = (extra: Json[] = []): Json => [{ workflow_runs: [workflowRun(7, "Tap experiment check", HEAD, "success"), workflowRun(8, "Tap experiment other", HEAD, "success"), ...extra] }];
   return [
-    cmd("neg.pr", { head: { sha: HEAD }, base: { ref: "tap-experiment" }, user: { login: "tailrocks-lab-tap-bot[bot]" } }),
+    cmd("neg.pr", { head: { sha: HEAD }, base: { ref: "tap-experiment", sha: sha("d") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }),
     dispatchLog(HEAD),
     cmd("neg.check-runs", requiredChecks()),
     cmd("neg.runs", negRuns()),
     cmd("neg.jobs-check", [{ jobs: [{ run_id: 7, name: "Formula checks", conclusion: "success", steps: [{ name: "Negative control verifier ran", conclusion: "success" }] }] }]),
     cmd("neg.jobs-other", [{ jobs: [{ run_id: 8, name: "Other required", conclusion: "success", steps: [] }] }]),
-    cmd("neg.graphql", gql({ mergeStateStatus: "BLOCKED", state: "OPEN", headRefOid: HEAD })),
+    cmd("neg.graphql", gql({ mergeStateStatus: "BLOCKED", state: "OPEN", headRefOid: HEAD, reviewRequests: { nodes: [codeOwnerNode] } })),
     cmd("neg.reviews", [[]] as Json),
     cmd("neg.head-commit", { sha: HEAD, parents: [{ sha: TIP }] }),
+    cmd("neg.tip-now", ref(TIP)),
     cmd("neg.admin-merge", null),
-    cmd("neg.after-merge.pr", { merged: true, head: { sha: HEAD } }),
+    cmd("neg.tip-after-merge", ref(MERGE)),
+    cmd("neg.merge-result.pr", { merged: true, merge_commit_sha: MERGE }),
+    cmd("neg.merge-commit", { sha: MERGE, parents: [{ sha: TIP }] }),
+    cmd("neg.after-merge.pr", { merged: true, merged_by: { login: "donbeave" }, head: { sha: HEAD } }),
   ];
 }
 
@@ -230,18 +242,18 @@ describe("negative-control evaluator", () => {
 
   test("a pull request whose base is not tap-experiment is refused, whatever its head", () => {
     for (const base of ["main", "", "tap-experiment-2"]) {
-      const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: base }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
+      const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: base, sha: sha("d") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
       expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_is_tap_experiment"]);
     }
   });
 
   test("a pull request read without a base is refused", () => {
-    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { sha: sha("d") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
     expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_is_tap_experiment"]);
   });
 
   test("a pull request head that is not the local commit is refused", () => {
-    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("9") }, base: { ref: "tap-experiment" }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("9") }, base: { ref: "tap-experiment", sha: sha("d") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
     expect(failedNames(evalNegative(broken, sha("d")))).toContain("neg_head_is_pushed_commit");
   });
 
@@ -251,8 +263,29 @@ describe("negative-control evaluator", () => {
   });
 
   test("a pull request that is already clean is not blocked", () => {
-    const broken = replace(negativeReceipts(), cmd("neg.graphql", gql({ mergeStateStatus: "CLEAN", state: "OPEN", headRefOid: sha("c") })));
+    const broken = replace(negativeReceipts(), cmd("neg.graphql", gql({ mergeStateStatus: "CLEAN", state: "OPEN", headRefOid: sha("c"), reviewRequests: { nodes: [codeOwnerNode] } })));
     expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_blocked_no_approval"]);
+  });
+
+  describe("the code-owner review request on the negative-control pull request", () => {
+    const withRequests = (reviewRequests: Json | undefined): CommandRecord[] => replace(negativeReceipts(), cmd("neg.graphql", gql({ mergeStateStatus: "BLOCKED", state: "OPEN", headRefOid: sha("c"), ...(reviewRequests === undefined ? {} : { reviewRequests }) })));
+
+    test("a BLOCKED read with the code-owner request for the owner passes", () => {
+      expect(evalNegative(negativeReceipts(), sha("d")).neg_code_owner_requested!.value).toBe(true);
+    });
+
+    const cases: Array<[string, Json | undefined]> = [
+      ["no request at all", { nodes: [] }],
+      ["a request that is not a code-owner request", { nodes: [{ ...codeOwnerNode, asCodeOwner: false }] }],
+      ["a code-owner request for another user", { nodes: [{ asCodeOwner: true, requestedReviewer: { __typename: "User", login: "someone-else" } }] }],
+      ["a code-owner request for a team", { nodes: [{ asCodeOwner: true, requestedReviewer: { __typename: "Team", login: "donbeave" } }] }],
+      ["a read without the reviewRequests field", undefined],
+    ];
+    for (const [name, requests] of cases) {
+      test(`${name} fails neg_code_owner_requested alone, though the pull request is BLOCKED`, () => {
+        expect(failedNames(evalNegative(withRequests(requests), sha("d")))).toEqual(["neg_code_owner_requested"]);
+      });
+    }
   });
 
   test("an unreadable reviews listing means the block cannot be attributed to the code-owner rule", () => {
@@ -268,16 +301,104 @@ describe("negative-control evaluator", () => {
   });
 
   test("a dispatch run that failed leaves no pull request and the creation predicates false", () => {
-    const receipts = [cmd("dispatch.owned-neg.run", { conclusion: "failure" }), cmd("dispatch.owned-neg.log", null, { raw: "" })];
-    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_dispatch_succeeded", "neg_pull_request_created"]);
+    const receipts = [...ownerPush(sha("c")), cmd("dispatch.owned-neg.run", { conclusion: "failure" }), cmd("dispatch.owned-neg.log", null, { raw: "" })];
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_record_head_is_owner_push", "neg_dispatch_succeeded", "neg_pull_request_created"]);
   });
 
   test("a successful dispatch whose RECORD names the pull request and the pushed commit passes the creation predicates", () => {
-    expect(failedNames(evalNegativeCreation([cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))]))).toEqual([]);
+    expect(failedNames(evalNegativeCreation([...ownerPush(sha("c")), cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))]))).toEqual([]);
+  });
+
+  test("the latest branch read decides: a read after the first that shows another commit fails neg_branch_at_owner_push, which gates the merge", () => {
+    const receipts = [...ownerPush(sha("c")), cmd(`branch.read.${NEG_BRANCH}`, [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: sha("9") } }], { at: iso(5) }), cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))];
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_branch_at_owner_push"]);
+  });
+
+  test("a RECORD resultingHead that is not the commit the owner pushed fails neg_record_head_is_owner_push alone", () => {
+    const receipts = [...ownerPush(sha("9")), cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))];
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_record_head_is_owner_push"]);
+  });
+
+  test("a negative control without a recorded owner push never matches the RECORD head", () => {
+    const receipts = [cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))];
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_git_steps_succeeded", "neg_branch_at_owner_push", "neg_record_head_is_owner_push"]);
+  });
+
+  describe("the owner's push and the readback that follows it", () => {
+    const failedOf = (receipts: CommandRecord[]): string[] => failedNames(evalNegativePush(receipts));
+
+    test("a push whose readback shows the owner's commit passes both push predicates and names the readback as a source", () => {
+      const predicates = evalNegativePush(ownerPush(sha("c")));
+      expect(failedNames(predicates)).toEqual([]);
+      expect(predicates.neg_branch_at_owner_push!.inputs.some((input) => input.startsWith(`branch.read.${NEG_BRANCH}@`))).toBe(true);
+    });
+
+    test("only the push predicates are reported, never a predicate that needs a dispatch", () => {
+      expect(Object.keys(evalNegativePush(ownerPush(sha("c"))))).toEqual(["neg_git_steps_succeeded", "neg_branch_at_owner_push"]);
+    });
+
+    test("a readback that shows another commit than the owner pushed fails neg_branch_at_owner_push alone", () => {
+      expect(failedOf(ownerPush(sha("c"), undefined, sha("9")))).toEqual(["neg_branch_at_owner_push"]);
+    });
+
+    test("a readback that failed fails neg_branch_at_owner_push alone", () => {
+      expect(failedOf(ownerPush(sha("c"), undefined, "unreadable"))).toEqual(["neg_branch_at_owner_push"]);
+    });
+
+    test("a push without any readback fails neg_branch_at_owner_push alone", () => {
+      expect(failedOf(ownerPush(sha("c"), undefined, "absent"))).toEqual(["neg_branch_at_owner_push"]);
+    });
+
+    test("a readback of a ref with another name than the negative-control branch never counts", () => {
+      const receipts = [...ownerPush(sha("c"), undefined, "absent"), cmd(`branch.read.${NEG_BRANCH}`, [{ ref: "refs/heads/velnor/formula/owned", object: { sha: sha("c") } }])];
+      expect(failedOf(receipts)).toEqual(["neg_branch_at_owner_push"]);
+    });
+
+    test("a failed push whose ref nevertheless shows the commit fails neg_git_steps_succeeded alone", () => {
+      expect(failedOf(ownerPush(sha("c"), "neg.push"))).toEqual(["neg_git_steps_succeeded"]);
+    });
+
+    test("a failed push that left no ref fails both and the cause is the push", () => {
+      expect(failedOf(ownerPush(sha("c"), "neg.push", "absent"))).toEqual(["neg_git_steps_succeeded", "neg_branch_at_owner_push"]);
+    });
+
+    test("an unreadable branch read never counts even when its body names the commit", () => {
+      const bad = cmd(`branch.read.${NEG_BRANCH}`, [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: sha("c") } }], { exit: 1 });
+      expect(failedOf([...ownerPush(sha("c"), undefined, "absent"), bad])).toEqual(["neg_branch_at_owner_push"]);
+    });
+  });
+
+  test("an owner push that exited nonzero fails neg_git_steps_succeeded", () => {
+    const receipts = [...ownerPush(sha("c"), "neg.push"), cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))];
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_git_steps_succeeded"]);
+  });
+
+  test("a tap-experiment ref that moved between the dispatch and the merge fails neg_base_not_drifted", () => {
+    const broken = replace(negativeReceipts(), cmd("neg.tip-now", ref(sha("8"))));
+    expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_not_drifted"]);
+  });
+
+  test("a pull request whose base.sha is not the tip recorded before the dispatch fails neg_base_not_drifted", () => {
+    for (const base of [{ ref: "tap-experiment", sha: sha("8") }, { ref: "tap-experiment" }]) {
+      const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
+      expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_not_drifted"]);
+    }
+  });
+
+  test("an unreadable tap-experiment ref read just before the merge is never a tip that held", () => {
+    const broken = replace(negativeReceipts(), cmd("neg.tip-now", null, { exit: 1, raw: '{"message":"Server Error"}' }));
+    expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_not_drifted", "lists_readable"]);
+  });
+
+  test("a merge by anyone but the owner fails neg_merged_by_owner", () => {
+    for (const mergedBy of [{ login: "tailrocks-lab-tap-bot[bot]" }, null]) {
+      const broken = replace(negativeReceipts(), cmd("neg.after-merge.pr", { merged: true, merged_by: mergedBy, head: { sha: sha("c") } }));
+      expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_merged_by_owner"]);
+    }
   });
 
   test("a negative-control pull request authored by the owner fails neg_author_is_app", () => {
-    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: "tap-experiment" }, user: { login: "donbeave" } }));
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: "tap-experiment", sha: sha("d") }, user: { login: "donbeave" } }));
     expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_author_is_app"]);
   });
 });
