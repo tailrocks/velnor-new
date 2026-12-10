@@ -281,11 +281,12 @@ fn needs_pinned_helper(view: &RepoView, facts: &RepoFacts) -> bool {
     view.files.contains_key(&WORKFLOWS_CONFIG_PATH)
         || view.files.contains_key(&RELEASE_CONFIG_PATH)
         || view.files.contains_key(&HOMEBREW_CONFIG_PATH)
-        || facts
-            .config
-            .lint
-            .iter()
-            .any(|lint| matches!(lint.kind, LintKind::GeneratedCheck { .. }) || lint.planned())
+        || facts.config.lint.iter().any(|lint| {
+            matches!(
+                lint.kind,
+                LintKind::GeneratedCheck { .. } | LintKind::SecretPatterns { .. }
+            ) || lint.planned()
+        })
 }
 
 fn needs_lint_tools(facts: &RepoFacts) -> bool {

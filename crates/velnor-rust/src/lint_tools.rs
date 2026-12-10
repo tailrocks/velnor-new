@@ -206,6 +206,7 @@ fn check_job(
                 Need::Optional
             },
         ),
+        LintKind::SecretPatterns { .. } => Ok(()),
     }
 }
 
