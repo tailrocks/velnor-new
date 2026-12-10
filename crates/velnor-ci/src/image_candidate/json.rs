@@ -11,6 +11,7 @@ use crate::error::CiError;
 
 const DUPLICATE_KEY: &str = "Duplicate JSON key";
 const CASE_FOLDED_KEYS: &str = "JSON object has keys that differ only in case";
+const NON_ASCII_KEY: &str = "JSON object key is not ASCII";
 
 struct Strict(Value);
 
@@ -64,30 +65,16 @@ impl<'de> Visitor<'de> for StrictVisitor {
             if object.contains_key(&key) {
                 return Err(de::Error::custom(format!("{DUPLICATE_KEY}: {key}")));
             }
-            if !folded.insert(fold(&key)) {
+            if !key.is_ascii() {
+                return Err(de::Error::custom(NON_ASCII_KEY));
+            }
+            if !folded.insert(key.to_ascii_lowercase()) {
                 return Err(de::Error::custom(CASE_FOLDED_KEYS));
             }
             object.insert(key, value);
         }
         Ok(Strict(Value::Object(object)))
     }
-}
-
-fn fold(key: &str) -> String {
-    key.chars().map(fold_char).collect()
-}
-
-fn fold_char(character: char) -> char {
-    if character == '\u{130}' {
-        return 'i';
-    }
-    let upper = single(character.to_uppercase()).unwrap_or(character);
-    single(upper.to_lowercase()).unwrap_or(upper)
-}
-
-fn single(mut chars: impl Iterator<Item = char>) -> Option<char> {
-    let first = chars.next()?;
-    chars.next().is_none().then_some(first)
 }
 
 impl<'de> Deserialize<'de> for Strict {
@@ -102,7 +89,11 @@ pub fn parse(data: &[u8], label: &str) -> Result<Value, CiError> {
         .map_err(|error| {
             let message = error.to_string();
             match message.split(" at line ").next() {
-                Some(text) if text.starts_with(DUPLICATE_KEY) || text == CASE_FOLDED_KEYS => {
+                Some(text)
+                    if text.starts_with(DUPLICATE_KEY)
+                        || text == CASE_FOLDED_KEYS
+                        || text == NON_ASCII_KEY =>
+                {
                     CiError::new(text)
                 }
                 _ => constant_before(data, &error).map_or_else(
