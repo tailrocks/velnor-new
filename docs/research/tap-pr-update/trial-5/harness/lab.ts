@@ -3,7 +3,7 @@ import { APP_LOGIN, evalBranchRules, expectedReadback, failedNames, listOf, norm
 import { confirmTerminal, createBaseBranch, deletableBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
 import { completion, fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { APP_PERMISSIONS, BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, NEG_BRANCH, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, PRODUCTION_APP_SLUG, REPO, RULESET_PAYLOAD, SETUP_SHA, WORKFLOW_FIX_PULL_REQUEST, WORKFLOW_SCOPE, arr, isSha, now, oauthScopes, obj, parse, same, str } from "./lib.ts";
+import { APP_PERMISSIONS, BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, NEG_BRANCH, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, PRODUCTION_APP_SLUG, REPO, RULESET_PAYLOAD, SETUP_SHA, WORKFLOW_FIX_PULL_REQUEST, WORKFLOW_SCOPE, arr, isSha, now, oauthScopes, obj, parse, same, scopesReceipt, str, userReceipt } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -146,8 +146,8 @@ export function makeLab(env: Env) {
     const secrets = obj(parse(await api("preflight.secrets", repoPath("actions/secrets"))));
     const repo = obj(parse(await api("preflight.repo-permissions", `repos/${REPO}`)));
     const setupSha = obj(parse(await api("preflight.setup-compare", repoPath(`compare/${SETUP_SHA}...main`)))).status;
-    const user = obj(parse(await api("preflight.user", "user")));
-    const scopes = oauthScopes((await api("preflight.owner-scopes", "user", ["--include"])).stdout);
+    const user = obj(parse(await api("preflight.user", "user", [], { receipt: userReceipt })));
+    const scopes = oauthScopes((await api("preflight.owner-scopes", "user", ["--include"], { receipt: scopesReceipt })).stdout);
     const installations = keyedPagesOf(await list("preflight.installations", `orgs/${REPO.split("/")[0]}/installations?per_page=100`), "installations");
     const installation = installations.ok ? installations.value.find((entry) => entry.app_slug === APP_LOGIN) : undefined;
     const permissions = obj(installation?.permissions);

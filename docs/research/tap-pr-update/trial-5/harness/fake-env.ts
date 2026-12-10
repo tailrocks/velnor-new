@@ -32,10 +32,11 @@ export function fakeEnv(responder: Responder, ledger: Ledger = emptyLedger(), ho
   const printed: string[] = [];
   const iso = (): string => new Date(t).toISOString();
 
-  const reply = (call: Call): CommandRecord => {
+  const reply = (call: Call, receipt?: (stdout: string) => string): CommandRecord => {
     calls.push(call);
     const answer: Reply = responder(call) ?? { exit_code: 1, stdout: { message: "Not Found" } };
-    const stdout = typeof answer.stdout === "string" ? answer.stdout : JSON.stringify(answer.stdout ?? {});
+    const raw = typeof answer.stdout === "string" ? answer.stdout : JSON.stringify(answer.stdout ?? {});
+    const stdout = receipt === undefined ? raw : receipt(raw);
     const at = iso();
     t += answer.elapsed_ms ?? 200;
     const entry: CommandRecord = { tag: call.tag, at, finished_at: iso(), argv: call.argv, exit_code: answer.exit_code ?? 0, stdout, stderr: "" };
@@ -53,7 +54,7 @@ export function fakeEnv(responder: Responder, ledger: Ledger = emptyLedger(), ho
   saveLedger(ledger, store);
   const save = (): void => saveLedger(ledger, store);
   const env: Env = {
-    api: async (tag, endpoint, extra = [], opts) => reply({ kind: "api", tag, endpoint, argv: extra, method: methodOf(extra), log: logOf(opts) }),
+    api: async (tag, endpoint, extra = [], opts) => reply({ kind: "api", tag, endpoint, argv: extra, method: methodOf(extra), log: logOf(opts) }, opts?.receipt),
     list: async (tag, endpoint, opts) => reply({ kind: "list", tag, endpoint, argv: [], method: "GET", log: logOf(opts) }),
     graphql: async (tag, pr, opts) => reply({ kind: "graphql", tag, endpoint: String(pr), argv: [], method: "POST", log: logOf(opts) }),
     run: async (tag, argv, opts) => reply({ kind: "run", tag, endpoint: argv.join(" "), argv, method: "RUN", log: logOf(opts) }),

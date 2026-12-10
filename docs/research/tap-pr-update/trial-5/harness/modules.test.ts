@@ -121,6 +121,17 @@ describe("preflight and the trial before the first write", () => {
   });
 
   describe("the OAuth scopes of the owner credential", () => {
+    test("the recorded receipts carry only the identity fields and the scopes header", async () => {
+      const profile = { login: "donbeave", id: 139017, email: "e@example.com", bio: "b", company: "c", blog: "w", location: "l", name: "n", type: "User" };
+      const lab = fakeEnv(healthyLab([[tagIs(/^preflight\.user$/), { stdout: profile }]]));
+      await makeLab(lab.env).preflight();
+      const records = lab.env.readLog("preflight");
+      const user = records.find((entry) => entry.tag === "preflight.user")!;
+      expect(Object.keys(JSON.parse(user.stdout) as Obj).sort()).toEqual(["id", "login"]);
+      const scopes = records.find((entry) => entry.tag === "preflight.owner-scopes")!;
+      expect(scopes.stdout.split("\r\n")).toEqual(["HTTP/2.0 200 OK", "X-Oauth-Scopes: admin:org, delete_repo, gist, project, repo, workflow, write:packages", "", ""]);
+    });
+
     test("a credential with the workflow scope passes and its scopes are recorded", async () => {
       const lab = fakeEnv(healthyLab());
       const result = await makeLab(lab.env).preflight();
