@@ -93,8 +93,9 @@ const CREDENTIAL_MARKERS: &[&str] = &["token", "secret", "password"];
 
 pub(crate) fn exports_a_credential(step: &Value) -> bool {
     let written = ["env", "with", "run"].iter().map(|key| text(&step[*key])).collect::<String>().to_ascii_lowercase();
-    EXPORT_MARKERS.iter().any(|marker| written.contains(marker))
-        && (token_reference(step) || field_references_secret(step) || CREDENTIAL_MARKERS.iter().any(|marker| written.contains(marker)))
+    (EXPORT_MARKERS.iter().any(|marker| written.contains(marker))
+        && (token_reference(step) || field_references_secret(step) || CREDENTIAL_MARKERS.iter().any(|marker| written.contains(marker))))
+        || crate::job_trust_boundary_exports::writes_the_job_environment_unreviewed(step)
 }
 
 pub(crate) fn single_shell_invocation(run: &str) -> bool {
