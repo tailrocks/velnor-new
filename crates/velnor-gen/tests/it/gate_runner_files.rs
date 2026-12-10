@@ -10,7 +10,8 @@ use velnor_rust::LOCK_PATH;
 use crate::base_save::pinned;
 use crate::declared_fixture::{DECLARED_FILE, JOB, workflow};
 use crate::facts::TestResult;
-use crate::gate_runner::{GATE, GATE_SET, SCALE_SET, declared};
+use crate::gate_runner::{GATE, GATE_SET, SCALE_SET, declared, repinned};
+use crate::golden::{load, samples};
 use crate::release_fixture::{APP, LOCK, release_view};
 
 const ON: &str = "[workflow.on.workflow_dispatch]\n";
@@ -85,6 +86,11 @@ fn runner_keys_lists_every_runner_label_the_parser_accepts() -> TestResult {
     );
     let mut keys = listed(&pools)?;
     keys.extend(listed(&credential)?);
+    for sample in ["image-plain", "image-private-handoff"] {
+        let view = repinned(load(&samples().join(sample))?, None)?;
+        let facts = velnor_rust::detect(&view).map_err(|error| error.to_string())?;
+        keys.extend(facts.config.runner_keys().map(|(key, _)| key));
+    }
     for accepted in velnor_rust::KEYS.iter().filter(|key| key.ends_with("runner")) {
         assert!(keys.contains(accepted), "{accepted} is not in runner_keys(): {keys:?}");
     }
@@ -94,6 +100,8 @@ fn runner_keys_lists_every_runner_label_the_parser_accepts() -> TestResult {
         "test_groups.runner",
         "test_lane.runner",
         "private_sources.runner",
+        "image.control_runner",
+        "image.publish_runner",
     ] {
         assert!(keys.contains(nested), "{nested} is not in runner_keys(): {keys:?}");
     }
