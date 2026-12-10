@@ -159,9 +159,11 @@ fn the_release_token_reaches_only_the_fetch_step_and_is_not_gated_on_a_pull_requ
             let fetch = step["run"]
                 .as_str()
                 .is_some_and(|run| run.starts_with("velnor-ci fetch "));
+            let backstop = step["name"] == "Revoke the private sources token"
+                && step["run"] == "velnor-ci revoke-token";
             assert_eq!(
                 rendered.contains("private-token"),
-                builds && (token || fetch),
+                builds && (token || fetch || backstop),
                 "{id}: {rendered}"
             );
             assert_eq!(

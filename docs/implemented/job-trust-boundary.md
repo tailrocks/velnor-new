@@ -203,7 +203,8 @@ from that job as a sealed artifact and never references `private_key`.
   today's fetch names them (only the members the run selects off the default
   branch, every member on it), and every root for the job that saves the
   Sources cache, on every run, in one fetch. That fetch is the only step that
-  uses the token and revokes it, a `velnor-ci revoke-token` backstop step follows it, and it runs whenever the token exists. The token
+  uses the token and revokes it, and it runs whenever the token exists. A
+  `velnor-ci revoke-token` backstop step follows it. The token
   step carries `private_steps::unless_hit` over the restore: on an exact hit it
   mints no token and the fetch is skipped, and the compiling job's own Sources restore
   supplies the sources. The stage runs by selection: it needs only that the
@@ -759,7 +760,10 @@ until the version check lands it describes the target for that part.
     is true and its `env` holds the token only as
     `steps.<token>.outputs.token` of the same id, plus `github.api_url`. The
     generator renders it after every private-source fetch as a backstop, because
-    the helper revokes on a signal too, and a cancelled job still runs it. The
+    the helper revokes on a signal too, and a cancelled job still runs it. A
+    helper older than the release that treats an already revoked token as done
+    shows the backstop step as failed (the step tolerates it) when the fetch
+    revoked the token first. The
     fetch that drops a token keeps the same `if` but is not a revoke; the same fetch
     without a token is a separate step for the runs that mint none. A step
     that revokes a token no mint of its job created is refused, as are two
