@@ -4,11 +4,10 @@
 use std::fs::{File, TryLockError};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::symlink;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use super::Held;
+use super::{Held, open_entry, repair_entry};
 
 fn is_locked(path: &std::path::Path) -> bool {
     let file = File::open(path).expect("open the lock file");
@@ -141,94 +140,86 @@ async fn a_regular_lock_entry_is_kept() {
     drop(held);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-async fn concurrent_repairs_of_one_bad_lock_entry_never_both_hold_a_lock() {
-    for round in 0..40 {
-        let root = Scratch::new(&format!("raced-{round}"));
-        let path = root.path().join("mirror.lock");
-        std::fs::create_dir(&path).expect("create lock directory");
-        let holders = Arc::new(AtomicUsize::new(0));
-        let callers: Vec<_> = (0..6)
-            .map(|_| {
-                let path = path.clone();
-                let holders = Arc::clone(&holders);
-                tokio::spawn(async move {
-                    let held = Held::acquire(&path).await.expect("acquire");
-                    let concurrent = holders.fetch_add(1, Ordering::SeqCst) + 1;
-                    for _ in 0..20 {
-                        tokio::task::yield_now().await;
-                    }
-                    holders.fetch_sub(1, Ordering::SeqCst);
-                    drop(held);
-                    concurrent
-                })
-            })
-            .collect();
-        for caller in callers {
-            let concurrent = tokio::time::timeout(Duration::from_secs(30), caller)
-                .await
-                .expect("every caller gets the lock in turn")
-                .expect("join");
-            assert_eq!(
-                concurrent, 1,
-                "round {round}: more than one caller holds the lock"
-            );
+#[tokio::test]
+async fn repair_waits_for_exclusive_access_to_the_directory() {
+    let root = Scratch::new("excluded");
+    let path = root.path().join("mirror.lock");
+    std::fs::create_dir(&path).expect("create invalid lock directory");
+    let directory = File::open(root.path()).expect("open parent directory");
+    directory.lock().expect("lock parent directory");
+    let (started, starting) = tokio::sync::oneshot::channel();
+    let mut caller = tokio::spawn({
+        let path = path.clone();
+        async move {
+            started.send(()).expect("announce caller start");
+            Held::acquire(&path).await
         }
-    }
+    });
+    starting.await.expect("caller started");
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), &mut caller)
+            .await
+            .is_err(),
+        "acquisition finished while another caller controlled the directory"
+    );
+    assert!(path.is_dir(), "repair changed an excluded entry");
+    drop(directory);
+    let held = tokio::time::timeout(Duration::from_secs(10), caller)
+        .await
+        .expect("repair completed after release")
+        .expect("join caller")
+        .expect("acquire repaired lock");
+    let published = std::fs::symlink_metadata(&path).expect("inspect published entry");
+    assert!(published.is_file());
+    assert_eq!(
+        held.file().metadata().expect("inspect held entry").ino(),
+        published.ino()
+    );
+    assert!(is_locked(&path));
 }
 
 #[test]
-fn a_cancelled_acquire_keeps_the_directory_lock_until_its_repair_ends() {
+fn an_in_flight_repair_keeps_the_directory_locked_through_shutdown() {
     let runtime = tokio::runtime::Builder::new_current_thread()
-        .max_blocking_threads(1)
         .enable_all()
         .build()
         .expect("build runtime");
+    let root = Scratch::new("shutdown");
+    let path = root.path().join("mirror.lock");
+    std::fs::create_dir(&path).expect("create invalid lock directory");
+    let (started, starting) = tokio::sync::oneshot::channel();
+    let (release, releasing) = mpsc::channel::<()>();
+    let (repaired, repairing) = mpsc::channel::<()>();
     runtime.block_on(async {
-        let root = Scratch::new("cancelled");
-        let path = root.path().join("mirror.lock");
-        let (occupied, occupying) = tokio::sync::oneshot::channel();
-        let (release_first, first_released) = mpsc::channel::<()>();
-        let first = tokio::task::spawn_blocking(move || {
-            occupied.send(()).expect("announce");
-            let _ = first_released.recv();
-        });
-        occupying.await.expect("the blocking thread is occupied");
-        let acquire = tokio::spawn({
-            let path = path.clone();
-            async move { Held::acquire(&path).await }
-        });
-        for _ in 0..50 {
-            tokio::task::yield_now().await;
-        }
-        let (reached, reaching) = tokio::sync::oneshot::channel();
-        let (release_second, second_released) = mpsc::channel::<()>();
-        let second = tokio::task::spawn_blocking(move || {
-            reached.send(()).expect("announce");
-            let _ = second_released.recv();
-        });
-        release_first.send(()).expect("release the first");
-        first.await.expect("first");
-        reaching.await.expect("the second ran");
-        assert!(
-            is_locked(root.path()),
-            "the acquire never took the directory lock"
-        );
-        acquire.abort();
-        let _ = acquire.await;
-        assert!(
-            is_locked(root.path()),
-            "the directory lock was released under the repair"
-        );
-        release_second.send(()).expect("release the second");
-        second.await.expect("second");
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while is_locked(root.path()) && Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert!(
-            !is_locked(root.path()),
-            "the directory lock was never released"
-        );
+        let _caller = tokio::spawn(repair_entry(path.clone(), move |path| {
+            started.send(()).expect("announce repair start");
+            releasing.recv().expect("receive repair release");
+            let file = open_entry(path)?;
+            repaired.send(()).expect("announce repair completion");
+            Ok(file)
+        }));
+        tokio::time::timeout(Duration::from_secs(10), starting)
+            .await
+            .expect("repair started")
+            .expect("receive repair start");
+        assert!(is_locked(root.path()), "repair never acquired the guard");
     });
+    runtime.shutdown_background();
+    assert!(is_locked(root.path()), "shutdown released the repair guard");
+    release.send(()).expect("release repair");
+    repairing
+        .recv_timeout(Duration::from_secs(10))
+        .expect("repair completes after shutdown");
+    assert!(is_regular_file(&path));
+    let next = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("build second runtime");
+    let _held = next.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), Held::acquire(&path))
+            .await
+            .expect("repair guard released")
+            .expect("acquire after shutdown")
+    });
+    assert!(is_locked(&path));
 }

@@ -9,21 +9,21 @@ use crate::image_workflow::{SAMPLES, rendered};
 use crate::pr_ci::{label_workflow, render};
 use crate::pr_ci_sim::{Event, context, other, pull};
 
-struct Run {
-    event: Event,
-    id: &'static str,
-    attempt: &'static str,
+pub(crate) struct Run {
+    pub(crate) event: Event,
+    pub(crate) id: &'static str,
+    pub(crate) attempt: &'static str,
 }
 
-fn run(event: Event, id: &'static str, attempt: &'static str) -> Run {
+pub(crate) fn run(event: Event, id: &'static str, attempt: &'static str) -> Run {
     Run { event, id, attempt }
 }
 
-fn main_push(id: &'static str, attempt: &'static str) -> Run {
+pub(crate) fn main_push(id: &'static str, attempt: &'static str) -> Run {
     run(other("push", "refs/heads/main"), id, attempt)
 }
 
-fn expanded(tree: &Json, pointer: &str, run: &Run) -> Result<String, Box<dyn std::error::Error>> {
+pub(crate) fn expanded(tree: &Json, pointer: &str, run: &Run) -> Result<String, Box<dyn std::error::Error>> {
     let template = tree
         .pointer(pointer)
         .and_then(Json::as_str)
@@ -78,7 +78,7 @@ fn assert_groups(
     Ok(())
 }
 
-fn other_runs() -> Vec<(&'static str, Run)> {
+pub(crate) fn other_runs() -> Vec<(&'static str, Run)> {
     vec![
         ("a re-run of the older main push", main_push("99", "2")),
         ("a re-run of the newest main push", main_push("100", "2")),

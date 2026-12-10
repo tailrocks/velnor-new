@@ -27,6 +27,7 @@ mod release_asset;
 mod release_runners;
 mod repo;
 mod repo_config;
+mod repo_findings;
 mod reuse;
 mod routing;
 mod runner_protocol;
@@ -37,6 +38,7 @@ mod setup_phase;
 mod shape;
 mod step_setup;
 mod steps;
+mod superseded_push;
 mod test_group;
 mod test_lane;
 mod token_permission;
@@ -89,25 +91,26 @@ pub use plan::{
     Access, BUILD_TESTS_STEP, BUILT_OUTPUT, CACHE_KEY_MAX_UNITS, CARRY_VERDICT_STEP, CI_AUTO_LABEL,
     CI_RUN_LABEL, CargoCommand, Concurrency, EMPTY_PACKAGE_MAP, FilterRef, JSON_UNIT_MAX_BYTES,
     Job, LINT_STEP, MERGE_GROUP_SKIP_OUTPUT, MERGE_GROUP_STEP, PermissionScope, Permissions,
-    PlanRef, PrRun, PullRequestType, REUSE_OUTPUT, REUSE_RUN_MAX_BYTES, REUSE_RUN_OUTPUT,
-    REUSE_STEP, REUSED_OUTPUT, Step, TEST_STEP, TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT,
-    TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, TOOLS_ANCHOR_DIGEST_BYTES, TOOLS_ANCHOR_KEY_OUTPUT,
-    TOOLS_ANCHOR_OUTPUT, Triggers, When, WorkflowPlan,
+    PlanRef, PrRun, PullRequestCancel, PullRequestType, REUSE_OUTPUT, REUSE_RUN_MAX_BYTES,
+    REUSE_RUN_OUTPUT, REUSE_STEP, REUSED_OUTPUT, Step, TEST_STEP, TESTS_BY_PACKAGE_OUTPUT,
+    TESTS_IGNORED_OUTPUT, TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, TOOLS_ANCHOR_DIGEST_BYTES,
+    TOOLS_ANCHOR_KEY_OUTPUT, TOOLS_ANCHOR_OUTPUT, Triggers, When, WorkflowPlan,
 };
 pub use plan_gate::{FetchedManifest, Gate, GateNeed, PlanFrom, group_output_name, mode_env};
 pub use release_asset::{ReleaseAsset, ReleaseAssetError, ReleaseAssetPart};
 pub use release_runners::{ReleaseRunners, RunnerArch};
 pub use repo::{
-    CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
-    DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,
-    InputRule, JobAuthorityRouting, LaneFeatures, LocalPatch, LocalPatches, MbxRemote, MbxStore,
-    MemberDependency, OnMain, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PackageDependency,
-    PolicyTable, PolicyTools, PrCi, PrivateHandoff, PrivateSources, PublicSources,
-    PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict,
-    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SHARED_RUNS_HELPER,
-    SelfHostedPools, SetupPhase, SpeedBudget, Target, TargetKind, TestSetup, Timings, ToolLock,
-    ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage, Unread, Weakening, WorkspaceGroup,
+    CacheDebug, CancelSupersededPush, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror,
+    CustomHarness, DenyCheck, DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun,
+    GitRepository, InputKey, InputOwner, InputRule, JobAuthorityRouting, LaneFeatures, LocalPatch,
+    LocalPatches, MbxRemote, MbxStore, MemberDependency, OnMain, PRIVATE_HANDOFF_HELPER,
+    PRIVATE_SOURCES_HELPER, PackageDependency, PolicyTable, PolicyTools, PrCi, PrivateHandoff,
+    PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity,
+    RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot,
+    SHARED_RUNS_HELPER, SelfHostedPools, SetupPhase, SpeedBudget, Target, TargetKind, TestSetup,
+    Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage, WorkspaceGroup,
 };
+pub use repo_findings::{Unread, Weakening};
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use routing::{ADMITTED_EVENTS, Route, Routing};
 pub use runner_protocol::RUNNER_PROTOCOL_VERSION;
