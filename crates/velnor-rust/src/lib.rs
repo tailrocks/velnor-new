@@ -78,8 +78,6 @@ mod lane;
 mod lint_error;
 mod lint_inputs;
 mod lint_jobs;
-mod lint_task_calls;
-mod lint_task_check;
 mod lint_tasks;
 mod lint_tools;
 mod lock;

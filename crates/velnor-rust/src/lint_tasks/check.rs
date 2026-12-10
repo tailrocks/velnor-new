@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use velnor_model::ToolPins;
 
+use super::calls::{Call, Declared};
 use crate::lint_error::LintFault;
-use crate::lint_task_calls::{Call, Declared};
 use crate::lint_tasks::{Catalog, Defect};
 use crate::lint_tools::{Lookup, lookup};
 

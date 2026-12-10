@@ -6,9 +6,12 @@ use std::collections::BTreeMap;
 use toml::Value;
 use velnor_model::{RepoPath, RepoView, ToolPins};
 
+use self::calls::{Declared, declared};
 use crate::error::Reason;
-use crate::lint_task_calls::{Declared, declared};
 use crate::toml_file::table;
+
+pub(crate) mod calls;
+pub(crate) mod check;
 
 pub(crate) const TASK_FOLDERS: &[&str] = &[
     "mise-tasks/",
