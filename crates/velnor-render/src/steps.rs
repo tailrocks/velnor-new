@@ -186,7 +186,10 @@ fn job_steps(
                     tools_save_timeout,
                     off_host: crate::routed::off_host(routing, &step.kind),
                 };
-                let mut rendered = rendered_steps(step, setup, audit, tests, lane, job, &around);
+                let mut rendered = consuming(
+                    &step.kind,
+                    rendered_steps(step, setup, audit, tests, lane, job, &around),
+                );
                 let tools_key = matches!(
                     &step.kind,
                     StepKind::CacheRestore(velnor_model::CacheKey::Tools { .. })
@@ -327,7 +330,6 @@ fn rendered_steps(
             body.id = None;
         }
     }
-    rendered = consuming(&step.kind, rendered);
     if let (Some(plan), StepKind::Cargo(command)) = (&step.reads, &step.kind) {
         let source = plan_source(&plan.from);
         let mains = 1 + usize::from(step.reuse.is_some());
