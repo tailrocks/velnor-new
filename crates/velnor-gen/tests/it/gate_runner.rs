@@ -147,7 +147,7 @@ fn cleanup_runner_is_ignored_once_the_sweep_replaces_the_workflow() -> TestResul
 }
 
 #[test]
-fn the_closed_job_runs_on_the_gate_runner_when_one_is_declared_and_on_runner_otherwise() -> TestResult {
+fn a_persistent_build_pool_needs_an_ephemeral_gate_for_immediate_closed_cleanup() -> TestResult {
     let config = format!("runner = '{SCALE_SET}'\n{}", declared(GATE_SET));
     let generated = files(GATE, &config)?;
     assert_eq!(
@@ -155,9 +155,19 @@ fn the_closed_job_runs_on_the_gate_runner_when_one_is_declared_and_on_runner_oth
         fenced(GATE_SET)
     );
     let undeclared = files(GATE, &format!("runner = '{SCALE_SET}'\n"))?;
-    assert_eq!(
-        runs_on(&undeclared, &WORKFLOW_PATH, "rust-trim-closed")?,
-        fenced(SCALE_SET)
+    let workflow = document(undeclared.get(&WORKFLOW_PATH).ok_or("no workflow")?)?;
+    assert!(workflow["jobs"].get("rust-trim-closed").is_none());
+    assert!(
+        workflow["on"]["pull_request"]["types"]
+            .as_array()
+            .is_some_and(|types| types.iter().all(|event| event != "closed"))
+    );
+    assert!(
+        workflow["jobs"]["rust-trim"]["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|step| step["run"].as_str().is_some_and(|run| run.contains("trim-deltas --sweep")))
     );
     Ok(())
 }

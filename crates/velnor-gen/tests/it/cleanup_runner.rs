@@ -222,6 +222,32 @@ fn a_velnor_mac_runner_is_accepted_from_the_delta_sweep_pin_and_refused_below_it
     Ok(())
 }
 
+#[test]
+fn a_velnor_mac_runner_uses_the_hosted_cleanup_runner_for_closed_pull_requests() -> TestResult {
+    let config = "runner = 'velnor-mac'\ncleanup_runner = 'ubuntu-26.04'\n";
+    let generated = files(SWEPT, config)?;
+    let workflow = crate::yaml_tree::document(generated.get(&WORKFLOW_PATH).ok_or("no workflow")?)?;
+    let runner = workflow["jobs"]["rust-trim-closed"]["runs-on"]
+        .as_str()
+        .ok_or("no closed cleanup runner")?;
+    assert_eq!(runner, "ubuntu-26.04");
+    assert!(
+        workflow["on"]["pull_request"]["types"]
+            .as_array()
+            .is_some_and(|types| types.iter().any(|event| event == "closed"))
+    );
+    Ok(())
+}
+
+#[test]
+fn explicitly_self_hosted_labels_are_not_used_for_immediate_closed_cleanup() -> TestResult {
+    let config = "runner = 'ubuntu-26.04'\nhosted = false\ncleanup_runner = 'ubuntu-26.04'\n";
+    let generated = files(SWEPT, config)?;
+    let workflow = crate::yaml_tree::document(generated.get(&WORKFLOW_PATH).ok_or("no workflow")?)?;
+    assert!(workflow["jobs"].get("rust-trim-closed").is_none());
+    Ok(())
+}
+
 const SCALE_SET: &str = "ubuntu-26.04-scale-set";
 const POOL: &str = "ubuntu-26.04-scale-set-trusted";
 

@@ -5,11 +5,12 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     Access, CacheKey, DELTA_SWEEP_HELPER, Job, JobId, PermissionScope, Permissions, PrRun,
-    RepoFacts, Step, StepKind, SweepScope, TrimFamily, When,
+    RepoFacts, RunnerLabel, RustCiConfig, Step, StepKind, SweepScope, TrimFamily, When,
+    names_known_github_runner,
 };
 
 use crate::base_cache::has_saving_helper;
-use crate::plan::{gate_job, step};
+use crate::plan::{gate_job, job, step};
 
 const TRIM_JOB: JobId = JobId::from_static("rust-trim");
 const CLOSED_JOB: JobId = JobId::from_static("rust-trim-closed");
@@ -126,6 +127,7 @@ pub(crate) fn closed_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
     let release = facts.helper.as_ref().filter(|_| sweeps(facts, jobs))?;
     Some(Job {
         name: Some("Delete the deltas of a closed pull request".to_owned()),
+        runs_on: closed_runner(&facts.config)?.clone(),
         when: When::ClosedPullRequest,
         pr: PrRun::Always,
         timeout_minutes: CLOSED_TIMEOUT_MINUTES,
@@ -137,6 +139,21 @@ pub(crate) fn closed_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
             step(StepKind::InstallHelper(release.clone())),
             step(StepKind::CacheSweep(SweepScope::ClosedPullRequest)),
         ],
-        ..gate_job(facts, CLOSED_JOB)
+        ..job(facts, CLOSED_JOB)
     })
+}
+
+fn closed_runner(config: &RustCiConfig) -> Option<&RunnerLabel> {
+    if config.gate_declared() {
+        return Some(&config.gate_runner);
+    }
+    config
+        .cleanup_runner
+        .as_ref()
+        .into_iter()
+        .chain([&config.runner])
+        .find(|label| {
+            names_known_github_runner(label.as_str())
+                && !config.hosted_runners.declares_self_hosted(label.as_str())
+        })
 }
