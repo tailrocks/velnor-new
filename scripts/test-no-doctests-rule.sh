@@ -250,6 +250,18 @@ check ordered_cont_blank_indent fail '/// prose\n/// 2. more\n///\n///     code\
 check inner_outer_html_attr fail '#![doc = "<pre>"]\n#[doc = "```\\nassert!(true);\\n```"]\npub fn f() {}\n'
 check thematic_two_underscores pass '/// __\n///     code\npub fn f() {}\n'
 check attr_tab_common_margin pass '#[doc = "\\tassert!(true);"]\npub fn f() {}\n'
+check list_then_quote_code fail '/// - item\n/// >     assert!(true);\npub fn f() {}\n'
+check list_relative_hr     fail '/// - item\n///     ---\n///       assert!(true);\npub fn f() {}\n'
+check footnote_empty_quote fail '/// [^x]: note\n/// >\n///     assert!(true);\npub fn f() {}\n'
+check nested_list_cont     pass '/// - - item\n///       continuation text\npub fn f() {}\n'
+check triple_list_cont     pass '/// - - - item\n///       continuation text\npub fn f() {}\n'
+check block_margin_tab     pass '/** \tassert!(true); */\npub fn f() {}\n'
+check block_margin_tab_prose fail '/**\n * prose\n *\n * \tassert!(true);\n */\npub fn f() {}\n'
+check concat_split_html    fail '#[doc = concat!("<span>", "text\\n```\\nassert!(true);\\n```")]\npub fn f() {}\n'
+check ordered_cont_html    fail '/// prose\n/// 2. <span>\n///    ```\n///    assert!(true);\n///    ```\npub fn f() {}\n'
+check list_relative_html   fail '/// - item\n///\n///     <!-- note -->\n///       assert!(true);\npub fn f() {}\n'
+check indented_footnote_code fail '/// prose\n///\n///     [^x]: note\npub fn f() {}\n'
+check footnote_continuation pass '/// [^x]: note\n///\n///     more note\npub fn f() {}\n'
 
 missing="$work/scanner_missing"
 mkdir -p "$missing/crates/fx/src"

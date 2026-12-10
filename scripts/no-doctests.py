@@ -136,7 +136,10 @@ def new_doc_state():
 
 
 def unindent(lines):
-    margin = min((len(line) - len(line.lstrip(" ")) for line in lines if line.strip()), default=0)
+    margin = min(
+        (0 if line.startswith("\t") else len(line) - len(line.lstrip(" \t")) for line in lines if line.strip()),
+        default=0,
+    )
     return [line[margin:] for line in lines]
 
 
@@ -181,7 +184,7 @@ def doc_content(body):
 def is_prose(content):
     if THEMATIC_BREAK.match(content):
         return False
-    if marker := LIST_MARK.match(content):
+    while marker := LIST_MARK.match(content):
         content = content[marker.end() :]
         if THEMATIC_BREAK.match(content):
             return False
@@ -220,27 +223,34 @@ def doc_line(body, state, block=False):
             state["raw"] = None
             state["item"] = None
         return False
+    if state["footnote"] is not None and depth != state["footnote"]:
+        state["footnote"] = None
     if not text.strip():
         state["prose"] = None
         if state["list"] is not None and depth != state["list"][0]:
             state["list"] = None
         return False
-    if FOOTNOTE_DEF.match(text):
+    marked = state["list"]
+    list_col = marked[1] if marked is not None and marked[0] == depth and indent >= marked[1] else 0
+    if FOOTNOTE_DEF.match(text) and indent - list_col < 4:
         state["footnote"] = depth
     elif state["footnote"] is not None and (depth != state["footnote"] or indent < 4):
         state["footnote"] = None
-    if THEMATIC_BREAK.match(text):
+    if THEMATIC_BREAK.match(text[list_col:]):
         state["list"] = None
         state["prose"] = None
         return False
     item = LIST_ITEM.match(text)
-    opener = text[item.end() :] if item else text
+    opener = text[item.end() :] if item else text[list_col:]
     prose_depth = state["prose"]
     continued = prose_depth is not None and depth <= prose_depth and not (
         state["list"] is not None and state["list"][0] == depth and prose_depth > depth
     )
     ordered = ORDERED_LEAD.match(text)
     ordered_continuation = continued and depth == prose_depth and ordered is not None and int(ordered.group(1)) != 1
+    if ordered_continuation:
+        item = None
+        opener = text
     if item and not ordered_continuation:
         state["list"] = (depth, item.end())
         state["prose"] = depth
@@ -259,9 +269,7 @@ def doc_line(body, state, block=False):
         )
     ):
         state["list"] = None
-    item_col = item.end() if item else None
-    if item is None and state["list"] is not None and indent >= state["list"][1]:
-        item_col = state["list"][1]
+    item_col = item.end() if item else list_col or None
     list_code = (LIST_CODE.match(text) is not None or NESTED_LIST_CODE.match(text) is not None) and not ordered_continuation
     if list_code:
         state["prose"] = None
@@ -318,7 +326,16 @@ def doc_findings(src):
     doc_state = new_doc_state()
     attr_doc = None
     attr_doc_kind = None
-    while i < len(src):
+    doc_parts = []
+    doc_start = 0
+    while i <= len(src):
+        if doc_parts and (not doc_value or i == len(src)):
+            attr_doc = attr_doc or new_doc_state()
+            if value_has_fence("".join(doc_parts), attr_doc):
+                yield doc_start
+            doc_parts = []
+        if i == len(src):
+            break
         c = src[i]
         if src.startswith("//", i):
             k = src.find("\n", i)
@@ -351,9 +368,8 @@ def doc_findings(src):
         elif c == '"':
             end = skip_string(src, i)
             if doc_value:
-                attr_doc = attr_doc or new_doc_state()
-                if value_has_fence(plain_value(src[i:end]), attr_doc):
-                    yield i
+                doc_start = i if not doc_parts else doc_start
+                doc_parts.append(plain_value(src[i:end]))
             i = end
         elif c == "'":
             j = skip_char(src, i)
@@ -405,9 +421,8 @@ def doc_findings(src):
                     i = j
                 else:
                     if doc_value:
-                        attr_doc = attr_doc or new_doc_state()
-                        if value_has_fence(raw_value(src[i:end], len(word)), attr_doc):
-                            yield i
+                        doc_start = i if not doc_parts else doc_start
+                        doc_parts.append(raw_value(src[i:end], len(word)))
                     i = end
             elif word in BYTE_PREFIX and j < len(src) and src[j] == '"':
                 i = skip_string(src, j)
