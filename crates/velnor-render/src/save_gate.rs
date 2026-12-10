@@ -284,6 +284,7 @@ mod tests {
             reads: None,
             hosted_only: false,
             setup_order: SetupOrder::Unordered,
+            timeout_minutes: None,
         }
     }
 

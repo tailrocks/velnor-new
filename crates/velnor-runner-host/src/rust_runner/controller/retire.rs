@@ -1,14 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::connection::Service;
 use super::sessions::{Cause, Closing, Unclosed, close_renewing};
 use super::{Event, Run};
 use crate::config::{ConnectionId, HostConfig};
-
-const CLOSE_RETRY: Duration = Duration::from_secs(5);
 
 pub(super) type Snapshot = Option<(HostConfig, String)>;
 
@@ -99,7 +97,7 @@ impl Run<'_> {
         live.admin = admin;
         live.close_history = history;
         if unclosed.cause == Cause::Failed {
-            live.close_due = Instant::now() + CLOSE_RETRY;
+            live.close_failed(Instant::now());
         }
     }
 }

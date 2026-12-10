@@ -14,12 +14,18 @@ use crate::mbx_pin::MBX_TOOL;
 use crate::plan::{CHECKOUT_DEPTH, job, mbx, quick, step};
 use crate::plan_tools::{mirror_step, tools_save, tools_tree};
 
-pub(crate) fn lint_jobs(facts: &RepoFacts) -> Vec<Job> {
+pub(crate) fn lint_jobs(facts: &RepoFacts, mut host: Option<&mut Job>) -> Vec<Job> {
     facts
         .config
         .lint
         .iter()
-        .map(|lint| lint_job(facts, lint))
+        .filter_map(|lint| {
+            let job = lint_job(facts, lint);
+            let folded = host
+                .as_deref_mut()
+                .is_some_and(|host| crate::fold::lint(facts, host, lint, &job));
+            (!folded).then_some(job)
+        })
         .collect()
 }
 

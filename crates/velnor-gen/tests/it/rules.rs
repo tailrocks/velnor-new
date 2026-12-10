@@ -124,6 +124,7 @@ pub(crate) fn plan(kinds: Vec<StepKind>) -> Result<WorkflowPlan, Box<dyn Error>>
                     gate: None,
                     reads: None,
                     setup_order: SetupOrder::Unordered,
+                    timeout_minutes: None,
                 })
                 .collect(),
         }],

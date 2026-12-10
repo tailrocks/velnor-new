@@ -12,6 +12,7 @@ use crate::pinned_actions::{
 
 mod check;
 mod model;
+mod secrets;
 
 pub use check::check_rules;
 pub(crate) use check::holds_app_token;
@@ -78,6 +79,8 @@ pub enum Rule {
     UnreadableCommandInTokenJob,
     CombinedCacheNotLastStep,
     TokenJobRunnerNotX64(String),
+    SecretJobMatrix,
+    AppKeyJobWritesEnvironment,
     SelfHostedPoolNotX64(String),
     ReleaseAppKeyHelperTooOld(String),
     WorkflowTooLarge(usize),
@@ -110,6 +113,9 @@ impl fmt::Display for RuleViolation {
             return f.write_str(&message);
         }
         write!(f, "job {} step {}: ", self.job, self.step + 1)?;
+        if let Some(message) = crate::rule_messages::secret_job(&self.rule) {
+            return f.write_str(&message);
+        }
         match &self.rule {
             Rule::PrivateSourcesCycle(jobs) => write!(
                 f,
@@ -164,7 +170,11 @@ impl fmt::Display for RuleViolation {
             | Rule::WorkflowTooLarge(_)
             | Rule::SourceRootsEnvCollision(_)
             | Rule::OutputNameCollision(_)
-            | Rule::DistFileCollision(_) => Ok(()),
+            | Rule::DistFileCollision(_)
+            | Rule::SelfHostedPoolNotX64(_)
+            | Rule::SecretJobMatrix
+            | Rule::AppKeyJobWritesEnvironment
+            | Rule::TokenJobRunnerNotX64(_) => Ok(()),
             Rule::CacheKeyTooLong(length) => write!(
                 f,
                 "a cache key can be {length} UTF-16 code units long at run time, and actions/cache allows at most {CACHE_KEY_MAX_UNITS}; shorten the job id or the root directory name"
@@ -193,14 +203,6 @@ impl fmt::Display for RuleViolation {
             Rule::BuildOnlyTwinUnparsable(name) => write!(
                 f,
                 "the step {name:?} has a command the build-only twin cannot be derived from, because it holds a command substitution, ANSI-C quoting, a backtick or an unbalanced quote; simplify the filter"
-            ),
-            Rule::SelfHostedPoolNotX64(runner) => write!(
-                f,
-                "self_hosted_only moves this linux x64 job to {runner:?}, and nothing shows that pool is linux x64: rename the pool to name x64 (an x64, amd64, x86_64 or x86-64 token with ubuntu or linux), or declare `os = \"linux\"` in rust-ci.toml (`runner` only; `credential_runner` has no `os` key, so rename it)"
-            ),
-            Rule::TokenJobRunnerNotX64(runner) => write!(
-                f,
-                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner (for the private-sources job, [private_sources] runner) to ubuntu-26.04, or rename the pool to name x64 with ubuntu or linux"
             ),
         }
     }
