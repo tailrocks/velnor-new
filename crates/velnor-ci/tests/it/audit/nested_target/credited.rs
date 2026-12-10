@@ -28,14 +28,19 @@ fn every_tracked_file_under_the_root_is_credited_to_every_member() {
 }
 
 #[test]
-fn untracked_and_other_root_files_are_not_credited() {
+fn tracked_files_outside_the_root_are_credited_but_untracked_files_are_not() {
     let repo = prepared();
     unit(&repo, "other/src/lib.rs", "");
     repo.git(&["add", "--all"]);
     unit(&repo, "rust/lib/src/untracked.rs", "");
     let lock = accepted(&repo);
     assert!(!lock.contains("untracked.rs"), "{lock}");
-    assert!(!lock.contains("other/src/lib.rs"), "{lock}");
+    for member in ["app", "lib", "macros"] {
+        assert!(
+            lock.contains(&format!("other/src/lib.rs\t{member}")),
+            "{lock}"
+        );
+    }
 }
 
 fn shared_crate(repo: &Repo, build_script: bool, stage: bool) {
@@ -141,8 +146,8 @@ fn a_registry_package_with_a_build_script_does_not() {
     let repo = prepared();
     unit(
         &repo,
-        ".cargo/config.toml",
-        "[source.crates-io]\nreplace-with = \"vendored\"\n\n[source.vendored]\ndirectory = \"vendor\"\n",
+        "rust/.cargo/config.toml",
+        "[source.crates-io]\nreplace-with = \"vendored\"\n\n[source.vendored]\ndirectory = \"../vendor\"\n",
     );
     let sum = "0".repeat(64);
     unit(

@@ -31,7 +31,6 @@ struct Target {
 
 struct PathPackage {
     name: String,
-    directory: Option<RepoPath>,
     build_script: bool,
 }
 
@@ -61,14 +60,8 @@ impl Audit<'_> {
                 root.display()
             )));
         }
-        let mut directories: Vec<Option<RepoPath>> = vec![manifest.parent()];
-        directories.extend(packages.into_iter().map(|package| package.directory));
         let members = self.owners.workspace_members(&manifest).to_vec();
-        for path in self.tracked.iter().filter(|path| {
-            directories
-                .iter()
-                .any(|directory| lies_under(directory.as_ref(), path))
-        }) {
+        for path in self.tracked {
             for member in &members {
                 if member.directory().is_none() || !lies_under(member.directory(), path) {
                     self.found
@@ -119,12 +112,14 @@ fn path_packages(
             &String::from_utf8_lossy(&checkout.stderr),
         ));
     }
+    let copied_manifest = scratch.0.join(manifest.as_str());
+    let manifest_directory = copied_manifest.parent().unwrap_or(&scratch.0);
     let mut command = Command::new("cargo");
     command
-        .current_dir(&scratch.0)
+        .current_dir(manifest_directory)
         .args(["metadata", "--format-version=1", "--offline", "--locked"])
         .arg("--manifest-path")
-        .arg(scratch.0.join(manifest.as_str()));
+        .arg(&copied_manifest);
     crate::cargo_run::leave_cargo_run(&mut command);
     let output = command
         .output()
@@ -141,29 +136,26 @@ fn path_packages(
     }
     let metadata: Metadata = serde_json::from_slice(&output.stdout)
         .map_err(|error| uncacheable(manifest, root, &error.to_string()))?;
-    let base = scratch.0.clone();
     let mut found = Vec::new();
     for package in metadata.packages.into_iter().filter(|p| p.source.is_none()) {
         let directory = package
             .manifest_path
             .parent()
-            .and_then(|directory| directory.strip_prefix(&base).ok())
-            .and_then(|relative| relative.to_str())
-            .ok_or_else(|| {
-                uncacheable(
-                    manifest,
-                    root,
-                    &format!(
-                        "the path package {} lies outside the repository",
-                        package.name
-                    ),
-                )
-            })?;
+            .and_then(|directory| directory.strip_prefix(&scratch.0).ok())
+            .and_then(|relative| relative.to_str());
+        if !directory.is_some_and(|relative| {
+            relative.is_empty() || RepoPath::new(relative.to_owned()).is_ok()
+        }) {
+            return Err(uncacheable(
+                manifest,
+                root,
+                &format!(
+                    "the path package {} lies outside the repository",
+                    package.name
+                ),
+            ));
+        }
         found.push(PathPackage {
-            directory: (!directory.is_empty())
-                .then(|| RepoPath::new(directory.to_owned()))
-                .transpose()
-                .map_err(|error| uncacheable(manifest, root, &error.to_string()))?,
             build_script: package
                 .targets
                 .iter()
