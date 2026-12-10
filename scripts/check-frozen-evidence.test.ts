@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { expect, test } from "bun:test";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,8 +71,75 @@ test("edited evidence remains rejected after regenerating the candidate manifest
   const baseConfig = readFileSync(config, "utf8");
   writeFileSync(join(directory, "docs/a.json"), JSON.stringify({ path: "/" + "home/" + "private" }));
   write(directory, config, manifest);
-  expect(check(directory, config, manifest, baseConfig, baseManifest)).toEqual(["changed: docs/a.json"]);
+  expect(check(directory, config, manifest, baseConfig, baseManifest)).toEqual([
+    "frozen manifest differs from the base revision's pins",
+    "changed: docs/a.json",
+  ]);
 }));
+
+test("an emptied or replaced candidate manifest is reported while the evidence is unchanged", () => within((directory, config, manifest) => {
+  const baseManifest = readFileSync(manifest, "utf8");
+  const baseConfig = readFileSync(config, "utf8");
+  writeFileSync(manifest, "");
+  expect(check(directory, config, manifest, baseConfig, baseManifest)).toEqual(["frozen manifest differs from the base revision's pins"]);
+  writeFileSync(manifest, "0".repeat(64) + "  docs/a.json\n");
+  expect(check(directory, config, manifest, baseConfig, baseManifest)).toEqual(["frozen manifest differs from the base revision's pins"]);
+  unlinkSync(manifest);
+  expect(() => check(directory, config, manifest, baseConfig, baseManifest)).toThrow();
+}));
+
+const checker = join(import.meta.dir, "check-frozen-evidence.ts");
+
+function git(directory: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd: directory, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" } }).trim();
+}
+
+function pullRequest(withManifest: boolean, body: (directory: string) => void): { status: number | null; stdout: string } {
+  const directory = mkdtempSync(join(tmpdir(), "frozen-evidence-pr-"));
+  try {
+    mkdirSync(join(directory, "docs"));
+    mkdirSync(join(directory, "scripts"));
+    writeFileSync(join(directory, "docs/a.json"), "{}");
+    writeFileSync(join(directory, ".alint.yml"), configText);
+    git(directory, "init", "-q");
+    if (withManifest) write(directory, join(directory, ".alint.yml"), join(directory, "scripts/frozen-evidence.sha256"));
+    git(directory, "add", "-A");
+    git(directory, "commit", "-q", "-m", "base");
+    const event = join(directory, "..", "event-" + git(directory, "rev-parse", "HEAD") + ".json");
+    writeFileSync(event, JSON.stringify({ pull_request: { base: { sha: git(directory, "rev-parse", "HEAD") } } }));
+    body(directory);
+    const result = spawnSync("bun", ["run", checker], { cwd: directory, encoding: "utf8", env: { ...process.env, GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: event } });
+    rmSync(event, { force: true });
+    return { status: result.status, stdout: result.stdout };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("a base without the manifest pins the base evidence and rejects an edit with a regenerated manifest", () => {
+  const regenerate = (directory: string) => write(directory, join(directory, ".alint.yml"), join(directory, "scripts/frozen-evidence.sha256"));
+  expect(pullRequest(false, regenerate).status).toBe(0);
+  const edited = pullRequest(false, (directory) => {
+    writeFileSync(join(directory, "docs/a.json"), '{"path": "edited"}');
+    regenerate(directory);
+  });
+  expect(edited.status).toBe(1);
+  expect(edited.stdout).toContain("changed: docs/a.json");
+});
+
+test("a base with the manifest rejects an edit with a regenerated manifest and a replace ref cannot hide it", () => {
+  const edited = pullRequest(true, (directory) => {
+    writeFileSync(join(directory, "docs/a.json"), '{"path": "edited"}');
+    write(directory, join(directory, ".alint.yml"), join(directory, "scripts/frozen-evidence.sha256"));
+    git(directory, "add", "-A");
+    git(directory, "commit", "-q", "-m", "head");
+    const base = git(directory, "rev-parse", "HEAD~1");
+    git(directory, "replace", base, "HEAD");
+  });
+  expect(edited.status).toBe(1);
+  expect(edited.stdout).toContain("changed: docs/a.json");
+  expect(pullRequest(true, () => {}).status).toBe(0);
+});
 
 test("flow-style YAML exclusions are parsed and a removed protected lint fails closed", () => within((directory, config, manifest) => {
   const flowConfig = "rules:\n" +

@@ -5,6 +5,8 @@
 
 set -euo pipefail
 
+export GIT_NO_REPLACE_OBJECTS=1
+
 guard=scripts/private-names-guard.py
 hashes=scripts/private-names-hashes.txt
 trusted="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/private-names-policy.XXXXXX")"
