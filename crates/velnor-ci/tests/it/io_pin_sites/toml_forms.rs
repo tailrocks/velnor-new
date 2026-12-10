@@ -17,14 +17,17 @@ fn kind(path: &str) -> Option<Kind> {
     let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
     let parent = dir.rsplit('/').next().unwrap_or_default();
     let mise = name.starts_with("mise.") || name.starts_with(".mise.");
+    let extension = std::path::Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str());
     match name {
         "rust-toolchain" => Some(Kind::ToolchainFile),
         "rust-toolchain.toml" => Some(Kind::ToolchainToml),
         "workflows.toml" => Some(Kind::Workflows),
         ".tool-versions" => Some(Kind::ToolVersions),
         "config.toml" if matches!(parent, "mise" | ".mise") => Some(Kind::MiseConfig),
-        _ if mise && name.ends_with(".toml") => Some(Kind::MiseConfig),
-        _ if mise && name.ends_with(".lock") => Some(Kind::MiseLock),
+        _ if mise && extension == Some("toml") => Some(Kind::MiseConfig),
+        _ if mise && extension == Some("lock") => Some(Kind::MiseLock),
         _ => None,
     }
 }
