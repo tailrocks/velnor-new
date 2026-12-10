@@ -214,17 +214,18 @@ pub fn message(outcome: &Outcome) -> String {
     }
 }
 
+#[must_use]
+pub fn default_branch() -> Option<String> {
+    let path = std::env::var("GITHUB_EVENT_PATH").ok()?;
+    let text = fs::read_to_string(path).ok()?;
+    crate::event::parse_event(&text).ok()?.default_branch
+}
+
 pub fn setup() -> Result<String, CiError> {
     let var = |name: &str| std::env::var(name).ok();
     let runner_temp =
         PathBuf::from(var("RUNNER_TEMP").ok_or_else(|| CiError::new("set RUNNER_TEMP"))?);
-    let default_branch = match var("GITHUB_EVENT_PATH") {
-        Some(path) => fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| crate::event::parse_event(&text).ok())
-            .and_then(|event| event.default_branch),
-        None => None,
-    };
+    let default_branch = default_branch();
     let shared = var(SHARED_DIR_ENV);
     let outcome = select(&Inputs {
         event_name: &var("GITHUB_EVENT_NAME").unwrap_or_default(),

@@ -28,6 +28,7 @@ pub const HELPER_COMMANDS: &[&str] = &[
     "app-token",
     "revoke-token",
     "mbx-store",
+    "mbx-bundle",
     "tools-local",
     "tools-verify",
     "check-metadata",

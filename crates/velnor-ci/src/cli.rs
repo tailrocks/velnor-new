@@ -142,6 +142,13 @@ pub enum Command {
     )]
     MbxStore,
     #[command(
+        about = "Move compiled work between jobs through the runner's trusted MBX store, never writing it from an untrusted event. start, on a trusted event whose MBX_CACHE_DIR is the shared store, appends MBX_CACHE_EXPORT_GROUP=<job> to $GITHUB_ENV so that mbx records the job's builds as one group; on any other event it runs `mbx cache import` of <VELNOR_MBX_SEED_DIR>/mbx-bundles/<job>.tar into the private store when that file is a regular file below symlink-free directories and MBX_CACHE_DIR is below RUNNER_TEMP. finish, on a trusted event only, runs `mbx cache export --group <job> --format tar` into a temporary file of <VELNOR_MBX_SHARED_DIR>/mbx-bundles and renames it to <job>.tar. A missing bundle, a failed check, a failed import or a failed export is a ::warning:: and exit 0, never an error"
+    )]
+    MbxBundle {
+        #[arg(value_enum)]
+        verb: crate::mbx_bundle::Verb,
+    },
+    #[command(
         about = "Keep the mise, rustup and cargo proxy directories on the node's own disk. restore copies ~/.local/share/mise and ~/.rustup from tools/<key> and stages ~/.cargo/bin in $RUNNER_TEMP/velnor-tools/cargo-bin, never in ~/.cargo/bin of the store (VELNOR_MBX_SHARED_DIR on a trusted event, VELNOR_MBX_SEED_DIR otherwise) and writes hit=true or hit=false to $GITHUB_OUTPUT, so the network cache action can be skipped on a hit; save, on a trusted event only, copies them into tools/<key> with an atomic rename, keeping the two newest keys. A missing store, a failed check or a failed copy is a miss, never an error. restore first deletes ~/.local/share/mise, ~/.rustup and ~/.cargo/bin so that the home holds exactly the stored tree, and clear (no --key) deletes the same three directories and the stage before any restore; both refuse, with a warning and nothing deleted, a symlinked tool directory or parent, and (helper 0.1.111 or later) a HOME that is a symlink, dangling or looping included, not absolute or the filesystem root"
     )]
     ToolsLocal(ToolsLocalArgs),

@@ -46,6 +46,7 @@ pub mod io;
 pub mod lane_guard;
 pub mod logscan;
 pub mod macho;
+pub mod mbx_bundle;
 pub mod mbx_declared;
 pub mod mbx_report;
 pub mod mbx_store;
