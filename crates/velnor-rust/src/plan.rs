@@ -5,9 +5,8 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     Access, BuildRecord, CacheDebug, CacheKey, CargoCommand, Gate, HelperCommand, Host, Job, JobId,
-    LaneFeatures, MbxStore, PackageName, PermissionScope, Permissions, PrCi, PrRun, PrepareLocks,
-    RepoFacts, RootSlug, RunnerLabel, RustRoot, SetupOrder, Step, StepKind, TargetName, Toolchain,
-    When, WorkflowPlan,
+    MbxStore, PackageName, PermissionScope, Permissions, PrCi, PrRun, PrepareLocks, RepoFacts,
+    RootSlug, RunnerLabel, RustRoot, Step, StepKind, TargetName, Toolchain, When, WorkflowPlan,
 };
 
 use crate::audit_job::audit_job;
@@ -25,6 +24,10 @@ use crate::required_job::{expose_in_single, gate_outputs};
 use crate::root_jobs::{lane_jobs, root_jobs};
 use crate::shape::{decisions, helper_root, single_job};
 use crate::units::{Unit, units};
+
+mod builder;
+
+pub(crate) use self::builder::step;
 
 pub(crate) const RUST_JOB: JobId = JobId::from_static("rust");
 pub(crate) const LINT_JOB: JobId = JobId::from_static("rust-lint");
@@ -378,24 +381,9 @@ pub(crate) fn job(facts: &RepoFacts, id: JobId) -> Job {
     }
 }
 
-pub(crate) fn step(kind: StepKind) -> Step {
-    Step {
-        kind,
-        directory: None,
-        manifest: None,
-        features: LaneFeatures::default(),
-        target_dir: None,
-        when: When::Success,
-        skip_after_merge_group: None,
-        reuse: None,
-        skip_when_cold: false,
-        private_repo: false,
-        pr: PrRun::Always,
-        gate: None,
-        any_gate: Vec::new(),
-        reads: None,
-        hosted_only: false,
-        setup_order: SetupOrder::Unordered,
-        timeout_minutes: None,
+pub(crate) fn gate_job(facts: &RepoFacts, id: JobId) -> Job {
+    Job {
+        runs_on: facts.config.gate_runner.clone(),
+        ..job(facts, id)
     }
 }
