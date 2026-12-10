@@ -25,7 +25,7 @@ use crate::protocol::{
 use crate::secret::Secret;
 use create::{Established, Token};
 use credentials::oauth_credentials;
-pub(super) use poll::{Assignment, Polled, retry_poll};
+pub(super) use poll::{Assignment, Polled, Retried, retry_poll};
 pub use timeouts::SessionTimeouts;
 
 const SESSION_CONFLICT_ATTEMPTS: u32 = 8;

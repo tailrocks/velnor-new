@@ -77,6 +77,29 @@ async fn lifecycle_retries_a_busy_poll_that_answers_404_until_the_tenth_error() 
 }
 
 #[tokio::test]
+async fn lifecycle_does_not_wait_for_the_busy_poll_backoff_when_the_job_ends() -> Result<()> {
+    let behavior = Behavior {
+        cancel: Cancel::BusyPollFails(503),
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+
+    let outcome = run_with(
+        &mock,
+        Settings::new()
+            .renewing_every(Duration::from_secs(60))
+            .retrying_polls_every(Duration::from_secs(60))
+            .within(CANCEL_BUDGET),
+    )
+    .await?;
+
+    assert_eq!(outcome, LifecycleOutcome::Completed(JobResult::Succeeded));
+    assert_eq!(mock.complete_request()?["conclusion"], "succeeded");
+    assert_eq!(busy_polls(&mock)?, 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn lifecycle_cancels_the_job_when_the_expired_session_is_refused_a_new_one() -> Result<()> {
     let mock = lost_poll_cancels_the_job(Behavior {
         cancel: Cancel::BusyPollSessionExpiresOnce,

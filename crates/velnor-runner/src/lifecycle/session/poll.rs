@@ -27,6 +27,12 @@ pub(in crate::lifecycle) enum Polled {
     Stopped,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::lifecycle) enum Retried {
+    Waited,
+    Stopped,
+}
+
 fn backoff(base: Duration, streak: u32) -> Duration {
     base.saturating_mul(
         1_u32
@@ -71,7 +77,7 @@ impl Session {
                         }
                     }
                 }
-                other => return self.settle(other?.message).await.map(Polled::Message),
+                other => return self.settle(other?.message, stop).await,
             }
         }
     }
@@ -79,14 +85,24 @@ impl Session {
     async fn settle(
         &self,
         message: Option<TaskAgentMessage>,
-    ) -> anyhow::Result<Option<TaskAgentMessage>> {
+        stop: &JobCancel,
+    ) -> anyhow::Result<Polled> {
         match message {
             Some(message) if MessageKind::of(&message) == MessageKind::ForceTokenRefresh => {
-                self.refresh().await.map(|()| None).inspect_err(|_| {
-                    self.auth().freshness = Freshness::Stale;
-                })
+                let refreshed = tokio::select! {
+                    biased;
+                    () = stop.cancelled() => return Ok(Polled::Stopped),
+                    refreshed = self.refresh() => refreshed,
+                };
+                match refreshed {
+                    Ok(()) => Ok(Polled::Message(None)),
+                    Err(error) => {
+                        self.auth().freshness = Freshness::Stale;
+                        Err(error)
+                    }
+                }
             }
-            message => Ok(message),
+            message => Ok(Polled::Message(message)),
         }
     }
 
@@ -102,10 +118,8 @@ impl Session {
                 Ok(Polled::Stopped) => return Ok(Assignment::Shutdown),
                 Err(error) => {
                     streak += 1;
-                    tokio::select! {
-                        biased;
-                        () = shutdown.cancelled() => return Ok(Assignment::Shutdown),
-                        retried = retry_poll(error, streak, error_delay) => retried?,
+                    if retry_poll(error, streak, error_delay, shutdown).await? == Retried::Stopped {
+                        return Ok(Assignment::Shutdown);
                     }
                     continue;
                 }
@@ -131,6 +145,19 @@ impl Session {
 }
 
 pub(in crate::lifecycle) async fn retry_poll(
+    error: anyhow::Error,
+    streak: u32,
+    error_delay: Duration,
+    stop: &JobCancel,
+) -> Result<Retried, LifecycleError> {
+    tokio::select! {
+        biased;
+        () = stop.cancelled() => Ok(Retried::Stopped),
+        waited = wait_to_retry(error, streak, error_delay) => waited.map(|()| Retried::Waited),
+    }
+}
+
+async fn wait_to_retry(
     error: anyhow::Error,
     streak: u32,
     error_delay: Duration,

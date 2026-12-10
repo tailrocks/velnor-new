@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use super::BackgroundTask;
-use super::session::{MessageKind, Polled, Session, retry_poll};
+use super::session::{MessageKind, Polled, Retried, Session, retry_poll};
 use crate::exec::JobCancel;
 use crate::protocol::{RunnerStatus, TaskAgentMessage};
 
@@ -83,10 +83,12 @@ pub(super) fn spawn_cancel_poll(
     error_delay: Duration,
 ) -> CancelPollHandle {
     let stop = JobCancel::new();
-    stop.adopt(&cancel);
     let forwarded = stop.clone();
     let source = cancel.clone();
-    let forward = BackgroundTask::spawn(async move { source.forward_to(&forwarded).await });
+    let forward = BackgroundTask::spawn(async move {
+        source.shut_down().await;
+        forwarded.shutdown();
+    });
     let polling = stop.clone();
     let poll = BackgroundTask::spawn(async move {
         let mut streak = 0_u32;
@@ -112,10 +114,14 @@ pub(super) fn spawn_cancel_poll(
                 Ok(Polled::Message(None)) => streak = 0,
                 Err(error) => {
                     streak += 1;
-                    if let Err(lost) = retry_poll(error, streak, error_delay).await {
-                        eprintln!("error: {lost}; cancelling the job");
-                        cancel.cancel();
-                        return;
+                    match retry_poll(error, streak, error_delay, &polling).await {
+                        Ok(Retried::Waited) => {}
+                        Ok(Retried::Stopped) => return,
+                        Err(lost) => {
+                            eprintln!("error: {lost}; cancelling the job");
+                            cancel.cancel();
+                            return;
+                        }
                     }
                 }
             }
