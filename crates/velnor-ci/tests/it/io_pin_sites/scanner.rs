@@ -141,7 +141,7 @@ the releases: 9.9.9 and rustc 9.9
             (6, "mbx version constant", "9.2.1"),
         ])
     );
-    assert!(text_sites("a.md", script).is_empty());
+    assert_eq!(found(text_sites("a.md", script)), expect(&[]));
 }
 
 #[test]

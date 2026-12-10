@@ -204,7 +204,7 @@ fn every_exemption_in_the_policy_has_an_owner_a_lifetime_and_a_reason() -> Resul
         .keys()
         .cloned()
         .collect();
-    assert!(!names.is_empty());
+    assert_ne!(names.len(), 0);
     for name in names {
         let table = exemption_table(&doc, &name)?;
         for key in ["tool", "version", "owner", "lifetime", "reason"] {
