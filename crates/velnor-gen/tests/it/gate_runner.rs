@@ -42,7 +42,7 @@ fn files(pin: &str, config: &str) -> Result<BTreeMap<RepoPath, String>, Box<dyn 
 
 fn fenced(label: &str) -> String {
     format!(
-        "${{{{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{label}' || 'ubuntu-26.04' }}}}"
+        "${{{{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{label}' || 'ubuntu-26.04' }}}}"
     )
 }
 
@@ -328,5 +328,47 @@ fn no_job_with_a_checkout_container_or_build_step_runs_on_the_gate_runner() -> T
         }
     }
     assert!(checked > 0, "no gate job in any sample");
+    Ok(())
+}
+
+#[test]
+fn a_gate_runner_apart_from_the_trusted_pool_is_accepted_when_self_hosted_only_declares_it() -> TestResult {
+    let config = format!(
+        "runner = '{SCALE_SET}'\nself_hosted_only = true\ntrusted_runner = '{POOL}'\ngate_runner = '{GATE_SET}'\n"
+    );
+    let generated = files(GATE, &config)?;
+    let on = runs_on(&generated, &WORKFLOW_PATH, "required")?;
+    assert!(on.contains(GATE_SET), "{on}");
+    assert!(!on.contains(POOL), "{on}");
+    Ok(())
+}
+
+#[test]
+fn the_trusted_pool_does_not_replace_the_gate_runner() -> TestResult {
+    let config = format!(
+        "runner = '{SCALE_SET}'\nself_hosted_only = true\ntrusted_runner = '{POOL}'\ngate_runner = '{GATE_SET}'\n"
+    );
+    let generated = files(GATE, &config)?;
+    for job in ["required", "rust-trim"] {
+        let on = runs_on(&generated, &WORKFLOW_PATH, job)?;
+        assert!(on.contains(GATE_SET) && !on.contains(POOL), "{job}: {on}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_self_hosted_gate_runner_is_accepted_under_self_hosted_only() -> TestResult {
+    let config = format!("runner = '{SCALE_SET}'\nself_hosted_only = true\ngate_runner = '{GATE_SET}'\n");
+    let generated = files(GATE, &config)?;
+    let on = runs_on(&generated, &WORKFLOW_PATH, "required")?;
+    assert!(on.contains(GATE_SET), "{on}");
+    Ok(())
+}
+
+#[test]
+fn a_hosted_gate_runner_is_refused_under_self_hosted_only() -> TestResult {
+    let config = format!("runner = '{SCALE_SET}'\nself_hosted_only = true\ngate_runner = 'ubuntu-26.04'\n");
+    let message = refused_message(GATE, &config)?;
+    assert!(message.contains("gate_runner"), "{message}");
     Ok(())
 }
