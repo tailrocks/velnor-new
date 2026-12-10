@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! What makes a job hold the App private key or a registry secret.
-
 use super::{RenderedJob, RenderedStep, Rule, RuleViolation, Value};
 use velnor_model::MisePlatform;
 
@@ -54,9 +52,6 @@ fn writes_environment(step: &RenderedStep) -> bool {
         .is_some_and(|run| run.contains("GITHUB_ENV") || run.contains("GITHUB_OUTPUT"))
 }
 
-/// The rules of a job that holds the App key or a registry secret: it runs on linux x64 only,
-/// takes no matrix, a step that carries the key writes neither GITHUB_ENV nor GITHUB_OUTPUT, and
-/// a trusted pool that replaces its runner names linux x64 too.
 pub(super) fn secret_job_violations(
     job: &RenderedJob,
     holds_token: bool,

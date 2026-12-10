@@ -27,7 +27,6 @@ pub enum HandoffStep {
 }
 
 impl HandoffStep {
-    /// Ids of the generated steps that mint an App token; a declared step may not take them.
     pub const PRIVATE_TOKEN_ID: &'static str = "private-token";
     pub const RELEASE_ASSETS_TOKEN_ID: &'static str = "release-assets-token";
     pub const RESERVED_IDS: [&'static str; 2] =

@@ -113,6 +113,9 @@ impl fmt::Display for RuleViolation {
             return f.write_str(&message);
         }
         write!(f, "job {} step {}: ", self.job, self.step + 1)?;
+        if let Some(message) = crate::rule_messages::secret_job(&self.rule) {
+            return f.write_str(&message);
+        }
         match &self.rule {
             Rule::PrivateSourcesCycle(jobs) => write!(
                 f,
@@ -197,22 +200,10 @@ impl fmt::Display for RuleViolation {
                 f,
                 "the step {name:?} has a command the build-only twin cannot be derived from, because it holds a command substitution, ANSI-C quoting, a backtick or an unbalanced quote; simplify the filter"
             ),
-            Rule::SelfHostedPoolNotX64(runner) => write!(
-                f,
-                "self_hosted_only moves this linux x64 job to {runner:?}, and nothing shows that pool is linux x64: rename the pool to name {}, or declare `os = \"linux\"` in rust-ci.toml (`runner` only; `credential_runner` has no `os` key, so rename it); `os` never lifts an arm or other-OS word",
-                velnor_model::LINUX_X64_NAMING
-            ),
-            Rule::SecretJobMatrix => f.write_str(
-                "a job that holds the App private key or a registry secret takes no matrix, because a leg can land on a runner that does not name linux x64; split it into one job per runner",
-            ),
-            Rule::AppKeyJobWritesEnvironment => f.write_str(
-                "a step of a job that reads the App private key writes GITHUB_ENV or GITHUB_OUTPUT, which would relay the key to later steps; remove the write",
-            ),
-            Rule::TokenJobRunnerNotX64(runner) => write!(
-                f,
-                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner (for the private-sources job, [private_sources] runner) to ubuntu-26.04, or rename the pool to name {}; `os` never lifts this rule",
-                velnor_model::LINUX_X64_NAMING
-            ),
+            Rule::SelfHostedPoolNotX64(_)
+            | Rule::SecretJobMatrix
+            | Rule::AppKeyJobWritesEnvironment
+            | Rule::TokenJobRunnerNotX64(_) => Ok(()),
         }
     }
 }

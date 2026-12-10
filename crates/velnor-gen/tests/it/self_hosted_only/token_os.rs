@@ -47,7 +47,16 @@ fn a_declared_os_never_lifts_the_label_rule_of_a_job_that_holds_the_app_token() 
 fn a_root_label_that_names_no_arch_is_refused_for_the_token_jobs_even_with_a_declared_os()
 -> TestResult {
     let root = "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n";
-    for label in ["velnor-box", "velnor-winbox"] {
+    for (label, wanted) in [
+        (
+            "velnor-box",
+            Rule::TokenJobRunnerNotX64("velnor-box".to_owned()),
+        ),
+        (
+            "velnor-winbox",
+            Rule::SelfHostedPoolNotX64("velnor-winbox".to_owned()),
+        ),
+    ] {
         let mut view = release("")?;
         edit(
             &mut view,
@@ -55,7 +64,6 @@ fn a_root_label_that_names_no_arch_is_refused_for_the_token_jobs_even_with_a_dec
             root,
             &format!("runner = '{label}'\nos = 'linux'\n"),
         )?;
-        let wanted = Rule::TokenJobRunnerNotX64(label.to_owned());
         let found = violations(refused(&view)?)?;
         assert!(
             found

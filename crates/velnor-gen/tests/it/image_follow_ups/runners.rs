@@ -139,7 +139,13 @@ fn a_control_or_publish_runner_that_names_another_os_or_arch_is_refused() -> Tes
     for (key, labels) in [
         (
             "control_runner",
-            ["mac-arm64-pool", "darwin-x64", "win64-x64-pool", "ubuntu-x64-s390x-pool"].as_slice(),
+            [
+                "mac-arm64-pool",
+                "darwin-x64",
+                "win64-x64-pool",
+                "ubuntu-x64-s390x-pool",
+            ]
+            .as_slice(),
         ),
         (
             "publish_runner",
@@ -197,39 +203,16 @@ fn a_hosted_root_that_is_not_linux_x64_cannot_hold_the_registry_credentials() ->
 }
 
 #[test]
-fn every_runner_label_the_config_reference_shows_names_linux_x64() {
-    let docs = include_str!("../../../../../generator/CONFIG.md");
-    let shown: Vec<(&str, &str)> = docs
-        .lines()
-        .filter_map(|line| line.split_once(" = \""))
-        .filter(|(key, _)| {
-            [
-                "runner",
-                "publish_runner",
-                "control_runner",
-                "credential_runner",
-                "trusted_runner",
-            ]
-            .contains(key)
-        })
-        .filter_map(|(key, rest)| Some((key, rest.split_once('"')?.0)))
-        .collect();
-    assert!(shown.iter().any(|(key, _)| *key == "publish_runner"));
-    for (key, label) in shown {
-        assert!(
-            velnor_model::MisePlatform::is_linux_x64_pool(label, None),
-            "{key} = {label:?}"
-        );
-    }
-}
-
-#[test]
 fn an_image_runner_that_names_another_arch_is_refused_even_with_a_separate_publish_pool()
 -> TestResult {
-    for label in ["linux-arm64-graviton", "ubuntu-x64-s390x-pool", "ubuntu-x64-altra"] {
+    for label in [
+        "linux-arm64-graviton",
+        "ubuntu-x64-s390x-pool",
+        "ubuntu-x64-altra",
+    ] {
         let view = edited("image-plain", |text| {
             text.replace(
-                "runner = \"ubuntu-26.04-scale-set\"\nhosted = false",
+                "runner = \"ubuntu-26.04-scale-set\"\nhosted = false\nfork_runner = \"ubuntu-26.04\"",
                 &format!("runner = \"{label}\"\nhosted = false"),
             )
         })?;

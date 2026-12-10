@@ -140,6 +140,7 @@ mod inputs_spec;
 mod install_guard;
 mod io;
 mod io_build_setup;
+mod io_config_reference;
 mod io_files;
 mod io_freshness;
 mod io_generated_check_repo;

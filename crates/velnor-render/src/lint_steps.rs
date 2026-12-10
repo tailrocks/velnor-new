@@ -99,3 +99,7 @@ pub(crate) fn deny(
         vec![],
     )
 }
+
+#[cfg(test)]
+#[path = "lint_steps_tests.rs"]
+mod tests;

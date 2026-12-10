@@ -113,7 +113,6 @@ const FOREIGN_ARCH_PREFIXES: &[&str] = &[
     "ia64",
 ];
 
-/// Names of arm64 CPUs and boards: they read as arm64 where the word `arm` is absent.
 const ARM_FAMILY_PREFIXES: &[&str] = &["ampere", "graviton", "altra", "cobalt", "rpi", "raspberry"];
 
 const OTHER_OS_PREFIXES: &[&str] = &[
@@ -157,7 +156,6 @@ fn names_arm(word: &str) -> bool {
             .any(|prefix| word.starts_with(prefix))
 }
 
-/// Every `x86` word needs `64` right after it; one without is 32-bit.
 fn names_x86_32(words: &[&str]) -> bool {
     words
         .iter()

@@ -41,7 +41,10 @@ fn the_secret_patterns_lint_is_refused_below_the_helper_that_ships_scan_secrets(
 #[test]
 fn allow_paths_render_sorted_and_without_a_trailing_slash_in_one_command()
 -> Result<(), Box<dyn Error>> {
-    let text = render(&lint("allow = ['fixtures/b/', 'fixtures/a', 'x.txt']\n"), FIRST)?;
+    let text = render(
+        &lint("allow = ['fixtures/b/', 'fixtures/a', 'x.txt']\n"),
+        FIRST,
+    )?;
     assert!(
         text.contains("scan-secrets --allow fixtures/a --allow fixtures/b --allow x.txt'"),
         "{text}"
@@ -64,9 +67,13 @@ fn an_allow_entry_that_is_not_a_plain_repository_path_is_refused() -> Result<(),
         "'.'",
         "''",
         "'a b'",
+        "'fixtures/a;b'",
     ] {
         let refused = render(&lint(&format!("allow = [{entry}]\n")), FIRST)?;
-        assert!(refused.contains("refused") && refused.contains("lint.allow"), "{entry}: {refused}");
+        assert!(
+            refused.contains("refused") && refused.contains("lint.allow"),
+            "{entry}: {refused}"
+        );
     }
     let duplicate = render(&lint("allow = ['a', 'a/']\n"), FIRST)?;
     assert!(duplicate.contains("lint.allow"), "{duplicate}");
@@ -83,7 +90,10 @@ fn allow_is_refused_on_every_other_lint_kind() -> Result<(), Box<dyn Error>> {
     ] {
         let refused = render(&format!("[[lint]]\n{kind}\nallow = ['fixtures']\n"), FIRST)?;
         assert!(refused.contains("LintKeyForeign"), "{name}: {refused}");
-        assert!(refused.contains(name) && refused.contains("allow"), "{name}: {refused}");
+        assert!(
+            refused.contains(name) && refused.contains("allow"),
+            "{name}: {refused}"
+        );
     }
     Ok(())
 }
@@ -103,15 +113,5 @@ fn the_secret_patterns_lint_takes_none_of_the_keys_of_other_kinds() -> Result<()
         assert!(refused.contains("LintKeyForeign"), "{key}: {refused}");
         assert!(refused.contains(key), "{key}: {refused}");
     }
-    Ok(())
-}
-
-#[test]
-fn an_allow_path_with_a_shell_character_is_quoted_in_the_command() -> Result<(), Box<dyn Error>> {
-    let text = render(&lint("allow = ['fixtures/a;b']\n"), FIRST)?;
-    assert!(
-        text.contains("scan-secrets --allow 'fixtures/a;b'"),
-        "{text}"
-    );
     Ok(())
 }

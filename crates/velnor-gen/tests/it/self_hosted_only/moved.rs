@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 
-use velnor_gen::expected_files;
+use velnor_gen::{GenerateError, expected_files};
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
@@ -79,7 +79,10 @@ fn a_linux_x64_job_is_not_moved_onto_an_arm64_pool() -> TestResult {
         "runner = 'ubuntu-26.04-arm-scale-set'\ncredential_runner = 'ubuntu-x64-26.04-scale-set-release'\n",
     )?;
     let error = refused(&view)?;
-    assert!(refuses_pool(&error, "ubuntu-26.04-arm-scale-set"), "{error}");
+    assert!(
+        refuses_pool(&error, "ubuntu-26.04-arm-scale-set"),
+        "{error}"
+    );
     Ok(())
 }
 
@@ -110,13 +113,34 @@ fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResul
 }
 
 #[test]
+fn a_label_that_starts_with_windows_is_refused_in_either_position() -> TestResult {
+    let root = "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n";
+    let label = "windows11-runner";
+    let builds =
+        format!("runner = '{label}'\ncredential_runner = 'ubuntu-x64-26.04-scale-set-release'\n");
+    let credentials =
+        format!("runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\ncredential_runner = '{label}'\n");
+    for (position, keys) in [("runner", builds), ("credential_runner", credentials)] {
+        let mut view = release("")?;
+        edit(&mut view, &CONFIG_PATH, root, &keys)?;
+        let error = refused(&view)?;
+        let at_config =
+            matches!(error, GenerateError::Detect(_)) && error.to_string().contains(label);
+        assert!(
+            at_config || refuses_pool(&error, label),
+            "{position}: {error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn only_a_label_that_names_linux_x64_receives_a_moved_job() -> TestResult {
     let root = "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n";
     let labels = [
         ("macbook-pro-pool", false),
         ("osx-build", false),
         ("win11-pool", false),
-        ("windows11-runner", false),
         ("winnt-pool", false),
         ("pool-aarch64", false),
         ("build-arm64", false),
