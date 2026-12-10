@@ -3,6 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { selectRequiredPair } from "./required-pair.ts";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type ObjectJson = { [key: string]: Json };
@@ -36,7 +37,7 @@ class Fixture {
     cpSync(join(evidence, "raw"), join(this.dir, "raw"), { recursive: true });
     cpSync(join(evidence, "result.md"), join(this.dir, "result.md"));
     mkdirSync(join(this.dir, "bin"));
-    const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, "call\\n");\nif (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || args.includes("-f") || args.includes("-F")) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nif (!Object.hasOwn(entries, key)) process.exit(65);\nif (entries[key] !== null && typeof entries[key] === "object" && typeof entries[key].http_status === "number") { process.stderr.write("gh: Not Found (HTTP " + entries[key].http_status + ")"); process.exit(1); }\nprocess.stdout.write(JSON.stringify(entries[key]));\n`;
+    const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, JSON.stringify(args) + "\\n");\nconst query = args[1] === "graphql" && !args.some((arg) => arg.includes("mutation"));\nif (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || (!query && (args.includes("-f") || args.includes("-F")))) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nif (!Object.hasOwn(entries, key)) process.exit(65);\nif (entries[key] !== null && typeof entries[key] === "object" && typeof entries[key].http_status === "number") { process.stderr.write("gh: Not Found (HTTP " + entries[key].http_status + ")"); process.exit(1); }\nconst lines = args.includes("--paginate") && args.includes("--jq") && Array.isArray(entries[key]);\nprocess.stdout.write(lines ? entries[key].map((entry) => JSON.stringify(entry)).join("\\n") : JSON.stringify(entries[key]));\n`;
     writeFileSync(join(this.dir, "bin", "gh"), shim);
     chmodSync(join(this.dir, "bin", "gh"), 0o700);
     writeFileSync(join(this.dir, "bin", "touch"), `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], "");\n`);
@@ -377,6 +378,81 @@ test("B19 rejects a failed live pair that backdated read times would place after
     expect(result.exit).not.toBe(0);
     expect(result.stderr).toMatch(/live check runs of fresh\.check-runs holds check run 987654321 \(Formula checks\) that the recorded read omits/);
     expect(result.stderr).toMatch(/live workflow runs of fresh\.runs holds workflow run 987654321 \(Tap experiment check\) that the recorded read omits/);
+  } finally { fixture.dispose(); }
+});
+
+const substituteHead = "d".repeat(40);
+
+function forgeHead(fixture: Fixture, file: string, from: string, to: string, live = true): void {
+  writeFileSync(fixture.path(file), readFileSync(fixture.path(file), "utf8").replaceAll(from, to));
+  if (live) {
+    for (const [entry, answer] of Object.entries(fixture.api)) {
+      if (entry.includes("graphql")) continue;
+      delete fixture.api[entry];
+      fixture.api[entry.replaceAll(from, to)] = JSON.parse(JSON.stringify(answer).replaceAll(from, to)) as Json;
+    }
+  }
+}
+
+const rerunAHead = "0135c225634c32cc4da146f57e9763af20868040";
+const owned1Head = "813c352668786f428600fd3463390d6cb7f42df7";
+const owned3Head = "53452afe9b0cc646b54ee1b9def8758baaac597d";
+
+test("B20 rejects a held-rerun head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "rerun.json", rerunAHead, substituteHead), /live commit list of pull request 448 \(it must hold every head the predicates use\) differs from the recorded/));
+test("B20 rejects an owned-1 head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "owned.json", owned1Head, substituteHead), /live commit list of pull request 451 \(it must hold every head the predicates use\) differs from the recorded/));
+test("B20 rejects an owned-3 head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "owned.json", owned3Head, substituteHead), /live commit list of pull request 451 \(it must hold every head the predicates use\) differs from the recorded/));
+test("B20 corroborates the owned-3 head against the live pull request", () => rejectsPass((fixture) => forgeHead(fixture, "owned.json", owned3Head, substituteHead, false), /live pull request of owned-3\.pr differs from the recorded/));
+
+function addLiveEvent(fixture: Fixture, number: number, created: string, enabled: boolean): void {
+  const answer = items(fixture.api[liveKey(fixture, `issues/${number}/events?per_page=100`)]);
+  answer.push({ created_at: created, enabled });
+}
+
+test("B21 rejects an enable cited before a live disable that precedes the Other required completion", () => rejectsPass((fixture) => addLiveEvent(fixture, 448, "2026-12-10T14:22:00Z", false), /live auto-merge enablement of rerun-a\.after\.graphql holds a disable at 2026-12-10T14:22:00Z after the enable at 2026-12-10T14:21:11Z and before the selected Other required check completed/));
+test("B21 rejects a strict-b enable cited before a live disable that precedes the Other required completion", () => rejectsPass((fixture) => addLiveEvent(fixture, 450, "2026-12-10T14:49:30Z", false), /live auto-merge enablement of strict-b\.graphql holds a disable at 2026-12-10T14:49:30Z after the enable at 2026-12-10T14:49:18Z and before the selected Other required check completed/));
+test("B21 accepts a live disable that follows the Other required completion", () => {
+  const fixture = new Fixture(trial);
+  try {
+    addLiveEvent(fixture, 448, "2026-12-10T14:25:37Z", false);
+    expect(fixture.run().exit).toBe(0);
+  } finally { fixture.dispose(); }
+});
+
+test("B22 selects the latest run and check of a workflow without any observation window", () => {
+  const head = "a".repeat(40);
+  const run = (id: number, path: string, suite: number) => ({ id, head_sha: head, event: "pull_request", path, check_suite_id: suite, created_at: "2026-01-01T00:00:00Z" });
+  const check = (id: number, name: string, suite: number) => ({ id, name, app: { id: 15368 }, head_sha: head, check_suite: { id: suite } });
+  const pair = selectRequiredPair({
+    head,
+    runs: [run(101, ".github/workflows/tap-experiment-check.yml", 11), run(102, ".github/workflows/tap-experiment-other.yml", 12), run(103, ".github/workflows/tap-experiment-other.yml", 13)],
+    checks: [check(201, "Formula checks", 11), check(202, "Other required", 12), check(203, "Other required", 13)],
+  });
+  expect(pair.kind).toBe("pair");
+  if (pair.kind === "pair") {
+    expect(pair.other.run.id).toBe(103);
+    expect(pair.other.check.id).toBe(203);
+  }
+});
+test("B22 does not change the result when the recorded read times are moved past the runs", () => {
+  const fixture = new Fixture(trial);
+  try {
+    const file = fixture.read("rerun.json");
+    for (const command of items(object(file.observed).commands).map(object)) if (command.tag === "dispatch.rerun-a") command.at = "2026-12-10T14:21:11.000Z";
+    fixture.write("rerun.json", file);
+    const result = fixture.run();
+    expect(result.stderr).toBe("");
+    expect(result.exit).toBe(0);
+  } finally { fixture.dispose(); }
+});
+
+test("B23 reads every full-size page through pagination", () => {
+  const fixture = new Fixture(trial);
+  try {
+    expect(fixture.run().exit).toBe(0);
+    const calls = readFileSync(join(fixture.dir, "calls"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as string[]);
+    const full = calls.filter((args) => args.some((arg) => arg.includes("per_page=100")));
+    expect(full.length).toBeGreaterThan(0);
+    for (const args of full) expect(args).toContain("--paginate");
   } finally { fixture.dispose(); }
 });
 

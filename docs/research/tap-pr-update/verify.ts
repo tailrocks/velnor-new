@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { selectRequiredPair } from "./required-pair.ts";
 import type { Measurement, RequiredPair } from "./required-pair.ts";
-import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, gqlPull, J, latest, listed, normPolicy, readKeyed, readList, time } from "./trial-5/harness/evaluate.ts";
+import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, gqlPull, J, listed, normPolicy, readKeyed, readList, time } from "./trial-5/harness/evaluate.ts";
 import type { Predicates } from "./trial-5/harness/evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./trial-5/harness/evaluate-controls.ts";
 import { evalOwned } from "./trial-5/harness/evaluate-owned.ts";
@@ -76,11 +76,12 @@ export function ghAbsent(args: string[]): boolean {
   return result.exitCode !== 0 && result.stderr.toString().includes("HTTP 404");
 }
 
-function ghMaybe(args: string[]): Json | null {
+export function ghMaybe(args: string[]): Json | null {
   const result = Bun.spawnSync({ cmd: ["gh", ...args], env: { ...process.env, GH_HOST: "github.com" }, stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) return null;
+  const text = result.stdout.toString();
   try {
-    return JSON.parse(result.stdout.toString()) as Json;
+    return args.includes("--paginate") ? text.split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as Json) : JSON.parse(text) as Json;
   } catch {
     return null;
   }
@@ -194,7 +195,7 @@ function pullInventory(values: Json[]): RecordJson | undefined {
 
 type Files = Record<string, RecordJson>;
 type ReadScope = { kind: "check run" | "workflow run"; head: string; scope: (entry: RecordJson) => boolean };
-type Corroboration = { what: string; endpoint: string; jq: string; expected: Json; mode: "equal" | "includes" | "absent"; scope?: ReadScope };
+type Corroboration = { what: string; args: string[]; expected: Json; mode: "equal" | "includes" | "absent"; scope?: ReadScope; refute?: (live: Json) => string[] };
 
 const REQUIRED_CHECK_NAMES = ["Formula checks", "Other required", "DCO"];
 const EXPERIMENT_WORKFLOWS = [{ name: "Tap experiment check", path: ".github/workflows/tap-experiment-check.yml" }, { name: "Tap experiment other", path: ".github/workflows/tap-experiment-other.yml" }];
@@ -215,12 +216,24 @@ const HEAD_READS = [
   { file: "owned.json", pull: "owned-3.pr", runs: "owned-3.runs", checks: "owned-3.check-runs" },
   { file: "owned.json", pull: "neg.pr", runs: "neg.runs", checks: "neg.check-runs" },
 ];
+const HEAD_PULLS = [
+  ...HEAD_READS.map(({ file, pull }) => ({ file, pull })),
+  { file: "rerun.json", pull: "rerun-b.after.rest" },
+  { file: "strict.json", pull: "strict-a.clean-rest" },
+  { file: "strict.json", pull: "strict-b.clean-rest" },
+  { file: "owned.json", pull: "owned-2.pr" },
+  { file: "owned.json", pull: "neg.after-merge.pr" },
+];
+const [REPO_OWNER, REPO_NAME] = REPO.split("/");
+const HEAD_QUERY = `query($number:Int!, $endCursor:String) { repository(owner:"${REPO_OWNER}", name:"${REPO_NAME}") { pullRequest(number:$number) { timelineItems(first:100, after:$endCursor, itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT, PULL_REQUEST_COMMIT]) { pageInfo { hasNextPage endCursor } nodes { ... on HeadRefForcePushedEvent { beforeCommit { oid } afterCommit { oid } } ... on PullRequestCommit { commit { oid } } } } } } }`;
+const HEAD_JQ = ".data.repository.pullRequest.timelineItems.nodes[] | (.commit.oid, .beforeCommit.oid, .afterCommit.oid) | select(. != null) | tojson";
+const AUTO_MERGE_JQ = `.[] | select(.event | test("^auto_(squash|merge)_(enabled|disabled)$")) | {"created_at":.created_at,"enabled":(.event | endswith("enabled"))}`;
 const PULL_READS = [
   { file: "fresh.json", tag: "fresh.pr", fields: TERMINAL_PULL_FIELDS },
   { file: "rerun.json", tag: "rerun-c.after.rest", fields: TERMINAL_PULL_FIELDS },
   { file: "strict.json", tag: "strict-a.pr", fields: TERMINAL_PULL_FIELDS },
   { file: "strict.json", tag: "strict-b.pr", fields: TERMINAL_PULL_FIELDS },
-  { file: "owned.json", tag: "owned-3.pr", fields: PULL_FIELDS },
+  { file: "owned.json", tag: "owned-3.pr", fields: [...PULL_FIELDS, "head.sha"] },
   { file: "owned.json", tag: "neg.after-merge.pr", fields: TERMINAL_PULL_FIELDS },
 ];
 const COMMIT_READS = [
@@ -305,11 +318,10 @@ function rulesetProblems(files: Files, ids: Record<string, string>): string[] {
   return holds ? [] : ["ruleset.json readback does not match the ruleset of the plan"];
 }
 
-function measurementFor(cmds: CommandRecord[], head: string, dispatchTag: string, runsTag: string, checksTag: string): Measurement {
+function measurementFor(cmds: CommandRecord[], head: string, runsTag: string, checksTag: string): Measurement {
   const unreadable: string[] = [];
   return {
     head,
-    window: { from: Date.parse(latest(cmds, dispatchTag)?.at ?? ""), to: Date.parse(latest(cmds, runsTag)?.at ?? "") },
     runs: listed(readKeyed(cmds, runsTag, "workflow_runs"), unreadable),
     checks: listed(readKeyed(cmds, checksTag, "check_runs"), unreadable),
   };
@@ -327,17 +339,32 @@ function enabledBeforeOther(label: string, pair: RequiredPair, pull: RecordJson)
   return time(enabledAt(pull)) < time(pair.other.check.completed_at) ? [] : [`${label}: auto-merge was not enabled before the selected Other required check completed`];
 }
 
+type Enablement = { file: string; pull: string; graphql: string; runs: string; checks: string };
+const HELD_RERUN: Enablement = { file: "rerun.json", pull: "rerun-a.after.rest", graphql: "rerun-a.after.graphql", runs: "rerun-a.runs", checks: "rerun-a.check-runs" };
+const STRICT_B: Enablement = { file: "strict.json", pull: "strict-b.pr", graphql: "strict-b.graphql", runs: "strict-b.runs", checks: "strict-b.check-runs" };
+
+function enablementPair(files: Files, { file, pull, runs, checks }: Enablement): RequiredPair {
+  const cmds = commandsOf(files, file);
+  return selectRequiredPair(measurementFor(cmds, headOf(cmds, pull), runs, checks));
+}
+
 function heldRerunProblems(files: Files): string[] {
-  const cmds = commandsOf(files, "rerun.json");
-  const pair = selectRequiredPair(measurementFor(cmds, headOf(cmds, "rerun-a.after.rest"), "dispatch.rerun-a", "rerun-a.runs", "rerun-a.check-runs"));
+  const pair = enablementPair(files, HELD_RERUN);
   const held = pair.kind === "pair" && pair.other.check.conclusion !== "failure" ? ["held rerun: the selected Other required check did not fail"] : [];
-  return [...pairProblems("held rerun", pair), ...held, ...enabledBeforeOther("held rerun", pair, gqlPull(J(cmds, "rerun-a.after.graphql")))];
+  return [...pairProblems("held rerun", pair), ...held, ...enabledBeforeOther("held rerun", pair, gqlPull(J(commandsOf(files, HELD_RERUN.file), HELD_RERUN.graphql)))];
 }
 
 function strictEnablementProblems(files: Files): string[] {
-  const cmds = commandsOf(files, "strict.json");
-  const pair = selectRequiredPair(measurementFor(cmds, headOf(cmds, "strict-b.pr"), "dispatch.strict-b-merge", "strict-b.runs", "strict-b.check-runs"));
-  return [...pairProblems("strict-b enablement", pair), ...enabledBeforeOther("strict-b enablement", pair, gqlPull(J(cmds, "strict-b.graphql")))];
+  const pair = enablementPair(files, STRICT_B);
+  return [...pairProblems("strict-b enablement", pair), ...enabledBeforeOther("strict-b enablement", pair, gqlPull(J(commandsOf(files, STRICT_B.file), STRICT_B.graphql)))];
+}
+
+function disabledBeforeOther(what: string, live: Json, enabled: string, pair: RequiredPair): string[] {
+  if (pair.kind === "absent") return [];
+  const completed = time(pair.other.check.completed_at);
+  return list(live).map(record)
+    .filter((entry) => entry.enabled === false && time(entry.created_at) >= time(enabled) && time(entry.created_at) <= completed)
+    .map((entry) => `live ${what} holds a disable at ${str(entry.created_at)} after the enable at ${enabled} and before the selected Other required check completed`);
 }
 
 function ownedWaitProblems(files: Files): string[] {
@@ -345,7 +372,7 @@ function ownedWaitProblems(files: Files): string[] {
   const waits = arr(files["owned.json"]?.observed?.waits).map(obj);
   return [{ n: 1, checks: "owned-1:checks", phase: "owned:phase-1" }, { n: 3, checks: "owned-3:checks", phase: "owned:phase-3" }].flatMap(({ n, checks, phase }) => {
     const label = `owned wait for H${n}`;
-    const pair = selectRequiredPair(measurementFor(cmds, headOf(cmds, `owned-${n}.pr`), `dispatch.owned-${n}`, `owned-${n}.runs`, `owned-${n}.check-runs`));
+    const pair = selectRequiredPair(measurementFor(cmds, headOf(cmds, `owned-${n}.pr`), `owned-${n}.runs`, `owned-${n}.check-runs`));
     if (pair.kind === "absent") return pairProblems(label, pair);
     const completed = Math.max(time(pair.formula.check.completed_at), time(pair.other.check.completed_at));
     const waited = time(waits.find((wait) => wait.name === checks)?.ended_at) >= completed && time(waits.find((wait) => wait.name === phase)?.started_at) >= completed;
@@ -373,7 +400,9 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     if (value === null || typeof value !== "object" || Array.isArray(value)) problems.push(`${file} does not record ${tag}`);
     return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
   };
-  const add = (what: string, endpoint: string, jq: string, expected: Json, mode: Corroboration["mode"] = "equal", scope?: ReadScope): void => { reads.push({ what, endpoint: `repos/${REPO}/${endpoint}`, jq, expected, mode, scope }); };
+  const add = (what: string, endpoint: string, jq: string, expected: Json, mode: Corroboration["mode"] = "equal", scope?: ReadScope, refute?: Corroboration["refute"]): void => {
+    reads.push({ what, args: ["api", `repos/${REPO}/${endpoint}`, ...(endpoint.includes("per_page=100") ? ["--paginate"] : []), "--jq", jq], expected, mode, scope, refute });
+  };
   add("setup commit", `commits/${ids.SETUP_SHA}`, jqProjection(["sha"]), { sha: ids.SETUP_SHA ?? null });
   for (const entry of arr(files["dispatch.json"]?.observed?.dispatches).map(obj)) {
     const run = obj(entry.run);
@@ -382,6 +411,14 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
   for (const { file, tag, fields } of PULL_READS) {
     const pull = recorded(file, tag);
     if (pull !== null) add(`pull request of ${tag}`, `pulls/${String(pull.number)}`, jqProjection(fields), project(pull, fields));
+  }
+  const pullHeads = new Map<number, Set<string>>();
+  for (const { file, pull } of HEAD_PULLS) {
+    const read = recorded(file, pull);
+    if (read !== null) pullHeads.set(Number(read.number), (pullHeads.get(Number(read.number)) ?? new Set<string>()).add(headOf(commandsOf(files, file), pull)));
+  }
+  for (const [number, heads] of pullHeads) {
+    reads.push({ what: `commit list of pull request ${number} (it must hold every head the predicates use)`, args: ["api", "graphql", "--paginate", "-F", `number=${number}`, "-f", `query=${HEAD_QUERY}`, "--jq", HEAD_JQ], expected: [...heads].sort(), mode: "includes" });
   }
   for (const { file, pull, runs, checks } of HEAD_READS) {
     const cmds = commandsOf(files, file);
@@ -398,12 +435,16 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
       }
     }
     const names = REQUIRED_CHECK_NAMES.map((name) => `.name==${JSON.stringify(name)}`).join(" or ");
-    add(`check runs of ${checks}`, `commits/${head}/check-runs?per_page=100`, `[.check_runs[] | select(${names}) | ${jqProjection(CHECK_FIELDS)}]`, recordedChecks.map((entry) => project(entry, CHECK_FIELDS)), "includes", { kind: "check run", head, scope: requiredCheck });
-    add(`workflow runs of ${runs}`, `actions/runs?event=pull_request&head_sha=${head}&per_page=100`, `[.workflow_runs[] | ${jqProjection(RUN_FIELDS)}]`, recordedRuns.map((entry) => project(entry, RUN_FIELDS)), "includes", { kind: "workflow run", head, scope: experimentRun });
+    add(`check runs of ${checks}`, `commits/${head}/check-runs?per_page=100`, `.check_runs[] | select(${names}) | ${jqProjection(CHECK_FIELDS)}`, recordedChecks.map((entry) => project(entry, CHECK_FIELDS)), "includes", { kind: "check run", head, scope: requiredCheck });
+    add(`workflow runs of ${runs}`, `actions/runs?event=pull_request&head_sha=${head}&per_page=100`, `.workflow_runs[] | ${jqProjection(RUN_FIELDS)}`, recordedRuns.map((entry) => project(entry, RUN_FIELDS)), "includes", { kind: "workflow run", head, scope: experimentRun });
   }
-  for (const { file, pull, graphql } of [{ file: "rerun.json", pull: "rerun-a.after.rest", graphql: "rerun-a.after.graphql" }, { file: "strict.json", pull: "strict-b.pr", graphql: "strict-b.graphql" }]) {
+  for (const enablement of [HELD_RERUN, STRICT_B]) {
+    const { file, pull, graphql } = enablement;
     const cmds = commandsOf(files, file);
-    add(`auto-merge enablement of ${graphql}`, `issues/${String(obj(J(cmds, pull)).number)}/events?per_page=100`, `[.[] | select(.event=="auto_squash_enabled" or .event=="auto_merge_enabled") | ${jqProjection(["created_at"])}]`, [{ created_at: enabledAt(gqlPull(J(cmds, graphql))) }], "includes");
+    const what = `auto-merge enablement of ${graphql}`;
+    const enabled = enabledAt(gqlPull(J(cmds, graphql)));
+    const pair = enablementPair(files, enablement);
+    add(what, `issues/${String(obj(J(cmds, pull)).number)}/events?per_page=100`, AUTO_MERGE_JQ, [{ created_at: enabled, enabled: true }], "includes", undefined, (live) => disabledBeforeOther(what, live, enabled, pair));
   }
   for (const { file, tag } of COMMIT_READS) {
     const commit = recorded(file, tag);
@@ -412,7 +453,7 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
   const owned = commandsOf(files, "owned.json");
   for (const { reviews, pull } of [{ reviews: "owned.reviews", pull: "owned-3.pr" }, { reviews: "neg.reviews", pull: "neg.pr" }]) {
     const read = readList(owned, reviews);
-    add(`reviews of ${reviews}`, `pulls/${String(obj(J(owned, pull)).number)}/reviews?per_page=100`, `[.[] | ${jqProjection(REVIEW_FIELDS)}]`, read.ok ? read.value.map((entry) => project(entry, REVIEW_FIELDS)) : null);
+    add(`reviews of ${reviews}`, `pulls/${String(obj(J(owned, pull)).number)}/reviews?per_page=100`, `.[] | ${jqProjection(REVIEW_FIELDS)}`, read.ok ? read.value.map((entry) => project(entry, REVIEW_FIELDS)) : null);
   }
   const rulesetId = obj(files["ruleset.json"]?.observed?.readback).id;
   for (const tag of ["direct.suite-app", "direct.suite-owner"]) {
@@ -425,14 +466,14 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
   }
   if (typeof rulesetId === "number") {
     add(`experiment ruleset ${rulesetId} (it must be deleted)`, `rulesets/${rulesetId}`, ".", null, "absent");
-    add(`rulesets without the experiment ruleset ${rulesetId}`, "rulesets?per_page=100", `[.[] | select(.id==${rulesetId}) | .id]`, []);
+    add(`rulesets without the experiment ruleset ${rulesetId}`, "rulesets?per_page=100", `.[] | select(.id==${rulesetId}) | .id`, []);
   } else problems.push("ruleset.json readback does not record the experiment ruleset ID");
   return { reads, problems };
 }
 
 export function liveReads(dir: string): Array<{ args: string[]; absent: boolean }> {
   const { files, ids } = loadPass(join(dir, "raw"));
-  return corroborations(files, ids).reads.map((read) => ({ args: ["api", read.endpoint, "--jq", read.jq], absent: read.mode === "absent" }));
+  return corroborations(files, ids).reads.map((read) => ({ args: read.args, absent: read.mode === "absent" }));
 }
 
 const RULE_SUITE_JQ = `{"id":.id,"result":.result,"ref":.ref,"before_sha":.before_sha,"after_sha":.after_sha,"evaluations":[.rule_evaluations[] | {"rule_source_type":.rule_source.type,"enforcement":.enforcement,"rule_type":.rule_type,"result":.result,"details":.details}]}`;
@@ -462,10 +503,10 @@ async function verifyPass(rawPath: string, result: string): Promise<string[]> {
   const offline = [...(outcome.ok ? [] : outcome.problems), ...unfinished, ...predicateProblems(files, ids), ...rulesetProblems(files, ids), ...heldRerunProblems(files), ...strictEnablementProblems(files), ...ownedWaitProblems(files)];
   const { reads, problems } = corroborations(files, ids);
   const live = reads.flatMap((read) => {
-    if (read.mode === "absent") return ghAbsent(["api", read.endpoint, "--jq", read.jq]) ? [] : [`live ${read.what} was not found absent`];
-    const answer = ghMaybe(["api", read.endpoint, "--jq", read.jq]);
+    if (read.mode === "absent") return ghAbsent(read.args) ? [] : [`live ${read.what} was not found absent`];
+    const answer = ghMaybe(read.args);
     if (answer === null) return [`live ${read.what} could not be read`];
-    return [...(matches(answer, read.expected, read.mode) ? [] : [`live ${read.what} differs from the recorded`]), ...(read.scope === undefined ? [] : omittedFromRecord(answer, read.expected, read.scope, read.what))];
+    return [...(matches(answer, read.expected, read.mode) ? [] : [`live ${read.what} differs from the recorded`]), ...(read.scope === undefined ? [] : omittedFromRecord(answer, read.expected, read.scope, read.what)), ...(read.refute?.(answer) ?? [])];
   });
   return [...offline, ...problems, ...live];
 }

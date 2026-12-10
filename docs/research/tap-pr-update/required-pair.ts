@@ -1,4 +1,4 @@
-import { obj, str } from "./trial-5/harness/lib.ts";
+import { obj } from "./trial-5/harness/lib.ts";
 import type { Obj } from "./trial-5/harness/lib.ts";
 
 const ACTIONS_APP = 15368;
@@ -7,7 +7,6 @@ const OTHER = { path: ".github/workflows/tap-experiment-other.yml", check: "Othe
 
 export type Measurement = {
   head: string;
-  window: { from: number; to: number };
   runs: Obj[];
   checks: Obj[];
 };
@@ -19,17 +18,12 @@ function byId(left: Obj, right: Obj): number {
 }
 
 function select(measurement: Measurement, workflow: typeof FORMULA | typeof OTHER): Selected | string {
-  const { head, window } = measurement;
-  const from = Math.floor(window.from / 1000) * 1000;
+  const { head } = measurement;
   const run = measurement.runs
     .filter((entry) => entry.head_sha === head && entry.event === "pull_request" && entry.path === workflow.path)
-    .filter((entry) => {
-      const created = Date.parse(str(entry.created_at));
-      return created >= from && created <= window.to;
-    })
     .sort(byId)
     .at(-1);
-  if (run === undefined) return `no ${workflow.path} run on ${head} inside the observation window`;
+  if (run === undefined) return `no ${workflow.path} run on ${head}`;
   const check = measurement.checks
     .filter((entry) => entry.name === workflow.check && obj(entry.app).id === ACTIONS_APP && entry.head_sha === head && obj(entry.check_suite).id === run.check_suite_id)
     .sort(byId)
