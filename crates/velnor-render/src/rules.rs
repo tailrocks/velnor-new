@@ -170,7 +170,11 @@ impl fmt::Display for RuleViolation {
             | Rule::WorkflowTooLarge(_)
             | Rule::SourceRootsEnvCollision(_)
             | Rule::OutputNameCollision(_)
-            | Rule::DistFileCollision(_) => Ok(()),
+            | Rule::DistFileCollision(_)
+            | Rule::SelfHostedPoolNotX64(_)
+            | Rule::SecretJobMatrix
+            | Rule::AppKeyJobWritesEnvironment
+            | Rule::TokenJobRunnerNotX64(_) => Ok(()),
             Rule::CacheKeyTooLong(length) => write!(
                 f,
                 "a cache key can be {length} UTF-16 code units long at run time, and actions/cache allows at most {CACHE_KEY_MAX_UNITS}; shorten the job id or the root directory name"
@@ -200,10 +204,6 @@ impl fmt::Display for RuleViolation {
                 f,
                 "the step {name:?} has a command the build-only twin cannot be derived from, because it holds a command substitution, ANSI-C quoting, a backtick or an unbalanced quote; simplify the filter"
             ),
-            Rule::SelfHostedPoolNotX64(_)
-            | Rule::SecretJobMatrix
-            | Rule::AppKeyJobWritesEnvironment
-            | Rule::TokenJobRunnerNotX64(_) => Ok(()),
         }
     }
 }
