@@ -9,6 +9,9 @@ mod open;
 mod seal;
 mod stage;
 mod upload;
+mod zip_index;
+
+const MAX_ARCHIVE_ENTRIES: usize = 2;
 
 use std::fs;
 use std::path::{Path, PathBuf};

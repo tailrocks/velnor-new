@@ -9,7 +9,7 @@ use velnor_model::RepoPath;
 use velnor_rust::CONFIG_PATH;
 
 use crate::facts::TestResult;
-use crate::private_sources::SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_family_fixture::{generate, tools_like};
 use crate::release_fixture::{APP, Root, TOOLS, below_app_mint, release_view};
 use crate::release_unguarded::expected_release;
@@ -49,7 +49,7 @@ fn release_shapes() -> Vec<Release> {
         &["private_sources"],
         "[[binaries]]\npackage = \"app\"\n",
     );
-    private.rust_ci = Some(format!("full_run = \"off\"\n{SECTION}"));
+    private.rust_ci = Some(format!("full_run = \"off\"\n{HANDOFF_SECTION}"));
     let mut two_roots = release(
         "after ordering",
         &["after", "roots"],

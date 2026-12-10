@@ -6,6 +6,8 @@ use std::process::{Command, Output};
 
 use crate::io::Repo;
 
+mod patches;
+
 pub(crate) fn plan_repo(name: &str) -> Repo {
     let repo = Repo::new(name);
     repo.write_all(&[

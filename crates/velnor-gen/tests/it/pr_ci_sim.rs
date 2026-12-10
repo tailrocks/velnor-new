@@ -106,6 +106,8 @@ pub(crate) fn context_in_mode(
             "github.ref" => text(event.git_ref),
             "github.repository" => text("owner/repo"),
             "github.run_id" => text("99"),
+            "github.run_attempt" | "github.event.repository.id" | "github.event.workflow_run.head_repository.id" => text("1"),
+            "github.event.pusher" => if event.name == "push" { text("octocat") } else { Value::Null },
             "github.workflow_ref" => text("owner/repo/.github/workflows/ci.yml@refs/pull/7/merge"),
             "github.event.pull_request.number" => pull.map_or(Value::Null, |_| text("7")),
             "github.event.action" => pull.map_or(Value::Null, |pull| text(pull.action)),

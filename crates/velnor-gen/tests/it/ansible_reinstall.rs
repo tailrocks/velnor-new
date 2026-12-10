@@ -29,17 +29,54 @@ fn position(steps: &[String], marker: &str) -> Result<usize, Box<dyn Error>> {
         .ok_or_else(|| format!("no step with {marker}").into())
 }
 
-#[test]
-fn each_tool_is_installed_once_into_its_own_directory_that_the_imports_put_first() -> TestResult {
-    let files = expected_with_notes(&ansible_repository(
+fn ansible_steps(helper_version: &str) -> Result<Vec<String>, Box<dyn Error>> {
+    let mut repository = ansible_repository(
         "---\n- hosts: all\n  tasks: []\n",
         "ansible-configs/site.yml",
-    )?)?
-    .0;
+    )?;
+    crate::pipeline::pin_helper(&mut repository, helper_version)?;
+    let files = expected_with_notes(&repository)?.0;
     let workflow = files
         .get(&WORKFLOW_PATH)
         .ok_or("generate did not write .github/workflows/ci.yml")?;
-    let steps = runs(workflow)?;
+    runs(workflow)
+}
+
+#[test]
+fn pip_comes_from_a_hash_checked_wheel_so_the_runner_needs_no_pip() -> TestResult {
+    let steps = ansible_steps("0.1.128")?;
+    let fetch = position(&steps, "pip.whl\", \"wb\")")?;
+    let fetched = &steps[fetch];
+    assert!(
+        fetched.contains("https://files.pythonhosted.org/packages/"),
+        "{fetched}"
+    );
+    assert!(
+        fetched.contains("sha256(data).hexdigest() == \""),
+        "{fetched}"
+    );
+    assert!(fetched.contains("pip wheel hash mismatch"), "{fetched}");
+    let installs: Vec<_> = steps
+        .iter()
+        .enumerate()
+        .filter(|(_, run)| run.contains("pip install"))
+        .collect();
+    assert_eq!(installs.len(), 2, "{steps:?}");
+    for (index, run) in installs {
+        assert!(index > fetch, "{steps:?}");
+        assert!(
+            run.starts_with("PYTHONPATH=\"$RUNNER_TEMP/pip.whl\" python3 -m pip install "),
+            "{run}"
+        );
+    }
+    let galaxy = position(&steps, "ansible.cli.galaxy")?;
+    assert!(!steps[galaxy].contains("pip.whl"), "{}", steps[galaxy]);
+    Ok(())
+}
+
+#[test]
+fn each_tool_is_installed_once_into_its_own_directory_that_the_imports_put_first() -> TestResult {
+    let steps = ansible_steps("0.1.128")?;
     let pip: Vec<_> = steps
         .iter()
         .filter(|run| run.contains("pip install"))
@@ -91,5 +128,30 @@ fn each_tool_is_installed_once_into_its_own_directory_that_the_imports_put_first
     assert!(pins < tools && filter < others, "{steps:?}");
     assert!(others < hook && tools < hook && hook < galaxy, "{steps:?}");
     assert!(steps[galaxy].starts_with(IMPORT), "{}", steps[galaxy]);
+    Ok(())
+}
+
+#[test]
+fn pip_remains_on_the_runner_for_helper_versions_below_the_wheel_gate() -> TestResult {
+    let steps = ansible_steps("0.1.127")?;
+    assert!(
+        steps.iter().all(|run| !run.contains("pip.whl")),
+        "{steps:?}"
+    );
+    assert!(
+        steps
+            .iter()
+            .all(|run| !run.contains("files.pythonhosted.org")),
+        "{steps:?}"
+    );
+    let installs: Vec<_> = steps
+        .iter()
+        .filter(|run| run.contains("pip install"))
+        .collect();
+    assert_eq!(installs.len(), 2, "{steps:?}");
+    for run in installs {
+        assert!(run.starts_with("python3 -m pip install "), "{run}");
+        assert!(run.contains("--require-hashes"), "{run}");
+    }
     Ok(())
 }
