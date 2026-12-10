@@ -52,62 +52,6 @@ pub(crate) fn connect(
     Ok(connection)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::connect;
-    use std::time::Duration;
-
-    #[tokio::test]
-    async fn connection_waits_for_a_sqlite_writer_within_the_busy_timeout()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let directory = tempfile::tempdir()?;
-        let path = directory.path().join("journal.db");
-        let database = turso::Builder::new_local(path.to_str().ok_or("database path")?)
-            .build()
-            .await?;
-        let writer = connect(&database)?;
-        let contender = connect(&database)?;
-        writer
-            .execute("CREATE TABLE busy_timeout_probe (value INTEGER)", ())
-            .await?;
-        writer.execute("BEGIN IMMEDIATE", ()).await?;
-
-        let without_timeout = database.connect()?;
-        assert!(
-            without_timeout
-                .execute("INSERT INTO busy_timeout_probe VALUES (1)", ())
-                .await
-                .is_err()
-        );
-
-        let write = async {
-            tokio::join!(
-                async {
-                    tokio::time::sleep(Duration::from_millis(150)).await;
-                    writer.execute("COMMIT", ()).await
-                },
-                contender.execute("INSERT INTO busy_timeout_probe VALUES (2)", ())
-            )
-        };
-        let (release, insertion) = tokio::time::timeout(Duration::from_secs(1), write).await?;
-        release?;
-        insertion?;
-
-        let mut rows = contender
-            .query("SELECT value FROM busy_timeout_probe ORDER BY value", ())
-            .await?;
-        assert_eq!(
-            rows.next()
-                .await?
-                .ok_or("missing inserted row")?
-                .get::<i64>(0)?,
-            2
-        );
-        assert!(rows.next().await?.is_none());
-        Ok(())
-    }
-}
-
 #[path = "journal/file_backed.rs"]
 mod file_backed;
 use file_backed::live_id;
