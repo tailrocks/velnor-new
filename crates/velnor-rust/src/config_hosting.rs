@@ -21,6 +21,13 @@ pub enum HostingError {
     NoRunner(String),
     SelfHostedOnly(&'static str),
     CredentialRunnerAlone,
+    GateUndeclared(String),
+    GateRouted,
+    GateHosted(String),
+    GateShares {
+        gate: String,
+        key: &'static str,
+    },
 }
 
 impl fmt::Display for HostingError {
@@ -39,6 +46,19 @@ impl fmt::Display for HostingError {
             Self::CredentialRunnerAlone => write!(
                 f,
                 "`credential_runner` needs `self_hosted_only = true`; without it the jobs it names run on the GitHub-hosted default"
+            ),
+            Self::GateUndeclared(label) => write!(
+                f,
+                "gate_runner {label} is not declared ephemeral: write `gate_runner = {{ labels = [\"{label}\"], ephemeral = true }}` only when every runner of that label is ephemeral (one job on a fresh runner, destroyed after it); generation cannot verify that"
+            ),
+            Self::GateRouted => f.write_str("`gate_runner` cannot be combined with `[ci] route_by_job_authority`, which moves the jobs of the gate to `fork_runner`"),
+            Self::GateHosted(label) => write!(
+                f,
+                "gate_runner {label} looks GitHub-hosted: the gate runs the `Required` and `Cache maintenance` jobs, so it must be a self-hosted pool of its own"
+            ),
+            Self::GateShares { gate, key } => write!(
+                f,
+                "gate_runner {gate} is the same pool as {key}: the gate runs the `Required` and `Cache maintenance` jobs, so it needs a pool of its own"
             ),
         }
     }
