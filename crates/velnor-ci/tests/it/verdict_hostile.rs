@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use velnor_model::{CARRY_VERDICT_STEP, REUSE_RUN_MAX_BYTES};
+use velnor_model::{CARRY_VERDICT_STEP, DRAFT_GUARD_STEP, REUSE_RUN_MAX_BYTES};
 
 use crate::verdict_world::{
     BASE, HEAD, REPOSITORY, Reuse, World, jobs, json_body, linked, listed, path, pull_of,
@@ -155,7 +155,14 @@ fn a_draft_style_run_is_a_carry_run_and_never_reused() {
         jobs_key(101),
         jobs(&[
             ("rust-plan", "skipped", &[]),
-            ("Required", "success", &[(CARRY_VERDICT_STEP, "skipped")]),
+            (
+                "Required",
+                "failure",
+                &[
+                    (DRAFT_GUARD_STEP, "failure"),
+                    (CARRY_VERDICT_STEP, "skipped"),
+                ],
+            ),
         ]),
     );
     let result = world.run();

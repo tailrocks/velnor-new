@@ -293,6 +293,7 @@ mod verdict_carry_identity;
 mod verdict_carry_match;
 mod verdict_carry_wait;
 mod verdict_carry_world;
+mod verdict_draft_gate;
 mod verdict_gate;
 mod verdict_hostile;
 mod verdict_run_identity;

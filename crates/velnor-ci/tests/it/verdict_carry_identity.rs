@@ -69,14 +69,22 @@ fn an_event_head_sha_other_than_the_head_sha_is_refused_before_any_request() {
 #[test]
 fn an_event_without_a_head_sha_or_a_base_repository_is_refused_before_any_request() {
     let base = event_value(PULL, REPOSITORY, BASE);
-    for payload in [
-        without(base.clone(), "head", "sha"),
-        without(base.clone(), "base", "repo"),
-        without(base.clone(), "base", "sha"),
-        with(base.clone(), "pull_request", json!({"number": PULL})),
+    for (payload, reason) in [
+        (without(base.clone(), "head", "sha"), "missing field `sha`"),
+        (without(base.clone(), "base", "repo"), "no base repository"),
+        (without(base.clone(), "base", "sha"), "missing field `sha`"),
+        (
+            with(base.clone(), "pull_request", json!({"number": PULL})),
+            "missing field `head`",
+        ),
     ] {
         let carried = carried_with_event(&payload);
         assert!(carried.failed(), "{payload}: {}", carried.output);
+        assert!(
+            carried.output.contains(reason),
+            "{payload}: {}",
+            carried.output
+        );
         assert!(carried.requests.is_empty(), "{payload}");
     }
 }
@@ -207,6 +215,11 @@ fn a_newer_run_that_is_ambiguous_for_this_pull_request_fails_closed() {
     ] {
         let carried = newer_over_green(listed.clone());
         assert!(carried.failed(), "{listed}: {}", carried.output);
+        assert!(
+            carried.output.contains("does not list this pull request"),
+            "{listed}: {}",
+            carried.output
+        );
     }
 }
 
@@ -243,4 +256,57 @@ fn a_newer_run_without_a_head_repository_fails_closed() {
         "{}",
         carried.output
     );
+}
+
+#[test]
+fn a_newer_run_with_an_empty_or_blank_head_repository_fails_closed() {
+    for name in ["", "   "] {
+        let unknown = with(
+            run(11, "completed"),
+            "head_repository",
+            json!({"full_name": name}),
+        );
+        let carried = scene(
+            vec![runs(&[run(10, "completed"), unknown])],
+            vec![
+                one(10, real(Some("success"))),
+                one(11, real(Some("failure"))),
+            ],
+        );
+        assert!(carried.failed(), "{name:?}: {}", carried.output);
+        assert!(
+            carried.output.contains("does not list this pull request"),
+            "{name:?}: {}",
+            carried.output
+        );
+    }
+}
+
+#[test]
+fn a_sha_that_is_not_exactly_forty_hex_characters_is_refused_before_any_request() {
+    let long = format!("{HEAD}a");
+    let odd = format!("g{}", &HEAD[1..]);
+    for bad in [long, odd] {
+        let (listing, jobs) = green_ten();
+        let carried = scene_with(listing, jobs, &[("VELNOR_HEAD_SHA", &bad)]);
+        assert!(carried.failed(), "{bad}: {}", carried.output);
+        assert!(
+            carried.output.contains("commit sha"),
+            "{bad}: {}",
+            carried.output
+        );
+        assert!(carried.requests.is_empty(), "{bad}");
+        for (side, field) in [("head", "sha"), ("base", "sha")] {
+            let mut payload = event_value(PULL, REPOSITORY, BASE);
+            payload["pull_request"][side][field] = json!(bad);
+            let carried = carried_with_event(&payload);
+            assert!(carried.failed(), "{side} {bad}: {}", carried.output);
+            assert!(
+                carried.output.contains("commit sha"),
+                "{side} {bad}: {}",
+                carried.output
+            );
+            assert!(carried.requests.is_empty(), "{side} {bad}");
+        }
+    }
 }

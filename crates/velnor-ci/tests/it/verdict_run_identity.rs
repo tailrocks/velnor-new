@@ -152,3 +152,36 @@ fn a_newer_run_without_a_head_repository_fails_closed() {
     let unknown = with_repository(listed(101, 1, &json!([linked(7)])), None);
     refused(&newer_over_green(unknown), "passed its Required check");
 }
+
+#[test]
+fn one_job_without_a_run_attempt_among_listed_jobs_refuses_the_reuse() {
+    let mut world = World::new();
+    world.routes.insert(
+        jobs_route(100),
+        json_body(&json!({"total_count": 2, "jobs": [
+            {"id": 1, "name": "Required", "conclusion": "success", "run_attempt": 1,
+             "created_at": "2026-11-20T00:00:00Z", "steps": []},
+            {"id": 2, "name": "Alint", "conclusion": "success",
+             "created_at": "2026-11-20T00:00:00Z", "steps": []}]})),
+    );
+    refused(&world, "missing field `run_attempt`");
+}
+
+#[test]
+fn a_newer_run_with_an_empty_or_blank_head_repository_fails_closed() {
+    for name in ["", "   "] {
+        let unknown = with_repository(listed(101, 1, &json!([linked(7)])), Some(name));
+        refused(&newer_over_green(unknown), "passed its Required check");
+    }
+}
+
+#[test]
+fn a_pull_request_sha_that_is_not_exactly_forty_hex_characters_is_refused() {
+    for bad in [format!("{HEAD}a"), format!("g{}", &HEAD[1..])] {
+        let mut world = World::new();
+        world
+            .routes
+            .insert(path("/pulls/7"), pull_of(&bad, Some(REPOSITORY)));
+        refused(&world, "commit sha");
+    }
+}

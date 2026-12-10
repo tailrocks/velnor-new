@@ -3,22 +3,16 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::CARRY_VERDICT_STEP;
+use velnor_model::{CARRY_VERDICT_STEP, DRAFT_GUARD_STEP};
 
 use crate::error::CiError;
 use crate::github::{ApiPage, GitHub, Repo, parse, run_jobs_path};
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
 use crate::verdict_pull::PullIdentity;
-use crate::verdict_runs::{PullRun, RunJob, newest_first};
+use crate::verdict_runs::{PullRun, RunJob, RunJobs, listing_complete, newest_first};
 
 pub const MAX_CARRIED_RUNS: usize = 30;
-
-#[derive(serde::Deserialize)]
-struct RunJobs {
-    total_count: usize,
-    jobs: Vec<RunJob>,
-}
 
 #[derive(Debug, Clone)]
 enum Verdict {
@@ -47,12 +41,17 @@ pub fn carried_run(jobs: &[JobEvidence], required: &str) -> bool {
     let step_ran = job.steps.iter().any(|(name, conclusion)| {
         name == CARRY_VERDICT_STEP && conclusion.as_deref().is_some_and(|text| text != "skipped")
     });
+    let draft_gate = job.conclusion.as_deref() == Some("failure")
+        && job.steps.iter().any(|(name, conclusion)| {
+            name == DRAFT_GUARD_STEP && conclusion.as_deref() == Some("failure")
+        });
     let mut others = jobs
         .iter()
         .filter(|other| other.name != required)
         .peekable();
     step_ran
         || (others.peek().is_some()
+            && (draft_gate || matches!(job.conclusion.as_deref(), None | Some("cancelled")))
             && others.all(|other| other.conclusion.as_deref() == Some("skipped")))
 }
 
@@ -109,15 +108,7 @@ impl<'a> Carrier<'a> {
         }
         let body = self.github.get(&run_jobs_path(&self.repo, run.id, 1))?;
         let listed: RunJobs = parse(&body, "run jobs")?;
-        if listed.total_count > listed.jobs.len() {
-            return Err(CiError::new(format!(
-                "run {} has {} jobs and one page lists {}, so the {} job cannot be told apart",
-                run.id,
-                listed.total_count,
-                listed.jobs.len(),
-                self.check
-            )));
-        }
+        listing_complete(run.id, listed.total_count, listed.jobs.len())?;
         let jobs: Vec<JobEvidence> = listed.jobs.into_iter().map(RunJob::evidence).collect();
         run.same_attempt(&jobs)?;
         if jobs.iter().filter(|job| job.name == self.check).count() > 1 {

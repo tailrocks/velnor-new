@@ -234,10 +234,7 @@ fn a_draft_style_run_is_a_carry_run_by_decision() {
                     "Say why: CI is not requested on a draft pull request",
                     Some("success"),
                 ),
-                (
-                    "Fail: CI is not requested on a draft pull request",
-                    Some("failure"),
-                ),
+                (velnor_model::DRAFT_GUARD_STEP, Some("failure")),
                 (CARRY, Some("skipped")),
             ],
         ),

@@ -226,7 +226,7 @@ fn a_re_run_is_not_carried() {
     let rerun = with(run(10, "completed"), "run_attempt", json!(2));
     let carried = scene(vec![runs(&[rerun])], vec![one(10, real(Some("success")))]);
     assert!(carried.failed(), "{}", carried.output);
-    assert!(carried.output.contains("re-run"), "{}", carried.output);
+    assert!(carried.output.contains("is a re-run"), "{}", carried.output);
 }
 
 #[test]

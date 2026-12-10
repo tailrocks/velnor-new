@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::{api_url, http, required, variable};
 use crate::error::CiError;
 use crate::github::Repo;
-use crate::merge_group::workflow_file;
+use crate::merge_group::{commit, workflow_file};
 use crate::verdict_carry::{Carrier, Carry, delays};
 use crate::verdict_pull::PullIdentity;
 
@@ -26,7 +26,7 @@ fn number(name: &str, default: u64) -> Result<u64, CiError> {
 
 fn head_sha() -> Result<String, CiError> {
     let sha = required("VELNOR_HEAD_SHA")?;
-    if sha.len() >= 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if commit(&sha) {
         Ok(sha.to_ascii_lowercase())
     } else {
         Err(CiError::new("VELNOR_HEAD_SHA is not a commit sha"))

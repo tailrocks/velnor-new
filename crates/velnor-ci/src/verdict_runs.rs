@@ -25,6 +25,21 @@ pub(crate) struct PullRun {
 }
 
 #[derive(Debug, Deserialize)]
+pub(crate) struct RunJobs {
+    pub(crate) total_count: usize,
+    pub(crate) jobs: Vec<RunJob>,
+}
+
+pub(crate) fn listing_complete(run: u64, total: usize, shown: usize) -> Result<(), CiError> {
+    if shown < total {
+        return Err(CiError::new(format!(
+            "run {run} has {total} jobs and the listing shows {shown}, so the required job cannot be told apart"
+        )));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
 pub(crate) struct RunJob {
     name: String,
     run_attempt: u32,
@@ -118,13 +133,7 @@ pub(crate) fn newest_first<'a>(
             run.id
         )));
     }
-    listed.sort_by_key(|run| {
-        Reverse((
-            run.run_started_at.is_none(),
-            run.run_started_at.clone(),
-            run.id,
-        ))
-    });
+    listed.sort_by_key(|run| Reverse((run.run_started_at.is_none(), run.run_started_at.clone())));
     if let Some(pair) = listed
         .windows(2)
         .find(|pair| pair[0].run_started_at == pair[1].run_started_at)

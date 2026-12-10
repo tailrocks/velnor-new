@@ -4,6 +4,7 @@
 use serde::Deserialize;
 
 use crate::error::CiError;
+use crate::merge_group::commit;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullIdentity {
@@ -61,10 +62,6 @@ struct LinkedRepository {
     url: String,
 }
 
-fn is_sha(text: &str) -> bool {
-    text.len() >= 40 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
 fn repository_of(url: &str) -> Option<&str> {
     url.rsplit_once("/repos/")
         .map(|(_, name)| name.trim_end_matches('/'))
@@ -74,13 +71,13 @@ fn named(side: EventSide, what: &str) -> Result<(String, String), CiError> {
     let repository = side
         .repo
         .map(|repo| repo.full_name)
-        .filter(|name| !name.is_empty())
+        .filter(|name| !name.trim().is_empty())
         .ok_or_else(|| {
             CiError::new(format!(
                 "the pull request event has no {what} repository, so no verdict is carried"
             ))
         })?;
-    if !is_sha(&side.sha) {
+    if !commit(&side.sha) {
         return Err(CiError::new(format!(
             "the pull request event {what}.sha is not a commit sha"
         )));
@@ -146,7 +143,9 @@ impl PullIdentity {
         head_repository: Option<&Repository>,
     ) -> bool {
         matches!(linked, [pull] if pull.number != self.number)
-            || head_repository
-                .is_some_and(|repo| !repo.full_name.eq_ignore_ascii_case(&self.head_repository))
+            || head_repository.is_some_and(|repo| {
+                let name = repo.full_name.trim();
+                !name.is_empty() && !name.eq_ignore_ascii_case(&self.head_repository)
+            })
     }
 }

@@ -254,7 +254,7 @@ fn a_jobs_listing_without_run_attempt_is_refused() {
             {"id": 2, "name": "Alint", "conclusion": "success",
              "created_at": "2026-11-20T00:00:00Z", "steps": []}]})),
     );
-    refused(&world, "cannot read jobs");
+    refused(&world, "missing field `run_attempt`");
 }
 
 #[test]

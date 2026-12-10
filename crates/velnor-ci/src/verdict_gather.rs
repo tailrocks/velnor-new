@@ -7,14 +7,14 @@ use crate::error::CiError;
 use crate::github::{
     ApiPage, ApiRule, GitHub, Repo, compare_path, encode, parse, rules_path, run_jobs_path,
 };
-use crate::merge_group::workflow_file;
+use crate::merge_group::{commit, workflow_file};
 use crate::private_token::parse_queue_ref;
 use crate::verdict::{
     Evidence, JobEvidence, Refusal, Reusable, Reuse, RunEvidence, VerdictMatch, decide,
 };
 use crate::verdict_carry::{MAX_CARRIED_RUNS, carried_run};
 use crate::verdict_pull::{PullIdentity, Repository};
-use crate::verdict_runs::{PullRun, RunJob, newest_first};
+use crate::verdict_runs::{PullRun, RunJob, RunJobs, listing_complete, newest_first};
 
 const JOB_PAGES: u32 = 5;
 const RULE_PAGES: u32 = 5;
@@ -65,12 +65,6 @@ struct Commit {
 #[derive(Deserialize)]
 struct Tree {
     sha: String,
-}
-
-#[derive(Deserialize)]
-struct RunJobs {
-    total_count: usize,
-    jobs: Vec<RunJob>,
 }
 
 #[must_use]
@@ -130,16 +124,12 @@ fn jobs_of(github: &dyn GitHub, repo: &Repo, run: u64) -> Result<Vec<JobEvidence
             break;
         }
     }
-    if complete && found.len() < total {
-        return Err(Refusal::Unreadable {
+    if complete {
+        listing_complete(run, total, found.len()).map_err(|error| Refusal::Unreadable {
             what: "jobs",
-            reason: format!(
-                "run {run} has {total} jobs and the listing shows {}, so the required job cannot be told apart",
-                found.len()
-            ),
-        });
-    }
-    if !complete {
+            reason: error.to_string(),
+        })?;
+    } else {
         return Err(Refusal::Unreadable {
             what: "jobs",
             reason: format!(
@@ -215,6 +205,12 @@ pub fn gather(
         }
     })?;
     let pull: Pull = read(github, &pull_path(&repo, entry.number), "the pull request")?;
+    if !commit(&pull.head.sha) || !commit(&pull.base.sha) {
+        return Err(Refusal::Unreadable {
+            what: "the pull request",
+            reason: "its head or base sha is not a commit sha".to_owned(),
+        });
+    }
     let head = pull.head.sha.to_ascii_lowercase();
     let comparison: Comparison = read(
         github,
