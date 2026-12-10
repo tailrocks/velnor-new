@@ -202,3 +202,13 @@ async fn a_pipe_where_an_object_belongs_is_cut_off_by_the_cap_and_swept_by_the_n
     );
     assert!(swept, "the pipe is still where the object belongs");
 }
+
+#[tokio::test]
+async fn a_pack_repair_outside_the_mirror_lock_is_refused() {
+    let nowhere = std::path::Path::new("/nonexistent-velnor-repair");
+    let refused = super::repair::patch_packed(nowhere, nowhere, &["a".repeat(40)])
+        .await
+        .expect_err("a repair writer without the lock");
+    assert!(refused.to_string().contains("mirror lock"), "{refused:#}");
+    assert!(!nowhere.exists());
+}

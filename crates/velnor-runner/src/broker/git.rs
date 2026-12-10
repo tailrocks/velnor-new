@@ -129,6 +129,12 @@ fn held_lock() -> Stdio {
         .map_or_else(Stdio::null, Stdio::from)
 }
 
+pub(super) fn require_held_lock() -> Result<()> {
+    HELD_LOCK
+        .try_with(|_| ())
+        .context("the mirror lock is not held by this task")
+}
+
 struct Leader {
     child: Child,
     group: Pid,

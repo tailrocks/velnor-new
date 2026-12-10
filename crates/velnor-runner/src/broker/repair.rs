@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 
 use super::facts::TrustedFacts;
-use super::git::{Output, git, git_args, has_commit, line_per, output, spool};
+use super::git::{Output, git, git_args, has_commit, line_per, output, require_held_lock, spool};
 use super::proto::Window;
 use super::walk::{Walk, walk};
 
@@ -331,6 +331,7 @@ pub(super) async fn patch_packed(stage: &Path, mirror: &Path, ids: &[String]) ->
     if ids.is_empty() {
         return Ok(());
     }
+    require_held_lock()?;
     let patch = stage.join("patch-objects");
     tokio::fs::create_dir_all(&patch)
         .await

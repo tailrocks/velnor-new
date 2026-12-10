@@ -150,9 +150,14 @@ fn a_corrupt_annotated_tag_object_is_repaired_by_a_refetch() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn a_tag_recreated_at_the_same_commit_does_not_block_a_packed_repair() -> Result<()> {
-    let rig = Rig::new()?;
+struct Recreated {
+    job: String,
+    first: String,
+    stale: String,
+    fresh: String,
+}
+
+fn damaged_behind_a_recreated_tag(rig: &Rig) -> Result<Recreated> {
     let work = rig.root.join("work");
     let first = git(&work, &["rev-parse", &format!("{}~1", rig.head)])?;
     git(&work, &["tag", "-a", "-m", "v1", "v1", &first])?;
@@ -173,11 +178,51 @@ fn a_tag_recreated_at_the_same_commit_does_not_block_a_packed_repair() -> Result
     assert_ne!(stale, fresh);
     corrupt_packed(&mirror, &stale, 3)?;
     damage_packed(&mirror, &format!("{first}:first"), 3)?;
+    Ok(Recreated {
+        job,
+        first,
+        stale,
+        fresh,
+    })
+}
+
+#[test]
+fn a_tag_recreated_at_the_same_commit_does_not_block_a_packed_repair() -> Result<()> {
+    let rig = Rig::new()?;
+    let tag = damaged_behind_a_recreated_tag(&rig)?;
     let scratch = Scratch::new()?;
-    let ran = finish(rig.start(&job, &scratch)?)?;
+    let ran = finish(rig.start(&tag.job, &scratch)?)?;
     assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
-    assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, first);
-    assert_eq!(git(&mirror, &["rev-parse", "refs/tags/v1"])?, fresh);
+    assert_eq!(
+        git(&scratch.workspace(), &["rev-parse", "HEAD"])?,
+        tag.first
+    );
+    assert_eq!(
+        git(&rig.mirror(), &["rev-parse", "refs/tags/v1"])?,
+        tag.fresh
+    );
+    Ok(())
+}
+
+#[test]
+fn a_superseded_packed_object_that_stays_corrupt_after_the_repair_fails_the_job() -> Result<()> {
+    let rig = Rig::new()?;
+    let tag = damaged_behind_a_recreated_tag(&rig)?;
+    wrapper_env(
+        &rig.root,
+        "case \" $* \" in *\" update-ref --stdin \"*) cat >/dev/null; exit 0;; esac\n",
+    )?;
+    let ran = finish(rig.start(&tag.job, &Scratch::new()?)?)?;
+    let log = format!("{}\n{}", ran.stdout, ran.stderr);
+    assert_ne!(ran.code, Some(0), "{log}");
+    assert!(
+        log.contains(&format!(
+            "packed object {} is still corrupt after its repair",
+            tag.stale
+        )),
+        "{log}"
+    );
+    assert_eq!(rig.refetches(), 1, "{log}");
     Ok(())
 }
 
