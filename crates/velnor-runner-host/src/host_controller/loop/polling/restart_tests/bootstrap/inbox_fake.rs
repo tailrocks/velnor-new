@@ -275,3 +275,44 @@ impl Transport for Github {
         })
     }
 }
+
+#[test]
+fn a_child_past_its_limit_is_killed_reaped_and_reported_in_one_line() -> TestResult<()> {
+    let directory = tempfile::tempdir()?;
+    let pid_file = directory.path().join("pid");
+    let limit = Duration::from_secs(3);
+    let mut command = Command::new("sh");
+    command
+        .arg("-c")
+        .arg(r#"echo $$ > "$1"; exec sleep 30"#)
+        .arg("sh")
+        .arg(&pid_file);
+    let started = Instant::now();
+    let error = run_bounded(&mut command, limit)
+        .err()
+        .ok_or("a child past its limit must fail")?;
+    assert!(started.elapsed() < Duration::from_secs(25));
+    assert_eq!(
+        error.to_string(),
+        format!("isolated inbox recovery test exceeded {limit:?} and was killed")
+    );
+    let pid = std::fs::read_to_string(&pid_file)?;
+    let alive = Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(Stdio::null())
+        .status()?
+        .success();
+    assert!(!alive, "child {} is still present", pid.trim());
+    Ok(())
+}
+
+#[test]
+fn a_child_within_its_limit_returns_its_output() -> TestResult<()> {
+    let mut command = Command::new("sh");
+    command.arg("-c").arg("echo out; echo err >&2");
+    let output = run_bounded(&mut command, Duration::from_secs(60))?;
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"out\n");
+    assert_eq!(output.stderr, b"err\n");
+    Ok(())
+}
