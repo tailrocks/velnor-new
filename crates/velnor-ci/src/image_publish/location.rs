@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::digest::Digest;
+use super::target::{Host, Tag, Target};
 use crate::error::CiError;
 
 pub const REGISTRY: &str = "ghcr.io";
@@ -25,22 +26,38 @@ impl Kind {
 }
 
 #[must_use]
-pub fn object(kind: Kind, digest: &Digest) -> String {
+pub fn object(target: &Target, kind: Kind, digest: &Digest) -> String {
     format!(
-        "https://{REGISTRY}/v2/{PACKAGE}/{}/{}",
+        "https://{}/v2/{}/{}/{}",
+        target.host.registry(),
+        target.repository.as_str(),
         kind.segment(),
         digest.as_str()
     )
 }
 
 #[must_use]
-pub fn uploads() -> String {
-    format!("https://{REGISTRY}/v2/{PACKAGE}/blobs/uploads/")
+pub fn tagged(target: &Target, tag: &Tag) -> String {
+    format!(
+        "https://{}/v2/{}/manifests/{}",
+        target.host.registry(),
+        target.repository.as_str(),
+        tag.as_str()
+    )
 }
 
 #[must_use]
-pub fn api() -> String {
-    format!("https://{REGISTRY}/v2/")
+pub fn uploads(target: &Target) -> String {
+    format!(
+        "https://{}/v2/{}/blobs/uploads/",
+        target.host.registry(),
+        target.repository.as_str()
+    )
+}
+
+#[must_use]
+pub fn api(host: Host) -> String {
+    format!("https://{}/v2/", host.registry())
 }
 
 fn fail<T>(message: &str) -> Result<T, CiError> {
@@ -129,7 +146,7 @@ pub fn fixed(url: &str, host: &str) -> Result<(), CiError> {
     clean(&parts, "Registry URL has an incorrect character.")
 }
 
-pub fn upload(location: &str) -> Result<String, CiError> {
+pub fn upload(target: &Target, location: &str) -> Result<String, CiError> {
     const OUTSIDE: &str = "Registry upload location is outside the fixed HTTPS upload path.";
     if location.is_empty() || location.len() > MAX_LOCATION {
         return fail("Registry upload location is missing or too long.");
@@ -142,15 +159,16 @@ pub fn upload(location: &str) -> Result<String, CiError> {
     let resolved = if location.starts_with("https://") {
         location.to_owned()
     } else if location.starts_with('/') && !location.starts_with("//") {
-        format!("https://{REGISTRY}{location}")
+        format!("https://{}{location}", target.host.registry())
     } else {
         return fail(OUTSIDE);
     };
-    let parts = split(&resolved, REGISTRY).or_else(|_| fail(OUTSIDE))?;
+    let parts = split(&resolved, target.host.registry()).or_else(|_| fail(OUTSIDE))?;
     let path = decoded(parts.path);
+    let repository = target.repository.as_str();
     let prefixes = [
-        format!("/v2/{PACKAGE}/blobs/upload/"),
-        format!("/v2/{PACKAGE}/blobs/uploads/"),
+        format!("/v2/{repository}/blobs/upload/"),
+        format!("/v2/{repository}/blobs/uploads/"),
     ];
     if !prefixes
         .iter()
