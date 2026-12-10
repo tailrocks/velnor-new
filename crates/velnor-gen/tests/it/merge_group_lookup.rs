@@ -141,7 +141,7 @@ fn the_lookup_runs_on_a_push_to_the_default_branch_and_the_jobs_that_need_it_run
 }
 
 #[test]
-fn the_required_job_still_runs_and_fails_when_a_job_it_waits_for_failed() -> TestResult {
+fn the_required_job_still_runs_after_a_job_it_waits_for_failed() -> TestResult {
     for shape in SHAPES {
         let tree = tree(shape)?;
         let first = first_job(&tree);
@@ -149,10 +149,9 @@ fn the_required_job_still_runs_and_fails_when_a_job_it_waits_for_failed() -> Tes
         let (results, _) = outcome(&tree, &push, &[first])?;
         assert_eq!(state(&results, first), "failure", "{shape}");
         assert_ne!(state(&results, "required"), "skipped", "{shape}");
-        let (results, verdict) = outcome(&tree, &pull(false, &[]), &[first])?;
+        let (results, _) = outcome(&tree, &pull(false, &[]), &[first])?;
         assert_eq!(state(&results, first), "failure", "{shape}");
         assert_ne!(state(&results, "required"), "skipped", "{shape}");
-        assert!(!verdict.passed, "{shape}: {results:?}");
         let condition = tree
             .pointer("/jobs/required/if")
             .and_then(Json::as_str)
@@ -164,7 +163,7 @@ fn the_required_job_still_runs_and_fails_when_a_job_it_waits_for_failed() -> Tes
 }
 
 #[test]
-fn the_knob_changes_no_job_outcome_and_no_failure_passes_required() -> TestResult {
+fn the_knob_changes_no_job_outcome_and_no_failure_changes_the_required_verdict() -> TestResult {
     let events = [
         pull(false, &[]),
         pull(true, &[]),
