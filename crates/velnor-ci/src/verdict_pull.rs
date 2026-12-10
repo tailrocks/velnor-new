@@ -66,8 +66,7 @@ fn repository_of(url: &str) -> Option<&str> {
     let trimmed = url.trim_end_matches('/');
     let mut parts = trimmed.rsplitn(3, '/');
     let (name, owner, route) = (parts.next()?, parts.next()?, parts.next()?);
-    route
-        .ends_with("/repos")
+    (route.ends_with("/repos") && !owner.is_empty() && !name.is_empty())
         .then(|| &trimmed[trimmed.len() - owner.len() - 1 - name.len()..])
 }
 

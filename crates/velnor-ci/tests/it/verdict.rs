@@ -145,10 +145,11 @@ fn a_pull_request_from_a_fork_is_refused_before_any_run_job_or_artifact_is_read(
     let result = world.run();
     assert_eq!(result.outputs["reuse"], "false", "{}", result.stdout());
     assert!(
-        result
-            .requests
-            .iter()
-            .all(|request| { !request.contains("/actions/") && !request.contains("/artifacts") }),
+        result.requests.iter().all(|request| {
+            !request.contains("/actions/")
+                && !request.contains("/artifacts")
+                && !request.contains("/compare")
+        }),
         "{:?}",
         result.requests
     );
