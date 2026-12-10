@@ -27,7 +27,8 @@ fn the_rust_job_timeout_covers_the_budget_of_every_folded_step() -> TestResult {
 #[test]
 fn the_rust_job_that_runs_the_folded_steps_holds_no_secret_and_no_job_environment() -> TestResult {
     let text = workflow(&with_policy(LINT)?)?;
-    let rust = &jobs_of(&text)?["rust"];
+    let jobs = jobs_of(&text)?;
+    let rust = &jobs["rust"];
     assert!(steps(rust).iter().any(is_folded), "{text}");
     assert!(!rust.to_string().contains("secrets."), "{rust}");
     let env: Vec<&String> = rust["env"]
