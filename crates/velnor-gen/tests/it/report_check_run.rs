@@ -199,6 +199,13 @@ fn a_draft_pull_request_still_publishes_the_cache_check_when_drafts_skip_the_sui
             assert!(install < guard, "{config}: {name}");
             let condition = &steps[install]["if"];
             assert!(condition.is_null() || admitted(&steps[install], &context)?, "{config}: {name}");
+            context.set("github.event.pull_request.head.repo.full_name", "fork/project");
+            assert!(!admitted(&steps[install], &context)?, "fork draft: {name}");
+            assert!(admitted(&steps[guard], &context)?, "fork draft guard");
+            context.set("github.event.pull_request.draft", "false");
+            assert!(admitted(&steps[install], &context)?, "ready fork needs {name}");
+            context.set("github.event.pull_request.draft", "true");
+            context.set("github.event.pull_request.head.repo.full_name", "example/project");
             if config.contains("label") {
                 context.set("github.event.action", "labeled");
                 context.set("github.event.label.name", "unrelated");
@@ -216,6 +223,9 @@ fn a_draft_pull_request_still_publishes_the_cache_check_when_drafts_skip_the_sui
             let report = index(name)?;
             assert!(report > guard, "{config}: {name}");
             assert!(admitted(&steps[report], &context)?, "{config}: {name}");
+            context.set("github.event.pull_request.head.repo.full_name", "fork/project");
+            assert!(!admitted(&steps[report], &context)?, "fork draft: {name}");
+            context.set("github.event.pull_request.head.repo.full_name", "example/project");
             if config.contains("label") {
                 context.set("github.event.action", "labeled");
                 context.set("github.event.label.name", "unrelated");

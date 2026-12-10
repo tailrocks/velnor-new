@@ -58,6 +58,7 @@ fn cancel_tolerant(when: When) -> bool {
         | When::SaveDelta
         | When::SaveDeltaDecided => true,
         When::Success
+        | When::PreparesCacheVerdict
         | When::Scheduled
         | When::ScheduledOrPush
         | When::DefaultBranchPush

@@ -153,6 +153,7 @@ pub(crate) fn condition(
         When::PublishesCheck | When::PublishesCheckBeforeMerge => {
             crate::not_cancelled_gate::publishes(when, &mut parts);
         }
+        When::PreparesCacheVerdict => parts.push(format!("({NOT_DRAFT} || {SAME_REPOSITORY})")),
         When::Failure => parts.push("failure()".to_owned()),
         When::NotCancelled
         | When::NotCancelledPostMerge

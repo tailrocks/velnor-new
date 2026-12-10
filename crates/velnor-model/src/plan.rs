@@ -208,6 +208,7 @@ pub enum When {
     Always,
     PublishesCheck,
     PublishesCheckBeforeMerge,
+    PreparesCacheVerdict,
     Scheduled,
     ScheduledOrPush,
     DefaultBranchPush,

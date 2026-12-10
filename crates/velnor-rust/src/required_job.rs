@@ -117,6 +117,7 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::Always
         | When::PublishesCheck
         | When::PublishesCheckBeforeMerge
+        | When::PreparesCacheVerdict
         | When::Failure
         | When::CacheDebug
         | When::ClearRunLabel
@@ -187,6 +188,11 @@ pub(crate) fn verdict_job(
     };
     let install = facts.helper.as_ref().map(|release| Step {
         pr: install_run,
+        when: if publishes_check && !draft_guard.is_empty() {
+            When::PreparesCacheVerdict
+        } else {
+            When::Success
+        },
         ..step(StepKind::InstallHelper(release.clone()))
     });
     let plan = if single { RUST_JOB } else { PLAN_JOB };
