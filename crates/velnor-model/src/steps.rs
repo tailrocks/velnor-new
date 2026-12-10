@@ -316,8 +316,6 @@ impl StepKind {
         }
     }
 
-    /// Whether the step mints or reads a credential beyond the job token. A handoff consumer
-    /// holds none: the App key stays in the producer job.
     #[must_use]
     pub fn holds_credential(&self) -> bool {
         matches!(self, Self::PrivateToken { .. } | Self::ReleaseAssets { .. })
