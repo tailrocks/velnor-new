@@ -6,7 +6,7 @@ use std::time::Instant;
 use super::{Done, Step};
 use crate::launch_blocking::ListenFault;
 use crate::rust_runner::controller::connection::Pending;
-use crate::rust_runner::controller::readiness::Held;
+use crate::rust_runner::controller::readiness::HeldReport;
 use crate::rust_runner::{GuestUser, HostHold, ReservationId};
 
 pub(super) fn apply(
@@ -37,12 +37,12 @@ pub(super) fn apply(
     }
 }
 
-pub(super) fn held_of(step: Step, pending: &[Pending], error: &ListenFault) -> Held {
+pub(super) fn held_of(step: Step, pending: &[Pending], error: &ListenFault) -> HeldReport {
     let connection = match step {
         Step::Set(index) | Step::Renew(index) | Step::Session(index) | Step::Clear(index) => {
             Some(pending[index].binding.connection_id.as_str().to_owned())
         }
         _ => None,
     };
-    Held::new(step.name(), connection, &error.to_string())
+    HeldReport::new(step.name(), connection, &error.to_string())
 }

@@ -45,7 +45,7 @@ pub(in crate::rust_runner) use connection::ADMIN_RENEWAL;
 use connection::{Live, Service};
 use context::Context;
 use github::Acquisition;
-use readiness::{Held, Phase};
+use readiness::{HeldReport, Phase};
 use runner::RunnerHealth;
 use source::{LaunchGrant, Refusal};
 use startup::Started;
@@ -338,7 +338,7 @@ impl Run<'_> {
                     Err(error) => {
                         eprintln!("rust-runner machine check held: {error}");
                         self.cx
-                            .hold(Held::new("machine_check", None, &error.to_string()));
+                            .hold(HeldReport::new("machine_check", None, &error.to_string()));
                         self.machine_ok = false;
                     }
                 }

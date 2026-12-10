@@ -31,45 +31,35 @@ impl Readiness {
     }
 }
 
+#[derive(serde::Serialize)]
+struct Report<'a> {
+    state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    probe: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    held: Option<&'a crate::HeldReport>,
+}
+
+fn render(report: &Report<'_>) -> String {
+    serde_json::to_string(report).unwrap_or_else(|_| format!(r#"{{"state":"{}"}}"#, report.state))
+}
+
 #[must_use]
 pub fn status_json(readiness: Readiness, held: Option<&crate::HeldReport>) -> String {
-    match held {
-        Some(held) => format!(
-            r#"{{"state":"{}","held":{}}}"#,
-            readiness.as_str(),
-            held_json(held)
-        ),
-        None => format!(r#"{{"state":"{}"}}"#, readiness.as_str()),
-    }
-}
-
-#[derive(serde::Serialize)]
-struct HeldJson<'a> {
-    connection: &'a Option<String>,
-    step: &'a str,
-    reason: &'a str,
-}
-
-#[must_use]
-fn held_json(held: &crate::HeldReport) -> String {
-    serde_json::to_string(&HeldJson {
-        connection: &held.connection,
-        step: &held.step,
-        reason: &held.reason,
+    render(&Report {
+        state: readiness.as_str(),
+        probe: None,
+        held,
     })
-    .unwrap_or_default()
 }
 
 #[must_use]
 pub fn doctor_json(readiness: Readiness, probe: bool, held: Option<&crate::HeldReport>) -> String {
-    let state = readiness.as_str();
-    match held {
-        Some(held) => format!(
-            r#"{{"state":"{state}","probe":{probe},"held":{}}}"#,
-            held_json(held)
-        ),
-        None => format!(r#"{{"state":"{state}","probe":{probe}}}"#),
-    }
+    render(&Report {
+        state: readiness.as_str(),
+        probe: Some(probe),
+        held,
+    })
 }
 
 #[must_use]

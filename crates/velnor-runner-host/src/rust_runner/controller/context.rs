@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use super::connection::Pending;
-use super::readiness::{self, Held as ReadinessHeld, Phase};
+use super::readiness::{self, HeldReport, Phase};
 use crate::rust_runner::census::{self, Held};
 use crate::rust_runner::{ReservationId, RustRunnerLauncher};
 
@@ -14,7 +14,7 @@ pub(super) struct Context {
     pub(super) config_sha256: String,
     pub(super) launcher: RustRunnerLauncher,
     pub(super) swept: Mutex<Option<(Vec<Held>, u32)>>,
-    pub(super) held: Mutex<Option<ReadinessHeld>>,
+    pub(super) held: Mutex<Option<HeldReport>>,
 }
 
 impl Context {
@@ -38,7 +38,7 @@ impl Context {
         }
     }
 
-    pub(super) fn hold(&self, held: ReadinessHeld) {
+    pub(super) fn hold(&self, held: HeldReport) {
         *self.held.lock().unwrap_or_else(PoisonError::into_inner) = Some(held);
     }
 

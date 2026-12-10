@@ -33,17 +33,17 @@ struct Record {
     config_sha256: String,
     phase: Phase,
     updated_unix_ms: u64,
-    held: Option<Held>,
+    held: Option<HeldReport>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-pub(crate) struct Held {
-    pub step: String,
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldReport {
     pub connection: Option<String>,
+    pub step: String,
     pub reason: String,
 }
 
-impl Held {
+impl HeldReport {
     pub(crate) fn new(step: &str, connection: Option<String>, reason: &str) -> Self {
         let cleaned: String = reason
             .chars()
@@ -67,13 +67,6 @@ impl Held {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HeldReport {
-    pub connection: Option<String>,
-    pub step: String,
-    pub reason: String,
-}
-
 pub(in crate::rust_runner) fn now_unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -86,7 +79,7 @@ pub(crate) fn write(
     state: &Path,
     config_sha256: &str,
     phase: Phase,
-    held: Option<Held>,
+    held: Option<HeldReport>,
 ) -> Result<(), HostError> {
     let record = Record {
         config_sha256: config_sha256.to_owned(),
@@ -141,10 +134,5 @@ pub fn controller_held(state: &Path) -> Option<HeldReport> {
     if !is_fresh(&record) || !matches!(record.phase, Phase::Startup | Phase::MachineUnavailable) {
         return None;
     }
-    let held = record.held?;
-    Some(HeldReport {
-        connection: held.connection,
-        step: held.step,
-        reason: held.reason,
-    })
+    record.held
 }
