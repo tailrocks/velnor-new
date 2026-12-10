@@ -108,7 +108,7 @@ fn a_revoke_of_a_token_no_mint_of_the_job_created_is_refused() {
     );
 }
 
-fn extra_job(step: Value) -> Rendered {
+fn extra_job(step: &Value) -> Rendered {
     Rendered {
         workflow: json!({
             "defaults": {"run": {"shell": "bash -p {0}"}},
@@ -127,7 +127,7 @@ fn a_mint_is_a_mint_whatever_the_spelling_of_the_binary_or_the_action() {
         ("the action in lower case", json!({"name": "Mint", "id": "x", "uses": "actions/create-github-app-token@v1"})),
     ] {
         assert!(mints_a_token(&step), "{label}");
-        let outcome = token_jobs_are_pinned_with(&shapes(), &extra_job(step));
+        let outcome = token_jobs_are_pinned_with(&shapes(), &extra_job(&step));
         assert!(outcome.clone().is_err_and(|error| error.starts_with("extra:")), "{label}: {outcome:?}");
     }
 }
@@ -143,7 +143,7 @@ fn an_action_outside_the_reviewed_list_is_a_possible_mint_in_any_job() {
     for uses in ["./.github/actions/mint", "someone/composite@v1", "docker://alpine"] {
         let step = json!({"name": "Composite", "uses": uses, "with": {"key": "${{ vars.APP_KEY }}"}});
         let reviewed = pool(vec![shape(&step, &["before", "window"], None, &[])]);
-        let outcome = token_jobs_are_pinned_with(&reviewed, &extra_job(step));
+        let outcome = token_jobs_are_pinned_with(&reviewed, &extra_job(&step));
         assert!(outcome.clone().is_err_and(|error| error.contains("mints a token and has no reviewed mint shape")), "{uses}: {outcome:?}");
     }
 }
