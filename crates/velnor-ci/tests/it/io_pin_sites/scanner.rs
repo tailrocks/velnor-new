@@ -3,7 +3,8 @@
 
 use std::error::Error;
 
-use super::forms::{Site, text_sites, toml_sites};
+use super::forms::{Site, text_sites};
+use super::toml_forms::toml_sites;
 
 type Found = Vec<(usize, &'static str, String)>;
 
@@ -93,6 +94,7 @@ jobs:
             (8, "mbx action toolchain", "9.1.1"),
             (9, "mbx action version", "9.2.1"),
             (14, "mbx action version", "9.2.2"),
+            (18, "action toolchain input", "9.9.9"),
         ])
     );
 }
@@ -158,5 +160,68 @@ fn the_scanner_reads_toml_pins() -> Result<(), Box<dyn Error>> {
     assert_eq!(config.len(), 2);
     let channel = toml_sites("rust-toolchain.toml", "[toolchain]\nchannel = \"9.1.1\"\n")?;
     assert_eq!(channel.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn the_scanner_reads_every_spelling_of_a_toolchain_choice() {
+    let workflow = "\
+env:
+  RUSTUP_TOOLCHAIN = \"9.1.1\"
+  RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
+run: rustup toolchain install --profile minimal stable
+run: rustup toolchain install -c clippy 9.1.2 --no-self-update
+run: rustup default stable
+run: rustup update nightly
+uses: dtolnay/rust-toolchain@stable
+FROM rust:stable AS build
+";
+    assert_eq!(
+        found(text_sites("a.yml", workflow)),
+        expect(&[
+            (2, "RUSTUP_TOOLCHAIN", "9.1.1"),
+            (3, "RUSTUP_TOOLCHAIN", "<expression>"),
+            (4, "rustup toolchain install", "stable"),
+            (5, "rustup toolchain install", "9.1.2"),
+            (6, "rustup default", "stable"),
+            (7, "rustup update", "nightly"),
+            (8, "rust-toolchain action", "stable"),
+            (9, "image tag", "stable"),
+        ])
+    );
+}
+
+#[test]
+fn the_scanner_reads_release_urls_in_code_files_only() {
+    let url =
+        "\"url\": \"https://github.com/jdx/mr-boxington/releases/download/v9.2.3/mbx.tar.gz\"\n";
+    assert_eq!(
+        found(text_sites("a.py", url)),
+        expect(&[(1, "mbx release url", "9.2.3")])
+    );
+    assert_eq!(found(text_sites("a.md", url)), expect(&[]));
+}
+
+#[test]
+fn the_scanner_reads_the_keys_the_generator_accepts_and_plain_toolchain_files()
+-> Result<(), Box<dyn Error>> {
+    let config = toml_sites(
+        "mise.toml",
+        "[tools]\n\"core:rust\" = \"9.1.1\"\nmr-boxington = \"9.2.1\"\n",
+    )?;
+    assert_eq!(
+        found(config),
+        expect(&[
+            (0, "mise.toml tool", "9.1.1"),
+            (0, "mise.toml tool", "9.2.1")
+        ])
+    );
+    let lock = toml_sites(
+        "mise.lock",
+        "[[tools.\"core:rust\"]]\nversion = \"9.1.3\"\n",
+    )?;
+    assert_eq!(found(lock), expect(&[(0, "mise.lock version", "9.1.3")]));
+    let plain = toml_sites("rust-toolchain", "9.1.2\n")?;
+    assert_eq!(found(plain), expect(&[(1, "rust-toolchain file", "9.1.2")]));
     Ok(())
 }

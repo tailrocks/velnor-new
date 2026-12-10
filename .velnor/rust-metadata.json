@@ -165,6 +165,16 @@
               "requires_features": false
             },
             {
+              "name": "policy_reader_public",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/velnor-archive-guard/tests/policy_reader_public.rs",
+              "requires_features": false
+            },
+            {
               "name": "build-script-build",
               "kinds": [
                 "build-script"

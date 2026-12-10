@@ -199,7 +199,7 @@ pub(crate) fn build_steps(
     steps.extend([
         RenderedStep {
             working_directory: (binary.root != ".").then(|| binary.root.clone()),
-            env: build_env(binary, platform),
+            env: build_env(binary, platform, tools),
             ..command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
@@ -279,7 +279,11 @@ fn packaging_steps(
     steps
 }
 
-fn build_env(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<(String, Value)> {
+fn build_env(
+    binary: &BinaryPlan,
+    platform: ReleaseTarget,
+    tools: &BuildTools,
+) -> Vec<(String, Value)> {
     let deployment = platform.is_macos().then(|| {
         (
             "MACOSX_DEPLOYMENT_TARGET".to_owned(),
@@ -288,6 +292,7 @@ fn build_env(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<(String, Value
     });
     deployment
         .into_iter()
+        .chain(project_toolchain_env(tools))
         .chain(variables(&[("VELNOR_COMMIT", PUSHED_COMMIT)]))
         .collect()
 }

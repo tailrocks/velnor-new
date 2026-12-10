@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_release::{MBX_KEY, RUST_KEYS};
+
+use super::actions::{ActionStep, action_input};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tool {
     Rust,
@@ -14,9 +18,16 @@ impl Tool {
             Self::Mbx => "mr-boxington",
         }
     }
+
+    pub(super) fn keys(self) -> &'static [&'static str] {
+        match self {
+            Self::Rust => RUST_KEYS,
+            Self::Mbx => &[MBX_KEY],
+        }
+    }
 }
 
-const TOOLS: [Tool; 2] = [Tool::Rust, Tool::Mbx];
+pub(super) const TOOLS: [Tool; 2] = [Tool::Rust, Tool::Mbx];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Site {
@@ -26,7 +37,7 @@ pub(super) struct Site {
     pub(super) value: String,
 }
 
-fn site(tool: Tool, form: &'static str, line: usize, value: &str) -> Site {
+pub(super) fn site(tool: Tool, form: &'static str, line: usize, value: &str) -> Site {
     Site {
         tool,
         form,
@@ -35,7 +46,7 @@ fn site(tool: Tool, form: &'static str, line: usize, value: &str) -> Site {
     }
 }
 
-fn token(text: &str) -> &str {
+pub(super) fn token(text: &str) -> &str {
     let end = text
         .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '_')))
         .unwrap_or(text.len());
@@ -49,21 +60,29 @@ fn versionish(token: &str) -> bool {
         || matches!(token, "stable" | "latest" | "nightly" | "beta")
 }
 
-fn boundary(before: Option<char>, excluded: &[char]) -> bool {
+pub(super) fn boundary(before: Option<char>, excluded: &[char]) -> bool {
     before.is_none_or(|c| !(c.is_ascii_alphanumeric() || excluded.contains(&c)))
+}
+
+pub(super) fn channel(text: &str) -> Option<String> {
+    let text = text.trim_start_matches([' ', '\'', '"']);
+    if text.starts_with('$') {
+        return Some("<expression>".to_owned());
+    }
+    let value = token(text);
+    (!value.is_empty()).then(|| value.to_owned())
 }
 
 fn toolchain_env(line_no: usize, line: &str, out: &mut Vec<Site>) {
     let Some(at) = line.find("RUSTUP_TOOLCHAIN") else {
         return;
     };
-    let rest = &line[at + "RUSTUP_TOOLCHAIN".len()..];
+    let rest = line[at + "RUSTUP_TOOLCHAIN".len()..].trim_start();
     let Some(rest) = rest.strip_prefix(':').or_else(|| rest.strip_prefix('=')) else {
         return;
     };
-    let value = token(rest.trim_start_matches([' ', '\'', '"']));
-    if !value.is_empty() {
-        out.push(site(Tool::Rust, "RUSTUP_TOOLCHAIN", line_no, value));
+    if let Some(value) = channel(rest.trim_start()) {
+        out.push(site(Tool::Rust, "RUSTUP_TOOLCHAIN", line_no, &value));
     }
 }
 
@@ -124,17 +143,31 @@ fn exec_pins(line_no: usize, line: &str, out: &mut Vec<Site>) {
     }
 }
 
+const VALUE_FLAGS: [&str; 5] = ["--profile", "-c", "--component", "-t", "--target"];
+
+fn first_channel(words: &str) -> Option<&str> {
+    let mut words = words.split_whitespace();
+    while let Some(word) = words.next() {
+        if VALUE_FLAGS.contains(&word) {
+            words.next();
+        } else if !word.starts_with('-') {
+            return Some(word);
+        }
+    }
+    None
+}
+
 fn toolchain_install(line_no: usize, line: &str, out: &mut Vec<Site>) {
-    const MARKER: &str = "rustup toolchain install ";
-    for (start, _) in line.match_indices(MARKER) {
-        let version = token(line[start + MARKER.len()..].trim_start_matches(['\'', '"']));
-        if !version.is_empty() {
-            out.push(site(
-                Tool::Rust,
-                "rustup toolchain install",
-                line_no,
-                version,
-            ));
+    for (marker, form) in [
+        ("rustup toolchain install ", "rustup toolchain install"),
+        ("rustup default ", "rustup default"),
+        ("rustup update ", "rustup update"),
+    ] {
+        for (start, _) in line.match_indices(marker) {
+            let words = line[start + marker.len()..].trim_start_matches(['\'', '"']);
+            if let Some(value) = first_channel(words).and_then(channel) {
+                out.push(site(Tool::Rust, form, line_no, &value));
+            }
         }
     }
 }
@@ -145,69 +178,13 @@ fn image_tags(line_no: usize, line: &str, out: &mut Vec<Site>) {
             continue;
         }
         let version = token(&line[start + "rust:".len()..]);
-        if version.starts_with(|c: char| c.is_ascii_digit()) {
+        if versionish(version) {
             out.push(site(Tool::Rust, "image tag", line_no, version));
         }
     }
 }
 
-const MBX_ACTION: &str = "jdx/mr-boxington-action@";
-
-fn indent(line: &str) -> usize {
-    line.len() - line.trim_start().len()
-}
-
-#[derive(Clone, Copy)]
-struct ActionStep {
-    key_column: usize,
-    in_with: bool,
-}
-
-fn action_input(step: &mut Option<ActionStep>, line_no: usize, line: &str, out: &mut Vec<Site>) {
-    let trimmed = line.trim_start();
-    if trimmed.is_empty() {
-        return;
-    }
-    let column = indent(line);
-    if step.is_some_and(|open| column < open.key_column) {
-        *step = None;
-    }
-    let (key_column, entry) = match trimmed.strip_prefix("- ") {
-        Some(rest) => (column + 2, rest.trim_start()),
-        None => (column, trimmed),
-    };
-    if entry
-        .strip_prefix("uses:")
-        .is_some_and(|value| value.trim_start().starts_with(MBX_ACTION))
-    {
-        *step = Some(ActionStep {
-            key_column,
-            in_with: false,
-        });
-        return;
-    }
-    let Some(open) = step.as_mut() else {
-        return;
-    };
-    if column == open.key_column {
-        open.in_with = entry.starts_with("with:");
-        return;
-    }
-    if !open.in_with {
-        return;
-    }
-    for (key, tool, form) in [
-        ("toolchain:", Tool::Rust, "mbx action toolchain"),
-        ("version:", Tool::Mbx, "mbx action version"),
-    ] {
-        if let Some(value) = trimmed.strip_prefix(key) {
-            let value = token(value.trim_start_matches([' ', '\'', '"']));
-            out.push(site(tool, form, line_no, value));
-        }
-    }
-}
-
-fn is_semver(text: &str) -> bool {
+pub(super) fn is_semver(text: &str) -> bool {
     let parts: Vec<&str> = text.split('.').collect();
     parts.len() == 3
         && parts
@@ -245,6 +222,32 @@ fn compiler_identity(line_no: usize, line: &str, out: &mut Vec<Site>) {
     }
 }
 
+fn release_urls(line_no: usize, line: &str, out: &mut Vec<Site>) {
+    const MARKER: &str = "mr-boxington/releases/download/v";
+    for (start, _) in line.match_indices(MARKER) {
+        let version = token(&line[start + MARKER.len()..]);
+        if is_semver(version) {
+            out.push(site(Tool::Mbx, "mbx release url", line_no, version));
+        }
+    }
+}
+
+fn toolchain_action(line_no: usize, line: &str, out: &mut Vec<Site>) {
+    const MARKER: &str = "rust-toolchain@";
+    if !line.contains("uses:") {
+        return;
+    }
+    for (start, _) in line.match_indices(MARKER) {
+        let reference = token(&line[start + MARKER.len()..]);
+        out.push(site(
+            Tool::Rust,
+            "rust-toolchain action",
+            line_no,
+            reference,
+        ));
+    }
+}
+
 fn mbx_constant(line_no: usize, line: &str, out: &mut Vec<Site>) {
     const MARKER: &str = "MBX_VERSION = \"";
     for (start, _) in line.match_indices(MARKER) {
@@ -277,107 +280,10 @@ pub(super) fn text_sites(path: &str, text: &str) -> Vec<Site> {
         if code {
             compiler_identity(line_no, line, &mut out);
             mbx_constant(line_no, line, &mut out);
+            release_urls(line_no, line, &mut out);
         }
+        toolchain_action(line_no, line, &mut out);
         action_input(&mut action, line_no, line, &mut out);
     }
     out
-}
-
-fn strings(value: &toml::Value) -> Vec<&str> {
-    match value {
-        toml::Value::String(text) => vec![text.as_str()],
-        toml::Value::Array(items) => items.iter().filter_map(toml::Value::as_str).collect(),
-        toml::Value::Table(table) => table
-            .get("version")
-            .and_then(toml::Value::as_str)
-            .into_iter()
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn workflow_steps(doc: &toml::Table) -> Vec<Site> {
-    let mut out = Vec::new();
-    let steps = doc
-        .get("workflow")
-        .and_then(toml::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|workflow| workflow.get("job")?.as_array())
-        .flatten()
-        .filter_map(|job| job.get("step")?.as_array())
-        .flatten()
-        .filter(|step| step.get("uses").and_then(toml::Value::as_str) == Some("mr-boxington"));
-    for step in steps {
-        let inputs = step.get("with");
-        for (key, tool, form) in [
-            ("toolchain", Tool::Rust, "mbx action toolchain"),
-            ("version", Tool::Mbx, "mbx action version"),
-        ] {
-            if let Some(value) = inputs
-                .and_then(|inputs| inputs.get(key))
-                .and_then(toml::Value::as_str)
-            {
-                out.push(site(tool, form, 0, value));
-            }
-        }
-    }
-    out
-}
-
-pub(super) fn toml_sites(path: &str, text: &str) -> Result<Vec<Site>, String> {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    if !matches!(
-        name,
-        "mise.toml" | ".mise.toml" | "mise.lock" | "rust-toolchain.toml" | "workflows.toml"
-    ) {
-        return Ok(Vec::new());
-    }
-    let doc: toml::Table = text
-        .parse()
-        .map_err(|error: toml::de::Error| error.to_string())?;
-    let mut out = Vec::new();
-    match name {
-        "mise.toml" | ".mise.toml" => {
-            let tools = doc.get("tools").and_then(toml::Value::as_table);
-            for tool in TOOLS {
-                for version in tools
-                    .and_then(|tools| tools.get(tool.name()))
-                    .map_or_default(strings)
-                {
-                    out.push(site(tool, "mise.toml tool", 0, version));
-                }
-            }
-        }
-        "mise.lock" => {
-            let tools = doc.get("tools").and_then(toml::Value::as_table);
-            for tool in TOOLS {
-                let entries = tools
-                    .and_then(|tools| tools.get(tool.name()))
-                    .and_then(toml::Value::as_array)
-                    .into_iter()
-                    .flatten();
-                for entry in entries {
-                    if let Some(version) = entry.get("version").and_then(toml::Value::as_str) {
-                        out.push(site(tool, "mise.lock version", 0, version));
-                    }
-                    for spec in entry.get("specifiers").map_or_default(strings) {
-                        out.push(site(tool, "mise.lock specifier", 0, spec));
-                    }
-                }
-            }
-        }
-        "workflows.toml" => out.extend(workflow_steps(&doc)),
-        "rust-toolchain.toml" => {
-            let channel = doc
-                .get("toolchain")
-                .and_then(|toolchain| toolchain.get("channel"))
-                .and_then(toml::Value::as_str);
-            if let Some(channel) = channel {
-                out.push(site(Tool::Rust, "rust-toolchain channel", 0, channel));
-            }
-        }
-        _ => {}
-    }
-    Ok(out)
 }

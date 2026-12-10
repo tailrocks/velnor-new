@@ -396,17 +396,7 @@ policy_mise_version="$(awk '
   || fail 'cannot read the version-policy Mise pin'
 [[ "$expected_mise_version" == "$policy_mise_version" ]] \
   || fail 'Mise pin differs between .mise-version and version-policy.toml'
-expected_rust_version="$(awk '
-  /^\[tools\]$/ { in_tools = 1; next }
-  /^\[/ { in_tools = 0 }
-  in_tools && $1 == "rust" && $2 == "=" {
-    value = $3
-    gsub(/\"/, "", value)
-    print value
-    count++
-  }
-  END { if (count != 1) exit 1 }
-' "$repository/.velnor/version-policy.toml")" \
+expected_rust_version="$(archive_guard_policy_tool "$repository/.velnor/version-policy.toml" rust)" \
   || fail 'cannot read the version-policy Rust pin'
 mise_version="$(run_mise version)"
 actual_mise_version="${mise_version%% *}"
@@ -415,8 +405,10 @@ actual_mise_version="${mise_version%% *}"
 run_mise install rust mr-boxington
 rustc_version="$(run_mise exec -- rustc --version)"
 cargo_version="$(run_mise exec -- cargo --version)"
-[[ "$rustc_version" == "rustc $expected_rust_version "* ]] || fail "unexpected compiler: $rustc_version"
-[[ "$cargo_version" == "cargo $expected_rust_version "* ]] || fail "unexpected Cargo: $cargo_version"
+archive_guard_compiler_is rustc "$expected_rust_version" "$rustc_version" \
+  || fail "unexpected compiler: $rustc_version"
+archive_guard_compiler_is cargo "$expected_rust_version" "$cargo_version" \
+  || fail "unexpected Cargo: $cargo_version"
 # Every guard compile must go through the mise cargo wrapper that runs mbx.
 cargo_path="$(run_mise exec -- sh -c 'command -v cargo')"
 [[ "$cargo_path" == */command-wrappers/bin/cargo ]] \

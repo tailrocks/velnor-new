@@ -92,6 +92,7 @@ mod drift;
 mod events;
 mod events_policy;
 mod excluded_lock;
+mod exemption_rules;
 mod external_workflows;
 mod facts;
 mod feature_lane_dedup;

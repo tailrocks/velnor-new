@@ -85,7 +85,8 @@ pub(crate) fn expected_release_nested(
         return Err(GenerateError::HelperTooOld(helper.version().clone()));
     }
     velnor_gen::check_config_keys(view, helper.version())?;
-    let mut files = render_release(&plan, &helper, "main", None, &tools).map_err(GenerateError::Rules)?;
+    let mut files = render_release(&plan, &helper, "main", None, tools.as_ref())
+        .map_err(GenerateError::Rules)?;
     files.retain(|path, _| *path == RELEASE_WORKFLOW_PATH);
     Ok(files)
 }

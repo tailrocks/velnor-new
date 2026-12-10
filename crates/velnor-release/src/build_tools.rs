@@ -11,8 +11,8 @@ use crate::error::ReleaseError;
 use crate::plan::ReleasePlan;
 use crate::zigbuild_tools::{ZIGBUILD_TOOLS, accepted_tool_key, is_exact_version};
 
-const RUST_KEYS: &[&str] = &["rust", "core:rust"];
-const MBX_KEY: &str = "mr-boxington";
+pub const RUST_KEYS: &[&str] = &["rust", "core:rust"];
+pub const MBX_KEY: &str = "mr-boxington";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Request {
@@ -46,31 +46,31 @@ pub struct BuildFiles {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildTools {
-    requests: Vec<Request>,
+    rust: Request,
+    rest: Vec<Request>,
 }
 
 impl BuildTools {
+    fn requests(&self) -> impl Iterator<Item = &Request> {
+        std::iter::once(&self.rust).chain(&self.rest)
+    }
+
     #[must_use]
     pub fn cargo_requests(&self) -> Vec<&str> {
-        self.requests
-            .iter()
+        self.requests()
             .filter(|request| matches!(request.role, Role::Rust | Role::Mbx))
             .map(|request| request.text.as_str())
             .collect()
     }
 
     #[must_use]
-    pub fn rust_version(&self) -> Option<&str> {
-        self.requests
-            .iter()
-            .find(|request| request.role == Role::Rust)
-            .map(|request| request.version.as_str())
+    pub fn rust_version(&self) -> &str {
+        &self.rust.version
     }
 
     #[must_use]
     pub fn build_requests(&self, zigbuild: bool, runner: &str) -> Vec<&str> {
-        self.requests
-            .iter()
+        self.requests()
             .filter(|request| request.applies(zigbuild, runner))
             .map(|request| request.text.as_str())
             .collect()
@@ -82,8 +82,7 @@ impl BuildTools {
         let mut config: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         let mut lock: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for request in self
-            .requests
-            .iter()
+            .requests()
             .filter(|request| request.applies(zigbuild, runner))
         {
             if !keys.contains(&request.key.as_str()) {
@@ -207,6 +206,7 @@ impl Source<'_> {
     fn rust(&self, pins: &ToolPins, mbx: bool) -> Result<Request, ReleaseError> {
         let (key, request) = single(pins, RUST_KEYS, "rust")?;
         let version = exact(request, "rust")?;
+        let version = version.strip_prefix('v').unwrap_or(version);
         let option = if mbx { "[mr_boxington=true]" } else { "" };
         let config = if mbx {
             format!("{{ version = \"{version}\", mr_boxington = true }}")
@@ -259,7 +259,7 @@ impl ReleasePlan {
         &self,
         pins: &ToolPins,
         mise_lock: &str,
-    ) -> Result<BuildTools, ReleaseError> {
+    ) -> Result<Option<BuildTools>, ReleaseError> {
         let lock = mise_lock
             .parse::<Table>()
             .map_err(|error| ReleaseError::InvalidToml {
@@ -267,9 +267,7 @@ impl ReleasePlan {
                 message: error.to_string(),
             })?;
         if self.binaries.is_empty() && !(self.family.is_some() && self.mbx) {
-            return Ok(BuildTools {
-                requests: Vec::new(),
-            });
+            return Ok(None);
         }
         let mut runners: BTreeSet<&'static str> = self
             .binaries
@@ -289,7 +287,8 @@ impl ReleasePlan {
             runners: runners.into_iter().collect(),
             zig_runners: self.zigbuild_runners().into_iter().collect(),
         };
-        let mut requests = vec![source.rust(pins, self.mbx)?];
+        let rust = source.rust(pins, self.mbx)?;
+        let mut requests = Vec::new();
         if self.mbx {
             requests.push(source.mbx(pins)?);
         }
@@ -307,6 +306,9 @@ impl ReleasePlan {
             (None, false) => requests.extend(source.zigbuild(pins)?),
             (None, true) => {}
         }
-        Ok(BuildTools { requests })
+        Ok(Some(BuildTools {
+            rust,
+            rest: requests,
+        }))
     }
 }

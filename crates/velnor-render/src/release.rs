@@ -58,7 +58,7 @@ pub fn render_release(
     helper: &HelperRelease,
     branch: &str,
     private: Option<&PrivateSources>,
-    tools: &BuildTools,
+    tools: Option<&BuildTools>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     render_release_with_mise(plan, helper, branch, private, (None, None), tools)
 }
@@ -72,7 +72,7 @@ pub fn render_release_with_mise(
         Option<&velnor_model::MiseBinary>,
         Option<velnor_model::SelfHostedPools<'_>>,
     ),
-    tools: &BuildTools,
+    tools: Option<&BuildTools>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let source = source_of(plan);
     let mut collisions = output_collisions(plan, "tag");
@@ -90,7 +90,7 @@ pub fn render_release_with_mise(
     }
     jobs.extend(match &plan.family {
         Some(family) => family_jobs(plan, family, helper, private, tools),
-        None => binary_jobs(plan, helper, private, tools),
+        None => tools.map_or_else(Vec::new, |tools| binary_jobs(plan, helper, private, tools)),
     });
     if let Some(sources) = private {
         crate::private_handoff::derived::release(&mut jobs, sources, (source.verified, helper));

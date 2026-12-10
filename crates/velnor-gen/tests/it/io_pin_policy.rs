@@ -7,6 +7,8 @@ use std::error::Error;
 use velnor_model::MBX_ACTION_RELEASE;
 use velnor_render::{release_toolchain, rendered_pins};
 
+use crate::exemption_rules::{Limits, check, semver};
+
 const POLICY: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../.velnor/version-policy.toml"
@@ -143,17 +145,6 @@ fn version_policy_entries_are_unique_full_shas_with_iso_eligible_dates()
     Ok(())
 }
 
-fn parse_semver(version: &str) -> Result<(u64, u64, u64), Box<dyn Error>> {
-    let parts = version
-        .split('.')
-        .map(str::parse::<u64>)
-        .collect::<Result<Vec<_>, _>>()?;
-    match parts.as_slice() {
-        [major, minor, patch] => Ok((*major, *minor, *patch)),
-        _ => Err(format!("{version} is not X.Y.Z").into()),
-    }
-}
-
 pub(crate) struct Exemption {
     pub(crate) tool: String,
     pub(crate) version: String,
@@ -188,28 +179,34 @@ pub(crate) fn policy_exemption() -> Result<Exemption, Box<dyn Error>> {
     Ok(Exemption {
         tool: field(&table, name, "tool")?.to_owned(),
         version: field(&table, name, "version")?.to_owned(),
-        below_helper: parse_semver(field(&table, name, "below_helper")?)?,
+        below_helper: semver(field(&table, name, "below_helper")?)?,
         mbx_remote: field(&table, name, "mbx_remote")?.to_owned(),
     })
 }
 
 #[test]
-fn every_exemption_in_the_policy_has_an_owner_a_lifetime_and_a_reason() -> Result<(), Box<dyn Error>>
-{
+fn every_exemption_meets_the_rules_of_its_class() -> Result<(), Box<dyn Error>> {
     let doc = policy()?;
-    let names: Vec<String> = doc
+    let exemptions = doc
         .get("exemptions")
         .and_then(toml::Value::as_table)
-        .ok_or("version-policy.toml has no [exemptions]")?
-        .keys()
-        .cloned()
-        .collect();
-    assert_ne!(names.len(), 0);
-    for name in names {
-        let table = exemption_table(&doc, &name)?;
-        for key in ["tool", "version", "owner", "lifetime", "reason"] {
-            field(&table, &name, key)?;
-        }
+        .ok_or("version-policy.toml has no [exemptions]")?;
+    assert_ne!(exemptions.len(), 0);
+    let max_days = doc
+        .get("max_exception_days")
+        .and_then(toml::Value::as_integer)
+        .ok_or("version-policy.toml has no max_exception_days")?;
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    let limits = Limits {
+        today: i64::try_from(seconds.as_secs() / 86_400)?,
+        max_days,
+        helper_minimum: velnor_gen::HELPER_MINIMUM,
+    };
+    for (name, value) in exemptions {
+        let table = value
+            .as_table()
+            .ok_or_else(|| format!("[exemptions.{name}] is not a table"))?;
+        check(name, table, &limits)?;
     }
     Ok(())
 }
