@@ -151,8 +151,11 @@ async fn rust_runner_records_the_digest_of_the_runner_copy_in_the_machine() -> C
         launcher.runner_digest()?,
         hex_sha256(b"replaced-on-the-host")
     );
+    launcher.refresh_guest_runner()?;
+    let refreshed = hex_sha256(b"replaced-on-the-host");
+    assert_eq!(launcher.installed_runner_digest()?, refreshed);
     let mut job = launcher.start_job(reservation(71)?, &jit(SECRET_JIT), &facts(), &user)?;
-    assert_eq!(job.binary(), installed);
+    assert_eq!(job.binary(), refreshed);
     assert!(job.wait().await?.success());
     Ok(())
 }
