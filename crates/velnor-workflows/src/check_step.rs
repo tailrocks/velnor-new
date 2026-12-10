@@ -21,10 +21,12 @@ pub(crate) fn step(
     earlier: &[Step],
 ) -> Result<Step, WorkflowsError> {
     if let Some(id) = &raw.id
-        && (!is_identifier(id, true) || earlier.iter().any(|seen| seen.id.as_ref() == Some(id)))
+        && (!is_identifier(id, true)
+            || velnor_model::RESERVED_STEP_IDS.contains(&id.as_str())
+            || earlier.iter().any(|seen| seen.id.as_ref() == Some(id)))
     {
         return refuse(format!(
-            "job {job} step id {id:?} is not a unique identifier"
+            "job {job} step id {id:?} is not a unique identifier or is reserved for a generated step"
         ));
     }
     let (label, body) = match (raw.run, raw.uses, raw.helper) {

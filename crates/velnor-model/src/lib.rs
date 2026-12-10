@@ -70,7 +70,10 @@ pub use cache_outputs::{
 pub use cargo_build::BuildRecord;
 pub use check_configurations::CheckConfigurations;
 pub use cron::CronExpr;
-pub use handoff::{HandoffStep, PRIVATE_SOURCES_JOB, PRIVATE_SOURCES_JOB_NAME, PrivateProducer};
+pub use handoff::{
+    HandoffStep, PRIVATE_SOURCES_JOB, PRIVATE_SOURCES_JOB_NAME, PRIVATE_TOKEN_STEP,
+    PrivateProducer, RELEASE_ASSETS_TOKEN_STEP, RESERVED_STEP_IDS,
+};
 pub use helper::{HelperRelease, Platform};
 pub use hosted::HostedRunners;
 pub use ids::{

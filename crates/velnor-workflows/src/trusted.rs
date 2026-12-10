@@ -289,6 +289,14 @@ pub(crate) fn pool(
             "the trusted_runner {label} of {file} must be a self-hosted label that differs from the runner, fork_runner and hosted_runner, shares the platform of the self-hosted runner {replaces}, and needs a runner that is not GitHub-hosted"
         ));
     }
+    if MisePlatform::is_linux_x64_pool(replaces, None)
+        && !MisePlatform::is_linux_x64_pool(&label, None)
+    {
+        return refuse(format!(
+            "the trusted_runner {label} of {file} replaces the linux x64 pool {replaces}, so it must name linux x64 too: {}",
+            velnor_model::LINUX_X64_NAMING
+        ));
+    }
     fence(file, &label, raw)?;
     Ok(Some(TrustedPool {
         label,

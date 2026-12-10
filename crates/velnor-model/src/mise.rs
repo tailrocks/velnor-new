@@ -46,9 +46,13 @@ impl MisePlatform<'static> {
             "windows" => Some(Family::Windows),
             _ => None,
         })?;
-        if words.iter().copied().any(|word| {
-            names_foreign_arch(word) || os_family(word).is_some_and(|other| other != family)
-        }) {
+        if names_foreign_arch(&words)
+            || (family != Family::Macos && names_apple_silicon(&words))
+            || words
+                .iter()
+                .copied()
+                .any(|word| os_family(word).is_some_and(|other| other != family))
+        {
             return None;
         }
         let arm = words.iter().copied().any(names_arm);
@@ -62,22 +66,25 @@ impl MisePlatform<'static> {
                 Some(Self::new("macos", if intel { "x64" } else { "arm64" }))
             }
             Family::Windows => Some(Self::new("windows", if arm { "arm64" } else { "x64" })),
-            Family::Bsd => None,
+            Family::Other => None,
         }
     }
 
     #[must_use]
     pub fn names_other_os_or_arch(label: &str) -> bool {
-        label_words(&label.to_ascii_lowercase())
-            .into_iter()
-            .any(names_other_os_or_arch)
+        names_other_os_or_arch_in(&label_words(&label.to_ascii_lowercase()))
     }
 
     #[must_use]
     pub fn is_linux_x64_pool(label: &str, declared_os: Option<Os>) -> bool {
         let label = label.to_ascii_lowercase();
         let words = label_words(&label);
-        if words.iter().copied().any(names_other_os_or_arch) {
+        if label.is_empty()
+            || !label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+            || names_other_os_or_arch_in(&words)
+        {
             return false;
         }
         if let Some(os) = declared_os {
@@ -98,13 +105,35 @@ enum Family {
     Linux,
     Macos,
     Windows,
-    Bsd,
+    Other,
 }
 
 const FOREIGN_ARCH_PREFIXES: &[&str] = &[
-    "ppc", "power", "riscv", "s390", "sparc", "mips", "loong", "i386", "i486", "i586", "i686",
-    "ampere", "graviton",
+    "ppc",
+    "power",
+    "riscv",
+    "s390",
+    "sparc",
+    "mips",
+    "loong",
+    "i386",
+    "i486",
+    "i586",
+    "i686",
+    "ampere",
+    "graviton",
+    "altra",
+    "cobalt",
+    "rpi",
+    "raspberry",
+    "ia64",
 ];
+
+const OTHER_OS_PREFIXES: &[&str] = &[
+    "freebsd", "openbsd", "netbsd", "solaris", "illumos", "android", "cygwin",
+];
+
+const OTHER_OS_STEMS: &[&str] = &["aix", "hpux", "ios"];
 
 fn label_words(label: &str) -> Vec<&str> {
     label.split(['-', '_', '.']).collect()
@@ -113,19 +142,21 @@ fn label_words(label: &str) -> Vec<&str> {
 fn os_family(word: &str) -> Option<Family> {
     if matches!(word, "ubuntu" | "linux") {
         Some(Family::Linux)
-    } else if ["macos", "osx", "darwin"]
+    } else if ["mac", "osx", "darwin"]
         .iter()
         .any(|prefix| word.starts_with(prefix))
-        || stem_then_digits(word, "mac")
     {
         Some(Family::Macos)
-    } else if word.starts_with("windows") || stem_then_digits(word, "win") {
+    } else if word.starts_with("win") {
         Some(Family::Windows)
-    } else if ["freebsd", "openbsd", "netbsd"]
+    } else if OTHER_OS_PREFIXES
         .iter()
         .any(|prefix| word.starts_with(prefix))
+        || OTHER_OS_STEMS
+            .iter()
+            .any(|stem| stem_then_digits(word, stem))
     {
-        Some(Family::Bsd)
+        Some(Family::Other)
     } else {
         None
     }
@@ -135,24 +166,39 @@ fn names_arm(word: &str) -> bool {
     word.contains("arm") || word.contains("aarch")
 }
 
-fn names_foreign_arch(word: &str) -> bool {
-    FOREIGN_ARCH_PREFIXES
-        .iter()
-        .any(|prefix| word.starts_with(prefix))
-        || word
-            .strip_prefix('m')
-            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
-}
-
-fn names_other_os_or_arch(word: &str) -> bool {
-    names_arm(word)
-        || names_foreign_arch(word)
-        || os_family(word).is_some_and(|family| family != Family::Linux)
-}
-
 fn stem_then_digits(word: &str, stem: &str) -> bool {
     word.strip_prefix(stem)
         .is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn starts_with_digit(word: &str) -> bool {
+    word.starts_with(|next: char| next.is_ascii_digit())
+}
+
+fn names_apple_silicon(words: &[&str]) -> bool {
+    words.iter().any(|word| {
+        word.starts_with("apple") || word.strip_prefix('m').is_some_and(starts_with_digit)
+    }) || words
+        .windows(2)
+        .any(|pair| pair[0] == "m" && starts_with_digit(pair[1]))
+}
+
+fn names_foreign_arch(words: &[&str]) -> bool {
+    words.iter().any(|word| {
+        FOREIGN_ARCH_PREFIXES
+            .iter()
+            .any(|prefix| word.starts_with(prefix))
+    })
+}
+
+fn names_other_os_or_arch(word: &str) -> bool {
+    names_arm(word) || os_family(word).is_some_and(|family| family != Family::Linux)
+}
+
+fn names_other_os_or_arch_in(words: &[&str]) -> bool {
+    names_foreign_arch(words)
+        || names_apple_silicon(words)
+        || words.iter().copied().any(names_other_os_or_arch)
 }
 
 fn names_x64(words: &[&str]) -> bool {
@@ -256,129 +302,4 @@ fn version_matches(request: &str, version: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::MisePlatform;
-    use crate::Os;
-
-    #[test]
-    fn a_moved_linux_x64_job_needs_a_pool_that_names_x64_or_declares_linux() {
-        let rows = [
-            ("ubuntu-x64-pool", None, true),
-            ("linux-amd64", None, true),
-            ("ubuntu-26.04-scale-set", Some(Os::Linux), true),
-            ("ubuntu-26.04-scale-set", None, true),
-            ("ubuntu-26.04-arm-scale-set", None, false),
-            ("ubuntu-26.04-arm-scale-set", Some(Os::Linux), false),
-            ("ubuntu-26.04-s390x", None, false),
-            ("linux-pool", None, false),
-            ("ubuntu-x86-pool", None, false),
-            ("ubuntu-ampere-pool", None, false),
-            ("linux-mips64", None, false),
-            ("linux-x86", None, false),
-            ("ubuntu-m1", None, false),
-            ("velnor-box", None, false),
-            ("velnor-box", Some(Os::Macos), false),
-            ("velnor-box", Some(Os::Windows), false),
-            ("ubuntu-x64-pool", Some(Os::Macos), false),
-            ("linux-x64-pool", None, true),
-            ("velnor-linux-amd64", None, true),
-            ("x86_64-ubuntu-pool", None, true),
-            ("linux-x86-64", None, true),
-            ("velnor-box", Some(Os::Linux), true),
-            ("ubuntu-x64-arm64-pool", None, false),
-            ("ubuntu-x64-arm64-pool", Some(Os::Linux), false),
-            ("ubuntu-x64-s390x-pool", None, false),
-            ("darwin-amd64-notubuntu", None, false),
-            ("darwin-amd64-notubuntu", Some(Os::Linux), false),
-            ("ubuntu-26.04", None, true),
-            ("ubuntu-slim", None, true),
-            ("ubuntu-26.04-arm", None, false),
-            ("macos-15", None, false),
-            ("ubuntu-26.04-x64-farm", None, false),
-            ("ubuntu-26.04-x64-farm", Some(Os::Linux), false),
-            ("ubuntu-x64-xarm64", None, false),
-            ("ubuntu-x64-graviton", None, false),
-            ("ubuntu-x64-armory", None, false),
-            ("ubuntu-x64-armv7l-pool", None, false),
-            ("ubuntu-x64-armv7l-pool", Some(Os::Linux), false),
-            ("ubuntu-x64-riscv-pool", None, false),
-            ("ubuntu-x64-riscv-pool", Some(Os::Linux), false),
-            ("ubuntu-x64-ppc-pool", Some(Os::Linux), false),
-            ("ubuntu-x64-i586-pool", None, false),
-            ("ubuntu-x64-s390-pool", None, false),
-            ("ubuntu-x64-sparc-pool", Some(Os::Linux), false),
-            ("ubuntu-x64-freebsd-pool", None, false),
-            ("ubuntu-x64-power9-pool", None, false),
-            ("ubuntu-x64-win11-pool", None, false),
-            ("ubuntu-x64-mac14-pool", None, false),
-            ("ubuntu-x64-windows2025", None, false),
-            ("ubuntu-x64-windows2025", Some(Os::Linux), false),
-            ("ubuntu-x64-machine-pool", None, true),
-            ("ubuntu-x64-winter-pool", None, true),
-        ];
-        for (label, declared_os, accepted) in rows {
-            assert_eq!(
-                MisePlatform::is_linux_x64_pool(label, declared_os),
-                accepted,
-                "{label} {declared_os:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn arm_is_a_substring_for_the_runner_and_the_linux_x64_predicate() {
-        let rows = [
-            ("ubuntu-26.04-x64-farm", "arm64"),
-            ("ubuntu-x64-xarm64", "arm64"),
-            ("ubuntu-26.04-arm-scale-set", "arm64"),
-            ("ubuntu-x64-armv7l-pool", "arm64"),
-            ("linux-aarch64-pool", "arm64"),
-        ];
-        for (label, arch) in rows {
-            assert_eq!(
-                MisePlatform::runner(label),
-                Some(MisePlatform::new("linux", arch)),
-                "{label}"
-            );
-            assert_eq!(
-                MisePlatform::is_linux_x64_pool(label, None),
-                arch == "x64",
-                "{label}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_runner_platform_and_the_pool_rule_read_a_label_by_the_same_words() {
-        let rows = [
-            ("ubuntu-26.04-x64-farm", Some("linux-arm64"), false),
-            ("ubuntu-26.04-scale-set", Some("linux-x64"), true),
-            ("ubuntu-x64-armv7l-pool", Some("linux-arm64"), false),
-            ("ubuntu-26.04-arm", Some("linux-arm64"), false),
-            ("linux-aarch64-pool", Some("linux-arm64"), false),
-            ("windows-11-arm", Some("windows-arm64"), false),
-            ("macos-15-x86_64", Some("macos-x64"), false),
-            ("velnor-box", None, true),
-            ("ubuntu-x64-s390x-pool", None, false),
-            ("linux-ppc64le", None, false),
-            ("ubuntu-riscv64", None, false),
-            ("linux-mips64", None, false),
-            ("ubuntu-x64-macos-pool", None, false),
-            ("macos-15-s390x", None, false),
-            ("windows-x64-ppc-pool", None, false),
-            ("ubuntu-x64-freebsd-pool", None, false),
-        ];
-        for (label, platform, accepted) in rows {
-            assert_eq!(
-                MisePlatform::runner(label).map(MisePlatform::lock_key),
-                platform.map(str::to_owned),
-                "{label}"
-            );
-            assert_eq!(
-                MisePlatform::is_linux_x64_pool(label, Some(Os::Linux)),
-                accepted,
-                "{label}"
-            );
-        }
-    }
-}
+mod tests;

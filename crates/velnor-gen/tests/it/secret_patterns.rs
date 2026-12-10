@@ -105,3 +105,13 @@ fn the_secret_patterns_lint_takes_none_of_the_keys_of_other_kinds() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn an_allow_path_with_a_shell_character_is_quoted_in_the_command() -> Result<(), Box<dyn Error>> {
+    let text = render(&lint("allow = ['fixtures/a;b']\n"), FIRST)?;
+    assert!(
+        text.contains("scan-secrets --allow 'fixtures/a;b'"),
+        "{text}"
+    );
+    Ok(())
+}

@@ -175,3 +175,72 @@ fn a_control_or_publish_runner_that_names_another_os_or_arch_is_refused() -> Tes
     }
     Ok(())
 }
+
+#[test]
+fn a_hosted_root_that_is_not_linux_x64_cannot_hold_the_registry_credentials() -> TestResult {
+    let view = edited("image-plain", |text| {
+        text.replace(
+            "runner = \"ubuntu-26.04-scale-set\"\nhosted = false\nfork_runner = \"ubuntu-26.04\"",
+            "runner = \"velnor-mac-box\"\nhosted = true",
+        )
+        .replace("publish_runner = \"ubuntu-26.04-scale-set-publish\"\n", "")
+    })?;
+    assert!(
+        matches!(
+            expected_files(&view),
+            Err(GenerateError::Image(ImageError::NotLinuxRunner { .. }))
+        ),
+        "{:?}",
+        expected_files(&view).err()
+    );
+    Ok(())
+}
+
+#[test]
+fn every_runner_label_the_config_reference_shows_names_linux_x64() {
+    let docs = include_str!("../../../../../generator/CONFIG.md");
+    let shown: Vec<(&str, &str)> = docs
+        .lines()
+        .filter_map(|line| line.split_once(" = \""))
+        .filter(|(key, _)| {
+            [
+                "runner",
+                "publish_runner",
+                "control_runner",
+                "credential_runner",
+                "trusted_runner",
+            ]
+            .contains(key)
+        })
+        .filter_map(|(key, rest)| Some((key, rest.split_once('"')?.0)))
+        .collect();
+    assert!(shown.iter().any(|(key, _)| *key == "publish_runner"));
+    for (key, label) in shown {
+        assert!(
+            velnor_model::MisePlatform::is_linux_x64_pool(label, None),
+            "{key} = {label:?}"
+        );
+    }
+}
+
+#[test]
+fn an_image_runner_that_names_another_arch_is_refused_even_with_a_separate_publish_pool()
+-> TestResult {
+    for label in ["linux-arm64-graviton", "ubuntu-x64-s390x-pool", "ubuntu-x64-altra"] {
+        let view = edited("image-plain", |text| {
+            text.replace(
+                "runner = \"ubuntu-26.04-scale-set\"\nhosted = false",
+                &format!("runner = \"{label}\"\nhosted = false"),
+            )
+        })?;
+        assert!(
+            matches!(
+                expected_files(&view),
+                Err(GenerateError::Image(ImageError::NotLinuxRunner { .. }))
+            ),
+            "{label}: {:?}",
+            expected_files(&view).err()
+        );
+    }
+    Ok(())
+}

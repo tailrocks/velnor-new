@@ -54,3 +54,27 @@ fn a_root_declared_os_does_not_lift_a_reusable_job_that_holds_the_app_token() ->
     );
     Ok(())
 }
+
+#[test]
+fn a_declared_matrix_job_that_holds_the_app_key_is_refused() -> TestResult {
+    let config = mint("ubuntu-26.04-scale-set")
+        .replace(
+            "helper = true\n",
+            "helper = true\nrunner = \"${{ matrix.runner }}\"\nrunner_labels = { \"ubuntu-26.04-scale-set\" = false, \"velnor-mac-box\" = false }\n",
+        )
+        .replace(
+            "[[workflow.job.step]]",
+            "[workflow.job.matrix]\naxes = { runner = [\"ubuntu-26.04-scale-set\", \"velnor-mac-box\"] }\n\n[[workflow.job.step]]",
+        );
+    let violations = match refused(&declared(ONLY, &config)?)? {
+        GenerateError::Rules(violations) => violations,
+        other => return Err(format!("{other}").into()),
+    };
+    assert!(
+        violations
+            .iter()
+            .any(|violation| violation.rule == Rule::SecretJobMatrix),
+        "{violations:?}"
+    );
+    Ok(())
+}

@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_render::{RenderedJob, RenderedStep, RenderedWorkflow, Rule, Value, check_rules};
+use velnor_render::{
+    RenderedJob, RenderedMatrix, RenderedMatrixSource, RenderedStep, RenderedWorkflow, Rule, Value,
+    check_rules,
+};
 
 fn workflow(step: RenderedStep) -> RenderedWorkflow {
     RenderedWorkflow {
@@ -156,6 +159,128 @@ fn the_legacy_private_token_step_holds_the_app_key_and_is_checked_like_any_other
     ] {
         assert_eq!(
             rules_of(&token_job(Vec::new(), runner, step.clone())),
+            wanted,
+            "{runner}"
+        );
+    }
+}
+
+fn key_step(name: &str, value: &str) -> RenderedStep {
+    RenderedStep {
+        env: vec![(name.to_owned(), Value::Expr(value.to_owned()))],
+        ..run("echo hold")
+    }
+}
+
+#[test]
+fn the_app_key_is_found_by_its_secret_reference_wherever_it_appears() {
+    let reference = "${{ secrets.RELEASE_APP_PRIVATE_KEY }}";
+    let steps = [
+        key_step("MY_KEY", reference),
+        RenderedStep {
+            with: vec![("key".to_owned(), Value::Expr(reference.to_owned()))],
+            ..uses("actions/checkout@v4")
+        },
+        run(&format!("echo {reference}")),
+    ];
+    for step in steps {
+        for (runner, wanted) in [
+            ("ubuntu-26.04", Vec::<Rule>::new()),
+            (
+                "velnor-mac-box",
+                vec![Rule::TokenJobRunnerNotX64("velnor-mac-box".to_owned())],
+            ),
+        ] {
+            let found: Vec<Rule> = rules_of(&token_job(Vec::new(), runner, step.clone()))
+                .into_iter()
+                .filter(|rule| matches!(rule, Rule::TokenJobRunnerNotX64(_)))
+                .collect();
+            assert_eq!(found, wanted, "{runner} {step:?}");
+        }
+    }
+}
+
+#[test]
+fn a_job_that_reads_the_app_key_may_not_write_github_env_or_github_output() {
+    let reference = "${{ secrets.RELEASE_APP_PRIVATE_KEY }}";
+    for target in ["GITHUB_ENV", "GITHUB_OUTPUT"] {
+        let relay = run(&format!("echo \"k=$MY_KEY\" >> \"${target}\""));
+        let steps = vec![key_step("MY_KEY", reference), relay];
+        let found = rules_of(&RenderedWorkflow {
+            jobs: vec![RenderedJob {
+                id: "relay".to_owned(),
+                runs_on: "ubuntu-26.04".to_owned(),
+                timeout_minutes: 10,
+                steps,
+                ..RenderedJob::default()
+            }],
+        });
+        assert_eq!(found, [Rule::AppKeyJobWritesEnvironment], "{target}");
+    }
+}
+
+#[test]
+fn a_job_that_holds_the_app_key_or_a_registry_secret_takes_no_matrix() {
+    let matrix = RenderedMatrix {
+        source: RenderedMatrixSource::Axes {
+            axes: vec![(
+                "runner".to_owned(),
+                vec!["ubuntu-26.04".to_owned(), "velnor-mac-box".to_owned()],
+            )],
+            include: Vec::new(),
+        },
+        fail_fast: None,
+        max_parallel: None,
+    };
+    let login = RenderedStep {
+        uses: Some("docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550".to_owned()),
+        ..run("login")
+    };
+    for step in [
+        key_step("MY_KEY", "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"),
+        run("echo"),
+        login,
+    ] {
+        let found = rules_of(&RenderedWorkflow {
+            jobs: vec![RenderedJob {
+                id: "legs".to_owned(),
+                runs_on: "ubuntu-26.04".to_owned(),
+                runs_on_axis: Some("runner".to_owned()),
+                self_hosted_legs: vec!["velnor-mac-box".to_owned()],
+                matrix: Some(matrix.clone()),
+                timeout_minutes: 10,
+                steps: vec![step.clone()],
+                ..RenderedJob::default()
+            }],
+        });
+        let expected = step.run.as_deref() != Some("echo");
+        assert_eq!(found.contains(&Rule::SecretJobMatrix), expected, "{step:?}");
+        assert_eq!(
+            found.contains(&Rule::TokenJobRunnerNotX64("velnor-mac-box".to_owned())),
+            expected,
+            "{step:?}"
+        );
+    }
+}
+
+#[test]
+fn a_job_that_logs_in_to_a_registry_runs_on_a_linux_x64_runner() {
+    let login = RenderedStep {
+        uses: Some("docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550".to_owned()),
+        ..run("login")
+    };
+    for (runner, wanted) in [
+        ("ubuntu-26.04-scale-set-publish", Vec::<Rule>::new()),
+        (
+            "velnor-mac-box",
+            vec![Rule::TokenJobRunnerNotX64("velnor-mac-box".to_owned())],
+        ),
+    ] {
+        assert_eq!(
+            rules_of(&token_job(Vec::new(), runner, login.clone()))
+                .into_iter()
+                .filter(|rule| matches!(rule, Rule::TokenJobRunnerNotX64(_)))
+                .collect::<Vec<_>>(),
             wanted,
             "{runner}"
         );
