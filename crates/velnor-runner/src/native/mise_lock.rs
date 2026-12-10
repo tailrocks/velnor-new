@@ -9,12 +9,21 @@ use serde::Deserialize;
 
 use super::git;
 use super::mise_committed::{AcceptedConfig, CONFIG, read_committed};
+use super::mise_mbx::{require_standard_wrappers, route};
 use super::mise_policy::require_supported_values;
 use crate::broker::{TrustedFacts, mirror_path};
 use crate::exec::{ExecError, StepContext};
 use crate::store::store_root;
 
-const TOP_LEVEL_KEYS: [&str; 6] = ["env", "min_version", "settings", "tasks", "tools", "vars"];
+const TOP_LEVEL_KEYS: [&str; 7] = [
+    "env",
+    "min_version",
+    "settings",
+    "tasks",
+    "tools",
+    "vars",
+    "wrappers",
+];
 const SETTINGS: [&str; 8] = [
     "cargo.binstall",
     "http_retries",
@@ -131,7 +140,7 @@ fn require_supported_keys(config: &toml::Table) -> Result<(), ExecError> {
     }
     match names.iter().find(|name| !SETTINGS.contains(&name.as_str())) {
         Some(name) => Err(refuse(&format!("[settings] key '{name}'"))),
-        None => Ok(()),
+        None => require_standard_wrappers(config),
     }
 }
 
@@ -313,7 +322,12 @@ async fn resolve_locked_mise_config(
         .map_err(|error| invalid(format!("mise.lock is not valid TOML: {error}")))?;
     require_supported_values(&config, &lock)?;
     require_no_other_config(ctx, facts).await?;
-    Ok(accepted)
+    let (route, stripped) = route(&accepted.config, &config, &lock)?;
+    Ok(AcceptedConfig {
+        config: stripped.unwrap_or(accepted.config),
+        route,
+        ..accepted
+    })
 }
 
 pub(super) async fn enforce_locked_mise_policy(
