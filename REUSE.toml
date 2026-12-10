@@ -91,6 +91,8 @@ path = [
   "crates/velnor-ci/tests/it/data/macho/hello-x86_64-apple-darwin-ld64",
   "crates/velnor-ci/tests/it/data/mbx_report/mbx-1.30.0.json",
   "crates/velnor-ci/tests/it/data/mbx_report/plain-session-mbx-evidence.json",
+  "crates/velnor-ci/tests/it/data/oci_copy/buildkit-0.35.1-attested.tar",
+  "crates/velnor-ci/tests/it/data/oci_copy/buildkit-0.35.1-plain.tar",
   "crates/velnor-ci/tests/it/data/plan_diff/fork-generator-and-docs/expected_outputs",
   "crates/velnor-ci/tests/it/data/plan_diff/fork-generator-and-docs/request.json",
   "crates/velnor-ci/tests/it/data/plan_diff/fork-generator-and-docs/snapshot/base-only/docs/implemented/consumer-rust-setup.md.fixture",

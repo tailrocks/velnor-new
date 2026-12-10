@@ -18,6 +18,7 @@ mod cli_cache;
 mod cli_handoff;
 mod cli_homebrew;
 mod cli_image;
+mod cli_image_oci;
 mod cli_inputs;
 mod cli_release;
 mod cli_secrets;

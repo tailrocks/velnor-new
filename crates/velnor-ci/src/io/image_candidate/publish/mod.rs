@@ -14,13 +14,14 @@ use crate::error::CiError;
 
 mod flow;
 mod gh;
-mod parallel;
+pub(in crate::io) mod parallel;
 mod push;
 mod registry;
+mod tags;
 mod transport;
 
 pub use push::OpenBlob;
-pub use registry::Registry;
+pub use registry::{Credential, Registry};
 pub use transport::{Body, Https, Request, Response, Transport};
 
 const TOKEN_VARIABLE: &str = "GH_TOKEN";
