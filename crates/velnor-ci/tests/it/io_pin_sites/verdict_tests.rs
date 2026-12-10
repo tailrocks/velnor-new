@@ -224,7 +224,7 @@ fn an_empty_tree_is_a_problem() {
 
 #[test]
 fn a_sample_whose_mise_toml_pins_neither_tool_is_a_problem() {
-    let files = vec![
+    let files = [
         ("mise.toml".to_owned(), text(MISE)),
         (SAMPLE.to_owned(), text("[tools]\n")),
     ];

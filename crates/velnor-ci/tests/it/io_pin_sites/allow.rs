@@ -101,7 +101,7 @@ pub(super) const ENTRIES: &[Entry] = &[
     ),
     historical(
         "docs/research/",
-        26,
+        82,
         "research records quote the pins of the experiment they describe",
     ),
     historical(
