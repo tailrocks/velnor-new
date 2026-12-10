@@ -6,7 +6,7 @@ use crate::rules::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedStep, RenderedTrusted, Value,
 };
-use crate::self_hosted::{fork_fence, run_fork_fence};
+use crate::self_hosted::fork_fence;
 use crate::yaml::{Yaml, entry, text};
 use velnor_model::{
     Job, MERGE_GROUP_SKIP_OUTPUT, TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT,
@@ -251,8 +251,7 @@ fn runs_on(job: &RenderedJob) -> Yaml {
         None => literal(&job.runs_on),
     };
     let fence = match job.fence {
-        Fence::SameRepository => fork_fence(job.fork_runner.as_deref()).to_owned(),
-        Fence::SameRepositoryRun => run_fork_fence(job.fork_runner.as_deref()),
+        Fence::SameRepository => fork_fence(job.fork_runner.as_deref()),
         Fence::AdmittedEvents => crate::routed::admitted_for(job),
         Fence::HostedLegs => crate::routed::hosted_legs(job),
     };

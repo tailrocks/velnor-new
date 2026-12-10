@@ -10,7 +10,7 @@ use crate::yaml_tree::Node;
 const POOL: &str = "velnor-box-trusted";
 const FORK: &str = "ubuntu-26.04";
 const ON: &str = "[workflow.on.workflow_dispatch]\n";
-const FENCE: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
 const CASES: &str = r#"
 [[workflow]]

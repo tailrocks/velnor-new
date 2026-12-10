@@ -112,6 +112,9 @@ pub(crate) fn runs_on(
             "github.ref" => text(event.git_ref),
             "github.ref_protected" => Ok(Value::Bool(event.ref_protected)),
             "github.repository" => text(REPOSITORY),
+            "github.event.workflow_run.head_repository.id" | "github.event.repository.id" => {
+                Ok(Value::Null)
+            }
             "github.event.repository.default_branch" => Ok(event
                 .default_branch
                 .map_or(Value::Null, |branch| Value::Str(branch.to_owned()))),

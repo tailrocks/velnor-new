@@ -12,7 +12,6 @@ const FROM_THIS_REPOSITORY: &str =
 pub enum Fence {
     #[default]
     SameRepository,
-    SameRepositoryRun,
     AdmittedEvents,
     HostedLegs,
 }

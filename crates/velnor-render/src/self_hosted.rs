@@ -12,16 +12,13 @@ const SAME_OR_PRIVATE_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_
 
 const SAME_REPOSITORY_RUN: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id)";
 
-pub(crate) fn fork_fence(fork_runner: Option<&str>) -> &'static str {
-    if fork_runner == Some(REFUSED_FORK_RUNNER) {
+pub(crate) fn fork_fence(fork_runner: Option<&str>) -> String {
+    let pull_request = if fork_runner == Some(REFUSED_FORK_RUNNER) {
         SAME_OR_PRIVATE_REPOSITORY
     } else {
         SAME_REPOSITORY
-    }
-}
-
-pub(crate) fn run_fork_fence(fork_runner: Option<&str>) -> String {
-    format!("{SAME_REPOSITORY_RUN} && {}", fork_fence(fork_runner))
+    };
+    format!("{SAME_REPOSITORY_RUN} && {pull_request}")
 }
 
 pub(crate) fn move_default_hosted_jobs(

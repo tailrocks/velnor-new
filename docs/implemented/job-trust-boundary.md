@@ -646,6 +646,11 @@ any of them:
   counts a skipped required job as passed. The exception is a job that calls a
   reusable workflow, which has no `runs-on`: its `if:` carries the fork test, so
   a pull request from a fork to a public or internal repository skips the call.
+  The same fence also requires, for a `workflow_run` event, that the run's head
+  repository is this repository, so a fork's pull request cannot reach the pool
+  through a `workflow_run` workflow. Every fenced job and every call job carries
+  that test, including the jobs of a workflow that a `workflow_run` workflow
+  calls, because a called workflow sees the event of its caller.
 - A pull request can edit its own workflow, so the boundary is the runner group
   (private repositories only) and the setting that keeps fork pull request
   workflows off in private repositories.

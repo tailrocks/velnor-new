@@ -152,11 +152,7 @@ fn rendered_job(workflow: &Workflow, job: &Job, helper: &HelperRelease) -> Rende
             .map(|(label, _)| label.clone())
             .collect(),
         trusted_runner: trusted_runner(workflow, job),
-        fence: if workflow.triggers.workflow_run.is_some() {
-            Fence::SameRepositoryRun
-        } else {
-            Fence::SameRepository
-        },
+        fence: Fence::SameRepository,
         permissions: job.permissions.clone(),
         no_permissions: job.permissions.is_empty(),
         outputs: job

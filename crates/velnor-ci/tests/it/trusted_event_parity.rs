@@ -76,6 +76,9 @@ fn routes_to_trusted(
             "github.event_name" => Ok(Value::Str(event.to_owned())),
             "github.ref" => Ok(Value::Str(git_ref.to_owned())),
             "github.ref_protected" => Ok(Value::Bool(protected)),
+            "github.event.workflow_run.head_repository.id" | "github.event.repository.id" => {
+                Ok(Value::Null)
+            }
             "github.event.repository.default_branch" => {
                 Ok(default_branch.map_or(Value::Null, |branch| Value::Str(branch.to_owned())))
             }
