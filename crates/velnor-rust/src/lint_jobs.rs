@@ -14,12 +14,29 @@ use crate::mbx_pin::MBX_TOOL;
 use crate::plan::{CHECKOUT_DEPTH, job, mbx, quick, step};
 use crate::plan_tools::{mirror_step, tools_save, tools_tree};
 
-pub(crate) fn lint_jobs(facts: &RepoFacts) -> Vec<Job> {
+pub(crate) fn lint_jobs(facts: &RepoFacts, mut host: Option<&mut Job>) -> Vec<Job> {
     facts
         .config
         .lint
         .iter()
-        .map(|lint| lint_job(facts, lint))
+        .filter_map(|lint| {
+            let job = lint_job(facts, lint);
+            let host = host
+                .as_deref_mut()
+                .filter(|_| matches!(lint.kind, LintKind::Jactionlint { .. }) && !lint.planned());
+            match host {
+                Some(host) => {
+                    let steps = job
+                        .steps
+                        .iter()
+                        .filter(|step| !matches!(step.kind, StepKind::Checkout { .. }))
+                        .cloned();
+                    crate::fold::append(host, &job, steps);
+                    None
+                }
+                None => Some(job),
+            }
+        })
         .collect()
 }
 

@@ -53,7 +53,7 @@ pub fn plan_without_deltas(facts: &RepoFacts) -> WorkflowPlan {
 
 fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
     if facts.rust_roots.is_empty() {
-        return workflow(facts, crate::lint_jobs::lint_jobs(facts));
+        return workflow(facts, crate::lint_jobs::lint_jobs(facts, None));
     }
     let units = units(facts);
     let suffixed = units.len() > 1;
@@ -78,9 +78,15 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
             .helper
             .as_ref()
             .is_some_and(|release| release.version().at_least(EARLY_POLICY_HELPER));
-        jobs.push(policy_job(facts, &Lane::policy(single, early, deltas)));
+        if !(single && crate::fold::policy(facts, &mut jobs, deltas)) {
+            jobs.push(policy_job(facts, &Lane::policy(single, early, deltas)));
+        }
     }
-    jobs.extend(crate::lint_jobs::lint_jobs(facts));
+    let host = single
+        .then(|| jobs.iter_mut().find(|job| job.id == RUST_JOB))
+        .flatten();
+    let lints = crate::lint_jobs::lint_jobs(facts, host);
+    jobs.extend(lints);
     let draft_guard = draft_guard(facts);
     if single {
         expose_in_single(&mut jobs);

@@ -71,7 +71,9 @@ fn mark(
             })
             .collect();
         for (step, keep) in job.steps.iter_mut().zip(keeps) {
-            if step.kind.is_check() && !(keep && step.kind.feeds_build()) {
+            if matches!(step.kind, StepKind::Lint(_))
+                || (step.kind.is_check() && !(keep && step.kind.feeds_build()))
+            {
                 step.skip_after_merge_group = Some(from.clone());
             }
         }
@@ -136,6 +138,7 @@ fn is_lint_job(job: &Job) -> bool {
     job.steps
         .iter()
         .any(|step| matches!(step.kind, StepKind::Lint(_)))
+        && !job.steps.iter().any(|step| step.kind.runs_cargo())
 }
 
 fn skip_lint_job(job: &mut Job, from: &PlanFrom, single: bool) {

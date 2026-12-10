@@ -185,6 +185,7 @@ fn output_bytes(facts: &RepoFacts, slug: &RootSlug, need: GateNeed) -> usize {
         | GateNeed::Deny
         | GateNeed::Machete
         | GateNeed::Policy
+        | GateNeed::SelectedOrPolicy
         | GateNeed::Lint
         | GateNeed::TestsExpected
         | GateNeed::Group => 4,

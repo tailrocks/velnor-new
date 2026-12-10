@@ -77,6 +77,7 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
             | GateNeed::PackageArgs
             | GateNeed::Deny
             | GateNeed::Machete
+            | GateNeed::SelectedOrPolicy
             | GateNeed::TestsExpected => Vec::new(),
         })
         .collect();

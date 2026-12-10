@@ -47,6 +47,11 @@ impl Gate {
                 vec![own(GateNeed::Selected), own(GateNeed::PackageArgs)]
             }
             GateNeed::Policy => vec![own(GateNeed::Deny), own(GateNeed::Machete)],
+            GateNeed::SelectedOrPolicy => vec![
+                own(GateNeed::Selected),
+                own(GateNeed::Deny),
+                own(GateNeed::Machete),
+            ],
             GateNeed::TestFilter
             | GateNeed::PackageArgs
             | GateNeed::DoctestsKnown
@@ -75,6 +80,7 @@ pub enum GateNeed {
     Deny,
     Machete,
     Policy,
+    SelectedOrPolicy,
     TestsExpected,
     Group,
     Lint,
@@ -89,7 +95,7 @@ impl GateNeed {
     #[must_use]
     pub fn output_name(self, slug: &RootSlug) -> String {
         let name = match self {
-            Self::Selected => "mode",
+            Self::Selected | Self::SelectedOrPolicy => "mode",
             Self::Doctests => "doctests",
             Self::DoctestsKnown => "doctests_known",
             Self::Docs => "docs",
