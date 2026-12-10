@@ -1,10 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_ci::secret_scan::{Hit, find};
+use velnor_ci::secret_scan::{Hit, find, label};
 
 pub(crate) fn fill(length: usize) -> String {
     "aB3-xY9".chars().cycle().take(length).collect()
+}
+
+pub(crate) fn mixed(length: usize) -> String {
+    "a_B-3_x-Y9".chars().cycle().take(length).collect()
 }
 
 pub(crate) fn shaped(prefix: &str, key_id: usize, secret: usize) -> String {
@@ -32,6 +36,22 @@ fn a_key_or_token_of_the_exact_shape_is_found_on_its_line() {
         (format!("{key}{key}"), vec![(1, "cak_ key")]),
         (format!("{key}-and-a-longer-tail"), vec![(1, "cak_ key")]),
         (format!("con{token}"), vec![(1, "cat_ access token")]),
+        (
+            format!("cak_{}_{}", mixed(22), mixed(43)),
+            vec![(1, "cak_ key")],
+        ),
+        (
+            format!("cat_{}_{}", mixed(22), mixed(43)),
+            vec![(1, "cat_ access token")],
+        ),
+        (
+            format!("{key} {token}"),
+            vec![(1, "cak_ key"), (1, "cat_ access token")],
+        ),
+        (
+            format!("{} {key}", shaped("cak", 21, 43)),
+            vec![(1, "cak_ key")],
+        ),
     ];
     for (text, expected) in found {
         assert_eq!(hits(&text), expected);
@@ -67,5 +87,27 @@ fn a_key_inside_a_file_that_is_not_utf8_is_found() {
             line: 2,
             pattern: "cak_ key"
         }]
+    );
+}
+
+#[test]
+fn many_matching_lines_are_found_once_each_without_quadratic_work() {
+    let line = format!("{}\n", shaped("cak", 22, 43));
+    let found = find(line.repeat(40_000).as_bytes());
+    assert_eq!(found.len(), 40_000);
+    assert_eq!(found.last().map(|hit| hit.line), Some(40_000));
+}
+
+#[test]
+fn a_path_is_shown_without_control_characters_and_never_with_a_key() {
+    assert_eq!(label(b"dir/a\nb\tc.txt"), "dir/a?b?c.txt");
+    assert_eq!(label(b"back\\slash.txt"), "back\\slash.txt");
+    assert_eq!(label(&[b'a', 0xff, b'b']), "a\u{fffd}b");
+    let named = format!("keys/{}.txt", shaped("cat", 22, 43));
+    let shown = label(named.as_bytes());
+    assert!(shown.contains("withheld"), "{shown}");
+    assert!(
+        !shown.contains(&fill(22)) && !shown.contains("keys"),
+        "{shown}"
     );
 }

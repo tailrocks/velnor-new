@@ -130,6 +130,7 @@ mod save_after_build;
 mod save_after_compile;
 mod save_gate_outcomes;
 mod save_lint_job;
+mod secret_patterns;
 mod select;
 mod setup_action;
 mod setup_action_cache;

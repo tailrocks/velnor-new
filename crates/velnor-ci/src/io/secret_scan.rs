@@ -1,21 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::Command;
-
-use velnor_model::RepoPath;
 
 use super::current_dir;
 use crate::cli::ScanSecretsArgs;
 use crate::error::CiError;
-use crate::secret_scan::{Allowed, Scan};
+use crate::secret_scan::{Allowed, Scan, label};
 
 const FILE_LIMIT: u64 = 32 << 20;
 
-fn tracked(root: &Path) -> Result<Vec<RepoPath>, CiError> {
+fn tracked(root: &Path) -> Result<Vec<Vec<u8>>, CiError> {
     let output = Command::new("git")
         .arg("-C")
         .arg(root)
@@ -28,29 +28,26 @@ fn tracked(root: &Path) -> Result<Vec<RepoPath>, CiError> {
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
-    output
+    Ok(output
         .stdout
         .split(|byte| *byte == 0)
         .filter(|name| !name.is_empty())
-        .map(|name| {
-            let text = String::from_utf8_lossy(name).into_owned();
-            RepoPath::new(text.clone())
-                .map_err(|_| CiError::new(format!("cannot scan the tracked path {text:?}")))
-        })
-        .collect()
+        .map(<[u8]>::to_vec)
+        .collect())
 }
 
-fn read(root: &Path, path: &RepoPath) -> Result<Option<Vec<u8>>, CiError> {
-    let file = root.join(path.as_str());
+fn read(root: &Path, name: &[u8]) -> Result<Option<Vec<u8>>, CiError> {
+    let file = root.join(OsStr::from_bytes(name));
+    let shown = label(name);
     let unreadable =
-        |error: std::io::Error| CiError::new(format!("cannot read {path} to scan it: {error}"));
+        |error: std::io::Error| CiError::new(format!("cannot read {shown} to scan it: {error}"));
     let metadata = fs::symlink_metadata(&file).map_err(unreadable)?;
     if !metadata.is_file() {
         return Ok(None);
     }
     if metadata.len() > FILE_LIMIT {
         return Err(CiError::new(format!(
-            "{path} is larger than {FILE_LIMIT} bytes and cannot be scanned; list it under allow if it holds no key"
+            "{shown} is larger than {FILE_LIMIT} bytes and cannot be scanned; list it under allow if it holds no key"
         )));
     }
     let mut bytes = Vec::new();
@@ -64,11 +61,12 @@ pub(super) fn run(args: &ScanSecretsArgs) -> Result<String, CiError> {
     let allowed = Allowed::parse(&args.allow)?;
     let root = current_dir()?;
     let mut scan = Scan::default();
-    for path in tracked(&root)? {
-        if allowed.covers(&path) {
-            scan.record(path, &[], &allowed);
-        } else if let Some(bytes) = read(&root, &path)? {
-            scan.record(path, &bytes, &allowed);
+    for name in tracked(&root)? {
+        if allowed.covers(&name) {
+            scan.skip();
+        } else {
+            let bytes = read(&root, &name)?.unwrap_or_default();
+            scan.record(&name, &bytes);
         }
     }
     scan.finish()

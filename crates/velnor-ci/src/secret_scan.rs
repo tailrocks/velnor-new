@@ -56,16 +56,20 @@ fn matches_at(rest: &[u8], pattern: Pattern) -> bool {
 pub fn find(bytes: &[u8]) -> Vec<Hit> {
     let mut hits: Vec<Hit> = Vec::new();
     let mut line = 1;
+    let mut line_start = 0;
     for (index, byte) in bytes.iter().enumerate() {
         match byte {
-            b'\n' => line += 1,
+            b'\n' => {
+                line += 1;
+                line_start = hits.len();
+            }
             b'c' => {
                 for pattern in PATTERNS {
                     let hit = Hit {
                         line,
                         pattern: pattern.name,
                     };
-                    if matches_at(&bytes[index..], pattern) && !hits.contains(&hit) {
+                    if matches_at(&bytes[index..], pattern) && !hits[line_start..].contains(&hit) {
                         hits.push(hit);
                     }
                 }
@@ -74,6 +78,19 @@ pub fn find(bytes: &[u8]) -> Vec<Hit> {
         }
     }
     hits
+}
+
+const WITHHELD: &str = "<path withheld: it holds a key pattern>";
+
+#[must_use]
+pub fn label(name: &[u8]) -> String {
+    if !find(name).is_empty() {
+        return WITHHELD.to_owned();
+    }
+    String::from_utf8_lossy(name)
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,41 +117,39 @@ impl Allowed {
     }
 
     #[must_use]
-    pub fn covers(&self, path: &RepoPath) -> bool {
-        self.0.iter().any(|allowed| {
-            path == allowed
-                || path
-                    .as_str()
-                    .strip_prefix(allowed.as_str())
-                    .is_some_and(|rest| rest.starts_with('/'))
+    pub fn covers(&self, name: &[u8]) -> bool {
+        std::str::from_utf8(name).is_ok_and(|text| {
+            self.0.iter().any(|allowed| {
+                text == allowed.as_str()
+                    || text
+                        .strip_prefix(allowed.as_str())
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
         })
     }
-}
-
-fn printable(path: &RepoPath) -> String {
-    path.as_str()
-        .chars()
-        .map(|c| if c.is_control() { '?' } else { c })
-        .collect()
 }
 
 #[derive(Debug, Default)]
 pub struct Scan {
     pub scanned: usize,
     pub allowed: usize,
-    pub found: Vec<(RepoPath, Vec<Hit>)>,
+    pub found: Vec<(String, Vec<Hit>)>,
 }
 
 impl Scan {
-    pub fn record(&mut self, path: RepoPath, bytes: &[u8], allowed: &Allowed) {
-        if allowed.covers(&path) {
-            self.allowed += 1;
-            return;
-        }
+    pub fn skip(&mut self) {
+        self.allowed += 1;
+    }
+
+    pub fn record(&mut self, name: &[u8], bytes: &[u8]) {
         self.scanned += 1;
-        let hits = find(bytes);
+        let mut hits: Vec<Hit> = find(name)
+            .into_iter()
+            .map(|hit| Hit { line: 0, ..hit })
+            .collect();
+        hits.extend(find(bytes));
         if !hits.is_empty() {
-            self.found.push((path, hits));
+            self.found.push((label(name), hits));
         }
     }
 
@@ -150,13 +165,11 @@ impl Scan {
         for (path, hits) in &self.found {
             for hit in hits {
                 count += 1;
-                let _ = writeln!(
-                    report,
-                    "match {}:{}: {}",
-                    printable(path),
-                    hit.line,
-                    hit.pattern
-                );
+                let _ = if hit.line == 0 {
+                    writeln!(report, "match {path}: {} in the file name", hit.pattern)
+                } else {
+                    writeln!(report, "match {path}:{}: {}", hit.line, hit.pattern)
+                };
             }
         }
         let _ = write!(
