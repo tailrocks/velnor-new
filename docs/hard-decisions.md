@@ -220,8 +220,11 @@ runs build scripts or repository hooks while the token is live, or
 `push` to the default branch or from a release tag, after `Required` succeeded
 for that SHA, by jobs that check out and execute no repository code. Tags
 promote the digest built and attested on the default branch; a tag never
-rebuilds an image. Pull requests build and validate images but hold neither
-`packages: write` nor `id-token: write`.
+rebuilds an image. Pull requests build and validate images only when they carry the
+`image-check` label, and hold neither `packages: write` nor
+`id-token: write`. An unlabelled pull request skips `image-<name>-check` and
+reports success, so that check must not be a required check. Whoever can add a
+label (triage) can start the secret-bearing image run.
 
 **Rationale.** Publication is a new authority boundary. Keeping every
 repository-controlled step (Dockerfile `RUN`, prebuilt compilation) in
