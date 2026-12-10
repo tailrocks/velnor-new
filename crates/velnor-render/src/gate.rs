@@ -155,6 +155,9 @@ pub(crate) fn condition(
     match when {
         When::Success => {}
         When::Finalizer | When::FinalizerAfterProducer => parts.push(NOT_CANCELLED.to_owned()),
+        When::Folded | When::FoldedVerifiedTools => {
+            parts.extend(crate::not_cancelled_gate::folded(when));
+        }
         When::Always => parts.push(ALWAYS.to_owned()),
         When::Failure => parts.push("failure()".to_owned()),
         When::NotCancelled

@@ -31,7 +31,7 @@ pub fn delta_cleanup(
     let job = RenderedJob {
         id: "rust-trim".to_owned(),
         condition: Some(format!(
-            "${{{{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.path == '{path}' && github.event.workflow_run.head_repository.id == github.event.repository.id }}}}",
+            "${{{{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.path == '{path}' && github.event.workflow_run.head_repository.id == github.event.repository.id }}}}",
             path = WORKFLOW_PATH.as_str(),
         )),
         // The job only runs for same-repository pull requests, so the repository's own
@@ -88,7 +88,7 @@ pub fn delta_cleanup(
                 Yaml::Map(vec![
                     entry(
                         "group",
-                        Yaml::Expr("velnor-pr-delta-cleanup-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id }}".to_owned()),
+                        Yaml::Expr("velnor-pr-delta-cleanup-${{ github.event.workflow_run.conclusion == 'cancelled' && format('cancelled-{0}', github.event.workflow_run.id) || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id }}".to_owned()),
                     ),
                     entry("cancel-in-progress", Yaml::Bool(false))
                 ])

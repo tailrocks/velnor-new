@@ -1,4 +1,5 @@
 ANCHOR_KEY_PRUNE_HELPER	112	8f6ef6dd09
+ANSIBLE_PIP_WHEEL_HELPER	128	d65de7e246
 ANSIBLE_SELECT_HELPER	113	3a4114ea3d
 APART_LANE_HELPER	120	-
 APART_WASTE_HELPER	123	-
@@ -52,6 +53,7 @@ NESTED_TARGET_HELPER	107	8c68e540ed
 NEXTEST_WEAKENINGS_HELPER	126	-
 NOT_GENERATED_HELPER	111	2c70d48ddc
 PACKAGE_FEATURES_HELPER	126	951a585bd7
+PATCH_CONSUMERS_HELPER	128	1ad4169a74
 PER_ROOT_AUDIT_HELPER	102	-
 PER_ROOT_SETUP_HELPER	112	b465708228
 PRIVATE_BASE_HELPER	111	193adc8c56
@@ -176,6 +178,7 @@ rust-ci:crates_mirror.cainfo	93	3147d5485a
 rust-ci:crates_mirror.registry	93	3147d5485a
 rust-ci:crates_mirror.runner	93	3147d5485a
 rust-ci:crates_mirror.trusted_runner	110	7f7d94a6a4
+rust-ci:credential_runner	129	-
 rust-ci:default_branch	81	-
 rust-ci:default_ignores	81	-
 rust-ci:docs	88	76a0485485
@@ -255,6 +258,7 @@ rust-ci:private_sources.app_id	88	eb3f4deda4
 rust-ci:private_sources.environment	125	4d1c3aee51
 rust-ci:private_sources.private_key	88	eb3f4deda4
 rust-ci:private_sources.repositories	88	eb3f4deda4
+rust-ci:private_sources.runner	129	-
 rust-ci:private_sources.signing_public_key	125	4d1c3aee51
 rust-ci:public_sources	111	d4ec926378
 rust-ci:public_sources.git	111	d4ec926378
@@ -267,6 +271,7 @@ rust-ci:release_assets.tag	109	202c8c0ed6
 rust-ci:required_check	81	-
 rust-ci:root_timeouts	109	7f64ddb2c4
 rust-ci:runner	81	-
+rust-ci:self_hosted_only	129	-
 rust-ci:shape	81	-
 rust-ci:skip_draft_pull_requests	81	-
 rust-ci:sparse_checkout	92	b3dda9d553

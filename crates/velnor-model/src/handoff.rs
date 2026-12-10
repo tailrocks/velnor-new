@@ -25,3 +25,10 @@ pub enum HandoffStep {
         assets: Vec<ReleaseAsset>,
     },
 }
+
+impl HandoffStep {
+    pub const PRIVATE_TOKEN_ID: &'static str = "private-token";
+    pub const RELEASE_ASSETS_TOKEN_ID: &'static str = "release-assets-token";
+    pub const RESERVED_IDS: [&'static str; 2] =
+        [Self::PRIVATE_TOKEN_ID, Self::RELEASE_ASSETS_TOKEN_ID];
+}
