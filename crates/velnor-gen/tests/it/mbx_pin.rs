@@ -6,7 +6,7 @@ use std::error::Error;
 use velnor_model::{RepoPath, RepoView};
 
 use crate::facts::{TestResult, lock_pinned_tools};
-use crate::pin_policy::policy_exemption;
+use crate::io_pin_policy::policy_exemption;
 use crate::pipeline::{pin_helper, view, workflow};
 use crate::yaml_tree::document;
 

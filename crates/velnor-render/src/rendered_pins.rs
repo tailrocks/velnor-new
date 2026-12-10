@@ -51,8 +51,6 @@ pub fn rendered_pins() -> Vec<RenderedPin> {
     tagged.chain(commit_only).chain(extra).collect()
 }
 
-/// The Rust toolchain the release-plz jobs install and pin. `velnor-gen` compares it with
-/// `[tools].rust` in `.velnor/version-policy.toml`.
 #[must_use]
 pub fn release_toolchain() -> &'static str {
     TOOLCHAIN
