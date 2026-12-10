@@ -9,12 +9,14 @@ pub const MISE_VERSION: &str = "2026.11.10";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MiseBinary {
     pub version: &'static str,
+    pub max_lock_format: u32,
     pub sha256: [(&'static str, &'static str); 4],
 }
 
 pub const MISE_BINARIES: &[MiseBinary] = &[
     MiseBinary {
         version: "2026.11.10",
+        max_lock_format: 4,
         sha256: [
             (
                 "Linux-ARM64",
@@ -36,6 +38,7 @@ pub const MISE_BINARIES: &[MiseBinary] = &[
     },
     MiseBinary {
         version: "2026.12.0",
+        max_lock_format: 5,
         sha256: [
             (
                 "Linux-ARM64",
@@ -57,6 +60,7 @@ pub const MISE_BINARIES: &[MiseBinary] = &[
     },
     MiseBinary {
         version: "2026.12.5",
+        max_lock_format: 6,
         sha256: [
             (
                 "Linux-ARM64",
