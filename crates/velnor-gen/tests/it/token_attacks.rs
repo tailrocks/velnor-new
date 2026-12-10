@@ -1,10 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::error::Error;
+use std::fs;
+use std::path::{Path, PathBuf};
+
 use serde_json::{Value, json};
 
 use crate::release_token_pin::{Rendered, token_jobs_are_pinned_with};
-use crate::token_identity::mints_a_token;
+use crate::facts::TestResult;
+use crate::token_identity::{NON_MINTING_USES, changes_workspace, mints_a_token};
 use crate::token_shapes::Shapes;
 use crate::token_shapes_engine::{
     check, clean, mint, refused_with, revoke, role_shape, shape, shapes, shapes_of, step_list, workflow,
@@ -123,6 +128,8 @@ fn a_mint_is_a_mint_whatever_the_spelling_of_the_binary_or_the_action() {
         ("a variable binary", json!({"name": "Mint", "id": "x", "run": "\"$HELPER\" app-token --owner=acme"})),
         ("an unbraced variable", json!({"name": "Mint", "id": "x", "run": "$VELNOR_BIN app-token --owner=acme"})),
         ("another binary name", json!({"name": "Mint", "id": "x", "run": "./tools/mint app-token --owner=acme"})),
+        ("a flag before the subcommand", json!({"name": "Mint", "id": "x", "run": "velnor-ci --log debug app-token --owner=acme"})),
+        ("an environment prefix", json!({"name": "Mint", "id": "x", "run": "env FOO=1 velnor-ci app-token --owner=acme"})),
         ("the action in capitals", json!({"name": "Mint", "id": "x", "uses": "Actions/Create-GitHub-App-Token@v1"})),
         ("the action in lower case", json!({"name": "Mint", "id": "x", "uses": "actions/create-github-app-token@v1"})),
     ] {
@@ -204,4 +211,65 @@ fn the_workflow_permissions_are_part_of_the_reviewed_workflow_shape() {
     let mut wide = workflow(&clean());
     wide["permissions"] = json!({"contents": "write", "id-token": "write"});
     refused_with(check(&wide), &["the workflow env, defaults and permissions", "the field permissions"]);
+}
+
+const MINT_SPELLINGS: [&str; 5] = ["app-token", "actions_runtime", "velnor-ci", "velnor_exec", "secrets."];
+
+fn mint_spelling(text: &str) -> Option<&'static str> {
+    let lowered = text.to_ascii_lowercase();
+    MINT_SPELLINGS.into_iter().find(|spelling| lowered.contains(spelling))
+}
+
+fn files_under(dir: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            found.extend(files_under(&path)?);
+        } else {
+            found.push(path);
+        }
+    }
+    Ok(found)
+}
+
+#[test]
+fn a_local_action_allowed_without_a_mint_shape_holds_no_mint_spelling() -> TestResult {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut scanned = 0;
+    for local in NON_MINTING_USES.iter().filter(|uses| uses.starts_with("./")) {
+        for file in files_under(&root.join(local))? {
+            let text = String::from_utf8_lossy(&fs::read(&file)?).into_owned();
+            assert_eq!(mint_spelling(&text), None, "{} could mint a token", file.display());
+            scanned += 1;
+        }
+    }
+    assert!(scanned >= 6, "{scanned}");
+    Ok(())
+}
+
+#[test]
+fn the_scan_of_a_local_action_names_every_way_to_reach_a_token() {
+    for text in [
+        "run: velnor-ci app-token --owner=acme",
+        "uses: actions/create-github-app-token@v1",
+        "env: ${{ secrets.KEY }}",
+        "echo $ACTIONS_RUNTIME_TOKEN",
+        ". \"$VELNOR_EXEC\" fetch",
+    ] {
+        assert!(mint_spelling(text).is_some(), "{text}");
+    }
+    assert_eq!(mint_spelling("run: echo hello"), None);
+}
+
+#[test]
+fn a_helper_call_that_redirects_or_only_mentions_the_helper_changes_the_workspace() {
+    let writes = |run: &str| changes_workspace(&json!({"name": "Work", "run": run}));
+    assert!(!writes("velnor-ci release preflight --repo=x"));
+    assert!(!writes("velnor-ci app-token --owner=acme"));
+    assert!(writes("velnor-ci release preflight --repo=x > release-plz.toml"));
+    assert!(writes("velnor-ci release preflight --repo=x >> Cargo.toml"));
+    assert!(writes("velnor-ci release preflight --repo=x < input"));
+    assert!(writes("cp \"$VELNOR_EXEC\" app-token"));
+    assert!(writes("velnor-ci release preflight --repo=x | tee Cargo.toml"));
 }

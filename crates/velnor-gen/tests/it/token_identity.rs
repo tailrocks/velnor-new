@@ -11,7 +11,7 @@ const PRINTERS: [&str; 2] = ["echo", "printf"];
 const REVOKE_RUNS: [&str; 2] = ["velnor-ci revoke-token", ". \"$VELNOR_EXEC\" revoke-token"];
 const REVOKE_KEYS: [&str; 5] = ["name", "if", "run", "env", "continue-on-error"];
 const NON_WRITING: [&[&str]; 2] = [&["app-token"], &["release", "preflight"]];
-const NON_MINTING_USES: [&str; 17] = [
+pub(crate) const NON_MINTING_USES: [&str; 17] = [
     "./qualification/actions/composite",
     "./qualification/actions/docker",
     "./qualification/actions/post-fail",
@@ -42,8 +42,7 @@ fn action_name(uses: &str) -> String {
 pub(crate) fn mints_run(run: &str) -> bool {
     invoked(run).iter().any(|call| match call {
         Invoked::Command(words) => {
-            words.get(1).is_some_and(|word| word == APP_TOKEN)
-                && !PRINTERS.contains(&words[0].as_str())
+            words.iter().any(|word| word == APP_TOKEN) && !PRINTERS.contains(&words[0].as_str())
         }
         Invoked::Opaque(words) => words.iter().any(|word| word == APP_TOKEN),
     })
@@ -71,15 +70,22 @@ pub(crate) fn holds_runtime_token(scope: &Value) -> bool {
 
 fn helper_words(run: &str) -> Option<Vec<String>> {
     let calls = invoked(run);
-    let [Invoked::Command(words) | Invoked::Opaque(words)] = calls.as_slice() else {
+    let [call] = calls.as_slice() else {
         return None;
     };
-    let at = words.iter().take(2).position(|word| names_helper(word))?;
+    let (words, reach) = match call {
+        Invoked::Command(words) => (words, 1),
+        Invoked::Opaque(words) => (words, 2),
+    };
+    let at = words.iter().take(reach).position(|word| names_helper(word))?;
     Some(words[at + 1..].to_vec())
 }
 
 pub(crate) fn changes_workspace(step: &Value) -> bool {
-    let Some(words) = step["run"].as_str().filter(|_| step["uses"].is_null()).and_then(helper_words) else {
+    let Some(run) = step["run"].as_str().filter(|_| step["uses"].is_null()) else {
+        return true;
+    };
+    let Some(words) = helper_words(run).filter(|_| !run.contains(['>', '<'])) else {
         return true;
     };
     !NON_WRITING

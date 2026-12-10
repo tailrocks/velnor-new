@@ -10,6 +10,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use crate::io::Repo;
 
@@ -52,6 +53,10 @@ pub(crate) fn serve(status: u16) -> Result<Api, Box<dyn Error>> {
 }
 
 pub(crate) fn serve_body(status: u16, body: &str) -> Result<Api, Box<dyn Error>> {
+    serve_after(status, body, Duration::ZERO)
+}
+
+pub(crate) fn serve_after(status: u16, body: &str, delay: Duration) -> Result<Api, Box<dyn Error>> {
     let body = body.to_owned();
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}", listener.local_addr()?);
@@ -72,6 +77,7 @@ pub(crate) fn serve_body(status: u16, body: &str) -> Result<Api, Box<dyn Error>>
             if let Ok(mut seen) = seen.lock() {
                 seen.push(format!("{first} | {bearer}"));
             }
+            thread::sleep(delay);
             drop(
                 stream.write_all(
                     format!(

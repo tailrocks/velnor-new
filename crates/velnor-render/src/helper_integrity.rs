@@ -66,7 +66,7 @@ pub(crate) fn secure_steps(job: &Job, steps: Vec<RenderedStep>) -> Vec<RenderedS
 
 pub(crate) fn secure_with(release: &HelperRelease, steps: Vec<RenderedStep>) -> Vec<RenderedStep> {
     let mut secured = Vec::new();
-    for mut step in steps {
+    for mut step in crate::revoking::supported_by(release, steps) {
         if step
             .uses
             .as_ref()

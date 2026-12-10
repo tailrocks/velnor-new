@@ -153,18 +153,13 @@ fn an_exact_sources_hit_skips_the_token_and_the_fetch_and_a_partial_hit_fetches(
             Some("${{ always() && steps.private-token.outputs.token != '' }}"),
             "{job}"
         );
-        assert_eq!(
-            steps[token + 2]["if"].as_str(),
-            Some("${{ always() && steps.private-token.outputs.token != '' }}"),
-            "{job}"
-        );
         assert!(
-            steps[token + 2]["run"]
+            steps.iter().all(|step| step["run"]
                 .as_str()
-                .is_some_and(|run| run.ends_with("\"$VELNOR_EXEC\" revoke-token")),
-            "{job}"
+                .is_none_or(|run| !run.ends_with("revoke-token"))),
+            "{job}: a helper without the revoke-token subcommand got a backstop"
         );
-        let guards = [&steps[token], &steps[token + 3]]
+        let guards = [&steps[token], &steps[token + 2]]
             .map(|step| step["if"].as_str().unwrap_or_default().to_owned());
         if restores.is_empty() {
             assert!(guards.iter().all(|g| !g.contains("cache-hit")), "{job}");

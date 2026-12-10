@@ -1,10 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::release_steps::{expression, variables};
+use velnor_model::HelperRelease;
+
+use crate::release_steps::{RELEASE_APP_HELPER_MINT, expression, variables};
 use crate::rules::RenderedStep;
 
 const TOKEN_VARIABLE: &str = "VELNOR_PRIVATE_TOKEN";
+const REVOKE_TOKEN_HELPER: (u64, u64, u64) = RELEASE_APP_HELPER_MINT;
+const BACKSTOP: &str = "Revoke the private sources token";
 
 pub(crate) fn held(token: &str) -> String {
     format!("steps.{token}.outputs.token != ''")
@@ -30,7 +34,17 @@ pub(crate) fn revoke(name: &str, token: &str) -> RenderedStep {
 }
 
 pub(crate) fn backstop(token: &str) -> RenderedStep {
-    revoke("Revoke the private sources token", token)
+    revoke(BACKSTOP, token)
+}
+
+pub(crate) fn supported_by(release: &HelperRelease, steps: Vec<RenderedStep>) -> Vec<RenderedStep> {
+    if release.version().at_least(REVOKE_TOKEN_HELPER) {
+        return steps;
+    }
+    steps
+        .into_iter()
+        .filter(|step| step.name != BACKSTOP)
+        .collect()
 }
 
 fn bare(condition: &str) -> &str {
