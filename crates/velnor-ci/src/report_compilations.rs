@@ -5,6 +5,7 @@ use crate::error::CiError;
 use crate::report::LaneMetrics;
 use crate::telemetry::Invocation;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 pub(crate) fn compilation_repeats(lanes: &[LaneMetrics]) -> Result<Vec<String>, CiError> {
     let mut events = BTreeMap::new();
@@ -30,7 +31,9 @@ pub(crate) fn compilation_repeats(lanes: &[LaneMetrics]) -> Result<Vec<String>, 
             }
         }
         for event in &invocation.compilations {
-            if !covered.contains(&(event.package.as_str(), event.version.as_str())) {
+            if !covered.contains(&(event.package.as_str(), event.version.as_str()))
+                && !archive_nextest_run(&invocation.argv)
+            {
                 *events
                     .entry((
                         &invocation.root,
@@ -57,6 +60,31 @@ pub(crate) fn compilation_repeats(lanes: &[LaneMetrics]) -> Result<Vec<String>, 
     ));
     violations.extend(crate::observed_units::repeats(lanes));
     Ok(violations)
+}
+
+fn archive_nextest_run(argv: &[String]) -> bool {
+    let program = argv
+        .first()
+        .and_then(|program| Path::new(program).file_name())
+        .and_then(|program| program.to_str());
+    let arguments = argv
+        .iter()
+        .skip(1)
+        .map(String::as_str)
+        .take_while(|argument| *argument != "--")
+        .collect::<Vec<_>>();
+    let is_nextest_run = matches!(
+        (program, arguments.as_slice()),
+        (Some("cargo" | "cargo-nextest"), ["nextest", "run", ..])
+            | (Some("cargo-nextest"), ["run", ..])
+    );
+    is_nextest_run
+        && arguments.iter().enumerate().any(|(index, argument)| {
+            (*argument == "--archive-file" && arguments.get(index + 1).is_some())
+                || argument
+                    .strip_prefix("--archive-file=")
+                    .is_some_and(|value| !value.is_empty())
+        })
 }
 
 fn unknown_context(
