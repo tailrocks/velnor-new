@@ -22,6 +22,10 @@ pub(crate) fn run_daemon(state: &Path) -> ExitCode {
         eprintln!("daemon already running");
         return ExitCode::from(1);
     };
+    println!(
+        "velnor-host {} starting",
+        crate::build_identity::version_text()
+    );
     serve(state, &lock)
 }
 

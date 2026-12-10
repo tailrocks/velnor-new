@@ -7,7 +7,7 @@ use clap::{Args, Parser, Subcommand};
 
 /// macOS scale-set controller.
 #[derive(Debug, Parser)]
-#[command(name = "velnor-host", version, about)]
+#[command(name = "velnor-host", about)]
 pub struct Cli {
     /// Controller state directory. Defaults to Application Support.
     #[arg(long, global = true)]

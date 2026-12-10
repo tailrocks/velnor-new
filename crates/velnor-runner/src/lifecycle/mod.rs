@@ -280,18 +280,41 @@ async fn run_and_report(
     files: LogFiles,
     lease: Lease,
 ) -> Result<Finish, LifecycleError> {
+    let grace = CancelGrace::new(options.cancel_timeout_floor);
+    let poll = cancel_poll::spawn_cancel_poll(
+        Arc::clone(session),
+        message.job_id.clone(),
+        lease.cancel.clone(),
+        grace.clone(),
+        options.cancel_poll_error_delay,
+    );
+    let finish = run_and_report_polled(
+        options,
+        run_options,
+        message,
+        connection,
+        files,
+        lease,
+        &grace,
+    )
+    .await;
+    poll.stop().await;
+    finish
+}
+
+async fn run_and_report_polled(
+    options: &RunJitOptions,
+    run_options: &RunOptions,
+    message: &AgentJobRequestMessage,
+    connection: &JobConnection,
+    files: LogFiles,
+    lease: Lease,
+    grace: &CancelGrace,
+) -> Result<Finish, LifecycleError> {
     let Lease {
         cancel,
         first_renewed,
     } = lease;
-    let grace = CancelGrace::new(options.cancel_timeout_floor);
-    let _poll = cancel_poll::spawn_cancel_poll(
-        Arc::clone(session),
-        message.job_id.clone(),
-        cancel.clone(),
-        grace.clone(),
-        options.cancel_poll_error_delay,
-    );
     tokio::select! {
         biased;
         () = cancel.cancelled() => return Ok(Finish::NotStarted),
@@ -310,7 +333,7 @@ async fn run_and_report(
         options.feed_flush_interval,
     )
     .spawn(events);
-    let mut deadline = std::pin::pin!(cancel_deadline(&cancel, &grace));
+    let mut deadline = std::pin::pin!(cancel_deadline(&cancel, grace));
     options.started.announce();
     let run = tokio::select! {
         run = run_job(message, run_options, &adapters, &mut sink, cancel.clone()) => Some(run),

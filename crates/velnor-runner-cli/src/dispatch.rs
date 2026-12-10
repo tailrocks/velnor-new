@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, ExitCode};
 use std::time::Duration;
 
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches};
 use velnor_runner_host::{LaunchMode, READINESS_BUDGET, Readiness, doctor_json, status_json};
 
 use crate::args::{Cli, Command, CredentialAction, DaemonAction, JournalAction};
@@ -37,7 +37,20 @@ pub fn run() -> ExitCode {
     if let Some(code) = crate::readiness_probe::run_internal() {
         return code;
     }
-    match Cli::try_parse() {
+    let matches = match Cli::command()
+        .version(crate::build_identity::version_text())
+        .try_get_matches()
+    {
+        Ok(matches) => matches,
+        Err(error) => {
+            let code = error.exit_code();
+            if error.print().is_err() {
+                return ExitCode::from(2);
+            }
+            return u8::try_from(code).map_or(ExitCode::from(2), ExitCode::from);
+        }
+    };
+    match Cli::from_arg_matches(&matches) {
         Ok(cli) => dispatch(&cli),
         Err(error) => {
             let code = error.exit_code();
@@ -164,7 +177,10 @@ pub(crate) fn home_unresolved() -> ExitCode {
 fn print_status(state: &Path, json: bool) -> ExitCode {
     let readiness = observe(state);
     if json {
-        println!("{}", status_json(readiness));
+        println!(
+            "{}",
+            status_json(readiness, &crate::build_identity::version_text())
+        );
     } else {
         println!("{}", readiness.as_str());
     }
