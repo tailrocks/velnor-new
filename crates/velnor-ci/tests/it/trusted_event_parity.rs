@@ -70,14 +70,16 @@ fn routes_to_trusted(
     git_ref: &str,
     default_branch: Option<&str>,
     protected: bool,
+    fork_run: bool,
 ) -> Result<bool, String> {
     let resolve = |name: &str| -> Result<Value, String> {
         match name {
             "github.event_name" => Ok(Value::Str(event.to_owned())),
             "github.ref" => Ok(Value::Str(git_ref.to_owned())),
             "github.ref_protected" => Ok(Value::Bool(protected)),
-            "github.event.workflow_run.head_repository.id" | "github.event.repository.id" => {
-                Ok(Value::Null)
+            "github.event.repository.id" => Ok(Value::Str("1".to_owned())),
+            "github.event.workflow_run.head_repository.id" => {
+                Ok(Value::Str(if fork_run { "2" } else { "1" }.to_owned()))
             }
             "github.event.repository.default_branch" => {
                 Ok(default_branch.map_or(Value::Null, |branch| Value::Str(branch.to_owned())))
@@ -98,11 +100,20 @@ fn the_rendered_routing_and_the_helper_trust_the_same_events() -> Result<(), Str
     for protected in [true, false] {
         for default_branch in [Some("main"), None, Some("")] {
             for (event, git_ref) in TABLE {
-                assert_eq!(
-                    routes_to_trusted(&expression, event, git_ref, default_branch, protected)?,
-                    trusted_event(event, git_ref, protected, default_branch),
-                    "{event} {git_ref} {default_branch:?} protected={protected}"
-                );
+                for fork_run in [false, true] {
+                    assert_eq!(
+                        routes_to_trusted(
+                            &expression,
+                            event,
+                            git_ref,
+                            default_branch,
+                            protected,
+                            fork_run
+                        )?,
+                        trusted_event(event, git_ref, protected, default_branch),
+                        "{event} {git_ref} {default_branch:?} protected={protected} fork_run={fork_run}"
+                    );
+                }
             }
         }
     }
@@ -124,7 +135,7 @@ fn the_rendered_routing_needs_a_protected_ref_and_the_helper_needs_the_exact_ref
     ];
     for (event, git_ref, protected, routed, helper) in rows {
         assert_eq!(
-            routes_to_trusted(&expression, event, git_ref, Some("main"), protected)?,
+            routes_to_trusted(&expression, event, git_ref, Some("main"), protected, false)?,
             routed,
             "routing {event} {git_ref} protected={protected}"
         );
