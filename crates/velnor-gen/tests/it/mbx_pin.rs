@@ -6,6 +6,7 @@ use std::error::Error;
 use velnor_model::{RepoPath, RepoView};
 
 use crate::facts::{TestResult, lock_pinned_tools};
+use crate::pin_policy::policy_exemption;
 use crate::pipeline::{pin_helper, view, workflow};
 use crate::yaml_tree::document;
 
@@ -73,6 +74,30 @@ fn an_older_helper_renders_the_constant_only_when_the_pin_is_that_release() -> T
             assert!(!text.contains("mise-pin"), "{helper} {mbx}");
         }
     }
+    Ok(())
+}
+
+#[test]
+fn the_policy_exemption_is_the_helper_gate_the_generator_enforces() -> TestResult {
+    let exemption = policy_exemption()?;
+    let (major, minor, patch) = exemption.below_helper;
+    let gate = format!("{major}.{minor}.{patch}");
+    let below = format!(
+        "{major}.{minor}.{}",
+        patch
+            .checked_sub(1)
+            .ok_or("the gate has no earlier patch release")?
+    );
+    let released = format!("version: '{}'", exemption.version);
+    let older = text(&repo(
+        &below,
+        &format!("mr-boxington = \"v{}\"", exemption.version),
+    )?)?;
+    assert!(older.contains(&released), "{below}");
+    assert!(!older.contains("mise-pin"), "{below}");
+    let at_gate = text(&repo(&gate, "mr-boxington = \"v1.31.0\"")?)?;
+    assert!(at_gate.contains("mise-pin"), "{gate}");
+    assert!(!at_gate.contains(&released), "{gate}");
     Ok(())
 }
 

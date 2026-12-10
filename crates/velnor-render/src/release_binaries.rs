@@ -20,7 +20,7 @@ use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
 use crate::release_steps::{checkout, expression, join, shell_word, variables};
-use crate::release_tools::{cargo, exec, isolation_env, tool_steps};
+use crate::release_tools::{cargo, exec, isolation_env, project_toolchain_env, tool_steps};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
 
@@ -186,10 +186,7 @@ pub(crate) fn build_steps(
         format!("Add the {triple} target"),
         exec(&requests, &format!("rustup target add {triple}")),
     );
-    target_step.env = vec![(
-        "RUSTUP_TOOLCHAIN".to_owned(),
-        Value::Text("stable".to_owned()),
-    )];
+    target_step.env = project_toolchain_env(tools);
     steps.push(target_step);
     if let Some(script) = binary
         .build_setup

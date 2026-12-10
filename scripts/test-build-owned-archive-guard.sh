@@ -18,6 +18,12 @@ case_home="$case_root/home"
 tool_bin="$case_root/tool-bin"
 mkdir -m 700 -- "$case_home" "$tool_bin"
 cp -- "$repository/.mise-version" "$tool_bin/pinned-mise-version"
+awk '
+  /^\[tools\]$/ { in_tools = 1; next }
+  /^\[/ { in_tools = 0 }
+  in_tools && $1 == "rust" && $2 == "=" { gsub(/\"/, "", $3); print $3 }
+' "$repository/.velnor/version-policy.toml" >"$tool_bin/pinned-rust-version"
+[[ "$(wc -l <"$tool_bin/pinned-rust-version" | tr -d ' ')" == 1 ]]
 
 copy_checkout() {
   local destination="$1"
@@ -74,6 +80,7 @@ cat >"$tool_bin/mise" <<'FAKE_MISE'
 set -euo pipefail
 
 tool_state="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+rust_version="$(<"$tool_state/pinned-rust-version")"
 private_root="$(cd -- "${HOME:?}" && pwd -P)/.cache/velnor/archive-guard"
 for variable in MISE_DATA_DIR MISE_CACHE_DIR MISE_STATE_DIR MISE_CONFIG_DIR MISE_CARGO_HOME CARGO_HOME RUSTUP_HOME MBX_CACHE_DIR; do
   value="${!variable:-}"
@@ -113,12 +120,12 @@ case "$command_name" in
         ;;
       rustc)
         if [[ "${1:-}" == --version ]]; then
-          printf 'rustc 1.100.0 (0123456789abcdef 2026-01-01)\n'
+          printf 'rustc %s (0123456789abcdef 2026-01-01)\n' "$rust_version"
         elif [[ "${1:-}" == -vV ]]; then
-          printf 'rustc 1.100.0 (0123456789abcdef 2026-01-01)\n'
+          printf 'rustc %s (0123456789abcdef 2026-01-01)\n' "$rust_version"
           printf 'binary: rustc\ncommit-hash: 0123456789abcdef\n'
           printf 'commit-date: 2026-01-01\nhost: x86_64-unknown-linux-gnu\n'
-          printf 'release: 1.100.0\nLLVM version: 21.1.8\n'
+          printf 'release: %s\nLLVM version: 21.1.8\n' "$rust_version"
         else
           exit 2
         fi
@@ -126,7 +133,7 @@ case "$command_name" in
       cargo)
         case "${1:-}" in
           --version)
-            printf 'cargo 1.100.0 (abcdef0123456789 2026-01-01)\n'
+            printf 'cargo %s (abcdef0123456789 2026-01-01)\n' "$rust_version"
             ;;
           tree)
             manifest=''

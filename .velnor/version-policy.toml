@@ -36,6 +36,21 @@ tool = "mr-boxington"
 version = "1.30.0"
 below_helper = "0.1.109"
 mbx_remote = "github-actions"
+samples = ["mbx-remote-cache"]
+owner = "velnor-gen"
+lifetime = "permanent"
+reason = "A velnor-ci helper older than below_helper installs only the action-release mr-boxington and cannot read the pin from this policy. The generator keeps that release for a repository whose cache.mbx_remote is github-actions and whose helper lock is older."
+
+[exemptions.owned-tool-bootstrap]
+tool = "mr-boxington"
+version = "1.31.0"
+rust = "1.100.0"
+owner = "owned-tool build"
+lifetime = "until the owned-tool build is requalified on the policy tuple"
+reason = "scripts/owned_tool_source.py bootstraps from the official mr-boxington 1.31.0 release, with its archive and binary sha256, source commit and source tree, and builds with Rust 1.100.0. Moving either pin re-qualifies the owned-tool build and its evidence."
+
+[rust_channel_manifests]
+"1.100.1" = "5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273"
 
 [github_runner_images.linux_x64]
 default = "ubuntu-26.04"

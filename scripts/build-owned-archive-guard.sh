@@ -9,7 +9,7 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repository="$(cd -- "$script_dir/.." && pwd -P)"
 script_path="$script_dir/$(basename -- "${BASH_SOURCE[0]}")"
 if [[ -z "${HOME:-}" || "$HOME" != /* ]]; then
-  printf 'archive guard build: an absolute HOME is required to provision Rust 1.100.0\n' >&2
+  printf 'archive guard build: an absolute HOME is required to provision the pinned Rust\n' >&2
   exit 1
 fi
 home_root="$(cd -- "$HOME" && pwd -P)"
@@ -60,7 +60,7 @@ cleanup() {
 [[ "$script_path" == "$repository/scripts/build-owned-archive-guard.sh" ]] \
   || fail 'builder script is not the checkout-owned entrypoint'
 if ! mise_bin="$(command -v mise)" || [[ "$mise_bin" != /* ]]; then
-  fail 'mise is required to provision Rust 1.100.0'
+  fail 'mise is required to provision the pinned Rust'
 fi
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
@@ -396,6 +396,18 @@ policy_mise_version="$(awk '
   || fail 'cannot read the version-policy Mise pin'
 [[ "$expected_mise_version" == "$policy_mise_version" ]] \
   || fail 'Mise pin differs between .mise-version and version-policy.toml'
+expected_rust_version="$(awk '
+  /^\[tools\]$/ { in_tools = 1; next }
+  /^\[/ { in_tools = 0 }
+  in_tools && $1 == "rust" && $2 == "=" {
+    value = $3
+    gsub(/\"/, "", value)
+    print value
+    count++
+  }
+  END { if (count != 1) exit 1 }
+' "$repository/.velnor/version-policy.toml")" \
+  || fail 'cannot read the version-policy Rust pin'
 mise_version="$(run_mise version)"
 actual_mise_version="${mise_version%% *}"
 [[ "$actual_mise_version" == "$expected_mise_version" ]] \
@@ -403,8 +415,8 @@ actual_mise_version="${mise_version%% *}"
 run_mise install rust mr-boxington
 rustc_version="$(run_mise exec -- rustc --version)"
 cargo_version="$(run_mise exec -- cargo --version)"
-[[ "$rustc_version" == 'rustc 1.100.0 '* ]] || fail "unexpected compiler: $rustc_version"
-[[ "$cargo_version" == 'cargo 1.100.0 '* ]] || fail "unexpected Cargo: $cargo_version"
+[[ "$rustc_version" == "rustc $expected_rust_version "* ]] || fail "unexpected compiler: $rustc_version"
+[[ "$cargo_version" == "cargo $expected_rust_version "* ]] || fail "unexpected Cargo: $cargo_version"
 # Every guard compile must go through the mise cargo wrapper that runs mbx.
 cargo_path="$(run_mise exec -- sh -c 'command -v cargo')"
 [[ "$cargo_path" == */command-wrappers/bin/cargo ]] \

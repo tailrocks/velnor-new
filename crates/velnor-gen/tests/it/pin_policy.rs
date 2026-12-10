@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::error::Error;
 
 use velnor_model::MBX_ACTION_RELEASE;
-use velnor_render::rendered_pins;
+use velnor_render::{release_toolchain, rendered_pins};
 
 const POLICY: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -154,55 +154,84 @@ fn parse_semver(version: &str) -> Result<(u64, u64, u64), Box<dyn Error>> {
     }
 }
 
-struct Exemption {
-    tool: String,
-    version: String,
-    below_helper: (u64, u64, u64),
-    mbx_remote: String,
+pub(crate) struct Exemption {
+    pub(crate) tool: String,
+    pub(crate) version: String,
+    pub(crate) below_helper: (u64, u64, u64),
+    pub(crate) mbx_remote: String,
 }
 
-fn policy_exemption() -> Result<Exemption, Box<dyn Error>> {
-    let text = std::fs::read_to_string(POLICY)?;
-    let doc: toml::Table = toml::from_str(&text)?;
-    let table = doc
-        .get("exemptions")
+fn policy() -> Result<toml::Table, Box<dyn Error>> {
+    Ok(toml::from_str(&std::fs::read_to_string(POLICY)?)?)
+}
+
+fn exemption_table(doc: &toml::Table, name: &str) -> Result<toml::Table, Box<dyn Error>> {
+    doc.get("exemptions")
         .and_then(toml::Value::as_table)
-        .and_then(|exemptions| exemptions.get("mbx-action-release"))
+        .and_then(|exemptions| exemptions.get(name))
         .and_then(toml::Value::as_table)
-        .ok_or("version-policy.toml has no [exemptions.mbx-action-release]")?;
-    let field = |key: &str| {
-        table
-            .get(key)
-            .and_then(toml::Value::as_str)
-            .ok_or_else(|| format!("[exemptions.mbx-action-release] has no {key}"))
-    };
+        .cloned()
+        .ok_or_else(|| format!("version-policy.toml has no [exemptions.{name}]").into())
+}
+
+fn field<'a>(table: &'a toml::Table, name: &str, key: &str) -> Result<&'a str, Box<dyn Error>> {
+    table
+        .get(key)
+        .and_then(toml::Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| format!("[exemptions.{name}] has no {key}").into())
+}
+
+pub(crate) fn policy_exemption() -> Result<Exemption, Box<dyn Error>> {
+    let name = "mbx-action-release";
+    let table = exemption_table(&policy()?, name)?;
     Ok(Exemption {
-        tool: field("tool")?.to_owned(),
-        version: field("version")?.to_owned(),
-        below_helper: parse_semver(field("below_helper")?)?,
-        mbx_remote: field("mbx_remote")?.to_owned(),
+        tool: field(&table, name, "tool")?.to_owned(),
+        version: field(&table, name, "version")?.to_owned(),
+        below_helper: parse_semver(field(&table, name, "below_helper")?)?,
+        mbx_remote: field(&table, name, "mbx_remote")?.to_owned(),
     })
 }
 
-fn helper_gate(name: &str) -> Result<u64, Box<dyn Error>> {
-    let gates = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/helper-gates.tsv"
-    ))?;
-    let patch = gates
-        .lines()
-        .find_map(|line| line.strip_prefix(name)?.strip_prefix('\t')?.split('\t').next())
-        .ok_or_else(|| format!("helper-gates.tsv has no {name}"))?;
-    Ok(patch.parse()?)
+#[test]
+fn every_exemption_in_the_policy_has_an_owner_a_lifetime_and_a_reason() -> Result<(), Box<dyn Error>>
+{
+    let doc = policy()?;
+    let names: Vec<String> = doc
+        .get("exemptions")
+        .and_then(toml::Value::as_table)
+        .ok_or("version-policy.toml has no [exemptions]")?
+        .keys()
+        .cloned()
+        .collect();
+    assert!(!names.is_empty());
+    for name in names {
+        let table = exemption_table(&doc, &name)?;
+        for key in ["tool", "version", "owner", "lifetime", "reason"] {
+            field(&table, &name, key)?;
+        }
+    }
+    Ok(())
 }
 
 #[test]
-fn the_mbx_exemption_in_the_policy_is_the_one_the_generator_enforces() -> Result<(), Box<dyn Error>>
-{
+fn the_mbx_exemption_in_the_policy_names_the_release_the_generator_installs()
+-> Result<(), Box<dyn Error>> {
     let exemption = policy_exemption()?;
     assert_eq!(exemption.tool, "mr-boxington");
     assert_eq!(exemption.version, MBX_ACTION_RELEASE);
-    assert_eq!(exemption.below_helper, (0, 1, helper_gate("MBX_PIN_HELPER")?));
     assert_eq!(exemption.mbx_remote, "github-actions");
+    Ok(())
+}
+
+#[test]
+fn the_release_toolchain_is_the_policy_rust() -> Result<(), Box<dyn Error>> {
+    let doc = policy()?;
+    let rust = doc
+        .get("tools")
+        .and_then(|tools| tools.get("rust"))
+        .and_then(toml::Value::as_str)
+        .ok_or("version-policy.toml [tools] pins no rust")?;
+    assert_eq!(release_toolchain(), rust);
     Ok(())
 }

@@ -133,7 +133,7 @@ stack-neutral choice between `consumer-v1` and `velnor-repository-v1`.
 The workspace MUST use Rust 2024 and resolver 3. Gate 0 MUST select the latest
 patched stable release then available and record it. The historical
 2026-09-27 research snapshot used Rust 1.98.1 with MSRV 1.98; the current
-qualified toolchain is Rust 1.100.0 with MSRV 1.100. Never use a placeholder
+qualified toolchain is the `[tools].rust` pin of `.velnor/version-policy.toml` with the MSRV of its minor release. Never use a placeholder
 MSRV.
 
 ```toml

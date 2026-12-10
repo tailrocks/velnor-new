@@ -18,6 +18,7 @@ const MBX_KEY: &str = "mr-boxington";
 struct Request {
     role: Role,
     key: String,
+    version: String,
     value: String,
     text: String,
     os: Option<Vec<String>>,
@@ -56,6 +57,14 @@ impl BuildTools {
             .filter(|request| matches!(request.role, Role::Rust | Role::Mbx))
             .map(|request| request.text.as_str())
             .collect()
+    }
+
+    #[must_use]
+    pub fn rust_version(&self) -> Option<&str> {
+        self.requests
+            .iter()
+            .find(|request| request.role == Role::Rust)
+            .map(|request| request.version.as_str())
     }
 
     #[must_use]
@@ -187,6 +196,7 @@ impl Source<'_> {
         Ok(Request {
             role,
             key: key.to_owned(),
+            version: version.to_owned(),
             value: config_value,
             text: format!("{key}{request_option}@{version}"),
             os,

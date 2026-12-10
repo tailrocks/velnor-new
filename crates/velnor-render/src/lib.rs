@@ -110,7 +110,7 @@ pub use crate::pinned_actions::{
     GITHUB_SCRIPT, MR_BOXINGTON, PINNED_ACTIONS, PinnedAction,
 };
 pub use crate::release::{RELEASE_HEADER, render_release, render_release_with_mise};
-pub use crate::rendered_pins::{RenderedPin, rendered_pins};
+pub use crate::rendered_pins::{RenderedPin, release_toolchain, rendered_pins};
 pub use crate::reusable::{REUSABLE_HEADER, render_reusable};
 pub use crate::routed::Fence;
 pub use crate::rules::{

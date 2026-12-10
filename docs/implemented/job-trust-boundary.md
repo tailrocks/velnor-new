@@ -720,9 +720,9 @@ until the version check lands it describes the target for that part.
 - The key is already an environment secret of `release`: in every generated
   sample, each job that references it names an `environment`.
 
-The claim is about the reviewed tuple: release-plz 0.4.3 with Rust 1.100.0 (cargo
-1.100.0), the versions that were read and run. The release jobs now pin 1.100.1; that
-patch release was not read against this list. A version can start
+The claim is about the reviewed tuple: release-plz 0.4.3 with Rust 1.100 (cargo
+1.100), read and run at 1.100.0; the release jobs pin the patch release of that minor
+that `.velnor/version-policy.toml` records. A version can start
 another program, so `velnor-release` refuses a release-plz version outside the
 reviewed list. A version joins the list after every `Command::new` and
 `run_cargo` call of its source, and every in-process path below, is shown to be
