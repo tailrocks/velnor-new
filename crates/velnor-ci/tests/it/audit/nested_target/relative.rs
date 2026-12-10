@@ -4,10 +4,13 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
+use super::trusted::lock_text;
 use super::{
-    DEBUG, SCRIPTS, TRIPLE, absolute, audit_recorded, declaration, prepared, quiet_workspace,
-    record_test_run, try_record, try_record_in, trybuild_tree,
+    DEBUG, SCRIPTS, TRIPLE, UNMATCHED, absolute, audit_recorded, declaration, prepared,
+    quiet_workspace, record_from, record_test_run, refused, try_record, try_record_in,
+    trybuild_tree,
 };
+use crate::io::Repo;
 
 use super::super::{command, own_units, unit, velnor_ci};
 
@@ -96,4 +99,63 @@ fn a_declared_directory_in_an_active_custom_profile_is_refused() {
             "{declared}: {built:?}"
         );
     }
+}
+
+fn member_outside_the_root_directory() -> Repo {
+    let repo = Repo::new("audit-nested-outside-member");
+    unit(&repo, ".gitignore", "target/\n");
+    unit(&repo, "mise.toml", &crate::toolchain::mise_rust_pin());
+    unit(
+        &repo,
+        "root/Cargo.toml",
+        "[workspace]\nmembers = [\"../member\"]\nresolver = \"3\"\n",
+    );
+    unit(
+        &repo,
+        "root/Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"member\"\nversion = \"0.1.0\"\n",
+    );
+    unit(
+        &repo,
+        "member/Cargo.toml",
+        "[package]\nname = \"member\"\nversion = \"0.1.0\"\nedition = \"2024\"\nworkspace = \"../root\"\n",
+    );
+    unit(&repo, "member/src/lib.rs", "");
+    declaration(&repo, "\"tests/trybuild\"");
+    repo.git(&["add", "--all"]);
+    for (hash, kind) in [
+        ("f000000000000001", "lib-member"),
+        ("f000000000000009", "test-lib-member"),
+    ] {
+        unit(
+            &repo,
+            &format!("root/target/debug/deps/member-{hash}.d"),
+            "out.d: ../member/src/lib.rs\n",
+        );
+        unit(
+            &repo,
+            &format!("root/target/debug/.fingerprint/member-{hash}/{kind}"),
+            "",
+        );
+    }
+    unit(
+        &repo,
+        "root/target/tests/trybuild/debug/deps/trybuild000-f00000000000000d.d",
+        &format!("out.d: {}\n", absolute(&repo, "member/src/lib.rs")),
+    );
+    repo
+}
+
+#[test]
+fn a_test_run_from_a_member_outside_the_root_directory_is_recorded() {
+    let repo = member_outside_the_root_directory();
+    record_from(&repo, "member", &["test"]);
+    let output = audit_recorded(&repo);
+    assert!(output.status.success(), "{output:?}");
+    let lock = lock_text(&repo);
+    assert!(lock.contains(".\tmember"), "{lock}");
+
+    let repo = member_outside_the_root_directory();
+    record_from(&repo, "member", &["build"]);
+    refused(&repo, UNMATCHED);
 }

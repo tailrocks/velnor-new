@@ -30,21 +30,35 @@ pub(in crate::audit) fn try_record(
     args: &[&str],
     target_dir: Option<&str>,
 ) -> Output {
-    record_with(repo, program, args, ("CARGO_TARGET_DIR", target_dir))
+    record_with(
+        repo,
+        "rust",
+        program,
+        args,
+        ("CARGO_TARGET_DIR", target_dir),
+    )
 }
 
 pub(in crate::audit) fn try_record_in(repo: &Repo, target_dir: &str) -> Output {
     let args = ["nextest", "run"];
     record_with(
         repo,
+        "rust",
         "cargo-nextest",
         &args,
         ("CARGO_BUILD_TARGET_DIR", Some(target_dir)),
     )
 }
 
+pub(in crate::audit) fn record_from(repo: &Repo, directory: &str, args: &[&str]) {
+    let target = ("CARGO_TARGET_DIR", None);
+    let built = record_with(repo, directory, "cargo", args, target);
+    assert!(built.status.success(), "{built:?}");
+}
+
 fn record_with(
     repo: &Repo,
+    directory: &str,
     program: &str,
     args: &[&str],
     target_dir: (&str, Option<&str>),
@@ -57,7 +71,7 @@ fn record_with(
         build.env(variable, dir);
     }
     build
-        .current_dir(repo.root().join("rust"))
+        .current_dir(repo.root().join(directory))
         .env("RUNNER_TEMP", repo.root().join("runner-temp"))
         .args([
             "run",

@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::trusted::{CREDITED, accepted, refused_naming, rejected_by_the_build};
-use super::{DEBUG, prepared};
+use std::fs;
+
+use super::trusted::{CREDITED, accepted, lock_text, refused_naming, rejected_by_the_build};
+use super::{DEBUG, NESTED_TARGET, audit_recorded, prepared, record};
 use crate::io::Repo;
 
 use super::super::{own_units, unit};
@@ -77,6 +79,75 @@ fn the_dependency_set_comes_from_tracked_content_not_the_working_tree() {
     refused_naming(
         &repo,
         &["shared-crate is a path package with a build script"],
+    );
+}
+
+fn lock_after_removing_the_declared_root(command: &str) -> String {
+    let repo = prepared();
+    record(&repo, "cargo", &[command], None);
+    fs::remove_dir_all(repo.root().join(NESTED_TARGET))
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    let output = audit_recorded(&repo);
+    assert!(output.status.success(), "{command}: {output:?}");
+    lock_text(&repo)
+}
+
+#[test]
+fn a_declared_root_the_tests_removed_is_still_credited() {
+    assert_reads_the_repository(&lock_after_removing_the_declared_root("test"));
+    let built = lock_after_removing_the_declared_root("build");
+    assert!(
+        !built.lines().any(|line| line.starts_with(".\t")),
+        "{built}"
+    );
+}
+
+fn optional_shared_crate(repo: &Repo, build_script: bool) {
+    shared_crate(repo, build_script, false);
+    unit(
+        repo,
+        "rust/lib/Cargo.toml",
+        "[package]\nname = \"lib\"\nedition = \"2024\"\n\n[dependencies]\nshared-crate = { path = \"../../shared-crate\", optional = true }\n",
+    );
+    repo.git(&["add", "--all"]);
+}
+
+#[test]
+fn an_optional_path_dependency_counts_with_its_feature_off() {
+    let repo = prepared();
+    optional_shared_crate(&repo, true);
+    refused_naming(
+        &repo,
+        &["shared-crate is a path package with a build script"],
+    );
+    let repo = prepared();
+    optional_shared_crate(&repo, false);
+    assert_reads_the_repository(&accepted(&repo));
+}
+
+#[test]
+fn an_unresolved_path_dependency_is_refused_by_name_even_without_a_build_script() {
+    let repo = prepared();
+    shared_crate(&repo, false, false);
+    repo.write(
+        ".velnor/rust-ci.toml",
+        "nested_target_dirs = [\"tests/trybuild\"]\nexclude = [\"shared-crate\", \"deeper-crate\"]\n",
+    );
+    unit(
+        &repo,
+        "shared-crate/Cargo.toml",
+        "[package]\nname = \"shared-crate\"\nedition = \"2024\"\n\n[dependencies]\ndeeper-crate = { path = \"../deeper-crate\", optional = true }\n",
+    );
+    unit(
+        &repo,
+        "deeper-crate/Cargo.toml",
+        "[package]\nname = \"deeper-crate\"\nedition = \"2024\"\n",
+    );
+    unit(&repo, "deeper-crate/src/lib.rs", "");
+    repo.git(&["add", "--all"]);
+    refused_naming(
+        &repo,
+        &["the path dependency deeper-crate is not resolved with all features"],
     );
 }
 

@@ -15,7 +15,7 @@ mod refusals;
 mod relative;
 mod trusted;
 
-pub(super) use recording::{record, record_test_run, try_record, try_record_in};
+pub(super) use recording::{record, record_from, record_test_run, try_record, try_record_in};
 
 pub(super) const DEBUG: &str = "rust/target/debug";
 pub(super) const NESTED_TARGET: &str = "rust/target/tests/trybuild";
