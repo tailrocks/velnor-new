@@ -12,6 +12,7 @@ use crate::pinned_actions::{
 
 mod check;
 mod model;
+mod secrets;
 
 pub use check::check_rules;
 pub(crate) use check::holds_app_token;

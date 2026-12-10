@@ -8,7 +8,7 @@ use crate::release_steps::shell_word;
 use crate::rules::{RenderedStep, Value};
 use crate::steps::{CACHE_RESTORE, CACHE_SAVE};
 
-pub(crate) const TOKEN_STEP: &str = velnor_model::RELEASE_ASSETS_TOKEN_STEP;
+pub(crate) const TOKEN_STEP: &str = velnor_model::HandoffStep::RELEASE_ASSETS_TOKEN_ID;
 const CHECK_STEP: &str = "release-assets-check";
 const FETCH_STEP: &str = "release-assets-fetch";
 

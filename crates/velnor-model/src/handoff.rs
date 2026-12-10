@@ -7,9 +7,6 @@ use crate::repo::PrivateSources;
 
 pub const PRIVATE_SOURCES_JOB_NAME: &str = "private-sources";
 pub const PRIVATE_SOURCES_JOB: JobId = JobId::from_static(PRIVATE_SOURCES_JOB_NAME);
-pub const PRIVATE_TOKEN_STEP: &str = "private-token";
-pub const RELEASE_ASSETS_TOKEN_STEP: &str = "release-assets-token";
-pub const RESERVED_STEP_IDS: [&str; 2] = [PRIVATE_TOKEN_STEP, RELEASE_ASSETS_TOKEN_STEP];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateProducer {
@@ -27,4 +24,12 @@ pub enum HandoffStep {
         signing_public_key: String,
         assets: Vec<ReleaseAsset>,
     },
+}
+
+impl HandoffStep {
+    /// Ids of the generated steps that mint an App token; a declared step may not take them.
+    pub const PRIVATE_TOKEN_ID: &'static str = "private-token";
+    pub const RELEASE_ASSETS_TOKEN_ID: &'static str = "release-assets-token";
+    pub const RESERVED_IDS: [&'static str; 2] =
+        [Self::PRIVATE_TOKEN_ID, Self::RELEASE_ASSETS_TOKEN_ID];
 }

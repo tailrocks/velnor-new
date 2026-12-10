@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use super::secrets::secret_job_violations;
 use super::{
     ALLOWED_ACTIONS, APP_TOKEN_ACTION, FORBIDDEN_SYMBOLS, FORBIDDEN_WORDS, MAX_ENV_CHARACTERS,
     MAX_EXPRESSION_CHARACTERS, MAX_RUN_CHARACTERS, MISE_ACTION, RenderedJob, RenderedStep,
@@ -8,7 +9,7 @@ use super::{
 };
 use crate::key_length::longest_cache_key;
 use crate::pinned_actions::{credential_rules, pin_rules};
-use velnor_model::{CACHE_KEY_MAX_UNITS, MisePlatform, REUSE_STEP};
+use velnor_model::{CACHE_KEY_MAX_UNITS, REUSE_STEP};
 
 pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>> {
     let violations: Vec<RuleViolation> = private_sources_cycle(workflow)
@@ -31,44 +32,8 @@ pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>
                     rule,
                 })
             });
-            let reads_key = reads_app_key(job);
-            let holds_secret = holds_token || reads_key || holds_registry_secret(job);
-            let runner = (holds_secret && !MisePlatform::is_linux_x64_pool(&job.runs_on, None))
-                .then(|| RuleViolation {
-                    job: job.id.clone(),
-                    step: 0,
-                    rule: Rule::TokenJobRunnerNotX64(job.runs_on.clone()),
-                });
-            let legs = job
-                .self_hosted_legs
-                .iter()
-                .filter(move |leg| holds_secret && !MisePlatform::is_linux_x64_pool(leg, None))
-                .map(|leg| RuleViolation {
-                    job: job.id.clone(),
-                    step: 0,
-                    rule: Rule::TokenJobRunnerNotX64(leg.clone()),
-                });
-            let matrix = (holds_secret && (job.matrix.is_some() || job.runs_on_axis.is_some()))
-                .then(|| RuleViolation {
-                    job: job.id.clone(),
-                    step: 0,
-                    rule: Rule::SecretJobMatrix,
-                });
-            let relays = job
-                .steps
-                .iter()
-                .enumerate()
-                .filter(move |(_, step)| reads_key && writes_environment(step))
-                .map(|(index, _)| RuleViolation {
-                    job: job.id.clone(),
-                    step: index,
-                    rule: Rule::AppKeyJobWritesEnvironment,
-                });
             step_violations
-                .chain(runner)
-                .chain(legs)
-                .chain(matrix)
-                .chain(relays)
+                .chain(secret_job_violations(job, holds_token))
                 .chain(shared_names(job))
                 .chain(unparsable_twins(job))
         }))
@@ -199,53 +164,6 @@ pub(crate) fn holds_app_token(job: &RenderedJob) -> bool {
                         })
                 }))
     })
-}
-
-const APP_KEY_ENV: &str = "VELNOR_APP_PRIVATE_KEY";
-const REGISTRY_ENV: [&str; 2] = ["VELNOR_HUB_TOKEN", "VELNOR_HUB_USERNAME"];
-
-fn step_texts(step: &RenderedStep) -> impl Iterator<Item = &str> {
-    step.env
-        .iter()
-        .chain(&step.with)
-        .map(|(_, value)| match value {
-            Value::Text(text) | Value::Expr(text) | Value::BoundedExpr { text, .. } => {
-                text.as_str()
-            }
-            Value::Int(_) | Value::Bool(_) => "",
-        })
-        .chain(step.run.as_deref())
-        .chain(step.condition.as_deref())
-}
-
-fn references_app_key(text: &str) -> bool {
-    text.to_ascii_lowercase().contains("secrets")
-        && text.to_ascii_uppercase().contains("APP_PRIVATE_KEY")
-}
-
-fn reads_app_key(job: &RenderedJob) -> bool {
-    job.steps.iter().any(|step| {
-        step.env.iter().any(|(name, _)| name == APP_KEY_ENV)
-            || step_texts(step).any(references_app_key)
-    })
-}
-
-fn holds_registry_secret(job: &RenderedJob) -> bool {
-    job.steps.iter().any(|step| {
-        step.uses
-            .as_deref()
-            .is_some_and(|uses| uses.contains("login-action"))
-            || step
-                .env
-                .iter()
-                .any(|(name, _)| REGISTRY_ENV.contains(&name.as_str()))
-    })
-}
-
-fn writes_environment(step: &RenderedStep) -> bool {
-    step.run
-        .as_deref()
-        .is_some_and(|run| run.contains("GITHUB_ENV") || run.contains("GITHUB_OUTPUT"))
 }
 
 fn token_step_rules(step: &RenderedStep, rules: &mut Vec<Rule>) {
