@@ -232,7 +232,17 @@ fn the_jactionlint_job_fails_the_job_on_any_finding_in_the_workflows() -> TestRe
         assert!(command.contains(flag), "{flag} missing from {command}");
     }
     assert!(!command.contains("||") && !command.contains("continue"));
-    assert!(install_step(&jobs["lint-jactionlint"])["continue-on-error"].is_null());
+    let run = jobs["lint-jactionlint"]["steps"]
+        .as_array()
+        .and_then(|steps| {
+            steps.iter().find(|step| {
+                step["run"]
+                    .as_str()
+                    .is_some_and(|run| run.starts_with("jactionlint"))
+            })
+        })
+        .ok_or("no jactionlint run step")?;
+    assert!(run["continue-on-error"].is_null(), "{run}");
     Ok(())
 }
 

@@ -169,6 +169,7 @@ mod resolve_links;
 mod rules_render;
 mod detect_private;
 mod detect_private_lock;
+mod fold_lints;
 mod job_shape;
 mod job_target_dir;
 mod job_trust_boundary;

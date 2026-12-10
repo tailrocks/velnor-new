@@ -106,6 +106,7 @@ pub(crate) fn lint(facts: &RepoFacts, host: &mut Job, lint: &LintJob, job: &Job)
             .iter()
             .filter(|step| !matches!(step.kind, StepKind::Checkout { .. }))
             .map(|step| Step {
+                timeout_minutes: Some(lint.timeout_minutes),
                 skip_after_merge_group: skip.clone(),
                 ..step.clone()
             }),

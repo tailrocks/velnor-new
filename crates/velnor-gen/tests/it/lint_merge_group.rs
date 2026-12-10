@@ -76,8 +76,18 @@ fn a_single_job_workflow_folds_its_lints_into_the_rust_job_and_skips_them_after_
     for id in IDS {
         assert!(all[id].is_null(), "{id}");
     }
+    let steps = all["rust"]["steps"].as_array().ok_or("steps")?;
+    let ask = steps
+        .iter()
+        .position(|step| step["name"] == "velnor-ci merge-group-passed")
+        .ok_or("no merge-group-passed step")?;
     let folded = folded(&all)?;
     assert_eq!(folded.len(), 7, "{folded:?}");
+    let first = steps
+        .iter()
+        .position(|step| step == folded[0])
+        .ok_or("first folded step")?;
+    assert!(ask < first, "ask at {ask}, first folded step at {first}");
     for step in folded {
         let when = step["if"].as_str().unwrap_or_default();
         assert!(when.contains(MERGE_GROUP_SKIP), "{step}");

@@ -111,6 +111,7 @@ fn sources_restores(jobs: &[Job], recipients: &[JobId]) -> Vec<Step> {
             reads: None,
             hosted_only: false,
             setup_order: SetupOrder::Unordered,
+            timeout_minutes: None,
             ..restore.clone()
         })
         .collect()
