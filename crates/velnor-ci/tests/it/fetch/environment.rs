@@ -9,8 +9,12 @@ fn without_a_token_the_fetch_is_offline_with_the_guarded_environment_and_a_miss_
     assert!(!output.status.success());
     assert_eq!(
         fixture.log("cargo.args").trim(),
-        "fetch --locked --manifest-path Cargo.toml --offline"
+        format!(
+            "fetch --locked --manifest-path {} --offline",
+            fixture.manifest("Cargo.toml")?.display()
+        )
     );
+    assert_eq!(fixture.log("cargo.pwd").trim(), "/");
     assert!(!fixture.log("cargo.env").contains("GIT_CONFIG_KEY_0=url."));
     let environment = fixture.log("cargo.env");
     for wanted in [

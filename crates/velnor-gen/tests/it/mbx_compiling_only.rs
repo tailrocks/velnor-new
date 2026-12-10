@@ -233,8 +233,8 @@ fn every_sample_job_that_installs_tools_sets_the_mbx_cache_dir_at_0_1_112() -> T
         let (first, rest) = text.split_once('\n').ok_or("short helper lock")?;
         assert!(first.starts_with("version = "), "{first}");
         let pinned = first
-            .strip_prefix("version = \"")
-            .and_then(|version| version.strip_suffix('"'))
+            .split('"')
+            .nth(1)
             .ok_or("invalid helper version lock")?;
         let pinned = HelperVersion::new(pinned)?;
         let version = if pinned.at_least((0, 1, 112)) {

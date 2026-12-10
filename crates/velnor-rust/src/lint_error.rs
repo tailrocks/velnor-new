@@ -43,7 +43,7 @@ impl fmt::Display for LintFault {
                 "the mise task {task} uses {tool}, which lint.tools does not name; the job installs only the tools it names, so the task would fall back to whatever the runner has"
             ),
             Self::NodeRequired => f.write_str(
-                "a workflow uses actions/github-script, and jactionlint checks its script only with node on PATH; pin node in mise.toml and run `mise lock`",
+                "a workflow uses actions/github-script (the private-sources hand-off renders one), and jactionlint checks its script only with node on PATH; pin node in mise.toml and run `mise lock`",
             ),
         }
     }

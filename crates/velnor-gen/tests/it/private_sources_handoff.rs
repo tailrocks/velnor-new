@@ -5,7 +5,7 @@ use std::error::Error;
 
 use serde_json::Value;
 use velnor_gen::{GenerateError, PrivateSourcesRefusal, expected_files};
-use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
+use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::facts::TestResult;
@@ -17,6 +17,8 @@ use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
 mod fetch_only;
+mod runner;
+mod seal;
 mod staging;
 
 pub(crate) const HANDOFF_SECTION: &str = "[private_sources]\napp_id = 'vars.DEPS_APP_ID'\nprivate_key = 'secrets.DEPS_APP_PRIVATE_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/shared-lib', 'acme/other-lib']\n";
@@ -34,7 +36,7 @@ fn ci(roots: &[&str], config: &str) -> Result<Value, Box<dyn Error>> {
     Ok(document(&workflow(&repo)?)?)
 }
 
-fn release(config: &str) -> Result<Value, Box<dyn Error>> {
+fn release_repo(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = release_view(&[APP], Some(BINARY))?;
     view.files.insert(
         CONFIG_PATH,
@@ -42,7 +44,11 @@ fn release(config: &str) -> Result<Value, Box<dyn Error>> {
     );
     view.files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.126").into_bytes());
-    let mut files = expected_files(&view)?;
+    Ok(view)
+}
+
+fn release(config: &str) -> Result<Value, Box<dyn Error>> {
+    let mut files = expected_files(&release_repo(config)?)?;
     let text = files
         .remove(&RELEASE_WORKFLOW_PATH)
         .ok_or("no release.yml")?;
@@ -291,9 +297,10 @@ fn a_table_without_the_keys_is_refused_from_the_hand_off_helper_and_a_mirror_is_
     let self_hosted = format!("runner = 'ubuntu-26.04'\nhosted = false\n{HANDOFF_SECTION}");
     assert_eq!(
         refused(self_hosted)?,
-        GenerateError::PrivateSources(PrivateSourcesRefusal::ProducerNotHosted(
-            "ubuntu-26.04".to_owned()
-        ))
+        GenerateError::PrivateSources(PrivateSourcesRefusal::ProducerNotHosted {
+            label: "ubuntu-26.04".to_owned(),
+            source: "rust-ci.toml",
+        })
     );
     let mirror = "[crates_mirror]\nrunner = 'mirror-box'\nregistry = 'sparse+https://crates-mirror.velnor-system.svc.cluster.local/index/'\ncainfo = '/opt/velnor/crates-mirror/ca-bundle.pem'\n";
     let both = format!("runner = 'mirror-box'\n{HANDOFF_SECTION}{mirror}");

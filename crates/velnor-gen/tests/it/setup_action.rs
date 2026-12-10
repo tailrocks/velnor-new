@@ -16,6 +16,19 @@ const REPOSITORY: &str = "tailrocks/velnor-new/";
 const INSTALL_STEP: &str = "      - name: Install velnor-ci";
 const TOOLS: &str = "/usr/bin:/bin";
 
+pub(crate) const INSTALL_TOOLS: &[&str] = &[
+    "bash", "cat", "chmod", "cp", "curl", "cut", "date", "env", "find", "gzip", "head", "mkdir",
+    "mkfifo", "mktemp", "mv", "rm", "seq", "shasum", "sleep", "sort", "stat", "sync", "tail", "tar",
+    "tee", "touch", "tr", "uname", "wc",
+];
+
+const SHELL_WORDS: &[&str] = &[
+    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
+    "in", "function", "time", "set", "echo", "printf", "exit", "return", "break", "continue",
+    "local", "read", "trap", "kill", "wait", "command", "shift", "test", "true", "false",
+    "unset", "export", "ulimit", "cd", "eval", "exec",
+];
+
 pub(crate) fn program(name: &str) -> String {
     ["/usr/bin", "/bin"]
         .iter()
@@ -279,4 +292,68 @@ impl Drop for Install {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.work).ok();
     }
+}
+
+#[test]
+fn the_install_script_runs_only_listed_tools() -> TestResult {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let action = fs::read_to_string(root.join("actions/setup-velnor/action.yml"))?;
+    let script = install_script(&action);
+    let mut functions = BTreeSet::new();
+    for line in script.lines() {
+        if let Some(name) = line.trim().strip_suffix("() {") {
+            functions.insert(name.to_owned());
+        }
+    }
+    let mut unlisted = BTreeSet::new();
+    for line in script.lines() {
+        let line = line.trim_start();
+        if line.starts_with('#') {
+            continue;
+        }
+        let mut quoted = None;
+        let mut word = String::new();
+        let mut at_command = true;
+        for ch in line.chars().chain([';']) {
+            if let Some(q) = quoted {
+                if ch == q {
+                    quoted = None;
+                }
+                continue;
+            }
+            if ch == '"' || ch == '\'' {
+                quoted = Some(ch);
+                at_command = false;
+                continue;
+            }
+            if ch.is_alphanumeric() || "_-./$".contains(ch) {
+                word.push(ch);
+                continue;
+            }
+            if at_command && !word.is_empty() && ch != '=' && !word.contains('$') {
+                let name = word.rsplit('/').next().unwrap_or(&word).to_owned();
+                if !SHELL_WORDS.contains(&name.as_str())
+                    && !functions.contains(&name)
+                    && !INSTALL_TOOLS.contains(&name.as_str())
+                    && ["/usr/bin", "/bin"]
+                        .iter()
+                        .any(|d| Path::new(&format!("{d}/{name}")).exists())
+                {
+                    unlisted.insert(name);
+                }
+            }
+            if !word.is_empty() {
+                at_command = false;
+            }
+            word.clear();
+            if "|;&({\n".contains(ch) {
+                at_command = true;
+            }
+        }
+    }
+    assert!(
+        unlisted.is_empty(),
+        "the install script runs {unlisted:?}, which INSTALL_TOOLS in setup_action.rs does not list"
+    );
+    Ok(())
 }

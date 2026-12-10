@@ -28,3 +28,11 @@ pub(crate) fn parts(when: When, after_setup: bool, parts: &mut Vec<String>) {
         parts.push(POST_MERGE_EVENTS.to_owned());
     }
 }
+
+pub(crate) fn folded(when: When) -> Vec<String> {
+    let mut parts = vec![NOT_CANCELLED.to_owned()];
+    if when == When::FoldedVerifiedTools {
+        parts.push(format!("steps.{TOOLS_VERIFY_STEP}.outcome != 'failure'"));
+    }
+    parts
+}
