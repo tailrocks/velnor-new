@@ -104,7 +104,7 @@ fn no_trigger_can_start_an_image_run_by_hand_or_from_another_workflow() -> TestR
             .and_then(|jobs| jobs.iter().find(|(id, _)| id.ends_with("-build")))
             .map(|(_, job)| job["if"].to_string());
         assert!(
-            build.is_some_and(|text| text.contains("github.event.changes.base != null")),
+            build.is_some_and(|text| text.contains("github.event.changes.base == null")),
             "{name}"
         );
     }
