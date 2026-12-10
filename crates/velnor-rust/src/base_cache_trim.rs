@@ -9,7 +9,7 @@ use velnor_model::{
 };
 
 use crate::base_cache::has_saving_helper;
-use crate::plan::{job, step};
+use crate::plan::{gate_job, step};
 
 const TRIM_JOB: JobId = JobId::from_static("rust-trim");
 
@@ -69,7 +69,7 @@ pub(crate) fn trim_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
             (PermissionScope::PullRequests, Access::Read),
         ])),
         steps,
-        ..job(facts, TRIM_JOB)
+        ..gate_job(facts, TRIM_JOB)
     })
 }
 

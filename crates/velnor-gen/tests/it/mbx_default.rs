@@ -101,7 +101,7 @@ fn a_default_render_gives_every_compiling_job_a_private_mbx_store_before_the_too
 
 #[test]
 fn a_job_that_compiles_nothing_gets_no_mbx_store() -> TestResult {
-    let mut repo = pinned(None, "0.1.88")?;
+    let mut repo = pinned(Some(b"shape = \"lint-test\"\n"), "0.1.88")?;
     let mise = format!("{NO_LAYOUT}cargo-machete = \"0.9.1\"\n")
         .replace("rust = \"1.99.1\"\n", &format!("{OPTION}{PIN}"))
         + WRAPPER;
@@ -110,6 +110,28 @@ fn a_job_that_compiles_nothing_gets_no_mbx_store() -> TestResult {
     let policy = text.split("\n  policy:\n").nth(1).ok_or("no policy job")?;
     let policy = policy.split("\n  required:\n").next().ok_or("no end")?;
     assert!(!policy.contains(STORE), "{policy}");
+    Ok(())
+}
+
+#[test]
+fn a_folded_policy_does_not_widen_the_mbx_store_of_the_rust_job() -> TestResult {
+    let mut repo = pinned(None, "0.1.88")?;
+    let mise = format!("{NO_LAYOUT}cargo-machete = \"0.9.1\"\n")
+        .replace("rust = \"1.99.1\"\n", &format!("{OPTION}{PIN}"))
+        + WRAPPER;
+    repo = with_mise(repo, &mise)?;
+    let text = workflow(&repo)?;
+    let yaml = document(&text)?;
+    assert!(yaml["jobs"]["policy"].is_null(), "{text}");
+    let stores: Vec<&serde_json::Value> = yaml["jobs"]["rust"]["steps"]
+        .as_array()
+        .ok_or("no steps")?
+        .iter()
+        .filter(|step| step["run"].as_str().is_some_and(|run| run.contains(STORE)))
+        .collect();
+    assert_eq!(stores.len(), 1, "{text}");
+    let condition = stores[0]["if"].as_str().unwrap_or_default();
+    assert!(!condition.contains("rust_machete"), "{condition}");
     Ok(())
 }
 

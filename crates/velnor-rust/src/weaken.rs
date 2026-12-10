@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use toml::Value;
 use velnor_model::{
     ChangeSet, DenyCheck, DenyLane, DocsRun, MbxMode, PathGlob, RepoFacts, RepoPath, RustRoot,
-    Weakening,
+    Weakening, standard_wrapper,
 };
 
 use crate::cargo_flags::flag_tokens;
@@ -84,6 +84,7 @@ fn in_file(file: &RepoPath, bytes: &[u8]) -> Vec<Weakening> {
         file: file.clone(),
         setting,
         effect,
+        inherited_checked_profile_policy: false,
     };
     if *file == CONFIG_PATH {
         return parse(bytes, velnor_model::ReleaseRunners::Ubuntu2604).map_or_else(
@@ -366,5 +367,5 @@ fn cargo_tool(name: &str) -> bool {
 /// `command = "mbx"` and `env = { MBX_CARGO_SHIM_MODE = "1" }`). Any other key,
 /// value or command is a different wrapper and stays named.
 fn standard_mbx(name: &str, wrapper: &Value) -> bool {
-    name == "cargo" && crate::mbx_layout::standard_wrapper(wrapper)
+    name == "cargo" && standard_wrapper(wrapper)
 }

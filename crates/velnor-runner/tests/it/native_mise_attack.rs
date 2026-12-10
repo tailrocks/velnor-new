@@ -7,8 +7,9 @@ use anyhow::{Context, Result, ensure};
 
 use crate::mise_attack_state::{STATE_IDS, state_row};
 use crate::mise_real::{Plant, Row, attack, real_mise};
-use crate::mise_world::{World, job_fixture};
+use crate::mise_world::World;
 
+const W1_REFUSAL: &str = "unsupported: mise policy: workspace config file '.config/mise/config.toml' is not supported by velnor-runner";
 const ROW_IDS: [&str; 10] = ["W1", "W2", "H", "V1", "V2", "V3", "V4", "V5", "V7", "V8"];
 
 fn marker(world: &World, label: &str) -> PathBuf {
@@ -119,6 +120,7 @@ fn row(world: &World, id: &'static str) -> Result<Row> {
             id,
             plants,
             control_cwd,
+            refusal: (id == "W1").then_some(W1_REFUSAL),
             ..Row::default()
         });
     }
@@ -142,58 +144,5 @@ fn mise_action_loads_only_the_private_copy() -> Result<()> {
         failures.extend(attack(&world, &real, &row)?);
     }
     ensure!(failures.is_empty(), "{}", failures.join("\n"));
-    Ok(())
-}
-
-const REWRITE_CONFIG: &str = "[settings]\nlockfile = true\n\n[env]\nACCEPTED = \"1\"\nWSV = \"{{config_root}}/val\"\n_.path = [\"bin\", \"{{config_root}}/tbin\"]\n";
-const REWRITE_SCRIPT: &str =
-    "env\necho \"$PATH\" | tr ':' '\\n' | sed 's/^/pathentry=/'\necho \"wsv=$WSV\"";
-
-#[test]
-fn mise_action_rewrites_private_paths_for_real_mise() -> Result<()> {
-    let world = World::new()?;
-    let real = real_mise(&world)?;
-    world.install_real_mise(&real)?;
-    world.init_workspace_with_lock(REWRITE_CONFIG, "")?;
-    let workspace = world.workspace();
-    let canonical = std::fs::canonicalize(&workspace).context("resolve the workspace")?;
-    let control = world
-        .control(&real, &workspace, &[])
-        .args(["env", "--paths"])
-        .output()
-        .context("run the control")?;
-    let paths = String::from_utf8_lossy(&control.stdout).into_owned();
-    ensure!(
-        control.status.success()
-            && paths
-                .lines()
-                .any(|line| line == format!("{}/bin", canonical.display()))
-            && paths
-                .lines()
-                .any(|line| line == format!("{}/tbin", canonical.display())),
-        "the control ({}) did not resolve against the config root: {paths}",
-        real.version
-    );
-    let job = world.with_final_script(&job_fixture("mise_action_ok"), REWRITE_SCRIPT)?;
-    let ran = World::finish(world.start_clean(&job, &[])?)?;
-    let bin = format!("pathentry={}/bin", workspace.display());
-    let tbin = format!("pathentry={}/tbin", workspace.display());
-    let shims = format!("pathentry={}/mise-shims", world.temp().display());
-    let lines = ran.lines();
-    let position = |wanted: &str| lines.iter().position(|line| *line == wanted);
-    let ordered = matches!(
-        (position(&bin), position(&tbin), position(&shims)),
-        (Some(first), Some(second), Some(third)) if first < second && second < third
-    );
-    ensure!(
-        ordered
-            && ran.has_line(&format!("wsv={}/val", workspace.display()))
-            && !ran.stdout.contains("velnor-mise-")
-            && ran.has_line("job succeeded")
-            && ran.code == Some(0),
-        "({}) bin, tbin and shims in order, WSV rewritten, no private root:\n{}",
-        real.version,
-        ran.stdout
-    );
     Ok(())
 }

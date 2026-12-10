@@ -15,6 +15,7 @@ use crate::plan::{BUDGET_JOB, CHECKOUT_DEPTH, RUST_JOB, job, step};
 use crate::schedule::schedule;
 use crate::units::Unit;
 
+// helper-gate: first in tools-v0.1.125 via 5fe4cb2316
 const BUDGET_REQUIRED_CHECK_HELPER: (u64, u64, u64) = (0, 1, 125);
 const BUDGET_RUNS: usize = 10;
 const BUDGET_TIMEOUT_MINUTES: u16 = 10;
