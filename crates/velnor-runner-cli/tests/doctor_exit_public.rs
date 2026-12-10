@@ -25,10 +25,9 @@ fn doctor_fails_until_ready_and_status_succeeds() -> Result<(), Box<dyn Error>> 
         .args(["status", "--json"])
         .env_remove("HOME")
         .output()?;
-    assert_eq!(
-        String::from_utf8(status.stdout)?,
-        "{\"state\":\"waiting_for_credentials\"}\n"
-    );
+    let status_json: serde_json::Value = serde_json::from_slice(&status.stdout)?;
+    assert_eq!(status_json["state"], "waiting_for_credentials");
+    assert!(status_json["version"].is_string());
     assert_eq!(status.status.code(), Some(0));
     Ok(())
 }

@@ -13,7 +13,7 @@ use super::harness::World;
 
 const STALE_MS: u64 = 31_000;
 const STATUS_HELD: &str = concat!(
-    r#"{"state":"reconciling","held":{"connection":"conn-test-1","step":"set","#,
+    r#"{"state":"reconciling","version":"1.2.3","held":{"connection":"conn-test-1","step":"set","#,
     r#""reason":"registration rejected"}}"#
 );
 const DOCTOR_HELD: &str = concat!(
@@ -81,14 +81,17 @@ pub(super) fn held_report_and_json_shapes() -> TestResult<()> {
     let report = controller_held(&world.state)
         .ok_or_else(|| std::io::Error::other("fresh held report missing"))?;
     assert_eq!(
-        status_json(Readiness::Reconciling, Some(&report)),
+        status_json(Readiness::Reconciling, "1.2.3", Some(&report)),
         STATUS_HELD
     );
     assert_eq!(
         doctor_json(Readiness::Reconciling, false, Some(&report)),
         DOCTOR_HELD
     );
-    assert_eq!(status_json(Readiness::Ready, None), r#"{"state":"ready"}"#);
+    assert_eq!(
+        status_json(Readiness::Ready, "1.2.3", None),
+        r#"{"state":"ready","version":"1.2.3"}"#
+    );
     assert_eq!(
         doctor_json(Readiness::Ready, false, None),
         r#"{"state":"ready","probe":false}"#
