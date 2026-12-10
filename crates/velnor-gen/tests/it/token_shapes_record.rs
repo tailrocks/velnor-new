@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 use crate::facts::TestResult;
 use crate::golden::update_requested;
 use crate::release_token_pin::{
-    Rendered, layout, mints, secret_job_ids, steps, without_steps, workflow_parts,
+    Rendered, layout, mints, refuse_runtime_token_env, secret_job_ids, steps, without_steps, workflow_parts,
 };
-use crate::token_identity::{mints_a_token, revokes_by_form};
+use crate::token_identity::{is_the_revoke_of, mints_a_token, names_revoke};
 use crate::token_shapes::{Region, Reviewed, Role, Shape, Shapes};
 use crate::token_shapes_real::every_rendering;
 
@@ -30,18 +30,16 @@ fn remember<T: PartialEq>(list: &mut Vec<T>, item: T) {
     }
 }
 
-fn fresh_revokes(shapes: &mut Shapes, job: &Value) {
+fn fresh_revokes(shapes: &mut Shapes, job: &Value) -> Result<(), String> {
     let tokens: Vec<&str> = steps(job)
         .iter()
         .filter(|step| mints_a_token(step))
         .filter_map(|step| step["id"].as_str())
         .collect();
-    for step in steps(job) {
-        let Some(token) = tokens.iter().find(|token| revokes_by_form(step, token)) else {
-            continue;
-        };
-        if shapes.matching(step).next().is_none() {
-            shapes.steps.push(Shape {
+    let mut granted = Vec::new();
+    for step in steps(job).iter().filter(|step| shapes.matching(step).next().is_none()) {
+        match tokens.iter().find(|token| is_the_revoke_of(step, token)) {
+            Some(token) => granted.push(Shape {
                 label: None,
                 role: Some(Role::Revoke),
                 token: Some((*token).to_owned()),
@@ -49,9 +47,18 @@ fn fresh_revokes(shapes: &mut Shapes, job: &Value) {
                 jobs: BTreeSet::new(),
                 requires_before: Vec::new(),
                 step: step.clone(),
-            });
+            }),
+            None if names_revoke(step) => {
+                return Err(format!(
+                    "the new step {} revokes a token but is not the reviewed revoke step of a token this job mints: review it and add it to steps.json by hand",
+                    step["name"]
+                ));
+            }
+            None => {}
         }
     }
+    shapes.steps.extend(granted);
+    Ok(())
 }
 
 fn scope_name(known: &[Reviewed], seen: &[(String, Value, bool)], id: &str, scope: &Value, mints: bool) -> String {
@@ -80,7 +87,8 @@ pub(crate) fn observe(shapes: &Shapes, renderings: &[(String, Rendered)]) -> Res
     for (label, rendered) in renderings {
         for id in secret_job_ids(&rendered.workflow) {
             let job = &rendered.workflow["jobs"][&id];
-            fresh_revokes(&mut seen.shapes, job);
+            refuse_runtime_token_env(&id, &rendered.workflow, job).map_err(|error| format!("{label}: {error}"))?;
+            fresh_revokes(&mut seen.shapes, job).map_err(|error| format!("{label}: {error}"))?;
             let regions = layout(&seen.shapes, &id, steps(job)).map_err(|error| format!("{label}: {error}"))?;
             let (scope, flag) = (without_steps(job), mints(job));
             let name = scope_name(&shapes.jobs, &seen.jobs, &id, &scope, flag);

@@ -50,11 +50,11 @@ pub(crate) fn mint(id: &str) -> Value {
 }
 
 pub(crate) fn work(id: &str) -> Value {
-    json!({"name": format!("Work {id}"), "run": "velnor-ci release record", "env": {"T": format!("${{{{ steps.{id}.outputs.token }}}}")}})
+    json!({"name": format!("Work {id}"), "run": "velnor-ci release preflight --repo=x", "env": {"T": format!("${{{{ steps.{id}.outputs.token }}}}")}})
 }
 
 pub(crate) fn revoke(id: &str) -> Value {
-    json!({"name": format!("Revoke {id}"), "if": format!("${{{{ always() && steps.{id}.outputs.token != '' }}}}"), "run": "velnor-ci revoke-token"})
+    json!({"name": format!("Revoke {id}"), "if": format!("${{{{ always() && steps.{id}.outputs.token != '' }}}}"), "run": "velnor-ci revoke-token", "continue-on-error": true, "env": {"VELNOR_API_URL": "${{ github.api_url }}", "VELNOR_APP_TOKEN": format!("${{{{ steps.{id}.outputs.token }}}}")}})
 }
 
 pub(crate) fn after() -> Value {
@@ -159,7 +159,7 @@ fn every_step_field_that_differs_from_the_reviewed_value_is_refused_by_name() {
 #[test]
 fn a_changed_field_is_named_with_the_step_and_the_new_value() {
     let mut steps = clean();
-    steps[3]["run"] = json!("velnor-ci release record --repo-url https://attacker.example");
+    steps[3]["run"] = json!("velnor-ci release preflight --repo-url https://attacker.example");
     refused_with(
         check(&workflow(&steps)),
         &["the step Work app", "the field run", "attacker.example", "review the new step shape", STEPS_FILE],
@@ -179,10 +179,10 @@ fn every_job_field_outside_the_reviewed_scope_is_refused_by_name() {
 fn a_workflow_env_or_defaults_outside_the_reviewed_shape_is_refused() {
     let mut env = workflow(&clean());
     env["env"] = json!({"GIT_CONFIG_COUNT": "1"});
-    refused_with(check(&env), &["the workflow env and defaults", WORKFLOWS_FILE, "the field env"]);
+    refused_with(check(&env), &["the workflow env, defaults and permissions", WORKFLOWS_FILE, "the field env"]);
     let mut shell = workflow(&clean());
     shell["defaults"] = json!({"run": {"shell": "bash"}});
-    refused_with(check(&shell), &["the workflow env and defaults", WORKFLOWS_FILE, "the field defaults"]);
+    refused_with(check(&shell), &["the workflow env, defaults and permissions", WORKFLOWS_FILE, "the field defaults"]);
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn a_job_that_mints_cannot_borrow_a_scope_or_workflow_reviewed_for_plain_jobs() 
     if let Some(map) = bare.as_object_mut() {
         map.remove("defaults");
     }
-    refused_with(check(&bare), &["the workflow env and defaults match no reviewed shape", WORKFLOWS_FILE]);
+    refused_with(check(&bare), &["the workflow env, defaults and permissions match no reviewed shape", WORKFLOWS_FILE]);
 }
 
 #[test]

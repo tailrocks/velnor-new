@@ -3,6 +3,10 @@
 
 use std::panic;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+
+use signal_hook::consts::{SIGINT, SIGTERM};
+use signal_hook::iterator::{Handle, Signals};
 
 use crate::error::CiError;
 use crate::github::GitHubWrite;
@@ -14,6 +18,7 @@ type Live<G> = Arc<Mutex<Option<Arc<G>>>>;
 pub(super) struct Revocation<G: GitHubWrite + Send + Sync + 'static> {
     live: Live<G>,
     context: &'static str,
+    cancellation: Option<Handle>,
 }
 
 impl<G: GitHubWrite + Send + Sync + 'static> Revocation<G> {
@@ -26,15 +31,22 @@ impl<G: GitHubWrite + Send + Sync + 'static> Revocation<G> {
             .map_err(|error| error.context(context))?
             .map(Arc::new);
         let live: Live<G> = Arc::new(Mutex::new(client));
-        if lock(&live).is_some() {
+        let cancellation = if lock(&live).is_some() {
             let hooked = Arc::clone(&live);
             let previous = panic::take_hook();
             panic::set_hook(Box::new(move |info| {
                 previous(info);
                 drop_token(&hooked);
             }));
-        }
-        Ok(Self { live, context })
+            Some(revoke_on_cancellation(&live)?)
+        } else {
+            None
+        };
+        Ok(Self {
+            live,
+            context,
+            cancellation,
+        })
     }
 
     pub(super) fn client(&self) -> Option<Arc<G>> {
@@ -55,7 +67,26 @@ impl<G: GitHubWrite + Send + Sync + 'static> Revocation<G> {
 impl<G: GitHubWrite + Send + Sync + 'static> Drop for Revocation<G> {
     fn drop(&mut self) {
         drop_token(&self.live);
+        if let Some(cancellation) = &self.cancellation {
+            cancellation.close();
+        }
     }
+}
+
+fn revoke_on_cancellation<G: GitHubWrite + Send + Sync + 'static>(
+    live: &Live<G>,
+) -> Result<Handle, CiError> {
+    let mut signals = Signals::new([SIGINT, SIGTERM])
+        .map_err(|e| CiError::new(format!("cannot watch for SIGINT and SIGTERM: {e}")))?;
+    let handle = signals.handle();
+    let held = Arc::clone(live);
+    thread::spawn(move || {
+        if let Some(signal) = signals.forever().next() {
+            drop_token(&held);
+            std::process::exit(128 + signal);
+        }
+    });
+    Ok(handle)
 }
 
 fn lock<G>(live: &Live<G>) -> std::sync::MutexGuard<'_, Option<Arc<G>>> {

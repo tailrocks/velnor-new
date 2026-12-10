@@ -4364,7 +4364,6 @@
     "regions": [
       "window"
     ],
-    "role": "revoke",
     "step": {
       "env": {
         "VELNOR_API_URL": "${{ github.api_url }}",
@@ -4374,8 +4373,7 @@
       "if": "${{ always() && steps.private-token.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
-    },
-    "token": "private-token"
+    }
   },
   {
     "jobs": [
@@ -4384,7 +4382,6 @@
     "regions": [
       "window"
     ],
-    "role": "revoke",
     "step": {
       "env": {
         "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust",
@@ -4395,8 +4392,7 @@
       "if": "${{ always() && steps.private-token-rust.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
-    },
-    "token": "private-token-rust"
+    }
   },
   {
     "jobs": [
@@ -4405,7 +4401,6 @@
     "regions": [
       "window"
     ],
-    "role": "revoke",
     "step": {
       "env": {
         "CARGO_HOME": "${{ runner.temp }}/velnor-sources/image-cluster-svc-build",
@@ -4416,8 +4411,7 @@
       "if": "${{ always() && steps.private-token-image-cluster-svc-build.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
-    },
-    "token": "private-token-image-cluster-svc-build"
+    }
   },
   {
     "jobs": [
@@ -4426,7 +4420,6 @@
     "regions": [
       "window"
     ],
-    "role": "revoke",
     "step": {
       "env": {
         "VELNOR_API_URL": "${{ github.api_url }}",
@@ -4436,8 +4429,7 @@
       "if": "${{ always() && steps.release-assets-token.outputs.token != '' }}",
       "name": "Fetch the release assets, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch-assets --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
-    },
-    "token": "release-assets-token"
+    }
   },
   {
     "jobs": [
@@ -4449,7 +4441,6 @@
     "regions": [
       "window"
     ],
-    "role": "revoke",
     "step": {
       "env": {
         "VELNOR_API_URL": "${{ github.api_url }}",
@@ -4459,8 +4450,7 @@
       "if": "${{ always() && steps.private-token.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": "velnor-ci fetch --manifest-path Cargo.toml"
-    },
-    "token": "private-token"
+    }
   },
   {
     "jobs": [
@@ -4470,7 +4460,6 @@
     "regions": [
       "window"
     ],
-    "role": "revoke",
     "step": {
       "env": {
         "CARGO_HOME": "${{ runner.temp }}/velnor-sources/build-app-linux-x64",
@@ -4481,8 +4470,7 @@
       "if": "${{ always() && steps.private-token-build-app-linux-x64.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": "velnor-ci fetch --manifest-path Cargo.toml"
-    },
-    "token": "private-token-build-app-linux-x64"
+    }
   },
   {
     "jobs": [
@@ -4541,7 +4529,6 @@
     "regions": [
       "window"
     ],
-    "role": "revoke",
     "step": {
       "env": {
         "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-root",
@@ -4553,8 +4540,7 @@
       "if": "${{ always() && steps.private-token-rust-root.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
-    },
-    "token": "private-token-rust-root"
+    }
   },
   {
     "jobs": [
@@ -4563,7 +4549,6 @@
     "regions": [
       "window"
     ],
-    "role": "revoke",
     "step": {
       "env": {
         "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-tools",
@@ -4575,7 +4560,27 @@
       "if": "${{ always() && steps.private-token-rust-tools.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
+    }
+  },
+  {
+    "regions": [
+      "window"
+    ],
+    "jobs": [
+      "x"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.VELNOR_DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token",
+      "if": "${{ ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && ((steps.sources_root.outputs.cache-hit != 'true')) }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
     },
-    "token": "private-token-rust-tools"
+    "role": "mint",
+    "token": "private-token"
   }
 ]

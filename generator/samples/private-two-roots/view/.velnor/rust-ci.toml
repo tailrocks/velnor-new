@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+# SPDX-License-Identifier: Apache-2.0
+
+runner = "ubuntu-26.04-scale-set"
+hosted = false
+fork_runner = "ubuntu-26.04"
+
+[private_sources]
+app_id = "vars.VELNOR_DEPS_APP_ID"
+private_key = "secrets.VELNOR_DEPS_APP_PRIVATE_KEY"
+repositories = ["acme/shared-proto"]

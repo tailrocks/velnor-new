@@ -128,7 +128,7 @@ fn a_secret_in_a_build_job_is_refused() -> TestResult {
         }
     })?;
     assert!(
-        refusal.starts_with("build-app-linux-x64: the workflow env and defaults match no reviewed shape"),
+        refusal.starts_with("build-app-linux-x64: the workflow env, defaults and permissions match no reviewed shape"),
         "{refusal}"
     );
     Ok(())

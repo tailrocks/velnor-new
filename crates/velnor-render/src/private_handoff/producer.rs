@@ -159,6 +159,9 @@ fn candidate_steps(
             Some(crate::revoking::condition(&token_id)),
         )
     }));
+    if !candidate.fetches.is_empty() {
+        steps.push(crate::revoking::backstop(&token_id));
+    }
     steps
 }
 
