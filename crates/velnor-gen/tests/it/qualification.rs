@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::declared_fixture::{TestResult, rendered_text};
 use crate::yaml_tree::document;
 
+mod rust_catalog;
 mod token_arguments;
 
 /// Jobs whose commands are a call of a checked-in script under `qualification/`: velnor-gen
@@ -196,23 +197,6 @@ fn scripted_jobs_call_scripts_that_exist_with_a_phase_they_have() -> TestResult 
         for fragment in fragments {
             assert!(script.contains(fragment), "{path} lost {fragment}");
         }
-    }
-    Ok(())
-}
-
-#[test]
-fn both_rust_verifiers_catalog_the_channel_manifest_of_the_policy_rust() -> TestResult {
-    let policy: toml::Table = read(".velnor/version-policy.toml")?.parse()?;
-    let rust = policy
-        .get("tools")
-        .and_then(|tools| tools.get("rust"))
-        .and_then(toml::Value::as_str)
-        .ok_or("version-policy.toml [tools] pins no rust")?;
-    for path in [MBX_SCRIPT, "qualification/stable-sources-verify-rust.sh"] {
-        assert!(
-            read(path)?.contains(&format!("{rust}) want=")),
-            "{path} has no channel-manifest digest for Rust {rust}, so it would refuse the policy pin"
-        );
     }
     Ok(())
 }
