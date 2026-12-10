@@ -4,7 +4,8 @@
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use super::super::{Prepared, TestResult};
 use velnor_runner_github::{
@@ -12,6 +13,7 @@ use velnor_runner_github::{
 };
 
 const DIRECTORY: &str = "VELNOR_JIT_INBOX_FAKE";
+const CHILD_LIMIT: Duration = Duration::from_secs(150);
 
 pub(super) fn isolated(name: &str) -> TestResult<bool> {
     if std::env::var_os(DIRECTORY).is_some() {
@@ -33,11 +35,12 @@ pub(super) fn isolated(name: &str) -> TestResult<bool> {
         &std::env::var_os("PATH").ok_or("PATH")?,
     ));
     let (_, name) = name.split_once("::").ok_or("qualified test name")?;
-    let output = Command::new(std::env::current_exe()?)
+    let mut command = Command::new(std::env::current_exe()?);
+    command
         .args(["--exact", name, "--nocapture"])
         .env(DIRECTORY, directory.path())
-        .env("PATH", std::env::join_paths(paths)?)
-        .output()?;
+        .env("PATH", std::env::join_paths(paths)?);
+    let output = run_bounded(command, CHILD_LIMIT)?;
     std::io::stdout().write_all(&output.stdout)?;
     std::io::stderr().write_all(&output.stderr)?;
     assert!(String::from_utf8_lossy(&output.stdout).contains("running 1 test"));
@@ -47,6 +50,51 @@ pub(super) fn isolated(name: &str) -> TestResult<bool> {
         output.status
     );
     Ok(true)
+}
+
+fn run_bounded(mut command: Command, limit: Duration) -> TestResult<Output> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = drain(child.stdout.take().ok_or("child stdout")?);
+    let stderr = drain(child.stderr.take().ok_or("child stderr")?);
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        if started.elapsed() >= limit {
+            child.kill()?;
+            child.wait()?;
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let stdout = stdout.join().map_err(|_| "child stdout reader")?;
+    let stderr = stderr.join().map_err(|_| "child stderr reader")?;
+    let Some(status) = status else {
+        return Err(format!(
+            "isolated inbox recovery test exceeded {limit:?} and was killed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&stdout),
+            String::from_utf8_lossy(&stderr)
+        )
+        .into());
+    };
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn drain<R: std::io::Read + Send + 'static>(mut reader: R) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _read = reader.read_to_end(&mut bytes);
+        bytes
+    })
 }
 
 fn bun_executable() -> TestResult<PathBuf> {
