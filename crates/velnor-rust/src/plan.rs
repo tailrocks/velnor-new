@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use velnor_model::{
     Access, BuildRecord, CacheDebug, CacheKey, CargoCommand, Gate, HelperCommand, Host, Job, JobId,
     LaneFeatures, MbxStore, PackageName, PermissionScope, Permissions, PrCi, PrRun, PrepareLocks,
-    PushAfterMergeGroup, RepoFacts, RootSlug, RunnerLabel, RustRoot, SetupOrder, Step, StepKind,
-    TargetName, Toolchain, When, WorkflowPlan,
+    PushAfterMergeGroup, RepoFacts, RepoPath, RootSlug, RunnerLabel, RustRoot, SetupOrder, Step,
+    StepKind, TargetName, Toolchain, When, WorkflowPlan,
 };
 
 use crate::audit_job::audit_job;
@@ -192,7 +192,10 @@ pub(crate) fn mbx(facts: &RepoFacts, gate: Option<&Gate>) -> Vec<Step> {
     [Some(store), out_dirs].into_iter().flatten().collect()
 }
 
-pub(crate) fn rust_additions(declared: Option<&Toolchain>, root: Option<&RustRoot>) -> Vec<Step> {
+pub(crate) fn rust_additions(
+    declared: Option<&Toolchain>,
+    directory: Option<RepoPath>,
+) -> Vec<Step> {
     let mut steps = Vec::new();
     if declared.is_none_or(|toolchain| toolchain.path.is_none()) {
         let mut components: Vec<String> =
@@ -210,7 +213,7 @@ pub(crate) fn rust_additions(declared: Option<&Toolchain>, root: Option<&RustRoo
         ] {
             if !names.is_empty() {
                 steps.push(Step {
-                    directory: root.and_then(|root| root.manifest.parent()),
+                    directory: directory.clone(),
                     ..step(kind)
                 });
             }
@@ -266,7 +269,7 @@ pub(crate) fn setup_units(
     steps.extend(mbx(facts, lane.steps().as_ref()));
     let mut toolchain: Vec<Step> = mirror_step_on(facts, runner)
         .into_iter()
-        .chain(tools_tree(facts, plan, Some(root), runner))
+        .chain(tools_tree(facts, plan, runner))
         .collect();
     toolchain.extend(tools_save(facts, plan));
     toolchain.push(step(StepKind::Prepare(PrepareLocks::All)));

@@ -306,18 +306,13 @@ pub(crate) fn policy_job(facts: &RepoFacts, lane: &Lane) -> Job {
     }));
     if !facts.tools.tools.is_empty() {
         steps.extend(
-            tools_tree(
-                facts,
-                lane.plan.as_ref(),
-                facts.rust_roots.first(),
-                &facts.config.runner,
-            )
-            .into_iter()
-            .chain(tools_save(facts, lane.plan.as_ref()))
-            .map(|step| Step {
-                gate: policy_gate.clone(),
-                ..step
-            }),
+            tools_tree(facts, lane.plan.as_ref(), &facts.config.runner)
+                .into_iter()
+                .chain(tools_save(facts, lane.plan.as_ref()))
+                .map(|step| Step {
+                    gate: policy_gate.clone(),
+                    ..step
+                }),
         );
     }
     if facts.policy.deny {
