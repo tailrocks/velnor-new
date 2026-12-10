@@ -11,6 +11,7 @@ mod cli;
 pub(crate) mod fixture;
 mod layers;
 mod lock;
+mod oci_copy;
 pub(crate) mod record;
 mod script;
 mod tar;

@@ -185,6 +185,7 @@ mod private_check_graphql;
 mod private_queue;
 mod public_probe;
 mod qualification_compare;
+mod registry_fake;
 mod release_align;
 mod release_assets;
 mod release_branch_prefix;

@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use super::fixture::{
-    LAYER, LAYER_GZ, build, check, digest, gzip, member, plain_layer, refused, spec, tar,
+    LAYER, LAYER_GZ, build, check, check_for, digest, gzip, member, plain_layer, refused, spec, tar,
 };
 
 #[test]
@@ -210,5 +210,30 @@ fn a_package_extension_header_over_the_limit_is_refused_before_parsing() {
     assert_eq!(
         refused(&archive),
         "Tar extension header exceeds its size limit."
+    );
+}
+
+#[test]
+fn the_job_image_verifier_refuses_an_index_root_and_a_two_descriptor_index() {
+    use super::fixture::REVISION;
+    use super::oci_copy::archive::{Archive, REAL, REAL_PLAIN};
+
+    assert!(
+        check_for(REAL_PLAIN, REVISION).is_ok(),
+        "the plain real archive verifies"
+    );
+    assert_eq!(
+        refused(REAL),
+        "OCI platform descriptor has unknown or missing fields."
+    );
+    let mut doubled = Archive::unpack(REAL_PLAIN);
+    let index: serde_json::Value =
+        serde_json::from_slice(&doubled.get("index.json")).unwrap_or_default();
+    let entry = index["manifests"][0].clone();
+    let doubled_index = json!({"schemaVersion": 2, "mediaType": index["mediaType"], "manifests": [entry.clone(), entry]});
+    doubled.set("index.json", doubled_index.to_string().as_bytes());
+    assert_eq!(
+        refused(&doubled.bytes()),
+        "OCI index must select one platform manifest."
     );
 }
