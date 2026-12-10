@@ -31,6 +31,7 @@ mod cache_saved_key;
 mod call_fork_fence;
 mod cargo_flags;
 mod cargo_lock;
+mod carry_fork;
 mod carry_required;
 mod check_alone_on_pull_requests;
 mod check_configurations;

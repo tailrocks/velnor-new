@@ -138,13 +138,9 @@ fn only_the_cache_job_asks_for_pull_requests_access_and_others_read_contents() -
         assert_eq!(job_permissions(&multi, job), ["contents: read"], "{job}");
     }
     for job in ["rust-root", "rust-lab"] {
-        let saves = ["actions: read", "contents: read"];
-        assert_eq!(job_permissions(&multi, job), saves, "{job}");
+        assert_eq!(job_permissions(&multi, job), ["contents: read"], "{job}");
     }
-    assert_eq!(
-        job_permissions(&single, "rust"),
-        ["actions: read", "contents: read"]
-    );
+    assert_eq!(job_permissions(&single, "rust"), ["contents: read"]);
     Ok(())
 }
 

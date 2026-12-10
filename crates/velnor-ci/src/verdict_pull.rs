@@ -4,6 +4,7 @@
 use serde::Deserialize;
 
 use crate::error::CiError;
+use crate::github::Repo;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullIdentity {
@@ -85,6 +86,10 @@ impl PullIdentity {
             head_repository,
             base_sha: pull.base.sha,
         })
+    }
+
+    pub(crate) fn is_fork_of(&self, repo: &Repo) -> bool {
+        !self.head_repository.eq_ignore_ascii_case(&repo.to_string())
     }
 
     pub(crate) fn owns(&self, linked: &[Linked], head_repository: Option<&HeadRepository>) -> bool {

@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
-
 use velnor_model::{
-    Access, BaseExpiry, BaseScope, CacheKey, CacheRoot, HelperCommand, HelperRelease, Host,
-    InputsCli, JobId, LockIdentity, PermissionScope, Permissions, PlanFrom, PrivateVerdict,
-    RepoFacts, RepoPath, RootSlug, RustRoot, SHARED_RUNS_HELPER, SourcesRegistry, Step, StepKind,
-    When,
+    BaseExpiry, BaseScope, CacheKey, CacheRoot, HelperCommand, HelperRelease, Host, InputsCli,
+    JobId, LockIdentity, PlanFrom, PrivateVerdict, RepoFacts, RepoPath, RootSlug, RustRoot,
+    SHARED_RUNS_HELPER, SourcesRegistry, Step, StepKind, When,
 };
 
 use crate::lane::Lane;
@@ -336,12 +333,4 @@ pub(crate) fn save_steps(
             ..saved
         })
         .collect()
-}
-
-pub(crate) fn lane_permissions(facts: &RepoFacts) -> Permissions {
-    let mut permissions = BTreeMap::from([(PermissionScope::Contents, Access::Read)]);
-    if writes_base(facts) {
-        permissions.insert(PermissionScope::Actions, Access::Read);
-    }
-    Permissions(permissions)
 }

@@ -142,8 +142,8 @@ fn the_pull_request_check_flags_a_lane_that_holds_actions_write_and_passes_the_g
     let text = crate::pipeline::workflow(&crate::base_save::pinned("0.1.81", "")?)?;
     let rust_permissions = format!("  rust:\n    if: '${{{{ {ADMISSION} }}}}'\n    permissions:\n");
     let broken = text.replace(
-        &format!("{rust_permissions}      actions: read\n      contents: read\n"),
-        &format!("{rust_permissions}      actions: write\n"),
+        &format!("{rust_permissions}      contents: read\n"),
+        &format!("{rust_permissions}      actions: write\n      contents: read\n"),
     );
     assert_ne!(broken, text);
     assert_eq!(pull_request_writers(&broken), ["rust"]);

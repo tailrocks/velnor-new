@@ -18,7 +18,6 @@ const BELOW: &str = "0.1.124";
 const AT: &str = "0.1.125";
 const HEAD: &str = "8ccf66903c461cebc87cc16ebff86a5b94c48c73";
 const MERGE: &str = "2222222222222222222222222222222222222222";
-const RUNNERS_CONFIG: &str = "pr_ci = \"label\"\nshape = \"lint-test\"\nrunner = \"ubuntu-26.04-scale-set\"\nfork_runner = \"ubuntu-26.04\"\n";
 const ALWAYS_CONFIG: &str = "shape = \"lint-test\"\n";
 
 fn workflow(version: &str, config: &str) -> Result<Json, Box<dyn Error>> {
@@ -37,13 +36,6 @@ fn carry_only() -> Vec<String> {
     let mut steps = install_steps().to_vec();
     steps.push(CARRY_VERDICT_STEP.to_owned());
     steps
-}
-
-fn forked(mut event: Event) -> Event {
-    if let Some(pull) = event.pull_request.as_mut() {
-        pull.same_repository = false;
-    }
-    event
 }
 
 fn drafted(mut event: Event) -> Event {
@@ -222,37 +214,6 @@ fn at_the_helper_gate_the_install_steps_run_for_an_ignored_event() -> TestResult
     }
     let (_, plain) = outcome(&tree, &pull(false, &[]), &[])?;
     assert!(plain.steps.is_empty(), "{:?}", plain.steps);
-    Ok(())
-}
-
-#[test]
-fn at_the_helper_gate_an_ignored_event_on_a_fork_pull_request_carries_on_the_fork_runner()
--> TestResult {
-    let tree = workflow(AT, RUNNERS_CONFIG)?;
-    let runs_on = tree
-        .pointer("/jobs/required/runs-on")
-        .and_then(Json::as_str)
-        .ok_or("no runs-on")?;
-    for event in [
-        forked(labeled("bug", &["bug"])),
-        forked(edited(false, &[])),
-    ] {
-        let (results, verdict) = outcome(&tree, &event, &[])?;
-        for (job, result) in &results {
-            let expected = if job == "required" {
-                "success"
-            } else {
-                "skipped"
-            };
-            assert_eq!(result, expected, "{job}");
-        }
-        assert_eq!(verdict.steps, carry_only());
-        assert_eq!(expand(runs_on, &event)?, "ubuntu-26.04");
-    }
-    assert_eq!(
-        expand(runs_on, &labeled("bug", &["bug"]))?,
-        "ubuntu-26.04-scale-set"
-    );
     Ok(())
 }
 

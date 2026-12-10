@@ -101,6 +101,22 @@ fn a_run_of_the_same_repository_is_not_carried_into_a_fork_run() {
 }
 
 #[test]
+fn a_fork_refusal_names_a_full_run_and_never_a_push_or_a_label() {
+    let carried = carried_for(
+        &event(PULL, "fork/repo", BASE),
+        &[run(10, "completed")],
+        vec![one(10, real(Some("success")))],
+    );
+    assert!(carried.failed(), "{}", carried.output);
+    let output = carried.output.to_lowercase();
+    assert!(output.contains("from a fork"), "{output}");
+    assert!(output.contains("full run"), "{output}");
+    for advice in ["push", "label", "ci:run"] {
+        assert!(!output.contains(advice), "{advice}: {output}");
+    }
+}
+
+#[test]
 fn a_run_that_names_no_head_repository_is_not_carried() {
     let carried = scene(
         vec![runs(&[with(

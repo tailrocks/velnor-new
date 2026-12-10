@@ -150,6 +150,11 @@ impl<'a> Carrier<'a> {
     }
 
     pub fn step(&mut self) -> Result<Carry, CiError> {
+        if self.pull.is_fork_of(&self.repo) {
+            return Err(CiError::new(
+                "this pull request is from a fork, and a fork never carries a verdict: it needs a full run of the suite",
+            ));
+        }
         let body = self
             .github
             .get(&pull_request_runs_path(&self.repo, &self.file, &self.head))?;

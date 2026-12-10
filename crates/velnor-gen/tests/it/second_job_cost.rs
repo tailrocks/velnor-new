@@ -175,20 +175,46 @@ fn a_fork_pull_request_stays_on_the_fork_runner_in_the_single_job() -> TestResul
     let rust = job_text(&text, "rust");
     assert!(
         rust.contains(
-            "runs-on: '${{ (!startsWith(github.event_name, ''pull_request'') || github.event.pull_request.head.repo.full_name == github.repository) && ''ubuntu-26.04-scale-set'' || ''ubuntu-26.04'' }}'"
+            "(!startsWith(github.event_name, ''pull_request'') || github.event.pull_request.head.repo.full_name == github.repository) && ''ubuntu-26.04-scale-set'' || ''ubuntu-26.04'' }}'"
         ),
         "{text}"
     );
     Ok(())
 }
 
-#[test]
-fn the_single_job_holds_exactly_the_planner_and_lane_permissions() -> TestResult {
-    let text = workflow(&repo(SELF_HOSTED)?)?;
-    let rust = job_text(&text, "rust");
-    let mut scopes = block_lines(&rust, "permissions");
+fn permissions_of(text: &str, id: &str) -> Vec<String> {
+    let mut scopes: Vec<String> = block_lines(&job_text(text, id), "permissions")
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     scopes.sort_unstable();
-    assert_eq!(scopes, ["actions: read", "contents: read"], "{text}");
+    scopes
+}
+
+#[test]
+fn the_single_job_holds_contents_read_and_no_scope_a_step_does_not_use() -> TestResult {
+    let text = workflow(&repo(SELF_HOSTED)?)?;
+    assert_eq!(permissions_of(&text, "rust"), ["contents: read"], "{text}");
+    assert!(
+        job_text(&text, "rust").contains("cache-mode: write"),
+        "{text}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_merge_group_ask_is_the_only_step_that_gives_the_single_job_actions_read() -> TestResult {
+    let config = format!("{SELF_HOSTED}\n[ci]\nskip_push_after_merge_group = true\n");
+    let text = workflow(&repo(&config)?)?;
+    assert_eq!(
+        permissions_of(&text, "rust"),
+        ["actions: read", "contents: read"],
+        "{text}"
+    );
+    assert!(
+        job_text(&text, "rust").contains("merge-group-passed"),
+        "{text}"
+    );
     Ok(())
 }
 
