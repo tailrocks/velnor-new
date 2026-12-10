@@ -149,7 +149,7 @@ fn a_matrix_axis_swaps_only_the_scale_set_value() -> TestResult {
     for (event, _) in events() {
         assert_eq!(
             runs_on(&text, &event, &[("runner", "macos-15")])?.eq_ignore_ascii_case("macos-15"),
-            event.head_repository != Some(crate::trusted_events::FORK),
+            !event.started_by_fork(),
             "{} {}: {text}",
             event.name,
             event.git_ref

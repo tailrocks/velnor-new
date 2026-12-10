@@ -123,6 +123,27 @@ fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResul
 }
 
 #[test]
+fn a_declared_os_does_not_lift_a_token_job_label_that_is_not_the_root() -> TestResult {
+    let mut view = release("")?;
+    edit(
+        &mut view,
+        &CONFIG_PATH,
+        "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n",
+        "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\ncredential_runner = 'velnor-box'\n",
+    )?;
+    let error = expected_files(&view)
+        .map(drop)
+        .err()
+        .ok_or("accepted")?
+        .to_string();
+    assert!(
+        error.contains("\"velnor-box\" is not a linux x64 runner"),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_declared_os_lifts_the_linux_x64_rule_of_a_token_job_only_for_the_root_runner_label()
 -> TestResult {
     let root = "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n";
