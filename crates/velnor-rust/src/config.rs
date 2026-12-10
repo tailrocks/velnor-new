@@ -9,6 +9,7 @@ use velnor_model::{
     RunnerLabel, RustCiConfig, SpeedBudget, TargetName,
 };
 
+use crate::config_cache::mbx_settings;
 use crate::config_events::{docs_run, on_main};
 use crate::config_external;
 use crate::config_fork::PoolKeys;
@@ -161,8 +162,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
     .resolve()
     .map_err(invalid)?;
     let (mbx_remote, mbx_store, mbx) =
-        crate::config_cache::mbx_settings(raw.cache.as_ref(), raw.mbx_shared_store)
-            .map_err(invalid)?;
+        mbx_settings(raw.cache.as_ref(), raw.mbx_shared_store).map_err(invalid)?;
     Ok(RustCiConfig {
         workspace_groups: crate::groups::parse(raw.workspace_groups).map_err(invalid)?,
         policy: crate::config_policy::parse(raw.policy).map_err(invalid)?,
