@@ -90,12 +90,10 @@ impl PullIdentity {
     pub(crate) fn owns(&self, linked: &[Linked], head_repository: Option<&HeadRepository>) -> bool {
         head_repository
             .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(&self.head_repository))
-            && linked.iter().any(|pull| {
-                pull.number == self.number
-                    && pull
-                        .base
-                        .as_ref()
-                        .is_some_and(|base| base.sha.eq_ignore_ascii_case(&self.base_sha))
-            })
+            && matches!(linked, [pull] if pull.number == self.number
+                && pull
+                    .base
+                    .as_ref()
+                    .is_some_and(|base| base.sha.eq_ignore_ascii_case(&self.base_sha)))
     }
 }

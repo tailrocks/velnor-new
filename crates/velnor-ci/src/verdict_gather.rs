@@ -189,10 +189,7 @@ fn passed_run(
             run.event == "pull_request"
                 && run.status == "completed"
                 && run.head_sha == head
-                && run
-                    .pull_requests
-                    .iter()
-                    .any(|linked| linked.number == number)
+                && matches!(run.pull_requests.as_slice(), [linked] if linked.number == number)
                 && head_repository.is_some_and(|name| {
                     run.head_repository
                         .as_ref()
@@ -218,7 +215,9 @@ fn passed_run(
         tried += 1;
         let required_passed = jobs
             .iter()
-            .any(|job| job.name == required && job.conclusion.as_deref() == Some("success"));
+            .filter(|job| job.name == required)
+            .map(|job| job.conclusion.as_deref() == Some("success"))
+            .eq([true]);
         if required_passed {
             return Ok(Some((run.id, jobs)));
         }

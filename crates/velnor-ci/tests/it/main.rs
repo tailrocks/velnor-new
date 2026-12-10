@@ -294,6 +294,7 @@ mod verdict_carry_wait;
 mod verdict_carry_world;
 mod verdict_gate;
 mod verdict_hostile;
+mod verdict_run_match;
 mod verdict_world;
 mod version;
 mod write_request;

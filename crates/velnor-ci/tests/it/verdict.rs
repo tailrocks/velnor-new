@@ -10,7 +10,7 @@ use crate::verdict_world::{
 
 const RUN_URL: &str = "https://github.com/tailrocks/velnor-new/actions/runs/100";
 
-fn refused(world: &World, reason: &str) {
+pub(crate) fn refused(world: &World, reason: &str) {
     let result = world.run();
     assert_eq!(result.output.status.code(), Some(0), "{:?}", result.output);
     assert_eq!(result.outputs["reuse"], "false", "{}", result.stdout());
@@ -139,50 +139,6 @@ fn a_run_whose_required_check_failed_is_refused() {
     world.routes.insert(
         path("/actions/runs/100/jobs?filter=latest&per_page=100&page=1"),
         jobs(&[("Required", "failure", &[]), ("Alint", "success", &[])]),
-    );
-    refused(&world, "passed its Required check");
-}
-
-#[test]
-fn a_run_of_another_pull_request_is_refused() {
-    let mut world = World::new();
-    world.routes.insert(
-        path(&format!(
-            "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
-        )),
-        json_body(&json!({"total_count": 1, "workflow_runs": [{
-            "id": 100, "event": "pull_request", "status": "completed",
-            "head_sha": HEAD, "pull_requests": [{"number": 8}]}]})),
-    );
-    refused(&world, "passed its Required check");
-}
-
-#[test]
-fn a_run_from_another_head_repository_is_refused() {
-    let mut world = World::new();
-    world.routes.insert(
-        path(&format!(
-            "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
-        )),
-        json_body(&json!({"total_count": 1, "workflow_runs": [{
-            "id": 100, "event": "pull_request", "status": "completed",
-            "head_sha": HEAD, "pull_requests": [{"number": 7}],
-            "head_repository": {"full_name": "someone/velnor-new"}}]})),
-    );
-    refused(&world, "passed its Required check");
-}
-
-#[test]
-fn a_run_with_a_null_pull_request_list_is_refused_as_unlinked_not_as_unreadable() {
-    let mut world = World::new();
-    world.routes.insert(
-        path(&format!(
-            "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
-        )),
-        json_body(&json!({"total_count": 1, "workflow_runs": [{
-            "id": 100, "event": "pull_request", "status": "completed",
-            "head_sha": HEAD, "pull_requests": null,
-            "head_repository": {"full_name": "tailrocks/velnor-new"}}]})),
     );
     refused(&world, "passed its Required check");
 }

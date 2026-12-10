@@ -143,6 +143,12 @@ impl<'a> Carrier<'a> {
                     .collect(),
             })
             .collect();
+        if jobs.iter().filter(|job| job.name == self.check).count() > 1 {
+            return Err(CiError::new(format!(
+                "run {} has more than one job named {}, so its verdict cannot be told",
+                run.id, self.check
+            )));
+        }
         let kind = if carried_run(&jobs, &self.check) {
             Kind::Carry
         } else {
@@ -204,6 +210,13 @@ impl<'a> Carrier<'a> {
                 }
                 continue;
             };
+            if run.attempt > 1 {
+                return Err(CiError::new(format!(
+                    "the newest real run of this pull request is a re-run (attempt {}), and the base it tested is not recorded, so no verdict is carried; push a commit or add the ci:run label again for a real run: {}",
+                    run.attempt,
+                    run.html_url.as_deref().unwrap_or_default()
+                )));
+            }
             let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
             if run.status != "completed" || run.started.is_none() {
                 return Ok(Carry::Running(url));

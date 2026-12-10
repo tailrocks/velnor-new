@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use crate::verdict_carry_world::ok;
 use crate::verdict_carry_world::{
-    BASE, Carried, PULL, REPOSITORY, carry, carry_for, event, jobs_route, linked, one, real, run,
-    runs, runs_route, scene, with,
+    BASE, CARRY, Carried, PULL, REPOSITORY, carry, carry_for, event, job, jobs, jobs_route, linked,
+    one, real, run, runs, runs_route, scene, with,
 };
 
 const OTHER_BASE: &str = "4444444444444444444444444444444444444444";
@@ -202,4 +202,56 @@ fn a_run_listing_a_null_pull_request_list_is_not_carried_and_does_not_hide_the_o
         "{}",
         carried.output
     );
+}
+
+#[test]
+fn a_run_that_lists_this_pull_request_and_a_sibling_on_another_base_is_not_carried() {
+    let sibling = || linked(PULL + 1, OTHER_BASE);
+    for listed in [
+        json!([linked(PULL, BASE), sibling()]),
+        json!([sibling(), linked(PULL, BASE)]),
+    ] {
+        let both = with(run(10, "completed"), "pull_requests", listed);
+        let carried = scene(vec![runs(&[both])], vec![one(10, real(Some("success")))]);
+        assert!(carried.failed(), "{}", carried.output);
+    }
+}
+
+#[test]
+fn a_re_run_is_not_carried_because_its_recorded_base_is_not_the_base_it_tested() {
+    let rerun = with(run(10, "completed"), "run_attempt", json!(2));
+    let carried = scene(vec![runs(&[rerun])], vec![one(10, real(Some("success")))]);
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("re-run"), "{}", carried.output);
+}
+
+#[test]
+fn a_re_run_is_not_skipped_in_favour_of_an_older_green_run() {
+    let rerun = with(run(11, "completed"), "run_attempt", json!(2));
+    let carried = scene(
+        vec![runs(&[run(10, "completed"), rerun])],
+        vec![
+            one(10, real(Some("success"))),
+            one(11, real(Some("failure"))),
+        ],
+    );
+    assert!(carried.failed(), "{}", carried.output);
+}
+
+#[test]
+fn a_run_with_two_required_jobs_is_refused_whatever_their_order() {
+    for pair in [["success", "failure"], ["failure", "success"]] {
+        let doubled = jobs(&[
+            job("rust-plan", Some("success"), &[]),
+            job("Required", Some(pair[0]), &[(CARRY, Some("skipped"))]),
+            job("Required", Some(pair[1]), &[(CARRY, Some("skipped"))]),
+        ]);
+        let carried = scene(vec![runs(&[run(10, "completed")])], vec![one(10, doubled)]);
+        assert!(carried.failed(), "{pair:?}: {}", carried.output);
+        assert!(
+            carried.output.contains("more than one"),
+            "{}",
+            carried.output
+        );
+    }
 }
