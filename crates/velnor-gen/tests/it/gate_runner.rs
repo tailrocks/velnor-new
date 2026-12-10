@@ -18,7 +18,10 @@ const BELOW: &str = "0.1.128";
 const SCALE_SET: &str = "ubuntu-26.04-scale-set";
 const GATE_SET: &str = "ubuntu-26.04-gate";
 
-fn run(pin: &str, config: &str) -> Result<Result<BTreeMap<RepoPath, String>, GenerateError>, Box<dyn Error>> {
+fn run(
+    pin: &str,
+    config: &str,
+) -> Result<Result<BTreeMap<RepoPath, String>, GenerateError>, Box<dyn Error>> {
     Ok(expected_files(&pinned(pin, config)?))
 }
 
@@ -27,10 +30,16 @@ fn files(pin: &str, config: &str) -> Result<BTreeMap<RepoPath, String>, Box<dyn 
 }
 
 fn fenced(label: &str) -> String {
-    format!("${{{{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{label}' || 'ubuntu-26.04' }}}}")
+    format!(
+        "${{{{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{label}' || 'ubuntu-26.04' }}}}"
+    )
 }
 
-fn runs_on(files: &BTreeMap<RepoPath, String>, path: &RepoPath, job: &str) -> Result<String, Box<dyn Error>> {
+fn runs_on(
+    files: &BTreeMap<RepoPath, String>,
+    path: &RepoPath,
+    job: &str,
+) -> Result<String, Box<dyn Error>> {
     let text = files.get(path).ok_or_else(|| format!("no {path}"))?;
     let document = document(text)?;
     document["jobs"][job]["runs-on"]
@@ -40,7 +49,9 @@ fn runs_on(files: &BTreeMap<RepoPath, String>, path: &RepoPath, job: &str) -> Re
 }
 
 fn refused_key(pin: &str, config: &str) -> Result<&'static str, Box<dyn Error>> {
-    let error = run(pin, config)?.err().ok_or_else(|| format!("{config:?}: accepted"))?;
+    let error = run(pin, config)?
+        .err()
+        .ok_or_else(|| format!("{config:?}: accepted"))?;
     let GenerateError::Detect(DetectError::Invalid {
         reason: Reason::InvalidValue { key, .. },
         ..
@@ -68,18 +79,32 @@ fn required_and_cache_jobs_run_on_the_gate_runner_and_builds_keep_the_runner() -
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(id, _)| !matches!(id.as_str(), "required" | "rust-trim"))
-        .filter(|(_, job)| job["runs-on"].as_str().is_some_and(|on| on.contains(SCALE_SET)))
-        .count();
-    assert!(builds > 0, "{text}");
+        .filter(|(id, _)| !matches!(id.as_str(), "required" | "rust-trim"));
+    assert!(
+        builds
+            .clone()
+            .all(|(_, job)| !job["runs-on"].as_str().is_some_and(|on| on.contains(GATE_SET))),
+        "{text}"
+    );
+    let scale_set = fenced(SCALE_SET);
+    assert!(
+        builds
+            .clone()
+            .all(|(_, job)| job["runs-on"].as_str() == Some(scale_set.as_str())),
+        "{text}"
+    );
     Ok(())
 }
 
 #[test]
 fn cleanup_runner_takes_precedence_over_the_gate_runner() -> TestResult {
-    let config = format!("runner = '{SCALE_SET}'\ngate_runner = '{GATE_SET}'\ncleanup_runner = 'velnor-box'\n");
+    let config =
+        format!("runner = '{SCALE_SET}'\ngate_runner = '{GATE_SET}'\ncleanup_runner = 'velnor-box'\n");
     let generated = files(GATE, &config)?;
-    assert_eq!(runs_on(&generated, &WORKFLOW_PATH, "required")?, fenced(GATE_SET));
+    assert_eq!(
+        runs_on(&generated, &WORKFLOW_PATH, "required")?,
+        fenced(GATE_SET)
+    );
     assert_eq!(
         runs_on(&generated, &DELTA_CLEANUP_PATH, "rust-trim")?,
         "velnor-box"
@@ -91,6 +116,28 @@ fn cleanup_runner_takes_precedence_over_the_gate_runner() -> TestResult {
 fn a_github_hosted_gate_runner_is_refused_when_hosted_is_false() -> TestResult {
     let config = format!("runner = '{SCALE_SET}'\nhosted = false\ngate_runner = 'ubuntu-26.04'\n");
     assert_eq!(refused_key(GATE, &config)?, "gate_runner");
+    Ok(())
+}
+
+#[test]
+fn a_github_hosted_gate_runner_is_accepted_when_hosted_is_unset() -> TestResult {
+    let config = format!("runner = '{SCALE_SET}'\ngate_runner = 'ubuntu-26.04'\n");
+    let generated = files(GATE, &config)?;
+    assert_eq!(
+        runs_on(&generated, &WORKFLOW_PATH, "required")?,
+        fenced("ubuntu-26.04")
+    );
+    Ok(())
+}
+
+#[test]
+fn a_self_hosted_gate_runner_is_accepted_when_hosted_is_false() -> TestResult {
+    let config = format!("runner = '{SCALE_SET}'\nhosted = false\ngate_runner = '{GATE_SET}'\n");
+    let generated = files(GATE, &config)?;
+    assert_eq!(
+        runs_on(&generated, &WORKFLOW_PATH, "required")?,
+        fenced(GATE_SET)
+    );
     Ok(())
 }
 
