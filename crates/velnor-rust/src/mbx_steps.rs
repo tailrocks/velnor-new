@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{HelperCommand, Job, MbxRemote, MbxStats, MbxStore, RepoFacts, Step, StepKind};
+use velnor_model::{
+    Access, HelperCommand, Job, MbxRemote, MbxStats, MbxStore, PermissionScope, RepoFacts, Step,
+    StepKind,
+};
 
 use crate::mbx_pin::{MBX_PIN_HELPER, MBX_TOOL, exact_release};
 use crate::plan::{MBX_STORE_OUT_DIR_HELPER, step};
@@ -22,6 +25,7 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
         .helper
         .as_ref()
         .is_some_and(|helper| helper.version().at_least(MBX_PIN_HELPER));
+    let cluster = facts.config.mbx_remote == MbxRemote::Cluster;
     let shared = facts.config.mbx_store == MbxStore::Shared;
     let remote_private_store = facts
         .helper
@@ -81,6 +85,12 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
                 &with_out_dirs(remote_steps, remote_writes_out_dirs),
                 After::Tools,
             );
+        }
+        if cluster {
+            insert(job, &[StepKind::MbxCluster], After::Tools);
+            job.permissions
+                .0
+                .insert(PermissionScope::IdToken, Access::Write);
         }
         if isolated {
             insert(
