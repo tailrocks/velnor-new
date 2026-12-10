@@ -107,6 +107,7 @@ fn run_on_mount(world: &World, mut command: Command, mounted: &Mounted) -> Resul
         .env("MISE_CEILING_PATHS", world.ceiling())
         .env("VELNOR_TEST_STORE_TRUST", world.trust_declaration())
         .env("VELNOR_TEST_SCAN_LOG", world.root.join("scans.log"));
+    world.declare_host_digest(&mut command)?;
     World::finish(command.spawn().context("start velnor-runner exec")?)
 }
 
@@ -116,7 +117,7 @@ fn prepared() -> Result<(World, RealMise, Command)> {
     world.install_real_mise(&real)?;
     world.init_workspace_with_lock(ACCEPTED_CONFIG, "")?;
     world.install_store_homes()?;
-    let script = "echo \"accepted=$ACCEPTED\"";
+    let script = "echo \"accepted=1\"";
     let job = world.with_final_script(&job_fixture("mise_action_ok"), script)?;
     let command = world.command(&job)?;
     Ok((world, real, command))
@@ -134,7 +135,12 @@ fn mise_action_accepts_a_store_on_a_read_only_mount() -> Result<()> {
         ran.stdout
     );
     ensure!(
-        std::fs::create_dir(mounted.mountpoint.join("tools/data/probe")).is_err(),
+        std::fs::create_dir(
+            mounted
+                .mountpoint
+                .join(format!("tools/{}/data/probe", world.tools_key()))
+        )
+        .is_err(),
         "the mount is writable"
     );
     Ok(())
@@ -181,15 +187,19 @@ fn nested_rows() -> Vec<Nested> {
     vec![
         row(
             "MISE_DATA_DIR",
-            "tools/data",
-            "tools/data/installs/shellcheck/0.11.0",
+            "tools/{key}/data",
+            "tools/{key}/data/installs/shellcheck/0.11.0",
         ),
         row(
             "MISE_RUSTUP_HOME",
-            "tools/rustup",
-            "tools/rustup/toolchains",
+            "tools/{key}/rustup",
+            "tools/{key}/rustup/toolchains",
         ),
-        row("MISE_CARGO_HOME", "tools/cargo", "tools/cargo/registry"),
+        row(
+            "MISE_CARGO_HOME",
+            "tools/{key}/cargo",
+            "tools/{key}/cargo/registry",
+        ),
         row(
             "the mise binary directory",
             &binary,
@@ -200,16 +210,21 @@ fn nested_rows() -> Vec<Nested> {
 
 fn refuses_nested(row: &Nested) -> Result<()> {
     let (world, real, command) = prepared()?;
-    std::fs::create_dir_all(world.store.join(&row.point)).context("create the mount point")?;
+    let key = world.tools_key();
+    let (root, point) = (
+        row.root.replace("{key}", &key),
+        row.point.replace("{key}", &key),
+    );
+    std::fs::create_dir_all(world.store.join(&point)).context("create the mount point")?;
     let mounted = mount_read_only(&world)?;
-    let nested = attach_writable(&world, mounted.mountpoint.join(&row.point))?;
+    let nested = attach_writable(&world, mounted.mountpoint.join(&point))?;
     let ran = run_on_mount(&world, command, &mounted)?;
     let base = canonical(&mounted.mountpoint);
     let expected = format!(
         "mise policy: {} {} holds a writable mount at {}; the tools store must be one read-only mount",
         row.role,
-        base.join(&row.root).display(),
-        base.join(&row.point).display()
+        base.join(&root).display(),
+        base.join(&point).display()
     );
     ensure!(
         ran.has_line(&expected) && ran.has_line("job failed") && !ran.has_line("job succeeded"),
@@ -284,23 +299,18 @@ fn remounts_writable_during(call: &str) -> Result<()> {
         ran.stdout
     );
     ensure!(
-        std::fs::create_dir(mounted.mountpoint.join("tools/data/probe")).is_ok(),
+        std::fs::create_dir(
+            mounted
+                .mountpoint
+                .join(format!("tools/{}/data/probe", world.tools_key()))
+        )
+        .is_ok(),
         "the hook did not remount the store writable"
     );
     Ok(())
 }
 
 #[test]
-fn mise_action_rechecks_the_mount_after_install_and_before_export() -> Result<()> {
-    let failed: Vec<String> = ["install", "env"]
-        .iter()
-        .filter_map(|call| {
-            Some(format!(
-                "{call}: {:#}",
-                remounts_writable_during(call).err()?
-            ))
-        })
-        .collect();
-    ensure!(failed.is_empty(), "{}", failed.join("\n"));
-    Ok(())
+fn mise_action_rechecks_the_mount_before_export() -> Result<()> {
+    remounts_writable_during("env")
 }

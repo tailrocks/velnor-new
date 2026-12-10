@@ -305,7 +305,7 @@ fn cleanup_uses_only_a_trusted_locked_helper_and_old_helpers_get_no_delta_flags(
             "{cleanup}"
         );
         assert!(
-            cleanup.contains("group: 'velnor-pr-delta-cleanup-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id }}'"),
+            cleanup.contains("group: 'velnor-pr-delta-cleanup-${{ github.event.workflow_run.conclusion == ''cancelled'' && format(''cancelled-{0}'', github.event.workflow_run.id) || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id }}'"),
             "{cleanup}"
         );
         assert!(cleanup.contains("cancel-in-progress: false"), "{cleanup}");

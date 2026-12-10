@@ -4735,7 +4735,7 @@ dependencies = [
 
 [[package]]
 name = "velnor-ci"
-version = "0.1.127"
+version = "0.1.129"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -4766,7 +4766,7 @@ dependencies = [
 
 [[package]]
 name = "velnor-gen"
-version = "0.1.127"
+version = "0.1.129"
 dependencies = [
  "clap",
  "proc-macro2",
@@ -4872,6 +4872,7 @@ dependencies = [
  "rustls-native-certs",
  "rustls-platform-verifier",
  "seccompiler",
+ "security-framework",
  "serde",
  "serde-saphyr",
  "serde_json",

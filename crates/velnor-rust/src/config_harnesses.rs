@@ -5,7 +5,7 @@ use velnor_model::{PackageName, TargetName};
 
 use crate::error::Reason;
 
-pub(super) fn parse(entries: Vec<String>) -> Result<Vec<(PackageName, TargetName)>, Reason> {
+pub(crate) fn harnesses(entries: Vec<String>) -> Result<Vec<(PackageName, TargetName)>, Reason> {
     entries
         .into_iter()
         .map(|entry| {

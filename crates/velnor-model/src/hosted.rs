@@ -50,6 +50,11 @@ impl HostedRunners {
         self.key_written
     }
 
+    #[must_use]
+    pub fn declares_any(&self) -> bool {
+        !self.labels.is_empty()
+    }
+
     /// True when `label` was declared hosted. GitHub matches labels without regard to case.
     #[must_use]
     pub fn contains(&self, label: &RunnerLabel) -> bool {

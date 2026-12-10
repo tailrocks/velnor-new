@@ -1,9 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { NEGATIVE_PREDICATE_NAMES, negTimelinePredicates } from "../trial-5/harness/evaluate-controls.ts";
+import { J } from "../trial-5/harness/evaluate.ts";
 import { cleanupOk, projectionOf } from "../trial-5/harness/lab.ts";
-import { EXPERIMENT_WORKFLOW_PREFIX, OWNER_LOGIN, PLANNED_BRANCHES, SETUP_SHA, WAIT_BOUNDS, WORKFLOW_FIX_PULL_REQUEST, arr, containsSecret, isSha, obj, same, str } from "../trial-5/harness/lib.ts";
-import type { Json, Obj } from "../trial-5/harness/lib.ts";
+import { APP_PERMISSIONS, BOT_LOGIN, EXPERIMENT_WORKFLOW_PREFIX, NEG_BRANCH, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, SETUP_SHA, WAIT_BOUNDS, WORKFLOW_FIX_PULL_REQUEST, WORKFLOW_SCOPE, arr, containsSecret, isSha, obj, same, str } from "../trial-5/harness/lib.ts";
+import type { CommandRecord, Json, Obj } from "../trial-5/harness/lib.ts";
 import { MEASUREMENT_NAMES } from "../trial-5/harness/report.ts";
 
 type Status = "pass" | "fail" | "not_run";
@@ -31,7 +33,6 @@ const PASS_ID_KEYS = ID_KEYS;
 const PULL_REQUEST_KEYS = ["FRESH_PR", "RERUN_PR", "STRICT_A_PR", "STRICT_B_PR", "OWNED_PR", "NEG_PR"];
 const DISPATCH_LABELS = ["fresh", "rerun-a", "rerun-b", "rerun-c", "strict-a-open", "strict-b-open", "strict-a-merge", "strict-b-merge", "owned-1", "owned-2", "owned-3", "owned-neg", "direct-control"];
 const ID_DISPATCHES: Record<string, string> = { FIRST_RUN: "fresh", FRESH_RUN: "fresh", FRESH_PR: "fresh", RERUN_PR: "rerun-a", RERUN_RUN_C: "rerun-c", STRICT_A_PR: "strict-a-open", STRICT_A_RUN: "strict-a-open", STRICT_B_PR: "strict-b-open", STRICT_B_RUN: "strict-b-open", OWNED_PR: "owned-1", NEG_PR: "owned-neg", DIRECT_RUN: "direct-control" };
-const NEGATIVE_PREDICATES = ["neg_dispatch_succeeded", "neg_pull_request_created", "neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_author_is_app", "neg_base_is_tap_experiment", "neg_head_is_pushed_commit", "neg_base_not_drifted", "neg_based_on_tip", "neg_admin_merged", "neg_merged_by_owner", "neg_base_matches_premerge_tip_after_merge"];
 
 function dispatchWaitCategories(): Record<string, keyof typeof WAIT_BOUNDS> {
   const categories: Record<string, keyof typeof WAIT_BOUNDS> = {};
@@ -86,12 +87,11 @@ export const REQUIRED_PREDICATES: Record<string, string[]> = {
   "fresh.json": ["author", "both_workflow_runs_success_no_approval", "required_checks_attached_success", "enabled_path_exact_head", "merged_by_bot", "timeline_actor_identity", "no_human_review", "merged_within_window", "merge_commit_recorded", "squash_commit_shape", "proposal_commit_identity", "lists_readable", "measurement_complete"],
   "rerun.json": ["a_opened_enabled", "a_enabled_while_pending", "a_other_required_failed", "a_open_blocked", "b_terminal_record", "b_same_pr", "b_same_head", "b_same_title", "b_same_request", "b_path_none", "c_disable_before_push", "c_lease_equals_a_head", "c_push_success", "c_new_head", "c_same_pr", "c_record_headline", "c_both_workflows_new_head", "c_title", "c_merged", "c_squash_subject", "lists_readable", "measurement_complete"],
   "strict.json": ["same_base", "opened_without_request", "both_clean", "a_merged_directly", "b_stale_after_a", "b_rebuilt_with_lease", "b_parent_is_a_merge", "a_file_in_parent", "b_fresh_checks", "b_enabled_while_pending", "b_merged", "no_person_update", "lists_readable", "measurement_complete"],
-  "owned.json": ["owned_opened_enabled", "p1_required_green", "p1_sampling", "p1_reads_blocked", "p1_code_owner_requested", "p1_no_review_at_end", "p1_base_unchanged", "owned_request_disabled", "t2_approval_bound_to_h1", "t2_visible_within_bound", "p2_pass_read", "p2_no_request_between", "p2_sampling", "p2_base_unchanged", "owned_new_head", "t3d_visible_within_bound", "p3_required_green", "p3_sampling", "p3_reads_blocked", "p3_no_approval_at_end", "p3_base_unchanged", ...NEGATIVE_PREDICATES, "lists_readable", "measurement_complete"],
+  "owned.json": ["owned_opened_enabled", "p1_required_green", "p1_sampling", "p1_reads_blocked", "p1_code_owner_requested", "p1_no_review_at_end", "p1_base_unchanged", "owned_request_disabled", "t2_approval_bound_to_h1", "t2_visible_within_bound", "p2_pass_read", "p2_no_request_between", "p2_sampling", "p2_base_unchanged", "owned_new_head", "t3d_visible_within_bound", "p3_required_green", "p3_sampling", "p3_reads_blocked", "p3_no_approval_at_end", "p3_base_unchanged", ...NEGATIVE_PREDICATE_NAMES, "lists_readable", "measurement_complete"],
   "direct.json": ["app_push_rejected", "app_rule_suite_pull_request_fail", "owner_push_rejected", "owner_rule_suite_pull_request_fail", "lists_readable", "measurement_complete"],
 };
 const RULESET_ASSERTIONS = ["active", "ref_exact", "tuple_ok", "norm_equal", "base_head_is_codeowners_commit", "base_change_is_codeowners_only"];
-const FIX_MARKERS = ["settle_pr_read", "read_pr_settled", "read_rest_settled", "lagging_read_object", "unknown_retry_seven_attempts", "negative_control_case", "workflows_permission_token"];
-const GRANTED = ["contents", "pull_requests", "workflows"];
+const FIX_MARKERS = ["settle_pr_read", "read_pr_settled", "read_rest_settled", "lagging_read_object", "unknown_retry_seven_attempts", "negative_control_case", "no_workflows_permission"];
 const LAB_PROJECTION_KEYS = ["settings", "actions", "rulesets", "ruleset_inventory", "open_pull_requests", "experiment_refs"];
 
 function parseEvidence(name: string, text: string, problems: string[]): Evidence | null {
@@ -184,16 +184,63 @@ function preflightProblems(file: Evidence): string[] {
   const collision = obj(observed.collision_check);
   const installation = obj(prerequisites.lab_app_installation);
   const permissions = obj(installation.permissions);
+  const production = obj(prerequisites.production_app_installation);
   const identity = obj(prerequisites.workflow_identity);
   const markers = obj(prerequisites.fix_markers_on_main);
   const problems: string[] = [];
   if (obj(prerequisites.owner_user).login !== OWNER_LOGIN) problems.push(`preflight.json does not record the credential as ${OWNER_LOGIN}`);
-  if (!GRANTED.every((name) => permissions[name] === "write") || installation.suspended_at !== null) problems.push("preflight.json does not record the lab App installation as active with contents, pull_requests and workflows write");
+  if (!same(permissions, APP_PERMISSIONS) || installation.suspended_at !== null) problems.push("preflight.json does not record the lab App installation as active with exactly contents write, pull_requests write and metadata read (no workflows)");
+  if (!same(obj(production.permissions), permissions)) problems.push("preflight.json does not record the lab App installation's permissions equal to those of tailrocks-tap-bot");
+  if (!arr(prerequisites.owner_scopes).includes(WORKFLOW_SCOPE)) problems.push(`preflight.json does not record the owner credential's OAuth scopes with ${WORKFLOW_SCOPE}`);
   if (identity.pull_request !== WORKFLOW_FIX_PULL_REQUEST || identity.merged !== true || !isSha(identity.merge_commit_sha) || !isSha(identity.installed_blob) || identity.installed_blob !== identity.merge_commit_blob) problems.push(`preflight.json does not show the installed tap-experiment.yml equal to the file at the merge commit of pull request ${WORKFLOW_FIX_PULL_REQUEST}`);
   if (prerequisites.setup_sha_vs_main !== "identical" && prerequisites.setup_sha_vs_main !== "ahead") problems.push("preflight.json does not show the setup commit identical to or ahead of main");
   if (!FIX_MARKERS.every((name) => markers[name] === true)) problems.push("preflight.json does not record every fix marker on the lab workflow");
   if (!noCollision(observed, collision.branch_refs, collision.experiment_open_pull_requests, collision.rulesets, prerequisites.in_flight_tap_experiment_runs)) problems.push("preflight.json passes although it records a collision or no collision inventory");
   return problems;
+}
+
+function negativeControlProblems(file: Evidence): string[] {
+  const problems: string[] = [];
+  const author = obj(commandJson(file, "neg.pr")?.user).login;
+  if (author !== BOT_LOGIN) problems.push(`owned.json is pass although the negative-control pull request was authored by ${typeof author === "string" ? author : "an unreadable user"}, not ${BOT_LOGIN}`);
+  const ownerCommit = str(lastCommand(file, "neg.commit-sha")?.stdout).trim();
+  if (!isSha(ownerCommit) || commandRecord(file, "owned-neg")?.resultingHead !== ownerCommit) problems.push("owned.json is pass although the negative-control RECORD head is not the commit the owner pushed");
+  const push = lastCommand(file, "neg.push");
+  if (push === undefined || push.exit_code !== 0) problems.push("owned.json is pass although the receipt of the owner's negative-control push is missing or did not exit zero");
+  const branchRead = lastCommand(file, `branch.read.${NEG_BRANCH}`);
+  const refs = branchRead?.exit_code === 0 ? parseJsonArray(branchRead.stdout) : null;
+  const branchHead = refs !== null && refs.length === 1 ? str(obj(obj(refs[0]).object).sha) : "";
+  if (!isSha(ownerCommit) || refs === null || refs.length !== 1 || obj(refs[0]).ref !== `refs/heads/${NEG_BRANCH}` || branchHead !== ownerCommit) problems.push("owned.json is pass although no ref read shows the negative-control branch at the commit the owner pushed");
+  const head = commandJson(file, "neg.head-commit");
+  const commit = obj(head?.commit);
+  const identityOk = [commit.author, commit.committer].every((who) => obj(who).name === OWNER_NAME && obj(who).email === OWNER_EMAIL);
+  const lines = str(commit.message).split(/\r?\n/);
+  if (head === null || head.sha !== ownerCommit || !identityOk || lines[0] !== "experiment negative control" || !lines.includes(`Signed-off-by: ${OWNER_NAME} <${OWNER_EMAIL}>`)) problems.push(`owned.json is pass although the negative-control head commit is not the owner's commit (author and committer ${OWNER_NAME} <${OWNER_EMAIL}>, subject "experiment negative control", signed off by the owner)`);
+  const cmds = arr(file.observed?.commands) as unknown as CommandRecord[];
+  const recorded = obj(file.observed?.predicates);
+  if (J(cmds, "neg.graphql") === null) {
+    problems.push("owned.json is pass although the negative-control timeline receipt (neg.graphql) is missing or unreadable");
+  } else {
+    const timeline = negTimelinePredicates(cmds);
+    for (const [name, value] of [["neg_code_owner_requested", timeline.codeOwner], ["neg_blocked_no_approval", timeline.blocked]] as const) {
+      if (obj(recorded[name]).value !== value) problems.push(`owned.json is pass although the recorded ${name} differs from the value recomputed from the raw negative-control receipts (${value})`);
+    }
+  }
+  return problems;
+}
+
+function parseJsonArray(text: Json | undefined): Json[] | null {
+  if (typeof text !== "string") return null;
+  try {
+    const value = JSON.parse(text) as Json;
+    return Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function lastCommand(file: Evidence | undefined, tag: string): Obj | undefined {
+  return arr(file?.observed?.commands).map(obj).filter((entry) => entry.tag === tag).at(-1);
 }
 
 function recheckProblems(file: Evidence): string[] {
@@ -416,6 +463,7 @@ function passProblems(name: string, file: Evidence): string[] {
   }
   if (name === "lab-before.json" && !LAB_PROJECTION_KEYS.every((key) => Object.hasOwn(observed, key))) problems.push("lab-before.json does not hold the lab projection");
   if (name === "preflight.json") problems.push(...preflightProblems(file));
+  if (name === "owned.json") problems.push(...negativeControlProblems(file));
   if (name === "collision-recheck.json") problems.push(...recheckProblems(file));
   return problems;
 }

@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CratesMirror, HelperRelease, ImageConfig, ImagePrBuild, PrivateSources, RepoPath, RunnerLabel,
-    Step,
+    CancelSupersededPush, CratesMirror, HelperRelease, ImageConfig, ImagePrBuild, PrivateSources,
+    RepoPath, RunnerLabel, Step,
 };
 
 use velnor_release::ReleaseRunners;
@@ -60,11 +60,13 @@ pub struct ImageWorkflow<'a> {
     pub required_check: &'a str,
     pub runner: &'a RunnerLabel,
     pub control_runner: Option<&'a RunnerLabel>,
+    pub self_hosted: Option<velnor_model::SelfHostedPools<'a>>,
     pub private: Option<&'a PrivateSources>,
     pub mirror: Option<&'a CratesMirror>,
     pub sources: Vec<Step>,
     pub mbx: ImageMbx,
     pub skip_draft_pull_requests: bool,
+    pub cancel_superseded_push: CancelSupersededPush,
     pub runners: ReleaseRunners,
 }
 
@@ -189,7 +191,6 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
             &mut jobs,
             crate::private_handoff::derived::Derived {
                 sources,
-                runner: velnor_model::RUNNER_X64,
                 head,
                 restore,
                 checked: true,
@@ -223,6 +224,9 @@ pub fn render_image_with_mise(
     mise: Option<&velnor_model::MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let mut jobs = image_jobs(workflow);
+    if let Some(pools) = workflow.self_hosted {
+        crate::self_hosted::move_default_hosted_jobs(&mut jobs, workflow.runners.hosted(), pools)?;
+    }
     if let Some(binary) = mise {
         for job in &mut jobs {
             crate::mise_digest::select_for_job(job, binary);
@@ -245,16 +249,13 @@ pub fn render_image_with_mise(
                 entry(
                     "group",
                     Yaml::Expr(
-                        "image-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
+                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
                             .to_owned(),
                     ),
                 ),
                 entry(
                     "cancel-in-progress",
-                    Yaml::Expr(
-                        "${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null) }}"
-                            .to_owned(),
-                    ),
+                    Yaml::Expr(cancel_in_progress(workflow)),
                 ),
             ]),
         )),
@@ -374,4 +375,14 @@ pub(crate) fn image_paths(build: &ImageBuild<'_>) -> Vec<String> {
         paths.push(IMAGE_SYSROOT_LOCK.to_owned());
     }
     paths
+}
+
+fn cancel_in_progress(workflow: &ImageWorkflow<'_>) -> String {
+    let pull_request = "github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null)";
+    match workflow.cancel_superseded_push {
+        CancelSupersededPush::Off => format!("${{{{ {pull_request} }}}}"),
+        CancelSupersededPush::On => format!(
+            "${{{{ {pull_request} || github.event_name == 'push' && github.run_attempt == 1 && github.ref == format('refs/heads/{{0}}', github.event.repository.default_branch) }}}}"
+        ),
+    }
 }
