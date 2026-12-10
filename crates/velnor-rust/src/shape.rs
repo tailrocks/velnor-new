@@ -17,11 +17,17 @@ const CHECK_ALONE_MEASURED_SECONDS: u64 = 1;
 
 const _: () = assert!(CHECK_ALONE_MEASURED_SECONDS <= CHECK_ALONE_PULL_REQUEST_LIMIT_SECONDS);
 
+#[derive(Clone, Copy, Debug)]
+pub struct SecondJob {
+    pub seconds: u64,
+    pub runner_cost_pin: bool,
+}
+
 #[must_use]
 pub fn decide_shape(
     configured: Option<Shape>,
     timings: Option<&Timings>,
-    second_job_cost: u64,
+    second_job: SecondJob,
 ) -> ShapeDecision {
     let decision = |shape, reason: String| ShapeDecision { shape, reason };
     if let Some(shape) = configured {
@@ -48,18 +54,24 @@ pub fn decide_shape(
         );
     }
     let shorter = timings.lint_build_seconds.min(timings.test_build_seconds);
-    if shorter > second_job_cost {
+    let cost = second_job.seconds;
+    if shorter > cost {
         decision(
             Shape::LintAndTest,
             format!(
-                "lint and test jobs: the shorter build takes {shorter} s, longer than the {second_job_cost} s a second job adds (#585)"
+                "lint and test jobs: the shorter build takes {shorter} s, longer than the {cost} s a second job adds (#585)"
             ),
         )
     } else {
+        let keeps_plan = if second_job.runner_cost_pin {
+            "; a planned lint, a parallel test lane, a helper root, gate_on_plan or a private-sources handoff keeps the plan job"
+        } else {
+            ""
+        };
         decision(
             Shape::OneJob,
             format!(
-                "one job: the shorter build takes {shorter} s, not longer than the {second_job_cost} s a second job adds; a planned lint, a parallel test lane, a helper root, gate_on_plan or a private-sources handoff keeps the plan job (#585)"
+                "one job: the shorter build takes {shorter} s, not longer than the {cost} s a second job adds{keeps_plan} (#585)"
             ),
         )
     }
@@ -163,17 +175,22 @@ pub(crate) fn parse_shape(configured: Option<&str>) -> Result<Option<Shape>, Rea
 }
 
 #[must_use]
-pub fn second_job_cost(facts: &RepoFacts) -> u64 {
-    let priced = facts
+pub fn second_job_cost(facts: &RepoFacts) -> SecondJob {
+    let runner_cost_pin = facts
         .helper
         .as_ref()
         .is_some_and(|release| release.version().at_least(RUNNER_COST_HELPER));
-    if facts.config.hosted_runners.contains(&facts.config.runner) || !priced {
+    let seconds = if facts.config.hosted_runners.contains(&facts.config.runner) || !runner_cost_pin
+    {
         HOSTED_SECOND_JOB_COST_SECONDS
     } else {
         facts
             .config
             .second_job_seconds
             .unwrap_or(SELF_HOSTED_SECOND_JOB_COST_SECONDS)
+    };
+    SecondJob {
+        seconds,
+        runner_cost_pin,
     }
 }

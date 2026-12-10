@@ -3,6 +3,7 @@
 
 use std::error::Error;
 
+use velnor_gen::GenerateError;
 use velnor_model::RepoView;
 use velnor_rust::TIMINGS_PATH;
 
@@ -13,6 +14,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 const SELF_HOSTED: &str = "runner = \"ubuntu-26.04-scale-set\"\nhosted = false\n";
 const HOSTED: &str = "runner = \"ubuntu-26.04\"\nhosted = true\n";
 const TIMED: &str = r#"{"Cargo.toml": {"lint_build_seconds": 60, "test_build_seconds": 90, "test_seconds": 4}}"#;
+const FAST_TIMED: &str = r#"{"Cargo.toml": {"lint_build_seconds": 4, "test_build_seconds": 9, "test_seconds": 4}}"#;
 
 fn repo(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut repo = view(&["Cargo.toml"], Some(config.as_bytes()))?;
@@ -94,6 +96,99 @@ fn a_zero_second_job_cost_is_refused_by_name() -> TestResult {
     let config = format!("{SELF_HOSTED}\n[runner_cost]\nsecond_job_seconds = 0\n");
     let error = workflow(&repo(&config)?).err().ok_or("a zero cost was accepted")?;
     assert!(error.to_string().contains("runner_cost.second_job_seconds"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn runner_cost_is_refused_under_a_helper_pin_below_the_release_that_reads_it() -> TestResult {
+    let config = format!("{SELF_HOSTED}\n[runner_cost]\nsecond_job_seconds = 30\n");
+    let mut old = repo(&config)?;
+    pin_helper(&mut old, "0.1.128")?;
+    let error = workflow(&old).err().ok_or("a 0.1.128 pin rendered the runner cost")?;
+    assert!(
+        matches!(
+            error.downcast_ref::<GenerateError>(),
+            Some(GenerateError::ConfigKeyHelperTooOld {
+                key: "runner_cost",
+                first: (0, 1, 129),
+                ..
+            })
+        ),
+        "{error:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_pin_below_the_runner_cost_release_keeps_the_one_job_reason_it_had() -> TestResult {
+    let mut old = repo(SELF_HOSTED)?;
+    pin_helper(&mut old, "0.1.128")?;
+    old.files.insert(TIMINGS_PATH, FAST_TIMED.as_bytes().to_vec());
+    let text = workflow(&old)?;
+    assert!(
+        text.contains(
+            "one job: the shorter build takes 4 s, not longer than the 5 s a second job adds (#585)"
+        ),
+        "{text}"
+    );
+    Ok(())
+}
+
+fn job_text(text: &str, id: &str) -> String {
+    let mut depth = None;
+    let mut out = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        match depth {
+            None if trimmed == format!("{id}:") => depth = Some(indent),
+            Some(at) if !trimmed.is_empty() && indent == at && !trimmed.starts_with('#') => break,
+            _ => {}
+        }
+        if depth.is_some() {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn block_lines<'a>(section: &'a str, key: &str) -> Vec<&'a str> {
+    let mut block = Vec::new();
+    let mut depth = None;
+    for line in section.lines() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        match depth {
+            None if trimmed == format!("{key}:") => depth = Some(indent),
+            Some(at) if !trimmed.is_empty() && indent <= at => break,
+            Some(_) if !trimmed.is_empty() => block.push(trimmed),
+            _ => {}
+        }
+    }
+    block
+}
+
+#[test]
+fn a_fork_pull_request_stays_on_the_fork_runner_in_the_single_job() -> TestResult {
+    let text = workflow(&repo(SELF_HOSTED)?)?;
+    let rust = job_text(&text, "rust");
+    assert!(
+        rust.contains(
+            "runs-on: '${{ (!startsWith(github.event_name, ''pull_request'') || github.event.pull_request.head.repo.full_name == github.repository) && ''ubuntu-26.04-scale-set'' || ''ubuntu-26.04'' }}'"
+        ),
+        "{text}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_single_job_holds_exactly_the_planner_and_lane_permissions() -> TestResult {
+    let text = workflow(&repo(SELF_HOSTED)?)?;
+    let rust = job_text(&text, "rust");
+    let mut scopes = block_lines(&rust, "permissions");
+    scopes.sort_unstable();
+    assert_eq!(scopes, ["actions: read", "contents: read"], "{text}");
     Ok(())
 }
 

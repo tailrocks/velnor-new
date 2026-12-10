@@ -10,7 +10,8 @@ use velnor_model::{
     TargetKind, TargetName, Timings, When,
 };
 use velnor_rust::{
-    CONFIG_PATH, DetectError, METADATA_PATH, TIMINGS_PATH, decide_shape, plan, render_timings,
+    CONFIG_PATH, DetectError, METADATA_PATH, SecondJob, TIMINGS_PATH, decide_shape, plan,
+    render_timings,
 };
 
 use crate::facts::TestResult;
@@ -44,7 +45,15 @@ fn the_shape_follows_the_config_and_otherwise_the_shorter_of_the_two_builds() {
     ];
     for (configured, measured, shape) in cases {
         assert_eq!(
-            decide_shape(configured, measured.as_ref(), 5).shape,
+            decide_shape(
+                configured,
+                measured.as_ref(),
+                SecondJob {
+                    seconds: 5,
+                    runner_cost_pin: false,
+                },
+            )
+            .shape,
             shape,
             "{configured:?} {measured:?}"
         );
@@ -54,7 +63,11 @@ fn the_shape_follows_the_config_and_otherwise_the_shorter_of_the_two_builds() {
 #[test]
 fn without_a_measured_shard_threshold_long_tests_stay_in_the_shared_job() {
     for (lint, test, shape) in [(2, 2, Shape::OneJob), (30, 30, Shape::LintAndTest)] {
-        let decision = decide_shape(None, Some(&timings(lint, test, 100_000)), 5);
+        let second_job = SecondJob {
+            seconds: 5,
+            runner_cost_pin: false,
+        };
+        let decision = decide_shape(None, Some(&timings(lint, test, 100_000)), second_job);
         assert_eq!(decision.shape, shape);
     }
 }
