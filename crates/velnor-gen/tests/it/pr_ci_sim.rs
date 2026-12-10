@@ -105,6 +105,8 @@ pub(crate) fn context_in_mode(
             "github.event_name" => text(event.name),
             "github.ref" => text(event.git_ref),
             "github.repository" => text("owner/repo"),
+            "github.actor" => text("octocat"),
+            "github.event.pull_request.user.login" => pull.map_or(Value::Null, |_| text("octocat")),
             "github.run_id" => text("99"),
             "github.run_attempt" | "github.event.repository.id" | "github.event.workflow_run.head_repository.id" => text("1"),
             "github.event.pusher" => if event.name == "push" { text("octocat") } else { Value::Null },

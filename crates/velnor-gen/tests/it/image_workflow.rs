@@ -99,14 +99,7 @@ fn no_trigger_can_start_an_image_run_by_hand_or_from_another_workflow() -> TestR
             types.contains("edited"),
             "{name}: a retargeted pull request is checked again"
         );
-        let build = workflow["jobs"]
-            .as_object()
-            .and_then(|jobs| jobs.iter().find(|(id, _)| id.ends_with("-build")))
-            .map(|(_, job)| job["if"].to_string());
-        assert!(
-            build.is_some_and(|text| text.contains("github.event.changes.base != null")),
-            "{name}"
-        );
+        crate::image_check_label::the_build_gate_follows_the_label_and_the_edit(name, &workflow)?;
     }
     Ok(())
 }
