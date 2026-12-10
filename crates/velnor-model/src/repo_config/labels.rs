@@ -13,13 +13,6 @@ pub struct SelfHostedPools<'a> {
     pub builds_os: Option<Os>,
 }
 
-impl<'a> SelfHostedPools<'a> {
-    #[must_use]
-    pub fn declared_linux_root(self) -> Option<&'a RunnerLabel> {
-        (self.builds_os == Some(Os::Linux)).then_some(self.builds)
-    }
-}
-
 impl RustCiConfig {
     #[must_use]
     pub fn fork_fallback(&self) -> ForkFallback {
@@ -42,7 +35,8 @@ impl RustCiConfig {
     #[must_use]
     pub fn declared_linux_root(&self) -> Option<&RunnerLabel> {
         self.self_hosted_pools()
-            .and_then(SelfHostedPools::declared_linux_root)
+            .filter(|pools| pools.builds_os == Some(Os::Linux))
+            .map(|pools| pools.builds)
     }
 
     pub fn runner_labels(&self) -> impl Iterator<Item = &RunnerLabel> {
