@@ -111,5 +111,6 @@ pub mod unique_json;
 pub mod verdict;
 pub mod verdict_carry;
 pub mod verdict_gather;
+pub mod verdict_pull;
 pub mod waste_evidence;
 pub mod write_request;

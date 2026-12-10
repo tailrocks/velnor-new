@@ -289,6 +289,7 @@ mod verdict;
 mod verdict_bound;
 mod verdict_carry;
 mod verdict_carry_fail;
+mod verdict_carry_match;
 mod verdict_carry_wait;
 mod verdict_carry_world;
 mod verdict_gate;

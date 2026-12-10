@@ -72,6 +72,7 @@ struct PullRequestRun {
     head_sha: String,
     #[serde(default)]
     pull_requests: Vec<Linked>,
+    head_repository: Option<PullRepo>,
 }
 
 #[derive(Deserialize)]
@@ -171,6 +172,7 @@ fn passed_run(
     repo: &Repo,
     file: &str,
     head: &str,
+    head_repository: Option<&str>,
     number: u64,
     required: &str,
 ) -> Result<Option<(u64, Vec<JobEvidence>)>, Refusal> {
@@ -190,6 +192,11 @@ fn passed_run(
                     .pull_requests
                     .iter()
                     .any(|linked| linked.number == number)
+                && head_repository.is_some_and(|name| {
+                    run.head_repository
+                        .as_ref()
+                        .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(name))
+                })
         })
         .collect();
     runs.sort_by_key(|run| std::cmp::Reverse(run.id));
@@ -244,16 +251,24 @@ pub fn gather(
     )?;
     let commit: Commit = read(github, &commit_path(&repo, &head), "the head commit")?;
     let forbids = forbids_force_push(github, &repo, &entry.base)?;
-    let run = passed_run(github, &repo, file, &head, entry.number, &context.required)?.map(
-        |(id, jobs)| RunEvidence {
-            url: format!("{}/{repo}/actions/runs/{id}", context.server_url),
-            jobs,
-            verdict: artifacts
-                .verdict_text(&repo, id)
-                .map_err(|error| error.to_string())
-                .and_then(|text| VerdictMatch::parse(&text)),
-        },
-    );
+    let head_repository = pull.head.repo.as_ref().map(|repo| repo.full_name.as_str());
+    let run = passed_run(
+        github,
+        &repo,
+        file,
+        &head,
+        head_repository,
+        entry.number,
+        &context.required,
+    )?
+    .map(|(id, jobs)| RunEvidence {
+        url: format!("{}/{repo}/actions/runs/{id}", context.server_url),
+        jobs,
+        verdict: artifacts
+            .verdict_text(&repo, id)
+            .map_err(|error| error.to_string())
+            .and_then(|text| VerdictMatch::parse(&text)),
+    });
     Ok(Evidence {
         same_repository: pull
             .head

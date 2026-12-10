@@ -11,6 +11,7 @@ use crate::error::CiError;
 use crate::github::{ApiJobs, ApiPage, GitHub, Repo, parse, run_jobs_path};
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
+use crate::verdict_pull::{HeadRepository, Linked, PullIdentity};
 
 pub const MAX_CARRIED_RUNS: usize = 30;
 
@@ -25,6 +26,9 @@ struct Run {
     #[serde(rename = "run_started_at")]
     started: Option<String>,
     html_url: Option<String>,
+    #[serde(default)]
+    pull_requests: Vec<Linked>,
+    head_repository: Option<HeadRepository>,
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +76,7 @@ pub struct Carrier<'a> {
     repo: Repo,
     file: String,
     head: String,
+    pull: PullIdentity,
     check: String,
     own: u64,
     classified: BTreeMap<u64, Kind>,
@@ -93,6 +98,7 @@ impl<'a> Carrier<'a> {
         repo: Repo,
         file: String,
         head: String,
+        pull: PullIdentity,
         check: String,
         own: u64,
     ) -> Self {
@@ -101,6 +107,7 @@ impl<'a> Carrier<'a> {
             repo,
             file,
             head,
+            pull,
             check,
             own,
             classified: BTreeMap::new(),
@@ -169,7 +176,12 @@ impl<'a> Carrier<'a> {
             .items
             .iter()
             .filter(|run| {
-                run.event == "pull_request" && run.head_sha == self.head && run.id != self.own
+                run.event == "pull_request"
+                    && run.head_sha == self.head
+                    && run.id != self.own
+                    && self
+                        .pull
+                        .owns(&run.pull_requests, run.head_repository.as_ref())
             })
             .collect();
         runs.sort_by_key(|run| {
@@ -218,7 +230,7 @@ impl<'a> Carrier<'a> {
             };
         }
         Err(CiError::new(format!(
-            "no real {} run of this commit yet; add the ci:run label to start a run",
+            "no real {} run of this commit for this pull request, head repository and base yet; add the ci:run label to start a run",
             self.check
         )))
     }
