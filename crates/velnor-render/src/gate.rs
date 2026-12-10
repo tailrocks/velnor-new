@@ -20,6 +20,7 @@ const IS_PULL_REQUEST_NOT: &str = "github.event_name != 'pull_request'";
 const IS_PULL_REQUEST: &str = "github.event_name == 'pull_request'";
 const PULL_REQUEST_LABELS: &str = "github.event.pull_request.labels.*.name";
 pub(crate) const RELATED_EVENT: &str = "(github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)";
+const NOT_CARRIED_EVENT: &str = "(github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository)";
 const SAME_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name == github.repository";
 pub(crate) const POST_MERGE_EVENTS: &str = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')";
 pub(crate) const NOT_SELF_HOSTED: &str = "runner.environment != 'self-hosted'";
@@ -108,21 +109,6 @@ pub(crate) fn plan_source(from: &PlanFrom) -> String {
     match from {
         PlanFrom::ThisJob => format!("steps.{PLAN_STEP}.outputs"),
         PlanFrom::Job(job) | PlanFrom::WorkJob(job) => format!("needs.{job}.outputs"),
-    }
-}
-
-fn delta_conditions(when: When, setup: Setup, parts: &mut Vec<String>) {
-    parts.push("github.event_name == 'pull_request'".to_owned());
-    if when != When::PullRequest {
-        parts.push(NOT_CANCELLED.to_owned());
-        parts.push("github.event.pull_request.head.repo.full_name == github.repository".to_owned());
-        parts.push(SETUP_DONE.to_owned());
-        if setup == Setup::Replanned {
-            parts.push(format!("steps.{REPLAN_STEP}.outcome != 'failure'"));
-        }
-    }
-    if when == When::SaveDeltaDecided {
-        parts.push("steps.delta.outputs.save == 'true'".to_owned());
     }
 }
 
@@ -224,7 +210,7 @@ pub(crate) fn condition(
             parts.push(has_label(CI_RUN_LABEL));
         }
         When::PullRequest | When::SaveDelta | When::SaveDeltaDecided => {
-            delta_conditions(when, setup, &mut parts);
+            crate::delta_steps::delta_conditions(when, setup, &mut parts);
         }
         When::SaveToolsOnDefaultBranch
         | When::SaveToolsUnlessLocal
@@ -257,12 +243,23 @@ fn requested_here() -> String {
     )
 }
 
+pub(crate) fn event_test(pr: PrRun) -> Option<&'static str> {
+    match pr {
+        PrRun::Related => Some(RELATED_EVENT),
+        PrRun::NotCarried => Some(NOT_CARRIED_EVENT),
+        _ => None,
+    }
+}
+
 pub(crate) fn pr_parts(pr: PrRun) -> Vec<String> {
     match pr {
         PrRun::Always => Vec::new(),
         PrRun::Ready => vec![NOT_DRAFT.to_owned()],
         PrRun::Quick => vec![NOT_DRAFT.to_owned(), RELATED_EVENT.to_owned()],
         PrRun::Related => vec![RELATED_EVENT.to_owned()],
+        PrRun::NotCarried => vec![NOT_CARRIED_EVENT.to_owned()],
+        PrRun::NotCarriedReady => vec![NOT_DRAFT.to_owned(), NOT_CARRIED_EVENT.to_owned()],
+        PrRun::Carried => vec![IS_PULL_REQUEST.to_owned(), format!("!{NOT_CARRIED_EVENT}")],
         PrRun::RequestedOrIgnored => vec![
             NOT_DRAFT.to_owned(),
             format!(

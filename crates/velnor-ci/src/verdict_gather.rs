@@ -14,7 +14,7 @@ use crate::verdict::{
 };
 use crate::verdict_carry::{MAX_CARRIED_RUNS, carried_run};
 use crate::verdict_pull::{PullIdentity, Repository};
-use crate::verdict_runs::{PullRun, RunJob, RunJobs, listing_complete, newest_first};
+use crate::verdict_runs::{PullRun, Reruns, RunJob, RunJobs, listing_complete, newest_first};
 
 const JOB_PAGES: u32 = 5;
 const RULE_PAGES: u32 = 5;
@@ -154,9 +154,11 @@ fn passed_run(
         &pull_request_runs_path(repo, file, head),
         "workflow runs",
     )?;
-    let runs = newest_first(&page, head, None, pull).map_err(|error| Refusal::Unreadable {
-        what: "workflow runs",
-        reason: error.to_string(),
+    let runs = newest_first(&page, head, None, pull, Reruns::Refuse).map_err(|error| {
+        Refusal::Unreadable {
+            what: "workflow runs",
+            reason: error.to_string(),
+        }
     })?;
     let mut carried = 0;
     for run in runs {

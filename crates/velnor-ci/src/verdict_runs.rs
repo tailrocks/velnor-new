@@ -79,6 +79,24 @@ impl RunStep {
 }
 
 impl PullRun {
+    pub(crate) fn required_attempt(
+        &self,
+        jobs: &[JobEvidence],
+        required: &str,
+    ) -> Result<(), CiError> {
+        let stale = jobs.iter().find(|job| {
+            job.attempt > self.run_attempt
+                || (job.name == required && job.attempt != self.run_attempt)
+        });
+        match stale {
+            Some(job) => Err(CiError::new(format!(
+                "run {} lists the job {} of attempt {} under its attempt {}, so its jobs cannot be told apart from another attempt's",
+                self.id, job.name, job.attempt, self.run_attempt
+            ))),
+            None => Ok(()),
+        }
+    }
+
     pub(crate) fn same_attempt(&self, jobs: &[JobEvidence]) -> Result<(), CiError> {
         match jobs.iter().find(|job| job.attempt != self.run_attempt) {
             Some(job) => Err(CiError::new(format!(
@@ -101,11 +119,21 @@ fn utc_time(text: &str) -> bool {
         })
 }
 
+pub(crate) const REAL_RUN_ADVICE: &str =
+    "push a commit, or add the ci:run label again under pr_ci = \"label\", for a real run";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reruns {
+    Refuse,
+    Allow,
+}
+
 pub(crate) fn newest_first<'a>(
     page: &'a ApiPage<PullRun>,
     head: &str,
     except: Option<u64>,
     pull: &PullIdentity,
+    reruns: Reruns,
 ) -> Result<Vec<&'a PullRun>, CiError> {
     if page.total_count > page.items.len() {
         return Err(CiError::new(format!(
@@ -124,9 +152,11 @@ pub(crate) fn newest_first<'a>(
                 && !pull.is_foreign(&run.pull_requests, run.head_repository.as_ref())
         })
         .collect();
-    if let Some(run) = listed.iter().find(|run| run.run_attempt != 1) {
+    if reruns == Reruns::Refuse
+        && let Some(run) = listed.iter().find(|run| run.run_attempt != 1)
+    {
         return Err(CiError::new(format!(
-            "run {} of this commit is a re-run (attempt {}), so no verdict is taken from this commit's runs; push a commit or add the ci:run label again for a real run: {}",
+            "run {} of this commit is a re-run (attempt {}), so no verdict is taken from this commit's runs; {REAL_RUN_ADVICE}: {}",
             run.id,
             run.run_attempt,
             run.html_url.as_deref().unwrap_or_default()
@@ -148,7 +178,7 @@ pub(crate) fn newest_first<'a>(
         .find(|pair| pair[0].run_started_at == pair[1].run_started_at)
     {
         return Err(CiError::new(format!(
-            "runs {} and {} of this pull request started at the same time, so the newest cannot be told; push a commit or add the ci:run label again for a real run",
+            "runs {} and {} of this pull request started at the same time, so the newest cannot be told; {REAL_RUN_ADVICE}",
             pair[0].id, pair[1].id
         )));
     }

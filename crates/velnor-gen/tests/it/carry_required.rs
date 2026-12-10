@@ -10,12 +10,12 @@ use velnor_test_support::gh_expr::{Value, evaluate};
 
 use crate::facts::TestResult;
 use crate::pr_ci::{DRAFT_REASON, DRAFT_STEP, LABEL_CONFIG, RESET, render};
-use crate::pr_ci_sim::{
-    Event, context, edited, fork_pull, labeled, other, outcome, pull, state, strings,
-};
+use crate::pr_ci_sim::{Event, context, edited, fork_pull, labeled, other, outcome, pull, state};
 
 const BELOW: &str = "0.1.124";
 const AT: &str = "0.1.125";
+const EDIT_BELOW: &str = "0.1.129";
+const EDIT_AT: &str = "0.1.130";
 const HEAD: &str = "8ccf66903c461cebc87cc16ebff86a5b94c48c73";
 const MERGE: &str = "2222222222222222222222222222222222222222";
 const RUNNERS_CONFIG: &str = "pr_ci = \"label\"\nshape = \"lint-test\"\nrunner = \"ubuntu-26.04-scale-set\"\nfork_runner = \"ubuntu-26.04\"\n";
@@ -130,7 +130,10 @@ fn below_the_helper_gate_the_required_job_is_unchanged() -> TestResult {
         .pointer("/jobs/required/if")
         .and_then(Json::as_str)
         .ok_or("no if")?;
-    assert!(condition.contains("github.event.changes.base"), "{condition}");
+    assert!(
+        condition.contains("github.event.changes.base"),
+        "{condition}"
+    );
     assert!(
         !render(BELOW, LABEL_CONFIG)?.contains(CARRY_VERDICT_STEP),
         "no carry step"
@@ -143,7 +146,8 @@ fn below_the_helper_gate_the_required_job_is_unchanged() -> TestResult {
 }
 
 #[test]
-fn at_the_helper_gate_an_ignored_event_publishes_a_required_check_that_only_carries() -> TestResult {
+fn at_the_helper_gate_an_ignored_event_publishes_a_required_check_that_only_carries() -> TestResult
+{
     let tree = workflow(AT, LABEL_CONFIG)?;
     let template = tree
         .pointer("/jobs/required/name")
@@ -185,7 +189,11 @@ fn at_the_helper_gate_the_matrix_of_events_runs_what_it_ran_below_it() -> TestRe
             .collect();
         assert_eq!(after, before, "{}", event.name);
         assert_eq!(after_verdict.steps, renamed, "{}", event.name);
-        assert_eq!(after_verdict.passed, before_verdict.passed, "{}", event.name);
+        assert_eq!(
+            after_verdict.passed, before_verdict.passed,
+            "{}",
+            event.name
+        );
         assert_eq!(state(&after, RESET), state(&before, RESET));
     }
     for event in ignored_events() {
@@ -233,10 +241,7 @@ fn at_the_helper_gate_an_ignored_event_on_a_fork_pull_request_carries_on_the_for
         .pointer("/jobs/required/runs-on")
         .and_then(Json::as_str)
         .ok_or("no runs-on")?;
-    for event in [
-        forked(labeled("bug", &["bug"])),
-        forked(edited(false, &[])),
-    ] {
+    for event in [forked(labeled("bug", &["bug"])), forked(edited(false, &[]))] {
         let (results, verdict) = outcome(&tree, &event, &[])?;
         for (job, result) in &results {
             let expected = if job == "required" {
@@ -271,21 +276,23 @@ fn a_draft_pull_request_never_carries_a_verdict() -> TestResult {
 }
 
 #[test]
-fn the_required_job_reads_actions_only_at_the_gate_in_label_mode() -> TestResult {
+fn the_required_job_reads_actions_only_at_the_gate() -> TestResult {
     let expected = [
         (
             LABEL_CONFIG,
+            (AT, BELOW),
             json!({"actions": "read", "contents": "read"}),
             json!({"contents": "read"}),
         ),
         (
             ALWAYS_CONFIG,
-            json!({"contents": "read"}),
+            (EDIT_AT, EDIT_BELOW),
+            json!({"actions": "read", "contents": "read"}),
             json!({"contents": "read"}),
         ),
     ];
-    for (config, at_gate, below_gate) in expected {
-        for (version, permissions) in [(AT, at_gate), (BELOW, below_gate)] {
+    for (config, (at_version, below_version), at_gate, below_gate) in expected {
+        for (version, permissions) in [(at_version, at_gate), (below_version, below_gate)] {
             let text = render(version, config)?;
             assert!(!text.contains("checks:"), "{version}");
             let tree = crate::yaml_tree::document(&text)?;
@@ -295,8 +302,8 @@ fn the_required_job_reads_actions_only_at_the_gate_in_label_mode() -> TestResult
                 "{version}"
             );
         }
-        let at = workflow(AT, config)?;
-        let below = workflow(BELOW, config)?;
+        let at = workflow(at_version, config)?;
+        let below = workflow(below_version, config)?;
         let jobs = at["jobs"].as_object().ok_or("no jobs")?;
         for (id, job) in jobs.iter().filter(|(id, _)| id.as_str() != "required") {
             assert_eq!(
@@ -355,23 +362,5 @@ fn the_carry_step_receives_only_the_trusted_inputs() -> TestResult {
     assert!(!run.contains("${{"));
     let head = step["env"]["VELNOR_HEAD_SHA"].as_str().ok_or("no sha")?;
     assert_eq!(expand(head, &edited(false, &[]))?, HEAD);
-    Ok(())
-}
-
-#[test]
-fn with_pr_ci_always_the_workflow_has_no_carry_step_at_any_helper() -> TestResult {
-    let at = render(AT, ALWAYS_CONFIG)?;
-    let below = render(BELOW, ALWAYS_CONFIG)?;
-    assert!(!at.contains(CARRY_VERDICT_STEP));
-    assert!(!at.contains("checks:"));
-    let tree = crate::yaml_tree::document(&at)?;
-    let before = crate::yaml_tree::document(&below)?;
-    for pointer in ["/jobs/required/name", "/jobs/required/if"] {
-        assert_eq!(tree.pointer(pointer), before.pointer(pointer), "{pointer}");
-    }
-    assert_eq!(
-        strings(tree.pointer("/jobs/required/needs")),
-        strings(before.pointer("/jobs/required/needs"))
-    );
     Ok(())
 }

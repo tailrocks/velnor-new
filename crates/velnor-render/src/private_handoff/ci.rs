@@ -4,15 +4,14 @@
 use std::collections::{HashMap, HashSet};
 
 use velnor_model::{
-    CacheKey, HandoffStep, Job, PlanFrom, PrRun, PrivateProducer, Step, StepKind, When,
-    WorkflowPlan,
+    CacheKey, HandoffStep, Job, PlanFrom, PrivateProducer, Step, StepKind, When, WorkflowPlan,
 };
 
 use super::producer::{Candidate, Name, any_selected, steps as producer_steps, timeout_minutes};
 use super::recipients::escape;
 use crate::event_gate::event_gate;
 use crate::gate::{
-    ACTIVE_EVENT, RELATED_EVENT, Setup, condition, gate_parts, merge_group_skipped, pr_parts,
+    ACTIVE_EVENT, Setup, condition, event_test, gate_parts, merge_group_skipped, pr_parts,
 };
 use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation};
 
@@ -176,10 +175,10 @@ fn candidate(job: &Job, producer: &PrivateProducer, budgets: &QueueBudgets) -> C
 
 fn name(job: &Job) -> Name {
     let plain = job.name.clone().unwrap_or_else(|| job.id.to_string());
-    if job.name.is_some() && job.pr == PrRun::Related {
+    if let Some(event) = event_test(job.pr).filter(|_| job.name.is_some()) {
         let quoted = escape(&plain).replace('\'', "''");
         return Name::Expression(format!(
-            "{RELATED_EVENT} && '{quoted}' || '{quoted} (ignored event)'"
+            "{event} && '{quoted}' || '{quoted} (ignored event)'"
         ));
     }
     Name::Plain(plain)

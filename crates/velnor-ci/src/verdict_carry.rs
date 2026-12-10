@@ -3,16 +3,35 @@
 
 use std::collections::BTreeMap;
 
+use serde::Deserialize;
 use velnor_model::{CARRY_VERDICT_STEP, DRAFT_GUARD_STEP};
 
 use crate::error::CiError;
-use crate::github::{ApiPage, GitHub, Repo, parse, run_jobs_path};
+use crate::github::{ApiPage, GitHub, Repo, encode, parse, run_jobs_path};
+use crate::merge_group::commit;
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
 use crate::verdict_pull::PullIdentity;
-use crate::verdict_runs::{PullRun, RunJob, RunJobs, listing_complete, newest_first};
+use crate::verdict_runs::{
+    PullRun, REAL_RUN_ADVICE, Reruns, RunJob, RunJobs, listing_complete, newest_first,
+};
 
 pub const MAX_CARRIED_RUNS: usize = 30;
+
+#[derive(Deserialize)]
+struct BaseTip {
+    object: BaseObject,
+}
+
+#[derive(Deserialize)]
+struct BaseObject {
+    sha: String,
+}
+
+fn base_tip_path(repo: &Repo, base_ref: &str) -> String {
+    let segments: Vec<String> = base_ref.split('/').map(encode).collect();
+    format!("/repos/{repo}/git/ref/heads/{}", segments.join("/"))
+}
 
 #[derive(Debug, Clone)]
 enum Verdict {
@@ -116,7 +135,7 @@ impl<'a> Carrier<'a> {
         let listed: RunJobs = parse(&body, "run jobs")?;
         listing_complete(run.id, listed.total_count, listed.jobs.len())?;
         let jobs: Vec<JobEvidence> = listed.jobs.into_iter().map(RunJob::evidence).collect();
-        run.same_attempt(&jobs)?;
+        run.required_attempt(&jobs, &self.check)?;
         if jobs.iter().filter(|job| job.name == self.check).count() > 1 {
             return Err(CiError::new(format!(
                 "run {} has more than one job named {}, so its verdict cannot be told",
@@ -140,21 +159,46 @@ impl<'a> Carrier<'a> {
         Ok(kind)
     }
 
+    fn on_live_base(&self) -> Result<PullIdentity, CiError> {
+        let body = self
+            .github
+            .get(&base_tip_path(&self.repo, self.pull.base_ref()))?;
+        let tip: BaseTip = parse(&body, "base branch")?;
+        if !commit(&tip.object.sha) {
+            return Err(CiError::new(
+                "the tip of the base branch is not a commit sha, so no verdict is carried",
+            ));
+        }
+        Ok(self.pull.on_base(&tip.object.sha))
+    }
+
+    fn sole_real(&mut self, older: &[&PullRun]) -> Result<(), CiError> {
+        for run in older {
+            if matches!(self.kind(run)?, Kind::Real(_)) {
+                return Err(CiError::new(format!(
+                    "run {} of this commit is a re-run and another real run of this commit exists, so the newest cannot be told; {REAL_RUN_ADVICE}: {}",
+                    run.id,
+                    run.html_url.as_deref().unwrap_or_default()
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub fn step(&mut self) -> Result<Carry, CiError> {
         let body = self
             .github
             .get(&pull_request_runs_path(&self.repo, &self.file, &self.head))?;
         let page: ApiPage<PullRun> = parse(&body, "workflow runs")?;
-        let runs = newest_first(&page, &self.head, Some(self.own), &self.pull)?;
+        let pull = self.on_live_base()?;
+        let runs = newest_first(&page, &self.head, Some(self.own), &pull, Reruns::Allow)?;
+        let reran = runs.iter().any(|run| run.run_attempt != 1);
         let mut skipped = 0;
-        for run in runs {
+        for (at, &run) in runs.iter().enumerate() {
             let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
-            if !self
-                .pull
-                .owns(&run.pull_requests, run.head_repository.as_ref())
-            {
+            if !pull.owns(&run.pull_requests, run.head_repository.as_ref()) {
                 return Err(CiError::new(format!(
-                    "a run of this commit does not list this pull request, head repository and base as its single pull request, so its class cannot be told and no verdict is carried; push a commit or add the ci:run label again for a real run: {url}"
+                    "a run of this commit does not list this pull request, head repository and the current tip of its base branch as its single pull request, so its class cannot be told and no verdict is carried; {REAL_RUN_ADVICE}: {url}"
                 )));
             }
             let Kind::Real(verdict) = self.kind(run)? else {
@@ -167,6 +211,9 @@ impl<'a> Carrier<'a> {
                 }
                 continue;
             };
+            if reran {
+                self.sole_real(&runs[at + 1..])?;
+            }
             if run.status != "completed" || run.run_started_at.is_none() {
                 return Ok(Carry::Running(url));
             }
@@ -198,7 +245,7 @@ impl<'a> Carrier<'a> {
             };
         }
         Err(CiError::new(format!(
-            "no real {} run of this commit for this pull request, head repository and base yet; push a commit or add the ci:run label again to start a real run",
+            "no real {} run of this commit for this pull request, head repository and the current tip of its base branch yet; {REAL_RUN_ADVICE}",
             self.check
         )))
     }

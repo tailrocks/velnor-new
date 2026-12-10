@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 
 use velnor_model::{
-    Gate, GateNeed, Job, LintCommand, LintJob, LintKind, PlanFrom, PrRun, RepoFacts, Step, StepKind,
+    Gate, GateNeed, Job, LintCommand, LintJob, LintKind, PlanFrom, PrCi, PrRun, RepoFacts, Step,
+    StepKind,
 };
 
 use crate::detect_checks::generator_root;
@@ -176,11 +177,7 @@ fn generated_check_job(facts: &RepoFacts, lint: &LintJob, from_source: bool) -> 
     Job {
         name: Some(lint.name.clone()),
         timeout_minutes: lint.timeout_minutes,
-        pr: if lint.plan_gated {
-            quick(facts)
-        } else {
-            PrRun::Always
-        },
+        pr: lint_pr(facts, lint.plan_gated),
         needs: if lint.plan_gated {
             vec![PLAN_JOB]
         } else {
@@ -189,6 +186,14 @@ fn generated_check_job(facts: &RepoFacts, lint: &LintJob, from_source: bool) -> 
         gate: lint.plan_gated.then(|| gate(lint, PlanFrom::Job(PLAN_JOB))),
         steps,
         ..job(facts, lint.id.clone())
+    }
+}
+
+fn lint_pr(facts: &RepoFacts, plan_gated: bool) -> PrRun {
+    if plan_gated || facts.config.pr_ci == PrCi::Always {
+        quick(facts)
+    } else {
+        PrRun::Always
     }
 }
 
@@ -211,7 +216,7 @@ fn secret_patterns_job(facts: &RepoFacts, lint: &LintJob) -> Job {
     Job {
         name: Some(lint.name.clone()),
         timeout_minutes: lint.timeout_minutes,
-        pr: PrRun::Always,
+        pr: lint_pr(facts, false),
         steps,
         ..job(facts, lint.id.clone())
     }
