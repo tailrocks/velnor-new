@@ -98,7 +98,7 @@ pub(crate) fn checked(config: RustCiConfig, gate_declared: bool) -> Result<RustC
     });
     if let Some((key, label)) = trusted_shares {
         return Err(Reason::InvalidValue {
-            key: *key,
+            key,
             value: label.as_str().to_owned(),
         });
     }

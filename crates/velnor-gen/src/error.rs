@@ -262,10 +262,7 @@ impl fmt::Display for GenerateError {
                 f,
                 "self_hosted_only = true, but `{key}` names the GitHub-hosted label {label}: name a self-hosted label or remove the key"
             ),
-            Self::GateRunnerRunsReleaseCheck(label) => write!(
-                f,
-                "a `[[checks]]` entry of release.toml runs on {label}, the gate_runner of rust-ci.toml, which would run its own jobs beside the Required and Cache maintenance jobs"
-            ),
+            Self::GateRunnerRunsReleaseCheck(label) => write!(f, "a `[[checks]]` entry of release.toml runs on {label}, the gate_runner of rust-ci.toml, which would run its own jobs beside the Required and Cache maintenance jobs"),
             Self::MacosRunnerHelperMissing => write!(
                 f,
                 "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"

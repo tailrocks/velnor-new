@@ -7,15 +7,20 @@ use velnor_model::{ReleaseRunners, RunnerLabel, RustCiConfig, TrustedRunners};
 
 #[test]
 fn runner_keys_lists_every_declared_pool_under_its_key() -> Result<(), Box<dyn Error>> {
-    let label = |text: &str| RunnerLabel::new(text);
     let mut config = RustCiConfig::default_for(ReleaseRunners::Ubuntu2604);
-    config.runner = label("build-pool")?;
-    config.cleanup_runner = Some(label("cleanup-pool")?);
-    config.gate_runner = label("gate-pool")?;
-    config.credential_runner = Some(label("credential-pool")?);
+    config.runner = RunnerLabel::new("build-pool")?;
+    config.cleanup_runner = Some(RunnerLabel::new("cleanup-pool")?);
+    config.gate_runner = RunnerLabel::new("gate-pool")?;
+    config.credential_runner = Some(RunnerLabel::new("credential-pool")?);
     config.trusted_runners = TrustedRunners::new(vec![
-        (label("build-pool")?, label("trusted-pool")?),
-        (label("mirror-pool")?, label("mirror-trusted-pool")?),
+        (
+            RunnerLabel::new("build-pool")?,
+            RunnerLabel::new("trusted-pool")?,
+        ),
+        (
+            RunnerLabel::new("mirror-pool")?,
+            RunnerLabel::new("mirror-trusted-pool")?,
+        ),
     ]);
     let keys: Vec<(&str, &str)> = config
         .runner_keys()
