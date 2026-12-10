@@ -168,3 +168,44 @@ async fn lifecycle_stops_waiting_for_the_session_delete_after_its_timeout() -> R
     mock.server.only_request("DELETE", "/broker/session")?;
     Ok(())
 }
+
+#[tokio::test]
+async fn lifecycle_stops_a_forced_token_refresh_that_is_backing_off_when_shutdown_arrives()
+-> Result<()> {
+    let behavior = Behavior {
+        online: Online::ForceTokenRefreshThenJob,
+        oauth: OAuthTokens::UnavailableAfterSignIn(usize::MAX),
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+    let backoff = TokenBackoff {
+        min: Duration::from_secs(30),
+        max: Duration::from_secs(30),
+        coefficient: Duration::ZERO,
+        spread: Duration::ZERO,
+    };
+    let settings = Settings::new()
+        .backing_off_tokens(backoff)
+        .within(CANCEL_BUDGET);
+    let scratch = Scratch::new()?;
+    let started = std::time::Instant::now();
+
+    let outcome = run_until(
+        &mock,
+        &scratch,
+        settings,
+        "the failed forced token refresh",
+        || Ok(mock.requests_to("POST", "/oauth/token")?.len() >= 2),
+    )
+    .await??;
+
+    assert_eq!(outcome, LifecycleOutcome::NoJob);
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the refresh was not waited for: {:?}",
+        started.elapsed()
+    );
+    mock.server.only_request("DELETE", "/broker/session")?;
+    assert_eq!(mock.held_sessions(), Vec::<&str>::new());
+    Ok(())
+}
