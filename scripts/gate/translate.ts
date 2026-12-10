@@ -21,6 +21,7 @@ const runnerSetupCommands = [
   "merge-group-passed",
   "bench",
   "gate",
+  "verdict carry",
 ]
 
 export const SKIPPED = [

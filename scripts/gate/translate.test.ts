@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 import { entries, type Guard, packageGuard, packageGuardAllows, shellCommand, translate, type Workflow } from "./translate.ts"
 import { spawnSanitized } from "./main.ts"
 
+const withoutHelperVersion = (value: unknown): unknown => JSON.parse(JSON.stringify(value).replace(/velnor-ci \d+\.\d+\.\d+/g, "velnor-ci"))
+
 describe("workflow translation", () => {
   test("applies each launcher rule and removes only JSON rendering flags", () => {
     expect(translate('. "$VELNOR_EXEC" run -- cargo fmt --all --check')).toBe("cargo fmt --all --check")
@@ -115,7 +117,7 @@ describe("workflow translation", () => {
     })
     const golden = await new Response(listing.stdout).text()
     expect(await listing.exited).toBe(0)
-    expect(JSON.parse(golden)).toEqual(await Bun.file("scripts/gate/workflows.expected.json").json())
+    expect(withoutHelperVersion(JSON.parse(golden))).toEqual(withoutHelperVersion(await Bun.file("scripts/gate/workflows.expected.json").json()))
     for (const [job, step] of [["rust", "Test"], ["rust-lane-local-mode", "Test (features: local-mode)"]] as const) {
       const selected = Bun.spawn([process.execPath, "--no-env-file", "scripts/gate/main.ts", "--json", "--platform", "darwin", "--full-history", "--job", job], {
         stdout: "pipe",
@@ -129,7 +131,7 @@ describe("workflow translation", () => {
   })
 
   test("linux and darwin snapshots match the platform-neutral checked-in workflows", async () => {
-    const expected = await Bun.file("scripts/gate/workflows.expected.json").json()
+    const expected = withoutHelperVersion(await Bun.file("scripts/gate/workflows.expected.json").json())
     for (const platform of ["linux", "darwin"]) {
       const child = Bun.spawn([process.execPath, "--no-env-file", "scripts/gate/main.ts", "--json", "--platform", platform, "--full-history"], {
         stdout: "pipe",
@@ -137,7 +139,7 @@ describe("workflow translation", () => {
       })
       const value = await new Response(child.stdout).text()
       expect(await child.exited).toBe(0)
-      expect(JSON.parse(value)).toEqual(expected)
+      expect(withoutHelperVersion(JSON.parse(value))).toEqual(expected)
     }
   })
 

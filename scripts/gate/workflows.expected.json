@@ -13,7 +13,7 @@
   },
   {
     "job": "rust-plan",
-    "step": "Install velnor-ci 0.1.124",
+    "step": "Install velnor-ci 0.1.129",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -67,7 +67,7 @@
   },
   {
     "job": "rust",
-    "step": "Install velnor-ci 0.1.124",
+    "step": "Install velnor-ci 0.1.129",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -691,7 +691,7 @@
   },
   {
     "job": "rust-lane-local-mode",
-    "step": "Install velnor-ci 0.1.124",
+    "step": "Install velnor-ci 0.1.129",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -826,6 +826,18 @@
     "step": "velnor-ci check-metadata",
     "command": "target/debug/velnor-ci check-metadata",
     "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Hash the sources lockfiles",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Restore the sources cache",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
@@ -1025,6 +1037,24 @@
   },
   {
     "job": "rust-lane-local-mode",
+    "step": "Fetch the sources of every root",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Save the sources cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Record the sources cache key",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
     "step": "velnor-ci inputs save",
     "reason": "runner setup",
     "shell": "bash -p {0}"
@@ -1067,7 +1097,7 @@
   },
   {
     "job": "policy",
-    "step": "Install velnor-ci 0.1.124",
+    "step": "Install velnor-ci 0.1.129",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1373,7 +1403,7 @@
   },
   {
     "job": "lint-generated-check",
-    "step": "Install velnor-ci 0.1.124",
+    "step": "Install velnor-ci 0.1.129",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1535,7 +1565,7 @@
   },
   {
     "job": "rust-trim",
-    "step": "Install velnor-ci 0.1.124",
+    "step": "Install velnor-ci 0.1.129",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1565,6 +1595,12 @@
   },
   {
     "job": "rust-trim",
+    "step": "Delete the older rust-lane-local-mode sources entries",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
     "step": "Verify the rust target cache upload",
     "reason": "runner setup",
     "shell": "bash -p {0}"
@@ -1578,6 +1614,12 @@
   {
     "job": "rust-trim",
     "step": "Verify the rust-lane-local-mode target cache upload",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Verify the rust-lane-local-mode sources cache upload",
     "reason": "runner setup",
     "shell": "bash -p {0}"
   },
@@ -1619,7 +1661,7 @@
   },
   {
     "job": "required",
-    "step": "Install velnor-ci 0.1.124",
+    "step": "Install velnor-ci 0.1.129",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1642,6 +1684,12 @@
     "shell": "bash -p {0}"
   },
   {
+    "job": "required",
+    "step": "Carry the verdict of the last finished Required run",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
     "job": "rust-budget",
     "step": "Check out",
     "reason": "action step",
@@ -1655,7 +1703,7 @@
   },
   {
     "job": "rust-budget",
-    "step": "Install velnor-ci 0.1.124",
+    "step": "Install velnor-ci 0.1.129",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1685,7 +1733,7 @@
   },
   {
     "job": "cache",
-    "step": "Install velnor-ci 0.1.124",
+    "step": "Install velnor-ci 0.1.129",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1722,7 +1770,7 @@
   {
     "job": "helper-gates",
     "step": "Self-test the gate check",
-    "command": "fixtures=scripts/fixtures\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-bad.diff\" --current 0.1.100; then\n  echo \"the check accepted a gate that is already released\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-unmarked.diff\" --current 0.1.100; then\n  echo \"the check accepted an unmarked correction of a released gate\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-wrong-tag.diff\" --current 0.1.100; then\n  echo \"the check accepted a correction marker that names the wrong tag\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-previous.diff\" --current 0.1.100; then\n  echo \"the check accepted a correction whose commit already shipped in the previous release\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-prose.diff\" --current 0.1.100; then\n  echo \"the check accepted the prose gate marker\" >&2\n  exit 1\nfi\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-good.diff\" --current 0.1.100\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-non-helper-tag.diff\" --current 0.1.101\nfor f in gate-model gate-min-threshold gate-since-threshold; do\n  if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.101; then\n    echo \"the check accepted $f.diff\" >&2\n    exit 1\n  fi\ndone\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-good.diff\" --current 0.1.100\nout=$(bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-untagged.diff\" --current 0.1.111)\ncase \"$out\" in\n  *\"first in tools-v0.1.111 via 66940bed2e\"*) ;;\n  *) echo \"the check did not name the release tag tools-v0.1.111: $out\" >&2; exit 1 ;;\nesac\nout=$(bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-legacy-rust-ci.diff\" --current 0.1.100)\ncase \"$out\" in\n  *\"first in rust-ci-v0.1.82 via 6d583dd497\"*) ;;\n  *) echo \"the check did not name the release tag rust-ci-v0.1.82: $out\" >&2; exit 1 ;;\nesac\nfor f in gate-unreleased-untagged gate-unreleased-released-marker gate-prose-released gate-released-unmarked gate-marker-unchanged-wrong-commit gate-marker-unchanged-wrong-version; do\n  if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.110; then\n    echo \"the check accepted $f.diff\" >&2\n    exit 1\n  fi\ndone\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-unreleased-none.diff\" --current 0.1.110\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-released-marked.diff\" --current 0.1.110\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-marker-unchanged-good.diff\" --current 0.1.110\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-prose-in-code.diff\" --current 0.1.110\nfor f in gate-visibility-edit gate-rename-same-version gate-reorder; do\n  bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.100\ndone\nif out=$(bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-version-change.diff\" --current 0.1.100 2>&1); then\n  echo \"the check accepted a gate whose version changed to a released one\" >&2\n  exit 1\nfi\ncase \"$out\" in\n  *\"already released\"*) ;;\n  *) echo \"the check did not name the released gate: $out\" >&2; exit 1 ;;\nesac\nfor f in gate-visibility-plus-new gate-nongate-removal gate-moved-file gate-version-move-unrelated-removal gate-new-with-removed-comment gate-rename-plus-new gate-bogus-marker-existing; do\n  if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.100; then\n    echo \"the check accepted $f.diff\" >&2\n    exit 1\n  fi\ndone\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-bump-marked.diff\" --current 0.1.111\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-bump-unmarked.diff\" --current 0.1.111; then\n  echo \"the check accepted an unmarked gate in the release bump\" >&2\n  exit 1\nfi\nrel=(--base-version 0.1.110 --tag-version 0.1.110 --current 0.1.111)\nif bash scripts/check-helper-gates.sh --diff /dev/null --tree \"$fixtures/gate-tree-unmarked.diff\" \"${rel[@]}\"; then\n  echo \"the check accepted an unmarked gate already in the tree at the release bump\" >&2\n  exit 1\nfi\nbash scripts/check-helper-gates.sh --diff /dev/null --tree \"$fixtures/gate-tree-marked.diff\" \"${rel[@]}\"\nbash scripts/check-helper-gates.sh --diff /dev/null --tree \"$fixtures/gate-tree-future.diff\" \"${rel[@]}\"\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-marker-in-code.diff\" --current 0.1.110\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-marker-malformed.diff\" --current 0.1.110; then\n  echo \"the check accepted a malformed marker comment\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-released-unmarked.diff\" --current 0.1.109 --base-version 0.1.110 --tag-version 0.1.110; then\n  echo \"the check let a lowered head version hide a released gate\" >&2\n  exit 1\nfi",
+    "command": "fixtures=scripts/fixtures\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-bad.diff\" --current 0.1.100; then\n  echo \"the check accepted a gate that is already released\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-unmarked.diff\" --current 0.1.100; then\n  echo \"the check accepted an unmarked correction of a released gate\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-wrong-tag.diff\" --current 0.1.100; then\n  echo \"the check accepted a correction marker that names the wrong tag\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-previous.diff\" --current 0.1.100; then\n  echo \"the check accepted a correction whose commit already shipped in the previous release\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-prose.diff\" --current 0.1.100; then\n  echo \"the check accepted the prose gate marker\" >&2\n  exit 1\nfi\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-good.diff\" --current 0.1.100\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-non-helper-tag.diff\" --current 0.1.101\nwhile IFS=$'\\t' read -r verdict line; do\n  case_diff=$(mktemp)\n  printf 'diff --git a/crates/velnor-rust/src/x.rs b/crates/velnor-rust/src/x.rs\\n--- a/crates/velnor-rust/src/x.rs\\n+++ b/crates/velnor-rust/src/x.rs\\n@@ -1,1 +1,1 @@\\n+%s\\n' \"$line\" > \"$case_diff\"\n  if bash scripts/check-helper-gates.sh --diff \"$case_diff\" --current 0.1.100 > /dev/null 2>&1; then got=accept; else got=reject; fi\n  rm -f \"$case_diff\"\n  if [ \"$got\" != \"$verdict\" ]; then\n    echo \"the check should $verdict the line: $line\" >&2\n    exit 1\n  fi\ndone < \"$fixtures/gate-keyword-cases.tsv\"\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-velnor-ci-edit.diff\" --current 0.1.110\nfor f in gate-reword-pin-to-upgrade gate-reword-min-to-floor gate-reword-min-api-to-floor gate-reword-drop-helper; do\n  bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.129\ndone\nfor f in gate-reuse-consumed-removal gate-reuse-first-fit gate-reuse-wrong-class-removal; do\n  if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.129; then\n    echo \"the check let the second pass reuse a removed line of the first: $f.diff\" >&2\n    exit 1\n  fi\ndone\nfor f in gate-greedy-pair-a gate-greedy-pair-b; do\n  for current in 0.1.50 0.1.100 0.1.110 0.1.129; do\n    if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current \"$current\"; then\n      echo \"the check accepted $f.diff at $current\" >&2\n      exit 1\n    fi\n  done\ndone\nfor f in gate-model gate-min-threshold gate-since-threshold; do\n  if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.101; then\n    echo \"the check accepted $f.diff\" >&2\n    exit 1\n  fi\ndone\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-good.diff\" --current 0.1.100\nout=$(bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-untagged.diff\" --current 0.1.111)\ncase \"$out\" in\n  *\"first in tools-v0.1.111 via 66940bed2e\"*) ;;\n  *) echo \"the check did not name the release tag tools-v0.1.111: $out\" >&2; exit 1 ;;\nesac\nout=$(bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-legacy-rust-ci.diff\" --current 0.1.100)\ncase \"$out\" in\n  *\"first in rust-ci-v0.1.82 via 6d583dd497\"*) ;;\n  *) echo \"the check did not name the release tag rust-ci-v0.1.82: $out\" >&2; exit 1 ;;\nesac\nfor f in gate-unreleased-untagged gate-unreleased-released-marker gate-prose-released gate-released-unmarked gate-marker-unchanged-wrong-commit gate-marker-unchanged-wrong-version; do\n  if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.110; then\n    echo \"the check accepted $f.diff\" >&2\n    exit 1\n  fi\ndone\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-unreleased-none.diff\" --current 0.1.110\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-released-marked.diff\" --current 0.1.110\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-marker-unchanged-good.diff\" --current 0.1.110\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-prose-in-code.diff\" --current 0.1.110\nfor f in gate-visibility-edit gate-rename-same-version gate-reorder; do\n  bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.100\ndone\nif out=$(bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-version-change.diff\" --current 0.1.100 2>&1); then\n  echo \"the check accepted a gate whose version changed to a released one\" >&2\n  exit 1\nfi\ncase \"$out\" in\n  *\"already released\"*) ;;\n  *) echo \"the check did not name the released gate: $out\" >&2; exit 1 ;;\nesac\nfor f in gate-visibility-plus-new gate-nongate-removal gate-moved-file gate-version-move-unrelated-removal gate-new-with-removed-comment gate-rename-plus-new gate-bogus-marker-existing; do\n  if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.100; then\n    echo \"the check accepted $f.diff\" >&2\n    exit 1\n  fi\ndone\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-bump-marked.diff\" --current 0.1.111\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-bump-unmarked.diff\" --current 0.1.111; then\n  echo \"the check accepted an unmarked gate in the release bump\" >&2\n  exit 1\nfi\nrel=(--base-version 0.1.110 --tag-version 0.1.110 --current 0.1.111)\nif bash scripts/check-helper-gates.sh --diff /dev/null --tree \"$fixtures/gate-tree-unmarked.diff\" \"${rel[@]}\"; then\n  echo \"the check accepted an unmarked gate already in the tree at the release bump\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff /dev/null --tree \"$fixtures/gate-tree-velnor-ci.diff\" \"${rel[@]}\"; then\n  echo \"the check accepted a velnor-ci gate already in the tree at the release bump\" >&2\n  exit 1\nfi\nbash scripts/check-helper-gates.sh --diff /dev/null --tree \"$fixtures/gate-tree-marked.diff\" \"${rel[@]}\"\nbash scripts/check-helper-gates.sh --diff /dev/null --tree \"$fixtures/gate-tree-future.diff\" \"${rel[@]}\"\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-marker-in-code.diff\" --current 0.1.110\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-marker-malformed.diff\" --current 0.1.110; then\n  echo \"the check accepted a malformed marker comment\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-released-unmarked.diff\" --current 0.1.109 --base-version 0.1.110 --tag-version 0.1.110; then\n  echo \"the check let a lowered head version hide a released gate\" >&2\n  exit 1\nfi",
     "shell": "bash"
   },
   {
@@ -1735,6 +1783,12 @@
     "job": "helper-gates",
     "step": "Check the added gates against the base",
     "command": "git fetch --force --tags --quiet origin\nbash scripts/check-helper-gates.sh 'origin/main'",
+    "shell": "bash"
+  },
+  {
+    "job": "helper-gates",
+    "step": "Regression check against the base scanner",
+    "command": "base_scanner=$(mktemp)\ntrap 'rm -f \"$base_scanner\"' EXIT\ngit show \"origin/main:scripts/check-helper-gates.sh\" > \"$base_scanner\"\nfor f in scripts/fixtures/gate-*.diff; do\n  for current in 0.1.100 0.1.101 0.1.109 0.1.110 0.1.111; do\n    if ! bash \"$base_scanner\" --diff \"$f\" --current \"$current\" > /dev/null 2>&1 && bash scripts/check-helper-gates.sh --diff \"$f\" --current \"$current\" > /dev/null 2>&1; then\n      echo \"$f at $current: the base scanner rejects it and this scanner accepts it\" >&2\n      exit 1\n    fi\n  done\ndone",
     "shell": "bash"
   },
   {

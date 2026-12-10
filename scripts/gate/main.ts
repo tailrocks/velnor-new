@@ -27,7 +27,6 @@ const allowedEnvironmentReasons = {
   LANG: "provides the locale used by subprocesses",
   CARGO_HOME: "locates Cargo configuration, registry data, and installed tools",
   RUSTUP_HOME: "locates installed Rust toolchains",
-  CARGO_TARGET_DIR: "locates shared build artifacts",
   GITHUB_WORKSPACE: "provides the checkout root expected by workflow commands",
   RUNNER_TEMP: "provides the temporary directory expected by workflow commands",
   GITHUB_JOB: "identifies the selected workflow job to helper commands",
@@ -36,6 +35,11 @@ const allowedEnvironmentReasons = {
   VELNOR_TEST_JOB_HOOK_BINARY: "selects the job hook binary used by the Mac integration tests",
   VELNOR_TEST_JOB_HOOK_ROOTFS: "selects the root filesystem used by the Mac integration tests",
   VELNOR_TEST_DOCKER_HOST: "locates the Docker daemon used by container tests",
+  DOCKER_HOST: "selects the Docker daemon socket for docker commands",
+  DOCKER_CONTEXT: "selects the Docker context for docker commands",
+  DOCKER_CONFIG: "locates the Docker context store",
+  DOCKER_TLS_VERIFY: "requires TLS for the selected Docker daemon",
+  DOCKER_CERT_PATH: "locates the TLS certificates of the selected Docker daemon",
 } satisfies Record<string, string>
 
 export function sanitizedEnvironment(source: NodeJS.ProcessEnv, additions: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
@@ -191,7 +195,7 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
   for (const requested of opts.jobs) {
     if (!all.some((entry) => entry.job === requested)) throw new Error(`unknown job: ${requested}`)
   }
-  const placeholder = '"origin/${BASE_REF#refs/heads/}"'
+  const placeholder = "origin/${BASE_REF#refs/heads/}"
   const needsPlan = chosen.some((entry) => entry.command?.includes("$TEST_FILTER") || entry.guard || entry.needsMode)
   const executing = !opts.json && (!opts.list || opts.dryRun)
   if (executing && (needsPlan || chosen.some((entry) => entry.command?.includes(placeholder)))) {
@@ -200,7 +204,7 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
   const mergeBase = executing && needsPlan ? await hasMergeBase(opts.base) : true
   const selected = chosen.map((entry) => ({
     ...entry,
-    command: entry.command?.replace(placeholder, () => shellQuote(opts.base)),
+    command: entry.command?.replaceAll(`"${placeholder}"`, () => shellQuote(opts.base)).replaceAll(placeholder, () => opts.base),
   }))
   if (opts.json) {
     console.log(JSON.stringify(selected, null, 2))

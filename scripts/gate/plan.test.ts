@@ -50,14 +50,17 @@ describe("package guards against the real velnor-ci planner", () => {
     await mkdir(fixture)
     let binary = process.env.VELNOR_CI_BINARY
     if (!binary) {
-      const targetDir = join(scratch, "target")
-      const built = await run(["cargo", "build", "--locked", "-p", "velnor-ci", "--bin", "velnor-ci"], repository, {
+      const built = await run(["cargo", "build", "--locked", "-p", "velnor-ci", "--bin", "velnor-ci", "--message-format=json"], repository, {
         ...process.env,
-        CARGO_TARGET_DIR: targetDir,
         CARGO_NET_OFFLINE: "true",
       })
-      expect(built.code).toBe(0)
-      binary = join(targetDir, "debug/velnor-ci")
+      expect(built.code, built.stderr).toBe(0)
+      binary = built.stdout
+        .split("\n")
+        .filter((line) => line.startsWith("{"))
+        .map((line) => JSON.parse(line) as { reason: string; executable?: string | null; target?: { name: string } })
+        .find((message) => message.reason === "compiler-artifact" && message.target?.name === "velnor-ci" && message.executable)?.executable ?? undefined
+      if (!binary) throw new Error("cargo build reported no velnor-ci executable")
     }
     const extracted = await run(["sh", "-c", 'r=$1; d=$2; shift 2; git -C "$r" archive HEAD -- "$@" | tar -x -C "$d"', "sh", repository, fixture, ...fixturePaths], tmpdir())
     expect(extracted.code).toBe(0)
