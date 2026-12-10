@@ -14,7 +14,7 @@ mod read_roots;
 mod record;
 mod selection;
 mod setup;
-pub(super) mod test_runs;
+mod test_runs;
 mod timing;
 mod tracked;
 mod unhashed;
@@ -154,7 +154,6 @@ fn observe_inputs<'a>(
     complete: bool,
 ) -> Result<(Audit<'a>, Vec<bool>), CiError> {
     let inherit = audit_inheriting(facts, &checkout.root, directory, options)?;
-    let invocations = super::activity::invocations()?;
     let workspaces = workspaces(facts, &checkout.root, directory, None, &inherit)?;
     let shared = shared_groups(facts);
     apart(&workspaces, &shared)?;
@@ -179,7 +178,7 @@ fn observe_inputs<'a>(
         &workspaces,
         &shared,
         &groups,
-        &test_runs::target_directories(invocations.as_deref()),
+        &test_runs::target_directories()?,
         &chosen,
     )?;
     audit.note_build_outputs(&gathered)?;

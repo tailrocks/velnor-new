@@ -246,6 +246,7 @@ rust-ci:lint.timeout_minutes	89	330573ef6d
 rust-ci:lint.tools	89	-
 rust-ci:lint.tools@alint	126	f45d50ee6c
 rust-ci:mbx_shared_store	85	e79060d249
+rust-ci:nested_target_dirs	130	-
 rust-ci:nextest_harnesses	81	-
 rust-ci:non_inputs	81	-
 rust-ci:on_main	81	-

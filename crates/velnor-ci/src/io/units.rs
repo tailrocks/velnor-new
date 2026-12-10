@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -147,7 +146,8 @@ fn scan(
 ) -> Result<Scanned, CiError> {
     let mut found = Vec::new();
     let mut artifacts = Vec::new();
-    let mut output_directories = BTreeSet::new();
+    let mut built = false;
+    let roots = nested::roots(target, nested_target_dirs)?;
     let mut pending = vec![(target.to_path_buf(), 0)];
     let mut directories = 1;
     while let Some((directory, depth)) = pending.pop() {
@@ -169,7 +169,9 @@ fn scan(
             let kind = entry
                 .file_type()
                 .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?;
-            if kind.is_dir() && skip == Some(path.as_path()) {
+            if kind.is_dir()
+                && (skip == Some(path.as_path()) || roots.iter().any(|root| root.contains(&path)))
+            {
                 continue;
             }
             if kind.is_dir() && entry.file_name() != "incremental" {
@@ -196,7 +198,7 @@ fn scan(
             {
                 found.push((unit, path));
             } else if kind.is_file() && built::output(&entry.file_name()) {
-                output_directories.insert(directory.clone());
+                built = true;
                 if built::artifact(&entry.file_name())
                     && !built::generated(&path)
                     && *places_outputs
@@ -207,11 +209,6 @@ fn scan(
             }
         }
     }
-    let roots = nested::roots(target, nested_target_dirs, &found)?;
-    let under = |path: &Path| roots.iter().any(|root| root.contains(path));
-    found.retain(|(_, path)| !under(path));
-    artifacts.retain(|path| !under(path));
-    let built = output_directories.iter().any(|directory| !under(directory));
     found.extend(
         roots
             .into_iter()

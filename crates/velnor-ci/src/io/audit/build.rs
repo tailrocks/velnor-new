@@ -25,7 +25,7 @@ use super::groups::{
 use super::inventory::{self, Evidence};
 use super::options::max_entries_from_env;
 use super::outside::outside_selection;
-use super::timing;
+use super::{test_runs, timing};
 use crate::cli::InputsBuildArgs;
 use crate::error::CiError;
 use invocation::{Invocation, invoked_root, root_directory};
@@ -127,6 +127,7 @@ impl Builder<'_> {
         if let Some(preflight) = &invocation.preflight {
             self.stabilize(preflight, true, true)?;
         }
+        test_runs::record(&invocation.command, self.target_directory())?;
         self.stabilize(
             &invocation.command,
             invocation.compiler,

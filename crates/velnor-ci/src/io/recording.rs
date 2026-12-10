@@ -116,55 +116,6 @@ fn manifest_path(argv: &[String]) -> Option<&str> {
 }
 
 fn target_directory(argv: &[String]) -> Result<Option<String>, CiError> {
-    if super::audit::test_runs::runs_tests(argv)
-        && !names_target_directory(argv)
-        && let Some(reported) = reported_target_directory(argv)
-    {
-        return Ok(Some(reported));
-    }
-    flagged_target_directory(argv)
-}
-
-fn names_target_directory(argv: &[String]) -> bool {
-    argv.iter()
-        .take_while(|word| word.as_str() != "--")
-        .any(|word| word == "--target-dir" || word.starts_with("--target-dir="))
-}
-
-fn config_arguments(argv: &[String]) -> Vec<&str> {
-    let mut words = argv.iter().take_while(|word| word.as_str() != "--");
-    let mut found = Vec::new();
-    while let Some(word) = words.next() {
-        if word == "--config" {
-            found.extend(words.next().map(String::as_str));
-        } else if let Some(value) = word.strip_prefix("--config=") {
-            found.push(value);
-        }
-    }
-    found
-}
-
-fn reported_target_directory(argv: &[String]) -> Option<String> {
-    let mut metadata = std::process::Command::new("cargo");
-    metadata
-        .args(["metadata", "--no-deps", "--format-version=1"])
-        .current_dir(super::current_dir().ok()?);
-    if let Some(manifest) = manifest_path(argv) {
-        metadata.args(["--manifest-path", manifest]);
-    }
-    for config in config_arguments(argv) {
-        metadata.args(["--config", config]);
-    }
-    crate::cargo_run::leave_cargo_run(&mut metadata);
-    let output = metadata
-        .output()
-        .ok()
-        .filter(|output| output.status.success())?;
-    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
-    parsed.get("target_directory")?.as_str().map(str::to_owned)
-}
-
-fn flagged_target_directory(argv: &[String]) -> Result<Option<String>, CiError> {
     let mut target = std::env::var_os("CARGO_TARGET_DIR").map(std::path::PathBuf::from);
     let mut words = argv.iter().take_while(|word| word.as_str() != "--");
     while let Some(word) = words.next() {

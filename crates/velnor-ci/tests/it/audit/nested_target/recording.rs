@@ -86,17 +86,3 @@ pub(in crate::audit) fn record(
 pub(in crate::audit) fn record_test_run(repo: &Repo) {
     record(repo, "cargo-nextest", &["nextest", "run"], None);
 }
-
-pub(in crate::audit) fn try_run(repo: &Repo, args: &[&str]) -> Output {
-    drivers(repo);
-    fs::create_dir_all(repo.root().join("runner-temp"))
-        .unwrap_or_else(|error| unreachable!("{error}"));
-    command(env!("CARGO_BIN_EXE_velnor-ci"))
-        .current_dir(repo.root().join("rust"))
-        .env("RUNNER_TEMP", repo.root().join("runner-temp"))
-        .args(["run", "--"])
-        .arg(repo.root().join("driver/cargo"))
-        .args(args)
-        .output()
-        .unwrap_or_else(|error| unreachable!("{error}"))
-}

@@ -7,40 +7,15 @@ use crate::io::Repo;
 
 use super::super::{own_units, unit};
 
-#[test]
-fn every_tracked_file_under_the_root_is_credited_to_every_member() {
-    let lock = accepted(&prepared());
-    for line in [
-        "rust/app/src/lib.rs\tlib",
-        "rust/app/src/lib.rs\tmacros",
-        "rust/app/data.txt\tlib",
-        "rust/app/data.txt\tmacros",
-        "rust/lib/src/lib.rs\tapp",
-        "rust/lib/src/lib.rs\tmacros",
-        "rust/macros/src/lib.rs\tapp",
-        "rust/macros/src/lib.rs\tlib",
-        "rust/Cargo.lock\tapp",
-        "rust/Cargo.lock\tlib",
-        "rust/Cargo.lock\tmacros",
-    ] {
-        assert!(lock.contains(line), "{line}\n{lock}");
+fn assert_reads_the_repository(lock: &str) {
+    for member in ["app", "lib", "macros"] {
+        assert!(lock.contains(&format!(".\t{member}")), "{member}\n{lock}");
     }
 }
 
 #[test]
-fn tracked_files_outside_the_root_are_credited_but_untracked_files_are_not() {
-    let repo = prepared();
-    unit(&repo, "other/src/lib.rs", "");
-    repo.git(&["add", "--all"]);
-    unit(&repo, "rust/lib/src/untracked.rs", "");
-    let lock = accepted(&repo);
-    assert!(!lock.contains("untracked.rs"), "{lock}");
-    for member in ["app", "lib", "macros"] {
-        assert!(
-            lock.contains(&format!("other/src/lib.rs\t{member}")),
-            "{lock}"
-        );
-    }
+fn every_member_of_the_root_is_credited_with_the_whole_repository() {
+    assert_reads_the_repository(&accepted(&prepared()));
 }
 
 fn shared_crate(repo: &Repo, build_script: bool, stage: bool) {
@@ -84,31 +59,25 @@ fn shared_crate(repo: &Repo, build_script: bool, stage: bool) {
 }
 
 #[test]
-fn a_path_dependency_outside_the_root_is_credited() {
+fn a_path_dependency_outside_the_root_is_accepted_and_credited() {
     let repo = prepared();
     shared_crate(&repo, false, true);
-    let lock = accepted(&repo);
-    for member in ["app", "lib", "macros"] {
-        for file in ["shared-crate/src/lib.rs", "shared-crate/notes.txt"] {
-            assert!(
-                lock.contains(&format!("{file}\t{member}")),
-                "{file} {member}\n{lock}"
-            );
-        }
-    }
+    assert_reads_the_repository(&accepted(&repo));
 }
 
 #[test]
 fn the_dependency_set_comes_from_tracked_content_not_the_working_tree() {
     let repo = prepared();
-    shared_crate(&repo, false, true);
+    shared_crate(&repo, true, true);
     unit(
         &repo,
         "rust/lib/Cargo.toml",
         "[package]\nname = \"lib\"\nedition = \"2024\"\n",
     );
-    let lock = accepted(&repo);
-    assert!(lock.contains("shared-crate/src/lib.rs\tapp"), "{lock}");
+    refused_naming(
+        &repo,
+        &["shared-crate is a path package with a build script"],
+    );
 }
 
 #[test]

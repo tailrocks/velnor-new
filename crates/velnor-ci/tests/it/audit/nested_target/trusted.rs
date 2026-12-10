@@ -16,7 +16,7 @@ use crate::io::Repo;
 use super::super::{own_units, unit, velnor_ci};
 
 const PROJECT: &str = "schemalane-macros";
-pub(super) const CREDITED: &str = "rust/lib/src/lib.rs\tapp";
+pub(super) const CREDITED: &str = ".\tapp";
 
 fn compiled() -> String {
     format!(
@@ -126,7 +126,6 @@ fn a_nested_dep_info_naming_another_tracked_source_still_credits_the_whole_proje
     );
     let lock = accepted(&repo);
     assert!(lock.contains(CREDITED), "{lock}");
-    assert!(lock.contains("rust/lib/src/other.rs\tapp"), "{lock}");
 }
 
 #[test]

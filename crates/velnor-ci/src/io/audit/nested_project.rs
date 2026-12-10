@@ -60,30 +60,15 @@ impl Audit<'_> {
                 root.display()
             )));
         }
-        let members = self.owners.workspace_members(&manifest).to_vec();
-        for path in self.tracked {
-            for member in &members {
-                if member.directory().is_none() || !lies_under(member.directory(), path) {
-                    self.found
-                        .entry(InputKey::Path(path.clone()))
-                        .or_default()
-                        .insert(InputOwner::at(
-                            member.name().clone(),
-                            member.manifest().clone(),
-                        ));
-                }
-            }
+        let readers = self.found.entry(InputKey::Everything).or_default();
+        for member in self.owners.workspace_members(&manifest) {
+            readers.insert(InputOwner::at(
+                member.name().clone(),
+                member.manifest().clone(),
+            ));
         }
         Ok(())
     }
-}
-
-fn lies_under(directory: Option<&RepoPath>, path: &RepoPath) -> bool {
-    directory.is_none_or(|directory| {
-        path.as_str()
-            .strip_prefix(directory.as_str())
-            .is_some_and(|rest| rest.starts_with('/'))
-    })
 }
 
 fn uncacheable(manifest: &RepoPath, root: &Path, why: &str) -> CiError {

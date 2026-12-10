@@ -15,7 +15,7 @@ mod refusals;
 mod relative;
 mod trusted;
 
-pub(super) use recording::{record, record_test_run, try_record, try_record_in, try_run};
+pub(super) use recording::{record, record_test_run, try_record, try_record_in};
 
 pub(super) const DEBUG: &str = "rust/target/debug";
 pub(super) const NESTED_TARGET: &str = "rust/target/tests/trybuild";
@@ -158,7 +158,7 @@ fn a_declared_recorded_trybuild_root_in_the_schemalane_layout_is_exempt() {
         assert!(stdout.contains(NESTED_TARGET), "{stdout}");
         let lock = fs::read_to_string(repo.root().join(".velnor/rust-inputs.lock"))
             .unwrap_or_else(|error| unreachable!("{error}"));
-        assert!(lock.contains("rust/lib/src/lib.rs\tapp"), "{lock}");
+        assert!(lock.contains(".\tapp"), "{lock}");
     }
 }
 

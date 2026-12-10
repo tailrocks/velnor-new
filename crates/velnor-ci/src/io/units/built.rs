@@ -156,10 +156,11 @@ fn script_out_dir(out: &Path) -> bool {
             && unit.join("run").is_dir()
 }
 
+pub(super) fn configuration(directory: &Path) -> bool {
+    directory.join(".cargo-lock").is_file() || directory.join(".fingerprint").is_dir()
+}
+
 pub(super) fn places_outputs(directory: &Path, target: &Path) -> bool {
-    let configuration = |directory: &Path| {
-        directory.join(".cargo-lock").is_file() || directory.join(".fingerprint").is_dir()
-    };
     directory == target
         || configuration(directory)
         || matches!(named(Some(directory)), Some("deps" | "examples"))
