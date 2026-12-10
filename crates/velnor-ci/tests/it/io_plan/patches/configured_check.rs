@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
 use super::fixtures::{
     helper_pin, nested_patch_configurations_repo, patch_configurations_repo, record_metadata,
 };

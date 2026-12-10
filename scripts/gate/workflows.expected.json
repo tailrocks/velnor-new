@@ -1,0 +1,1848 @@
+[
+  {
+    "job": "rust-plan",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-plan",
+    "step": "Resolve released helper tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-plan",
+    "step": "Install velnor-ci 0.1.129",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-plan",
+    "step": "Install the released helper launcher",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-plan",
+    "step": "velnor-ci plan",
+    "reason": "local plan output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-plan",
+    "step": "velnor-ci merge-queue-check",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-plan",
+    "step": "velnor-ci merge-group-passed",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-plan",
+    "step": "Find the anchor",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-plan",
+    "step": "Read the anchor",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Resolve released helper tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Install velnor-ci 0.1.129",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Install the released helper launcher",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Private mbx store",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci mbx-store",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Clear the tools directories",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Restore the tools from the node store",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Restore the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Verify tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Record where the tools came from",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Install tools",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Add Rust components",
+    "reason": "rustup tool installation",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Add Rust targets",
+    "reason": "rustup tool installation",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Record anchor",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Save anchor",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Look up the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Save the tools to the node store",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Save the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Record the tools cache key",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Record the tools save",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci prepare",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci check-metadata",
+    "command": "target/debug/velnor-ci check-metadata",
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Hash the sources lockfiles",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Restore the sources cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Restore the target cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci delta prepare",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Restore the delta cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci delta apply",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci inputs restore",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci restored",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci plan --full",
+    "reason": "local plan output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Format",
+    "command": "cargo-fmt --all --check",
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Lint",
+    "command": "target/debug/velnor-ci inputs build -- cargo-clippy clippy --workspace --all-targets --locked --features 'local-mode,test-support' -- -D warnings",
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Documentation",
+    "command": "target/debug/velnor-ci inputs build -- cargo doc --workspace --no-deps --locked --config 'build.rustdocflags=[\"-D\",\"warnings\"]' --features 'local-mode,test-support'",
+    "guard": {
+      "kind": "nonempty",
+      "tokens": []
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-archive-guard alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-archive-guard --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-archive-guard",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-cache-rules alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-cache-rules --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-cache-rules",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-ci alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-ci --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-ci",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-gen alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-gen --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-gen",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-local alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-local --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-model alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-model --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-model",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-release alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-release --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-release",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-render alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-render --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-render",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-resource-probe alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-resource-probe --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-resource-probe",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-runner alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-runner-attestation alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-attestation --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-attestation",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-runner-cli alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-cli --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-cli",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-runner-core alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-core --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-core",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-runner-github alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-github --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-github",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-runner-host alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-host --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-host",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-runner-image-manifest alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-image-manifest --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-image-manifest",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-runner-qualification alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-qualification --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-qualification",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-rust alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-rust --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-rust",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-test-support alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-test-support --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-test-support",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Check velnor-workflows alone",
+    "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-workflows --locked",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-workflows",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Prepare pinned Mac proof verifier",
+    "command": "mise --no-config --no-env --no-hooks install aqua:sigstore/cosign@3.1.4",
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Prepare pinned attestation verifier",
+    "command": "mise --no-config --no-env --no-hooks install gh@2.104.0",
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Test",
+    "command": "target/debug/velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --features 'local-mode,test-support' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and not (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=pass",
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci inputs audit --root .",
+    "command": "target/debug/velnor-ci inputs audit --root .",
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Record that the build can be saved",
+    "reason": "workflow condition",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci inputs save",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Decide whether to save the build directory",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Save the target cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Record the target cache key",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Note the target cache saved after a test failure",
+    "reason": "workflow condition",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Fetch the sources of every root",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Save the sources cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Record the sources cache key",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci inputs save",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "velnor-ci delta stage",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Save the delta cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Report cache telemetry",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust",
+    "step": "Upload cache metrics",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Resolve released helper tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Install velnor-ci 0.1.129",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Install the released helper launcher",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Private mbx store",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci mbx-store",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Find the anchor",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Read the anchor",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Clear the tools directories",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Restore the tools from the node store",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Restore the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Verify tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Record where the tools came from",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Install tools",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Add Rust components",
+    "reason": "rustup tool installation",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Add Rust targets",
+    "reason": "rustup tool installation",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Record anchor",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Save anchor",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Look up the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Save the tools to the node store",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Save the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Record the tools cache key",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Record the tools save",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci prepare",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci check-metadata",
+    "command": "target/debug/velnor-ci check-metadata",
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Hash the sources lockfiles",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Restore the sources cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Restore the target cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci delta prepare",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Restore the delta cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci delta apply",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci inputs restore",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci restored",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci plan --full",
+    "reason": "local plan output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Check that Docker answers",
+    "command": "docker info",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-host",
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Prepare pinned Mac proof verifier",
+    "command": "mise --no-config --no-env --no-hooks install aqua:sigstore/cosign@3.1.4",
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Prepare pinned attestation verifier",
+    "command": "mise --no-config --no-env --no-hooks install gh@2.104.0",
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Test (features: local-mode)",
+    "command": "target/debug/velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --features 'local-mode' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=fail",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-host",
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Skip test lane (features: local-mode)",
+    "command": "echo 'skipped: no selected packages'",
+    "guard": {
+      "kind": "none",
+      "tokens": [
+        "-p velnor-runner-host",
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Test lane guard (features: local-mode)",
+    "command": "target/debug/velnor-ci lane-guard --features 'local-mode' --filter '((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local))' --exclusive --workspace-features 'local-mode,test-support'",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-host",
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Lint (features: local-mode)",
+    "command": "target/debug/velnor-ci inputs build -- cargo-clippy clippy --workspace --all-targets --locked --features 'local-mode' -- -D warnings",
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Documentation (features: local-mode)",
+    "command": "target/debug/velnor-ci inputs build -- cargo doc --workspace --no-deps --locked --config 'build.rustdocflags=[\"-D\",\"warnings\"]' --features 'local-mode'",
+    "guard": {
+      "kind": "nonempty",
+      "tokens": []
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci inputs audit --root .",
+    "command": "target/debug/velnor-ci inputs audit --root .",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-host",
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Record that the build can be saved",
+    "reason": "workflow condition",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci inputs save",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Decide whether to save the build directory",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Save the target cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Record the target cache key",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Note the target cache saved after a test failure",
+    "reason": "workflow condition",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Fetch the sources of every root",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Save the sources cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Record the sources cache key",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci inputs save",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "velnor-ci delta stage",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Save the delta cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Report cache telemetry",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-lane-local-mode",
+    "step": "Upload cache metrics",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Resolve released helper tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Install velnor-ci 0.1.129",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Install the released helper launcher",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Private mbx store",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Clear the tools directories",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Restore the tools from the node store",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Restore the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Verify tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Record where the tools came from",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Install tools",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Add Rust components",
+    "reason": "rustup tool installation",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Add Rust targets",
+    "reason": "rustup tool installation",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Record anchor",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Save anchor",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Look up the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Save the tools to the node store",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Save the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Record the tools cache key",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Record the tools save",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Dependency policy",
+    "command": "cargo-deny --config 'deny.toml' --locked check",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Unused dependencies",
+    "command": "cargo machete",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Report cache telemetry",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "policy",
+    "step": "Upload cache metrics",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-jactionlint",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-jactionlint",
+    "step": "Private mbx store",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-jactionlint",
+    "step": "Install tools",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-jactionlint",
+    "step": "Lint the workflows",
+    "command": "jactionlint --config-file .github/jactionlint.yaml --format github --strict-exit --no-online --no-color --pyflakes= --shellcheck=shellcheck",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-alint",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-alint",
+    "step": "Private mbx store",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-alint",
+    "step": "Install tools",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-alint",
+    "step": "Run alint",
+    "command": "alint --format github --config .alint.yml --fail-on-warning check .",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-alint",
+    "step": "Run scripts/alint-line-cap-probe.sh",
+    "command": "bash scripts/alint-line-cap-probe.sh",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generator-samples",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generator-samples",
+    "step": "Private mbx store",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generator-samples",
+    "step": "Install tools",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generator-samples",
+    "step": "Run the mise task lint-generator-samples",
+    "command": "mise run --force --skip-tools lint-generator-samples",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-hosted-phase-measurement",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-hosted-phase-measurement",
+    "step": "Private mbx store",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-hosted-phase-measurement",
+    "step": "Install tools",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-hosted-phase-measurement",
+    "step": "Run the mise task lint-hosted-phase-measurement",
+    "command": "mise run --force --skip-tools lint-hosted-phase-measurement",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-mise-binary-digests",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-mise-binary-digests",
+    "step": "Private mbx store",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-mise-binary-digests",
+    "step": "Install tools",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-mise-binary-digests",
+    "step": "Run the mise task test-mise-binary-digests",
+    "command": "mise run --force --skip-tools test-mise-binary-digests",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-validate-hk",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-validate-hk",
+    "step": "Private mbx store",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-validate-hk",
+    "step": "Install tools",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-validate-hk",
+    "step": "Run the mise task validate-hk",
+    "command": "mise run --force --skip-tools validate-hk",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Resolve released helper tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Install velnor-ci 0.1.129",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Install the released helper launcher",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Private mbx store",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "velnor-ci mbx-store",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Find the anchor",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Read the anchor",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Clear the tools directories",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Restore the tools from the node store",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Restore the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Verify tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Record where the tools came from",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Install tools",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Add Rust components",
+    "reason": "rustup tool installation",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Add Rust targets",
+    "reason": "rustup tool installation",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Record anchor",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Save anchor",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Look up the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Save the tools to the node store",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Save the tools cache",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Record the tools cache key",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Record the tools save",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Check the generated workflow with velnor-gen built from the checkout",
+    "command": "target/host-tuple/debug/velnor-gen  --root . check --verify-release",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Report cache telemetry",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-generated-check",
+    "step": "Upload cache metrics",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Resolve released helper tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Install velnor-ci 0.1.129",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Install the released helper launcher",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Delete the older rust entries",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Delete the older rust sources entries",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Delete the older rust-lane-local-mode entries",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Delete the older rust-lane-local-mode sources entries",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Verify the rust target cache upload",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Verify the rust sources cache upload",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Verify the rust-lane-local-mode target cache upload",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Verify the rust-lane-local-mode sources cache upload",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Require verified cache uploads",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Enforce the repository cache budget",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
+    "step": "Delete the private-base caches unless the repository is private",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "required",
+    "step": "Say why: CI is not requested on a draft pull request",
+    "reason": "workflow condition",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "required",
+    "step": "Fail: CI is not requested on a draft pull request, so its jobs were skipped",
+    "reason": "workflow condition",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "required",
+    "step": "Resolve released helper tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "required",
+    "step": "Install velnor-ci 0.1.129",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "required",
+    "step": "Install the released helper launcher",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "required",
+    "step": "velnor-ci gate",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "required",
+    "step": "Fail when a Rust job failed or was cancelled",
+    "reason": "workflow condition",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "required",
+    "step": "Carry the verdict of the last finished Required run",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-budget",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-budget",
+    "step": "Resolve released helper tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-budget",
+    "step": "Install velnor-ci 0.1.129",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-budget",
+    "step": "Install the released helper launcher",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-budget",
+    "step": "${{ format('Check the speed budget ({0})', (needs.rust-plan.outputs.rust_root_mode == 'all') && 'full' || ((needs.rust-plan.outputs.rust_root_mode == 'some') && 'affected' || ((needs.rust-plan.outputs.rust_root_mode == 'none') && 'none' || 'unknown'))) }}",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "ci-run-label",
+    "step": "Remove the ci:run label",
+    "reason": "CI-only label mutation",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "cache",
+    "step": "Resolve released helper tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "cache",
+    "step": "Install velnor-ci 0.1.129",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "cache",
+    "step": "Install the released helper launcher",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "cache",
+    "step": "Download cache metrics",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "cache",
+    "step": "Check cache waste",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "helper-gates",
+    "step": "Checkout with history",
+    "reason": "action step",
+    "shell": "bash"
+  },
+  {
+    "job": "helper-gates",
+    "step": "Fetch release tags",
+    "command": "git fetch --force --tags --quiet origin",
+    "shell": "bash"
+  },
+  {
+    "job": "helper-gates",
+    "step": "Self-test the gate check",
+    "command": "fixtures=scripts/fixtures\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-bad.diff\" --current 0.1.100; then\n  echo \"the check accepted a gate that is already released\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-unmarked.diff\" --current 0.1.100; then\n  echo \"the check accepted an unmarked correction of a released gate\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-wrong-tag.diff\" --current 0.1.100; then\n  echo \"the check accepted a correction marker that names the wrong tag\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-previous.diff\" --current 0.1.100; then\n  echo \"the check accepted a correction whose commit already shipped in the previous release\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-prose.diff\" --current 0.1.100; then\n  echo \"the check accepted the prose gate marker\" >&2\n  exit 1\nfi\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-good.diff\" --current 0.1.100\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-non-helper-tag.diff\" --current 0.1.101\nwhile IFS=$'\\t' read -r verdict line; do\n  case_diff=$(mktemp)\n  printf 'diff --git a/crates/velnor-rust/src/x.rs b/crates/velnor-rust/src/x.rs\\n--- a/crates/velnor-rust/src/x.rs\\n+++ b/crates/velnor-rust/src/x.rs\\n@@ -1,1 +1,1 @@\\n+%s\\n' \"$line\" > \"$case_diff\"\n  if bash scripts/check-helper-gates.sh --diff \"$case_diff\" --current 0.1.100 > /dev/null 2>&1; then got=accept; else got=reject; fi\n  rm -f \"$case_diff\"\n  if [ \"$got\" != \"$verdict\" ]; then\n    echo \"the check should $verdict the line: $line\" >&2\n    exit 1\n  fi\ndone < \"$fixtures/gate-keyword-cases.tsv\"\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-velnor-ci-edit.diff\" --current 0.1.110\nfor f in gate-reword-pin-to-upgrade gate-reword-min-to-floor gate-reword-min-api-to-floor gate-reword-drop-helper; do\n  bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.129\ndone\nfor f in gate-reuse-consumed-removal gate-reuse-first-fit gate-reuse-wrong-class-removal; do\n  if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.129; then\n    echo \"the check let the second pass reuse a removed line of the first: $f.diff\" >&2\n    exit 1\n  fi\ndone\nfor f in gate-greedy-pair-a gate-greedy-pair-b; do\n  for current in 0.1.50 0.1.100 0.1.110 0.1.129; do\n    if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current \"$current\"; then\n      echo \"the check accepted $f.diff at $current\" >&2\n      exit 1\n    fi\n  done\ndone\nfor f in gate-model gate-min-threshold gate-since-threshold; do\n  if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.101; then\n    echo \"the check accepted $f.diff\" >&2\n    exit 1\n  fi\ndone\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-good.diff\" --current 0.1.100\nout=$(bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-untagged.diff\" --current 0.1.111)\ncase \"$out\" in\n  *\"first in tools-v0.1.111 via 66940bed2e\"*) ;;\n  *) echo \"the check did not name the release tag tools-v0.1.111: $out\" >&2; exit 1 ;;\nesac\nout=$(bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-correction-legacy-rust-ci.diff\" --current 0.1.100)\ncase \"$out\" in\n  *\"first in rust-ci-v0.1.82 via 6d583dd497\"*) ;;\n  *) echo \"the check did not name the release tag rust-ci-v0.1.82: $out\" >&2; exit 1 ;;\nesac\nfor f in gate-unreleased-untagged gate-unreleased-released-marker gate-prose-released gate-released-unmarked gate-marker-unchanged-wrong-commit gate-marker-unchanged-wrong-version; do\n  if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.110; then\n    echo \"the check accepted $f.diff\" >&2\n    exit 1\n  fi\ndone\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-unreleased-none.diff\" --current 0.1.110\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-released-marked.diff\" --current 0.1.110\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-marker-unchanged-good.diff\" --current 0.1.110\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-prose-in-code.diff\" --current 0.1.110\nfor f in gate-visibility-edit gate-rename-same-version gate-reorder; do\n  bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.100\ndone\nif out=$(bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-version-change.diff\" --current 0.1.100 2>&1); then\n  echo \"the check accepted a gate whose version changed to a released one\" >&2\n  exit 1\nfi\ncase \"$out\" in\n  *\"already released\"*) ;;\n  *) echo \"the check did not name the released gate: $out\" >&2; exit 1 ;;\nesac\nfor f in gate-visibility-plus-new gate-nongate-removal gate-moved-file gate-version-move-unrelated-removal gate-new-with-removed-comment gate-rename-plus-new gate-bogus-marker-existing; do\n  if bash scripts/check-helper-gates.sh --diff \"$fixtures/$f.diff\" --current 0.1.100; then\n    echo \"the check accepted $f.diff\" >&2\n    exit 1\n  fi\ndone\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-bump-marked.diff\" --current 0.1.111\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-bump-unmarked.diff\" --current 0.1.111; then\n  echo \"the check accepted an unmarked gate in the release bump\" >&2\n  exit 1\nfi\nrel=(--base-version 0.1.110 --tag-version 0.1.110 --current 0.1.111)\nif bash scripts/check-helper-gates.sh --diff /dev/null --tree \"$fixtures/gate-tree-unmarked.diff\" \"${rel[@]}\"; then\n  echo \"the check accepted an unmarked gate already in the tree at the release bump\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff /dev/null --tree \"$fixtures/gate-tree-velnor-ci.diff\" \"${rel[@]}\"; then\n  echo \"the check accepted a velnor-ci gate already in the tree at the release bump\" >&2\n  exit 1\nfi\nbash scripts/check-helper-gates.sh --diff /dev/null --tree \"$fixtures/gate-tree-marked.diff\" \"${rel[@]}\"\nbash scripts/check-helper-gates.sh --diff /dev/null --tree \"$fixtures/gate-tree-future.diff\" \"${rel[@]}\"\nbash scripts/check-helper-gates.sh --diff \"$fixtures/gate-marker-in-code.diff\" --current 0.1.110\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-marker-malformed.diff\" --current 0.1.110; then\n  echo \"the check accepted a malformed marker comment\" >&2\n  exit 1\nfi\nif bash scripts/check-helper-gates.sh --diff \"$fixtures/gate-released-unmarked.diff\" --current 0.1.109 --base-version 0.1.110 --tag-version 0.1.110; then\n  echo \"the check let a lowered head version hide a released gate\" >&2\n  exit 1\nfi",
+    "shell": "bash"
+  },
+  {
+    "job": "helper-gates",
+    "step": "Test the gate check against a release cut before the queue entry",
+    "command": "bash scripts/test-helper-gates-merge-queue.sh",
+    "shell": "bash"
+  },
+  {
+    "job": "helper-gates",
+    "step": "Check the added gates against the base",
+    "command": "git fetch --force --tags --quiet origin\nbash scripts/check-helper-gates.sh 'origin/main'",
+    "shell": "bash"
+  },
+  {
+    "job": "helper-gates",
+    "step": "Regression check against the base scanner",
+    "command": "base_scanner=$(mktemp)\ntrap 'rm -f \"$base_scanner\"' EXIT\ngit show \"origin/main:scripts/check-helper-gates.sh\" > \"$base_scanner\"\nfor f in scripts/fixtures/gate-*.diff; do\n  for current in 0.1.100 0.1.101 0.1.109 0.1.110 0.1.111; do\n    if ! bash \"$base_scanner\" --diff \"$f\" --current \"$current\" > /dev/null 2>&1 && bash scripts/check-helper-gates.sh --diff \"$f\" --current \"$current\" > /dev/null 2>&1; then\n      echo \"$f at $current: the base scanner rejects it and this scanner accepts it\" >&2\n      exit 1\n    fi\n  done\ndone",
+    "shell": "bash"
+  },
+  {
+    "job": "secret-scan",
+    "step": "Checkout",
+    "reason": "action step",
+    "shell": "bash"
+  },
+  {
+    "job": "secret-scan",
+    "step": "Fetch the history of the checked-out commit",
+    "reason": "already complete history",
+    "shell": "bash"
+  },
+  {
+    "job": "secret-scan",
+    "step": "Test that the scanner pins ignore repository tool config",
+    "command": "bash scripts/test-install-secret-scanners.sh",
+    "platforms": [
+      "linux"
+    ],
+    "shell": "bash"
+  },
+  {
+    "job": "secret-scan",
+    "step": "Install the pinned secret scanners",
+    "command": "bash scripts/install-secret-scanners.sh \"$RUNNER_TEMP/secret-scanners\"",
+    "platforms": [
+      "linux"
+    ],
+    "shell": "bash"
+  },
+  {
+    "job": "secret-scan",
+    "step": "Test that the working-tree secret scan fails on a planted token and passes a clean tree",
+    "command": "bash scripts/test-secret-scan-worktree.sh",
+    "shell": "bash"
+  },
+  {
+    "job": "secret-scan",
+    "step": "Print scanner versions",
+    "command": "gitleaks version\nbetterleaks version\nkingfisher --version",
+    "shell": "bash"
+  },
+  {
+    "job": "secret-scan",
+    "step": "Test that the secret scan configs report planted tokens in each fixture path",
+    "command": "bash scripts/test-secret-scan-config.sh",
+    "shell": "bash"
+  },
+  {
+    "job": "secret-scan",
+    "step": "Scan the commit history with gitleaks",
+    "command": "gitleaks git . --redact --no-banner --config .gitleaks.toml --log-opts=\"--full-history --diff-merges=first-parent HEAD\"",
+    "shell": "bash"
+  },
+  {
+    "job": "secret-scan",
+    "step": "Scan the commit history with betterleaks",
+    "command": "betterleaks git . --redact -c .betterleaks.toml --log-opts=\"--full-history --diff-merges=first-parent HEAD\"",
+    "shell": "bash"
+  },
+  {
+    "job": "secret-scan",
+    "step": "Scan the working tree with kingfisher",
+    "command": "bash scripts/secret-scan-worktree.sh",
+    "shell": "bash"
+  }
+]
