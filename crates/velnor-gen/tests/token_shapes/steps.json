@@ -282,8 +282,7 @@
       "private-sources",
       "private-sources-2",
       "private-sources-3",
-      "rust-root",
-      "rust-xtask"
+      "private-sources-6"
     ],
     "label": "checkout",
     "regions": [
@@ -509,8 +508,7 @@
       "private-sources",
       "private-sources-2",
       "private-sources-3",
-      "rust-root",
-      "rust-xtask"
+      "private-sources-6"
     ],
     "regions": [
       "before"
@@ -1437,11 +1435,11 @@
       "image-plain-svc-advance",
       "image-plain-svc-promote",
       "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
       "private-sources",
       "private-sources-2",
-      "rust-2",
-      "rust-root",
-      "rust-xtask"
+      "private-sources-6",
+      "rust-2"
     ],
     "regions": [
       "plain",
@@ -1532,9 +1530,7 @@
       "image-plain-svc-advance",
       "image-plain-svc-promote",
       "image-plain-svc-publish",
-      "rust-2",
-      "rust-root",
-      "rust-xtask"
+      "rust-2"
     ],
     "regions": [
       "plain",
@@ -1685,7 +1681,8 @@
       "image-cluster-svc-publish-2",
       "image-exemptions-2",
       "private-sources",
-      "private-sources-2"
+      "private-sources-2",
+      "private-sources-6"
     ],
     "regions": [
       "plain",
@@ -2336,8 +2333,7 @@
   },
   {
     "jobs": [
-      "rust-2",
-      "rust-root"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2376,12 +2372,12 @@
       "image-plain-svc-advance",
       "image-plain-svc-promote",
       "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
       "private-sources",
       "private-sources-2",
       "private-sources-3",
-      "rust-2",
-      "rust-root",
-      "rust-xtask"
+      "private-sources-6",
+      "rust-2"
     ],
     "regions": [
       "plain",
@@ -2493,7 +2489,7 @@
     "jobs": [
       "private-sources",
       "private-sources-2",
-      "rust-root"
+      "private-sources-6"
     ],
     "regions": [
       "before"
@@ -2934,7 +2930,8 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-3",
+      "private-sources-6"
     ],
     "regions": [
       "window"
@@ -3050,9 +3047,7 @@
   },
   {
     "jobs": [
-      "rust-2",
-      "rust-root",
-      "rust-xtask"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3467,7 +3462,8 @@
       "image-ops-job-publish",
       "image-plain-svc-advance",
       "image-plain-svc-promote",
-      "image-plain-svc-publish"
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
     ],
     "regions": [
       "plain"
@@ -3492,7 +3488,8 @@
       "image-ops-job-publish",
       "image-plain-svc-advance",
       "image-plain-svc-promote",
-      "image-plain-svc-publish"
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
     ],
     "regions": [
       "plain"
@@ -3517,7 +3514,8 @@
       "image-ops-job-publish",
       "image-plain-svc-advance",
       "image-plain-svc-promote",
-      "image-plain-svc-publish"
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
     ],
     "regions": [
       "plain"
@@ -3544,7 +3542,8 @@
       "image-ops-job-publish",
       "image-plain-svc-advance",
       "image-plain-svc-promote",
-      "image-plain-svc-publish"
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
     ],
     "regions": [
       "plain"
@@ -3852,7 +3851,8 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish"
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
     ],
     "regions": [
       "plain"
@@ -3871,7 +3871,8 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish"
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
     ],
     "regions": [
       "plain"
@@ -3887,7 +3888,8 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish"
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
     ],
     "regions": [
       "plain"
@@ -3902,7 +3904,8 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish"
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
     ],
     "regions": [
       "plain"
@@ -3920,7 +3923,8 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish"
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
     ],
     "regions": [
       "plain"
@@ -3932,7 +3936,8 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish"
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
     ],
     "regions": [
       "plain"
@@ -3955,7 +3960,8 @@
   },
   {
     "jobs": [
-      "image-plain-svc-publish"
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
     ],
     "regions": [
       "plain"
@@ -3975,7 +3981,8 @@
       "private-sources-2",
       "private-sources-3",
       "private-sources-4",
-      "private-sources-5"
+      "private-sources-5",
+      "private-sources-6"
     ],
     "regions": [
       "exported"
@@ -4578,7 +4585,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-6"
     ],
     "regions": [
       "window"
@@ -4599,7 +4606,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-6"
     ],
     "regions": [
       "window"
@@ -4621,9 +4628,7 @@
   {
     "jobs": [
       "image-cluster-svc-build",
-      "rust-2",
-      "rust-root",
-      "rust-xtask"
+      "rust-2"
     ],
     "regions": [
       "window"
@@ -4703,7 +4708,8 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-3",
+      "private-sources-6"
     ],
     "regions": [
       "window"
@@ -4787,34 +4793,7 @@
   },
   {
     "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "name": "Private mbx store",
-      "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "name": "Keep mbx build-script outputs in target",
-      "run": "echo \"MBX_SHARE_OUT_DIR=0\" >> \"$GITHUB_ENV\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
+      "private-sources-6"
     ],
     "regions": [
       "before"
@@ -4830,1286 +4809,7 @@
   },
   {
     "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "window"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_FETCH_MANIFESTS": "[[\"436172676f2e746f6d6c\",true],[\"787461736b2f436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}]]",
-        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token.outputs.token }}",
-        "VELNOR_SERVER_URL": "${{ github.server_url }}"
-      },
-      "if": "${{ always() && steps.private-token.outputs.token != '' }}",
-      "name": "Fetch the dependencies, then drop the token",
-      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_FETCH_MANIFESTS": "[[\"436172676f2e746f6d6c\",true],[\"787461736b2f436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}]]",
-        "VELNOR_SERVER_URL": "${{ github.server_url }}"
-      },
-      "if": "${{ ((steps.sources_root.outputs.cache-hit != 'true')) && steps.private-token.outputs.token == '' }}",
-      "name": "Fetch the dependencies without a token",
-      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "name": "Clear the tools directories",
-      "run": ". \"$VELNOR_EXEC\" tools-local clear"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_TOOLS_KEY": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ needs.rust-plan.outputs.tools_anchor }}"
-      },
-      "id": "toolslocal",
-      "name": "Restore the tools from the node store",
-      "run": ". \"$VELNOR_EXEC\" tools-local restore --key \"$VELNOR_TOOLS_KEY\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "tools",
-      "if": "${{ steps.toolslocal.outputs.hit != 'true' && runner.environment != 'self-hosted' }}",
-      "name": "Restore the tools cache",
-      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ needs.rust-plan.outputs.tools_anchor }}",
-        "path": "~/.local/share/mise\n~/.rustup\n"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_ANCHOR_CACHE_KEY": "${{ needs.rust-plan.outputs.tools_anchor_key }}",
-        "VELNOR_TOOLS_ANCHOR": "${{ needs.rust-plan.outputs.tools_anchor }}",
-        "VELNOR_TOOLS_CACHE_KEY": "${{ steps.tools.outputs.cache-matched-key }}"
-      },
-      "id": "toolsverify",
-      "name": "Verify tools",
-      "run": ". \"$VELNOR_EXEC\" tools-verify check"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CACHE_KEY": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ needs.rust-plan.outputs.tools_anchor }}",
-        "EXACT": "${{ steps.toolslocal.outputs.hit == 'true' && 'true' || steps.tools.outputs.cache-hit }}",
-        "MATCHED": "${{ steps.tools.outputs.cache-matched-key }}",
-        "NODE_HIT": "${{ steps.toolslocal.outputs.hit == 'true' && 'true' || '' }}"
-      },
-      "id": "tools_restored",
-      "name": "Record where the tools came from",
-      "run": "printf 'cache-primary-key=%s\\ncache-matched-key=%s\\ncache-hit=%s\\n' \"$CACHE_KEY\" \"${NODE_HIT:+$CACHE_KEY}$MATCHED\" \"$EXACT\" >> \"$GITHUB_OUTPUT\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "name": "Install tools",
-      "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
-      "with": {
-        "cache": false,
-        "sha256": "${{ runner.os != 'Windows' && runner.os != 'Linux' && (runner.os == 'macOS' && runner.arch == 'ARM64' && '3f4ba9d21c6f2170048d0870fd98ab287e04730b76a6fc8e83964d59c80eb704' || runner.os == 'macOS' && runner.arch == 'X64' && '7eab8054d301b75dcbd93440ff184bee6864d95799cfdc4a00ce858313b68783' || 'no-mise-digest-for-this-runner') || '' }}",
-        "version": "2026.11.10"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "name": "Add Rust components",
-      "run": "rustup component add clippy rustfmt"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_TOOLS_ANCHOR": "${{ needs.rust-plan.outputs.tools_anchor }}",
-        "VELNOR_TOOLS_VERIFIED": "${{ steps.toolsverify.outputs.verified }}"
-      },
-      "id": "toolsrecord",
-      "name": "Record anchor",
-      "run": ". \"$VELNOR_EXEC\" tools-verify record"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.toolsrecord.outputs.recorded == 'true' }}",
-      "name": "Save anchor",
-      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-tools-anchor-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
-        "path": "${{ runner.temp }}/velnor-tools-anchor"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "toolslookup",
-      "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.toolslocal.outputs.hit == 'true' && runner.environment != 'self-hosted' }}",
-      "name": "Look up the tools cache",
-      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ needs.rust-plan.outputs.tools_anchor }}",
-        "lookup-only": "true",
-        "path": "~/.local/share/mise\n~/.rustup\n"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "continue-on-error": true,
-      "env": {
-        "VELNOR_TOOLS_KEY": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ steps.toolsrecord.outputs.digest }}"
-      },
-      "id": "toolslocalsave",
-      "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.toolsrecord.outputs.matches == 'true' }}",
-      "name": "Save the tools to the node store",
-      "run": ". \"$VELNOR_EXEC\" tools-local save --key \"$VELNOR_TOOLS_KEY\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "save_tools",
-      "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.toolsrecord.outputs.matches == 'true' && (steps.toolsrecord.outputs.recorded == 'true' || (steps.tools.outputs.cache-hit != 'true' && steps.toolslookup.outputs.cache-hit != 'true')) && runner.environment != 'self-hosted' }}",
-      "name": "Save the tools cache",
-      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ steps.toolsrecord.outputs.digest }}",
-        "path": "~/.local/share/mise\n~/.rustup\n"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CACHE_KEY": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ steps.toolsrecord.outputs.digest }}"
-      },
-      "id": "tools_saved_key",
-      "if": "${{ !cancelled() && steps.save_tools.outcome != 'skipped' }}",
-      "name": "Record the tools cache key",
-      "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "continue-on-error": true,
-      "env": {
-        "CACHE_OK": "${{ steps.toolslocalsave.outcome != 'failure' && steps.save_tools.outcome != 'failure' }}"
-      },
-      "id": "save_tools_node",
-      "if": "${{ (!cancelled() && (steps.toolslocalsave.outcome == 'failure' || steps.save_tools.outcome == 'success' || steps.save_tools.outcome == 'failure')) && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}",
-      "name": "Record the tools save",
-      "run": ". \"$VELNOR_EXEC\" cache check --success \"$CACHE_OK\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "prepare",
-      "name": "velnor-ci prepare",
-      "run": ". \"$VELNOR_EXEC\" prepare --lock-root root"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "name": "velnor-ci check-metadata",
-      "run": ". \"$VELNOR_EXEC\" check-metadata"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "target_root",
-      "name": "Restore the target cache",
-      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}",
-        "path": "target",
-        "restore-keys": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-\nvelnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-\n"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "BASE_CACHE_KEY": "${{ steps.target_root.outputs.cache-matched-key }}"
-      },
-      "id": "delta_base_root",
-      "if": "${{ github.event_name == 'pull_request' }}",
-      "name": "velnor-ci delta prepare",
-      "run": ". \"$VELNOR_EXEC\" delta prepare --target-dir target --staging-dir target.velnor-delta"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "delta_root",
-      "if": "${{ github.event_name == 'pull_request' && steps.delta_base_root.outcome == 'success' && steps.target_root.outputs.cache-matched-key != '' }}",
-      "name": "Restore the delta cache",
-      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_root.outputs.base8 }}-${{ github.run_id }}",
-        "path": "target.velnor-delta",
-        "restore-keys": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_root.outputs.base8 }}-"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "BASE_CACHE_KEY": "${{ steps.target_root.outputs.cache-matched-key }}"
-      },
-      "if": "${{ github.event_name == 'pull_request' }}",
-      "name": "velnor-ci delta apply",
-      "run": ". \"$VELNOR_EXEC\" delta apply --target-dir target --staging-dir target.velnor-delta"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "name": "velnor-ci inputs restore",
-      "run": ". \"$VELNOR_EXEC\" inputs restore-all --root-target \"${GITHUB_WORKSPACE}\"/. \"${GITHUB_WORKSPACE}\"/target --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_BASE_MAX_AGE_DAYS": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && '7' || '0' }}"
-      },
-      "id": "restored",
-      "name": "velnor-ci restored",
-      "run": ". \"$VELNOR_EXEC\" restored --target-dir \"$CARGO_TARGET_DIR\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root",
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "replan",
-      "if": "${{ steps.restored.outputs.expired == 'true' }}",
-      "name": "velnor-ci plan --full",
-      "run": ". \"$VELNOR_EXEC\" plan --full"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
-      "name": "Format",
-      "run": ". \"$VELNOR_EXEC\" run -- cargo-fmt --all --check"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "id": "compile_1",
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
-      "name": "Lint",
-      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo-clippy clippy --workspace --all-targets --locked --offline --message-format=json-render-diagnostics -- -D warnings"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "id": "compile_2",
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_root_mode || needs.rust-plan.outputs.rust_root_mode) != 'none' && (steps.replan.outputs.rust_root_docs || needs.rust-plan.outputs.rust_root_docs) == 'run' && (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args) != '' }}",
-      "name": "Documentation",
-      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo doc --workspace --no-deps --locked --offline --config 'build.rustdocflags=[\"-D\",\"warnings\"]' --message-format=json-render-diagnostics"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "id": "compile_3",
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p app ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
-      "name": "Check app alone",
-      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p app --locked --offline --message-format=json-render-diagnostics"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "id": "compile_4",
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p core ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
-      "name": "Check core alone",
-      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p core --locked --offline --message-format=json-render-diagnostics"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true",
-        "TEST_FILTER": "${{ steps.replan.outputs.rust_root_test_filter || needs.rust-plan.outputs.rust_root_test_filter }}"
-      },
-      "id": "test",
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
-      "name": "Test",
-      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --offline --cargo-message-format=json-render-diagnostics --no-fail-fast --ignore-default-filter --status-level pass -E \"$TEST_FILTER\" --no-tests=pass"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_root_mode || needs.rust-plan.outputs.rust_root_mode) != 'none' && (steps.replan.outputs.rust_root_doctests || needs.rust-plan.outputs.rust_root_doctests) == 'run' && (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args) != '' }}",
-      "name": "Build every target",
-      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo build --workspace --all-targets --locked --offline --message-format=json-render-diagnostics"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true",
-        "DOCTESTS_KNOWN": "${{ steps.replan.outputs.rust_root_doctests_known || needs.rust-plan.outputs.rust_root_doctests_known }}"
-      },
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_root_mode || needs.rust-plan.outputs.rust_root_mode) != 'none' && (steps.replan.outputs.rust_root_doctests || needs.rust-plan.outputs.rust_root_doctests) == 'run' && (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args) != '' }}",
-      "name": "Doctests",
-      "run": ". \"$VELNOR_EXEC\" run --require-doctests=$DOCTESTS_KNOWN -- velnor-ci inputs build -- cargo test --doc --workspace --locked --offline --message-format=json-render-diagnostics"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "audit_1",
-      "if": "${{ (!cancelled() && steps.test.outputs.built == 'true') && ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.restored.outputs.expired == 'true')) }}",
-      "name": "velnor-ci inputs audit --root .",
-      "run": ". \"$VELNOR_EXEC\" inputs audit --root ."
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "saveable",
-      "if": "${{ !cancelled() && steps.test.outputs.built == 'true' && (steps.audit_1.outcome == 'success' || !((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.restored.outputs.expired == 'true'))) && steps.compile_1.outcome != 'failure' && steps.compile_2.outcome != 'failure' && steps.compile_3.outcome != 'failure' && steps.compile_4.outcome != 'failure' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
-      "name": "Record that the build can be saved",
-      "run": "echo 'the build can be saved'"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "inputs_save",
-      "if": "${{ !cancelled() && steps.saveable.outcome == 'success' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
-      "name": "velnor-ci inputs save",
-      "run": ". \"$VELNOR_EXEC\" inputs save --target-dir target --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_CACHE_BUDGET_BYTES": "8000000000",
-        "VELNOR_CACHE_MANIFESTS": "Cargo.toml\nxtask/Cargo.toml\n",
-        "VELNOR_REPOSITORY_PRIVATE": "",
-        "VELNOR_SOURCES_RESTORED": "${{ steps.sources_root.outputs.cache-hit }}"
-      },
-      "id": "base",
-      "if": "${{ !cancelled() && steps.inputs_save.outcome == 'success' }}",
-      "name": "Decide whether to save the build directory",
-      "run": ". \"$VELNOR_EXEC\" cache decide --target-dir target"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "continue-on-error": true,
-      "id": "save_target_root",
-      "if": "${{ !cancelled() && steps.base.outputs.save == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.prepare.outputs.cold != 'true' }}",
-      "name": "Save the target cache",
-      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}",
-        "path": "target"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CACHE_KEY": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}"
-      },
-      "id": "target_key",
-      "if": "${{ !cancelled() && steps.base.outputs.save == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.prepare.outputs.cold != 'true' }}",
-      "name": "Record the target cache key",
-      "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.save_target_root.outcome == 'success' && steps.test.outcome == 'failure' }}",
-      "name": "Note the target cache saved after a test failure",
-      "run": "echo 'target cache saved after test failure'"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "continue-on-error": true,
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "id": "sources_fetch_all",
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.base.outputs.sources == 'true' && steps.sources_root.outputs.cache-hit != 'true' }}",
-      "name": "Fetch the sources of every root",
-      "run": ". \"$VELNOR_EXEC\" sources fetch --roots . ./xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "continue-on-error": true,
-      "id": "sources_save_root",
-      "if": "${{ (!cancelled() && steps.base.outputs.sources == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.sources_root.outputs.cache-hit != 'true') && (steps.sources_fetch_all.outcome == 'success') }}",
-      "name": "Save the sources cache",
-      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
-        "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CACHE_KEY": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}"
-      },
-      "id": "sources_root_key",
-      "if": "${{ (!cancelled() && steps.base.outputs.sources == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.sources_root.outputs.cache-hit != 'true') && (steps.sources_fetch_all.outcome == 'success') }}",
-      "name": "Record the sources cache key",
-      "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' }}",
-      "name": "velnor-ci inputs save",
-      "run": ". \"$VELNOR_EXEC\" inputs save --target-dir target --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "BASE_CACHE_KEY": "${{ steps.target_root.outputs.cache-matched-key }}",
-        "EXPECTED_SOURCE_IDENTITY": "${{ steps.delta_base_root.outputs.source_identity }}",
-        "VELNOR_DELTA_PACKAGES": "app\ncore\n"
-      },
-      "id": "delta",
-      "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' }}",
-      "name": "velnor-ci delta stage",
-      "run": ". \"$VELNOR_EXEC\" delta stage --target-dir target --staging-dir target.velnor-delta"
-    }
-  },
-  {
-    "jobs": [
-      "rust-root"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "save_delta_root",
-      "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && steps.delta.outputs.save == 'true' && steps.prepare.outputs.cold != 'true' }}",
-      "name": "Save the delta cache",
-      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_root.outputs.base8 }}-${{ github.run_id }}",
-        "path": "target.velnor-delta"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "id": "sources_xtask",
-      "name": "Restore the sources cache",
-      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
-        "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n",
-        "restore-keys": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "window"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_FETCH_MANIFESTS": "[[\"787461736b2f436172676f2e746f6d6c\",true],[\"436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}]]",
-        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token.outputs.token }}",
-        "VELNOR_SERVER_URL": "${{ github.server_url }}"
-      },
-      "if": "${{ always() && steps.private-token.outputs.token != '' }}",
-      "name": "Fetch the dependencies, then drop the token",
-      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_FETCH_MANIFESTS": "[[\"787461736b2f436172676f2e746f6d6c\",true],[\"436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}]]",
-        "VELNOR_SERVER_URL": "${{ github.server_url }}"
-      },
-      "if": "${{ ((steps.sources_xtask.outputs.cache-hit != 'true')) && steps.private-token.outputs.token == '' }}",
-      "name": "Fetch the dependencies without a token",
-      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "name": "Add Rust components",
-      "run": "rustup component add clippy rustfmt",
-      "working-directory": "xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "prepare",
-      "name": "velnor-ci prepare",
-      "run": ". \"$VELNOR_EXEC\" prepare --lock-root xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "name": "velnor-ci check-metadata",
-      "run": ". \"$VELNOR_EXEC\" check-metadata",
-      "working-directory": "xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "target_xtask",
-      "name": "Restore the target cache",
-      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-tgt-rust-xtask.xtask.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_xtask }}-${{ github.sha }}-${{ github.run_id }}",
-        "path": "target/velnor-roots/xtask",
-        "restore-keys": "velnor-tgt-rust-xtask.xtask.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_xtask }}-\nvelnor-tgt-rust-xtask.xtask.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-\n"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "BASE_CACHE_KEY": "${{ steps.target_xtask.outputs.cache-matched-key }}"
-      },
-      "id": "delta_base_xtask",
-      "if": "${{ github.event_name == 'pull_request' }}",
-      "name": "velnor-ci delta prepare",
-      "run": ". \"$VELNOR_EXEC\" delta prepare --target-dir target/velnor-roots/xtask --staging-dir target/velnor-roots/xtask.velnor-delta"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "delta_xtask",
-      "if": "${{ github.event_name == 'pull_request' && steps.delta_base_xtask.outcome == 'success' && steps.target_xtask.outputs.cache-matched-key != '' }}",
-      "name": "Restore the delta cache",
-      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust-xtask.xtask.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_xtask.outputs.base8 }}-${{ github.run_id }}",
-        "path": "target/velnor-roots/xtask.velnor-delta",
-        "restore-keys": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust-xtask.xtask.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_xtask.outputs.base8 }}-"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "BASE_CACHE_KEY": "${{ steps.target_xtask.outputs.cache-matched-key }}"
-      },
-      "if": "${{ github.event_name == 'pull_request' }}",
-      "name": "velnor-ci delta apply",
-      "run": ". \"$VELNOR_EXEC\" delta apply --target-dir target/velnor-roots/xtask --staging-dir target/velnor-roots/xtask.velnor-delta"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "name": "velnor-ci inputs restore",
-      "run": ". \"$VELNOR_EXEC\" inputs restore-all --root-target \"${GITHUB_WORKSPACE}\"/xtask \"${GITHUB_WORKSPACE}\"/target/velnor-roots/xtask --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
-      "name": "Format",
-      "run": ". \"$VELNOR_EXEC\" run -- cargo-fmt --all --check",
-      "working-directory": "xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "id": "compile_1",
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
-      "name": "Lint",
-      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo-clippy clippy --workspace --all-targets --locked --offline --message-format=json-render-diagnostics -- -D warnings",
-      "working-directory": "xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "id": "compile_2",
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_xtask_mode || needs.rust-plan.outputs.rust_xtask_mode) != 'none' && (steps.replan.outputs.rust_xtask_docs || needs.rust-plan.outputs.rust_xtask_docs) == 'run' && (steps.replan.outputs.rust_xtask_package_args || needs.rust-plan.outputs.rust_xtask_package_args) != '' }}",
-      "name": "Documentation",
-      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo doc --workspace --no-deps --locked --offline --config 'build.rustdocflags=[\"-D\",\"warnings\"]' --message-format=json-render-diagnostics",
-      "working-directory": "xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "id": "compile_3",
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (contains(format(' {0} ', (steps.replan.outputs.rust_xtask_package_args || needs.rust-plan.outputs.rust_xtask_package_args)), ' -p xtask ') || contains(format(' {0} ', (steps.replan.outputs.rust_xtask_package_args || needs.rust-plan.outputs.rust_xtask_package_args)), ' --workspace ')) }}",
-      "name": "Check xtask alone",
-      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p xtask --locked --offline --message-format=json-render-diagnostics",
-      "working-directory": "xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CARGO_NET_OFFLINE": "true",
-        "TEST_FILTER": "${{ steps.replan.outputs.rust_xtask_test_filter || needs.rust-plan.outputs.rust_xtask_test_filter }}"
-      },
-      "id": "test",
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
-      "name": "Test",
-      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --offline --cargo-message-format=json-render-diagnostics --no-fail-fast --ignore-default-filter --status-level pass -E \"$TEST_FILTER\" --no-tests=pass",
-      "working-directory": "xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "audit_1",
-      "if": "${{ (!cancelled() && steps.test.outputs.built == 'true') && ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.restored.outputs.expired == 'true')) }}",
-      "name": "velnor-ci inputs audit --root xtask",
-      "run": ". \"$VELNOR_EXEC\" inputs audit --root xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "saveable",
-      "if": "${{ !cancelled() && steps.test.outputs.built == 'true' && (steps.audit_1.outcome == 'success' || !((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.restored.outputs.expired == 'true'))) && steps.compile_1.outcome != 'failure' && steps.compile_2.outcome != 'failure' && steps.compile_3.outcome != 'failure' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
-      "name": "Record that the build can be saved",
-      "run": "echo 'the build can be saved'"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "inputs_save",
-      "if": "${{ !cancelled() && steps.saveable.outcome == 'success' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
-      "name": "velnor-ci inputs save",
-      "run": ". \"$VELNOR_EXEC\" inputs save --target-dir ../target/velnor-roots/xtask --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\"",
-      "working-directory": "xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_CACHE_BUDGET_BYTES": "8000000000",
-        "VELNOR_CACHE_MANIFESTS": "Cargo.toml\nxtask/Cargo.toml\n",
-        "VELNOR_REPOSITORY_PRIVATE": "",
-        "VELNOR_SOURCES_RESTORED": "${{ steps.sources_xtask.outputs.cache-hit }}"
-      },
-      "id": "base",
-      "if": "${{ !cancelled() && steps.inputs_save.outcome == 'success' }}",
-      "name": "Decide whether to save the build directory",
-      "run": ". \"$VELNOR_EXEC\" cache decide --target-dir target/velnor-roots/xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "continue-on-error": true,
-      "id": "save_target_xtask",
-      "if": "${{ !cancelled() && steps.base.outputs.save == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.prepare.outputs.cold != 'true' }}",
-      "name": "Save the target cache",
-      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-tgt-rust-xtask.xtask.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_xtask }}-${{ github.sha }}-${{ github.run_id }}",
-        "path": "target/velnor-roots/xtask"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CACHE_KEY": "velnor-tgt-rust-xtask.xtask.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_xtask }}-${{ github.sha }}-${{ github.run_id }}"
-      },
-      "id": "target_key",
-      "if": "${{ !cancelled() && steps.base.outputs.save == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.prepare.outputs.cold != 'true' }}",
-      "name": "Record the target cache key",
-      "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.save_target_xtask.outcome == 'success' && steps.test.outcome == 'failure' }}",
-      "name": "Note the target cache saved after a test failure",
-      "run": "echo 'target cache saved after test failure'"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "continue-on-error": true,
-      "env": {
-        "CARGO_NET_OFFLINE": "true"
-      },
-      "id": "sources_fetch_all",
-      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.base.outputs.sources == 'true' && steps.sources_xtask.outputs.cache-hit != 'true' }}",
-      "name": "Fetch the sources of every root",
-      "run": ". \"$VELNOR_EXEC\" sources fetch --roots . ./xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "continue-on-error": true,
-      "id": "sources_save_xtask",
-      "if": "${{ (!cancelled() && steps.base.outputs.sources == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.sources_xtask.outputs.cache-hit != 'true') && (steps.sources_fetch_all.outcome == 'success') }}",
-      "name": "Save the sources cache",
-      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
-        "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "CACHE_KEY": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}"
-      },
-      "id": "sources_xtask_key",
-      "if": "${{ (!cancelled() && steps.base.outputs.sources == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.sources_xtask.outputs.cache-hit != 'true') && (steps.sources_fetch_all.outcome == 'success') }}",
-      "name": "Record the sources cache key",
-      "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' }}",
-      "name": "velnor-ci inputs save",
-      "run": ". \"$VELNOR_EXEC\" inputs save --target-dir ../target/velnor-roots/xtask --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\"",
-      "working-directory": "xtask"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "env": {
-        "BASE_CACHE_KEY": "${{ steps.target_xtask.outputs.cache-matched-key }}",
-        "EXPECTED_SOURCE_IDENTITY": "${{ steps.delta_base_xtask.outputs.source_identity }}",
-        "VELNOR_DELTA_PACKAGES": "xtask"
-      },
-      "id": "delta",
-      "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' }}",
-      "name": "velnor-ci delta stage",
-      "run": ". \"$VELNOR_EXEC\" delta stage --target-dir target/velnor-roots/xtask --staging-dir target/velnor-roots/xtask.velnor-delta"
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "id": "save_delta_xtask",
-      "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && steps.delta.outputs.save == 'true' && steps.prepare.outputs.cold != 'true' }}",
-      "name": "Save the delta cache",
-      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust-xtask.xtask.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_xtask.outputs.base8 }}-${{ github.run_id }}",
-        "path": "target/velnor-roots/xtask.velnor-delta"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "rust-xtask"
-    ],
-    "regions": [
-      "after"
-    ],
-    "step": {
-      "continue-on-error": true,
-      "env": {
-        "VELNOR_REPORT_CACHES": "[{\"family\":\"sources\",\"restore_step\":\"sources_xtask\",\"root\":null,\"save_key_step\":\"sources_xtask_key\",\"save_step\":\"sources_save_xtask\"},{\"family\":\"tools\",\"restore_step\":\"tools_restored\",\"root\":null,\"save_key_step\":\"tools_saved_key\",\"save_step\":\"save_tools_node\"},{\"family\":\"target\",\"restore_step\":\"target_xtask\",\"root\":\"xtask\",\"save_key_step\":\"target_key\",\"save_step\":\"save_target_xtask\"},{\"family\":\"delta\",\"restore_step\":\"delta_xtask\",\"root\":\"xtask\",\"save_step\":\"save_delta_xtask\"}]",
-        "VELNOR_REPORT_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
-        "VELNOR_REPORT_STEPS": "${{ toJSON(steps) }}",
-        "VELNOR_TESTS_RUN": "${{ steps.test.outputs.tests_run }}"
-      },
-      "id": "report_cache_metrics",
-      "if": "${{ !cancelled() }}",
-      "name": "Report cache telemetry",
-      "run": ". \"$VELNOR_EXEC\" report"
-    }
-  },
-  {
-    "jobs": [
-      "private-sources-3"
+      "private-sources-6"
     ],
     "regions": [
       "window"
@@ -6126,5 +4826,114 @@
       "run": ". \"$VELNOR_EXEC\" revoke-token"
     },
     "token": "private-token-rust-xtask"
+  },
+  {
+    "jobs": [
+      "image-plain-svc-advance",
+      "image-plain-svc-promote",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.130",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+      "with": {
+        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+        "version": "0.1.130"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust-root\",\"job_name\":\"rust-root\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}${{ (needs.rust-plan.outputs.rust_xtask_mode != 'none') && ((needs.rust-plan.outputs.rust_root_mode != 'none')) && ',' || '' }}${{ (needs.rust-plan.outputs.rust_xtask_mode != 'none') && '{\"job_key\":\"rust-xtask\",\"job_name\":\"rust-xtask\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"
+      },
+      "name": "Check the request budget of the hand-off",
+      "run": ". \"$VELNOR_EXEC\" sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-root",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_FETCH_MANIFESTS": "[[\"436172676f2e746f6d6c\",true],[\"787461736b2f436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}]]",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust-root.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-root.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "if": "${{ needs.rust-plan.outputs.rust_xtask_mode != 'none' }}",
+      "name": "Stage the sources of rust-xtask",
+      "run": ". \"$VELNOR_EXEC\" sources stage --job-key rust-xtask"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-xtask",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_FETCH_MANIFESTS": "[[\"787461736b2f436172676f2e746f6d6c\",true],[\"436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}]]",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust-xtask.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-xtask.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "exported"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust-root\",\"job_name\":\"rust-root\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}${{ (needs.rust-plan.outputs.rust_xtask_mode != 'none') && ((needs.rust-plan.outputs.rust_root_mode != 'none')) && ',' || '' }}${{ (needs.rust-plan.outputs.rust_xtask_mode != 'none') && '{\"job_key\":\"rust-xtask\",\"job_name\":\"rust-xtask\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]",
+        "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}"
+      },
+      "if": "${{ !cancelled() }}",
+      "name": "Seal the private sources to each job",
+      "run": ". \"$VELNOR_EXEC\" sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
   }
 ]
