@@ -170,6 +170,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "lint.id", (0, 1, 89)),
     // helper-gate: first in tools-v0.1.111 via 78cb5295bf
     gate(RustCi, "lint.inputs", (0, 1, 111)),
+    gate(RustCi, "lint.job", (0, 1, 130)),
     // helper-gate: first in tools-v0.1.89 via 330573ef6d
     gate(RustCi, "lint.kind", (0, 1, 89)),
     // helper-gate: first in tools-v0.1.110 via ef61950555

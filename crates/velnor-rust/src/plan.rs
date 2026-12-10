@@ -6,13 +6,14 @@ use std::collections::BTreeMap;
 use velnor_model::{
     Access, BuildRecord, CacheDebug, CacheKey, CargoCommand, Gate, HelperCommand, Host, Job, JobId,
     LaneFeatures, MbxStore, PackageName, PermissionScope, Permissions, PrCi, PrRun, PrepareLocks,
-    PushAfterMergeGroup, RepoFacts, RootSlug, RunnerLabel, RustRoot, SetupOrder, Step, StepKind,
-    TargetName, Toolchain, When, WorkflowPlan,
+    RepoFacts, RootSlug, RunnerLabel, RustRoot, SetupOrder, Step, StepKind, TargetName, Toolchain,
+    When, WorkflowPlan,
 };
 
 use crate::audit_job::audit_job;
 use crate::base_cache::sources_locks;
 use crate::detect::HELPER_PACKAGE;
+use crate::fold::Fold;
 use crate::lane::{
     EARLY_POLICY_HELPER, Lane, PLAN_JOB, expose_read_outputs, plan_job, policy_job,
     used_group_outputs, used_outputs,
@@ -43,17 +44,17 @@ const IGNORED_COUNT_HELPER: (u64, u64, u64) = (0, 1, 86);
 
 #[must_use]
 pub fn plan(facts: &RepoFacts) -> WorkflowPlan {
-    plan_with(facts, true)
+    plan_with(facts, true, Fold::On)
 }
 
 #[must_use]
 pub fn plan_without_deltas(facts: &RepoFacts) -> WorkflowPlan {
-    plan_with(facts, false)
+    plan_with(facts, false, Fold::On)
 }
 
-fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
+fn plan_with(facts: &RepoFacts, deltas: bool, fold: Fold) -> WorkflowPlan {
     if facts.rust_roots.is_empty() {
-        return workflow(facts, crate::lint_jobs::lint_jobs(facts));
+        return workflow(facts, crate::lint_jobs::lint_jobs(facts, None));
     }
     let units = units(facts);
     let suffixed = units.len() > 1;
@@ -78,9 +79,14 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
             .helper
             .as_ref()
             .is_some_and(|release| release.version().at_least(EARLY_POLICY_HELPER));
-        jobs.push(policy_job(facts, &Lane::policy(single, early, deltas)));
+        let folded = crate::fold::host(&mut jobs, single, fold)
+            .is_some_and(|host| crate::fold::policy(facts, host, deltas));
+        if !folded {
+            jobs.push(policy_job(facts, &Lane::policy(single, early, deltas)));
+        }
     }
-    jobs.extend(crate::lint_jobs::lint_jobs(facts));
+    let lints = crate::lint_jobs::lint_jobs(facts, crate::fold::host(&mut jobs, single, fold));
+    jobs.extend(lints);
     let draft_guard = draft_guard(facts);
     if single {
         expose_in_single(&mut jobs);
@@ -103,6 +109,9 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
     apply_extensions(facts, &mut jobs, single);
     crate::plan_tools::mark_anchor_keys(facts, &mut jobs);
     crate::report::finish(facts, &mut jobs, single, draft_guard);
+    if crate::fold::beside_a_secret(&jobs) {
+        return plan_with(facts, deltas, Fold::Off);
+    }
     workflow(facts, jobs)
 }
 
@@ -115,7 +124,7 @@ fn apply_extensions(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool) {
     crate::private_fetch::handoff::insert_producer(facts, jobs);
     crate::lock_scope::apply(facts, jobs);
     crate::mbx_steps::apply(facts, jobs);
-    if facts.config.push_after_merge_group == PushAfterMergeGroup::SkipWhenQueueRunPassed {
+    if crate::merge_group_skip::enabled(facts) {
         crate::merge_group_skip::apply(facts, jobs, single, &|kind| {
             crate::docs_post_merge::runs_after_merge(facts, kind)
         });
@@ -392,5 +401,6 @@ pub(crate) fn step(kind: StepKind) -> Step {
         reads: None,
         hosted_only: false,
         setup_order: SetupOrder::Unordered,
+        timeout_minutes: None,
     }
 }

@@ -10,7 +10,14 @@ pub struct LintJob {
     pub timeout_minutes: u16,
     pub inputs: Vec<PathGlob>,
     pub plan_gated: bool,
+    pub placement: LintPlacement,
     pub kind: LintKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LintPlacement {
+    Lane,
+    Own,
 }
 
 const JOB_PREFIX: &str = "lint-";
