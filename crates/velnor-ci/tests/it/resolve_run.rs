@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -176,7 +176,12 @@ fn answer(
 ) {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
-    if reader.read_line(&mut line).is_err() {
+    match reader.read_line(&mut line) {
+        Ok(0) | Err(_) => return,
+        Ok(_) => {}
+    }
+    let mut parts = line.split_whitespace();
+    if parts.next().is_none() || parts.next().is_none() {
         return;
     }
     loop {
@@ -331,4 +336,25 @@ fn the_answer_server_stops_listening_once_nobody_holds_its_log() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn the_answer_server_ignores_connections_without_a_request_line() -> std::io::Result<()> {
+    let (url, log) = serve(&World::new("warm"));
+    let address = url.trim_start_matches("http://");
+    drop(TcpStream::connect(address)?);
+
+    for path in ["/real", "/"] {
+        let mut stream = TcpStream::connect(address)?;
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response)?;
+    }
+
+    assert_eq!(
+        *log.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        ["real", ""]
+    );
+    Ok(())
 }

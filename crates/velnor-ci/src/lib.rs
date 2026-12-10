@@ -85,6 +85,7 @@ mod report_prune;
 pub mod reports;
 pub mod required;
 pub mod resolve_qualification;
+pub mod restore_clock;
 pub mod restored_units;
 pub mod rulesets;
 pub mod run_verdict;

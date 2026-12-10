@@ -13,6 +13,7 @@ pub(crate) mod build_inputs;
 mod cache;
 pub mod cache_api;
 mod cache_credentials;
+pub mod cache_delete_entry;
 mod cache_limits;
 mod cache_paths;
 mod cache_prune;
@@ -69,7 +70,6 @@ mod inputs_batch;
 mod inputs_git;
 mod manifests;
 mod mbx_reports;
-pub(crate) use mbx_reports::assign as assign_mbx_report;
 mod merge_group;
 mod merge_queue;
 mod plan;
@@ -93,6 +93,7 @@ mod report_checkout;
 mod report_inputs;
 mod report_sparse;
 mod report_waste;
+pub(crate) use self::mbx_reports::assign as assign_mbx_report;
 mod required;
 mod resolve_qualification;
 mod restored;
@@ -276,6 +277,7 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Cache(CacheCommand::TrimDeltas(args)) => delta_trim::run(args.run_id),
         Command::Cache(CacheCommand::Budget(args)) => cache_api::run_budget(&args),
         Command::Cache(CacheCommand::PurgePrivate(args)) => cache_purge::run(&args),
+        Command::Cache(CacheCommand::DeleteEntry(args)) => cache_delete_entry::run(&args),
         Command::Restored(args) => small::run_restored(&args),
         Command::ValidateArtifactId => small::run_validate_artifact_id(),
         Command::Run(_) | Command::Sources(_) => {

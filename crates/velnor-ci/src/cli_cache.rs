@@ -36,6 +36,37 @@ pub enum CacheCommand {
         about = "List every GitHub Actions cache entry of the repository whose key starts with velnor-private-, on every ref, and delete them only with --yes (a dry run otherwise); prints counts and bytes, never a token. Run it once when a private repository becomes public, because a fork pull request of a public repository can restore a default-branch entry by its exact key; it does not look at the repository visibility, so it also removes the entries of a repository that is still private. It covers only velnor-private- keys: before a private repository goes public, delete ALL its caches (`gh cache delete --all -R <owner/repo>`), because helper 0.1.111 stored private sources and build outputs under velnor-src- and velnor-tgt- keys. With --yes it refuses, and deletes nothing, while any workflow of the repository is enabled (state active; disable every workflow first), when the workflow listing is incomplete, and while a snapshot of the workflow runs shows any that hasn't finished (in progress, queued, waiting, requested or pending); the snapshot is best-effort, since a run that starts or changes status inside the query window can still slip through and save a private entry, so keep every workflow disabled until the repository is public; a dry run only warns about unfinished runs. With --if-public it asks GET /repos/{repo} and keeps the entries only when the repository is private, deletes them for a public or internal repository and when the lookup fails, runs none of the workflow checks (the generated rust-trim job is itself a running workflow), tries every delete, and reports all failures together. Reads GITHUB_TOKEN, which needs actions: write to delete, and GITHUB_REPOSITORY"
     )]
     PurgePrivate(PurgePrivateArgs),
+    #[command(
+        about = "Resolve the cache entry a tools-verify notice says this run restored, without deleting it; with --id, delete exactly that ID after confirming it still has the exact --key. Reads GITHUB_TOKEN, which needs actions: write, and GITHUB_API_URL"
+    )]
+    DeleteEntry(DeleteEntryArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct DeleteEntryArgs {
+    #[arg(long, help = "The exact cache key")]
+    pub key: String,
+    #[arg(
+        long = "ref",
+        required_unless_present = "id",
+        conflicts_with = "id",
+        help = "A ref the entry can belong to; repeat in the order the cache action reads refs"
+    )]
+    pub refs: Vec<String>,
+    #[arg(
+        long,
+        required_unless_present = "id",
+        conflicts_with = "id",
+        help = "Restore cutoff printed by the notice as RFC 3339 UTC"
+    )]
+    pub restored_before: Option<String>,
+    #[arg(
+        long,
+        help = "Delete exactly this cache entry ID after confirming it still has --key"
+    )]
+    pub id: Option<u64>,
+    #[arg(long, help = "Repository as owner/name, default GITHUB_REPOSITORY")]
+    pub repo: Option<String>,
 }
 
 #[derive(Debug, Args)]
