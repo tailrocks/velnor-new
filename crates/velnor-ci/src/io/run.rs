@@ -93,6 +93,9 @@ pub(super) fn execute(args: &RunArgs) -> Result<u8, (u8, String)> {
     let mut invocation =
         super::recording::start_invocation(super::recording::cargo_command(&args.command))
             .map_err(|e| (2, e.to_string()))?;
+    let launch_cwd = super::current_dir().map_err(|e| (2, e.to_string()))?;
+    let provenance =
+        crate::provenance::Pending::start(&launch_cwd, &invocation.argv, &invocation.execution);
     let mut log =
         open_log(&path).map_err(|e| (2, format!("cannot open {}: {e}", path.display())))?;
     let write_error = |e: std::io::Error| (2, format!("cannot write {}: {e}", path.display()));
@@ -132,7 +135,7 @@ pub(super) fn execute(args: &RunArgs) -> Result<u8, (u8, String)> {
         append_outputs(&format!("{BUILT_OUTPUT}={}\n", built(code)))
             .map_err(|e| (2, format!("cannot write the step output: {e}")))?;
     }
-    let (mut lost, console, counts) = collect(&receiver, &slots, &mut invocation);
+    let (lost, console, counts) = collect(&receiver, &slots, &mut invocation);
     if !invocation.capture_complete {
         eprintln!(
             "velnor-ci: output capture incomplete; a stream did not reach EOF before the deadline"
@@ -158,18 +161,36 @@ pub(super) fn execute(args: &RunArgs) -> Result<u8, (u8, String)> {
         code = 1;
     }
     code = console_exit(code, console);
+    if code == 0 && invocation.capture_complete {
+        invocation.provenance = provenance.and_then(|pending| {
+            pending.finish(&launch_cwd, &invocation.argv, &invocation.execution)
+        });
+    }
     let mut log = log
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    invocation.verified_download_archives = archives.finish();
+    invocation.verified_git_downloads = git.finish();
+    save_invocation(&mut invocation, &mut log, started, lost, code, &path)
+}
+
+fn save_invocation(
+    invocation: &mut crate::telemetry::Invocation,
+    log: &mut std::fs::File,
+    started: Instant,
+    mut lost: Option<std::io::Error>,
+    code: i32,
+    path: &Path,
+) -> Result<u8, (u8, String)> {
+    let write_error =
+        |error: std::io::Error| (2, format!("cannot write {}: {error}", path.display()));
     if let Err(error) = writeln!(log, "velnor-ci run: exit {code}") {
         lost = lost.or(Some(error));
     }
     invocation.log_end =
         usize::try_from(log.metadata().map_err(write_error)?.len()).unwrap_or(usize::MAX);
-    invocation.verified_download_archives = archives.finish();
-    invocation.verified_git_downloads = git.finish();
     invocation.seconds = started.elapsed().as_secs_f64();
-    if let Err(error) = super::recording::save_invocation(&invocation) {
+    if let Err(error) = super::recording::save_invocation(invocation) {
         if code == 0 {
             return Err((2, error.to_string()));
         }
@@ -231,6 +252,7 @@ fn spawn_child(argv: &[String]) -> Result<(std::process::Child, bool), (u8, Stri
         .env("CARGO_TERM_QUIET", "false")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    crate::cargo_run::leave_cargo_run(&mut command);
     super::mbx_reports::assign(&mut command, argv);
     if runs_nextest(argv) {
         for name in STEP_FILE_VARIABLES.iter().copied() {

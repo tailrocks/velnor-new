@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::HelperRelease;
-use velnor_release::{BinaryPlan, FamilyPlan, RELEASE_APP_SLUG, ReleasePlan};
+use velnor_release::{BinaryPlan, FamilyPlan, ReleasePlan};
 
-use crate::release::HOSTED_RUNNER;
 use crate::release_assets::{COMMIT_FILE, bind_version, published_files, read_version, word};
 use crate::release_attest::{listed_verification_step, provenance, verification_steps};
 use crate::release_binaries::{
@@ -17,7 +16,7 @@ use crate::release_optional::{
     after_the_builds, artifact_download, has_optional, is_optional, optional_files, when_present,
 };
 use crate::release_source::Source;
-use crate::release_steps::{expression, permissions, shell_word, variables};
+use crate::release_steps::{permissions, shell_word, variables};
 use crate::rules::{RenderedJob, RenderedStep};
 use crate::steps::install_helper;
 
@@ -114,32 +113,22 @@ pub(crate) fn sums(plan: &ReleasePlan, family: &FamilyPlan, source: &Source) -> 
         steps.extend(digests(&every, file, ""));
     }
     let names = words(plan, family, None, false).join(" ");
-    for (tool, on_macos) in [("sha256sum", false), ("shasum -a 256", true)] {
-        let comparison = if on_macos { "==" } else { "!=" };
+    steps.push(RenderedStep {
+        working_directory: Some(DIST.to_owned()),
+        ..crate::release_binaries::command(
+            format!("Write {SUMS_FILE}"),
+            format!("sha256sum {names} > {SUMS_FILE}"),
+        )
+    });
+    for name in plan.binaries.iter().flat_map(optional_files) {
         steps.push(RenderedStep {
             working_directory: Some(DIST.to_owned()),
-            condition: Some(expression(&format!("runner.os {comparison} 'macOS'"))),
+            condition: Some(when_present(&name)),
             ..crate::release_binaries::command(
-                format!("Write {SUMS_FILE}"),
-                format!("{tool} {names} > {SUMS_FILE}"),
+                format!("Add {name} to {SUMS_FILE}"),
+                format!("sha256sum {} >> {SUMS_FILE}", shell_word(&name)),
             )
         });
-    }
-    for name in plan.binaries.iter().flat_map(optional_files) {
-        for (tool, on_macos) in [("sha256sum", false), ("shasum -a 256", true)] {
-            let comparison = if on_macos { "==" } else { "!=" };
-            steps.push(RenderedStep {
-                working_directory: Some(DIST.to_owned()),
-                condition: Some(when_present(
-                    &name,
-                    Some(&format!("runner.os {comparison} 'macOS'")),
-                )),
-                ..crate::release_binaries::command(
-                    format!("Add {name} to {SUMS_FILE}"),
-                    format!("{tool} {} >> {SUMS_FILE}", shell_word(&name)),
-                )
-            });
-        }
     }
     if family.attest {
         steps.push(provenance(
@@ -161,7 +150,7 @@ pub(crate) fn sums(plan: &ReleasePlan, family: &FamilyPlan, source: &Source) -> 
         } else {
             Vec::new()
         },
-        runs_on: HOSTED_RUNNER.to_owned(),
+        runs_on: source.runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..after_the_builds("sums-family", plan, builds(plan), source)
@@ -197,7 +186,7 @@ pub(crate) fn verify(
     bind_version(&mut steps);
     RenderedJob {
         permissions: permissions(&[("attestations", "read")]),
-        runs_on: HOSTED_RUNNER.to_owned(),
+        runs_on: source.runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..after_the_family("verify-family", vec!["sums-family".to_owned()], source)
@@ -233,7 +222,8 @@ pub(crate) fn publish(
             ("TAG", &format!("${{{{ {TAG_OUTPUT} }}}}")),
         ]),
         run: Some(format!(
-            "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app={RELEASE_APP_SLUG} --dir={DIST} {}",
+            "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app={} --dir={DIST} {}",
+            plan.app_slug(),
             publish_files(plan, family)
         )),
         ..RenderedStep::default()
@@ -246,7 +236,7 @@ pub(crate) fn publish(
     };
     RenderedJob {
         permissions: permissions(&[("contents", "write")]),
-        runs_on: HOSTED_RUNNER.to_owned(),
+        runs_on: source.runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..after_the_family(

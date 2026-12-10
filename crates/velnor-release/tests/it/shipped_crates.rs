@@ -40,6 +40,7 @@ fn package(
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
     Ok(RustPackage {
+        features: Vec::new(),
         name: name(text)?,
         version: Some("0.1.0".to_owned()),
         manifest: RepoPath::new(manifest)?,
@@ -117,6 +118,8 @@ fn the_real_binaries_reach_only_listed_crates() -> TestResult {
     let read = |path: &str| std::fs::read_to_string(root.join(path));
     let mut files = files();
     files.release_toml = Some(read(".velnor/release.toml")?);
+    files.mise_tomls = vec![read("mise.toml")?];
+    files.mise_lock = read("mise.lock")?;
     files
         .release_plz_toml
         .insert(".".to_owned(), read("release-plz.toml")?);
@@ -157,6 +160,7 @@ fn recorded_metadata(
                 });
             }
             members.push(RustPackage {
+                features: Vec::new(),
                 name: name(member["name"].as_str().ok_or("no name")?)?,
                 version: member["version"].as_str().map(str::to_owned),
                 manifest: RepoPath::new(member["manifest"].as_str().ok_or("no manifest")?)?,

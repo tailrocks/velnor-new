@@ -3,26 +3,20 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::Platform;
+use crate::ReleaseTarget;
 
 use crate::asset_name::expand_asset_name;
 use crate::error::ReleaseError;
 use crate::error_family::FamilyError;
 use crate::plan::BinaryPlan;
-use crate::velnor_config::{BinaryFormat, Libc};
+use crate::velnor_config::BinaryFormat;
 
 const VERSION: &str = "{{ version }}";
 
-fn stem(binary: &BinaryPlan, bin: &str, platform: Platform) -> String {
-    let triple = platform.release_triple();
-    let target = match binary.libc {
-        Libc::Gnu => triple.replace("-musl", "-gnu"),
-        Libc::Musl => triple.to_owned(),
-    };
+fn stem(binary: &BinaryPlan, bin: &str, platform: ReleaseTarget) -> String {
+    let target = platform.triple(binary.libc);
     match &binary.asset_name {
-        Some(template) => {
-            expand_asset_name(template, bin, platform.file_suffix(), &target, VERSION)
-        }
+        Some(template) => expand_asset_name(template, bin, platform.file_suffix(), target, VERSION),
         None => match binary.format {
             BinaryFormat::Archive => format!("{bin}-{target}"),
             BinaryFormat::Raw => format!("{bin}-{}", platform.file_suffix()),
@@ -30,7 +24,7 @@ fn stem(binary: &BinaryPlan, bin: &str, platform: Platform) -> String {
     }
 }
 
-fn files(binary: &BinaryPlan, platform: Platform) -> Vec<String> {
+fn files(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<String> {
     match binary.format {
         BinaryFormat::Archive => vec![format!("{}.tar.gz", stem(binary, &binary.bin, platform))],
         BinaryFormat::Raw => std::iter::once(binary.bin.as_str())

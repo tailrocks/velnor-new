@@ -15,10 +15,15 @@ use crate::tools_local::{Inputs, Outcome, Verb, run};
 
 const RUSTC: &str = ".rustup/toolchains/stable/rustc";
 const COSIGN: &str = ".local/share/mise/installs/cosign/bin/cosign";
+const RUSTUP: &str = ".cargo/bin/rustup";
+const CARGO: &str = ".cargo/bin/cargo";
+
+mod proxies;
 
 struct Node {
     root: PathBuf,
     store: String,
+    temp: PathBuf,
 }
 
 impl Drop for Node {
@@ -31,17 +36,23 @@ fn node(name: &str) -> Node {
     let root =
         std::env::temp_dir().join(format!("velnor-tools-race-{name}-{}", std::process::id()));
     drop(fs::remove_dir_all(&root));
-    for dir in ["store", "fresh", "home"] {
+    for dir in ["store", "fresh", "home", "temp"] {
         fs::create_dir_all(root.join(dir)).expect("create the node");
     }
     let root = fs::canonicalize(&root).expect("canonical node");
-    for (file, text) in [(RUSTC, "rustc"), (COSIGN, "cosign")] {
+    for (file, text) in [
+        (RUSTC, "rustc"),
+        (COSIGN, "cosign"),
+        (RUSTUP, "rustup"),
+        (CARGO, "cargo"),
+    ] {
         let path = root.join("home").join(file);
         fs::create_dir_all(path.parent().expect("a parent")).expect("create the tool");
         fs::write(path, text).expect("write the tool");
     }
     let store = root.join("store").display().to_string();
-    Node { root, store }
+    let temp = root.join("temp");
+    Node { root, store, temp }
 }
 
 impl Node {
@@ -56,6 +67,7 @@ impl Node {
             shared_dir: Some(&self.store),
             seed_dir: Some(&self.store),
             home,
+            runner_temp: Some(&self.temp),
             replace,
         }
     }

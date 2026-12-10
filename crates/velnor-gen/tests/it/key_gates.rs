@@ -17,7 +17,10 @@ use velnor_release::{ReleaseFiles, ReleasePlan};
 use velnor_rust::{BUDGET_KEYS, KEYS, LOCK_PATH, detect};
 
 use crate::pipeline::{pin_helper, view, workflow};
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
+
+#[path = "release_macho_gates.rs"]
+mod release_macho_gates;
 
 type Probe = dyn Fn(&toml::Table) -> String;
 
@@ -201,7 +204,7 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
             "0.1.91",
         ),
         (
-            "fork_runner = \"ubuntu-latest\"\n",
+            "fork_runner = \"ubuntu-26.04\"\n",
             "fork_runner",
             "0.1.82",
             "0.1.81",
@@ -232,7 +235,13 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
         ),
         ("hosted = true\n", "hosted", "0.1.99", "0.1.98"),
         (
-            "[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-latest\"\n",
+            "[ci]\nroute_by_job_authority = true\n",
+            "ci.route_by_job_authority",
+            "0.1.125",
+            "0.1.124",
+        ),
+        (
+            "runner = \"ubuntu-26.04\"\nhosted = true\n[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-26.04\"\n",
             "test_lane.runner",
             "0.1.119",
             "0.1.118",
@@ -250,10 +259,17 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
             "0.1.118",
         ),
         (
-            "[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-latest\"\nhosted = true\n",
+            "[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-26.04\"\nhosted = true\n",
             "test_lane.hosted",
             "0.1.119",
             "0.1.118",
+        ),
+        ("os = \"linux\"\n", "os", "0.1.126", "0.1.125"),
+        (
+            "[[test_lane]]\nroot = \".\"\nall_features = true\nos = \"linux\"\n",
+            "test_lane.os",
+            "0.1.126",
+            "0.1.125",
         ),
     ] {
         let refused = refusal(config, below)?;
@@ -272,7 +288,7 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
 
 #[test]
 fn the_newest_written_key_decides_the_version_the_error_names() -> Result<(), Box<dyn Error>> {
-    let config = "sparse_checkout = true\nfork_runner = \"ubuntu-latest\"\n";
+    let config = "sparse_checkout = true\nfork_runner = \"ubuntu-26.04\"\n";
     let refused = refusal(config, "0.1.81")?;
     assert!(
         names_key(refused.clone(), "sparse_checkout", "0.1.92"),
@@ -318,7 +334,7 @@ fn pr_only_checks_key_gate_and_generator_agree_at_0_1_81() -> Result<(), Box<dyn
     );
     release
         .files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.82").into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", APP_MINT_FLOOR).into_bytes());
     let accepted = expected_files(&release);
     assert!(accepted.is_ok(), "{:?}", accepted.as_ref().err());
     Ok(())

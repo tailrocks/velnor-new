@@ -20,6 +20,17 @@ pub fn external_config_profile(files: &[(String, Vec<u8>)]) -> Result<String, St
                 "{path} uses include, which is not supported: the base cache key cannot cover the included files"
             ));
         }
+        let build = parsed.get("build").and_then(toml::Value::as_table);
+        if build.is_some_and(|build| build.contains_key("build-dir")) {
+            return Err(format!(
+                "{path}: build.build-dir is not supported: the target cache cannot model a separate build directory, so remove it"
+            ));
+        }
+        if build.is_some_and(|build| build.contains_key("target-dir")) {
+            return Err(format!(
+                "{path}: build.target-dir is not supported: the target cache restores the target directory the workflow names, so remove it from this Cargo config (set CARGO_TARGET_DIR in the job instead)"
+            ));
+        }
         out = format!("{out}{path}\n{}\n", sha256_hex(bytes));
     }
     Ok(out)

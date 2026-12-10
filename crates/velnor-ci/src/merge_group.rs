@@ -2,12 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::escape::inert;
-use crate::github::{
-    ApiJobs, ApiMergeGroupRun, ApiPage, GitHub, Repo, merge_group_runs_path, parse, run_jobs_path,
-};
+use crate::github::{ApiMergeGroupRun, ApiPage, GitHub, Repo, merge_group_runs_path, parse};
 use crate::merge_group_lock::{LockChange, lock_change};
-
-const JOB_PAGES: u32 = 5;
+use crate::run_verdict::{RequiredCheck, required_job_passed};
 
 #[derive(Debug)]
 pub struct Context {
@@ -15,7 +12,7 @@ pub struct Context {
     pub repository: String,
     pub sha: String,
     pub workflow_ref: String,
-    pub required: Option<String>,
+    pub required: RequiredCheck,
     pub before: String,
 }
 
@@ -39,7 +36,7 @@ pub(crate) fn workflow_file<'a>(repository: &str, workflow_ref: &'a str) -> Opti
         .split_once("@refs/")?
         .0;
     let file = path.strip_prefix(".github/workflows/")?;
-    (!file.is_empty() && !file.contains('/')).then_some(file)
+    (!matches!(file, "" | "." | "..") && !file.contains('/')).then_some(file)
 }
 
 pub(crate) fn commit(sha: &str) -> bool {
@@ -74,10 +71,8 @@ pub fn skip_push(github: &impl GitHub, context: &Context) -> SkipPush {
         .iter()
         .filter(|run| run.event == "merge_group" && run.head_sha == context.sha)
         .max_by_key(|run| run.id);
-    let passed = latest.is_some_and(|run| match context.required.as_deref() {
-        Some(name) => required_job_passed(github, &repo, run.id, name),
-        None => run.status == "completed" && run.conclusion.as_deref() == Some("success"),
-    });
+    let passed =
+        latest.is_some_and(|run| required_job_passed(github, &repo, run.id, &context.required));
     if !passed {
         return run_everything(format!(
             "no passed merge_group run of {file} on {}",
@@ -101,26 +96,4 @@ pub fn skip_push(github: &impl GitHub, context: &Context) -> SkipPush {
             inert(&why)
         )),
     }
-}
-
-fn required_job_passed(github: &impl GitHub, repo: &Repo, run: u64, name: &str) -> bool {
-    for page in 1..=JOB_PAGES {
-        let Ok(body) = github.get(&run_jobs_path(repo, run, page)) else {
-            return false;
-        };
-        let Ok(jobs) = parse::<ApiJobs>(&body, "jobs") else {
-            return false;
-        };
-        if jobs
-            .jobs
-            .iter()
-            .any(|job| job.name == name && job.conclusion.as_deref() == Some("success"))
-        {
-            return true;
-        }
-        if jobs.jobs.len() < 100 {
-            return false;
-        }
-    }
-    false
 }

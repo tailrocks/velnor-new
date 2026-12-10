@@ -8,13 +8,14 @@ use std::path::{Path, PathBuf};
 
 use velnor_model::{RepoPath, RepoView};
 use velnor_rust::{
-    build_script_sources, is_rust_source, manifests, metadata_roots, reduce_metadata, wanted_files,
+    build_script_sources, is_rust_source, load_module_sources, manifests, metadata_roots,
+    reduce_metadata, wanted_files,
 };
 
 use super::check::{Cargo, cargo_metadata};
 use super::error::Error;
 use super::identity;
-use super::tracked::tracked;
+use super::tracked::{build_setup_of, tracked, uncommitted};
 
 type Recorded = (RepoView, BTreeMap<RepoPath, Vec<u8>>);
 
@@ -28,14 +29,17 @@ fn view_from(
         .into_iter()
         .filter(|path| !(symlinks.contains(path) && is_rust_source(path)))
         .collect();
-    Ok(RepoView {
+    let mut view = RepoView {
         repository: identity::repository_name(root),
         files: read_files(root, &wanted)?,
         tracked_paths,
         symlinks,
         gitlinks,
         rust_metadata: BTreeMap::new(),
-    })
+    };
+    let missing = uncommitted(root, &build_setup_of(&view.files))?;
+    view.tracked_paths.retain(|path| !missing.contains(path));
+    Ok(view)
 }
 
 pub(super) fn read_tracked(root: &Path) -> Result<RepoView, Error> {
@@ -91,7 +95,20 @@ pub fn view_of(
             .extend(read_files(root, std::slice::from_ref(&source))?);
     }
     add_manifests(&mut view, |paths| read_files(root, paths))?;
+    add_module_files(root, &mut view)?;
     Ok((view, recorded))
+}
+
+pub fn add_module_files(root: &Path, view: &mut RepoView) -> Result<(), Error> {
+    load_module_sources(
+        view,
+        |path| {
+            regular_file(root, path)?
+                .map(|file| fs::read(&file).map_err(|error| Error::File(file, error)))
+                .transpose()
+        },
+        Error::Detect,
+    )
 }
 
 pub fn add_manifests(

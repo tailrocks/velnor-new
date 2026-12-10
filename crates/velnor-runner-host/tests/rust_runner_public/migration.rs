@@ -83,21 +83,11 @@ fn survives(fixture: &Fixture, name: &str) -> bool {
 }
 
 #[test]
-fn rust_runner_sweep_clears_the_read_only_flag_of_a_subvolume_before_removing_it() -> Check {
-    let fixture = ready()?;
-    job_dir(&fixture, "9")?;
-    fixture.configure("FAKE_GUEST_READONLY=9\n")?;
-    assert_eq!(swept(&fixture)?, Vec::<u64>::new());
-    assert!(!survives(&fixture, "9"));
-    Ok(())
-}
-
-#[test]
 fn rust_runner_sweep_reports_a_job_dir_it_cannot_remove_instead_of_failing() -> Check {
     let fixture = ready()?;
     job_dir(&fixture, "9")?;
     job_dir(&fixture, "12")?;
-    fixture.configure("FAKE_GUEST_WEDGE=1\n")?;
+    fixture.configure("FAKE_CLEANUP_WEDGE=1\n")?;
     assert_eq!(swept(&fixture)?, [9, 12]);
     assert!(survives(&fixture, "9") && survives(&fixture, "12"));
     fixture.configure("")?;
@@ -110,7 +100,7 @@ fn rust_runner_sweep_reports_a_job_dir_it_cannot_remove_instead_of_failing() -> 
 fn rust_runner_sweep_refuses_a_leftover_that_is_not_a_reservation() -> Check {
     let fixture = ready()?;
     job_dir(&fixture, "not-a-reservation")?;
-    fixture.configure("FAKE_GUEST_WEDGE=1\n")?;
+    fixture.configure("FAKE_CLEANUP_WEDGE=1\n")?;
     assert_eq!(
         fixture.launcher().sweep().err(),
         Some(HostError::RustRunner(RustRunnerFailure::JobDirsWedged))

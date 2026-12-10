@@ -76,7 +76,7 @@ compiled-in Mise release record in generated workflow output.
 | Direct and transitive Rust crates | Workspace manifests, `Cargo.lock` | Newest stable graph; major updates included; all changed versions pass the full locked gate |
 | Velnor workflow bootstrap | Consumer output embeds the exact generating release version, immutable target asset URL, and binary SHA-256; Velnor dogfood validates an optional `.velnor/generator.lock`; when absent, it builds and verifies a same-source pre-seed helper | Latest qualified stable Velnor release for each supported target |
 | GitHub Actions | Compiled-in Velnor action registry; optional exact overrides in `.velnor/config.toml` | Default record is the latest reviewed stable release; workflow uses immutable full commit SHA |
-| Alint | `mise.toml` (`"github:asamarts/alint"`), release-asset digests in `mise.lock`; installed through `jdx/mise-action`, not an action | `v0.23.0` is the current pin. Changing it requires a reviewed `mise.toml` and `mise.lock` update |
+| Alint | `mise.toml` (`"github:tailrocks/alint"`), release-asset digests in `mise.lock`; installed through `jdx/mise-action`, not an action | `v0.23.0` is the current pin. Changing it requires a reviewed `mise.toml` and `mise.lock` update |
 | GitHub-hosted OS image | Generated `runs-on` label and recorded runner metadata | Latest stable supported Ubuntu image family after host qualification; exact versioned label is the pin. GitHub may update its image contents in place, so record `ImageOS` and `ImageVersion` as runtime evidence and cache identity, not as immutable pins |
 | Runner runtime inputs | `.velnor/runner.lock` | Latest qualified Docker Desktop/Engine, official runner, base-image digest, GitHub API version, protocol revision, and runner dependencies including Turso |
 
@@ -131,7 +131,7 @@ Release records: [mise-action v5.2.3](https://github.com/jdx/mise-action/release
 [mr-boxington-action v1.7.3](https://github.com/jdx/mr-boxington-action/releases/tag/v1.7.3),
 [cache v6.1.0](https://github.com/actions/cache/releases/tag/v6.1.0),
 [upload-artifact v7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2),
-[Alint v0.23.0](https://github.com/asamarts/alint/releases/tag/v0.23.0) is installed through Mise, not as an action.
+[Alint v0.23.0](https://github.com/tailrocks/alint/releases/tag/v0.23.0) is installed through Mise, not as an action.
 
 Checkout, Mise setup, cache restore/save, and artifact transfer are emitted
 where required by the workflow graph. The Mr. Boxington action is emitted only
@@ -176,7 +176,7 @@ and its matching stable version. Keys must be exact allowlisted action
 repositories, and the pair must appear in that action's bundled approved-pin
 catalog (latest release plus maintained compatibility pins). Alint
 is not a per-project override: Velnor installs it through Mise from the
-`mise.toml` pin (`"github:asamarts/alint" = "v0.23.0"`, digests in `mise.lock`).
+`mise.toml` pin (`"github:tailrocks/alint" = "v0.23.0"`, digests in `mise.lock`).
 Changing that pin is a Velnor version-policy change,
 not a consumer configuration change. Velnor validates every ordinary pair and
 the action's input/output schema before replacing generated output. Unknown
@@ -195,7 +195,7 @@ list of older labels that GitHub still supports:
 ```toml
 [github_runner_images.linux_x64]
 default = "ubuntu-26.04"
-supported = ["ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+supported = ["ubuntu-26.04"]
 ```
 
 The `default` MUST equal the latest stable supported image family. The
@@ -213,7 +213,7 @@ installed through Mise from the `mise.toml` pin (`v0.23.0`, digests in `mise.loc
 ```yaml
 - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
   with:
-    install_args: 'github:asamarts/alint'
+    install_args: 'github:tailrocks/alint'
 - run: alint --format github --config .alint.yml --fail-on-warning check .
 ```
 

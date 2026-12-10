@@ -132,6 +132,10 @@ impl ReleaseError {
                 f,
                 "{root}/release-plz.toml: {key} can run commands or read a file that Velnor does not check, and release-plz holds the release App token"
             ),
+            Self::UnlistedConfigKey { root, key } => write!(
+                f,
+                "{root}/release-plz.toml: {key} is not a setting the release workflow allows, because release-plz renders templates and reads paths and URLs from it while it holds the release App token"
+            ),
             Self::ReleasePlzToolOverride { tool, field } => write!(
                 f,
                 "mise.toml: the release-plz tool {tool} sets {field}, which can point mise at repository code or run a script while the release App token is in scope; give it only a version"
@@ -139,6 +143,22 @@ impl ReleaseError {
             Self::MiseRedirectsInstall { file, key } => write!(
                 f,
                 "{file}: {key} can redirect where mise downloads release-plz from, so the downloaded program runs with the release App token in scope; remove it"
+            ),
+            Self::BuildToolNotPinned { tool } => write!(
+                f,
+                "mise.toml: the release build jobs install `{tool}` from the version pinned in [tools], and exactly one entry for it must be there"
+            ),
+            Self::BuildToolNotExact { tool, version } => write!(
+                f,
+                "mise.toml: the release build jobs install `{tool}` from its pinned version, which must be exact such as 1.2.3, not {version}"
+            ),
+            Self::BuildToolNotLocked { tool, runner } => write!(
+                f,
+                "mise.lock: `{tool}` has no locked row for `{runner}` that the release build jobs can install from; run `mise lock` again"
+            ),
+            Self::BuildToolOrigin { tool, field, value } => write!(
+                f,
+                "mise.lock: the {field} of `{tool}` is {value:?}, which is not the checksum or canonical origin of that tool, and the release build jobs install only from checked rows"
             ),
             Self::ReleasePlzArtifactElsewhere { tool, url } => write!(
                 f,

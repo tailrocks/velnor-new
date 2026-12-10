@@ -6,7 +6,7 @@ use std::error::Error;
 use velnor_model::RELEASE_WORKFLOW_PATH;
 use velnor_rust::LOCK_PATH;
 
-use crate::release_fixture::{APP, LOCK, Root, TOOLS, release_view, steps};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, Root, TOOLS, macho_pin, release_view, steps};
 use crate::release_unguarded::expected_release;
 use crate::release_yml_binaries::job;
 use crate::yaml_tree::{Node, parse};
@@ -49,7 +49,7 @@ fn find_check<'a>(build: &'a Node, check: &str) -> Result<&'a Node, Box<dyn Erro
 #[test]
 fn the_tag_job_records_the_commit_each_tag_is_on_and_requires_it_to_equal_the_verified_commit()
 -> TestResult {
-    let tree = binaries("0.1.81")?;
+    let tree = binaries(APP_MINT_FLOOR)?;
     let tag = job(&tree, "tag")?;
     let record = steps(tag)
         .iter()
@@ -58,13 +58,14 @@ fn the_tag_job_records_the_commit_each_tag_is_on_and_requires_it_to_equal_the_ve
     assert_eq!(
         record.get("run").and_then(Node::text),
         Some(
-            "velnor-ci release record --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" \"$RUNNER_TEMP/release-0.json\" \"$RUNNER_TEMP/release-1.json\""
+            "velnor-ci release record --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --config=release-plz.toml --config=tools/release-plz.toml \"$RUNNER_TEMP/release-0.json\" \"$RUNNER_TEMP/release-1.json\""
         )
     );
     for (key, value) in [
         ("GITHUB_TOKEN", "${{ github.token }}"),
         ("REPOSITORY", "${{ github.repository }}"),
         ("COMMIT", "${{ github.event.workflow_run.head_sha }}"),
+        ("RUSTUP_TOOLCHAIN", "1.100.0"),
     ] {
         assert_eq!(
             record.at(&["env", key]).and_then(Node::text),
@@ -72,7 +73,7 @@ fn the_tag_job_records_the_commit_each_tag_is_on_and_requires_it_to_equal_the_ve
             "{key}"
         );
     }
-    assert_eq!(record.get("env").map(Node::keys).map(|k| k.len()), Some(3));
+    assert_eq!(record.get("env").map(Node::keys).map(|k| k.len()), Some(4));
     assert_eq!(
         record.get("if").and_then(Node::text),
         Some("${{ steps.newest.outputs.newest == 'true' }}")
@@ -90,7 +91,7 @@ fn the_tag_job_records_the_commit_each_tag_is_on_and_requires_it_to_equal_the_ve
 
 #[test]
 fn the_tag_job_checks_the_release_source_read_only_before_the_app_token_is_minted() -> TestResult {
-    let tree = binaries("0.1.81")?;
+    let tree = binaries(APP_MINT_FLOOR)?;
     let tag = job(&tree, "tag")?;
     let all = steps(tag);
     let position = |pick: &dyn Fn(&Node) -> bool| all.iter().position(pick);
@@ -130,7 +131,7 @@ fn the_tag_job_checks_the_release_source_read_only_before_the_app_token_is_minte
 
 #[test]
 fn a_build_compares_its_checkout_with_the_commit_the_tag_job_recorded() -> TestResult {
-    let tree = binaries("0.1.81")?;
+    let tree = binaries(APP_MINT_FLOOR)?;
     let mut checked = 0;
     for (id, package) in [
         ("build-app-linux-x64", "app"),
@@ -157,7 +158,7 @@ fn a_build_compares_its_checkout_with_the_commit_the_tag_job_recorded() -> TestR
 
 #[test]
 fn a_build_refuses_an_empty_commit_output_instead_of_comparing_two_empty_strings() -> TestResult {
-    let tree = binaries("0.1.81")?;
+    let tree = binaries(APP_MINT_FLOOR)?;
     let check = the_check(job(&tree, "build-app-linux-x64")?)?;
     let run = check.get("run").and_then(Node::text).ok_or("no run")?;
     let status = std::process::Command::new("/bin/bash")
@@ -183,11 +184,10 @@ fn a_package_named_like_another_packages_commit_output_is_refused_at_generation(
         prefix: "release-plz-shadow-",
         publishes: false,
     };
-    let mut view = release_view(
+    let view = release_view(
         &[APP, SHADOW],
         Some("roots = [\".\", \"tools\"]\n[[binaries]]\npackage = \"app\"\n"),
     )?;
-    view.files.insert(LOCK_PATH, LOCK.as_bytes().to_vec());
     let Err(GenerateError::Rules(violations)) = expected_release(&view) else {
         return Err("rendered".into());
     };
@@ -208,8 +208,7 @@ fn an_assetless_package_named_like_another_packages_commit_output_is_refused_at_
         prefix: "release-plz-shadow-",
         publishes: false,
     };
-    let mut view = release_view(&[APP, SHADOW], Some("roots = [\".\", \"tools\"]\n"))?;
-    view.files.insert(LOCK_PATH, LOCK.as_bytes().to_vec());
+    let view = release_view(&[APP, SHADOW], Some("roots = [\".\", \"tools\"]\n"))?;
     let Err(GenerateError::Rules(violations)) = expected_release(&view) else {
         return Err("rendered".into());
     };
@@ -229,7 +228,7 @@ fn a_prefix_that_looks_like_an_option_is_attached_to_its_flag() -> TestResult {
         prefix: "-h",
         publishes: false,
     };
-    let tree = render_with("0.1.81", &[HELP], "[[binaries]]\npackage = \"app\"\n")?;
+    let tree = render_with(&macho_pin(), &[HELP], "[[binaries]]\npackage = \"app\"\n")?;
     let run = steps(job(&tree, "tag")?)
         .iter()
         .filter_map(|step| step.get("run").and_then(Node::text))

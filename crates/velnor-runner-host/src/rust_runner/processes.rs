@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{GUEST_RUNNER, RustRunnerLauncher, orb};
+use std::collections::BTreeSet;
+use std::process::Stdio;
+
+use super::job::DIAGNOSTICS_KEPT;
+use super::machine::failure;
+use super::{GUEST_RUNNER, ReservationId, RustRunnerLauncher, orb};
 use crate::error::{HostError, RustRunnerFailure};
 
 #[cfg(test)]
@@ -9,6 +14,7 @@ mod tests;
 
 const WORK_DIR_PREFIX: &str = "--work-dir=";
 const INIT_PID: u32 = 1;
+const WEDGED_EXIT: i32 = 70;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MachineProcess {
@@ -59,11 +65,67 @@ pub(crate) fn names_work_dir(args: &str, work_dir: &str) -> bool {
     })
 }
 
+const fn removal_verdict(code: Option<i32>) -> Result<(), RustRunnerFailure> {
+    match code {
+        Some(0) => Ok(()),
+        Some(WEDGED_EXIT) => Err(RustRunnerFailure::JobDirsWedged),
+        _ => Err(RustRunnerFailure::JobFilesLeft),
+    }
+}
+
+fn survivors(listing: &str) -> Result<Vec<ReservationId>, HostError> {
+    let numbers: Result<BTreeSet<u64>, HostError> = listing
+        .lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| {
+            name.parse()
+                .ok()
+                .filter(|number| *number > 0)
+                .ok_or_else(|| failure(RustRunnerFailure::JobDirsWedged))
+        })
+        .collect();
+    Ok(numbers?
+        .into_iter()
+        .filter_map(ReservationId::new)
+        .collect())
+}
+
 impl RustRunnerLauncher {
+    pub(super) fn clean_job(&self, reservation: ReservationId) -> Result<(), HostError> {
+        let mut command = self.guest()?;
+        command
+            .arg(GUEST_RUNNER)
+            .args(["sandbox-cleanup", "--reservation"])
+            .arg(reservation.to_string());
+        let outcome = orb::run_keeping_stderr(command, self.budget(), true, Stdio::null());
+        let stderr = match &outcome {
+            Ok(finished) => &finished.stderr,
+            Err(failed) => &failed.stderr,
+        };
+        let kept = &stderr[..stderr.len().min(DIAGNOSTICS_KEPT)];
+        if !kept.is_empty() {
+            eprintln!(
+                "rust_runner_job=clean_output reservation={reservation} {:?}",
+                String::from_utf8_lossy(kept)
+            );
+        }
+        let finished = outcome.map_err(|failed| failure(failed.failure))?;
+        removal_verdict(finished.status.code()).map_err(failure)
+    }
+
+    pub(super) fn clean_all_jobs(&self) -> Result<Vec<ReservationId>, HostError> {
+        let mut command = self.guest()?;
+        command.arg(GUEST_RUNNER).args(["sandbox-cleanup", "--all"]);
+        let finished = orb::run(command, self.budget(), true).map_err(failure)?;
+        removal_verdict(finished.status.code()).map_err(failure)?;
+        survivors(&String::from_utf8_lossy(&finished.stdout))
+    }
+
     pub fn list_processes(&self) -> Result<Vec<MachineProcess>, HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.args(["ps", "-eo", "pid=,args="]);
-        let output = orb::run(command, self.deadline, true).map_err(HostError::RustRunner)?;
+        let output = orb::run(command, self.budget(), true).map_err(HostError::RustRunner)?;
         if !output.status.success() {
             return Err(HostError::RustRunner(RustRunnerFailure::ProcessList));
         }
@@ -81,11 +143,11 @@ impl RustRunnerLauncher {
         if pids.is_empty() {
             return Ok(());
         }
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command
             .args(["kill", "-9"])
             .args(pids.iter().map(u32::to_string));
-        let finished = orb::run(command, self.deadline, false).map_err(HostError::RustRunner)?;
+        let finished = orb::run(command, self.budget(), false).map_err(HostError::RustRunner)?;
         if finished.status.success() {
             Ok(())
         } else {

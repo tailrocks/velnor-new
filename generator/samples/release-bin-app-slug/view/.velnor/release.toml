@@ -1,0 +1,9 @@
+after = ["CI"]
+family_tag = "tools-v{{ version }}"
+family_trigger = "tag_push"
+attest = true
+release_app_slug = "jackin-release"
+
+[[binaries]]
+package = "app"
+platforms = ["linux-x64", "linux-arm64"]

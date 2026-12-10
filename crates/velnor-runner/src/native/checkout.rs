@@ -13,7 +13,7 @@ use crate::broker::{
 };
 use crate::exec::{
     DeclaredInputs, ExecError, InputValue, Inputs, JobCancel, ProcessOutcome, StepAdapter,
-    StepContext, StepFuture, StepResult,
+    StepContext, StepFuture, StepResult, UnknownInputs,
 };
 use crate::store::store_root;
 
@@ -33,8 +33,12 @@ impl StepAdapter for Checkout {
     fn problem(&self, _reference: &str, inputs: &DeclaredInputs) -> Option<String> {
         self.store.facts().err().or_else(|| match inputs {
             DeclaredInputs::Known(inputs) => validate_inputs(inputs).err(),
-            DeclaredInputs::Unknown => Some(
+            DeclaredInputs::Unknown(UnknownInputs::Whole) => Some(
                 "actions/checkout cannot validate an expression-valued 'with:' in velnor-runner"
+                    .to_owned(),
+            ),
+            DeclaredInputs::Unknown(UnknownInputs::Name) => Some(
+                "actions/checkout cannot validate an expression-valued input name in 'with:' in velnor-runner"
                     .to_owned(),
             ),
         })
@@ -164,6 +168,7 @@ fn hold(lease: &Mutex<Option<Lease>>, next: Option<Lease>) {
 }
 
 async fn materialize(
+    store: &StoreWriter,
     ctx: &mut StepContext<'_>,
     lease: &Mutex<Option<Lease>>,
     mirror: &Path,
@@ -178,13 +183,13 @@ async fn materialize(
         .with_context(|| format!("resolve {}", mirror.display()))
         .map_err(invalid)?;
     let objects = mirror_abs.join("objects");
-    let leased = Lease::shared(&mirror_abs).await.map_err(invalid)?;
+    let leased = store.lease(&mirror_abs).await.map_err(invalid)?;
     let alternates = Path::new(dest_arg).join(".git/objects/info/alternates");
     tokio::fs::write(&alternates, format!("{}\n", objects.display()))
         .await
         .with_context(|| format!("write {}", alternates.display()))
         .map_err(invalid)?;
-    hold(lease, Some(leased));
+    hold(lease, leased);
     let clone_url = facts.clone_url();
     let remote = ["-C", dest_arg, "remote", "add", "origin", &clone_url];
     if let Some(ended) = require(ctx, &remote).await? {
@@ -195,6 +200,28 @@ async fn materialize(
         Depth::Full => {
             let check = [&["-C", dest_arg], TREE_PROBE.as_slice(), &[sha]].concat();
             if let Some(ended) = step(ctx, &check, FailedStep::Other).await? {
+                return Ok(ended);
+            }
+            let source = url::Url::from_file_path(mirror_abs)
+                .map_err(|()| invalid("mirror path is not absolute"))?;
+            let fetch = [
+                "-C",
+                dest_arg,
+                "-c",
+                "protocol.version=2",
+                "-c",
+                "core.alternateRefsCommand=true",
+                "-c",
+                "gc.auto=0",
+                "fetch",
+                "--no-auto-maintenance",
+                "--quiet",
+                "--no-tags",
+                source.as_str(),
+                "+refs/heads/*:refs/remotes/origin/*",
+                "+refs/tags/*:refs/tags/*",
+            ];
+            if let Some(ended) = step(ctx, &fetch, FailedStep::Other).await? {
                 return Ok(ended);
             }
         }
@@ -269,8 +296,9 @@ async fn populate(
     if present == ProcessOutcome::Cancelled {
         return Ok(StepResult::Cancelled);
     }
-    if present == ProcessOutcome::Failed || depth.fetches_through_the_mirror_refs() {
-        ask(store, ctx, |token| Request::FetchMirror { token }).await?;
+    let all_refs = depth == Depth::Full;
+    if present == ProcessOutcome::Failed || all_refs || depth.fetches_through_the_mirror_refs() {
+        ask(store, ctx, |token| Request::FetchMirror { token, all_refs }).await?;
     }
     for guarded in [&store_root().join("git"), ctx.temp] {
         ensure_disjoint(ctx.workspace, guarded).map_err(invalid)?;
@@ -281,13 +309,14 @@ async fn populate(
     {
         return Ok(ended);
     }
-    let mut state = materialize(ctx, lease, &mirror, facts, &dest, depth).await?;
+    let mut state = materialize(store, ctx, lease, &mirror, facts, &dest, depth).await?;
     if let Materialized::CheckoutFailed(failed) = state {
         hold(lease, None);
         ask(store, ctx, |token| Request::RepairMirror {
             token,
             window: depth.window(),
             failed,
+            all_refs,
         })
         .await?;
         if let Some(ended) = empty_directory(ctx.workspace, ctx.cancel.as_ref())
@@ -296,7 +325,7 @@ async fn populate(
         {
             return Ok(ended);
         }
-        state = materialize(ctx, lease, &mirror, facts, &dest, depth).await?;
+        state = materialize(store, ctx, lease, &mirror, facts, &dest, depth).await?;
     }
     match state {
         Materialized::Done => Ok(StepResult::Succeeded),

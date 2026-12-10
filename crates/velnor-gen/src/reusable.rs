@@ -4,28 +4,55 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    HelperRelease, RepoPath, RepoView, RunnerLabel, WORKFLOWS_CONFIG_PATH, WorkflowPlan,
+    HelperRelease, PrivateSources, RUNNER_X64, RepoPath, RepoView, Routing, RunnerLabel,
+    RustCiConfig, WORKFLOWS_CONFIG_PATH, WorkflowPlan,
 };
 use velnor_render::render_reusable;
 use velnor_workflows::{WorkflowsError, WorkflowsPlan};
 
-use crate::GenerateError;
+use crate::job_authority;
+use crate::{GenerateError, PrivateSourcesRefusal};
 
 pub(crate) fn reusable_workflows(
     view: &RepoView,
     helper: &HelperRelease,
     rust_ci: &WorkflowPlan,
-) -> Result<(BTreeMap<RepoPath, String>, Vec<String>), GenerateError> {
+    config: &RustCiConfig,
+    cleanup_runner: Option<&RunnerLabel>,
+    listed: &[RepoPath],
+) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
     let Some(bytes) = view.files.get(&WORKFLOWS_CONFIG_PATH) else {
-        return Ok((BTreeMap::new(), Vec::new()));
+        return Ok(BTreeMap::new());
     };
     let text = std::str::from_utf8(bytes)
         .map_err(|_| GenerateError::ReleaseFileNotUtf8(WORKFLOWS_CONFIG_PATH))?;
-    let plan = WorkflowsPlan::read(text).map_err(GenerateError::Workflows)?;
+    let mut plan = WorkflowsPlan::read_for(
+        text,
+        crate::release::release_runners(helper),
+        config.fork_fallback(),
+    )
+    .map_err(GenerateError::Workflows)?;
+    if config
+        .private_sources
+        .as_ref()
+        .is_some_and(PrivateSources::requires_hosted_default_runner)
+        && plan
+            .self_hosted_labels()
+            .iter()
+            .any(|label| label.eq_ignore_ascii_case(RUNNER_X64))
+    {
+        return Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::ProducerNotHosted {
+                label: RUNNER_X64.to_owned(),
+                source: "workflows.toml",
+            },
+        ));
+    }
     let runners: Vec<&str> = rust_ci
         .jobs
         .iter()
         .map(|job| job.runs_on.as_str())
+        .chain(cleanup_runner.map(RunnerLabel::as_str))
         .collect();
     let trusted: Vec<&str> = rust_ci
         .trusted_runners
@@ -34,15 +61,27 @@ pub(crate) fn reusable_workflows(
         .collect();
     plan.reserve_against(&runners, &trusted)
         .map_err(GenerateError::Workflows)?;
-    let files = render_reusable(&plan, helper).map_err(GenerateError::Rules)?;
+    if config.gate_declared() {
+        plan.reserve_gate(config.gate_runner.as_str())
+            .map_err(GenerateError::Workflows)?;
+    }
+    let mut files = render_reusable(&plan, helper).map_err(GenerateError::Rules)?;
+    let mut routed = false;
+    for (workflow, (path, text)) in plan.workflows.iter_mut().zip(&files) {
+        workflow.routing = job_authority::routing(listed, &repo_path(path)?, text);
+        routed |= workflow.routing != Routing::Unchanged;
+    }
+    if routed {
+        files = render_reusable(&plan, helper).map_err(GenerateError::Rules)?;
+    }
     let files = files
         .into_iter()
-        .map(|(path, text)| {
-            let path = RepoPath::new(path.as_str()).map_err(|error| {
-                GenerateError::Workflows(WorkflowsError::invalid(error.to_string()))
-            })?;
-            Ok((path, text))
-        })
+        .map(|(path, text)| Ok((repo_path(&path)?, text)))
         .collect::<Result<BTreeMap<_, _>, GenerateError>>()?;
-    Ok((files, plan.warnings()))
+    Ok(files)
+}
+
+fn repo_path(path: &str) -> Result<RepoPath, GenerateError> {
+    RepoPath::new(path)
+        .map_err(|error| GenerateError::Workflows(WorkflowsError::invalid(error.to_string())))
 }

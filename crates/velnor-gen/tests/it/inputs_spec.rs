@@ -20,6 +20,7 @@ fn large_root_lists_use_short_commands_and_expression_safe_path_data() -> TestRe
             StepKind::RestoredTargets {
                 targets: vec![target; count],
                 expiry: BaseExpiry::Never,
+                own_target: None,
                 cli: InputsCli::Batched,
             },
         ])?)

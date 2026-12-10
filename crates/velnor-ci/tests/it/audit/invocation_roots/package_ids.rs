@@ -70,7 +70,7 @@ const FORMS: [(&str, &str, bool); 53] = [
 ];
 
 fn workspace_with_beta() -> Repo {
-    let repo = Repo::new("audit-invocation-package-ids");
+    let repo = super::super::local_cargo_fixture("audit-invocation-package-ids");
     unit(&repo, ".gitignore", "target/\ntarget-velnor/\n");
     unit(&repo, "mise.toml", "[tools]\nrust = \"1.99.1\"\n");
     unit(

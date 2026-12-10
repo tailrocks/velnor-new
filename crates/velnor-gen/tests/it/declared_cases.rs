@@ -9,9 +9,9 @@ const MODES: &str = r#"
 [[workflow]]
 file = "qualification"
 name = "Qualification"
-hosted_runner = "ubuntu-24.04"
+hosted_runner = "ubuntu-26.04"
 scale_set_runner = "ubuntu-26.04-scale-set"
-fork_runner = "ubuntu-24.04"
+fork_runner = "ubuntu-26.04"
 
 [workflow.on.workflow_dispatch]
 
@@ -153,7 +153,7 @@ fn the_scale_set_job_keeps_the_fork_fence_and_the_hosted_job_has_none() -> TestR
             job(&tree, &format!("{id}-hosted"))?
                 .get("runs-on")
                 .and_then(Node::text),
-            Some("ubuntu-24.04")
+            Some("ubuntu-26.04")
         );
         let runs_on = job(&tree, &format!("{id}-scale-set"))?
             .get("runs-on")
@@ -162,7 +162,7 @@ fn the_scale_set_job_keeps_the_fork_fence_and_the_hosted_job_has_none() -> TestR
         assert!(
             runs_on.contains("github.event.pull_request.head.repo.full_name == github.repository")
                 && runs_on.contains("'ubuntu-26.04-scale-set'")
-                && runs_on.contains("'ubuntu-24.04'"),
+                && runs_on.contains("'ubuntu-26.04'"),
             "{runs_on}"
         );
     }
@@ -188,7 +188,7 @@ fn both_jobs_of_a_case_run_the_same_steps() -> TestResult {
 
 #[test]
 fn a_case_needs_a_mode_input_that_offers_its_modes() -> TestResult {
-    let no_input = "[[workflow]]\nfile = \"qualification\"\nname = \"Q\"\nhosted_runner = \"ubuntu-24.04\"\nscale_set_runner = \"ubuntu-26.04-scale-set\"\n[workflow.on.workflow_dispatch]\n";
+    let no_input = "[[workflow]]\nfile = \"qualification\"\nname = \"Q\"\nhosted_runner = \"ubuntu-26.04\"\nscale_set_runner = \"ubuntu-26.04-scale-set\"\n[workflow.on.workflow_dispatch]\n";
     let message = refusal(&format!("{no_input}{CASES}"))?;
     assert!(message.contains("mode"), "{message}");
     let unknown = CASES.replace("modes = [\"features\", \"js\"]", "modes = [\"nope\"]");
@@ -200,7 +200,7 @@ fn a_case_needs_a_mode_input_that_offers_its_modes() -> TestResult {
 #[test]
 fn the_pair_runners_are_declared_by_their_keys_and_cannot_be_one_label() -> TestResult {
     for (from, to, needle) in [
-        ("hosted_runner = \"ubuntu-24.04\"", "", "hosted_runner"),
+        ("hosted_runner = \"ubuntu-26.04\"", "", "hosted_runner"),
         (
             "scale_set_runner = \"ubuntu-26.04-scale-set\"",
             "",
@@ -208,7 +208,7 @@ fn the_pair_runners_are_declared_by_their_keys_and_cannot_be_one_label() -> Test
         ),
         (
             "scale_set_runner = \"ubuntu-26.04-scale-set\"",
-            "scale_set_runner = \"ubuntu-24.04\"",
+            "scale_set_runner = \"ubuntu-26.04\"",
             "one label is either hosted or self-hosted",
         ),
     ] {

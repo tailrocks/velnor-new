@@ -60,6 +60,7 @@ pub(crate) fn entry(spec: &str) -> Entry {
         size_bytes: number(4, 1),
         created: Timestamp(created),
         last_access: Timestamp(number(5, created)),
+        sequence: number(6, 0),
     }
 }
 

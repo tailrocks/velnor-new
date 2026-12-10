@@ -5,7 +5,7 @@ use std::error::Error;
 
 use velnor_model::RELEASE_WORKFLOW_PATH;
 
-use crate::release_fixture::{APP, APP_TOKEN, LOCK, TOOLS, release_view, steps, uses};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, TOOLS, is_app_token, release_view, steps};
 use crate::release_unguarded::expected_release;
 use crate::yaml_tree::{Node, parse};
 
@@ -54,7 +54,7 @@ fn refuse_steps(version: &str) -> Result<Vec<Step>, Box<dyn Error>> {
 #[test]
 fn a_helper_that_knows_the_flag_gets_every_pattern_the_live_repository_and_the_token() -> TestResult
 {
-    let found = refuse_steps("0.1.81")?;
+    let found = refuse_steps(APP_MINT_FLOOR)?;
     assert_eq!(found.len(), 2);
     for (id, step) in found {
         let (prefixes, released) = if id == "tag" {
@@ -79,7 +79,7 @@ fn a_helper_that_knows_the_flag_gets_every_pattern_the_live_repository_and_the_t
                 "RUSTC=rustc",
                 "RUSTC_WORKSPACE_WRAPPER=",
                 "RUSTC_WRAPPER=",
-                "RUSTUP_TOOLCHAIN=stable",
+                "RUSTUP_TOOLCHAIN=1.100.0",
             ]
         );
     }
@@ -109,7 +109,7 @@ fn the_check_runs_before_the_app_token_with_only_the_job_token() -> TestResult {
             .ok_or("no check-config step")?;
         let token = all
             .iter()
-            .position(|step| uses(step).is_some_and(|action| action.starts_with(APP_TOKEN)))
+            .position(is_app_token)
             .ok_or("no app token step")?;
         assert!(
             check < token,

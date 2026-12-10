@@ -37,6 +37,11 @@ pub(super) fn sample_config(
     let pull_request_rules = toml_pull_request_rules(&connection.source_policy.pull_request_rules);
     let docker = docker_section(request);
     let resources = resources_section(request);
+    let visibility = if connection.repository_visibility.is_private() {
+        ""
+    } else {
+        "repository_visibility = \"public\"\n"
+    };
     let registration = connection
         .organization
         .as_deref()
@@ -50,7 +55,7 @@ pub(super) fn sample_config(
             format!("organization = {}\n{group}", toml_basic_string(org))
         });
     format!(
-        "schema = 2\n[[connections]]\nconnection_id = {connection_id}\nrepository_id = {}\nrepository = {repository}\ncredential_ref = {credential_ref}\n{registration}[connections.scale_set]\nname = {scale_set_name}\nlabels = {labels}\n[connections.source_policy]\nmode = {source_policy_mode}\nbranches = {branches}\ntag_prefixes = {tag_prefixes}\nevents = {events}\npull_request_rules = {pull_request_rules}\n[host]\nlaunch_mode = \"{}\"\nmax_jobs = {}\n{resources}{docker}",
+        "schema = 2\n[[connections]]\nconnection_id = {connection_id}\nrepository_id = {}\nrepository = {repository}\ncredential_ref = {credential_ref}\n{visibility}{registration}[connections.scale_set]\nname = {scale_set_name}\nlabels = {labels}\n[connections.source_policy]\nmode = {source_policy_mode}\nbranches = {branches}\ntag_prefixes = {tag_prefixes}\nevents = {events}\npull_request_rules = {pull_request_rules}\n[host]\nlaunch_mode = \"{}\"\nmax_jobs = {}\n{resources}{docker}",
         connection.repository_id,
         request.launch_mode.as_str(),
         request.max_jobs.unwrap_or(1),

@@ -21,6 +21,9 @@ use super::state::PreparedConnection;
 mod connection;
 #[path = "setup/credential.rs"]
 mod credential;
+#[cfg(test)]
+#[path = "setup/discover_tests.rs"]
+mod discover_tests;
 #[path = "setup/removed.rs"]
 mod removed;
 
@@ -46,7 +49,10 @@ pub(super) fn discover_retirements(
     match crate::host_controller::retirement::removed_bindings(state, config) {
         Ok(bindings) => {
             for binding in bindings {
-                if !pending.iter().any(|existing| existing == &binding) {
+                if !pending
+                    .iter()
+                    .any(|existing| existing.same_identity(&binding))
+                {
                     pending.push(binding);
                 }
             }

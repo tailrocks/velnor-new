@@ -8,8 +8,8 @@ use clap::{Args, Parser, Subcommand};
 mod app_token;
 mod fetch_reports;
 pub use crate::cli_inputs::{
-    AuditArgs, InputsArgs, InputsBatchArgs, InputsBuildArgs, InputsCommand, InputsSaveArgs,
-    RestoredArgs,
+    AuditArgs, InputsArgs, InputsBatchArgs, InputsBuildArgs, InputsCommand, InputsReadsCommand,
+    InputsReadsExportArgs, InputsSaveArgs, RestoredArgs,
 };
 mod gate;
 mod report;
@@ -24,7 +24,13 @@ pub use crate::cli_args::{
     RunnerDriftArgs, ToolsLocalArgs, ToolsVerifyArgs, VerifyCandidateArgs,
 };
 pub use crate::cli_cache::{CacheCommand, DecideArgs, TrimArgs};
+pub use crate::cli_handoff::{
+    SourcesBudgetArgs, SourcesKeygenArgs, SourcesOpenArgs, SourcesSealArgs, SourcesStageArgs,
+};
+pub use crate::cli_homebrew::{CheckDetectedArgs, HomebrewCommand, UpdateArgs, VerifyArgs};
 pub use crate::cli_image::{ImageStageArgs, ImageSysrootArgs, OpensslMode};
+pub use crate::cli_secrets::ScanSecretsArgs;
+pub use crate::cli_test_groups::{GroupFilter, TestGroupsCheckArgs, TestGroupsCommand};
 pub use gate::GateArgs;
 pub use report::ReportArgs;
 pub use resolve_qualification::ResolveQualificationArgs;
@@ -80,11 +86,16 @@ pub enum Command {
     )]
     Release(ReleaseCommand),
     #[command(
+        subcommand,
+        about = "Update the formulas of a Homebrew tap from releases, verify them, propose them as pull requests and start the update from a release workflow"
+    )]
+    Homebrew(HomebrewCommand),
+    #[command(
         about = "Select the Rust packages the changed files affect, and write rust_<root>_mode, rust_<root>_packages, rust_<root>_test_filter, rust_<root>_package_args (the package selection for cargo doc: --workspace for all, -p <name> for each selected package, empty for none), rust_<root>_doctests and rust_<root>_docs (run or skip; both run when GITHUB_EVENT_NAME is schedule) and rust_<root>_doctests_known (true when a fenced doctest was found, false otherwise) for each Cargo root to $GITHUB_OUTPUT; run in the checkout. Reads .velnor/rust-metadata.json instead of running cargo and fails when a Cargo.toml changed after velnor-gen generate wrote it. Fails when default_branch in .velnor/rust-ci.toml differs from repository.default_branch of the event payload. On a pull_request event, and on a push or merge_group event when on_main is \"affected\", it lists the changed files with git diff between the parents of the merge commit that is checked out (fetch-depth: 2, HEAD must be GITHUB_SHA) and reads the base text of a changed Cargo.lock or root Cargo.toml from the first parent with git show; it needs no token and no network, and selects everything when git cannot tell. Any other event, and a push or merge_group event when on_main is \"everything\", selects everything. --changed replaces the git listing"
     )]
     Plan(PlanArgs),
     #[command(
-        about = "On a push, write the step output skip=true to $GITHUB_OUTPUT when a merge_group run of this same workflow (GITHUB_WORKFLOW_REF) already passed on GITHUB_SHA, and skip=false otherwise. A run has passed when the job named by VELNOR_REQUIRED_CHECK succeeded in the latest merge_group run of this workflow on GITHUB_SHA, completed or still in progress; when the variable is empty, a completed run with the conclusion success is required. When the skip would apply, it also reads GET /repos/$GITHUB_REPOSITORY/compare/<before>...$GITHUB_SHA, with <before> from the push payload at GITHUB_EVENT_PATH, and writes skip=false when any file of the push, or the previous name of a renamed file, is named Cargo.lock, when before is missing or all zeros, and when the compare fails, is not ahead or lists 300 files or more. Fails safe: any other event, missing variable or API error writes skip=false and exits 0. Reads GITHUB_TOKEN, which needs actions: read and contents: read"
+        about = "On a push, write the step output skip=true to $GITHUB_OUTPUT when a merge_group run of this same workflow (GITHUB_WORKFLOW_REF) already passed on GITHUB_SHA, and skip=false otherwise. A run has passed when every job named by VELNOR_REQUIRED_CHECK (default Required) in the latest attempt of the latest merge_group run of this workflow on GITHUB_SHA succeeded, and there is at least one, whether the run has completed or is still in progress; the conclusion of the run does not decide it. When the skip would apply, it also reads GET /repos/$GITHUB_REPOSITORY/compare/<before>...$GITHUB_SHA, with <before> from the push payload at GITHUB_EVENT_PATH, and writes skip=false when any file of the push, or the previous name of a renamed file, is named Cargo.lock, when before is missing or all zeros, and when the compare fails, is not ahead or lists 300 files or more. Fails safe: any other event, missing variable or API error writes skip=false and exits 0. Reads GITHUB_TOKEN, which needs actions: read and contents: read"
     )]
     MergeGroupPassed,
     #[command(
@@ -132,7 +143,7 @@ pub enum Command {
     )]
     MbxStore,
     #[command(
-        about = "Keep the mise and rustup tool directories on the node's own disk. restore copies ~/.local/share/mise and ~/.rustup from tools/<key> of the store (VELNOR_MBX_SHARED_DIR on a trusted event, VELNOR_MBX_SEED_DIR otherwise) and writes hit=true or hit=false to $GITHUB_OUTPUT, so the network cache action can be skipped on a hit; save, on a trusted event only, copies them into tools/<key> with an atomic rename, keeping the two newest keys. A missing store, a failed check or a failed copy is a miss, never an error. restore first deletes ~/.local/share/mise and ~/.rustup so that the home holds exactly the stored tree, and clear (no --key) deletes the same two directories before any restore; both refuse, with a warning and nothing deleted, a symlinked tool directory or parent, and (helper 0.1.111 or later) a HOME that is a symlink, dangling or looping included, not absolute or the filesystem root"
+        about = "Keep the mise, rustup and cargo proxy directories on the node's own disk. restore copies ~/.local/share/mise and ~/.rustup from tools/<key> and stages ~/.cargo/bin in $RUNNER_TEMP/velnor-tools/cargo-bin, never in ~/.cargo/bin of the store (VELNOR_MBX_SHARED_DIR on a trusted event, VELNOR_MBX_SEED_DIR otherwise) and writes hit=true or hit=false to $GITHUB_OUTPUT, so the network cache action can be skipped on a hit; save, on a trusted event only, copies them into tools/<key> with an atomic rename, keeping the two newest keys. A missing store, a failed check or a failed copy is a miss, never an error. restore first deletes ~/.local/share/mise, ~/.rustup and ~/.cargo/bin so that the home holds exactly the stored tree, and clear (no --key) deletes the same three directories and the stage before any restore; both refuse, with a warning and nothing deleted, a symlinked tool directory or parent, and (helper 0.1.111 or later) a HOME that is a symlink, dangling or looping included, not absolute or the filesystem root"
     )]
     ToolsLocal(ToolsLocalArgs),
     #[command(
@@ -140,7 +151,7 @@ pub enum Command {
     )]
     MisePin(MisePinArgs),
     #[command(
-        about = "Verify restored tools against the anchor digest a trusted run recorded. read, in the one job that restores the anchor cache entry, takes $RUNNER_TEMP/velnor-tools-anchor/digest when $VELNOR_ANCHOR_MATCHED names the restored entry and writes anchor=<digest> to $GITHUB_OUTPUT, anchor=malformed when the anchor file is not a digest, or an empty anchor= when there is none; check, after the restores, keeps ~/.local/share/mise and ~/.rustup only when their digest equals $VELNOR_TOOLS_ANCHOR and otherwise deletes both, writing verified=true or verified=false, and prints the malformed-anchor notice even when nothing was restored; record, after the install, refuses an event that is not a push, schedule or workflow_dispatch on the default branch, writes matches= and recorded= and the digest= of the tools so the saves run only for tools equal to the anchor, and writes a new anchor file when $VELNOR_TOOLS_VERIFIED is not true and the digest differs from $VELNOR_TOOLS_ANCHOR"
+        about = "Verify restored tools against the anchor digest a trusted run recorded. read, in the one job that restores the anchor cache entry, takes $RUNNER_TEMP/velnor-tools-anchor/digest when $VELNOR_ANCHOR_MATCHED names the restored entry and writes anchor=<digest> to $GITHUB_OUTPUT, anchor=malformed when the anchor file is not a digest, or an empty anchor= when there is none; check, after the restores, keeps ~/.local/share/mise, ~/.rustup and the staged ~/.cargo/bin only when their digest equals $VELNOR_TOOLS_ANCHOR, then moves the stage into ~/.cargo/bin, and otherwise deletes the first two and the stage and leaves ~/.cargo/bin alone, writing verified=true or verified=false, and prints the malformed-anchor notice even when nothing was restored; record, after the install, refuses an event that is not a push, schedule or workflow_dispatch on the default branch, writes matches= and recorded= and the digest= of the tools so the saves run only for tools equal to the anchor, and writes a new anchor file when $VELNOR_TOOLS_VERIFIED is not true and the digest differs from $VELNOR_TOOLS_ANCHOR"
     )]
     ToolsVerify(ToolsVerifyArgs),
     #[command(
@@ -151,6 +162,10 @@ pub enum Command {
         about = "Resolve every requested feature configuration afresh, then cargo check each distinct full package feature map once, locked; cargo runs offline when CARGO_NET_OFFLINE is set, as in a job with private sources"
     )]
     CheckConfigurations(CheckConfigurationsArgs),
+    #[command(
+        about = "Run in a checkout: exit 1 when a tracked file outside the --allow paths holds a cak_ key or cat_ access token pattern (cak_ or cat_, 22 base64url characters, an underscore, 43 base64url characters). Prints `match <path>:<line>: <pattern>` for each, never the matched text. Reads the files git ls-files lists, never follows a symbolic link, and fails on a file it cannot read or that is over 32 MiB"
+    )]
+    ScanSecrets(ScanSecretsArgs),
     #[command(
         about = "Run in the directory of a Cargo root after the feature test lane: exit 1 unless the lane filter selects every test that exists only with the features, as cargo-nextest lists them. Lists the workspace three times (default features, the features, and the features under the filter) with cargo-nextest, so the build is the lane's own; ignored tests are exempt, and a listing error fails the guard"
     )]
@@ -187,7 +202,7 @@ pub enum Command {
     #[command(subcommand, about = "Work on the shared Sources cache")]
     Sources(SourcesCommand),
     #[command(
-        about = "Write .velnor/rust-ci-timings.json from the last successful runs of the generated workflow on the default branch: the median of at least three ordinary runs, one entry per Cargo root, counting only jobs that ran on the runner in .velnor/rust-ci.toml (default ubuntu-latest); writes nothing with fewer; reads GITHUB_TOKEN; run in the checkout"
+        about = "Write .velnor/rust-ci-timings.json from the last successful runs of the generated workflow on the default branch: the median of at least three ordinary runs, one entry per Cargo root, counting only jobs that ran on the runner in .velnor/rust-ci.toml (default ubuntu-26.04); writes nothing with fewer; reads GITHUB_TOKEN; run in the checkout"
     )]
     Timings(TimingsArgs),
     #[command(
@@ -210,9 +225,13 @@ pub enum VerdictCommand {
     )]
     Record,
     #[command(
-        about = "On a merge_group run, write the step outputs reuse, reuse_run and reused to $GITHUB_OUTPUT. reuse=true only when the queue entry's pull request (VELNOR_MERGE_GROUP_HEAD_REF) is from this repository, its head commit is not behind VELNOR_MERGE_GROUP_BASE_SHA and has this checkout's tree, the branch the queue entry targets has an active non_fast_forward rule, a pull_request run of this workflow on that head passed the job named by VELNOR_REQUIRED_CHECK, and that run's velnor-verdict artifact names the run's latest attempt, this tree, and these plan outputs (PLAN_JSON). reused lists, space-delimited, the ids of VELNOR_REUSABLE (a JSON list of id, job and optional step) whose job, or step of that job, concluded success in that run, unless that run's job has more than one step of that name, which refuses the reuse. Fails safe: every error or refusal writes reuse=false and exits 0, printing the first reason. Reads GITHUB_TOKEN, which needs actions: read, contents: read and pull-requests: read"
+        about = "On a merge_group run, write the step outputs reuse, reuse_run and reused to $GITHUB_OUTPUT. reuse=true only when the queue entry's pull request (VELNOR_MERGE_GROUP_HEAD_REF) is from this repository, its head commit is not behind VELNOR_MERGE_GROUP_BASE_SHA and has this checkout's tree, the branch the queue entry targets has an active non_fast_forward rule, a pull_request run of this workflow on that head passed the job named by VELNOR_REQUIRED_CHECK (only runs of this pull request are considered: runs that list exactly one pull request of another number, or have another head repository, are ignored, and the newest remaining run must list only this pull request, with its base repository and base sha as the pull request reports them, have a start time, and not share its start time with another run; every job of the run must report the run's run_attempt, a run that is a re-run refuses, and a fork pull request or a head repository other than this one refuses; a blank or missing head repository name is ambiguous and refused, and so is any run of this pull request that is not completed, unless its carry step is running), and that run's velnor-verdict artifact names the run's latest attempt, this tree, and these plan outputs (PLAN_JSON). reused lists, space-delimited, the ids of VELNOR_REUSABLE (a JSON list of id, job and optional step) whose job, or step of that job, concluded success in that run, unless that run's job has more than one step of that name, which refuses the reuse. Fails safe: every error or refusal writes reuse=false and exits 0, printing the first reason. Reads GITHUB_TOKEN, which needs actions: read, contents: read and pull-requests: read"
     )]
     Reuse,
+    #[command(
+        about = "On a pull_request run of an event that the generated workflow ignores, succeed only when the Required job of the newest real run of this workflow on the commit VELNOR_HEAD_SHA succeeded. A real run is a run of this workflow file (GITHUB_WORKFLOW_REF) and the pull_request event, other than GITHUB_RUN_ID itself, of this pull request, head repository and base (the pull request number, base.repo.full_name, base.sha and head.repo.full_name of the event file GITHUB_EVENT_PATH, matched against the run's pull_requests and head_repository; only runs of this pull request are considered: a run that lists exactly one pull request of another number, or has another head repository, is ignored), whose Required job is not itself a carry (a carry is a Required job whose carry step concluded with anything but skipped (cancelled counts only when every other job skipped), or whose other jobs all skipped and that completed after it failed in the step of the draft guard; a run whose ownership is ambiguous, with a null, empty or blank head repository, no pull request or two, refuses before its class is read, whatever its jobs); real runs are ordered newest first by one key shared with the merge-queue reuse: a run without a start time first, then run_started_at; runs with the same start time fail. The merge-queue reuse refuses on a run listing longer than one page and on a run that lists at least 500 jobs. Waits, after VELNOR_CARRY_POLL_SECONDS (default 15, doubled up to four times that) for at most VELNOR_CARRY_MAX_POLLS polls (default 21), while the newest real run is not completed or has no start time (a run that is not completed is never a draft gate, so it is waited for, unless its carry step is running, which makes it a carry run that is skipped). Fails when no real run of this pull request exists, when any run of this commit is a re-run or lacks run_attempt (a run_attempt other than 1), when a run of this commit is of no single pull request of this one, or of another head repository or base, and never falls back to an older run, when a run has more than one job named like the required check, when a job lists a run_attempt other than its run's, when GITHUB_EVENT_PATH cannot be read or lacks the pull request number, head.sha, head.repo.full_name, base.sha or base.repo.full_name, names a head.sha other than VELNOR_HEAD_SHA or a head repository other than the base repository (a fork), a blank or missing head repository name is ambiguous and refused, or a sha that is not a commit sha, when the run listing has no run_attempt or a start time that is not a UTC time, when it has no Required job or no conclusion, or was cancelled (re-run it), when more than 30 runs only carried a verdict, when a listing is longer than one page, and on an HTTP error or an unreadable answer. Reads GITHUB_TOKEN, which needs actions: read"
+    )]
+    Carry,
 }
 
 #[derive(Debug, Subcommand)]
@@ -221,6 +240,26 @@ pub enum SourcesCommand {
         about = "Run cargo fetch --locked in each Cargo root, in order, as velnor-ci run does for one command, so the cache report sees every fetch. Refuses a missing or duplicate root before any fetch, and stops at the first failing fetch, naming its root and exiting with cargo's exit code; after the last fetch it leaves out the hooks, reflogs, remotes, branches, FETCH_HEAD and http-alternates of the saved git databases under $HOME/.cargo and exits 1 when they hold a credential or HOME is not set"
     )]
     Fetch(SourcesFetchArgs),
+    #[command(
+        about = "Run first in a job that compiles, before any step that runs repository code: generate this job's X25519 key pair, keep the private key in $RUNNER_TEMP/velnor-sources-key with mode 0600, and write only the public key, 43 base64url characters, as the step output public to $GITHUB_OUTPUT (and as public=<key> to stdout), for a next step named velnor-key <public> that binds the key to the job. Never prints the private key; a second run keeps the same key"
+    )]
+    Keygen(SourcesKeygenArgs),
+    #[command(
+        about = "Run in the private-sources job: make $RUNNER_TEMP/velnor-sources/<job-key> (refused when it exists or is a link) and copy into it the registry/index, registry/cache, registry/src and git/db trees of $CARGO_HOME, regular files and directories only (a link fails), unless --empty creates the stage without copying restored trees, so the job's own token fetch runs into it with CARGO_HOME set to it"
+    )]
+    Stage(SourcesStageArgs),
+    #[command(
+        about = "Run in the private-sources job, which runs no repository code: for each recipient of the JSON list in --recipients-env, wait with exponential backoff and jitter (5 seconds doubling to 60) for the job named job_name to show one completed, successful step named velnor-key <public key> in the jobs API of this run attempt, and as each key arrives bundle that job's stage directory (git/db, registry/index, registry/cache and registry/src under $RUNNER_TEMP/velnor-sources/<job_key>; a link fails) and the --asset files it lists, encrypt the bundle to the key (X25519, HKDF-SHA256, AES-256-GCM in 64 KiB STREAM chunks), sign the ciphertext with the Ed25519 key in VELNOR_SOURCES_SIGNING_KEY over the domain tag, job key, run id, run attempt and ciphertext digest, write --into/velnor-sources-<job key>-<run_attempt>/ and upload it with retention-days 1. Two jobs of that name, no key step or two, or an invalid or low-order key fails only that job's copy, as does a job that was skipped, cancelled or completed without a key or whose deadline passed; the command then fails naming those jobs"
+    )]
+    Seal(SourcesSealArgs),
+    #[command(
+        about = "Run in a job that compiles, after keygen: wait for at most 15 minutes for this job's sealed copy (and stop early when private-sources ended without one), download it into --from, verify its signature against --public-key and this job's key, run id and attempt before it decrypts anything, decrypt it with the job's private key, check every entry, then replace $CARGO_HOME/git/db, registry/index, registry/cache and registry/src and place each --asset. A wrong key, a changed byte, a truncated file, a link, a device file, an absolute or .. path, an entry outside those trees and assets/<index>/, a declared asset the bundle lacks or a digest mismatch fails and leaves no file at the destinations; an empty bundle succeeds when no asset is declared"
+    )]
+    Open(SourcesOpenArgs),
+    #[command(
+        about = "Run first in the private-sources job: read GET /rate_limit and fail, naming the cause, when the remaining requests are below the polls that the shortest backoff allows in the longest wait (the longest timeout_minutes of --recipients-env plus 15, at most 60 minutes) at 2 requests each, plus 2, plus the 15-minute wait of each recipient as a consumer (one artifact listing per poll, a jobs listing on every 4th poll, the download)"
+    )]
+    Budget(SourcesBudgetArgs),
 }
 
 #[derive(Debug, Args)]
@@ -237,6 +276,11 @@ pub struct SourcesFetchArgs {
 
 #[derive(Debug, Args)]
 pub struct FetchArgs {
+    #[arg(
+        long,
+        help = "Run cargo fetch --locked --offline with the guarded git and cargo environment and no token and no revocation, for a job that compiles: registry crates and git dependencies come from $CARGO_HOME, so one that registry/index, registry/cache, registry/src and git/db lack fails closed and nothing is downloaded. Refuses a non-empty VELNOR_PRIVATE_TOKEN"
+    )]
+    pub anonymous: bool,
     #[arg(
         long,
         required_unless_present = "manifests_env",
@@ -309,50 +353,6 @@ pub struct ArtifactsStageArgs {
     pub paths: Vec<String>,
 }
 
-#[derive(Debug, Subcommand)]
-pub enum TestGroupsCommand {
-    #[command(
-        about = "Run in the directory of a Cargo root after the tests are built: exit 1 and name every test that two or more groups select. Lists the workspace once per group with cargo-nextest, under the group's filter unchanged and with the --features the build used, so the filter means what the group job runs and the listing reuses that build; ignored tests are exempt, and a listing error fails the check"
-    )]
-    Check(TestGroupsCheckArgs),
-}
-
-#[derive(Debug, Args)]
-pub struct TestGroupsCheckArgs {
-    #[arg(
-        long = "group",
-        required = true,
-        value_name = "NAME=FILTER",
-        value_parser = group_filter,
-        help = "A group's name, an equals sign and its nextest filter; repeat for each group"
-    )]
-    pub groups: Vec<GroupFilter>,
-    #[arg(
-        long,
-        value_parser = clap::builder::NonEmptyStringValueParser::new(),
-        help = "Comma-separated features the build of the tests used; every listing passes them to cargo-nextest"
-    )]
-    pub features: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct GroupFilter {
-    pub name: String,
-    pub filter: String,
-}
-
-fn group_filter(text: &str) -> Result<GroupFilter, String> {
-    match text.split_once('=') {
-        Some((name, filter)) if !name.trim().is_empty() && !filter.trim().is_empty() => {
-            Ok(GroupFilter {
-                name: name.to_owned(),
-                filter: filter.to_owned(),
-            })
-        }
-        _ => Err("expected NAME=FILTER with a name and a filter".to_owned()),
-    }
-}
-
 #[derive(Debug, Args)]
 pub struct RunArgs {
     #[arg(
@@ -389,6 +389,6 @@ pub struct CheckTagArgs {
 }
 
 pub use crate::cli_release::{
-    AlignArgs, CheckConfigArgs, FamilyTagArgs, PreflightArgs, PublishArgs, RecordArgs,
-    ReleaseCommand, ReleaseGateArgs, VerifyListedArgs,
+    AlignArgs, CheckConfigArgs, CheckMachoArgs, FamilyTagArgs, PreflightArgs, PublishArgs,
+    RecordArgs, ReleaseCommand, ReleaseGateArgs, VerifyListedArgs,
 };

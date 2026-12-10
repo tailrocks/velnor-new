@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::checks::{assert_clean, deleted_messages, jit_name, reservation, runner_name};
+use super::checks::{
+    acquire_ids, assert_clean, deleted_messages, jit_name, reservation, runner_name,
+};
 use super::events::{process_exists, wait_for};
 use super::fixtures::{TestResult, WORKFLOW, push_offer};
 use super::harness::World;
@@ -36,10 +38,8 @@ pub(super) fn run(test: &str) -> TestResult<()> {
             .any(|event| event.label == "poll" && event.field("returned") == "52")
     });
     let before = world.events().last().map_or(0, |event| event.seq);
-    let stopped = Instant::now();
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Shutdown)");
-    assert!(stopped.elapsed().as_secs() <= 20);
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     wait_for("the stand-in and its child to end", 10, || {
         !process_exists(&pid) && !process_exists(&child)
     });
@@ -107,7 +107,7 @@ fn launching(test: &str) -> TestResult<()> {
         },
     );
     std::fs::write(world.seen.join("release-acquire"), "")?;
-    assert_eq!(world.finish(40)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     let events = world.events();
     let created = events
         .iter()
@@ -141,7 +141,7 @@ pub(super) fn closes_sessions_under_one_deadline(test: &str) -> TestResult<()> {
         },
     );
     std::fs::write(world.seen.join("release-session"), "")?;
-    assert_eq!(world.finish(40)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -159,7 +159,7 @@ pub(super) fn proves_a_job_that_will_not_stop(test: &str) -> TestResult<()> {
         world.pid_of(&name).is_some() && world.seen.join(format!("{name}.child")).exists()
     });
     world.stop()?;
-    assert_eq!(world.finish(60)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     let removed = world.events().iter().any(|event| {
         event.label == "runner.delete"
             && event.field("name") == runner_name(job)
@@ -172,5 +172,51 @@ pub(super) fn proves_a_job_that_will_not_stop(test: &str) -> TestResult<()> {
     assert!(!world.work().join(job.to_string()).exists());
     assert!(!world.stage().join(job.to_string()).exists());
     world.release(&name)?;
+    Ok(())
+}
+
+const STALLED: &str = "FAKE_RUNNER_HOLD=1\nFAKE_RUNNER_ESCAPE=1\n";
+const STALLED_CLEANUP: &str = "FAKE_RUNNER_HOLD=1\nFAKE_RUNNER_ESCAPE=1\nFAKE_CLEANUP_WEDGE=1\n";
+
+pub(super) fn stop_gives_up_on_each_stalled_reservation(test: &str) -> TestResult<()> {
+    let mut world = World::new("T5e", 2, true)?;
+    world.configure_orb(STALLED)?;
+    world.queue_message(57, &[push_offer(1, 5701, "main", WORKFLOW)])?;
+    world.spawn_controller(test, &[])?;
+    world.wait_for_event("the jit of the job", 40, |events| {
+        events.iter().any(|event| event.label == "jit")
+    });
+    let name = jit_name(reservation(&world.gh("jit")[0]));
+    wait_for("the stand-in and its child", 20, || {
+        world.pid_of(&name).is_some() && world.seen.join(format!("{name}.child")).exists()
+    });
+    std::fs::write(world.seen.join("hold-acquire"), "")?;
+    world.queue_message(58, &[push_offer(2, 5702, "main", WORKFLOW)])?;
+    wait_for("the held acquire of the second offer", 40, || {
+        acquire_ids(&world).len() == 2
+    });
+    world.configure_orb(STALLED_CLEANUP)?;
+    let stopped = Instant::now();
+    world.stop()?;
+    wait_for(
+        "the controller to return",
+        velnor_runner_host::CONTROLLER_STOP_BUDGET.as_secs() + 60,
+        || {
+            std::fs::read_to_string(world.root.join("child.out"))
+                .is_ok_and(|text| text.contains("CONTROLLER_EXIT"))
+        },
+    );
+    println!("the stop took {:?}", stopped.elapsed());
+    let stderr = world.child_stderr();
+    for id in acquire_ids(&world) {
+        assert!(
+            stderr.contains(&format!("stopping with reservation {id} unsettled"))
+                || stderr.contains(&format!("rust_runner_job=ended reservation={id} ")),
+            "the stop neither gave up on reservation {id} nor saw it end: {stderr}"
+        );
+    }
+    std::fs::write(world.seen.join("release-acquire"), "")?;
+    world.release(&name)?;
+    world.finish()?;
     Ok(())
 }

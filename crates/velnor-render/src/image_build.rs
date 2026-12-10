@@ -19,7 +19,7 @@ use crate::image_stage::{member_steps, stage_step, sums_output};
 use crate::install_steps::{install_helper, install_tools};
 use crate::mbx_out_dirs::mbx_out_dirs_step;
 use crate::pinned_actions::DOCKER_SETUP_BUILDX;
-use crate::private_steps::{CHECK_STEP, queued_phase, release_mint};
+use crate::private_steps::{CHECK_STEP, queued_phase};
 use crate::release_binaries::command;
 use crate::release_steps::{expression, join, permissions, shell_word};
 use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
@@ -79,7 +79,13 @@ fn sources_restores(steps: &[Step]) -> Vec<RenderedStep> {
         .iter()
         .filter_map(|step| match &step.kind {
             StepKind::SourcesLocks(locks) => Some(sources_locks(locks)),
-            StepKind::CacheRestore(key) => Some(cache_step(CACHE_RESTORE, "Restore", key, true)),
+            StepKind::CacheRestore(key) => Some(cache_step(
+                CACHE_RESTORE,
+                "Restore",
+                key,
+                true,
+                velnor_model::MISE_VERSION,
+            )),
             _ => None,
         })
         .collect()
@@ -182,6 +188,7 @@ pub(crate) fn build_job(
         concurrency: Some(RenderedConcurrency {
             group: format!("{id}-{}", sha_scope()),
             cancel_in_progress: true,
+            queue: None,
         }),
         outputs: [(
             LIVE_OUTPUT.to_owned(),
@@ -225,12 +232,43 @@ fn build_scopes(workflow: &ImageWorkflow<'_>) -> Vec<(&'static str, &'static str
     if workflow.private.is_some() {
         scopes.push(("pull-requests", "read"));
     }
+    if workflow
+        .private
+        .is_some_and(|sources| sources.handoff().is_some())
+    {
+        scopes.insert(0, ("actions", "read"));
+    }
     scopes
+}
+
+pub(crate) fn producer_head(workflow: &ImageWorkflow<'_>) -> (Vec<RenderedStep>, Option<String>) {
+    let restores = sources_restores(&workflow.sources);
+    let hit_id = restores
+        .iter()
+        .find(|step| step.uses.is_some())
+        .and_then(|step| step.id.clone());
+    let mut head = vec![
+        checkout(),
+        install_helper(workflow.helper),
+        crate::private_steps::check(),
+    ];
+    head.extend(restores);
+    (head, hit_id)
 }
 
 fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<RenderedStep> {
     let first = group.members[0];
     let mut steps = vec![checkout(), install_helper(workflow.helper), stands_down()];
+    let handoff = workflow
+        .private
+        .and_then(velnor_model::PrivateSources::handoff);
+    if handoff.is_some() {
+        steps.extend([
+            crate::private_handoff::keygen(),
+            crate::private_handoff::key(),
+        ]);
+    }
+    let unconditional = steps.len();
     if selective(workflow) {
         steps.push(fail_when(
             &failed(CHANGES_JOB),
@@ -253,24 +291,26 @@ fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<Rendere
         .find(|step| step.uses.is_some())
         .and_then(|step| step.id.clone());
     steps.extend(restores);
-    if let Some(sources) = workflow.private {
+    if let Some(handoff) = handoff {
+        steps.extend([
+            crate::private_steps::check(),
+            crate::private_handoff::open(&group.id(), handoff.signing_public_key, &[]),
+            crate::private_steps::anonymous_fetch(&join(first.root, "Cargo.toml")),
+        ]);
+    } else if let Some(sources) = workflow.private {
         let unless_hit =
             hit_id.map(|id| expression(&format!("steps.{id}.outputs.cache-hit != 'true'")));
         steps.extend(
-            queued_phase(
-                sources,
-                &join(first.root, "Cargo.toml"),
-                release_mint(workflow.helper),
-            )
-            .into_iter()
-            .map(|step| RenderedStep {
-                condition: if step.id.as_deref() == Some(CHECK_STEP) {
-                    step.condition
-                } else {
-                    and_condition(step.condition, unless_hit.as_deref())
-                },
-                ..step
-            }),
+            queued_phase(sources, &join(first.root, "Cargo.toml"))
+                .into_iter()
+                .map(|step| RenderedStep {
+                    condition: if step.id.as_deref() == Some(CHECK_STEP) {
+                        step.condition
+                    } else {
+                        and_condition(step.condition, unless_hit.as_deref())
+                    },
+                    ..step
+                }),
         );
     }
     steps.push(install_tools(None));
@@ -297,7 +337,7 @@ fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<Rendere
         steps.extend(member_steps(workflow, build));
     }
     let after = steps.split_off(before_compile);
-    let between = steps.split_off(3);
+    let between = steps.split_off(unconditional);
     steps.extend(between.into_iter().map(only_live));
     steps.push(rechecks());
     steps.extend(

@@ -251,21 +251,10 @@ pub(super) fn wrapped_build(repo: &Repo, cargo: &[&str]) -> Output {
 }
 
 pub(super) fn app_and_lib_project() -> Repo {
-    let repo = if cfg!(all(target_os = "macos", target_arch = "aarch64"))
-        && std::env::var_os("GITHUB_ACTIONS").is_none()
-    {
-        let parent = crate::support::fresh_dir("velnor-ci-audit-parent", "audit-build-migration");
-        fs::create_dir_all(parent.join(".cargo")).unwrap_or_else(|e| unreachable!("{e}"));
-        fs::write(
-            parent.join(".cargo/config.toml"),
-            "[env]\nMBX_SCHED_DIR = { value = \"\", force = true }\n",
-        )
-        .unwrap_or_else(|e| unreachable!("{e}"));
-        let repo = Repo::new_under_scratch(parent, "audit-build-migration");
-        cargo_project_in(repo, InputDirectory::Shared)
-    } else {
-        cargo_project(InputDirectory::Shared)
-    };
+    let repo = cargo_project_in(
+        super::local_cargo_fixture("audit-build-migration"),
+        InputDirectory::Shared,
+    );
     repo.write("rust/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\nmembers = [\"lib\"]\nresolver = \"3\"\n");
     repo.write(
         "rust/lib/Cargo.toml",

@@ -89,3 +89,29 @@ fn setup_velnor_embedded_step_malformed_state_line_fails_the_step() -> Result<()
     );
     Ok(())
 }
+
+#[test]
+fn setup_velnor_renders_github_action_status_as_success() -> Result<()> {
+    let world = World::new()?;
+    let real = real_action()?;
+    let (header, _) = real
+        .split_once("  steps:")
+        .context("the action has steps")?;
+    let action = format!(
+        "{header}  steps:\n    - name: s-${{{{ github.action_status }}}}\n      shell: bash\n      run: echo status=[${{{{ github.action_status }}}}]\n"
+    );
+    let sha = world.publish_action(&action)?;
+    let job = world.with_text(
+        &job_fixture("setup_velnor_real_action"),
+        &[(SHA_PLACEHOLDER, &sha)],
+    )?;
+    let ran = world.run(&job, &[])?;
+    ensure!(
+        ran.has_line("setup-velnor step: s-success")
+            && ran.has_line("status=[success]")
+            && ran.has_line("job succeeded"),
+        "{}",
+        ran.stdout
+    );
+    Ok(())
+}

@@ -7,13 +7,13 @@ use velnor_gen::GenerateError;
 use velnor_release::{CheckProblem, FamilyError, ReleaseError};
 
 use crate::release_family_fixture::{generate, refused};
-use crate::release_fixture::steps;
+use crate::release_fixture::{APP_MINT_FLOOR, steps};
 use crate::release_yml_binaries::{job, runs};
 use crate::yaml_tree::Node;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const OPTIONAL_HELPER: &str = "0.1.110";
+const OPTIONAL_HELPER: &str = APP_MINT_FLOOR;
 const HEAD: &str = "family_tag = \"tools-v{{ version }}\"\nroots = [\".\", \"tools\"]\nchecksums_file = \"BINARY-SHA256SUMS\"\ncommit_file = true\nattest = true\n";
 const BINARY: &str = "[[binaries]]\npackage = \"app\"\nsmoke = true\nplatforms = [\"linux-x64\", \"linux-arm64\", \"macos-arm64\"]\noptional_platforms = [\"macos-arm64\"]\n[[binaries]]\npackage = \"tools\"\nsmoke = true\nplatforms = [\"linux-x64\", \"linux-arm64\", \"macos-arm64\"]\noptional_platforms = [\"macos-arm64\"]\n";
 const APP_MACOS: &str = "app-aarch64-apple-darwin.tar.gz";
@@ -52,7 +52,10 @@ fn an_optional_build_cannot_fail_the_run_and_a_required_one_still_can() -> TestR
     let tree = rendered()?;
     for id in ["build-app-macos-arm64", "build-tools-macos-arm64"] {
         let build = job(&tree, id)?;
-        assert_eq!(build.get("runs-on").and_then(Node::text), Some("macos-15"));
+        assert_eq!(
+            build.get("runs-on").and_then(Node::text),
+            Some(velnor_model::ReleaseRunners::BelowHelperGate.build(velnor_model::RunnerArch::X64))
+        );
         assert_eq!(
             build.get("continue-on-error").and_then(Node::text),
             Some("true"),
@@ -136,10 +139,10 @@ fn the_checksums_list_an_optional_file_only_when_it_exists() -> TestResult {
         .into_iter()
         .filter(|run| run.contains(" > SHA256SUMS"))
         .collect();
-    assert_eq!(required.len(), 2);
+    assert_eq!(required.len(), 1);
     for run in &required {
         assert!(
-            run.contains("app-x86_64-unknown-linux-musl.tar.gz"),
+            run.starts_with("sha256sum ") && run.contains("app-x86_64-unknown-linux-musl.tar.gz"),
             "{run}"
         );
         assert!(!run.contains("apple-darwin"), "{run}");
@@ -207,7 +210,7 @@ fn the_helper_verifies_an_optional_file_that_the_checksums_list_and_a_required_o
     let run = required.get("run").and_then(Node::text).unwrap_or("");
     assert!(!run.contains("verify-listed"), "{run}");
     assert!(
-        step_named(verify, "Install velnor-ci 0.1.110").is_ok(),
+        step_named(verify, &format!("Install velnor-ci {OPTIONAL_HELPER}")).is_ok(),
         "the verify job installs the helper"
     );
     Ok(())
@@ -256,11 +259,11 @@ fn no_run_step_of_the_release_holds_shell_logic_for_an_optional_file() -> TestRe
 #[test]
 fn a_release_without_optional_platforms_renders_none_of_it() -> TestResult {
     let plain = config().replace("optional_platforms = [\"macos-arm64\"]\n", "");
-    let (text, tree) = generate(OPTIONAL_HELPER, &plain)?;
-    assert!(!text.contains("continue-on-error"));
-    assert!(!text.contains("always()"));
+    let (text, _) = generate(OPTIONAL_HELPER, &plain)?;
+    let revokes = text.matches("velnor-ci revoke-token").count();
+    assert_eq!(text.matches("continue-on-error").count(), revokes);
+    assert_eq!(text.matches("always()").count(), revokes);
     assert!(!text.contains("--optional-asset"));
-    assert!(!tree.has_key_anywhere("continue-on-error"));
     Ok(())
 }
 

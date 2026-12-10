@@ -71,9 +71,9 @@ fn two_selectors_that_resolve_to_different_release_plz_versions_are_refused() {
     );
     assert_eq!(
         refusal(&files),
-        Some(ReleaseError::ReleasePlzVersionsConflict {
-            first: "0.4.2".to_owned(),
-            second: "0.4.3".to_owned()
+        Some(ReleaseError::ReleasePlzVersionNotReviewed {
+            version: "0.4.2".to_owned(),
+            reviewed: vec!["0.4.3".to_owned()]
         })
     );
     files.mise_tomls = vec![
@@ -154,13 +154,11 @@ fn the_locked_version_must_equal_the_configured_one() {
 }
 
 #[test]
-fn a_release_plz_that_cannot_fetch_without_persisted_credentials_is_refused() {
-    for (version, refused) in [
-        ("0.3.167", true),
-        ("0.2.99", true),
+fn release_plz_version_outside_the_reviewed_list_is_refused() {
+    for (version, reviewed) in [
+        ("0.4.3", true),
+        ("0.4.4", false),
         ("0.3.168", false),
-        ("0.3.1000", false),
-        ("0.4.0", false),
         ("1.0.0", false),
     ] {
         let mut files = files();
@@ -168,15 +166,18 @@ fn a_release_plz_that_cannot_fetch_without_persisted_credentials_is_refused() {
         files.mise_lock = locked("release-plz", version)
             .replace("release-plz-v0.4.3", &format!("release-plz-v{version}"));
         let error = refusal(&files);
-        assert_eq!(
-            matches!(
-                &error,
-                Some(ReleaseError::ReleasePlzVersionTooOld { minimum, .. }) if minimum == "0.3.168"
-            ),
-            refused,
-            "{version}: {error:?}"
-        );
-        assert_eq!(error.is_none(), !refused, "{version}: {error:?}");
+        if reviewed {
+            assert_eq!(error, None, "{version}");
+        } else {
+            assert_eq!(
+                error,
+                Some(ReleaseError::ReleasePlzVersionNotReviewed {
+                    version: version.to_owned(),
+                    reviewed: vec!["0.4.3".to_owned()],
+                }),
+                "{version}"
+            );
+        }
     }
 }
 
@@ -373,3 +374,9 @@ fn a_profile_must_be_a_plain_cargo_profile_name() {
         assert_eq!(refusal(&files), None, "{profile:?}");
     }
 }
+
+#[path = "config_build_setup.rs"]
+mod build_setup;
+
+#[path = "config_app_slug.rs"]
+mod app_slug;

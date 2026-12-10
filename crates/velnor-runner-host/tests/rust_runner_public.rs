@@ -9,6 +9,10 @@ mod hardening;
 mod hostile;
 #[path = "rust_runner_public/inside.rs"]
 mod inside;
+#[path = "rust_runner_public/job_runtime.rs"]
+mod job_runtime;
+#[path = "rust_runner_public/jobs.rs"]
+mod jobs;
 #[path = "rust_runner_public/launch.rs"]
 mod launch;
 #[path = "rust_runner_public/layout.rs"]
@@ -19,10 +23,14 @@ mod machine;
 mod migration;
 #[path = "rust_runner_public/orb_calls.rs"]
 mod orb_calls;
+#[path = "rust_runner_public/orb_trust.rs"]
+mod orb_trust;
 #[path = "rust_runner_public/removal.rs"]
 mod removal;
 #[path = "rust_runner_public/runner_copy.rs"]
 mod runner_copy;
+#[path = "rust_runner_public/state_fifo.rs"]
+mod state_fifo;
 #[path = "rust_runner_public/store.rs"]
 mod store;
 #[path = "rust_runner_public/support.rs"]
@@ -31,119 +39,12 @@ mod support;
 mod user;
 
 use std::error::Error;
-use std::time::{Duration, Instant};
+use std::fmt::Write;
 
-use velnor_runner_host::{HostConfig, HostError, LaunchMode, RunningJob, RustRunnerFailure};
+use velnor_runner_host::{HostConfig, HostError, LaunchMode, RustRunnerFailure};
 
 use config_options::{MAC_LABELS, host_config};
-use support::{
-    Fixture, GUEST, SECRET_JIT, jit, process_exists, reservation, runner_lines, wait_for,
-};
-
-#[tokio::test(flavor = "current_thread")]
-async fn rust_runner_starts_run_jit_per_job_with_distinct_files() -> Result<(), Box<dyn Error>> {
-    let fixture = Fixture::ready()?;
-    let launcher = fixture.launcher();
-    launcher.ensure_machine()?;
-    let mut first = launcher.start_job(reservation(11)?, &jit("first-jit"))?;
-    let mut second = launcher.start_job(reservation(12)?, &jit("second-jit"))?;
-    assert!(first.wait().await?.success());
-    assert!(second.wait().await?.success());
-
-    let log = fixture.log()?;
-    let lines = runner_lines(&log);
-    assert_eq!(lines.len(), 2, "{log:?}");
-    assert!(
-        lines.contains(&&format!(
-            "{GUEST} unshare --user --map-current-user --pid --fork --kill-child /var/lib/velnor/bin/velnor-runner run --jit @/dev/stdin --work-dir /srv/velnor/gen/work/11"
-        )),
-        "{lines:?}"
-    );
-    assert!(
-        lines.contains(&&format!(
-            "{GUEST} unshare --user --map-current-user --pid --fork --kill-child /var/lib/velnor/bin/velnor-runner run --jit @/dev/stdin --work-dir /srv/velnor/gen/work/12"
-        )),
-        "{lines:?}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(fixture.seen("11.jit"))?,
-        "first-jit"
-    );
-    assert_eq!(
-        std::fs::read_to_string(fixture.seen("12.jit"))?,
-        "second-jit"
-    );
-    assert_eq!(std::fs::read_dir(&fixture.store)?.count(), 0);
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn rust_runner_keeps_jit_out_of_argv() -> Result<(), Box<dyn Error>> {
-    let fixture = Fixture::ready()?;
-    fixture.launcher().ensure_machine()?;
-    let mut job = fixture
-        .launcher()
-        .start_job(reservation(21)?, &jit(SECRET_JIT))?;
-    assert!(job.wait().await?.success());
-
-    assert_eq!(std::fs::read_to_string(fixture.seen("21.jit"))?, SECRET_JIT);
-    assert!(
-        fixture.log()?.iter().all(|line| !line.contains(SECRET_JIT)),
-        "{:?}",
-        fixture.log()?
-    );
-    assert!(!std::fs::read_to_string(fixture.seen("21.jit.env"))?.contains(SECRET_JIT));
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn rust_runner_ends_the_runner_and_its_child_with_the_job() -> Result<(), Box<dyn Error>> {
-    let fixture = Fixture::ready()?;
-    fixture.launcher().ensure_machine()?;
-    fixture.configure("FAKE_RUNNER_EXIT=3\n")?;
-    let mut job = fixture
-        .launcher()
-        .start_job(reservation(31)?, &jit(SECRET_JIT))?;
-    let status = job.wait().await?;
-    assert_eq!(status.code(), Some(3));
-
-    fixture.configure("FAKE_RUNNER_HOLD=1\n")?;
-    let job: RunningJob = fixture
-        .launcher()
-        .start_job(reservation(32)?, &jit(SECRET_JIT))?;
-    let child_file = fixture.seen("32.jit.child");
-    wait_for(&child_file).await?;
-    let child = std::fs::read_to_string(&child_file)?.trim().to_owned();
-    assert!(process_exists(&child));
-    job.stop().await?;
-    wait_until_dead(&child).await?;
-
-    let job = fixture
-        .launcher()
-        .start_job(reservation(33)?, &jit(SECRET_JIT))?;
-    let pid_file = fixture.seen("33.jit.pid");
-    wait_for(&pid_file).await?;
-    wait_for(&fixture.seen("33.jit.child")).await?;
-    let pid = std::fs::read_to_string(&pid_file)?.trim().to_owned();
-    drop(job);
-    wait_until_dead(&pid).await?;
-    let orphan = std::fs::read_to_string(fixture.seen("33.jit.child"))?
-        .trim()
-        .to_owned();
-    std::process::Command::new("kill").arg(&orphan).status()?;
-    wait_until_dead(&orphan).await
-}
-
-async fn wait_until_dead(pid: &str) -> Result<(), Box<dyn Error>> {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while process_exists(pid) {
-        if Instant::now() > deadline {
-            return Err(format!("process {pid} survived").into());
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    Ok(())
-}
+use support::Fixture;
 
 #[test]
 fn rust_runner_fails_when_binary_missing() -> Result<(), Box<dyn Error>> {
@@ -291,8 +192,28 @@ fn rust_runner_machine_cap_is_the_store_budget_plus_the_job_allowance_per_job()
         "store_budget_gib = 10\njob_limit_gib = 20\njob_slack_gib = 5",
     ))?;
     assert_eq!(sized.host.machine_disk_cap_gib(), Some(35));
+    let largest = HostConfig::parse_draft(&with_machine_disk(
+        "store_budget_gib = 0\njob_limit_gib = 4096\njob_slack_gib = 0",
+    ))?;
+    assert_eq!(largest.host.machine_disk_cap_gib(), Some(4096));
+    let jobs =
+        |count: u32| {
+            with_machine_disk("store_budget_gib = 0\njob_limit_gib = 1\njob_slack_gib = 0")
+                .replacen("max_jobs = 1\n", &format!("max_jobs = {count}\n"), 1)
+        };
+    assert_eq!(
+        HostConfig::parse_draft(&jobs(1024))?
+            .host
+            .machine_disk_cap_gib(),
+        Some(1024)
+    );
+    assert_eq!(
+        HostConfig::parse_draft(&jobs(1025)).err(),
+        Some(HostError::Config)
+    );
     for invalid in [
         "job_limit_gib = 0",
+        "store_budget_gib = 0\njob_limit_gib = 4097\njob_slack_gib = 0",
         "store_budget_gib = 18446744073709551615",
         "job_slack_gib = 18446744073709551615",
         "store_budget_gib = 20000",
@@ -354,5 +275,35 @@ fn official_runner_mode_ignores_a_machine_disk_it_never_uses() -> Result<(), Hos
             "{unused}"
         );
     }
+    Ok(())
+}
+
+fn many_connections(count: usize) -> String {
+    let base = host_config(
+        Some("rust-runner"),
+        "linux/arm64",
+        "velnor-mac",
+        &["velnor"],
+    );
+    let tail = &base[base.find("[host]").unwrap_or_default()..];
+    let mut connections = String::new();
+    for index in 0..count {
+        let id = index + 1;
+        let _ = write!(
+            connections,
+            "[[connections]]\nconnection_id = \"c{index}\"\nrepository_id = {id}\nrepository = \"tailrocks/r{index}\"\ncredential_ref = \"keychain:com.tailrocks.velnor.host/c{index}\"\n[connections.scale_set]\nname = \"s{index}\"\nlabels = [\"velnor\", \"s{index}\"]\n[connections.source_policy]\nmode = \"branch_restricted\"\nbranches = [\"main\"]\ntag_prefixes = []\nevents = [\"push\"]\npull_request_rules = []\n"
+        );
+    }
+    format!("schema = 2\n{connections}{tail}")
+}
+
+#[test]
+fn a_config_with_more_connections_than_the_census_carries_is_refused() -> Result<(), HostError> {
+    let limit = velnor_runner_host::MAX_CONNECTIONS;
+    HostConfig::parse_draft(&many_connections(limit))?;
+    assert_eq!(
+        HostConfig::parse_draft(&many_connections(limit + 1)).err(),
+        Some(HostError::TooManyConnections { limit })
+    );
     Ok(())
 }

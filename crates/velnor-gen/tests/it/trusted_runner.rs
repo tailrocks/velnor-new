@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::legacy_label::legacy;
 use velnor_gen::GenerateError;
 use velnor_model::RepoView;
 
@@ -35,6 +36,7 @@ fn refused(config: &str) -> Result<String, Box<dyn std::error::Error>> {
 #[test]
 fn a_default_branch_event_runs_every_job_on_the_trusted_runner_and_no_other_event_does()
 -> TestResult {
+    let fork_default = legacy("ubuntu-26.04");
     for shape in ["", "shape = 'one-job'\n", "shape = 'groups'\n"] {
         let jobs = jobs(&format!(
             "runner = '{SCALE_SET}'\ntrusted_runner = '{POOL}'\n{shape}"
@@ -46,7 +48,7 @@ fn a_default_branch_event_runs_every_job_on_the_trusted_runner_and_no_other_even
                 let want = match expected {
                     TRUSTED => POOL,
                     NORMAL => SCALE_SET,
-                    FORK_RUNNER => "ubuntu-latest",
+                    FORK_RUNNER => fork_default.as_str(),
                     other => return Err(other.into()),
                 };
                 assert_eq!(
@@ -65,8 +67,9 @@ fn a_default_branch_event_runs_every_job_on_the_trusted_runner_and_no_other_even
 #[test]
 fn without_the_key_every_job_renders_exactly_as_before() -> TestResult {
     let plain = format!(
-        "${{{{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{SCALE_SET}' || 'ubuntu-latest' }}}}"
+        "${{{{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{SCALE_SET}' || 'ubuntu-26.04' }}}}"
     );
+    let plain = legacy(&plain);
     let jobs = jobs(&format!("runner = '{SCALE_SET}'\n"))?;
     assert!(!jobs.is_empty());
     for (id, job) in &jobs {
@@ -80,7 +83,7 @@ fn the_expression_lets_no_pull_request_input_choose_the_trusted_label() -> TestR
     let jobs = jobs(&format!(
         "runner = '{SCALE_SET}'\ntrusted_runner = '{POOL}'\n"
     ))?;
-    let fence = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+    let fence = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
     for (id, job) in &jobs {
         let expression = job["runs-on"].as_str().ok_or("no runs-on")?;
         let (trusted_arm, _) = expression
@@ -129,7 +132,7 @@ fn the_key_needs_a_helper_that_reads_it() -> TestResult {
 fn a_trusted_runner_that_could_break_the_fence_or_the_lock_is_refused() -> TestResult {
     for (config, why) in [
         (
-            format!("runner = '{SCALE_SET}'\ntrusted_runner = 'ubuntu-latest'\n"),
+            format!("runner = '{SCALE_SET}'\ntrusted_runner = 'ubuntu-26.04'\n"),
             "a hosted label",
         ),
         (
@@ -146,7 +149,7 @@ fn a_trusted_runner_that_could_break_the_fence_or_the_lock_is_refused() -> TestR
         ),
         (
             format!(
-                "runner = '{SCALE_SET}'\nfork_runner = 'ubuntu-24.04'\ntrusted_runner = 'ubuntu-24.04'\n"
+                "runner = '{SCALE_SET}'\nfork_runner = 'ubuntu-26.04'\ntrusted_runner = 'ubuntu-26.04'\n"
             ),
             "the fork runner",
         ),
@@ -175,7 +178,7 @@ fn a_trusted_runner_that_could_break_the_fence_or_the_lock_is_refused() -> TestR
             "empty",
         ),
         (
-            "runner = 'ubuntu-24.04'\nhosted = true\ntrusted_runner = 'ubuntu-24.04-trusted'\n"
+            "runner = 'ubuntu-26.04'\nhosted = true\ntrusted_runner = 'ubuntu-26.04-trusted'\n"
                 .to_owned(),
             "a runner that is hosted",
         ),

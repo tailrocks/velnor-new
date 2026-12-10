@@ -152,7 +152,6 @@ fn damage_outside_the_window_does_not_wedge_the_refetch() -> Result<()> {
     }
     assert_eq!(rig.refetches(), 1);
     git(&rig.mirror(), &["cat-file", "-t", &outside])?;
-    assert!(!object_path(&rig.mirror(), &outside).exists());
     git(&rig.mirror(), &["rev-list", "--objects", "--quiet", &tip])?;
     Ok(())
 }

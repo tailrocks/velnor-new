@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::PathBuf;
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use super::job_context::default_context;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -12,7 +15,7 @@ use time::format_description::well_known::Rfc3339;
 use velnor_runner::protocol::SessionRecovery;
 
 use super::jit::jit_config;
-use super::mock_broker::{is_stale, mount_broker, mount_identity};
+use super::mock_broker::{HeldSessions, is_stale, mount_broker, mount_identity};
 use super::mock_feed::MockFeed;
 use super::mock_results::mount_results;
 use super::{RecordedRequest, Reply, TestServer};
@@ -43,6 +46,8 @@ pub(crate) enum Renew {
     #[default]
     Renewed,
     RenewedAfter(Duration),
+    InvalidDeadline,
+    InvalidDeadlineThenRenewedAfter(Duration),
     ExpiringThenFailing,
     RenewedThenJobGone,
     JobGone,
@@ -59,13 +64,14 @@ pub(crate) enum Online {
     Idle,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) enum Cancel {
     #[default]
     Never,
     After(Duration),
     AfterACancelOfAnotherJob(Duration),
-    HostedShutdownAfter(Duration),
+    OnceStarted(PathBuf),
+    HostedShutdownOnceStarted(PathBuf),
     BusyPollFails(u16),
     BusyPollRunnerGone,
     BusyPollSessionExpiresOnce,
@@ -79,6 +85,7 @@ pub(crate) enum OAuthTokens {
     StaleFirst,
     StaleThenFails(u16),
     HangsUpAfterSignIn,
+    Slow(Duration),
     UnavailableAfterSignIn(usize),
     UnavailableFirst(usize),
     Fails {
@@ -115,6 +122,7 @@ pub(crate) enum SessionCreate {
     Created,
     ConflictsFirst(usize),
     ConflictsAlways,
+    Slow(Duration),
     Answers(&'static [u16]),
     Fails {
         fault: SessionFault,
@@ -177,6 +185,7 @@ pub(crate) struct Behavior {
     pub(crate) cancel_timeout_text: Option<&'static str>,
     pub(crate) unusable_job: bool,
     pub(crate) blob_status: u16,
+    pub(crate) failing_blob: Option<&'static str>,
     pub(crate) seal_status: Option<u16>,
     pub(crate) blob_delay: Duration,
     pub(crate) feed: bool,
@@ -184,6 +193,7 @@ pub(crate) struct Behavior {
     pub(crate) recovery: SessionRecovery,
     pub(crate) oauth: OAuthTokens,
     pub(crate) acquire_delay: Duration,
+    pub(crate) close_delay: Duration,
     pub(crate) complete_delay: Duration,
     pub(crate) complete: Complete,
     pub(crate) status: StepStatus,
@@ -202,6 +212,7 @@ impl Default for Behavior {
             cancel_timeout_text: None,
             unusable_job: false,
             blob_status: 201,
+            failing_blob: None,
             seal_status: None,
             blob_delay: Duration::ZERO,
             feed: false,
@@ -209,6 +220,7 @@ impl Default for Behavior {
             recovery: SessionRecovery::Recreate,
             oauth: OAuthTokens::Fresh,
             acquire_delay: Duration::ZERO,
+            close_delay: Duration::ZERO,
             complete_delay: Duration::ZERO,
             complete: Complete::Accepted,
             status: StepStatus::Accepted,
@@ -219,13 +231,16 @@ impl Default for Behavior {
 pub(crate) struct MockGithub {
     pub(crate) server: TestServer,
     pub(crate) feed: Option<MockFeed>,
+    held: HeldSessions,
     jit: String,
+    message: Value,
 }
 
 fn job_message(base: &str, mut job: Value, feed: Option<&MockFeed>) -> Result<Value> {
     let object = job.as_object_mut().context("job message is an object")?;
     object.insert("Plan".to_owned(), json!({"PlanId": PLAN_ID}));
     object.insert("BillingOwnerId".to_owned(), json!("owner-1"));
+    object.entry("ContextData").or_insert_with(default_context);
     if let Some(steps) = object.get_mut("Steps").and_then(Value::as_array_mut) {
         for (index, step) in steps.iter_mut().enumerate() {
             step["Id"] = json!(step_id(index + 1));
@@ -264,14 +279,32 @@ impl MockGithub {
             None
         };
         mount_identity(&server, behavior.oauth)?;
-        mount_broker(&server, &base, &behavior)?;
-        mount_run_service(&server, job_message(&base, job, feed.as_ref())?, &behavior)?;
+        let held = mount_broker(&server, &base, &behavior)?;
+        let message = job_message(&base, job, feed.as_ref())?;
+        mount_run_service(&server, message.clone(), &behavior)?;
         mount_results(&server, &base, &behavior)?;
-        Ok(Self { server, feed, jit })
+        Ok(Self {
+            server,
+            feed,
+            held,
+            jit,
+            message,
+        })
+    }
+
+    pub(crate) fn facts_json(&self) -> Result<String> {
+        velnor_runner::broker_testing::facts_json_of_job(&serde_json::to_string(&self.message)?)
     }
 
     pub(crate) fn jit(&self) -> &str {
         &self.jit
+    }
+
+    pub(crate) fn held_sessions(&self) -> Vec<&'static str> {
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut ids: Vec<_> = held.iter().copied().collect();
+        ids.sort_unstable();
+        ids
     }
 
     pub(crate) fn requests_to(&self, method: &str, path: &str) -> Result<Vec<RecordedRequest>> {
@@ -304,7 +337,10 @@ fn mount_run_service(server: &TestServer, job: Value, behavior: &Behavior) -> Re
         if is_stale(seen) {
             Reply::status(401)
         } else if unusable_job {
-            Reply::json(200, &json!({"unexpected": "not a job message"}))
+            Reply::json(
+                200,
+                &json!({"jobId": JOB_ID, "steps": [{"type": "action"}]}),
+            )
         } else {
             Reply::json(200, &job).after(acquire_delay)
         }
@@ -312,7 +348,13 @@ fn mount_run_service(server: &TestServer, job: Value, behavior: &Behavior) -> Re
     let renewals = AtomicUsize::new(0);
     server.respond("POST", "/run/renewjob", move |_| match renew {
         Renew::Renewed => Reply::json(200, &json!({"lockedUntil": "2099-01-01T00:00:00Z"})),
-        Renew::RenewedAfter(delay) => {
+        Renew::InvalidDeadline => Reply::json(200, &json!({"lockedUntil": "tomorrow"})),
+        Renew::InvalidDeadlineThenRenewedAfter(_)
+            if renewals.fetch_add(1, Ordering::SeqCst) == 0 =>
+        {
+            Reply::json(200, &json!({"lockedUntil": "tomorrow"}))
+        }
+        Renew::InvalidDeadlineThenRenewedAfter(delay) | Renew::RenewedAfter(delay) => {
             Reply::json(200, &json!({"lockedUntil": "2099-01-01T00:00:00Z"})).after(delay)
         }
         Renew::RenewedThenJobGone if renewals.fetch_add(1, Ordering::SeqCst) == 0 => {

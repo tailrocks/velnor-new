@@ -3,6 +3,8 @@
 
 use super::*;
 
+const LINT_TEST: &[u8] = b"shape = \"lint-test\"\n";
+
 #[test]
 fn a_machete_pin_filtered_to_another_os_does_not_enable_the_policy_lane() -> TestResult {
     let mise = |os: &str| {
@@ -31,7 +33,7 @@ fn a_machete_pin_reads_mise_os_arch_filters_and_darwin_as_macos() -> TestResult 
     };
     let linux_arch = with(
         &[("mise.toml", &mise("linux/x64"))],
-        Some(b"runner = \"ubuntu-latest\"\nhosted = true\n"),
+        Some(b"runner = \"ubuntu-26.04\"\nhosted = true\n"),
     )?;
     assert!(linux_arch.contains("cargo machete"), "{linux_arch}");
     let darwin = with(
@@ -69,14 +71,14 @@ fn draft_pull_requests_skip_every_lane_but_lint_only_when_the_config_says_so() -
 
 #[test]
 fn the_policy_lane_exists_only_for_a_deny_config_or_a_pinned_machete() -> TestResult {
-    let none = with(&[], None)?;
+    let none = with(&[], Some(LINT_TEST))?;
     assert!(!none.contains("  policy:\n"), "{none}");
-    let unpinned = with(&[("deny.toml", "")], None);
+    let unpinned = with(&[("deny.toml", "")], Some(LINT_TEST));
     assert!(
         unpinned.is_err_and(|error| error.to_string().contains("cargo-deny is not pinned")),
         "a deny.toml without a pinned cargo-deny must be refused"
     );
-    let deny = with(&[("deny.toml", ""), ("mise.toml", DENY_MISE)], None)?;
+    let deny = with(&[("deny.toml", ""), ("mise.toml", DENY_MISE)], Some(LINT_TEST))?;
     assert!(deny.contains("  policy:\n"), "{deny}");
     assert!(
         deny.contains("cargo-deny --config ''deny.toml'' --locked check"),
@@ -89,7 +91,7 @@ fn the_policy_lane_exists_only_for_a_deny_config_or_a_pinned_machete() -> TestRe
             "mise.toml",
             "[wrappers.cargo]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n\n[tools]\nrust = { version = \"1.99.1\", mr_boxington = true }\nmr-boxington = \"v1.30.0\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\ncargo-machete = \"0.9.1\"\n",
         )],
-        None,
+        Some(LINT_TEST),
     )?;
     assert!(machete.contains("  policy:\n"), "{machete}");
     assert!(machete.contains("cargo machete"), "{machete}");

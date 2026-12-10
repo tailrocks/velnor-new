@@ -1,0 +1,26 @@
+{
+  "status": "pass",
+  "created": {
+    "ruleset": 28329625,
+    "branches": [
+      "tap-experiment"
+    ],
+    "prs": [],
+    "runs": []
+  },
+  "runs_cancelled": [],
+  "runs_terminal": true,
+  "prs_closed": [],
+  "ruleset_deleted": true,
+  "branches_left": 0,
+  "proposal_branches_left": 0,
+  "experiment_prs_left": 0,
+  "preexisting_untouched": true,
+  "allow_auto_merge_restored": true,
+  "observed": {
+    "created_ruleset_id": 28329625,
+    "deleted_ruleset_id": 28329625,
+    "deleted_branch": "tap-experiment",
+    "restored_allow_auto_merge": false
+  }
+}

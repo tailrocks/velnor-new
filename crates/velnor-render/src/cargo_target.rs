@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{CargoCommand, Job, RepoPath, StepKind};
+use velnor_model::{CargoCommand, Job, RepoPath, StepKind, When};
 
 use crate::rules::{RenderedStep, Value};
 
@@ -16,12 +16,12 @@ pub(crate) fn hoist_target_dir(job: &Job, steps: &mut [RenderedStep]) -> Vec<(St
     vec![hoisted]
 }
 
-fn shared_target_dir(job: &Job) -> Option<&RepoPath> {
+pub(crate) fn shared_target_dir(job: &Job) -> Option<&RepoPath> {
     if job.steps.iter().any(|step| {
         matches!(
             step.kind,
             StepKind::Cargo(CargoCommand::NextestRunArchive { .. })
-        )
+        ) || matches!(step.when, When::Folded | When::FoldedVerifiedTools)
     }) {
         return None;
     }

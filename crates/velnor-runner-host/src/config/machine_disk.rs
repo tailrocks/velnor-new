@@ -9,6 +9,8 @@ const DEFAULT_JOB_SLACK_GIB: u64 = 8;
 pub(crate) const DEFAULT_ONE_JOB_CAP_GIB: u64 =
     DEFAULT_STORE_BUDGET_GIB + DEFAULT_JOB_LIMIT_GIB + DEFAULT_JOB_SLACK_GIB;
 const MAX_CAP_GIB: u64 = 16 * 1024;
+const MAX_JOB_LIMIT_GIB: u64 = 4096;
+const MAX_JOBS: u64 = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
@@ -38,7 +40,14 @@ impl MachineDisk {
             return None;
         };
         match self.store_budget_gib.checked_add(jobs) {
-            Some(cap) if self.job_limit_gib > 0 && cap <= MAX_CAP_GIB => Some(cap),
+            Some(cap)
+                if self.job_limit_gib > 0
+                    && self.job_limit_gib <= MAX_JOB_LIMIT_GIB
+                    && max_jobs <= MAX_JOBS
+                    && cap <= MAX_CAP_GIB =>
+            {
+                Some(cap)
+            }
             _ => None,
         }
     }

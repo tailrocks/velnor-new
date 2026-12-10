@@ -49,6 +49,7 @@ paths = [
   '''^crates/velnor-ci/tests/it/cache_credential_scrub_hardening\.rs$''',
   '''^crates/velnor-ci/tests/it/cache_credential_scrub_ancestry\.rs$''',
   '''^crates/velnor-ci/tests/it/sources_fetch\.rs$''',
+  "^generator/samples/velnor-new/view/crates/velnor-ci/tests/it/cache_credential_scrub\\.rs$",
 ]
 regexTarget = "secret"
 regexes = [

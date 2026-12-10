@@ -53,7 +53,9 @@ fn the_run_history_stops_paging_once_every_population_has_enough_runs() {
             &[job("only", Some("2026-11-01T10:01:10Z"))],
         );
     }
-    let histories = gather(&fake, &repo(), "main", 2, None).unwrap_or_else(|e| unreachable!("{e}"));
+    let histories = gather(&fake, &repo(), "main", 2, None, &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .histories;
     let sizes: Vec<(Population, Vec<u64>)> = histories
         .iter()
         .map(|history| {
@@ -99,12 +101,79 @@ fn a_run_that_failed_the_budget_is_not_a_sample_for_the_next_run() {
             (QUICK, 99, "success"),
         ],
     );
+    fake.respond(
+        run_jobs_path(&repo(), SLOW, 1),
+        &required_jobs(&[("Required", "success"), ("Speed budget", "failure")]),
+    );
     let running = executing(&mut fake, REVERT, "push", 93);
-    let histories =
-        gather(&fake, &repo(), "main", 10, Some(&running)).unwrap_or_else(|e| unreachable!("{e}"));
+    let histories = gather(&fake, &repo(), "main", 10, Some(&running), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .histories;
     let ids: Vec<u64> = histories[0].samples.iter().map(|s| s.run_id).collect();
     assert_eq!(ids, [REVERT, NORMAL, QUICK]);
     assert!(judged(&fake, &running).passed());
+}
+
+#[test]
+fn only_a_passed_run_is_a_sample_of_the_history() {
+    let mut fake = FakeGitHub::default();
+    pushes(
+        &mut fake,
+        &[
+            (12, 100, "action_required"),
+            (11, 100, "neutral"),
+            (10, 100, "skipped"),
+            (8, 100, "failure"),
+            (7, 100, "failure"),
+            (6, 100, "success"),
+            (5, 100, "success"),
+            (4, 100, "success"),
+            (3, 100, "failure"),
+            (2, 100, "failure"),
+            (1, 100, "cancelled"),
+            (0, 100, "timed_out"),
+        ],
+    );
+    for id in [12, 11, 10, 1, 0] {
+        fake.required_success(&repo(), id);
+    }
+    fake.respond(
+        run_jobs_path(&repo(), 8, 1),
+        &required_jobs(&[("Required", "success"), ("Speed budget (other)", "failure")]),
+    );
+    fake.respond(
+        run_jobs_path(&repo(), 7, 1),
+        &required_jobs(&[("Required", "success"), ("Speed budget", "failure")]),
+    );
+    fake.respond(
+        run_jobs_path(&repo(), 3, 1),
+        &required_jobs(&[("Required", "success"), ("Cache", "failure")]),
+    );
+    fake.respond(
+        run_jobs_path(&repo(), 5, 1),
+        &required_jobs(&[("Required", "skipped"), ("rust", "success")]),
+    );
+    fake.respond(
+        run_jobs_path(&repo(), 4, 1),
+        &required_jobs(&[("Required (ignored event)", "success")]),
+    );
+    let histories = gather(&fake, &repo(), "main", 10, None, &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .histories;
+    let pushes = histories
+        .iter()
+        .find(|history| history.population == Population::MainPush)
+        .map(|history| history.samples.iter().map(|s| s.run_id).collect::<Vec<_>>());
+    assert_eq!(pushes, Some(vec![6, 3]));
+    let requests = fake.requests();
+    for id in [12, 11, 10, 1, 0] {
+        assert!(
+            requests
+                .iter()
+                .all(|path| !path.contains(&format!("runs/{id}/jobs"))),
+            "{id}: {requests:?}"
+        );
+    }
 }
 
 #[test]
@@ -116,11 +185,32 @@ fn a_manual_run_has_no_population_so_only_the_recorded_runs_are_judged() {
     );
     let running = executing(&mut fake, SLOW, "workflow_dispatch", 226);
     assert_eq!(running.population, None);
-    let ids: Vec<u64> = gather(&fake, &repo(), "main", 10, Some(&running))
-        .unwrap_or_else(|e| unreachable!("{e}"))[0]
+    let ids: Vec<u64> = gather(&fake, &repo(), "main", 10, Some(&running), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .histories[0]
         .samples
         .iter()
         .map(|s| s.run_id)
         .collect();
     assert_eq!(ids, [NORMAL, QUICK]);
+}
+
+#[test]
+fn the_required_check_it_is_given_decides_the_samples() {
+    let mut fake = FakeGitHub::default();
+    pushes(&mut fake, &[(3, 100, "failure")]);
+    fake.respond(
+        run_jobs_path(&repo(), 3, 1),
+        &required_jobs(&[("Gate", "success"), ("Required", "failure")]),
+    );
+    let sampled = |name: &RequiredCheck| -> Vec<u64> {
+        gather(&fake, &repo(), "main", 10, None, name)
+            .unwrap_or_else(|e| unreachable!("{e}"))
+            .histories
+            .iter()
+            .flat_map(|history| history.samples.iter().map(|sample| sample.run_id))
+            .collect()
+    };
+    assert_eq!(sampled(&RequiredCheck::named(Some("Gate"))), [3]);
+    assert_eq!(sampled(&required()), Vec::<u64>::new());
 }

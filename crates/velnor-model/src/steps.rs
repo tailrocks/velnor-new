@@ -10,20 +10,16 @@ use crate::plan::CargoCommand;
 use crate::plan_gate::{FetchedManifest, PlanFrom};
 use crate::verdict::VerdictSpec;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GroupUpload {
-    pub position: usize,
-    pub name: String,
-    pub paths: Vec<String>,
-    pub retention_days: u8,
-}
+mod group_upload;
+mod step_options;
+pub use group_upload::GroupUpload;
+pub use step_options::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputsCli {
     PerRoot,
     Batched,
 }
-
 /// What `cache decide` finds in `VELNOR_REPOSITORY_PRIVATE`: nothing set (helpers before the
 /// variable), an empty string, or the answer of the repository privacy step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +49,7 @@ pub enum StepKind {
     RestoredTargets {
         expiry: BaseExpiry,
         targets: Vec<RepoPath>,
+        own_target: Option<RepoPath>,
         cli: InputsCli,
     },
     SourcesLocks(Vec<RepoPath>),
@@ -100,6 +97,19 @@ pub enum StepKind {
         file: RepoPath,
     },
     UploadGroupArtifact(GroupUpload),
+    InputsReadsExport {
+        root: Option<RepoPath>,
+        output: RepoPath,
+    },
+    UploadInputsReads {
+        name: String,
+        file: RepoPath,
+    },
+    DownloadInputsReads {
+        lint_job: JobId,
+        directory: Option<RepoPath>,
+        file: RepoPath,
+    },
     DownloadArchive {
         name: String,
         into: Option<RepoPath>,
@@ -109,6 +119,10 @@ pub enum StepKind {
     Prepare(PrepareLocks),
     ToolsComponents,
     InputsAuditRoot(Option<RepoPath>),
+    InputsAuditRootWithLintReads {
+        directory: Option<RepoPath>,
+        file: RepoPath,
+    },
     InputsSave {
         target: RepoPath,
         cli: InputsCli,
@@ -120,13 +134,10 @@ pub enum StepKind {
     TestGroupsCheck(Vec<GroupFilter>),
     CratesMirror(crate::repo::CratesMirror),
     RepositoryPrivacy,
-    PrivateCheck {
-        cached: Vec<crate::ids::RootSlug>,
-    },
+    PrivateCheck,
     PrivateToken {
         sources: crate::repo::PrivateSources,
         cached: Vec<crate::ids::RootSlug>,
-        mint: crate::repo::TokenMint,
     },
     PrivateFetch {
         manifests: Vec<FetchedManifest>,
@@ -134,7 +145,10 @@ pub enum StepKind {
         filled: Vec<RepoPath>,
         filled_private: bool,
         listed: bool,
+        anonymous: bool,
+        rust_toolchain: Option<String>,
     },
+    Handoff(crate::handoff::HandoffStep),
     ReleaseAssets {
         assets: Vec<crate::release_asset::ReleaseAsset>,
         part: crate::release_asset::ReleaseAssetPart,
@@ -167,6 +181,7 @@ pub enum StepKind {
     SayDraftFailed,
     FailOnDraftRun,
     ClearRunLabel,
+    CarryRequiredVerdict(String),
     Verdict {
         spec: VerdictSpec,
         needs_max_bytes: usize,
@@ -194,6 +209,7 @@ pub enum StepKind {
     Budget {
         last: usize,
         selection: Option<SelectionName>,
+        required_check: Option<String>,
     },
     MergeGroupPassed {
         required: String,
@@ -254,19 +270,24 @@ impl StepKind {
             | Self::RustTargets(_)
             | Self::UploadArchive { .. }
             | Self::UploadGroupArtifact { .. }
+            | Self::InputsReadsExport { .. }
+            | Self::UploadInputsReads { .. }
+            | Self::DownloadInputsReads { .. }
             | Self::DownloadArchive { .. }
             | Self::Helper(_)
             | Self::Prepare(_)
             | Self::ToolsComponents
             | Self::InputsAuditRoot(_)
+            | Self::InputsAuditRootWithLintReads { .. }
             | Self::InputsSave { .. }
             | Self::InputsRestore { .. }
             | Self::TestGroupsCheck(_)
             | Self::CratesMirror(_)
             | Self::RepositoryPrivacy
-            | Self::PrivateCheck { .. }
+            | Self::PrivateCheck
             | Self::PrivateToken { .. }
             | Self::PrivateFetch { .. }
+            | Self::Handoff(_)
             | Self::MbxRemote { .. }
             | Self::MbxPin
             | Self::MbxPrivate
@@ -280,6 +301,7 @@ impl StepKind {
             | Self::SayDraftFailed { .. }
             | Self::FailOnDraftRun { .. }
             | Self::ClearRunLabel { .. }
+            | Self::CarryRequiredVerdict(_)
             | Self::Verdict { .. }
             | Self::UploadCargoLog { .. }
             | Self::ReportCaches { .. }
@@ -311,87 +333,5 @@ impl StepKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GroupFilter {
-    pub name: String,
-    pub filter: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ToolsLocalVerb {
-    Clear,
-    Restore,
-    Save,
-    SaveChecked,
-    Prime,
-    RecordRestore,
-    RecordSave,
-    RecordSavedKey,
-    AnchorReset,
-    AnchorRestore,
-    AnchorFind,
-    AnchorFindAttempt,
-    AnchorRead,
-    Verify,
-    VerifyNamed,
-    VerifyNamedAnchor,
-    Record,
-    AnchorSave,
-    AnchorSaveAttempt,
-}
-
-impl ToolsLocalVerb {
-    #[must_use]
-    pub fn checks_tools(self) -> bool {
-        matches!(
-            self,
-            Self::Verify | Self::VerifyNamed | Self::VerifyNamedAnchor
-        )
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VerifiedSave {
-    OnDefaultBranch,
-    UnlessLocal,
-    AnchoredOnDefaultBranch,
-    AnchoredUnlessLocal,
-    NodeStore,
-    Prime,
-    Anchor,
-}
-
-/// Which tools steps the cache telemetry reads in place of the cache action's own.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ToolsTelemetry {
-    pub restore: bool,
-    pub save: bool,
-    pub saved_key: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TrimFamily {
-    Target,
-    Sources,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BaseExpiry {
-    Never,
-    OnDefaultBranch,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PrepareLocks {
-    All,
-    Only(Vec<RootSlug>),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HelperCommand {
-    Plan,
-    PlanFull,
-    CheckMetadata,
-    Restored(BaseExpiry),
-    InputsAudit,
-}
+#[path = "steps_secret.rs"]
+mod secret;

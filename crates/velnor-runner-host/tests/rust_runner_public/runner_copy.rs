@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 
 use velnor_runner_host::{HostError, RustRunnerFailure};
 
-use super::support::{Fixture, GUEST, SECRET_JIT, jit, reservation};
+use super::support::{Fixture, GUEST, SECRET_JIT, facts, jit, reservation};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -143,7 +143,7 @@ async fn rust_runner_records_the_digest_of_the_runner_copy_in_the_machine() -> C
     let fixture = Fixture::ready()?;
     build(&fixture, "installed-build")?;
     let launcher = fixture.launcher();
-    launcher.ensure_machine()?;
+    let user = launcher.ensure_machine()?;
     build(&fixture, "replaced-on-the-host")?;
     let installed = hex_sha256(b"installed-build");
     assert_eq!(launcher.installed_runner_digest()?, installed);
@@ -151,7 +151,7 @@ async fn rust_runner_records_the_digest_of_the_runner_copy_in_the_machine() -> C
         launcher.runner_digest()?,
         hex_sha256(b"replaced-on-the-host")
     );
-    let mut job = launcher.start_job(reservation(71)?, &jit(SECRET_JIT))?;
+    let mut job = launcher.start_job(reservation(71)?, &jit(SECRET_JIT), &facts(), &user)?;
     assert_eq!(job.binary(), installed);
     assert!(job.wait().await?.success());
     Ok(())

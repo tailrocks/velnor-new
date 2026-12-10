@@ -32,6 +32,7 @@ fn entry(scope: Scope, key: &str, created: u64) -> Entry {
         size_bytes: 1,
         created: Timestamp(created),
         last_access: Timestamp(created),
+        sequence: 0,
     }
 }
 

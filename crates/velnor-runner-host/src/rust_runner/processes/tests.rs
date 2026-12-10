@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{MachineProcess, names_work_dir, parse_ps};
+use super::{MachineProcess, names_work_dir, parse_ps, removal_verdict};
 use crate::error::RustRunnerFailure;
 
 const WORK_DIR: &str = "/var/lib/velnor/work/1";
@@ -57,6 +57,30 @@ fn the_ps_parse_accepts_padded_pids_and_crlf_and_fails_closed() {
             parse_ps(malformed),
             Err(RustRunnerFailure::ProcessList),
             "{malformed}"
+        );
+    }
+}
+
+#[test]
+fn a_cleanup_that_exits_70_wedges_the_slot_and_any_other_failure_is_held_and_retried() {
+    assert_eq!(removal_verdict(Some(0)), Ok(()));
+    assert_eq!(
+        removal_verdict(Some(70)),
+        Err(RustRunnerFailure::JobDirsWedged)
+    );
+    for code in [
+        Some(1),
+        Some(71),
+        Some(72),
+        Some(73),
+        Some(127),
+        Some(255),
+        None,
+    ] {
+        assert_eq!(
+            removal_verdict(code),
+            Err(RustRunnerFailure::JobFilesLeft),
+            "{code:?}"
         );
     }
 }

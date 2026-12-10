@@ -14,6 +14,7 @@ use tokio::task::JoinHandle;
 
 mod closed_port;
 mod jit;
+mod job_context;
 mod mock_broker;
 pub(crate) mod mock_feed;
 pub(crate) mod mock_github;

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::error::ReleaseError;
 use crate::git_ref;
 use crate::groups::{check_groups, followed_groups, is_follower};
-use crate::settings::{Document, Settings, executable_key};
+use crate::settings::{Document, Settings, executable_key, refuse_unlisted_key};
 use crate::tag::{PACKAGE_WILDCARD, TagPattern, checked};
 use crate::timeout;
 
@@ -173,7 +173,9 @@ fn parse_document(root: &str, text: &str) -> Result<Document, ReleaseError> {
             root: root.to_owned(),
             key,
         }),
-        None => refuse_package_publish_timeout(root, &document).map(|()| document),
+        None => refuse_package_publish_timeout(root, &document)
+            .and_then(|()| refuse_unlisted_key(root, &raw))
+            .map(|()| document),
     }
 }
 
@@ -202,6 +204,8 @@ fn released_packages(root: &str, document: &Document) -> Result<Vec<Released>, R
         let effective = entry.settings.over(&document.workspace);
         if effective.release != Some(false) {
             released.push((entry.name.clone(), effective, entry.version_group.clone()));
+        } else if let Some(template) = effective.git_tag_name.as_deref() {
+            checked(template, &entry.name, root, Some(&entry.name))?;
         }
     }
     Ok(released)

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_local::cli::{EnvironmentArgs, RunnerMode};
+use clap::Parser;
+use velnor_local::cli::{Cli, EnvironmentArgs, RunnerMode};
 use velnor_local::io::env::Environment;
 
 use crate::fake_docker::FakeDocker;
@@ -21,6 +22,10 @@ fn plain(dir: &std::path::Path) -> EnvironmentArgs {
     }
 }
 
+fn image(suffix: &str) -> String {
+    format!("ubuntu-{suffix}")
+}
+
 #[test]
 fn extra_labels_follow_the_built_in_ones_without_duplicates() {
     let built_in = velnor_local::jit::labels(&[]);
@@ -32,8 +37,82 @@ fn extra_labels_follow_the_built_in_ones_without_duplicates() {
         extra(&["ubuntu-26.04-scale-set", "ci-fast"]),
         format!("{built_in},ubuntu-26.04-scale-set,ci-fast")
     );
-    assert_eq!(extra(&["ubuntu-latest"]), built_in);
-    assert_eq!(extra(&["a", "a", "ubuntu-24.04"]), format!("{built_in},a"));
+    assert_eq!(extra(&[&image("latest")]), built_in);
+    assert_eq!(extra(&["a", "a", &image("24.04")]), format!("{built_in},a"));
+}
+
+#[test]
+fn the_built_in_labels_keep_the_legacy_images_beside_the_26_04_pair() {
+    let expected = [
+        image("latest"),
+        image("22.04"),
+        image("24.04"),
+        image("26.04"),
+        image("22.04-arm"),
+        image("24.04-arm"),
+        image("26.04-arm"),
+    ]
+    .join(",");
+    assert_eq!(velnor_local::jit::labels(&[]), expected);
+}
+
+#[test]
+fn a_legacy_label_is_accepted_at_the_command_line_so_below_the_gate_runs_find_a_runner() {
+    for label in [image("latest"), image("24.04"), image("22.04-arm")] {
+        for argv in [
+            vec![
+                "velnor-local",
+                "up",
+                "--dir",
+                "s",
+                "--repo",
+                "r",
+                "--label",
+                &label,
+            ],
+            vec!["velnor-local", "supervise", "--dir", "s", "--label", &label],
+        ] {
+            let parsed = Cli::try_parse_from(&argv);
+            assert!(parsed.is_ok(), "{argv:?}: {parsed:?}");
+        }
+    }
+    let list = format!("ci-fast,{}", image("24.04-arm"));
+    let up = [
+        "velnor-local",
+        "up",
+        "--dir",
+        "s",
+        "--repo",
+        "r",
+        "--label",
+        &list,
+    ];
+    assert!(Cli::try_parse_from(up).is_ok());
+}
+
+#[test]
+fn the_same_argv_parses_with_an_ordinary_or_a_26_04_scale_set_label() {
+    for label in ["ci-fast", "ubuntu-26.04-scale-set"] {
+        for argv in [
+            vec![
+                "velnor-local",
+                "up",
+                "--dir",
+                "s",
+                "--repo",
+                "r",
+                "--label",
+                label,
+            ],
+            vec!["velnor-local", "supervise", "--dir", "s", "--label", label],
+        ] {
+            let parsed = Cli::try_parse_from(&argv);
+            assert!(parsed.is_ok(), "{argv:?}: {parsed:?}");
+        }
+    }
+    let list = ["velnor-local", "up", "--dir", "s", "--repo", "r", "--label"];
+    let parsed = Cli::try_parse_from(list.into_iter().chain(["ci-fast,ubuntu-26.04-scale-set"]));
+    assert!(parsed.is_ok(), "{parsed:?}");
 }
 
 #[tokio::test]

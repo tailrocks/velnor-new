@@ -5,21 +5,55 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::workflow_triggers::{WorkflowFacts, workflow_facts};
 use velnor_model::{
-    HelperRelease, RELEASE_CONFIG_PATH, RELEASE_PLZ_FILE, RepoFacts, RepoPath, RepoView, TargetKind,
+    HelperRelease, MiseBinary, Platform, RELEASE_CONFIG_PATH, RELEASE_PLZ_FILE, RepoFacts,
+    RepoPath, RepoView, TargetKind,
 };
 use velnor_release::{
-    ReleaseFiles, ReleasePlan, check_publish_budget, ruleset_drift, ruleset_json,
+    ReleaseFiles, ReleasePlan, ReleaseRunners, check_publish_budget, ruleset_drift, ruleset_json,
 };
-use velnor_render::{Owner, owner_of, render_release};
-use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
+use velnor_render::{Owner, owner_of, render_release_with_mise};
+use velnor_rust::{
+    MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks, reject_release_mise_wrappers,
+};
 
 use crate::GenerateError;
+
+// helper-gate: first in tools-v0.1.125 via 8cf64f9126
+pub const MACHO_HELPER: (u64, u64, u64) = (0, 1, 125);
+pub(crate) fn release_runners(helper: &HelperRelease) -> ReleaseRunners {
+    velnor_rust::release_runners_for(helper)
+}
+
+fn check_macho_helper(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    private_sources: bool,
+) -> Result<(), GenerateError> {
+    let targets = || {
+        plan.binaries
+            .iter()
+            .flat_map(|binary| binary.platforms.iter().map(move |target| (binary, *target)))
+    };
+    if targets().any(|(binary, target)| binary.needs_macos_helper(target))
+        && !helper.version().at_least(MACHO_HELPER)
+    {
+        return Err(GenerateError::MachoHelperTooOld(helper.version().clone()));
+    }
+    if targets().any(|(binary, target)| {
+        binary.on_macos_runner(target) && (binary.needs_macos_helper(target) || private_sources)
+    }) && !helper.digests().contains_key(&Platform::MacosArm64)
+    {
+        return Err(GenerateError::MacosRunnerHelperMissing);
+    }
+    Ok(())
+}
 
 pub(crate) fn release_workflow(
     view: &RepoView,
     facts: &RepoFacts,
     helper: &HelperRelease,
     generated: &BTreeMap<RepoPath, String>,
+    mise: Option<&MiseBinary>,
 ) -> Result<(BTreeMap<RepoPath, String>, Vec<String>), GenerateError> {
     if !view.files.contains_key(&RELEASE_CONFIG_PATH) {
         return Ok((BTreeMap::new(), Vec::new()));
@@ -32,7 +66,16 @@ pub(crate) fn release_workflow(
         return Err(GenerateError::ReleaseToolchainPath);
     }
     let reality = Reality { facts, generated };
-    let plan = read_plan(&release_files(view, Some(&reality))?)?;
+    let files = release_files(view, Some(&reality), release_runners(helper))?;
+    let plan = read_plan(&files)?;
+    if plan.zigbuild_tools.is_some() && !facts.config.images.is_empty() {
+        return Err(GenerateError::ZigbuildTaskWithImages);
+    }
+    let lock = view.files.get(&MISE_LOCK).map_or(&[][..], Vec::as_slice);
+    crate::zigbuild::check_release_tools(facts, &plan, lock)?;
+    let tools = plan
+        .build_tools(&facts.tools, &files.mise_lock)
+        .map_err(GenerateError::Release)?;
     check_publish_budget(&plan.roots).map_err(GenerateError::Release)?;
     let grouped = plan
         .roots
@@ -43,6 +86,8 @@ pub(crate) fn release_workflow(
             helper.version().clone(),
         ));
     }
+    check_macho_helper(&plan, helper, facts.config.private_sources.is_some())?;
+    reject_release_mise_wrappers(view)?;
     for root in &plan.roots {
         let manifest = if root.root == "." {
             "Cargo.toml".to_owned()
@@ -57,14 +102,37 @@ pub(crate) fn release_workflow(
             reject_release_credential_hooks(view, &detected.manifest)?;
         }
     }
-    let files = render_release(
+    if facts.config.self_hosted_pools().is_some() {
+        crate::self_hosted::require_no_written_label(
+            plan.checks
+                .iter()
+                .filter_map(|check| Some(("checks.runs_on", check.runs_on.as_deref()?))),
+        )?;
+    }
+    require_gate_free(facts, &plan)?;
+    let files = render_release_with_mise(
         &plan,
         helper,
         &facts.config.default_branch,
         facts.config.private_sources.as_ref(),
+        (mise, facts.config.self_hosted_pools()),
+        &tools,
     )
     .map_err(GenerateError::Rules)?;
     Ok((files, Vec::new()))
+}
+
+fn require_gate_free(facts: &RepoFacts, plan: &ReleasePlan) -> Result<(), GenerateError> {
+    let gate = facts.config.gate_runner.as_str();
+    let on_gate = plan
+        .checks
+        .iter()
+        .filter_map(|check| check.runs_on.as_deref())
+        .find(|label| facts.config.gate_declared() && label.eq_ignore_ascii_case(gate));
+    match on_gate {
+        Some(label) => Err(GenerateError::GateRunnerRunsReleaseCheck(label.to_owned())),
+        None => Ok(()),
+    }
 }
 
 fn read_plan(files: &ReleaseFiles) -> Result<ReleasePlan, GenerateError> {
@@ -78,16 +146,25 @@ pub fn release_ruleset(view: &RepoView) -> Result<String, GenerateError> {
     if !view.files.contains_key(&RELEASE_CONFIG_PATH) {
         return Err(GenerateError::NoReleaseConfig);
     }
-    let plan = read_plan(&release_files(view, None)?)?;
-    Ok(ruleset_json(&plan))
+    let plan = read_plan(&release_files(
+        view,
+        None,
+        velnor_rust::release_runners_of(view),
+    )?)?;
+    ruleset_json(&plan).map_err(|error| GenerateError::RulesetNeedsDefaultApp { slug: error.slug })
 }
 
 pub fn release_ruleset_drift(view: &RepoView, live: &str) -> Result<Vec<String>, GenerateError> {
     if !view.files.contains_key(&RELEASE_CONFIG_PATH) {
         return Err(GenerateError::NoReleaseConfig);
     }
-    let plan = read_plan(&release_files(view, None)?)?;
-    Ok(ruleset_drift(&plan, live))
+    let plan = read_plan(&release_files(
+        view,
+        None,
+        velnor_rust::release_runners_of(view),
+    )?)?;
+    ruleset_drift(&plan, live)
+        .map_err(|error| GenerateError::RulesetNeedsDefaultApp { slug: error.slug })
 }
 
 struct Reality<'a> {
@@ -175,6 +252,7 @@ fn push_workflows(workflows: &[WorkflowFacts]) -> BTreeSet<String> {
 fn release_files(
     view: &RepoView,
     reality: Option<&Reality<'_>>,
+    runners: ReleaseRunners,
 ) -> Result<ReleaseFiles, GenerateError> {
     let text = |path: &RepoPath| -> Result<Option<String>, GenerateError> {
         view.files
@@ -227,12 +305,15 @@ fn release_files(
     }
     let workflows = reality.map(|known| all_workflows(view, known.generated));
     Ok(ReleaseFiles {
+        runners,
         release_toml: text(&RELEASE_CONFIG_PATH)?,
         release_plz_toml,
         mise_tomls,
         cargo_configs,
         toolchain_files,
         symlinks: view.symlinks.iter().map(ToString::to_string).collect(),
+        gitlinks: view.gitlinks.iter().map(ToString::to_string).collect(),
+        git_tracked_paths: Some(view.tracked_paths.iter().map(ToString::to_string).collect()),
         rust_metadata: (!view.rust_metadata.is_empty()).then(|| view.rust_metadata.clone()),
         bin_targets: reality.map(|known| bin_targets(known.facts)),
         tracked_paths: reality.map(|_| {

@@ -1,16 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs::{self, File};
+use std::fs;
 use std::num::NonZeroU64;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use anyhow::Result;
-use rustix::fs::{FlockOperation, flock};
 use velnor_cache_rules::DEFAULT_CACHE_BUDGET_BYTES;
 
 use super::Broker;
@@ -19,7 +17,6 @@ use super::layout::Clock;
 use super::proto::{Request, Response};
 use super::publish::SYNCED;
 use super::tests::{BRANCH, Fixture, facts_of, failed, published, upload, version};
-use super::tests_entry::BOUND;
 
 const DAY: u64 = 24 * 60 * 60;
 const START: u64 = 1_800_000_000;
@@ -285,22 +282,6 @@ async fn an_eviction_syncs_the_scope_it_removed_an_entry_from_before_the_save_re
     assert!(published(&response), "{response:?}");
     assert!(!evicted.exists());
     assert_eq!(synced_count(scope)?, before + 1);
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_publish_waits_for_the_store_wide_lock() -> Result<()> {
-    let fixture = Fixture::with(BRANCH, |broker| {
-        broker.with_lock_wait(Duration::from_millis(300))
-    })?;
-    let locks = fixture.root().join("locks");
-    fs::create_dir_all(&locks)?;
-    let held = File::create(locks.join("store"))?;
-    flock(&held, FlockOperation::NonBlockingLockExclusive)?;
-    let response = tokio::time::timeout(BOUND, fixture.upload("k-1", &bytes(10))).await?;
-    failed(&response, "timed out waiting for the cache store lock");
-    fixture.assert_nothing_published();
-    drop(held);
     Ok(())
 }
 

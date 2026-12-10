@@ -41,9 +41,14 @@ const STEP_FILE_VARIABLES: &[&str] = &[
     "GITHUB_STATE",
 ];
 
+struct Delivery {
+    at: Instant,
+    listing: Option<Listing>,
+}
+
 enum State {
     Idle,
-    Running(Receiver<Option<Listing>>),
+    Running(Receiver<Delivery>),
     Taken,
 }
 
@@ -103,31 +108,47 @@ impl EarlyList {
             }
             State::Taken => return None,
         };
-        match receiver.recv_timeout(self.grace.saturating_sub(ended.elapsed())) {
-            Ok(listing) => listing,
-            Err(RecvTimeoutError::Timeout) => {
-                let reason = format!(
-                    "it did not finish within {} ms of the run ending",
-                    self.grace.as_millis()
-                );
-                self.supervisor.stop(reason.clone());
-                receiver.recv_timeout(STOP_GRACE).unwrap_or_else(|_| {
-                    report(&reason);
-                    None
-                })
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                report("its thread panicked");
-                None
-            }
+        let deadline = ended.checked_add(self.grace).unwrap_or(ended);
+        let reason = format!(
+            "it did not finish within {} ms of the run ending",
+            self.grace.as_millis()
+        );
+        let delivery =
+            match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(delivery) => delivery,
+                Err(RecvTimeoutError::Timeout) => {
+                    self.supervisor.stop(reason.clone());
+                    let Ok(delivery) = receiver.recv_timeout(STOP_GRACE) else {
+                        report(&reason);
+                        return None;
+                    };
+                    delivery
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    report("its thread panicked");
+                    return None;
+                }
+            };
+        if delivery.listing.is_some() && delivery.at > deadline {
+            report(&reason);
+            return None;
         }
+        delivery.listing
     }
 
-    fn spawn(&self) -> Receiver<Option<Listing>> {
+    fn spawn(&self) -> Receiver<Delivery> {
         let (sender, receiver) = mpsc::channel();
         let argv = self.argv.clone();
         let supervisor = Arc::clone(&self.supervisor);
-        thread::spawn(move || sender.send(list_matches(&argv, supervisor)).ok());
+        thread::spawn(move || {
+            let listing = list_matches(&argv, supervisor);
+            sender
+                .send(Delivery {
+                    at: Instant::now(),
+                    listing,
+                })
+                .ok()
+        });
         receiver
     }
 }
@@ -233,6 +254,7 @@ fn try_list(
     for name in STEP_FILE_VARIABLES.iter().copied() {
         command.env_remove(name);
     }
+    crate::cargo_run::leave_cargo_run(&mut command);
     super::mbx_reports::assign(&mut command, &argv);
     let output = environment
         .supervisor

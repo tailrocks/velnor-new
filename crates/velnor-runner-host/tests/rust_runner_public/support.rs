@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use velnor_runner_github::EncodedJit;
-use velnor_runner_host::{HostError, ReservationId, RustRunnerFailure, RustRunnerLauncher};
+use velnor_runner_host::{
+    HostError, ReservationId, RustRunnerFailure, RustRunnerLauncher, TrustedFacts,
+};
 
 #[path = "../fixtures/guest.rs"]
 mod guest;
@@ -120,10 +122,18 @@ impl Fixture {
     pub(super) fn seen(&self, name: &str) -> PathBuf {
         self.root.join("seen").join(name)
     }
+
+    pub(super) fn guest_job(&self, reservation: u64) -> PathBuf {
+        self.guest(&format!("run/velnor/jobs/{reservation}"))
+    }
 }
 
 pub(super) fn reservation(value: u64) -> Result<ReservationId, Box<dyn Error>> {
     ReservationId::new(value).ok_or_else(|| "zero reservation".into())
+}
+
+pub(super) fn facts() -> TrustedFacts {
+    TrustedFacts::for_test()
 }
 
 pub(super) fn jit(text: &str) -> EncodedJit {

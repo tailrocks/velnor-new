@@ -9,6 +9,7 @@ use crate::github::{
 };
 use crate::logscan;
 use crate::metrics::{JobMetrics, METRICS_SCHEMA_VERSION, RunMetrics, StepMetrics};
+use crate::run_verdict::{RequiredCheck, measurable_conclusion, run_passed};
 use crate::time::{parse_utc, seconds_between};
 
 pub fn collect(
@@ -16,6 +17,7 @@ pub fn collect(
     repo: &Repo,
     run_id: u64,
     allow_rerun: bool,
+    required: &RequiredCheck,
 ) -> Result<RunMetrics, CiError> {
     let run: ApiRun = parse(&github.get(&run_path(repo, run_id))?, "run")?;
     if run.status != "completed" {
@@ -24,10 +26,17 @@ pub fn collect(
             run.status
         )));
     }
-    if run.conclusion.as_deref() != Some("success") {
+    if !measurable_conclusion(run.conclusion.as_deref()) {
         return Err(CiError::new(format!(
-            "run {run_id} concluded {}; only successful runs are measured",
+            "run {run_id} concluded {}; only runs that concluded success or failure are measured",
             run.conclusion.as_deref().unwrap_or("without a conclusion")
+        )));
+    }
+    if !run_passed(github, repo, run_id, Some(&run.status), required) {
+        return Err(CiError::new(format!(
+            "run {run_id} concluded {} and its {} job did not succeed; only passed runs are measured",
+            run.conclusion.as_deref().unwrap_or("without a conclusion"),
+            required.as_str()
         )));
     }
     if run.run_attempt > 1 && !allow_rerun {

@@ -1,19 +1,32 @@
 use std::collections::BTreeMap;
 
 use super::{
-    CacheDebug, CheckoutScope, CiDebugInfo, DocsRun, FullRun, LaneFeatures, MbxRemote, MbxStore,
-    OnMain, PrCi, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig,
+    CacheDebug, CheckoutScope, CiDebugInfo, DocsRun, FullRun, JobAuthorityRouting, LaneFeatures,
+    MbxRemote, MbxStore, OnMain, PrCi, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig,
 };
 use crate::hosted::HostedRunners;
 use crate::ids::RunnerLabel;
 use crate::mbx::MbxMode;
+use crate::release_runners::{ReleaseRunners, RunnerArch};
 use crate::trusted::TrustedRunners;
 impl Default for RustCiConfig {
     fn default() -> Self {
+        Self::default_for(ReleaseRunners::Ubuntu2604)
+    }
+}
+
+impl RustCiConfig {
+    #[must_use]
+    pub fn default_for(runners: ReleaseRunners) -> Self {
+        let hosted = RunnerLabel::fallback(runners, RunnerArch::X64);
         Self {
-            runner: RunnerLabel::from_static("ubuntu-latest"),
-            fork_runner: RunnerLabel::from_static("ubuntu-latest"),
-            hosted_runners: HostedRunners::new(vec![RunnerLabel::from_static("ubuntu-latest")]),
+            os: None,
+            runner: hosted.clone(),
+            fork_runner: hosted.clone(),
+            cleanup_runner: None,
+            gate_runner: hosted.clone(),
+            credential_runner: None,
+            hosted_runners: HostedRunners::new(vec![hosted]),
             trusted_runners: TrustedRunners::default(),
             crates_mirror: None,
             private_sources: None,
@@ -44,6 +57,7 @@ impl Default for RustCiConfig {
             mbx: MbxMode::Default,
             push_after_merge_group: PushAfterMergeGroup::Run,
             reuse_pr_verdict: ReusePrVerdict::Off,
+            job_authority_routing: JobAuthorityRouting::Off,
             test_setup: Vec::new(),
             check_configurations: Vec::new(),
             test_lanes: Vec::new(),

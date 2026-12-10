@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::WorkflowRun;
+use velnor_resource_probe::workflow_ref::{split_qualified, strip_known_revision};
+
+use super::{RootWorkflowPath, WorkflowRun};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkflowRefKind {
@@ -43,34 +45,28 @@ struct ParsedWorkflowRef<'a> {
 
 pub(super) fn workflow_source<'a>(
     run: &'a WorkflowRun,
+    root: &RootWorkflowPath,
     full_ref: &str,
 ) -> Option<(VerifiedJobWorkflowRef, Option<&'a str>)> {
     let parsed = parse(full_ref)?;
-    if workflow_path_matches(
-        &parsed,
-        &run.path,
-        Some((&run.repository.owner.login, &run.repository.name)),
-        None,
-        None,
-    ) {
+    if root_matches(&parsed, run, root) {
         return Some((verified(full_ref, &parsed), None));
     }
     run.referenced_workflows
         .iter()
         .find(|workflow| {
-            workflow_path_matches(
+            referenced_matches(
                 &parsed,
                 &workflow.path,
-                None,
                 workflow.reference.as_deref(),
-                Some(&workflow.sha),
+                &workflow.sha,
             )
         })
         .map(|workflow| (verified(full_ref, &parsed), Some(workflow.sha.as_str())))
 }
 
 fn parse(value: &str) -> Option<ParsedWorkflowRef<'_>> {
-    let (path, reference) = value.split_once('@')?;
+    let (path, reference) = split_qualified(value)?;
     if invalid_text(reference) || (!reference.starts_with("refs/") && !valid_commit_sha(reference))
     {
         return None;
@@ -94,52 +90,78 @@ fn parse(value: &str) -> Option<ParsedWorkflowRef<'_>> {
     })
 }
 
-fn workflow_path_matches(
+fn root_matches(
+    job_ref: &ParsedWorkflowRef<'_>,
+    run: &WorkflowRun,
+    root: &RootWorkflowPath,
+) -> bool {
+    run.repository
+        .owner
+        .login
+        .eq_ignore_ascii_case(job_ref.owner_name)
+        && run
+            .repository
+            .name
+            .eq_ignore_ascii_case(job_ref.repository_name)
+        && root.as_str() == job_ref.workflow_path
+        && root
+            .appended_revision()
+            .is_none_or(|revision| reference_matches(job_ref.reference, revision))
+}
+
+fn referenced_matches(
     job_ref: &ParsedWorkflowRef<'_>,
     api_ref: &str,
-    fallback_repository: Option<(&str, &str)>,
     explicit_reference: Option<&str>,
-    source_sha: Option<&str>,
+    source_sha: &str,
 ) -> bool {
-    let (api_path, api_revision) = api_ref
-        .split_once('@')
-        .map_or((api_ref, None), |(path, revision)| (path, Some(revision)));
-    let Some((api_owner, api_repository, api_workflow_path)) =
-        api_identity(api_path, fallback_repository)
-    else {
-        return false;
-    };
-    let identity_matches = api_owner.eq_ignore_ascii_case(job_ref.owner_name)
-        && api_repository.eq_ignore_ascii_case(job_ref.repository_name)
-        && api_workflow_path == job_ref.workflow_path;
-    identity_matches
-        && ref_matches_api_path(
-            job_ref,
-            api_revision,
-            explicit_reference,
-            source_sha,
-            fallback_repository.is_some(),
-        )
+    known_revisions(job_ref, explicit_reference, source_sha)
+        .into_iter()
+        .any(|revision| {
+            strip_known_revision(api_ref, &[revision]).is_some_and(|api_path| {
+                names_job_workflow(job_ref, api_path)
+                    && ref_matches_api_path(job_ref, revision, explicit_reference, source_sha)
+            })
+        })
+}
+
+fn names_job_workflow(job_ref: &ParsedWorkflowRef<'_>, api_path: &str) -> bool {
+    api_identity(api_path, None).is_some_and(|(owner, repository, workflow_path)| {
+        owner.eq_ignore_ascii_case(job_ref.owner_name)
+            && repository.eq_ignore_ascii_case(job_ref.repository_name)
+            && workflow_path == job_ref.workflow_path
+    })
+}
+
+fn known_revisions<'a>(
+    job_ref: &ParsedWorkflowRef<'a>,
+    explicit_reference: Option<&'a str>,
+    source_sha: &'a str,
+) -> Vec<&'a str> {
+    let mut revisions = vec![job_ref.reference, source_sha];
+    if let Some(reference) = explicit_reference {
+        revisions.push(reference);
+        revisions.extend(ref_name(reference));
+    }
+    if matches!(job_ref.kind, WorkflowRefKind::Branch) {
+        revisions.extend(job_ref.reference.strip_prefix("refs/heads/"));
+    }
+    revisions
 }
 
 fn ref_matches_api_path(
     job_ref: &ParsedWorkflowRef<'_>,
-    api_revision: Option<&str>,
+    revision: &str,
     explicit_reference: Option<&str>,
-    source_sha: Option<&str>,
-    is_root_workflow: bool,
+    source_sha: &str,
 ) -> bool {
-    match (api_revision, explicit_reference) {
-        (Some(revision), Some(reference)) => {
+    match explicit_reference {
+        Some(reference) => {
             reference_matches(job_ref.reference, reference)
-                && path_revision_matches(job_ref.reference, revision, reference)
+                && (revision == source_sha
+                    || path_revision_matches(job_ref.reference, revision, reference))
         }
-        (Some(revision), None) => reference_matches(job_ref.reference, revision),
-        (None, Some(reference)) => reference_matches(job_ref.reference, reference),
-        (None, None) if is_root_workflow => true,
-        (None, None) => {
-            matches!(job_ref.kind, WorkflowRefKind::Commit) && source_sha == Some(job_ref.reference)
-        }
+        None => reference_matches(job_ref.reference, revision),
     }
 }
 

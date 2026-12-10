@@ -52,20 +52,17 @@ fn the_validation_script_home_is_not_inside_the_source_or_the_output_directory()
 fn a_process_that_left_the_script_session_is_stopped_before_the_build_runs() {
     let source = Source::new("script-detached");
     source.script(concat!(
-        "setsid sh -c 'while :; do echo alive > \"$1\"; sleep 0.02; done' sh \"$PWD/../heartbeat\" >/dev/null 2>&1 &\n",
-        "while [ ! -e \"$PWD/../heartbeat\" ]; do sleep 0.01; done"
+        "setsid sh -c 'echo $$ > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"; while :; do sleep 1; done' sh \"$PWD/../detached.pid\" >/dev/null 2>&1 &\n",
+        "while [ ! -e \"$PWD/../detached.pid\" ]; do sleep 0.01; done"
     ));
     let run = source.run(&[], &[]);
     assert!(run.ok, "{}", run.stderr);
-    assert_ne!(
-        source.text("heartbeat"),
-        "",
-        "the detached process never ran"
-    );
-    std::fs::remove_file(source.path("heartbeat")).unwrap_or_else(|e| unreachable!("{e}"));
-    std::thread::sleep(std::time::Duration::from_millis(400));
+    let text = source.text("detached.pid");
+    let Ok(pid) = text.trim().parse::<u32>() else {
+        panic!("detached.pid could not be read as a process id: {text:?}");
+    };
     assert!(
-        !source.path("heartbeat").exists(),
+        !std::path::Path::new(&format!("/proc/{pid}")).exists(),
         "a process started by build-test.sh was still running after the build"
     );
 }

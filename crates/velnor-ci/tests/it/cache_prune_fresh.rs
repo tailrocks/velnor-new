@@ -8,18 +8,36 @@ use serde_json::Value;
 
 use crate::io::Repo;
 
+mod binary;
+mod envdep;
+mod evidence;
+mod fixture;
+mod grouped;
+mod negative;
+
 fn helper(repo: &Repo, args: &[&str]) -> Output {
+    helper_with_target(repo, args, None)
+}
+
+fn helper_with_target(repo: &Repo, args: &[&str], target: Option<&str>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
     velnor_test_support::keep_mise_cargo_home(&mut command);
+    let mise_cargo_home = std::env::var_os("CARGO_HOME")
+        .filter(|home| !home.is_empty())
+        .unwrap_or_else(|| repo.root().join("cargo-home").into_os_string());
     command
         .args(args)
         .env("RUNNER_TEMP", repo.root().join("temp"))
         .env("CARGO_TERM_COLOR", "never")
         .env("GITHUB_OUTPUT", repo.root().join("outputs"))
         .env("CARGO_HOME", repo.root().join("cargo-home"))
+        .env("MISE_CARGO_HOME", mise_cargo_home)
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("RUSTC_WRAPPER")
         .current_dir(repo.root());
+    if let Some(target) = target {
+        command.env("CARGO_TARGET_DIR", repo.root().join(target));
+    }
     if args.contains(&"decide") {
         command.env("HOME", repo.root());
     }
@@ -27,32 +45,62 @@ fn helper(repo: &Repo, args: &[&str]) -> Output {
 }
 
 fn success(output: &Output) {
-    assert!(output.status.success(), "{output:?}");
+    assert!(
+        output.status.success(),
+        "command failed with exit code {:?}",
+        output.status.code()
+    );
 }
 
 /// The vendored copy of `dep` stands in for a registry crate: the cache decision refuses a
 /// checkout whose Cargo configuration replaces a source, so the replacement is a command line option.
 fn build(repo: &Repo) {
+    cargo_command(repo, &["build"]);
+}
+
+fn cargo_command(repo: &Repo, args: &[&str]) {
     let vendor = repo.root().join("vendor");
     for file in ["velnor-run.log", "velnor-invocations.jsonl"] {
         repo.write_unstaged(&format!("temp/{file}"), "");
     }
-    let cargo = velnor_test_support::real_cargo_str();
-    success(&helper(
-        repo,
-        &[
-            "run",
-            "--",
-            &cargo,
-            "build",
-            "--offline",
-            "--config",
-            "source.crates-io.replace-with='vendored'",
-            "--config",
-            &format!("source.vendored.directory='{}'", vendor.display()),
-            "--message-format=json-render-diagnostics",
-        ],
-    ));
+    let cargo = toolchain_binary("cargo");
+    let rustc = toolchain_binary("rustc");
+    let mut command = vec!["run", "--", cargo.as_str()];
+    command.extend_from_slice(args);
+    let vendor_config = format!("source.vendored.directory='{}'", vendor.display());
+    command.extend_from_slice(&[
+        "--offline",
+        "--config",
+        "source.crates-io.replace-with='vendored'",
+        "--config",
+        &vendor_config,
+        "--message-format=json-render-diagnostics",
+    ]);
+    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+        .args(&command)
+        .current_dir(repo.root())
+        .env("RUNNER_TEMP", repo.root().join("temp"))
+        .env("CARGO_TERM_COLOR", "never")
+        .env("GITHUB_OUTPUT", repo.root().join("outputs"))
+        .env("CARGO_HOME", repo.root().join("cargo-home"))
+        .env("RUSTC", rustc)
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("RUSTC_WRAPPER")
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    success(&output);
+}
+
+fn toolchain_binary(name: &str) -> String {
+    let output = Command::new("rustup")
+        .args(["which", name])
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    success(&output);
+    String::from_utf8(output.stdout)
+        .unwrap_or_else(|error| unreachable!("{error}"))
+        .trim()
+        .to_owned()
 }
 
 fn units(repo: &Repo) -> Vec<(String, bool)> {

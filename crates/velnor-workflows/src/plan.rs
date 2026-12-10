@@ -11,7 +11,6 @@ mod action;
 
 pub use action::Action;
 
-pub(crate) const DEFAULT_RUNNER: &str = "ubuntu-latest";
 pub(crate) const DEFAULT_TIMEOUT_MINUTES: u16 = 30;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +27,7 @@ pub struct Workflow {
     pub hosted: bool,
     pub fork_runner: String,
     pub trusted: Option<TrustedPool>,
+    pub routing: velnor_model::Routing,
     pub condition: Option<String>,
     pub concurrency: Option<Concurrency>,
     pub triggers: Triggers,
@@ -301,6 +301,18 @@ pub enum Env {
 
 impl WorkflowsPlan {
     pub fn read(text: &str) -> Result<Self, WorkflowsError> {
+        Self::read_for(
+            text,
+            velnor_model::ReleaseRunners::Ubuntu2604,
+            velnor_model::ForkFallback::Hosted,
+        )
+    }
+
+    pub fn read_for(
+        text: &str,
+        runners: velnor_model::ReleaseRunners,
+        fallback: velnor_model::ForkFallback,
+    ) -> Result<Self, WorkflowsError> {
         let raw: RawFile =
             toml::from_str(text).map_err(|error| WorkflowsError(error.to_string()))?;
         if raw.workflow.is_empty() {
@@ -308,7 +320,10 @@ impl WorkflowsPlan {
         }
         let mut workflows: Vec<Workflow> = Vec::new();
         for flow in raw.workflow {
-            let checked = workflow(flow, &workflows)?;
+            let checked = workflow(flow, &workflows, (runners, fallback))?;
+            if fallback == velnor_model::ForkFallback::Refused {
+                crate::hosting::require_no_hosted_runner(&checked)?;
+            }
             if workflows.iter().any(|other| other.file == checked.file) {
                 return refuse(format!(
                     "the workflow file {} is declared twice",

@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use crate::legacy_label::legacy;
 use crate::facts::TestResult;
 use crate::pipeline::workflow;
 use crate::test_groups::{
@@ -29,7 +30,7 @@ fn a_group_renders_as_a_test_job_with_its_own_limits_and_steps() -> TestResult {
     assert!(
         runs_on.contains("head.repo.full_name == github.repository")
             && runs_on.contains("'velnor-box'")
-            && runs_on.contains("'ubuntu-latest'"),
+            && runs_on.contains(&legacy("'ubuntu-26.04'")),
         "{runs_on}"
     );
     assert_eq!(group["timeout-minutes"], 45);
@@ -61,7 +62,7 @@ fn a_group_renders_as_a_test_job_with_its_own_limits_and_steps() -> TestResult {
     }
     let defaults = job(&workflow, "rust-test-default")?;
     assert!(!names(defaults).contains(&"Check that Docker answers"));
-    assert_eq!(defaults["runs-on"], "ubuntu-latest");
+    assert_eq!(defaults["runs-on"], legacy("ubuntu-26.04"));
     assert!(!run_of(defaults, "Test")?.contains("--test-threads"));
     Ok(())
 }

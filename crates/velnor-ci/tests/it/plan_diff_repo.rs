@@ -11,7 +11,7 @@ use crate::support::fresh_dir;
 
 type Tree = BTreeMap<String, Vec<u8>>;
 
-fn git(repo: &Path, args: &[&str]) -> String {
+pub(crate) fn git(repo: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .arg("-C")
         .arg(repo)

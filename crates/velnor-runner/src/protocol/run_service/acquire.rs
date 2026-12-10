@@ -15,7 +15,7 @@ use super::{
     Failure, REQUEST_TIMEOUT, RetryDelays, RetryEnd, RunServiceClient, retry,
     run_service_error_code,
 };
-use crate::job_message::AgentJobRequestMessage;
+use crate::job_message::{AgentJobRequestMessage, wire::NIL_GUID};
 use crate::secret::Secret;
 
 const ACTION: &str = "acquire run-service job";
@@ -56,7 +56,7 @@ pub enum AcquireJobOutcome {
     Acquired(Box<AcquiredJobPayload>),
     Skipped {
         status: StatusCode,
-        body: String,
+        body: Secret<String>,
         reason: AcquireJobSkipReason,
         category: BrokerErrorCategory,
     },
@@ -142,7 +142,7 @@ async fn acquire_once(url: &str, body: &str, token: &str) -> Result<AcquireJobOu
             status: StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             category: reason.category(),
             reason,
-            body: response.body.into_inner(),
+            body: response.body,
         });
     }
     let (category, failure): (_, fn(anyhow::Error) -> Failure) = if is_transient_status(status) {
@@ -186,6 +186,12 @@ fn decode_acquired(response: &GithubHttpResponse) -> Result<AcquireJobOutcome, S
     let mut deserializer = serde_json::Deserializer::from_str(response.body.expose());
     let message: AgentJobRequestMessage = serde_path_to_error::deserialize(&mut deserializer)
         .map_err(|error| describe_parse_error(error.inner(), Some(error.path())))?;
+    if message.job_id == NIL_GUID {
+        return Err("acquired job has no job id".to_owned());
+    }
+    if message.steps.is_empty() {
+        return Err("acquired job has no steps".to_owned());
+    }
     Ok(acquired(Secret::new(raw), message))
 }
 

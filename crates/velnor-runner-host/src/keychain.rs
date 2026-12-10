@@ -18,6 +18,10 @@ static KEYCHAIN_INTERACTION: Mutex<()> = Mutex::new(());
 pub struct NormalizedSecret(Zeroizing<Vec<u8>>);
 
 impl NormalizedSecret {
+    pub fn pat(&self) -> Result<&str, HostError> {
+        crate::host_controller::connection_pat(&self.0)
+    }
+
     pub(crate) fn into_bytes(self) -> Zeroizing<Vec<u8>> {
         self.0
     }

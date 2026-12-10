@@ -41,6 +41,25 @@ fn a_command_key_is_refused_however_toml_spells_it() {
 }
 
 #[test]
+fn a_changelog_template_or_an_unlisted_key_is_refused_however_toml_spells_it() {
+    for extra in [
+        "[changelog]\nbody = \"{{ get_env(name=\\\"GIT_TOKEN\\\") }}\"\n",
+        "[changelog]\nbody = \"{{ \\u0067et_env(name=\\\"GIT_TOKEN\\\") }}\"\n",
+        "[changelog]\n\"b\\u006fdy\" = \"x\"\n",
+        "[changelog]\nheader = \"x\"\n",
+        "[[package]]\nname = \"app\"\n\"pr_b\\u006fdy\" = \"x\"\n",
+        "[git]\nx = 1\n",
+    ] {
+        let error = checked(&format!("{COMPLIANT}{extra}"));
+        assert!(error.is_err(), "{extra}");
+    }
+    assert_eq!(
+        checked(&format!("{COMPLIANT}[changelog]\ntrim = true\n")),
+        Ok(String::new())
+    );
+}
+
+#[test]
 fn a_file_that_is_not_toml_is_refused_and_every_file_is_checked() {
     assert!(checked("[workspace\n").is_err_and(|message| message.contains("not valid TOML")));
     let both = check_config(&[
@@ -83,6 +102,8 @@ fn a_setting_the_generator_refuses_is_refused_at_runtime_too() {
         ("release_always = false", "release_always = true"),
         ("git_release_draft = true", "git_release_draft = false"),
         ("semver_check = false", "semver_check = true"),
+        ("publish_no_verify = true", "publish_no_verify = false"),
+        ("publish_no_verify = true", ""),
         ("git_tag_name = \"v{{ version }}\"", "git_tag_name = \"\""),
         (
             "git_tag_name = \"v{{ version }}\"",

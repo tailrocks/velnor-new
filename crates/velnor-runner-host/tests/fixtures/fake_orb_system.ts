@@ -134,6 +134,7 @@ function apt(guest: Guest, rest: string[]): number {
     if (guest.setting("FAKE_GUEST_NO_NFT_PACKAGE") !== "") return 100;
     writeFileSync(real(guest, "/usr/sbin/nft"), "");
     if (guest.setting("FAKE_GUEST_NO_BTRFS_PACKAGE") === "") writeFileSync(real(guest, "/usr/sbin/btrfs"), "");
+    if (guest.setting("FAKE_GUEST_NO_CONNTRACK_PACKAGE") === "") writeFileSync(real(guest, "/usr/sbin/conntrack"), "");
     return 0;
   }
   return 64;

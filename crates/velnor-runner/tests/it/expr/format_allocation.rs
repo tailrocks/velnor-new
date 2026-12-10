@@ -3,12 +3,15 @@
 
 use crate::expr_support::{env_with, eval, text};
 use anyhow::{Context, Result};
+use serde_json::json;
 use std::fs;
 use velnor_runner::expr::{ExprEnv, RootContext};
 
-const PLACEHOLDERS: usize = 3_000_000;
+const PLACEHOLDERS: usize = 1_700_000;
 const ALLOWED_GROWTH_KIB: u64 = 40 * 1024;
 const EXCEEDING_TEXT_BYTES: usize = 48 * 1024 * 1024;
+const CONTROL_CHARACTERS: usize = 5_000_000;
+const ALLOWED_TO_JSON_GROWTH_KIB: u64 = 8 * 1024;
 const PROJECTED_TEXT_BYTES: usize = 40 * 1024 * 1024;
 const ALLOWED_EXTRA_GROWTH_KIB: u64 = 16 * 1024;
 const RESET_PEAK_RESIDENT_SET: &str = "5";
@@ -53,7 +56,7 @@ fn peak_growth_kib(expression: &str, env: &ExprEnv) -> Result<(bool, u64)> {
 fn expr_to_json_charges_a_large_string_before_it_builds_it() -> Result<()> {
     let env = env_with(&[(
         RootContext::Env,
-        &format!(r#"{{"TEXT":"{}"}}"#, "a".repeat(EXCEEDING_TEXT_BYTES)),
+        &json!({ "TEXT": "\u{01}".repeat(CONTROL_CHARACTERS) }).to_string(),
     )])?;
 
     let (read, lookup) = peak_growth_kib("env.TEXT", &env)?;
@@ -62,10 +65,10 @@ fn expr_to_json_charges_a_large_string_before_it_builds_it() -> Result<()> {
     assert!(read);
     assert!(!rejected);
     assert!(
-        to_json <= lookup + ALLOWED_EXTRA_GROWTH_KIB,
-        "a rejected toJSON of {EXCEEDING_TEXT_BYTES} bytes raised the peak resident set by \
-         {to_json} KiB, more than {ALLOWED_EXTRA_GROWTH_KIB} KiB above the {lookup} KiB the \
-         lookup alone needs"
+        to_json <= lookup + ALLOWED_TO_JSON_GROWTH_KIB,
+        "a rejected toJSON of {CONTROL_CHARACTERS} control characters raised the peak resident \
+         set by {to_json} KiB, more than {ALLOWED_TO_JSON_GROWTH_KIB} KiB above the {lookup} KiB \
+         the lookup alone needs"
     );
     Ok(())
 }

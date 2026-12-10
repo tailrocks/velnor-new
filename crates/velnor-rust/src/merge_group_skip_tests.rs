@@ -18,7 +18,7 @@ fn job(id: JobId, kinds: Vec<StepKind>) -> Job {
         needs: Vec::new(),
         when: When::Success,
         pr: PrRun::Always,
-        runs_on: RunnerLabel::from_static("ubuntu-latest"),
+        runs_on: RunnerLabel::from_static(velnor_model::RUNNER_X64),
         permissions: Permissions(BTreeMap::new()),
         timeout_minutes: 30,
         gate: None,
@@ -32,6 +32,8 @@ fn job(id: JobId, kinds: Vec<StepKind>) -> Job {
         chained_saves: false,
         mbx_stats: velnor_model::MbxStats::Summary,
         selection_name: None,
+        machine: None,
+        producer: None,
         steps: kinds.into_iter().map(step).collect(),
     }
 }

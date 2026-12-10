@@ -22,7 +22,7 @@ fn main() {
 const PROFILES: [&str; 4] = ["examples", "deps", "out", "fingerprint"];
 
 fn workspace() -> Repo {
-    let repo = Repo::new("audit-real");
+    let repo = super::local_cargo_fixture("audit-real");
     unit(&repo, "mise.toml", &crate::toolchain::mise_rust_pin());
     unit(
         &repo,

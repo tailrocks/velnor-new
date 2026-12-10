@@ -4,6 +4,9 @@
 use std::io::ErrorKind;
 use std::process::Command;
 
+#[path = "../guard/git_scan.rs"]
+mod git_scan;
+
 #[test]
 fn no_program_can_be_started_by_a_test() {
     // The no-programs wrapper in .config/nextest.toml sets PATH=/nonexistent.
@@ -17,7 +20,7 @@ fn no_program_can_be_started_by_a_test() {
         eprintln!("skipped: needs `cargo nextest run` (the no-programs wrapper sets PATH)");
         return;
     }
-    for program in ["git", "cargo", "sh"] {
+    for program in git_scan::HIDDEN_BY_THE_WRAPPER {
         let error = Command::new(program)
             .arg("--version")
             .output()

@@ -13,7 +13,6 @@ mod cap;
 mod fuse;
 mod identity;
 mod inside;
-mod job_dirs;
 mod parse;
 mod runner_copy;
 #[cfg(test)]
@@ -43,8 +42,9 @@ const CLOSED_DIRECTORIES: [&str; 4] = [
 ];
 const STORE_FILESYSTEM: &str = "btrfs";
 const PROTECTED_LINKS: [&str; 2] = ["fs.protected_hardlinks", "fs.protected_symlinks"];
-const TOOL_PACKAGES: [&str; 2] = ["nftables", "btrfs-progs"];
-const REQUIRED_TOOLS: [&str; 3] = ["nft", "ip", "btrfs"];
+const PTRACE_SCOPE: &str = "kernel.yama.ptrace_scope";
+const TOOL_PACKAGES: [&str; 3] = ["nftables", "btrfs-progs", "conntrack"];
+const REQUIRED_TOOLS: [&str; 4] = ["nft", "ip", "btrfs", "conntrack"];
 const TOOLS_PROBE: &str = r#"for tool in "$@"; do command -v "$tool" >/dev/null || exit 1; done"#;
 const DIRECTORY: &str = "directory";
 const REGULAR_FILE: &str = "regular file";
@@ -109,7 +109,7 @@ impl RustRunnerLauncher {
         self.require_no_mounts()?;
         self.ensure_layout()?;
         self.require_btrfs()?;
-        self.require_protected_links()?;
+        self.require_kernel_settings()?;
         self.ensure_tools()?;
         self.strip_fuse_setuid()?;
         self.check_inside()?;
@@ -120,9 +120,9 @@ impl RustRunnerLauncher {
     }
 
     fn read(&self, args: &[&str]) -> Result<Output, HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.args(args);
-        let finished = orb::run(command, self.deadline, true).map_err(failure)?;
+        let finished = orb::run(command, self.budget(), true).map_err(failure)?;
         Ok(Output {
             code: finished.status.code(),
             text: String::from_utf8_lossy(&finished.stdout).into_owned(),
@@ -131,9 +131,9 @@ impl RustRunnerLauncher {
     }
 
     fn apply(&self, args: &[&str]) -> Result<(), HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.args(args);
-        succeeds(command, self.deadline, RustRunnerFailure::MachineProvision)
+        succeeds(command, self.budget(), RustRunnerFailure::MachineProvision)
     }
 
     fn stat(&self, paths: &[&str]) -> Result<HashMap<String, Entry>, HostError> {
@@ -186,15 +186,19 @@ impl RustRunnerLauncher {
         }
     }
 
-    fn require_protected_links(&self) -> Result<(), HostError> {
+    fn require_kernel_settings(&self) -> Result<(), HostError> {
         let mut args = vec!["sysctl", "-n"];
         args.extend(PROTECTED_LINKS);
+        args.push(PTRACE_SCOPE);
         let found = self.read(&args)?;
         let values = parse::lines(&found.text);
-        if found.success()
-            && values.len() == PROTECTED_LINKS.len()
-            && values.iter().all(|v| *v == "1")
-        {
+        let sound = found.success()
+            && values.len() == PROTECTED_LINKS.len() + 1
+            && values[..PROTECTED_LINKS.len()].iter().all(|v| *v == "1")
+            && values[PROTECTED_LINKS.len()]
+                .parse::<u8>()
+                .is_ok_and(|scope| scope >= 1);
+        if sound {
             Ok(())
         } else {
             Err(failure(RustRunnerFailure::MachineShape))

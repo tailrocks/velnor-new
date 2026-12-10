@@ -13,7 +13,7 @@ use std::path::Path;
 pub(super) fn verify(args: &ImageVerifyPinnedArgs) -> Result<String, CiError> {
     let github = http::HttpGitHub::new(api_url(), token()?, http::DEFAULT_TIMEOUT);
     let bytes = verify_evidence(&github, args, |size| {
-        let mut response = github.open_asset(&format!(
+        let mut response = github.open_actions_artifact(&format!(
             "/repos/{}/actions/artifacts/{}/zip",
             args.repo, args.artifact_id
         ))?;

@@ -9,24 +9,14 @@ use super::fixture::{
     self, ApiPlan, ContainerEvidence, DockerApiFixture, GitFixture, Probe, Snapshot,
 };
 
-pub(super) fn qualify_with_timeout_timed(
-    git: &GitFixture,
-    source_sha: &str,
-    plan: ApiPlan,
-    timeout: Duration,
-) -> TestResult<(Output, Snapshot, Duration)> {
-    let (output, api, elapsed) = invoke_with_api(git, source_sha, plan, timeout)?;
-    Ok((output, api.snapshot()?, elapsed))
-}
-
 pub(super) fn invoke_with_api(
     git: &GitFixture,
     source_sha: &str,
     plan: ApiPlan,
     timeout: Duration,
-) -> TestResult<(Output, DockerApiFixture, Duration)> {
+) -> TestResult<(Output, DockerApiFixture)> {
     let api = DockerApiFixture::new(plan)?;
-    let (output, elapsed) = fixture::invoke_with_timeout_timed(
+    let output = fixture::invoke_with_timeout(
         git.root(),
         source_sha,
         &digest_id('a'),
@@ -34,7 +24,7 @@ pub(super) fn invoke_with_api(
         api.socket(),
         timeout,
     )?;
-    Ok((output, api, elapsed))
+    Ok((output, api))
 }
 
 pub(super) fn qualify(

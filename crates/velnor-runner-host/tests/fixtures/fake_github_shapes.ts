@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 
 export interface Repo {
   owner: string;
@@ -32,6 +33,8 @@ export interface Offer {
   jit_identity?: "id" | "scale_set" | "name";
   head_repository_id?: number;
   run_repository_id?: number;
+  run_path?: string;
+  workflow_path?: string;
 }
 
 const API = "https://api.github.com";
@@ -62,14 +65,18 @@ function account(login: string): object {
   };
 }
 
+const SEEN = `${process.env.VELNOR_FAKE_DIR}/seen`;
+const PRIVATE = process.env.FAKE_GITHUB_PRIVATE !== "false" && !existsSync(`${SEEN}/repository-turned-public`);
+const ID_SHIFT = existsSync(`${SEEN}/repository-id-changed`) ? 1000 : 0;
+
 export function minimalRepository(c: Repo): Record<string, unknown> {
   const full = `${c.owner}/${c.repo}`;
   return {
-    id: c.repository_id,
+    id: c.repository_id + ID_SHIFT,
     node_id: "node",
     name: c.repo,
     full_name: full,
-    private: true,
+    private: PRIVATE,
     owner: account(c.owner),
     html_url: `https://github.com/${full}`,
     description: "lab",
@@ -102,7 +109,7 @@ export function repository(c: Repo): Record<string, unknown> {
     has_pull_requests: true,
     pull_request_creation_policy: "all",
     topics: [],
-    visibility: "private",
+    visibility: PRIVATE ? "private" : "public",
     forks: 0,
     open_issues: 0,
     watchers: 0,
@@ -127,7 +134,7 @@ export function runJson(c: Repo, offer: Offer, attempt: boolean): object {
     node_id: "node",
     head_branch: pull ? pull.head_ref : offer.branch,
     head_sha: pull ? pull.head_sha : offer.sha,
-    path: ".github/workflows/ci.yml",
+    path: offer.run_path ?? ".github/workflows/ci.yml",
     display_title: "ci",
     run_number: 1,
     event: offer.event,

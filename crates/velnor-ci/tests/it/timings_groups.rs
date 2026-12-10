@@ -6,7 +6,7 @@ use velnor_ci::github::{job_log_path, jobs_path};
 use velnor_ci::timings::gather;
 use velnor_model::RepoPath;
 
-use crate::support::FakeGitHub;
+use crate::support::{FakeGitHub, required};
 use crate::timings::{LIST, RECORDED_LIST, lab, recorded, roots, runner};
 
 const NEWEST: &[u64] = &[43_636_016_430, 43_628_937_052, 43_618_131_619];
@@ -108,6 +108,7 @@ fn grouped_test_timings_use_the_archive_build_and_default_group_execution_jobs()
         &lab(),
         &[root("Cargo.toml")],
         &runner(),
+        &required(),
     )
     .unwrap_or_else(|e| unreachable!("{e}"));
     let timing = &report.timings[&root("Cargo.toml")];
@@ -175,15 +176,27 @@ fn lint_measurement_fake(invalid: &str) -> FakeGitHub {
 #[test]
 fn unmeasured_lint_steps_do_not_create_samples_but_a_measured_zero_does() {
     for invalid in ["skipped", "missing", "malformed", "backwards"] {
-        let report = gather(&lint_measurement_fake(invalid), &lab(), &roots(), &runner())
-            .unwrap_or_else(|e| unreachable!("{e}"));
+        let report = gather(
+            &lint_measurement_fake(invalid),
+            &lab(),
+            &roots(),
+            &runner(),
+            &required(),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
         assert!(
             !report.timings.contains_key(&root("Cargo.toml")),
             "{invalid}"
         );
     }
-    let zero = gather(&lint_measurement_fake("zero"), &lab(), &roots(), &runner())
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    let zero = gather(
+        &lint_measurement_fake("zero"),
+        &lab(),
+        &roots(),
+        &runner(),
+        &required(),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(
         zero.timings.contains_key(&root("Cargo.toml")),
         "{:?}",
@@ -194,8 +207,14 @@ fn unmeasured_lint_steps_do_not_create_samples_but_a_measured_zero_does() {
 
 #[test]
 fn recorded_pull_requests_without_base_metadata_are_not_written_as_default_branch_timings() {
-    let report = gather(&recorded(RECORDED_LIST), &lab(), &roots(), &runner())
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(
+        &recorded(RECORDED_LIST),
+        &lab(),
+        &roots(),
+        &runner(),
+        &required(),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(report.timings.is_empty());
 
     let dir =
@@ -212,6 +231,7 @@ fn recorded_pull_requests_without_base_metadata_are_not_written_as_default_branc
         &lab(),
         &roots(),
         &runner(),
+        &required(),
     )
     .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(default_base.timings.len(), 2);

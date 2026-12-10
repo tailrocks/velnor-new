@@ -32,7 +32,9 @@ mod walk_entry;
 
 pub use env::{ExprEnv, JobStatus, RootContext};
 pub use error::{ExprError, ParseError, ParseErrorKind};
-pub use eval::{evaluate_condition, evaluate_expression, expression_reads_step_state};
+pub use eval::{
+    check_expression, evaluate_condition, evaluate_expression, expression_reads_step_state,
+};
 pub use template::{evaluate_template, template_reads_step_state};
 pub use value::{ArrayValue, ObjectValue, Value};
 

@@ -7,7 +7,7 @@ use std::fs::Metadata;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
-mod acl;
+pub(crate) mod acl;
 #[cfg(test)]
 mod tests;
 

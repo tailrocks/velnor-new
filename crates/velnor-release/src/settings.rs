@@ -3,6 +3,8 @@
 
 use serde::Deserialize;
 
+use crate::error::ReleaseError;
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct Settings {
     pub(crate) git_tag_name: Option<String>,
@@ -36,6 +38,105 @@ pub(crate) struct Document {
 }
 
 const EXECUTABLE_KEYS: &[&str] = &["replace_command", "changelog_config"];
+
+const TOP_LEVEL_KEYS: &[&str] = &["workspace", "package", "changelog"];
+const SHARED_KEYS: &[&str] = &[
+    "git_tag_name",
+    "git_tag_enable",
+    "git_release_enable",
+    "git_release_draft",
+    "git_release_type",
+    "semver_check",
+    "publish",
+    "git_only",
+    "publish_no_verify",
+    "release",
+    "changelog_update",
+];
+const WORKSPACE_KEYS: &[&str] = &["release_always", "pr_branch_prefix", "publish_timeout"];
+const PACKAGE_KEYS: &[&str] = &["name", "version_group", "release_always"];
+const CHANGELOG_KEYS: &[&str] = &[
+    "trim",
+    "commit_preprocessors",
+    "postprocessors",
+    "sort_commits",
+    "link_parsers",
+    "commit_parsers",
+    "protect_breaking_commits",
+    "tag_pattern",
+];
+
+const PREPROCESSOR_KEYS: &[&str] = &["pattern", "replace"];
+const POSTPROCESSOR_KEYS: &[&str] = &["pattern", "replace"];
+const COMMIT_PARSER_KEYS: &[&str] = &[
+    "message",
+    "body",
+    "footer",
+    "group",
+    "default_scope",
+    "scope",
+    "skip",
+    "protect_breaking_commits",
+];
+const LINK_PARSER_KEYS: &[&str] = &["pattern", "href", "text", "ignore"];
+
+fn nested_keys(parent: &str) -> Option<&'static [&'static str]> {
+    match parent {
+        "commit_preprocessors" => Some(PREPROCESSOR_KEYS),
+        "postprocessors" => Some(POSTPROCESSOR_KEYS),
+        "commit_parsers" => Some(COMMIT_PARSER_KEYS),
+        "link_parsers" => Some(LINK_PARSER_KEYS),
+        _ => None,
+    }
+}
+
+fn inspect(value: &toml::Value, allowed: &[&str], path: &str) -> Option<String> {
+    match value {
+        toml::Value::Table(table) => table.iter().find_map(|(key, child)| {
+            let child_path = format!("{path}{key}");
+            if !allowed.contains(&key.as_str()) {
+                return Some(child_path);
+            }
+            nested_keys(key).and_then(|keys| inspect(child, keys, &format!("{child_path}.")))
+        }),
+        toml::Value::Array(items) => items.iter().enumerate().find_map(|(index, item)| {
+            let item_path = format!("{}[{index}].", path.trim_end_matches('.'));
+            inspect(item, allowed, &item_path)
+        }),
+        _ => None,
+    }
+}
+
+fn unlisted_key(document: &toml::Table) -> Option<String> {
+    let top = toml::Value::Table(document.clone());
+    inspect(&top, TOP_LEVEL_KEYS, "").or_else(|| {
+        [
+            ("workspace", &[SHARED_KEYS, WORKSPACE_KEYS][..]),
+            ("package", &[SHARED_KEYS, PACKAGE_KEYS][..]),
+            ("changelog", &[CHANGELOG_KEYS][..]),
+        ]
+        .into_iter()
+        .find_map(|(section, schemas)| {
+            let allowed = schemas
+                .iter()
+                .flat_map(|keys| keys.iter().copied())
+                .collect::<Vec<_>>();
+            document
+                .get(section)
+                .and_then(|value| inspect(value, &allowed, &format!("{section}.")))
+        })
+    })
+}
+
+pub(crate) fn refuse_unlisted_key(root: &str, raw: &toml::Value) -> Result<(), ReleaseError> {
+    match raw.as_table().and_then(unlisted_key) {
+        Some(key) => Err(ReleaseError::UnlistedConfigKey {
+            root: root.to_owned(),
+            key,
+        }),
+        None => Ok(()),
+    }
+}
 
 pub(crate) fn executable_key(value: &toml::Value) -> Option<&'static str> {
     match value {

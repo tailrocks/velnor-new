@@ -28,7 +28,7 @@ pub(super) struct ProofInputs {
 pub(super) fn prove(inputs: &ProofInputs) -> Result<CleanupProof, ListenFault> {
     let paths = JobPaths::of(inputs.reservation);
     end_processes(&inputs.launcher, paths.guest_work_dir())?;
-    inputs.launcher.remove_job_dirs(&paths)?;
+    inputs.launcher.clean_job(inputs.reservation)?;
     remove_runner_named(&inputs.admin, inputs.scale_set_id, &inputs.runner_name)?;
     Ok(CleanupProof {
         reservation: inputs.reservation,

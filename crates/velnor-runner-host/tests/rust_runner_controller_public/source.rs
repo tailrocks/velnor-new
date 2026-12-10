@@ -12,6 +12,9 @@ use super::fixtures::{
 };
 use super::harness::World;
 
+#[path = "workflow_lookup.rs"]
+mod workflow_lookup;
+
 const FIRST_PHASE_READS: [(&str, usize); 3] = [("m19", 2), ("m20", 2), ("m24", 2)];
 
 fn feed(world: &World, phase: &str, message: u64, offer: serde_json::Value) -> TestResult<()> {
@@ -28,7 +31,7 @@ fn feed(world: &World, phase: &str, message: u64, offer: serde_json::Value) -> T
 
 pub(super) fn run(test: &str) -> TestResult<()> {
     let mut world = World::new("T2", 1, true)?;
-    world.write_config("trunk")?;
+    world.write_config("trunk", &[])?;
     world.script_refusals(&json!({
         "repo.get@m19": {"after_session": true, "replies": [{}, {"patch": {"id": 43}}]},
         "repo.get@m20": {"after_session": true, "replies": [{}, {"patch": {"default_branch": null}}]}
@@ -83,7 +86,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
             .any(|event| event.label == "runner.delete" && event.field("status") == "204")
     });
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_outcome(&world);
     assert_clean(&world, "1");
     Ok(())
@@ -154,10 +157,13 @@ fn assert_outcome(world: &World) {
     assert_eq!(runners.len(), 1);
     let sentinel = reservation(&jits[0]);
     assert!(
-        runners[0].text.contains("--jit @/dev/stdin")
+        runners[0]
+            .text
+            .contains(&format!("sandbox --profile job --reservation {sentinel} "))
             && runners[0]
                 .text
-                .ends_with(&format!("--work-dir /srv/velnor/gen/work/{sentinel}")),
+                .contains(&format!("--work-dir /srv/velnor/gen/work/{sentinel} "))
+            && runners[0].text.ends_with("run --jit - --work-dir /work"),
         "{}",
         runners[0].text
     );
@@ -198,21 +204,18 @@ pub(super) fn merge_groups(test: &str) -> TestResult<()> {
         "a merge group offer was refused"
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
 
-#[test]
-fn rust_runner_controller_admits_same_repository_pull_requests_and_refuses_forks() -> TestResult<()>
-{
-    if let Some(root) = super::child_root() {
-        return super::child::run(&root);
-    }
-    let test =
-        "source::rust_runner_controller_admits_same_repository_pull_requests_and_refuses_forks";
+pub(super) fn admits_same_repository_pull_requests_and_refuses_forks(
+    test: &str,
+    host_toml: &str,
+    environment: &[(&str, &str)],
+) -> TestResult<()> {
     let mut world = World::new("T2c", 1, true)?;
-    world.write_host_toml_text(&repository_pull_request_host_toml()?)?;
+    world.write_host_toml_text(host_toml)?;
     world.queue_message(41, &[pull_offer(1, 4001, 7, None)])?;
     world.queue_message(
         42,
@@ -222,7 +225,7 @@ fn rust_runner_controller_admits_same_repository_pull_requests_and_refuses_forks
         43,
         &[with_head_repository(pull_offer(3, 4003, 9, None), 43)],
     )?;
-    world.spawn_controller(test, &[])?;
+    world.spawn_controller(test, environment)?;
     world.wait_for_event(
         "both same-repository pull requests and the fork refusal",
         60,
@@ -244,7 +247,20 @@ fn rust_runner_controller_admits_same_repository_pull_requests_and_refuses_forks
         ["source_admission=blocked reason=fork_pull_request_denied"]
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
+}
+
+#[test]
+fn rust_runner_controller_admits_same_repository_pull_requests_and_refuses_forks() -> TestResult<()>
+{
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    admits_same_repository_pull_requests_and_refuses_forks(
+        "source::rust_runner_controller_admits_same_repository_pull_requests_and_refuses_forks",
+        &repository_pull_request_host_toml()?,
+        &[],
+    )
 }

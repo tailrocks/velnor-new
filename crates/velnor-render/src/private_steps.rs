@@ -2,47 +2,72 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    HelperRelease, PrivateSources, PrivateVerdict, RepoPath, RootSlug, Step, StepKind, TokenMint,
+    HandoffStep, PrivateSources, PrivateVerdict, RepoPath, RootSlug, Step, StepKind,
 };
 
 use crate::gate::{ON_DEFAULT_BRANCH, SAVING_EVENTS, sources_step};
-use crate::release_steps::{APP_TOKEN_COMMIT, APP_TOKEN_VERSION, shell_word};
-use crate::rules::{APP_TOKEN_ACTION, RenderedStep, Value};
+use crate::release_steps::shell_word;
+use crate::rules::{RenderedStep, Value};
 use crate::steps::RUN;
 
-pub(crate) const TOKEN_STEP: &str = "private-token";
+pub(crate) const TOKEN_STEP: &str = velnor_model::HandoffStep::PRIVATE_TOKEN_ID;
 pub(crate) const CHECK_STEP: &str = "private-check";
 pub(crate) const PRIVACY_STEP: &str = "private_repo";
-const PRIVATE_REPOSITORY: &str = "steps.private_repo.outputs.private == 'true'";
-// helper-gate: first in tools-v0.1.112 via 17c0699cb6
-const RELEASE_HELPER_MINT: (u64, u64, u64) = (0, 1, 112);
-mod fetch_step;
+pub(crate) const PRIVATE_REPOSITORY: &str = "steps.private_repo.outputs.private == 'true'";
+pub(crate) mod fetch_step;
 pub(crate) mod release_asset_steps;
 
 /// The condition for creating an App token: a merge queue entry that `check` allowed, or a run
 /// that is not a fork pull request and not a bot's.
 pub(crate) fn token_allowed(check: &str) -> String {
     format!(
-        "(github.event_name == 'merge_group' && steps.{check}.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))"
+        "(github.event_name == 'merge_group' && steps.{check}.outputs.allowed == 'true') || (github.event_name != 'merge_group' && {})",
+        crate::private_handoff::trusted_run()
     )
 }
 
 pub(crate) fn render(kind: &StepKind) -> RenderedStep {
     match kind {
         StepKind::RepositoryPrivacy => privacy(),
-        StepKind::PrivateCheck { .. } => check(),
-        StepKind::PrivateToken { sources, mint, .. } => token(sources, *mint),
+        StepKind::PrivateCheck => check(),
+        StepKind::PrivateToken { sources, .. } => token(sources),
         StepKind::PrivateFetch {
             manifests,
             filled,
             filled_private,
             listed,
+            anonymous,
+            rust_toolchain,
             ..
-        } => RenderedStep {
-            condition: (!filled.is_empty())
-                .then(|| format!("${{{{ !({}) }}}}", saving_run(*filled_private))),
-            ..fetch_step::selected(manifests, *listed)
-        },
+        } => {
+            let mut rendered = fetch_step::selected(
+                manifests,
+                *listed,
+                if *anonymous {
+                    fetch_step::Auth::Anonymous
+                } else {
+                    fetch_step::Auth::Token(TOKEN_STEP)
+                },
+            );
+            if let Some(toolchain) = rust_toolchain {
+                rendered.env.push((
+                    "RUSTUP_TOOLCHAIN".to_owned(),
+                    Value::Text(toolchain.clone()),
+                ));
+            }
+            RenderedStep {
+                condition: (!filled.is_empty() && !anonymous)
+                    .then(|| format!("${{{{ !({}) }}}}", saving_run(*filled_private))),
+                ..rendered
+            }
+        }
+        StepKind::Handoff(HandoffStep::Keygen) => crate::private_handoff::keygen(),
+        StepKind::Handoff(HandoffStep::Key) => crate::private_handoff::key(),
+        StepKind::Handoff(HandoffStep::Open {
+            job_key,
+            signing_public_key,
+            assets,
+        }) => crate::private_handoff::open(job_key.as_str(), signing_public_key, assets),
         StepKind::ReleaseAssets { assets, part } => {
             crate::private_steps::release_asset_steps::render(assets, part)
         }
@@ -131,34 +156,37 @@ pub(crate) fn unless_hit(cached: &[RootSlug]) -> Vec<String> {
     vec![format!("({})", misses.join(" || "))]
 }
 
-pub(crate) fn release_mint(helper: &HelperRelease) -> TokenMint {
-    if helper.version().at_least(RELEASE_HELPER_MINT) {
-        TokenMint::Helper
-    } else {
-        TokenMint::Action
-    }
-}
-
-pub(crate) fn release_phase(
-    sources: &PrivateSources,
-    manifest: &str,
-    mint: TokenMint,
-) -> [RenderedStep; 2] {
+pub(crate) fn release_phase(sources: &PrivateSources, manifest: &str) -> [RenderedStep; 2] {
     [
         RenderedStep {
             condition: None,
-            ..token(sources, mint)
+            ..token(sources)
         },
-        fetch_step::one(manifest),
+        fetch_step::one(manifest, fetch_step::Auth::Token(TOKEN_STEP)),
     ]
 }
 
-pub(crate) fn queued_phase(
-    sources: &PrivateSources,
-    manifest: &str,
-    mint: TokenMint,
-) -> [RenderedStep; 3] {
-    [check(), token(sources, mint), fetch_step::one(manifest)]
+pub(crate) fn anonymous_fetch(manifest: &str) -> RenderedStep {
+    fetch_step::one(manifest, fetch_step::Auth::Anonymous)
+}
+
+pub(crate) fn install_rust_toolchain(toolchain: &str) -> RenderedStep {
+    RenderedStep {
+        name: "Install the Rust toolchain for anonymous fetch".to_owned(),
+        run: Some(format!(
+            "rustup toolchain install {} --profile minimal --no-self-update",
+            shell_word(toolchain)
+        )),
+        ..RenderedStep::default()
+    }
+}
+
+pub(crate) fn queued_phase(sources: &PrivateSources, manifest: &str) -> [RenderedStep; 3] {
+    [
+        check(),
+        token(sources),
+        fetch_step::one(manifest, fetch_step::Auth::Token(TOKEN_STEP)),
+    ]
 }
 
 pub(crate) fn check() -> RenderedStep {
@@ -185,13 +213,13 @@ pub(crate) fn check() -> RenderedStep {
     }
 }
 
-fn token(sources: &PrivateSources, mint: TokenMint) -> RenderedStep {
+pub(crate) fn token(sources: &PrivateSources) -> RenderedStep {
     let repositories: Vec<&str> = sources.repositories.iter().map(String::as_str).collect();
     RenderedStep {
         id: Some(TOKEN_STEP.to_owned()),
         name: "Create a read-only token for the private repositories".to_owned(),
         condition: Some(format!("${{{{ {} }}}}", token_allowed(CHECK_STEP))),
-        ..app_token(sources, &sources.owner, &repositories, mint)
+        ..app_token(sources, &sources.owner, &repositories)
     }
 }
 
@@ -199,48 +227,31 @@ pub(crate) fn app_token(
     sources: &PrivateSources,
     owner: &str,
     repositories: &[&str],
-    mint: TokenMint,
 ) -> RenderedStep {
-    let client_id = Value::Expr(format!("${{{{ vars.{} }}}}", sources.app_id));
-    let private_key = Value::Expr(format!("${{{{ secrets.{} }}}}", sources.private_key));
-    if mint == TokenMint::Helper {
-        let names: Vec<String> = repositories
-            .iter()
-            .map(|name| format!("--repository={}", shell_word(name)))
-            .collect();
-        return RenderedStep {
-            env: vec![
-                ("VELNOR_APP_CLIENT_ID".to_owned(), client_id),
-                ("VELNOR_APP_PRIVATE_KEY".to_owned(), private_key),
-                (
-                    "VELNOR_API_URL".to_owned(),
-                    Value::Expr("${{ github.api_url }}".to_owned()),
-                ),
-            ],
-            run: Some(format!(
-                "velnor-ci app-token --owner={} {}",
-                shell_word(owner),
-                names.join(" ")
-            )),
-            ..RenderedStep::default()
-        };
-    }
+    let names: Vec<String> = repositories
+        .iter()
+        .map(|name| format!("--repository={}", shell_word(name)))
+        .collect();
     RenderedStep {
-        uses: Some(format!("{APP_TOKEN_ACTION}@{APP_TOKEN_COMMIT}")),
-        uses_comment: Some(APP_TOKEN_VERSION.to_owned()),
-        with: vec![
-            ("client-id".to_owned(), client_id),
-            ("private-key".to_owned(), private_key),
-            ("owner".to_owned(), Value::Text(owner.to_owned())),
+        env: vec![
             (
-                "repositories".to_owned(),
-                Value::Text(repositories.join("\n")),
+                "VELNOR_APP_CLIENT_ID".to_owned(),
+                Value::Expr(format!("${{{{ vars.{} }}}}", sources.app_id)),
             ),
             (
-                "permission-contents".to_owned(),
-                Value::Text("read".to_owned()),
+                "VELNOR_APP_PRIVATE_KEY".to_owned(),
+                Value::Expr(format!("${{{{ secrets.{} }}}}", sources.private_key)),
+            ),
+            (
+                "VELNOR_API_URL".to_owned(),
+                Value::Expr("${{ github.api_url }}".to_owned()),
             ),
         ],
+        run: Some(format!(
+            "velnor-ci app-token --owner={} {}",
+            shell_word(owner),
+            names.join(" ")
+        )),
         ..RenderedStep::default()
     }
 }
@@ -275,6 +286,26 @@ fn saving_run(private: bool) -> String {
     }
 }
 
+pub(crate) fn token_fetches(
+    manifests: &[velnor_model::FetchedManifest],
+    filled: &[RepoPath],
+    filled_private: bool,
+    listed: bool,
+) -> Vec<RenderedStep> {
+    let main = render(&StepKind::PrivateFetch {
+        manifests: manifests.to_vec(),
+        cached: Vec::new(),
+        filled: filled.to_vec(),
+        filled_private,
+        listed,
+        anonymous: false,
+        rust_toolchain: None,
+    });
+    std::iter::once(main)
+        .chain(filled_fetch(filled, filled_private, listed))
+        .collect()
+}
+
 pub(crate) fn filled_fetch(filled: &[RepoPath], private: bool, listed: bool) -> Vec<RenderedStep> {
     if filled.is_empty() {
         return Vec::new();
@@ -282,6 +313,6 @@ pub(crate) fn filled_fetch(filled: &[RepoPath], private: bool, listed: bool) -> 
     vec![RenderedStep {
         name: "Fetch the dependencies of every root, then drop the token".to_owned(),
         condition: Some(format!("${{{{ {} }}}}", saving_run(private))),
-        ..fetch_step::every(filled, listed)
+        ..fetch_step::every(filled, listed, fetch_step::Auth::Token(TOKEN_STEP))
     }]
 }

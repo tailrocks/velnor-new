@@ -196,7 +196,8 @@ fn select(
     if claims::has_unowned_file(&ownership, &rust_changed) {
         return Err("unclassified_files".to_owned());
     }
-    let forced = reads::forced_packages(root, &tracked, &loaded.units, &ownership);
+    let known: BTreeSet<String> = tracked.union(&changed).cloned().collect();
+    let forced = reads::forced_packages(root, &known, &loaded.units, &ownership);
     let base = base_of(root, input)?;
     let added = added_files(root, input, &base)?;
     let mut edges = loaded.edges.clone();

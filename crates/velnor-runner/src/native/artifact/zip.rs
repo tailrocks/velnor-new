@@ -12,15 +12,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail};
 use ring::digest::{Context as Sha256, SHA256};
-use rustix::fs::OFlags;
 use uuid::Uuid;
+
+mod extract;
+
+pub(super) use self::extract::install;
 
 use super::mtime::dos_time;
 use zip::DateTime;
-use zip::read::Config;
-use zip::unstable::read::ZipIterable;
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipArchive, ZipWriter};
+use zip::{CompressionMethod, ZipWriter};
 
 pub(super) const MAX_DOWNLOAD_BYTES: u64 = 5 << 30;
 const MAX_UPLOAD_BYTES: u64 = (1 << 32) - 1;
@@ -239,145 +240,4 @@ fn build(
         size,
         sha256: hash_file(&mut output, stop)?,
     })
-}
-
-fn ensure_dir(base: &Path, relative: &Path) -> Result<PathBuf> {
-    let mut current = base.to_path_buf();
-    for part in relative.components() {
-        current.push(part);
-        match fs::symlink_metadata(&current) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                let real = fs::canonicalize(&current)
-                    .with_context(|| format!("resolve {}", current.display()))?;
-                if !real.starts_with(base) {
-                    bail!(
-                        "artifact entry '{}' leads through a symbolic link outside the destination directory",
-                        relative.display()
-                    );
-                }
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                fs::create_dir(&current)
-                    .with_context(|| format!("create {}", current.display()))?;
-            }
-            Err(error) => {
-                return Err(error).with_context(|| format!("stat {}", current.display()));
-            }
-        }
-    }
-    Ok(current)
-}
-
-fn create_fresh(target: &Path) -> Result<File> {
-    if fs::symlink_metadata(target).is_ok_and(|metadata| metadata.file_type().is_file()) {
-        return OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .custom_flags(OFlags::NOFOLLOW.bits().cast_signed())
-            .open(target)
-            .with_context(|| format!("replace {}", target.display()));
-    }
-    match fs::remove_file(target) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => {
-            return Err(error).with_context(|| format!("replace {}", target.display()));
-        }
-    }
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o666)
-        .open(target)
-        .with_context(|| format!("create {}", target.display()))
-}
-
-fn check_member_count(file: &File) -> Result<()> {
-    let records =
-        ZipIterable::try_new(file, Config::default()).context("read the downloaded zip")?;
-    if records.len() > MAX_MEMBERS {
-        bail!("artifact contains more than {MAX_MEMBERS} files");
-    }
-    Ok(())
-}
-
-pub(super) fn install(
-    archive: &Path,
-    destination: &Path,
-    raw_name: Option<&str>,
-    stop: &AtomicBool,
-) -> Result<()> {
-    match raw_name {
-        Some(name) => store(archive, destination, name, stop),
-        None => extract(archive, destination, stop),
-    }
-}
-
-fn store(archive: &Path, destination: &Path, name: &str, stop: &AtomicBool) -> Result<()> {
-    fs::create_dir_all(destination).with_context(|| format!("create {}", destination.display()))?;
-    let base = fs::canonicalize(destination)
-        .with_context(|| format!("resolve {}", destination.display()))?;
-    let target = base.join(name);
-    let mut input = File::open(archive).context("open the downloaded file")?;
-    let mut output = create_fresh(&target)?;
-    copy(&mut input, &mut output, stop).with_context(|| format!("write {}", target.display()))?;
-    Ok(())
-}
-
-fn extract(archive: &Path, destination: &Path, stop: &AtomicBool) -> Result<()> {
-    #[cfg(feature = "test-support")]
-    crate::expr::Seam::hold_before_open(archive);
-    let file = File::open(archive).context("open the downloaded zip")?;
-    check_member_count(&file)?;
-    let mut zip = ZipArchive::new(file).context("read the downloaded zip")?;
-    let mut total = 0_u64;
-    for index in 0..zip.len() {
-        let member = zip.by_index(index).context("read a zip entry")?;
-        if member.enclosed_name().is_none() {
-            bail!(
-                "artifact entry '{}' is outside the destination directory",
-                String::from_utf8_lossy(member.name_raw())
-            );
-        }
-        if member.is_symlink() {
-            bail!(
-                "artifact entry '{}' is a symbolic link",
-                String::from_utf8_lossy(member.name_raw())
-            );
-        }
-        total = total.saturating_add(member.size());
-        if total > MAX_EXTRACTED_BYTES {
-            bail!("artifact is larger than the {MAX_EXTRACTED_BYTES}-byte extraction limit");
-        }
-    }
-    fs::create_dir_all(destination).with_context(|| format!("create {}", destination.display()))?;
-    let base = fs::canonicalize(destination)
-        .with_context(|| format!("resolve {}", destination.display()))?;
-    let mut remaining = MAX_EXTRACTED_BYTES;
-    for index in 0..zip.len() {
-        let mut member = zip.by_index(index).context("read a zip entry")?;
-        let Some(relative) = member.enclosed_name() else {
-            bail!(
-                "artifact entry '{}' is outside the destination directory",
-                String::from_utf8_lossy(member.name_raw())
-            );
-        };
-        if member.is_dir() {
-            ensure_dir(&base, &relative)?;
-            continue;
-        }
-        let (Some(name), Some(parent)) = (relative.file_name(), relative.parent()) else {
-            continue;
-        };
-        let target = ensure_dir(&base, parent)?.join(name);
-        let mut output = create_fresh(&target)?;
-        let copied = copy(&mut (&mut member).take(remaining + 1), &mut output, stop)
-            .with_context(|| format!("extract {}", target.display()))?;
-        if copied > remaining {
-            bail!("artifact is larger than the {MAX_EXTRACTED_BYTES}-byte extraction limit");
-        }
-        remaining -= copied;
-    }
-    Ok(())
 }

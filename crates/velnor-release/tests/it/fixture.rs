@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{PackageName, RepoPath, RustMetadata, RustPackage};
-use velnor_release::{ReleaseError, ReleaseFiles, ReleasePlan};
+use velnor_release::{ReleaseError, ReleaseFiles, ReleasePlan, ReleaseRunners};
 
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -35,16 +35,19 @@ pub(crate) fn locked(key: &str, version: &str) -> String {
 
 pub(crate) fn files() -> ReleaseFiles {
     ReleaseFiles {
+        runners: ReleaseRunners::default(),
         release_toml: None,
         release_plz_toml: [(".".to_owned(), PLZ.to_owned())].into(),
         mise_tomls: vec![MISE_TOML.to_owned()],
         cargo_configs: BTreeMap::new(),
         toolchain_files: BTreeMap::new(),
         symlinks: std::collections::BTreeSet::new(),
+        gitlinks: std::collections::BTreeSet::new(),
         cargo_manifests: None,
         cargo_manifest_texts: BTreeMap::new(),
         bin_targets: None,
         tracked_paths: None,
+        git_tracked_paths: None,
         rust_metadata: None,
         workflow_names: None,
         push_workflows: None,
@@ -79,6 +82,7 @@ pub(crate) fn plz_refusal_of(from: &str, to: &str) -> Result<Option<ReleaseError
 
 pub(crate) fn metadata(workspaces: &[(&str, &[(&str, &str)])]) -> BTreeMap<RepoPath, RustMetadata> {
     let package = |(name, manifest): &(&str, &str)| RustPackage {
+        features: Vec::new(),
         name: PackageName::new((*name).to_owned()).unwrap_or_else(|e| unreachable!("{e}")),
         version: Some("0.1.0".to_owned()),
         manifest: RepoPath::new(*manifest).unwrap_or_else(|e| unreachable!("{e}")),

@@ -8,14 +8,15 @@
 //! save steps carry the event gate. A declared write (`cache_mode = "write"` in
 //! `.velnor/workflows.toml`) stays the qualification jobs' own, gated off the default branch.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use velnor_gen::expected_with_notes;
+use velnor_model::RepoPath;
 
-use crate::golden::{load, sample_dirs, samples};
+use crate::golden::{files_under, load, sample_dirs, samples, update_requested};
 use crate::yaml_tree::parse;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -128,8 +129,29 @@ struct Generated {
     writers: BTreeSet<String>,
 }
 
-/// The repository's committed generated workflows, and every sample rendered from its view. A
-/// sample that no longer renders is the golden test's failure, so it is not counted here.
+fn sample_workflows(
+    sample: &Path,
+    updating: bool,
+) -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
+    let workflows = ".github/workflows";
+    if updating {
+        let Ok((mut rendered, _)) = expected_with_notes(&load(sample)?) else {
+            return Ok(BTreeMap::new());
+        };
+        rendered.retain(|path, _| path.as_str().starts_with(".github/workflows/"));
+        return Ok(rendered);
+    }
+    files_under(&sample.join("expected").join(workflows))?
+        .into_iter()
+        .map(|(path, bytes)| {
+            Ok((
+                RepoPath::new(format!("{workflows}/{path}"))?,
+                String::from_utf8(bytes)?,
+            ))
+        })
+        .collect()
+}
+
 fn generated() -> Result<Vec<Generated>, Box<dyn Error>> {
     let mut files = Vec::new();
     let repo = root();
@@ -146,20 +168,15 @@ fn generated() -> Result<Vec<Generated>, Box<dyn Error>> {
             });
         }
     }
+    let updating = update_requested(std::env::var_os("UPDATE_GOLDENS").as_deref());
     for sample in sample_dirs(&samples())? {
-        let Ok((rendered, _)) = expected_with_notes(&load(&sample)?) else {
-            continue;
-        };
         let writers = config_at(&sample.join("view"))?;
-        for (path, text) in rendered {
-            if path.as_str().starts_with(".github/workflows/") {
-                let label = format!("{}:{path}", sample.display());
-                files.push(Generated {
-                    label,
-                    text,
-                    writers: writers.clone(),
-                });
-            }
+        for (path, text) in sample_workflows(&sample, updating)? {
+            files.push(Generated {
+                label: format!("{}:{path}", sample.display()),
+                text,
+                writers: writers.clone(),
+            });
         }
     }
     Ok(files)

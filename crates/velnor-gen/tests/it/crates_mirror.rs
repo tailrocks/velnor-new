@@ -46,7 +46,7 @@ fn mirror_is_explicit_scoped_and_precedes_every_job_tools() -> TestResult {
         ("ubuntu-999.99", "ubuntu-999.99", true),
         ("xcode-27", "xcode-27", true),
         ("ubuntu-future", "ubuntu-future", true),
-        ("ubuntu-latest", "mirror-box", false),
+        ("ubuntu-26.04", "mirror-box", false),
     ] {
         for shape in ["", "shape = 'groups'\n"] {
             let mut repo = mirrored_repo(runner, mirror_runner, shape)?;
@@ -151,7 +151,7 @@ fn assert_mirror_before_tools(steps: &[serde_json::Value], mirror: Option<usize>
 fn machete_runs_through_cargo_with_and_without_the_mirror() -> TestResult {
     for (runner, mirror_runner) in [
         ("mirror-box", "mirror-box"),
-        ("ubuntu-latest", "mirror-box"),
+        ("ubuntu-26.04", "mirror-box"),
     ] {
         let text = workflow(&mirrored_repo(runner, mirror_runner, "")?)?;
         let mirrored = text.contains("\"$VELNOR_EXEC\" crates-mirror");
@@ -183,7 +183,7 @@ fn in_job_planning_selects_work_before_configuring_the_mirror() -> TestResult {
             .into_bytes();
         let yaml: serde_json::Value = crate::yaml_tree::document(&workflow(&repo)?)?;
         let jobs = yaml["jobs"].as_object().ok_or("jobs missing")?;
-        assert!(jobs.contains_key("policy"));
+        assert_eq!(jobs.contains_key("policy"), shape != "one-job");
         if shape == "one-job" {
             assert!(jobs.contains_key("rust"));
         }
@@ -200,7 +200,6 @@ fn in_job_planning_selects_work_before_configuring_the_mirror() -> TestResult {
             } else {
                 (None, false)
             };
-            let policy_lane = shape == "one-job" && job_id == "policy";
             let expected = selection.as_ref().map_or_else(
                 || MIRROR_GUARD.to_owned(),
                 |selected| {
@@ -230,13 +229,22 @@ fn in_job_planning_selects_work_before_configuring_the_mirror() -> TestResult {
                 if let Some(plan) = plan {
                     assert!(index > plan, "{shape}: {job_id}: mirror precedes plan");
                 }
+                let widened = expected.replace(
+                    "steps.plan.outputs.rust_root_mode != 'none'",
+                    "(steps.plan.outputs.rust_root_mode != 'none' || steps.plan.outputs.rust_machete == 'run')",
+                );
+                let allowed = if owns_plan && step["if"].as_str() == Some(widened.as_str()) {
+                    &widened
+                } else {
+                    &expected
+                };
                 assert_helper_guard(
                     step["if"].as_str(),
-                    &expected,
+                    allowed,
                     &format!("{shape}: {job_id}: {step}"),
                 );
             }
-            if selection.is_some() || policy_lane {
+            if selection.is_some() {
                 if owns_plan {
                     assert!(plan.is_some(), "{shape}: {job_id}: plan missing");
                 }
@@ -251,7 +259,7 @@ fn in_job_planning_selects_work_before_configuring_the_mirror() -> TestResult {
 fn invalid_mirror_settings_fail_generation() -> TestResult {
     for (config, diagnostic) in [
         (
-            MIRROR.replace("mirror-box", "ubuntu-latest"),
+            MIRROR.replace("mirror-box", "ubuntu-26.04"),
             "crates_mirror.runner",
         ),
         (

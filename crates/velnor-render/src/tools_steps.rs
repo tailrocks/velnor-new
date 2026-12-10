@@ -14,7 +14,7 @@ use crate::tools_anchor_steps::{
     ANCHOR_STEP, READ_STEP, anchor_cache_step, newest_anchor_step, read_step,
 };
 
-const VERIFY_STEP: &str = "toolsverify";
+const VERIFY_STEP: &str = crate::gate::TOOLS_VERIFY_STEP;
 const RECORD_STEP: &str = "toolsrecord";
 
 pub(crate) fn anchor_expression(anchor: &ToolsAnchor) -> String {
@@ -181,8 +181,14 @@ fn verify_step(verb: ToolsLocalVerb, anchor: &ToolsAnchor) -> RenderedStep {
 
 /// The exact-key lookup the node-hit path runs on a trusted run: `lookup-only`, so nothing is
 /// downloaded, and no fallback keys, so `cache-hit` means the exact tools entry exists.
-pub(crate) fn tools_lookup(key: &CacheKey) -> RenderedStep {
-    let mut step = crate::cache::cache_step(crate::steps::CACHE_RESTORE, "Look up", key, false);
+pub(crate) fn tools_lookup(key: &CacheKey, mise_version: &str) -> RenderedStep {
+    let mut step = crate::cache::cache_step(
+        crate::steps::CACHE_RESTORE,
+        "Look up",
+        key,
+        false,
+        mise_version,
+    );
     step.id = Some(crate::gate::TOOLS_LOOKUP_STEP.to_owned());
     step.with
         .push(("lookup-only".to_owned(), Value::Text("true".to_owned())));
@@ -197,12 +203,25 @@ fn clear_step() -> RenderedStep {
     }
 }
 
-pub(crate) fn tools_local_step(verb: ToolsLocalVerb, anchor: &ToolsAnchor) -> RenderedStep {
+const SAVE_TIMEOUT_MINUTES: u16 = 30;
+const _: () =
+    assert!(SAVE_TIMEOUT_MINUTES as u64 * 60 < velnor_model::TOOLS_KEY_LOCK_STALE_AFTER.as_secs());
+
+pub(crate) fn tools_local_step(
+    verb: ToolsLocalVerb,
+    anchor: &ToolsAnchor,
+    mise_version: &str,
+    save_timeout: bool,
+) -> RenderedStep {
     use velnor_model::ToolsLocalVerb as Verb;
-    let key = crate::cache::render_key(&velnor_model::CacheKey::Tools {
-        host: velnor_model::Host,
-        anchor: anchor.clone(),
-    })
+    let key = crate::cache::render_key_with_mise(
+        &velnor_model::CacheKey::Tools {
+            host: velnor_model::Host,
+            anchor: anchor.clone(),
+            tree: velnor_model::ToolsTree::Standard,
+        },
+        mise_version,
+    )
     .key;
     let (name, id, word) = match verb {
         Verb::Clear => return clear_step(),
@@ -221,19 +240,23 @@ pub(crate) fn tools_local_step(verb: ToolsLocalVerb, anchor: &ToolsAnchor) -> Re
         Verb::RecordRestore => return tools_restored_step(key),
         Verb::RecordSave => return tools_saved_step(),
         Verb::RecordSavedKey => return tools_saved_key_step(key),
-        Verb::AnchorRestore => return anchor_cache_step(crate::steps::CACHE_RESTORE, "Restore"),
+        Verb::AnchorRestore => {
+            return anchor_cache_step(crate::steps::CACHE_RESTORE, "Restore", mise_version);
+        }
         Verb::AnchorSave if *anchor == ToolsAnchor::Recorded => {
-            return newest_anchor_step(crate::steps::CACHE_SAVE, false, false);
+            return newest_anchor_step(crate::steps::CACHE_SAVE, false, false, mise_version);
         }
         Verb::AnchorSaveAttempt if *anchor == ToolsAnchor::Recorded => {
-            return newest_anchor_step(crate::steps::CACHE_SAVE, false, true);
+            return newest_anchor_step(crate::steps::CACHE_SAVE, false, true, mise_version);
         }
         Verb::AnchorSave | Verb::AnchorSaveAttempt => {
-            return anchor_cache_step(crate::steps::CACHE_SAVE, "Save");
+            return anchor_cache_step(crate::steps::CACHE_SAVE, "Save", mise_version);
         }
-        Verb::AnchorFind => return newest_anchor_step(crate::steps::CACHE_RESTORE, true, false),
+        Verb::AnchorFind => {
+            return newest_anchor_step(crate::steps::CACHE_RESTORE, true, false, mise_version);
+        }
         Verb::AnchorFindAttempt => {
-            return newest_anchor_step(crate::steps::CACHE_RESTORE, true, true);
+            return newest_anchor_step(crate::steps::CACHE_RESTORE, true, true, mise_version);
         }
         Verb::AnchorRead => return read_step(),
         Verb::AnchorReset
@@ -248,6 +271,9 @@ pub(crate) fn tools_local_step(verb: ToolsLocalVerb, anchor: &ToolsAnchor) -> Re
         id: id.map(str::to_owned),
         name: name.to_owned(),
         continue_on_error: matches!(verb, Verb::SaveChecked | Verb::Prime),
+        timeout_minutes: (save_timeout
+            && matches!(verb, Verb::Save | Verb::SaveChecked | Verb::Prime))
+        .then_some(SAVE_TIMEOUT_MINUTES),
         env: vec![(
             "VELNOR_TOOLS_KEY".to_owned(),
             crate::rules::Value::Expr(key),
@@ -296,6 +322,7 @@ fn tools_saved_key_step(key: String) -> RenderedStep {
         &velnor_model::CacheKey::Tools {
             host: velnor_model::Host,
             anchor: ToolsAnchor::Unanchored,
+            tree: velnor_model::ToolsTree::Standard,
         },
         false,
     );
@@ -320,6 +347,7 @@ fn tools_saved_step() -> RenderedStep {
         &velnor_model::CacheKey::Tools {
             host: velnor_model::Host,
             anchor: ToolsAnchor::Unanchored,
+            tree: velnor_model::ToolsTree::Standard,
         },
         false,
     );
@@ -348,43 +376,5 @@ fn tools_saved_step() -> RenderedStep {
 }
 
 #[cfg(test)]
-mod tests {
-    use velnor_model::{AnchorSource, ToolsAnchor, ToolsLocalVerb};
-
-    use super::tools_local_step;
-
-    #[test]
-    fn an_unrecorded_anchor_saves_by_the_fixed_key_whichever_save_verb_asks() {
-        for anchor in [
-            ToolsAnchor::Unanchored,
-            ToolsAnchor::Restored(AnchorSource::ThisJob),
-        ] {
-            let fixed = tools_local_step(ToolsLocalVerb::AnchorSave, &anchor);
-            assert_eq!(
-                tools_local_step(ToolsLocalVerb::AnchorSaveAttempt, &anchor),
-                fixed
-            );
-        }
-    }
-
-    fn save_key(step: &crate::rules::RenderedStep) -> String {
-        step.with
-            .iter()
-            .find_map(|(name, value)| match (name.as_str(), value) {
-                ("key", crate::rules::Value::Expr(key)) => Some(key.clone()),
-                _ => None,
-            })
-            .unwrap_or_default()
-    }
-
-    #[test]
-    fn a_recorded_anchor_saves_by_the_run_key_or_the_run_attempt_key_as_asked() {
-        let run = tools_local_step(ToolsLocalVerb::AnchorSave, &ToolsAnchor::Recorded);
-        let attempt = tools_local_step(ToolsLocalVerb::AnchorSaveAttempt, &ToolsAnchor::Recorded);
-        assert!(save_key(&run).ends_with("-${{ github.run_id }}-${{ github.job }}"));
-        assert!(
-            save_key(&attempt)
-                .ends_with("-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}")
-        );
-    }
-}
+#[path = "tools_steps_tests.rs"]
+mod tests;

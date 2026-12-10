@@ -59,7 +59,7 @@ fn arm64_host_is_accepted_with_an_arm_selector() -> Result<(), HostError> {
         &[
             "velnor",
             "ubuntu-26.04-arm-scale-set",
-            "ubuntu-24.04-arm-scale-set",
+            "ubuntu-26.10-arm-scale-set",
         ],
     );
     let parsed = HostConfig::parse(&text)?;
@@ -167,4 +167,56 @@ fn developer_images_are_distinct_local_ids_without_a_release_source() {
     ] {
         assert_eq!(HostConfig::parse(&text), Err(HostError::Config), "{case}");
     }
+}
+
+fn hosted_and_retired_labels() -> Vec<String> {
+    let retired = [
+        "latest",
+        "24.04",
+        "24.04-arm",
+        "22.04",
+        "20.04",
+        "18.04-arm",
+    ];
+    ["ubuntu-26.04", "ubuntu-26.04-arm"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(retired.map(|suffix| format!("ubuntu-{suffix}")))
+        .collect()
+}
+
+#[test]
+fn a_hosted_or_retired_label_is_refused_as_a_scale_set_name() {
+    for label in hosted_and_retired_labels() {
+        assert_eq!(
+            HostConfig::parse(&config("linux/amd64", &label, &["velnor", &label])),
+            Err(HostError::Config),
+            "{label} as the name"
+        );
+    }
+}
+
+#[test]
+fn a_hosted_or_retired_label_is_refused_as_an_extra_label() {
+    let name = "ubuntu-26.04-scale-set";
+    for label in hosted_and_retired_labels() {
+        assert_eq!(
+            HostConfig::parse(&config("linux/amd64", name, &["velnor", name, &label])),
+            Err(HostError::Config),
+            "{label} as an extra label"
+        );
+    }
+}
+
+#[test]
+fn a_scale_set_name_that_only_resembles_a_hosted_label_is_accepted() -> Result<(), HostError> {
+    let names = [
+        "ubuntu-26.04-scale-set".to_owned(),
+        format!("ubuntu-{}-scale-set", "24.04"),
+        format!("my-ubuntu-{}", "24.04"),
+    ];
+    for name in &names {
+        HostConfig::parse(&config("linux/amd64", name, &["velnor", name]))?;
+    }
+    Ok(())
 }

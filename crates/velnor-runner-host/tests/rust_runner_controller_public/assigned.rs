@@ -44,7 +44,7 @@ pub(super) fn never_goes_to_jit_from_an_unapproved_source(test: &str) -> TestRes
     assert!(world.gh("jit").is_empty());
     assert!(!world.events().iter().any(Event::is_runner_start));
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -80,7 +80,7 @@ pub(super) fn gives_up_after_a_failed_jit(test: &str) -> TestResult<()> {
         })
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -123,7 +123,7 @@ pub(super) fn gives_up_after_a_failed_jit_following_an_acquire(test: &str) -> Te
         })
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -152,7 +152,7 @@ pub(super) fn answers_each_acquire_with_its_own_jit(test: &str) -> TestResult<()
         .collect();
     assert_eq!(statuses, ["200", "500", "500", "500"]);
     world.stop()?;
-    world.finish(30)?;
+    world.finish()?;
     Ok(())
 }
 
@@ -198,7 +198,7 @@ fn run(test: &str, offers: &[serde_json::Value]) -> TestResult<()> {
         "message 99 was acknowledged before the jit"
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }

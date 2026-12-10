@@ -1,0 +1,10 @@
+{
+  "status": "pass",
+  "observed": {
+    "setup_sha": "5225112d5038a4b896c9d3d20deca59fd3c4fa20",
+    "dispatch_fix_pr": "https://github.com/tailrocks/velnor-lab/pull/418",
+    "dispatch_fix_merge_sha": "3eb7869bbaf0a273cae5567fa989ea9769bcf708",
+    "setup_started_utc": "2026-11-30T07:26:11Z",
+    "codeowners_commit_input": "/.github/ @donbeave\n/CODEOWNERS @donbeave\n"
+  }
+}

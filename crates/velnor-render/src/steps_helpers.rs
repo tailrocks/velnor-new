@@ -41,9 +41,15 @@ pub(super) fn saved_unless_hit(kind: &StepKind) -> Vec<String> {
             sources_step(lane)
         )],
         StepKind::CacheTrim { lane, family } => vec![trimmed_lane(lane, *family)],
-        StepKind::PrivateCheck { cached }
-        | StepKind::PrivateToken { cached, .. }
-        | StepKind::PrivateFetch { cached, .. } => crate::private_steps::unless_hit(cached),
+        StepKind::PrivateToken { cached, .. }
+        | StepKind::PrivateFetch {
+            cached,
+            anonymous: false,
+            ..
+        } => crate::private_steps::unless_hit(cached),
+        StepKind::Handoff(_) => {
+            vec![crate::private_handoff::trusted_run()]
+        }
         _ => Vec::new(),
     }
 }
@@ -57,6 +63,7 @@ pub(super) fn trailing_steps(kind: &StepKind, lane: CargoLane) -> Vec<RenderedSt
             filled,
             filled_private,
             listed,
+            anonymous: false,
             ..
         } => crate::private_steps::filled_fetch(filled, *filled_private, *listed),
         _ => Vec::new(),
@@ -115,8 +122,13 @@ fn any_gate(step: &Step, setup: Setup) -> Option<String> {
     Some(terms.join(" && "))
 }
 
-pub(super) fn extra_conditions(step: &Step, setup: Setup, after: &[String]) -> Vec<String> {
+pub(super) fn extra_conditions(
+    step: &Step,
+    setup: Setup,
+    (after, off_host): (&[String], Option<&str>),
+) -> Vec<String> {
     let mut extra = saved_unless_hit(&step.kind);
+    extra.extend(off_host.map(str::to_owned));
     extra.extend(crate::private_steps::repository_conditions(step));
     extra.extend(after.iter().map(String::as_str).map(setup_not_failed));
     extra.extend(
@@ -143,6 +155,11 @@ pub(super) fn extra_conditions(step: &Step, setup: Setup, after: &[String]) -> V
 
 pub(super) fn leading_steps(step: &Step, audit: bool, lane: CargoLane) -> Vec<RenderedStep> {
     match &step.kind {
+        StepKind::PrivateFetch {
+            anonymous: true,
+            rust_toolchain: Some(toolchain),
+            ..
+        } => vec![crate::private_steps::install_rust_toolchain(toolchain)],
         StepKind::Cargo(CargoCommand::Doctest) if audit => vec![cargo_step(
             &CargoCommand::BuildAll,
             step.manifest.as_ref(),
@@ -184,19 +201,25 @@ pub(super) fn setup_not_failed(id: &str) -> String {
 pub(super) fn report_env(
     step: &Step,
     body: &mut RenderedStep,
-    (job_name, privacy_gate): (Option<&str>, Option<&velnor_model::Gate>),
+    around: &super::Around<'_>,
     setup: Setup,
 ) {
     if !matches!(step.kind, StepKind::ReportCaches { .. }) {
         return;
     }
-    if let Some(name) = job_name {
+    if let Some(name) = around.job_name {
         body.env.push((
             "VELNOR_REPORT_JOB_NAME".to_owned(),
             Value::Text(name.to_owned()),
         ));
     }
-    if let Some(gate) = privacy_gate {
+    if let Some(machine) = around.machine {
+        body.env.push((
+            "VELNOR_REPORT_MACHINE".to_owned(),
+            Value::Text(machine.as_str().to_owned()),
+        ));
+    }
+    if let Some(gate) = around.privacy_gate {
         body.env.push((
             "VELNOR_REPORT_PLAN_MODE".to_owned(),
             Value::Expr(plan_modes(gate, setup)),

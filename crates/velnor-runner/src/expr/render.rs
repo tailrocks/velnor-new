@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use super::memory::utf16_len;
 use super::node::{BinaryOperator, Node};
 use super::number::format_number;
 use super::template::Part;
@@ -80,21 +81,37 @@ pub(crate) enum Argument {
     Parsed,
 }
 
-pub(crate) fn template_expression(parts: &[Part<'_>], argument: Argument) -> String {
+fn template_format(parts: &[Part<'_>]) -> String {
     let mut format = String::new();
-    let mut arguments: Vec<String> = Vec::new();
+    let mut count = 0;
     for part in parts {
         match part {
             Part::Text(text) => format.push_str(&text.replace('{', "{{").replace('}', "}}")),
-            Part::Expression { source, node } => {
-                let _ = write!(format, "{{{}}}", arguments.len());
-                arguments.push(match argument {
-                    Argument::Source => (*source).to_owned(),
-                    Argument::Parsed => node.to_expression(),
-                });
+            Part::Expression { .. } => {
+                let _ = write!(format, "{{{count}}}");
+                count += 1;
             }
         }
     }
+    format
+}
+
+pub(crate) fn template_format_units(parts: &[Part<'_>]) -> usize {
+    utf16_len(&template_format(parts))
+}
+
+pub(crate) fn template_expression(parts: &[Part<'_>], argument: Argument) -> String {
+    let format = template_format(parts);
+    let mut arguments: Vec<String> = parts
+        .iter()
+        .filter_map(|part| match part {
+            Part::Expression { source, node } => Some(match argument {
+                Argument::Source => (*source).to_owned(),
+                Argument::Parsed => node.to_expression(),
+            }),
+            Part::Text(_) => None,
+        })
+        .collect();
     if let ([only], "{0}") = (arguments.as_mut_slice(), format.as_str()) {
         return std::mem::take(only);
     }

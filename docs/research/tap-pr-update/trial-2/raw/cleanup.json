@@ -1,0 +1,110 @@
+{
+  "status": "pass",
+  "observed": {
+    "settings_before": {
+      "actions": {
+        "allowed_actions": "all",
+        "enabled": true,
+        "sha_pinning_required": false
+      },
+      "rulesets": [
+        {
+          "id": 28320755,
+          "name": "lab-zigbuild-tags"
+        },
+        {
+          "id": 27119695,
+          "name": "protect-main"
+        },
+        {
+          "id": 27119696,
+          "name": "protect-tags"
+        },
+        {
+          "id": 27278721,
+          "name": "release-tags-probe"
+        }
+      ],
+      "settings": {
+        "allow_auto_merge": false,
+        "allow_merge_commit": false,
+        "allow_rebase_merge": false,
+        "allow_squash_merge": true,
+        "default_branch": "main",
+        "delete_branch_on_merge": true,
+        "visibility": "public"
+      }
+    },
+    "settings_after": {
+      "actions": {
+        "allowed_actions": "all",
+        "enabled": true,
+        "sha_pinning_required": false
+      },
+      "rulesets": [
+        {
+          "id": 28320755,
+          "name": "lab-zigbuild-tags"
+        },
+        {
+          "id": 27119695,
+          "name": "protect-main"
+        },
+        {
+          "id": 27119696,
+          "name": "protect-tags"
+        },
+        {
+          "id": 27278721,
+          "name": "release-tags-probe"
+        }
+      ],
+      "settings": {
+        "allow_auto_merge": false,
+        "allow_merge_commit": false,
+        "allow_rebase_merge": false,
+        "allow_squash_merge": true,
+        "default_branch": "main",
+        "delete_branch_on_merge": true,
+        "visibility": "public"
+      }
+    },
+    "projections_equal": true,
+    "runs": [
+      {
+        "conclusion": "failure",
+        "id": 46373711533,
+        "status": "completed"
+      },
+      {
+        "conclusion": "cancelled",
+        "id": 46373743743,
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "id": 46373743709,
+        "status": "completed"
+      },
+      {
+        "conclusion": "cancelled",
+        "id": 46373743697,
+        "status": "completed"
+      }
+    ],
+    "pull_request": {
+      "number": 420,
+      "state": "closed",
+      "merged_at": null
+    },
+    "deleted_ruleset_id": 28374486,
+    "remaining_owned_refs": [],
+    "cleanup_order": [
+      "cancel outstanding runs",
+      "close PR 420",
+      "delete ruleset 28374486",
+      "delete fresh and experiment refs",
+      "restore allow_auto_merge"
+    ]
+  }
+}

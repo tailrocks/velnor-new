@@ -12,7 +12,9 @@ use similar::TextDiff;
 use velnor_gen::expected_with_notes;
 use velnor_gen::io::{Error as IoError, SAMPLE_REPOSITORY};
 use velnor_model::{RepoPath, RepoView, RepositoryIdentity};
-use velnor_rust::{is_rust_source, manifests, metadata_roots, reduce_metadata, wanted_files};
+use velnor_rust::{
+    is_rust_source, load_module_sources, manifests, metadata_roots, reduce_metadata, wanted_files,
+};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -57,7 +59,7 @@ fn abandoned_sample_staging_directories_are_not_golden_samples() -> TestResult {
     Ok(())
 }
 
-fn files_under(directory: &Path) -> Result<BTreeMap<RepoPath, Vec<u8>>, Box<dyn Error>> {
+pub(crate) fn files_under(directory: &Path) -> Result<BTreeMap<RepoPath, Vec<u8>>, Box<dyn Error>> {
     let mut files = BTreeMap::new();
     match fs::symlink_metadata(directory) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(files),
@@ -133,7 +135,7 @@ pub(crate) fn load(sample: &Path) -> Result<RepoView, Box<dyn Error>> {
         let (workspace, metadata) = reduce_metadata(Path::new(SAMPLE_REPOSITORY), json)?;
         rust_metadata.insert(workspace, metadata);
     }
-    let view = RepoView {
+    let mut view = RepoView {
         repository: RepositoryIdentity::Named(
             sample
                 .file_name()
@@ -155,6 +157,7 @@ pub(crate) fn load(sample: &Path) -> Result<RepoView, Box<dyn Error>> {
             return Err(format!("{manifest} has no recorded cargo metadata").into());
         }
     }
+    load_module_sources(&mut view, |path| Ok(recorded.get(path).cloned()), |error| -> Box<dyn Error> { Box::new(error) })?;
     Ok(view)
 }
 

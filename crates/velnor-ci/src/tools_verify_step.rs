@@ -140,7 +140,7 @@ fn outputs(verdict: &Verdict) -> String {
 }
 
 fn checked(context: &Context, anchor: &Anchor<'_>, file: &Path) -> Result<Verdict, CiError> {
-    let verdict = check(&context.home, anchor, file)?;
+    let verdict = check(&context.home, &context.runner_temp, anchor, file)?;
     if matches!(
         verdict,
         Verdict::Discarded(Discard::Mismatch | Discard::Unreadable(_))
@@ -162,6 +162,7 @@ pub fn run(verb: Verb, context: &Context) -> Result<String, CiError> {
             &Recording {
                 anchor,
                 file: &file,
+                runner_temp: Some(&context.runner_temp),
                 trusted: trusted_event(
                     &context.event_name,
                     &context.git_ref,

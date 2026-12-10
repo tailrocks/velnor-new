@@ -3,12 +3,12 @@
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use velnor_model::{
     EventKind, JobId, LintJob, LintKind, PathGlob, RepoFacts, RepoPath, RootSlug, WORKFLOW_PATH,
 };
 
+use crate::classify::is_prose;
 use crate::config::CONFIG_PATH;
 use crate::embedded::is_rust_source;
 use crate::generator_inputs::Generator;
@@ -220,7 +220,9 @@ fn own_files(lint: &LintJob) -> impl Iterator<Item = &RepoPath> {
     let (config, probe) = match &lint.kind {
         LintKind::Jactionlint { config } => (config.as_ref(), None),
         LintKind::Alint { config, probe, .. } => (Some(config), probe.as_ref()),
-        LintKind::MiseTask { .. } | LintKind::GeneratedCheck { .. } => (None, None),
+        LintKind::MiseTask { .. }
+        | LintKind::GeneratedCheck { .. }
+        | LintKind::SecretPatterns { .. } => (None, None),
     };
     config.into_iter().chain(probe)
 }
@@ -247,14 +249,8 @@ fn read_by_the_generator(facts: &RepoFacts, path: &RepoPath, tree: &Tree<'_>) ->
     in_generator_folder(path) || (names_a_lint_task(facts, path) && !tree.edited(path))
 }
 
-fn is_markdown(path: &RepoPath) -> bool {
-    Path::new(path.as_str())
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
-}
-
 fn inert(facts: &RepoFacts, path: &RepoPath, tree: &Tree<'_>) -> bool {
-    !read_by_the_generator(facts, path, tree) && is_markdown(path)
+    !read_by_the_generator(facts, path, tree) && is_prose(path)
 }
 
 fn generated_check_reached(
@@ -270,7 +266,7 @@ fn generated_check_reached(
         || in_generator_folder(path)
         || names_a_lint_task(facts, path)
         || generator.reads(path)
-        || !(is_rust_source(path) || is_markdown(path))
+        || !(is_rust_source(path) || is_prose(path))
 }
 
 fn declared(lint: &LintJob, path: &RepoPath) -> bool {

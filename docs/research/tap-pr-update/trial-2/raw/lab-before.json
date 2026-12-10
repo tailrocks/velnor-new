@@ -1,0 +1,65 @@
+{
+  "status": "pass",
+  "observed": {
+    "settings": {
+      "allow_auto_merge": false,
+      "default_branch": "main",
+      "delete_branch_on_merge": true,
+      "visibility": "public",
+      "allow_squash_merge": true,
+      "allow_merge_commit": false,
+      "allow_rebase_merge": false
+    },
+    "actions": {
+      "enabled": true,
+      "allowed_actions": "all",
+      "sha_pinning_required": false
+    },
+    "rulesets": [
+      {
+        "id": 28320755,
+        "name": "lab-zigbuild-tags"
+      },
+      {
+        "id": 27119695,
+        "name": "protect-main"
+      },
+      {
+        "id": 27119696,
+        "name": "protect-tags"
+      },
+      {
+        "id": 27278721,
+        "name": "release-tags-probe"
+      }
+    ],
+    "open_pull_requests": [
+      {
+        "number": 379,
+        "head": "proof/1572-b",
+        "base": "main"
+      },
+      {
+        "number": 378,
+        "head": "proof/1572-a",
+        "base": "main"
+      },
+      {
+        "number": 377,
+        "head": "proof/1535-b",
+        "base": "main"
+      },
+      {
+        "number": 376,
+        "head": "proof/1535-a",
+        "base": "main"
+      },
+      {
+        "number": 366,
+        "head": "proof/645-sparse-checkout",
+        "base": "main"
+      }
+    ],
+    "experiment_refs": []
+  }
+}

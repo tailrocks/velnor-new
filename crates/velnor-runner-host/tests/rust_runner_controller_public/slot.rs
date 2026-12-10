@@ -61,7 +61,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
         "{state:?}"
     );
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     assert_eq!(acquire_ids(&world), ["1", "2", "3", "4"]);
     assert_eq!(std::fs::read_dir(world.work())?.count(), 0);
@@ -139,6 +139,13 @@ fn held_by_processes(world: &World) -> TestResult<()> {
         },
     );
     assert_held(world, "job A", &["31"], &["1"]);
+    assert!(
+        world
+            .events()
+            .iter()
+            .all(|event| !event.is_orb("sandbox-cleanup --reservation")),
+        "the cleanup ran while a process of the job was alive"
+    );
     Ok(())
 }
 

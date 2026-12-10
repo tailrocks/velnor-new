@@ -15,9 +15,9 @@ const QUOTA_EXCEEDED: &str = "Disk quota exceeded";
 
 impl RustRunnerLauncher {
     fn cap_record(&self) -> Result<String, HostError> {
-        let mut command = self.orb();
+        let mut command = self.orb()?;
         command.arg("version");
-        let output = orb::run(command, self.deadline, true).map_err(failure)?;
+        let output = orb::run(command, self.budget(), true).map_err(failure)?;
         let version = shape::orb_version(&String::from_utf8_lossy(&output.stdout))
             .filter(|_| output.status.success())
             .ok_or_else(|| failure(RustRunnerFailure::MachineProvision))?;

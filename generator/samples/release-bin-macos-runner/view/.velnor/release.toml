@@ -1,0 +1,7 @@
+after = ["CI"]
+
+[[binaries]]
+package = "app"
+platforms = ["linux-x64", "macos-arm64", "macos-x64"]
+macos_runner = true
+checksum_files = "sha256"

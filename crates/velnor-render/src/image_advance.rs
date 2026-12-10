@@ -93,6 +93,7 @@ pub(crate) fn advance_job(workflow: &ImageWorkflow<'_>, build: &ImageBuild<'_>) 
         concurrency: Some(RenderedConcurrency {
             group: format!("{}-${{{{ github.ref }}}}", job_id(image, "advance")),
             cancel_in_progress: false,
+            queue: None,
         }),
         id: job_id(image, "advance"),
         needs: vec![publish],

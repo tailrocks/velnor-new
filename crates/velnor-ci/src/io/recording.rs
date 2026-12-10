@@ -72,6 +72,7 @@ pub(super) fn start_invocation(argv: &[String]) -> Result<Invocation, CiError> {
         target_directory: target_directory(argv)?,
         dirty: Vec::new(),
         restored_manifest: None,
+        provenance: None,
     })
 }
 pub(super) fn save_invocation(invocation: &Invocation) -> Result<(), CiError> {

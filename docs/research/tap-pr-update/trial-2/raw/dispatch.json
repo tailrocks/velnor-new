@@ -1,0 +1,66 @@
+{
+  "status": "pass",
+  "observed": {
+    "first_dispatch": {
+      "http_status": 200,
+      "body": {
+        "workflow_run_id": 46373711533,
+        "run_url": "https://api.github.com/repos/tailrocks/velnor-lab/actions/runs/46373711533",
+        "html_url": "https://github.com/tailrocks/velnor-lab/actions/runs/46373711533"
+      }
+    },
+    "run": {
+      "id": 46373711533,
+      "event": "workflow_dispatch",
+      "head_sha": "3eb7869bbaf0a273cae5567fa989ea9769bcf708",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/tailrocks/velnor-lab/actions/runs/46373711533"
+    },
+    "record": {
+      "pullRequestNumber": 420,
+      "previousHead": "",
+      "leaseSha": "",
+      "attemptedSha": "2f8d70aa859386152553c8f40402f32b4992cb05",
+      "resultingHead": "2f8d70aa859386152553c8f40402f32b4992cb05",
+      "path": "none",
+      "mergeMethod": null,
+      "commitHeadline": "",
+      "commitBody": "",
+      "expectedHeadOid": null,
+      "enabledBy": null,
+      "events": [
+        {
+          "type": "observe_ref"
+        },
+        {
+          "type": "list_pull_requests"
+        },
+        {
+          "type": "disable_auto_merge",
+          "outcome": "skipped",
+          "reason": "pull request not created yet"
+        },
+        {
+          "type": "push",
+          "exitCode": 0
+        },
+        {
+          "type": "read_after_push"
+        },
+        {
+          "type": "create_response"
+        },
+        {
+          "type": "create_pull_request"
+        },
+        {
+          "type": "guard_pr_read"
+        },
+        {
+          "type": "guard_pr_read"
+        }
+      ]
+    }
+  }
+}

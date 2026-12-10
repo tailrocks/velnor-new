@@ -5,20 +5,20 @@ use std::error::Error;
 
 use velnor_runner_host::{HostError, RustRunnerFailure, RustRunnerLauncher};
 
-use super::support::{Fixture, SECRET_JIT, jit, reservation, runner_lines};
+use super::support::{Fixture, SECRET_JIT, facts, jit, reservation, runner_lines};
 
 type Check = Result<(), Box<dyn Error>>;
 
 #[test]
-fn rust_runner_refuses_to_start_a_job_until_the_sandbox_confines_it() -> Check {
+fn rust_runner_refuses_to_start_a_job_while_the_launch_gate_is_closed() -> Check {
     let fixture = Fixture::ready()?;
-    fixture.launcher().ensure_machine()?;
+    let user = fixture.launcher().ensure_machine()?;
     let before = fixture.log()?;
     let refused = Some(HostError::RustRunner(RustRunnerFailure::LaunchClosed));
     assert_eq!(
         fixture
             .production_launcher()
-            .start_job(reservation(61)?, &jit(SECRET_JIT))
+            .start_job(reservation(61)?, &jit(SECRET_JIT), &facts(), &user)
             .err(),
         refused
     );
@@ -28,7 +28,7 @@ fn rust_runner_refuses_to_start_a_job_until_the_sandbox_confines_it() -> Check {
             fixture.store.clone(),
             fixture.root.join("host-runner"),
         )
-        .start_job(reservation(62)?, &jit(SECRET_JIT))
+        .start_job(reservation(62)?, &jit(SECRET_JIT), &facts(), &user)
         .err(),
         refused
     );

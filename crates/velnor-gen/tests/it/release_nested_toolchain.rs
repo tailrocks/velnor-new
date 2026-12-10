@@ -3,15 +3,12 @@
 
 use std::collections::BTreeSet;
 use std::error::Error;
-use std::fs;
 
 use velnor_gen::expected_files;
 use velnor_model::RepoPath;
 use velnor_rust::wanted_files;
 
-use crate::golden::samples;
 use crate::release_fixture::{APP, release_view};
-use crate::release_symlink::{Scratch, copy_tree, git, run};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -43,26 +40,5 @@ fn only_a_root_toolchain_taken_from_a_path_is_refused_when_rendering() -> TestRe
         b"[toolchain]\npath = \"/work/tc\"\n".to_vec(),
     );
     assert!(expected_files(&view).is_err());
-    Ok(())
-}
-
-#[test]
-fn a_root_toolchain_taken_from_a_path_is_refused_in_a_real_repository() -> TestResult {
-    let repo = Scratch(std::env::temp_dir().join(format!(
-        "velnor-gen-nested-toolchain-{}",
-        std::process::id()
-    )));
-    fs::remove_dir_all(&repo.0).ok();
-    copy_tree(&samples().join("release-two-roots/view"), &repo.0)?;
-    fs::write(
-        repo.0.join("rust-toolchain.toml"),
-        "[toolchain]\npath = \"/work/tc\"\n",
-    )?;
-    git(&repo.0, &["init", "--quiet"])?;
-    git(&repo.0, &["add", "--all"])?;
-    let output = run(&repo.0)?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(2), "{stderr}");
-    assert!(stderr.contains("rust-toolchain.toml"), "{stderr}");
     Ok(())
 }

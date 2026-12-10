@@ -22,7 +22,7 @@ const TRIPLES: &[(&str, &str)] = &[
 const REPRODUCIBLE: &str = "--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner ";
 const DEFAULT: &str = "[[binaries]]\npackage = \"app\"\n";
 const SIDECARS: &str = "[[binaries]]\npackage = \"app\"\nchecksum_files = \"sha256\"\n";
-const HOST: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"macos-arm64\", \"linux-x64\"]\nattest = true\nchecksum_files = \"sha256\"\nbins = [{ bin = \"rg\" }]\ninclude = [\"LICENSE\", \"NOTICE\"]\n";
+const HOST: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"macos-arm64\", \"linux-x64\"]\nattest = true\nmacos_runner = true\nchecksum_files = \"sha256\"\nbins = [{ bin = \"rg\" }]\ninclude = [\"LICENSE\", \"NOTICE\"]\n";
 
 fn archive(triple: &str) -> String {
     format!("app-{triple}.tar.gz")
@@ -74,14 +74,10 @@ fn archives_are_named_after_the_binary_and_the_rust_target_triple() -> TestResul
     for &(platform, triple) in TRIPLES {
         let build = job(&tree, &format!("build-app-{platform}"))?;
         let commands = runs(build);
-        let pack = if platform.starts_with("linux") {
-            format!(
-                "tar {REPRODUCIBLE}-czf {} -C target/{triple}/release app",
-                archive(triple)
-            )
-        } else {
-            "COPYFILE_DISABLE=1 tar -cf \"$RUNNER_TEMP/pack.tar\" -n --uid 0 --gid 0 --uname '' --gname '' --no-xattrs --no-mac-metadata -C \"$RUNNER_TEMP/pack\" app".to_owned()
-        };
+        let pack = format!(
+            "tar {REPRODUCIBLE}-czf {} -C target/{triple}/release app",
+            archive(triple)
+        );
         assert!(commands.contains(&pack.as_str()), "{commands:?}");
         let upload = steps(build).last().ok_or("no steps")?;
         assert_eq!(
@@ -174,11 +170,7 @@ fn checksum_files_adds_one_sidecar_per_archive_that_sha256sum_check_reads() -> T
     for &(platform, triple) in TRIPLES {
         let build = job(&tree, &format!("build-app-{platform}"))?;
         let name = archive(triple);
-        let tool = if platform == "macos-arm64" {
-            "shasum -a 256"
-        } else {
-            "sha256sum"
-        };
+        let tool = "sha256sum";
         let commands = runs(build);
         let pack = commands
             .iter()
@@ -272,7 +264,7 @@ fn an_archive_may_name_the_gnu_target() -> TestResult {
     )?;
     let build = job(&tree, "build-app-linux-arm64")?;
     let commands = runs(build);
-    assert!(commands.contains(&"rustup target add aarch64-unknown-linux-gnu"));
+    assert!(commands.iter().any(|run| run.ends_with("-- rustup target add aarch64-unknown-linux-gnu")));
     assert!(commands.contains(
         &"tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf app-aarch64-unknown-linux-gnu.tar.gz -C target/aarch64-unknown-linux-gnu/release app"
     ));

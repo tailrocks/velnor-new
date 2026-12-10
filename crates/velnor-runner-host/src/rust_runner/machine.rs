@@ -36,7 +36,7 @@ impl RustRunnerLauncher {
                 return Err(failure(RustRunnerFailure::MachineCreate));
             }
         }
-        Store::create(&self.host_store)?.require_no_acl()?;
+        Store::create(&self.host_store)?.require_no_acl(&self.lister, self.budget())?;
         self.provision(&self.runner_digest()?)
     }
 
@@ -45,17 +45,17 @@ impl RustRunnerLauncher {
     }
 
     pub fn runner_digest(&self) -> Result<String, HostError> {
-        runner_binary::digest(&self.runner_binary)
+        runner_binary::digest(&self.runner_binary, &self.lister, self.budget())
     }
 
     pub(super) const fn disk_cap_bytes(&self) -> u64 {
         self.disk_cap_gib.saturating_mul(GIB)
     }
 
-    fn machine_exists(&self) -> Result<bool, HostError> {
-        let mut command = self.orb();
+    pub(super) fn machine_exists(&self) -> Result<bool, HostError> {
+        let mut command = self.orb()?;
         command.args(["list", "-f", "json"]);
-        let output = orb::run(command, self.deadline, true).map_err(failure)?;
+        let output = orb::run(command, self.budget(), true).map_err(failure)?;
         if !output.status.success() {
             return Err(failure(RustRunnerFailure::MachineList));
         }
@@ -76,7 +76,7 @@ impl RustRunnerLauncher {
 
     fn create_machine(&self) -> Result<(), HostError> {
         let disk = format!("{}G", self.disk_cap_gib);
-        let mut command = self.orb();
+        let mut command = self.orb()?;
         command.args([
             "create",
             "--isolated",
@@ -90,7 +90,7 @@ impl RustRunnerLauncher {
         ]);
         succeeds(
             command,
-            self.deadline.max(ORB_CREATE_DEADLINE),
+            self.budget().max(ORB_CREATE_DEADLINE),
             RustRunnerFailure::MachineCreate,
         )
     }

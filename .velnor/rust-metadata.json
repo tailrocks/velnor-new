@@ -285,7 +285,7 @@
         },
         {
           "name": "velnor-ci",
-          "version": "0.1.121",
+          "version": "0.1.129",
           "manifest": "crates/velnor-ci/Cargo.toml",
           "dependencies": [
             {
@@ -388,6 +388,11 @@
               ]
             },
             {
+              "name": "tar",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
               "name": "toml",
               "kind": "normal",
               "manifest": null
@@ -419,6 +424,15 @@
               "name": "velnor-rust",
               "kind": "normal",
               "manifest": "crates/velnor-rust/Cargo.toml"
+            },
+            {
+              "name": "x25519-dalek",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "static_secrets",
+                "zeroize"
+              ]
             },
             {
               "name": "zeroize",
@@ -487,7 +501,7 @@
         },
         {
           "name": "velnor-gen",
-          "version": "0.1.121",
+          "version": "0.1.129",
           "manifest": "crates/velnor-gen/Cargo.toml",
           "dependencies": [
             {
@@ -551,6 +565,11 @@
               "manifest": "crates/velnor-workflows/Cargo.toml"
             },
             {
+              "name": "proc-macro2",
+              "kind": "dev",
+              "manifest": null
+            },
+            {
               "name": "sha2",
               "kind": "dev",
               "manifest": null
@@ -559,6 +578,16 @@
               "name": "similar",
               "kind": "dev",
               "manifest": null
+            },
+            {
+              "name": "syn",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "full",
+                "parsing",
+                "visit"
+              ]
             },
             {
               "name": "velnor-test-support",
@@ -1035,10 +1064,13 @@
               "features": [
                 "event",
                 "fs",
+                "mount",
                 "net",
                 "pipe",
                 "process",
-                "std"
+                "std",
+                "stdio",
+                "thread"
               ]
             },
             {
@@ -1164,6 +1196,16 @@
               ]
             },
             {
+              "name": "libc",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
+              "name": "nix",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
               "name": "regex-automata",
               "kind": "normal",
               "manifest": null,
@@ -1200,11 +1242,29 @@
               "features": [
                 "event",
                 "fs",
+                "mount",
                 "net",
                 "pipe",
                 "process",
-                "std"
+                "std",
+                "stdio",
+                "thread"
               ]
+            },
+            {
+              "name": "rustls",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "aws-lc-rs",
+                "std",
+                "tls12"
+              ]
+            },
+            {
+              "name": "rustls-platform-verifier",
+              "kind": "normal",
+              "manifest": null
             },
             {
               "name": "serde",
@@ -1248,7 +1308,8 @@
               "manifest": null,
               "features": [
                 "formatting",
-                "parsing"
+                "parsing",
+                "serde-well-known"
               ]
             },
             {
@@ -1304,11 +1365,29 @@
               "manifest": "crates/velnor-model/Cargo.toml"
             },
             {
+              "name": "zeroize",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "derive"
+              ]
+            },
+            {
               "name": "zip",
               "kind": "normal",
               "manifest": null,
               "features": [
                 "deflate-flate2"
+              ]
+            },
+            {
+              "name": "rcgen",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "crypto",
+                "aws_lc_rs",
+                "pem"
               ]
             },
             {
@@ -1342,6 +1421,45 @@
                 "signal",
                 "test-util"
               ]
+            },
+            {
+              "name": "tokio-rustls",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "aws_lc_rs",
+                "tls12"
+              ]
+            },
+            {
+              "name": "landlock",
+              "kind": "normal",
+              "manifest": null,
+              "platform": "cfg(target_os = \"linux\")"
+            },
+            {
+              "name": "libc",
+              "kind": "normal",
+              "manifest": null,
+              "platform": "cfg(target_os = \"linux\")"
+            },
+            {
+              "name": "openssl-probe",
+              "kind": "normal",
+              "manifest": null,
+              "platform": "cfg(target_os = \"linux\")"
+            },
+            {
+              "name": "rustls-native-certs",
+              "kind": "normal",
+              "manifest": null,
+              "platform": "cfg(target_os = \"linux\")"
+            },
+            {
+              "name": "seccompiler",
+              "kind": "normal",
+              "manifest": null,
+              "platform": "cfg(target_os = \"linux\")"
             }
           ],
           "targets": [
@@ -1376,10 +1494,32 @@
               "requires_features": true,
               "required_features": [
                 {
-                  "name": "test-support"
+                  "name": "test-support",
+                  "enabled_by": [
+                    "live-sandbox"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "sandbox_live",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/velnor-runner/tests/sandbox_live/main.rs",
+              "requires_features": true,
+              "required_features": [
+                {
+                  "name": "live-sandbox"
                 }
               ]
             }
+          ],
+          "features": [
+            "live-sandbox",
+            "test-support"
           ]
         },
         {
@@ -1434,10 +1574,13 @@
               "features": [
                 "event",
                 "fs",
+                "mount",
                 "net",
                 "pipe",
                 "process",
                 "std",
+                "stdio",
+                "thread",
                 "process"
               ]
             },
@@ -1556,10 +1699,13 @@
               "features": [
                 "event",
                 "fs",
+                "mount",
                 "net",
                 "pipe",
                 "process",
-                "std"
+                "std",
+                "stdio",
+                "thread"
               ]
             },
             {
@@ -1709,6 +1855,9 @@
               "source": "crates/velnor-runner-cli/tests/job_authority_inventory.rs",
               "requires_features": false
             }
+          ],
+          "features": [
+            "local-mode"
           ]
         },
         {
@@ -1862,10 +2011,13 @@
               "features": [
                 "event",
                 "fs",
+                "mount",
                 "net",
                 "pipe",
                 "process",
                 "std",
+                "stdio",
+                "thread",
                 "process"
               ]
             },
@@ -2298,6 +2450,10 @@
               "source": "crates/velnor-runner-host/build.rs",
               "requires_features": false
             }
+          ],
+          "features": [
+            "local-mode",
+            "test-support"
           ]
         },
         {
@@ -2342,6 +2498,11 @@
               "manifest": null
             },
             {
+              "name": "velnor-resource-probe",
+              "kind": "normal",
+              "manifest": "crates/velnor-resource-probe/Cargo.toml"
+            },
+            {
               "name": "velnor-runner-core",
               "kind": "normal",
               "manifest": "crates/velnor-runner-core/Cargo.toml"
@@ -2374,6 +2535,16 @@
               "tests": true,
               "doctest": false,
               "source": "crates/velnor-runner-github/tests/poll_statistics.rs",
+              "requires_features": false
+            },
+            {
+              "name": "repository_scope",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/velnor-runner-github/tests/repository_scope.rs",
               "requires_features": false
             },
             {
@@ -2418,10 +2589,13 @@
               "features": [
                 "event",
                 "fs",
+                "mount",
                 "net",
                 "pipe",
                 "process",
-                "std"
+                "std",
+                "stdio",
+                "thread"
               ]
             },
             {
@@ -2509,27 +2683,27 @@
     }
   },
   "manifests": {
-    "Cargo.toml": "7102d49745c9257a3a89391d051a732ab4bbf6dde2d7608ca0a6a05f9aa6eccf",
+    "Cargo.toml": "ffb6adc52a356976c5813719f943a77dfebd727b5408951f609bb35453335c81",
     "crates/velnor-archive-guard/Cargo.toml": "d2b908ecde6678ad8d49c6c59aef788bc2f0f735e9c9e7a6e1a996104ca9b9f9",
-    "crates/velnor-cache-rules/Cargo.toml": "b1f91a7da1743297b500893e7ce85fb1cfb03f2f854c757beabba023089930e2",
-    "crates/velnor-ci/Cargo.toml": "df0aaf0b7c13e203c910523830b65f0b66ac3c78a8a47f48f5ebebfba4872977",
-    "crates/velnor-gen/Cargo.toml": "4e9a5d9cf2690cd0940fae5c4ac8da4bc9e542ea360110abc81af989c80385f3",
-    "crates/velnor-local/Cargo.toml": "1470c2291ff92dd6e29e0a46c2e638d28f04b836cec601f1b305dafad3202d01",
+    "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
+    "crates/velnor-ci/Cargo.toml": "aa48c6c0831b3192d6df364981c35d82b7a6e4b499375eb6fb35b8fc8f50abfb",
+    "crates/velnor-gen/Cargo.toml": "343295a02f4d539be086503ee524d1bec038e2754561c5a2e1d0f275f6c3b6d1",
+    "crates/velnor-local/Cargo.toml": "f4f381eb2ab2deab5358e1c50e04721ecbe26d568681c7ac84130a2f82e5768f",
     "crates/velnor-model/Cargo.toml": "8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8",
     "crates/velnor-release/Cargo.toml": "dca29d0f14443af5811f5454770fce6193056a6e8e3c0c72ae1729399b176459",
     "crates/velnor-render/Cargo.toml": "71bb93bc3b049d7f387be28e8442b37c36c902ce9295e39d56aa38abeb66d46d",
     "crates/velnor-resource-probe/Cargo.toml": "43762b2c9ad022824a51e68c9327ae656032950d30c029baeaa18032f11c452e",
     "crates/velnor-runner-attestation/Cargo.toml": "343963d31cc676a04e9f3e86baf88e3ab8e5191204dbc6b8af69b0031086c753",
-    "crates/velnor-runner-cli/Cargo.toml": "174d66b894b70a323dcc5ca28bf3df3dbe96178a81171d7dc23f7ea45b4e0352",
+    "crates/velnor-runner-cli/Cargo.toml": "ba93094d577cd179eda0dc4806397a921d13c51e2c31237558bcb52863df47c4",
     "crates/velnor-runner-core/Cargo.toml": "840a5d400de507934a9977b52967e0e593e2e48ca5eadc248fae44cbca6f005e",
-    "crates/velnor-runner-github/Cargo.toml": "2554a74db1c7c02032fb7ec7fad8c8ec56534affaf7a873516ebf4f413ea8251",
+    "crates/velnor-runner-github/Cargo.toml": "1e596798a4f74d18059b3b3f30f596a40e5ab2351d439035435dd11649db0175",
     "crates/velnor-runner-host/Cargo.toml": "caab91ce3fd2c5327969066591b97a5cbf3ae0045bdfa6715ff8f8ecc194e525",
     "crates/velnor-runner-image-manifest/Cargo.toml": "88138fa1bdeb8d4db2fbcf5f126cfb43aa182904d1e40ae8a09e848999d6da04",
     "crates/velnor-runner-qualification/Cargo.toml": "ec7d6d10f70bd284156c4f5849d6b3ca6c9fe90eb97f0ac93d79c9d9663ad731",
-    "crates/velnor-runner/Cargo.toml": "50fb117a44114380598cc6f92ce159846ce4e7b81a8b2ddc12731fa67d923e5a",
+    "crates/velnor-runner/Cargo.toml": "9718bf60a0b1c4b0b33338fe08aa41179412586b4bcd8af8b2c99c874b501f64",
     "crates/velnor-rust/Cargo.toml": "c9be26a0cb2e638e019b6660a3a1204aea86063f479c1ea015724dd6957ba5d8",
     "crates/velnor-test-support/Cargo.toml": "49ec531d224c06872e3d7b89032ffbcf60a195949b2fd68154bc8338dbb8dabf",
     "crates/velnor-workflows/Cargo.toml": "bc00d8eb2af26ef6bfb8601e325ae837846d2711848cf1854e5b91cceb36b6de"
   },
-  "layout": "a5e422d28327f4eebefb85775583f6a57a6e34a17dfb96bf4f8868b5a19dff87"
+  "layout": "a70184047464252610a0d06a155423335338a2df4735c0bb1aceb14a10e8b463"
 }

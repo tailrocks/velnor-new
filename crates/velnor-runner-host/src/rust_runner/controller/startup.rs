@@ -9,20 +9,20 @@ use velnor_runner_github::QueueSession;
 use zeroize::Zeroizing;
 
 use super::connection::{ADMIN_RENEWAL, Live, Pending};
-use super::github::{self, Admin};
+use super::github::{self, Admin, Renewal};
 use super::pats::ConnectionPats;
 use super::readiness::Phase;
-use super::sessions::close_all;
+use super::sessions::{CloseHistory, Closing, close_all};
 use super::{Context, Shutdown, TICK, blocking, host_toml_sha256};
 use crate::config::HostConfig;
-use crate::error::HostError;
+use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
-use crate::rust_runner::{HostHold, ReservationId, RustRunnerLauncher};
+use crate::rust_runner::{GuestUser, HostHold, ReservationId, RustRunnerLauncher};
 
 const STARTUP_RETRY: Duration = Duration::from_secs(30);
 
 pub(super) enum Started {
-    Ready(Vec<Live>, HostHold, Vec<ReservationId>),
+    Ready(Vec<Live>, HostHold, Vec<ReservationId>, GuestUser),
     Shutdown,
     ConfigChanged,
 }
@@ -53,7 +53,7 @@ fn renew_held(step: Step, admin_age: Duration) -> Option<usize> {
 
 enum Done {
     Held(HostHold),
-    Machine,
+    Machine(GuestUser),
     Swept(Vec<ReservationId>),
     Set(usize, Admin, i64),
     Renewed(usize, Admin),
@@ -89,7 +89,7 @@ pub(super) async fn guarded<T>(
                 stopped = true;
             }
             output = &mut work => return Guarded { value: Some(output), stopped },
-            _ = tick.tick() => cx.beat(phase),
+            _ = tick.tick() => cx.beat_idle(phase),
         }
     }
 }
@@ -101,11 +101,15 @@ pub(super) async fn start(
     shutdown: &mut Shutdown<'_>,
 ) -> Result<Started, ListenFault> {
     let mut pending = pending_connections(config, pats)?;
-    let (mut store_lock, mut machine, mut swept) = (None, false, None);
-    while let Some(step) = next_step(&pending, store_lock.is_some(), machine, swept.is_some()) {
+    let (mut store_lock, mut guest, mut swept) = (None, None, None);
+    while let Some(step) = next_step(
+        &pending,
+        store_lock.is_some(),
+        guest.is_some(),
+        swept.is_some(),
+    ) {
         if config_changed(cx) {
-            close_pending(&pending).await;
-            return Ok(Started::ConfigChanged);
+            return Ok(close_until_closed(cx, shutdown, &pending).await);
         }
         let work = prepare(step, &cx.launcher, &cx.state, &pending)?;
         let finish = matches!(step, Step::Session(_));
@@ -114,9 +118,10 @@ pub(super) async fn start(
         match outcome.value {
             Some(Ok(done)) => match done {
                 Done::Held(acquired) => store_lock = Some(acquired),
-                Done::Machine => machine = true,
+                Done::Machine(user) => guest = Some(user),
                 Done::Swept(wedged) => swept = Some(wedged),
                 Done::Set(index, admin, id) => {
+                    pending[index].set_held = false;
                     pending[index].set = Some((admin, id));
                     pending[index].admin_at = Instant::now();
                 }
@@ -133,6 +138,9 @@ pub(super) async fn start(
             Some(Err(error)) => {
                 eprintln!("rust-runner startup held: {error}");
                 held = true;
+                if let Step::Set(index) = step {
+                    pending[index].set_held = definitively_held(&error);
+                }
                 let age = step
                     .held_renewal()
                     .and_then(|index| pending.get(index))
@@ -147,34 +155,61 @@ pub(super) async fn start(
             close_pending(&pending).await;
             return Ok(Started::Shutdown);
         }
-        if held {
-            let retry_at = Instant::now() + STARTUP_RETRY;
-            while Instant::now() < retry_at {
-                let wait = guarded(
-                    cx,
-                    shutdown,
-                    Phase::Startup,
-                    tokio::time::sleep(TICK),
-                    false,
-                )
-                .await;
-                if wait.stopped {
-                    close_pending(&pending).await;
-                    return Ok(Started::Shutdown);
-                }
-                if config_changed(cx) {
-                    close_pending(&pending).await;
-                    return Ok(Started::ConfigChanged);
-                }
-            }
+        if let Some(wedged) = &swept {
+            cx.settle(&pending, wedged);
+        }
+        if held && let Some(exit) = retry_pause(cx, shutdown, &pending).await {
+            return Ok(exit);
         }
     }
     let mut live = Vec::with_capacity(pending.len());
     for connection in pending {
-        live.push(connection.into_live()?);
+        live.push(connection.into_live(
+            cx.launcher.redelivery_interval(),
+            cx.launcher.admin_renewal(),
+        )?);
     }
     let store_lock = store_lock.ok_or(HostError::Config)?;
-    Ok(Started::Ready(live, store_lock, swept.unwrap_or_default()))
+    let guest = guest.ok_or(HostError::Config)?;
+    Ok(Started::Ready(
+        live,
+        store_lock,
+        swept.unwrap_or_default(),
+        guest,
+    ))
+}
+
+async fn retry_pause(
+    cx: &Context,
+    shutdown: &mut Shutdown<'_>,
+    pending: &[Pending],
+) -> Option<Started> {
+    let retry_at = Instant::now() + STARTUP_RETRY;
+    while Instant::now() < retry_at {
+        let wait = guarded(
+            cx,
+            shutdown,
+            Phase::Startup,
+            tokio::time::sleep(TICK),
+            false,
+        )
+        .await;
+        if wait.stopped {
+            close_pending(pending).await;
+            return Some(Started::Shutdown);
+        }
+        if config_changed(cx) {
+            return Some(close_until_closed(cx, shutdown, pending).await);
+        }
+    }
+    None
+}
+
+fn definitively_held(error: &ListenFault) -> bool {
+    matches!(
+        error,
+        ListenFault::Host(HostError::RustRunner(RustRunnerFailure::SetHeld))
+    )
 }
 
 fn config_changed(cx: &Context) -> bool {
@@ -203,6 +238,7 @@ fn pending_connections(
             renew: false,
             session: None,
             cleared: false,
+            set_held: false,
         });
     }
     Ok(pending)
@@ -248,7 +284,7 @@ fn prepare(
         Step::Machine => Box::new(move || {
             launcher
                 .ensure_machine()
-                .map(|_| Done::Machine)
+                .map(Done::Machine)
                 .map_err(Into::into)
         }),
         Step::Sweep => Box::new(move || launcher.sweep().map(Done::Swept).map_err(Into::into)),
@@ -264,7 +300,8 @@ fn prepare(
             let connection = pending.get(index).ok_or(HostError::Config)?;
             let (pat, binding) = (connection.pat.clone(), connection.binding.clone());
             Box::new(move || {
-                github::renew_admin(&pat, &binding).map(|admin| Done::Renewed(index, admin))
+                github::renew_admin(&pat, &binding, Renewal::Visible, None)
+                    .map(|admin| Done::Renewed(index, admin))
             })
         }
         Step::Session(index) => {
@@ -282,13 +319,56 @@ fn prepare(
     })
 }
 
-pub(super) async fn close_pending(pending: &[Pending]) {
-    let sessions = pending
+fn open_sessions(pending: &[Pending]) -> Vec<Closing> {
+    pending
         .iter()
         .filter_map(|connection| {
             let ((admin, id), session) = (connection.set.as_ref()?, connection.session.as_ref()?);
-            Some((admin.clone(), *id, session.session_id.clone()))
+            Some(Closing::new(
+                (
+                    admin.clone(),
+                    *id,
+                    session.session_id.clone(),
+                    CloseHistory::Untried,
+                ),
+                connection.pat.clone(),
+                connection.binding.clone(),
+            ))
         })
-        .collect();
-    close_all(sessions).await;
+        .collect()
+}
+
+pub(super) async fn close_pending(pending: &[Pending]) {
+    close_all(open_sessions(pending)).await;
+}
+
+async fn close_until_closed(
+    cx: &Context,
+    shutdown: &mut Shutdown<'_>,
+    pending: &[Pending],
+) -> Started {
+    let mut remaining = open_sessions(pending);
+    let mut backoff = TICK;
+    loop {
+        let held = close_all(remaining).await;
+        if held.is_empty() {
+            return Started::ConfigChanged;
+        }
+        remaining = held.into_iter().map(|unclosed| unclosed.closing).collect();
+        let retry_at = Instant::now() + backoff;
+        backoff = (backoff * 2).min(STARTUP_RETRY);
+        while Instant::now() < retry_at {
+            let wait = guarded(
+                cx,
+                shutdown,
+                Phase::Startup,
+                tokio::time::sleep(TICK),
+                false,
+            )
+            .await;
+            if wait.stopped {
+                return Started::Shutdown;
+            }
+        }
+    }
 }

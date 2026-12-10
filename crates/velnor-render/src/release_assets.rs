@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::Platform;
+use velnor_release::ReleaseTarget;
 use velnor_release::{
     BinaryFormat, BinaryPlan, Checksum, asset_name_uses_version, expand_asset_name,
 };
 
-use crate::release_binaries::{command, target};
+use crate::release_binaries::command;
 use crate::release_binary_sums::BINARY_SUMS_FILE;
 use crate::release_raw::bin_names;
 use crate::release_steps::{shell_word, variables};
@@ -24,23 +24,23 @@ pub(crate) fn versioned(binary: &BinaryPlan) -> bool {
         .is_some_and(asset_name_uses_version)
 }
 
-pub(crate) fn stem(binary: &BinaryPlan, bin: &str, platform: Platform) -> String {
+pub(crate) fn stem(binary: &BinaryPlan, bin: &str, platform: ReleaseTarget) -> String {
     match &binary.asset_name {
         None => match binary.format {
-            BinaryFormat::Archive => format!("{bin}-{}", target(platform, binary).1),
+            BinaryFormat::Archive => format!("{bin}-{}", platform.triple(binary.libc)),
             BinaryFormat::Raw => format!("{bin}-{}", platform.file_suffix()),
         },
         Some(template) => expand_asset_name(
             template,
             bin,
             platform.file_suffix(),
-            target(platform, binary).1,
+            platform.triple(binary.libc),
             VERSION_REFERENCE,
         ),
     }
 }
 
-pub(crate) fn asset(binary: &BinaryPlan, platform: Platform) -> String {
+pub(crate) fn asset(binary: &BinaryPlan, platform: ReleaseTarget) -> String {
     let stem = stem(binary, &binary.bin, platform);
     match binary.format {
         BinaryFormat::Archive => format!("{stem}.tar.gz"),
@@ -48,7 +48,7 @@ pub(crate) fn asset(binary: &BinaryPlan, platform: Platform) -> String {
     }
 }
 
-pub(crate) fn published_files(binary: &BinaryPlan, platform: Platform) -> Vec<String> {
+pub(crate) fn published_files(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<String> {
     match binary.format {
         BinaryFormat::Archive => {
             let archive = asset(binary, platform);
@@ -188,19 +188,20 @@ fn macos_pack(binary: &BinaryPlan, file: &str, release_dir: &str) -> Vec<Rendere
 
 pub(crate) fn archive_packaging(
     binary: &BinaryPlan,
-    platform: Platform,
+    platform: ReleaseTarget,
     file: &str,
     release_dir: &str,
 ) -> Vec<RenderedStep> {
-    let mut steps = match platform {
-        Platform::MacosArm64 => macos_pack(binary, file, release_dir),
-        Platform::LinuxX64 | Platform::LinuxArm64 => vec![command(
+    let mut steps = if binary.on_macos_runner(platform) {
+        macos_pack(binary, file, release_dir)
+    } else {
+        vec![command(
             format!("Pack {file}"),
             linux_pack(binary, file, release_dir),
-        )],
+        )]
     };
     steps.extend(binary.checksum_files.map(|Checksum::Sha256| {
-        let checksum = if platform == Platform::MacosArm64 {
+        let checksum = if binary.on_macos_runner(platform) {
             "shasum -a 256"
         } else {
             "sha256sum"
@@ -218,7 +219,7 @@ pub(crate) fn archive_packaging(
     steps
 }
 
-pub(crate) fn uploaded(binary: &BinaryPlan, platform: Platform) -> String {
+pub(crate) fn uploaded(binary: &BinaryPlan, platform: ReleaseTarget) -> String {
     if versioned(binary) && binary.format == BinaryFormat::Raw {
         format!("{STAGE}/*\n!{STAGE}/*.rustc")
     } else if versioned(binary) {

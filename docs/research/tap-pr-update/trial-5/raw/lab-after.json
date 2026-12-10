@@ -1,0 +1,666 @@
+{
+  "status": "pass",
+  "observed": {
+    "captured_at": "2026-12-07T00:05:56.839Z",
+    "projection": {
+      "settings": {
+        "allow_auto_merge": false,
+        "default_branch": "main",
+        "delete_branch_on_merge": true,
+        "visibility": "public",
+        "allow_squash_merge": true,
+        "allow_merge_commit": false,
+        "allow_rebase_merge": false
+      },
+      "actions": {
+        "enabled": true,
+        "allowed_actions": "all",
+        "sha_pinning_required": false
+      },
+      "rulesets": [
+        {
+          "id": 27119695,
+          "name": "protect-main"
+        },
+        {
+          "id": 27119696,
+          "name": "protect-tags"
+        },
+        {
+          "id": 27278721,
+          "name": "release-tags-probe"
+        },
+        {
+          "id": 28320755,
+          "name": "lab-zigbuild-tags"
+        }
+      ],
+      "ruleset_inventory": [
+        {
+          "id": 27119695,
+          "bypass_actors": [],
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "~DEFAULT_BRANCH"
+              ]
+            }
+          },
+          "enforcement": "active",
+          "name": "protect-main",
+          "rules": [
+            {
+              "parameters": {
+                "allowed_merge_methods": [
+                  "squash"
+                ],
+                "dismiss_stale_reviews_on_push": true,
+                "dismissal_restriction": {
+                  "allowed_actors": [],
+                  "enabled": false
+                },
+                "require_code_owner_review": false,
+                "require_extra_approval_for_unattributed_changes": true,
+                "require_last_push_approval": false,
+                "required_approving_review_count": 0,
+                "required_review_thread_resolution": true,
+                "required_reviewers": []
+              },
+              "type": "pull_request"
+            },
+            {
+              "parameters": {
+                "do_not_enforce_on_create": false,
+                "required_status_checks": [
+                  {
+                    "context": "DCO",
+                    "integration_id": 974774
+                  },
+                  {
+                    "context": "Required"
+                  }
+                ],
+                "strict_required_status_checks_policy": false
+              },
+              "type": "required_status_checks"
+            },
+            {
+              "type": "deletion"
+            },
+            {
+              "type": "non_fast_forward"
+            },
+            {
+              "type": "required_linear_history"
+            }
+          ],
+          "target": "branch"
+        },
+        {
+          "id": 27119696,
+          "bypass_actors": [],
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "~ALL"
+              ]
+            }
+          },
+          "enforcement": "active",
+          "name": "protect-tags",
+          "rules": [
+            {
+              "type": "deletion"
+            },
+            {
+              "type": "non_fast_forward"
+            },
+            {
+              "type": "update"
+            }
+          ],
+          "target": "tag"
+        },
+        {
+          "id": 27278721,
+          "bypass_actors": [
+            {
+              "actor_id": 5762496,
+              "actor_type": "Integration",
+              "bypass_mode": "always"
+            }
+          ],
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "refs/tags/app-v*",
+                "refs/tags/probe-v*"
+              ]
+            }
+          },
+          "enforcement": "active",
+          "name": "release-tags-probe",
+          "rules": [
+            {
+              "type": "creation"
+            }
+          ],
+          "target": "tag"
+        },
+        {
+          "id": 28320755,
+          "bypass_actors": [
+            {
+              "actor_id": 139017,
+              "actor_type": "User",
+              "bypass_mode": "always"
+            }
+          ],
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "refs/tags/lab-zigbuild-linux-v*",
+                "refs/tags/lab-zigbuild-macos-v*",
+                "refs/tags/lab-zigbuild-v*"
+              ]
+            }
+          },
+          "enforcement": "active",
+          "name": "lab-zigbuild-tags",
+          "rules": [
+            {
+              "type": "creation"
+            }
+          ],
+          "target": "tag"
+        }
+      ],
+      "open_pull_requests": [
+        {
+          "number": 366,
+          "head": "proof/645-sparse-checkout",
+          "base": "main"
+        },
+        {
+          "number": 376,
+          "head": "proof/1535-a",
+          "base": "main"
+        },
+        {
+          "number": 377,
+          "head": "proof/1535-b",
+          "base": "main"
+        },
+        {
+          "number": 378,
+          "head": "proof/1572-a",
+          "base": "main"
+        },
+        {
+          "number": 379,
+          "head": "proof/1572-b",
+          "base": "main"
+        }
+      ],
+      "experiment_refs": {
+        "tap-experiment": [],
+        "velnor/formula/fresh": [],
+        "velnor/formula/rerun": [],
+        "velnor/formula/strict-a": [],
+        "velnor/formula/strict-b": [],
+        "velnor/formula/owned": [],
+        "velnor/formula/negative-control": []
+      }
+    },
+    "projection_before": {
+      "settings": {
+        "allow_auto_merge": false,
+        "default_branch": "main",
+        "delete_branch_on_merge": true,
+        "visibility": "public",
+        "allow_squash_merge": true,
+        "allow_merge_commit": false,
+        "allow_rebase_merge": false
+      },
+      "actions": {
+        "enabled": true,
+        "allowed_actions": "all",
+        "sha_pinning_required": false
+      },
+      "rulesets": [
+        {
+          "id": 27119695,
+          "name": "protect-main"
+        },
+        {
+          "id": 27119696,
+          "name": "protect-tags"
+        },
+        {
+          "id": 27278721,
+          "name": "release-tags-probe"
+        },
+        {
+          "id": 28320755,
+          "name": "lab-zigbuild-tags"
+        }
+      ],
+      "ruleset_inventory": [
+        {
+          "id": 27119695,
+          "bypass_actors": [],
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "~DEFAULT_BRANCH"
+              ]
+            }
+          },
+          "enforcement": "active",
+          "name": "protect-main",
+          "rules": [
+            {
+              "parameters": {
+                "allowed_merge_methods": [
+                  "squash"
+                ],
+                "dismiss_stale_reviews_on_push": true,
+                "dismissal_restriction": {
+                  "allowed_actors": [],
+                  "enabled": false
+                },
+                "require_code_owner_review": false,
+                "require_extra_approval_for_unattributed_changes": true,
+                "require_last_push_approval": false,
+                "required_approving_review_count": 0,
+                "required_review_thread_resolution": true,
+                "required_reviewers": []
+              },
+              "type": "pull_request"
+            },
+            {
+              "parameters": {
+                "do_not_enforce_on_create": false,
+                "required_status_checks": [
+                  {
+                    "context": "DCO",
+                    "integration_id": 974774
+                  },
+                  {
+                    "context": "Required"
+                  }
+                ],
+                "strict_required_status_checks_policy": false
+              },
+              "type": "required_status_checks"
+            },
+            {
+              "type": "deletion"
+            },
+            {
+              "type": "non_fast_forward"
+            },
+            {
+              "type": "required_linear_history"
+            }
+          ],
+          "target": "branch"
+        },
+        {
+          "id": 27119696,
+          "bypass_actors": [],
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "~ALL"
+              ]
+            }
+          },
+          "enforcement": "active",
+          "name": "protect-tags",
+          "rules": [
+            {
+              "type": "deletion"
+            },
+            {
+              "type": "non_fast_forward"
+            },
+            {
+              "type": "update"
+            }
+          ],
+          "target": "tag"
+        },
+        {
+          "id": 27278721,
+          "bypass_actors": [
+            {
+              "actor_id": 5762496,
+              "actor_type": "Integration",
+              "bypass_mode": "always"
+            }
+          ],
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "refs/tags/app-v*",
+                "refs/tags/probe-v*"
+              ]
+            }
+          },
+          "enforcement": "active",
+          "name": "release-tags-probe",
+          "rules": [
+            {
+              "type": "creation"
+            }
+          ],
+          "target": "tag"
+        },
+        {
+          "id": 28320755,
+          "bypass_actors": [
+            {
+              "actor_id": 139017,
+              "actor_type": "User",
+              "bypass_mode": "always"
+            }
+          ],
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "refs/tags/lab-zigbuild-linux-v*",
+                "refs/tags/lab-zigbuild-macos-v*",
+                "refs/tags/lab-zigbuild-v*"
+              ]
+            }
+          },
+          "enforcement": "active",
+          "name": "lab-zigbuild-tags",
+          "rules": [
+            {
+              "type": "creation"
+            }
+          ],
+          "target": "tag"
+        }
+      ],
+      "open_pull_requests": [
+        {
+          "number": 366,
+          "head": "proof/645-sparse-checkout",
+          "base": "main"
+        },
+        {
+          "number": 376,
+          "head": "proof/1535-a",
+          "base": "main"
+        },
+        {
+          "number": 377,
+          "head": "proof/1535-b",
+          "base": "main"
+        },
+        {
+          "number": 378,
+          "head": "proof/1572-a",
+          "base": "main"
+        },
+        {
+          "number": 379,
+          "head": "proof/1572-b",
+          "base": "main"
+        }
+      ],
+      "experiment_refs": {
+        "tap-experiment": [],
+        "velnor/formula/fresh": [],
+        "velnor/formula/rerun": [],
+        "velnor/formula/strict-a": [],
+        "velnor/formula/strict-b": [],
+        "velnor/formula/owned": [],
+        "velnor/formula/negative-control": []
+      }
+    },
+    "projections_equal": true,
+    "commands": [
+      {
+        "tag": "cleanup.after.repo",
+        "at": "2026-12-07T00:05:48.709Z",
+        "finished_at": "2026-12-07T00:05:49.275Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"id\":1455299941,\"node_id\":\"R_kgDOVr4dZQ\",\"name\":\"velnor-lab\",\"full_name\":\"tailrocks/velnor-lab\",\"private\":false,\"owner\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"html_url\":\"https://github.com/tailrocks/velnor-lab\",\"description\":\"Small Rust project for trying CI ideas and running the Velnor Rust CI generator for real\",\"fork\":false,\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab\",\"forks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/forks\",\"keys_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/keys{/key_id}\",\"collaborators_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/collaborators{/collaborator}\",\"teams_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/teams\",\"hooks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/hooks\",\"issue_events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/events{/number}\",\"events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/events\",\"assignees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/assignees{/user}\",\"branches_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/branches{/branch}\",\"tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/tags\",\"blobs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/blobs{/sha}\",\"git_tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/tags{/sha}\",\"git_refs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/refs{/sha}\",\"trees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees{/sha}\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/{sha}\",\"languages_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/languages\",\"stargazers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/stargazers\",\"contributors_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contributors\",\"subscribers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscribers\",\"subscription_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscription\",\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits{/sha}\",\"git_commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits{/sha}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/comments{/number}\",\"issue_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/comments{/number}\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/{+path}\",\"compare_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/compare/{base}...{head}\",\"merges_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/merges\",\"archive_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/{archive_format}{/ref}\",\"downloads_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/downloads\",\"issues_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues{/number}\",\"pulls_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls{/number}\",\"milestones_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/milestones{/number}\",\"notifications_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/notifications{?since,all,participating}\",\"labels_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/labels{/name}\",\"releases_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/releases{/id}\",\"deployments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/deployments\",\"created_at\":\"2026-11-12T12:55:01Z\",\"updated_at\":\"2026-11-13T01:47:08Z\",\"pushed_at\":\"2026-12-07T00:05:43Z\",\"git_url\":\"git://github.com/tailrocks/velnor-lab.git\",\"ssh_url\":\"git@github.com:tailrocks/velnor-lab.git\",\"clone_url\":\"https://github.com/tailrocks/velnor-lab.git\",\"svn_url\":\"https://github.com/tailrocks/velnor-lab\",\"homepage\":null,\"size\":207508,\"stargazers_count\":0,\"watchers_count\":0,\"language\":\"Rust\",\"has_issues\":true,\"has_projects\":true,\"has_downloads\":false,\"has_wiki\":false,\"has_pages\":false,\"has_discussions\":false,\"forks_count\":1,\"mirror_url\":null,\"archived\":false,\"disabled\":false,\"open_issues_count\":19,\"license\":{\"key\":\"apache-2.0\",\"name\":\"Apache License 2.0\",\"spdx_id\":\"Apache-2.0\",\"url\":\"https://api.github.com/licenses/apache-2.0\",\"node_id\":\"MDc6TGljZW5zZTI=\"},\"allow_forking\":true,\"is_template\":false,\"web_commit_signoff_required\":false,\"has_pull_requests\":true,\"pull_request_creation_policy\":\"collaborators_only\",\"topics\":[],\"visibility\":\"public\",\"forks\":1,\"open_issues\":19,\"watchers\":0,\"default_branch\":\"main\",\"permissions\":{\"admin\":true,\"maintain\":true,\"push\":true,\"triage\":true,\"pull\":true},\"temp_clone_token\":\"\",\"allow_squash_merge\":true,\"allow_merge_commit\":false,\"allow_rebase_merge\":false,\"allow_auto_merge\":false,\"delete_branch_on_merge\":true,\"allow_update_branch\":false,\"use_squash_pr_title_as_default\":true,\"squash_merge_commit_message\":\"PR_BODY\",\"squash_merge_commit_title\":\"PR_TITLE\",\"merge_commit_message\":\"PR_TITLE\",\"merge_commit_title\":\"MERGE_MESSAGE\",\"custom_properties\":{},\"organization\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"security_and_analysis\":{\"secret_scanning\":{\"status\":\"disabled\"},\"secret_scanning_push_protection\":{\"status\":\"disabled\"},\"dependabot_security_updates\":{\"status\":\"disabled\"},\"secret_scanning_non_provider_patterns\":{\"status\":\"disabled\"},\"secret_scanning_validity_checks\":{\"status\":\"disabled\"}},\"network_count\":1,\"subscribers_count\":0}",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.actions-permissions",
+        "at": "2026-12-07T00:05:49.275Z",
+        "finished_at": "2026-12-07T00:05:49.742Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/actions/permissions",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"enabled\":true,\"allowed_actions\":\"all\",\"sha_pinning_required\":false}",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.rulesets",
+        "at": "2026-12-07T00:05:49.742Z",
+        "finished_at": "2026-12-07T00:05:50.239Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/rulesets?per_page=100",
+          "--paginate",
+          "--slurp",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "[[{\"id\":28320755,\"name\":\"lab-zigbuild-tags\",\"target\":\"tag\",\"source_type\":\"Repository\",\"source\":\"tailrocks/velnor-lab\",\"enforcement\":\"active\",\"node_id\":\"RRS_lACqUmVwb3NpdG9yec5Wvh1lzgGwI_M\",\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/rulesets/28320755\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/rules/28320755\"}},\"created_at\":\"2026-11-29T11:33:46.914+07:00\",\"updated_at\":\"2026-11-29T11:33:46.956+07:00\"},{\"id\":27119695,\"name\":\"protect-main\",\"target\":\"branch\",\"source_type\":\"Repository\",\"source\":\"tailrocks/velnor-lab\",\"enforcement\":\"active\",\"node_id\":\"RRS_lACqUmVwb3NpdG9yec5Wvh1lzgGd0E8\",\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/rulesets/27119695\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/rules/27119695\"}},\"created_at\":\"2026-11-12T20:03:59.229+07:00\",\"updated_at\":\"2026-11-28T15:23:23.380+07:00\"},{\"id\":27119696,\"name\":\"protect-tags\",\"target\":\"tag\",\"source_type\":\"Repository\",\"source\":\"tailrocks/velnor-lab\",\"enforcement\":\"active\",\"node_id\":\"RRS_lACqUmVwb3NpdG9yec5Wvh1lzgGd0FA\",\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/rulesets/27119696\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/rules/27119696\"}},\"created_at\":\"2026-11-12T20:04:00.145+07:00\",\"updated_at\":\"2026-11-16T22:17:33.350+07:00\"},{\"id\":27278721,\"name\":\"release-tags-probe\",\"target\":\"tag\",\"source_type\":\"Repository\",\"source\":\"tailrocks/velnor-lab\",\"enforcement\":\"active\",\"node_id\":\"RRS_lACqUmVwb3NpdG9yec5Wvh1lzgGgPYE\",\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/rulesets/27278721\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/rules/27278721\"}},\"created_at\":\"2026-11-15T03:41:55.737+07:00\",\"updated_at\":\"2026-11-15T03:41:55.925+07:00\"}]]",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.ruleset.28320755",
+        "at": "2026-12-07T00:05:50.239Z",
+        "finished_at": "2026-12-07T00:05:50.738Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/rulesets/28320755",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"id\":28320755,\"name\":\"lab-zigbuild-tags\",\"target\":\"tag\",\"source_type\":\"Repository\",\"source\":\"tailrocks/velnor-lab\",\"enforcement\":\"active\",\"conditions\":{\"ref_name\":{\"exclude\":[],\"include\":[\"refs/tags/lab-zigbuild-linux-v*\",\"refs/tags/lab-zigbuild-macos-v*\",\"refs/tags/lab-zigbuild-v*\"]}},\"rules\":[{\"type\":\"creation\"}],\"node_id\":\"RRS_lACqUmVwb3NpdG9yec5Wvh1lzgGwI_M\",\"created_at\":\"2026-11-29T11:33:46.914+07:00\",\"updated_at\":\"2026-11-29T11:33:46.956+07:00\",\"bypass_actors\":[{\"actor_id\":139017,\"actor_type\":\"User\",\"bypass_mode\":\"always\"}],\"current_user_can_bypass\":\"always\",\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/rulesets/28320755\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/rules/28320755\"}}}",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.ruleset.27119695",
+        "at": "2026-12-07T00:05:50.738Z",
+        "finished_at": "2026-12-07T00:05:51.259Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/rulesets/27119695",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"id\":27119695,\"name\":\"protect-main\",\"target\":\"branch\",\"source_type\":\"Repository\",\"source\":\"tailrocks/velnor-lab\",\"enforcement\":\"active\",\"conditions\":{\"ref_name\":{\"exclude\":[],\"include\":[\"~DEFAULT_BRANCH\"]}},\"rules\":[{\"type\":\"deletion\"},{\"type\":\"non_fast_forward\"},{\"type\":\"required_linear_history\"},{\"type\":\"pull_request\",\"parameters\":{\"required_approving_review_count\":0,\"dismiss_stale_reviews_on_push\":true,\"required_reviewers\":[],\"require_code_owner_review\":false,\"dismissal_restriction\":{\"enabled\":false,\"allowed_actors\":[]},\"require_last_push_approval\":false,\"required_review_thread_resolution\":true,\"require_extra_approval_for_unattributed_changes\":true,\"allowed_merge_methods\":[\"squash\"]}},{\"type\":\"required_status_checks\",\"parameters\":{\"strict_required_status_checks_policy\":false,\"do_not_enforce_on_create\":false,\"required_status_checks\":[{\"context\":\"DCO\",\"integration_id\":974774},{\"context\":\"Required\"}]}}],\"node_id\":\"RRS_lACqUmVwb3NpdG9yec5Wvh1lzgGd0E8\",\"created_at\":\"2026-11-12T20:03:59.229+07:00\",\"updated_at\":\"2026-11-28T15:23:23.380+07:00\",\"bypass_actors\":[],\"current_user_can_bypass\":\"never\",\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/rulesets/27119695\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/rules/27119695\"}}}",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.ruleset.27119696",
+        "at": "2026-12-07T00:05:51.259Z",
+        "finished_at": "2026-12-07T00:05:51.751Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/rulesets/27119696",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"id\":27119696,\"name\":\"protect-tags\",\"target\":\"tag\",\"source_type\":\"Repository\",\"source\":\"tailrocks/velnor-lab\",\"enforcement\":\"active\",\"conditions\":{\"ref_name\":{\"exclude\":[],\"include\":[\"~ALL\"]}},\"rules\":[{\"type\":\"deletion\"},{\"type\":\"non_fast_forward\"},{\"type\":\"update\"}],\"node_id\":\"RRS_lACqUmVwb3NpdG9yec5Wvh1lzgGd0FA\",\"created_at\":\"2026-11-12T20:04:00.145+07:00\",\"updated_at\":\"2026-11-16T22:17:33.350+07:00\",\"bypass_actors\":[],\"current_user_can_bypass\":\"never\",\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/rulesets/27119696\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/rules/27119696\"}}}",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.ruleset.27278721",
+        "at": "2026-12-07T00:05:51.751Z",
+        "finished_at": "2026-12-07T00:05:52.223Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/rulesets/27278721",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"id\":27278721,\"name\":\"release-tags-probe\",\"target\":\"tag\",\"source_type\":\"Repository\",\"source\":\"tailrocks/velnor-lab\",\"enforcement\":\"active\",\"conditions\":{\"ref_name\":{\"exclude\":[],\"include\":[\"refs/tags/probe-v*\",\"refs/tags/app-v*\"]}},\"rules\":[{\"type\":\"creation\"}],\"node_id\":\"RRS_lACqUmVwb3NpdG9yec5Wvh1lzgGgPYE\",\"created_at\":\"2026-11-15T03:41:55.737+07:00\",\"updated_at\":\"2026-11-15T03:41:55.925+07:00\",\"bypass_actors\":[{\"actor_id\":5762496,\"actor_type\":\"Integration\",\"bypass_mode\":\"always\"}],\"current_user_can_bypass\":\"never\",\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/rulesets/27278721\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/rules/27278721\"}}}",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.open-pulls",
+        "at": "2026-12-07T00:05:52.223Z",
+        "finished_at": "2026-12-07T00:05:52.973Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/pulls?state=open&per_page=100",
+          "--paginate",
+          "--slurp",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "[[{\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/379\",\"id\":5402886152,\"node_id\":\"PR_kwDOVr4dZc8AAAABQgmACA\",\"html_url\":\"https://github.com/tailrocks/velnor-lab/pull/379\",\"diff_url\":\"https://github.com/tailrocks/velnor-lab/pull/379.diff\",\"patch_url\":\"https://github.com/tailrocks/velnor-lab/pull/379.patch\",\"issue_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/379\",\"number\":379,\"state\":\"open\",\"locked\":false,\"title\":\"proof #1572 b: custom-harness target, push skip off\",\"user\":{\"login\":\"donbeave\",\"id\":139017,\"node_id\":\"MDQ6VXNlcjEzOTAxNw==\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/139017?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/donbeave\",\"html_url\":\"https://github.com/donbeave\",\"followers_url\":\"https://api.github.com/users/donbeave/followers\",\"following_url\":\"https://api.github.com/users/donbeave/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/donbeave/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/donbeave/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/donbeave/subscriptions\",\"organizations_url\":\"https://api.github.com/users/donbeave/orgs\",\"repos_url\":\"https://api.github.com/users/donbeave/repos\",\"events_url\":\"https://api.github.com/users/donbeave/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/donbeave/received_events\",\"type\":\"User\",\"user_view_type\":\"public\",\"site_admin\":false},\"body\":\"Lab proof for tailrocks/velnor-new #1572 (decision rule in the issue comment). Config b, helper 0.1.101, adds a harness = false test target to core. Three pull_request runs per branch, attempt 1.\",\"created_at\":\"2026-11-19T21:01:03Z\",\"updated_at\":\"2026-11-19T21:08:19Z\",\"closed_at\":null,\"merged_at\":null,\"merge_commit_sha\":null,\"assignees\":[],\"requested_reviewers\":[],\"requested_teams\":[],\"labels\":[],\"milestone\":null,\"draft\":true,\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/379/commits\",\"review_comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/379/comments\",\"review_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/comments{/number}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/379/comments\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/a7b863452e6d397c76073e57ae81435fa07672f1\",\"head\":{\"label\":\"tailrocks:proof/1572-b\",\"ref\":\"proof/1572-b\",\"sha\":\"a7b863452e6d397c76073e57ae81435fa07672f1\",\"user\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"repo\":{\"id\":1455299941,\"node_id\":\"R_kgDOVr4dZQ\",\"name\":\"velnor-lab\",\"full_name\":\"tailrocks/velnor-lab\",\"private\":false,\"owner\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"html_url\":\"https://github.com/tailrocks/velnor-lab\",\"description\":\"Small Rust project for trying CI ideas and running the Velnor Rust CI generator for real\",\"fork\":false,\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab\",\"forks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/forks\",\"keys_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/keys{/key_id}\",\"collaborators_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/collaborators{/collaborator}\",\"teams_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/teams\",\"hooks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/hooks\",\"issue_events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/events{/number}\",\"events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/events\",\"assignees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/assignees{/user}\",\"branches_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/branches{/branch}\",\"tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/tags\",\"blobs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/blobs{/sha}\",\"git_tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/tags{/sha}\",\"git_refs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/refs{/sha}\",\"trees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees{/sha}\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/{sha}\",\"languages_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/languages\",\"stargazers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/stargazers\",\"contributors_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contributors\",\"subscribers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscribers\",\"subscription_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscription\",\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits{/sha}\",\"git_commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits{/sha}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/comments{/number}\",\"issue_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/comments{/number}\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/{+path}\",\"compare_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/compare/{base}...{head}\",\"merges_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/merges\",\"archive_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/{archive_format}{/ref}\",\"downloads_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/downloads\",\"issues_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues{/number}\",\"pulls_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls{/number}\",\"milestones_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/milestones{/number}\",\"notifications_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/notifications{?since,all,participating}\",\"labels_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/labels{/name}\",\"releases_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/releases{/id}\",\"deployments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/deployments\",\"created_at\":\"2026-11-12T12:55:01Z\",\"updated_at\":\"2026-11-13T01:47:08Z\",\"pushed_at\":\"2026-12-07T00:05:43Z\",\"git_url\":\"git://github.com/tailrocks/velnor-lab.git\",\"ssh_url\":\"git@github.com:tailrocks/velnor-lab.git\",\"clone_url\":\"https://github.com/tailrocks/velnor-lab.git\",\"svn_url\":\"https://github.com/tailrocks/velnor-lab\",\"homepage\":null,\"size\":207508,\"stargazers_count\":0,\"watchers_count\":0,\"language\":\"Rust\",\"has_issues\":true,\"has_projects\":true,\"has_downloads\":false,\"has_wiki\":false,\"has_pages\":false,\"has_discussions\":false,\"forks_count\":1,\"mirror_url\":null,\"archived\":false,\"disabled\":false,\"open_issues_count\":19,\"license\":{\"key\":\"apache-2.0\",\"name\":\"Apache License 2.0\",\"spdx_id\":\"Apache-2.0\",\"url\":\"https://api.github.com/licenses/apache-2.0\",\"node_id\":\"MDc6TGljZW5zZTI=\"},\"allow_forking\":true,\"is_template\":false,\"web_commit_signoff_required\":false,\"has_pull_requests\":true,\"pull_request_creation_policy\":\"collaborators_only\",\"topics\":[],\"visibility\":\"public\",\"forks\":1,\"open_issues\":19,\"watchers\":0,\"default_branch\":\"main\"}},\"base\":{\"label\":\"tailrocks:main\",\"ref\":\"main\",\"sha\":\"01cede5a8d0cf365b63c4dc1fc4eb5fe62855ff2\",\"user\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"repo\":{\"id\":1455299941,\"node_id\":\"R_kgDOVr4dZQ\",\"name\":\"velnor-lab\",\"full_name\":\"tailrocks/velnor-lab\",\"private\":false,\"owner\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"html_url\":\"https://github.com/tailrocks/velnor-lab\",\"description\":\"Small Rust project for trying CI ideas and running the Velnor Rust CI generator for real\",\"fork\":false,\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab\",\"forks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/forks\",\"keys_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/keys{/key_id}\",\"collaborators_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/collaborators{/collaborator}\",\"teams_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/teams\",\"hooks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/hooks\",\"issue_events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/events{/number}\",\"events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/events\",\"assignees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/assignees{/user}\",\"branches_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/branches{/branch}\",\"tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/tags\",\"blobs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/blobs{/sha}\",\"git_tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/tags{/sha}\",\"git_refs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/refs{/sha}\",\"trees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees{/sha}\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/{sha}\",\"languages_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/languages\",\"stargazers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/stargazers\",\"contributors_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contributors\",\"subscribers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscribers\",\"subscription_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscription\",\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits{/sha}\",\"git_commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits{/sha}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/comments{/number}\",\"issue_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/comments{/number}\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/{+path}\",\"compare_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/compare/{base}...{head}\",\"merges_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/merges\",\"archive_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/{archive_format}{/ref}\",\"downloads_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/downloads\",\"issues_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues{/number}\",\"pulls_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls{/number}\",\"milestones_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/milestones{/number}\",\"notifications_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/notifications{?since,all,participating}\",\"labels_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/labels{/name}\",\"releases_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/releases{/id}\",\"deployments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/deployments\",\"created_at\":\"2026-11-12T12:55:01Z\",\"updated_at\":\"2026-11-13T01:47:08Z\",\"pushed_at\":\"2026-12-07T00:05:43Z\",\"git_url\":\"git://github.com/tailrocks/velnor-lab.git\",\"ssh_url\":\"git@github.com:tailrocks/velnor-lab.git\",\"clone_url\":\"https://github.com/tailrocks/velnor-lab.git\",\"svn_url\":\"https://github.com/tailrocks/velnor-lab\",\"homepage\":null,\"size\":207508,\"stargazers_count\":0,\"watchers_count\":0,\"language\":\"Rust\",\"has_issues\":true,\"has_projects\":true,\"has_downloads\":false,\"has_wiki\":false,\"has_pages\":false,\"has_discussions\":false,\"forks_count\":1,\"mirror_url\":null,\"archived\":false,\"disabled\":false,\"open_issues_count\":19,\"license\":{\"key\":\"apache-2.0\",\"name\":\"Apache License 2.0\",\"spdx_id\":\"Apache-2.0\",\"url\":\"https://api.github.com/licenses/apache-2.0\",\"node_id\":\"MDc6TGljZW5zZTI=\"},\"allow_forking\":true,\"is_template\":false,\"web_commit_signoff_required\":false,\"has_pull_requests\":true,\"pull_request_creation_policy\":\"collaborators_only\",\"topics\":[],\"visibility\":\"public\",\"forks\":1,\"open_issues\":19,\"watchers\":0,\"default_branch\":\"main\"}},\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/379\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/pull/379\"},\"issue\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/379\"},\"comments\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/379/comments\"},\"review_comments\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/379/comments\"},\"review_comment\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/comments{/number}\"},\"commits\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/379/commits\"},\"statuses\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/a7b863452e6d397c76073e57ae81435fa07672f1\"}},\"author_association\":\"MEMBER\",\"auto_merge\":null,\"assignee\":null,\"active_lock_reason\":null},{\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/378\",\"id\":5402885483,\"node_id\":\"PR_kwDOVr4dZc8AAAABQgl9aw\",\"html_url\":\"https://github.com/tailrocks/velnor-lab/pull/378\",\"diff_url\":\"https://github.com/tailrocks/velnor-lab/pull/378.diff\",\"patch_url\":\"https://github.com/tailrocks/velnor-lab/pull/378.patch\",\"issue_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/378\",\"number\":378,\"state\":\"open\",\"locked\":false,\"title\":\"proof #1572 a: custom-harness target, push skip on\",\"user\":{\"login\":\"donbeave\",\"id\":139017,\"node_id\":\"MDQ6VXNlcjEzOTAxNw==\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/139017?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/donbeave\",\"html_url\":\"https://github.com/donbeave\",\"followers_url\":\"https://api.github.com/users/donbeave/followers\",\"following_url\":\"https://api.github.com/users/donbeave/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/donbeave/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/donbeave/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/donbeave/subscriptions\",\"organizations_url\":\"https://api.github.com/users/donbeave/orgs\",\"repos_url\":\"https://api.github.com/users/donbeave/repos\",\"events_url\":\"https://api.github.com/users/donbeave/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/donbeave/received_events\",\"type\":\"User\",\"user_view_type\":\"public\",\"site_admin\":false},\"body\":\"Lab proof for tailrocks/velnor-new #1572 (decision rule in the issue comment). Config a, helper 0.1.101, adds a harness = false test target to core. Three pull_request runs per branch, attempt 1.\",\"created_at\":\"2026-11-19T21:01:01Z\",\"updated_at\":\"2026-11-19T21:08:20Z\",\"closed_at\":null,\"merged_at\":null,\"merge_commit_sha\":null,\"assignees\":[],\"requested_reviewers\":[],\"requested_teams\":[],\"labels\":[],\"milestone\":null,\"draft\":true,\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/378/commits\",\"review_comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/378/comments\",\"review_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/comments{/number}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/378/comments\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/c1d3101bbf3563fbc2b5e06b6c8498b2d9e50d4d\",\"head\":{\"label\":\"tailrocks:proof/1572-a\",\"ref\":\"proof/1572-a\",\"sha\":\"c1d3101bbf3563fbc2b5e06b6c8498b2d9e50d4d\",\"user\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"repo\":{\"id\":1455299941,\"node_id\":\"R_kgDOVr4dZQ\",\"name\":\"velnor-lab\",\"full_name\":\"tailrocks/velnor-lab\",\"private\":false,\"owner\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"html_url\":\"https://github.com/tailrocks/velnor-lab\",\"description\":\"Small Rust project for trying CI ideas and running the Velnor Rust CI generator for real\",\"fork\":false,\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab\",\"forks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/forks\",\"keys_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/keys{/key_id}\",\"collaborators_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/collaborators{/collaborator}\",\"teams_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/teams\",\"hooks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/hooks\",\"issue_events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/events{/number}\",\"events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/events\",\"assignees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/assignees{/user}\",\"branches_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/branches{/branch}\",\"tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/tags\",\"blobs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/blobs{/sha}\",\"git_tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/tags{/sha}\",\"git_refs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/refs{/sha}\",\"trees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees{/sha}\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/{sha}\",\"languages_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/languages\",\"stargazers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/stargazers\",\"contributors_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contributors\",\"subscribers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscribers\",\"subscription_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscription\",\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits{/sha}\",\"git_commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits{/sha}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/comments{/number}\",\"issue_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/comments{/number}\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/{+path}\",\"compare_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/compare/{base}...{head}\",\"merges_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/merges\",\"archive_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/{archive_format}{/ref}\",\"downloads_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/downloads\",\"issues_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues{/number}\",\"pulls_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls{/number}\",\"milestones_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/milestones{/number}\",\"notifications_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/notifications{?since,all,participating}\",\"labels_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/labels{/name}\",\"releases_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/releases{/id}\",\"deployments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/deployments\",\"created_at\":\"2026-11-12T12:55:01Z\",\"updated_at\":\"2026-11-13T01:47:08Z\",\"pushed_at\":\"2026-12-07T00:05:43Z\",\"git_url\":\"git://github.com/tailrocks/velnor-lab.git\",\"ssh_url\":\"git@github.com:tailrocks/velnor-lab.git\",\"clone_url\":\"https://github.com/tailrocks/velnor-lab.git\",\"svn_url\":\"https://github.com/tailrocks/velnor-lab\",\"homepage\":null,\"size\":207508,\"stargazers_count\":0,\"watchers_count\":0,\"language\":\"Rust\",\"has_issues\":true,\"has_projects\":true,\"has_downloads\":false,\"has_wiki\":false,\"has_pages\":false,\"has_discussions\":false,\"forks_count\":1,\"mirror_url\":null,\"archived\":false,\"disabled\":false,\"open_issues_count\":19,\"license\":{\"key\":\"apache-2.0\",\"name\":\"Apache License 2.0\",\"spdx_id\":\"Apache-2.0\",\"url\":\"https://api.github.com/licenses/apache-2.0\",\"node_id\":\"MDc6TGljZW5zZTI=\"},\"allow_forking\":true,\"is_template\":false,\"web_commit_signoff_required\":false,\"has_pull_requests\":true,\"pull_request_creation_policy\":\"collaborators_only\",\"topics\":[],\"visibility\":\"public\",\"forks\":1,\"open_issues\":19,\"watchers\":0,\"default_branch\":\"main\"}},\"base\":{\"label\":\"tailrocks:main\",\"ref\":\"main\",\"sha\":\"01cede5a8d0cf365b63c4dc1fc4eb5fe62855ff2\",\"user\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"repo\":{\"id\":1455299941,\"node_id\":\"R_kgDOVr4dZQ\",\"name\":\"velnor-lab\",\"full_name\":\"tailrocks/velnor-lab\",\"private\":false,\"owner\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"html_url\":\"https://github.com/tailrocks/velnor-lab\",\"description\":\"Small Rust project for trying CI ideas and running the Velnor Rust CI generator for real\",\"fork\":false,\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab\",\"forks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/forks\",\"keys_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/keys{/key_id}\",\"collaborators_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/collaborators{/collaborator}\",\"teams_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/teams\",\"hooks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/hooks\",\"issue_events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/events{/number}\",\"events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/events\",\"assignees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/assignees{/user}\",\"branches_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/branches{/branch}\",\"tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/tags\",\"blobs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/blobs{/sha}\",\"git_tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/tags{/sha}\",\"git_refs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/refs{/sha}\",\"trees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees{/sha}\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/{sha}\",\"languages_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/languages\",\"stargazers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/stargazers\",\"contributors_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contributors\",\"subscribers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscribers\",\"subscription_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscription\",\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits{/sha}\",\"git_commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits{/sha}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/comments{/number}\",\"issue_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/comments{/number}\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/{+path}\",\"compare_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/compare/{base}...{head}\",\"merges_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/merges\",\"archive_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/{archive_format}{/ref}\",\"downloads_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/downloads\",\"issues_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues{/number}\",\"pulls_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls{/number}\",\"milestones_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/milestones{/number}\",\"notifications_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/notifications{?since,all,participating}\",\"labels_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/labels{/name}\",\"releases_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/releases{/id}\",\"deployments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/deployments\",\"created_at\":\"2026-11-12T12:55:01Z\",\"updated_at\":\"2026-11-13T01:47:08Z\",\"pushed_at\":\"2026-12-07T00:05:43Z\",\"git_url\":\"git://github.com/tailrocks/velnor-lab.git\",\"ssh_url\":\"git@github.com:tailrocks/velnor-lab.git\",\"clone_url\":\"https://github.com/tailrocks/velnor-lab.git\",\"svn_url\":\"https://github.com/tailrocks/velnor-lab\",\"homepage\":null,\"size\":207508,\"stargazers_count\":0,\"watchers_count\":0,\"language\":\"Rust\",\"has_issues\":true,\"has_projects\":true,\"has_downloads\":false,\"has_wiki\":false,\"has_pages\":false,\"has_discussions\":false,\"forks_count\":1,\"mirror_url\":null,\"archived\":false,\"disabled\":false,\"open_issues_count\":19,\"license\":{\"key\":\"apache-2.0\",\"name\":\"Apache License 2.0\",\"spdx_id\":\"Apache-2.0\",\"url\":\"https://api.github.com/licenses/apache-2.0\",\"node_id\":\"MDc6TGljZW5zZTI=\"},\"allow_forking\":true,\"is_template\":false,\"web_commit_signoff_required\":false,\"has_pull_requests\":true,\"pull_request_creation_policy\":\"collaborators_only\",\"topics\":[],\"visibility\":\"public\",\"forks\":1,\"open_issues\":19,\"watchers\":0,\"default_branch\":\"main\"}},\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/378\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/pull/378\"},\"issue\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/378\"},\"comments\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/378/comments\"},\"review_comments\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/378/comments\"},\"review_comment\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/comments{/number}\"},\"commits\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/378/commits\"},\"statuses\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/c1d3101bbf3563fbc2b5e06b6c8498b2d9e50d4d\"}},\"author_association\":\"MEMBER\",\"auto_merge\":null,\"assignee\":null,\"active_lock_reason\":null},{\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/377\",\"id\":5402880200,\"node_id\":\"PR_kwDOVr4dZc8AAAABQgloyA\",\"html_url\":\"https://github.com/tailrocks/velnor-lab/pull/377\",\"diff_url\":\"https://github.com/tailrocks/velnor-lab/pull/377.diff\",\"patch_url\":\"https://github.com/tailrocks/velnor-lab/pull/377.patch\",\"issue_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/377\",\"number\":377,\"state\":\"open\",\"locked\":false,\"title\":\"proof #1535 b: push skip after merge group (off)\",\"user\":{\"login\":\"donbeave\",\"id\":139017,\"node_id\":\"MDQ6VXNlcjEzOTAxNw==\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/139017?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/donbeave\",\"html_url\":\"https://github.com/donbeave\",\"followers_url\":\"https://api.github.com/users/donbeave/followers\",\"following_url\":\"https://api.github.com/users/donbeave/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/donbeave/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/donbeave/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/donbeave/subscriptions\",\"organizations_url\":\"https://api.github.com/users/donbeave/orgs\",\"repos_url\":\"https://api.github.com/users/donbeave/repos\",\"events_url\":\"https://api.github.com/users/donbeave/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/donbeave/received_events\",\"type\":\"User\",\"user_view_type\":\"public\",\"site_admin\":false},\"body\":\"Lab proof for tailrocks/velnor-new #1535 (decision rule in the issue comment). Config b, helper 0.1.101. Three pull_request runs per branch, attempt 1.\",\"created_at\":\"2026-11-19T21:00:39Z\",\"updated_at\":\"2026-11-19T21:07:44Z\",\"closed_at\":null,\"merged_at\":null,\"merge_commit_sha\":null,\"assignees\":[],\"requested_reviewers\":[],\"requested_teams\":[],\"labels\":[],\"milestone\":null,\"draft\":true,\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/377/commits\",\"review_comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/377/comments\",\"review_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/comments{/number}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/377/comments\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/5b3a70577ae2c051a532687367153098f7a12be6\",\"head\":{\"label\":\"tailrocks:proof/1535-b\",\"ref\":\"proof/1535-b\",\"sha\":\"5b3a70577ae2c051a532687367153098f7a12be6\",\"user\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"repo\":{\"id\":1455299941,\"node_id\":\"R_kgDOVr4dZQ\",\"name\":\"velnor-lab\",\"full_name\":\"tailrocks/velnor-lab\",\"private\":false,\"owner\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"html_url\":\"https://github.com/tailrocks/velnor-lab\",\"description\":\"Small Rust project for trying CI ideas and running the Velnor Rust CI generator for real\",\"fork\":false,\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab\",\"forks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/forks\",\"keys_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/keys{/key_id}\",\"collaborators_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/collaborators{/collaborator}\",\"teams_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/teams\",\"hooks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/hooks\",\"issue_events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/events{/number}\",\"events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/events\",\"assignees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/assignees{/user}\",\"branches_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/branches{/branch}\",\"tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/tags\",\"blobs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/blobs{/sha}\",\"git_tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/tags{/sha}\",\"git_refs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/refs{/sha}\",\"trees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees{/sha}\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/{sha}\",\"languages_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/languages\",\"stargazers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/stargazers\",\"contributors_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contributors\",\"subscribers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscribers\",\"subscription_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscription\",\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits{/sha}\",\"git_commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits{/sha}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/comments{/number}\",\"issue_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/comments{/number}\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/{+path}\",\"compare_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/compare/{base}...{head}\",\"merges_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/merges\",\"archive_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/{archive_format}{/ref}\",\"downloads_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/downloads\",\"issues_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues{/number}\",\"pulls_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls{/number}\",\"milestones_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/milestones{/number}\",\"notifications_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/notifications{?since,all,participating}\",\"labels_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/labels{/name}\",\"releases_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/releases{/id}\",\"deployments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/deployments\",\"created_at\":\"2026-11-12T12:55:01Z\",\"updated_at\":\"2026-11-13T01:47:08Z\",\"pushed_at\":\"2026-12-07T00:05:43Z\",\"git_url\":\"git://github.com/tailrocks/velnor-lab.git\",\"ssh_url\":\"git@github.com:tailrocks/velnor-lab.git\",\"clone_url\":\"https://github.com/tailrocks/velnor-lab.git\",\"svn_url\":\"https://github.com/tailrocks/velnor-lab\",\"homepage\":null,\"size\":207508,\"stargazers_count\":0,\"watchers_count\":0,\"language\":\"Rust\",\"has_issues\":true,\"has_projects\":true,\"has_downloads\":false,\"has_wiki\":false,\"has_pages\":false,\"has_discussions\":false,\"forks_count\":1,\"mirror_url\":null,\"archived\":false,\"disabled\":false,\"open_issues_count\":19,\"license\":{\"key\":\"apache-2.0\",\"name\":\"Apache License 2.0\",\"spdx_id\":\"Apache-2.0\",\"url\":\"https://api.github.com/licenses/apache-2.0\",\"node_id\":\"MDc6TGljZW5zZTI=\"},\"allow_forking\":true,\"is_template\":false,\"web_commit_signoff_required\":false,\"has_pull_requests\":true,\"pull_request_creation_policy\":\"collaborators_only\",\"topics\":[],\"visibility\":\"public\",\"forks\":1,\"open_issues\":19,\"watchers\":0,\"default_branch\":\"main\"}},\"base\":{\"label\":\"tailrocks:main\",\"ref\":\"main\",\"sha\":\"01cede5a8d0cf365b63c4dc1fc4eb5fe62855ff2\",\"user\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"repo\":{\"id\":1455299941,\"node_id\":\"R_kgDOVr4dZQ\",\"name\":\"velnor-lab\",\"full_name\":\"tailrocks/velnor-lab\",\"private\":false,\"owner\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"html_url\":\"https://github.com/tailrocks/velnor-lab\",\"description\":\"Small Rust project for trying CI ideas and running the Velnor Rust CI generator for real\",\"fork\":false,\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab\",\"forks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/forks\",\"keys_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/keys{/key_id}\",\"collaborators_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/collaborators{/collaborator}\",\"teams_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/teams\",\"hooks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/hooks\",\"issue_events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/events{/number}\",\"events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/events\",\"assignees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/assignees{/user}\",\"branches_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/branches{/branch}\",\"tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/tags\",\"blobs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/blobs{/sha}\",\"git_tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/tags{/sha}\",\"git_refs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/refs{/sha}\",\"trees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees{/sha}\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/{sha}\",\"languages_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/languages\",\"stargazers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/stargazers\",\"contributors_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contributors\",\"subscribers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscribers\",\"subscription_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscription\",\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits{/sha}\",\"git_commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits{/sha}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/comments{/number}\",\"issue_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/comments{/number}\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/{+path}\",\"compare_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/compare/{base}...{head}\",\"merges_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/merges\",\"archive_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/{archive_format}{/ref}\",\"downloads_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/downloads\",\"issues_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues{/number}\",\"pulls_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls{/number}\",\"milestones_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/milestones{/number}\",\"notifications_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/notifications{?since,all,participating}\",\"labels_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/labels{/name}\",\"releases_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/releases{/id}\",\"deployments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/deployments\",\"created_at\":\"2026-11-12T12:55:01Z\",\"updated_at\":\"2026-11-13T01:47:08Z\",\"pushed_at\":\"2026-12-07T00:05:43Z\",\"git_url\":\"git://github.com/tailrocks/velnor-lab.git\",\"ssh_url\":\"git@github.com:tailrocks/velnor-lab.git\",\"clone_url\":\"https://github.com/tailrocks/velnor-lab.git\",\"svn_url\":\"https://github.com/tailrocks/velnor-lab\",\"homepage\":null,\"size\":207508,\"stargazers_count\":0,\"watchers_count\":0,\"language\":\"Rust\",\"has_issues\":true,\"has_projects\":true,\"has_downloads\":false,\"has_wiki\":false,\"has_pages\":false,\"has_discussions\":false,\"forks_count\":1,\"mirror_url\":null,\"archived\":false,\"disabled\":false,\"open_issues_count\":19,\"license\":{\"key\":\"apache-2.0\",\"name\":\"Apache License 2.0\",\"spdx_id\":\"Apache-2.0\",\"url\":\"https://api.github.com/licenses/apache-2.0\",\"node_id\":\"MDc6TGljZW5zZTI=\"},\"allow_forking\":true,\"is_template\":false,\"web_commit_signoff_required\":false,\"has_pull_requests\":true,\"pull_request_creation_policy\":\"collaborators_only\",\"topics\":[],\"visibility\":\"public\",\"forks\":1,\"open_issues\":19,\"watchers\":0,\"default_branch\":\"main\"}},\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/377\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/pull/377\"},\"issue\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/377\"},\"comments\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/377/comments\"},\"review_comments\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/377/comments\"},\"review_comment\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/comments{/number}\"},\"commits\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/377/commits\"},\"statuses\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/5b3a70577ae2c051a532687367153098f7a12be6\"}},\"author_association\":\"MEMBER\",\"auto_merge\":null,\"assignee\":null,\"active_lock_reason\":null},{\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/376\",\"id\":5402879298,\"node_id\":\"PR_kwDOVr4dZc8AAAABQgllQg\",\"html_url\":\"https://github.com/tailrocks/velnor-lab/pull/376\",\"diff_url\":\"https://github.com/tailrocks/velnor-lab/pull/376.diff\",\"patch_url\":\"https://github.com/tailrocks/velnor-lab/pull/376.patch\",\"issue_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/376\",\"number\":376,\"state\":\"open\",\"locked\":false,\"title\":\"proof #1535 a: push skip after merge group (on)\",\"user\":{\"login\":\"donbeave\",\"id\":139017,\"node_id\":\"MDQ6VXNlcjEzOTAxNw==\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/139017?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/donbeave\",\"html_url\":\"https://github.com/donbeave\",\"followers_url\":\"https://api.github.com/users/donbeave/followers\",\"following_url\":\"https://api.github.com/users/donbeave/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/donbeave/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/donbeave/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/donbeave/subscriptions\",\"organizations_url\":\"https://api.github.com/users/donbeave/orgs\",\"repos_url\":\"https://api.github.com/users/donbeave/repos\",\"events_url\":\"https://api.github.com/users/donbeave/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/donbeave/received_events\",\"type\":\"User\",\"user_view_type\":\"public\",\"site_admin\":false},\"body\":\"Lab proof for tailrocks/velnor-new #1535 (decision rule in the issue comment). Config a, helper 0.1.101. Three pull_request runs per branch, attempt 1.\",\"created_at\":\"2026-11-19T21:00:36Z\",\"updated_at\":\"2026-11-19T21:07:45Z\",\"closed_at\":null,\"merged_at\":null,\"merge_commit_sha\":null,\"assignees\":[],\"requested_reviewers\":[],\"requested_teams\":[],\"labels\":[],\"milestone\":null,\"draft\":true,\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/376/commits\",\"review_comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/376/comments\",\"review_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/comments{/number}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/376/comments\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/8771bc4486337f3f913c58a632ff0609629fccd8\",\"head\":{\"label\":\"tailrocks:proof/1535-a\",\"ref\":\"proof/1535-a\",\"sha\":\"8771bc4486337f3f913c58a632ff0609629fccd8\",\"user\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"repo\":{\"id\":1455299941,\"node_id\":\"R_kgDOVr4dZQ\",\"name\":\"velnor-lab\",\"full_name\":\"tailrocks/velnor-lab\",\"private\":false,\"owner\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"html_url\":\"https://github.com/tailrocks/velnor-lab\",\"description\":\"Small Rust project for trying CI ideas and running the Velnor Rust CI generator for real\",\"fork\":false,\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab\",\"forks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/forks\",\"keys_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/keys{/key_id}\",\"collaborators_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/collaborators{/collaborator}\",\"teams_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/teams\",\"hooks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/hooks\",\"issue_events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/events{/number}\",\"events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/events\",\"assignees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/assignees{/user}\",\"branches_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/branches{/branch}\",\"tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/tags\",\"blobs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/blobs{/sha}\",\"git_tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/tags{/sha}\",\"git_refs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/refs{/sha}\",\"trees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees{/sha}\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/{sha}\",\"languages_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/languages\",\"stargazers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/stargazers\",\"contributors_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contributors\",\"subscribers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscribers\",\"subscription_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscription\",\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits{/sha}\",\"git_commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits{/sha}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/comments{/number}\",\"issue_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/comments{/number}\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/{+path}\",\"compare_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/compare/{base}...{head}\",\"merges_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/merges\",\"archive_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/{archive_format}{/ref}\",\"downloads_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/downloads\",\"issues_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues{/number}\",\"pulls_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls{/number}\",\"milestones_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/milestones{/number}\",\"notifications_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/notifications{?since,all,participating}\",\"labels_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/labels{/name}\",\"releases_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/releases{/id}\",\"deployments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/deployments\",\"created_at\":\"2026-11-12T12:55:01Z\",\"updated_at\":\"2026-11-13T01:47:08Z\",\"pushed_at\":\"2026-12-07T00:05:43Z\",\"git_url\":\"git://github.com/tailrocks/velnor-lab.git\",\"ssh_url\":\"git@github.com:tailrocks/velnor-lab.git\",\"clone_url\":\"https://github.com/tailrocks/velnor-lab.git\",\"svn_url\":\"https://github.com/tailrocks/velnor-lab\",\"homepage\":null,\"size\":207508,\"stargazers_count\":0,\"watchers_count\":0,\"language\":\"Rust\",\"has_issues\":true,\"has_projects\":true,\"has_downloads\":false,\"has_wiki\":false,\"has_pages\":false,\"has_discussions\":false,\"forks_count\":1,\"mirror_url\":null,\"archived\":false,\"disabled\":false,\"open_issues_count\":19,\"license\":{\"key\":\"apache-2.0\",\"name\":\"Apache License 2.0\",\"spdx_id\":\"Apache-2.0\",\"url\":\"https://api.github.com/licenses/apache-2.0\",\"node_id\":\"MDc6TGljZW5zZTI=\"},\"allow_forking\":true,\"is_template\":false,\"web_commit_signoff_required\":false,\"has_pull_requests\":true,\"pull_request_creation_policy\":\"collaborators_only\",\"topics\":[],\"visibility\":\"public\",\"forks\":1,\"open_issues\":19,\"watchers\":0,\"default_branch\":\"main\"}},\"base\":{\"label\":\"tailrocks:main\",\"ref\":\"main\",\"sha\":\"01cede5a8d0cf365b63c4dc1fc4eb5fe62855ff2\",\"user\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"repo\":{\"id\":1455299941,\"node_id\":\"R_kgDOVr4dZQ\",\"name\":\"velnor-lab\",\"full_name\":\"tailrocks/velnor-lab\",\"private\":false,\"owner\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"html_url\":\"https://github.com/tailrocks/velnor-lab\",\"description\":\"Small Rust project for trying CI ideas and running the Velnor Rust CI generator for real\",\"fork\":false,\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab\",\"forks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/forks\",\"keys_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/keys{/key_id}\",\"collaborators_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/collaborators{/collaborator}\",\"teams_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/teams\",\"hooks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/hooks\",\"issue_events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/events{/number}\",\"events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/events\",\"assignees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/assignees{/user}\",\"branches_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/branches{/branch}\",\"tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/tags\",\"blobs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/blobs{/sha}\",\"git_tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/tags{/sha}\",\"git_refs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/refs{/sha}\",\"trees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees{/sha}\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/{sha}\",\"languages_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/languages\",\"stargazers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/stargazers\",\"contributors_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contributors\",\"subscribers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscribers\",\"subscription_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscription\",\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits{/sha}\",\"git_commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits{/sha}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/comments{/number}\",\"issue_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/comments{/number}\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/{+path}\",\"compare_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/compare/{base}...{head}\",\"merges_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/merges\",\"archive_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/{archive_format}{/ref}\",\"downloads_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/downloads\",\"issues_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues{/number}\",\"pulls_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls{/number}\",\"milestones_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/milestones{/number}\",\"notifications_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/notifications{?since,all,participating}\",\"labels_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/labels{/name}\",\"releases_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/releases{/id}\",\"deployments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/deployments\",\"created_at\":\"2026-11-12T12:55:01Z\",\"updated_at\":\"2026-11-13T01:47:08Z\",\"pushed_at\":\"2026-12-07T00:05:43Z\",\"git_url\":\"git://github.com/tailrocks/velnor-lab.git\",\"ssh_url\":\"git@github.com:tailrocks/velnor-lab.git\",\"clone_url\":\"https://github.com/tailrocks/velnor-lab.git\",\"svn_url\":\"https://github.com/tailrocks/velnor-lab\",\"homepage\":null,\"size\":207508,\"stargazers_count\":0,\"watchers_count\":0,\"language\":\"Rust\",\"has_issues\":true,\"has_projects\":true,\"has_downloads\":false,\"has_wiki\":false,\"has_pages\":false,\"has_discussions\":false,\"forks_count\":1,\"mirror_url\":null,\"archived\":false,\"disabled\":false,\"open_issues_count\":19,\"license\":{\"key\":\"apache-2.0\",\"name\":\"Apache License 2.0\",\"spdx_id\":\"Apache-2.0\",\"url\":\"https://api.github.com/licenses/apache-2.0\",\"node_id\":\"MDc6TGljZW5zZTI=\"},\"allow_forking\":true,\"is_template\":false,\"web_commit_signoff_required\":false,\"has_pull_requests\":true,\"pull_request_creation_policy\":\"collaborators_only\",\"topics\":[],\"visibility\":\"public\",\"forks\":1,\"open_issues\":19,\"watchers\":0,\"default_branch\":\"main\"}},\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/376\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/pull/376\"},\"issue\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/376\"},\"comments\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/376/comments\"},\"review_comments\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/376/comments\"},\"review_comment\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/comments{/number}\"},\"commits\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/376/commits\"},\"statuses\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/8771bc4486337f3f913c58a632ff0609629fccd8\"}},\"author_association\":\"MEMBER\",\"auto_merge\":null,\"assignee\":null,\"active_lock_reason\":null},{\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/366\",\"id\":5402070865,\"node_id\":\"PR_kwDOVr4dZc8AAAABQf0PUQ\",\"html_url\":\"https://github.com/tailrocks/velnor-lab/pull/366\",\"diff_url\":\"https://github.com/tailrocks/velnor-lab/pull/366.diff\",\"patch_url\":\"https://github.com/tailrocks/velnor-lab/pull/366.patch\",\"issue_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/366\",\"number\":366,\"state\":\"open\",\"locked\":false,\"title\":\"proof(#645): sparse checkout timing\",\"user\":{\"login\":\"donbeave\",\"id\":139017,\"node_id\":\"MDQ6VXNlcjEzOTAxNw==\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/139017?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/donbeave\",\"html_url\":\"https://github.com/donbeave\",\"followers_url\":\"https://api.github.com/users/donbeave/followers\",\"following_url\":\"https://api.github.com/users/donbeave/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/donbeave/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/donbeave/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/donbeave/subscriptions\",\"organizations_url\":\"https://api.github.com/users/donbeave/orgs\",\"repos_url\":\"https://api.github.com/users/donbeave/repos\",\"events_url\":\"https://api.github.com/users/donbeave/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/donbeave/received_events\",\"type\":\"User\",\"user_view_type\":\"public\",\"site_admin\":false},\"body\":\"Lab proof for tailrocks/velnor-new#645. Rust workspace under rust/, 200 MiB of unread tracked files under ballast/. Commits alternate .velnor/rust-ci.toml sparse_checkout off/on (velnor-gen and velnor-ci 0.1.98). Times come from attempt-1 pull_request runs only.\",\"created_at\":\"2026-11-19T20:04:22Z\",\"updated_at\":\"2026-11-19T21:09:47Z\",\"closed_at\":null,\"merged_at\":null,\"merge_commit_sha\":null,\"assignees\":[],\"requested_reviewers\":[],\"requested_teams\":[],\"labels\":[],\"milestone\":null,\"draft\":true,\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/366/commits\",\"review_comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/366/comments\",\"review_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/comments{/number}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/366/comments\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/945be836119e9a187d7a7b101deca5ba1a647435\",\"head\":{\"label\":\"tailrocks:proof/645-sparse-checkout\",\"ref\":\"proof/645-sparse-checkout\",\"sha\":\"945be836119e9a187d7a7b101deca5ba1a647435\",\"user\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"repo\":{\"id\":1455299941,\"node_id\":\"R_kgDOVr4dZQ\",\"name\":\"velnor-lab\",\"full_name\":\"tailrocks/velnor-lab\",\"private\":false,\"owner\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"html_url\":\"https://github.com/tailrocks/velnor-lab\",\"description\":\"Small Rust project for trying CI ideas and running the Velnor Rust CI generator for real\",\"fork\":false,\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab\",\"forks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/forks\",\"keys_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/keys{/key_id}\",\"collaborators_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/collaborators{/collaborator}\",\"teams_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/teams\",\"hooks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/hooks\",\"issue_events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/events{/number}\",\"events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/events\",\"assignees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/assignees{/user}\",\"branches_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/branches{/branch}\",\"tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/tags\",\"blobs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/blobs{/sha}\",\"git_tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/tags{/sha}\",\"git_refs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/refs{/sha}\",\"trees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees{/sha}\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/{sha}\",\"languages_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/languages\",\"stargazers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/stargazers\",\"contributors_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contributors\",\"subscribers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscribers\",\"subscription_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscription\",\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits{/sha}\",\"git_commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits{/sha}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/comments{/number}\",\"issue_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/comments{/number}\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/{+path}\",\"compare_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/compare/{base}...{head}\",\"merges_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/merges\",\"archive_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/{archive_format}{/ref}\",\"downloads_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/downloads\",\"issues_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues{/number}\",\"pulls_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls{/number}\",\"milestones_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/milestones{/number}\",\"notifications_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/notifications{?since,all,participating}\",\"labels_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/labels{/name}\",\"releases_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/releases{/id}\",\"deployments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/deployments\",\"created_at\":\"2026-11-12T12:55:01Z\",\"updated_at\":\"2026-11-13T01:47:08Z\",\"pushed_at\":\"2026-12-07T00:05:43Z\",\"git_url\":\"git://github.com/tailrocks/velnor-lab.git\",\"ssh_url\":\"git@github.com:tailrocks/velnor-lab.git\",\"clone_url\":\"https://github.com/tailrocks/velnor-lab.git\",\"svn_url\":\"https://github.com/tailrocks/velnor-lab\",\"homepage\":null,\"size\":207508,\"stargazers_count\":0,\"watchers_count\":0,\"language\":\"Rust\",\"has_issues\":true,\"has_projects\":true,\"has_downloads\":false,\"has_wiki\":false,\"has_pages\":false,\"has_discussions\":false,\"forks_count\":1,\"mirror_url\":null,\"archived\":false,\"disabled\":false,\"open_issues_count\":19,\"license\":{\"key\":\"apache-2.0\",\"name\":\"Apache License 2.0\",\"spdx_id\":\"Apache-2.0\",\"url\":\"https://api.github.com/licenses/apache-2.0\",\"node_id\":\"MDc6TGljZW5zZTI=\"},\"allow_forking\":true,\"is_template\":false,\"web_commit_signoff_required\":false,\"has_pull_requests\":true,\"pull_request_creation_policy\":\"collaborators_only\",\"topics\":[],\"visibility\":\"public\",\"forks\":1,\"open_issues\":19,\"watchers\":0,\"default_branch\":\"main\"}},\"base\":{\"label\":\"tailrocks:main\",\"ref\":\"main\",\"sha\":\"01cede5a8d0cf365b63c4dc1fc4eb5fe62855ff2\",\"user\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"repo\":{\"id\":1455299941,\"node_id\":\"R_kgDOVr4dZQ\",\"name\":\"velnor-lab\",\"full_name\":\"tailrocks/velnor-lab\",\"private\":false,\"owner\":{\"login\":\"tailrocks\",\"id\":78806509,\"node_id\":\"MDEyOk9yZ2FuaXphdGlvbjc4ODA2NTA5\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks\",\"html_url\":\"https://github.com/tailrocks\",\"followers_url\":\"https://api.github.com/users/tailrocks/followers\",\"following_url\":\"https://api.github.com/users/tailrocks/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks/repos\",\"events_url\":\"https://api.github.com/users/tailrocks/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks/received_events\",\"type\":\"Organization\",\"user_view_type\":\"public\",\"site_admin\":false},\"html_url\":\"https://github.com/tailrocks/velnor-lab\",\"description\":\"Small Rust project for trying CI ideas and running the Velnor Rust CI generator for real\",\"fork\":false,\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab\",\"forks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/forks\",\"keys_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/keys{/key_id}\",\"collaborators_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/collaborators{/collaborator}\",\"teams_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/teams\",\"hooks_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/hooks\",\"issue_events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/events{/number}\",\"events_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/events\",\"assignees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/assignees{/user}\",\"branches_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/branches{/branch}\",\"tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/tags\",\"blobs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/blobs{/sha}\",\"git_tags_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/tags{/sha}\",\"git_refs_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/refs{/sha}\",\"trees_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees{/sha}\",\"statuses_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/{sha}\",\"languages_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/languages\",\"stargazers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/stargazers\",\"contributors_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contributors\",\"subscribers_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscribers\",\"subscription_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/subscription\",\"commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits{/sha}\",\"git_commits_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits{/sha}\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/comments{/number}\",\"issue_comment_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/comments{/number}\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/{+path}\",\"compare_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/compare/{base}...{head}\",\"merges_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/merges\",\"archive_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/{archive_format}{/ref}\",\"downloads_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/downloads\",\"issues_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues{/number}\",\"pulls_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls{/number}\",\"milestones_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/milestones{/number}\",\"notifications_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/notifications{?since,all,participating}\",\"labels_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/labels{/name}\",\"releases_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/releases{/id}\",\"deployments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/deployments\",\"created_at\":\"2026-11-12T12:55:01Z\",\"updated_at\":\"2026-11-13T01:47:08Z\",\"pushed_at\":\"2026-12-07T00:05:43Z\",\"git_url\":\"git://github.com/tailrocks/velnor-lab.git\",\"ssh_url\":\"git@github.com:tailrocks/velnor-lab.git\",\"clone_url\":\"https://github.com/tailrocks/velnor-lab.git\",\"svn_url\":\"https://github.com/tailrocks/velnor-lab\",\"homepage\":null,\"size\":207508,\"stargazers_count\":0,\"watchers_count\":0,\"language\":\"Rust\",\"has_issues\":true,\"has_projects\":true,\"has_downloads\":false,\"has_wiki\":false,\"has_pages\":false,\"has_discussions\":false,\"forks_count\":1,\"mirror_url\":null,\"archived\":false,\"disabled\":false,\"open_issues_count\":19,\"license\":{\"key\":\"apache-2.0\",\"name\":\"Apache License 2.0\",\"spdx_id\":\"Apache-2.0\",\"url\":\"https://api.github.com/licenses/apache-2.0\",\"node_id\":\"MDc6TGljZW5zZTI=\"},\"allow_forking\":true,\"is_template\":false,\"web_commit_signoff_required\":false,\"has_pull_requests\":true,\"pull_request_creation_policy\":\"collaborators_only\",\"topics\":[],\"visibility\":\"public\",\"forks\":1,\"open_issues\":19,\"watchers\":0,\"default_branch\":\"main\"}},\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/366\"},\"html\":{\"href\":\"https://github.com/tailrocks/velnor-lab/pull/366\"},\"issue\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/366\"},\"comments\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/issues/366/comments\"},\"review_comments\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/366/comments\"},\"review_comment\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/comments{/number}\"},\"commits\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/pulls/366/commits\"},\"statuses\":{\"href\":\"https://api.github.com/repos/tailrocks/velnor-lab/statuses/945be836119e9a187d7a7b101deca5ba1a647435\"}},\"author_association\":\"MEMBER\",\"auto_merge\":null,\"assignee\":null,\"active_lock_reason\":null}]]",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.refs.tap-experiment",
+        "at": "2026-12-07T00:05:52.973Z",
+        "finished_at": "2026-12-07T00:05:53.441Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/git/matching-refs/heads/tap-experiment",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "[]",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.refs.velnor/formula/fresh",
+        "at": "2026-12-07T00:05:53.441Z",
+        "finished_at": "2026-12-07T00:05:54.334Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/git/matching-refs/heads/velnor/formula/fresh",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "[]",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.refs.velnor/formula/rerun",
+        "at": "2026-12-07T00:05:54.334Z",
+        "finished_at": "2026-12-07T00:05:54.836Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/git/matching-refs/heads/velnor/formula/rerun",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "[]",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.refs.velnor/formula/strict-a",
+        "at": "2026-12-07T00:05:54.836Z",
+        "finished_at": "2026-12-07T00:05:55.316Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/git/matching-refs/heads/velnor/formula/strict-a",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "[]",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.refs.velnor/formula/strict-b",
+        "at": "2026-12-07T00:05:55.317Z",
+        "finished_at": "2026-12-07T00:05:55.818Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/git/matching-refs/heads/velnor/formula/strict-b",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "[]",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.refs.velnor/formula/owned",
+        "at": "2026-12-07T00:05:55.818Z",
+        "finished_at": "2026-12-07T00:05:56.333Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/git/matching-refs/heads/velnor/formula/owned",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "[]",
+        "stderr": ""
+      },
+      {
+        "tag": "cleanup.after.refs.velnor/formula/negative-control",
+        "at": "2026-12-07T00:05:56.333Z",
+        "finished_at": "2026-12-07T00:05:56.839Z",
+        "argv": [
+          "gh",
+          "api",
+          "repos/tailrocks/velnor-lab/git/matching-refs/heads/velnor/formula/negative-control",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28"
+        ],
+        "exit_code": 0,
+        "stdout": "[]",
+        "stderr": ""
+      }
+    ]
+  }
+}

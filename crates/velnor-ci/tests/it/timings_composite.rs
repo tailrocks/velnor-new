@@ -8,7 +8,7 @@ use velnor_ci::logscan::split_steps;
 use velnor_ci::timings::gather;
 use velnor_model::RepoPath;
 
-use crate::support::{CLI_ID, FakeGitHub, RUN_ID, repo};
+use crate::support::{CLI_ID, FakeGitHub, RUN_ID, repo, required};
 use crate::timings::{LIST, lab, recorded, roots, runner};
 
 /// The group markers of a real generated Rust CI job: its `Install velnor-ci`
@@ -62,7 +62,7 @@ fn composite_runs() -> FakeGitHub {
 
 #[test]
 fn a_composite_steps_inner_run_group_does_not_hide_the_timings() {
-    let report = gather(&composite_runs(), &lab(), &roots(), &runner())
+    let report = gather(&composite_runs(), &lab(), &roots(), &runner(), &required())
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(report.notes, Vec::<String>::new());
     let root =
@@ -111,7 +111,8 @@ fn the_real_generated_job_log_pairs_every_step_with_its_own_log() {
     }
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), &jobs.to_string());
     fake.respond(job_log_path(&repo(), CLI_ID), &log);
-    let run = collect(&fake, &repo(), RUN_ID, false).unwrap_or_else(|e| unreachable!("{e}"));
+    let run =
+        collect(&fake, &repo(), RUN_ID, false, &required()).unwrap_or_else(|e| unreachable!("{e}"));
     let job = &run.jobs[0];
     assert!(!job.step_logs_unmatched);
     let timed: Vec<&str> = job
@@ -138,7 +139,8 @@ fn a_log_that_does_not_match_the_steps_is_reported_not_silently_dropped() {
             fake.respond(log_path, &log);
         }
     }
-    let report = gather(&fake, &lab(), &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&fake, &lab(), &roots(), &runner(), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     let note = report
         .notes
         .iter()

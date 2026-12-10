@@ -2,6 +2,6 @@ name: hello
 on: [push]
 jobs:
   hello:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - run: echo hello from the approved workflow

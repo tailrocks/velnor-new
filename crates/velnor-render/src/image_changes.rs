@@ -7,7 +7,6 @@ use velnor_model::ImagePrBuild;
 
 use crate::image::{Events, ImageWorkflow, image_paths};
 use crate::install_steps::install_helper;
-use crate::release::HOSTED_RUNNER;
 use crate::release_binaries::command;
 use crate::release_steps::{expression, permissions, variables};
 use crate::rules::{RenderedJob, RenderedStep, Value};
@@ -78,7 +77,7 @@ pub(crate) fn changes_job(
         ))),
         permissions: permissions(&[("contents", "read"), ("pull-requests", "read")]),
         outputs,
-        runs_on: HOSTED_RUNNER.to_owned(),
+        runs_on: workflow.runners.hosted().to_owned(),
         timeout_minutes: CHANGES_TIMEOUT_MINUTES,
         steps: vec![
             install_helper(workflow.helper),

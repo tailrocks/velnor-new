@@ -9,7 +9,7 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 use crate::facts::TestResult;
 use crate::pipeline::workflow;
 use crate::private_sources::{SECTION, jobs, private_repo};
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
 use crate::token_order::{ASSETS, SETUP, runs_checkout_code};
 
 const KEY: &str = "secrets.DEPS_APP_PRIVATE_KEY";
@@ -77,15 +77,6 @@ fn at_helper_0_1_112_only_the_helper_mint_step_before_checkout_code_receives_the
     Ok(())
 }
 
-#[test]
-fn before_helper_0_1_112_the_token_still_comes_from_the_action() -> TestResult {
-    let repo = private_repo(&["Cargo.toml"], &format!("{SECTION}{ASSETS}"), "0.1.111")?;
-    let text = workflow(&repo)?;
-    assert!(text.contains("actions/create-github-app-token@"), "{text}");
-    assert!(!text.contains(" app-token "), "{text}");
-    Ok(())
-}
-
 fn release(helper: &str) -> Result<String, Box<dyn std::error::Error>> {
     let mut view = release_view(
         &[APP],
@@ -103,9 +94,9 @@ fn release(helper: &str) -> Result<String, Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn a_release_build_at_helper_0_1_112_mints_with_the_helper_before_the_tools_install() -> TestResult
+fn a_release_build_mints_with_the_helper_before_the_tools_install() -> TestResult
 {
-    let text = release("0.1.112")?;
+    let text = release(APP_MINT_FLOOR)?;
     let mut mints = 0;
     for job in jobs(&text)? {
         let steps = job["steps"].as_array().ok_or("a job without steps")?;
@@ -125,15 +116,6 @@ fn a_release_build_at_helper_0_1_112_mints_with_the_helper_before_the_tools_inst
         }
     }
     assert!(mints > 0, "no release job mints a token");
-    let older = release("0.1.111")?;
-    let action = jobs(&older)?.into_iter().any(|job| {
-        job["steps"].as_array().is_some_and(|steps| {
-            steps
-                .iter()
-                .any(|step| step["with"]["private-key"] == format!("${{{{ {KEY} }}}}"))
-        })
-    });
-    assert!(action, "helper 0.1.111 no longer renders the action");
     Ok(())
 }
 

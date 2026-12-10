@@ -6,7 +6,7 @@ use std::error::Error;
 use velnor_gen::GenerateError;
 use velnor_release::ReleaseError;
 
-use crate::release_fixture::{APP, TOOLS, TWO_BINARIES, render, steps};
+use crate::release_fixture::{APP, TOOLS, TWO_BINARIES, ZIGBUILD_REQUESTS, executed, render, steps};
 use crate::release_yml_binaries::{job, runs};
 use crate::yaml_tree::Node;
 
@@ -39,13 +39,16 @@ fn a_profiled_binary_builds_with_the_profile_and_packs_from_its_directory() -> T
         (
             "build-tools-macos-arm64",
             "aarch64-apple-darwin",
-            "cp -p tools/target/aarch64-apple-darwin/release-tools/tools \"$RUNNER_TEMP/pack/\"",
+            "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf tools-aarch64-apple-darwin.tar.gz -C tools/target/aarch64-apple-darwin/release-tools tools",
         ),
     ];
     for (id, triple, pack) in want {
         let commands = build_runs(&tree, id)?;
-        let build = format!(
-            "cargo build --profile release-tools --locked --manifest-path Cargo.toml --package tools --bin tools --target {triple} --target-dir target"
+        let build = executed(
+            ZIGBUILD_REQUESTS,
+            &format!(
+                "cargo zigbuild --profile release-tools --locked --manifest-path Cargo.toml --package tools --bin tools --target {triple} --target-dir target"
+            ),
         );
         assert!(commands.contains(&build.as_str()), "{id}: {commands:?}");
         assert!(commands.contains(&pack), "{id}: {commands:?}");
@@ -58,7 +61,7 @@ fn the_profile_belongs_to_its_binary_alone() -> TestResult {
     let tree = profiled()?;
     let commands = build_runs(&tree, "build-app-linux-x64")?;
     assert!(
-        commands.contains(&"cargo build --release --locked --manifest-path Cargo.toml --package app --bin app --target x86_64-unknown-linux-musl --target-dir target"),
+        commands.contains(&executed(ZIGBUILD_REQUESTS, "cargo zigbuild --release --locked --manifest-path Cargo.toml --package app --bin app --target x86_64-unknown-linux-musl --target-dir target").as_str()),
         "{commands:?}"
     );
     assert!(
@@ -75,7 +78,7 @@ fn an_unprofiled_binary_still_builds_with_release() -> TestResult {
     let (_, tree) = render(&[APP, TOOLS], Some(TWO_BINARIES))?;
     let commands = build_runs(&tree, "build-tools-linux-x64")?;
     assert!(
-        commands.contains(&"cargo build --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target"),
+        commands.contains(&executed(ZIGBUILD_REQUESTS, "cargo zigbuild --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target").as_str()),
         "{commands:?}"
     );
     assert!(
@@ -97,7 +100,7 @@ fn the_size_settings_cannot_silently_drop_from_any_build_step() -> TestResult {
             let Some(run) = step.get("run").and_then(Node::text) else {
                 continue;
             };
-            if run.contains("cargo build") {
+            if run.contains("-- cargo ") {
                 cargo_builds += 1;
                 assert!(run.contains("--profile release-tools"), "{id}: {run}");
                 assert!(!run.contains("--release"), "{id}: {run}");

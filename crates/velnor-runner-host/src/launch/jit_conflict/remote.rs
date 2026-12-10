@@ -12,7 +12,7 @@ use crate::{
 };
 use velnor_runner_github::{
     RunnerReference, RunnerResponseReceipt, Transport, observe_runner_by_name, remove_runner,
-    workflow_run::{RepositoryTarget, get_repository_scope},
+    workflow_run::get_repository_scope,
 };
 
 use super::ReconcileContext;
@@ -344,22 +344,9 @@ pub(super) fn repository_scope_matches<T: Transport + ?Sized>(
     binding: &RepositoryConnection,
     github_pat: &Secret,
 ) -> bool {
-    let Some((owner, repository)) = binding.repository.split_once('/') else {
-        return false;
-    };
-    if owner.is_empty() || repository.is_empty() || repository.contains('/') {
-        return false;
-    }
-    get_repository_scope(
-        transport,
-        RepositoryTarget {
-            id: binding.repository_id,
-            owner,
-            name: repository,
-        },
-        github_pat.expose(),
-    )
-    .is_ok()
+    binding
+        .repository_target()
+        .is_ok_and(|target| get_repository_scope(transport, target, github_pat.expose()).is_ok())
 }
 
 fn context_matches_claim(context: &ReconcileContext<'_>, claim: &JitConflictRecoveryClaim) -> bool {

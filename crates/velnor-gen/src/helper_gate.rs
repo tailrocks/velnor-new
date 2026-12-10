@@ -2,17 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    APART_LANE_HELPER, BUDGET_MODES_HELPER, DocsRun, HelperRelease, HelperVersion, LintKind,
-    MisePlatform, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RepoFacts, RepoView,
-    WORKFLOWS_CONFIG_PATH,
+    APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HOMEBREW_CONFIG_PATH,
+    HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_HANDOFF_HELPER,
+    PRIVATE_SOURCES_HELPER, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RUNNER_X64,
+    RepoFacts, RepoView, RunnerLabel, TestLane, WORKFLOWS_CONFIG_PATH,
 };
 
 use velnor_rust::{
-    INPUTS_IDENTITY_HELPER, SCOPED_LOCKS_HELPER, TOKEN_FIRST_HELPER, check_lint_tools, check_mbx,
-    check_tools, complete_profile,
+    INPUTS_IDENTITY_HELPER, SCOPED_LOCKS_HELPER, check_lint_tools, check_mbx, check_tools,
+    complete_profile,
 };
 
-use crate::{COMPATIBLE_HELPER_SERIES, GenerateError, HELPER_MINIMUM};
+use crate::{
+    COMPATIBLE_HELPER_SERIES, GenerateError, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER,
+    PrivateSourcesRefusal,
+};
 
 const MERGE_GROUP_HELPER: (u64, u64, u64) = (0, 1, 103);
 // helper-gate: first in tools-v0.1.97 via af11477df1
@@ -27,10 +31,19 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
     if !release.version().at_least(HELPER_MINIMUM) {
         return Err(GenerateError::HelperTooOld(release.version().clone()));
     }
-    if is_macos(facts) && !release.digests().contains_key(&Platform::MacosArm64) {
+    if nextest_weakening_needs_helper(facts)
+        && !release.version().at_least(NEXTEST_WEAKENINGS_HELPER)
+    {
+        return Err(GenerateError::NextestWeakeningHelperTooOld(
+            release.version().clone(),
+        ));
+    }
+    if let Some(label) = macos_label(facts)
+        && !release.digests().contains_key(&Platform::MacosArm64)
+    {
         return Err(GenerateError::HelperLockLacksMacos {
             version: release.version().clone(),
-            runner: facts.config.runner.to_string(),
+            runner: label.to_string(),
         });
     }
     // helper-gate: first in tools-v0.1.97 via e25d599090
@@ -81,8 +94,86 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
             release.version().clone(),
         ));
     }
+    if facts.config.test_lanes.iter().any(TestLane::runs_apart)
+        && !release.version().at_least(APART_WASTE_HELPER)
+    {
+        return Err(GenerateError::ApartWasteHelperTooOld(
+            release.version().clone(),
+        ));
+    }
+    if facts.config.private_sources.is_some() && !release.version().at_least(PRIVATE_SOURCES_HELPER)
+    {
+        return Err(GenerateError::PrivateSourcesHelperTooOld(
+            release.version().clone(),
+        ));
+    }
+    check_private_handoff(facts, release)?;
     require_generator_digests(facts, release)?;
     Ok(release)
+}
+
+fn nextest_weakening_needs_helper(facts: &RepoFacts) -> bool {
+    facts.weakenings.iter().any(|weakening| {
+        let file = weakening.file.as_str();
+        if file != ".config/nextest.toml" && !file.ends_with("/.config/nextest.toml") {
+            return false;
+        }
+        if weakening.inherited_checked_profile_policy {
+            return true;
+        }
+        let setting = weakening.setting.as_str();
+        let checked_profile = ["default", "ci"]
+            .iter()
+            .any(|profile| checked_profile_setting(setting, profile));
+        !checked_profile || setting.contains(".overrides default-filter =")
+    })
+}
+
+fn checked_profile_setting(setting: &str, profile: &str) -> bool {
+    let direct_scalar = ["retries", "slow-timeout", "run-extra-args"]
+        .iter()
+        .any(|key| setting.starts_with(&format!("profile.{profile} {key} =")));
+    let direct_key = ["default-filter =", "overrides ", "scripts "]
+        .iter()
+        .any(|key| setting.starts_with(&format!("profile.{profile}.{key}")));
+    direct_scalar || direct_key
+}
+
+fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(), GenerateError> {
+    let Some(sources) = facts.config.private_sources.as_ref() else {
+        return Ok(());
+    };
+    if sources.handoff().is_some() && !release.version().at_least(PRIVATE_HANDOFF_HELPER) {
+        return Err(GenerateError::PrivateHandoffHelperTooOld(
+            release.version().clone(),
+        ));
+    }
+    if sources.requires_hosted_default_runner()
+        && facts.config.hosted_runners.declares_self_hosted(RUNNER_X64)
+    {
+        return Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::ProducerNotHosted {
+                label: RUNNER_X64.to_owned(),
+                source: "rust-ci.toml",
+            },
+        ));
+    }
+    if sources.handoff().is_some() && facts.config.crates_mirror.is_some() {
+        return Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::CratesMirror,
+        ));
+    }
+    match sources.handoff() {
+        None if release.version().at_least(PRIVATE_HANDOFF_HELPER) => {
+            Err(GenerateError::PrivateSources(
+                PrivateSourcesRefusal::HandoffKeys(release.version().clone()),
+            ))
+        }
+        Some(_) if !facts.config.trusted_runners.is_empty() => Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::TrustedRunner,
+        )),
+        _ => Ok(()),
+    }
 }
 
 fn require_generator_digests(
@@ -121,6 +212,12 @@ fn require_generator_digests(
         });
     }
     Ok(())
+}
+
+fn macos_label(facts: &RepoFacts) -> Option<&RunnerLabel> {
+    facts.config.runner_labels().find(|label| {
+        MisePlatform::runner(label.as_str()).is_some_and(|platform| platform.matches("macos"))
+    })
 }
 
 fn is_macos(facts: &RepoFacts) -> bool {
@@ -183,11 +280,13 @@ pub(crate) fn check_stack_tools(view: &RepoView, facts: &RepoFacts) -> Result<()
 fn needs_pinned_helper(view: &RepoView, facts: &RepoFacts) -> bool {
     view.files.contains_key(&WORKFLOWS_CONFIG_PATH)
         || view.files.contains_key(&RELEASE_CONFIG_PATH)
-        || facts
-            .config
-            .lint
-            .iter()
-            .any(|lint| matches!(lint.kind, LintKind::GeneratedCheck { .. }) || lint.planned())
+        || view.files.contains_key(&HOMEBREW_CONFIG_PATH)
+        || facts.config.lint.iter().any(|lint| {
+            matches!(
+                lint.kind,
+                LintKind::GeneratedCheck { .. } | LintKind::SecretPatterns { .. }
+            ) || lint.planned()
+        })
 }
 
 fn needs_lint_tools(facts: &RepoFacts) -> bool {
@@ -195,19 +294,6 @@ fn needs_lint_tools(facts: &RepoFacts) -> bool {
         matches!(
             lint.kind,
             LintKind::Jactionlint { .. } | LintKind::Alint { .. } | LintKind::MiseTask { .. }
-        )
-    })
-}
-
-pub(crate) fn mint_note(facts: &RepoFacts) -> Option<String> {
-    let version = facts.helper.as_ref()?.version();
-    let uses_token =
-        facts.config.private_sources.is_some() || !facts.config.release_assets.is_empty();
-    (uses_token && !version.at_least(TOKEN_FIRST_HELPER)).then(|| {
-        let (major, minor, patch) = TOKEN_FIRST_HELPER;
-        format!(
-            "[private_sources] / release assets with helper {} mint the App token after repository-controlled steps; upgrade the helper to {major}.{minor}.{patch} or later",
-            version.as_str()
         )
     })
 }

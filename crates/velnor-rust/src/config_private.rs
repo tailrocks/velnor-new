@@ -10,7 +10,10 @@ use velnor_model::PrivateSources;
 pub(crate) struct RawPrivateSources {
     app_id: String,
     private_key: String,
+    environment: Option<String>,
+    signing_public_key: Option<String>,
     repositories: Vec<String>,
+    runner: Option<String>,
 }
 
 pub(crate) fn optional(raw: Option<RawPrivateSources>) -> Result<Option<PrivateSources>, Reason> {
@@ -23,6 +26,38 @@ pub(crate) fn private_sources(raw: &RawPrivateSources) -> Result<PrivateSources,
         .ok_or_else(|| invalid("private_sources.app_id", raw.app_id.clone()))?;
     let private_key = context_name(&raw.private_key, "secrets")
         .ok_or_else(|| invalid("private_sources.private_key", raw.private_key.clone()))?;
+    let environment = raw
+        .environment
+        .as_deref()
+        .map(|text| {
+            environment_name(text)
+                .ok_or_else(|| invalid("private_sources.environment", text.to_owned()))
+        })
+        .transpose()?;
+    let signing_public_key = raw
+        .signing_public_key
+        .as_deref()
+        .map(|text| {
+            public_key(text)
+                .ok_or_else(|| invalid("private_sources.signing_public_key", text.to_owned()))
+        })
+        .transpose()?;
+    for (key, missing) in [
+        ("private_sources.environment", environment.is_none()),
+        (
+            "private_sources.signing_public_key",
+            signing_public_key.is_none(),
+        ),
+    ] {
+        if missing && (environment.is_some() || signing_public_key.is_some()) {
+            return Err(invalid(key, String::new()));
+        }
+    }
+    let runner = raw
+        .runner
+        .clone()
+        .map(|text| crate::config_runner::label("private_sources.runner", text))
+        .transpose()?;
     let mut owner = None;
     let mut repositories = Vec::new();
     for entry in &raw.repositories {
@@ -41,8 +76,11 @@ pub(crate) fn private_sources(raw: &RawPrivateSources) -> Result<PrivateSources,
     Ok(PrivateSources {
         app_id: app_id.to_owned(),
         private_key: private_key.to_owned(),
+        environment: environment.map(str::to_owned),
+        signing_public_key,
         owner,
         repositories: repositories.into_iter().map(str::to_owned).collect(),
+        runner,
     })
 }
 
@@ -55,6 +93,20 @@ fn context_name<'a>(value: &'a str, context: &str) -> Option<&'a str> {
                 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                 && name.chars().next().is_some_and(|c| !c.is_ascii_digit())
         })
+}
+
+fn environment_name(text: &str) -> Option<&str> {
+    (!text.is_empty()
+        && text.len() <= 255
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
+    .then_some(text)
+}
+
+fn public_key(text: &str) -> Option<String> {
+    (text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| text.to_ascii_lowercase())
 }
 
 fn slug(text: &str) -> bool {

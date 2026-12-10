@@ -157,6 +157,7 @@ pub(crate) fn pinned_publish_job(
         concurrency: Some(RenderedConcurrency {
             group: format!("{}-{}", job_id(image, "pinned-publish"), pin.source_sha),
             cancel_in_progress: false,
+            queue: None,
         }),
         outputs: vec![(
             DIGEST_OUTPUT.to_owned(),

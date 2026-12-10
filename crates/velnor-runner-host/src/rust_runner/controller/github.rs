@@ -7,16 +7,17 @@ use std::time::{Duration, Instant};
 
 use velnor_runner_github::{
     AckScope, AcquireOutcome, EncodedJit, JitResult, ParsedBatch, QueueSession, RefreshGate,
-    RunnerReference, ScaleSetById, ScaleSetByName, ScaleSetCreate, ScaleSetFound, SessionError,
-    WireError, ack, acquire, create_runner_scale_set, create_session, delete_session,
+    RunnerReference, ScaleSetById, ScaleSetByName, ScaleSetCreate, ScaleSetFound, SessionClose,
+    SessionError, WireError, ack, acquire, create_runner_scale_set, create_session, delete_session,
     get_runner_scale_set, get_runner_scale_set_by_id, jit, jit_request, list_runner_groups,
-    list_scale_set_runners, refresh_session, remove_runner, sole_grant,
+    list_scale_set_runners, remove_runner, sole_grant,
 };
 
 use zeroize::Zeroizing;
 
 use super::owned;
-use crate::config::{ConnectionId, RepositoryConnection};
+use super::sessions::{Cause, Close, CloseHistory};
+use crate::config::RepositoryConnection;
 use crate::error::{HostError, RustRunnerFailure};
 use crate::https::HttpsTransport;
 use crate::launch_blocking::ListenFault;
@@ -25,7 +26,14 @@ use crate::listen::{
 };
 use crate::scale_set::{EnsureError, create_labels, map_session, open_binding_admin};
 
+mod adopt;
+mod renewal;
+
+use adopt::{adopt, recorded_set_held, refused};
+pub(super) use renewal::{Renewal, close_deadline, refresh, renew_admin};
+
 pub(super) const ACQUIRE_BUDGET: Duration = Duration::from_secs(30);
+const CLOSE_WAIT: Duration = Duration::from_secs(10);
 const JIT_ATTEMPTS: u32 = 3;
 const JIT_GAP: Duration = Duration::from_secs(1);
 
@@ -99,18 +107,17 @@ pub(super) fn open_scale_set(
         },
     )
     .map_err(|error| map_session(error, &transport))?;
-    let shared = binding.organization.is_some();
+    let intent = owned::Owned::intent(binding, group, &admin.base);
     let id = match found {
         ScaleSetFound::Found(view) => {
-            if shared {
-                adopt_shared(state, &binding.connection_id, view.id)?;
-            }
+            adopt(state, binding, &intent, view.id)?;
             view.id
         }
         ScaleSetFound::NotFound => {
-            if shared {
-                owned::record_intent(state, &binding.connection_id)?;
+            if let Some(recorded) = owned::bound(state, &binding.connection_id)? {
+                return Err(recorded_set_held(recorded));
             }
+            owned::write(state, &binding.connection_id, &intent)?;
             let created = match create_runner_scale_set(
                 &mut transport,
                 &ScaleSetCreate {
@@ -123,7 +130,7 @@ pub(super) fn open_scale_set(
                 Ok(view) => view.id,
                 Err(error) => {
                     let error = map_session(error, &transport);
-                    if shared && refused(&error) {
+                    if refused(&error) {
                         owned::drop_intent(state, &binding.connection_id)?;
                     }
                     return Err(error.into());
@@ -142,39 +149,18 @@ pub(super) fn open_scale_set(
             if reread.id != created || !reread.runner_setting.disable_update {
                 return Err(EnsureError::Uncertain.into());
             }
-            if shared {
-                owned::record_created(state, &binding.connection_id, created)?;
-            }
+            owned::bind(state, &binding.connection_id, &intent, created)?;
             created
         }
     };
     Ok((admin, id))
 }
 
-fn refused(error: &EnsureError) -> bool {
-    matches!(error, EnsureError::Unexpected { status, .. } if (400..500).contains(status))
-}
-
-fn adopt_shared(
-    state: &Path,
-    connection: &ConnectionId,
-    scale_set_id: i64,
-) -> Result<(), ListenFault> {
-    match owned::created(state, connection)? {
-        Some(recorded) if recorded == scale_set_id => Ok(()),
-        None if owned::intended(state, connection)? => {
-            Ok(owned::record_created(state, connection, scale_set_id)?)
-        }
-        _ => Err(EnsureError::Uncertain.into()),
-    }
-}
-
-pub(super) fn renew_admin(pat: &str, binding: &RepositoryConnection) -> Result<Admin, ListenFault> {
-    let (_, connection) = open_binding_admin(pat, binding)?;
-    Ok(Admin {
+fn admin_of(connection: &velnor_runner_github::AdminConnection) -> Admin {
+    Admin {
         token: Zeroizing::new(connection.expose_token().to_owned()),
         base: connection.expose_url().to_owned(),
-    })
+    }
 }
 
 pub(super) fn open_session(admin: &Admin, scale_set_id: i64) -> Result<QueueSession, ListenFault> {
@@ -185,33 +171,36 @@ pub(super) fn open_session(admin: &Admin, scale_set_id: i64) -> Result<QueueSess
     )
 }
 
-pub(super) fn refresh(
-    pat: &str,
-    binding: &RepositoryConnection,
-    admin: &Admin,
-    scale_set_id: i64,
-    session_id: &str,
-) -> Result<(Admin, QueueSession), ListenFault> {
-    let mut transport = HttpsTransport::new(&admin.base)?;
-    if let Ok(session) = refresh_session(&mut transport, scale_set_id, session_id, &admin.token) {
-        return Ok((admin.clone(), session));
-    }
-    let renewed = renew_admin(pat, binding)?;
-    let mut transport = HttpsTransport::new(&renewed.base)?;
-    let session = refresh_session(&mut transport, scale_set_id, session_id, &renewed.token)
-        .map_err(map_listen)?;
-    Ok((renewed, session))
-}
-
 pub(super) fn close_session(
     admin: &Admin,
     scale_set_id: i64,
     session_id: &str,
-) -> Result<(), ListenFault> {
-    let mut transport = HttpsTransport::new(&admin.base)?;
-    delete_session(&mut transport, scale_set_id, session_id, &admin.token)
-        .map(drop)
-        .map_err(|error| map_listen(error).into())
+    history: CloseHistory,
+) -> Close {
+    let held = |history, cause, fault| Close::Held {
+        history,
+        cause,
+        fault,
+    };
+    let mut transport = match HttpsTransport::with_deadline(&admin.base, close_deadline()) {
+        Ok(transport) => transport,
+        Err(error) => return held(history, Cause::Failed, error.into()),
+    };
+    match delete_session(&mut transport, scale_set_id, session_id, &admin.token) {
+        Ok(SessionClose::Closed) => Close::Closed,
+        Ok(SessionClose::Gone) if history == CloseHistory::MaybeApplied => Close::Closed,
+        Ok(SessionClose::Gone) => held(
+            history,
+            Cause::NotFound,
+            HostError::RustRunner(RustRunnerFailure::SessionNotClosed).into(),
+        ),
+        Err(SessionError::Uncertain) => held(
+            CloseHistory::MaybeApplied,
+            Cause::Uncertain,
+            map_listen(SessionError::Uncertain).into(),
+        ),
+        Err(error) => held(history, Cause::Failed, map_listen(error).into()),
+    }
 }
 
 pub(super) fn clear_runners(admin: &Admin, scale_set_id: i64) -> Result<(), ListenFault> {

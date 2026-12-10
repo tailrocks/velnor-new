@@ -4,16 +4,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
-    GateNeed, Job, JobCondition, JobId, PrCi, PrRun, RepoFacts, RootSlug, RustRoot, RustSelection,
-    Step, StepKind, VerdictJob, VerdictSpec, When,
+    Access, GateNeed, Job, JobCondition, JobId, PermissionScope, Permissions, PrCi, PrRun,
+    RepoFacts, RootSlug, RustRoot, RustSelection, Step, StepKind, VerdictJob, VerdictSpec, When,
 };
 
 use crate::harness::uses_nextest;
 use crate::lane::PLAN_JOB;
-use crate::plan::{RUST_JOB, job, step};
+use crate::plan::{RUST_JOB, gate_job, step};
 use crate::required_size::needs_max_bytes;
 
 pub(crate) const VERDICT_JOB: JobId = JobId::from_static("required");
+// helper-gate: first in tools-v0.1.125 via 7a932db6aa
+const CARRY_VERDICT_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 fn tests_lane(job: &Job) -> Vec<RootSlug> {
     job.steps
@@ -62,9 +64,20 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
                         .map(|name| JobCondition::Group(gate.slug.clone(), name.clone())),
                 )
                 .collect(),
+            GateNeed::PullRequestPackages => vec![JobCondition::PullRequestPackages(
+                gate.slug.clone(),
+                gate.packages.clone(),
+            )],
             GateNeed::Policy => vec![JobCondition::Policy],
             GateNeed::Lint => vec![JobCondition::Lint(gate.slug.clone())],
-            _ => Vec::new(),
+            GateNeed::Doctests
+            | GateNeed::DoctestsKnown
+            | GateNeed::Docs
+            | GateNeed::TestFilter
+            | GateNeed::PackageArgs
+            | GateNeed::Deny
+            | GateNeed::Machete
+            | GateNeed::TestsExpected => Vec::new(),
         })
         .collect();
     let skip = job
@@ -84,7 +97,11 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         When::Success
         | When::NotCancelled
         | When::NotCancelledPostMerge
+        | When::NotCancelledVerifiedTools
+        | When::NotCancelledPostMergeVerifiedTools
         | When::Finalizer
+        | When::Folded
+        | When::FoldedVerifiedTools
         | When::FinalizerAfterProducer
         | When::SaveBase
         | When::SaveBaseDecided
@@ -93,6 +110,7 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::SaveDelta
         | When::SaveDeltaDecided
         | When::FetchSources
+        | When::FetchSourcesVerifiedTools
         | When::BaseExpired
         | When::SavingRun
         | When::Always
@@ -147,16 +165,30 @@ pub(crate) fn verdict_job(
     draft_guard: Vec<Step>,
 ) -> Job {
     let on_label = facts.config.pr_ci == PrCi::Label;
+    let carries = on_label
+        && facts
+            .helper
+            .as_ref()
+            .is_some_and(|release| release.version().at_least(CARRY_VERDICT_HELPER));
     let strict = if on_label {
         PrRun::Requested
     } else {
         PrRun::Always
     };
     let install = facts.helper.as_ref().map(|release| Step {
-        pr: strict,
+        pr: if carries {
+            PrRun::RequestedOrIgnored
+        } else {
+            strict
+        },
         ..step(StepKind::InstallHelper(release.clone()))
     });
     let plan = if single { RUST_JOB } else { PLAN_JOB };
+    let mut scopes = BTreeMap::from([(PermissionScope::Contents, Access::Read)]);
+    if carries {
+        scopes.insert(PermissionScope::Actions, Access::Read);
+    }
+    let permissions = Permissions(scopes);
     let steps: Vec<Step> = install
         .into_iter()
         .chain([Step {
@@ -170,18 +202,25 @@ pub(crate) fn verdict_job(
             pr: PrRun::Unrequested,
             ..step(StepKind::FailWhenANeedFailed)
         }))
+        .chain(carries.then(|| Step {
+            pr: PrRun::Ignored,
+            ..step(StepKind::CarryRequiredVerdict(
+                facts.config.required_check.clone(),
+            ))
+        }))
         .collect();
     Job {
         name: Some(facts.config.required_check.clone()),
-        pr: if facts.config.pr_ci == PrCi::Label {
+        pr: if on_label && !carries {
             PrRun::Related
         } else {
             PrRun::Always
         },
+        permissions,
         needs: jobs.iter().map(|job| job.id.clone()).collect(),
         when: When::Always,
         steps: draft_guard.into_iter().chain(steps).collect(),
-        ..job(facts, VERDICT_JOB)
+        ..gate_job(facts, VERDICT_JOB)
     }
 }
 

@@ -5,7 +5,7 @@ use std::error::Error;
 
 use clap::{Arg, ArgAction, Command};
 
-use crate::release_fixture::{Root, steps};
+use crate::release_fixture::{Root, macho_pin, steps};
 use crate::release_tagged_commit::render_with;
 use crate::release_yml_binaries::job;
 use crate::yaml_tree::Node;
@@ -67,7 +67,7 @@ fn helper(hyphen: bool) -> Command {
 }
 
 fn rendered_args() -> Result<Vec<String>, Box<dyn Error>> {
-    let tree = render_with("0.1.81", &[HYPHEN], "[[binaries]]\npackage = \"app\"\n")?;
+    let tree = render_with(&macho_pin(), &[HYPHEN], "[[binaries]]\npackage = \"app\"\n")?;
     let run = steps(job(&tree, "tag")?)
         .iter()
         .filter_map(|step| step.get("run").and_then(Node::text))

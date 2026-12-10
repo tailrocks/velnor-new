@@ -209,10 +209,7 @@ async fn unresolved_decision_delivery_exists(
     connection_id: &str,
 ) -> Result<bool, HostError> {
     let mut rows = connection
-        .query(
-            "SELECT EXISTS (SELECT 1 FROM connection_execution_decisions WHERE connection_id = ?1 AND delivery_state IN ('prepared', 'requested', 'uncertain'))",
-            [connection_id],
-        )
+        .query(super::UNRESOLVED_DECISION_SQL, [connection_id])
         .await
         .map_err(|_| HostError::Journal)?;
     let value = rows

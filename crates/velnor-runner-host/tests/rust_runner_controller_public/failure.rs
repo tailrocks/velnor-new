@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use velnor_runner_host::{Readiness, controller_readiness};
 
 use super::checks::{acquire_ids, assert_clean, deleted_messages, runner_name, snapshot};
+use super::child::LAUNCH_GATE_CLOSED;
 use super::events::{Event, wait_for};
 use super::fixtures::{TestResult, WORKFLOW, push_offer, with_jit_failures, with_jit_identity};
 use super::harness::World;
@@ -64,7 +65,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     failed_jit(&world)?;
     unsafe_binary(&world)?;
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -193,7 +194,7 @@ pub(super) fn retries_a_failed_jit_for_the_acquired_job(test: &str) -> TestResul
     );
     wait_for("the proof of offer A", 40, || removed(&world, 1));
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -223,7 +224,33 @@ pub(super) fn refuses_a_jit_for_another_runner(test: &str) -> TestResult<()> {
     assert_eq!(acquired, ["1", "2", "3"]);
     assert_eq!(world.gh("jit").len(), 3, "a refused identity was retried");
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    assert_clean(&world, "1");
+    Ok(())
+}
+
+pub(super) fn refuses_to_launch_while_the_launch_gate_is_closed(test: &str) -> TestResult<()> {
+    let mut world = World::new("T8d", 1, true)?;
+    world.queue_message(81, &[push_offer(1, 8001, "main", WORKFLOW)])?;
+    world.spawn_controller(test, &[(LAUNCH_GATE_CLOSED, "1")])?;
+    wait_for("the release of the slot of the refused launch", 40, || {
+        cleaned(&world, 1) && removed(&world, 1)
+    });
+    assert_eq!(world.gh("jit").len(), 1);
+    assert_eq!(
+        runner_starts(&world),
+        0,
+        "a runner was started while the launch gate was closed"
+    );
+    assert!(
+        world
+            .child_stderr()
+            .contains("rust-runner start failed for reservation 1: jobs cannot start: the launch gate stays closed"),
+        "{}",
+        world.child_stderr()
+    );
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }

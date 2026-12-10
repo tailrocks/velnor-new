@@ -4,14 +4,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
-    DenyChecks, DenyLane, InputOwner, JOB_AUTHORITY_CONFIG_PATH, PackageName, PolicyTools,
-    RELEASE_CONFIG_PATH, RELEASE_PLZ_FILE, RepoFacts, RepoPath, RepoView, RepositoryIdentity,
-    RootSlug, RustCiConfig, RustRoot, ToolPins, WORKFLOWS_CONFIG_PATH,
+    CompileInputs, DenyChecks, DenyLane, HOMEBREW_CONFIG_PATH, HelperRelease, InputOwner,
+    JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, PackageName, PolicyTools, RELEASE_CONFIG_PATH,
+    RELEASE_PLZ_FILE, RepoFacts, RepoPath, RepoView, RepositoryIdentity, RootSlug, RustCiConfig,
+    RustRoot, ToolPins, WORKFLOWS_CONFIG_PATH,
 };
 
 use crate::config::{CONFIG_PATH, excluded, parse};
 use crate::detect_checks::{check_build_targets, check_nextest_harnesses, check_setup_files};
-use crate::embedded::is_rust_source;
+use crate::embedded::{add_embedded_inputs, is_rust_source, locked_inputs};
 use crate::error::{DetectError, Reason};
 use crate::lock::{LOCK_PATH, parse_lock};
 use crate::mise::{MISE_CONFIGS, MISE_LOCK};
@@ -26,6 +27,8 @@ use crate::weaken::{is_nextest_config, weakenings};
 
 pub(crate) const HELPER_PACKAGE: &str = "velnor-ci";
 pub(crate) const GENERATOR_PACKAGE: &str = "velnor-gen";
+// helper-gate: first in tools-v0.1.128 via 1ad4169a74
+const PATCH_CONSUMERS_HELPER: (u64, u64, u64) = (0, 1, 128);
 const CARGO_MANIFEST: &str = "Cargo.toml";
 
 #[must_use]
@@ -33,8 +36,10 @@ pub fn wanted_files(tracked: &BTreeSet<RepoPath>) -> Vec<RepoPath> {
     [
         CONFIG_PATH,
         RELEASE_CONFIG_PATH,
+        HOMEBREW_CONFIG_PATH,
         WORKFLOWS_CONFIG_PATH,
         JOB_AUTHORITY_CONFIG_PATH,
+        MISE_VERSION_PATH,
         LOCK_PATH,
         INPUTS_LOCK,
         crate::generator_lock::EXTERNALS,
@@ -125,7 +130,24 @@ pub fn metadata_roots(view: &RepoView) -> Result<Vec<RepoPath>, DetectError> {
 
 pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     let config = config(view)?;
-    let (rust_roots, targets) = rust_roots(view, &config)?;
+    let helper = view
+        .files
+        .get(&LOCK_PATH)
+        .map(|bytes| {
+            parse_lock(bytes)
+                .map_err(|error| DetectError::invalid(&LOCK_PATH, Reason::HelperLock(error)))
+        })
+        .transpose()?;
+    let discovery = rust_roots(
+        view,
+        &config,
+        helper
+            .as_ref()
+            .is_some_and(|helper| helper.version().at_least(PATCH_CONSUMERS_HELPER)),
+    )?;
+    let rust_roots = discovery.roots;
+    let targets = discovery.targets;
+    let local_patches = discovery.local_patches;
     let unowned = unowned(view, &rust_roots, &targets);
     let mut slugs = BTreeMap::new();
     for root in &rust_roots {
@@ -136,51 +158,15 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
             });
         }
     }
-    let compile_inputs = crate::embedded::locked_and_embedded(view, &rust_roots, &config)?;
+    let mut compile_inputs = locked_inputs(view)?;
     let inputs_lock_identified = view
         .files
         .get(&INPUTS_LOCK)
         .is_some_and(|bytes| crate::reads::lock_is_identified(bytes));
-    let named = config.inputs.iter().flat_map(|input| &input.packages);
-    if let Some(package) = unknown_package(&rust_roots, named) {
-        return Err(DetectError::invalid(
-            &CONFIG_PATH,
-            Reason::UnknownInputPackage(package),
-        ));
-    }
-    if let Some(package) = unknown_owner(&rust_roots, compile_inputs.values().flatten()) {
-        return Err(DetectError::invalid(
-            &INPUTS_LOCK,
-            Reason::UnknownLockedPackage(package),
-        ));
-    }
-    check_nextest_harnesses(&config, &rust_roots)?;
-    crate::detect_checks::check_packages(&config, &rust_roots)?;
-    crate::config_test_groups::check_tests(&config, &rust_roots)?;
-    crate::groups::check(view, &config, &rust_roots)?;
-    crate::groups::check_shape(&config)?;
-    let helper = view
-        .files
-        .get(&LOCK_PATH)
-        .map(|bytes| {
-            parse_lock(bytes)
-                .map_err(|error| DetectError::invalid(&LOCK_PATH, Reason::HelperLock(error)))
-        })
-        .transpose()?;
-    crate::config_test_lane::check(&config, &rust_roots)?;
-    crate::config_workspace_features::check(view, &config, &rust_roots)?;
-    crate::config_root_timeouts::check(&config, &rust_roots)?;
-    crate::config_check_configurations::check(view, &config, &rust_roots, helper.as_ref())?;
+    validate_detect_configuration(view, &config, &rust_roots, &compile_inputs, helper.as_ref())?;
+    add_embedded_inputs(&mut compile_inputs, view, &rust_roots, &unowned, &config);
     let toolchain = toolchain(&view.files)?;
-    let tools = if rust_roots.is_empty() && config.lint.is_empty() {
-        ToolPins {
-            configs: Vec::new(),
-            locked_file: false,
-            tools: BTreeMap::new(),
-        }
-    } else {
-        crate::config_lint::pinned_tools(view, &config)?
-    };
+    let tools = pinned_tools(view, &config, &rust_roots)?;
     check_setup_files(view, &rust_roots)?;
     check_build_targets(view, &config, &rust_roots, toolchain.as_ref(), &tools)?;
     crate::groups::check_helper(&config, helper.as_ref())?;
@@ -214,6 +200,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
             && crate::private_sources::only_private_git(view, &rust_roots, helper.as_ref()),
         private_sources,
         private_suggestion: private_suggestion(view, &config, &rust_roots),
+        local_patches,
         weakenings,
         rust_roots,
         toolchain,
@@ -224,6 +211,56 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
         inputs_lock_identified,
         unowned,
     })
+}
+
+fn validate_detect_configuration(
+    view: &RepoView,
+    config: &RustCiConfig,
+    rust_roots: &[RustRoot],
+    compile_inputs: &CompileInputs,
+    helper: Option<&HelperRelease>,
+) -> Result<(), DetectError> {
+    let named = config.inputs.iter().flat_map(|input| &input.packages);
+    if let Some(package) = unknown_package(rust_roots, named) {
+        return Err(DetectError::invalid(
+            &CONFIG_PATH,
+            Reason::UnknownInputPackage(package),
+        ));
+    }
+    if let Some(package) = unknown_owner(rust_roots, compile_inputs.values().flatten()) {
+        return Err(DetectError::invalid(
+            &INPUTS_LOCK,
+            Reason::UnknownLockedPackage(package),
+        ));
+    }
+    check_nextest_harnesses(config, rust_roots)?;
+    crate::detect_checks::check_packages(config, rust_roots)?;
+    crate::config_test_groups::check_tests(config, rust_roots)?;
+    crate::groups::check(view, config, rust_roots)?;
+    crate::groups::check_shape(config)?;
+    crate::config_test_lane::check(config, rust_roots)?;
+    crate::config_os::check(config)?;
+    crate::config_workspace_features::check(view, config, rust_roots)?;
+    crate::config_root_timeouts::check(config, rust_roots)?;
+    crate::config_check_configurations::check(view, config, rust_roots, helper)?;
+    Ok(())
+}
+
+fn pinned_tools(
+    view: &RepoView,
+    config: &RustCiConfig,
+    rust_roots: &[RustRoot],
+) -> Result<ToolPins, DetectError> {
+    if rust_roots.is_empty() && config.lint.is_empty() {
+        Ok(ToolPins {
+            lockfile_disabled: Vec::new(),
+            configs: Vec::new(),
+            locked_file: false,
+            tools: BTreeMap::new(),
+        })
+    } else {
+        crate::config_lint::pinned_tools(view, config)
+    }
 }
 
 fn refuse_gate_without_lane(config: &RustCiConfig, policy: PolicyTools) -> Result<(), DetectError> {
@@ -282,10 +319,11 @@ fn unknown_owner<'p>(
 }
 
 pub(crate) fn config(view: &RepoView) -> Result<RustCiConfig, DetectError> {
-    let config = view
-        .files
-        .get(&CONFIG_PATH)
-        .map_or_else(|| Ok(RustCiConfig::default()), |bytes| parse(bytes))?;
+    let runners = crate::lock::release_runners_of(view);
+    let config = view.files.get(&CONFIG_PATH).map_or_else(
+        || Ok(RustCiConfig::default_for(runners)),
+        |bytes| parse(bytes, runners),
+    )?;
     let manifests: Vec<&RepoPath> = tracked_manifests(&view.tracked_paths).collect();
     match config
         .exclude
@@ -314,7 +352,7 @@ pub fn manifests(tracked: &BTreeSet<RepoPath>) -> Vec<RepoPath> {
     tracked_manifests(tracked).cloned().collect()
 }
 
-fn tracked_manifests(tracked: &BTreeSet<RepoPath>) -> impl Iterator<Item = &RepoPath> {
+pub(crate) fn tracked_manifests(tracked: &BTreeSet<RepoPath>) -> impl Iterator<Item = &RepoPath> {
     tracked.iter().filter(|path| is_named(path, CARGO_MANIFEST))
 }
 

@@ -92,18 +92,50 @@ fn assert_refused(fixture: &Fixture, failure: RustRunnerFailure, what: &str) -> 
 }
 
 fn unsafe_roots() -> Check {
-    for mode in [0o770, 0o750, 0o705, 0o777] {
+    for mode in [0o770, 0o750, 0o705, 0o777, 0o755] {
         let fixture = fixture()?;
-        chmod(&fixture.store, mode)?;
-        assert_refused(
-            &fixture,
-            RustRunnerFailure::StoreUnsafe,
-            &format!("{mode:o}"),
-        )?;
+        let directory = tempfile::tempdir_in(".")?;
+        let name = directory
+            .path()
+            .file_name()
+            .ok_or("temporary directory has no name")?;
+        let store = Path::new(name).join("store-é");
+        std::fs::create_dir(&store)?;
+        chmod(&store, mode)?;
+        assert!(store.is_relative());
+        assert_eq!(
+            std::fs::canonicalize(&store)?,
+            std::fs::canonicalize(directory.path())?.join("store-é")
+        );
+        let store_text = store.to_str().ok_or("store path is not UTF-8")?;
+        assert_eq!(
+            store_text,
+            format!("{}/store-é", name.to_str().ok_or("name is not UTF-8")?)
+        );
+        assert!(store_text.len() + 2 <= 64);
+        let launcher = RustRunnerLauncher::new(
+            fixture.root.join("orb"),
+            store.clone(),
+            fixture.root.join("host-runner"),
+        )
+        .with_open_launch_for_tests();
+        let outcome = launcher.ensure_machine();
+        let error = outcome.err().ok_or("unsafe store was accepted")?;
+        assert!(matches!(
+            error,
+            HostError::RustRunner(RustRunnerFailure::StoreUnsafe(_))
+        ));
+        let message = error.to_string();
+        let shown = format!("\"{store_text}\"");
+        assert!(message.contains(&shown), "{message}");
+        assert!(message.contains("0700"), "{message}");
     }
     let acl = fixture()?;
     add_acl(&acl.store)?;
-    assert_refused(&acl, RustRunnerFailure::StoreUnsafe, "an ACL on the root")?;
+    assert!(matches!(
+        acl.launcher().ensure_machine().err(),
+        Some(HostError::RustRunner(RustRunnerFailure::StoreUnsafe(_)))
+    ));
     let id = Command::new("id").arg("-u").output()?;
     assert_ne!(String::from_utf8_lossy(&id.stdout).trim(), "0");
     let foreign = Fixture::ready()?;
@@ -112,11 +144,10 @@ fn unsafe_roots() -> Check {
         PathBuf::from("/usr"),
         foreign.root.join("host-runner"),
     );
-    assert_eq!(
+    assert!(matches!(
         launcher.ensure_machine().err(),
-        Some(refused(RustRunnerFailure::StoreUnsafe)),
-        "a store owned by another user"
-    );
+        Some(HostError::RustRunner(RustRunnerFailure::StoreUnsafe(_)))
+    ));
     Ok(())
 }
 
@@ -226,6 +257,45 @@ fn sweep_without_init() -> Check {
         !planted.exists(),
         "a ps listing with pid 1 must let the sweep delete stale files"
     );
+    Ok(())
+}
+
+fn lister_saying(fixture: &Fixture, listing: &str) -> Result<PathBuf, Box<dyn Error>> {
+    std::fs::write(fixture.root.join("lister.out"), listing)?;
+    let lister = fixture.root.join("lister");
+    std::fs::write(
+        &lister,
+        format!(
+            "#!/bin/sh\ncat '{}'\n",
+            fixture.root.join("lister.out").display()
+        ),
+    )?;
+    chmod(&lister, 0o755)?;
+    Ok(lister)
+}
+
+#[test]
+fn the_store_follows_the_shared_acl_rule_through_its_lister() -> Check {
+    const PLAIN: &str = "drwx------  2 user  staff  64 Nov 29 10:00 /x\n";
+    const MARKED: &str = "drwx------+ 2 user  staff  64 Nov 29 10:00 /x\n";
+    const ENTRY: &str =
+        "drwx------  2 user  staff  64 Nov 29 10:00 /x\n 0: group:everyone deny delete\n";
+    for (listing, accepted) in [(PLAIN, true), (MARKED, false), (ENTRY, false)] {
+        let fixture = fixture()?;
+        let lister = lister_saying(&fixture, listing)?;
+        let outcome = fixture.launcher().with_lister(lister).ensure_machine();
+        if accepted {
+            outcome?;
+        } else {
+            assert!(
+                matches!(
+                    outcome.err(),
+                    Some(HostError::RustRunner(RustRunnerFailure::StoreUnsafe(_)))
+                ),
+                "{listing:?}"
+            );
+        }
+    }
     Ok(())
 }
 

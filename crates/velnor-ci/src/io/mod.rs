@@ -7,8 +7,9 @@ mod archive_witness;
 mod artifact_api;
 mod artifact_unzip;
 mod audit;
+mod bench;
 mod budget;
-mod build_inputs;
+pub(crate) mod build_inputs;
 mod cache;
 pub mod cache_api;
 mod cache_credentials;
@@ -19,6 +20,7 @@ pub mod cache_purge;
 mod cache_sources;
 mod cache_target_link;
 mod cache_upload;
+mod cargo_discovery;
 mod changes;
 mod cold;
 mod configurations;
@@ -41,6 +43,7 @@ mod early_list;
 mod early_list_child;
 mod early_list_dir;
 mod fetch;
+mod fetch_access;
 mod fetch_credentials;
 mod fetch_fixed;
 mod fetch_git;
@@ -48,9 +51,12 @@ mod fetch_home;
 mod fetch_real_cargo;
 mod fetch_reports;
 mod fetch_run;
+mod fetch_server;
 mod fetch_toolchain;
 mod git;
 mod git_witness;
+mod handoff;
+mod homebrew;
 mod http;
 mod image_candidate;
 pub mod image_deploy;
@@ -80,6 +86,8 @@ mod release;
 mod release_align;
 mod release_assets;
 mod release_assets_files;
+mod release_macho;
+mod release_recovery;
 mod report;
 mod report_checkout;
 mod report_inputs;
@@ -90,11 +98,13 @@ mod resolve_qualification;
 mod restored;
 mod restored_targets;
 mod restored_units;
+mod revocation;
 mod run;
 mod run_signals;
 mod runner_drift;
 mod saved_git_config;
 mod scope_cache;
+mod secret_scan;
 mod setup;
 mod small;
 mod sources;
@@ -110,7 +120,10 @@ use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::{path::Path, process::ExitCode};
 
-pub use self::audit::{AuditOptions, audit_inputs};
+pub use self::audit::MAX_LINT_READS_BYTES;
+pub use self::audit::{
+    AuditOptions, audit_inputs, audit_inputs_with_lint_reads, export_lint_reads,
+};
 pub use self::cache::{Decision, Expiry, decide, expire_old_bases};
 pub use self::cold::{cold_on_failure, every_root_target};
 pub use self::image_candidate::publish::{
@@ -119,26 +132,26 @@ pub use self::image_candidate::publish::{
 pub use self::input_target::{CaseSensitivity, check_input_target_with};
 pub use self::inputs::{restore_inputs, save_inputs};
 pub use self::inputs_batch::restore_inputs_batch_with;
+pub use self::release_macho::{HostFacts, check_macho_with};
 pub use self::restored::{break_time_ties, break_time_ties_with};
 pub use self::scope_cache::ScopeCacheIo;
 pub use self::timings::write_report;
 pub use self::version::{parse_cli, version_text};
 use crate::artifact_stage;
 use crate::cli::{
-    ArtifactsCommand, AuditArgs, BenchCommand, CacheCommand, CheckTagArgs, Cli, CollectArgs,
-    Command, CompareArgs, InputsCommand, QualificationCommand, ReleaseCommand, ReleaseGateArgs,
-    SourcesCommand, TestGroupsCommand,
+    ArtifactsCommand, BenchCommand, CacheCommand, CheckTagArgs, Cli, Command, InputsCommand,
+    InputsReadsCommand, QualificationCommand, ReleaseCommand, ReleaseGateArgs, TestGroupsCommand,
 };
-use crate::collect::collect;
-use crate::compare::{compare, compare_across_populations};
 use crate::error::CiError;
 use crate::escape::stderr_line;
 use crate::gate::{check_tag, release_gate};
 use crate::github::Repo;
 use crate::metrics::{METRICS_SCHEMA_VERSION, RunMetrics};
+use crate::run_verdict::RequiredCheck;
 use crate::{lane_guard, test_groups};
 
 const TOKEN_VARIABLE: &str = "GITHUB_TOKEN";
+const REQUIRED_CHECK_VARIABLE: &str = "VELNOR_REQUIRED_CHECK";
 const API_VARIABLE: &str = "GITHUB_API_URL";
 const OUTPUT_VARIABLE: &str = "GITHUB_OUTPUT";
 const SUMMARY_VARIABLE: &str = "GITHUB_STEP_SUMMARY";
@@ -163,8 +176,8 @@ pub fn main() -> ExitCode {
     if let Command::Run(args) = &cli.command {
         return run::run(args);
     }
-    if let Command::Sources(SourcesCommand::Fetch(args)) = &cli.command {
-        return sources::fetch(args);
+    if let Command::Sources(command) = &cli.command {
+        return sources::run(command);
     }
     if let Command::RunnerDrift(args) = &cli.command {
         return runner_drift::run(args);
@@ -193,9 +206,10 @@ pub fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<String, CiError> {
     match cli.command {
         Command::Delta(command) => delta::run(command),
+        Command::Homebrew(command) => homebrew::run(command),
         Command::Report(args) => report::run_report(&args),
-        Command::Bench(BenchCommand::Collect(args)) => run_collect(&args),
-        Command::Bench(BenchCommand::Compare(args)) => run_compare(&args),
+        Command::Bench(BenchCommand::Collect(args)) => bench::run_collect(&args),
+        Command::Bench(BenchCommand::Compare(args)) => bench::run_compare(&args),
         Command::Bench(BenchCommand::Budget(args)) => budget::run_budget(&args),
         Command::Inputs(InputsCommand::Save(args)) => {
             inputs_batch::save_args(&current_dir()?, &args)
@@ -211,15 +225,10 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Inputs(InputsCommand::RestoreAll(args)) => {
             inputs_batch::restore_args(&current_dir()?, &args)
         }
-        Command::Inputs(InputsCommand::Audit(AuditArgs { write, root })) => audit_inputs(
-            &current_dir()?,
-            &AuditOptions {
-                write,
-                root,
-                max_directory_entries: audit::max_entries_from_env()?,
-                ..AuditOptions::default()
-            },
-        ),
+        Command::Inputs(InputsCommand::Audit(args)) => audit::run_audit(&current_dir()?, args),
+        Command::Inputs(InputsCommand::Reads(InputsReadsCommand::Export(args))) => {
+            audit::run_export(&current_dir()?, &args)
+        }
         Command::Inputs(InputsCommand::Build(args)) => audit::build(&current_dir()?, &args),
         Command::ReleaseGate(args) => run_release_gate(&args),
         Command::CheckTag(CheckTagArgs { tag }) => check_tag(env!("CARGO_PKG_VERSION"), &tag),
@@ -230,6 +239,7 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Release(ReleaseCommand::CheckConfig(args)) => release::run_check_config(&args),
         Command::Release(ReleaseCommand::Align(args)) => release_align::run_align(&args),
         Command::Release(ReleaseCommand::VerifyListed(args)) => release::run_verify_listed(&args),
+        Command::Release(ReleaseCommand::CheckMacho(args)) => release_macho::run_check_macho(&args),
         Command::Plan(args) => plan::run_plan(&args),
         Command::MergeGroupPassed => Ok(merge_group::run()),
         Command::Verdict(command) => verdict::run(&command),
@@ -256,6 +266,7 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Prepare(args) => setup::prepare(&args),
         Command::CheckMetadata => setup::check_metadata(),
         Command::CheckConfigurations(args) => configurations::check(&args),
+        Command::ScanSecrets(args) => secret_scan::run(&args),
         Command::Cache(CacheCommand::Decide(args)) => cache::run_decide(&args),
         Command::Cache(CacheCommand::PrivateRepo) => private_repo::run(),
         Command::Cache(CacheCommand::PublicSources(args)) => public_sources::run(&args),
@@ -295,15 +306,8 @@ fn token() -> Result<String, CiError> {
         .map_err(|_| CiError::new(format!("set {TOKEN_VARIABLE} to a GitHub token")))
 }
 
-fn run_collect(args: &CollectArgs) -> Result<String, CiError> {
-    let token = token()?;
-    let repo = Repo::parse(&args.repo)?;
-    let github = http::HttpGitHub::new(api_url(), token, http::DEFAULT_TIMEOUT);
-    let metrics = collect(&github, &repo, args.run_id, args.allow_rerun)?;
-    if let Some(path) = &args.output {
-        write_metrics(path, &metrics)?;
-    }
-    Ok(metrics.summary())
+fn required_check() -> RequiredCheck {
+    RequiredCheck::named(std::env::var(REQUIRED_CHECK_VARIABLE).ok().as_deref())
 }
 
 fn api_url() -> String {
@@ -333,15 +337,19 @@ fn append_outputs(outputs: &str) -> Result<(), CiError> {
 }
 
 fn append_to(variable: &str, outputs: &str) -> Result<(), CiError> {
-    if let Some(file) = std::env::var_os(variable).filter(|file| !file.is_empty()) {
-        OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(&file)
-            .and_then(|mut handle| handle.write_all(outputs.as_bytes()))
-            .map_err(|e| CiError::new(format!("cannot write {}: {e}", file.display())))?;
+    match std::env::var_os(variable).filter(|file| !file.is_empty()) {
+        Some(file) => append_file(Path::new(&file), outputs),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+fn append_file(file: &Path, outputs: &str) -> Result<(), CiError> {
+    OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(file)
+        .and_then(|mut handle| handle.write_all(outputs.as_bytes()))
+        .map_err(|e| CiError::new(format!("cannot write {}: {e}", file.display())))
 }
 
 pub(super) fn open_regular(path: &Path) -> Option<File> {
@@ -372,16 +380,6 @@ pub fn write_metrics(path: &Path, metrics: &RunMetrics) -> Result<(), CiError> {
         .map_err(|e| CiError::new(format!("cannot encode metrics: {e}")))?;
     fs::write(path, json + "\n")
         .map_err(|e| CiError::new(format!("cannot write {}: {e}", path.display())))
-}
-
-fn run_compare(args: &CompareArgs) -> Result<String, CiError> {
-    let a = read_metrics(&args.a)?;
-    let b = read_metrics(&args.b)?;
-    if args.allow_different_populations {
-        compare_across_populations(&a, &b)
-    } else {
-        compare(&a, &b)
-    }
 }
 
 pub fn read_metrics(path: &Path) -> Result<RunMetrics, CiError> {

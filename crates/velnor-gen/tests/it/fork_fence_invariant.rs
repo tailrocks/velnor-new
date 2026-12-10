@@ -10,7 +10,7 @@ use std::error::Error;
 use std::fs;
 
 use velnor_gen::expected_files;
-use velnor_model::RepoPath;
+use velnor_model::{RepoPath, names_known_github_runner};
 
 use crate::call_fork_fence::FENCE;
 use crate::golden::{sample_dirs, samples};
@@ -18,31 +18,55 @@ use crate::release_fixture::release_view;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const RUNS_ON_FENCE: &str = "github.event.pull_request.head.repo.full_name == github.repository";
-const EVENTS: &[&str] = &["pull_request", "pull_request_target", "workflow_call"];
+const PULL_REQUEST_CLAUSE: &str =
+    "github.event.pull_request.head.repo.full_name == github.repository";
+const RUN_CLAUSE: &str =
+    "github.event.workflow_run.head_repository.id == github.event.repository.id";
 
-fn github_hosted(label: &str) -> bool {
-    ["ubuntu-", "macos-", "windows-"].iter().any(|family| {
-        label.strip_prefix(family).is_some_and(|version| {
-            version == "latest" || version.starts_with(|c: char| c.is_ascii_digit())
+fn clauses(triggers: &[String]) -> Vec<&'static str> {
+    triggers
+        .iter()
+        .filter_map(|event| match event.as_str() {
+            "pull_request" | "pull_request_target" | "workflow_call" => Some(PULL_REQUEST_CLAUSE),
+            "workflow_run" => Some(RUN_CLAUSE),
+            _ => None,
         })
-    })
+        .collect()
 }
 
-/// Whether a fork pull request that reaches `job` is kept off a self-hosted runner.
-fn fenced(job: &serde_json::Value) -> bool {
+fn fenced(job: &serde_json::Value, required: &[&str]) -> bool {
     let condition = job["if"].as_str().unwrap_or_default();
     if job.get("uses").is_some() {
-        return condition.contains(FENCE);
+        return required.iter().all(|clause| condition.contains(*clause));
     }
     match &job["runs-on"] {
         serde_json::Value::String(label) => {
-            github_hosted(label)
-                || label.contains(RUNS_ON_FENCE)
-                || condition.contains(FENCE)
+            names_known_github_runner(label)
                 || matrix_hosted(job, label)
+                || required
+                    .iter()
+                    .all(|clause| label.contains(*clause) || condition.contains(*clause))
         }
-        _ => condition.contains(FENCE),
+        _ => required.iter().all(|clause| condition.contains(*clause)),
+    }
+}
+
+fn needs(job: &serde_json::Value) -> Vec<&str> {
+    match &job["needs"] {
+        serde_json::Value::String(id) => vec![id.as_str()],
+        serde_json::Value::Array(ids) => ids.iter().filter_map(serde_json::Value::as_str).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn push_only(jobs: &serde_json::Map<String, serde_json::Value>, job: &serde_json::Value) -> bool {
+    match job["if"].as_str() {
+        Some(condition) => {
+            !condition.contains("||") && condition.contains("github.event_name == 'push'")
+        }
+        None => needs(job)
+            .into_iter()
+            .any(|id| jobs.get(id).is_some_and(|needed| push_only(jobs, needed))),
     }
 }
 
@@ -62,7 +86,7 @@ fn matrix_hosted(job: &serde_json::Value, label: &str) -> bool {
         .flatten()
         .filter_map(|entry| entry.get(axis));
     let values: Vec<&str> = listed.chain(included).filter_map(|v| v.as_str()).collect();
-    !values.is_empty() && values.into_iter().all(github_hosted)
+    !values.is_empty() && values.into_iter().all(names_known_github_runner)
 }
 
 fn triggers(workflow: &serde_json::Value) -> Vec<String> {
@@ -88,14 +112,13 @@ fn unfenced(files: &BTreeMap<String, String>) -> Result<Vec<String>, Box<dyn Err
             continue;
         }
         let workflow: serde_json::Value = crate::yaml_tree::document(text)?;
-        if !triggers(&workflow)
-            .iter()
-            .any(|event| EVENTS.contains(&event.as_str()))
-        {
+        let required = clauses(&triggers(&workflow));
+        if required.is_empty() {
             continue;
         }
-        for (id, job) in workflow["jobs"].as_object().ok_or("no jobs")? {
-            if !fenced(job) {
+        let jobs = workflow["jobs"].as_object().ok_or("no jobs")?;
+        for (id, job) in jobs {
+            if !fenced(job, &required) && !push_only(jobs, job) {
                 found.push(format!("{path}: {id}"));
             }
         }
@@ -192,6 +215,21 @@ id = "call-declared"
 uses = "leaf"
 
 [[workflow]]
+file = "after"
+name = "After"
+runner = "velnor-linux-x64"
+
+[workflow.on.workflow_run]
+workflows = ["Leaf"]
+
+[[workflow.job]]
+id = "normal"
+
+[[workflow.job.step]]
+name = "Build"
+run = "echo ok"
+
+[[workflow]]
 file = "checks"
 name = "Checks"
 runner = "velnor-linux-x64"
@@ -237,7 +275,7 @@ fn every_job_kind_that_a_pull_request_reaches_is_fenced_on_a_self_hosted_runner(
             KINDS.as_bytes().to_vec(),
         );
         let files = rendered(&view)?;
-        for path in ["ci", "shared", "checks"] {
+        for path in ["ci", "shared", "after", "checks"] {
             assert!(
                 files.contains_key(&format!(".github/workflows/{path}.yml")),
                 "{shape}: {path} not rendered: {:?}",
@@ -260,6 +298,7 @@ fn the_invariant_flags_a_job_without_the_fence() -> TestResult {
     };
     for bare in [
         "    runs-on: velnor-linux-x64\n",
+        "    runs-on: ubuntu-26.04-scale-set\n",
         "    uses: ./.github/workflows/y.yml\n",
         "    uses: ./.github/workflows/y.yml\n    if: github.ref == 'x'\n",
     ] {
@@ -270,8 +309,53 @@ fn the_invariant_flags_a_job_without_the_fence() -> TestResult {
     let fenced_call = format!("    uses: ./.github/workflows/y.yml\n    if: \"{fence}\"\n");
     assert_eq!(unfenced(&workflow(&fenced_call))?, no_violation);
     assert_eq!(
-        unfenced(&workflow("    runs-on: ubuntu-latest\n"))?,
+        unfenced(&workflow("    runs-on: ubuntu-26.04\n"))?,
         no_violation
+    );
+    Ok(())
+}
+
+#[test]
+fn a_workflow_run_job_needs_its_own_repository_clause_not_the_pull_request_one() -> TestResult {
+    let workflow = |runs_on: &str| {
+        BTreeMap::from([(
+            ".github/workflows/x.yml".to_owned(),
+            format!(
+                "on:\n  workflow_run:\n    workflows: [CI]\njobs:\n  a:\n    runs-on: \"{runs_on}\"\n"
+            ),
+        )])
+    };
+    let pull_request =
+        format!("${{{{ {PULL_REQUEST_CLAUSE} && 'velnor-linux-x64' || 'ubuntu-26.04' }}}}");
+    let run = format!("${{{{ {RUN_CLAUSE} && 'velnor-linux-x64' || 'ubuntu-26.04' }}}}");
+    assert_eq!(
+        unfenced(&workflow(&pull_request))?.len(),
+        1,
+        "{pull_request}"
+    );
+    assert_eq!(unfenced(&workflow(&run))?, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn a_push_gate_excludes_a_job_only_when_no_pull_request_can_take_another_branch() -> TestResult {
+    let workflow = |jobs: &str| {
+        BTreeMap::from([(
+            ".github/workflows/x.yml".to_owned(),
+            format!("on:\n  pull_request: {{}}\njobs:\n{jobs}"),
+        )])
+    };
+    let publish = "    if: \"${{ github.event_name == 'push' }}\"\n    runs-on: ubuntu-26.04-scale-set-publish\n";
+    let either = "    if: \"${{ github.event_name == 'push' || github.event_name == 'pull_request' }}\"\n    runs-on: ubuntu-26.04-scale-set-publish\n";
+    let after = "    needs: a\n    runs-on: ubuntu-26.04-scale-set-publish\n";
+    assert_eq!(
+        unfenced(&workflow(&format!("  a:\n{publish}")))?,
+        Vec::<String>::new()
+    );
+    assert_eq!(unfenced(&workflow(&format!("  a:\n{either}")))?.len(), 1);
+    assert_eq!(
+        unfenced(&workflow(&format!("  a:\n{publish}  b:\n{after}")))?,
+        Vec::<String>::new()
     );
     Ok(())
 }

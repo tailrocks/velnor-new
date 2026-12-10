@@ -113,6 +113,7 @@ async fn active_connection(restarted: &Restarted) -> TestResult<Controller> {
             id: 42,
             owner: "owner",
             name: "repo",
+            visibility: velnor_runner_github::workflow_run::RepositoryVisibility::Private,
         },
         "pat",
     )?;

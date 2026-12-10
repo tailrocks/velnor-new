@@ -15,7 +15,8 @@ use velnor_cache_rules::Scope;
 use super::access::stamp_access;
 use super::budget::make_room;
 use super::cache::{
-    ACCESSED, CacheOwner, DATA, KEY, MARKER, SCOPE, VERSION, entry_name, live_access, scope_hash,
+    ACCESSED, CacheOwner, DATA, KEY, MARKER, SCOPE, SEQUENCE, VERSION, entry_name, is_whole,
+    next_sequence, scope_hash,
 };
 use super::incoming::Upload;
 use super::layout::Layout;
@@ -54,12 +55,13 @@ fn create_synced(entry: BorrowedFd<'_>, name: &str, bytes: &[u8]) -> Result<()> 
         .with_context(|| format!("write {name} in the cache entry"))
 }
 
-fn seal(entry: &OwnedFd, target: &Target, now: u64) -> Result<()> {
+fn seal(entry: &OwnedFd, target: &Target, now: u64, sequence: u64) -> Result<()> {
     create_synced(entry.as_fd(), KEY, target.key.as_bytes())?;
     create_synced(entry.as_fd(), VERSION, target.version.as_bytes())?;
     create_synced(entry.as_fd(), SCOPE, target.scope.0.as_bytes())?;
     create_synced(entry.as_fd(), ACCESSED, b"")?;
     stamp_access(entry.as_fd(), now)?;
+    create_synced(entry.as_fd(), SEQUENCE, sequence.to_string().as_bytes())?;
     create_synced(entry.as_fd(), MARKER, b"")?;
     sync_fd(entry, "the staged cache entry")
 }
@@ -137,7 +139,7 @@ fn is_streamed(published: &OwnedFd, upload: &Upload, data: &File) -> Result<()> 
 
 fn is_complete(scope: BorrowedFd<'_>, name: &OsString, now: u64) -> bool {
     openat(scope, name, directory_flags(), Mode::empty())
-        .is_ok_and(|entry| live_access(entry.as_fd(), now).is_some())
+        .is_ok_and(|entry| is_whole(entry.as_fd(), now).is_some())
 }
 
 pub(super) fn not_abandoned(abandoned: &AtomicBool, step: &str) -> Result<()> {
@@ -171,11 +173,11 @@ fn admit(
     if is_complete(scope.as_fd(), entry, layout.now()) {
         return Ok(Admitted::Exists);
     }
-    let store = layout.lock_store(abandoned)?;
+    let owner_lock = layout.lock_owner(&target.owner, abandoned)?;
     not_abandoned(abandoned, "before it evicted anything")?;
     let size = u64::try_from(fstat(data)?.st_size).unwrap_or_default();
     make_room(layout, target, size, abandoned)?;
-    Ok(Admitted::Room(store))
+    Ok(Admitted::Room(owner_lock))
 }
 
 fn attempt(
@@ -190,9 +192,9 @@ fn attempt(
     let lock = layout.lock(target, abandoned)?;
     let scope = layout.open_scope(target)?;
     let entry = OsString::from(entry_name(&target.version, &target.key));
-    let _store = match admit(layout, target, data, abandoned, &scope, &entry) {
+    let _owner_lock = match admit(layout, target, data, abandoned, &scope, &entry) {
         Ok(Admitted::Exists) => return Ok(Outcome::AlreadyExists),
-        Ok(Admitted::Room(store)) => store,
+        Ok(Admitted::Room(held)) => held,
         Err(error) => {
             drop(scope);
             drop(lock);
@@ -226,7 +228,8 @@ fn install(
         let aside = layout.open_aside()?;
         remove_entry(scope.as_fd(), entry, aside.as_fd()).context("remove the leftover")?;
     }
-    seal(&upload.dir, target, layout.now())?;
+    let sequence = next_sequence(scope, abandoned)?;
+    seal(&upload.dir, target, layout.now(), sequence)?;
     not_abandoned(abandoned, "before it was committed")?;
     upload
         .rename_into(scope.as_fd(), entry)
