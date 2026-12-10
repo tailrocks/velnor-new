@@ -57,6 +57,22 @@ pub(super) fn fmt_version_free(
             velnor_model::RELEASE_CONFIG_PATH
         ),
         super::GenerateError::Rules(violations) => fmt_rules(f, violations),
+        super::GenerateError::HostedRunnerRefused {
+            workflow,
+            job,
+            label,
+        } => write!(
+            f,
+            "self_hosted_only = true, but job {job} of {workflow} runs on the GitHub-hosted label {label}: point the key that names its runner at a self-hosted label, or turn off the feature that needs a GitHub-hosted runner (see \"Self-hosted only\" in generator/CONFIG.md)"
+        ),
+        super::GenerateError::ReusableCallRefused {
+            workflow,
+            job,
+            uses,
+        } => write!(
+            f,
+            "self_hosted_only = true, but job {job} of {workflow} calls {uses}, a reusable workflow this generator does not write and cannot check for a GitHub-hosted runner: declare the callee in .velnor/workflows.toml and call it by its declared file (see \"Self-hosted only\" in generator/CONFIG.md)"
+        ),
         _ => unreachable!(),
     }
 }
