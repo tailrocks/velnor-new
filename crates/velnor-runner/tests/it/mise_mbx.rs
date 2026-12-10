@@ -82,8 +82,12 @@ fn seal_files_under(directory: &Path) -> Result<()> {
 }
 
 impl World {
+    pub(crate) fn mbx_root(&self, version: &str) -> PathBuf {
+        self.data_dir().join("installs/mr-boxington").join(version)
+    }
+
     pub(crate) fn pinned_mbx_root(&self) -> PathBuf {
-        self.data_dir().join("installs/mr-boxington/1.31.0")
+        self.mbx_root("1.31.0")
     }
 
     pub(crate) fn pinned_mbx(&self) -> PathBuf {
@@ -91,10 +95,15 @@ impl World {
     }
 
     pub(crate) fn plant_pinned_mbx(&self) -> Result<PathBuf> {
+        self.plant_mbx("1.31.0")
+    }
+
+    pub(crate) fn plant_mbx(&self, version: &str) -> Result<PathBuf> {
         self.unseal_store()?;
-        let real = self.pinned_mbx_root().join("mbx");
+        let root = self.mbx_root(version);
+        let real = root.join("mbx");
         plant_executable(&real, PINNED_MBX)?;
-        let path = self.pinned_mbx();
+        let path = root.join(".mise-bins/mbx");
         std::fs::create_dir_all(path.parent().context("the mbx parent")?)
             .context("create the mise bins directory")?;
         let _ = std::fs::remove_file(&path);
