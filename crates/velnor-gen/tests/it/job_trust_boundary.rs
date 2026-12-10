@@ -21,7 +21,7 @@ const SECRET_MARKERS: &[&str] = &[
     SECRET_VALUE,
 ];
 const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
-const PROVENANCE_VIOLATION: &str =
+pub(crate) const PROVENANCE_VIOLATION: &str =
     "runs repository code in a job that holds id-token or attestations write";
 const VERDICT_MARKERS: &[&str] = &[
     "velnor-ci verify",
@@ -35,7 +35,7 @@ const VERDICT_MARKERS: &[&str] = &[
 fn text(value: &Value) -> String {
     value.to_string()
 }
-fn runs_repository_code(step: &Value) -> bool {
+pub(crate) fn runs_repository_code(step: &Value) -> bool {
     let run = step["run"].as_str().unwrap_or_default();
     run.contains("$VELNOR_EXEC\" run ")
         || run.contains("cargo")
