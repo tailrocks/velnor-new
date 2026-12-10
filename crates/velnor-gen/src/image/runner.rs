@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{ImageConfig, MisePlatform, RepoFacts, RunnerLabel};
+use velnor_model::{ImageConfig, MisePlatform, Os, RepoFacts, RunnerLabel};
 
 use crate::ImageError;
 
@@ -16,6 +16,16 @@ pub(super) fn linux_x64(label: &RunnerLabel) -> Result<(), ImageError> {
             })
         }
         _ => Ok(()),
+    }
+}
+
+fn control_pool(label: &RunnerLabel, os: Option<Os>) -> Result<(), ImageError> {
+    match MisePlatform::runner(label.as_str()) {
+        Some(_) => linux_x64(label),
+        None if MisePlatform::is_linux_x64_pool(label.as_str(), os) => Ok(()),
+        None => Err(ImageError::NotLinuxRunner {
+            runner: label.to_string(),
+        }),
     }
 }
 
@@ -34,6 +44,9 @@ pub(crate) fn check_runners(facts: &RepoFacts, images: &[ImageConfig]) -> Result
     let mut control: Option<(&str, Option<&RunnerLabel>)> = None;
     for image in images {
         if let Some(label) = &image.control_runner {
+            control_pool(label, facts.config.os)?;
+        }
+        if let Some(label) = &image.publish_runner {
             linux_x64(label)?;
         }
         publish_runner(image.publish_runner.as_ref().unwrap_or(runner))?;
