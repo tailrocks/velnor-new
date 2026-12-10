@@ -5,17 +5,20 @@ use std::collections::BTreeSet;
 
 use velnor_model::{LintKind, RepoPath, RepoView};
 
+use crate::config::CONFIG_PATH;
 use crate::detect::config;
-use crate::error::DetectError;
-use crate::lint_tasks::folder_rest;
+use crate::error::{DetectError, Reason};
+use crate::lint_error::LintFault;
+use crate::lint_tasks::runs_as;
 
 const KEYS: [&str; 3] = ["depends", "tools", "extends"];
+const ESCAPE: &str = "a backslash escape";
 
 fn marker_rest(line: &str) -> Option<&str> {
     let line = line.trim_start();
-    let line = line
-        .strip_prefix('#')
-        .or_else(|| line.strip_prefix("//"))?
+    let line = ["#", "//", "::", "--"]
+        .into_iter()
+        .find_map(|prefix| line.strip_prefix(prefix))?
         .trim_start();
     let line = line.strip_prefix('[').unwrap_or(line);
     let line = line.strip_prefix("MISE")?;
@@ -25,9 +28,14 @@ fn marker_rest(line: &str) -> Option<&str> {
 
 pub(crate) fn defining_key(bytes: &[u8]) -> Option<&'static str> {
     let text = String::from_utf8_lossy(bytes);
-    text.lines()
-        .filter_map(marker_rest)
-        .find_map(|rest| KEYS.into_iter().find(|key| rest.contains(key)))
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    text.lines().filter_map(marker_rest).find_map(|rest| {
+        if rest.contains('\\') {
+            Some(ESCAPE)
+        } else {
+            KEYS.into_iter().find(|key| rest.contains(key))
+        }
+    })
 }
 
 fn wanted(view: &RepoView) -> Result<BTreeSet<RepoPath>, DetectError> {
@@ -42,35 +50,37 @@ fn wanted(view: &RepoView) -> Result<BTreeSet<RepoPath>, DetectError> {
     if tasks.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let explicit = tasks
-        .iter()
-        .filter_map(|task| task.strip_prefix("./"))
-        .filter_map(|path| RepoPath::new(path).ok());
     Ok(view
         .tracked_paths
         .iter()
-        .filter(|path| folder_rest(path.as_str()).is_some())
-        .cloned()
-        .chain(explicit)
+        .filter(|path| tasks.iter().any(|task| runs_as(task, path)))
         .filter(|path| {
-            view.tracked_paths.contains(path)
-                && view.executables.contains(path)
+            view.executables.contains(path)
                 && !view.symlinks.contains(path)
                 && !view.gitlinks.contains(path)
                 && !view.filtered.contains(path)
                 && !view.files.contains_key(path)
         })
+        .cloned()
         .collect())
 }
 
 pub fn load_task_files<E>(
     view: &mut RepoView,
     mut read: impl FnMut(&RepoPath) -> Result<Option<Vec<u8>>, E>,
-    invalid: impl FnOnce(DetectError) -> E,
+    invalid: impl Fn(DetectError) -> E,
 ) -> Result<(), E> {
-    for path in wanted(view).map_err(invalid)? {
-        if let Some(bytes) = read(&path)? {
-            view.files.insert(path, bytes);
+    for path in wanted(view).map_err(&invalid)? {
+        match read(&path)? {
+            Some(bytes) => {
+                view.files.insert(path, bytes);
+            }
+            None => {
+                return Err(invalid(DetectError::invalid(
+                    &CONFIG_PATH,
+                    Reason::Lint(LintFault::TaskFileUnread(path.as_str().to_owned())),
+                )));
+            }
         }
     }
     Ok(())

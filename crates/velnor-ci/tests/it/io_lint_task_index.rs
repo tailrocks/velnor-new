@@ -251,6 +251,14 @@ fn a_mise_header_in_the_lint_file_is_refused_by_every_reader() {
 }
 
 #[test]
+fn a_tracked_lint_file_missing_from_the_work_tree_is_refused_by_every_reader() {
+    let repo = file_repo("lint-file-unread");
+    accepted(&repo);
+    fs::remove_file(repo.root().join("scripts/lint.ts")).unwrap_or_else(|e| unreachable!("{e}"));
+    refused(&repo, "cannot be read from the work tree");
+}
+
+#[test]
 fn a_dependency_that_no_task_defines_is_refused_by_every_reader() {
     let repo = mise_task_repo(
         "lint-edge-depends-undefined",

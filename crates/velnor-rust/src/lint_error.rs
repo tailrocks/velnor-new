@@ -54,6 +54,7 @@ pub enum LintFault {
         path: String,
     },
     TaskExtends(String),
+    TaskFileUnread(String),
     TaskFileHeader {
         task: String,
         path: String,
@@ -130,6 +131,10 @@ impl fmt::Display for LintFault {
             Self::TaskDefinedTwice { task, path } => write!(
                 f,
                 "lint runs the mise task {task}, which is defined twice: in a [tasks] table of the mise config and by {path}; define it once"
+            ),
+            Self::TaskFileUnread(path) => write!(
+                f,
+                "lint runs the mise task file {path}, which is tracked and executable but cannot be read from the work tree, so its MISE header cannot be checked; check out the whole tree"
             ),
             Self::TaskFileHeader { task, path, key } => write!(
                 f,

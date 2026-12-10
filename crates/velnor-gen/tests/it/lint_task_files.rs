@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_rust::LintFault;
+use velnor_model::RepoPath;
+use velnor_rust::{DetectError, LintFault, Reason, load_task_files};
 
 use crate::facts::{TestResult, path};
 use crate::lint_task_view::{fault_is, task_view, with_mise};
@@ -155,6 +156,13 @@ fn a_mise_header_that_adds_a_dependency_a_tool_or_a_template_to_a_task_file_is_r
             "#MISE description=\"x\"\n#MISE depends = [\n#MISE \"gen\"\n#MISE ]",
             "depends",
         ),
+        ("-- MISE depends=[\"gen\"]", "depends"),
+        ("--MISE tools={ jq = \"1.8\" }", "tools"),
+        (":: [MISE] extends=\"base\"", "extends"),
+        ("::MISE depends=[\"gen\"]", "depends"),
+        ("#MISE\tdepends=[\"gen\"]", "depends"),
+        ("#MISE \"dep\\u0065nds\"=[\"gen\"]", "a backslash escape"),
+        ("#MISE description=\"a\\tb\"", "a backslash escape"),
     ] {
         for (task, file) in [
             ("./scripts/lint.ts", "scripts/lint.ts"),
@@ -192,5 +200,64 @@ fn a_task_file_whose_header_sets_nothing_mise_follows_is_accepted() -> TestResul
             workflow(&view).map_err(|error| format!("{body:?} in {file}: {error}"))?;
         }
     }
+    Ok(())
+}
+
+#[test]
+fn a_header_after_a_byte_order_mark_or_with_windows_line_endings_is_refused() -> TestResult {
+    for body in [
+        "\u{feff}#MISE depends=[\"gen\"]\ntrue\n",
+        "#!/bin/sh\r\n#MISE depends=[\"gen\"]\r\ntrue\r\n",
+        "\u{feff}#!/bin/sh\r\n// MISE tools={ jq = \"1.8\" }\r\n",
+    ] {
+        for (task, file) in [
+            ("./scripts/lint.ts", "scripts/lint.ts"),
+            ("lint", "mise-tasks/lint"),
+        ] {
+            let mut view = task_view(task, &[(file, true)])?;
+            view.files.insert(path(file)?, body.as_bytes().to_vec());
+            fault_is(&view, |f| matches!(f, LintFault::TaskFileHeader { .. }))
+                .map_err(|error| format!("{body:?} in {file}: {error}"))?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_task_file_a_reader_cannot_load_is_refused_and_a_loaded_one_is_checked() -> TestResult {
+    let unreadable = |_: &RepoPath| Ok::<Option<Vec<u8>>, DetectError>(None);
+    for (task, file) in [
+        ("./scripts/lint.ts", "scripts/lint.ts"),
+        ("lint", "mise-tasks/lint"),
+    ] {
+        let mut view = task_view(task, &[(file, true)])?;
+        let error = load_task_files(&mut view, unreadable, |error| error)
+            .err()
+            .ok_or("an unreadable task file was accepted")?;
+        assert!(
+            matches!(
+                error,
+                DetectError::Invalid { reason: Reason::Lint(LintFault::TaskFileUnread(ref at)), .. }
+                    if at == file
+            ),
+            "{error:?}"
+        );
+        let mut plain = task_view(task, &[(file, true)])?;
+        load_task_files(
+            &mut plain,
+            |_| Ok::<_, DetectError>(Some(b"true\n".to_vec())),
+            |e| e,
+        )?;
+        workflow(&plain)?;
+        let mut headed = task_view(task, &[(file, true)])?;
+        load_task_files(
+            &mut headed,
+            |_| Ok::<_, DetectError>(Some(b"#MISE depends=[\"gen\"]\n".to_vec())),
+            |e| e,
+        )?;
+        fault_is(&headed, |f| matches!(f, LintFault::TaskFileHeader { .. }))?;
+    }
+    let mut elsewhere = task_view("check", &[("scripts/other.ts", true)])?;
+    load_task_files(&mut elsewhere, unreadable, |error| error)?;
     Ok(())
 }
