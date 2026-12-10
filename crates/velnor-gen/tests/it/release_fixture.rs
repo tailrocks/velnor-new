@@ -18,6 +18,7 @@ pub(crate) const LOCK: &str =
     include_str!("../../../../generator/samples/helper-lock/view/.velnor/rust-ci.lock");
 pub(crate) const READY: &str = "needs.gate.outputs.ready == 'true'";
 pub(crate) const PUSH: &str = "github.event.workflow_run.event == 'push'";
+pub(crate) const NOT_CANCELLED: &str = "github.event.workflow_run.conclusion != 'cancelled'";
 pub(crate) const DEFAULT_BRANCH: &str =
     "github.event.workflow_run.head_branch == github.event.repository.default_branch";
 pub(crate) const APP_MINT_FLOOR: &str = "0.1.114";

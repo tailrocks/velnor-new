@@ -3,15 +3,18 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/mise.rs
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures_util::FutureExt;
 use uuid::Uuid;
-use velnor_model::MisePlatform;
+use velnor_model::{MBX_TOOL, MisePlatform};
 
 mod binary;
+mod cargo_shim;
 mod executable_only;
+mod export;
+mod forward;
 mod inputs;
 mod isolation;
 mod key;
@@ -27,19 +30,22 @@ mod walk;
 
 use self::binary::{Fetched, provision, verify_inputs};
 use self::executable_only::{binary_only, require_runner_temp};
+use self::export::export;
 use self::inputs::MiseInputs;
 use self::isolation::Isolation;
 use self::key::ToolsKey;
-use self::paths::require_confined;
 use self::pin::require_pinned_revision;
 use self::source::{Install, ToolsSource, select};
 use self::tools::resolve;
 use super::composite::SetupVelnor;
-use super::mise_lock::{enforce_locked_mise_policy, read_committed, require_sole_config};
+use super::mise_committed::read_key_files;
+use super::mise_lock::{enforce_locked_mise_policy, require_sole_config};
+use super::mise_mbx::CargoRoute;
+use super::mise_policy::is_env_name;
 use crate::broker::{StoreWriter, TrustedFacts};
 use crate::exec::{
     AdapterRegistry, DeclaredInputs, ExecError, InputValue, ProcessOutcome, StepAdapter,
-    StepContext, StepFuture, StepResult, UnknownInputs, append,
+    StepContext, StepFuture, StepResult, UnknownInputs,
 };
 use crate::store::store_root;
 
@@ -56,9 +62,15 @@ pub(super) fn register(registry: &mut AdapterRegistry, store: &Arc<StoreWriter>)
     }));
 }
 
-fn env_command(name: &str, value: &str) -> String {
+fn env_command(name: &str, value: &str) -> Result<String, ExecError> {
+    if !is_env_name(name) {
+        return Err(ExecError::Invalid(format!(
+            "mise env name '{}' cannot be exported to a later step",
+            name.escape_debug()
+        )));
+    }
     let delimiter = format!("velnor_{}", Uuid::new_v4().simple());
-    format!("{name}<<{delimiter}\n{value}\n{delimiter}\n")
+    Ok(format!("{name}<<{delimiter}\n{value}\n{delimiter}\n"))
 }
 
 struct Mise {
@@ -94,7 +106,6 @@ impl Mise {
     async fn json(
         &self,
         ctx: &mut StepContext<'_>,
-        isolation: &Isolation,
         args: &[&str],
     ) -> Result<BTreeMap<String, String>, ExecError> {
         let output = self.capture(ctx, args).await?;
@@ -106,112 +117,24 @@ impl Mise {
             .into_iter()
             .filter_map(|(name, value)| {
                 let value = value.as_str()?;
-                Some((name, isolation.to_workspace(value)))
+                Some((name, value.to_owned()))
             })
             .collect())
     }
-}
-
-fn path_additions(computed: &str, current: &str, binary_dir: &str) -> Vec<String> {
-    let entries = |path: &str| -> Vec<String> {
-        path.split(':')
-            .filter(|entry| !entry.is_empty())
-            .map(str::to_owned)
-            .collect()
-    };
-    let computed = entries(computed);
-    let current = entries(current);
-    let prefix = (!current.is_empty())
-        .then(|| {
-            computed
-                .windows(current.len())
-                .position(|window| window == current)
-        })
-        .flatten();
-    let additions: Vec<String> = match prefix {
-        Some(index) => computed[..index].to_vec(),
-        None => computed
-            .into_iter()
-            .filter(|entry| !current.contains(entry))
-            .collect(),
-    };
-    additions
-        .into_iter()
-        .filter(|entry| entry != binary_dir)
-        .collect()
-}
-
-async fn managed_paths(
-    ctx: &mut StepContext<'_>,
-    mise: &Mise,
-    isolation: &Isolation,
-) -> Result<Option<Vec<String>>, ExecError> {
-    match mise.capture(ctx, &["env", "--paths"]).await {
-        Err(ExecError::Cancelled) => Err(ExecError::Cancelled),
-        output => Ok(output.ok().map(|text| {
-            text.lines()
-                .filter(|line| !line.is_empty())
-                .map(|line| isolation.to_workspace(line))
-                .collect()
-        })),
-    }
-}
-
-async fn export(
-    ctx: &mut StepContext<'_>,
-    mise: &Mise,
-    isolation: &Isolation,
-    source: &ToolsSource,
-) -> Result<(), ExecError> {
-    let install = source.install();
-    let redacted = mise
-        .json(ctx, isolation, &["env", "--redacted", "--json"])
-        .await?;
-    for value in redacted.values() {
-        ctx.add_mask(value);
-    }
-    let computed = mise.json(ctx, isolation, &["env", "--json"]).await?;
-    let managed = managed_paths(ctx, mise, isolation).await?;
-    let github_path = ctx.env.get("GITHUB_PATH").cloned().unwrap_or_default();
-    let github_env = ctx.env.get("GITHUB_ENV").cloned().unwrap_or_default();
-    let dir = install.store.bin.to_string_lossy().into_owned();
-    let mut paths = vec![
-        dir.clone(),
-        install.store.shims.to_string_lossy().into_owned(),
-    ];
-    let mut variables: String = install
-        .exports
-        .iter()
-        .map(|(name, value)| env_command(name, value))
-        .collect();
-    for (name, value) in &computed {
-        if name.eq_ignore_ascii_case("PATH") {
-            let mut added = managed
-                .clone()
-                .unwrap_or_else(|| path_additions(value, &mise.inherited_path, &dir));
-            require_confined(&added, &install.store.directories()).await?;
-            added.reverse();
-            paths.extend(added);
-        } else if name != "CARGO_HOME" || Path::new(value) != install.store.cargo_home {
-            variables.push_str(&env_command(name, value));
-        }
-    }
-    source.require_read_only(false).await?;
-    append(
-        Path::new(&github_path),
-        (paths.join("\n") + "\n").as_bytes(),
-    )
-    .await?;
-    append(Path::new(&github_env), variables.as_bytes()).await
 }
 
 async fn install_into_job(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
     inputs: &MiseInputs,
+    route: CargoRoute,
 ) -> Result<Option<StepResult>, ExecError> {
     let mut args = vec!["install".to_owned(), "--locked".to_owned()];
     args.extend(inputs.install_args.split_whitespace().map(str::to_owned));
+    let routed = route == CargoRoute::PinnedMbx;
+    if routed && args.len() > 2 && !args.iter().any(|arg| arg == MBX_TOOL) {
+        args.push(MBX_TOOL.to_owned());
+    }
     let spec = (
         mise.program.as_str(),
         args.as_slice(),
@@ -233,17 +156,17 @@ async fn mise_action(
     facts: &TrustedFacts,
     ctx: &mut StepContext<'_>,
 ) -> Result<StepResult, ExecError> {
-    let accepted = if inputs.binary_only.is_some() {
-        read_committed(ctx, facts).await?
-    } else {
-        enforce_locked_mise_policy(ctx, facts, &inputs.install_args).await?
+    let accepted = match inputs.binary_only {
+        Some(_) => None,
+        None => Some(enforce_locked_mise_policy(ctx, facts, &inputs.install_args).await?),
     };
+    let files = read_key_files(ctx, facts).await?;
     let platform = MisePlatform::new(std::env::consts::OS, std::env::consts::ARCH).lock_key();
     let key = ToolsKey::of(
         &platform,
         &inputs.version,
-        accepted.lock.as_bytes(),
-        accepted.rust_toolchain.as_deref().map(str::as_bytes),
+        files.lock.as_deref().map(str::as_bytes),
+        files.rust_toolchain.as_deref().map(str::as_bytes),
     );
     let tools = resolve(&store_root().join("tools"));
     let source = select(ctx, &tools, &key, inputs).await?;
@@ -253,15 +176,15 @@ async fn mise_action(
     if let ToolsSource::Job(install) = &source {
         let verified = verify_inputs(inputs)?;
         install.create_homes().await?;
-        let fetched = provision(ctx.cancel.as_ref(), inputs, &verified, &install.binary).await?;
+        let fetched = provision(ctx, inputs, &verified, &install.binary).await?;
         if fetched == Fetched::Cancelled {
             return Ok(StepResult::Cancelled);
         }
     }
-    if inputs.binary_only.is_some() {
+    let Some(accepted) = &accepted else {
         return binary_only(ctx, source.install()).await;
-    }
-    let isolation = Isolation::create(ctx.temp, ctx.workspace, &accepted).await?;
+    };
+    let isolation = Isolation::create(ctx.temp, accepted).await?;
     let mise = Mise::new(source.install(), &isolation);
     let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;
     require_sole_config(&isolation.config_file(), &loaded)?;
@@ -271,7 +194,7 @@ async fn mise_action(
             key.as_str()
         )),
         ToolsSource::Job(_) => {
-            if let Some(stopped) = install_into_job(ctx, &mise, inputs).await? {
+            if let Some(stopped) = install_into_job(ctx, &mise, inputs, accepted.route).await? {
                 return Ok(stopped);
             }
             ctx.log(&format!(
@@ -281,7 +204,7 @@ async fn mise_action(
         }
     }
     source.require_read_only(false).await?;
-    export(ctx, &mise, &isolation, &source).await?;
+    export(ctx, &mise, &source, accepted.route).await?;
     isolation.remove().await?;
     Ok(StepResult::Succeeded)
 }
