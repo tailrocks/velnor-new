@@ -8,7 +8,8 @@ use velnor_runner::exec::JobResult;
 use velnor_runner::lifecycle::LifecycleOutcome;
 use velnor_runner::protocol::SessionRecovery;
 
-use super::lifecycle_support::{CANCEL_BUDGET, Settings, fixture_job, run_with};
+use super::exec_support::Scratch;
+use super::lifecycle_support::{CANCEL_BUDGET, Settings, fixture_job, run_until, run_with};
 use super::support::mock_github::{
     Behavior, Cancel, MockGithub, RECREATED_SESSION_ID, SESSION_ID, SessionCreate, SessionFault,
 };
@@ -187,5 +188,36 @@ async fn lifecycle_honors_a_cancellation_that_arrives_while_the_logs_are_still_u
             .is_some_and(|text| text.contains("not uploaded in time"))),
         "{notes:?}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_while_the_busy_poll_recreates_the_session_closes_the_recreated_session()
+-> Result<()> {
+    let behavior = Behavior {
+        cancel: Cancel::BusyPollSessionExpiresOnce,
+        session: SessionCreate::SlowWhenRecreated(Duration::from_millis(500)),
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", Some("sleep 30"))?, behavior).await?;
+    let scratch = Scratch::new()?;
+
+    let outcome = run_until(
+        &mock,
+        &scratch,
+        Settings::new()
+            .renewing_every(Duration::from_secs(60))
+            .within(CANCEL_BUDGET),
+        "the second create session request",
+        || Ok(mock.requests_to("POST", "/broker/session")?.len() == 2),
+    )
+    .await??;
+
+    assert_eq!(outcome, LifecycleOutcome::Completed(JobResult::Cancelled));
+    assert_eq!(mock.requests_to("POST", "/broker/session")?.len(), 2);
+    let closed = mock.requests_to("DELETE", "/broker/session")?;
+    assert_eq!(closed.len(), 1);
+    assert_eq!(closed[0].query("sessionId"), Some(RECREATED_SESSION_ID));
+    assert_eq!(mock.held_sessions(), Vec::<&str>::new());
     Ok(())
 }

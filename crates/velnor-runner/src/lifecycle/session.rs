@@ -4,6 +4,7 @@
 
 mod create;
 mod credentials;
+mod poll;
 mod timeouts;
 
 use std::future::Future;
@@ -24,12 +25,11 @@ use crate::protocol::{
 use crate::secret::Secret;
 use create::{Established, Token};
 use credentials::oauth_credentials;
+pub(super) use poll::{Assignment, Polled, retry_poll};
 pub use timeouts::SessionTimeouts;
 
 const SESSION_CONFLICT_ATTEMPTS: u32 = 8;
 const CLOCK_SKEW_ATTEMPTS: u32 = 60;
-const MAX_CONSECUTIVE_POLL_ERRORS: u32 = 10;
-const MAX_POLL_ERROR_DELAY: Duration = Duration::from_secs(60);
 const JOB_CANCELLATION: &str = "JobCancellation";
 const HOSTED_RUNNER_SHUTDOWN: &str = "HostedRunnerShutdown";
 const FORCE_TOKEN_REFRESH: &str = "ForceTokenRefresh";
@@ -91,19 +91,6 @@ pub(super) enum Opened {
     Shutdown,
 }
 
-#[derive(Debug)]
-pub(super) enum Assignment {
-    Job(RunnerJobRequestRef),
-    Shutdown,
-}
-
-#[derive(Debug)]
-pub(super) enum Polled {
-    Message(Option<TaskAgentMessage>),
-    Stopped,
-}
-
-fn api_status(error: &anyhow::Error) -> Option<u16> {
     error
         .chain()
         .find_map(|cause| cause.downcast_ref::<GitHubApiError>())
@@ -142,15 +129,6 @@ fn session_id(created: TaskAgentSession) -> anyhow::Result<String> {
         .session_id
         .filter(|id| !id.is_empty())
         .ok_or_else(|| anyhow!("broker session has no sessionId"))
-}
-
-fn backoff(base: Duration, streak: u32) -> Duration {
-    base.saturating_mul(
-        1_u32
-            .checked_shl(streak.saturating_sub(1))
-            .unwrap_or(u32::MAX),
-    )
-    .min(MAX_POLL_ERROR_DELAY)
 }
 
 impl Session {
@@ -261,59 +239,6 @@ impl Session {
         }
     }
 
-    pub(super) async fn poll(
-        &self,
-        status: RunnerStatus,
-        stop: &JobCancel,
-    ) -> anyhow::Result<Polled> {
-        loop {
-            let id = self.auth().id.clone();
-            let id = &id;
-            let polled = tokio::select! {
-                biased;
-                () = stop.cancelled() => return Ok(Polled::Stopped),
-                polled = self.with_fresh_token(|broker| async move {
-                    broker.get_runner_message(id, status, true).await
-                }) => polled,
-            };
-            match polled {
-                Err(error)
-                    if self.recovery == SessionRecovery::Recreate && is_session_expired(&error) =>
-                {
-                    match self.establish(Token::Held, stop).await {
-                        Ok(Established::Created) => {
-                            eprintln!("warning: the broker session expired, recreated it");
-                            if stop.is_cancelled() {
-                                return Ok(Polled::Stopped);
-                            }
-                        }
-                        Ok(Established::Shutdown) => return Ok(Polled::Stopped),
-                        Err(failure) => {
-                            return Err(error.context(format!(
-                                "recreate the expired broker session: {failure:#}"
-                            )));
-                        }
-                    }
-                }
-                other => return self.settle(other?.message).await.map(Polled::Message),
-            }
-        }
-    }
-
-    async fn settle(
-        &self,
-        message: Option<TaskAgentMessage>,
-    ) -> anyhow::Result<Option<TaskAgentMessage>> {
-        match message {
-            Some(message) if MessageKind::of(&message) == MessageKind::ForceTokenRefresh => {
-                self.refresh().await.map(|()| None).inspect_err(|_| {
-                    self.auth().freshness = Freshness::Stale;
-                })
-            }
-            message => Ok(message),
-        }
-    }
-
     pub(super) async fn acknowledge(
         &self,
         runner_request_id: &str,
@@ -326,53 +251,6 @@ impl Session {
                 .await
         })
         .await
-    }
-
-    pub(super) async fn wait_for_job(
-        &self,
-        error_delay: Duration,
-        shutdown: &JobCancel,
-    ) -> Result<Assignment, LifecycleError> {
-        self.next_assignment(error_delay, shutdown).await
-    }
-
-    async fn next_assignment(
-        &self,
-        error_delay: Duration,
-        shutdown: &JobCancel,
-    ) -> Result<Assignment, LifecycleError> {
-        let mut streak = 0_u32;
-        loop {
-            let message = match self.poll(RunnerStatus::Online, shutdown).await {
-                Ok(Polled::Message(message)) => message,
-                Ok(Polled::Stopped) => return Ok(Assignment::Shutdown),
-                Err(error) => {
-                    streak += 1;
-                    tokio::select! {
-                        biased;
-                        () = shutdown.cancelled() => return Ok(Assignment::Shutdown),
-                        retried = retry_poll(error, streak, error_delay) => retried?,
-                    }
-                    continue;
-                }
-            };
-            streak = 0;
-            let Some(message) = message else {
-                continue;
-            };
-            match MessageKind::of(&message) {
-                MessageKind::JobRequest => {
-                    let request = serde_json::from_str(&message.body)
-                        .context("parse RunnerJobRequest body")
-                        .map_err(LifecycleError::Poll)?;
-                    return Ok(Assignment::Job(request));
-                }
-                MessageKind::HostedRunnerShutdown => return Ok(Assignment::Shutdown),
-                MessageKind::JobCancellation
-                | MessageKind::ForceTokenRefresh
-                | MessageKind::Other => {}
-            }
-        }
     }
 
     pub(super) async fn close(&self) {
@@ -400,17 +278,4 @@ impl Session {
             () = after_shutdown => {}
         }
     }
-}
-
-pub(super) async fn retry_poll(
-    error: anyhow::Error,
-    streak: u32,
-    error_delay: Duration,
-) -> Result<(), LifecycleError> {
-    if !is_retriable(&error) || streak >= MAX_CONSECUTIVE_POLL_ERRORS {
-        return Err(LifecycleError::Poll(error));
-    }
-    eprintln!("warning: polling the broker failed, retrying: {error:#}");
-    tokio::time::sleep(backoff(error_delay, streak)).await;
-    Ok(())
 }
