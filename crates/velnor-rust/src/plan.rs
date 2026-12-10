@@ -367,6 +367,13 @@ pub(crate) fn job(facts: &RepoFacts, id: JobId) -> Job {
     }
 }
 
+pub(crate) fn gate_job(facts: &RepoFacts, id: JobId) -> Job {
+    Job {
+        runs_on: facts.config.gate_runner.clone(),
+        ..job(facts, id)
+    }
+}
+
 pub(crate) fn step(kind: StepKind) -> Step {
     Step {
         kind,

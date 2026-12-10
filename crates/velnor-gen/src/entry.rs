@@ -37,6 +37,7 @@ pub fn expected_over(
         let cleanup_runner = crate::plan_render::cleanup_runner(
             &plan,
             helper,
+            &facts.config.runner,
             facts.config.cleanup_runner.as_ref(),
         )?;
         let reusable = crate::reusable::reusable_workflows(
