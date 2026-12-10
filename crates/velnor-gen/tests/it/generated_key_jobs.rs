@@ -48,3 +48,39 @@ fn a_trusted_runner_of_a_job_that_holds_the_app_key_must_name_linux_x64() -> Tes
     }
     Ok(())
 }
+
+fn declared_key_job(label: &str) -> Result<Result<(), GenerateError>, Box<dyn std::error::Error>> {
+    let mint = "velnor-ci app-token --owner=\\\"$OWNER\\\" --repository=\\\"$REPOSITORY\\\" --permission=contents:write";
+    let config = crate::declared_fixture::workflow(
+        &format!("runner = \"ubuntu-x64-pool\"\ntrusted_runner = \"{label}\""),
+        "[workflow.on.push]\nbranches = [\"main\"]\n",
+        &format!(
+            "\n[[workflow.job]]\nid = \"tag\"\nhelper = true\npermissions = {{ contents = \"read\" }}\n\n[[workflow.job.step]]\nname = \"Step\"\nrun = \"{mint}\"\n"
+        ),
+    );
+    let mut view = crate::release_fixture::release_view(&[], None)?;
+    view.files.insert(
+        velnor_model::RepoPath::new(".velnor/workflows.toml")?,
+        config.into_bytes(),
+    );
+    Ok(expected_files(&view).map(drop))
+}
+
+#[test]
+fn a_declared_key_job_refuses_a_trusted_runner_that_does_not_name_linux_x64() -> TestResult {
+    for label in ["ubuntu-x86-trusted", "linux-x86-trusted"] {
+        let outcome = declared_key_job(label)?;
+        assert!(
+            matches!(outcome, Err(GenerateError::Workflows(_))),
+            "{label}: {outcome:?}"
+        );
+    }
+    let outcome = declared_key_job("linux-trusted")?;
+    assert!(
+        matches!(&outcome, Err(GenerateError::Rules(violations)) if violations.iter().any(|violation| {
+            violation.rule == Rule::TokenJobRunnerNotX64("linux-trusted".to_owned())
+        })),
+        "{outcome:?}"
+    );
+    Ok(())
+}
