@@ -186,7 +186,10 @@ fn job_steps(
                     job,
                     plan,
                 };
-                let mut rendered = rendered_steps(step, setup, audit, tests, lane, job, &around);
+                let mut rendered = consuming(
+                    &step.kind,
+                    rendered_steps(step, setup, audit, tests, lane, job, &around),
+                );
                 let tools_key = matches!(
                     &step.kind,
                     StepKind::CacheRestore(velnor_model::CacheKey::Tools { .. })
@@ -330,7 +333,6 @@ fn rendered_steps(
             body.id = None;
         }
     }
-    rendered = consuming(&step.kind, rendered);
     attach_plan_reads(step, setup, &mut rendered);
     if let Some(verify) = rendered
         .first()
