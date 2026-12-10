@@ -4,11 +4,11 @@
 use serde_json::Value;
 
 use crate::facts::TestResult;
+use crate::gate_eval::{Context, runs};
 use crate::pipeline::workflow;
 
 const HEAD_SHA: &str = "${{ github.event.pull_request.head.sha || github.sha }}";
 const FORK: &str = "github.event.pull_request.head.repo.full_name != github.repository";
-const SAME_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name == github.repository";
 const TOKEN: &str = "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}";
 
 fn rendered(version: &str, blocks: bool) -> Result<Value, Box<dyn std::error::Error>> {
@@ -45,6 +45,15 @@ fn strings(value: &Value) -> Vec<&str> {
         .map_or_default(|items| items.iter().filter_map(Value::as_str).collect())
 }
 
+fn admitted(value: &Value, context: &Context) -> Result<bool, Box<dyn std::error::Error>> {
+    let condition = value["if"]
+        .as_str()
+        .and_then(|text| text.strip_prefix("${{ "))
+        .and_then(|text| text.strip_suffix(" }}"))
+        .ok_or("missing condition")?;
+    runs(condition, context)
+}
+
 #[test]
 fn both_publishing_jobs_run_the_check_run_step_on_the_head_commit_with_a_token_that_forks_do_not_get()
 -> TestResult {
@@ -67,7 +76,7 @@ fn both_publishing_jobs_run_the_check_run_step_on_the_head_commit_with_a_token_t
 }
 
 #[test]
-fn required_publishes_before_merge_and_cache_maintenance_waits_for_every_producer() -> TestResult {
+fn cache_verdicts_have_one_publisher_and_maintenance_waits_for_every_producer() -> TestResult {
     let parsed = rendered_with("0.1.130", "shape = \"lint-test\"\n")?;
     let cache = &parsed["jobs"]["cache"];
     assert_eq!(cache["name"], "Cache");
@@ -84,21 +93,6 @@ fn required_publishes_before_merge_and_cache_maintenance_waits_for_every_produce
         required["permissions"],
         serde_json::json!({"actions": "read", "checks": "write", "contents": "read"})
     );
-    for name in ["Download cache metrics", "Check cache waste"] {
-        let step = required["steps"]
-            .as_array()
-            .ok_or("steps")?
-            .iter()
-            .find(|step| step["name"] == name)
-            .ok_or(name)?;
-        assert_eq!(
-            step["if"],
-            format!(
-                "${{{{ !cancelled() && ((github.event_name == 'pull_request' && {SAME_REPOSITORY}) || github.event_name == 'merge_group') }}}}"
-            ),
-            "{name}"
-        );
-    }
     let maintenance = &parsed["jobs"]["rust-trim"];
     assert_eq!(maintenance["permissions"]["checks"], "write");
     let producers = serde_json::json!(["rust-lint", "rust-test"]);
@@ -107,6 +101,32 @@ fn required_publishes_before_merge_and_cache_maintenance_waits_for_every_produce
         check_step(&parsed, "rust-trim")?["if"],
         "${{ !cancelled() }}"
     );
+    let repo = "example/project";
+    for (event, reference, head_repo, expected) in [
+        ("workflow_dispatch", "refs/heads/topic", repo, (true, false)),
+        ("workflow_dispatch", "refs/heads/main", repo, (false, true)),
+        ("push", "refs/heads/main", repo, (false, true)),
+        ("schedule", "refs/heads/main", repo, (false, true)),
+        ("merge_group", "refs/heads/gh-readonly-queue/main/pr-1", repo, (true, false)),
+        ("pull_request", "refs/pull/1/merge", repo, (true, false)),
+        ("pull_request", "refs/pull/2/merge", "fork/project", (false, false)),
+    ] {
+        let context = Context::new(&[
+            ("github.event_name", event),
+            ("github.ref", reference),
+            ("github.repository", repo),
+            ("github.event.repository.default_branch", "main"),
+            ("github.event.pull_request.head.repo.full_name", head_repo),
+        ]);
+        for name in ["Download cache metrics", "Check cache waste"] {
+            let step = step_named(&parsed, "required", name)?;
+            assert_eq!(
+                (admitted(step, &context)?, admitted(maintenance, &context)?),
+                expected,
+                "{event} {reference} {head_repo}: {name}"
+            );
+        }
+    }
     Ok(())
 }
 
