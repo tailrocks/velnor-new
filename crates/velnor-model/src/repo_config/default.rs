@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use super::{
-    CacheDebug, CancelSupersededPush, CheckoutScope, CiDebugInfo, DocsRun, FullRun,
-    JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, OnMain, PrCi, PushAfterMergeGroup,
-    ReusePrVerdict, RustCiConfig,
+    CacheDebug, CheckoutScope, CiDebugInfo, DocsRun, FullRun, JobAuthorityRouting, LaneFeatures,
+    MbxRemote, MbxStore, OnMain, PrCi, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig,
 };
+use crate::CancelSupersededPush;
 use crate::hosted::HostedRunners;
 use crate::ids::RunnerLabel;
 use crate::mbx::MbxMode;

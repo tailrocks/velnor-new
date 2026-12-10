@@ -3,11 +3,12 @@
 
 use serde::Deserialize;
 use velnor_model::{
-    CancelSupersededPush, JobAuthorityRouting, OnMain, PushAfterMergeGroup, ReusePrVerdict,
-    RustCiConfig,
+    CancelSupersededPush, JobAuthorityRouting, OnMain, PushAfterMergeGroup, ReleaseRunners,
+    ReusePrVerdict, RustCiConfig,
 };
 
-use crate::error::Reason;
+use crate::config::{CONFIG_PATH, parse_fields};
+use crate::error::{DetectError, Reason};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,7 +31,13 @@ pub(crate) fn cancel_superseded_push(ci: Option<&RawCi>) -> CancelSupersededPush
         .into()
 }
 
-pub(crate) fn check(config: &RustCiConfig) -> Result<(), Reason> {
+pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfig, DetectError> {
+    let config = parse_fields(bytes, runners)?;
+    check(&config).map_err(|reason| DetectError::invalid(&CONFIG_PATH, reason))?;
+    Ok(config)
+}
+
+fn check(config: &RustCiConfig) -> Result<(), Reason> {
     if config.cancel_superseded_push == CancelSupersededPush::On
         && config.on_main != OnMain::Everything
     {

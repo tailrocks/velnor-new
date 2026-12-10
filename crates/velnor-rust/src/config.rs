@@ -10,6 +10,7 @@ use velnor_model::{
 };
 
 use crate::config_branch::default_branch;
+use crate::config_ci::parse;
 use crate::config_events::{docs_run, on_main};
 use crate::config_external;
 use crate::config_fork::PoolKeys;
@@ -117,14 +118,10 @@ fn raw_config(bytes: &[u8]) -> Result<(RawConfig, PoolKeys), Reason> {
     Ok((raw, pools))
 }
 
-pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfig, DetectError> {
-    let config = parse_fields(bytes, runners)?;
-    crate::config_ci::check(&config)
-        .map_err(|reason| DetectError::invalid(&CONFIG_PATH, reason))?;
-    Ok(config)
-}
-
-fn parse_fields(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfig, DetectError> {
+pub(crate) fn parse_fields(
+    bytes: &[u8],
+    runners: ReleaseRunners,
+) -> Result<RustCiConfig, DetectError> {
     let invalid = |reason| DetectError::invalid(&CONFIG_PATH, reason);
     let (raw, pools) = raw_config(bytes).map_err(invalid)?;
     let defaults = RustCiConfig::default_for(runners);
