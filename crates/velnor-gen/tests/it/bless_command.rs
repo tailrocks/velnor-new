@@ -181,6 +181,19 @@ fn a_render_failure_in_any_sample_leaves_every_sample_unchanged() -> TestResult 
 }
 
 #[test]
+fn a_directory_in_a_removal_target_leaves_every_sample_unchanged() -> TestResult {
+    let root = Root::with("remove-directory", &["release-two-roots"])?;
+    assert_eq!(bless(&root, &[])?.status.code(), Some(0));
+    fs::create_dir(root.sample("release-two-roots/.ruleset.json.velnor-gen"))?;
+    fs::write(root.sample("release-two-roots").join(WORKFLOW), "stale\n")?;
+    let before = tree(&root.0)?;
+    let output = bless(&root, &[])?;
+    assert_ne!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(tree(&root.0)?, before, "a stale sample file was rewritten");
+    Ok(())
+}
+
+#[test]
 fn update_shaped_variables_do_not_turn_a_compare_into_a_write() -> TestResult {
     let root = Root::with("inert", &["single-crate"])?;
     fs::write(root.sample("single-crate").join(WORKFLOW), "stale\n")?;

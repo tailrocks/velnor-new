@@ -235,25 +235,26 @@ fn remove_file(file: &Path) -> Result<(), Error> {
     }
 }
 
-fn check_destinations(changes: &[Change]) -> Result<(), Error> {
+fn check_targets(changes: &[Change]) -> Result<(), Error> {
     for change in changes {
-        if let Change::Write(file, _) = change {
-            match fs::symlink_metadata(file) {
-                Ok(metadata) if !metadata.is_file() => {
-                    return Err(failed(format!("{} is not a regular file", file.display())));
-                }
-                Err(error) if error.kind() != ErrorKind::NotFound => {
-                    return Err(Error::File(file.clone(), error));
-                }
-                _ => {}
+        let (file, accepts): (&Path, fn(&fs::Metadata) -> bool) = match change {
+            Change::Write(file, _) => (file, |metadata| metadata.is_file()),
+            Change::Remove(file) => (file, |metadata| !metadata.is_dir()),
+        };
+        match fs::symlink_metadata(file) {
+            Ok(metadata) if !accepts(&metadata) => {
+                return Err(failed(format!("{} is not a regular file", file.display())));
             }
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                return Err(Error::File(file.to_path_buf(), error));
+            }
+            _ => {}
         }
     }
     Ok(())
 }
 
 fn stage_all(changes: &[Change]) -> Result<Vec<(PathBuf, PathBuf)>, Error> {
-    check_destinations(changes)?;
     let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new();
     for change in changes {
         if let Change::Write(file, bytes) = change {
@@ -283,6 +284,7 @@ pub fn bless(root: &Path) -> Result<String, Error> {
     if changes.is_empty() {
         return Ok("samples are up to date".to_owned());
     }
+    check_targets(&changes)?;
     let staged = stage_all(&changes)?;
     let mut lines = Vec::new();
     for (temporary, file) in &staged {
