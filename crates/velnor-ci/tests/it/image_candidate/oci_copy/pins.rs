@@ -5,7 +5,8 @@ use std::os::unix::fs::symlink;
 
 use velnor_ci::image_candidate::hashing::sha256_hex;
 
-use super::archive::{Archive, Model, REAL};
+use super::archive::{Archive, REAL};
+use super::model::Model;
 use super::harness::{GHCR, HUB, Job, REVISION, Rig, TAG};
 use crate::registry_fake::{ACTOR, TOKEN};
 

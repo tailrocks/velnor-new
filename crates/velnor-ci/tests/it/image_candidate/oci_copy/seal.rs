@@ -3,7 +3,8 @@
 
 use velnor_ci::image_candidate::hashing::sha256_hex;
 
-use super::archive::{Archive, Model, REAL, REAL_PLAIN};
+use super::archive::{Archive, REAL, REAL_PLAIN};
+use super::model::Model;
 use super::harness::{Job, Rig};
 use super::limits::sparse_blob;
 

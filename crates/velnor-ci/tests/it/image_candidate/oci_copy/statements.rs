@@ -4,7 +4,8 @@
 use serde_json::{Value, json};
 use velnor_ci::image_candidate::hashing::sha256_hex;
 
-use super::archive::{Model, REAL, SubjectSize};
+use super::archive::REAL;
+use super::model::{Model, SubjectSize};
 use super::harness::{Job, REVISION as COMMIT, Rig};
 
 const SLSA: &str = "https://slsa.dev/provenance/v1";

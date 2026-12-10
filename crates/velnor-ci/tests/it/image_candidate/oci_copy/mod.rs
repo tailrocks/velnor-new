@@ -6,6 +6,7 @@ mod copies;
 mod faults;
 mod harness;
 mod limits;
+mod model;
 mod pins;
 mod refusals;
 mod registries;

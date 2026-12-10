@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use velnor_ci::image_candidate::archive::scan;
 use velnor_ci::image_candidate::hashing::Hashing;
 
-use super::archive::Model;
+use super::model::Model;
 use super::harness::{Job, Rig};
 use crate::image_candidate::fixture::header_mode;
 

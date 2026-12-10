@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::archive::{Archive, INDEX, MANIFEST, Model, REAL, REAL_PLAIN};
+use super::archive::{Archive, INDEX, MANIFEST, REAL, REAL_PLAIN};
+use super::model::Model;
 use super::harness::{GHCR, HUB, Job, Rig, TAG};
 use crate::registry_fake::{Fake, Flavor};
 

@@ -3,7 +3,8 @@
 
 use serde_json::{Value, json};
 
-use super::archive::{Archive, Built, INDEX, Model, REAL, digest};
+use super::archive::{Archive, INDEX, REAL, digest};
+use super::model::{Built, Model};
 use super::harness::{Job, REVISION, Rig};
 
 const SLSA: &str = "https://slsa.dev/provenance/v1";
