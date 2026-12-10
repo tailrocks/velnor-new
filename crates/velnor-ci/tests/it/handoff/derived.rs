@@ -138,3 +138,24 @@ fn handoff_the_sealed_download_outlasts_the_request_timeout_that_other_calls_get
     assert!(f.a.cargo().join("git/db/dep-1/HEAD").is_file());
     Ok(())
 }
+
+#[test]
+fn handoff_a_linked_registry_directory_is_refused_and_nothing_is_installed() -> TestResult {
+    let f = fixture("handoff-linked-registry")?;
+    f.sealed()?;
+    let elsewhere = f.a.dir.join("elsewhere");
+    std::fs::create_dir_all(elsewhere.join("cache"))?;
+    std::fs::create_dir_all(f.a.cargo())?;
+    std::os::unix::fs::symlink(&elsewhere, f.a.cargo().join("registry"))?;
+    let output = f.open_a()?;
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("registry is a symbolic link or not a directory"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(elsewhere.join("cache").read_dir()?.next().is_none());
+    assert!(!f.a.cargo().join("git").exists());
+    assert!(!f.a.work().join("vendor").exists());
+    Ok(())
+}
