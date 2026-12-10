@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CratesMirror, HelperRelease, ImageConfig, ImagePrBuild, PrivateSources, RepoPath, RunnerLabel,
-    Step,
+    CancelSupersededPush, CratesMirror, HelperRelease, ImageConfig, ImagePrBuild, PrivateSources,
+    RepoPath, RunnerLabel, Step,
 };
 
 use velnor_release::ReleaseRunners;
@@ -66,6 +66,7 @@ pub struct ImageWorkflow<'a> {
     pub sources: Vec<Step>,
     pub mbx: ImageMbx,
     pub skip_draft_pull_requests: bool,
+    pub cancel_superseded_push: CancelSupersededPush,
     pub runners: ReleaseRunners,
 }
 
@@ -269,10 +270,7 @@ pub fn render_image_with_mise(
                 ),
                 entry(
                     "cancel-in-progress",
-                    Yaml::Expr(
-                        "${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null) }}"
-                            .to_owned(),
-                    ),
+                    Yaml::Expr(cancel_in_progress(workflow)),
                 ),
             ]),
         )),
@@ -392,4 +390,14 @@ pub(crate) fn image_paths(build: &ImageBuild<'_>) -> Vec<String> {
         paths.push(IMAGE_SYSROOT_LOCK.to_owned());
     }
     paths
+}
+
+fn cancel_in_progress(workflow: &ImageWorkflow<'_>) -> String {
+    let pull_request = "github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null)";
+    match workflow.cancel_superseded_push {
+        CancelSupersededPush::Off => format!("${{{{ {pull_request} }}}}"),
+        CancelSupersededPush::On => format!(
+            "${{{{ {pull_request} || github.event_name == 'push' && github.run_attempt == 1 && github.ref == format('refs/heads/{{0}}', github.event.repository.default_branch) }}}}"
+        ),
+    }
 }
