@@ -21,7 +21,7 @@ mod written;
 
 const RUNNER: &str = "ubuntu-26.04-scale-set";
 const PUBLISH: &str = "ubuntu-26.04-scale-set-publish";
-const FENCED: &str = "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository || github.event.repository.visibility == 'private') && 'ubuntu-26.04-scale-set' || 'velnor-refused-public-fork' }}";
+const FENCED: &str = "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'velnor-refused-public-fork' }}";
 const ONLY: &str = "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\nself_hosted_only = true\n";
 const DECLARED: &str = "[[workflow]]\nfile = \"declared\"\nname = \"Declared\"\nrunner = \"ubuntu-26.04-scale-set\"\n\n[workflow.on.pull_request]\ntypes = [\"opened\", \"synchronize\"]\n\n[[workflow.job]]\nid = \"a\"\ntimeout_minutes = 5\npermissions = { contents = \"read\" }\n\n[[workflow.job.step]]\nname = \"Step\"\nrun = \"echo ok\"\n";
 

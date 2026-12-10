@@ -251,7 +251,7 @@ fn runs_on(job: &RenderedJob) -> Yaml {
         None => literal(&job.runs_on),
     };
     let fence = match job.fence {
-        Fence::SameRepository => fork_fence(job.fork_runner.as_deref()),
+        Fence::SameRepository => fork_fence(),
         Fence::AdmittedEvents => crate::routed::admitted_for(job),
         Fence::HostedLegs => crate::routed::hosted_legs(job),
     };

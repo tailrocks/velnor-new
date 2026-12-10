@@ -1,24 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{MisePlatform, PRIVATE_SOURCES_JOB_NAME, REFUSED_FORK_RUNNER, SelfHostedPools};
+use velnor_model::{MisePlatform, PRIVATE_SOURCES_JOB_NAME, SelfHostedPools};
 
 use crate::release_attest::{GH_LINUX_X64_SHA256_OF_GH_VERSION, GH_VERSION};
 use crate::release_steps::run_step;
 use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation};
 
 const SAME_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
-const SAME_OR_PRIVATE_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository || github.event.repository.visibility == 'private')";
 
 const SAME_REPOSITORY_RUN: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id)";
 
-pub(crate) fn fork_fence(fork_runner: Option<&str>) -> String {
-    let pull_request = if fork_runner == Some(REFUSED_FORK_RUNNER) {
-        SAME_OR_PRIVATE_REPOSITORY
-    } else {
-        SAME_REPOSITORY
-    };
-    format!("{SAME_REPOSITORY_RUN} && {pull_request}")
+pub(crate) fn fork_fence() -> String {
+    format!("{SAME_REPOSITORY_RUN} && {SAME_REPOSITORY}")
 }
 
 pub(crate) fn move_default_hosted_jobs(

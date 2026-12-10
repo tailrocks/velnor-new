@@ -128,7 +128,6 @@ fn rendered_job(workflow: &Workflow, job: &Job, helper: &HelperRelease) -> Rende
         needs: job.needs.clone(),
         condition: call_fence(
             job,
-            &workflow.fork_runner,
             matrix_output_guard(
                 job,
                 condition(workflow.condition.as_deref(), job.condition.as_deref()),
@@ -246,14 +245,11 @@ fn matrix_output_guard(job: &Job, condition: Option<String>) -> Option<String> {
 
 /// A call job has no `runs-on` to put the fork fallback on, and the callee may run on a
 /// self-hosted runner, so a pull request from a fork skips the call.
-fn call_fence(job: &Job, fork_runner: &str, condition: Option<String>) -> Option<String> {
+fn call_fence(job: &Job, condition: Option<String>) -> Option<String> {
     if job.call.is_none() {
         return condition;
     }
-    all_conditions(
-        Some(format!("${{{{ {} }}}}", fork_fence(Some(fork_runner)))),
-        condition,
-    )
+    all_conditions(Some(format!("${{{{ {} }}}}", fork_fence())), condition)
 }
 
 fn call_path(target: &CallTarget) -> String {
