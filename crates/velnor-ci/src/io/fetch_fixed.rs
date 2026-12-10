@@ -77,17 +77,14 @@ impl Located {
     }
 
     fn holds(&self, toolchain: &OsStr) -> bool {
-        let Some(name) = toolchain.to_str() else {
-            return false;
-        };
+        let name = toolchain.to_string_lossy();
         std::fs::read_dir(self.rustup_home.join("toolchains")).is_ok_and(|entries| {
             entries.flatten().any(|entry| {
-                entry.file_name().to_str().is_some_and(|installed| {
-                    installed == name
-                        || installed
-                            .strip_prefix(name)
-                            .is_some_and(|rest| rest.starts_with('-'))
-                })
+                let installed = entry.file_name().to_string_lossy().into_owned();
+                installed == name
+                    || installed
+                        .strip_prefix(&*name)
+                        .is_some_and(|rest| rest.starts_with('-'))
             })
         })
     }
