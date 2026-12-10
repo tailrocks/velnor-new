@@ -175,7 +175,7 @@ impl Expected {
                 .strip_prefix("generator/samples/")
                 .and_then(|rest| rest.split_once('/'))
                 .and_then(|(name, _)| self.by_sample.get(name))
-                .map_or(&self.mbx, |value| value),
+                .unwrap_or(&self.mbx),
         }
     }
 }

@@ -20,10 +20,10 @@ const TOOLS: [Tool; 2] = [Tool::Rust, Tool::Mbx];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Site {
-    pub tool: Tool,
-    pub form: &'static str,
-    pub line: usize,
-    pub value: String,
+    pub(super) tool: Tool,
+    pub(super) form: &'static str,
+    pub(super) line: usize,
+    pub(super) value: String,
 }
 
 fn site(tool: Tool, form: &'static str, line: usize, value: &str) -> Site {

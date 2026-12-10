@@ -31,6 +31,10 @@ crane = "0.22.1"
 bun = "1.4.4"
 cosign = "3.1.4"
 
+# A generated repository that caches through the GitHub Actions cache with a helper
+# older than below_helper cannot read the mr-boxington pin from the helper and keeps
+# the action-release version; the velnor-ci pin_sites test and the velnor-gen
+# pin_policy test read this table.
 [exemptions.mbx-action-release]
 tool = "mr-boxington"
 version = "1.30.0"
