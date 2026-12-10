@@ -11,16 +11,16 @@ use std::future::Future;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use anyhow::{Context, anyhow};
+use anyhow::anyhow;
 
 use super::LifecycleError;
 use crate::context_value::ordinal_ignore_case_eq;
 use crate::exec::JobCancel;
 use crate::protocol::{
     Acknowledgement, BrokerClient, BrokerErrorCategory, DecodedJitConfig, GitHubApiError,
-    OAuthClient, OAuthErrorKind, OAuthJwtCredentials, RUNNER_JOB_REQUEST, RunnerJobRequestRef,
-    RunnerOs, RunnerStatus, SessionRecovery, TaskAgentMessage, TaskAgentSession, TokenBackoff,
-    broker_error_category, oauth_error_kind,
+    OAuthClient, OAuthErrorKind, OAuthJwtCredentials, RUNNER_JOB_REQUEST, RunnerOs, RunnerStatus,
+    SessionRecovery, TaskAgentMessage, TaskAgentSession, TokenBackoff, broker_error_category,
+    oauth_error_kind,
 };
 use crate::secret::Secret;
 use create::{Established, Token};
@@ -91,6 +91,7 @@ pub(super) enum Opened {
     Shutdown,
 }
 
+fn api_status(error: &anyhow::Error) -> Option<u16> {
     error
         .chain()
         .find_map(|cause| cause.downcast_ref::<GitHubApiError>())
