@@ -180,6 +180,7 @@ fn a_draft_pull_request_still_publishes_the_cache_check_when_drafts_skip_the_sui
         let required = &parsed["jobs"]["required"];
         let steps = required["steps"].as_array().ok_or("steps")?;
         let mut context = Context::new(&[
+            ("true", "true"),
             ("github.event_name", "pull_request"),
             ("github.event.action", "synchronize"),
             ("github.event.pull_request.draft", "true"),
