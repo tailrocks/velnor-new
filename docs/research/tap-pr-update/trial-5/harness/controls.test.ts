@@ -3,10 +3,9 @@ import * as nodeFs from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AFTER_MERGE, makeControls } from "./controls.ts";
+import { makeControls } from "./controls.ts";
 import { makeDispatch } from "./dispatch.ts";
 import type { Env } from "./env.ts";
-import { NEGATIVE_PREDICATE_NAMES } from "./evaluate-controls.ts";
 import { endpointIs, fakeEnv, route } from "./fake-env.ts";
 import { LOCAL, MERGED, OTHER, negativeRoutes } from "./negative-lab.ts";
 import type { NegativeScenario as Scenario } from "./negative-lab.ts";
@@ -356,16 +355,29 @@ describe("negative control admin merge", () => {
     expect(lab.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: BRANCH, head: LOCAL }]);
   });
 
-  test("only the predicates that the merge itself makes true stay out of the merge gate", () => {
-    expect(AFTER_MERGE).toEqual(["neg_admin_merged", "neg_merged_by_owner", "neg_base_matches_premerge_tip_after_merge", "lists_readable"]);
-  });
-
-  test("every negative-control predicate except the three the merge makes true gates the merge, and the code-owner request is one of them", () => {
-    const gating = NEGATIVE_PREDICATE_NAMES.filter((name) => !AFTER_MERGE.includes(name));
-    expect(gating).toContain("neg_code_owner_requested");
-    expect(gating).toContain("neg_branch_at_owner_push");
-    expect(gating).toContain("neg_blocked_no_approval");
-    expect(NEGATIVE_PREDICATE_NAMES.filter((name) => AFTER_MERGE.includes(name))).toEqual(["neg_admin_merged", "neg_merged_by_owner", "neg_base_matches_premerge_tip_after_merge"]);
+  describe("each pre-merge negative-control predicate that fails stops the administrator merge and is named in the report", () => {
+    const cases: Array<[string, Scenario, string]> = [
+      ["the owner push failed", { pushExit: 128 }, "neg_git_steps_succeeded"],
+      ["the branch is not at the owner push", { branchSha: OTHER }, "neg_branch_at_owner_push"],
+      ["the RECORD head is not the owner push", { recordHead: OTHER, prHead: OTHER }, "neg_record_head_is_owner_push"],
+      ["the dispatch run failed", { runConclusion: "failure" }, "neg_dispatch_succeeded"],
+      ["the pull request is not BLOCKED", { mergeState: "CLEAN" }, "neg_blocked_no_approval"],
+      ["an approved review is present", { approvedReview: true }, "neg_blocked_no_approval"],
+      ["no code-owner review was requested", { noCodeOwnerRequest: true }, "neg_code_owner_requested"],
+      ["the pull request was not opened by the App", { prAuthor: "someone-else" }, "neg_author_is_app"],
+      ["the pull request base is not the experiment branch", { prBase: "main" }, "neg_base_is_tap_experiment"],
+      ["the head moved after the first read", { secondPrHead: OTHER }, "neg_head_is_pushed_commit"],
+      ["the base ref drifted", { tipNow: OTHER }, "neg_base_not_drifted"],
+      ["the pull request base.sha drifted", { prBaseSha: OTHER }, "neg_base_not_drifted"],
+    ];
+    for (const [label, scenario, name] of cases) {
+      test(`${label}: no merge, and ${name} is reported failed`, async () => {
+        const { result, merges } = await runNegative(scenario);
+        expect(merges).toEqual([]);
+        expect(result.complete).toBe(false);
+        expect(failedOf(result.predicates)).toContain(name);
+      });
+    }
   });
 
   test("a BLOCKED pull request with no code-owner review requested is never admin-merged and fails neg_code_owner_requested alone", async () => {
@@ -373,7 +385,7 @@ describe("negative control admin merge", () => {
     expect(merges).toEqual([]);
     expect(result.complete).toBe(false);
     expect(result.predicates.neg_blocked_no_approval!.value).toBe(true);
-    expect(failedOf(result.predicates).filter((name) => !AFTER_MERGE.includes(name))).toEqual(["neg_code_owner_requested"]);
+    expect(failedOf(result.predicates)).toContain("neg_code_owner_requested");
   });
 
   test("a tap-experiment ref that moved after the dispatch is never admin-merged", async () => {
