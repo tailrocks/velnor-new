@@ -88,9 +88,7 @@ impl StepKind {
             | Self::MergeQueueCheck => false,
         }
     }
-}
 
-impl StepKind {
     #[must_use]
     pub const fn is_tools_setup(&self) -> bool {
         matches!(

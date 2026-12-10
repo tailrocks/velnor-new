@@ -13,6 +13,15 @@ pub(crate) mod handoff;
 // helper-gate: first in tools-v0.1.116 via 18440c1489
 const LISTED_MANIFESTS_HELPER: (u64, u64, u64) = (0, 1, 116);
 
+const PINNED_FETCH_HELPER: (u64, u64, u64) = (0, 1, 130);
+
+fn pins_fetch_toolchain(facts: &RepoFacts) -> bool {
+    facts
+        .helper
+        .as_ref()
+        .is_some_and(|helper| helper.version().at_least(PINNED_FETCH_HELPER))
+}
+
 pub(crate) fn lists_manifests(facts: &RepoFacts) -> bool {
     facts
         .helper
@@ -60,11 +69,12 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             }),
         );
         let anonymous = sources.handoff().is_some();
-        let rust_toolchain = if anonymous {
+        let rust_toolchain = if anonymous && pins_fetch_toolchain(facts) {
             rustup_toolchain(facts)
         } else {
             None
         };
+        let after_tools = rust_toolchain.is_some();
         let fetch = StepKind::PrivateFetch {
             manifests,
             cached: cached.clone(),
@@ -105,7 +115,7 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             gate: gate.clone(),
             ..step(fetch)
         };
-        if anonymous {
+        if after_tools {
             let opened = at + phase.len();
             job.steps.splice(at..at, phase);
             let fetched = after_tools_setup(&job.steps, opened);
@@ -126,7 +136,11 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
 }
 
 fn after_tools_setup(steps: &[Step], from: usize) -> usize {
-    let Some(install) = steps[from..].iter().position(|step| {
+    let bound = steps[from..]
+        .iter()
+        .position(runs_repository_code)
+        .map_or(steps.len(), |code| from + code);
+    let Some(install) = steps[from..bound].iter().position(|step| {
         matches!(
             step.kind,
             StepKind::InstallTools { .. } | StepKind::InstallMise
@@ -136,7 +150,7 @@ fn after_tools_setup(steps: &[Step], from: usize) -> usize {
     };
     let installed = from + install;
     installed
-        + steps[installed..]
+        + steps[installed..bound]
             .iter()
             .take_while(|step| step.kind.is_tools_setup())
             .count()

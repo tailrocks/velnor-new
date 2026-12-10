@@ -173,7 +173,7 @@ fn unpinned() -> OsString {
     format!("velnor-no-toolchain-{}-{nanos}", std::process::id()).into()
 }
 
-fn chosen() -> Option<OsString> {
+pub(super) fn chosen() -> Option<OsString> {
     std::env::var(TOOLCHAIN_VARIABLE)
         .ok()
         .filter(|name| named(name))

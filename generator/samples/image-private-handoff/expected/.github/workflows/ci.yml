@@ -288,6 +288,13 @@ jobs:
           GITHUB_TOKEN: '${{ github.token }}'
           VELNOR_API_URL: '${{ github.api_url }}'
         run: '. "$VELNOR_EXEC" sources open --from "$RUNNER_TEMP/velnor-handoff" --public-key d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a --job-key rust'
+      - name: Install the Rust toolchain for anonymous fetch
+        run: rustup toolchain install 1.99.1 --profile minimal --no-self-update
+      # jactionlint ignore=shellcheck
+      - name: Fetch the dependencies offline
+        env:
+          RUSTUP_TOOLCHAIN: '1.99.1'
+        run: '. "$VELNOR_EXEC" fetch --anonymous --manifest-path Cargo.toml'
       # jactionlint ignore=shellcheck
       - name: Clear the tools directories
         run: '. "$VELNOR_EXEC" tools-local clear'
@@ -388,13 +395,6 @@ jobs:
         env:
           CACHE_OK: '${{ steps.toolslocalsave.outcome != ''failure'' && steps.save_tools.outcome != ''failure'' }}'
         run: '. "$VELNOR_EXEC" cache check --success "$CACHE_OK"'
-      - name: Install the Rust toolchain for anonymous fetch
-        run: rustup toolchain install 1.99.1 --profile minimal --no-self-update
-      # jactionlint ignore=shellcheck
-      - name: Fetch the dependencies offline
-        env:
-          RUSTUP_TOOLCHAIN: '1.99.1'
-        run: '. "$VELNOR_EXEC" fetch --anonymous --manifest-path Cargo.toml'
       # jactionlint ignore=shellcheck
       - id: prepare
         name: velnor-ci prepare

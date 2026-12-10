@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -70,6 +70,26 @@ impl Fixed {
 impl Located {
     pub(super) fn seals(&self, path: &Path) -> bool {
         self.seal.sealed(path)
+    }
+
+    pub(super) fn serves(&self, token: bool, toolchain: Option<&OsStr>) -> bool {
+        token || toolchain.is_none_or(|name| self.holds(name))
+    }
+
+    fn holds(&self, toolchain: &OsStr) -> bool {
+        let Some(name) = toolchain.to_str() else {
+            return false;
+        };
+        std::fs::read_dir(self.rustup_home.join("toolchains")).is_ok_and(|entries| {
+            entries.flatten().any(|entry| {
+                entry.file_name().to_str().is_some_and(|installed| {
+                    installed == name
+                        || installed
+                            .strip_prefix(name)
+                            .is_some_and(|rest| rest.starts_with('-'))
+                })
+            })
+        })
     }
 
     pub(super) fn roots(&self) -> [PathBuf; 2] {
@@ -159,6 +179,27 @@ mod tests {
         let adopted = found.adopt(Path::new("/scratch"));
         assert_eq!(adopted.rustup_home, Some(fixed.base.join("rustup").into()));
         assert_eq!(adopted.cargo_home, Some("/scratch".into()));
+    }
+
+    #[test]
+    fn a_tokenless_fetch_that_names_a_toolchain_the_sealed_home_lacks_leaves_the_sealed_toolchain()
+    {
+        let (_, fixed) = sealed_tree("pin");
+        fs::create_dir_all(
+            fixed
+                .base
+                .join("rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu"),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        let found = fixed.find().unwrap_or_else(|| unreachable!("not found"));
+        let serves = |token: bool, name: Option<&str>| found.serves(token, name.map(OsStr::new));
+        assert!(serves(false, None));
+        assert!(serves(false, Some("1.100.0")));
+        assert!(serves(false, Some("1.100.0-x86_64-unknown-linux-gnu")));
+        assert!(!serves(false, Some("1.100.1")));
+        assert!(!serves(false, Some("1.100")));
+        assert!(!serves(false, Some("1.100.0-x")));
+        assert!(serves(true, Some("1.100.1")));
     }
 
     #[test]
