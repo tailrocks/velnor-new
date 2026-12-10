@@ -9,8 +9,10 @@ impl StepKind {
         match self {
             Self::ReleaseAssets { .. } | Self::PrivateToken { .. } | Self::Handoff(_) => true,
             Self::PrivateFetch { anonymous, .. } => !*anonymous,
-            Self::TestSetup { .. } | Self::AdvisoryFetch { .. } | Self::Cargo(_) => false,
-            Self::Checkout { .. }
+            Self::TestSetup { .. }
+            | Self::AdvisoryFetch { .. }
+            | Self::Cargo(_)
+            | Self::Checkout { .. }
             | Self::InstallTools { .. }
             | Self::InstallMise { .. }
             | Self::Lint(_)
