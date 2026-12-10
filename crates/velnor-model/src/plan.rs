@@ -178,6 +178,7 @@ pub enum PrRun {
     Ready,
     Quick,
     Related,
+    RelatedOrReady,
     Ignored,
     RequestedOrIgnored,
     Requested,

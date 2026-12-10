@@ -198,6 +198,15 @@ fn a_draft_pull_request_still_publishes_the_cache_check_when_drafts_skip_the_sui
             assert!(install < guard, "{config}: {name}");
             let condition = &steps[install]["if"];
             assert!(condition.is_null() || admitted(&steps[install], &context)?, "{config}: {name}");
+            if config.contains("label") {
+                context.set("github.event.action", "labeled");
+                context.set("github.event.label.name", "unrelated");
+                assert!(!admitted(&steps[install], &context)?, "{name}");
+                context.set("github.event.pull_request.draft", "false");
+                assert!(admitted(&steps[install], &context)?, "carry needs {name}");
+                context.set("github.event.pull_request.draft", "true");
+                context.set("github.event.action", "synchronize");
+            }
         }
         assert!(admitted(&steps[guard], &context)?, "{config}");
         assert_eq!(steps[guard]["run"], "exit 1");

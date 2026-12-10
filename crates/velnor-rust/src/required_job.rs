@@ -180,7 +180,8 @@ pub(crate) fn verdict_job(
         PrRun::Always
     };
     let install_run = match (carries, publishes_check) {
-        (_, true) => PrRun::Always,
+        (true, true) => PrRun::RelatedOrReady,
+        (false, true) => PrRun::Always,
         (true, false) => PrRun::RequestedOrIgnored,
         (false, false) => strict,
     };
