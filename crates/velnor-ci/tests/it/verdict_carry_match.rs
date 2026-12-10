@@ -318,3 +318,22 @@ fn a_listing_without_run_attempt_fails_closed() {
     let carried = scene(vec![runs(&[bare])], vec![one(10, real(Some("success")))]);
     assert!(carried.failed(), "{}", carried.output);
 }
+
+#[test]
+fn a_carry_run_without_a_start_time_never_changes_which_real_run_is_newest() {
+    let unstarted = with(run(12, "completed"), "run_started_at", Value::Null);
+    let carried = scene(
+        vec![runs(&[
+            run(10, "completed"),
+            run(11, "completed"),
+            unstarted,
+        ])],
+        vec![
+            one(10, real(Some("failure"))),
+            one(11, real(Some("success"))),
+            one(12, carry(Some("success"), Some("success"))),
+        ],
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.output.contains("runs/11"), "{}", carried.output);
+}

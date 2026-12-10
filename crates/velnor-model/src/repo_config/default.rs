@@ -25,6 +25,7 @@ impl RustCiConfig {
             runner: hosted.clone(),
             fork_runner: hosted.clone(),
             cleanup_runner: None,
+            gate_runner: hosted.clone(),
             credential_runner: None,
             hosted_runners: HostedRunners::new(vec![hosted]),
             trusted_runners: TrustedRunners::default(),
