@@ -1,20 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs;
+use std::path::Path;
 use std::process::{Command, Output};
 
 use serde_json::{Value, json};
 
-const WORKFLOW: &str = include_str!(
-    "../../../../generator/samples/skip-push-after-merge-group/expected/.github/workflows/ci.yml"
-);
-
 fn rendered_spec() -> String {
-    let line = WORKFLOW
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../generator/samples/skip-push-after-merge-group/expected/.github/workflows/ci.yml",
+    );
+    let workflow = fs::read_to_string(&path).unwrap_or_else(|e| unreachable!("{path:?}: {e}"));
+    workflow
         .lines()
         .find_map(|line| line.trim().strip_prefix("GATE_SPEC: '"))
-        .unwrap_or_else(|| unreachable!("the sample has no gate spec"));
-    line.trim_end_matches('\'').replace("''", "'")
+        .unwrap_or_else(|| unreachable!("the sample has no gate spec"))
+        .trim_end_matches('\'')
+        .replace("''", "'")
 }
 
 fn lane(result: &str) -> Value {

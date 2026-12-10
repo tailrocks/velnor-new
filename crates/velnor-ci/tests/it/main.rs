@@ -39,6 +39,7 @@ mod cache_sources_restored;
 mod cargo_run_guard;
 mod io_cold_foreign;
 mod io_gate;
+mod io_gate_rendered_spec;
 mod io_report_privacy;
 mod io_secret_scan;
 mod run_escape;
@@ -86,7 +87,6 @@ mod fetch_server;
 mod fetch_unpinned;
 mod fresh_dir_sweep;
 mod gate;
-mod gate_rendered_spec;
 mod handoff;
 mod pinned_image;
 
