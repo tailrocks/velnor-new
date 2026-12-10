@@ -9,6 +9,7 @@ use crate::io::Repo;
 use crate::io_plan::{plan_repo, stale_plan_command};
 
 const TASK: &str = "./scripts/lint.ts";
+const FILE_TASK_HELPER: &str = "0.1.130";
 const MISE: &str = include_str!("../../../../generator/samples/helper-lock/view/mise.toml");
 const MISE_LOCK: &str = include_str!("../../../../generator/samples/helper-lock/view/mise.lock");
 const HELPER_LOCK: &str =
@@ -42,7 +43,7 @@ fn file_repo(name: &str) -> Repo {
     repo.write_all(&[
         (
             ".velnor/rust-ci.lock",
-            &HELPER_LOCK.replace("0.1.81", env!("CARGO_PKG_VERSION")),
+            &HELPER_LOCK.replace("0.1.81", FILE_TASK_HELPER),
         ),
         ("mise.toml", MISE),
         ("mise.lock", MISE_LOCK),
@@ -172,23 +173,29 @@ fn a_task_file_with_a_filter_attribute_is_refused_by_every_reader() {
 }
 
 #[test]
-fn a_tracked_symlink_on_a_task_folder_path_is_refused_by_every_reader() {
+fn a_tracked_symlink_on_a_task_folder_path_is_refused_only_for_a_task_it_could_provide() {
     let repo = file_repo("lint-folder-link");
     accepted(&repo);
     fs::create_dir_all(repo.root().join("mise-tasks")).unwrap_or_else(|e| unreachable!("{e}"));
     std::os::unix::fs::symlink("../scripts", repo.root().join("mise-tasks/dir"))
         .unwrap_or_else(|e| unreachable!("{e}"));
     repo.git(&["add", "--all"]);
+    accepted(&repo);
+    repo.write(".velnor/rust-ci.toml", &config("dir:x"));
+    repo.write(
+        "mise.toml",
+        &format!("{MISE}\n[tasks.\"dir:x\"]\nrun = \"true\"\n"),
+    );
     refused(&repo, "symlink");
 }
 
 #[test]
-fn a_colon_in_a_task_folder_file_name_is_refused_by_every_reader() {
+fn a_colon_in_a_task_folder_file_name_does_not_refuse_an_unrelated_task() {
     let repo = file_repo("lint-folder-colon");
     accepted(&repo);
     repo.write("mise-tasks/dir:x", "x\n");
     chmod_index(&repo, "mise-tasks/dir:x", true);
-    refused(&repo, "colon");
+    accepted(&repo);
 }
 
 fn linked(repo: &Repo, link: &str, target: &str) {
@@ -222,14 +229,14 @@ fn the_mise_layouts_that_follow_a_name_out_of_the_checked_file_are_refused_by_ev
             "run = \"true\"\ndepends = [\"gen\"]",
             "mise-tasks/gen",
             "../scripts/real.sh",
-            "symlink",
+            "reaches gen through depends",
         ),
         (
             "lint-edge-depends-ignored",
             "run = \"true\"\ndepends = [\"gen\"]",
             "mise-tasks/gen",
             "../gen-out/gen.sh",
-            "symlink",
+            "reaches gen through depends",
         ),
     ] {
         let repo = mise_task_repo(name, task);

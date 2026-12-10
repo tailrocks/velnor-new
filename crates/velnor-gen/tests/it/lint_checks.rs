@@ -111,7 +111,6 @@ fn a_mise_task_that_no_task_table_or_task_file_defines_is_refused() -> TestResul
     refused(&with_mise(known, "")?, "docs:lint")?;
     let mut view = with_mise(known, "")?;
     view.tracked_paths.insert(path("mise-tasks/docs/lint.sh")?);
-    view.executables.insert(path("mise-tasks/docs/lint.sh")?);
     workflow(&view)?;
     let toml = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\n";
     workflow(&with_mise(toml, "")?)?;
@@ -119,7 +118,8 @@ fn a_mise_task_that_no_task_table_or_task_file_defines_is_refused() -> TestResul
 }
 
 #[test]
-fn a_mise_task_named_by_a_tracked_file_path_is_accepted_and_an_untracked_path_is_refused() -> TestResult {
+fn a_mise_task_named_by_a_tracked_file_path_is_accepted_and_an_untracked_path_is_refused()
+-> TestResult {
     let config = "[[lint]]\nkind = 'mise-task'\ntask = './scripts/lint.ts'\n";
     refused(&with_mise(config, "")?, "./scripts/lint.ts")?;
     let mut view = with_mise(config, "")?;
@@ -189,7 +189,10 @@ fn a_symlink_or_gitlink_in_a_task_folder_is_refused_under_every_name_of_the_path
     Ok(())
 }
 
-pub(crate) fn task_view(task: &str, files: &[(&str, bool)]) -> Result<RepoView, Box<dyn std::error::Error>> {
+pub(crate) fn task_view(
+    task: &str,
+    files: &[(&str, bool)],
+) -> Result<RepoView, Box<dyn std::error::Error>> {
     let config = format!("[[lint]]\nkind = 'mise-task'\ntask = '{task}'\n");
     let mut view = with_mise(&config, "")?;
     for (file, executable) in files {
@@ -231,25 +234,25 @@ fn an_extensionless_task_file_does_not_hide_a_linked_sibling_of_the_same_name() 
 }
 
 #[test]
-fn a_task_name_is_refused_when_any_provider_is_not_executable_and_the_message_says_so() -> TestResult {
+fn an_explicit_task_path_that_is_not_executable_is_refused_and_a_task_folder_file_is_not()
+-> TestResult {
+    let view = task_view("./scripts/lint.ts", &[("scripts/lint.ts", false)])?;
+    let error = workflow(&view).err().ok_or("accepted")?.to_string();
+    assert!(error.contains("not executable"), "{error}");
+    assert!(
+        error.contains("git update-index --chmod=+x scripts/lint.ts"),
+        "{error}"
+    );
+    assert!(!error.contains("neither"), "{error}");
     for (task, files) in [
         ("lint", vec![("mise-tasks/lint.ts", false)]),
         ("lint.ts", vec![("mise-tasks/lint.ts", false)]),
-        ("./mise-tasks/lint.ts", vec![("mise-tasks/lint.ts", false)]),
-        ("./scripts/lint.ts", vec![("scripts/lint.ts", false)]),
         (
             "lint",
             vec![("mise-tasks/lint.sh", true), ("mise-tasks/lint.ts", false)],
         ),
-        (
-            "lint",
-            vec![("mise-tasks/lint", true), (".mise/tasks/lint.ts", false)],
-        ),
     ] {
-        let view = task_view(task, &files)?;
-        let error = workflow(&view).err().ok_or("accepted")?.to_string();
-        assert!(error.contains("not executable"), "{task}: {error}");
-        assert!(!error.contains("neither"), "{task}: {error}");
+        workflow(&task_view(task, &files)?).map_err(|error| format!("{task}: {error}"))?;
     }
     Ok(())
 }
@@ -270,9 +273,9 @@ fn a_task_file_below_a_gitlink_is_refused_whatever_the_view_lists() -> TestResul
 }
 
 #[test]
-fn a_task_that_uses_a_tool_lint_tools_omits_is_refused() -> TestResult {
+fn a_task_that_uses_a_tool_lint_tools_omits_is_refused_even_through_depends() -> TestResult {
     let pins = "jq = \"1.8.1\"\njactionlint = \"2.4.0\"\n";
-    let tasks = "\n[tasks.check]\nrun = \"true\"\ntools = { jq = \"1.8.1\" }\n";
+    let tasks = "\n[tasks.base]\nrun = \"true\"\ntools = { jq = \"1.8.1\" }\n\n[tasks.check]\nrun = \"true\"\ndepends = [\"base\"]\n";
     let omitted = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\ntools = ['jactionlint']\n";
     let mut view = replacing_tools(omitted, pins)?;
     view.files.insert(

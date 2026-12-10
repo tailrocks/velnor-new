@@ -10,7 +10,9 @@ use velnor_rust::{DetectError, MAX_SOURCE_ROOTS, MetadataFileError};
 use velnor_workflows::WorkflowsError;
 
 use crate::helper_gate::REQUIRED_CHECK_HELPER;
-use crate::{COMPATIBLE_HELPER_SERIES, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER};
+use crate::{
+    COMPATIBLE_HELPER_SERIES, FILE_TASK_HELPER, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER,
+};
 
 mod display;
 
@@ -60,6 +62,7 @@ pub enum GenerateError {
     },
     HelperTooOld(HelperVersion),
     NextestWeakeningHelperTooOld(HelperVersion),
+    FileTaskHelperTooOld(HelperVersion),
     ConfigKeyHelperTooOld {
         file: String,
         key: &'static str,
@@ -210,6 +213,7 @@ impl fmt::Display for GenerateError {
                 "does not report inherited Nextest settings or platform default-filter overrides",
                 NEXTEST_WEAKENINGS_HELPER,
             ),
+            Self::FileTaskHelperTooOld(version) => write!(f, "{}", file_task_too_old(version)),
             Self::ConfigKeyHelperTooOld { file, key, value, first: (major, minor, patch), pinned } => write!(
                 f,
                 "velnor-ci {pinned} does not accept the `{}` key of {file}; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`, or remove the key",
@@ -270,6 +274,13 @@ impl fmt::Display for GenerateError {
             _ => display::fmt_version_free(self, f),
         }
     }
+}
+
+fn file_task_too_old(version: &HelperVersion) -> String {
+    let (major, minor, patch) = FILE_TASK_HELPER;
+    format!(
+        "velnor-ci {version} does not treat the file named by a lint's `./<path>` mise task as a lint input, so a pull request that edits only that file would skip the lint; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
+    )
 }
 
 fn fmt_helper_floor(

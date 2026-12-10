@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -15,28 +15,23 @@ use velnor_rust::{
 use super::check::{Cargo, cargo_metadata};
 use super::error::Error;
 use super::identity;
-use super::tracked::{build_setup_of, tracked, uncommitted};
+use super::tracked::{Listing, build_setup_of, tracked, uncommitted};
 
 type Recorded = (RepoView, BTreeMap<RepoPath, Vec<u8>>);
 
-fn view_from(
-    root: &Path,
-    tracked_paths: BTreeSet<RepoPath>,
-    symlinks: BTreeSet<RepoPath>,
-    gitlinks: BTreeSet<RepoPath>,
-) -> Result<RepoView, Error> {
-    let wanted: Vec<RepoPath> = wanted_files(&tracked_paths)
+fn view_from(root: &Path, listing: Listing) -> Result<RepoView, Error> {
+    let wanted: Vec<RepoPath> = wanted_files(&listing.paths)
         .into_iter()
-        .filter(|path| !(symlinks.contains(path) && is_rust_source(path)))
+        .filter(|path| !(listing.symlinks.contains(path) && is_rust_source(path)))
         .collect();
     let mut view = RepoView {
         repository: identity::repository_name(root),
         files: read_files(root, &wanted)?,
-        tracked_paths,
-        symlinks,
-        gitlinks,
-        executables: BTreeSet::new(),
-        filtered: BTreeSet::new(),
+        tracked_paths: listing.paths,
+        symlinks: listing.symlinks,
+        gitlinks: listing.gitlinks,
+        executables: listing.executables,
+        filtered: listing.filtered,
         rust_metadata: BTreeMap::new(),
     };
     let missing = uncommitted(root, &build_setup_of(&view.files))?;
@@ -45,12 +40,7 @@ fn view_from(
 }
 
 pub(super) fn read_tracked(root: &Path) -> Result<RepoView, Error> {
-    let listing = tracked(root)?;
-    let (executables, filtered) = (listing.executables, listing.filtered);
-    let mut view = view_from(root, listing.paths, listing.symlinks, listing.gitlinks)?;
-    view.executables = executables;
-    view.filtered = filtered;
-    Ok(view)
+    view_from(root, tracked(root)?)
 }
 
 pub(super) fn read_view(
@@ -58,30 +48,16 @@ pub(super) fn read_view(
     keep_metadata: bool,
     cargo: Option<&Cargo<'_>>,
 ) -> Result<Recorded, Error> {
-    let listing = tracked(root)?;
-    let (executables, filtered) = (listing.executables, listing.filtered);
-    let (mut view, recorded) = view_of(
-        root,
-        listing.paths,
-        listing.symlinks,
-        listing.gitlinks,
-        keep_metadata,
-        cargo,
-    )?;
-    view.executables = executables;
-    view.filtered = filtered;
-    Ok((view, recorded))
+    view_of(root, tracked(root)?, keep_metadata, cargo)
 }
 
 pub fn view_of(
     root: &Path,
-    tracked_paths: BTreeSet<RepoPath>,
-    symlinks: BTreeSet<RepoPath>,
-    gitlinks: BTreeSet<RepoPath>,
+    listing: Listing,
     keep_metadata: bool,
     cargo: Option<&Cargo<'_>>,
 ) -> Result<Recorded, Error> {
-    let mut view = view_from(root, tracked_paths, symlinks, gitlinks)?;
+    let mut view = view_from(root, listing)?;
     let mut recorded = BTreeMap::new();
     let roots = metadata_roots(&view).map_err(Error::Detect)?;
     for manifest in roots {

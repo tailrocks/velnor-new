@@ -22,14 +22,15 @@ pub(crate) const TASK_FOLDERS: &[&str] = &[
 #[derive(Default)]
 struct Declared {
     tools: Vec<String>,
-    edge: Option<&'static str>,
+    file: bool,
+    calls: Vec<(&'static str, String)>,
 }
 
 #[derive(Default)]
 pub(crate) struct Catalog {
     declared: BTreeMap<String, Vec<Declared>>,
     files: BTreeMap<String, Vec<Provider>>,
-    folder: Option<FolderFault>,
+    links: Vec<FolderLink>,
     gitlinks: Vec<String>,
 }
 
@@ -44,20 +45,56 @@ enum Defect {
 struct Provider {
     path: RepoPath,
     defect: Option<Defect>,
+    skipped: bool,
 }
 
-enum FolderFault {
-    Link { path: String, kind: &'static str },
-    Colon { path: String },
+struct FolderLink {
+    path: String,
+    kind: &'static str,
 }
 
-const EDGE_KEYS: [&str; 4] = ["file", "depends", "depends_post", "wait_for"];
+impl FolderLink {
+    fn can_provide(&self, task: &str) -> bool {
+        if task.starts_with("./") {
+            return false;
+        }
+        match TASK_FOLDERS
+            .iter()
+            .find_map(|folder| self.path.strip_prefix(folder))
+        {
+            Some(rest) => task.starts_with(&format!("{}:", rest.replace('/', ":"))),
+            None => true,
+        }
+    }
+}
 
-fn runs_a_task(value: Option<&Value>) -> bool {
+const CALL_KEYS: [&str; 2] = ["depends", "depends_post"];
+
+fn names(value: Option<&Value>) -> Vec<String> {
     match value {
-        Some(Value::Table(entry)) => entry.contains_key("task") || entry.contains_key("tasks"),
-        Some(Value::Array(items)) => items.iter().any(|item| runs_a_task(Some(item))),
-        _ => false,
+        Some(Value::String(text)) => text
+            .split_whitespace()
+            .next()
+            .map(str::to_owned)
+            .into_iter()
+            .collect(),
+        Some(Value::Array(items)) => items.iter().flat_map(|item| names(Some(item))).collect(),
+        Some(Value::Table(entry)) => names(entry.get("task"))
+            .into_iter()
+            .chain(names(entry.get("tasks")))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn run_calls(value: Option<&Value>) -> Vec<String> {
+    match value {
+        Some(Value::Table(_)) => names(value),
+        Some(Value::Array(items)) => items
+            .iter()
+            .flat_map(|item| run_calls(Some(item)))
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -70,10 +107,20 @@ fn declared(value: &Value) -> Declared {
             .get("tools")
             .and_then(Value::as_table)
             .map_or_default(|tools| tools.keys().cloned().collect()),
-        edge: EDGE_KEYS
+        file: entry.contains_key("file"),
+        calls: CALL_KEYS
             .into_iter()
-            .find(|key| entry.contains_key(*key))
-            .or_else(|| runs_a_task(entry.get("run")).then_some("run")),
+            .flat_map(|key| {
+                names(entry.get(key))
+                    .into_iter()
+                    .map(move |name| (key, name))
+            })
+            .chain(
+                run_calls(entry.get("run"))
+                    .into_iter()
+                    .map(|name| ("run", name)),
+            )
+            .collect(),
     }
 }
 
@@ -90,25 +137,26 @@ fn defect(view: &RepoView, path: &RepoPath) -> Option<Defect> {
         Some(Defect::Submodule)
     } else if view.filtered.contains(path) {
         Some(Defect::Filtered)
-    } else if !view.executables.contains(path) {
-        Some(Defect::NotExecutable)
     } else {
         None
     }
 }
 
 fn providers(view: &RepoView) -> BTreeMap<String, Vec<Provider>> {
-    let mut names: BTreeMap<String, Vec<Provider>> = BTreeMap::new();
+    let mut by_name: BTreeMap<String, Vec<Provider>> = BTreeMap::new();
     for path in &view.tracked_paths {
         let defect = defect(view, path);
+        let executable = view.executables.contains(path);
         for name in task_names(path) {
-            names.entry(name).or_default().push(Provider {
+            let explicit = name.starts_with("./");
+            by_name.entry(name).or_default().push(Provider {
                 path: path.clone(),
-                defect,
+                defect: defect.or((explicit && !executable).then_some(Defect::NotExecutable)),
+                skipped: !explicit && !executable,
             });
         }
     }
-    names
+    by_name
 }
 
 pub(crate) fn runs_as(task: &str, path: &RepoPath) -> bool {
@@ -139,31 +187,17 @@ pub(crate) fn on_task_folder_path(path: &RepoPath) -> bool {
         .any(|folder| path.as_str().starts_with(folder) || folder.starts_with(&format!("{path}/")))
 }
 
-fn folder_fault(view: &RepoView) -> Option<FolderFault> {
-    let links = view
-        .symlinks
+fn folder_links(view: &RepoView) -> Vec<FolderLink> {
+    view.symlinks
         .iter()
         .map(|path| (path, "symlink"))
-        .chain(view.gitlinks.iter().map(|path| (path, "submodule")));
-    for (path, kind) in links {
-        if on_task_folder_path(path) {
-            return Some(FolderFault::Link {
-                path: path.as_str().to_owned(),
-                kind,
-            });
-        }
-    }
-    view.tracked_paths
-        .iter()
-        .find(|path| {
-            TASK_FOLDERS
-                .iter()
-                .find_map(|folder| path.as_str().strip_prefix(folder))
-                .is_some_and(|rest| rest.contains(':'))
-        })
-        .map(|path| FolderFault::Colon {
+        .chain(view.gitlinks.iter().map(|path| (path, "submodule")))
+        .filter(|(path, _)| on_task_folder_path(path))
+        .map(|(path, kind)| FolderLink {
             path: path.as_str().to_owned(),
+            kind,
         })
+        .collect()
 }
 
 pub(crate) fn catalog(view: &RepoView, tools: &ToolPins) -> Result<Catalog, Reason> {
@@ -184,7 +218,7 @@ pub(crate) fn catalog(view: &RepoView, tools: &ToolPins) -> Result<Catalog, Reas
     Ok(Catalog {
         declared: declared_tasks,
         files: providers(view),
-        folder: folder_fault(view),
+        links: folder_links(view),
         gitlinks: view
             .gitlinks
             .iter()
@@ -200,32 +234,14 @@ pub(crate) fn check(
     named: &[String],
 ) -> Result<(), LintFault> {
     let task_name = task.to_owned();
-    match &catalog.folder {
-        Some(FolderFault::Link { path, kind }) => {
-            return Err(LintFault::TaskFolderLink {
-                task: task_name,
-                path: path.clone(),
-                kind,
-            });
-        }
-        Some(FolderFault::Colon { path }) => {
-            return Err(LintFault::TaskNameColon {
-                task: task_name,
-                path: path.clone(),
-            });
-        }
-        None => {}
-    }
-    let providers = catalog.files.get(task);
-    if let (true, Some(provider)) = (
-        catalog.declared.contains_key(task),
-        providers.and_then(|all| all.first()),
-    ) {
-        return Err(LintFault::TaskDefinedTwice {
+    if let Some(link) = catalog.links.iter().find(|link| link.can_provide(task)) {
+        return Err(LintFault::TaskFolderLink {
             task: task_name,
-            path: provider.path.as_str().to_owned(),
+            path: link.path.clone(),
+            kind: link.kind,
         });
     }
+    let providers = catalog.files.get(task);
     if let Some(provider) = providers.and_then(|all| all.iter().find(|p| p.defect.is_some())) {
         let path = provider.path.as_str().to_owned();
         return Err(match provider.defect {
@@ -247,6 +263,15 @@ pub(crate) fn check(
             },
         });
     }
+    if let (true, Some(provider)) = (
+        catalog.declared.contains_key(task),
+        providers.and_then(|all| all.iter().find(|p| !p.skipped)),
+    ) {
+        return Err(LintFault::TaskDefinedTwice {
+            task: task_name,
+            path: provider.path.as_str().to_owned(),
+        });
+    }
     if providers.is_none()
         && catalog
             .gitlinks
@@ -258,16 +283,8 @@ pub(crate) fn check(
             path: task.to_owned(),
         });
     }
-    let definitions = catalog.declared.get(task);
-    if definitions.is_none() && providers.is_none() {
+    if !catalog.declared.contains_key(task) && providers.is_none() {
         return Err(LintFault::TaskMissing(task_name));
-    }
-    let definitions = definitions.map_or(&[][..], Vec::as_slice);
-    if let Some(key) = definitions.iter().find_map(|definition| definition.edge) {
-        return Err(LintFault::TaskEdge {
-            task: task_name,
-            key,
-        });
     }
     let allowed: BTreeSet<&str> = named
         .iter()
@@ -276,17 +293,65 @@ pub(crate) fn check(
             _ => None,
         })
         .collect();
-    for used in definitions.iter().flat_map(|definition| &definition.tools) {
-        let key = match lookup(tools, used) {
-            Lookup::One(key) => key,
-            _ => used.as_str(),
-        };
-        if !allowed.contains(key) {
-            return Err(LintFault::TaskToolUndeclared {
-                task: task_name,
-                tool: used.clone(),
-            });
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut queue = vec![task];
+    while let Some(name) = queue.pop() {
+        if !seen.insert(name) {
+            continue;
         }
+        for definition in catalog.declared.get(name).into_iter().flatten() {
+            if definition.file {
+                return Err(LintFault::TaskEdge {
+                    task: task_name,
+                    key: "file",
+                    target: None,
+                });
+            }
+            for used in &definition.tools {
+                let key = match lookup(tools, used) {
+                    Lookup::One(key) => key,
+                    _ => used.as_str(),
+                };
+                if !allowed.contains(key) {
+                    return Err(LintFault::TaskToolUndeclared {
+                        task: task_name,
+                        tool: used.clone(),
+                    });
+                }
+            }
+            for (key, target) in &definition.calls {
+                follow(catalog, target, &mut queue).map_err(|target| LintFault::TaskEdge {
+                    task: task_name.clone(),
+                    key,
+                    target: Some(target),
+                })?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn follow<'a>(
+    catalog: &'a Catalog,
+    target: &'a str,
+    queue: &mut Vec<&'a str>,
+) -> Result<(), String> {
+    if let Some(prefix) = target.strip_suffix('*') {
+        if catalog.files.keys().any(|name| name.starts_with(prefix)) {
+            return Err(target.to_owned());
+        }
+        queue.extend(
+            catalog
+                .declared
+                .keys()
+                .map(String::as_str)
+                .filter(|name| name.starts_with(prefix)),
+        );
+    } else {
+        if catalog.files.contains_key(target) || !catalog.declared.contains_key(target) {
+            return Err(target.to_owned());
+        }
+        queue.push(target);
     }
     Ok(())
 }

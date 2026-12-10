@@ -34,7 +34,7 @@ const CONFIG_FILES: [RepoPath; 6] = [
     MISE_VERSION_PATH,
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Listing {
     pub paths: BTreeSet<RepoPath>,
     pub symlinks: BTreeSet<RepoPath>,
@@ -110,7 +110,7 @@ pub fn index_listing(root: &Path) -> Result<Listing, Error> {
 }
 
 fn filtered(root: &Path, paths: &BTreeSet<RepoPath>) -> Result<BTreeSet<RepoPath>, Error> {
-    let label = "git check-attr".to_owned();
+    let label = "git check-attr (needs Git 2.40 or later)".to_owned();
     let failed = |error: std::io::Error| Error::Program(label.clone(), error.to_string());
     let mut child = Process::new("git")
         .args(["check-attr", "--cached", "-z", "--stdin", "filter"])
@@ -145,9 +145,11 @@ fn filtered(root: &Path, paths: &BTreeSet<RepoPath>) -> Result<BTreeSet<RepoPath
     }
     let fields: Vec<&[u8]> = output.stdout.split(|byte| *byte == 0).collect();
     Ok(fields
-        .chunks_exact(3)
-        .filter(|entry| !matches!(entry[2], b"unspecified" | b"unset"))
-        .filter_map(|entry| std::str::from_utf8(entry[0]).ok())
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|[_, _, value]| !matches!(*value, b"unspecified" | b"unset"))
+        .filter_map(|[path, _, _]| std::str::from_utf8(path).ok())
         .filter_map(|path| RepoPath::new(path).ok())
         .collect())
 }

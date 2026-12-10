@@ -38,15 +38,12 @@ pub enum LintFault {
     TaskEdge {
         task: String,
         key: &'static str,
+        target: Option<String>,
     },
     TaskFolderLink {
         task: String,
         path: String,
         kind: &'static str,
-    },
-    TaskNameColon {
-        task: String,
-        path: String,
     },
     TaskFileFiltered {
         task: String,
@@ -93,23 +90,23 @@ impl fmt::Display for LintFault {
             ),
             Self::TaskFileNotExecutable { task, path } => write!(
                 f,
-                "lint runs the mise task {task}, but {path} is not executable in the git index, so mise skips it; run `git update-index --chmod=+x {path}`"
+                "lint runs the mise task {task}, but {path} is not executable in the git index, so mise refuses to run it; run `git update-index --chmod=+x {path}`"
             ),
             Self::TaskToolUndeclared { task, tool } => write!(
                 f,
                 "the mise task {task} uses {tool}, which lint.tools does not name; the job installs only the tools it names, so the task would fall back to whatever the runner has"
             ),
-            Self::TaskEdge { task, key } => write!(
+            Self::TaskEdge { task, key, target: None } => write!(
                 f,
-                "lint runs the mise task {task}, which uses {key}; mise follows that name to a file or another task this check cannot read, so make the lint one self-contained task-folder file"
+                "lint runs the mise task {task}, which uses {key}; mise runs a file this check cannot read, so put the commands in the task's own run, or make the task a task-folder file"
+            ),
+            Self::TaskEdge { task, key, target: Some(target) } => write!(
+                f,
+                "lint runs the mise task {task}, which reaches {target} through {key}, but no [tasks] entry of the mise config defines {target} alone (a task-folder file would run unchecked); define {target} in a [tasks] table so its tools are checked, or fold it into {task}"
             ),
             Self::TaskFolderLink { task, path, kind } => write!(
                 f,
-                "lint runs the mise task {task}, but {path} is a {kind} on a mise task folder path; mise follows it to files this check cannot read, so replace it with regular files"
-            ),
-            Self::TaskNameColon { task, path } => write!(
-                f,
-                "lint runs the mise task {task}, but {path} has a colon in its name; mise reads a colon as a folder separator, so a symlinked folder could shadow it; rename the file"
+                "lint runs the mise task {task}, but {path} is a {kind} on a mise task folder path; mise follows it to files this check cannot read and could take {task} from them, so replace it with regular files"
             ),
             Self::TaskFileFiltered { task, path } => write!(
                 f,
