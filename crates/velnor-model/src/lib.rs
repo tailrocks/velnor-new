@@ -27,6 +27,7 @@ mod release_asset;
 mod release_runners;
 mod repo;
 mod repo_config;
+mod repo_findings;
 mod reuse;
 mod routing;
 mod runner_protocol;
@@ -108,9 +109,9 @@ pub use repo::{
     PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity,
     RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot,
     SHARED_RUNS_HELPER, SelfHostedPools, SetupPhase, SpeedBudget, Target, TargetKind, TestSetup,
-    Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage, Unread,
-    Weakening, WorkspaceGroup,
+    Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage, WorkspaceGroup,
 };
+pub use repo_findings::{Unread, Weakening};
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use routing::{ADMITTED_EVENTS, Route, Routing};
 pub use runner_protocol::RUNNER_PROTOCOL_VERSION;
