@@ -58,6 +58,7 @@ it is pinned by `@sha256:` digest, has no expression and equals a row of `images
 
 ### Plumbing shapes
 
+<<<<<<< HEAD
 A step is repository code unless its whole mapping is a known plumbing shape. A prefix, a name or a
 matching command is never enough. A step is plumbing when both hold:
 
@@ -350,6 +351,19 @@ equals its reviewed shape. A listed violation that disappears is stale and fails
   permission (`contents: read`). The alternative, moving the second gate before `Install tools`, changes what
   the gate proves, because it must sit right before the compile.
 
+The sample test runs the rule over every sample. A pin below helper 0.1.126,
+the first helper with the sealed private-sources hand-off, is the legacy path: a
+`[private_sources]` table there still mints the App token inside each compiling
+job, so the sample `image-ghcr` references the key in the jobs `rust` of
+`ci.yml` and `image-cluster-svc-build` of `image.yml` and runs repository code
+in them. The test lists those six (workflow, job, step) triples in
+`LEGACY_PER_JOB_TOKEN`. It fails on any violation outside the list, and it
+fails when a listed triple no longer occurs, so the list cannot go stale. The
+list is removed when the samples' pin is bumped after the `tools-v0.1.126`
+release. The samples `image-private-handoff` and `private-two-roots` render on
+the hand-off path (pin 0.1.126 with `environment` and `signing_public_key`) and
+need no entry.
+
 ## Where the generated workflows put the boundary
 
 | Concern | Job |
@@ -431,9 +445,8 @@ from that job as a sealed artifact and never references `private_key`.
   because it waits for their public keys (see "The seal").
 - `environment: { name: <environment>, deployment: false }`, where
   `<environment>` is the new required key `[private_sources].environment`, with
-  `signing_public_key`, accepted from helper 0.1.125; the sealed hand-off
-  requires helper 0.1.126. Without these keys, the table keeps the per-job
-  token below that helper version.
+  `signing_public_key`; the sealed hand-off requires helper 0.1.126. Without
+  these keys, or below that helper version, the table keeps the per-job token.
   The `private_key` and `sources_signing_key` secrets are environment secrets
   of that environment, and no other job references either.
   `deployment: false` creates no deployment record. See "Environment
@@ -1060,10 +1073,12 @@ until the version check lands it describes the target for that part.
     is true and its `env` holds the token only as
     `steps.<token>.outputs.token` of the same id, plus `github.api_url`. The
     generator renders it after every private-source fetch as a backstop, because
-    the helper revokes on a signal too, and a cancelled job still runs it. A
-    helper older than the release that treats an already revoked token as done
-    shows the backstop step as failed (the step tolerates it) when the fetch
-    revoked the token first. The
+    the helper revokes on a signal too, and a cancelled job still runs it. It
+    is rendered only for a helper that ships `revoke-token` (0.1.114); below it
+    the fetch's own revoke is the only one and no guarded rendering pins that
+    low. A helper older than the release that treats an already revoked token
+    as done shows the backstop step as failed (the step tolerates it) when the
+    fetch revoked the token first. The
     fetch that drops a token keeps the same `if` but is not a revoke; the same fetch
     without a token is a separate step for the runs that mint none. A step
     that revokes a token no mint of its job created is refused, as are two

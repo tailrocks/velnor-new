@@ -4,6 +4,8 @@
 use serde_json::Value;
 
 use crate::facts::TestResult;
+use crate::pipeline::workflow;
+use crate::private_sources::{SECTION, jobs, private_repo};
 use crate::release_token_pin::steps;
 use crate::token_identity::mints_a_token;
 use crate::token_shapes_real::every_rendering;
@@ -33,5 +35,33 @@ fn every_minted_token_is_followed_by_a_revoke_token_step_whatever_consumes_it() 
         }
     }
     assert!(checked >= 50, "{checked}");
+    Ok(())
+}
+
+const REVOKE_TOKEN_RELEASE: &str = "0.1.114";
+const BEFORE_REVOKE_TOKEN: [&str; 2] = ["0.1.112", "0.1.113"];
+
+fn minting_jobs_and_backstops(helper: &str) -> Result<(usize, usize), Box<dyn std::error::Error>> {
+    let repo = private_repo(&["Cargo.toml", "tools/Cargo.toml"], SECTION, helper)?;
+    let (mut mints, mut backstops) = (0, 0);
+    for job in jobs(&workflow(&repo)?)? {
+        for step in steps(&job) {
+            mints += usize::from(step["id"] == "private-token");
+            backstops += usize::from(step["name"] == "Revoke the private sources token");
+        }
+    }
+    Ok((mints, backstops))
+}
+
+#[test]
+fn a_helper_that_ships_revoke_token_gets_the_backstop_and_an_older_one_does_not() -> TestResult {
+    for helper in BEFORE_REVOKE_TOKEN {
+        let (mints, backstops) = minting_jobs_and_backstops(helper)?;
+        assert!(mints > 0, "{helper}");
+        assert_eq!(backstops, 0, "{helper}: a helper without revoke-token got a backstop");
+    }
+    let (mints, backstops) = minting_jobs_and_backstops(REVOKE_TOKEN_RELEASE)?;
+    assert!(mints > 0);
+    assert_eq!(backstops, mints, "{REVOKE_TOKEN_RELEASE}: every minting job needs its backstop");
     Ok(())
 }

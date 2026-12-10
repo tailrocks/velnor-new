@@ -112,3 +112,32 @@ fn revoking_a_token_that_is_already_revoked_succeeds() -> TestResult {
     assert!(!output.status.success(), "{output:?}");
     Ok(())
 }
+
+#[test]
+fn a_cancellation_during_the_final_delete_waits_for_the_delete_to_return() -> TestResult {
+    let delay = Duration::from_millis(1500);
+    let fixture = Fixture::new("fetch-cancel-delete", 0)?;
+    let api = serve_after(204, "", delay)?;
+    let mut command = fixture.command(
+        &api,
+        Some(TOKEN),
+        None,
+        &["--manifest-path", "Cargo.toml"],
+        &[],
+    );
+    let mut child = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    wait_until("the final delete to reach the API", || deletes(&api) == 1)?;
+    let sent = Instant::now();
+    kill(Pid::from_raw(i32::try_from(child.id())?), Signal::SIGTERM)?;
+    child.wait()?;
+    assert!(
+        sent.elapsed() >= delay - Duration::from_millis(500),
+        "the process exited {:?} after the signal, while the delete was still in flight",
+        sent.elapsed()
+    );
+    assert_eq!(deletes(&api), 1);
+    Ok(())
+}

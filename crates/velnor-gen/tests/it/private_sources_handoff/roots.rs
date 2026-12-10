@@ -47,7 +47,7 @@ fn own_root(id: &str) -> Option<&'static str> {
 }
 
 #[test]
-fn each_consumer_fetches_its_own_root_without_a_condition_and_no_other() -> TestResult {
+fn each_consumer_fetches_its_own_root_without_a_condition_and_no_other_root_without_one() -> TestResult {
     let tree = ci(&["Cargo.toml", "tools/Cargo.toml"], HANDOFF_SECTION)?;
     let found = consumers(&tree);
     assert_eq!(found.len(), 2, "{tree}");
