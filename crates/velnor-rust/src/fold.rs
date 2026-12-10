@@ -3,7 +3,7 @@
 
 use velnor_model::{
     CargoCommand, Gate, GateNeed, HelperCommand, Job, LintJob, LintKind, LintPlacement, PlanFrom,
-    PrRun, RepoFacts, ReusePrVerdict, Step, StepKind, When,
+    PrRun, RepoFacts, Step, StepKind, When,
 };
 
 use crate::lane::{Lane, policy_job};
@@ -95,7 +95,6 @@ pub(crate) fn lint(facts: &RepoFacts, host: &mut Job, lint: &LintJob, job: &Job)
         && !matches!(lint.kind, LintKind::GeneratedCheck { .. })
         && lint.timeout_minutes <= FOLD_MAX_MINUTES
         && !lint.planned()
-        && facts.config.reuse_pr_verdict != ReusePrVerdict::On
         && shares(host, job);
     if !foldable {
         return false;
