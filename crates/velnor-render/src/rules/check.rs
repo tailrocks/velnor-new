@@ -10,14 +10,10 @@ use crate::key_length::longest_cache_key;
 use crate::pinned_actions::{credential_rules, pin_rules};
 use velnor_model::{CACHE_KEY_MAX_UNITS, MisePlatform, Os, REUSE_STEP, RunnerLabel};
 
-/// Checks a workflow whose runners are judged by their labels alone.
 pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>> {
     check_rules_with_root(workflow, None)
 }
 
-/// Checks a workflow. `declared_linux_root` is the root runner label when `os = "linux"` is
-/// declared for it: a token-holding job on exactly that label is judged as linux x64, and no
-/// other label is lifted.
 pub fn check_rules_with_root(
     workflow: &RenderedWorkflow,
     declared_linux_root: Option<&RunnerLabel>,

@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    HOMEBREW_CONFIG_PATH, HelperRelease, MiseBinary, Owner, RepoPath, RepoView, owner_of,
+    HOMEBREW_CONFIG_PATH, HelperRelease, MiseBinary, Owner, RepoPath, RepoView, RunnerLabel,
+    owner_of,
 };
 use velnor_release::{HomebrewError, parse_config};
 use velnor_render::{HOMEBREW_HEADER, render_homebrew};
@@ -20,6 +21,7 @@ pub(crate) fn homebrew_workflow(
     taken: &BTreeMap<RepoPath, String>,
     on_disk: &BTreeMap<RepoPath, Vec<u8>>,
     mise: Option<&MiseBinary>,
+    declared_linux_root: Option<&RunnerLabel>,
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
     if !view.tracked_paths.contains(&HOMEBREW_CONFIG_PATH) {
         return Ok(BTreeMap::new());
@@ -37,7 +39,8 @@ pub(crate) fn homebrew_workflow(
         message: error.to_string(),
     })?;
     let config = parse_config(text)?;
-    let files = render_homebrew(&config, helper, mise).map_err(GenerateError::Rules)?;
+    let files = render_homebrew(&config, helper, mise, declared_linux_root)
+        .map_err(GenerateError::Rules)?;
     for path in files.keys() {
         check_free(path, taken, on_disk)?;
     }

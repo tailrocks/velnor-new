@@ -64,8 +64,12 @@ pub fn expected_over(
         let (release, release_notes) =
             crate::release::release_workflow(view, &facts, helper, &files, mise)?;
         files.extend(release);
+        let declared = facts
+            .config
+            .self_hosted_pools()
+            .and_then(velnor_model::SelfHostedPools::declared_linux_root);
         files.extend(crate::homebrew::homebrew_workflow(
-            view, helper, &files, on_disk, mise,
+            view, helper, &files, on_disk, mise, declared,
         )?);
         files.extend(crate::image::image_workflow(
             view, &facts, helper, &files, mise,

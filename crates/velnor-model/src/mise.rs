@@ -58,9 +58,6 @@ impl MisePlatform<'static> {
         }
     }
 
-    /// The one linux x64 rule, shared by the self-hosted pools and the token-holding jobs.
-    /// The label is split on `-`, `_` and `.`, and each rule names whole words only. A word
-    /// that names another OS or arch always refuses, even under `os = "linux"`.
     #[must_use]
     pub fn is_linux_x64_pool(label: &str, declared_os: Option<Os>) -> bool {
         let label = label.to_ascii_lowercase();
@@ -79,12 +76,32 @@ impl MisePlatform<'static> {
     }
 }
 
-/// The words of the linux x64 rule, as a refusal message states them.
 pub const LINUX_X64_NAMING: &str = "a whole word ubuntu or linux and a whole word x64, amd64, \
-    x86_64 or x86-64, and no word arm, arm64, aarch64, mac, macos, osx, darwin, win or windows";
+    x86_64 or x86-64, and no word naming another OS or architecture, such as arm64, s390x, mac \
+    or windows";
 
-const OTHER_OS_OR_ARCH: [&str; 9] = [
-    "arm", "arm64", "aarch64", "mac", "macos", "osx", "darwin", "win", "windows",
+const OTHER_OS_OR_ARCH: [&str; 21] = [
+    "arm",
+    "arm64",
+    "aarch64",
+    "s390x",
+    "ppc64le",
+    "ppc64",
+    "riscv64",
+    "i386",
+    "i686",
+    "mips",
+    "mips64",
+    "mips64el",
+    "loongarch64",
+    "loong64",
+    "sparc64",
+    "mac",
+    "macos",
+    "osx",
+    "darwin",
+    "win",
+    "windows",
 ];
 
 fn names_arm(label: &str) -> bool {
@@ -214,6 +231,7 @@ mod tests {
             ("ubuntu-26.04-arm-scale-set", None, false),
             ("ubuntu-x64-arm64-pool", None, false),
             ("ubuntu-x64-arm64-pool", Some(Os::Linux), false),
+            ("ubuntu-x64-s390x-pool", None, false),
             ("darwin-amd64-notubuntu", None, false),
             ("darwin-amd64-notubuntu", Some(Os::Linux), false),
             ("ubuntu-26.04", None, true),
