@@ -177,10 +177,16 @@ export function makeDispatch(env: Env) {
     save();
   }
 
-  async function recordBranchAtHead(branch: string, head: string): Promise<Enrollment> {
+  // pushExitedZero: our own push reported success, so a readback that lists no ref is propagation lag, not proof that the push never
+  // happened: the branch is recorded as unconfirmed for that head and cleanup re-reads it. A readback that lists another head is not ours.
+  async function recordBranchAtHead(branch: string, head: string, pushExitedZero = false): Promise<Enrollment> {
     if (!isSha(head)) return "not_ours";
     const found = refInventory(await api(`branch.read.${branch}`, refPath(branch)), branch);
     if (!found.ok) {
+      markUnconfirmed(branch, head);
+      return "unreadable";
+    }
+    if (pushExitedZero && found.refs.length === 0) {
       markUnconfirmed(branch, head);
       return "unreadable";
     }

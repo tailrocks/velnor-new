@@ -1222,6 +1222,16 @@ describe("a branch is recorded for cleanup only when a read shows it at the expe
     }
   });
 
+  test("a zero-exit push with an empty readback is unconfirmed for the pushed head; a different head stays not ours", async () => {
+    const empty = fresh([]);
+    expect(await makeDispatch(empty.env).recordBranchAtHead("velnor/formula/fresh", head, true)).toBe("unreadable");
+    expect(empty.env.ledger.created.branches).toEqual([]);
+    expect(empty.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: "velnor/formula/fresh", head }]);
+    const other = fresh([ref("velnor/formula/fresh", "d".repeat(40))]);
+    expect(await makeDispatch(other.env).recordBranchAtHead("velnor/formula/fresh", head, true)).toBe("not_ours");
+    expect(other.env.ledger.intents.unconfirmed_branches).toBeUndefined();
+  });
+
   test("an unreadable inventory records an unconfirmed entry with the expected head, and only that", async () => {
     for (const [stdout, exit] of [[{ message: "Server Error" }, 1], [{ message: "Not Found" }, 0]] as const) {
       const { env } = fresh(stdout, exit);

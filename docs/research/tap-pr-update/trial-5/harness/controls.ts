@@ -168,7 +168,7 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     }
     const ownerCommit = str(latest(readLog(log), "neg.commit-sha")?.stdout).trim();
     // A push that reported failure may still have created the ref, so the branch is read back whenever a commit exists.
-    if (isSha(ownerCommit)) await dispatch.recordBranchAtHead(NEG_BRANCH, ownerCommit);
+    if (isSha(ownerCommit)) await dispatch.recordBranchAtHead(NEG_BRANCH, ownerCommit, latest(readLog(log), "neg.push")?.exit_code === 0);
     const pushed = evalNegativePush(readLog(log));
     if (!allTrue(pushed)) return { predicates: pushed, complete: false };
     const sent = await proposal(log, NEG_LABEL, "negative-control", "one", "no");

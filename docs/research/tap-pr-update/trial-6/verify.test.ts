@@ -9,7 +9,7 @@ import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "../t
 import { evalOwned } from "../trial-5/harness/evaluate-owned.ts";
 import { endpointIs, fakeEnv, tagIs } from "../trial-5/harness/fake-env.ts";
 import { healthyLab } from "../trial-5/harness/healthy-lab.ts";
-import { NEG_BRANCH, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, SETUP_SHA, arr } from "../trial-5/harness/lib.ts";
+import { NEG_BRANCH, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, SETUP_SHA, arr } from "../trial-5/harness/lib.ts";
 import type { Json, Obj } from "../trial-5/harness/lib.ts";
 import { summarize } from "../trial-5/harness/report.ts";
 import type { MeasurementFile } from "../trial-5/harness/report.ts";
@@ -52,6 +52,10 @@ const cleanObserved = (): Obj => ({
 
 function projectionOfLab(): Json {
   return { settings: lab.settings!, actions: lab.actions!, rulesets: lab.rulesets!, ruleset_inventory: lab.ruleset_inventory!, open_pull_requests: lab.open_pull_requests!, experiment_refs: lab.experiment_refs! };
+}
+
+function negGraphql(codeOwner: boolean): Json {
+  return { data: { repository: { pullRequest: { state: "OPEN", mergeStateStatus: "BLOCKED", headRefOid: SHA("5"), reviewRequests: { nodes: codeOwner ? [{ asCodeOwner: true, requestedReviewer: { __typename: "User", login: OWNER_LOGIN } }] : [] } } } } };
 }
 
 function waitReceipt(name: string, bound: string, boundSeconds: number, waitedSeconds = 12): Json {
@@ -124,6 +128,8 @@ function passing(): Fixture {
       { tag: `branch.read.${NEG_BRANCH}`, stdout: JSON.stringify([{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: SHA("5") } }]), exit_code: 0 },
       { tag: "neg.head-commit", stdout: JSON.stringify({ sha: SHA("5"), commit: { author: { name: OWNER_NAME, email: OWNER_EMAIL }, committer: { name: OWNER_NAME, email: OWNER_EMAIL }, message: `experiment negative control\n\nSigned-off-by: ${OWNER_NAME} <${OWNER_EMAIL}>` } }), exit_code: 0 },
       { tag: "neg.pr", stdout: JSON.stringify({ number: 16, head: { sha: SHA("5") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }) },
+      { tag: "neg.graphql", stdout: JSON.stringify(negGraphql(true)), exit_code: 0 },
+      { tag: "neg.reviews", stdout: "[]", exit_code: 0 },
     ] }),
     "direct.json": pass({ ...measured(REQUIRED_PREDICATES["direct.json"]!, [waitReceipt("direct-app:rule-suite-visible", "reporting", 900), waitReceipt("direct-owner:rule-suite-visible", "reporting", 900)]), app: { run_id: 6 } }),
     "cleanup.json": pass(cleanObserved()),
@@ -412,6 +418,37 @@ describe("missing or contradictory measurement evidence", () => {
 
     test("the owner's receipts as recorded are accepted", () => {
       expect(verify(passing())).toEqual({ ok: true, verdict: "PASS" });
+    });
+
+    const RECOMPUTED = "differs from the value recomputed from the raw negative-control receipts";
+
+    test("a recorded code-owner request that the timeline receipt does not show is rejected", () => {
+      const fixture = passing();
+      receipt(fixture, "neg.graphql").stdout = JSON.stringify(negGraphql(false));
+      expectRejected(verify(fixture), `the recorded neg_code_owner_requested ${RECOMPUTED}`);
+    });
+
+    test("a recorded BLOCKED read that the timeline receipt does not show is rejected", () => {
+      const fixture = passing();
+      const value = negGraphql(true) as Obj;
+      obj(obj(obj(value.data).repository).pullRequest).mergeStateStatus = "CLEAN";
+      receipt(fixture, "neg.graphql").stdout = JSON.stringify(value);
+      expectRejected(verify(fixture), `the recorded neg_blocked_no_approval ${RECOMPUTED}`);
+    });
+
+    test("a recorded no-approval read that the reviews receipt contradicts is rejected", () => {
+      const fixture = passing();
+      receipt(fixture, "neg.reviews").stdout = JSON.stringify([{ state: "APPROVED" }]);
+      expectRejected(verify(fixture), `the recorded neg_blocked_no_approval ${RECOMPUTED}`);
+    });
+
+    test("a missing or unreadable timeline receipt is rejected", () => {
+      const missing = passing();
+      removeReceipt(missing, "neg.graphql");
+      expectRejected(verify(missing), "the negative-control timeline receipt (neg.graphql) is missing or unreadable");
+      const garbled = passing();
+      receipt(garbled, "neg.graphql").stdout = "not json";
+      expectRejected(verify(garbled), "the negative-control timeline receipt (neg.graphql) is missing or unreadable");
     });
 
     test("a push that exited nonzero is rejected", () => {

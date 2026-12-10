@@ -161,6 +161,20 @@ describe("negative control admin merge", () => {
     expect(lab.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: BRANCH, head: LOCAL }]);
   });
 
+  test("a zero-exit push whose readback lists no ref (propagation lag) is unconfirmed for the owner's commit, and neg_branch_at_owner_push still fails", async () => {
+    const { lab, result, merges } = await runNegative({ noBranch: true });
+    expect(lab.env.ledger.created.branches).toEqual([]);
+    expect(lab.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: BRANCH, head: LOCAL }]);
+    expect(failedOf(result.predicates)).toEqual(["neg_branch_at_owner_push"]);
+    expect(result.complete).toBe(false);
+    expect(merges).toEqual([]);
+  });
+
+  test("a nonzero-exit push whose readback lists no ref is not unconfirmed", async () => {
+    const { lab } = await runNegative({ noBranch: true, pushExit: 128 });
+    expect(lab.env.ledger.intents.unconfirmed_branches).toBeUndefined();
+  });
+
   test("the fixed-name branch is enrolled only after the owner's push and a read that shows the pushed commit, before the dispatch", async () => {
     const { lab } = await runNegative();
     const pushed = lab.calls.findIndex((call) => call.tag === "neg.push");

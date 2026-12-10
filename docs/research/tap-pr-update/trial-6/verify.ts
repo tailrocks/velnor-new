@@ -2,9 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NEGATIVE_PREDICATE_NAMES } from "../trial-5/harness/evaluate-controls.ts";
+import { gqlPull, listOf } from "../trial-5/harness/evaluate.ts";
+import { codeOwnerRequested } from "../trial-5/harness/evaluate-owned.ts";
 import { cleanupOk, projectionOf } from "../trial-5/harness/lab.ts";
 import { APP_PERMISSIONS, BOT_LOGIN, EXPERIMENT_WORKFLOW_PREFIX, NEG_BRANCH, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, SETUP_SHA, WAIT_BOUNDS, WORKFLOW_FIX_PULL_REQUEST, WORKFLOW_SCOPE, arr, containsSecret, isSha, obj, same, str } from "../trial-5/harness/lib.ts";
-import type { Json, Obj } from "../trial-5/harness/lib.ts";
+import type { CommandRecord, Json, Obj } from "../trial-5/harness/lib.ts";
 import { MEASUREMENT_NAMES } from "../trial-5/harness/report.ts";
 
 type Status = "pass" | "fail" | "not_run";
@@ -218,6 +220,22 @@ function negativeControlProblems(file: Evidence): string[] {
   const identityOk = [commit.author, commit.committer].every((who) => obj(who).name === OWNER_NAME && obj(who).email === OWNER_EMAIL);
   const lines = str(commit.message).split(/\r?\n/);
   if (head === null || head.sha !== ownerCommit || !identityOk || lines[0] !== "experiment negative control" || !lines.includes(`Signed-off-by: ${OWNER_NAME} <${OWNER_EMAIL}>`)) problems.push(`owned.json is pass although the negative-control head commit is not the owner's commit (author and committer ${OWNER_NAME} <${OWNER_EMAIL}>, subject "experiment negative control", signed off by the owner)`);
+  // The two timeline predicates are recomputed from the raw neg.graphql (and neg.reviews) receipts with the evaluator's own logic;
+  // a recorded value that differs, or a receipt that is missing or unreadable, fails closed.
+  const gql = commandJson(file, "neg.graphql");
+  const recorded = obj(file.observed?.predicates);
+  if (gql === null) {
+    problems.push("owned.json is pass although the negative-control timeline receipt (neg.graphql) is missing or unreadable");
+  } else {
+    const pull = gqlPull(gql);
+    const prHead = str(obj(commandJson(file, "neg.pr")?.head).sha);
+    const reviewsCommand = lastCommand(file, "neg.reviews");
+    const reviews = reviewsCommand === undefined ? null : listOf(reviewsCommand as unknown as CommandRecord);
+    const blocked = isSha(prHead) && pull.mergeStateStatus === "BLOCKED" && pull.state === "OPEN" && pull.headRefOid === prHead && reviews !== null && reviews.ok && !reviews.value.some((review) => review.state === "APPROVED");
+    for (const [name, value] of [["neg_code_owner_requested", codeOwnerRequested(pull)], ["neg_blocked_no_approval", blocked]] as const) {
+      if (obj(recorded[name]).value !== value) problems.push(`owned.json is pass although the recorded ${name} differs from the value recomputed from the raw negative-control receipts (${value})`);
+    }
+  }
   return problems;
 }
 
