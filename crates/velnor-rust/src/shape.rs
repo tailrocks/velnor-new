@@ -8,7 +8,8 @@ use crate::error::Reason;
 use crate::timings::TIMINGS_PATH;
 use crate::units::{Unit, units};
 
-pub const SECOND_JOB_COST_SECONDS: u64 = 5;
+const HOSTED_SECOND_JOB_COST_SECONDS: u64 = 5;
+const SELF_HOSTED_SECOND_JOB_COST_SECONDS: u64 = 120;
 pub const SHARD_THRESHOLD_SECONDS: Option<u64> = None;
 const CHECK_ALONE_PULL_REQUEST_LIMIT_SECONDS: u64 = 30;
 const CHECK_ALONE_MEASURED_SECONDS: u64 = 1;
@@ -16,7 +17,11 @@ const CHECK_ALONE_MEASURED_SECONDS: u64 = 1;
 const _: () = assert!(CHECK_ALONE_MEASURED_SECONDS <= CHECK_ALONE_PULL_REQUEST_LIMIT_SECONDS);
 
 #[must_use]
-pub fn decide_shape(configured: Option<Shape>, timings: Option<&Timings>) -> ShapeDecision {
+pub fn decide_shape(
+    configured: Option<Shape>,
+    timings: Option<&Timings>,
+    second_job_cost: u64,
+) -> ShapeDecision {
     let decision = |shape, reason: String| ShapeDecision { shape, reason };
     if let Some(shape) = configured {
         let name = match shape {
@@ -42,18 +47,18 @@ pub fn decide_shape(configured: Option<Shape>, timings: Option<&Timings>) -> Sha
         );
     }
     let shorter = timings.lint_build_seconds.min(timings.test_build_seconds);
-    if shorter > SECOND_JOB_COST_SECONDS {
+    if shorter > second_job_cost {
         decision(
             Shape::LintAndTest,
             format!(
-                "lint and test jobs: the shorter build takes {shorter} s, longer than the {SECOND_JOB_COST_SECONDS} s a second job adds (#585)"
+                "lint and test jobs: the shorter build takes {shorter} s, longer than the {second_job_cost} s a second job adds (#585)"
             ),
         )
     } else {
         decision(
             Shape::OneJob,
             format!(
-                "one job: the shorter build takes {shorter} s, not longer than the {SECOND_JOB_COST_SECONDS} s a second job adds (#585)"
+                "one job: the shorter build takes {shorter} s, not longer than the {second_job_cost} s a second job adds (#585)"
             ),
         )
     }
@@ -93,6 +98,7 @@ pub(crate) fn decisions(facts: &RepoFacts, units: &[Unit]) -> Vec<ShapeDecision>
             let decision = decide_shape(
                 facts.config.shape,
                 crate::units::timings(facts, unit).as_ref(),
+                second_job_cost(facts),
             );
             if unit.grouped {
                 decision
@@ -152,5 +158,19 @@ pub(crate) fn parse_shape(configured: Option<&str>) -> Result<Option<Shape>, Rea
             key: "shape",
             value: other.to_owned(),
         }),
+    }
+}
+
+/// What a second job costs: a start-up measured on hosted runners, and the queue wait of a pod
+/// on a self-hosted pool unless `[runner_cost] second_job_seconds` says otherwise.
+#[must_use]
+pub fn second_job_cost(facts: &RepoFacts) -> u64 {
+    if facts.config.hosted_runners.contains(&facts.config.runner) {
+        HOSTED_SECOND_JOB_COST_SECONDS
+    } else {
+        facts
+            .config
+            .second_job_seconds
+            .unwrap_or(SELF_HOSTED_SECOND_JOB_COST_SECONDS)
     }
 }

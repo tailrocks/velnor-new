@@ -57,6 +57,7 @@ struct RawConfig {
     inputs: Vec<RawInput>,
     default_ignores: Option<bool>,
     shape: Option<String>,
+    runner_cost: Option<crate::config_runner_cost::RawRunnerCost>,
     required_check: Option<String>,
     #[serde(default)]
     nextest_harnesses: Vec<String>,
@@ -194,6 +195,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         full_run,
         helper,
         shape,
+        second_job_seconds: crate::config_runner_cost::second_job_seconds(raw.runner_cost),
         ci_debuginfo: debuginfo(raw.ci_debuginfo.as_deref(), defaults.ci_debuginfo)
             .map_err(invalid)?,
         required_check,

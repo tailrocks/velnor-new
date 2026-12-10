@@ -48,6 +48,7 @@ pub struct RustCiConfig {
     pub inputs: Vec<InputRule>,
     pub default_ignores: bool,
     pub shape: Option<Shape>,
+    pub second_job_seconds: Option<u64>,
     pub required_check: String,
     pub nextest_harnesses: Vec<(PackageName, TargetName)>,
     pub default_branch: String,

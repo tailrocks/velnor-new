@@ -663,6 +663,7 @@ These keys choose which jobs a run starts. The defaults are in the table in [`do
 - `runner` is the runner label of every job, `"ubuntu-26.04"` by default. See Fork pull requests for `hosted` and `fork_runner`, and Trusted runner pool for `trusted_runner`.
 - `required_check` is the name of the one required check, `"Required"` by default. The name must not be blank or contain a control character. Any other name needs velnor-ci `0.1.97` or later, because the helper finds the check by that name.
 - `default_branch` is `"main"` by default. It must equal the repository's default branch, or the run fails.
+- `[runner_cost] second_job_seconds` is the number of seconds `auto` counts a second job as costing: `auto` picks `lint-test` only when the shorter of the two builds is longer than that. A GitHub-hosted `runner` (declared `hosted = true`, which includes the default runner) always counts 5 s and ignores the key. A self-hosted `runner` counts 120 s by default, the queue wait for a pod on a scale set (100 to 434 s measured), so a self-hosted repository with no explicit `shape` and no build time over 120 s gets one job. The workflow comment that records the shape names the cost it used. An explicit `shape` ignores the cost. The key needs velnor-ci 0.1.129 or later, and generation refuses an older pin when it is written.
 
 The shapes, and the jobs each one starts:
 
