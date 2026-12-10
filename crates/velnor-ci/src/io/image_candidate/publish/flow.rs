@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::super::process::Runner;
 use super::super::{Checked, FileSource, check_archive, check_builder, output, source};
 use super::gh::Gh;
-use super::registry::{MAX_BODY, Registry, fail};
+use super::registry::{Credential, MAX_BODY, Registry, fail};
 use super::{Run, parallel};
 use crate::cli::ImagePublishArgs;
 use crate::error::CiError;
@@ -26,7 +26,9 @@ use crate::image_publish::digest::Digest;
 use crate::image_publish::evidence::{Published, encode};
 use crate::image_publish::gate::{Identity, Policy, identity, record_matches};
 use crate::image_publish::location::Kind;
+use crate::image_publish::media::Manifest;
 use crate::image_publish::plan::{Blob, blobs};
+use crate::image_publish::target::Target;
 
 const PASS: &str = "PASS: Publication completed for the job image with its OCI digest. Package access is `NOT_RUN`.\n";
 
@@ -181,9 +183,13 @@ pub(super) fn publish(args: &ImagePublishArgs, run: &Run<'_>) -> Result<String, 
         fs::create_dir_all(parent)
             .map_err(|error| CiError::new(format!("{}: {error}", parent.display())))?;
     }
-    let registry = Registry::login(run.transport, &actor, &run.token)?;
+    let credential = Credential {
+        username: actor,
+        secret: run.token.clone(),
+    };
+    let registry = Registry::login(run.transport, &Target::job_image(), &credential)?;
     upload(&registry, &source, &scan, &planned)?;
-    registry.push_manifest(manifest_digest.as_str(), &manifest)?;
+    registry.push_manifest(&manifest_digest, Manifest::Image, &manifest)?;
     recheck(&registry, &planned)?;
     current_main(&gh, &identity)?;
 
