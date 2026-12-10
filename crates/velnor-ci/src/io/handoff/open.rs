@@ -26,6 +26,7 @@ use crate::io::release_assets_files::Entry;
 const RERUN_MESSAGE: &str =
     "re-run all jobs: private-sources must run again to seal to this job's new key";
 const SIGNATURE_LENGTH: u64 = 64;
+const DISCARDED: &str = ".velnor-discarded-";
 const DERIVED_TREES: [&str; 2] = ["registry/src", "git/checkouts"];
 
 struct Staging(PathBuf);
@@ -203,7 +204,7 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
         .and_then(fs::canonicalize)
         .map_err(|e| CiError::new(format!("cannot read the workspace directory: {e}")))?;
     let cargo = super::cargo_home()?;
-    clear_derived(&cargo)?;
+    refuse_links(&cargo)?;
     let placements = entries
         .iter()
         .map(|entry| entry.place(&root, true))
@@ -215,6 +216,7 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
                 .map_err(|e| CiError::new(format!("cannot read {}: {e}", staged.display())))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    discard_derived(&cargo)?;
     for ((entry, placement), file) in entries.iter().zip(&placements).zip(files) {
         placement.store(file, |actual| entry.expect_digest(actual))?;
     }
@@ -227,7 +229,7 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
     Ok(())
 }
 
-fn clear_derived(cargo: &Path) -> Result<(), CiError> {
+fn refuse_links(cargo: &Path) -> Result<(), CiError> {
     for parent in ["registry", "git"] {
         let path = cargo.join(parent);
         match fs::symlink_metadata(&path) {
@@ -244,11 +246,33 @@ fn clear_derived(cargo: &Path) -> Result<(), CiError> {
             }
         }
     }
+    Ok(())
+}
+
+fn discard_derived(cargo: &Path) -> Result<(), CiError> {
     for derived in DERIVED_TREES {
         let path = cargo.join(derived);
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            continue;
+        };
+        if let Ok(entries) = fs::read_dir(parent) {
+            for entry in entries.filter_map(Result::ok) {
+                if entry.file_name().to_string_lossy().starts_with(DISCARDED) {
+                    remove_any(&entry.path());
+                }
+            }
+        }
         match fs::symlink_metadata(&path) {
-            Ok(_) => fs::remove_dir_all(&path)
-                .map_err(|e| CiError::new(format!("cannot remove {}: {e}", path.display())))?,
+            Ok(_) => {
+                let aside = parent.join(super::unique(&format!(
+                    "{DISCARDED}{}",
+                    name.to_string_lossy()
+                )));
+                fs::rename(&path, &aside).map_err(|e| {
+                    CiError::new(format!("cannot move aside {}: {e}", path.display()))
+                })?;
+                remove_any(&aside);
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
                 return Err(CiError::new(format!("cannot read {}: {e}", path.display())));
@@ -256,4 +280,9 @@ fn clear_derived(cargo: &Path) -> Result<(), CiError> {
         }
     }
     Ok(())
+}
+
+fn remove_any(path: &Path) {
+    drop(fs::remove_dir_all(path));
+    drop(fs::remove_file(path));
 }
