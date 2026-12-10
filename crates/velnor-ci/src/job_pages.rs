@@ -36,7 +36,7 @@ pub fn list_jobs<T: DeserializeOwned + Listed>(
     let mut all = Vec::new();
     let mut seen = BTreeSet::new();
     let mut advertised = None;
-    for page in 1..=JOB_PAGES {
+    for page in 1..=JOB_PAGES + 1 {
         let ApiPage { total_count, items } =
             parse::<ApiPage<T>>(&github.get(&path(page))?, "jobs")?;
         match advertised {
@@ -54,12 +54,23 @@ pub fn list_jobs<T: DeserializeOwned + Listed>(
             _ => {}
         }
         advertised = Some(total_count);
-        let empty = items.is_empty();
-        all.extend(items.into_iter().filter(|job: &T| seen.insert(job.id())));
-        if all.len() == total_count {
+        let page_len = items.len();
+        if page_len > JOBS_PER_PAGE || (page > JOB_PAGES && page_len != 0) {
+            return Err(incomplete(run_id, total_count, all.len(), page));
+        }
+        if items.iter().any(|job| !seen.insert(job.id())) {
+            return Err(CiError::new(format!(
+                "run {run_id} repeats a job ID on page {page}; refusing inconsistent jobs data"
+            )));
+        }
+        all.extend(items);
+        if all.len() == total_count && page_len < JOBS_PER_PAGE {
             return Ok(all);
         }
-        if empty || all.len() > total_count {
+        if page_len == 0
+            || all.len() > total_count
+            || (page == JOB_PAGES && all.len() < total_count)
+        {
             return Err(incomplete(run_id, total_count, all.len(), page));
         }
     }
@@ -67,7 +78,7 @@ pub fn list_jobs<T: DeserializeOwned + Listed>(
         run_id,
         advertised.unwrap_or_default(),
         all.len(),
-        JOB_PAGES,
+        JOB_PAGES + 1,
     ))
 }
 

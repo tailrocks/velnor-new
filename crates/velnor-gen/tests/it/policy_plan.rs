@@ -16,32 +16,24 @@ fn job<'a>(text: &'a str, id: &str) -> Result<&'a str, String> {
 }
 
 #[test]
-fn one_root_policy_workflow_plans_once_and_starts_the_policy_job_only_for_a_policy_tool()
--> TestResult {
+fn one_root_policy_workflow_plans_once_and_runs_the_policy_steps_in_the_rust_job() -> TestResult {
     let text = workflow(&load(&samples().join("policy-lane"))?)?;
     assert_eq!(text.matches("      - id: plan\n").count(), 1, "{text}");
-    let policy = job(&text, "policy")?;
-    assert!(!policy.contains("velnor-ci plan"), "{policy}");
-    assert!(
-        policy.contains(
-            "    if: '${{ (github.event_name != ''pull_request'' || (startsWith(github.ref, ''refs/pull/'') && github.event.pull_request.state != ''closed'')) && (!cancelled() && (needs.rust.outputs.rust_deny == ''run'' || needs.rust.outputs.rust_machete == ''run'')) }}'\n"
-        ),
-        "{policy}"
-    );
-    assert!(policy.contains("    needs:\n      - rust\n"), "{policy}");
+    assert!(!text.contains("\n  policy:\n"), "{text}");
     let rust = job(&text, "rust")?;
-    assert!(
-        rust.contains("      rust_deny: '${{ steps.plan.outputs.rust_deny }}'\n"),
-        "{rust}"
-    );
-    assert!(
-        rust.contains("      rust_machete: '${{ steps.plan.outputs.rust_machete }}'\n"),
-        "{rust}"
-    );
+    for (name, output) in [
+        ("Dependency policy", "rust_deny"),
+        ("Unused dependencies", "rust_machete"),
+    ] {
+        let step = rust
+            .split(&format!("      - name: {name}\n"))
+            .nth(1)
+            .and_then(|rest| rest.lines().next())
+            .ok_or(format!("no step {name}"))?;
+        assert!(step.contains(&format!("steps.plan.outputs.{output}")), "{step}");
+        assert!(step.contains("!cancelled()"), "{step}");
+    }
     let required = job(&text, "required")?;
-    assert!(
-        required.contains("      - rust\n      - policy\n"),
-        "{required}"
-    );
+    assert!(required.contains("    needs:\n      - rust\n    if:"), "{required}");
     Ok(())
 }

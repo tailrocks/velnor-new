@@ -5,7 +5,10 @@ use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::path::{Component, Path};
 
-use rustix::fs::{AtFlags, CWD, Mode, OFlags, mkdirat, open, openat, renameat, unlinkat};
+use rustix::fs::{
+    AtFlags, CWD, Dir, FileType, FlockOperation, Mode, OFlags, flock, mkdirat, open, openat,
+    renameat, statat, unlinkat,
+};
 use rustix::io::Errno;
 
 use crate::exec::ExecError;
@@ -113,4 +116,55 @@ pub(in crate::native::mise) fn rename_within(
 
 pub(in crate::native::mise) fn remove_file(directory: &OwnedFd, name: &str) {
     let _ = unlinkat(directory, name, AtFlags::empty());
+}
+
+pub(in crate::native::mise) fn try_lock(directory: &OwnedFd) -> Result<bool, Errno> {
+    match flock(directory, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => Ok(true),
+        Err(Errno::WOULDBLOCK) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+pub(in crate::native::mise) fn remove_prefixed(
+    directory: &OwnedFd,
+    parent: &Path,
+    prefix: &str,
+) -> Result<(), ExecError> {
+    let failed = |name: &str, errno: Errno| {
+        ExecError::io(
+            format!("remove stale download {}", parent.join(name).display()),
+            errno.into(),
+        )
+    };
+    let entries = Dir::read_from(directory)
+        .map_err(|errno| ExecError::io(format!("read {}", parent.display()), errno.into()))?;
+    for entry in entries {
+        let entry = entry
+            .map_err(|errno| ExecError::io(format!("read {}", parent.display()), errno.into()))?;
+        let name = entry.file_name();
+        if !name.to_bytes().starts_with(prefix.as_bytes()) {
+            continue;
+        }
+        let shown = name.to_string_lossy();
+        let kind = statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)
+            .map(|stat| FileType::from_raw_mode(stat.st_mode))
+            .map_err(|errno| failed(&shown, errno))?;
+        let flags = if kind == FileType::Directory {
+            AtFlags::REMOVEDIR
+        } else {
+            AtFlags::empty()
+        };
+        match unlinkat(directory, name, flags) {
+            Ok(()) => {}
+            Err(Errno::NOTEMPTY | Errno::EXIST) => {
+                return Err(ExecError::Invalid(format!(
+                    "mise policy: {} is a directory that is not empty; remove it and retry",
+                    parent.join(&*shown).display()
+                )));
+            }
+            Err(errno) => return Err(failed(&shown, errno)),
+        }
+    }
+    Ok(())
 }

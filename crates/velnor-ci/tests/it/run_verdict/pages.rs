@@ -53,23 +53,45 @@ fn every_page_of_jobs_is_read_before_the_verdict() {
 }
 
 #[test]
-fn exactly_five_hundred_jobs_are_read_in_five_requests() {
-    let mut bodies = full_pages(5, 500);
-    bodies[0] = filled(0, &[("Required", "success")], 500);
-    bodies.push(tail(5, &[("Required", "failure")], 500));
-    let fake = pages(&bodies);
+fn a_full_page_is_always_followed_by_the_next_page() {
+    let fake = pages(&[
+        filled(0, &[("Required", "success")], 100),
+        tail(1, &[], 100),
+    ]);
     assert!(passed(&fake));
-    assert_eq!(fake.verdict_lookups(), 5);
+    assert_eq!(fake.verdict_lookups(), 2);
 }
 
 #[test]
-fn exactly_six_hundred_jobs_are_read_and_judged() {
+fn a_total_count_that_is_too_low_never_hides_the_later_pages() {
+    let fake = pages(&[
+        filled(0, &[("Required", "success")], 100),
+        tail(1, &[("Required", "failure")], 100),
+    ]);
+    assert!(!passed(&fake));
+}
+
+#[test]
+fn a_full_fifth_page_requires_the_sixth_page_to_be_empty() {
+    let mut bodies = full_pages(5, 500);
+    bodies[0] = filled(0, &[("Required", "success")], 500);
+    let mut complete = bodies.clone();
+    complete.push(tail(5, &[], 500));
+    assert!(passed(&pages(&complete)));
+    bodies.push(tail(5, &[("Required", "failure")], 500));
+    assert!(!passed(&pages(&bodies)));
+}
+
+#[test]
+fn exactly_six_hundred_jobs_require_an_empty_terminal_page() {
     let mut bodies = full_pages(6, 600);
     bodies[0] = filled(0, &[("Required", "success")], 600);
-    let fake = pages(&bodies);
+    let mut complete = bodies.clone();
+    complete.push(tail(6, &[], 600));
+    let fake = pages(&complete);
     assert!(passed(&fake));
-    assert_eq!(fake.verdict_lookups(), 6);
-    bodies[3] = filled(3, &[("Required", "failure")], 600);
+    assert_eq!(fake.verdict_lookups(), 7);
+    bodies.push(tail(6, &[("Required", "failure")], 600));
     assert!(!passed(&pages(&bodies)));
 }
 
@@ -144,10 +166,14 @@ fn an_empty_middle_page_that_is_later_refilled_fails_closed() {
 
 #[test]
 fn a_short_page_before_the_total_is_followed_by_the_next_page() {
-    let fake = pages(&[
+    let later_success = pages(&[
+        tail(0, &[("Cache", "success")], 2),
+        tail(1, &[("Required", "success")], 2),
+    ]);
+    assert!(passed(&later_success));
+    let later_failure = pages(&[
         tail(0, &[("Required", "success")], 2),
         tail(1, &[("Required", "failure")], 2),
     ]);
-    assert!(!passed(&fake));
-    assert_eq!(fake.verdict_lookups(), 2);
+    assert!(!passed(&later_failure));
 }
