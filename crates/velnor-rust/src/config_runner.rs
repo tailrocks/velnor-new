@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{RunnerLabel, looks_github_hosted};
+use velnor_model::{MisePlatform, RunnerLabel, looks_github_hosted};
 
 use crate::error::Reason;
 
@@ -22,20 +22,39 @@ pub(crate) fn cleanup(configured: Option<String>) -> Result<Option<RunnerLabel>,
         .transpose()
 }
 
+fn platform(label: &RunnerLabel) -> Option<String> {
+    MisePlatform::runner(label.as_str()).map(MisePlatform::lock_key)
+}
+
 pub(crate) fn gate(
     configured: Option<String>,
     runner: &RunnerLabel,
     hosted: Option<bool>,
+    trusted: Option<&str>,
 ) -> Result<RunnerLabel, Reason> {
     let Some(label_text) = configured else {
         return Ok(runner.clone());
     };
     let gate = label("gate_runner", label_text)?;
+    let refused = Reason::InvalidValue {
+        key: "gate_runner",
+        value: gate.as_str().to_owned(),
+    };
     if hosted == Some(false) && looks_github_hosted(gate.as_str()) {
-        return Err(Reason::InvalidValue {
-            key: "gate_runner",
-            value: gate.as_str().to_owned(),
-        });
+        return Err(refused);
+    }
+    if platform(&gate) != platform(runner) {
+        return Err(refused);
+    }
+    if let Some(trusted) = trusted
+        && !gate.as_str().eq_ignore_ascii_case(trusted)
+    {
+        return Err(Reason::Hosting(
+            crate::config_hosting::HostingError::GatePool {
+                gate: gate.as_str().to_owned(),
+                trusted: trusted.to_owned(),
+            },
+        ));
     }
     Ok(gate)
 }

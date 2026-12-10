@@ -19,6 +19,10 @@ pub enum HostingError {
     Conflict(String),
     /// A test group with `hosted` but no `runner`.
     NoRunner(String),
+    GatePool {
+        gate: String,
+        trusted: String,
+    },
 }
 
 impl fmt::Display for HostingError {
@@ -33,6 +37,10 @@ impl fmt::Display for HostingError {
                 "runner {label} is declared both hosted and self-hosted; one label has one `hosted` value"
             ),
             Self::NoRunner(group) => write!(f, "test group {group} sets `hosted` without `runner`"),
+            Self::GatePool { gate, trusted } => write!(
+                f,
+                "gate_runner {gate} differs from trusted_runner {trusted}: a gate pool apart from the trusted pool needs the ephemeral-pool check, which comes with self_hosted_only; remove gate_runner or set it to trusted_runner"
+            ),
         }
     }
 }

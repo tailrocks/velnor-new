@@ -70,7 +70,12 @@ impl Declared<'_> {
         let fork_runner =
             crate::config_fork::fork_runner(self.fork_runner, self.runner, self.runners)?;
         let cleanup_runner = crate::config_runner::cleanup(self.labels.0)?;
-        let gate_runner = crate::config_runner::gate(self.labels.1, self.runner, self.hosted)?;
+        let gate_runner = crate::config_runner::gate(
+            self.labels.1,
+            self.runner,
+            self.hosted,
+            self.trusted_runner.as_deref(),
+        )?;
         let trusted_runners = resolve(
             (self.trusted_runner, mirror_key),
             (self.runner, &fork_runner, &hosted_runners),
