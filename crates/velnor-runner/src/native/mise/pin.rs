@@ -35,7 +35,7 @@ pub(super) fn require_pinned_revision(reference: &str) -> Result<(), ExecError> 
     let pinned = pinned_revision()?;
     let revision = reference
         .split_once('@')
-        .and_then(|(name, revision)| name.eq_ignore_ascii_case(ACTION).then_some(revision));
+        .and_then(|(name, revision)| super::super::names_action(name, ACTION).then_some(revision));
     if revision == Some(pinned.as_str()) {
         return Ok(());
     }
