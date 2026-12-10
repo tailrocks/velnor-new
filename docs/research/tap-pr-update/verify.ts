@@ -1,14 +1,20 @@
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { selectRequiredPair } from "./required-pair.ts";
+import type { Measurement, RequiredPair } from "./required-pair.ts";
+import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, gqlPull, J, latest, listed, normPolicy, readKeyed, readList, time } from "./trial-5/harness/evaluate.ts";
+import type { Predicates } from "./trial-5/harness/evaluate.ts";
+import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./trial-5/harness/evaluate-controls.ts";
+import { evalOwned } from "./trial-5/harness/evaluate-owned.ts";
+import { REPO, RULESET_PAYLOAD, arr, isSha, obj, same } from "./trial-5/harness/lib.ts";
+import type { CommandRecord } from "./trial-5/harness/lib.ts";
+import { REQUIRED_PREDICATES, readEvidence, verifyTrial } from "./trial-6/verify.ts";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type RecordJson = { [key: string]: Json };
 type Check = { name: string; ok: boolean };
 
-const root = new URL("./", import.meta.url);
-const rawDir = new URL("raw/", root);
-const rawPath = fileURLToPath(rawDir);
 const checks: Check[] = [];
 const plannedBranches = ["tap-experiment", "velnor/formula/fresh", "velnor/formula/rerun", "velnor/formula/strict-a", "velnor/formula/strict-b", "velnor/formula/owned", "velnor/formula/negative-control"];
 
@@ -138,7 +144,8 @@ function rulesetNames(value: Json | undefined): Json[] {
   return list(value).map((entry) => typeof entry === "string" ? entry : record(entry).name ?? null);
 }
 
-async function isFrozenCapture(paths: string[]): Promise<boolean> {
+async function isFrozenCapture(dir: string, paths: string[]): Promise<boolean> {
+  const rawPath = join(dir, "raw");
   const hashes: Record<string, string> = {
     "cleanup.json": "ee9340306db00b57fb1a2643ac785eaeadfff6b043e9b44356e4c368f70d5b82",
     "direct.json": "5fdc9a1351db4ef7132b6b6cbf26f5076563d41a6a11ac5ba1fca3e864bb7d2c",
@@ -159,7 +166,7 @@ async function isFrozenCapture(paths: string[]): Promise<boolean> {
     const bytes = await Bun.file(join(rawPath, path)).arrayBuffer();
     if (createHash("sha256").update(new Uint8Array(bytes)).digest("hex") !== hashes[path]) return false;
   }
-  const result = await Bun.file(new URL("result.md", root)).arrayBuffer();
+  const result = await Bun.file(join(dir, "result.md")).arrayBuffer();
   return createHash("sha256").update(new Uint8Array(result)).digest("hex") === "6ca27ff765e8bab35c40a8123b7b255cca3af5ff972235484c4104ca4846bebb";
 }
 
@@ -180,18 +187,268 @@ function pullInventory(values: Json[]): RecordJson | undefined {
   return state;
 }
 
-async function main(): Promise<void> {
-  const result = await Bun.file(new URL("result.md", root)).text();
+type Files = Record<string, RecordJson>;
+type Corroboration = { what: string; endpoint: string; jq: string; expected: Json; mode: "equal" | "includes" };
+
+const REQUIRED_CHECK_NAMES = ["Formula checks", "Other required", "DCO"];
+const PULL_FIELDS = ["number", "user.login", "created_at", "base.ref"];
+const TERMINAL_PULL_FIELDS = [...PULL_FIELDS, "head.sha", "state", "title", "merged_at", "merge_commit_sha", "merged_by.login"];
+const CHECK_FIELDS = ["id", "name", "app.id", "head_sha", "status", "conclusion", "started_at", "completed_at", "check_suite.id"];
+const RUN_FIELDS = ["id", "name", "path", "event", "head_sha", "status", "conclusion", "created_at", "run_started_at", "check_suite_id", "run_attempt"];
+const DISPATCH_RUN_FIELDS = ["id", "event", "head_sha", "status", "conclusion", "created_at"];
+const COMMIT_FIELDS = ["sha", "parents.0.sha", "parents.1.sha", "commit.message", "commit.author.email", "commit.committer.email", "commit.committer.date"];
+const REVIEW_FIELDS = ["id", "user.login", "state", "commit_id", "submitted_at"];
+const HEAD_READS = [
+  { file: "fresh.json", pull: "fresh.pr", runs: "fresh.runs", checks: "fresh.check-runs" },
+  { file: "rerun.json", pull: "rerun-a.after.rest", runs: "rerun-a.runs", checks: "rerun-a.check-runs" },
+  { file: "rerun.json", pull: "rerun-c.after.rest", runs: "rerun-c.runs", checks: "rerun-c.check-runs" },
+  { file: "strict.json", pull: "strict-b.pr", runs: "strict-b.runs", checks: "strict-b.check-runs" },
+  { file: "owned.json", pull: "owned-1.pr", runs: "owned-1.runs", checks: "owned-1.check-runs" },
+  { file: "owned.json", pull: "owned-3.pr", runs: "owned-3.runs", checks: "owned-3.check-runs" },
+  { file: "owned.json", pull: "neg.pr", runs: "neg.runs", checks: "neg.check-runs" },
+];
+const PULL_READS = [
+  { file: "fresh.json", tag: "fresh.pr", fields: TERMINAL_PULL_FIELDS },
+  { file: "rerun.json", tag: "rerun-c.after.rest", fields: TERMINAL_PULL_FIELDS },
+  { file: "strict.json", tag: "strict-a.pr", fields: TERMINAL_PULL_FIELDS },
+  { file: "strict.json", tag: "strict-b.pr", fields: TERMINAL_PULL_FIELDS },
+  { file: "owned.json", tag: "owned-3.pr", fields: PULL_FIELDS },
+  { file: "owned.json", tag: "neg.after-merge.pr", fields: TERMINAL_PULL_FIELDS },
+];
+const COMMIT_READS = [
+  { file: "fresh.json", tag: "fresh.squash-commit" },
+  { file: "fresh.json", tag: "fresh.proposal-commit" },
+  { file: "rerun.json", tag: "rerun-c.squash-commit" },
+  { file: "strict.json", tag: "strict-a.squash-commit" },
+  { file: "strict.json", tag: "strict-b.squash-commit" },
+  { file: "strict.json", tag: "strict-b.new-head-commit" },
+  { file: "owned.json", tag: "owned-1.head-commit" },
+  { file: "owned.json", tag: "owned-3.head-commit" },
+  { file: "owned.json", tag: "neg.head-commit" },
+  { file: "owned.json", tag: "neg.merge-commit" },
+];
+
+function commandsOf(files: Files, name: string): CommandRecord[] {
+  return arr(obj(files[name]?.observed).commands) as unknown as CommandRecord[];
+}
+
+function fieldAt(value: Json | undefined, field: string): Json {
+  let current: Json | undefined = value;
+  for (const segment of field.split(".")) {
+    if (Array.isArray(current)) current = current[Number(segment)];
+    else if (typeof current === "object" && current !== null) current = current[segment];
+    else return null;
+  }
+  return current ?? null;
+}
+
+function project(value: Json | undefined, fields: string[]): RecordJson {
+  return Object.fromEntries(fields.map((field) => [field, fieldAt(value, field)]));
+}
+
+function jqProjection(fields: string[]): string {
+  const path = (field: string): string => field.split(".").map((segment) => /^\d+$/.test(segment) ? `[${segment}]` : `.${segment}`).join("");
+  return `{${fields.map((field) => `"${field}":${path(field)}`).join(",")}}`;
+}
+
+function headOf(cmds: CommandRecord[], tag: string): string {
+  return str(obj(obj(J(cmds, tag)).head).sha);
+}
+
+function enabledAt(pull: RecordJson): string {
+  const request = str(obj(pull.autoMergeRequest).enabledAt);
+  if (request !== "") return request;
+  return arr(obj(pull.timelineItems).nodes).map(obj).filter((node) => node.__typename === "AutoSquashEnabledEvent").map((node) => str(node.createdAt)).sort()[0] ?? "";
+}
+
+function negativeBaseTip(cmds: CommandRecord[]): string {
+  const refs = listed(readList(cmds, "neg.tip"), []).filter((entry) => entry.ref === "refs/heads/tap-experiment");
+  return refs.length === 1 ? str(obj(refs[0]!.object).sha) : "";
+}
+
+function recomputed(files: Files, ids: Record<string, string>): Record<string, Predicates> {
+  const rulesetId = Number(ids.RULESET_ID);
+  const rerun = commandsOf(files, "rerun.json");
+  const owned = commandsOf(files, "owned.json");
+  return {
+    "branch-rules.json": evalBranchRules(commandsOf(files, "branch-rules.json"), rulesetId),
+    "fresh.json": evalFresh(commandsOf(files, "fresh.json")),
+    "rerun.json": { ...evalRerunA(rerun), ...evalRerunB(rerun), ...evalRerunC(rerun) },
+    "strict.json": evalStrict(commandsOf(files, "strict.json")),
+    "owned.json": { ...evalNegativeCreation(owned), ...evalOwned(owned), ...evalNegative(owned, negativeBaseTip(owned)) },
+    "direct.json": evalDirect(commandsOf(files, "direct.json"), rulesetId),
+  };
+}
+
+function predicateProblems(files: Files, ids: Record<string, string>): string[] {
+  return Object.entries(recomputed(files, ids)).flatMap(([name, predicates]) => {
+    const missing = (REQUIRED_PREDICATES[name] ?? []).filter((predicate) => predicate !== "measurement_complete" && predicates[predicate] === undefined);
+    const falsified = Object.entries(predicates).filter(([, predicate]) => !predicate.value).map(([predicate]) => predicate);
+    return [...missing.map((predicate) => `${name} predicate ${predicate} is not recomputed`), ...falsified.map((predicate) => `${name} predicate ${predicate} recomputes false from the recorded commands`)];
+  });
+}
+
+function rulesetProblems(files: Files, ids: Record<string, string>): string[] {
+  const readback = obj(files["ruleset.json"]?.observed?.readback);
+  const pullRule = obj(arr(readback.rules).map(obj).find((rule) => rule.type === "pull_request")?.parameters);
+  const refName = obj(obj(readback.conditions).ref_name);
+  const tuple = [pullRule.require_code_owner_review, pullRule.dismiss_stale_reviews_on_push, pullRule.required_approving_review_count, pullRule.allowed_merge_methods] as Json;
+  const holds = readback.id === Number(ids.RULESET_ID) && readback.enforcement === "active" && same(refName.include as Json, ["refs/heads/tap-experiment"]) && same(refName.exclude as Json, []) && same(tuple, [true, true, 0, ["squash"]]) && same(normPolicy(readback), normPolicy(expectedReadback(RULESET_PAYLOAD)));
+  return holds ? [] : ["ruleset.json readback does not match the ruleset of the plan"];
+}
+
+function measurementFor(cmds: CommandRecord[], head: string, dispatchTag: string, runsTag: string, checksTag: string): Measurement {
+  const unreadable: string[] = [];
+  return {
+    head,
+    window: { from: Date.parse(latest(cmds, dispatchTag)?.at ?? ""), to: Date.parse(latest(cmds, runsTag)?.at ?? "") },
+    runs: listed(readKeyed(cmds, runsTag, "workflow_runs"), unreadable),
+    checks: listed(readKeyed(cmds, checksTag, "check_runs"), unreadable),
+  };
+}
+
+function pairProblems(label: string, pair: RequiredPair): string[] {
+  if (pair.kind === "absent") return [`${label}: no required pair: ${pair.reason}`];
+  return [pair.formula, pair.other]
+    .filter(({ run, check }) => !(time(run.run_started_at) <= time(check.completed_at)))
+    .map(({ run, check }) => `${label}: run ${String(run.id)} started after its check run ${String(check.id)} completed`);
+}
+
+function enabledBeforeOther(label: string, pair: RequiredPair, pull: RecordJson): string[] {
+  if (pair.kind === "absent") return [];
+  return time(enabledAt(pull)) < time(pair.other.check.completed_at) ? [] : [`${label}: auto-merge was not enabled before the selected Other required check completed`];
+}
+
+function heldRerunProblems(files: Files): string[] {
+  const cmds = commandsOf(files, "rerun.json");
+  const pair = selectRequiredPair(measurementFor(cmds, headOf(cmds, "rerun-a.after.rest"), "dispatch.rerun-a", "rerun-a.runs", "rerun-a.check-runs"));
+  const held = pair.kind === "pair" && pair.other.check.conclusion !== "failure" ? ["held rerun: the selected Other required check did not fail"] : [];
+  return [...pairProblems("held rerun", pair), ...held, ...enabledBeforeOther("held rerun", pair, gqlPull(J(cmds, "rerun-a.after.graphql")))];
+}
+
+function strictEnablementProblems(files: Files): string[] {
+  const cmds = commandsOf(files, "strict.json");
+  const pair = selectRequiredPair(measurementFor(cmds, headOf(cmds, "strict-b.pr"), "dispatch.strict-b-merge", "strict-b.runs", "strict-b.check-runs"));
+  return [...pairProblems("strict-b enablement", pair), ...enabledBeforeOther("strict-b enablement", pair, gqlPull(J(cmds, "strict-b.graphql")))];
+}
+
+function ownedWaitProblems(files: Files): string[] {
+  const cmds = commandsOf(files, "owned.json");
+  const waits = arr(files["owned.json"]?.observed?.waits).map(obj);
+  return [{ n: 1, checks: "owned-1:checks", phase: "owned:phase-1" }, { n: 3, checks: "owned-3:checks", phase: "owned:phase-3" }].flatMap(({ n, checks, phase }) => {
+    const label = `owned wait for H${n}`;
+    const pair = selectRequiredPair(measurementFor(cmds, headOf(cmds, `owned-${n}.pr`), `dispatch.owned-${n}`, `owned-${n}.runs`, `owned-${n}.check-runs`));
+    if (pair.kind === "absent") return pairProblems(label, pair);
+    const completed = Math.max(time(pair.formula.check.completed_at), time(pair.other.check.completed_at));
+    const waited = time(waits.find((wait) => wait.name === checks)?.ended_at) >= completed && time(waits.find((wait) => wait.name === phase)?.started_at) >= completed;
+    return [...pairProblems(label, pair), ...(waited ? [] : [`${label}: the wait ended or the phase started before the selected required checks completed`])];
+  });
+}
+
+function matches(live: Json, expected: Json, mode: Corroboration["mode"]): boolean {
+  if (mode === "equal") return equal(live, expected);
+  return Array.isArray(live) && Array.isArray(expected) && expected.every((item) => live.some((candidate) => equal(candidate, item)));
+}
+
+function corroborations(files: Files, ids: Record<string, string>): { reads: Corroboration[]; problems: string[] } {
+  const reads: Corroboration[] = [];
+  const problems: string[] = [];
+  const recorded = (file: string, tag: string): RecordJson | null => {
+    const value = J(commandsOf(files, file), tag);
+    if (value === null || typeof value !== "object" || Array.isArray(value)) problems.push(`${file} does not record ${tag}`);
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
+  };
+  const add = (what: string, endpoint: string, jq: string, expected: Json, mode: Corroboration["mode"] = "equal"): void => { reads.push({ what, endpoint: `repos/${REPO}/${endpoint}`, jq, expected, mode }); };
+  add("setup commit", `commits/${ids.SETUP_SHA}`, jqProjection(["sha"]), { sha: ids.SETUP_SHA ?? null });
+  for (const entry of arr(files["dispatch.json"]?.observed?.dispatches).map(obj)) {
+    const run = obj(entry.run);
+    add(`dispatch run ${str(entry.label)}`, `actions/runs/${String(run.id)}`, jqProjection(DISPATCH_RUN_FIELDS), project(run, DISPATCH_RUN_FIELDS));
+  }
+  for (const { file, tag, fields } of PULL_READS) {
+    const pull = recorded(file, tag);
+    if (pull !== null) add(`pull request of ${tag}`, `pulls/${String(pull.number)}`, jqProjection(fields), project(pull, fields));
+  }
+  for (const { file, pull, runs, checks } of HEAD_READS) {
+    const cmds = commandsOf(files, file);
+    const head = headOf(cmds, pull);
+    const wanted = (entry: RecordJson): boolean => entry.head_sha === head && entry.status === "completed";
+    const recordedChecks = listed(readKeyed(cmds, checks, "check_runs"), []).filter((entry) => wanted(entry) && REQUIRED_CHECK_NAMES.includes(str(entry.name)));
+    const recordedRuns = listed(readKeyed(cmds, runs, "workflow_runs"), []).filter((entry) => wanted(entry) && entry.event === "pull_request");
+    const names = REQUIRED_CHECK_NAMES.map((name) => `.name==${JSON.stringify(name)}`).join(" or ");
+    add(`check runs of ${checks}`, `commits/${head}/check-runs?per_page=100`, `[.check_runs[] | select(${names}) | ${jqProjection(CHECK_FIELDS)}]`, recordedChecks.map((entry) => project(entry, CHECK_FIELDS)), "includes");
+    add(`workflow runs of ${runs}`, `actions/runs?event=pull_request&head_sha=${head}&per_page=100`, `[.workflow_runs[] | ${jqProjection(RUN_FIELDS)}]`, recordedRuns.map((entry) => project(entry, RUN_FIELDS)), "includes");
+  }
+  for (const { file, pull, graphql } of [{ file: "rerun.json", pull: "rerun-a.after.rest", graphql: "rerun-a.after.graphql" }, { file: "strict.json", pull: "strict-b.pr", graphql: "strict-b.graphql" }]) {
+    const cmds = commandsOf(files, file);
+    add(`auto-merge enablement of ${graphql}`, `issues/${String(obj(J(cmds, pull)).number)}/events?per_page=100`, `[.[] | select(.event=="auto_squash_enabled" or .event=="auto_merge_enabled") | ${jqProjection(["created_at"])}]`, [{ created_at: enabledAt(gqlPull(J(cmds, graphql))) }], "includes");
+  }
+  for (const { file, tag } of COMMIT_READS) {
+    const commit = recorded(file, tag);
+    if (commit !== null) add(`commit of ${tag}`, `commits/${str(commit.sha)}`, jqProjection(COMMIT_FIELDS), project(commit, COMMIT_FIELDS));
+  }
+  const owned = commandsOf(files, "owned.json");
+  for (const { reviews, pull } of [{ reviews: "owned.reviews", pull: "owned-3.pr" }, { reviews: "neg.reviews", pull: "neg.pr" }]) {
+    const read = readList(owned, reviews);
+    add(`reviews of ${reviews}`, `pulls/${String(obj(J(owned, pull)).number)}/reviews?per_page=100`, `[.[] | ${jqProjection(REVIEW_FIELDS)}]`, read.ok ? read.value.map((entry) => project(entry, REVIEW_FIELDS)) : null);
+  }
+  for (const tag of ["direct.suite-app", "direct.suite-owner"]) {
+    const suite = recorded("direct.json", tag);
+    if (suite !== null) add(`rule suite of ${tag}`, `rulesets/rule-suites/${String(suite.id)}`, RULE_SUITE_JQ, ruleSuiteView(suite));
+  }
+  return { reads, problems };
+}
+
+export function liveReads(dir: string): Array<{ args: string[] }> {
+  const { files, ids } = loadPass(join(dir, "raw"));
+  return corroborations(files, ids).reads.map((read) => ({ args: ["api", read.endpoint, "--jq", read.jq] }));
+}
+
+const RULE_SUITE_JQ = `{"id":.id,"result":.result,"ref":.ref,"before_sha":.before_sha,"after_sha":.after_sha,"evaluations":[.rule_evaluations[] | select(.rule_type=="pull_request") | {"result":.result}]}`;
+
+function ruleSuiteView(suite: RecordJson): RecordJson {
+  return {
+    ...project(suite, ["id", "result", "ref", "before_sha", "after_sha"]),
+    evaluations: arr(suite.rule_evaluations).map(obj).filter((entry) => entry.rule_type === "pull_request").map((entry) => ({ result: entry.result ?? null })),
+  };
+}
+
+function loadPass(rawPath: string): { files: Files; ids: Record<string, string> } {
+  const texts = readEvidence(rawPath);
+  const files: Files = {};
+  for (const [name, text] of Object.entries(texts)) if (name.endsWith(".json") && name !== "summary.json") files[name] = record(parseArchivedJson(text));
+  const ids = Object.fromEntries((texts["ids.env"] ?? "").split(/\r?\n/).filter(Boolean).map((line) => line.split("=", 2) as [string, string]));
+  return { files, ids };
+}
+
+async function verifyPass(rawPath: string, result: string): Promise<string[]> {
+  const outcome = verifyTrial(readEvidence(rawPath), result);
+  const { files, ids } = loadPass(rawPath);
+  const unfinished = Object.entries(files).filter(([, file]) => file.status !== "pass").map(([name, file]) => `${name} has status ${str(file.status)}`);
+  const offline = [...(outcome.ok ? [] : outcome.problems), ...unfinished, ...predicateProblems(files, ids), ...rulesetProblems(files, ids), ...heldRerunProblems(files), ...strictEnablementProblems(files), ...ownedWaitProblems(files)];
+  const { reads, problems } = corroborations(files, ids);
+  const live = reads.flatMap((read) => {
+    const answer = ghMaybe(["api", read.endpoint, "--jq", read.jq]);
+    if (answer === null) return [`live ${read.what} could not be read`];
+    return matches(answer, read.expected, read.mode) ? [] : [`live ${read.what} differs from the recorded`];
+  });
+  return [...offline, ...problems, ...live];
+}
+
+async function main(dir: string): Promise<void> {
+  const rawPath = join(dir, "raw");
+  const result = await Bun.file(join(dir, "result.md")).text();
   const verdicts = result.split(/\r?\n/).filter((line) => line.startsWith("Verdict:"));
   if (verdicts.includes("Verdict: PASS")) {
-    console.error("PASS verification not implemented");
-    process.exitCode = 1;
+    const problems = await verifyPass(rawPath, result);
+    for (const problem of problems) console.error(`evidence check failed: ${problem}`);
+    if (problems.length > 0) process.exitCode = 1;
+    else console.log("evidence ok PASS");
     return;
   }
   check("exactly one valid verdict line", verdicts.length === 1 && verdicts[0] === "Verdict: FAIL");
 
   const paths = [...new Bun.Glob("**/*").scanSync({ cwd: rawPath, dot: true, onlyFiles: true })];
-  const frozen = await isFrozenCapture(paths);
+  const frozen = await isFrozenCapture(dir, paths);
   const files: Record<string, RecordJson> = {};
   const secret = /(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._~+/-]{20,}|(?:access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*["']?[A-Za-z0-9._~+/-]{16,})/i;
   let clean = true;
@@ -216,7 +473,7 @@ async function main(): Promise<void> {
   const allowed = new Set(["PLAN_PR", "SETUP_PR", "SETUP_SHA", "RULESET_ID", "FIRST_RUN", "FRESH_RUN", "FRESH_PR", "FRESH_HEAD", "FRESH_MERGE", "RERUN_PR", "RERUN_RUN_C", "STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW", "OWNED_PR", "OWNED_RUN_STALE", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"]);
   const ids: RecordJson = {};
   let idsValid = true;
-  for (const line of (await Bun.file(new URL("ids.env", rawDir)).text()).split(/\r?\n/).filter(Boolean)) {
+  for (const line of (await Bun.file(join(rawPath, "ids.env")).text()).split(/\r?\n/).filter(Boolean)) {
     const match = /^([A-Z_]+)=([a-z0-9]+)$/.exec(line);
     if (!match || !allowed.has(match[1]!) || Object.hasOwn(ids, match[1]!)) { idsValid = false; continue; }
     const key = match[1]!;
@@ -284,9 +541,11 @@ async function main(): Promise<void> {
   console.log("evidence ok FAIL");
 }
 
-try {
-  await main();
-} catch {
-  console.error("evidence could not be verified");
-  process.exitCode = 1;
+if (import.meta.main) {
+  try {
+    await main(resolve(process.argv[2] ?? dirname(fileURLToPath(import.meta.url))));
+  } catch {
+    console.error("evidence could not be verified");
+    process.exitCode = 1;
+  }
 }

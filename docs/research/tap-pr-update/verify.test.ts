@@ -9,6 +9,8 @@ type ObjectJson = { [key: string]: Json };
 
 const source = dirname(fileURLToPath(import.meta.url));
 const verifier = process.env.TAP_VERIFIER ?? join(source, "verify.ts");
+const trial = join(source, "trial-6");
+const liveAnswers = join(source, "live-trial-6.json");
 const rulesets = [
   { name: "lab-zigbuild-tags", id: 28320755 },
   { name: "protect-main", id: 27119695 },
@@ -30,16 +32,19 @@ class Fixture {
   readonly dir = mkdtempSync(resolve(tmpdir(), "tap-verifier-"));
   readonly api: Record<string, Json> = {};
 
-  constructor() {
-    cpSync(join(source, "raw"), join(this.dir, "raw"), { recursive: true });
-    cpSync(join(source, "result.md"), join(this.dir, "result.md"));
-    cpSync(verifier, join(this.dir, "verify.ts"));
+  constructor(evidence = source) {
+    cpSync(join(evidence, "raw"), join(this.dir, "raw"), { recursive: true });
+    cpSync(join(evidence, "result.md"), join(this.dir, "result.md"));
     mkdirSync(join(this.dir, "bin"));
     const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, "call\\n");\nif (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || args.includes("-f") || args.includes("-F")) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nif (!Object.hasOwn(entries, key)) process.exit(65);\nprocess.stdout.write(JSON.stringify(entries[key]));\n`;
     writeFileSync(join(this.dir, "bin", "gh"), shim);
     chmodSync(join(this.dir, "bin", "gh"), 0o700);
     writeFileSync(join(this.dir, "bin", "touch"), `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], "");\n`);
     chmodSync(join(this.dir, "bin", "touch"), 0o700);
+    if (evidence !== source) {
+      Object.assign(this.api, JSON.parse(readFileSync(liveAnswers, "utf8")));
+      return;
+    }
     this.api[key("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets?per_page=100")] = [rulesets];
     this.api[key("repos/tailrocks/velnor-lab")] = { allow_auto_merge: false, default_branch: "main", delete_branch_on_merge: true, visibility: "public" };
     this.api[key("repos/tailrocks/velnor-lab/actions/permissions")] = { enabled: true, allowed_actions: "all", sha_pinning_required: false };
@@ -65,10 +70,10 @@ class Fixture {
     for (const entry of inventory) this.api[key(`repos/tailrocks/velnor-lab/rulesets/${entry.id}`)] = entry;
   }
 
-  run(): { exit: number; stdout: string; stderr: string } {
+  run(inPlace = false): { exit: number; stdout: string; stderr: string } {
     const api = join(this.dir, "api.json");
     writeFileSync(api, JSON.stringify(this.api));
-    const result = Bun.spawnSync({ cmd: [process.execPath, join(this.dir, "verify.ts")], cwd: this.dir, env: { PATH: join(this.dir, "bin"), FIXTURE_API: api, CALLS: join(this.dir, "calls") }, stdout: "pipe", stderr: "pipe" });
+    const result = Bun.spawnSync({ cmd: inPlace ? [process.execPath, verifier] : [process.execPath, verifier, this.dir], cwd: this.dir, env: { PATH: join(this.dir, "bin"), FIXTURE_API: api, CALLS: join(this.dir, "calls") }, stdout: "pipe", stderr: "pipe" });
     return { exit: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
   }
 
@@ -101,7 +106,11 @@ function dispatch(fixture: Fixture, change: (observed: ObjectJson) => void): voi
   fixture.write("dispatch.json", file);
 }
 
-test("A1 accepts the frozen FAIL archive", () => withFixture(accepted));
+test("A1 accepts the frozen FAIL archive", () => withFixture((fixture) => {
+  const result = fixture.run(true);
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+}));
 test("accepts a complete modern FAIL capture", () => withFixture((fixture) => { fixture.modern(); accepted(fixture); }));
 for (const name of ["fresh.json", "rerun.json", "strict.json", "owned.json", "direct.json"]) {
   test(`rejects a modern FAIL capture missing ${name}`, () => withFixture((fixture) => {
@@ -179,12 +188,93 @@ for (const [name, credential] of [["A7a", `ghp_${"a".repeat(30)}`], ["A7b", "---
     expect(result.stdout).not.toContain(credential);
   }));
 }
-test("A8 rejects PASS before reading raw evidence or invoking gh", () => withFixture((fixture) => {
-  fixture.writeResult("Verdict: PASS\n");
-  rmSync(join(fixture.dir, "raw"), { recursive: true });
-  const result = fixture.run();
-  expect(result.exit).toBe(1);
-  expect(result.stdout).toBe("");
-  expect(result.stderr).toBe("PASS verification not implemented\n");
-  expect(existsSync(join(fixture.dir, "calls"))).toBe(false);
-}));
+
+function items(value: Json | undefined): Json[] {
+  if (!Array.isArray(value)) throw new Error("Expected an array");
+  return value;
+}
+
+function editCommand(fixture: Fixture, file: string, tag: string, change: (value: Json) => Json | void): void {
+  const evidence = fixture.read(file);
+  const command = items(object(evidence.observed).commands).map(object).filter((entry) => entry.tag === tag).at(-1);
+  if (command === undefined || typeof command.stdout !== "string") throw new Error(`No command ${tag}`);
+  const value = JSON.parse(command.stdout) as Json;
+  command.stdout = JSON.stringify(change(value) ?? value);
+  fixture.write(file, evidence);
+}
+
+function pages(value: Json, key: string): ObjectJson[] {
+  return items(value).flatMap((page) => items(object(page)[key])).map(object);
+}
+
+function rejectsPass(action: (fixture: Fixture) => void, message: RegExp): void {
+  const fixture = new Fixture(trial);
+  try {
+    expect(fixture.run().exit).toBe(0);
+    action(fixture);
+    const result = fixture.run();
+    expect(result.exit).not.toBe(0);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toMatch(message);
+  } finally { fixture.dispose(); }
+}
+
+const formulaPath = ".github/workflows/tap-experiment-check.yml";
+
+function movePairRunAfterCheck(fixture: Fixture, file: string, tag: string): void {
+  editCommand(fixture, file, tag, (value) => { for (const run of pages(value, "workflow_runs")) if (run.path === formulaPath) run.run_started_at = "2099-01-01T00:00:00Z"; });
+}
+
+function dropPairRun(fixture: Fixture, file: string, tag: string): void {
+  editCommand(fixture, file, tag, (value) => { for (const page of items(value).map(object)) page.workflow_runs = items(page.workflow_runs).filter((run) => object(run).path !== formulaPath); });
+}
+
+test("B1 accepts a real PASS with live answers replayed", () => {
+  const fixture = new Fixture(trial);
+  try {
+    const result = fixture.run();
+    expect(result.stderr).toBe("");
+    expect(result.exit).toBe(0);
+    expect(result.stdout.trim()).toBe("evidence ok PASS");
+    expect(readFileSync(join(fixture.dir, "calls"), "utf8").length).toBeGreaterThan(0);
+  } finally { fixture.dispose(); }
+});
+test("B2 measurement 1 rejects a ruleset readback that is not active", () => rejectsPass((fixture) => {
+  const file = fixture.read("ruleset.json");
+  object(object(file.observed).readback).enforcement = "evaluate";
+  fixture.write("ruleset.json", file);
+}, /ruleset\.json readback does not match/));
+test("B3 measurement 2 rejects a dispatch run that is not terminal", () => rejectsPass((fixture) => {
+  const file = fixture.read("dispatch.json");
+  object(object(items(object(file.observed).dispatches)[3]).run).status = "queued";
+  fixture.write("dispatch.json", file);
+}, /live dispatch run \S+ differs from the recorded/));
+test("B4 measurement 3 rejects a proposal authored by someone else", () => rejectsPass((fixture) => editCommand(fixture, "fresh.json", "fresh.pr", (value) => { object(object(value).user).login = "someone"; }), /fresh\.json predicate author recomputes false/));
+test("B5 measurement 4 rejects a held check that did not fail", () => rejectsPass((fixture) => editCommand(fixture, "rerun.json", "rerun-a.check-runs", (value) => {
+  for (const check of pages(value, "check_runs")) if (check.name === "Other required") check.conclusion = "success";
+}), /rerun\.json predicate a_other_required_failed recomputes false/));
+test("B6 measurement 5 rejects a rebuilt head that is not on the strict-a merge", () => rejectsPass((fixture) => editCommand(fixture, "strict.json", "strict-b.new-head-commit", (value) => { object(items(object(value).parents)[0]).sha = "0".repeat(40); }), /strict\.json predicate b_parent_is_a_merge recomputes false/));
+test("B7 measurement 6 rejects a negative control that is not blocked", () => rejectsPass((fixture) => editCommand(fixture, "owned.json", "neg.graphql", (value) => {
+  const text = JSON.stringify(value);
+  expect(text).toContain("\"mergeStateStatus\":\"BLOCKED\"");
+  return JSON.parse(text.replace("\"mergeStateStatus\":\"BLOCKED\"", "\"mergeStateStatus\":\"CLEAN\"")) as Json;
+}), /owned\.json predicate neg_blocked_no_approval recomputes false/));
+test("B8 measurement 7 rejects a rule suite that did not fail", () => rejectsPass((fixture) => editCommand(fixture, "direct.json", "direct.suite-app", (value) => { object(value).result = "pass"; }), /direct\.json predicate app_rule_suite_pull_request_fail recomputes false/));
+test("B9a the held rerun takes its pair from selectRequiredPair", () => {
+  rejectsPass((fixture) => movePairRunAfterCheck(fixture, "rerun.json", "rerun-a.runs"), /held rerun: run \d+ started after its check run \d+ completed/);
+  rejectsPass((fixture) => dropPairRun(fixture, "rerun.json", "rerun-a.runs"), /held rerun: no required pair/);
+});
+test("B9b the strict-b enablement takes its pair from selectRequiredPair", () => {
+  rejectsPass((fixture) => movePairRunAfterCheck(fixture, "strict.json", "strict-b.runs"), /strict-b enablement: run \d+ started after its check run \d+ completed/);
+  rejectsPass((fixture) => dropPairRun(fixture, "strict.json", "strict-b.runs"), /strict-b enablement: no required pair/);
+});
+test("B9c the owned wait takes its pair from selectRequiredPair", () => {
+  rejectsPass((fixture) => movePairRunAfterCheck(fixture, "owned.json", "owned-1.runs"), /owned wait for H1: run \d+ started after its check run \d+ completed/);
+  rejectsPass((fixture) => dropPairRun(fixture, "owned.json", "owned-1.runs"), /owned wait for H1: no required pair/);
+});
+test("B10 rejects a PASS over evidence with a fail status", () => rejectsPass((fixture) => {
+  const file = fixture.read("fresh.json");
+  file.status = "fail";
+  file.reason = "forced failure";
+  fixture.write("fresh.json", file);
+}, /fresh\.json has status fail/));
