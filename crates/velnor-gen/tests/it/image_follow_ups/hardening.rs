@@ -76,7 +76,7 @@ fn step_index(job: &serde_json::Value, needle: &str) -> Option<usize> {
 #[test]
 fn the_crates_mirror_of_the_image_runner_is_set_up_before_the_tools_and_cargo() -> TestResult {
     let mirrored = crate::image_workflow::image(&edited("image-plain", |text| {
-        text.replace("ubuntu-26.04-scale-set", "mirror-box") + MIRROR
+        text.replace("ubuntu-26.04-scale-set\"", "mirror-box\"") + MIRROR
     })?)?;
     let build = &mirrored["jobs"]["image-plain-svc-build"];
     let setup = step_index(build, "crates-mirror --registry").ok_or("no mirror step")?;
@@ -94,7 +94,7 @@ fn the_crates_mirror_of_the_image_runner_is_set_up_before_the_tools_and_cargo() 
         .ok_or("no second mirror step")?;
     assert!(setup < install && install < after && after < compile);
     let other = crate::image_workflow::image(&edited("image-plain", |text| {
-        text.replace("ubuntu-26.04-scale-set", "mirror-box")
+        text.replace("ubuntu-26.04-scale-set\"", "mirror-box\"")
             + &MIRROR.replace("mirror-box", "another-box")
     })?)?;
     assert!(

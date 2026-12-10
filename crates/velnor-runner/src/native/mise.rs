@@ -3,15 +3,17 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/mise.rs
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures_util::FutureExt;
 use uuid::Uuid;
-use velnor_model::MisePlatform;
+use velnor_model::{MBX_TOOL, MisePlatform};
 
 mod binary;
+mod cargo_shim;
 mod executable_only;
+mod export;
 mod forward;
 mod inputs;
 mod isolation;
@@ -28,22 +30,22 @@ mod walk;
 
 use self::binary::{Fetched, provision, verify_inputs};
 use self::executable_only::{binary_only, require_runner_temp};
-use self::forward::{is_forwarded, is_later_step_mise};
+use self::export::export;
 use self::inputs::MiseInputs;
 use self::isolation::Isolation;
 use self::key::ToolsKey;
-use self::paths::require_confined;
 use self::pin::require_pinned_revision;
 use self::source::{Install, ToolsSource, select};
 use self::tools::resolve;
 use super::composite::SetupVelnor;
 use super::mise_committed::read_key_files;
 use super::mise_lock::{enforce_locked_mise_policy, require_sole_config};
+use super::mise_mbx::CargoRoute;
 use super::mise_policy::is_env_name;
 use crate::broker::{StoreWriter, TrustedFacts};
 use crate::exec::{
     AdapterRegistry, DeclaredInputs, ExecError, InputValue, ProcessOutcome, StepAdapter,
-    StepContext, StepFuture, StepResult, UnknownInputs, append,
+    StepContext, StepFuture, StepResult, UnknownInputs,
 };
 use crate::store::store_root;
 
@@ -120,103 +122,18 @@ impl Mise {
     }
 }
 
-fn path_additions(computed: &str, current: &str, binary_dir: &str) -> Vec<String> {
-    let entries = |path: &str| -> Vec<String> {
-        path.split(':')
-            .filter(|entry| !entry.is_empty())
-            .map(str::to_owned)
-            .collect()
-    };
-    let computed = entries(computed);
-    let current = entries(current);
-    let prefix = (!current.is_empty())
-        .then(|| {
-            computed
-                .windows(current.len())
-                .position(|window| window == current)
-        })
-        .flatten();
-    let additions: Vec<String> = match prefix {
-        Some(index) => computed[..index].to_vec(),
-        None => computed
-            .into_iter()
-            .filter(|entry| !current.contains(entry))
-            .collect(),
-    };
-    additions
-        .into_iter()
-        .filter(|entry| entry != binary_dir)
-        .collect()
-}
-
-async fn managed_paths(
-    ctx: &mut StepContext<'_>,
-    mise: &Mise,
-) -> Result<Option<Vec<String>>, ExecError> {
-    match mise.capture(ctx, &["env", "--paths"]).await {
-        Err(ExecError::Cancelled) => Err(ExecError::Cancelled),
-        output => Ok(output.ok().map(|text| {
-            text.lines()
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-                .collect()
-        })),
-    }
-}
-
-async fn export(
-    ctx: &mut StepContext<'_>,
-    mise: &Mise,
-    source: &ToolsSource,
-) -> Result<(), ExecError> {
-    let install = source.install();
-    let redacted = mise.json(ctx, &["env", "--redacted", "--json"]).await?;
-    for value in redacted.values() {
-        ctx.add_mask(value);
-    }
-    let computed = mise.json(ctx, &["env", "--json"]).await?;
-    let managed = managed_paths(ctx, mise).await?;
-    let github_path = ctx.env.get("GITHUB_PATH").cloned().unwrap_or_default();
-    let github_env = ctx.env.get("GITHUB_ENV").cloned().unwrap_or_default();
-    let dir = install.store.bin.to_string_lossy().into_owned();
-    let mut paths = vec![
-        dir.clone(),
-        install.store.shims.to_string_lossy().into_owned(),
-    ];
-    let mut variables = install
-        .exports
-        .iter()
-        .filter(|(name, _)| is_later_step_mise(name))
-        .map(|(name, value)| env_command(name, value))
-        .collect::<Result<String, _>>()?;
-    for (name, value) in &computed {
-        if name == "PATH" {
-            let mut added = managed
-                .clone()
-                .unwrap_or_else(|| path_additions(value, &mise.inherited_path, &dir));
-            require_confined(&added, &install.store.directories()).await?;
-            added.reverse();
-            paths.extend(added);
-        } else if is_forwarded(name, value, &install.store) {
-            variables.push_str(&env_command(name, value)?);
-        }
-    }
-    source.require_read_only(false).await?;
-    append(
-        Path::new(&github_path),
-        (paths.join("\n") + "\n").as_bytes(),
-    )
-    .await?;
-    append(Path::new(&github_env), variables.as_bytes()).await
-}
-
 async fn install_into_job(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
     inputs: &MiseInputs,
+    route: CargoRoute,
 ) -> Result<Option<StepResult>, ExecError> {
     let mut args = vec!["install".to_owned(), "--locked".to_owned()];
     args.extend(inputs.install_args.split_whitespace().map(str::to_owned));
+    let routed = route == CargoRoute::PinnedMbx;
+    if routed && args.len() > 2 && !args.iter().any(|arg| arg == MBX_TOOL) {
+        args.push(MBX_TOOL.to_owned());
+    }
     let spec = (
         mise.program.as_str(),
         args.as_slice(),
@@ -276,7 +193,7 @@ async fn mise_action(
             key.as_str()
         )),
         ToolsSource::Job(_) => {
-            if let Some(stopped) = install_into_job(ctx, &mise, inputs).await? {
+            if let Some(stopped) = install_into_job(ctx, &mise, inputs, accepted.route).await? {
                 return Ok(stopped);
             }
             ctx.log(&format!(
@@ -286,7 +203,7 @@ async fn mise_action(
         }
     }
     source.require_read_only(false).await?;
-    export(ctx, &mise, &source).await?;
+    export(ctx, &mise, &source, accepted.route).await?;
     isolation.remove().await?;
     Ok(StepResult::Succeeded)
 }

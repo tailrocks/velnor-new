@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use super::mise_committed::CONFIG;
 use super::mise_lock::refuse;
 use super::mise_lock_urls::{require_lock_shape, require_release_urls};
 use super::mise_registry;
 use crate::exec::ExecError;
+use velnor_model::{MBX_BACKEND, MBX_TOOL, rust_option_accepted};
 
 const BACKENDS: [&str; 6] = ["aqua", "core", "forgejo", "github", "gitlab", "packslip"];
 const TOOL_OPTIONS: [&str; 6] = [
@@ -49,6 +51,10 @@ fn strings<'a>(value: &'a toml::Value, found: &mut Vec<&'a str>) {
         toml::Value::Table(table) => table.values().for_each(|entry| strings(entry, found)),
         _ => {}
     }
+}
+
+fn option_allowed(tool: &str, name: &str, value: &toml::Value) -> bool {
+    rust_option_accepted(tool, name, value) || (TOOL_OPTIONS.contains(&name) && is_plain(value))
 }
 
 fn is_plain(value: &toml::Value) -> bool {
@@ -169,13 +175,17 @@ fn require_supported_tool(
     let Some(specs) = specs(value) else {
         return Err(refuse(&format!("tool '{key}' with this value")));
     };
+    let listed = value.is_array();
     let mut texts = vec![key];
     for spec in &specs {
         texts.extend(spec.version);
         if let Some(options) = spec.options {
             if let Some(name) = options
                 .iter()
-                .find(|(name, value)| !TOOL_OPTIONS.contains(&name.as_str()) || !is_plain(value))
+                .find(|(name, option)| {
+                    !option_allowed(key, name, option)
+                        || (listed && rust_option_accepted(key, name, option))
+                })
                 .map(|(name, _)| name)
             {
                 return Err(refuse(&format!("tool option '{name}' of '{key}'")));
@@ -285,6 +295,34 @@ fn require_no_templates(config: &toml::Table) -> Result<(), ExecError> {
                     "tool option '{name}' of '{key}' with template syntax"
                 )));
             }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn require_pinned_mbx(
+    config: &toml::Table,
+    lock: &toml::Table,
+) -> Result<(), ExecError> {
+    let declared = config
+        .get("tools")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|tools| tools.contains_key(MBX_TOOL));
+    if !declared {
+        return Err(refuse(&format!(
+            "MBX routing without tool '{MBX_TOOL}' in {CONFIG}"
+        )));
+    }
+    let locked = lock
+        .get("tools")
+        .and_then(toml::Value::as_table)
+        .and_then(|tools| tools.get(MBX_TOOL));
+    for entry in locked.map(entries).into_iter().flatten() {
+        let backend = backend_of(entry).unwrap_or_default();
+        if backend != MBX_BACKEND {
+            return Err(refuse(&format!(
+                "backend '{backend}' of tool '{MBX_TOOL}' for MBX routing"
+            )));
         }
     }
     Ok(())
