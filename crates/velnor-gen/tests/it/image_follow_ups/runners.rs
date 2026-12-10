@@ -133,3 +133,34 @@ fn images_cannot_disagree_on_the_one_gate_and_every_runner_must_be_linux_x64() -
     }
     Ok(())
 }
+
+#[test]
+fn an_explicit_control_runner_hosts_the_changes_job() -> TestResult {
+    let view = edited("image-workspace", |text| {
+        text.replace(
+            "pr_build = \"inputs\"\n",
+            "pr_build = \"inputs\"\ncontrol_runner = \"ubuntu-26.04-scale-set-control\"\n",
+        )
+    })?;
+    let workflow = image(&view)?;
+    assert_eq!(
+        workflow["jobs"]["image-changes"]["runs-on"],
+        "ubuntu-26.04-scale-set-control"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_control_runner_that_names_no_linux_x64_pool_is_refused() -> TestResult {
+    let view = edited("image-plain", |text| {
+        text.replace(
+            "attestations = false\n",
+            "attestations = false\ncontrol_runner = \"build-pool\"\n",
+        )
+    })?;
+    assert!(matches!(
+        expected_files(&view),
+        Err(GenerateError::Image(ImageError::NotLinuxRunner { .. }))
+    ));
+    Ok(())
+}

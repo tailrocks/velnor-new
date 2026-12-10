@@ -282,7 +282,7 @@ impl ImageError {
             ),
             Self::PublishPoolShared { image, runner } => write!(
                 f,
-                "image {image}: `{runner}` is a self-hosted runner shared with the pull request build, so code of a pull request could persist on it and reach the registry credentials of the publish job; set publish_runner to a separate or ephemeral pool (the same label only for a pool whose runners are ephemeral)"
+                "image {image}: `{runner}` is a self-hosted runner shared with the pull request build, so code of a pull request could persist on it and reach the registry credentials of the publish job; set publish_runner to a separate pool that no pull request reaches (the same label as the runner is accepted, but the publish job then runs on a pool that pull request builds reach and exposes the registry credentials to it)"
             ),
             Self::ControlRunnerDiffers { first, second } => write!(
                 f,
