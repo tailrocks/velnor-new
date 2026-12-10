@@ -1,0 +1,6 @@
+diff --git a/crates/velnor-gen/src/external.rs b/crates/velnor-gen/src/external.rs
+--- a/crates/velnor-gen/src/external.rs
++++ b/crates/velnor-gen/src/external.rs
+@@ -1,2 +1,2 @@
+-    velnor_ci((0,1,109))
++    if !release.version().at_least((0, 1, 109)) {

@@ -150,8 +150,10 @@ scan() {
     sub(/ $/, "", s)
     return s
   }
-  function kind(line,    pre, i, c, quoted) {
-    if (line ~ /^[ \t]*(\/\/|\/\*|\*)/) return "c"
+  function legacy_kind(line) {
+    return (line ~ /^[ \t]*(\/\/|\/\*|\*)/) ? "c" : "k"
+  }
+  function position(line,    pre, i, c, quoted) {
     pre = line
     if (match(line, /\(0, ?1, ?[0-9]+\)|0\.1\.[0-9]+/)) pre = substr(line, 1, RSTART - 1)
     quoted = 0
@@ -159,10 +161,15 @@ scan() {
       c = substr(pre, i, 1)
       if (c == "\\" && quoted) { i++; continue }
       if (c == "\"") quoted = !quoted
-      else if (!quoted && c == "/" && substr(pre, i + 1, 1) == "/") return "c"
+      else if (!quoted && c == "/" && (substr(pre, i + 1, 1) == "/" || substr(pre, i + 1, 1) == "*")) return "c"
     }
-    if (quoted) return "s"
-    return "k"
+    return quoted ? "s" : "k"
+  }
+  function kind(line) {
+    return legacy_kind(line) position(line)
+  }
+  function legacy_gate_like(text) {
+    return tolower(text) ~ /helper|gate|minimum|at_least|pin|_since/ || text ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/
   }
   function gate_like(text,    low) {
     low = tolower(text)
@@ -197,6 +204,7 @@ scan() {
         fr[fk SUBSEP frN[fk]] = blk SUBSEP ri
         rmNorm[blk SUBSEP ri] = norm(rtext)
         rmKind[blk SUBSEP ri] = kind(rtext)
+        rmLegacy[blk SUBSEP ri] = legacy_gate_like(rtext)
         for (j = 1; j <= nr; j++) rmVer[blk SUBSEP ri SUBSEP rv[j]] = 1
       }
     }
@@ -251,7 +259,7 @@ scan() {
       split(added[i], parts, SUBSEP)
       b = blkOf[i]
       for (j = 1; j <= rmN[b]; j++) {
-        if ((b SUBSEP j) in taken || rmKind[b SUBSEP j] != kindOf[i] || rmNorm[b SUBSEP j] != norm(parts[2])) continue
+        if ((b SUBSEP j) in taken || !rmLegacy[b SUBSEP j] || rmKind[b SUBSEP j] != kindOf[i] || rmNorm[b SUBSEP j] != norm(parts[2])) continue
         pair[i] = j
         taken[b SUBSEP j] = 1
         break
@@ -261,7 +269,7 @@ scan() {
       if (ctx[i] || (i in same) || (i in pair)) continue
       b = blkOf[i]
       for (j = 1; j <= rmN[b]; j++) {
-        if ((b SUBSEP j) in taken || rmKind[b SUBSEP j] != kindOf[i]) continue
+        if ((b SUBSEP j) in taken || !rmLegacy[b SUBSEP j] || rmKind[b SUBSEP j] != kindOf[i]) continue
         pair[i] = j
         taken[b SUBSEP j] = 1
         break

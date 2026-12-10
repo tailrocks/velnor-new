@@ -1,0 +1,6 @@
+diff --git a/crates/velnor-gen/src/external.rs b/crates/velnor-gen/src/external.rs
+--- a/crates/velnor-gen/src/external.rs
++++ b/crates/velnor-gen/src/external.rs
+@@ -1,2 +1,2 @@
+-    let x = foo(); /* helper needs velnor-ci 0.1.109 */
++    let sbom_helper = (0, 1, 109);

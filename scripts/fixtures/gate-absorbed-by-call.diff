@@ -2,5 +2,5 @@ diff --git a/crates/velnor-gen/src/external.rs b/crates/velnor-gen/src/external.
 --- a/crates/velnor-gen/src/external.rs
 +++ b/crates/velnor-gen/src/external.rs
 @@ -1,2 +1,2 @@
--          "notice: {path} is skipped only because .velnor/config.toml exists; that bypass is deprecated, use external_workflows (velnor-ci ≥ 0.1.109)"
+-          "notice: the helper bypass is deprecated, use external_workflows (velnor-ci ≥ 0.1.109)"
 +    if !release.version().at_least((0, 1, 109)) {

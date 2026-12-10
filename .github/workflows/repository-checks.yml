@@ -113,7 +113,7 @@ jobs:
               exit 1
             fi
           done < "$fixtures/gate-keyword-cases.tsv"
-          for f in gate-absorbed-by-prose gate-absorbed-by-call gate-absorbed-by-let gate-absorbed-by-comment gate-absorbed-by-block-comment gate-absorbed-by-escaped-string; do
+          for f in gate-absorbed-by-prose gate-absorbed-by-call gate-absorbed-by-let gate-absorbed-by-comment gate-absorbed-by-inline-block gate-absorbed-by-block-comment gate-absorbed-by-escaped-string gate-removed-unseen-continuation gate-removed-unseen-block-body gate-removed-unseen-inline-block gate-removed-unseen-velnor-ci-call gate-removed-unseen-visibility-edit; do
             if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.110; then
               echo "the check let a removed line of another kind absorb an added gate: $f.diff" >&2
               exit 1
@@ -192,6 +192,20 @@ jobs:
         run: |
           git fetch --force --tags --quiet origin
           bash scripts/check-helper-gates.sh "origin/${BASE_REF#refs/heads/}"
+      - name: Check the scanner never accepts what the base scanner rejects
+        env:
+          BASE_REF: ${{ github.event.merge_group.base_ref || github.base_ref }}
+        run: |
+          base_scanner=$(mktemp)
+          git show "origin/${BASE_REF#refs/heads/}:scripts/check-helper-gates.sh" > "$base_scanner"
+          for f in scripts/fixtures/gate-*.diff; do
+            for current in 0.1.100 0.1.101 0.1.109 0.1.110 0.1.111; do
+              if ! bash "$base_scanner" --diff "$f" --current "$current" > /dev/null 2>&1 && bash scripts/check-helper-gates.sh --diff "$f" --current "$current" > /dev/null 2>&1; then
+                echo "$f at $current: the base scanner rejects it and this scanner accepts it" >&2
+                exit 1
+              fi
+            done
+          done
   secret-scan:
     name: Secret scanners
     runs-on: [velnor, ubuntu-26.04-scale-set]
