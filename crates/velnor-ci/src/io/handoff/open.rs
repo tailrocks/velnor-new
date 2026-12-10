@@ -26,6 +26,7 @@ use crate::io::release_assets_files::Entry;
 const RERUN_MESSAGE: &str =
     "re-run all jobs: private-sources must run again to seal to this job's new key";
 const SIGNATURE_LENGTH: u64 = 64;
+const DERIVED_TREES: [&str; 2] = ["registry/src", "git/checkouts"];
 
 struct Staging(PathBuf);
 
@@ -201,6 +202,8 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
     let root = std::env::current_dir()
         .and_then(fs::canonicalize)
         .map_err(|e| CiError::new(format!("cannot read the workspace directory: {e}")))?;
+    let cargo = super::cargo_home()?;
+    clear_derived(&cargo)?;
     let placements = entries
         .iter()
         .map(|entry| entry.place(&root, true))
@@ -215,17 +218,42 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
     for ((entry, placement), file) in entries.iter().zip(&placements).zip(files) {
         placement.store(file, |actual| entry.expect_digest(actual))?;
     }
-    let cargo = super::cargo_home()?;
     for tree in CARGO_TREES {
         let staged = staging.join(tree);
         if staged.is_dir() {
             replace_tree(&staged, &cargo.join(tree))?;
         }
     }
-    let derived = cargo.join("registry/src");
-    if fs::symlink_metadata(&derived).is_ok() {
-        fs::remove_dir_all(&derived)
-            .map_err(|e| CiError::new(format!("cannot remove {}: {e}", derived.display())))?;
+    Ok(())
+}
+
+fn clear_derived(cargo: &Path) -> Result<(), CiError> {
+    for parent in ["registry", "git"] {
+        let path = cargo.join(parent);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                return Err(CiError::new(format!(
+                    "{} is a symbolic link or not a directory",
+                    path.display()
+                )));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(CiError::new(format!("cannot read {}: {e}", path.display())));
+            }
+        }
+    }
+    for derived in DERIVED_TREES {
+        let path = cargo.join(derived);
+        match fs::symlink_metadata(&path) {
+            Ok(_) => fs::remove_dir_all(&path)
+                .map_err(|e| CiError::new(format!("cannot remove {}: {e}", path.display())))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(CiError::new(format!("cannot read {}: {e}", path.display())));
+            }
+        }
     }
     Ok(())
 }

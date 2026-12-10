@@ -30,6 +30,11 @@ pub(super) struct Bound {
 impl Bound {
     pub(super) const DEFAULT: Self = Self {
         timeout: DEFAULT_TIMEOUT,
+        download_timeout: DEFAULT_TIMEOUT,
+        attempts: 3,
+    };
+    pub(super) const SEALED: Self = Self {
+        timeout: DEFAULT_TIMEOUT,
         download_timeout: TRANSFER_TIMEOUT,
         attempts: 3,
     };

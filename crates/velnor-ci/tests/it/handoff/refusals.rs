@@ -254,3 +254,48 @@ fn handoff_an_asset_with_the_wrong_digest_is_refused_and_leaves_git_db_alone() -
     assert_untouched(&f.a);
     Ok(())
 }
+
+#[test]
+fn handoff_a_bundle_from_an_older_producer_with_registry_src_opens_without_installing_it()
+-> TestResult {
+    let f = fixture("handoff-older-producer")?;
+    f.sealed()?;
+    let older = crafted(&f, |builder| {
+        entry(builder, b"git/db/dep-1/HEAD", tar::EntryType::Regular, None);
+        entry(
+            builder,
+            b"registry/src/idx/dep-1-1/lib.rs",
+            tar::EntryType::Regular,
+            None,
+        );
+    })?;
+    f.world
+        .server
+        .put_artifact("velnor-sources-test-a-1", signed_for_a(&older));
+    let output = f.world.open(&f.a, "test-a", &[])?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(f.a.cargo().join("git/db/dep-1/HEAD").is_file());
+    assert!(!f.a.cargo().join("registry/src").exists());
+    Ok(())
+}
+
+#[test]
+fn handoff_a_linked_registry_directory_is_refused_and_nothing_is_installed() -> TestResult {
+    let f = fixture("handoff-linked-registry")?;
+    f.sealed()?;
+    let elsewhere = f.a.dir.join("elsewhere");
+    std::fs::create_dir_all(elsewhere.join("cache"))?;
+    std::fs::create_dir_all(f.a.cargo())?;
+    std::os::unix::fs::symlink(&elsewhere, f.a.cargo().join("registry"))?;
+    let output = f.open_a()?;
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("registry is a symbolic link or not a directory"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(elsewhere.join("cache").read_dir()?.next().is_none());
+    assert!(!f.a.cargo().join("git").exists());
+    assert!(!f.a.work().join("vendor").exists());
+    Ok(())
+}

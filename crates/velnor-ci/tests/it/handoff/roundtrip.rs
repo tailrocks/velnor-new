@@ -29,6 +29,10 @@ fn handoff_a_keygen_stage_seal_and_open_round_trip_moves_the_trees_and_the_asset
         &f.a.cargo().join("registry/src/idx/old-1/lib.rs"),
         b"restored source",
     )?;
+    write(
+        &f.a.cargo().join("git/checkouts/dep-1-abc/.cargo-ok"),
+        b"restored checkout",
+    )?;
     let output = f.open_a()?;
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(!f.a.temp().join("velnor-sources-key/private.key").exists());
@@ -53,6 +57,7 @@ fn handoff_a_keygen_stage_seal_and_open_round_trip_moves_the_trees_and_the_asset
         b"crate archive"
     );
     assert!(!cargo.join("registry/src").exists());
+    assert!(!cargo.join("git/checkouts").exists());
     assert!(!cargo.join("registry/cache/idx/old-1.crate").exists());
     assert_eq!(fs::read(f.a.work().join("vendor/tool.bin"))?, ASSET_BYTES);
     let leftovers: Vec<_> = fs::read_dir(cargo.join("git"))?.flatten().collect();
