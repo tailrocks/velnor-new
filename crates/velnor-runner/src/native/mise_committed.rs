@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use super::git;
+use super::mise_mbx::CargoRoute;
 use crate::broker::{TrustedFacts, mirror_path};
 use crate::exec::{ExecError, StepContext};
 use crate::store::store_root;
@@ -19,6 +20,7 @@ fn invalid(message: impl Into<String>) -> ExecError {
 pub(super) struct AcceptedConfig {
     pub(super) config: String,
     pub(super) lock: String,
+    pub(super) route: CargoRoute,
 }
 
 pub(super) struct KeyFiles {
@@ -102,5 +104,6 @@ pub(super) async fn read_committed(
     Ok(AcceptedConfig {
         config: git::read_blob(ctx, &mirror, sha, CONFIG).await?,
         lock: git::read_blob(ctx, &mirror, sha, LOCK).await?,
+        route: CargoRoute::Plain,
     })
 }
