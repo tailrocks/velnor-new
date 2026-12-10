@@ -158,6 +158,8 @@ const HELPER_RULE: &str = "0.1.130";
 #[test]
 fn the_key_is_accepted_only_with_on_main_everything_and_names_the_rule_that_refuses_it() -> TestResult {
     assert_eq!(config_refusal(ENABLED, FIRST)?, None);
+    let everything_with_queue_skip = format!("{ENABLED}skip_push_after_merge_group = true\n");
+    assert_eq!(config_refusal(&everything_with_queue_skip, FIRST)?, None);
     let queue_skip = "[ci]\nskip_push_after_merge_group = true\ncancel_superseded_push = true\n";
     let refused = [
         (
