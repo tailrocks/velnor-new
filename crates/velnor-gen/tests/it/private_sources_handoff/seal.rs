@@ -41,6 +41,23 @@ fn the_seal_step_is_given_the_artifact_service_by_the_step_before_it() -> TestRe
 }
 
 #[test]
+fn nothing_runs_after_the_seal_step_in_the_producer_job() -> TestResult {
+    let config = format!("{HANDOFF_SECTION}{ASSET}");
+    let trees = [
+        ci(&["Cargo.toml", "tools/Cargo.toml"], &config)?,
+        release(&config)?,
+        image_with_assets()?,
+    ];
+    for tree in &trees {
+        let producer = &tree["jobs"][PRODUCER];
+        let seal = position(producer, "sources seal ")?;
+        let after = &steps(producer)[seal + 1..];
+        assert!(after.is_empty(), "steps follow the seal step: {after:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_hand_off_repository_that_lints_with_jactionlint_needs_a_pinned_node_before_the_first_render()
 -> TestResult {
     let config = format!("{HANDOFF_SECTION}[[lint]]\nkind = 'jactionlint'\n");
