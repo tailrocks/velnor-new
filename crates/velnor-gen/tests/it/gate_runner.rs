@@ -23,10 +23,9 @@ const GATE_SET: &str = "ubuntu-26.04-gate";
 const POOL: &str = "ubuntu-26.04-pool";
 const CONFIG: &str = ".velnor/rust-ci.toml";
 
-const REPIN_REFUSALS: [(&str, &str); 4] = [
+const REPIN_REFUSALS: [(&str, &str); 3] = [
     ("image-ghcr", "seals the private sources"),
     ("nested-generator-root", "without archive digests"),
-    ("qualification", "runner label \"ubuntu-24.04\" is refused"),
     ("velnor-new", "without archive digests"),
 ];
 
