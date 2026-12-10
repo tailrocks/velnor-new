@@ -348,12 +348,13 @@ def doc_findings(src):
     cfg_comma = False
     doc_paren = 0
     doc_value = False
+    doc_maybe = False
     doc_state = new_doc_state()
     doc_parts = []
     doc_start = 0
     while i <= len(src):
         if doc_parts and (not doc_value or i == len(src)):
-            if value_has_fence("".join(doc_parts), doc_state):
+            if value_has_fence("".join(doc_parts), dict(doc_state) if doc_maybe else doc_state):
                 yield doc_start
             doc_parts = []
         if i == len(src):
@@ -458,6 +459,7 @@ def doc_findings(src):
                         (attr_name == "doc" and paren == 0) or (attr_name == "cfg_attr" and paren == 1 and cfg_comma)
                     ):
                         doc_value = True
+                        doc_maybe = attr_name == "cfg_attr"
                         doc_paren = paren
                 i = j
         else:

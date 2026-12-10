@@ -271,6 +271,10 @@ check attr_line_shared_html fail '#[doc = "<pre>"]\n/// </pre>\n#[doc = "\\n    
 check attr_after_raw_line  pass '/// <pre>\n#[doc = "```\\nassert!(true);\\n```"]\npub fn f() {}\n'
 check line_blank_joined    pass '/// prose\n\n/// more\n///     code\npub fn f() {}\n'
 check list_nested_quote_cont pass '/// - item\n///     > q\n///     > more\npub fn f() {}\n'
+check cfg_attr_html_then_line_fence fail '#[cfg_attr(any(), doc = "<div>")]\n/// ```rust\n/// x\n/// ```\npub fn f(){}\n'
+check cfg_attr_html_then_attr_fence fail '#[cfg_attr(any(), doc = "<div>")]\n#[doc = "```rust\\nx\\n```"]\npub fn f(){}\n'
+check cfg_attr_feature_gate_html fail '#[cfg_attr(feature = "x", doc = "<pre>")]\n/// ```rust\n/// x\n/// ```\npub fn f(){}\n'
+check cfg_attr_list_then_indent fail '#[cfg_attr(feature = "x", doc = "- item")]\n///     code\npub fn f(){}\n'
 
 missing="$work/scanner_missing"
 mkdir -p "$missing/crates/fx/src"
