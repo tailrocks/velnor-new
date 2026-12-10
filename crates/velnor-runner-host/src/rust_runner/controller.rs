@@ -260,6 +260,13 @@ async fn run_with_health(
     result
 }
 
+impl Drop for Run<'_> {
+    fn drop(&mut self) {
+        self.launch_open
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 impl Run<'_> {
     async fn serve(&mut self, shutdown: &mut Shutdown<'_>) -> Result<RustRunnerExit, ListenFault> {
         let mut tick = tokio::time::interval(TICK);

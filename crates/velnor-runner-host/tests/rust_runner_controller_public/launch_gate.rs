@@ -26,6 +26,16 @@ impl Held {
         self.world.configure_orb("")
     }
 
+    fn installed_stats(&self) -> usize {
+        self.world
+            .events()
+            .iter()
+            .filter(|event| {
+                event.is_orb("stat -c %n %u %g %a %F /var/lib/velnor/bin/velnor-runner")
+            })
+            .count()
+    }
+
     fn sandboxes(&self) -> usize {
         self.world
             .events()
@@ -36,7 +46,11 @@ impl Held {
 }
 
 fn held_refresh(tag: &'static str, test: &str, message: u64) -> TestResult<Held> {
-    let mut world = World::new(tag, 1, true)?;
+    held_refresh_of(tag, 1, test, message)
+}
+
+fn held_refresh_of(tag: &'static str, capacity: u32, test: &str, message: u64) -> TestResult<Held> {
+    let mut world = World::new(tag, capacity, true)?;
     world.spawn_controller(test, &[(MACHINE_PROBE_MS, NO_PROBE_MS)])?;
     wait_for("the ready heartbeat", 60, || {
         world.heartbeat_phase().as_deref() == Some("ready")
@@ -145,5 +159,137 @@ fn a_launch_that_outlives_the_stop_window_is_cleaned_only_after_it_returns() -> 
     );
     assert!(!held.world.seen.join("1.jit").exists());
     assert_clean(&held.world, "1");
+    Ok(())
+}
+
+#[test]
+fn a_launch_queued_on_the_refresh_lock_does_not_refresh_after_a_stop() -> TestResult<()> {
+    if let Some(root) = child_root() {
+        return child::run(&root);
+    }
+    let mut held = held_refresh_of(
+        "T78",
+        2,
+        "launch_gate::a_launch_queued_on_the_refresh_lock_does_not_refresh_after_a_stop",
+        78,
+    )?;
+    held.world
+        .queue_message(79, &[push_offer(2, 7902, "main", WORKFLOW)])?;
+    held.world
+        .wait_for_event("the jit of the second job", 60, |events| {
+            events.iter().filter(|event| event.label == "jit").count() == 2
+        });
+    held.world.stop()?;
+    wait_for("the controller to observe the stop", 30, || {
+        held.world.seen.join("stop-observed").exists()
+    });
+    let before = held.installed_stats();
+    held.release()?;
+    assert_eq!(held.world.finish()?, "Ok(Shutdown)");
+    assert_eq!(
+        held.installed_stats() - before,
+        1,
+        "the queued launch refreshed after the stop"
+    );
+    assert_eq!(held.sandboxes(), 0);
+    Ok(())
+}
+
+const INSTALLED_SUM: &str = "sha256sum /var/lib/velnor/bin/velnor-runner";
+
+fn hold_call(world: &World, hold: &std::path::Path, call: &str) -> TestResult<()> {
+    std::fs::write(hold, "")?;
+    world.configure_orb(&format!(
+        "FAKE_ORB_GUEST_HOLD={}\nFAKE_ORB_GUEST_HOLD_CALL={call}\n",
+        hold.display()
+    ))
+}
+
+fn closed_between_the_gate_and_the_spawn(
+    tag: &'static str,
+    test: &str,
+    message: u64,
+    close: impl Fn(&World) -> TestResult<()>,
+) -> TestResult<World> {
+    let mut world = World::new(tag, 1, true)?;
+    world.spawn_controller(test, &[(MACHINE_PROBE_MS, NO_PROBE_MS)])?;
+    wait_for("the ready heartbeat", 60, || {
+        world.heartbeat_phase().as_deref() == Some("ready")
+    });
+    let refresh = world.root.join("hold-refresh-sum");
+    let start = world.root.join("hold-start-sum");
+    hold_call(&world, &refresh, INSTALLED_SUM)?;
+    world.queue_message(message, &[push_offer(1, 7000 + message, "main", WORKFLOW)])?;
+    wait_for("the digest read of the refresh", 60, || {
+        std::path::PathBuf::from(format!("{}.reached", refresh.display())).exists()
+    });
+    hold_call(&world, &start, INSTALLED_SUM)?;
+    std::fs::remove_file(&refresh)?;
+    wait_for("the digest read of the start", 60, || {
+        std::path::PathBuf::from(format!("{}.reached", start.display())).exists()
+    });
+    close(&world)?;
+    std::fs::remove_file(&start)?;
+    world.configure_orb("")?;
+    Ok(world)
+}
+
+fn sandbox_calls(world: &World) -> usize {
+    world
+        .events()
+        .iter()
+        .filter(|event| event.is_orb("sandbox --profile job"))
+        .count()
+}
+
+#[test]
+fn a_drain_between_the_gate_and_the_spawn_keeps_the_job_out_of_the_sandbox() -> TestResult<()> {
+    if let Some(root) = child_root() {
+        return child::run(&root);
+    }
+    let mut world = closed_between_the_gate_and_the_spawn(
+        "T81",
+        "launch_gate::a_drain_between_the_gate_and_the_spawn_keeps_the_job_out_of_the_sandbox",
+        81,
+        |world| Ok(std::fs::write(world.state.join("drain"), "")?),
+    )?;
+    wait_for("the refused launch to be cleaned", 60, || {
+        world
+            .child_stderr()
+            .contains("rust_runner_job=cleaned reservation=1")
+    });
+    assert_eq!(
+        sandbox_calls(&world),
+        0,
+        "a sandbox started after the drain"
+    );
+    assert!(!world.child_stderr().contains("rust_runner_job=started"));
+    assert!(!world.seen.join("1.jit").exists());
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    Ok(())
+}
+
+#[test]
+fn a_stop_between_the_gate_and_the_spawn_keeps_the_job_out_of_the_sandbox() -> TestResult<()> {
+    if let Some(root) = child_root() {
+        return child::run(&root);
+    }
+    let mut world = closed_between_the_gate_and_the_spawn(
+        "T82",
+        "launch_gate::a_stop_between_the_gate_and_the_spawn_keeps_the_job_out_of_the_sandbox",
+        82,
+        |world| {
+            world.stop()?;
+            wait_for("the controller to observe the stop", 30, || {
+                world.seen.join("stop-observed").exists()
+            });
+            Ok(())
+        },
+    )?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    assert_eq!(sandbox_calls(&world), 0, "a sandbox started after the stop");
+    assert!(!world.child_stderr().contains("rust_runner_job=started"));
+    assert!(!world.seen.join("1.jit").exists());
     Ok(())
 }

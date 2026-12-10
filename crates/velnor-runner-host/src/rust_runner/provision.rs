@@ -115,7 +115,7 @@ impl RustRunnerLauncher {
         self.check_inside()?;
         let user = self.job_user()?;
         self.ensure_cap()?;
-        self.refresh_runner()?;
+        self.refresh_guest_runner()?;
         Ok(user)
     }
 

@@ -39,20 +39,26 @@ impl RustRunnerLauncher {
     }
 
     pub fn refresh_guest_runner(&self) -> Result<(), HostError> {
-        self.refresh_runner()
+        self.refresh_runner_while(&|| true).map(drop)
     }
 
-    pub(super) fn refresh_runner(&self) -> Result<(), HostError> {
+    pub(in crate::rust_runner) fn refresh_runner_while(
+        &self,
+        open: &dyn Fn() -> bool,
+    ) -> Result<bool, HostError> {
         let _refreshing = REFRESH.lock().unwrap_or_else(PoisonError::into_inner);
+        if !open() {
+            return Ok(false);
+        }
         let runner = self.snapshot_runner()?;
         if self.installed_digest()?.as_deref() == Some(runner.digest.as_str()) {
-            return Ok(());
+            return Ok(true);
         }
         let staged = self.stage_runner(runner);
         if staged.is_err() {
             let _ = self.apply(&["rm", "-f", "--", RUNNER_STAGE]);
         }
-        staged
+        staged.map(|()| true)
     }
 
     fn snapshot_runner(&self) -> Result<Snapshot, HostError> {

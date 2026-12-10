@@ -78,21 +78,16 @@ impl Run<'_> {
         };
         let launcher = self.cx.launcher.clone();
         let guest = self.guest.clone();
-        let open = Arc::clone(&self.launch_open);
+        let gate = Arc::clone(&self.launch_open);
         let drain = self.cx.state.join("drain");
+        let open = move || gate.load(Ordering::SeqCst) && census::marker_absent(&drain);
         self.launches += 1;
         self.tasks.spawn(async move {
             let result = blocking(move || {
-                launcher.refresh_guest_runner()?;
-                if !open.load(Ordering::SeqCst) || !census::marker_absent(&drain) {
+                if !open() || !launcher.refresh_runner_while(&open)? {
                     return Ok(None);
                 }
-                Ok(Some(launcher.start_job(
-                    reservation,
-                    &jit,
-                    &facts,
-                    &guest,
-                )?))
+                Ok(launcher.start_job_while(reservation, &jit, &facts, &guest, &open)?)
             })
             .await;
             Event::Started {

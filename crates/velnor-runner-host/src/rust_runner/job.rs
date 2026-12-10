@@ -74,6 +74,18 @@ impl RustRunnerLauncher {
         facts: &TrustedFacts,
         user: &GuestUser,
     ) -> Result<RunningJob, HostError> {
+        self.start_job_while(reservation, jit, facts, user, &|| true)?
+            .ok_or_else(|| failure(RustRunnerFailure::Spawn))
+    }
+
+    pub(in crate::rust_runner) fn start_job_while(
+        &self,
+        reservation: ReservationId,
+        jit: &EncodedJit,
+        facts: &TrustedFacts,
+        user: &GuestUser,
+        open: &dyn Fn() -> bool,
+    ) -> Result<Option<RunningJob>, HostError> {
         let verified = self.runner_digest()?;
         let paths = JobPaths::of(reservation);
         let binary = self.installed_runner_digest()?;
@@ -82,15 +94,18 @@ impl RustRunnerLauncher {
         }
         let frames = frames::encode(jit.expose(), &facts.to_file())
             .ok_or_else(|| failure(RustRunnerFailure::FrameDelivery))?;
+        if !open() {
+            return Ok(None);
+        }
         let mut child = self.spawn_sandbox(reservation, &paths, user, frames)?;
         let stderr = child.stderr.take().map(|stream| tokio::spawn(kept(stream)));
-        Ok(RunningJob {
+        Ok(Some(RunningJob {
             child,
             stderr,
             binary,
             launcher: self.clone(),
             reservation,
-        })
+        }))
     }
 
     fn spawn_sandbox(
