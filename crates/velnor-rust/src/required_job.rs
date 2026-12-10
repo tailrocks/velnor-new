@@ -16,6 +16,8 @@ use crate::required_size::needs_max_bytes;
 pub(crate) const VERDICT_JOB: JobId = JobId::from_static("required");
 // helper-gate: first in tools-v0.1.125 via 7a932db6aa
 const CARRY_VERDICT_HELPER: (u64, u64, u64) = (0, 1, 125);
+// helper-gate: first in tools-v0.1.129 via 21ec0a7fee
+const EDIT_CARRY_HELPER: (u64, u64, u64) = (0, 1, 129);
 
 fn tests_lane(job: &Job) -> Vec<RootSlug> {
     job.steps
@@ -159,10 +161,14 @@ pub(crate) fn expose_in_single(jobs: &mut [Job]) {
 }
 
 pub(crate) fn carries(facts: &RepoFacts) -> bool {
+    let gate = match facts.config.pr_ci {
+        PrCi::Label => CARRY_VERDICT_HELPER,
+        PrCi::Always => EDIT_CARRY_HELPER,
+    };
     facts
         .helper
         .as_ref()
-        .is_some_and(|release| release.version().at_least(CARRY_VERDICT_HELPER))
+        .is_some_and(|release| release.version().at_least(gate))
 }
 
 pub(crate) fn verdict_job(
