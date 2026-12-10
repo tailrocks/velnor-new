@@ -41,6 +41,7 @@ impl RustCiConfig {
             ("runner", Some(&self.runner)),
             ("fork_runner", Some(&self.fork_runner)),
             ("cleanup_runner", self.cleanup_runner.as_ref()),
+            ("gate_runner", Some(&self.gate_runner)),
             ("credential_runner", self.credential_runner.as_ref()),
             (
                 "crates_mirror.runner",

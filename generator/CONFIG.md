@@ -249,6 +249,25 @@ The cleanup workflow triggers on `workflow_run` and runs on the `runner` of the 
 
 A Cargo root at the repository root builds into `target`. A root in a subdirectory builds into `target/velnor-roots/<root>` of the repository, where `<root>` is its directory lower-cased, with every character other than an ASCII letter or digit replaced by `_` (the same slug as in the Target key), so no build writes into a package directory that Cargo walks for its fingerprint. A `build.target-dir` in a Cargo configuration still decides the folder. The rule needs a locked `velnor-ci` 0.1.107 or later, because the helper works out the same folder for its cache cleanup. With an earlier helper a subdirectory root keeps `<dir>/target`. Pinning 0.1.107 changes the Target and Delta cache paths of each subdirectory root once, so that root's next run builds cold.
 
+## Gate runner
+
+`gate_runner` names the runner of the two jobs that carry no build: the `Required` job, which reads the verdict of the other jobs, and the `Cache maintenance` job, which trims the caches. Every build job keeps `runner`. Unset, it defaults to `runner`, so a repository that does not write it renders as before.
+
+It takes a table that declares the pool as ephemeral:
+
+```toml
+gate_runner = { labels = ["ubuntu-26.04-gate"], ephemeral = true }
+```
+
+- `labels` holds exactly one label, which follows the rules of `runner` (letters, digits, `-`, `_` and `.`).
+- `ephemeral = true` is the repository's statement that every runner of the label takes one job on a fresh runner and is destroyed after it. Generation cannot verify that, so it enforces only what it can see: the label is linux x64 by spelling and it is the same platform as `runner`.
+- A plain string, or a table without `ephemeral = true`, is refused. The message names the table form.
+- The gate must be a different pool from every other runner key of the repository: `runner`, `fork_runner`, `cleanup_runner`, `credential_runner`, `trusted_runner`, the crates mirror's runner, `private_sources.runner`, the runner of every `[[test_groups]]` entry and parallel `[[test_lane]]`, and `image.control_runner` and `image.publish_runner`. A gate that equals one of them is refused, and the message names the key.
+- `trusted_runner` may be set or not. A gate that differs from it needs no more than the table form above; `trusted_runner` still has to differ from the gate.
+- A gate spelled as a GitHub-hosted name is refused whatever `hosted` and `self_hosted_only` say: the gate holds the cache-deletion token, so it must be a self-hosted pool of its own. `self_hosted_only = true` does not declare the gate pool ephemeral.
+
+The key needs `velnor-ci` 0.1.129, because `velnor-ci` reads `rust-ci.toml` at run time; an earlier pin is refused when the key is written.
+
 ## Optional crates mirror
 
 The new generator accepts an explicit mirror in `.velnor/rust-ci.toml`. It is off when the table is absent. It applies only when the configured job runner exactly matches the mirror's runner label. Every emitted mirror step requires the actual runner context to report `runner.environment == 'self-hosted'` and excludes fork pull requests. Hosted runners do not use the mirror, regardless of their label; a missing or unrecognized runner environment also skips setup.
