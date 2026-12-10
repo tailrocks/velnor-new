@@ -51,7 +51,7 @@ fn a_helper_with_the_delta_sweep_gets_one_closed_job_with_minimal_permissions_an
     let closed = &ci["jobs"][CLOSED_JOB];
     assert_eq!(
         closed["permissions"],
-        json!({"actions": "write", "contents": "read", "pull-requests": "read"})
+        json!({"actions": "write", "pull-requests": "read"})
     );
     let condition = closed["if"].as_str().ok_or("no condition")?;
     assert!(
@@ -75,6 +75,24 @@ fn every_other_job_of_a_helper_with_the_delta_sweep_skips_a_closed_pull_request(
         let condition = job["if"].as_str().unwrap_or_default();
         assert!(condition.contains(NOT_CLOSED), "{id}: {condition}");
     }
+    Ok(())
+}
+
+fn budget_condition(job: &Value) -> Option<&str> {
+    job["steps"]
+        .as_array()?
+        .iter()
+        .find(|step| step["name"] == "Enforce the repository cache budget")?["if"]
+        .as_str()
+}
+
+#[test]
+fn the_cache_budget_runs_after_a_failed_sweep_only_where_there_is_a_sweep() -> TestResult {
+    let swept = render("0.1.130")?;
+    let condition = budget_condition(&swept["jobs"][MAINTENANCE_JOB]).ok_or("no condition")?;
+    assert!(condition.contains("always()"), "{condition}");
+    let before = render("0.1.129")?;
+    assert_eq!(budget_condition(&before["jobs"][MAINTENANCE_JOB]), None);
     Ok(())
 }
 

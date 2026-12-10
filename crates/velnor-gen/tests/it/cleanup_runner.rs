@@ -17,6 +17,7 @@ use crate::pipeline::view;
 
 const GATE: &str = "0.1.125";
 const BELOW: &str = "0.1.124";
+const SWEPT: &str = "0.1.130";
 
 type Generated = Result<BTreeMap<RepoPath, String>, GenerateError>;
 
@@ -204,6 +205,20 @@ fn a_velnor_mac_runner_is_accepted_when_no_cleanup_workflow_is_generated() -> Te
         assert!(generated.contains_key(&WORKFLOW_PATH), "{config:?}");
         assert!(!generated.contains_key(&DELTA_CLEANUP_PATH), "{config:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_velnor_mac_runner_is_accepted_once_the_delta_sweep_replaces_the_cleanup_workflow() -> TestResult {
+    for config in [
+        "runner = \"velnor-mac\"\n",
+        "runner = \"velnor-mac\"\ncleanup_runner = \"ubuntu-26.04\"\n",
+    ] {
+        let generated = files(SWEPT, config)?;
+        assert!(generated.contains_key(&WORKFLOW_PATH), "{config:?}");
+        assert!(!generated.contains_key(&DELTA_CLEANUP_PATH), "{config:?}");
+    }
+    refusal("0.1.129", "runner = \"velnor-mac\"\n")?;
     Ok(())
 }
 

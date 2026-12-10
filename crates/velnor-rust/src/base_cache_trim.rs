@@ -47,8 +47,16 @@ pub(crate) fn trim_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
         })
     });
     let result = (!uploads.is_empty()).then(|| step(StepKind::CacheResult(uploads.clone())));
-    let sweep =
-        sweeps(facts, jobs).then(|| step(StepKind::CacheSweep(SweepScope::AllPullRequests)));
+    let sweeping = sweeps(facts, jobs);
+    let sweep = sweeping.then(|| step(StepKind::CacheSweep(SweepScope::AllPullRequests)));
+    let budget = Step {
+        when: if sweeping {
+            When::Always
+        } else {
+            When::Success
+        },
+        ..step(StepKind::CacheBudget(facts.config.cache_budget_bytes))
+    };
     let purge = release
         .version()
         .at_least(PRIVATE_PURGE_HELPER)
@@ -61,7 +69,7 @@ pub(crate) fn trim_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
         .chain(verifies)
         .chain(result)
         .chain(sweep)
-        .chain([step(StepKind::CacheBudget(facts.config.cache_budget_bytes))])
+        .chain([budget])
         .chain(purge)
         .collect();
     Some(Job {
@@ -123,7 +131,6 @@ pub(crate) fn closed_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
         timeout_minutes: CLOSED_TIMEOUT_MINUTES,
         permissions: Permissions(BTreeMap::from([
             (PermissionScope::Actions, Access::Write),
-            (PermissionScope::Contents, Access::Read),
             (PermissionScope::PullRequests, Access::Read),
         ])),
         steps: vec![

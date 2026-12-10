@@ -16,12 +16,12 @@ fn on_pull(id: u64, pull: u64, lane: &str) -> Value {
 fn foreign_entry(id: u64, pull: u64) -> Value {
     json!({"id":id, "key":format!("velnor-other-pr{pull}-x"), "ref":format!("refs/pull/{pull}/merge"), "created_at":format!("2026-11-17T00:00:{id:02}Z")})
 }
-fn pull(state: &str, base: u64, head: Option<u64>) -> (u16, String) {
+fn pull_json(number: u64, state: &str, base: u64, head: Option<u64>) -> Value {
     let head = head.map_or(Value::Null, |id| json!({"id": id}));
-    (
-        200,
-        json!({"state":state, "base":{"repo":{"id":base}}, "head":{"repo":head}}).to_string(),
-    )
+    json!({"number":number, "state":state, "base":{"repo":{"id":base}}, "head":{"repo":head}})
+}
+fn pull(number: u64, state: &str, base: u64, head: Option<u64>) -> (u16, String) {
+    (200, pull_json(number, state, base, head).to_string())
 }
 fn page(total: usize, entries: &[Value]) -> (u16, String) {
     (
@@ -47,7 +47,7 @@ fn routes_listing(key: &str, pages: Vec<(u16, String)>) -> Routes {
             reply,
         );
     }
-    for id in 1..=20 {
+    for id in 1..=120 {
         routes.insert(
             format!("/repos/owner/repo/actions/caches/{id}"),
             (200, String::new()),
@@ -91,6 +91,15 @@ fn with_pulls(mut routes: Routes, pulls: &[(u64, (u16, String))]) -> Routes {
     }
     routes
 }
+fn open_listing(page: usize) -> String {
+    format!("/repos/owner/repo/pulls?state=open&per_page=100&page={page}")
+}
+fn with_open(mut routes: Routes, pages: &[Vec<Value>]) -> Routes {
+    for (index, pulls) in pages.iter().enumerate() {
+        routes.insert(open_listing(index + 1), (200, json!(pulls).to_string()));
+    }
+    routes
+}
 fn closed_and_open() -> Vec<Value> {
     vec![
         on_pull(1, 42, "rust-test"),
@@ -102,12 +111,9 @@ fn closed_and_open() -> Vec<Value> {
 
 #[test]
 fn a_scheduled_trim_deltas_sweep_deletes_a_closed_pull_requests_deltas_and_keeps_an_open_ones() {
-    let routes = with_pulls(
+    let routes = with_open(
         routes(vec![page(4, &closed_and_open())]),
-        &[
-            (42, pull("closed", 1, Some(1))),
-            (43, pull("open", 1, Some(1))),
-        ],
+        &[vec![pull_json(43, "open", 1, Some(1))]],
     );
     let (output, deleted) = run(routes, &["--sweep"]);
     assert!(output.status.success(), "{}", text(&output));
@@ -120,7 +126,7 @@ fn a_scheduled_trim_deltas_sweep_deletes_a_closed_pull_requests_deltas_and_keeps
 }
 
 #[test]
-fn a_trim_deltas_sweep_leaves_foreign_pull_requests_refs_and_keys_alone_while_trimming_its_own() {
+fn a_trim_deltas_sweep_deletes_fork_pull_requests_and_leaves_foreign_refs_and_keys_alone() {
     let mut entries = closed_and_open();
     entries.extend([
         on_pull(5, 44, "rust-test"),
@@ -129,35 +135,85 @@ fn a_trim_deltas_sweep_leaves_foreign_pull_requests_refs_and_keys_alone_while_tr
         entry(8, 47, "rust-test", "refs/pull/48/merge"),
         foreign_entry(9, 49),
     ]);
-    let routes = with_pulls(
+    let routes = with_open(
         routes(vec![page(9, &entries)]),
-        &[
-            (42, pull("closed", 1, Some(1))),
-            (43, pull("open", 1, Some(1))),
-            (44, pull("closed", 99, Some(1))),
-            (45, pull("closed", 1, None)),
-        ],
+        &[vec![
+            pull_json(43, "open", 1, Some(1)),
+            pull_json(44, "open", 99, Some(1)),
+            pull_json(45, "open", 1, None),
+        ]],
     );
     let (output, deleted) = run(routes, &["--sweep"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(deleted, [1, 2, 3, 5, 6]);
+}
+
+#[test]
+fn a_trim_deltas_sweep_that_loses_one_delete_still_deletes_the_rest_and_reports_it() {
+    let open = [vec![pull_json(43, "open", 1, Some(1))]];
+    let mut failing = with_open(routes(vec![page(4, &closed_and_open())]), &open);
+    failing.insert(
+        "/repos/owner/repo/actions/caches/1".to_owned(),
+        (500, String::new()),
+    );
+    let (output, deleted) = run(failing, &["--sweep"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(text(&output).contains("1 failed"), "{}", text(&output));
+    assert_eq!(deleted, [1, 2, 3]);
+    let mut gone = with_open(routes(vec![page(4, &closed_and_open())]), &open);
+    gone.remove("/repos/owner/repo/actions/caches/1");
+    let (output, deleted) = run(gone, &["--sweep"]);
     assert!(output.status.success(), "{}", text(&output));
     assert_eq!(deleted, [1, 2, 3]);
 }
 
 #[test]
-fn a_trim_deltas_sweep_that_cannot_read_a_pull_request_deletes_nothing() {
-    let mut entries = closed_and_open();
-    entries.truncate(2);
-    let healthy = with_pulls(
-        routes(vec![page(2, &entries)]),
-        &[(42, pull("closed", 1, Some(1)))],
+fn a_trim_deltas_sweep_that_cannot_list_the_open_pull_requests_deletes_nothing() {
+    let routes = routes(vec![page(4, &closed_and_open())]);
+    let mut broken = routes.clone();
+    broken.insert(open_listing(1), (500, String::new()));
+    let (output, deleted) = run(broken, &["--sweep"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(deleted.is_empty(), "{deleted:?}");
+    let (output, deleted) = run(
+        with_open(routes, &[vec![pull_json(43, "open", 1, Some(1))]]),
+        &["--sweep"],
     );
-    let (output, deleted) = run(healthy, &["--sweep"]);
     assert!(output.status.success(), "{}", text(&output));
-    assert_eq!(deleted, [1, 2]);
-    entries.push(on_pull(3, 43, "rust-test"));
-    let broken = with_pulls(
-        routes(vec![page(3, &entries)]),
-        &[(42, pull("closed", 1, Some(1))), (43, (500, String::new()))],
+    assert_eq!(deleted, [1, 2, 3]);
+}
+
+#[test]
+fn a_trim_deltas_sweep_reads_every_page_of_open_pull_requests() {
+    let filler = |from: u64| -> Vec<Value> {
+        (from..from + 100)
+            .map(|number| pull_json(number, "open", 1, Some(1)))
+            .collect()
+    };
+    let entries = [on_pull(3, 43, "rust-test"), on_pull(4, 43, "rust-test")];
+    let routes = with_open(
+        routes(vec![page(2, &entries)]),
+        &[filler(100), vec![pull_json(43, "open", 1, Some(1))]],
+    );
+    let (output, deleted) = run(routes, &["--sweep"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(deleted, [3]);
+}
+
+#[test]
+fn a_trim_deltas_sweep_survives_a_drifting_total_and_a_repeated_entry_between_pages() {
+    let first: Vec<Value> = (1..=100).map(|id| on_pull(id, 42, "rust-test")).collect();
+    let second = vec![on_pull(100, 42, "rust-test"), on_pull(101, 42, "rust-test")];
+    let routes = with_open(
+        routes(vec![page(150, &first), page(160, &second)]),
+        &[vec![]],
+    );
+    let (output, deleted) = run(routes, &["--sweep"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(deleted, (1..=101).collect::<Vec<u64>>());
+    let broken = with_open(
+        routes(vec![page(150, &first), (500, String::new())]),
+        &[vec![]],
     );
     let (output, deleted) = run(broken, &["--sweep"]);
     assert!(!output.status.success(), "{}", text(&output));
@@ -165,27 +221,10 @@ fn a_trim_deltas_sweep_that_cannot_read_a_pull_request_deletes_nothing() {
 }
 
 #[test]
-fn a_trim_deltas_sweep_with_a_bad_second_listing_page_deletes_nothing() {
-    let first = vec![on_pull(1, 42, "rust-test")];
-    let second = vec![on_pull(2, 42, "rust-lint")];
-    let pulls = [(42, pull("closed", 1, Some(1)))];
-    let good = with_pulls(routes(vec![page(2, &first), page(2, &second)]), &pulls);
-    let (output, deleted) = run(good, &["--sweep"]);
-    assert!(output.status.success(), "{}", text(&output));
-    assert_eq!(deleted, [1, 2]);
-    for second_page in [(500, String::new()), page(3, &second)] {
-        let bad = with_pulls(routes(vec![page(2, &first), second_page]), &pulls);
-        let (output, deleted) = run(bad, &["--sweep"]);
-        assert!(!output.status.success(), "{}", text(&output));
-        assert!(deleted.is_empty(), "{deleted:?}");
-    }
-}
-
-#[test]
-fn a_trim_deltas_pr_deletes_one_closed_pull_requests_deltas_and_skips_a_fork_pull_request() {
+fn a_trim_deltas_pr_deletes_one_closed_pull_requests_deltas_and_a_fork_pull_requests() {
     let pulls = [
-        (42, pull("closed", 1, Some(1))),
-        (44, pull("closed", 99, Some(1))),
+        (42, pull(42, "closed", 1, Some(1))),
+        (44, pull(44, "open", 99, Some(1))),
     ];
     let own = routes_listing(
         "velnor-dlt-pr42-",
@@ -208,7 +247,7 @@ fn a_trim_deltas_pr_deletes_one_closed_pull_requests_deltas_and_skips_a_fork_pul
     );
     let (output, deleted) = run(with_pulls(fork, &pulls), &["--pr", "44"]);
     assert!(output.status.success(), "{}", text(&output));
-    assert!(deleted.is_empty(), "{deleted:?}");
+    assert_eq!(deleted, [3]);
 }
 
 #[test]
@@ -220,14 +259,14 @@ fn a_trim_deltas_pr_keeps_the_newest_delta_per_lane_of_an_open_pull_request() {
     ];
     let open = with_pulls(
         routes_listing("velnor-dlt-pr43-", vec![page(3, &entries)]),
-        &[(43, pull("open", 1, Some(1)))],
+        &[(43, pull(43, "open", 1, Some(1)))],
     );
     let (output, deleted) = run(open, &["--pr", "43"]);
     assert!(output.status.success(), "{}", text(&output));
     assert_eq!(deleted, [3]);
     let closed = with_pulls(
         routes_listing("velnor-dlt-pr43-", vec![page(3, &entries)]),
-        &[(43, pull("closed", 1, Some(1)))],
+        &[(43, pull(43, "closed", 1, Some(1)))],
     );
     let (output, deleted) = run(closed, &["--pr", "43"]);
     assert!(output.status.success(), "{}", text(&output));
@@ -239,7 +278,7 @@ fn a_trim_deltas_pr_that_cannot_read_its_pull_request_deletes_nothing() {
     let entries = vec![on_pull(1, 42, "rust-test")];
     let healthy = with_pulls(
         routes_listing("velnor-dlt-pr42-", vec![page(1, &entries)]),
-        &[(42, pull("closed", 1, Some(1)))],
+        &[(42, pull(42, "closed", 1, Some(1)))],
     );
     let (output, deleted) = run(healthy, &["--pr", "42"]);
     assert!(output.status.success(), "{}", text(&output));

@@ -121,11 +121,7 @@ pub fn trim_deltas(github: &dyn GitHubWrite, repo: &Repo, run_id: u64) -> Result
     ))
 }
 
-pub(crate) fn list_caches(
-    github: &dyn GitHubWrite,
-    repo: &Repo,
-    query: &str,
-) -> Result<Vec<Entry>, CiError> {
+fn list_caches(github: &dyn GitHubWrite, repo: &Repo, query: &str) -> Result<Vec<Entry>, CiError> {
     let mut entries = Vec::new();
     let mut seen = BTreeSet::new();
     let mut total = None;
