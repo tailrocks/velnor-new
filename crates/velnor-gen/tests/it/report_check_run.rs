@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use crate::facts::TestResult;
+use crate::generated_check_source::{FROM_SOURCE, rendered as generated};
 use crate::pipeline::workflow;
 
 const HEAD_SHA: &str = "${{ github.event.pull_request.head.sha || github.sha }}";
@@ -145,5 +146,19 @@ fn the_cache_job_stays_below_the_gate_and_when_the_check_blocks() -> TestResult 
             "{version} {blocks}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn cache_maintenance_also_waits_for_a_producer_that_saves_nothing() -> TestResult {
+    let config = format!("{}\n{}", crate::lint_lane::LINT, FROM_SOURCE);
+    let parsed = crate::yaml_tree::document(&generated(&config, "0.1.129")?)?;
+    let producer = "lint-generated-check";
+    assert!(strings(&parsed["jobs"]["rust-trim"]["needs"]).contains(&producer));
+    let produced = check_step(&parsed, "rust-trim")?["env"]["VELNOR_REPORT_PRODUCERS"]
+        .as_str()
+        .ok_or("producers")?
+        .to_owned();
+    assert!(produced.split(',').any(|lane| lane == producer), "{produced}");
     Ok(())
 }
