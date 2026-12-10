@@ -39,7 +39,12 @@ fn a_stop_during_a_launch_refresh_is_seen_by_the_controller_at_once() -> TestRes
     world.configure_orb(SLOW_GUEST)?;
     world.queue_message(74, &[push_offer(1, 7401, "main", WORKFLOW)])?;
     wait_for("the launch refresh to reach the guest", 60, || {
-        world.events().iter().any(|event| event.is_orb("umask 077"))
+        world
+            .events()
+            .iter()
+            .filter(|event| event.is_orb("umask 077"))
+            .count()
+            == 2
     });
     let observed = world.seen.join("stop-observed");
     let asked = Instant::now();
