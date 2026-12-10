@@ -187,7 +187,7 @@ fn an_apple_silicon_word_names_macos_arm64_and_is_no_linux_x64_pool() {
         ("macos-m2", Some("macos-arm64")),
         ("macos-apple-silicon", Some("macos-arm64")),
         ("macos-m1-x64", Some("macos-x64")),
-        ("ubuntu-24.04-m5-large", Some("linux-x64")),
+        ("ubuntu-26.04-m5-large", Some("linux-x64")),
         ("ubuntu-m1-pool", Some("linux-x64")),
         ("ubuntu-apple-pool", Some("linux-x64")),
         ("windows-m1-pool", Some("windows-x64")),
@@ -200,7 +200,7 @@ fn an_apple_silicon_word_names_macos_arm64_and_is_no_linux_x64_pool() {
         );
     }
     for label in [
-        "ubuntu-24.04-m5-large",
+        "ubuntu-26.04-m5-large",
         "ubuntu-m1-pool",
         "ubuntu-x64-m2pro",
         "ubuntu-x64-apple",

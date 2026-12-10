@@ -78,8 +78,8 @@ pub(super) fn secret_job_violations(
     let trusted = job
         .trusted_runner
         .iter()
-        .filter(|pool| holds_secret && !MisePlatform::is_linux_x64_pool(&pool.label, None))
-        .map(|pool| violation(0, Rule::TokenJobRunnerNotX64(pool.label.clone())));
+        .filter(move |pool| holds_secret && !MisePlatform::is_linux_x64_pool(&pool.label, None))
+        .map(move |pool| violation(0, Rule::TokenJobRunnerNotX64(pool.label.clone())));
     let matrix = (holds_secret && (job.matrix.is_some() || job.runs_on_axis.is_some()))
         .then(|| violation(0, Rule::SecretJobMatrix));
     let relays = job

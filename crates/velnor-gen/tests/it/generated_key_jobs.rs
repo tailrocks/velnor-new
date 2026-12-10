@@ -30,7 +30,7 @@ fn the_generated_workflows_that_hold_the_app_key_pass_the_rules_of_a_key_job() -
 
 #[test]
 fn a_trusted_runner_of_a_job_that_holds_the_app_key_must_name_linux_x64() -> TestResult {
-    for label in ["linux-trusted", "ubuntu-x86-trusted", "linux-x86-trusted"] {
+    for label in ["linux-trusted", "linux-m1-trusted", "ubuntu-m2-trusted"] {
         let config =
             format!("runner = 'ubuntu-x64-pool'\nhosted = false\ntrusted_runner = '{label}'\n{SECTION}");
         let mut repo = private_repo(&["Cargo.toml"], &config, "0.1.120")?;

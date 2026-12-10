@@ -88,7 +88,7 @@ pub use mbx_config::{
     MBX_ACTION_RELEASE, MBX_BACKEND, MBX_SHIM_MODE, MBX_TOOL, MbxConflict, MbxDeclaration, MbxRule,
     mbx_declaration, rust_option_accepted, standard_wrapper, strip_mbx_routing,
 };
-pub use mise::MisePlatform;
+pub use mise::{LINUX_X64_NAMING, MisePlatform};
 pub use mise_binary::{MISE_BINARIES, MISE_VERSION, MiseBinary, UnknownMiseVersion, mise_binary};
 pub use os::Os;
 pub use plan::{
