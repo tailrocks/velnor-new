@@ -76,6 +76,7 @@ mod rendered_pins;
 mod restored_targets_tests;
 mod reusable;
 mod reusable_on;
+mod revoking;
 mod routed;
 mod rule_messages;
 mod rules;

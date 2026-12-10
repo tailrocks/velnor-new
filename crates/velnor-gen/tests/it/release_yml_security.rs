@@ -6,7 +6,7 @@ use std::error::Error;
 use velnor_render::ALLOWED_ACTIONS;
 
 use crate::release_fixture::{
-    APP, Root, app, app_steps, jobs, render, steps, two_roots, uses,
+    APP, Root, app, app_steps, is_app_token, jobs, render, steps, two_roots, uses,
 };
 use crate::yaml_tree::Node;
 
@@ -19,6 +19,16 @@ const EXEC: &str = "\"$RUNNER_TEMP/release-plz\"";
 const PREFLIGHT: &str = "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --branch-prefix=release-plz-app- --branch-prefix=release-plz-tools-";
 const REFUSE_TAIL: &str = " --repo=\"$REPOSITORY\" --manifests";
 const REFUSE: &str = "velnor-ci release check-config release-plz.toml tools/release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --tag-pattern tools/release-plz.toml 'tools-v{{ version }}' --tag-pattern tools/release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests";
+
+const NEWEST: &str = "gh api \"repos/$REPOSITORY/git/ref/heads/$BRANCH\" --jq '\"newest=\\(.object.sha == env.COMMIT)\"' >> \"$GITHUB_OUTPUT\"";
+const SWITCH: &str = "git switch --force-create \"$BRANCH\"";
+const REVOKE: &str = "velnor-ci revoke-token";
+const PR_PERMISSIONS: &str = "--permission=contents:write --permission=pull_requests:write";
+const TAG_PERMISSIONS: &str = "--permission=contents:write --permission=pull_requests:read";
+
+fn mint(permissions: &str) -> String {
+    format!("velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" {permissions}")
+}
 
 fn tag_refuse() -> String {
     format!(
@@ -46,7 +56,7 @@ const ONE_ROOT: [(&str, &str); 1] = [("Cargo.toml", "release-plz.toml")];
 const TWO_ROOTS: [(&str, &str); 2] = [("Cargo.toml", "release-plz.toml"), ("tools/Cargo.toml", "tools/release-plz.toml")];
 
 fn is_mint(step: &Node) -> bool {
-    step.get("id").and_then(Node::text) == Some("app")
+    is_app_token(step)
 }
 
 fn env_text<'a>(step: &'a Node, key: &str) -> Option<&'a str> {
@@ -268,13 +278,7 @@ fn release_yml_runs_one_release_plz_command_per_root_and_records_every_output() 
     let runs = |id: &str| -> Result<Vec<&str>, Box<dyn Error>> {
         Ok(steps(tree.at(&["jobs", id]).ok_or("no job")?)
             .iter()
-            .filter(|step| !is_mint(step))
             .filter_map(|step| step.get("run").and_then(Node::text))
-            .filter(|run| {
-                !run.starts_with("gh ")
-                    && !run.starts_with("git ")
-                    && *run != "velnor-ci revoke-token"
-            })
             .collect())
     };
     let (base, exec, refuse, tag_refuse) = (BASE, EXEC, REFUSE, tag_refuse());
@@ -284,25 +288,28 @@ fn release_yml_runs_one_release_plz_command_per_root_and_records_every_output() 
         "sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\"",
         "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz",
         "rustup toolchain install 1.100.0 --profile minimal --no-self-update",
-        refuse,
+        NEWEST,
     ]
     .map(str::to_owned)
     .to_vec();
     let mut pr_runs = prepared.clone();
     pr_runs.extend([
+        SWITCH.to_owned(),
+        refuse.to_owned(),
+        mint(PR_PERMISSIONS),
         format!("{exec} release-pr {base} --manifest-path Cargo.toml --config release-plz.toml"),
         format!(
             "{exec} release-pr {base} --manifest-path tools/Cargo.toml --config tools/release-plz.toml"
         ),
+        REVOKE.to_owned(),
     ]);
     assert_eq!(runs("release-pr")?, pr_runs);
-    let refuse_at = prepared.len() - 1;
-    prepared[refuse_at] = tag_refuse;
-    prepared.push(PREFLIGHT.to_owned());
+    prepared.extend([tag_refuse, PREFLIGHT.to_owned(), mint(TAG_PERMISSIONS)]);
     prepared.extend([
             format!("{exec} release --no-verify {base} --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""),
             format!("{exec} release --no-verify {base} --manifest-path tools/Cargo.toml --config tools/release-plz.toml -o json > \"$RUNNER_TEMP/release-1.json\""),
             "velnor-ci release record --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --config=release-plz.toml --config=tools/release-plz.toml \"$RUNNER_TEMP/release-0.json\" \"$RUNNER_TEMP/release-1.json\"".to_owned(),
+            REVOKE.to_owned(),
     ]);
     assert_eq!(runs("tag")?, prepared);
     for id in ["gate", "release-pr", "tag"] {

@@ -26,10 +26,14 @@ fn cache_step(index: usize) -> String {
     format!("release-asset-{index}")
 }
 
-pub(crate) fn held(assets: &[ReleaseAsset]) -> String {
-    format!(
-        "!{} || steps.{TOKEN_STEP}.outputs.token != ''",
-        any_miss(assets)
+pub(crate) fn consume(assets: &[ReleaseAsset], fetch: RenderedStep) -> Vec<RenderedStep> {
+    crate::revoking::consume(
+        RenderedStep {
+            condition: Some(format!("${{{{ !{} }}}}", any_miss(assets))),
+            ..fetch
+        },
+        TOKEN_STEP,
+        Some("Check the cached release assets without a token"),
     )
 }
 

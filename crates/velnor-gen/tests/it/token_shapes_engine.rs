@@ -33,44 +33,44 @@ const STEP_FIELDS: [(&str, Make); 10] = [
     ("timeout-minutes", || json!(1)),
 ];
 
-fn checkout() -> Value {
+pub(crate) fn checkout() -> Value {
     json!({"name": "Check out", "uses": "actions/checkout@abc", "with": {"persist-credentials": false}})
 }
 
-fn guard() -> Value {
+pub(crate) fn guard() -> Value {
     json!({"name": "Guard", "run": "velnor-ci release check-config release-plz.toml"})
 }
 
-fn guarded() -> Value {
+pub(crate) fn guarded() -> Value {
     json!({"name": "Guarded", "run": "release-plz release", "env": {"GITHUB_TOKEN": "${{ steps.app.outputs.token }}"}})
 }
 
-fn mint(id: &str) -> Value {
+pub(crate) fn mint(id: &str) -> Value {
     json!({"name": format!("Mint {id}"), "id": id, "run": "velnor-ci app-token --owner=x", "env": {"K": "${{ secrets.KEY }}"}})
 }
 
-fn work(id: &str) -> Value {
+pub(crate) fn work(id: &str) -> Value {
     json!({"name": format!("Work {id}"), "run": "velnor-ci release record", "env": {"T": format!("${{{{ steps.{id}.outputs.token }}}}")}})
 }
 
-fn revoke(id: &str) -> Value {
+pub(crate) fn revoke(id: &str) -> Value {
     json!({"name": format!("Revoke {id}"), "if": format!("${{{{ always() && steps.{id}.outputs.token != '' }}}}"), "run": "velnor-ci revoke-token"})
 }
 
-fn after() -> Value {
+pub(crate) fn after() -> Value {
     json!({"name": "After", "run": "cargo build"})
 }
 
-fn between() -> Value {
+pub(crate) fn between() -> Value {
     json!({"name": "Between", "run": "cargo check"})
 }
 
-fn role_shape(step: &Value, role: &str, token: &str) -> Value {
-    json!({"regions": ["window"], "step": step, "role": role, "token": token})
+pub(crate) fn role_shape(step: &Value, role: &str, token: &str) -> Value {
+    json!({"regions": ["window"], "jobs": ["mints"], "step": step, "role": role, "token": token})
 }
 
-fn shape(step: &Value, regions: &[&str], label: Option<&str>, requires: &[&str]) -> Value {
-    let mut shape = json!({"regions": regions, "step": step});
+pub(crate) fn shape(step: &Value, regions: &[&str], label: Option<&str>, requires: &[&str]) -> Value {
+    let mut shape = json!({"regions": regions, "jobs": ["mints", "plain"], "step": step});
     if let Some(label) = label {
         shape["label"] = json!(label);
     }
@@ -80,16 +80,16 @@ fn shape(step: &Value, regions: &[&str], label: Option<&str>, requires: &[&str])
     shape
 }
 
-fn scope() -> Value {
+pub(crate) fn scope() -> Value {
     json!({"runs-on": "ubuntu-26.04", "permissions": {"contents": "read"}})
 }
 
-fn plain_scope() -> Value {
+pub(crate) fn plain_scope() -> Value {
     json!({"runs-on": "ubuntu-26.04"})
 }
 
-fn shapes() -> Shapes {
-    let steps = json!([
+pub(crate) fn step_list() -> Vec<Value> {
+    vec![
         shape(&checkout(), &["before"], None, &[]),
         shape(&guard(), &["before"], Some("guard"), &[]),
         role_shape(&mint("app"), "mint", "app"),
@@ -101,31 +101,38 @@ fn shapes() -> Shapes {
         role_shape(&revoke("two"), "revoke", "two"),
         shape(&between(), &["between"], None, &[]),
         shape(&after(), &["after"], None, &[]),
-    ]);
+    ]
+}
+
+pub(crate) fn shapes_of(steps: Vec<Value>) -> Shapes {
     Shapes::parse(
-        &steps.to_string(),
-        &json!([{"mints": true, "shape": scope()}, {"mints": false, "shape": plain_scope()}]).to_string(),
-        &json!([{"mints": true, "shape": {"defaults": {"run": {"shell": "bash -p {0}"}}}}, {"mints": false, "shape": {}}]).to_string(),
+        &Value::Array(steps).to_string(),
+        &json!([{"name": "mints", "mints": true, "shape": scope()}, {"name": "plain", "mints": false, "shape": plain_scope()}, {"name": "unminting", "mints": false, "shape": scope()}]).to_string(),
+        &json!([{"mints": true, "shape": {"defaults": {"run": {"shell": "bash -p {0}"}}}}, {"mints": false, "shape": {"defaults": {"run": {"shell": "bash -p {0}"}}}}, {"mints": false, "shape": {}}]).to_string(),
     )
     .unwrap_or_default()
 }
 
-fn workflow(steps: &[Value]) -> Value {
+pub(crate) fn shapes() -> Shapes {
+    shapes_of(step_list())
+}
+
+pub(crate) fn workflow(steps: &[Value]) -> Value {
     json!({
         "defaults": {"run": {"shell": "bash -p {0}"}},
         "jobs": {"job": {"runs-on": "ubuntu-26.04", "permissions": {"contents": "read"}, "steps": steps}},
     })
 }
 
-fn check(workflow: &Value) -> Result<(), String> {
+pub(crate) fn check(workflow: &Value) -> Result<(), String> {
     token_job_is_pinned_with(&shapes(), workflow, "job", &workflow["jobs"]["job"])
 }
 
-fn clean() -> Vec<Value> {
+pub(crate) fn clean() -> Vec<Value> {
     vec![checkout(), guard(), mint("app"), work("app"), guarded(), revoke("app"), after()]
 }
 
-fn refused_with(outcome: Result<(), String>, needles: &[&str]) {
+pub(crate) fn refused_with(outcome: Result<(), String>, needles: &[&str]) {
     assert!(outcome.is_err(), "the guard accepted a changed token job");
     let error = outcome.err().unwrap_or_default();
     for needle in needles {
@@ -232,7 +239,8 @@ fn a_mint_needs_its_own_reviewed_revoke_step_after_it() {
     refused_with(check(&workflow(&early)), &["never revoked"]);
     let mut none = clean();
     none.drain(2..6);
-    refused_with(check(&workflow(&none)), &["not for the plain region"]);
+    let plain = json!({"jobs": {"job": {"runs-on": "ubuntu-26.04", "steps": none}}});
+    refused_with(check(&plain), &["not for the plain region"]);
 }
 
 #[test]

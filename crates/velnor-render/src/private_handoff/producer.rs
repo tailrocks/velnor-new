@@ -82,22 +82,23 @@ fn asset_phase(sources: &PrivateSources, assets: &[ReleaseAsset]) -> Vec<Rendere
             ReleaseAssetPart::Fetch,
         ])
         .chain((0..count).map(ReleaseAssetPart::Save))
-        .map(|part| {
+        .flat_map(|part| {
             let step = release_asset_steps::render(assets, &part);
-            let extra = match part {
-                ReleaseAssetPart::Fetch => format!("({})", release_asset_steps::held(assets)),
-                ReleaseAssetPart::Save(_) => format!("({ON_DEFAULT_BRANCH} && {SAVING_EVENTS})"),
-                _ => return step,
-            };
-            let mut parts: Vec<String> = step
-                .condition
-                .iter()
-                .map(|own| format!("({})", bare(own)))
-                .collect();
-            parts.push(extra);
-            RenderedStep {
-                condition: condition(&parts),
-                ..step
+            match part {
+                ReleaseAssetPart::Fetch => release_asset_steps::consume(assets, step),
+                ReleaseAssetPart::Save(_) => {
+                    let mut parts: Vec<String> = step
+                        .condition
+                        .iter()
+                        .map(|own| format!("({})", bare(own)))
+                        .collect();
+                    parts.push(format!("({ON_DEFAULT_BRANCH} && {SAVING_EVENTS})"));
+                    vec![RenderedStep {
+                        condition: condition(&parts),
+                        ..step
+                    }]
+                }
+                _ => vec![step],
             }
         })
         .collect()
@@ -121,7 +122,6 @@ fn candidate_steps(
     checked: bool,
 ) -> Vec<RenderedStep> {
     let token_id = format!("{TOKEN_STEP}-{}", candidate.key);
-    let held = format!("steps.{token_id}.outputs.token != ''");
     let unless: Vec<String> = restore
         .filter(|_| candidate.cached)
         .map(|id| format!("(steps.{id}.outputs.cache-hit != 'true')"))
@@ -152,15 +152,12 @@ fn candidate_steps(
     }
     steps.extend(stages.then_some(stage));
     steps.extend(candidate.fetches.iter().map(|fetch| {
-        let mut parts = candidate.selected.clone();
-        parts.extend(
-            fetch
-                .condition
-                .as_deref()
-                .map(|own| format!("({})", bare(own))),
-        );
-        parts.push(held.clone());
-        redirected(fetch, &token_id, &candidate.key, condition(&parts))
+        redirected(
+            fetch,
+            &token_id,
+            &candidate.key,
+            Some(crate::revoking::condition(&token_id)),
+        )
     }));
     steps
 }

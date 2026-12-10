@@ -17,7 +17,7 @@ use crate::image_stage::{compile_prelude, member_steps, stage_step, sums_output}
 use crate::install_steps::{install_helper, install_tools};
 use crate::mbx_out_dirs::mbx_out_dirs_step;
 use crate::pinned_actions::DOCKER_SETUP_BUILDX;
-use crate::private_steps::{CHECK_STEP, queued_phase};
+use crate::private_steps::{consume_fetch, queued_phase};
 use crate::release_steps::{expression, join, permissions, shell_word};
 use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value};
 use crate::steps::{CACHE_RESTORE, CHECKOUT, RUN};
@@ -132,6 +132,9 @@ pub(crate) fn only_live(step: RenderedStep) -> RenderedStep {
 }
 
 fn live_after(mut step: RenderedStep, checks: &[&str]) -> RenderedStep {
+    if crate::revoking::is_revoke(&step) {
+        return step;
+    }
     let ready = checks
         .iter()
         .map(|id| format!("steps.{id}.outputs.ready == 'true'"))
@@ -297,18 +300,13 @@ fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<Rendere
     } else if let Some(sources) = workflow.private {
         let unless_hit =
             hit_id.map(|id| expression(&format!("steps.{id}.outputs.cache-hit != 'true'")));
-        steps.extend(
-            queued_phase(sources, &join(first.root, "Cargo.toml"))
-                .into_iter()
-                .map(|step| RenderedStep {
-                    condition: if step.id.as_deref() == Some(CHECK_STEP) {
-                        step.condition
-                    } else {
-                        and_condition(step.condition, unless_hit.as_deref())
-                    },
-                    ..step
-                }),
-        );
+        let [check, token, fetch] = queued_phase(sources, &join(first.root, "Cargo.toml"));
+        let unless = |step: RenderedStep| RenderedStep {
+            condition: and_condition(step.condition, unless_hit.as_deref()),
+            ..step
+        };
+        steps.extend([check, unless(token)]);
+        steps.extend(consume_fetch(unless(fetch)));
     }
     steps.push(install_tools(None));
     steps.extend(workflow.mirror.map(mirror_step));

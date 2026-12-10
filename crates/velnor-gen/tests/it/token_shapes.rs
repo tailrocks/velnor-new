@@ -6,6 +6,8 @@ use std::sync::OnceLock;
 
 use serde_json::Value;
 
+use crate::token_identity::revokes_by_form;
+
 pub(crate) const STEPS_FILE: &str = "crates/velnor-gen/tests/token_shapes/steps.json";
 pub(crate) const JOBS_FILE: &str = "crates/velnor-gen/tests/token_shapes/jobs.json";
 pub(crate) const WORKFLOWS_FILE: &str = "crates/velnor-gen/tests/token_shapes/workflows.json";
@@ -17,6 +19,7 @@ pub(crate) enum Region {
     Window,
     Between,
     After,
+    Exported,
 }
 
 impl Region {
@@ -27,6 +30,7 @@ impl Region {
             Self::Window => "window",
             Self::Between => "between",
             Self::After => "after",
+            Self::Exported => "exported",
         }
     }
 }
@@ -43,30 +47,37 @@ pub(crate) struct Shape {
     pub(crate) role: Option<Role>,
     pub(crate) token: Option<String>,
     pub(crate) regions: BTreeSet<Region>,
+    pub(crate) jobs: BTreeSet<String>,
     pub(crate) requires_before: Vec<String>,
     pub(crate) step: Value,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Reviewed {
+    pub(crate) name: Option<String>,
     pub(crate) mints: bool,
     pub(crate) shape: Value,
 }
 
 impl Reviewed {
-    fn parse(value: &Value) -> Result<Self, String> {
+    fn parse(value: &Value, named: bool) -> Result<Self, String> {
         let map = value.as_object().ok_or("a reviewed value is not an object")?;
-        if map.len() != 2 {
-            return Err(String::from("a reviewed value holds keys other than mints and shape"));
+        if map.len() != 2 + usize::from(named) {
+            return Err(String::from("a reviewed value holds keys other than name, mints and shape"));
+        }
+        let name = map.get("name").and_then(Value::as_str).map(str::to_owned);
+        if name.is_some() != named {
+            return Err(String::from("a reviewed value has a name where none belongs, or lacks one"));
         }
         Ok(Self {
+            name,
             mints: map.get("mints").and_then(Value::as_bool).ok_or("a reviewed value has no mints flag")?,
             shape: map.get("shape").cloned().ok_or("a reviewed value has no shape")?,
         })
     }
 
     pub(crate) fn admits(&self, shape: &Value, mints: bool) -> bool {
-        self.shape == *shape && (self.mints || !mints)
+        self.shape == *shape && self.mints == mints
     }
 }
 
@@ -78,7 +89,7 @@ pub(crate) struct Shapes {
 }
 
 fn region_of(name: &str) -> Result<Region, String> {
-    [Region::Plain, Region::Before, Region::Window, Region::Between, Region::After]
+    [Region::Plain, Region::Before, Region::Window, Region::Between, Region::After, Region::Exported]
         .into_iter()
         .find(|region| region.name() == name)
         .ok_or_else(|| format!("unknown region {name}"))
@@ -93,7 +104,7 @@ fn role_of(name: Option<&str>) -> Result<Option<Role>, String> {
     }
 }
 
-const SHAPE_KEYS: [&str; 6] = ["label", "role", "token", "regions", "requires_before", "step"];
+const SHAPE_KEYS: [&str; 7] = ["label", "role", "token", "regions", "jobs", "requires_before", "step"];
 
 impl Shape {
     fn parse(value: &Value) -> Result<Self, String> {
@@ -113,6 +124,7 @@ impl Shape {
             .into_iter()
             .map(region_of)
             .collect::<Result<BTreeSet<_>, _>>()?;
+        let jobs = strings("jobs")?.into_iter().map(str::to_owned).collect();
         let requires_before = map
             .get("requires_before")
             .map(|_| strings("requires_before"))
@@ -131,6 +143,7 @@ impl Shape {
             role,
             token,
             regions,
+            jobs,
             requires_before,
             step: map.get("step").cloned().ok_or("a step shape has no step")?,
         })
@@ -152,11 +165,11 @@ impl Shapes {
                 .collect::<Result<_, _>>()?,
             jobs: list(jobs, JOBS_FILE)?
                 .iter()
-                .map(Reviewed::parse)
+                .map(|value| Reviewed::parse(value, true))
                 .collect::<Result<_, _>>()?,
             workflows: list(workflows, WORKFLOWS_FILE)?
                 .iter()
-                .map(Reviewed::parse)
+                .map(|value| Reviewed::parse(value, false))
                 .collect::<Result<_, _>>()?,
         })
     }
@@ -179,6 +192,14 @@ impl Shapes {
         self.steps.iter().filter(move |shape| shape.step == *step)
     }
 
+    pub(crate) fn scopes(&self, scope: &Value, mints: bool) -> BTreeSet<&str> {
+        self.jobs
+            .iter()
+            .filter(|reviewed| reviewed.admits(scope, mints))
+            .filter_map(|reviewed| reviewed.name.as_deref())
+            .collect()
+    }
+
     pub(crate) fn is_mint(&self, step: &Value) -> bool {
         self.matching(step).any(|shape| shape.role == Some(Role::Mint))
     }
@@ -190,8 +211,10 @@ impl Shapes {
     }
 
     pub(crate) fn revokes(&self, step: &Value, token: &str) -> bool {
-        self.matching(step)
-            .any(|shape| shape.role == Some(Role::Revoke) && shape.token.as_deref() == Some(token))
+        revokes_by_form(step, token)
+            && self
+                .matching(step)
+                .any(|shape| shape.role == Some(Role::Revoke) && shape.token.as_deref() == Some(token))
     }
 
     pub(crate) fn labelled(&self, step: &Value, label: &str) -> bool {

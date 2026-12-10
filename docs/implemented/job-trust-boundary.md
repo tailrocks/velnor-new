@@ -196,15 +196,15 @@ from that job as a sealed artifact and never references `private_key`.
   into `$RUNNER_TEMP/velnor-sources/<job key>` when the job has a Sources
   restore, and uses `--empty` when it does not,
   then that job's own `velnor-ci app-token` and `velnor-ci fetch` steps,
-  rendered as today's steps of that job, with the same `if:` on the plan's
-  `*_mode` outputs, and run with `CARGO_HOME` set to its stage directory.
+  rendered as today's steps of that job, the token with the same `if:` on the
+  plan's `*_mode` outputs and the fetch with the revoke `if:`, and run with `CARGO_HOME` set to its stage directory.
   They fetch what that job fetches today: its roots, a grouped job's members as
   today's fetch names them (only the members the run selects off the default
   branch, every member on it), and every root for the job that saves the
-  Sources cache on a run that saves it, as today's second fetch does. Each
-  fetch revokes its own token, as today. The token and fetch steps carry
-  `private_steps::unless_hit` over the restore: on an exact hit they mint no
-  token and download nothing, and the compiling job's own Sources restore
+  Sources cache, on every run, in one fetch. That fetch is the only step that
+  uses the token and revokes it, and it runs whenever the token exists. The token
+  step carries `private_steps::unless_hit` over the restore: on an exact hit it
+  mints no token and the fetch is skipped, and the compiling job's own Sources restore
   supplies the sources. The stage runs by selection: it needs only that the
   plan selects the job, and it exists only for a job with a Sources restore or
   a private fetch, so an asset-only job gets no Cargo trees. The fetch runs
@@ -659,10 +659,12 @@ until the version check lands it describes the target for that part.
   runs the repository's `build.rustc` wrapper.
 - The guard of the token order does not read shell and has no lexer of its
   own. A job is a secret job when it inherits every secret, holds a step that
-  equals a reviewed mint shape, or reads a secret anywhere in the job or the
-  workflow `env` (the reader is `velnor_workflows::reads_secret_in_value`, the
-  one the job-authority check uses). A mint that reads another secret is still a
-  secret job, and no shape names it, so it is refused. Every secret job must
+  mints an App token, or reads a secret anywhere in the job or the workflow
+  `env` (the reader is `velnor_workflows::reads_secret_in_value`, the one the
+  job-authority check uses). A step mints by its identity, whatever its key
+  source: it runs `app-token` through the helper (read by
+  `velnor_workflows::invoked`) or uses `actions/create-github-app-token`. A
+  mint that no shape names is refused, and the recorder refuses to record it. Every secret job must
   equal reviewed values, compared as parsed YAML:
   - Every step equals one complete step shape of
     `crates/velnor-gen/tests/token_shapes/steps.json`: `name`, `id`, `if`,
@@ -670,18 +672,29 @@ until the version check lands it describes the target for that part.
     `continue-on-error` and `timeout-minutes`. Each shape lists the regions it
     may sit in: `plain` (a job that mints nothing), `before` the first mint,
     `window` (from a mint to the revoke step of its own token), `between` two
-    windows, or `after` the last revoke step. A shape that varies by sample or
+    windows, `after` the last revoke step, or `exported` (the step that writes
+    `ACTIONS_RUNTIME_TOKEN` to the environment, and every step after it). A shape
+    also lists the job shapes of `jobs.json` it was reviewed in, by name; a step
+    that equals a shape reviewed only in other job shapes is refused. A shape that varies by sample or
     by helper version is one literal shape per value; no class, prefix or free
     argument exists. A shape may also name a role (`mint` or `revoke`) with the
     `token` it opens or closes, a label, and the labels of the shapes that must
     precede it.
   - A window ends at the revoke step of its token, a step that equals a shape
-    with the role `revoke` and that token. It does not end at the last step
+    with the role `revoke` and that token and whose `if` is exactly
+    `${{ always() && steps.<token>.outputs.token != '' }}`, so the revoke runs
+    whenever the token exists. The generator renders every private-source fetch
+    that drops a token that way, and renders the same fetch without a token
+    as a separate step for the runs that mint none. Two mints of one token are
+    refused. It does not end at the last step
     that names the token, so repository code that runs after the revoke step
     sits in `after`, and a shape reviewed for `after` only is refused anywhere
     between a mint and its revoke step. A mint without a revoke step after it
     is refused.
-  - The job, apart from its steps, equals one entry of `jobs.json`, so `env`,
+  - A step that names a guard label runs after a step with that label and the same
+    `if`, with no checkout between them.
+  - The job, apart from its steps, equals one entry of `jobs.json` with the same
+    `mints` flag as the job, so `env`,
     `if`, `outputs`, `permissions`, `container`, `services`, `secrets`,
     `defaults`, `runs-on` and `needs` are reviewed values. The workflow `env`
     and `defaults` equal one entry of `workflows.json`.
@@ -690,8 +703,9 @@ until the version check lands it describes the target for that part.
     and says to review the new shape and add it to the file. The three files
     are what the test `the_reviewed_shape_files_are_exactly_what_every_rendering_records`
     records from every rendering: it fails on a shape or a region that nothing
-    renders, and `UPDATE_GOLDENS=1` rewrites the files for review. A new mint or
-    revoke shape never gets its role from the recorder; a person adds it.
+    renders, and `UPDATE_GOLDENS=1` rewrites the files for review. A new mint
+    never gets its role from the recorder, and the recorder refuses it; a person
+    adds it. A new revoke gets its role only by its exact form.
 - `check-metadata` (`cargo metadata --no-deps --offline`) stays `Generated`: it
   compiles nothing and runs no rustc wrapper. `velnor-ci inputs audit` runs
   `cargo metadata` with dependencies after the revoke, so it holds no token;

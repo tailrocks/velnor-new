@@ -10,6 +10,7 @@ use crate::release_steps::shell_word;
 use crate::rules::{MAX_RUN_CHARACTERS, RenderedStep, Value};
 
 const FETCH_MANIFESTS: &str = "VELNOR_FETCH_MANIFESTS";
+pub(crate) const WITHOUT_TOKEN: &str = "Fetch the dependencies without a token";
 
 #[derive(Clone, Copy)]
 pub(crate) enum Auth<'a> {
@@ -22,12 +23,8 @@ struct Entry<'a> {
     when: Option<String>,
 }
 
-pub(super) fn selected(
-    manifests: &[FetchedManifest],
-    listed: bool,
-    auth: Auth<'_>,
-) -> RenderedStep {
-    let entries = manifests
+fn selected_entries(manifests: &[FetchedManifest]) -> Vec<Entry<'_>> {
+    manifests
         .iter()
         .map(|manifest| Entry {
             path: manifest.path.as_str(),
@@ -38,8 +35,70 @@ pub(super) fn selected(
                 )
             }),
         })
-        .collect::<Vec<_>>();
-    step(&entries, listed, auth)
+        .collect()
+}
+
+pub(super) fn selected(
+    manifests: &[FetchedManifest],
+    listed: bool,
+    auth: Auth<'_>,
+) -> RenderedStep {
+    step(&selected_entries(manifests), listed, auth)
+}
+
+pub(super) fn chosen(
+    manifests: &[FetchedManifest],
+    filled: &[RepoPath],
+    saving: &str,
+    listed: bool,
+    auth: Auth<'_>,
+) -> RenderedStep {
+    let mut entries = selected_entries(manifests);
+    let extra: Vec<&RepoPath> = filled
+        .iter()
+        .filter(|path| !manifests.iter().any(|known| known.path == **path))
+        .collect();
+    if listed || extra.is_empty() {
+        entries.extend(extra.iter().map(|path| Entry {
+            path: path.as_str(),
+            when: Some(format!("${{{{ {saving} }}}}")),
+        }));
+        return step(&entries, listed, auth);
+    }
+    let every: Vec<Entry<'_>> = filled
+        .iter()
+        .map(|path| Entry {
+            path: path.as_str(),
+            when: None,
+        })
+        .collect();
+    let words = |list: &[Entry<'_>]| {
+        list.iter()
+            .map(|entry| format!("--manifest-path {}", shell_word(entry.path)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let plain = every
+        .iter()
+        .all(|entry| shell_word(entry.path) == entry.path);
+    if !plain {
+        return step(&every, false, auth);
+    }
+    let mut chosen = step(&every, false, auth);
+    chosen.run = Some(format!("{} ${FETCH_MANIFESTS}", command(auth)));
+    chosen.env.retain(|(key, _)| key != FETCH_MANIFESTS);
+    chosen.env.insert(
+        0,
+        (
+            FETCH_MANIFESTS.to_owned(),
+            Value::Expr(format!(
+                "${{{{ {saving} && '{}' || '{}' }}}}",
+                words(&every),
+                words(&entries)
+            )),
+        ),
+    );
+    chosen
 }
 
 pub(super) fn one(manifest: &str, auth: Auth<'_>) -> RenderedStep {
@@ -53,22 +112,15 @@ pub(super) fn one(manifest: &str, auth: Auth<'_>) -> RenderedStep {
     )
 }
 
-pub(super) fn every(manifests: &[RepoPath], listed: bool, auth: Auth<'_>) -> RenderedStep {
-    let entries = manifests
-        .iter()
-        .map(|manifest| Entry {
-            path: manifest.as_str(),
-            when: None,
-        })
-        .collect::<Vec<_>>();
-    step(&entries, listed, auth)
+fn command(auth: Auth<'_>) -> &'static str {
+    match auth {
+        Auth::Token(_) => "velnor-ci fetch",
+        Auth::Anonymous => "velnor-ci fetch --anonymous",
+    }
 }
 
 fn step(entries: &[Entry<'_>], listed: bool, auth: Auth<'_>) -> RenderedStep {
-    let command = match auth {
-        Auth::Token(_) => "velnor-ci fetch",
-        Auth::Anonymous => "velnor-ci fetch --anonymous",
-    };
+    let command = command(auth);
     let mut plain = true;
     let arguments = entries
         .iter()

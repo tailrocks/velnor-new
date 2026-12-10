@@ -12,6 +12,7 @@ use crate::token_shapes::{
     Region, Shape, Shapes, job_without_reviewed_shape, step_without_reviewed_shape,
     workflow_without_reviewed_shape,
 };
+use crate::token_identity::{changes_workspace, exports_runtime, mints_a_token, revoke_condition};
 use crate::yaml_tree::document;
 
 pub(crate) const PRODUCER: &str = "private-sources";
@@ -36,42 +37,54 @@ pub(crate) fn steps(job: &Value) -> &[Value] {
     job["steps"].as_array().map_or(&[], Vec::as_slice)
 }
 
-pub(crate) fn is_secret_job(shapes: &Shapes, workflow: &Value, job: &Value) -> bool {
+pub(crate) fn mints(job: &Value) -> bool {
+    steps(job).iter().any(mints_a_token)
+}
+
+pub(crate) fn is_secret_job(workflow: &Value, job: &Value) -> bool {
     job["secrets"] == "inherit"
-        || steps(job).iter().any(|step| shapes.is_mint(step))
+        || mints(job)
         || [job, &workflow["env"]].into_iter().any(reads_secret_in_value)
 }
 
-pub(crate) fn secret_job_ids(shapes: &Shapes, workflow: &Value) -> Vec<String> {
+pub(crate) fn secret_job_ids(workflow: &Value) -> Vec<String> {
     workflow["jobs"]
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(_, job)| is_secret_job(shapes, workflow, job))
+        .filter(|(_, job)| is_secret_job(workflow, job))
         .map(|(id, _)| id.clone())
         .collect()
 }
 
 pub(crate) fn layout(shapes: &Shapes, id: &str, steps: &[Value]) -> Result<Vec<Region>, String> {
-    let mints: Vec<usize> = (0..steps.len()).filter(|&at| shapes.is_mint(&steps[at])).collect();
+    let mints: Vec<usize> = (0..steps.len()).filter(|&at| mints_a_token(&steps[at])).collect();
+    let exported = steps.iter().position(exports_runtime);
     let Some(&first) = mints.first() else {
         return Ok(vec![Region::Plain; steps.len()]);
     };
     let mut windows = Vec::new();
+    let mut tokens: Vec<&str> = Vec::new();
     for &mint in &mints {
         let token = shapes
             .mint_token(&steps[mint])
-            .ok_or_else(|| format!("{id}: a mint step has no reviewed token"))?;
+            .ok_or_else(|| format!("{id}: the step {} mints a token and has no reviewed mint shape", label(&steps[mint])))?;
+        if tokens.contains(&token) {
+            return Err(format!("{id}: the token {token} is minted twice"));
+        }
+        tokens.push(token);
         let revoke = (mint + 1..steps.len())
             .rev()
             .find(|&at| shapes.revokes(&steps[at], token))
-            .ok_or_else(|| format!("{id}: the token {token} is never revoked by a reviewed revoke step"))?;
+            .ok_or_else(|| format!("{id}: the token {token} is never revoked by a reviewed revoke step of the form {}", revoke_condition(token)))?;
         windows.push((mint, revoke));
     }
     let end = windows.iter().map(|&(_, revoke)| revoke).max().unwrap_or(first);
     Ok((0..steps.len())
         .map(|at| {
-            if at < first {
+            if exported.is_some_and(|export| at >= export) {
+                Region::Exported
+            } else if at < first {
                 Region::Before
             } else if windows.iter().any(|&(mint, revoke)| (mint..=revoke).contains(&at)) {
                 Region::Window
@@ -106,9 +119,12 @@ fn label(step: &Value) -> String {
 
 fn guarded(shapes: &Shapes, steps: &[Value], at: usize, shape: &Shape) -> bool {
     shape.requires_before.is_empty()
-        || steps[..at].iter().any(|earlier| {
-            shape.requires_before.iter().any(|name| shapes.labelled(earlier, name))
-        })
+        || steps[..at]
+            .iter()
+            .rposition(|earlier| shape.requires_before.iter().any(|name| shapes.labelled(earlier, name)))
+            .is_some_and(|guard| {
+                steps[guard]["if"] == steps[at]["if"] && !steps[guard + 1..at].iter().any(changes_workspace)
+            })
 }
 
 pub(crate) fn token_job_is_pinned_with(
@@ -117,8 +133,9 @@ pub(crate) fn token_job_is_pinned_with(
     id: &str,
     job: &Value,
 ) -> Result<(), String> {
+    let steps = steps(job);
     let parts = workflow_parts(workflow);
-    let mints = steps(job).iter().any(|step| shapes.is_mint(step));
+    let mints = mints(job);
     if !shapes.workflows.iter().any(|reviewed| reviewed.admits(&parts, mints)) {
         return Err(format!(
             "{id}: the workflow env and defaults match no reviewed shape: {}",
@@ -126,13 +143,13 @@ pub(crate) fn token_job_is_pinned_with(
         ));
     }
     let scope = without_steps(job);
-    if !shapes.jobs.iter().any(|reviewed| reviewed.admits(&scope, mints)) {
+    let scopes = shapes.scopes(&scope, mints);
+    if scopes.is_empty() {
         return Err(format!(
             "{id}: the job matches no reviewed shape: {}",
             job_without_reviewed_shape(shapes, &scope)
         ));
     }
-    let steps = steps(job);
     if let Some(step) = steps.iter().find(|step| shapes.matching(step).next().is_none()) {
         return Err(format!(
             "{id}: the step {} matches no reviewed shape: {}",
@@ -142,10 +159,17 @@ pub(crate) fn token_job_is_pinned_with(
     }
     let regions = layout(shapes, id, steps)?;
     for (at, step) in steps.iter().enumerate() {
-        let allowed: Vec<_> = shapes
+        let here: Vec<_> = shapes
             .matching(step)
-            .filter(|shape| shape.regions.contains(&regions[at]))
+            .filter(|shape| shape.jobs.iter().any(|name| scopes.contains(name.as_str())))
             .collect();
+        if here.is_empty() {
+            return Err(format!(
+                "{id}: the step {} is reviewed, but not in the scope of this job",
+                label(step)
+            ));
+        }
+        let allowed: Vec<_> = here.into_iter().filter(|shape| shape.regions.contains(&regions[at])).collect();
         if allowed.is_empty() {
             return Err(format!(
                 "{id}: the step {} is reviewed, but not for the {} region it sits in",
@@ -168,7 +192,7 @@ pub(crate) fn token_job_is_pinned(workflow: &Value, id: &str, job: &Value) -> Re
 }
 
 pub(crate) fn token_jobs_are_pinned_with(shapes: &Shapes, rendered: &Rendered) -> Result<usize, String> {
-    let ids = secret_job_ids(shapes, &rendered.workflow);
+    let ids = secret_job_ids(&rendered.workflow);
     for id in &ids {
         token_job_is_pinned_with(shapes, &rendered.workflow, id, &rendered.workflow["jobs"][id])?;
     }

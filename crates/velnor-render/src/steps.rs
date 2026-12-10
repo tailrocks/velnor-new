@@ -237,6 +237,22 @@ pub(super) struct Around<'a> {
     off_host: Option<String>,
 }
 
+fn consuming(kind: &StepKind, rendered: Vec<RenderedStep>) -> Vec<RenderedStep> {
+    if matches!(
+        kind,
+        StepKind::PrivateFetch {
+            anonymous: false,
+            ..
+        }
+    ) {
+        return rendered
+            .into_iter()
+            .flat_map(crate::private_steps::consume_fetch)
+            .collect();
+    }
+    rendered
+}
+
 fn rendered_steps(
     step: &Step,
     setup: Setup,
@@ -310,6 +326,7 @@ fn rendered_steps(
             body.id = None;
         }
     }
+    rendered = consuming(&step.kind, rendered);
     if let (Some(plan), StepKind::Cargo(command)) = (&step.reads, &step.kind) {
         let source = plan_source(&plan.from);
         let mains = 1 + usize::from(step.reuse.is_some());

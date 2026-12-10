@@ -141,21 +141,17 @@ fn each_private_sources_fetch_names_only_its_jobs_roots() -> TestResult {
             .as_str()
             .ok_or("no run")?
             .replace("fetch --anonymous", "fetch");
-        let own: Vec<&&Value> = produced
-            .iter()
-            .filter(|fetch| fetch["run"].as_str() == Some(wanted.as_str()))
-            .collect();
-        assert_eq!(own.len(), 1, "{id}: {wanted}");
-        assert_eq!(
-            own[0]["env"]["VELNOR_FETCH_MANIFESTS"],
-            anonymous["env"]["VELNOR_FETCH_MANIFESTS"],
-            "{id}"
-        );
-        for fill in produced.iter().filter(|fetch| fetch["run"].as_str() != Some(wanted.as_str())) {
-            assert!(
-                fill["if"].as_str().is_some_and(|text| text.contains("default_branch")),
-                "{id}: {fill}"
+        assert_eq!(produced.len(), 1, "{id}: {wanted}");
+        let fetch = produced[0];
+        if fetch["run"].as_str() == Some(wanted.as_str()) {
+            assert_eq!(
+                fetch["env"]["VELNOR_FETCH_MANIFESTS"],
+                anonymous["env"]["VELNOR_FETCH_MANIFESTS"],
+                "{id}"
             );
+        } else {
+            let chosen = fetch["env"]["VELNOR_FETCH_MANIFESTS"].as_str().unwrap_or_default();
+            assert!(chosen.contains("default_branch") && chosen.contains(",true]"), "{id}: {chosen}");
         }
         named.push(wanted);
     }

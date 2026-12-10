@@ -3,8 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use crate::token_identity::{exports_runtime, mints_a_token, revokes_by_form};
 use crate::token_shapes::{Region, Role, Shapes};
 
 const STEP_KEYS: [&str; 11] = [
@@ -107,6 +108,37 @@ fn a_job_shape_has_no_steps_no_container_no_services_and_no_inherited_secrets() 
             assert!(!map.contains_key(key), "{key}: {job}");
         }
     }
-    assert!(distinct(&shapes.jobs.iter().map(|reviewed| &reviewed.shape).collect::<Vec<_>>()));
-    assert!(distinct(&shapes.workflows.iter().map(|reviewed| &reviewed.shape).collect::<Vec<_>>()));
+    for list in [&shapes.jobs, &shapes.workflows] {
+        let keyed: Vec<Value> = list.iter().map(|reviewed| json!([reviewed.mints, reviewed.shape])).collect();
+        assert!(distinct(&keyed.iter().collect::<Vec<_>>()));
+    }
+    let names: BTreeSet<_> = shapes.jobs.iter().filter_map(|reviewed| reviewed.name.as_deref()).collect();
+    assert_eq!(names.len(), shapes.jobs.len());
+}
+
+#[test]
+fn a_revoke_shape_has_the_exact_token_present_if_and_a_mint_shape_is_a_mint_by_identity() {
+    let shapes = Shapes::reviewed().expect("the reviewed shapes parse");
+    for shape in &shapes.steps {
+        match (shape.role, shape.token.as_deref()) {
+            (Some(Role::Revoke), Some(token)) => {
+                assert!(revokes_by_form(&shape.step, token), "{}", shape.step);
+            }
+            (Some(Role::Mint), _) => assert!(mints_a_token(&shape.step), "{}", shape.step),
+            _ => assert!(!mints_a_token(&shape.step), "{}", shape.step),
+        }
+    }
+}
+
+#[test]
+fn every_step_shape_names_only_job_shapes_that_exist_and_the_export_has_its_own_region() {
+    let shapes = Shapes::reviewed().expect("the reviewed shapes parse");
+    let names: BTreeSet<&str> = shapes.jobs.iter().filter_map(|reviewed| reviewed.name.as_deref()).collect();
+    for shape in &shapes.steps {
+        assert!(!shape.jobs.is_empty(), "{}", shape.step);
+        assert!(shape.jobs.iter().all(|name| names.contains(name.as_str())), "{}", shape.step);
+        if exports_runtime(&shape.step) {
+            assert_eq!(shape.regions, BTreeSet::from([Region::Exported]), "{}", shape.step);
+        }
+    }
 }

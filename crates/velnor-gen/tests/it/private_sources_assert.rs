@@ -62,8 +62,9 @@ pub(crate) fn assert_phase(
     );
     assert_eq!(fetch_step["env"]["VELNOR_API_URL"], "${{ github.api_url }}");
     let run = fetch_step["run"].as_str().ok_or("fetch run missing")?;
+    let listed = fetch_step["env"]["VELNOR_FETCH_MANIFESTS"].as_str().unwrap_or_default();
     assert!(
-        run.contains("--manifest-path ") && run.contains("Cargo.toml"),
+        format!("{run} {listed}").contains("--manifest-path ") && format!("{run} {listed}").contains("Cargo.toml"),
         "{run}"
     );
     let create = &steps[token];
