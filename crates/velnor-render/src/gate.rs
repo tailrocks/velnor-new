@@ -17,11 +17,11 @@ pub(crate) const NOT_CANCELLED: &str = "!cancelled()";
 const ALWAYS: &str = "always()";
 const NOT_DRAFT: &str = "github.event.pull_request.draft != true";
 const IS_PULL_REQUEST_NOT: &str = "github.event_name != 'pull_request'";
-const IS_CLOSED: &str = "github.event.action == 'closed'";
 const IS_PULL_REQUEST: &str = "github.event_name == 'pull_request'";
 const PULL_REQUEST_LABELS: &str = "github.event.pull_request.labels.*.name";
 pub(crate) const RELATED_EVENT: &str = "(github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)";
-const SAME_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name == github.repository";
+pub(crate) const SAME_REPOSITORY: &str =
+    "github.event.pull_request.head.repo.full_name == github.repository";
 pub(crate) const POST_MERGE_EVENTS: &str = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')";
 pub(crate) const NOT_SELF_HOSTED: &str = "runner.environment != 'self-hosted'";
 pub(crate) const TOOLS_STEP: &str = "tools";
@@ -153,7 +153,7 @@ pub(crate) fn condition(
 ) -> Option<String> {
     let mut parts = Vec::new();
     match when {
-        When::Success => {}
+        When::Success | When::ClosedPullRequest => {}
         When::Finalizer | When::FinalizerAfterProducer => parts.push(NOT_CANCELLED.to_owned()),
         When::Folded | When::FoldedVerifiedTools => {
             parts.extend(crate::not_cancelled_gate::folded(when));
@@ -219,7 +219,6 @@ pub(crate) fn condition(
             parts.push(ON_DEFAULT_BRANCH.to_owned());
             parts.push(SAVING_EVENTS.to_owned());
         }
-        When::ClosedPullRequest => parts.push(format!("{IS_CLOSED} && {SAME_REPOSITORY}")),
         When::ClearRunLabel => {
             parts.push(IS_PULL_REQUEST.to_owned());
             parts.push(SAME_REPOSITORY.to_owned());

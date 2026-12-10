@@ -13,7 +13,6 @@ mod cargo_path;
 mod cargo_target;
 mod carry_steps;
 mod checkout_step;
-mod closed_gate;
 mod combined_cache;
 mod delta_cleanup;
 mod delta_steps;

@@ -88,7 +88,7 @@ pub(crate) fn rendered_job(
         needs: job.needs.iter().map(ToString::to_string).collect(),
         condition: Some(crate::verdict_steps::job_condition(
             crate::base_steps::audited_lane(
-                crate::closed_gate::admission(
+                crate::gate_needs::admission(
                     job.when,
                     job.gate.as_ref(),
                     job.pr,

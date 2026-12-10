@@ -204,11 +204,11 @@ fn a_trim_deltas_sweep_reads_every_page_of_open_pull_requests() {
 fn a_trim_deltas_sweep_survives_a_drifting_total_and_a_repeated_entry_between_pages() {
     let first: Vec<Value> = (1..=100).map(|id| on_pull(id, 42, "rust-test")).collect();
     let second = vec![on_pull(100, 42, "rust-test"), on_pull(101, 42, "rust-test")];
-    let routes = with_open(
+    let drifting = with_open(
         routes(vec![page(150, &first), page(160, &second)]),
         &[vec![]],
     );
-    let (output, deleted) = run(routes, &["--sweep"]);
+    let (output, deleted) = run(drifting, &["--sweep"]);
     assert!(output.status.success(), "{}", text(&output));
     assert_eq!(deleted, (1..=101).collect::<Vec<u64>>());
     let broken = with_open(
