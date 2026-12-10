@@ -223,3 +223,17 @@ fn a_trusted_runner_may_equal_the_credential_runner() -> TestResult {
         "runner = '{SCALE_SET}'\nself_hosted_only = true\ncredential_runner = '{POOL}'\ntrusted_runner = '{POOL}'\n"
     ))
 }
+
+#[test]
+fn a_gate_runner_with_job_authority_routing_is_refused() -> TestResult {
+    let config = format!(
+        "runner = '{SCALE_SET}'\n{}[ci]\nroute_by_job_authority = true\n",
+        declared(GATE_SET)
+    );
+    let reason = refusal(&config)?;
+    assert!(
+        matches!(reason, Reason::Hosting(HostingError::GateRouted)),
+        "{reason}"
+    );
+    Ok(())
+}

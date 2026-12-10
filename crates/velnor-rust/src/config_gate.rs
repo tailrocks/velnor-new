@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::Deserialize;
-use velnor_model::{MisePlatform, RunnerLabel, RustCiConfig, names_known_github_runner};
+use velnor_model::{
+    JobAuthorityRouting, MisePlatform, RunnerLabel, RustCiConfig, names_known_github_runner,
+};
 
 use crate::config_hosting::HostingError;
 use crate::error::Reason;
@@ -79,6 +81,9 @@ pub(crate) fn resolve(
 }
 
 pub(crate) fn checked(config: RustCiConfig, gate_declared: bool) -> Result<RustCiConfig, Reason> {
+    if gate_declared && config.job_authority_routing == JobAuthorityRouting::On {
+        return Err(Reason::Hosting(HostingError::GateRouted));
+    }
     let pools: Vec<(&'static str, &RunnerLabel)> = config.runner_keys().collect();
     let gate = &config.gate_runner;
     let shares = pools
