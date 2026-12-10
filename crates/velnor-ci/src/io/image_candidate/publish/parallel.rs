@@ -8,7 +8,7 @@ use crate::error::CiError;
 
 const WORKERS: usize = 4;
 
-pub(super) fn each<T: Sync>(
+pub(in crate::io) fn each<T: Sync>(
     items: &[T],
     work: &(dyn Fn(&T) -> Result<(), CiError> + Sync),
 ) -> Result<(), CiError> {
