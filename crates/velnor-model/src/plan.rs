@@ -183,6 +183,7 @@ pub enum PrRun {
     Related,
     CacheVerdictSetup,
     Ignored,
+    Unrelated,
     RequestedOrIgnored,
     Requested,
     Unrequested,
