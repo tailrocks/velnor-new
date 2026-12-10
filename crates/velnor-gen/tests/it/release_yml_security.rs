@@ -6,7 +6,7 @@ use std::error::Error;
 use velnor_render::ALLOWED_ACTIONS;
 
 use crate::release_fixture::{
-    APP, Root, app, app_steps, is_app_token, jobs, render, steps, two_roots, uses,
+    APP, Root, app, app_steps, jobs, render, steps, two_roots, uses,
 };
 use crate::yaml_tree::Node;
 
@@ -14,10 +14,39 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 const TOKEN: &str = "${{ steps.app.outputs.token }}";
 
-fn runs_release_plz(step: &Node) -> bool {
+const BASE: &str = "--forge github";
+const EXEC: &str = "\"$RUNNER_TEMP/release-plz\"";
+const PREFLIGHT: &str = "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --branch-prefix=release-plz-app- --branch-prefix=release-plz-tools-";
+const REFUSE_TAIL: &str = " --repo=\"$REPOSITORY\" --manifests";
+const REFUSE: &str = "velnor-ci release check-config release-plz.toml tools/release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --tag-pattern tools/release-plz.toml 'tools-v{{ version }}' --tag-pattern tools/release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests";
+
+fn tag_refuse() -> String {
+    format!(
+        "{} --branch-prefix release-plz.toml release-plz-app- --branch-prefix tools/release-plz.toml release-plz-tools- --repo=\"$REPOSITORY\" --manifests --released-versions",
+        REFUSE.trim_end_matches(REFUSE_TAIL)
+    )
+}
+
+fn release_plz_runs(roots: &[(&str, &str)]) -> Vec<String> {
+    let mut runs = Vec::new();
+    for (index, (manifest, config)) in roots.iter().enumerate() {
+        runs.push(format!("{EXEC} release-pr {BASE} --manifest-path {manifest} --config {config}"));
+        runs.push(format!("{EXEC} release --no-verify {BASE} --manifest-path {manifest} --config {config} -o json > \"$RUNNER_TEMP/release-{index}.json\""));
+    }
+    runs
+}
+
+fn runs_release_plz(step: &Node, roots: &[(&str, &str)]) -> bool {
     step.get("run")
         .and_then(Node::text)
-        .is_some_and(|run| run.starts_with("\"$RUNNER_TEMP/release-plz\" release"))
+        .is_some_and(|run| release_plz_runs(roots).iter().any(|expected| expected == run))
+}
+
+const ONE_ROOT: [(&str, &str); 1] = [("Cargo.toml", "release-plz.toml")];
+const TWO_ROOTS: [(&str, &str); 2] = [("Cargo.toml", "release-plz.toml"), ("tools/Cargo.toml", "tools/release-plz.toml")];
+
+fn is_mint(step: &Node) -> bool {
+    step.get("id").and_then(Node::text) == Some("app")
 }
 
 fn env_text<'a>(step: &'a Node, key: &str) -> Option<&'a str> {
@@ -149,7 +178,7 @@ fn release_yml_hands_the_app_token_only_to_release_plz_after_everything_is_insta
         let all = steps(tree.at(&["jobs", id]).ok_or("no job")?);
         let created = all
             .iter()
-            .position(is_app_token)
+            .position(is_mint)
             .ok_or("no token step")?;
         for step in &all[..created] {
             let env_is = |expected: &[(&str, &str)]| {
@@ -171,10 +200,10 @@ fn release_yml_hands_the_app_token_only_to_release_plz_after_everything_is_insta
                 ]);
             let branch_only =
                 env_is(&[("BRANCH", "${{ github.event.repository.default_branch }}")]);
-            let check = step.get("run").and_then(Node::text).is_some_and(|run| {
-                run.starts_with("velnor-ci release check-config")
-                    || run.starts_with("velnor-ci release preflight")
-            });
+            let check = step
+                .get("run")
+                .and_then(Node::text)
+                .is_some_and(|run| run == REFUSE || run == tag_refuse() || run == PREFLIGHT);
             assert!(
                 newest || branch_only || check || step.get("env").is_none(),
                 "{id}"
@@ -182,7 +211,7 @@ fn release_yml_hands_the_app_token_only_to_release_plz_after_everything_is_insta
         }
         for step in &all[created + 1..] {
             let token = step.at(&["env", "GITHUB_TOKEN"]).and_then(Node::text);
-            assert_eq!(token == Some(TOKEN), runs_release_plz(step), "{id}");
+            assert_eq!(token == Some(TOKEN), runs_release_plz(step, &TWO_ROOTS), "{id}");
             assert!(uses(step).is_none(), "{id}");
         }
     }
@@ -190,7 +219,7 @@ fn release_yml_hands_the_app_token_only_to_release_plz_after_everything_is_insta
         for step in steps(job) {
             assert_eq!(
                 env_text(step, "GIT_TOKEN"),
-                runs_release_plz(step).then_some(TOKEN),
+                runs_release_plz(step, &TWO_ROOTS).then_some(TOKEN),
                 "{id}"
             );
         }
@@ -201,7 +230,7 @@ fn release_yml_hands_the_app_token_only_to_release_plz_after_everything_is_insta
 #[test]
 fn release_yml_run_texts_never_carry_the_app_token_and_release_plz_gets_it_as_git_token()
 -> TestResult {
-    for (tree, release_plz_steps) in [(app()?.1, 2), (two_roots()?.1, 4)] {
+    for (tree, release_plz_steps, roots) in [(app()?.1, 2, &ONE_ROOT[..]), (two_roots()?.1, 4, &TWO_ROOTS[..])] {
         let mut found = 0;
         for (id, job) in jobs(&tree)? {
             for step in steps(job) {
@@ -221,7 +250,7 @@ fn release_yml_run_texts_never_carry_the_app_token_and_release_plz_gets_it_as_gi
                         .filter(|key| env.get(key).and_then(Node::text) == Some(TOKEN))
                         .collect::<Vec<_>>()
                 });
-                if runs_release_plz(step) {
+                if runs_release_plz(step, roots) {
                     found += 1;
                     assert_eq!(holders, ["GITHUB_TOKEN", "GIT_TOKEN"], "{id}");
                     assert_eq!(env_text(step, "GIT_TOKEN"), Some(TOKEN), "{id}");
@@ -239,22 +268,16 @@ fn release_yml_runs_one_release_plz_command_per_root_and_records_every_output() 
     let runs = |id: &str| -> Result<Vec<&str>, Box<dyn Error>> {
         Ok(steps(tree.at(&["jobs", id]).ok_or("no job")?)
             .iter()
+            .filter(|step| !is_mint(step))
             .filter_map(|step| step.get("run").and_then(Node::text))
             .filter(|run| {
                 !run.starts_with("gh ")
                     && !run.starts_with("git ")
-                    && !run.starts_with("velnor-ci app-token ")
                     && *run != "velnor-ci revoke-token"
             })
             .collect())
     };
-    let base = "--forge github";
-    let exec = "\"$RUNNER_TEMP/release-plz\"";
-    let refuse = "velnor-ci release check-config release-plz.toml tools/release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --tag-pattern tools/release-plz.toml 'tools-v{{ version }}' --tag-pattern tools/release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests";
-    let tag_refuse = format!(
-        "{} --branch-prefix release-plz.toml release-plz-app- --branch-prefix tools/release-plz.toml release-plz-tools- --repo=\"$REPOSITORY\" --manifests --released-versions",
-        refuse.trim_end_matches(" --repo=\"$REPOSITORY\" --manifests")
-    );
+    let (base, exec, refuse, tag_refuse) = (BASE, EXEC, REFUSE, tag_refuse());
     let mut prepared: Vec<String> = [
         "curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/release-plz.tar.gz\" 'https://github.com/release-plz/release-plz/releases/download/release-plz-v0.4.3/release-plz-x86_64-unknown-linux-gnu.tar.gz'",
         "printf '%s  %s/release-plz.tar.gz\\n' a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90 \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\"",
@@ -275,9 +298,7 @@ fn release_yml_runs_one_release_plz_command_per_root_and_records_every_output() 
     assert_eq!(runs("release-pr")?, pr_runs);
     let refuse_at = prepared.len() - 1;
     prepared[refuse_at] = tag_refuse;
-    prepared.push(
-        "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --branch-prefix=release-plz-app- --branch-prefix=release-plz-tools-".to_owned(),
-    );
+    prepared.push(PREFLIGHT.to_owned());
     prepared.extend([
             format!("{exec} release --no-verify {base} --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""),
             format!("{exec} release --no-verify {base} --manifest-path tools/Cargo.toml --config tools/release-plz.toml -o json > \"$RUNNER_TEMP/release-1.json\""),
@@ -306,7 +327,7 @@ fn release_yml_tag_rechecks_the_live_tip_before_the_app_token_and_skips_when_it_
         .ok_or("no newest step")?;
     let created = all
         .iter()
-        .position(is_app_token)
+        .position(is_mint)
         .ok_or("no token step")?;
     assert!(newest < created);
     assert!(all[newest].get("if").is_none());

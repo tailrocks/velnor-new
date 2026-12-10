@@ -1,20 +1,30 @@
 [
   {
-    "defaults": {
-      "run": {
-        "shell": "bash -p -e -o pipefail {0}"
+    "mints": true,
+    "shape": {
+      "defaults": {
+        "run": {
+          "shell": "bash -p -e -o pipefail {0}"
+        }
+      },
+      "env": {
+        "MISE_AUTO_INSTALL": "false",
+        "RUSTUP_AUTO_INSTALL": "0"
       }
-    },
-    "env": {
-      "MISE_AUTO_INSTALL": "false",
-      "RUSTUP_AUTO_INSTALL": "0"
     }
   },
   {
-    "defaults": {
-      "run": {
-        "shell": "bash -p -e -o pipefail {0}"
+    "mints": true,
+    "shape": {
+      "defaults": {
+        "run": {
+          "shell": "bash -p -e -o pipefail {0}"
+        }
       }
     }
+  },
+  {
+    "mints": false,
+    "shape": {}
   }
 ]

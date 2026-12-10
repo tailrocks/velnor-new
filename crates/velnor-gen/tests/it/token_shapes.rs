@@ -12,6 +12,7 @@ pub(crate) const WORKFLOWS_FILE: &str = "crates/velnor-gen/tests/token_shapes/wo
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Region {
+    Plain,
     Before,
     Window,
     Between,
@@ -21,6 +22,7 @@ pub(crate) enum Region {
 impl Region {
     pub(crate) fn name(self) -> &'static str {
         match self {
+            Self::Plain => "plain",
             Self::Before => "before",
             Self::Window => "window",
             Self::Between => "between",
@@ -39,20 +41,44 @@ pub(crate) enum Role {
 pub(crate) struct Shape {
     pub(crate) label: Option<String>,
     pub(crate) role: Option<Role>,
+    pub(crate) token: Option<String>,
     pub(crate) regions: BTreeSet<Region>,
     pub(crate) requires_before: Vec<String>,
     pub(crate) step: Value,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct Reviewed {
+    pub(crate) mints: bool,
+    pub(crate) shape: Value,
+}
+
+impl Reviewed {
+    fn parse(value: &Value) -> Result<Self, String> {
+        let map = value.as_object().ok_or("a reviewed value is not an object")?;
+        if map.len() != 2 {
+            return Err(String::from("a reviewed value holds keys other than mints and shape"));
+        }
+        Ok(Self {
+            mints: map.get("mints").and_then(Value::as_bool).ok_or("a reviewed value has no mints flag")?,
+            shape: map.get("shape").cloned().ok_or("a reviewed value has no shape")?,
+        })
+    }
+
+    pub(crate) fn admits(&self, shape: &Value, mints: bool) -> bool {
+        self.shape == *shape && (self.mints || !mints)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Shapes {
     pub(crate) steps: Vec<Shape>,
-    pub(crate) jobs: Vec<Value>,
-    pub(crate) workflows: Vec<Value>,
+    pub(crate) jobs: Vec<Reviewed>,
+    pub(crate) workflows: Vec<Reviewed>,
 }
 
 fn region_of(name: &str) -> Result<Region, String> {
-    [Region::Before, Region::Window, Region::Between, Region::After]
+    [Region::Plain, Region::Before, Region::Window, Region::Between, Region::After]
         .into_iter()
         .find(|region| region.name() == name)
         .ok_or_else(|| format!("unknown region {name}"))
@@ -67,7 +93,7 @@ fn role_of(name: Option<&str>) -> Result<Option<Role>, String> {
     }
 }
 
-const SHAPE_KEYS: [&str; 5] = ["label", "role", "regions", "requires_before", "step"];
+const SHAPE_KEYS: [&str; 6] = ["label", "role", "token", "regions", "requires_before", "step"];
 
 impl Shape {
     fn parse(value: &Value) -> Result<Self, String> {
@@ -95,9 +121,15 @@ impl Shape {
             .into_iter()
             .map(str::to_owned)
             .collect();
+        let role = role_of(map.get("role").and_then(Value::as_str))?;
+        let token = map.get("token").and_then(Value::as_str).map(str::to_owned);
+        if role.is_some() != token.is_some() {
+            return Err(String::from("a step shape has a role without a token, or a token without a role"));
+        }
         Ok(Self {
             label: map.get("label").and_then(Value::as_str).map(str::to_owned),
-            role: role_of(map.get("role").and_then(Value::as_str))?,
+            role,
+            token,
             regions,
             requires_before,
             step: map.get("step").cloned().ok_or("a step shape has no step")?,
@@ -118,8 +150,14 @@ impl Shapes {
                 .iter()
                 .map(Shape::parse)
                 .collect::<Result<_, _>>()?,
-            jobs: list(jobs, JOBS_FILE)?,
-            workflows: list(workflows, WORKFLOWS_FILE)?,
+            jobs: list(jobs, JOBS_FILE)?
+                .iter()
+                .map(Reviewed::parse)
+                .collect::<Result<_, _>>()?,
+            workflows: list(workflows, WORKFLOWS_FILE)?
+                .iter()
+                .map(Reviewed::parse)
+                .collect::<Result<_, _>>()?,
         })
     }
 
@@ -139,6 +177,25 @@ impl Shapes {
 
     pub(crate) fn matching(&self, step: &Value) -> impl Iterator<Item = &Shape> {
         self.steps.iter().filter(move |shape| shape.step == *step)
+    }
+
+    pub(crate) fn is_mint(&self, step: &Value) -> bool {
+        self.matching(step).any(|shape| shape.role == Some(Role::Mint))
+    }
+
+    pub(crate) fn mint_token(&self, step: &Value) -> Option<&str> {
+        self.matching(step)
+            .find(|shape| shape.role == Some(Role::Mint))
+            .and_then(|shape| shape.token.as_deref())
+    }
+
+    pub(crate) fn revokes(&self, step: &Value, token: &str) -> bool {
+        self.matching(step)
+            .any(|shape| shape.role == Some(Role::Revoke) && shape.token.as_deref() == Some(token))
+    }
+
+    pub(crate) fn labelled(&self, step: &Value, label: &str) -> bool {
+        self.matching(step).any(|shape| shape.label.as_deref() == Some(label))
     }
 }
 
@@ -210,7 +267,7 @@ pub(crate) fn step_without_reviewed_shape(shapes: &Shapes, step: &Value) -> Stri
 pub(crate) fn job_without_reviewed_shape(shapes: &Shapes, scope: &Value) -> String {
     format!(
         "{}; {}",
-        describe_difference(nearest(shapes.jobs.iter(), scope), scope),
+        describe_difference(nearest(shapes.jobs.iter().map(|reviewed| &reviewed.shape), scope), scope),
         review_request(JOBS_FILE, "the new job shape", scope)
     )
 }
@@ -218,7 +275,7 @@ pub(crate) fn job_without_reviewed_shape(shapes: &Shapes, scope: &Value) -> Stri
 pub(crate) fn workflow_without_reviewed_shape(shapes: &Shapes, parts: &Value) -> String {
     format!(
         "{}; {}",
-        describe_difference(nearest(shapes.workflows.iter(), parts), parts),
+        describe_difference(nearest(shapes.workflows.iter().map(|reviewed| &reviewed.shape), parts), parts),
         review_request(WORKFLOWS_FILE, "the new workflow shape", parts)
     )
 }

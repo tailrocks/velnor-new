@@ -3,7 +3,8 @@
 
 use serde_json::{Value, json};
 
-use crate::release_token_pin::{mints, steps};
+use crate::release_token_pin::steps;
+use crate::token_shapes::Shapes;
 use crate::token_probe_runs::{
     ENVIRONMENT_WRITES, ENV_KEYS, EARLIER_RUNS, INTERROGATE_RUNS, LISTED_RUNS, OUTPUTS, REPOSITORY_CODE,
     REVIEW_RUNS, WINDOW_RUNS,
@@ -54,9 +55,10 @@ fn position(list: &[Value], sel: Sel) -> Option<usize> {
             .iter()
             .position(|step| step["uses"].as_str().is_some_and(|uses| uses.starts_with("actions/checkout@"))),
         Sel::Revoker => {
-            let mint = list.iter().position(mints)?;
-            let token = format!("steps.{}.", list[mint]["id"].as_str()?);
-            list.iter().rposition(|step| step.to_string().contains(&token)).filter(|&last| last > mint)
+            let shapes = Shapes::reviewed().ok()?;
+            let mint = list.iter().position(|step| shapes.is_mint(step))?;
+            let token = shapes.mint_token(&list[mint])?;
+            (mint + 1..list.len()).find(|&at| shapes.revokes(&list[at], token))
         }
     }
 }
@@ -78,7 +80,8 @@ pub(crate) fn apply(edit: &Edit, workflow: &mut Value, job: &str) -> bool {
     match edit {
         Edit::Insert(offset, extra) => {
             let Some(list) = workflow["jobs"][job]["steps"].as_array_mut() else { return false };
-            let Some(first) = list.iter().position(mints) else { return false };
+            let Ok(shapes) = Shapes::reviewed() else { return false };
+            let Some(first) = list.iter().position(|step| shapes.is_mint(step)) else { return false };
             let at = (first + offset).min(list.len());
             list.splice(at..at, extra.iter().cloned());
             true
