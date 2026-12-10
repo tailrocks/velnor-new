@@ -66,7 +66,10 @@ pub(crate) fn labeled(added: &'static str, labels: &[&'static str]) -> Event {
 }
 
 pub(crate) fn fork_pull(labels: &[&'static str]) -> Event {
-    let mut event = pull(false, labels);
+    forked(pull(false, labels))
+}
+
+pub(crate) fn forked(mut event: Event) -> Event {
     if let Some(pull) = event.pull_request.as_mut() {
         pull.same_repository = false;
     }
@@ -256,4 +259,41 @@ pub(crate) fn outcome(
 
 pub(crate) fn state<'a>(results: &'a BTreeMap<String, String>, job: &str) -> &'a str {
     results.get(job).map_or("missing", String::as_str)
+}
+
+pub(crate) fn test_step_states(
+    tree: &Json,
+    event: &Event,
+    results: &BTreeMap<String, String>,
+) -> Result<Vec<bool>, Box<dyn std::error::Error>> {
+    let jobs = tree
+        .get("jobs")
+        .and_then(Json::as_object)
+        .ok_or("no jobs")?;
+    let mut runs = Vec::new();
+    for (id, job) in jobs {
+        let needs = strings(job.get("needs"));
+        let base = context(event, results, &needs);
+        let resolve = |path: &str| match path.split('.').collect::<Vec<_>>().as_slice() {
+            ["steps", _, "outcome"] => Ok(Value::Str("success".to_owned())),
+            ["steps", ..] => Ok(Value::Str(String::new())),
+            _ => base(path),
+        };
+        for step in job
+            .get("steps")
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if step.get("name").and_then(Json::as_str) != Some("Test") {
+                continue;
+            }
+            let holds = match step.get("if").and_then(Json::as_str) {
+                None => true,
+                Some(text) => evaluate(text, &resolve)?.truthy(),
+            };
+            runs.push(holds && state(results, id) != "skipped");
+        }
+    }
+    Ok(runs)
 }

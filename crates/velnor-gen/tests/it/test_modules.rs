@@ -175,6 +175,7 @@ mod rules_render;
 mod detect_private;
 mod detect_private_lock;
 mod job_shape;
+mod job_shape_timings;
 mod job_target_dir;
 mod job_trust_boundary;
 mod job_trust_boundary_release_plz;

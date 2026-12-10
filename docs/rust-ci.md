@@ -85,12 +85,12 @@ Three families hold the work between runs. Each key is built from one typed valu
 | Event | What runs | `Required` |
 |---|---|---|
 | Draft pull request | nothing | fails with the annotation `CI is not requested on a draft pull request` |
-| Ready pull request | the quick set: plan, lint jobs (in a one-job workflow, every step except tests) and the policy job | passes when the quick set passes |
+| Ready pull request from this repository | the quick set: plan, lint jobs (in a one-job workflow, every step except tests) and the policy job | passes when the quick set passes |
 | Label `ci:run` | the full suite once for this commit; the job `ci-run-label` removes the label | the gate |
 | Label `ci:auto` | the full suite on every push; the label stays | the gate |
 | Merge queue, push to the default branch, schedule, manual run | the full suite | the gate |
 
-A pull request from a fork gets the quick set whatever its labels. The full suite runs when it reaches the merge queue. `ci-run-label` is the only job with `pull-requests: write`. It has no checkout and runs no code of the pull request.
+A pull request from a fork runs the full suite on every event that starts a run, with or without a label, and never carries an earlier verdict. `ci-run-label` is the only job with `pull-requests: write`. It has no checkout and runs no code of the pull request.
 
 ## Private dependencies
 

@@ -151,15 +151,21 @@ fn rows() -> Vec<Row> {
             "skipped",
         ),
         row(
+            "a fork pull request without a label",
+            fork_pull(&[]),
+            Runs::Everything,
+            "skipped",
+        ),
+        row(
             "ci:run on a fork pull request",
             fork_pull(&["ci:run"]),
-            Runs::Quick,
+            Runs::Everything,
             "skipped",
         ),
         row(
             "ci:auto on a fork pull request",
             fork_pull(&["ci:auto"]),
-            Runs::Quick,
+            Runs::Everything,
             "skipped",
         ),
         row(

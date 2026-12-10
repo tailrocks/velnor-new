@@ -21,6 +21,7 @@ const IS_PULL_REQUEST: &str = "github.event_name == 'pull_request'";
 const PULL_REQUEST_LABELS: &str = "github.event.pull_request.labels.*.name";
 pub(crate) const RELATED_EVENT: &str = "(github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)))";
 const SAME_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name == github.repository";
+const FORK_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name != github.repository";
 pub(crate) const POST_MERGE_EVENTS: &str = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')";
 pub(crate) const NOT_SELF_HOSTED: &str = "runner.environment != 'self-hosted'";
 pub(crate) const TOOLS_STEP: &str = "tools";
@@ -248,7 +249,7 @@ fn has_label(label: &str) -> String {
 
 fn requested_here() -> String {
     format!(
-        "({SAME_REPOSITORY} && ({} || {}))",
+        "({FORK_REPOSITORY} || {} || {})",
         has_label(CI_RUN_LABEL),
         has_label(CI_AUTO_LABEL)
     )
