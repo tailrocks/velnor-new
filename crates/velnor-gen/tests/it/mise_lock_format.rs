@@ -15,7 +15,10 @@ const SAMPLE: &str = include_str!("../../../../generator/samples/helper-lock/vie
 fn with_lock(format: Option<u32>) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
     let line = "lockfile_version = 4\n";
     assert!(SAMPLE.contains(line));
-    let text = SAMPLE.replace(line, &format.map_or_else(String::new, |n| format!("lockfile_version = {n}\n")));
+    let text = SAMPLE.replace(
+        line,
+        &format.map_or_else(String::new, |n| format!("lockfile_version = {n}\n")),
+    );
     let mut repo = view(&["Cargo.toml"], None)?;
     repo.tracked_paths.insert(LOCK);
     repo.files.insert(LOCK, text.into_bytes());
@@ -35,7 +38,10 @@ fn a_lock_newer_than_the_pinned_mise_reads_is_refused_with_the_fix() -> TestResu
     let max = pinned_format()?;
     let repo = with_lock(Some(max + 1))?;
     let error = expected_files(&repo).err().ok_or("accepted a newer lock")?;
-    assert!(matches!(error, GenerateError::MiseLockTooNew { .. }), "{error}");
+    assert!(
+        matches!(error, GenerateError::MiseLockTooNew { .. }),
+        "{error}"
+    );
     let message = error.to_string();
     for needle in [
         "mise.lock",
@@ -54,10 +60,16 @@ fn a_lock_newer_than_the_pinned_mise_reads_is_refused_with_the_fix() -> TestResu
 fn a_string_or_negative_lockfile_version_is_refused() -> TestResult {
     for value in ["\"5\"", "-1", "4.5"] {
         let mut repo = with_lock(Some(4))?;
-        let text = SAMPLE.replace("lockfile_version = 4", &format!("lockfile_version = {value}"));
+        let text = SAMPLE.replace(
+            "lockfile_version = 4",
+            &format!("lockfile_version = {value}"),
+        );
         repo.files.insert(LOCK, text.into_bytes());
         let error = expected_files(&repo).err().ok_or("accepted a bad format")?;
-        assert!(matches!(error, GenerateError::MiseLockFormatInvalid), "{value}: {error}");
+        assert!(
+            matches!(error, GenerateError::MiseLockFormatInvalid),
+            "{value}: {error}"
+        );
     }
     Ok(())
 }
