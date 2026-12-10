@@ -316,9 +316,54 @@ mod tests {
             "git+https://github.com/tailrocks/schemalane#2208DBC0123456789ABCDEF0123456789ABCDEF0",
             "git+https://gitlab.com/tailrocks/schemalane#2208dbc0123456789abcdef0123456789abcdef0",
             "git+ssh://git@github.com/tailrocks/schemalane#2208dbc0123456789abcdef0123456789abcdef0",
+            "git+https://github.com.evil/tailrocks/schemalane#2208dbc0123456789abcdef0123456789abcdef0",
+            "git+https://github.com/tailrocks/schemalane/extra#2208dbc0123456789abcdef0123456789abcdef0",
+            "git+https://github.com/tailrocks/schemalane#2208dbc0123456789abcdef0123456789abcdef01",
+            "git+https://github.com/tailrocks/schemalane#",
+            "git+https://github.com/tailrocks/schemalane",
+            "https://github.com/tailrocks/schemalane#2208dbc0123456789abcdef0123456789abcdef0",
             "path+file:///tmp/schemalane",
         ] {
             assert_eq!(git_closure(source), None, "{source}");
+        }
+    }
+
+    #[test]
+    fn admits_branch_qualified_and_dot_git_sources_pinned_to_a_full_commit() {
+        for source in [
+            "git+https://github.com/tailrocks/schemalane?branch=main#2208dbc0123456789abcdef0123456789abcdef0",
+            "git+https://github.com/tailrocks/schemalane.git#2208dbc0123456789abcdef0123456789abcdef0",
+        ] {
+            assert!(git_closure(source).is_some(), "{source}");
+        }
+    }
+
+    const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
+
+    fn nested_git_closure(child_source: &str) -> Option<BTreeSet<RepoPath>> {
+        let lock = format!(
+            "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\ndependencies = [\"schemalane-core 0.1.0 ({PINNED})\"]\n\n[[package]]\nname = \"schemalane-core\"\nversion = \"0.1.0\"\nsource = \"{PINNED}\"\ndependencies = [\"child 2.0.0 ({child_source})\"]\n\n[[package]]\nname = \"child\"\nversion = \"2.0.0\"\nsource = \"{child_source}\"\n"
+        );
+        let inventory = vec![package("app", "1.0.0", "app/Cargo.toml", Vec::new())];
+        prove_local_dependency_closure(&lock, &RepoPath::from_static("app/Cargo.toml"), &inventory)
+    }
+
+    #[test]
+    fn follows_the_dependencies_of_a_pinned_git_package() {
+        assert_eq!(
+            nested_git_closure(REGISTRY),
+            Some(
+                [RepoPath::from_static("app/Cargo.toml")]
+                    .into_iter()
+                    .collect()
+            )
+        );
+        for child in [
+            "git+https://gitlab.com/tailrocks/child#2208dbc0123456789abcdef0123456789abcdef0",
+            "git+https://github.com/tailrocks/child?rev=2208dbc#2208dbc",
+            "registry+https://registry.example/index",
+        ] {
+            assert_eq!(nested_git_closure(child), None, "{child}");
         }
     }
 }
