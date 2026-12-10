@@ -223,6 +223,9 @@ fn an_arm_cpu_family_names_linux_arm64_and_a_32_bit_x86_word_names_no_platform()
         ("linux-x86-pool", None),
         ("ubuntu-x86-64-pool", Some("linux-x64")),
         ("ubuntu-x86_64-pool", Some("linux-x64")),
+        ("ubuntu-x86-64-x86", None),
+        ("linux-x86-64-x86", None),
+        ("ubuntu-x86-64-x86-64", Some("linux-x64")),
     ];
     for (label, platform) in rows {
         assert_eq!(

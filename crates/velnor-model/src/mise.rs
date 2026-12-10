@@ -157,9 +157,12 @@ fn names_arm(word: &str) -> bool {
             .any(|prefix| word.starts_with(prefix))
 }
 
-/// `x86` without `64` right after it is 32-bit.
+/// Every `x86` word needs `64` right after it; one without is 32-bit.
 fn names_x86_32(words: &[&str]) -> bool {
-    words.contains(&"x86") && !words.windows(2).any(|pair| pair == ["x86", "64"])
+    words
+        .iter()
+        .enumerate()
+        .any(|(index, word)| *word == "x86" && words.get(index + 1) != Some(&"64"))
 }
 
 fn stem_then_digits(word: &str, stem: &str) -> bool {
