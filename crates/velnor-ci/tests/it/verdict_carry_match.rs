@@ -227,7 +227,7 @@ fn a_run_that_lists_this_pull_request_and_a_sibling_on_another_base_is_not_carri
 }
 
 #[test]
-fn a_re_run_is_not_carried_because_the_base_it_tested_cannot_be_confirmed() {
+fn a_re_run_is_not_carried() {
     let rerun = with(run(10, "completed"), "run_attempt", json!(2));
     let carried = scene(vec![runs(&[rerun])], vec![one(10, real(Some("success")))]);
     assert!(carried.failed(), "{}", carried.output);
@@ -317,8 +317,9 @@ fn a_start_time_that_is_not_a_utc_time_fails_closed() {
 #[test]
 fn a_listing_without_run_attempt_fails_closed() {
     let mut bare = run(10, "completed");
-    bare.as_object_mut()
-        .map(|fields| fields.remove("run_attempt"));
+    if let Some(fields) = bare.as_object_mut() {
+        fields.remove("run_attempt");
+    }
     let carried = scene(vec![runs(&[bare])], vec![one(10, real(Some("success")))]);
     assert!(carried.failed(), "{}", carried.output);
 }

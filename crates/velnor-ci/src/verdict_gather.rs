@@ -150,7 +150,7 @@ fn jobs_of(github: &dyn GitHub, repo: &Repo, run: u64) -> Result<Vec<JobEvidence
         return Err(Refusal::Unreadable {
             what: "jobs",
             reason: format!(
-                "run {run} lists more than {} jobs, so the required job cannot be told apart",
+                "run {run} lists {} jobs or more, so the required job cannot be told apart",
                 JOB_PAGES * 100
             ),
         });
@@ -172,17 +172,7 @@ fn passed_run(
         &pull_request_runs_path(repo, file, head),
         "workflow runs",
     )?;
-    if page.total_count > page.items.len() {
-        return Err(Refusal::Unreadable {
-            what: "workflow runs",
-            reason: format!(
-                "this commit has {} runs of this workflow and one page lists {}, so the newest real run cannot be told",
-                page.total_count,
-                page.items.len()
-            ),
-        });
-    }
-    let runs = newest_first(&page.items, head, None).map_err(|error| Refusal::Unreadable {
+    let runs = newest_first(&page, head, None).map_err(|error| Refusal::Unreadable {
         what: "workflow runs",
         reason: error.to_string(),
     })?;

@@ -154,14 +154,7 @@ impl<'a> Carrier<'a> {
             .github
             .get(&pull_request_runs_path(&self.repo, &self.file, &self.head))?;
         let page: ApiPage<PullRun> = parse(&body, "workflow runs")?;
-        if page.total_count > page.items.len() {
-            return Err(CiError::new(format!(
-                "this commit has {} runs of this workflow and one page lists {}, so the newest real run cannot be told; push a new commit",
-                page.total_count,
-                page.items.len()
-            )));
-        }
-        let runs = newest_first(&page.items, &self.head, Some(self.own))?;
+        let runs = newest_first(&page, &self.head, Some(self.own))?;
         let mut skipped = 0;
         for run in runs {
             let Kind::Real(verdict) = self.kind(run)? else {
