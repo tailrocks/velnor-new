@@ -21,21 +21,10 @@ pub(crate) fn lint_jobs(facts: &RepoFacts, mut host: Option<&mut Job>) -> Vec<Jo
         .iter()
         .filter_map(|lint| {
             let job = lint_job(facts, lint);
-            let host = host
+            let folded = host
                 .as_deref_mut()
-                .filter(|_| matches!(lint.kind, LintKind::Jactionlint { .. }) && !lint.planned());
-            match host {
-                Some(host) => {
-                    let steps = job
-                        .steps
-                        .iter()
-                        .filter(|step| !matches!(step.kind, StepKind::Checkout { .. }))
-                        .cloned();
-                    crate::fold::append(host, &job, steps);
-                    None
-                }
-                None => Some(job),
-            }
+                .is_some_and(|host| crate::fold::lint(facts, host, lint, &job));
+            (!folded).then_some(job)
         })
         .collect()
 }

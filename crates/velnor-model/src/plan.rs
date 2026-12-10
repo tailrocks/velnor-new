@@ -101,7 +101,7 @@ pub enum PermissionScope {
     Contents,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Access {
     None,
     Read,
@@ -192,6 +192,8 @@ pub enum When {
     NotCancelledPostMergeVerifiedTools,
     FetchSourcesVerifiedTools,
     Finalizer,
+    Folded,
+    FoldedVerifiedTools,
     FinalizerAfterProducer,
     Always,
     Scheduled,
@@ -237,6 +239,7 @@ impl When {
             Self::NotCancelled => Self::NotCancelledVerifiedTools,
             Self::NotCancelledPostMerge => Self::NotCancelledPostMergeVerifiedTools,
             Self::FetchSources => Self::FetchSourcesVerifiedTools,
+            Self::Folded => Self::FoldedVerifiedTools,
             other => other,
         }
     }

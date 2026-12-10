@@ -101,7 +101,7 @@ fn a_default_render_gives_every_compiling_job_a_private_mbx_store_before_the_too
 
 #[test]
 fn a_job_that_compiles_nothing_gets_no_mbx_store() -> TestResult {
-    let mut repo = pinned(None, "0.1.88")?;
+    let mut repo = pinned(Some(b"shape = \"lint-test\"\n"), "0.1.88")?;
     let mise = format!("{NO_LAYOUT}cargo-machete = \"0.9.1\"\n")
         .replace("rust = \"1.99.1\"\n", &format!("{OPTION}{PIN}"))
         + WRAPPER;

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use serde::Deserialize;
 use velnor_model::{
-    JobId, LintJob, LintKind, PathGlob, RepoPath, RepoView, RustCiConfig, ToolPins,
+    JobId, LintJob, LintKind, LintPlacement, PathGlob, RepoPath, RepoView, RustCiConfig, ToolPins,
 };
 
 use crate::config::rule_glob;
@@ -33,6 +33,7 @@ pub(crate) struct RawLint {
     inputs: Option<Vec<String>>,
     from_source: Option<bool>,
     gate_on_plan: Option<bool>,
+    job: Option<String>,
 }
 
 fn word(value: &str) -> bool {
@@ -131,6 +132,17 @@ fn inputs(raw: Option<Vec<String>>) -> Result<Vec<PathGlob>, Reason> {
         .collect()
 }
 
+fn placement(raw: Option<&str>) -> Result<LintPlacement, Reason> {
+    match raw {
+        None => Ok(LintPlacement::Lane),
+        Some("own") => Ok(LintPlacement::Own),
+        Some(other) => Err(Reason::InvalidValue {
+            key: "lint.job",
+            value: other.to_owned(),
+        }),
+    }
+}
+
 fn lint(raw: RawLint) -> Result<LintJob, Reason> {
     let kind = raw.kind.as_str();
     if kind != GENERATED_CHECK {
@@ -217,6 +229,7 @@ fn lint(raw: RawLint) -> Result<LintJob, Reason> {
         timeout_minutes,
         inputs: inputs(raw.inputs)?,
         plan_gated: raw.gate_on_plan.unwrap_or(false),
+        placement: placement(raw.job.as_deref())?,
         kind,
     })
 }

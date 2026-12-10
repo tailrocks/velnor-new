@@ -28,7 +28,7 @@ pub(crate) fn rendered(mise: &str) -> Result<String, Box<dyn std::error::Error>>
     rendered_as("", None, mise)
 }
 
-fn rendered_as(
+pub(crate) fn rendered_as(
     shape: &str,
     toolchain: Option<&str>,
     mise: &str,
@@ -190,7 +190,12 @@ fn every_tools_saver_builds_the_same_tree() -> TestResult {
             };
             trees.push((id, tree.iter().map(normal).collect::<Vec<_>>()));
         }
-        assert!(trees.len() >= SAVERS.len(), "{label}: {trees:?}");
+        let expected = if shape.is_empty() {
+            SAVERS.len() - 1
+        } else {
+            SAVERS.len()
+        };
+        assert!(trees.len() >= expected, "{label}: {trees:?}");
         let (first, expected) = &trees[0];
         for (id, tree) in &trees[1..] {
             assert_eq!(tree, expected, "{label}: {id} differs from {first}");

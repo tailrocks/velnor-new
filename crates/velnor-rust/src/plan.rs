@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use velnor_model::{
     Access, BuildRecord, CacheDebug, CacheKey, CargoCommand, Gate, HelperCommand, Host, Job, JobId,
     LaneFeatures, MbxStore, PackageName, PermissionScope, Permissions, PrCi, PrRun, PrepareLocks,
-    PushAfterMergeGroup, RepoFacts, RootSlug, RunnerLabel, RustRoot, SetupOrder, Step, StepKind,
-    TargetName, Toolchain, When, WorkflowPlan,
+    RepoFacts, RootSlug, RunnerLabel, RustRoot, SetupOrder, Step, StepKind, TargetName, Toolchain,
+    When, WorkflowPlan,
 };
 
 use crate::audit_job::audit_job;
@@ -78,7 +78,12 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
             .helper
             .as_ref()
             .is_some_and(|release| release.version().at_least(EARLY_POLICY_HELPER));
-        if !(single && crate::fold::policy(facts, &mut jobs, deltas)) {
+        let folded = single
+            && jobs
+                .iter_mut()
+                .find(|job| job.id == RUST_JOB)
+                .is_some_and(|host| crate::fold::policy(facts, host, deltas));
+        if !folded {
             jobs.push(policy_job(facts, &Lane::policy(single, early, deltas)));
         }
     }
@@ -121,7 +126,7 @@ fn apply_extensions(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool) {
     crate::private_fetch::handoff::insert_producer(facts, jobs);
     crate::lock_scope::apply(facts, jobs);
     crate::mbx_steps::apply(facts, jobs);
-    if facts.config.push_after_merge_group == PushAfterMergeGroup::SkipWhenQueueRunPassed {
+    if crate::merge_group_skip::enabled(facts) {
         crate::merge_group_skip::apply(facts, jobs, single, &|kind| {
             crate::docs_post_merge::runs_after_merge(facts, kind)
         });

@@ -77,7 +77,6 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
             | GateNeed::PackageArgs
             | GateNeed::Deny
             | GateNeed::Machete
-            | GateNeed::SelectedOrPolicy
             | GateNeed::TestsExpected => Vec::new(),
         })
         .collect();
@@ -101,6 +100,8 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::NotCancelledVerifiedTools
         | When::NotCancelledPostMergeVerifiedTools
         | When::Finalizer
+        | When::Folded
+        | When::FoldedVerifiedTools
         | When::FinalizerAfterProducer
         | When::SaveBase
         | When::SaveBaseDecided

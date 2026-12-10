@@ -154,6 +154,9 @@ pub(crate) fn condition(
     match when {
         When::Success => {}
         When::Finalizer | When::FinalizerAfterProducer => parts.push(NOT_CANCELLED.to_owned()),
+        When::Folded | When::FoldedVerifiedTools => {
+            parts.extend(crate::not_cancelled_gate::folded(when));
+        }
         When::Always => parts.push(ALWAYS.to_owned()),
         When::Failure => parts.push("failure()".to_owned()),
         When::NotCancelled
@@ -364,12 +367,6 @@ pub(crate) fn gate_parts(gate: &Gate, replanned: bool) -> Vec<String> {
         GateNeed::Lint => parts.push(runs(GateNeed::Lint)),
         GateNeed::Deny => parts.push(runs(GateNeed::Deny)),
         GateNeed::Machete => parts.push(runs(GateNeed::Machete)),
-        GateNeed::SelectedOrPolicy => parts.push(format!(
-            "({} != 'none' || {} || {})",
-            read(GateNeed::Selected),
-            runs(GateNeed::Deny),
-            runs(GateNeed::Machete)
-        )),
         GateNeed::Policy => parts.push(format!(
             "({} || {})",
             runs(GateNeed::Deny),

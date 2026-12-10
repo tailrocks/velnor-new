@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    CargoCommand, Gate, GateNeed, HelperCommand, Job, PrRun, RepoFacts, Step, StepKind, When,
+    CargoCommand, Gate, GateNeed, HelperCommand, Job, LintJob, LintKind, LintPlacement, PlanFrom,
+    PrRun, RepoFacts, ReusePrVerdict, Step, StepKind, When,
 };
 
 use crate::lane::{Lane, policy_job};
+
+const FOLD_MAX_MINUTES: u16 = 10;
 
 fn is_head(step: &Step) -> bool {
     matches!(
@@ -23,15 +26,22 @@ fn is_policy_command(step: &Step) -> bool {
     )
 }
 
-pub(crate) fn append(host: &mut Job, from: &Job, steps: impl Iterator<Item = Step>) {
-    let pr = if from.pr == host.pr {
-        PrRun::Always
-    } else {
-        from.pr
-    };
+fn shares(host: &Job, job: &Job) -> bool {
+    job.runs_on == host.runs_on
+        && job.permissions.0.iter().all(|(scope, access)| {
+            host.permissions
+                .0
+                .get(scope)
+                .is_some_and(|granted| granted >= access)
+        })
+        && job.machine == host.machine
+        && job.pr == host.pr
+}
+
+fn append(host: &mut Job, steps: impl Iterator<Item = Step>) {
     host.steps.extend(steps.map(|step| Step {
-        when: When::Finalizer,
-        pr,
+        when: When::Folded,
+        pr: PrRun::Always,
         ..step
     }));
 }
@@ -40,18 +50,19 @@ fn widenable(gate: Option<&Gate>) -> bool {
     gate.is_none_or(|gate| gate.need == GateNeed::Selected && gate.also.is_empty())
 }
 
-fn widen(gate: Option<Gate>) -> Option<Gate> {
-    gate.map(|gate| Gate {
-        need: GateNeed::SelectedOrPolicy,
-        ..gate
-    })
+fn widen(step: &mut Step, policy: &[Gate]) {
+    if let Some(selected) = step.gate.take() {
+        step.any_gate = std::iter::once(selected)
+            .chain(policy.iter().cloned())
+            .collect();
+    }
 }
 
-pub(crate) fn policy(facts: &RepoFacts, jobs: &mut [Job], deltas: bool) -> bool {
-    let Some(host) = jobs.iter_mut().find(|job| job.id == crate::plan::RUST_JOB) else {
-        return false;
-    };
+pub(crate) fn policy(facts: &RepoFacts, host: &mut Job, deltas: bool) -> bool {
     let policy = policy_job(facts, &Lane::policy(true, true, deltas));
+    if !shares(host, &policy) {
+        return false;
+    }
     let (commands, setup): (Vec<&Step>, Vec<&Step>) = policy
         .steps
         .iter()
@@ -68,9 +79,37 @@ pub(crate) fn policy(facts: &RepoFacts, jobs: &mut [Job], deltas: bool) -> bool 
     let Some(slots) = slots else {
         return false;
     };
+    let gates: Vec<Gate> = commands
+        .iter()
+        .filter_map(|step| step.gate.clone())
+        .collect();
     for slot in slots {
-        host.steps[slot].gate = widen(host.steps[slot].gate.take());
+        widen(&mut host.steps[slot], &gates);
     }
-    append(host, &policy, commands.into_iter().cloned());
+    append(host, commands.into_iter().cloned());
+    true
+}
+
+pub(crate) fn lint(facts: &RepoFacts, host: &mut Job, lint: &LintJob, job: &Job) -> bool {
+    let foldable = lint.placement == LintPlacement::Lane
+        && !matches!(lint.kind, LintKind::GeneratedCheck { .. })
+        && lint.timeout_minutes <= FOLD_MAX_MINUTES
+        && !lint.planned()
+        && facts.config.reuse_pr_verdict != ReusePrVerdict::On
+        && shares(host, job);
+    if !foldable {
+        return false;
+    }
+    let skip = crate::merge_group_skip::enabled(facts).then_some(PlanFrom::ThisJob);
+    append(
+        host,
+        job.steps
+            .iter()
+            .filter(|step| !matches!(step.kind, StepKind::Checkout { .. }))
+            .map(|step| Step {
+                skip_after_merge_group: skip.clone(),
+                ..step.clone()
+            }),
+    );
     true
 }
