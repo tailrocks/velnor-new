@@ -156,7 +156,6 @@ fn keep_binary_metadata(
     };
     if artifact.target.kind != ["bin"]
         || artifact.target.crate_types != ["bin"]
-        || artifact.profile.test
         || file_url::decoded_path(source)
             .and_then(|source| source.canonicalize().ok())
             .is_none_or(|source| manifest.parent() != Some(source.as_path()))

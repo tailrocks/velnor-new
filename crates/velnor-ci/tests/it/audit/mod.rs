@@ -10,6 +10,7 @@ mod failure_identity;
 mod freshness;
 mod gated;
 mod generated_commands;
+mod git_metadata;
 mod global_options;
 mod groups;
 mod guards;

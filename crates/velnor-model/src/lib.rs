@@ -85,7 +85,8 @@ pub use job_authority_limit::JobAuthorityLimit;
 pub use lint::{LintCommand, LintJob, LintKind};
 pub use mbx::{MbxMode, MbxStats};
 pub use mbx_config::{
-    MBX_ACTION_RELEASE, MBX_TOOL, MbxConflict, MbxDeclaration, MbxRule, mbx_declaration,
+    MBX_ACTION_RELEASE, MBX_BACKEND, MBX_SHIM_MODE, MBX_TOOL, MbxConflict, MbxDeclaration, MbxRule,
+    mbx_declaration, rust_option_accepted, standard_wrapper, strip_mbx_routing,
 };
 pub use mise::MisePlatform;
 pub use mise_binary::{MISE_BINARIES, MISE_VERSION, MiseBinary, UnknownMiseVersion, mise_binary};
@@ -105,13 +106,13 @@ pub use release_runners::{ReleaseRunners, RunnerArch};
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
     DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,
-    InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain,
-    PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PackageDependency, PolicyTable, PolicyTools,
-    PrCi, PrivateHandoff, PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts, RepoView,
-    RepositoryIdentity, RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember, RustMetadata,
-    RustPackage, RustRoot, SHARED_RUNS_HELPER, SetupPhase, SpeedBudget, Target, TargetKind,
-    TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage,
-    Unread, Weakening, WorkspaceGroup,
+    InputRule, JobAuthorityRouting, LaneFeatures, LocalPatch, LocalPatches, MbxRemote, MbxStore,
+    MemberDependency, OnMain, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PackageDependency,
+    PolicyTable, PolicyTools, PrCi, PrivateHandoff, PrivateSources, PublicSources,
+    PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict,
+    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SHARED_RUNS_HELPER, SetupPhase,
+    SpeedBudget, Target, TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest,
+    Toolchain, UnownedPackage, Unread, Weakening, WorkspaceGroup,
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use routing::{ADMITTED_EVENTS, Route, Routing};
