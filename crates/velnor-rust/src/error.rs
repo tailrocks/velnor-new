@@ -75,6 +75,7 @@ pub enum Reason {
     UnknownInputPackage(String),
     UnknownNextestHarness(String),
     ReuseWithoutPlanJob,
+    CancelPushWithoutCoverage,
     AmbiguousNextestHarness(String),
     UntrackedManifest,
     LockLine(usize),

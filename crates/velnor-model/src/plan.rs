@@ -86,9 +86,15 @@ impl PullRequestType {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Concurrency {
-    CancelOlderPullRequestRuns,
-    CancelOlderPullRequestRunsExceptUnrelatedLabels,
+pub struct Concurrency {
+    pub pull_requests: PullRequestCancel,
+    pub push: crate::CancelSupersededPush,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullRequestCancel {
+    OlderRuns,
+    OlderRunsExceptUnrelatedLabels,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

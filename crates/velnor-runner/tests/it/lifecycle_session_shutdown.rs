@@ -9,7 +9,8 @@ use velnor_runner::lifecycle::LifecycleOutcome;
 use super::exec_support::Scratch;
 use super::lifecycle_support::{CANCEL_BUDGET, Settings, fixture_job, run_in, run_until};
 use super::support::mock_github::{
-    Acknowledge, Behavior, MockGithub, OAuthTokens, Online, SESSION_ID, SessionCreate, SessionFault,
+    Acknowledge, Behavior, MockGithub, OAuthTokens, Online, RECREATED_SESSION_ID, SESSION_ID,
+    SessionCreate, SessionFault,
 };
 
 const SESSION: &str = "/broker/session";
@@ -207,5 +208,58 @@ async fn shutdown_during_a_close_that_began_without_it_bounds_that_close() -> Re
 
     assert_eq!(outcome, LifecycleOutcome::NoJob);
     assert_session_released(&mock)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_during_session_recreation_closes_the_recreated_session() -> Result<()> {
+    let behavior = Behavior {
+        online: Online::SessionExpiresOnce,
+        session: SessionCreate::SlowWhenRecreated(Duration::from_millis(500)),
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+    let scratch = Scratch::new()?;
+
+    let outcome = run_until(
+        &mock,
+        &scratch,
+        Settings::new().within(CANCEL_BUDGET),
+        "the second create session request",
+        || Ok(mock.requests_to("POST", SESSION)?.len() == 2),
+    )
+    .await??;
+
+    assert_eq!(outcome, LifecycleOutcome::NoJob);
+    let creates = mock.requests_to("POST", SESSION)?;
+    assert_eq!(creates.len(), 2);
+    let deletes = mock.requests_to("DELETE", SESSION)?;
+    assert_eq!(deletes.len(), 1);
+    assert_eq!(deletes[0].query("sessionId"), Some(RECREATED_SESSION_ID));
+    assert_eq!(mock.held_sessions(), Vec::<&str>::new());
+    Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_during_the_poll_error_wait_ends_before_the_error_delay() -> Result<()> {
+    let behavior = Behavior {
+        online: Online::Fails(503),
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+    let scratch = Scratch::new()?;
+
+    let outcome = run_until(
+        &mock,
+        &scratch,
+        Settings::new()
+            .retrying_polls_every(Duration::from_secs(60))
+            .within(CANCEL_BUDGET),
+        "the first Online poll",
+        || Ok(mock.polls("Online")? >= 1),
+    )
+    .await??;
+
+    assert_eq!(outcome, LifecycleOutcome::NoJob);
     Ok(())
 }
