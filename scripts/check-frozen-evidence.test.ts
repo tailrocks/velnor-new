@@ -141,6 +141,33 @@ test("a base with the manifest rejects an edit with a regenerated manifest and a
   expect(pullRequest(true, () => {}).status).toBe(0);
 });
 
+test("duplicate keys, merge keys, aliases and unsupported layouts in a protected rule fail closed", () => {
+  const rule = (paths: string) => "rules:\n" +
+    "  - id: no-absolute-local-paths\n" +
+    "    kind: file_content_forbidden\n" +
+    paths +
+    "  - id: no-local-temp-paths\n" +
+    "    kind: file_content_forbidden\n" +
+    "    paths:\n      include: [\"**/*.md\"]\n      exclude: [\".alint.yml\"]\n";
+  const block = "    paths:\n      include: [\"**/*\"]\n      exclude: [\".alint.yml\", \"docs/a.json\"]\n";
+  expect([...exemptPaths(rule(block))]).toEqual(["docs/a.json"]);
+  const refused: Record<string, [string, string]> = {
+    "duplicate block key": [block + "      exclude: [\".alint.yml\"]\n", "duplicate key exclude"],
+    "duplicate flow key": ["    paths: { include: [\"**/*\"], exclude: [\".alint.yml\", \"docs/a.json\"], exclude: [\".alint.yml\"] }\n", "duplicate key exclude"],
+    "duplicate rule key": [block + "    kind: other\n", "duplicate key kind"],
+    "merge key": ["    <<: { paths: { exclude: [\".alint.yml\"] } }\n", "not a key or a sequence item"],
+    "quoted merge key": [block + "    \"<<\": {}\n", "merge key"],
+    "alias": [block + "    other: *base\n", "Unresolved alias"],
+    "anchor": [block + "    other: &base 1\n", "anchor, alias, tag or block scalar"],
+    "block scalar": [block + "    other: |\n      text\n", "anchor, alias, tag or block scalar"],
+    "multi-line flow": ["    paths:\n      include: [\"**/*\"]\n      exclude: [\".alint.yml\",\n        \"docs/a.json\"]\n", "multi-line flow collection"],
+  };
+  for (const [name, [paths, message]] of Object.entries(refused)) {
+    expect(() => exemptPaths(rule(paths)), name).toThrow(message);
+  }
+  expect(() => exemptPaths(rule(block) + "rules:\n  - id: x\n")).toThrow("duplicate top-level key rules");
+});
+
 test("a changed pattern is accepted and a changed level is reported", () => within((directory, config, manifest) => {
   const baseConfig = readFileSync(config, "utf8");
   const baseManifest = readFileSync(manifest, "utf8");
