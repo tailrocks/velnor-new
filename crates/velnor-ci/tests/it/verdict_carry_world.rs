@@ -162,6 +162,14 @@ pub(crate) fn runs_route() -> String {
     "/repos/owner/repo/actions/workflows/ci.yml/runs".to_owned()
 }
 
+pub(crate) fn base_route() -> String {
+    "/repos/owner/repo/git/ref/heads/main".to_owned()
+}
+
+pub(crate) fn base_tip(sha: &str) -> String {
+    json!({"ref": "refs/heads/main", "object": {"sha": sha, "type": "commit"}}).to_string()
+}
+
 pub(crate) fn jobs_route(run: u64) -> String {
     format!("/repos/owner/repo/actions/runs/{run}/jobs")
 }
@@ -200,7 +208,7 @@ pub(crate) fn event_value(number: u64, head_repository: &str, base: &str) -> Val
         "pull_request": {
             "number": number,
             "head": {"sha": HEAD, "repo": {"full_name": head_repository}},
-            "base": {"sha": base, "repo": {"full_name": REPOSITORY}},
+            "base": {"ref": "main", "sha": base, "repo": {"full_name": REPOSITORY}},
         },
     })
 }
@@ -313,11 +321,14 @@ pub(crate) fn carry_with(
 }
 
 pub(crate) fn carry_for(
-    routes: Vec<(String, Vec<Response>)>,
+    mut routes: Vec<(String, Vec<Response>)>,
     payload: &str,
     settings: &[(&str, &str)],
 ) -> Carried {
     let event = event_file(payload);
+    if routes.iter().all(|(path, _)| *path != base_route()) {
+        routes.push((base_route(), vec![ok(base_tip(BASE))]));
+    }
     let server = Server::start(routes).unwrap_or_else(|e| unreachable!("{e}"));
     let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .args(["verdict", "carry"])

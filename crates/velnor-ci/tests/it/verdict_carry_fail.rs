@@ -55,7 +55,7 @@ fn a_denied_or_missing_listing_never_carries_a_verdict_even_with_a_green_body() 
             &[],
         );
         assert!(carried.failed(), "{code}: {}", carried.output);
-        assert_eq!(carried.requests.len(), 2, "{code}");
+        assert_eq!(carried.requests.len(), 3, "{code}");
     }
 }
 

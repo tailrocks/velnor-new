@@ -325,7 +325,7 @@ pub(crate) fn setup_units(
 pub(crate) fn quick(facts: &RepoFacts) -> PrRun {
     match facts.config.pr_ci {
         PrCi::Label => PrRun::Quick,
-        PrCi::Always if crate::required_job::carries(facts) => PrRun::Related,
+        PrCi::Always if crate::required_job::carries(facts) => PrRun::NotCarried,
         PrCi::Always => PrRun::Always,
     }
 }
@@ -334,7 +334,7 @@ pub(crate) fn full(facts: &RepoFacts) -> PrRun {
     match facts.config.pr_ci {
         PrCi::Label => PrRun::Requested,
         PrCi::Always if !facts.config.skip_draft_pull_requests => quick(facts),
-        PrCi::Always if crate::required_job::carries(facts) => PrRun::Quick,
+        PrCi::Always if crate::required_job::carries(facts) => PrRun::NotCarriedReady,
         PrCi::Always => PrRun::Ready,
     }
 }

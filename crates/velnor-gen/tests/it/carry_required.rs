@@ -10,14 +10,12 @@ use velnor_test_support::gh_expr::{Value, evaluate};
 
 use crate::facts::TestResult;
 use crate::pr_ci::{DRAFT_REASON, DRAFT_STEP, LABEL_CONFIG, RESET, render};
-use crate::pr_ci_sim::{
-    Event, context, edited, fork_pull, labeled, other, outcome, pull, state,
-};
+use crate::pr_ci_sim::{Event, context, edited, fork_pull, labeled, other, outcome, pull, state};
 
 const BELOW: &str = "0.1.124";
 const AT: &str = "0.1.125";
-const EDIT_BELOW: &str = "0.1.128";
-const EDIT_AT: &str = "0.1.129";
+const EDIT_BELOW: &str = "0.1.129";
+const EDIT_AT: &str = "0.1.130";
 const HEAD: &str = "8ccf66903c461cebc87cc16ebff86a5b94c48c73";
 const MERGE: &str = "2222222222222222222222222222222222222222";
 const RUNNERS_CONFIG: &str = "pr_ci = \"label\"\nshape = \"lint-test\"\nrunner = \"ubuntu-26.04-scale-set\"\nfork_runner = \"ubuntu-26.04\"\n";
@@ -132,7 +130,10 @@ fn below_the_helper_gate_the_required_job_is_unchanged() -> TestResult {
         .pointer("/jobs/required/if")
         .and_then(Json::as_str)
         .ok_or("no if")?;
-    assert!(condition.contains("github.event.changes.base"), "{condition}");
+    assert!(
+        condition.contains("github.event.changes.base"),
+        "{condition}"
+    );
     assert!(
         !render(BELOW, LABEL_CONFIG)?.contains(CARRY_VERDICT_STEP),
         "no carry step"
@@ -145,7 +146,8 @@ fn below_the_helper_gate_the_required_job_is_unchanged() -> TestResult {
 }
 
 #[test]
-fn at_the_helper_gate_an_ignored_event_publishes_a_required_check_that_only_carries() -> TestResult {
+fn at_the_helper_gate_an_ignored_event_publishes_a_required_check_that_only_carries() -> TestResult
+{
     let tree = workflow(AT, LABEL_CONFIG)?;
     let template = tree
         .pointer("/jobs/required/name")
@@ -187,7 +189,11 @@ fn at_the_helper_gate_the_matrix_of_events_runs_what_it_ran_below_it() -> TestRe
             .collect();
         assert_eq!(after, before, "{}", event.name);
         assert_eq!(after_verdict.steps, renamed, "{}", event.name);
-        assert_eq!(after_verdict.passed, before_verdict.passed, "{}", event.name);
+        assert_eq!(
+            after_verdict.passed, before_verdict.passed,
+            "{}",
+            event.name
+        );
         assert_eq!(state(&after, RESET), state(&before, RESET));
     }
     for event in ignored_events() {
@@ -235,10 +241,7 @@ fn at_the_helper_gate_an_ignored_event_on_a_fork_pull_request_carries_on_the_for
         .pointer("/jobs/required/runs-on")
         .and_then(Json::as_str)
         .ok_or("no runs-on")?;
-    for event in [
-        forked(labeled("bug", &["bug"])),
-        forked(edited(false, &[])),
-    ] {
+    for event in [forked(labeled("bug", &["bug"])), forked(edited(false, &[]))] {
         let (results, verdict) = outcome(&tree, &event, &[])?;
         for (job, result) in &results {
             let expected = if job == "required" {

@@ -16,8 +16,7 @@ use crate::required_size::needs_max_bytes;
 pub(crate) const VERDICT_JOB: JobId = JobId::from_static("required");
 // helper-gate: first in tools-v0.1.125 via 7a932db6aa
 const CARRY_VERDICT_HELPER: (u64, u64, u64) = (0, 1, 125);
-// helper-gate: first in tools-v0.1.129 via 21ec0a7fee
-const EDIT_CARRY_HELPER: (u64, u64, u64) = (0, 1, 129);
+const EDIT_CARRY_HELPER: (u64, u64, u64) = (0, 1, 130);
 
 fn tests_lane(job: &Job) -> Vec<RootSlug> {
     job.steps
@@ -181,7 +180,7 @@ pub(crate) fn verdict_job(
     let carries = carries(facts);
     let strict = match (on_label, carries) {
         (true, _) => PrRun::Requested,
-        (false, true) => PrRun::Related,
+        (false, true) => PrRun::NotCarried,
         (false, false) => PrRun::Always,
     };
     let install = facts.helper.as_ref().map(|release| Step {
@@ -215,7 +214,7 @@ pub(crate) fn verdict_job(
             pr: if on_label {
                 PrRun::Ignored
             } else {
-                PrRun::Unrelated
+                PrRun::Carried
             },
             ..step(StepKind::CarryRequiredVerdict(
                 facts.config.required_check.clone(),
