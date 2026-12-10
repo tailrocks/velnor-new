@@ -17,6 +17,25 @@ pub(in crate::rust_runner) const ADMIN_RENEWAL: Duration = Duration::from_mins(2
 const ADMIN_RETRY: Duration = Duration::from_secs(30);
 const DEFAULT_BRANCH_TTL: Duration = Duration::from_mins(5);
 const SESSION_FAILURE_LIMIT: u32 = 3;
+const CLOSE_RETRY_BASE: Duration = Duration::from_secs(5);
+const CLOSE_RETRY_MAX: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+pub(super) struct CloseBackoff {
+    failures: u32,
+}
+
+impl CloseBackoff {
+    fn failed(&mut self, now: Instant) -> Instant {
+        self.failures = self.failures.saturating_add(1);
+        let multiplier = 1_u32
+            .checked_shl(self.failures.saturating_sub(1))
+            .unwrap_or(u32::MAX);
+        now + CLOSE_RETRY_BASE
+            .saturating_mul(multiplier)
+            .min(CLOSE_RETRY_MAX)
+    }
+}
 
 pub(super) struct DefaultBranch {
     name: String,
@@ -69,6 +88,7 @@ pub(super) struct Live {
     pub(super) closing: bool,
     pub(super) close_due: Instant,
     pub(super) close_history: CloseHistory,
+    pub(super) close_backoff: CloseBackoff,
     pub(super) admin_due: Instant,
     renewal: Duration,
 }
@@ -106,6 +126,7 @@ impl Pending {
             closing: false,
             close_due: Instant::now(),
             close_history: CloseHistory::Untried,
+            close_backoff: CloseBackoff::default(),
             admin_due: self.admin_at + renewal,
             renewal,
         })
@@ -120,6 +141,10 @@ impl Pending {
 mod tests;
 
 impl Live {
+    pub(super) fn close_failed(&mut self, now: Instant) {
+        self.close_due = self.close_backoff.failed(now);
+    }
+
     pub(super) fn known_default_branch(&self, now: Instant) -> Option<String> {
         self.default_branch
             .as_ref()

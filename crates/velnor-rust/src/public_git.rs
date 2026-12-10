@@ -19,6 +19,10 @@ pub(crate) struct PinnedGithub<'a> {
     pub(crate) commit: &'a str,
 }
 
+pub(crate) fn is_public_registry(source: &str) -> bool {
+    PUBLIC_REGISTRIES.contains(&source)
+}
+
 pub(crate) fn pinned_github(source: &str) -> Option<PinnedGithub<'_>> {
     let (location, commit) = source.strip_prefix(GITHUB_PREFIX)?.split_once('#')?;
     if commit.len() != COMMIT_LENGTH
@@ -69,7 +73,7 @@ pub fn lock_admission(text: &str) -> Result<LockAdmission, LockError> {
         let Some(source) = package.source.as_deref() else {
             continue;
         };
-        if PUBLIC_REGISTRIES.contains(&source) {
+        if is_public_registry(source) {
             continue;
         }
         let Some(git) = pinned_github(source) else {

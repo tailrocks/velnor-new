@@ -1,0 +1,109 @@
+{
+  "verdict": "PASS",
+  "first_failed_measurement": null,
+  "failed_measurements": [],
+  "not_run_measurements": [],
+  "continued_past": [],
+  "deviations": [],
+  "measurements": {
+    "1": {
+      "name": "lab state and ruleset",
+      "status": "pass",
+      "reason": null,
+      "failed_predicates": [],
+      "expired_waits": [],
+      "cause": null
+    },
+    "2": {
+      "name": "dispatch contract",
+      "status": "pass",
+      "reason": null,
+      "failed_predicates": [],
+      "expired_waits": [],
+      "cause": null
+    },
+    "3": {
+      "name": "fresh proposal",
+      "status": "pass",
+      "reason": null,
+      "failed_predicates": [],
+      "expired_waits": [],
+      "cause": null
+    },
+    "4": {
+      "name": "re-proposal",
+      "status": "pass",
+      "reason": null,
+      "failed_predicates": [],
+      "expired_waits": [],
+      "cause": null
+    },
+    "5": {
+      "name": "strict queue",
+      "status": "pass",
+      "reason": null,
+      "failed_predicates": [],
+      "expired_waits": [],
+      "cause": null
+    },
+    "6": {
+      "name": "code-owner controls",
+      "status": "pass",
+      "reason": null,
+      "failed_predicates": [],
+      "expired_waits": [],
+      "cause": null
+    },
+    "7": {
+      "name": "direct-push controls",
+      "status": "pass",
+      "reason": null,
+      "failed_predicates": [],
+      "expired_waits": [],
+      "cause": null
+    },
+    "8": {
+      "name": "cleanup",
+      "status": "pass",
+      "reason": null,
+      "failed_predicates": [],
+      "expired_waits": [],
+      "cause": null
+    }
+  },
+  "bounds": {
+    "queue": {
+      "seconds": 21600,
+      "applies_to": "a dispatched run completing, required checks completing on a head, a pull request merging after its checks, both strict pull requests reading CLEAN"
+    },
+    "reporting": {
+      "seconds": 900,
+      "applies_to": "GitHub reporting a state it already holds: a review or its dismissal visible in the reviews API, mergeStateStatus recomputed after either, a disabled auto-merge request, a merge or a rule suite becoming visible"
+    },
+    "window": {
+      "seconds": 1500,
+      "applies_to": "a 600 second phase window plus the 900 second reporting bound for reads that report UNKNOWN"
+    },
+    "merge_observation": {
+      "seconds": 660,
+      "applies_to": "the 600 second merge window of measurement 3 plus 60 seconds of observation margin after the last required check completed"
+    },
+    "cancel_confirm": {
+      "seconds": 120,
+      "applies_to": "a cancelled or force-cancelled run reaching a terminal status during cleanup"
+    },
+    "log_retrieval": {
+      "seconds": 75,
+      "applies_to": "the job log of a completed dispatched run showing its RECORD line"
+    },
+    "watchdog_stale": {
+      "seconds": 7200,
+      "applies_to": "the harness heartbeat going stale before the watchdog starts cleanup"
+    },
+    "watchdog_recheck": {
+      "seconds": 120,
+      "applies_to": "the outer watchdog poll, which is renewed after each bound while the heartbeat is fresh and the trial has not finished, and the second heartbeat check before the watchdog starts cleanup"
+    }
+  },
+  "summarized_at": "2026-12-10T15:51:13.130Z"
+}

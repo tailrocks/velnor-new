@@ -8,13 +8,25 @@ use serde_json::{Map, Value};
 use velnor_model::RepoView;
 use velnor_test_support::gh_expr::{Value as Expr, evaluate};
 
-use super::job_authority_inventory::{CI, generated};
+use super::job_authority_inventory::{CI, enabled_at, generated};
 use super::job_authority_routed::{
-    HOSTED, ROUTED, cells, is_plain, jobs_of, mixed_view, public_view, reads_a_secret, route,
+    HELPER, HOSTED, MAC, ROUTED, cells, declared, is_plain, jobs_of, mixed_view, public_view, reads_a_secret, route,
     routed_view,
 };
 use crate::facts::TestResult;
-use crate::trusted_events::{Event, REPOSITORY};
+use crate::private_sources_handoff::HANDOFF_SECTION;
+use crate::trusted_events::{Event, REPOSITORY, REPOSITORY_ID};
+
+fn hosted_view() -> Result<RepoView, Box<dyn Error>> {
+    enabled_at(
+        HELPER,
+        &format!(
+            "runner = 'ubuntu-26.04'\nhosted = true\npr_ci = 'label'\n\n{HANDOFF_SECTION}\n[ci]\nroute_by_job_authority = true\n"
+        ),
+        Some(&declared("routed", MAC, false, true)),
+        &[CI, ROUTED],
+    )
+}
 
 fn check(jobs: &Map<String, Value>, path: &str, hosted: &[&str]) -> TestResult {
     for (id, job) in jobs {
@@ -66,6 +78,8 @@ fn resolve(event: &Event, name: &str) -> Result<Expr, String> {
         "github.event_name" => text(event.name),
         "github.ref" => text(event.git_ref),
         "github.repository" => text(REPOSITORY),
+        "github.event.repository.id" => text(REPOSITORY_ID),
+        "github.event.workflow_run.head_repository.id" => text(event.run_head_repository_id()),
         "github.event.repository.default_branch" => text("main"),
         "github.event.pull_request.head.repo.full_name" => Ok(event
             .head_repository
@@ -179,7 +193,7 @@ fn routing_rust_trim_follows_a_fenced_lane_that_saves() -> TestResult {
 
 #[test]
 fn routing_rust_trim_follows_a_hosted_lane_that_saves() -> TestResult {
-    let runs = trim_counts(&routed_view()?)?;
+    let runs = trim_counts(&hosted_view()?)?;
     assert!(runs.ran > 0 && runs.skipped == 0 && runs.fenced_lanes.is_empty());
     Ok(())
 }
