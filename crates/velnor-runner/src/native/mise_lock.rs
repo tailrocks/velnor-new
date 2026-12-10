@@ -8,15 +8,22 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::git;
+use super::mise_committed::{AcceptedConfig, CONFIG, read_committed};
+use super::mise_mbx::{require_standard_wrappers, route};
 use super::mise_policy::require_supported_values;
 use crate::broker::{TrustedFacts, mirror_path};
 use crate::exec::{ExecError, StepContext};
 use crate::store::store_root;
 
-const CONFIG: &str = "mise.toml";
-const LOCK: &str = "mise.lock";
-const RUST_TOOLCHAIN: &str = "rust-toolchain.toml";
-const TOP_LEVEL_KEYS: [&str; 6] = ["env", "min_version", "settings", "tasks", "tools", "vars"];
+const TOP_LEVEL_KEYS: [&str; 7] = [
+    "env",
+    "min_version",
+    "settings",
+    "tasks",
+    "tools",
+    "vars",
+    "wrappers",
+];
 const SETTINGS: [&str; 8] = [
     "cargo.binstall",
     "http_retries",
@@ -82,12 +89,6 @@ fn validate_install_args(install_args: &str, lock_toml: &str) -> Result<(), Exec
     Ok(())
 }
 
-pub(super) struct AcceptedConfig {
-    pub(super) config: String,
-    pub(super) lock: String,
-    pub(super) rust_toolchain: Option<String>,
-}
-
 #[derive(Deserialize)]
 struct LoadedConfig {
     path: PathBuf,
@@ -108,49 +109,6 @@ pub(super) fn require_sole_config(expected: &Path, config_listing: &str) -> Resu
         listed.join(", "),
         expected.display()
     )))
-}
-
-fn require_regular_file(listing: &str, name: &str) -> Result<(), ExecError> {
-    let regular = listing.lines().any(|line| {
-        line.split_once('\t').is_some_and(|(meta, path)| {
-            let fields: Vec<&str> = meta.split_whitespace().collect();
-            path == name && matches!(fields.as_slice(), ["100644" | "100755", "blob", _])
-        })
-    });
-    if regular {
-        return Ok(());
-    }
-    Err(invalid(format!(
-        "mise policy: {name} is missing from the trusted commit or is not a regular file"
-    )))
-}
-
-pub(super) async fn read_committed(
-    ctx: &mut StepContext<'_>,
-    facts: &TrustedFacts,
-) -> Result<AcceptedConfig, ExecError> {
-    let mirror =
-        mirror_path(&store_root(), facts).map_err(|error| invalid(format!("{error:#}")))?;
-    let sha = facts.sha.as_str();
-    let args = ["ls-tree", sha, "--", CONFIG, LOCK, RUST_TOOLCHAIN];
-    let listing = git::capture(ctx, Some(&mirror), &args).await?;
-    require_regular_file(&listing, CONFIG)?;
-    require_regular_file(&listing, LOCK)?;
-    let toolchain_listed = listing.lines().any(|line| {
-        line.split_once('\t')
-            .is_some_and(|(_, path)| path == RUST_TOOLCHAIN)
-    });
-    let rust_toolchain = if toolchain_listed {
-        require_regular_file(&listing, RUST_TOOLCHAIN)?;
-        Some(git::read_blob(ctx, &mirror, sha, RUST_TOOLCHAIN).await?)
-    } else {
-        None
-    };
-    Ok(AcceptedConfig {
-        config: git::read_blob(ctx, &mirror, sha, CONFIG).await?,
-        lock: git::read_blob(ctx, &mirror, sha, LOCK).await?,
-        rust_toolchain,
-    })
 }
 
 pub(super) fn refuse(what: &str) -> ExecError {
@@ -182,7 +140,7 @@ fn require_supported_keys(config: &toml::Table) -> Result<(), ExecError> {
     }
     match names.iter().find(|name| !SETTINGS.contains(&name.as_str())) {
         Some(name) => Err(refuse(&format!("[settings] key '{name}'"))),
-        None => Ok(()),
+        None => require_standard_wrappers(config),
     }
 }
 
@@ -364,7 +322,12 @@ async fn resolve_locked_mise_config(
         .map_err(|error| invalid(format!("mise.lock is not valid TOML: {error}")))?;
     require_supported_values(&config, &lock)?;
     require_no_other_config(ctx, facts).await?;
-    Ok(accepted)
+    let (route, stripped) = route(&accepted.config, &config, &lock)?;
+    Ok(AcceptedConfig {
+        config: stripped.unwrap_or(accepted.config),
+        route,
+        ..accepted
+    })
 }
 
 pub(super) async fn enforce_locked_mise_policy(

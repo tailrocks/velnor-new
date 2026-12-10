@@ -61,7 +61,7 @@ pub(crate) fn uses(job: &Value) -> Vec<String> {
 #[test]
 fn every_lint_entry_renders_one_fenced_least_privilege_job_that_waits_for_nothing() -> TestResult {
     let jobs = jobs(&format!("runner = '{SCALE_SET}'\n{LINT}"))?;
-    let fence = legacy("${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}");
+    let fence = legacy("${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}");
     for id in IDS.iter().copied() {
         let job = &jobs[id];
         assert!(job.is_object(), "{id} missing");

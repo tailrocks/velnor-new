@@ -67,7 +67,7 @@ fn a_default_branch_event_runs_every_job_on_the_trusted_runner_and_no_other_even
 #[test]
 fn without_the_key_every_job_renders_exactly_as_before() -> TestResult {
     let plain = format!(
-        "${{{{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{SCALE_SET}' || 'ubuntu-26.04' }}}}"
+        "${{{{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{SCALE_SET}' || 'ubuntu-26.04' }}}}"
     );
     let plain = legacy(&plain);
     let jobs = jobs(&format!("runner = '{SCALE_SET}'\n"))?;
@@ -83,7 +83,7 @@ fn the_expression_lets_no_pull_request_input_choose_the_trusted_label() -> TestR
     let jobs = jobs(&format!(
         "runner = '{SCALE_SET}'\ntrusted_runner = '{POOL}'\n"
     ))?;
-    let fence = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+    let fence = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
     for (id, job) in &jobs {
         let expression = job["runs-on"].as_str().ok_or("no runs-on")?;
         let (trusted_arm, _) = expression
