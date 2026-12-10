@@ -11,7 +11,6 @@ use velnor_ci::release_family::{
 
 const VERIFIED: &str = "1111111111111111111111111111111111111111";
 const EARLIER: &str = "2222222222222222222222222222222222222222";
-const FAMILY_TAG: &str = "v0.1.80";
 
 #[derive(Default)]
 struct Fake {
@@ -74,9 +73,8 @@ impl GitHubPost for Fake {
     }
 }
 
-fn run(fake: &Fake, pushed: &str) -> Result<Family, CiError> {
+fn run(fake: &Fake) -> Result<Family, CiError> {
     let tag = tag_of("v{{ version }}", "0.1.80")?;
-    require_pushed(&tag, pushed)?;
     family_tag(fake, &Repo::parse("tailrocks/velnor-new")?, VERIFIED, &tag)
 }
 
@@ -85,7 +83,7 @@ fn a_new_family_tag_is_created_on_the_verified_commit_with_one_draft_release() -
 {
     let fake = Fake::default();
     assert_eq!(
-        lines(&run(&fake, FAMILY_TAG)?),
+        lines(&run(&fake)?),
         format!("tag=v0.1.80\ncommit={VERIFIED}\nbuild=true\n")
     );
     assert_eq!(
@@ -99,20 +97,52 @@ fn a_new_family_tag_is_created_on_the_verified_commit_with_one_draft_release() -
 }
 
 #[test]
-fn family_tag_requires_a_pushed_tag_before_creating_a_family_release() -> Result<(), CiError> {
-    let fake = Fake::default();
-    let error = run(&fake, "v0.1.79").err();
-    assert_eq!(
-        error.map(|error| error.to_string()).as_deref(),
-        Some("the pushed tag v0.1.79 is not the family tag v0.1.80 of the package versions")
+fn the_family_tag_command_refuses_a_mismatched_pushed_tag_before_any_request() {
+    use std::net::TcpListener;
+    use std::process::Command;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
+    listener
+        .set_nonblocking(true)
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let address = listener
+        .local_addr()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let dir = std::env::temp_dir().join(format!("velnor-ci-family-tag-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| unreachable!("{e}"));
+    let metadata = dir.join("metadata.json");
+    std::fs::write(
+        &metadata,
+        r#"{"packages":[{"name":"app","version":"0.1.80"}]}"#,
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+        .args(["release", "family-tag", "--repo", "tailrocks/velnor-new"])
+        .args([
+            "--verified-commit",
+            VERIFIED,
+            "--tag-pattern",
+            "v{{ version }}",
+        ])
+        .args(["--pushed-tag", "v0.1.79", "--package", "app"])
+        .arg(&metadata)
+        .env("GITHUB_API_URL", format!("http://{address}"))
+        .env("GITHUB_TOKEN", "not-a-token")
+        .env_remove("GITHUB_OUTPUT")
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let _ignored = std::fs::remove_dir_all(&dir);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(
+            "the pushed tag v0.1.79 is not the family tag v0.1.80 of the package versions"
+        ),
+        "{output:?}"
     );
     assert!(
-        fake.posts
-            .lock()
-            .map_err(|e| CiError::new(e.to_string()))?
-            .is_empty()
+        listener.accept().is_err(),
+        "the command reached the GitHub API before it refused the pushed tag"
     );
-    Ok(())
 }
 
 #[test]
@@ -121,7 +151,7 @@ fn a_family_tag_on_another_commit_fails_closed_with_both_commits_in_the_error() 
         tag_on: Mutex::new(Some(EARLIER.to_owned())),
         ..Fake::default()
     };
-    let error = run(&fake, FAMILY_TAG).expect_err("a tag on another commit must be refused");
+    let error = run(&fake).expect_err("a tag on another commit must be refused");
     assert_eq!(
         error.to_string(),
         format!("tag v0.1.80 is on {EARLIER}, not on the verified commit {VERIFIED}")
@@ -137,7 +167,7 @@ fn a_family_tag_rerun_on_the_same_commit_reuses_the_tag_and_draft() -> Result<()
         ..Fake::default()
     };
     assert_eq!(
-        lines(&run(&fake, FAMILY_TAG)?),
+        lines(&run(&fake)?),
         format!("tag=v0.1.80\ncommit={VERIFIED}\nbuild=true\n")
     );
     assert!(fake.posts.lock().is_ok_and(|posts| posts.is_empty()));
@@ -151,10 +181,7 @@ fn a_published_family_release_on_an_earlier_ancestor_is_no_release() -> Result<(
         published: true,
         ..Fake::default()
     };
-    assert_eq!(
-        lines(&run(&fake, FAMILY_TAG)?),
-        "tag=v0.1.80\nbuild=false\n"
-    );
+    assert_eq!(lines(&run(&fake)?), "tag=v0.1.80\nbuild=false\n");
     assert!(fake.posts.lock().is_ok_and(|posts| posts.is_empty()));
     Ok(())
 }
