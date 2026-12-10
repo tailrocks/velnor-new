@@ -38,7 +38,7 @@ impl<G: GitHubWrite + Send + Sync + 'static> Revocation<G> {
                 previous(info);
                 drop_token(&hooked);
             }));
-            Some(revoke_on_cancellation(&live)?)
+            Some(revoke_on_cancellation(&live).inspect_err(|_| drop_token(&live))?)
         } else {
             None
         };

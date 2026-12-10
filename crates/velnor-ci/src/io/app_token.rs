@@ -16,7 +16,6 @@ const CLIENT_VARIABLE: &str = "VELNOR_APP_CLIENT_ID";
 const KEY_VARIABLE: &str = "VELNOR_APP_PRIVATE_KEY";
 const TOKEN_VARIABLE: &str = "VELNOR_APP_TOKEN";
 const MINT_TIMEOUT: Duration = Duration::from_secs(60);
-const UNAUTHORIZED: &str = "http status: 401";
 
 fn valid_client_id(id: &str) -> bool {
     id.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -91,6 +90,13 @@ pub(super) fn run(args: &AppTokenArgs) -> Result<String, CiError> {
     ))
 }
 
+fn already_revoked(error: &CiError) -> bool {
+    error.to_string().starts_with(&format!(
+        "DELETE {}: http status: 401",
+        super::fetch::REVOKE_PATH
+    ))
+}
+
 pub(super) fn revoke() -> Result<String, CiError> {
     let token = std::env::var(TOKEN_VARIABLE)
         .ok()
@@ -100,7 +106,7 @@ pub(super) fn revoke() -> Result<String, CiError> {
         .and_then(|github| github.delete(super::fetch::REVOKE_PATH))
     {
         Ok(()) => Ok("Revoked the App token\n".to_owned()),
-        Err(error) if error.to_string().contains(UNAUTHORIZED) => {
+        Err(error) if already_revoked(&error) => {
             Ok("The App token was already revoked\n".to_owned())
         }
         Err(error) => {
