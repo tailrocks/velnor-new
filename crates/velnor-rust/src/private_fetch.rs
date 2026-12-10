@@ -83,14 +83,11 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             kinds.push(StepKind::PrivateCheck);
         }
         kinds.extend(match sources.handoff() {
-            Some(handoff) => handoff::consumer_kinds(&job.id, handoff, fetch),
-            None => vec![
-                StepKind::PrivateToken {
-                    sources: sources.clone(),
-                    cached,
-                },
-                fetch,
-            ],
+            Some(handoff) => handoff::consumer_kinds(&job.id, handoff),
+            None => vec![StepKind::PrivateToken {
+                sources: sources.clone(),
+                cached,
+            }],
         });
         let at = after_trusted_setup(&job.steps[..first]);
         let gate = job.steps.get(at).and_then(|step| step.gate.clone());
@@ -102,9 +99,21 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
                 ..step(kind)
             })
             .collect();
-        let token = phase.len() - 2;
+        let token = phase.len() - 1;
         phase.splice(token..token, restores);
-        job.steps.splice(at..at, phase);
+        let fetch = Step {
+            gate: gate.clone(),
+            ..step(fetch)
+        };
+        if anonymous {
+            let opened = at + phase.len();
+            job.steps.splice(at..at, phase);
+            let fetched = after_tools_setup(&job.steps, opened);
+            job.steps.insert(fetched, fetch);
+        } else {
+            phase.push(fetch);
+            job.steps.splice(at..at, phase);
+        }
         job.permissions
             .0
             .insert(PermissionScope::PullRequests, Access::Read);
@@ -114,6 +123,23 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
                 .insert(PermissionScope::Actions, Access::Read);
         }
     }
+}
+
+fn after_tools_setup(steps: &[Step], from: usize) -> usize {
+    let Some(install) = steps[from..].iter().position(|step| {
+        matches!(
+            step.kind,
+            StepKind::InstallTools { .. } | StepKind::InstallMise
+        )
+    }) else {
+        return from;
+    };
+    let installed = from + install;
+    installed
+        + steps[installed..]
+            .iter()
+            .take_while(|step| step.kind.is_tools_setup())
+            .count()
 }
 
 fn rustup_toolchain(facts: &RepoFacts) -> Option<String> {

@@ -399,7 +399,16 @@ Each job that fetches private sources today keeps the check and loses the token 
 steps and gains no `needs: private-sources`. After the checkout and the helper
 setup, and before every step that runs checkout code, it runs `velnor-ci
 sources keygen` and the step that names its public key, then the
-privacy-gated Sources restore, then `velnor-ci sources open`, then `velnor-ci fetch --anonymous`. The restore is today's
+privacy-gated Sources restore, then `velnor-ci sources open`. The tools
+install (`jdx/mise-action`) and the tools save follow, and then comes
+`velnor-ci fetch --anonymous`, preceded by `rustup toolchain install <pin>`
+when the repository pins a Rust toolchain. Both run after the tools install
+because the `rustup` that installs the pin is the one the tools install puts on
+`PATH`: a runner image keeps its own Rust off `PATH`. The fetch holds no
+token and no key, and the copy it reads is plaintext that the job's own
+checkout code can read in any case, so running it after the tools install
+exposes nothing the compile steps do not. In a job without a tools install the
+fetch follows `sources open`. The restore is today's
 `actions/cache/restore` step with id `sources_<slug>` (`gate::sources_step`),
 with today's keys and privacy condition; the `actions/cache/save` of the same
 job keeps reading `steps.sources_<slug>.outputs.cache-hit`, and
