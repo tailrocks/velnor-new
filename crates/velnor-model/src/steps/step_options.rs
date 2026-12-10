@@ -92,5 +92,8 @@ pub const CACHE_CHECK: &str = "Cache";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CacheVerdict {
     FailsStep,
-    PublishesCheck { producers: Vec<crate::ids::JobId> },
+    PublishesCheck {
+        producers: Vec<crate::ids::JobId>,
+        own_status: bool,
+    },
 }

@@ -115,7 +115,8 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::BaseExpired
         | When::SavingRun
         | When::Always
-        | When::AlwaysUnlessPush
+        | When::PublishesCheck
+        | When::PublishesCheckBeforeMerge
         | When::Failure
         | When::CacheDebug
         | When::ClearRunLabel
@@ -165,6 +166,7 @@ pub(crate) fn verdict_job(
     jobs: &[Job],
     single: bool,
     draft_guard: Vec<Step>,
+    publishes_check: bool,
 ) -> Job {
     let on_label = facts.config.pr_ci == PrCi::Label;
     let carries = on_label
@@ -177,12 +179,14 @@ pub(crate) fn verdict_job(
     } else {
         PrRun::Always
     };
+    let install_run = match (carries, publishes_check) {
+        (true, true) => PrRun::Ready,
+        (true, false) => PrRun::RequestedOrIgnored,
+        (false, true) => crate::plan::quick(facts),
+        (false, false) => strict,
+    };
     let install = facts.helper.as_ref().map(|release| Step {
-        pr: if carries {
-            PrRun::RequestedOrIgnored
-        } else {
-            strict
-        },
+        pr: install_run,
         ..step(StepKind::InstallHelper(release.clone()))
     });
     let plan = if single { RUST_JOB } else { PLAN_JOB };

@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::json;
 
 use crate::error::CiError;
-use crate::escape::command_line;
+use crate::escape::{command_line, stderr_line};
 use crate::github::Repo;
 use crate::release_family::GitHubPost;
 
@@ -33,12 +33,33 @@ pub(super) fn verdict(directory: &Path, check_run: Option<&str>) -> Result<Strin
             super::api_url()
         )));
     }
-    let verdict = super::report::check_directory(directory);
+    let verdict = super::report::check_directory(directory).and_then(maintained);
     match check_run {
         Some(name) => {
-            publish(name, &verdict).map(|()| verdict.unwrap_or_else(|failed| failed.to_string()))
+            publish(name, &verdict).inspect_err(|error| {
+                print!(
+                    "{}",
+                    command_line(
+                        "warning",
+                        &format!("The {name} check was not published: {error}")
+                    )
+                );
+            })?;
+            Ok(match verdict {
+                Ok(text) => text,
+                Err(failed) => format!("{}\n", stderr_line(&failed.to_string())),
+            })
         }
         None => verdict,
+    }
+}
+
+fn maintained(text: String) -> Result<String, CiError> {
+    match env("VELNOR_REPORT_JOB_STATUS").as_str() {
+        "" | "success" => Ok(text),
+        status => Err(CiError::new(format!(
+            "the cache maintenance job ended with status {status}"
+        ))),
     }
 }
 
@@ -55,7 +76,7 @@ fn fenced(text: &str) -> String {
 fn publish(name: &str, verdict: &Result<String, CiError>) -> Result<(), CiError> {
     let (conclusion, headline, text) = match verdict {
         Ok(text) => ("success", "no waste", text.clone()),
-        Err(error) => ("failure", "waste found", error.to_string()),
+        Err(error) => ("failure", "problems found", error.to_string()),
     };
     let token = env("GITHUB_TOKEN");
     if token.is_empty() {

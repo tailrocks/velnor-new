@@ -45,7 +45,8 @@ fn cancel_tolerant(when: When) -> bool {
         | When::FinalizerAfterProducer
         | When::ForkPullRequestAfterProducer
         | When::Always
-        | When::AlwaysUnlessPush
+        | When::PublishesCheck
+        | When::PublishesCheckBeforeMerge
         | When::Failure
         | When::CacheDebug
         | When::DefaultBranchPushAfterNeeds

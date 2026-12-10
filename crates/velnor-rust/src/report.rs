@@ -133,16 +133,17 @@ fn publish_check(
     maintenance: Option<&mut Job>,
     required: &mut Job,
 ) {
-    let verdict = CacheVerdict::PublishesCheck {
+    let verdict = |own_status| CacheVerdict::PublishesCheck {
         producers: producers.to_vec(),
+        own_status,
     };
-    let steps = |when, pr, needs_max_bytes| {
+    let steps = |verdict: CacheVerdict, when, pr, needs_max_bytes| {
         [
             StepKind::DownloadMetrics(verdict.clone()),
             StepKind::CheckMetrics {
                 needs_max_bytes,
                 trusted_api: true,
-                verdict: verdict.clone(),
+                verdict,
             },
         ]
         .map(|kind| Step {
@@ -151,18 +152,19 @@ fn publish_check(
             ..step(kind)
         })
     };
-    let unless_push = if maintenance.is_some() {
-        When::AlwaysUnlessPush
+    let before_merge = if maintenance.is_some() {
+        When::PublishesCheckBeforeMerge
     } else {
-        When::Always
+        When::PublishesCheck
     };
     required.permissions.0.extend([
         (PermissionScope::Actions, Access::Read),
         (PermissionScope::Checks, Access::Write),
     ]);
     required.steps.extend(steps(
-        unless_push,
-        crate::plan::full(facts),
+        verdict(false),
+        before_merge,
+        crate::plan::quick(facts),
         needs_max_bytes(facts, jobs.iter()),
     ));
     if let Some(maintenance) = maintenance {
@@ -173,6 +175,7 @@ fn publish_check(
             .insert(PermissionScope::Checks, Access::Write);
         let lanes = jobs.iter().filter(|job| producers.contains(&job.id));
         maintenance.steps.extend(steps(
+            verdict(true),
             When::Finalizer,
             PrRun::Always,
             needs_max_bytes(facts, lanes),
@@ -272,8 +275,10 @@ pub(crate) fn finish(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool, draft
     if facts.config.cache_check_blocks {
         jobs.push(cache.clone());
     }
-    let mut required = crate::required_job::verdict_job(facts, jobs, single, draft_guard);
-    if publishes_check(facts) {
+    let publishes = publishes_check(facts);
+    let mut required =
+        crate::required_job::verdict_job(facts, jobs, single, draft_guard, publishes);
+    if publishes {
         publish_check(facts, jobs, &producers, trim.as_mut(), &mut required);
     }
     let budget = crate::plan_budget::budget_job(facts, jobs, single, &required.id);
@@ -309,6 +314,7 @@ pub fn finish_present(facts: &RepoFacts, jobs: &mut Vec<Job>) {
         jobs,
         false,
         crate::plan_budget::draft_guard(facts),
+        false,
     );
     jobs.extend(trim);
     jobs.push(verdict);

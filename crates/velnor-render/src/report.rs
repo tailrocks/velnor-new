@@ -171,7 +171,10 @@ pub(crate) fn check(
             "velnor-ci report --check \"$RUNNER_TEMP/ci-metrics\"".to_owned(),
             Vec::new(),
         ),
-        CacheVerdict::PublishesCheck { producers } => (
+        CacheVerdict::PublishesCheck {
+            producers,
+            own_status,
+        } => (
             format!(
                 "velnor-ci report --check \"$RUNNER_TEMP/ci-metrics\" --check-run {CACHE_CHECK}"
             ),
@@ -192,7 +195,15 @@ pub(crate) fn check(
                         "${{ github.event.pull_request.head.sha || github.sha }}".to_owned(),
                     ),
                 ),
-            ],
+            ]
+            .into_iter()
+            .chain(own_status.then(|| {
+                (
+                    "VELNOR_REPORT_JOB_STATUS".to_owned(),
+                    Value::Expr("${{ job.status }}".to_owned()),
+                )
+            }))
+            .collect(),
         ),
     };
     RenderedStep {

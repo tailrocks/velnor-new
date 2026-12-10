@@ -8,6 +8,7 @@ use crate::pipeline::workflow;
 
 const HEAD_SHA: &str = "${{ github.event.pull_request.head.sha || github.sha }}";
 const FORK: &str = "github.event.pull_request.head.repo.full_name != github.repository";
+const SAME_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name == github.repository";
 const TOKEN: &str = "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}";
 
 fn rendered(version: &str, blocks: bool) -> Result<Value, Box<dyn std::error::Error>> {
@@ -66,7 +67,7 @@ fn both_publishing_jobs_run_the_check_run_step_on_the_head_commit_with_a_token_t
 }
 
 #[test]
-fn required_publishes_off_push_and_cache_maintenance_waits_for_every_producer() -> TestResult {
+fn required_publishes_before_merge_and_cache_maintenance_waits_for_every_producer() -> TestResult {
     let parsed = rendered_with("0.1.130", "shape = \"lint-test\"\n")?;
     let cache = &parsed["jobs"]["cache"];
     assert_eq!(cache["name"], "Cache");
@@ -91,7 +92,10 @@ fn required_publishes_off_push_and_cache_maintenance_waits_for_every_producer() 
             .find(|step| step["name"] == name)
             .ok_or(name)?;
         assert_eq!(
-            step["if"], "${{ always() && github.event_name != 'push' }}",
+            step["if"],
+            format!(
+                "${{{{ !cancelled() && ((github.event_name == 'pull_request' && {SAME_REPOSITORY}) || github.event_name == 'merge_group') }}}}"
+            ),
             "{name}"
         );
     }
@@ -103,6 +107,60 @@ fn required_publishes_off_push_and_cache_maintenance_waits_for_every_producer() 
         check_step(&parsed, "rust-trim")?["if"],
         "${{ !cancelled() }}"
     );
+    Ok(())
+}
+
+#[test]
+fn only_cache_maintenance_folds_its_own_job_status_into_the_verdict() -> TestResult {
+    let parsed = rendered("0.1.130", false)?;
+    assert_eq!(
+        check_step(&parsed, "rust-trim")?["env"]["VELNOR_REPORT_JOB_STATUS"],
+        "${{ job.status }}"
+    );
+    assert!(check_step(&parsed, "required")?["env"]["VELNOR_REPORT_JOB_STATUS"].is_null());
+    Ok(())
+}
+
+#[test]
+fn a_cancelled_run_publishes_no_cache_check() -> TestResult {
+    let parsed = rendered("0.1.130", false)?;
+    for job in ["required", "rust-trim"] {
+        for name in ["Download cache metrics", "Check cache waste"] {
+            let condition = step_named(&parsed, job, name)?["if"]
+                .as_str()
+                .ok_or("condition")?;
+            assert!(condition.contains("!cancelled()"), "{job} {name}: {condition}");
+            assert!(!condition.contains("always()"), "{job} {name}: {condition}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_pull_request_without_the_run_label_still_publishes_the_cache_check() -> TestResult {
+    let parsed = rendered_with("0.1.130", "pr_ci = \"label\"\n")?;
+    for name in [
+        "Download cache metrics",
+        "Check cache waste",
+        "Install velnor-ci 0.1.130",
+    ] {
+        let condition = step_named(&parsed, "required", name)?["if"]
+            .as_str()
+            .ok_or("condition")?;
+        assert!(!condition.contains("labels.*.name"), "{name}: {condition}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_draft_pull_request_still_publishes_the_cache_check_when_drafts_skip_the_suite() -> TestResult {
+    let parsed = rendered_with("0.1.130", "skip_draft_pull_requests = true\n")?;
+    for name in ["Download cache metrics", "Check cache waste"] {
+        let condition = step_named(&parsed, "required", name)?["if"]
+            .as_str()
+            .ok_or("condition")?;
+        assert!(!condition.contains("draft"), "{name}: {condition}");
+    }
     Ok(())
 }
 
