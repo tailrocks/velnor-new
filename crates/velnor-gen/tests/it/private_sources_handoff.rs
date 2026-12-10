@@ -20,6 +20,7 @@ mod fetch_only;
 mod runner;
 mod seal;
 mod staging;
+mod toolchain_order;
 
 pub(crate) const HANDOFF_SECTION: &str = "[private_sources]\napp_id = 'vars.DEPS_APP_ID'\nprivate_key = 'secrets.DEPS_APP_PRIVATE_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/shared-lib', 'acme/other-lib']\n";
 const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
@@ -232,7 +233,7 @@ fn a_compiling_job_opens_its_copy_before_any_checkout_code_and_holds_no_token() 
                 .position(|step| step["name"].as_str().is_some_and(|name| name.starts_with("velnor-key")))
                 .ok_or("no velnor-key step")?;
             assert!(
-                keygen < key && key < open && open < install && install < fetch && fetch < mise,
+                keygen < key && key < open && open < mise && mise < install && install < fetch,
                 "{id} {channel:?}"
             );
             assert_eq!(
