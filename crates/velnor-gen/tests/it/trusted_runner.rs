@@ -205,19 +205,3 @@ fn a_trusted_runner_of_the_same_platform_is_accepted_for_an_unknown_platform_run
     assert!(expression.contains("'velnor-box-trusted'"), "{expression}");
     Ok(())
 }
-
-#[test]
-fn a_trusted_runner_that_replaces_a_linux_x64_pool_must_name_linux_x64_too() -> TestResult {
-    for label in ["linux-trusted", "ubuntu-x86-trusted", "linux-x86-trusted"] {
-        let text = refused(&format!(
-            "runner = 'ubuntu-x64-pool'\ntrusted_runner = '{label}'\n"
-        ))?;
-        assert!(
-            text.contains(label) && text.contains("must name linux x64 too"),
-            "{label}: {text}"
-        );
-    }
-    let accepted = jobs("runner = 'ubuntu-x64-pool'\ntrusted_runner = 'ubuntu-x64-pool-trusted'\n")?;
-    assert!(!accepted.is_empty());
-    Ok(())
-}

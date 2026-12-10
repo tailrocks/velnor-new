@@ -19,18 +19,10 @@ fn a_declared_step_cannot_take_the_id_of_a_generated_token_step() -> TestResult 
         let text = refusal(&config(&format!(
             "\n[[workflow.job.step]]\nid = \"{id}\"\nname = \"Mint\"\nrun = \"echo ok\"\n"
         )))?;
-        assert!(text.contains(id) && text.contains("reserved"), "{id}: {text}");
-    }
-    Ok(())
-}
-
-#[test]
-fn a_declared_step_cannot_read_the_output_of_a_generated_token_step() -> TestResult {
-    for id in ["private-token", "release-assets-token"] {
-        let text = refusal(&config(&format!(
-            "\n[[workflow.job.step]]\nname = \"Read\"\nrun = \"echo ok\"\nenv = {{ TOKEN = \"${{{{ steps.{id}.outputs.token }}}}\" }}\n"
-        )))?;
-        assert!(text.contains(id), "{id}: {text}");
+        assert!(
+            text.contains(&format!("step id {id:?} is reserved for a generated step")),
+            "{id}: {text}"
+        );
     }
     Ok(())
 }

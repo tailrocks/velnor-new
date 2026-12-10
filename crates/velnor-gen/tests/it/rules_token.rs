@@ -201,22 +201,34 @@ fn the_app_key_is_found_by_its_secret_reference_wherever_it_appears() {
 }
 
 #[test]
-fn a_job_that_reads_the_app_key_may_not_write_github_env_or_github_output() {
+fn a_step_that_carries_the_app_key_may_not_write_github_env_or_github_output() {
     let reference = "${{ secrets.RELEASE_APP_PRIVATE_KEY }}";
     for target in ["GITHUB_ENV", "GITHUB_OUTPUT"] {
-        let relay = run(&format!("echo \"k=$MY_KEY\" >> \"${target}\""));
-        let steps = vec![key_step("MY_KEY", reference), relay];
-        let found = rules_of(&RenderedWorkflow {
-            jobs: vec![RenderedJob {
-                id: "relay".to_owned(),
-                runs_on: "ubuntu-26.04".to_owned(),
-                timeout_minutes: 10,
-                steps,
-                ..RenderedJob::default()
-            }],
-        });
+        let relay = RenderedStep {
+            run: Some(format!("echo \"k=$MY_KEY\" >> \"${target}\"")),
+            ..key_step("MY_KEY", reference)
+        };
+        let found = rules_of(&token_job(Vec::new(), "ubuntu-26.04", relay));
         assert_eq!(found, [Rule::AppKeyJobWritesEnvironment], "{target}");
     }
+}
+
+#[test]
+fn a_step_beside_the_app_key_step_may_write_github_output() {
+    let reference = "${{ secrets.RELEASE_APP_PRIVATE_KEY }}";
+    let found = rules_of(&RenderedWorkflow {
+        jobs: vec![RenderedJob {
+            id: "release".to_owned(),
+            runs_on: "ubuntu-26.04".to_owned(),
+            timeout_minutes: 10,
+            steps: vec![
+                key_step("MY_KEY", reference),
+                run("echo \"newest=true\" >> \"$GITHUB_OUTPUT\""),
+            ],
+            ..RenderedJob::default()
+        }],
+    });
+    assert!(!found.contains(&Rule::AppKeyJobWritesEnvironment), "{found:?}");
 }
 
 #[test]

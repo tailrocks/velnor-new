@@ -47,7 +47,7 @@ impl MisePlatform<'static> {
             _ => None,
         })?;
         if names_foreign_arch(&words)
-            || (family != Family::Macos && names_apple_silicon(&words))
+            || names_x86_32(&words)
             || words
                 .iter()
                 .copied()
@@ -92,7 +92,7 @@ impl MisePlatform<'static> {
         }
         let ubuntu = words.contains(&"ubuntu");
         let linux = ubuntu || words.contains(&"linux");
-        linux && (names_x64(&words) || (ubuntu && !words.contains(&"x86")))
+        linux && (names_x64(&words) || ubuntu)
     }
 }
 
@@ -109,25 +109,12 @@ enum Family {
 }
 
 const FOREIGN_ARCH_PREFIXES: &[&str] = &[
-    "ppc",
-    "power",
-    "riscv",
-    "s390",
-    "sparc",
-    "mips",
-    "loong",
-    "i386",
-    "i486",
-    "i586",
-    "i686",
-    "ampere",
-    "graviton",
-    "altra",
-    "cobalt",
-    "rpi",
-    "raspberry",
+    "ppc", "power", "riscv", "s390", "sparc", "mips", "loong", "i386", "i486", "i586", "i686",
     "ia64",
 ];
+
+/// Names of arm64 CPUs and boards: they read as arm64 where the word `arm` is absent.
+const ARM_FAMILY_PREFIXES: &[&str] = &["ampere", "graviton", "altra", "cobalt", "rpi", "raspberry"];
 
 const OTHER_OS_PREFIXES: &[&str] = &[
     "freebsd", "openbsd", "netbsd", "solaris", "illumos", "android", "cygwin",
@@ -163,7 +150,16 @@ fn os_family(word: &str) -> Option<Family> {
 }
 
 fn names_arm(word: &str) -> bool {
-    word.contains("arm") || word.contains("aarch")
+    word.contains("arm")
+        || word.contains("aarch")
+        || ARM_FAMILY_PREFIXES
+            .iter()
+            .any(|prefix| word.starts_with(prefix))
+}
+
+/// `x86` without `64` right after it is 32-bit.
+fn names_x86_32(words: &[&str]) -> bool {
+    words.contains(&"x86") && !words.windows(2).any(|pair| pair == ["x86", "64"])
 }
 
 fn stem_then_digits(word: &str, stem: &str) -> bool {
@@ -197,6 +193,7 @@ fn names_other_os_or_arch(word: &str) -> bool {
 
 fn names_other_os_or_arch_in(words: &[&str]) -> bool {
     names_foreign_arch(words)
+        || names_x86_32(words)
         || names_apple_silicon(words)
         || words.iter().copied().any(names_other_os_or_arch)
 }

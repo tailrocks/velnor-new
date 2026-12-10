@@ -181,23 +181,63 @@ fn a_label_outside_the_label_alphabet_is_never_a_linux_x64_pool() {
 }
 
 #[test]
-fn an_apple_silicon_word_names_macos_arm64_and_is_foreign_to_every_other_os() {
+fn an_apple_silicon_word_names_macos_arm64_and_is_no_linux_x64_pool() {
     let rows = [
         ("macos-m1-pool", Some("macos-arm64")),
         ("macos-m2", Some("macos-arm64")),
         ("macos-apple-silicon", Some("macos-arm64")),
         ("macos-m1-x64", Some("macos-x64")),
-        ("ubuntu-m1-pool", None),
-        ("ubuntu-x64-m2pro", None),
-        ("ubuntu-apple-pool", None),
-        ("windows-m1-pool", None),
-        ("linux-arm64-graviton", None),
-        ("ubuntu-x64-altra", None),
+        ("ubuntu-24.04-m5-large", Some("linux-x64")),
+        ("ubuntu-m1-pool", Some("linux-x64")),
+        ("ubuntu-apple-pool", Some("linux-x64")),
+        ("windows-m1-pool", Some("windows-x64")),
     ];
     for (label, platform) in rows {
         assert_eq!(
             MisePlatform::runner(label).map(MisePlatform::lock_key),
             platform.map(str::to_owned),
+            "{label}"
+        );
+    }
+    for label in [
+        "ubuntu-24.04-m5-large",
+        "ubuntu-m1-pool",
+        "ubuntu-x64-m2pro",
+        "ubuntu-x64-apple",
+    ] {
+        assert!(!MisePlatform::is_linux_x64_pool(label, None), "{label}");
+    }
+}
+
+#[test]
+fn an_arm_cpu_family_names_linux_arm64_and_a_32_bit_x86_word_names_no_platform() {
+    let rows = [
+        ("linux-arm64-graviton", Some("linux-arm64")),
+        ("ubuntu-graviton-pool", Some("linux-arm64")),
+        ("ubuntu-ampere-pool", Some("linux-arm64")),
+        ("ubuntu-x64-altra", Some("linux-arm64")),
+        ("ubuntu-cobalt", Some("linux-arm64")),
+        ("ubuntu-rpi5", Some("linux-arm64")),
+        ("ubuntu-raspberry", Some("linux-arm64")),
+        ("ubuntu-x86-pool", None),
+        ("linux-x86-pool", None),
+        ("ubuntu-x86-64-pool", Some("linux-x64")),
+        ("ubuntu-x86_64-pool", Some("linux-x64")),
+    ];
+    for (label, platform) in rows {
+        assert_eq!(
+            MisePlatform::runner(label).map(MisePlatform::lock_key),
+            platform.map(str::to_owned),
+            "{label}"
+        );
+        assert_eq!(
+            MisePlatform::is_linux_x64_pool(label, None),
+            platform == Some("linux-x64"),
+            "{label}"
+        );
+        assert!(
+            !MisePlatform::is_linux_x64_pool(label, Some(Os::Linux))
+                || platform == Some("linux-x64"),
             "{label}"
         );
     }

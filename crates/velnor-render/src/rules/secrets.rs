@@ -28,11 +28,12 @@ fn references_app_key(text: &str) -> bool {
         && text.to_ascii_uppercase().contains("APP_PRIVATE_KEY")
 }
 
+fn carries_app_key(step: &RenderedStep) -> bool {
+    step.env.iter().any(|(name, _)| name == APP_KEY_ENV) || step_texts(step).any(references_app_key)
+}
+
 fn reads_app_key(job: &RenderedJob) -> bool {
-    job.steps.iter().any(|step| {
-        step.env.iter().any(|(name, _)| name == APP_KEY_ENV)
-            || step_texts(step).any(references_app_key)
-    })
+    job.steps.iter().any(carries_app_key)
 }
 
 fn holds_registry_secret(job: &RenderedJob) -> bool {
@@ -54,7 +55,8 @@ fn writes_environment(step: &RenderedStep) -> bool {
 }
 
 /// The rules of a job that holds the App key or a registry secret: it runs on linux x64 only,
-/// takes no matrix, and a job that reads the key relays nothing through the environment files.
+/// takes no matrix, a step that carries the key writes neither GITHUB_ENV nor GITHUB_OUTPUT, and
+/// a trusted pool that replaces its runner names linux x64 too.
 pub(super) fn secret_job_violations(
     job: &RenderedJob,
     holds_token: bool,
@@ -73,13 +75,23 @@ pub(super) fn secret_job_violations(
         .iter()
         .filter(move |leg| holds_secret && !MisePlatform::is_linux_x64_pool(leg, None))
         .map(move |leg| violation(0, Rule::TokenJobRunnerNotX64(leg.clone())));
+    let trusted = job
+        .trusted_runner
+        .iter()
+        .filter(|pool| holds_secret && !MisePlatform::is_linux_x64_pool(&pool.label, None))
+        .map(|pool| violation(0, Rule::TokenJobRunnerNotX64(pool.label.clone())));
     let matrix = (holds_secret && (job.matrix.is_some() || job.runs_on_axis.is_some()))
         .then(|| violation(0, Rule::SecretJobMatrix));
     let relays = job
         .steps
         .iter()
         .enumerate()
-        .filter(move |(_, step)| reads_key && writes_environment(step))
+        .filter(|(_, step)| carries_app_key(step) && writes_environment(step))
         .map(move |(index, _)| violation(index, Rule::AppKeyJobWritesEnvironment));
-    runner.into_iter().chain(legs).chain(matrix).chain(relays)
+    runner
+        .into_iter()
+        .chain(legs)
+        .chain(trusted)
+        .chain(matrix)
+        .chain(relays)
 }

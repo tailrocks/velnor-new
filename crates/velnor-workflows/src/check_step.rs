@@ -20,14 +20,17 @@ pub(crate) fn step(
     scope: &Scope<'_>,
     earlier: &[Step],
 ) -> Result<Step, WorkflowsError> {
-    if let Some(id) = &raw.id
-        && (!is_identifier(id, true)
-            || velnor_model::HandoffStep::RESERVED_IDS.contains(&id.as_str())
-            || earlier.iter().any(|seen| seen.id.as_ref() == Some(id)))
-    {
-        return refuse(format!(
-            "job {job} step id {id:?} is not a unique identifier or is reserved for a generated step"
-        ));
+    if let Some(id) = &raw.id {
+        if velnor_model::HandoffStep::RESERVED_IDS.contains(&id.as_str()) {
+            return refuse(format!(
+                "job {job} step id {id:?} is reserved for a generated step"
+            ));
+        }
+        if !is_identifier(id, true) || earlier.iter().any(|seen| seen.id.as_ref() == Some(id)) {
+            return refuse(format!(
+                "job {job} step id {id:?} is not a unique identifier"
+            ));
+        }
     }
     let (label, body) = match (raw.run, raw.uses, raw.helper) {
         (Some(run), None, None) => {
