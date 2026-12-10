@@ -157,6 +157,3 @@ pub(super) fn names_runtime_manifest(
     subject["digest"].as_str() == Some(runtime_digest)
         && subject["size"].as_u64() == Some(runtime_size)
 }
-
-#[cfg(test)]
-mod tests;

@@ -154,6 +154,7 @@ pub(crate) struct Built {
 pub(crate) enum SubjectSize {
     Honest,
     Missing,
+    Whole,
     Is(Value),
 }
 
@@ -275,6 +276,22 @@ impl Model {
         self
     }
 
+    fn size_subject(&self, attestation: &mut Value, runtime_len: usize) {
+        match &self.subject_size {
+            SubjectSize::Honest => attestation["subject"]["size"] = json!(runtime_len),
+            SubjectSize::Missing => {
+                attestation["subject"]
+                    .as_object_mut()
+                    .map(|map| map.remove("size"));
+            }
+            SubjectSize::Whole => {
+                let size = u32::try_from(runtime_len).unwrap_or(u32::MAX);
+                attestation["subject"]["size"] = json!(f64::from(size));
+            }
+            SubjectSize::Is(value) => attestation["subject"]["size"] = value.clone(),
+        }
+    }
+
     pub(crate) fn build(&self) -> Built {
         let mut archive = Archive {
             entries: vec![
@@ -323,15 +340,7 @@ impl Model {
         wire(&mut attestation["config"], empty);
         attestation["subject"]["digest"] =
             json!(self.subject.clone().unwrap_or_else(|| runtime_id.clone()));
-        match &self.subject_size {
-            SubjectSize::Honest => attestation["subject"]["size"] = json!(runtime_bytes.len()),
-            SubjectSize::Missing => {
-                attestation["subject"]
-                    .as_object_mut()
-                    .map(|map| map.remove("size"));
-            }
-            SubjectSize::Is(value) => attestation["subject"]["size"] = value.clone(),
-        }
+        self.size_subject(&mut attestation, runtime_bytes.len());
         let attestation_bytes = json_bytes(&attestation);
         let attestation_id = archive.add_blob(&attestation_bytes);
         let sbom_only_bytes = self.sbom_only.then(|| {

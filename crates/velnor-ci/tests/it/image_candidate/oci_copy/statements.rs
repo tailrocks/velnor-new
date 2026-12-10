@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use velnor_ci::image_candidate::hashing::sha256_hex;
 
 use super::archive::{Model, REAL, SubjectSize};
-use super::harness::{Job, Rig};
+use super::harness::{Job, REVISION as COMMIT, Rig};
 
 const SLSA: &str = "https://slsa.dev/provenance/v1";
 const SPDX: &str = "https://spdx.dev/Document";
@@ -46,7 +46,7 @@ fn subject(hex: &str) -> Value {
     json!([{"name": "image", "digest": {"sha256": hex}}])
 }
 
-fn recorded(body: &mut Value, commit: Option<&str>, root_too: bool) {
+fn recorded(body: &mut Value, commit: Option<&Value>, root_too: bool) {
     let mut paths = vec!["/predicate/buildDefinition/externalParameters/request/args"];
     if root_too {
         paths.push("/predicate/buildDefinition/externalParameters/request/root/request/args");
@@ -56,7 +56,7 @@ fn recorded(body: &mut Value, commit: Option<&str>, root_too: bool) {
             unreachable!("the real provenance has {path}");
         };
         match commit {
-            Some(commit) => args.insert(LABEL.to_owned(), json!(commit)),
+            Some(commit) => args.insert(LABEL.to_owned(), commit.clone()),
             None => args.remove(LABEL),
         };
     }
@@ -94,6 +94,16 @@ fn rows() -> Vec<(&'static str, &'static str, Model)> {
     rows.push(("a statement without a subject", INCORRECT, model));
 
     let mut model = Model::real();
+    statement(&mut model, SLSA, |body| {
+        body["subject"] = json!({"name": "image", "digest": {"sha256": runtime}});
+    });
+    rows.push(("a subject that is not a list", INCORRECT, model));
+
+    let mut model = Model::real();
+    statement(&mut model, SPDX, |body| body["subject"] = subject(&foreign));
+    rows.push(("an SBOM naming another image", OTHER_IMAGE, model));
+
+    let mut model = Model::real();
     statement(&mut model, SLSA, |body| body["subject"] = subject(&foreign));
     rows.push(("a subject naming another image", OTHER_IMAGE, model));
 
@@ -124,7 +134,7 @@ fn revision_rows() -> Vec<(&'static str, &'static str, Model)> {
     let mut model = Model::real();
     statement(&mut model, SLSA, |body| {
         body["subject"] = json!([]);
-        recorded(body, Some(&other), false);
+        recorded(body, Some(&json!(other)), false);
     });
     rows.push((
         "an empty subject and another recorded commit",
@@ -135,7 +145,7 @@ fn revision_rows() -> Vec<(&'static str, &'static str, Model)> {
     let mut model = Model::real();
     statement(&mut model, SLSA, |body| {
         body["subject"] = json!([]);
-        recorded(body, Some(&other), true);
+        recorded(body, Some(&json!(other)), true);
     });
     rows.push((
         "provenance of another build with an empty subject",
@@ -150,6 +160,37 @@ fn revision_rows() -> Vec<(&'static str, &'static str, Model)> {
     let mut model = Model::real();
     statement(&mut model, SLSA, |body| body["predicate"] = json!({}));
     rows.push(("provenance without build parameters", REVISION, model));
+
+    for (label, commit) in [
+        ("a short commit", json!("aaaaaaa")),
+        ("an uppercase commit", json!("A".repeat(40))),
+        (
+            "a commit with a trailing newline",
+            json!(format!("{COMMIT}\n")),
+        ),
+        ("a commit in a list", json!([COMMIT])),
+        ("a null commit", Value::Null),
+    ] {
+        let mut model = Model::real();
+        statement(&mut model, SLSA, |body| {
+            recorded(body, Some(&commit), true);
+        });
+        rows.push((label, REVISION, model));
+    }
+
+    let mut model = Model::real();
+    let Some((layer, data)) = model
+        .att_layers
+        .iter()
+        .find(|(descriptor, _)| descriptor["annotations"][PREDICATE] == SLSA)
+        .cloned()
+    else {
+        unreachable!("the archive has a {SLSA} layer");
+    };
+    let mut second: Value = serde_json::from_slice(&data).unwrap_or_else(|e| unreachable!("{e}"));
+    recorded(&mut second, Some(&json!(other)), true);
+    model.att_layers.push((layer, second.to_string().into_bytes()));
+    rows.push(("a second provenance of another commit", REVISION, model));
     rows
 }
 
@@ -162,11 +203,20 @@ fn an_attestation_that_is_not_a_statement_about_the_runtime_image_is_refused_by_
             body["subject"] = subject(&runtime);
         });
     }
+    let mut unnamed = Model::real();
+    statement(&mut unnamed, SLSA, |body| {
+        body["subject"] = json!([]);
+        recorded(body, Some(&json!(COMMIT)), true);
+    });
     for (label, bytes) in [
         ("the real archive", REAL.to_vec()),
         (
             "a subject naming the runtime image",
             named.rebuilt().bytes(),
+        ),
+        (
+            "an empty subject and the source commit (the documented limit)",
+            unnamed.rebuilt().bytes(),
         ),
     ] {
         let rig = Rig::new("statement-control");
@@ -221,6 +271,10 @@ fn an_attestation_subject_without_the_whole_runtime_size_is_refused() {
         (
             "a subject size that is negative",
             SubjectSize::Is(json!(-476)),
+        ),
+        (
+            "a subject size written as a float",
+            SubjectSize::Whole,
         ),
         (
             "a subject size of another whole number",
