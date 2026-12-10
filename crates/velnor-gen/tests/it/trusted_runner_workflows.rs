@@ -10,7 +10,7 @@ use crate::yaml_tree::Node;
 const POOL: &str = "velnor-box-trusted";
 const FORK: &str = "ubuntu-26.04";
 const ON: &str = "[workflow.on.workflow_dispatch]\n";
-const FENCE: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
 const CASES: &str = r#"
 [[workflow]]
@@ -149,7 +149,7 @@ fn a_matrix_axis_swaps_only_the_scale_set_value() -> TestResult {
     for (event, _) in events() {
         assert_eq!(
             runs_on(&text, &event, &[("runner", "macos-15")])?.eq_ignore_ascii_case("macos-15"),
-            event.head_repository != Some(crate::trusted_events::FORK),
+            !event.started_by_fork(),
             "{} {}: {text}",
             event.name,
             event.git_ref
