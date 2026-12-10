@@ -63,8 +63,11 @@ struct LinkedRepository {
 }
 
 fn repository_of(url: &str) -> Option<&str> {
-    url.rsplit_once("/repos/")
-        .map(|(_, name)| name.trim_end_matches('/'))
+    let trimmed = url.trim_end_matches('/');
+    let mut parts = trimmed.rsplitn(3, '/');
+    let (name, owner, route) = (parts.next()?, parts.next()?, parts.next()?);
+    (route.ends_with("/repos") && !owner.is_empty() && !name.is_empty())
+        .then(|| &trimmed[trimmed.len() - owner.len() - 1 - name.len()..])
 }
 
 fn named(side: EventSide, what: &str) -> Result<(String, String), CiError> {

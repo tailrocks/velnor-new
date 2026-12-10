@@ -71,8 +71,24 @@ fn a_run_that_the_draft_gate_failed_is_skipped_by_the_carry() {
     assert_eq!(carried.code, Some(0), "{}", carried.output);
 }
 
-fn reuse_world(newer: &[Job<'_>]) -> World {
+fn draft_gate_jobs() -> [Job<'static>; 2] {
+    [
+        ("rust-plan", "skipped", &[]),
+        (
+            "Required",
+            "failure",
+            &[
+                (DRAFT_GUARD_STEP, "failure"),
+                (CARRY_VERDICT_STEP, "skipped"),
+            ],
+        ),
+    ]
+}
+
+fn reuse_world(newer: &[Job<'_>], status: &str) -> World {
     let mut world = World::new();
+    let mut newest = listed(101, 1, &serde_json::json!([linked(7)]));
+    newest["status"] = serde_json::json!(status);
     world.routes.insert(
         path(&format!(
             "/actions/workflows/ci.yml/runs?head_sha={}&event=pull_request&per_page=100",
@@ -80,7 +96,7 @@ fn reuse_world(newer: &[Job<'_>]) -> World {
         )),
         json_body(&serde_json::json!({"total_count": 2, "workflow_runs": [
             listed(100, 1, &serde_json::json!([linked(7)])),
-            listed(101, 1, &serde_json::json!([linked(7)])),
+            newest,
         ]})),
     );
     world.routes.insert(
@@ -92,26 +108,63 @@ fn reuse_world(newer: &[Job<'_>]) -> World {
 
 #[test]
 fn reuse_does_not_skip_a_red_run_without_the_draft_gate() {
-    let world = reuse_world(&[
-        ("rust-plan", "skipped", &[]),
-        ("Required", "failure", &[(CARRY_VERDICT_STEP, "skipped")]),
-    ]);
+    let world = reuse_world(
+        &[
+            ("rust-plan", "skipped", &[]),
+            ("Required", "failure", &[(CARRY_VERDICT_STEP, "skipped")]),
+        ],
+        "completed",
+    );
     refused(&world, "passed its Required check");
 }
 
 #[test]
 fn reuse_skips_a_run_that_the_draft_gate_failed() {
-    let world = reuse_world(&[
-        ("rust-plan", "skipped", &[]),
-        (
-            "Required",
-            "failure",
-            &[
-                (DRAFT_GUARD_STEP, "failure"),
-                (CARRY_VERDICT_STEP, "skipped"),
-            ],
-        ),
-    ]);
+    let world = reuse_world(&draft_gate_jobs(), "completed");
     let result = world.run();
     assert_eq!(result.outputs["reuse"], "true", "{}", result.stdout());
+}
+
+#[test]
+fn an_unfinished_run_shaped_like_the_draft_gate_is_waited_for_by_the_carry() {
+    let carried = scene(
+        vec![runs(&[run(10, "completed"), run(21, "in_progress")])],
+        vec![
+            one(10, real(Some("success"))),
+            one(21, carry_jobs("failure", &draft_steps())),
+        ],
+    );
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried.output.contains("still running"),
+        "{}",
+        carried.output
+    );
+    assert!(!carried.output.contains("runs/10"), "{}", carried.output);
+}
+
+#[test]
+fn reuse_refuses_while_a_newer_run_shaped_like_the_draft_gate_is_unfinished() {
+    let world = reuse_world(&draft_gate_jobs(), "in_progress");
+    refused(
+        &world,
+        "a newer run of this pull request has no verdict yet",
+    );
+}
+
+#[test]
+fn reuse_does_not_skip_a_real_cancelled_run_whose_carry_step_reports_cancelled() {
+    let world = reuse_world(
+        &[
+            ("rust-plan", "cancelled", &[]),
+            ("rust-lint", "success", &[]),
+            (
+                "Required",
+                "cancelled",
+                &[(CARRY_VERDICT_STEP, "cancelled")],
+            ),
+        ],
+        "completed",
+    );
+    refused(&world, "passed its Required check");
 }

@@ -110,6 +110,7 @@ pub enum Refusal {
     OtherAttempt { recorded: u32, latest: u32 },
     OtherTree,
     OtherPlan,
+    NoAttempt,
     RunUrlTooLong,
     AmbiguousJob(String),
     AmbiguousStep { job: String, step: String },
@@ -143,6 +144,7 @@ impl fmt::Display for Refusal {
             ),
             Self::OtherTree => f.write_str("the verdict is for another tree"),
             Self::OtherPlan => f.write_str("the verdict is for another plan"),
+            Self::NoAttempt => f.write_str("the run's jobs report no run attempt"),
             Self::RunUrlTooLong => f.write_str("the run URL is longer than the output allows"),
             Self::AmbiguousJob(job) => write!(
                 f,
@@ -222,6 +224,9 @@ pub fn decide(
         .as_ref()
         .map_err(|reason| Refusal::NoVerdict(reason.clone()))?;
     let latest = run.jobs.iter().map(|job| job.attempt).max().unwrap_or(0);
+    if latest == 0 {
+        return Err(Refusal::NoAttempt);
+    }
     if recorded.attempt != latest {
         return Err(Refusal::OtherAttempt {
             recorded: recorded.attempt,
