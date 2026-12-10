@@ -16,7 +16,7 @@ async fn draining_completion_unlocks_bootstrap_retirement_after_a_dind_create_cr
     ))? {
         return Ok(());
     }
-    recovers_after_drain(Crash::DindCreate).await
+    Box::pin(recovers_after_drain(Crash::DindCreate)).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -28,7 +28,7 @@ async fn draining_completion_unlocks_bootstrap_retirement_after_a_network_create
     ))? {
         return Ok(());
     }
-    recovers_after_drain(Crash::NetworkCreate).await
+    Box::pin(recovers_after_drain(Crash::NetworkCreate)).await
 }
 
 async fn recovers_after_drain(crash: Crash) -> TestResult<()> {
