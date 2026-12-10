@@ -42,20 +42,31 @@ fn a_remote_cache_restores_into_a_private_store_from_the_helper_that_isolates_it
     let yaml = document(&workflow(&repo)?)?;
     let mut configured = 0;
     for (id, job) in yaml["jobs"].as_object().ok_or("no jobs")? {
-        let steps = job["steps"].as_array().ok_or("no steps")?;
-        let remote = steps.iter().position(|step| {
-            step["uses"]
-                .as_str()
-                .is_some_and(|uses| uses.starts_with(ACTION))
-        });
-        let Some(remote) = remote else {
-            continue;
-        };
-        let store = steps
+        let order: Vec<&str> = job["steps"]
+            .as_array()
+            .ok_or("no steps")?
             .iter()
-            .position(|step| step["run"].as_str().is_some_and(|run| run.contains(STORE)))
-            .ok_or(format!("{id} has remote cache without private store"))?;
-        assert!(store < remote, "{id}");
+            .filter_map(|step| {
+                if step["uses"]
+                    .as_str()
+                    .is_some_and(|uses| uses.starts_with(ACTION))
+                {
+                    return Some(ACTION);
+                }
+                step["run"]
+                    .as_str()
+                    .filter(|run| run.contains(STORE) || run.contains("MBX_SHARE_OUT_DIR"))
+            })
+            .collect();
+        if !order.contains(&ACTION) {
+            continue;
+        }
+        let [store, out_dirs, remote] = order[..] else {
+            return Err(format!("{id}: {order:?}").into());
+        };
+        assert!(store.contains(STORE), "{id}: {order:?}");
+        assert!(out_dirs.contains("MBX_SHARE_OUT_DIR=0"), "{id}: {order:?}");
+        assert_eq!(remote, ACTION, "{id}: {order:?}");
         configured += 1;
     }
     assert_ne!(configured, 0);

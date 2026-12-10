@@ -31,6 +31,7 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
         .helper
         .as_ref()
         .is_some_and(|helper| helper.version().at_least(MBX_OUT_DIR_HELPER));
+    let private_store_writes_out_dirs = out_dirs_in_target && isolated && !shared;
     let compiling_only = facts
         .helper
         .as_ref()
@@ -72,16 +73,18 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
                     .helper
                     .as_ref()
                     .is_some_and(|helper| helper.version().at_least(MBX_STORE_OUT_DIR_HELPER));
+            let remote_writes_out_dirs =
+                out_dirs_in_target && !private_store_writes_out_dirs && !store_writes;
             insert(
                 job,
-                &with_out_dirs(remote_steps, out_dirs_in_target && !store_writes),
+                &with_out_dirs(remote_steps, remote_writes_out_dirs),
                 After::Tools,
             );
         }
         if isolated {
             insert(
                 job,
-                &with_out_dirs(vec![StepKind::MbxPrivate], out_dirs_in_target && !shared),
+                &with_out_dirs(vec![StepKind::MbxPrivate], private_store_writes_out_dirs),
                 After::Helper,
             );
         }
