@@ -89,9 +89,7 @@ fn fixed(
     }
 }
 
-/// Refuses, for `self_hosted_only`, a workflow that has a hosted runner: its own, a job's,
-/// a matrix leg's or the hosted leg of a case. The label's spelling does not matter.
-pub(crate) fn require_self_hosted(workflow: &Workflow) -> Result<(), WorkflowsError> {
+pub(crate) fn require_no_hosted_runner(workflow: &Workflow) -> Result<(), WorkflowsError> {
     let hosted_job = workflow.jobs.iter().find(|job| {
         job.hosted
             || job

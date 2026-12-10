@@ -19,9 +19,7 @@ pub enum HostingError {
     Conflict(String),
     /// A test group with `hosted` but no `runner`.
     NoRunner(String),
-    /// `self_hosted_only = true` beside a setting that would still use a GitHub-hosted runner.
     SelfHostedOnly(&'static str),
-    /// `credential_runner` without `self_hosted_only = true`.
     CredentialRunnerAlone,
 }
 

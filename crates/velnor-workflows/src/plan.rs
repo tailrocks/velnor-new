@@ -322,7 +322,7 @@ impl WorkflowsPlan {
         for flow in raw.workflow {
             let checked = workflow(flow, &workflows, (runners, fallback))?;
             if fallback == velnor_model::ForkFallback::Refused {
-                crate::hosting::require_self_hosted(&checked)?;
+                crate::hosting::require_no_hosted_runner(&checked)?;
             }
             if workflows.iter().any(|other| other.file == checked.file) {
                 return refuse(format!(

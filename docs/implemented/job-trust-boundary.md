@@ -642,8 +642,10 @@ any of them:
 - The fence of a fork pull request moves from "never the pool" to "the pool when
   GitHub says the repository is private". In a public or internal repository
   the fork's jobs ask for a label that no runner holds, so they stay queued and
-  the required check never passes. A skip was ruled out: GitHub counts a
-  skipped required job as passed.
+  the required check never passes. A skip was ruled out for those jobs: GitHub
+  counts a skipped required job as passed. The exception is a job that calls a
+  reusable workflow, which has no `runs-on`: its `if:` carries the fork test, so
+  a pull request from a fork to a public or internal repository skips the call.
 - A pull request can edit its own workflow, so the boundary is the runner group
   (private repositories only) and the setting that keeps fork pull request
   workflows off in private repositories.

@@ -6,12 +6,10 @@ use crate::ids::RunnerLabel;
 use crate::os::Os;
 use crate::runner_refusal::{ForkFallback, REFUSED_FORK_RUNNER};
 
-/// The labels of a repository that sets `self_hosted_only`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SelfHostedPools<'a> {
     pub builds: &'a RunnerLabel,
     pub credentials: &'a RunnerLabel,
-    /// The operating system of `builds`, from `os` or from the spelling of its label.
     pub builds_os: Option<Os>,
 }
 
@@ -38,7 +36,6 @@ impl RustCiConfig {
         self.runner_keys().map(|(_, label)| label)
     }
 
-    /// Every runner label of `rust-ci.toml`, each with the key that names it.
     pub fn runner_keys(&self) -> impl Iterator<Item = (&'static str, &RunnerLabel)> {
         [
             ("runner", Some(&self.runner)),

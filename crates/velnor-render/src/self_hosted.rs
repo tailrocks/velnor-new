@@ -1,17 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! What the self-hosted runner options change in rendered jobs.
-
 use velnor_model::{MisePlatform, PRIVATE_SOURCES_JOB_NAME, REFUSED_FORK_RUNNER, SelfHostedPools};
 
-use crate::release_attest::{GH_LINUX_X64_SHA256, GH_VERSION};
+use crate::release_attest::{GH_LINUX_X64_SHA256_OF_GH_VERSION, GH_VERSION};
 use crate::release_steps::run_step;
 use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation};
 
-/// True for every event except a pull request from a fork.
 const SAME_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 const SAME_OR_PRIVATE_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository || github.event.repository.visibility == 'private')";
+
+const SAME_REPOSITORY_RUN: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id)";
 
 pub(crate) fn fork_fence(fork_runner: Option<&str>) -> &'static str {
     if fork_runner == Some(REFUSED_FORK_RUNNER) {
@@ -21,12 +20,11 @@ pub(crate) fn fork_fence(fork_runner: Option<&str>) -> &'static str {
     }
 }
 
-/// Moves the jobs of the built-in hosted default to a self-hosted pool. A job that holds a
-/// credential, in an environment or as `contents: write`, goes to the credential pool.
-/// A job that signs an identity stays, and `private-sources` moves only by its own key.
-/// Every job of the default is a linux x64 job, so a pool is refused unless its label names
-/// Linux (or `os` declares it) and nothing in it names another platform.
-pub(crate) fn move_hosted_jobs(
+pub(crate) fn run_fork_fence(fork_runner: Option<&str>) -> String {
+    format!("{SAME_REPOSITORY_RUN} && {}", fork_fence(fork_runner))
+}
+
+pub(crate) fn move_default_hosted_jobs(
     jobs: &mut [RenderedJob],
     hosted: &str,
     pools: SelfHostedPools<'_>,
@@ -59,7 +57,7 @@ pub(crate) fn move_hosted_jobs(
             });
         }
         pool.as_str().clone_into(&mut job.runs_on);
-        bring_gh(job);
+        bring_pinned_gh(job);
     }
     if violations.is_empty() {
         Ok(())
@@ -68,10 +66,7 @@ pub(crate) fn move_hosted_jobs(
     }
 }
 
-/// A GitHub-hosted image has `gh`; a self-hosted one need not. A job that calls it downloads
-/// the pinned release, checks its digest and calls that copy. A job that holds the release
-/// App key may use no mise action, so this is the way it already gets release-plz.
-fn bring_gh(job: &mut RenderedJob) {
+fn bring_pinned_gh(job: &mut RenderedJob) {
     let calls_gh = |step: &RenderedStep| {
         step.run
             .as_deref()
@@ -95,7 +90,7 @@ fn bring_gh(job: &mut RenderedJob) {
         (
             "Write the gh digest",
             format!(
-                "printf '%s  %s/gh.tar.gz\\n' {GH_LINUX_X64_SHA256} \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/gh.sha256\""
+                "printf '%s  %s/gh.tar.gz\\n' {GH_LINUX_X64_SHA256_OF_GH_VERSION} \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/gh.sha256\""
             ),
         ),
         (

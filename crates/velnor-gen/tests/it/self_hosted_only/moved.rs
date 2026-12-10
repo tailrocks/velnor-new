@@ -114,6 +114,23 @@ fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResul
 }
 
 #[test]
+fn a_declared_os_does_not_lift_the_linux_x64_rule_of_a_job_that_holds_the_app_token() -> TestResult {
+    let mut view = release("")?;
+    edit(
+        &mut view,
+        &CONFIG_PATH,
+        "runner = 'ubuntu-26.04-scale-set'\n",
+        "runner = 'velnor-box'\nos = 'linux'\n",
+    )?;
+    let error = expected_files(&view).map(drop).err().ok_or("accepted")?.to_string();
+    assert!(
+        error.contains("\"velnor-box\" is not a linux x64 runner"),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
 fn only_a_label_that_names_linux_x64_receives_a_moved_job() -> TestResult {
     let root = "runner = 'ubuntu-26.04-scale-set'\n";
     let labels = [

@@ -66,7 +66,12 @@ impl MisePlatform<'static> {
             Some(os) => os == Os::Linux,
             None => names(&["ubuntu", "linux"]),
         };
-        linux && !names_arm(&label) && !names(&["mac", "osx", "darwin", "win"])
+        linux
+            && !names_arm(&label)
+            && !names(&[
+                "mac", "osx", "darwin", "win", "aarch", "s390", "ppc", "riscv", "i386", "i686",
+                "graviton",
+            ])
     }
 }
 
@@ -189,6 +194,13 @@ mod tests {
             ("winnt-pool", None, false),
             ("my-mac-pool", None, false),
             ("pool-aarch64", None, false),
+            ("ubuntu-aarch-pool", None, false),
+            ("linux-s390x-pool", None, false),
+            ("ubuntu-ppc64le", None, false),
+            ("linux-riscv64-pool", None, false),
+            ("linux-i386-pool", None, false),
+            ("linux-i686-pool", None, false),
+            ("ubuntu-graviton-pool", None, false),
             ("build-arm64", None, false),
             ("ubuntu-26.04-arm-scale-set", None, false),
             ("velnor-box", Some(Os::Macos), false),

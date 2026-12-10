@@ -30,7 +30,6 @@ pub struct RustCiConfig {
     pub os: Option<Os>,
     pub fork_runner: RunnerLabel,
     pub cleanup_runner: Option<RunnerLabel>,
-    /// The runner of the jobs that hold a credential, under `self_hosted_only`.
     pub credential_runner: Option<RunnerLabel>,
     /// Labels declared `hosted = true`; every other runner is self-hosted and fenced.
     pub hosted_runners: HostedRunners,

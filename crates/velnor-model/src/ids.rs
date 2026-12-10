@@ -113,12 +113,8 @@ pub fn looks_github_hosted(label: &str) -> bool {
     GITHUB_HOSTED.contains(&label.as_str()) || LEGACY_HOSTED_LABELS.contains(&label.as_str())
 }
 
-/// [`looks_github_hosted`], every size of the macOS larger runners, and the `xcode-<version>`
-/// images with or without a size. For
-/// `self_hosted_only`, where refusing a self-hosted label spelled this way costs a rename.
-/// A larger runner that an organisation names itself cannot be recognised.
 #[must_use]
-pub fn names_github_runner(label: &str) -> bool {
+pub fn names_known_github_runner(label: &str) -> bool {
     let lower = label.to_ascii_lowercase();
     let sized = lower
         .strip_suffix("-large")

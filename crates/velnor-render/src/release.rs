@@ -98,7 +98,7 @@ pub fn render_release_with_mise(
     jobs.extend(publish_stage(plan));
     jobs.extend(finalize_job(plan, helper));
     if let Some(pools) = self_hosted {
-        crate::self_hosted::move_hosted_jobs(&mut jobs, plan.runners.hosted(), pools)?;
+        crate::self_hosted::move_default_hosted_jobs(&mut jobs, plan.runners.hosted(), pools)?;
     }
     let jobs = jobs
         .into_iter()

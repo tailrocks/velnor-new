@@ -196,7 +196,7 @@ impl fmt::Display for RuleViolation {
             ),
             Rule::SelfHostedPoolNotX64(runner) => write!(
                 f,
-                "self_hosted_only moves this linux x64 job to {runner:?}, and nothing shows that pool is linux x64: a label must name ubuntu or linux and must not name arm, aarch64, mac, osx, darwin or win, and `os` must not be macos or windows. Rename the pool, or declare it with `os = \"linux\"` in rust-ci.toml (`runner` only; `credential_runner` has no `os` key, so its label must start with `ubuntu-`)"
+                "self_hosted_only moves this linux x64 job to {runner:?}, and nothing shows that pool is linux x64: a label must name ubuntu or linux and must not name arm, aarch, aarch64, s390, ppc, riscv, i386, i686, graviton, mac, osx, darwin or win, and `os` must not be macos or windows. Rename the pool, or declare it with `os = \"linux\"` in rust-ci.toml (`runner` only; `credential_runner` has no `os` key, so its label must start with `ubuntu-`)"
             ),
             Rule::TokenJobRunnerNotX64(runner) => write!(
                 f,

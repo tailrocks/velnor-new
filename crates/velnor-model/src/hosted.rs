@@ -50,7 +50,6 @@ impl HostedRunners {
         self.key_written
     }
 
-    /// True when some label was declared hosted.
     #[must_use]
     pub fn declares_any(&self) -> bool {
         !self.labels.is_empty()

@@ -13,6 +13,7 @@ use crate::pinned_actions::{
 };
 use crate::release_steps::APP_TOKEN_COMMIT;
 use crate::reusable_on::on;
+use crate::routed::Fence;
 use crate::rules::APP_TOKEN_ACTION;
 use crate::rules::{
     MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix,
@@ -151,6 +152,11 @@ fn rendered_job(workflow: &Workflow, job: &Job, helper: &HelperRelease) -> Rende
             .map(|(label, _)| label.clone())
             .collect(),
         trusted_runner: trusted_runner(workflow, job),
+        fence: if workflow.triggers.workflow_run.is_some() {
+            Fence::SameRepositoryRun
+        } else {
+            Fence::SameRepository
+        },
         permissions: job.permissions.clone(),
         no_permissions: job.permissions.is_empty(),
         outputs: job

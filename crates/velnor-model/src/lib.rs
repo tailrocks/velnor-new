@@ -75,7 +75,7 @@ pub use helper::{HelperRelease, Platform};
 pub use hosted::HostedRunners;
 pub use ids::{
     CommitSha, HelperVersion, InvalidId, JobId, PackageName, PathGlob, RepoPath, RootSlug,
-    RunnerLabel, Sha256, TargetName, looks_github_hosted, names_github_runner,
+    RunnerLabel, Sha256, TargetName, looks_github_hosted, names_known_github_runner,
 };
 pub use image::{
     ImageConfig, ImageCredential, ImageHost, ImageOpenssl, ImagePrBuild, ImageRegistry,
