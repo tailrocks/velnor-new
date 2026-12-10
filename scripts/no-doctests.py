@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 IDENT = re.compile(r"[^\W\d]\w*")
+NUMBER = re.compile(r"\d[\w.]*")
 LINE_DOC = re.compile(r"//(?:!|/(?!/))")
 CONTAINER = r"(?:>[ \t]*|(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|\[\^[^\]\s]+\]:[ \t]*)*"
 MARKER = r"[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])|\[\^[^\]\s]+\]:)"
@@ -132,7 +133,14 @@ def line_indent_text(body):
 
 
 def new_doc_state():
-    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "list": None, "footnote": None}
+    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "list": None, "footnote": None, "kind": None}
+
+
+def doc_state_for(state, kind):
+    if state["kind"] not in (None, kind):
+        state = new_doc_state()
+    state["kind"] = kind
+    return state
 
 
 def unindent(lines):
@@ -149,7 +157,7 @@ def value_has_fence(value, state):
     margin = min((len(line) - len(line.lstrip(" ")) for line in lines if line.strip()), default=0)
     for line in lines:
         body = " " + line[margin:]
-        if not state["html"] and FENCE_START.match(body):
+        if not state["html"] and state["raw"] is None and FENCE_START.match(body):
             return True
         if doc_line(body, state):
             return True
@@ -199,14 +207,30 @@ def raw_end(opener):
     return RAW_END.get(opener.group().lstrip(" ").lower(), ">")
 
 
+def split_quote(rel, marked):
+    depth = 0
+    pos = 0
+    nested = False
+    while True:
+        quote = QUOTE_PREFIX.match(rel, pos)
+        depth += quote.group().count(">")
+        pos = quote.end()
+        if marked is None or marked[0] != depth:
+            return depth, pos, nested
+        rest = rel[pos:]
+        if len(rest) - len(rest.lstrip(" ")) < marked[1] or not QUOTE_PREFIX.match(rel, pos + marked[1]).group():
+            return depth, pos, nested
+        pos += marked[1]
+        nested = True
+
+
 def doc_line(body, state, block=False):
     rel = body if block else doc_content(body)
-    quote = QUOTE_PREFIX.match(rel)
-    depth = quote.group().count(">")
-    text = rel[quote.end() :]
+    depth, pos, nested = split_quote(rel, state["list"])
+    text = rel[pos:]
     indent = len(text) - len(text.lstrip(" "))
     container_changed = depth != state["depth"]
-    raw_container_changed = state["raw"] is not None and container_changed
+    raw_container_changed = container_changed and (state["raw"] is not None or (state["html"] and state["item"] is not None))
     if raw_container_changed or depth < state["depth"] or (state["item"] is not None and text.strip() and indent < state["item"]):
         state["html"] = False
         state["raw"] = None
@@ -223,7 +247,7 @@ def doc_line(body, state, block=False):
             state["raw"] = None
             state["item"] = None
         return False
-    if state["footnote"] is not None and depth != state["footnote"]:
+    if state["footnote"] is not None and depth != state["footnote"][0]:
         state["footnote"] = None
     if not text.strip():
         state["prose"] = None
@@ -233,8 +257,8 @@ def doc_line(body, state, block=False):
     marked = state["list"]
     list_col = marked[1] if marked is not None and marked[0] == depth and indent >= marked[1] else 0
     if FOOTNOTE_DEF.match(text) and indent - list_col < 4:
-        state["footnote"] = depth
-    elif state["footnote"] is not None and (depth != state["footnote"] or indent < 4):
+        state["footnote"] = (depth, list_col)
+    elif state["footnote"] is not None and (depth != state["footnote"][0] or indent - state["footnote"][1] < 4):
         state["footnote"] = None
     if THEMATIC_BREAK.match(text[list_col:]):
         state["list"] = None
@@ -289,11 +313,14 @@ def doc_line(body, state, block=False):
         state["item"] = item_col
         return False
     indented = (
-        (ATTR_INDENT.match(body) if block else LINE_INDENT.match(line_indent_text(body))) is not None
+        indent >= 4
+        if nested
+        else (ATTR_INDENT.match(body) if block else LINE_INDENT.match(line_indent_text(body))) is not None
         and (item is not None or item_col is None or indent - item_col + block >= 4)
     )
-    footnote_prose = state["footnote"] == depth and 4 <= indent < 8
-    if footnote_prose and FENCE_START.match(text[4:]):
+    footnote = state["footnote"]
+    footnote_prose = footnote is not None and footnote[0] == depth and 4 <= indent - footnote[1] < 8
+    if footnote_prose and FENCE_START.match(text[footnote[1] + 4 :]):
         state["prose"] = None
         return True
     if footnote_prose:
@@ -321,17 +348,12 @@ def doc_findings(src):
     cfg_comma = False
     doc_paren = 0
     doc_value = False
-    doc_end = -2
-    line_doc_kind = None
     doc_state = new_doc_state()
-    attr_doc = None
-    attr_doc_kind = None
     doc_parts = []
     doc_start = 0
     while i <= len(src):
         if doc_parts and (not doc_value or i == len(src)):
-            attr_doc = attr_doc or new_doc_state()
-            if value_has_fence("".join(doc_parts), attr_doc):
+            if value_has_fence("".join(doc_parts), doc_state):
                 yield doc_start
             doc_parts = []
         if i == len(src):
@@ -341,19 +363,14 @@ def doc_findings(src):
             k = src.find("\n", i)
             end = len(src) if k < 0 else k
             if LINE_DOC.match(src, i):
-                start = src.rfind("\n", 0, i) + 1
-                kind = "inner" if src.startswith("//!", i) else "outer"
-                if start != doc_end + 1 or line_doc_kind != kind or src[doc_end + 1 : i].strip():
-                    doc_state = new_doc_state()
-                doc_end = end
-                line_doc_kind = kind
+                doc_state = doc_state_for(doc_state, "inner" if src.startswith("//!", i) else "outer")
                 if doc_line(src[i + 3 : end], doc_state):
                     yield i
             i = end
         elif src.startswith("/*", i):
             end = block_end(src, i)
             if DOC_OPEN.match(src, i):
-                state = new_doc_state()
+                doc_state = doc_state_for(doc_state, "inner" if src.startswith("/*!", i) else "outer")
                 raw_lines = NEWLINE.split(src[i + 3 : end - 2])
                 lines = [BLOCK_MARGIN.sub("", line, count=1) if len(raw_lines) > 1 and index else line for index, line in enumerate(raw_lines)]
                 tab_indented = [line.startswith("\t") for line in lines]
@@ -362,7 +379,7 @@ def doc_findings(src):
                     (" " + line[1:] if tab and line.startswith("\t") else line).expandtabs(4)
                     for tab, line in zip(tab_indented, lines)
                 ]
-                if any(doc_line(line, state, block=True) for line in lines):
+                if any(doc_line(line, doc_state, block=True) for line in lines):
                     yield i
             i = end
         elif c == '"':
@@ -373,13 +390,16 @@ def doc_findings(src):
             i = end
         elif c == "'":
             j = skip_char(src, i)
+            if doc_value:
+                yield i
             i = i + 1 if j is None else j
+        elif doc_value and c.isdigit():
+            yield i
+            i = NUMBER.match(src, i).end()
         elif c == "#" and (j := attr_open(src, i)) is not None:
             attr_kind_pos = skip_trivia(src, i + 1)
             attr_kind = "inner" if src.startswith("!", attr_kind_pos) else "outer"
-            if attr_doc_kind is not None and attr_doc_kind != attr_kind:
-                attr_doc = None
-            attr_doc_kind = attr_kind
+            doc_state = doc_state_for(doc_state, attr_kind)
             attr_depth = 1
             paren = 0
             cfg_comma = False
@@ -408,11 +428,11 @@ def doc_findings(src):
                 if attr_name == "cfg_attr" and paren == 1:
                     cfg_comma = True
             elif c == ",":
-                attr_doc = None
+                doc_state = new_doc_state()
             i += 1
         elif m := IDENT.match(src, i):
             if not attr_depth:
-                attr_doc = None
+                doc_state = new_doc_state()
             word = m.group()
             j = i + len(word)
             if word in RAW_PREFIX and j < len(src) and src[j] in '#"':
@@ -426,7 +446,7 @@ def doc_findings(src):
                     i = end
             elif word in BYTE_PREFIX and j < len(src) and src[j] == '"':
                 i = skip_string(src, j)
-            elif doc_value and src.startswith("!", skip_trivia(src, j)) and word != "concat":
+            elif doc_value and (word in ("true", "false") or (src.startswith("!", skip_trivia(src, j)) and word != "concat")):
                 yield i
                 i = j
             else:
@@ -442,7 +462,7 @@ def doc_findings(src):
                 i = j
         else:
             if c in ";{}" and not attr_depth:
-                attr_doc = None
+                doc_state = new_doc_state()
             i += 1
 
 

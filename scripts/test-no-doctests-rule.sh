@@ -262,6 +262,15 @@ check ordered_cont_html    fail '/// prose\n/// 2. <span>\n///    ```\n///    as
 check list_relative_html   fail '/// - item\n///\n///     <!-- note -->\n///       assert!(true);\npub fn f() {}\n'
 check indented_footnote_code fail '/// prose\n///\n///     [^x]: note\npub fn f() {}\n'
 check footnote_continuation pass '/// [^x]: note\n///\n///     more note\npub fn f() {}\n'
+check concat_numeric_arg   fail '#[doc = concat!("<span>", 42, "\\n```\\nassert!(true);\\n```")]\npub fn f() {}\n'
+check concat_bool_arg      fail '#[doc = concat!("a", true, "b")]\npub fn f() {}\n'
+check list_relative_quote  fail '/// - item\n///     >\n///       assert!(true);\npub fn f() {}\n'
+check list_html_then_quote fail '/// - <div>\n/// >     assert!(true);\npub fn f() {}\n'
+check footnote_list_relative_end fail '/// - item\n///\n///   [^x]: note\n///     # heading\n///       assert!(true);\npub fn f() {}\n'
+check attr_line_shared_html fail '#[doc = "<pre>"]\n/// </pre>\n#[doc = "\\n    assert!(true);\\nprose"]\npub fn f() {}\n'
+check attr_after_raw_line  pass '/// <pre>\n#[doc = "```\\nassert!(true);\\n```"]\npub fn f() {}\n'
+check line_blank_joined    pass '/// prose\n\n/// more\n///     code\npub fn f() {}\n'
+check list_nested_quote_cont pass '/// - item\n///     > q\n///     > more\npub fn f() {}\n'
 
 missing="$work/scanner_missing"
 mkdir -p "$missing/crates/fx/src"
