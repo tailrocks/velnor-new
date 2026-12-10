@@ -59,9 +59,9 @@ fn unreviewed_env(env: &Value, found: &mut Vec<String>, id: &str) {
         Value::Null => {}
         Value::Object(entries) => {
             for (name, value) in entries {
-                let text = env_text(value);
+                let text = if value.is_null() { String::new() } else { env_text(value) };
                 let blank_non_path_value = text.is_empty() && name != "PATH";
-                if !blank_non_path_value && !value.is_null() && !reviewed.contains(&(name.as_str(), text.as_str())) {
+                if !blank_non_path_value && !reviewed.contains(&(name.as_str(), text.as_str())) {
                     found.push(format!("{id}: env {name}={text} is not a reviewed credentialed-job env"));
                 }
             }

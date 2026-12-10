@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use velnor_model::{PathGlob, RepoPath};
 
 use crate::facts::TestResult;
 use crate::golden_modes::copy;
@@ -108,26 +111,6 @@ fn the_local_task_records_then_tests_then_verifies() -> TestResult {
     Ok(())
 }
 
-fn closure(metadata: &serde_json::Value, start: &str) -> BTreeSet<String> {
-    let members: BTreeMap<&str, &serde_json::Value> = metadata["roots"]
-        .as_object()
-        .into_iter()
-        .flat_map(|roots| roots.values())
-        .flat_map(|root| root["members"].as_array().into_iter().flatten())
-        .filter_map(|member| Some((member["name"].as_str()?, member)))
-        .collect();
-    let mut seen = BTreeSet::new();
-    let mut todo = vec![start.to_owned()];
-    while let Some(name) = todo.pop() {
-        let Some(member) = members.get(name.as_str()) else { continue };
-        if seen.insert(name) {
-            let paths = member["dependencies"].as_array().into_iter().flatten();
-            todo.extend(paths.filter(|dependency| !dependency["manifest"].is_null()).filter_map(|dependency| dependency["name"].as_str().map(str::to_owned)));
-        }
-    }
-    seen.into_iter().filter_map(|name| members[name.as_str()]["manifest"].as_str()?.strip_suffix("/Cargo.toml").map(|folder| format!("{folder}/**"))).collect()
-}
-
 #[test]
 fn the_ci_job_that_runs_the_task_is_planned_by_the_inputs_of_velnor_gen() -> TestResult {
     let config: toml::Value = toml::from_str(&fs::read_to_string(root().join(".velnor/rust-ci.toml"))?)?;
@@ -137,10 +120,69 @@ fn the_ci_job_that_runs_the_task_is_planned_by_the_inputs_of_velnor_gen() -> Tes
         .ok_or("rust-ci.toml has no lint that runs the test-clean-tree task")?;
     assert_eq!(lint["kind"].as_str(), Some("mise-task"));
     let inputs: BTreeSet<String> = lint["inputs"].as_array().ok_or("the lint has no inputs, so it would run on every pull request")?.iter().filter_map(|input| input.as_str().map(str::to_owned)).collect();
-    let metadata: serde_json::Value = serde_json::from_str(&fs::read_to_string(root().join(".velnor/rust-metadata.json"))?)?;
-    let folders: BTreeSet<String> = inputs.iter().filter(|input| input.starts_with("crates/")).cloned().collect();
-    assert_eq!(folders, closure(&metadata, "velnor-gen"), "the crate folders in inputs must be the workspace dependency closure of velnor-gen, dev dependencies included");
     let workflow = fs::read_to_string(root().join(".github/workflows/repository-checks.yml"))?;
     assert!(!workflow.contains("nextest"), "repository-checks.yml must not run the velnor-gen tests outside the planned job");
+    Ok(())
+}
+
+fn walk_sources(directory: &Path, found: &mut Vec<PathBuf>) -> TestResult {
+    for entry in fs::read_dir(directory)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            walk_sources(&path, found)?;
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(path);
+        }
+    }
+    Ok(())
+}
+
+const ACCESSORS: [&str; 8] = ["root().join(", "repository_root().join(", "root.join(", "repo.join(", "source.join(", "repo_file(", "read(", "repo("];
+const UNSCANNABLE: [&str; 1] = ["crates"];
+
+fn repository_reads() -> Result<BTreeSet<String>, Box<dyn std::error::Error>> {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for folder in ["tests/it", "tests/guard"] {
+        walk_sources(&manifest.join(folder), &mut files)?;
+    }
+    let mut reads: BTreeSet<String> = UNSCANNABLE.iter().map(|path| (*path).to_owned()).collect();
+    for file in files {
+        for line in fs::read_to_string(file)?.lines() {
+            let accessed = ACCESSORS.iter().any(|accessor| line.contains(accessor));
+            for literal in line.split('"').skip(1).step_by(2) {
+                let mut path = literal.trim_start_matches('/');
+                while let Some(rest) = path.strip_prefix("../") {
+                    path = rest;
+                }
+                let path = path.trim_end_matches('/');
+                if matches!(path, "" | "." | ".." | ".git") || !(accessed || literal.starts_with("../../") || literal.starts_with("/../../")) || !root().join(path).exists() {
+                    continue;
+                }
+                reads.insert(path.to_owned());
+            }
+        }
+    }
+    Ok(reads)
+}
+
+#[test]
+fn the_inputs_of_the_ci_job_cover_every_repository_path_the_velnor_gen_tests_read() -> TestResult {
+    let config: toml::Value = toml::from_str(&fs::read_to_string(root().join(".velnor/rust-ci.toml"))?)?;
+    let inputs: Vec<PathGlob> = config["lint"]
+        .as_array()
+        .and_then(|lints| lints.iter().find(|lint| lint.get("task").and_then(toml::Value::as_str) == Some("test-clean-tree")))
+        .and_then(|lint| lint["inputs"].as_array())
+        .ok_or("the test-clean-tree lint has no inputs")?
+        .iter()
+        .filter_map(|input| input.as_str())
+        .map(PathGlob::new)
+        .collect::<Result<_, _>>()?;
+    let reads = repository_reads()?;
+    for known in ["actions/setup-velnor/action.yml", "docs/rust-ci.md", ".mise-version", "mise.toml", ".config/nextest.toml", "crates/velnor-ci/tests/it", ".github/workflows/ci.yml"] {
+        assert!(reads.contains(known), "the scan of the test sources no longer finds the read of {known}: {reads:?}");
+    }
+    let uncovered: Vec<&String> = reads.iter().filter(|read| RepoPath::new(read.as_str()).is_ok_and(|path| !inputs.iter().any(|input| input.matches(&path)))).collect();
+    assert!(uncovered.is_empty(), "the velnor-gen tests read repository paths that no input of the test-clean-tree lint covers: {uncovered:?}");
     Ok(())
 }

@@ -99,6 +99,22 @@ fn a_blank_value_needs_no_row() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn a_null_or_empty_path_is_reported_at_job_and_workflow_scope() -> TestResult {
+    for blank in [Value::Null, json!("")] {
+        for scope in ["job", "workflow"] {
+            let mut workflow = json!({"on": "push", "permissions": {"contents": "write"}, "jobs": {"j": {"steps": [{"name": "build", "run": "make"}]}}});
+            match scope {
+                "job" => workflow["jobs"]["j"]["env"] = json!({"PATH": blank.clone()}),
+                _ => workflow["env"] = json!({"PATH": blank.clone()}),
+            }
+            let found = findings(&workflow)?.env;
+            assert!(flagged(&found, "j", "PATH"), "{scope} PATH={blank} is not reported: {found:?}");
+        }
+    }
+    Ok(())
+}
+
 fn with_probe(probe: Value, name: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let mut workflow = golden("release-bin", "release.yml")?;
     let anchor = "Make the build tools folder";

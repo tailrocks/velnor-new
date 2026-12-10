@@ -116,7 +116,7 @@ name = "velnor-gen tests leave the tree clean"
 task = "test-clean-tree"
 tools = ["rust", "mr-boxington", "cargo-nextest"]
 timeout_minutes = 30
-inputs = ["crates/velnor-cache-rules/**", "crates/velnor-gen/**", "crates/velnor-model/**", "crates/velnor-release/**", "crates/velnor-render/**", "crates/velnor-rust/**", "crates/velnor-test-support/**", "crates/velnor-workflows/**", "Cargo.toml", "Cargo.lock", "clippy.toml", ".config/nextest.toml", ".gitignore", ".github/workflows/**", ".velnor/**", "generator/**", "qualification/**"]
+inputs = ["crates/**", "Cargo.toml", "Cargo.lock", "clippy.toml", ".config/nextest.toml", ".gitignore", ".mise-version", "mise.toml", "mise.lock", "actions/setup-velnor/**", "docs/rust-ci.md", ".github/workflows/**", ".velnor/**", "generator/**", "qualification/**"]
 
 [[lint]]
 kind = "generated-check"
