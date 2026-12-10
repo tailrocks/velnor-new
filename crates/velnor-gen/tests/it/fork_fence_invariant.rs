@@ -34,7 +34,6 @@ fn clauses(triggers: &[String]) -> Vec<&'static str> {
         .collect()
 }
 
-/// Whether a fork that reaches `job` is kept off a self-hosted runner.
 fn fenced(job: &serde_json::Value, required: &[&str]) -> bool {
     let condition = job["if"].as_str().unwrap_or_default();
     if job.get("uses").is_some() {
