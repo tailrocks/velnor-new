@@ -8,7 +8,7 @@ use velnor_model::{
 
 use crate::cargo_features::NO_TESTS_PASS;
 use crate::cargo_path::{manifest_flag, nextest_archive, test_target};
-pub(crate) use crate::cargo_target::target_dir_env;
+pub(crate) use crate::cargo_target::{hoist_target_dir, target_dir_env};
 use crate::gate::CACHE_DEBUG_ON;
 use crate::rules::{RenderedStep, Value};
 use crate::steps::{RUN, RUN_DOCTESTS};
