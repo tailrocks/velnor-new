@@ -330,7 +330,11 @@ sealed copies are signed, so a compiling job can trust only what
    the bytes (the run id and attempt as decimal text), so no two tuples encode
    alike. It uploads the copy and the signature as
    `velnor-sources-<job id>[-<matrix key>]-<run_attempt>` with
-   `retention-days: 1`. Each job's plaintext holds only what that job holds
+   `retention-days: 1`, through the Artifacts v4 service. A runner gives
+   `ACTIONS_RESULTS_URL` and `ACTIONS_RUNTIME_TOKEN` to actions and not to `run`
+   steps, so an `actions/github-script` step right before the seal step exports
+   both to it. Every step that fetches has run by then, and the job runs no
+   repository code. Each job's plaintext holds only what that job holds
    today (see "One bundle per job"). On a trusted event where the token is
    withheld and nothing was fetched it seals an empty bundle.
 4. A compiling job polls for its own copy, with the same backoff, for at most 15

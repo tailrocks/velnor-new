@@ -85,7 +85,8 @@ pub use job_authority_limit::JobAuthorityLimit;
 pub use lint::{LintCommand, LintJob, LintKind};
 pub use mbx::{MbxMode, MbxStats};
 pub use mbx_config::{
-    MBX_ACTION_RELEASE, MBX_TOOL, MbxConflict, MbxDeclaration, MbxRule, mbx_declaration,
+    MBX_ACTION_RELEASE, MBX_BACKEND, MBX_SHIM_MODE, MBX_TOOL, MbxConflict, MbxDeclaration, MbxRule,
+    mbx_declaration, rust_option_accepted, standard_wrapper, strip_mbx_routing,
 };
 pub use mise::MisePlatform;
 pub use mise_binary::{MISE_BINARIES, MISE_VERSION, MiseBinary, UnknownMiseVersion, mise_binary};
