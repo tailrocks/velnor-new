@@ -10,7 +10,7 @@ pub const DIND_TAG: &str = "velnor-local/pair-dind";
 pub const PROBE_TAG: &str = "velnor-local/pair-probe";
 pub const TARGETS: &[&str] = &[RUNNER_TAG, DIND_TAG, PROBE_TAG];
 const RUST_IMAGE: &str =
-    "rust:1.100.0-trixie@sha256:223cc32ddca8f3ee90c436dbc94b6b5f052ea7f9653c5201e9612f08ad7d21b8";
+    "rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2";
 const TARGET_VOLUME: &str = "velnor-arm64-target";
 const CARGO_VOLUME: &str = "velnor-arm64-cargo";
 const CARGO_HOME: &str = "/cargo-home";

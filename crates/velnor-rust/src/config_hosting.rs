@@ -19,6 +19,8 @@ pub enum HostingError {
     Conflict(String),
     /// A test group with `hosted` but no `runner`.
     NoRunner(String),
+    SelfHostedOnly(&'static str),
+    CredentialRunnerAlone,
 }
 
 impl fmt::Display for HostingError {
@@ -33,6 +35,11 @@ impl fmt::Display for HostingError {
                 "runner {label} is declared both hosted and self-hosted; one label has one `hosted` value"
             ),
             Self::NoRunner(group) => write!(f, "test group {group} sets `hosted` without `runner`"),
+            Self::SelfHostedOnly(why) => write!(f, "self_hosted_only = true {why}"),
+            Self::CredentialRunnerAlone => write!(
+                f,
+                "`credential_runner` needs `self_hosted_only = true`; without it the jobs it names run on the GitHub-hosted default"
+            ),
         }
     }
 }

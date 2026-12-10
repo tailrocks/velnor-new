@@ -29,6 +29,7 @@ pub use crate::cli_handoff::{
 };
 pub use crate::cli_homebrew::{CheckDetectedArgs, HomebrewCommand, UpdateArgs, VerifyArgs};
 pub use crate::cli_image::{ImageStageArgs, ImageSysrootArgs, OpensslMode};
+pub use crate::cli_secrets::ScanSecretsArgs;
 pub use crate::cli_test_groups::{GroupFilter, TestGroupsCheckArgs, TestGroupsCommand};
 pub use gate::GateArgs;
 pub use report::ReportArgs;
@@ -161,6 +162,10 @@ pub enum Command {
         about = "Resolve every requested feature configuration afresh, then cargo check each distinct full package feature map once, locked; cargo runs offline when CARGO_NET_OFFLINE is set, as in a job with private sources"
     )]
     CheckConfigurations(CheckConfigurationsArgs),
+    #[command(
+        about = "Run in a checkout: exit 1 when a tracked file outside the --allow paths holds a cak_ key or cat_ access token pattern (cak_ or cat_, 22 base64url characters, an underscore, 43 base64url characters). Prints `match <path>:<line>: <pattern>` for each, never the matched text. Reads the files git ls-files lists, never follows a symbolic link, and fails on a file it cannot read or that is over 32 MiB"
+    )]
+    ScanSecrets(ScanSecretsArgs),
     #[command(
         about = "Run in the directory of a Cargo root after the feature test lane: exit 1 unless the lane filter selects every test that exists only with the features, as cargo-nextest lists them. Lists the workspace three times (default features, the features, and the features under the filter) with cargo-nextest, so the build is the lane's own; ignored tests are exempt, and a listing error fails the guard"
     )]

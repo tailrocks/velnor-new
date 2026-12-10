@@ -146,7 +146,7 @@ fn version_policy_entries_are_unique_full_shas_with_iso_eligible_dates()
     Ok(())
 }
 
-fn policy_tool(name: &str) -> Result<String, Box<dyn Error>> {
+pub(crate) fn policy_tool(name: &str) -> Result<String, Box<dyn Error>> {
     let text = std::fs::read_to_string(POLICY)?;
     let doc: toml::Table = toml::from_str(&text)?;
     doc.get("tools")

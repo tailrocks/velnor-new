@@ -217,5 +217,6 @@ mod node_store_cache;
 mod patch;
 mod per_root_audit;
 mod pin_policy;
+mod pin_policy_repo;
 mod pipeline;
 mod plan_gated;

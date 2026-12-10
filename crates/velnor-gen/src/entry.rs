@@ -29,6 +29,14 @@ pub fn expected_over(
     if let Some(roots) = velnor_rust::source_roots_over_limit(&facts) {
         return Err(GenerateError::TooManySourceRoots(roots));
     }
+    if facts.config.self_hosted_pools().is_some() {
+        crate::self_hosted::require_no_written_label(
+            facts
+                .config
+                .runner_keys()
+                .map(|(key, label)| (key, label.as_str())),
+        )?;
+    }
     let mise = crate::mise_version::read(view)?;
     let (mut plan, mut files, budget_notes) =
         crate::plan_render::plan_and_render(view, &facts, mise)?;
@@ -43,11 +51,7 @@ pub fn expected_over(
             view,
             helper,
             &plan,
-            facts
-                .config
-                .private_sources
-                .as_ref()
-                .is_some_and(|sources| sources.handoff().is_some()),
+            &facts.config,
             cleanup_runner.as_ref(),
             &listed,
         )?;
@@ -72,6 +76,9 @@ pub fn expected_over(
     };
     let inventory_notes = crate::job_authority::emit(view, &facts, helper, on_disk, &mut files)
         .map_err(GenerateError::JobAuthority)?;
+    if facts.config.self_hosted_pools().is_some() {
+        crate::self_hosted::require_no_hosted_runner(&files)?;
+    }
     let mut notes = crate::advice::expected_notes(&facts);
     notes.extend(facts.private_suggestion);
     notes.extend(release_notes);
