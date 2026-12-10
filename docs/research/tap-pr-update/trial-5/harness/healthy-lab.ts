@@ -14,6 +14,9 @@ export const dispatchWorkflow = [
   "NEGATIVE_BRANCH=velnor/formula/negative-control",
 ].join("\n");
 
+// The reply of `gh api --include user`: the status line, the headers GitHub sends for a token, a blank line and the body.
+export const ownerScopesReply = (scopes: string): Reply => ({ stdout: `HTTP/2.0 200 OK\r\nContent-Type: application/json\r\nX-Oauth-Scopes: ${scopes}\r\n\r\n{"login":"donbeave"}` });
+
 export function healthyLab(overrides: Array<[(call: Call) => boolean, Reply | ((call: Call) => Reply)]> = []): Responder {
   const content = Buffer.from(WORKFLOW).toString("base64");
   return route(
@@ -26,8 +29,9 @@ export function healthyLab(overrides: Array<[(call: Call) => boolean, Reply | ((
     [tagIs(/^preflight\.blob-main\./), { stdout: { sha: "b".repeat(40), content } }],
     [tagIs(/^preflight\.blob-setup\./), { stdout: { sha: "a".repeat(40), content } }],
     [tagIs(/^preflight\.blob-fix$/), { stdout: { sha: "b".repeat(40), content } }],
+    [tagIs(/^preflight\.owner-scopes$/), ownerScopesReply("admin:org, delete_repo, gist, project, repo, workflow, write:packages")],
     [endpointIs(/^user$/), { stdout: { id: 139017, login: "donbeave", type: "User" } }],
-    [(call) => call.kind === "list" && /^orgs\/tailrocks\/installations\?/.test(call.endpoint), { stdout: [{ total_count: 2, installations: [{ app_slug: "dco-2", suspended_at: null, permissions: { pull_requests: "write" } }, { app_slug: "tailrocks-lab-tap-bot", suspended_at: null, repository_selection: "selected", permissions: { contents: "write", metadata: "read", pull_requests: "write" } }] }] }],
+    [(call) => call.kind === "list" && /^orgs\/tailrocks\/installations\?/.test(call.endpoint), { stdout: [{ total_count: 3, installations: [{ app_slug: "dco-2", suspended_at: null, permissions: { pull_requests: "write" } }, { app_slug: "tailrocks-lab-tap-bot", suspended_at: null, repository_selection: "selected", permissions: { contents: "write", metadata: "read", pull_requests: "write" } }, { app_slug: "tailrocks-tap-bot", suspended_at: null, repository_selection: "all", permissions: { contents: "write", metadata: "read", pull_requests: "write" } }] }] }],
     [endpointIs(/users\/tailrocks-lab-tap-bot/), { stdout: { id: 362544673, login: "tailrocks-lab-tap-bot[bot]", type: "Bot" } }],
     [endpointIs(/actions\/secrets$/), { stdout: { secrets: [{ name: "TAP_BOT_APP_ID" }, { name: "TAP_BOT_APP_PRIVATE_KEY" }] } }],
     [endpointIs(/actions\/workflows\/tap-experiment\.yml\/runs/), { stdout: { total_count: 0 } }],

@@ -16,6 +16,7 @@ export const OWNER_EMAIL = "alexey@zhokhov.com";
 export const SETUP_SHA = "5225112d5038a4b896c9d3d20deca59fd3c4fa20";
 export const BASE_BRANCH = "tap-experiment";
 export const EXPERIMENT_WORKFLOW_PREFIX = "Tap experiment";
+export const NEG_BRANCH = "velnor/formula/negative-control";
 export const PLANNED_BRANCHES = [
   "tap-experiment",
   "velnor/formula/fresh",
@@ -23,7 +24,7 @@ export const PLANNED_BRANCHES = [
   "velnor/formula/strict-a",
   "velnor/formula/strict-b",
   "velnor/formula/owned",
-  "velnor/formula/negative-control",
+  NEG_BRANCH,
 ];
 export const RULESET_PAYLOAD: Obj = {
   name: "tap-experiment",
@@ -61,6 +62,9 @@ export const RULESET_PAYLOAD: Obj = {
   ],
 };
 export const OWNER_LOGIN = "donbeave";
+export const PRODUCTION_APP_SLUG = "tailrocks-tap-bot";
+// The OAuth scope that GitHub requires of a token that pushes a workflow file.
+export const WORKFLOW_SCOPE = "workflow";
 export const WORKFLOW_FIX_PULL_REQUEST = 446;
 // The effective permissions of both lab and production Apps: no `workflows`, because the owner pushes the negative-control branch.
 export const APP_PERMISSIONS: Record<string, string> = { contents: "write", metadata: "read", pull_requests: "write" };
@@ -222,6 +226,12 @@ export async function run(
   if (out.count + err.count > 0) record.redactions = out.count + err.count;
   appendFileSync(logPath(opts.log ?? currentLog), `${JSON.stringify(record)}\n`);
   return record;
+}
+
+// The scopes of a token, read from the X-OAuth-Scopes header of a `gh api --include` response; null when the response carries no such header.
+export function oauthScopes(stdout: string): string[] | null {
+  const header = /^x-oauth-scopes:[ \t]*(.*?)\r?$/im.exec(stdout.split(/\r?\n\r?\n/)[0] ?? "");
+  return header === null ? null : header[1]!.split(",").map((scope) => scope.trim()).filter((scope) => scope !== "");
 }
 
 export function parse(record: CommandRecord): Json {

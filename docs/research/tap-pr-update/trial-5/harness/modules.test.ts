@@ -3,7 +3,7 @@ import { makeDispatch } from "./dispatch.ts";
 import { expectedReadback, pred } from "./evaluate.ts";
 import { emptyLedger, endpointIs, fakeEnv, route, tagIs } from "./fake-env.ts";
 import type { Reply } from "./fake-env.ts";
-import { dispatchWorkflow, healthyLab } from "./healthy-lab.ts";
+import { dispatchWorkflow, healthyLab, ownerScopesReply } from "./healthy-lab.ts";
 import { cleanupOk, makeLab } from "./lab.ts";
 import { makeTrial } from "./trial.ts";
 import { RULESET_PAYLOAD, SETUP_SHA as SETUP, obj } from "./lib.ts";
@@ -109,20 +109,58 @@ describe("preflight and the trial before the first write", () => {
     });
 
     test("a credential of another user fails the preflight", async () => {
-      const result = await makeLab(fakeEnv(healthyLab([[endpointIs(/^user$/), { stdout: { id: 1, login: "someone-else" } }]])).env).preflight();
+      const result = await makeLab(fakeEnv(healthyLab([[tagIs(/^preflight\.user$/), { stdout: { id: 1, login: "someone-else" } }]])).env).preflight();
       expect(result.status).toBe("fail");
       expect(result.reasons).toEqual(["the owner credential is someone-else, not donbeave, so the administrator merge would not be the owner's"]);
     });
 
     test("an unreadable user fails the preflight", async () => {
-      const result = await makeLab(fakeEnv(healthyLab([[endpointIs(/^user$/), { exit_code: 1, stdout: { message: "Bad credentials" } }]])).env).preflight();
+      const result = await makeLab(fakeEnv(healthyLab([[tagIs(/^preflight\.user$/), { exit_code: 1, stdout: { message: "Bad credentials" } }]])).env).preflight();
       expect(result.reasons).toEqual(["the owner credential is an unreadable user, not donbeave, so the administrator merge would not be the owner's"]);
     });
   });
 
+  describe("the OAuth scopes of the owner credential", () => {
+    test("a credential with the workflow scope passes and its scopes are recorded", async () => {
+      const lab = fakeEnv(healthyLab());
+      const result = await makeLab(lab.env).preflight();
+      expect(result.status).toBe("pass");
+      expect(obj(result.observed.prerequisites).owner_scopes).toEqual(["admin:org", "delete_repo", "gist", "project", "repo", "workflow", "write:packages"]);
+      expect(lab.calls.find((call) => call.tag === "preflight.owner-scopes")!.argv).toEqual(["--include"]);
+      expect(lab.writes()).toEqual([]);
+    });
+
+    test("a credential without the workflow scope fails the preflight before any write", async () => {
+      const lab = fakeEnv(healthyLab([[tagIs(/^preflight\.owner-scopes$/), ownerScopesReply("admin:org, repo")]]));
+      const result = await makeLab(lab.env).preflight();
+      expect(result.status).toBe("fail");
+      expect(result.reasons).toEqual(["the owner credential lacks the workflow OAuth scope (it has admin:org, repo), so its push of .github/workflows/tap-experiment-check.yml would be refused"]);
+      expect(lab.writes()).toEqual([]);
+    });
+
+    test("a scope that only contains the word workflow is not the workflow scope", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([[tagIs(/^preflight\.owner-scopes$/), ownerScopesReply("repo, read:workflow-runs")]])).env).preflight();
+      expect(result.reasons.length).toBe(1);
+      expect(result.reasons[0]).toContain("lacks the workflow OAuth scope");
+    });
+
+    test("a response without an X-OAuth-Scopes header leaves the scope unverified and fails the preflight", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([[tagIs(/^preflight\.owner-scopes$/), { stdout: "HTTP/2.0 200 OK\r\n\r\n{}" }]])).env).preflight();
+      expect(result.status).toBe("fail");
+      expect(result.reasons).toEqual(["the owner credential's X-OAuth-Scopes could not be read, so the workflow scope that its push of a workflow file needs is unverified"]);
+    });
+
+    test("a failed read of the scopes fails the preflight", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([[tagIs(/^preflight\.owner-scopes$/), { exit_code: 1, stdout: "gh: Bad credentials (HTTP 401)" }]])).env).preflight();
+      expect(result.status).toBe("fail");
+      expect(result.reasons.length).toBe(1);
+      expect(result.reasons[0]).toContain("could not be read");
+    });
+  });
+
   describe("the permissions the lab App installation was granted", () => {
-    const installation = (permissions: Obj, extra: Obj = {}) => [(call: { kind: string; endpoint: string }) => call.kind === "list" && /^orgs\/tailrocks\/installations\?/.test(call.endpoint), { stdout: [{ total_count: 1, installations: [{ app_slug: "tailrocks-lab-tap-bot", suspended_at: null, permissions, ...extra }] }] }] as NonNullable<Parameters<typeof healthyLab>[0]>[number];
     const write: Record<string, string> = { contents: "write", metadata: "read", pull_requests: "write" };
+    const installation = (permissions: Obj, extra: Obj = {}, production: Obj | null = write) => [(call: { kind: string; endpoint: string }) => call.kind === "list" && /^orgs\/tailrocks\/installations\?/.test(call.endpoint), { stdout: [{ total_count: 2, installations: [{ app_slug: "tailrocks-lab-tap-bot", suspended_at: null, permissions, ...extra }, ...(production === null ? [] : [{ app_slug: "tailrocks-tap-bot", suspended_at: null, permissions: production }])] }] }] as NonNullable<Parameters<typeof healthyLab>[0]>[number];
 
     test("exactly contents write, metadata read and pull_requests write pass and are recorded", async () => {
       const result = await makeLab(fakeEnv(healthyLab([installation(write, { repository_selection: "selected" })])).env).preflight();
@@ -134,13 +172,13 @@ describe("preflight and the trial before the first write", () => {
       test(`${name} granted read only fails the preflight`, async () => {
         const result = await makeLab(fakeEnv(healthyLab([installation({ ...write, [name]: "read" })])).env).preflight();
         expect(result.status).toBe("fail");
-        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted ${name} read, not write, so its permissions differ from production's`]);
+        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted ${name} read, not write, so its permissions differ from production's`, `the installation of tailrocks-lab-tap-bot is granted ${name} read, but the installation of tailrocks-tap-bot is granted ${name} write`]);
       });
 
       test(`${name} not granted at all fails the preflight`, async () => {
         const { [name]: _removed, ...rest } = write;
         const result = await makeLab(fakeEnv(healthyLab([installation(rest)])).env).preflight();
-        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted ${name} none, not write, so its permissions differ from production's`]);
+        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted ${name} none, not write, so its permissions differ from production's`, `the installation of tailrocks-lab-tap-bot is granted ${name} none, but the installation of tailrocks-tap-bot is granted ${name} write`]);
       });
     }
 
@@ -148,13 +186,40 @@ describe("preflight and the trial before the first write", () => {
       test(`an installation that grants workflows ${level} fails the preflight, because production's App lacks the permission`, async () => {
         const result = await makeLab(fakeEnv(healthyLab([installation({ ...write, workflows: level })])).env).preflight();
         expect(result.status).toBe("fail");
-        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted workflows ${level}, not absent, so its permissions differ from production's`]);
+        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted workflows ${level}, not absent, so its permissions differ from production's`, `the installation of tailrocks-lab-tap-bot is granted workflows ${level}, but the installation of tailrocks-tap-bot is granted workflows none`]);
       });
     }
 
     test("any other permission beyond production's fails the preflight", async () => {
       const result = await makeLab(fakeEnv(healthyLab([installation({ ...write, actions: "write" })])).env).preflight();
-      expect(result.reasons).toEqual(["the installation of tailrocks-lab-tap-bot is granted actions write, not absent, so its permissions differ from production's"]);
+      expect(result.reasons).toEqual(["the installation of tailrocks-lab-tap-bot is granted actions write, not absent, so its permissions differ from production's", "the installation of tailrocks-lab-tap-bot is granted actions write, but the installation of tailrocks-tap-bot is granted actions none"]);
+    });
+
+    test("the production installation is read from the same listing and recorded", async () => {
+      const result = await makeLab(fakeEnv(healthyLab()).env).preflight();
+      expect(obj(obj(result.observed.prerequisites).production_app_installation)).toEqual({ app_slug: "tailrocks-tap-bot", suspended_at: null, repository_selection: "all", permissions: write });
+    });
+
+    test("a lab App that matches the exact set while production is granted more fails the equality, not the exact set", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([installation(write, {}, { ...write, issues: "write" })])).env).preflight();
+      expect(result.status).toBe("fail");
+      expect(result.reasons).toEqual(["the installation of tailrocks-lab-tap-bot is granted issues none, but the installation of tailrocks-tap-bot is granted issues write"]);
+    });
+
+    test("a lab App granted less than production fails the equality as well as the exact set", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([installation(write, {}, { ...write, contents: "read" })])).env).preflight();
+      expect(result.reasons).toEqual(["the installation of tailrocks-lab-tap-bot is granted contents write, but the installation of tailrocks-tap-bot is granted contents read"]);
+    });
+
+    test("a lab App and production that both gain the same permission still fail the exact set", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([installation({ ...write, workflows: "write" }, {}, { ...write, workflows: "write" })])).env).preflight();
+      expect(result.reasons).toEqual(["the installation of tailrocks-lab-tap-bot is granted workflows write, not absent, so its permissions differ from production's"]);
+    });
+
+    test("a listing without the production installation cannot compare and fails the preflight", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([installation(write, {}, null)])).env).preflight();
+      expect(result.status).toBe("fail");
+      expect(result.reasons).toEqual(["no installation of tailrocks-tap-bot is visible to the owner credential, so the permissions of tailrocks-lab-tap-bot cannot be compared with production's"]);
     });
 
     test("a permission that only the workflow text declares is not a grant", async () => {

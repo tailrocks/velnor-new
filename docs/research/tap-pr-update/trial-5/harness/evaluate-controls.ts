@@ -1,6 +1,6 @@
 import { APP_LOGIN, J, bothWorkflows, checkRun, gqlPull, latest, listed, listsReadable, parseRecord, pred, readKeyed, readList, recordOf, requiredCompleted, requiredGreen, runsFor, src, time, workflowsGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
-import { BOT_EMAIL, BOT_LOGIN, OWNER_LOGIN, arr, isSha, now, obj, str } from "./lib.ts";
+import { BOT_EMAIL, BOT_LOGIN, NEG_BRANCH, OWNER_LOGIN, arr, isSha, now, obj, str } from "./lib.ts";
 import type { CommandRecord, Obj } from "./lib.ts";
 
 const TIP_REF = "refs/heads/tap-experiment";
@@ -89,14 +89,24 @@ function negRecord(cmds: CommandRecord[]): Obj | null {
 
 export const NEG_GIT_TAGS = ["neg.fetch", "neg.checkout", "neg.add", "neg.commit", "neg.commit-sha", "neg.push"];
 
+// What the owner's push left: the predicates that hold before any dispatch, so a stop at the push names the push and nothing the dispatch would have shown.
+export function evalNegativePush(cmds: CommandRecord[]): Predicates {
+  const at = now();
+  const steps = NEG_GIT_TAGS.map((tag) => latest(cmds, tag));
+  const ownerCommit = str(latest(cmds, "neg.commit-sha")?.stdout).trim();
+  const branchRead = `branch.read.${NEG_BRANCH}`;
+  const out: Predicates = {};
+  out.neg_git_steps_succeeded = pred("the owner's negative-control fetch, checkout, add, commit and push each exited zero", src(cmds, ...NEG_GIT_TAGS), steps.every((step) => step !== undefined && step.exit_code === 0), at);
+  out.neg_branch_at_owner_push = pred("a ref read after the owner's push shows the negative-control branch at the commit the owner pushed", src(cmds, "neg.commit-sha", branchRead), isSha(ownerCommit) && refSha(cmds, branchRead, `refs/heads/${NEG_BRANCH}`, []) === ownerCommit, at);
+  return out;
+}
+
 export function evalNegativeCreation(cmds: CommandRecord[]): Predicates {
   const at = now();
   const rec = negRecord(cmds);
   const run = obj(J(cmds, `dispatch.${NEG_LABEL}.run`));
-  const steps = NEG_GIT_TAGS.map((tag) => latest(cmds, tag));
   const ownerCommit = str(latest(cmds, "neg.commit-sha")?.stdout).trim();
-  const out: Predicates = {};
-  out.neg_git_steps_succeeded = pred("the owner's negative-control fetch, checkout, add, commit and push each exited zero", src(cmds, ...NEG_GIT_TAGS), steps.every((step) => step !== undefined && step.exit_code === 0), at);
+  const out: Predicates = { ...evalNegativePush(cmds) };
   out.neg_record_head_is_owner_push = pred("the dispatch RECORD's resultingHead equals the commit the owner pushed to the negative-control branch", src(cmds, "neg.commit-sha", "neg.push", `dispatch.${NEG_LABEL}.log`), isSha(ownerCommit) && rec?.resultingHead === ownerCommit, at);
   out.neg_dispatch_succeeded = pred("the negative-control dispatch run concluded success and its RECORD names the pushed commit", src(cmds, `dispatch.${NEG_LABEL}.run`, `dispatch.${NEG_LABEL}.log`), run.conclusion === "success" && isSha(rec?.resultingHead), at);
   out.neg_pull_request_created = pred("the negative-control RECORD names the created pull request", src(cmds, `dispatch.${NEG_LABEL}.log`), Number.isInteger(rec?.pullRequestNumber), at);

@@ -9,8 +9,7 @@ import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "../t
 import { evalOwned } from "../trial-5/harness/evaluate-owned.ts";
 import { endpointIs, fakeEnv, tagIs } from "../trial-5/harness/fake-env.ts";
 import { healthyLab } from "../trial-5/harness/healthy-lab.ts";
-import { PLANNED_BRANCHES, SETUP_SHA } from "../trial-5/harness/lib.ts";
-import { arr } from "../trial-5/harness/lib.ts";
+import { NEG_BRANCH, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, SETUP_SHA, arr } from "../trial-5/harness/lib.ts";
 import type { Json, Obj } from "../trial-5/harness/lib.ts";
 import { summarize } from "../trial-5/harness/report.ts";
 import type { MeasurementFile } from "../trial-5/harness/report.ts";
@@ -74,7 +73,9 @@ function passing(): Fixture {
       prerequisites: {
         setup_sha_vs_main: "identical",
         owner_user: { login: "donbeave", id: 139017 },
+        owner_scopes: ["admin:org", "repo", "workflow"],
         lab_app_installation: { app_slug: "tailrocks-lab-tap-bot", suspended_at: null, repository_selection: "selected", permissions: { contents: "write", metadata: "read", pull_requests: "write" } },
+        production_app_installation: { app_slug: "tailrocks-tap-bot", suspended_at: null, repository_selection: "all", permissions: { contents: "write", metadata: "read", pull_requests: "write" } },
         workflow_identity: { pull_request: 446, merged: true, merge_commit_sha: SHA("c"), installed_blob: SHA("b"), merge_commit_blob: SHA("b") },
         fix_markers_on_main: { settle_pr_read: true, read_pr_settled: true, read_rest_settled: true, lagging_read_object: true, unknown_retry_seven_attempts: true, negative_control_case: true, no_workflows_permission: true },
         in_flight_tap_experiment_runs: noInflight(),
@@ -118,7 +119,10 @@ function passing(): Fixture {
       { tag: "dispatch.owned-3.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":15,"resultingHead":"${SHA("a")}"}` },
       { tag: "dispatch.owned-neg.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":16,"resultingHead":"${SHA("5")}"}` },
       { tag: "neg.created", stdout: JSON.stringify({ number: 16, head: { sha: SHA("5") } }) },
-      { tag: "neg.commit-sha", stdout: `${SHA("5")}\n` },
+      { tag: "neg.commit-sha", stdout: `${SHA("5")}\n`, exit_code: 0 },
+      { tag: "neg.push", stdout: "", exit_code: 0 },
+      { tag: `branch.read.${NEG_BRANCH}`, stdout: JSON.stringify([{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: SHA("5") } }]), exit_code: 0 },
+      { tag: "neg.head-commit", stdout: JSON.stringify({ sha: SHA("5"), commit: { author: { name: OWNER_NAME, email: OWNER_EMAIL }, committer: { name: OWNER_NAME, email: OWNER_EMAIL }, message: `experiment negative control\n\nSigned-off-by: ${OWNER_NAME} <${OWNER_EMAIL}>` } }), exit_code: 0 },
       { tag: "neg.pr", stdout: JSON.stringify({ number: 16, head: { sha: SHA("5") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }) },
     ] }),
     "direct.json": pass({ ...measured(REQUIRED_PREDICATES["direct.json"]!, [waitReceipt("direct-app:rule-suite-visible", "reporting", 900), waitReceipt("direct-owner:rule-suite-visible", "reporting", 900)]), app: { run_id: 6 } }),
@@ -389,8 +393,87 @@ describe("missing or contradictory measurement evidence", () => {
     expectRejected(verify(fixture), "the negative-control RECORD head is not the commit the owner pushed");
   });
 
+  describe("the owner's push and commit are re-read from the raw receipts", () => {
+    const commandsOf = (fixture: Fixture): Obj[] => arr(obj(fixture.files["owned.json"]!.observed).commands).map(obj);
+    const receipt = (fixture: Fixture, tag: string): Obj => commandsOf(fixture).find((entry) => entry.tag === tag)!;
+    const removeReceipt = (fixture: Fixture, tag: string): void => {
+      const observed = obj(fixture.files["owned.json"]!.observed);
+      observed.commands = commandsOf(fixture).filter((entry) => entry.tag !== tag);
+    };
+    const headCommit = (fixture: Fixture): Obj => obj(JSON.parse(String(receipt(fixture, "neg.head-commit").stdout)) as Json);
+    const setHeadCommit = (fixture: Fixture, change: (commit: Obj) => void): void => {
+      const value = headCommit(fixture);
+      change(value);
+      receipt(fixture, "neg.head-commit").stdout = JSON.stringify(value);
+    };
+    const PUSH = "the receipt of the owner's negative-control push is missing or did not exit zero";
+    const BRANCH_READ = "no ref read shows the negative-control branch at the commit the owner pushed";
+    const COMMIT = "the negative-control head commit is not the owner's commit";
+
+    test("the owner's receipts as recorded are accepted", () => {
+      expect(verify(passing())).toEqual({ ok: true, verdict: "PASS" });
+    });
+
+    test("a push that exited nonzero is rejected", () => {
+      const fixture = passing();
+      receipt(fixture, "neg.push").exit_code = 128;
+      expectRejected(verify(fixture), PUSH);
+    });
+
+    test("a missing push receipt is rejected", () => {
+      const fixture = passing();
+      removeReceipt(fixture, "neg.push");
+      expectRejected(verify(fixture), PUSH);
+    });
+
+    for (const [name, change] of [
+      ["shows another commit", (entry: Obj) => (entry.stdout = JSON.stringify([{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: SHA("9") } }]))],
+      ["failed", (entry: Obj) => (entry.exit_code = 1)],
+      ["shows no ref", (entry: Obj) => (entry.stdout = "[]")],
+      ["shows two refs", (entry: Obj) => (entry.stdout = JSON.stringify([{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: SHA("5") } }, { ref: `refs/heads/${NEG_BRANCH}-2`, object: { sha: SHA("5") } }]))],
+      ["shows another ref", (entry: Obj) => (entry.stdout = JSON.stringify([{ ref: "refs/heads/velnor/formula/owned", object: { sha: SHA("5") } }]))],
+      ["is not JSON", (entry: Obj) => (entry.stdout = "not json")],
+    ] as const) {
+      test(`a branch readback that ${name} is rejected`, () => {
+        const fixture = passing();
+        change(receipt(fixture, `branch.read.${NEG_BRANCH}`));
+        expectRejected(verify(fixture), BRANCH_READ);
+      });
+    }
+
+    test("a missing branch readback is rejected", () => {
+      const fixture = passing();
+      removeReceipt(fixture, `branch.read.${NEG_BRANCH}`);
+      expectRejected(verify(fixture), BRANCH_READ);
+    });
+
+    for (const [name, change] of [
+      ["a commit of another SHA", (commit: Obj) => (commit.sha = SHA("9"))],
+      ["another author name", (commit: Obj) => (obj(obj(commit.commit).author).name = "Someone Else")],
+      ["another author email", (commit: Obj) => (obj(obj(commit.commit).author).email = "someone@example.com")],
+      ["another committer name", (commit: Obj) => (obj(obj(commit.commit).committer).name = "GitHub")],
+      ["another committer email", (commit: Obj) => (obj(obj(commit.commit).committer).email = "noreply@github.com")],
+      ["no sign-off", (commit: Obj) => (obj(commit.commit).message = "experiment negative control")],
+      ["a sign-off of another identity", (commit: Obj) => (obj(commit.commit).message = "experiment negative control\n\nSigned-off-by: Someone Else <someone@example.com>")],
+      ["another subject", (commit: Obj) => (obj(commit.commit).message = `experiment owner direct push\n\nSigned-off-by: ${OWNER_NAME} <${OWNER_EMAIL}>`)],
+      ["no message", (commit: Obj) => delete obj(commit.commit).message],
+    ] as const) {
+      test(`a head commit with ${name} is rejected`, () => {
+        const fixture = passing();
+        setHeadCommit(fixture, change);
+        expectRejected(verify(fixture), COMMIT);
+      });
+    }
+
+    test("a missing head commit receipt is rejected", () => {
+      const fixture = passing();
+      removeReceipt(fixture, "neg.head-commit");
+      expectRejected(verify(fixture), COMMIT);
+    });
+  });
+
   test("a pass file without a predicate the plan requires is rejected", () => {
-    for (const [name, predicate] of [["owned.json", "neg_merged_by_owner"], ["owned.json", "neg_base_not_drifted"], ["owned.json", "neg_record_head_is_owner_push"], ["owned.json", "neg_git_steps_succeeded"], ["strict.json", "b_merged"], ["fresh.json", "measurement_complete"], ["branch-rules.json", "no_classic_protection"]] as const) {
+    for (const [name, predicate] of [["owned.json", "neg_merged_by_owner"], ["owned.json", "neg_base_not_drifted"], ["owned.json", "neg_record_head_is_owner_push"], ["owned.json", "neg_git_steps_succeeded"], ["owned.json", "neg_branch_at_owner_push"], ["strict.json", "b_merged"], ["fresh.json", "measurement_complete"], ["branch-rules.json", "no_classic_protection"]] as const) {
       const fixture = passing();
       delete obj(obj(fixture.files[name]!.observed).predicates)[predicate];
       expectRejected(verify(fixture), `${name} is pass without true evidence for ${predicate}`);
@@ -861,6 +944,30 @@ describe("the guards of the preflight", () => {
       expectRejected(verify(fixture), "exactly contents write, pull_requests write and metadata read (no workflows)");
     });
   }
+
+  test("a lab App whose permissions differ from the recorded tailrocks-tap-bot permissions is rejected even when they are the exact set", () => {
+    const fixture = passing();
+    obj(obj(preflightOf(fixture).production_app_installation).permissions).issues = "write";
+    expectRejected(verify(fixture), "equal to those of tailrocks-tap-bot");
+  });
+
+  test("a preflight that recorded no production installation is rejected", () => {
+    const fixture = passing();
+    preflightOf(fixture).production_app_installation = null;
+    expectRejected(verify(fixture), "equal to those of tailrocks-tap-bot");
+  });
+
+  test("an owner credential whose recorded scopes lack workflow is rejected", () => {
+    const fixture = passing();
+    preflightOf(fixture).owner_scopes = ["admin:org", "repo"];
+    expectRejected(verify(fixture), "OAuth scopes with workflow");
+  });
+
+  test("a preflight that recorded no owner scopes is rejected", () => {
+    const fixture = passing();
+    preflightOf(fixture).owner_scopes = null;
+    expectRejected(verify(fixture), "OAuth scopes with workflow");
+  });
 
   test("a lab workflow that still requests the workflows permission is rejected", () => {
     const fixture = passing();

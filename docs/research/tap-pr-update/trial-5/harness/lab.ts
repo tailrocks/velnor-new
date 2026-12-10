@@ -3,7 +3,7 @@ import { APP_LOGIN, evalBranchRules, expectedReadback, failedNames, listOf, norm
 import { confirmTerminal, createBaseBranch, deletableBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
 import { completion, fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { APP_PERMISSIONS, BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, WORKFLOW_FIX_PULL_REQUEST, arr, isSha, now, obj, parse, same, str } from "./lib.ts";
+import { APP_PERMISSIONS, BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, PRODUCTION_APP_SLUG, REPO, RULESET_PAYLOAD, SETUP_SHA, WORKFLOW_FIX_PULL_REQUEST, WORKFLOW_SCOPE, arr, isSha, now, oauthScopes, obj, parse, same, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -147,9 +147,13 @@ export function makeLab(env: Env) {
     const repo = obj(parse(await api("preflight.repo-permissions", `repos/${REPO}`)));
     const setupSha = obj(parse(await api("preflight.setup-compare", repoPath(`compare/${SETUP_SHA}...main`)))).status;
     const user = obj(parse(await api("preflight.user", "user")));
+    const scopes = oauthScopes((await api("preflight.owner-scopes", "user", ["--include"])).stdout);
     const installations = keyedPagesOf(await list("preflight.installations", `orgs/${REPO.split("/")[0]}/installations?per_page=100`), "installations");
     const installation = installations.ok ? installations.value.find((entry) => entry.app_slug === APP_LOGIN) : undefined;
     const permissions = obj(installation?.permissions);
+    const production = installations.ok ? installations.value.find((entry) => entry.app_slug === PRODUCTION_APP_SLUG) : undefined;
+    const productionPermissions = obj(production?.permissions);
+    const level = (value: Json | undefined): string => (str(value) === "" ? "none" : str(value));
     const inflight = await readInflight("preflight");
     const before = await capture("before");
     const collision = collisionReasons(before, inflight);
@@ -163,13 +167,21 @@ export function makeLab(env: Env) {
     if (!secretNames.includes("TAP_BOT_APP_ID") || !secretNames.includes("TAP_BOT_APP_PRIVATE_KEY")) reasons.push("App secrets are missing");
     if (obj(repo.permissions).admin !== true) reasons.push("the owner credential is not an administrator of the lab");
     if (user.login !== OWNER_LOGIN) reasons.push(`the owner credential is ${str(user.login) === "" ? "an unreadable user" : str(user.login)}, not ${OWNER_LOGIN}, so the administrator merge would not be the owner's`);
+    if (scopes === null) reasons.push(`the owner credential's X-OAuth-Scopes could not be read, so the ${WORKFLOW_SCOPE} scope that its push of a workflow file needs is unverified`);
+    else if (!scopes.includes(WORKFLOW_SCOPE)) reasons.push(`the owner credential lacks the ${WORKFLOW_SCOPE} OAuth scope (it has ${scopes.join(", ") || "none"}), so its push of .github/workflows/tap-experiment-check.yml would be refused`);
     if (!installations.ok) reasons.push(`the lab App installation could not be read: ${installations.reason}`);
     else if (installation === undefined) reasons.push(`no installation of ${APP_LOGIN} is visible to the owner credential`);
     else {
       if (installation.suspended_at !== null) reasons.push(`the installation of ${APP_LOGIN} is suspended`);
       for (const name of [...new Set([...Object.keys(APP_PERMISSIONS), ...Object.keys(permissions)])].sort()) {
         const expected = APP_PERMISSIONS[name];
-        if (permissions[name] !== expected) reasons.push(`the installation of ${APP_LOGIN} is granted ${name} ${str(permissions[name]) === "" ? "none" : str(permissions[name])}, not ${expected ?? "absent"}, so its permissions differ from production's`);
+        if (permissions[name] !== expected) reasons.push(`the installation of ${APP_LOGIN} is granted ${name} ${level(permissions[name])}, not ${expected ?? "absent"}, so its permissions differ from production's`);
+      }
+      if (production === undefined) reasons.push(`no installation of ${PRODUCTION_APP_SLUG} is visible to the owner credential, so the permissions of ${APP_LOGIN} cannot be compared with production's`);
+      else {
+        for (const name of [...new Set([...Object.keys(permissions), ...Object.keys(productionPermissions)])].sort()) {
+          if (permissions[name] !== productionPermissions[name]) reasons.push(`the installation of ${APP_LOGIN} is granted ${name} ${level(permissions[name])}, but the installation of ${PRODUCTION_APP_SLUG} is granted ${name} ${level(productionPermissions[name])}`);
+        }
       }
     }
     if (obj(prs[String(WORKFLOW_FIX_PULL_REQUEST)]).merged !== true) reasons.push(`velnor-lab pull request ${WORKFLOW_FIX_PULL_REQUEST} is not merged`);
@@ -193,7 +205,9 @@ export function makeLab(env: Env) {
         owner_permissions: obj(repo.permissions) as Json,
         in_flight_tap_experiment_runs: inflight,
         owner_user: { login: user.login as Json, id: user.id as Json },
+        owner_scopes: scopes,
         lab_app_installation: installation === undefined ? null : { app_slug: installation.app_slug as Json, suspended_at: installation.suspended_at as Json, repository_selection: installation.repository_selection as Json, permissions: permissions as Json },
+        production_app_installation: production === undefined ? null : { app_slug: production.app_slug as Json, suspended_at: production.suspended_at as Json, repository_selection: production.repository_selection as Json, permissions: productionPermissions as Json },
         workflow_identity: { pull_request: WORKFLOW_FIX_PULL_REQUEST, merged: obj(prs[String(WORKFLOW_FIX_PULL_REQUEST)]).merged as Json, merge_commit_sha: fixMerge, installed_blob: blobs["tap-experiment"] as Json, merge_commit_blob: fixBlob as Json },
       },
       collision_check: {

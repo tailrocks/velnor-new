@@ -1,14 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { makeControls } from "./controls.ts";
+import { AFTER_MERGE, NEGATIVE_WORKFLOW, OWNER_ENV, makeControls } from "./controls.ts";
 import { makeDispatch } from "./dispatch.ts";
 import { fakeEnv, route } from "./fake-env.ts";
-import { NEGATIVE_WORKFLOW, OWNER_ENV } from "./controls.ts";
-import { LOCAL, MERGED, OTHER, NEG_BRANCH as BRANCH, negativeRoutes } from "./negative-lab.ts";
+import { LOCAL, MERGED, OTHER, TIP, NEG_BRANCH as BRANCH, negativeRoutes } from "./negative-lab.ts";
 import type { NegativeScenario as Scenario } from "./negative-lab.ts";
+import { failedNames } from "./evaluate.ts";
+import type { Predicates } from "./evaluate.ts";
 import type { WaitRecord } from "./lib.ts";
 
 function negativeLab(scenario: Scenario = {}) {
   return fakeEnv(route(...negativeRoutes(scenario), [(call) => call.kind === "run", { stdout: "" }]));
+}
+
+function failedOf(predicates: Predicates): string[] {
+  return failedNames(predicates);
 }
 
 async function runNegative(scenario: Scenario = {}) {
@@ -203,12 +208,61 @@ describe("negative control admin merge", () => {
     expect(lab.env.ledger.intents.pushed_heads).toEqual({ [BRANCH]: [LOCAL] });
   });
 
-  test("an owner push that fails creates no dispatch, no pull request and no merge", async () => {
+  test("an owner push that fails creates no dispatch, no pull request and no merge, and the report names the push alone", async () => {
     const { result, merges, lab } = await runNegative({ pushExit: 128 });
     expect(merges).toEqual([]);
     expect(lab.calls.some((call) => call.tag === "dispatch.owned-neg")).toBe(false);
     expect(result.complete).toBe(false);
-    expect(result.predicates.neg_git_steps_succeeded!.value).toBe(false);
+    expect(failedOf(result.predicates)).toEqual(["neg_git_steps_succeeded"]);
+    expect(Object.keys(result.predicates)).toEqual(["neg_git_steps_succeeded", "neg_branch_at_owner_push"]);
+  });
+
+  test("a readback that failed after a good push is reported as neg_branch_at_owner_push, not as a dispatch or pull request failure", async () => {
+    const { result, merges, lab } = await runNegative({ branchReadExit: 1 });
+    expect(lab.calls.some((call) => call.tag === "dispatch.owned-neg")).toBe(false);
+    expect(merges).toEqual([]);
+    expect(result.complete).toBe(false);
+    expect(result.predicates.neg_git_steps_succeeded!.value).toBe(true);
+    expect(failedOf(result.predicates)).toEqual(["neg_branch_at_owner_push"]);
+    expect(result.predicates.neg_branch_at_owner_push!.inputs.some((input) => input.startsWith(`branch.read.${BRANCH}@`))).toBe(true);
+    expect(result.predicates.neg_dispatch_succeeded).toBeUndefined();
+    expect(result.predicates.neg_record_head_is_owner_push).toBeUndefined();
+    expect(result.predicates.neg_pull_request_created).toBeUndefined();
+  });
+
+  test("a branch that the readback shows at another commit is reported as neg_branch_at_owner_push alone", async () => {
+    const { result } = await runNegative({ branchSha: OTHER });
+    expect(failedOf(result.predicates)).toEqual(["neg_branch_at_owner_push"]);
+    expect(result.predicates.neg_git_steps_succeeded!.value).toBe(true);
+  });
+
+  test("a RECORD that names a head X the branch moved to after the dispatch never enrolls X as pushed", async () => {
+    const { lab, result, merges } = await runNegative({ recordHead: OTHER, prHead: OTHER, branchAfterDispatch: OTHER });
+    expect(lab.calls.filter((call) => call.tag === `branch.read.${BRANCH}`).length).toBe(1);
+    expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
+    expect(lab.env.ledger.intents.pushed_heads).toEqual({ [BRANCH]: [LOCAL] });
+    expect(result.predicates.neg_record_head_is_owner_push!.value).toBe(false);
+    expect(result.complete).toBe(false);
+    expect(merges).toEqual([]);
+  });
+
+  test("a RECORD naming X with an unreadable ref read leaves no unconfirmed entry for X", async () => {
+    const { lab } = await runNegative({ recordHead: OTHER, prHead: OTHER, branchReadExit: 1 });
+    expect(lab.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: BRANCH, head: LOCAL }]);
+  });
+
+  test("only the predicates that the merge itself makes true stay out of the merge gate", () => {
+    expect(AFTER_MERGE).toEqual(["neg_admin_merged", "neg_merged_by_owner", "neg_base_matches_premerge_tip_after_merge", "lists_readable"]);
+  });
+
+  test("a branch readback that no longer shows the owner's commit when the merge is about to run refuses the merge", async () => {
+    let late: () => void = () => undefined;
+    const lab = fakeEnv(route([(call) => call.tag === "neg.tip-now", () => (late(), { stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: TIP } }] })], ...negativeRoutes({}), [(call) => call.kind === "run", { stdout: "" }]));
+    late = () => lab.env.appendRecord("owned", { tag: `branch.read.${BRANCH}`, at: "2026-12-06T00:00:00.000Z", finished_at: "2026-12-06T00:00:00.000Z", argv: [], exit_code: 0, stdout: JSON.stringify([{ ref: `refs/heads/${BRANCH}`, object: { sha: OTHER } }]), stderr: "" });
+    const result = await makeControls(lab.env, makeDispatch(lab.env)).negativeControl("owned", []);
+    expect(result.complete).toBe(false);
+    expect(failedOf(result.predicates).filter((name) => !AFTER_MERGE.includes(name))).toEqual(["neg_branch_at_owner_push"]);
+    expect(lab.calls.filter((call) => call.kind === "run" && call.argv.includes("merge"))).toEqual([]);
   });
 
   test("a tap-experiment ref that moved after the dispatch is never admin-merged", async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { failedNames } from "./evaluate.ts";
-import { NEG_GIT_TAGS, evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./evaluate-controls.ts";
-import { BOT_EMAIL } from "./lib.ts";
+import { NEG_GIT_TAGS, evalDirect, evalNegative, evalNegativeCreation, evalNegativePush, evalStrict } from "./evaluate-controls.ts";
+import { BOT_EMAIL, NEG_BRANCH } from "./lib.ts";
 import type { CommandRecord, Json } from "./lib.ts";
 
 const sha = (char: string): string => char.repeat(40);
@@ -189,8 +189,12 @@ describe("strict queue evaluator", () => {
   });
 });
 
-function ownerPush(head: string, failing?: string): CommandRecord[] {
-  return NEG_GIT_TAGS.map((tag) => cmd(tag, null, { raw: tag === "neg.commit-sha" ? `${head}\n` : "", exit: tag === failing ? 128 : 0 }));
+// The owner's git steps and the ref read that follows them; `branchAt` is what that read shows.
+function ownerPush(head: string, failing?: string, branchAt: string | "unreadable" | "absent" = head): CommandRecord[] {
+  const steps = NEG_GIT_TAGS.map((tag) => cmd(tag, null, { raw: tag === "neg.commit-sha" ? `${head}\n` : "", exit: tag === failing ? 128 : 0 }));
+  if (branchAt === "absent") return steps;
+  const body: Json = branchAt === "unreadable" ? { message: "Server Error" } : [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: branchAt } }];
+  return [...steps, cmd(`branch.read.${NEG_BRANCH}`, body, { exit: branchAt === "unreadable" ? 1 : 0 })];
 }
 
 function dispatchLog(head: string): CommandRecord {
@@ -291,7 +295,51 @@ describe("negative-control evaluator", () => {
 
   test("a negative control without a recorded owner push never matches the RECORD head", () => {
     const receipts = [cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))];
-    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_git_steps_succeeded", "neg_record_head_is_owner_push"]);
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_git_steps_succeeded", "neg_branch_at_owner_push", "neg_record_head_is_owner_push"]);
+  });
+
+  describe("the owner's push and the readback that follows it", () => {
+    const failedOf = (receipts: CommandRecord[]): string[] => failedNames(evalNegativePush(receipts));
+
+    test("a push whose readback shows the owner's commit passes both push predicates and names the readback as a source", () => {
+      const predicates = evalNegativePush(ownerPush(sha("c")));
+      expect(failedNames(predicates)).toEqual([]);
+      expect(predicates.neg_branch_at_owner_push!.inputs.some((input) => input.startsWith(`branch.read.${NEG_BRANCH}@`))).toBe(true);
+    });
+
+    test("only the push predicates are reported, never a predicate that needs a dispatch", () => {
+      expect(Object.keys(evalNegativePush(ownerPush(sha("c"))))).toEqual(["neg_git_steps_succeeded", "neg_branch_at_owner_push"]);
+    });
+
+    test("a readback that shows another commit than the owner pushed fails neg_branch_at_owner_push alone", () => {
+      expect(failedOf(ownerPush(sha("c"), undefined, sha("9")))).toEqual(["neg_branch_at_owner_push"]);
+    });
+
+    test("a readback that failed fails neg_branch_at_owner_push alone", () => {
+      expect(failedOf(ownerPush(sha("c"), undefined, "unreadable"))).toEqual(["neg_branch_at_owner_push"]);
+    });
+
+    test("a push without any readback fails neg_branch_at_owner_push alone", () => {
+      expect(failedOf(ownerPush(sha("c"), undefined, "absent"))).toEqual(["neg_branch_at_owner_push"]);
+    });
+
+    test("a readback of a ref with another name than the negative-control branch never counts", () => {
+      const receipts = [...ownerPush(sha("c"), undefined, "absent"), cmd(`branch.read.${NEG_BRANCH}`, [{ ref: "refs/heads/velnor/formula/owned", object: { sha: sha("c") } }])];
+      expect(failedOf(receipts)).toEqual(["neg_branch_at_owner_push"]);
+    });
+
+    test("a failed push whose ref nevertheless shows the commit fails neg_git_steps_succeeded alone", () => {
+      expect(failedOf(ownerPush(sha("c"), "neg.push"))).toEqual(["neg_git_steps_succeeded"]);
+    });
+
+    test("a failed push that left no ref fails both and the cause is the push", () => {
+      expect(failedOf(ownerPush(sha("c"), "neg.push", "absent"))).toEqual(["neg_git_steps_succeeded", "neg_branch_at_owner_push"]);
+    });
+
+    test("an unreadable branch read never counts even when its body names the commit", () => {
+      const bad = cmd(`branch.read.${NEG_BRANCH}`, [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: sha("c") } }], { exit: 1 });
+      expect(failedOf([...ownerPush(sha("c"), undefined, "absent"), bad])).toEqual(["neg_branch_at_owner_push"]);
+    });
   });
 
   test("an owner push that exited nonzero fails neg_git_steps_succeeded", () => {
