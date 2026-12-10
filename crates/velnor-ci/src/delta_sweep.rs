@@ -27,6 +27,7 @@ pub fn sweep_deltas(github: &dyn GitHubWrite, repo: &Repo) -> Result<String, CiE
         }
     }
     let mut doomed = Vec::new();
+    let mut swept = 0;
     for (number, entries) in &by_pull {
         let pull: Pull = decode(&github.get(&format!("/repos/{repo}/pulls/{number}"))?)?;
         let same_repo = [&pull.base, &pull.head]
@@ -35,6 +36,7 @@ pub fn sweep_deltas(github: &dyn GitHubWrite, repo: &Repo) -> Result<String, CiE
         if !same_repo {
             continue;
         }
+        swept += 1;
         match pull.state.as_str() {
             "closed" => doomed.extend(entries.iter().map(|entry| entry.id)),
             "open" => doomed.extend(older_per_lane(entries, &format!("velnor-dlt-pr{number}-"))?),
@@ -46,7 +48,7 @@ pub fn sweep_deltas(github: &dyn GitHubWrite, repo: &Repo) -> Result<String, CiE
     }
     Ok(format!(
         "swept {} pull requests, deleted {} delta entries\n",
-        by_pull.len(),
+        swept,
         doomed.len()
     ))
 }
