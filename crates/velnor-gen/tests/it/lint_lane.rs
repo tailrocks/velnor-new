@@ -109,7 +109,7 @@ fn every_lint_entry_renders_one_fenced_least_privilege_job_that_waits_for_nothin
     for id in IDS.iter().copied() {
         let job = &jobs[id];
         assert!(job.is_object(), "{id} missing");
-        assert_eq!(job["runs-on"].as_str(), Some(fence), "{id}");
+        assert_eq!(job["runs-on"].as_str(), Some(fence.as_str()), "{id}");
         assert_eq!(
             job["permissions"],
             serde_json::json!({"contents": "read"}),
