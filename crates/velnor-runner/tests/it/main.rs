@@ -114,6 +114,7 @@ mod lifecycle_support;
 mod lifecycle_timespan;
 mod lifecycle_token;
 mod lifecycle_token_retry;
+mod loopback_tls;
 mod live_overrides;
 mod mise_attack_state;
 mod mise_double;
