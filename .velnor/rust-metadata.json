@@ -1806,6 +1806,16 @@
               "requires_features": false
             },
             {
+              "name": "doctor_exit_public",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/velnor-runner-cli/tests/doctor_exit_public.rs",
+              "requires_features": false
+            },
+            {
               "name": "launch_mode_public",
               "kinds": [
                 "test"
@@ -2694,7 +2704,7 @@
     "crates/velnor-render/Cargo.toml": "71bb93bc3b049d7f387be28e8442b37c36c902ce9295e39d56aa38abeb66d46d",
     "crates/velnor-resource-probe/Cargo.toml": "43762b2c9ad022824a51e68c9327ae656032950d30c029baeaa18032f11c452e",
     "crates/velnor-runner-attestation/Cargo.toml": "343963d31cc676a04e9f3e86baf88e3ab8e5191204dbc6b8af69b0031086c753",
-    "crates/velnor-runner-cli/Cargo.toml": "ba93094d577cd179eda0dc4806397a921d13c51e2c31237558bcb52863df47c4",
+    "crates/velnor-runner-cli/Cargo.toml": "08535bc6ca986f2c96f14ffa1d985afd70701ecb0e3796a70ebf272b06cf8135",
     "crates/velnor-runner-core/Cargo.toml": "840a5d400de507934a9977b52967e0e593e2e48ca5eadc248fae44cbca6f005e",
     "crates/velnor-runner-github/Cargo.toml": "1e596798a4f74d18059b3b3f30f596a40e5ab2351d439035435dd11649db0175",
     "crates/velnor-runner-host/Cargo.toml": "caab91ce3fd2c5327969066591b97a5cbf3ae0045bdfa6715ff8f8ecc194e525",
@@ -2705,5 +2715,5 @@
     "crates/velnor-test-support/Cargo.toml": "49ec531d224c06872e3d7b89032ffbcf60a195949b2fd68154bc8338dbb8dabf",
     "crates/velnor-workflows/Cargo.toml": "bc00d8eb2af26ef6bfb8601e325ae837846d2711848cf1854e5b91cceb36b6de"
   },
-  "layout": "a70184047464252610a0d06a155423335338a2df4735c0bb1aceb14a10e8b463"
+  "layout": "915e98e1e95fe7e98298fbbaf21442a1d5eaddf1424f952ef919a9ec9fd5dea4"
 }
