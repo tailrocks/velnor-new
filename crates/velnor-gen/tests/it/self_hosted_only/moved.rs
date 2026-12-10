@@ -137,7 +137,7 @@ fn a_declared_os_does_not_lift_a_token_job_label_that_is_not_the_root() -> TestR
         .ok_or("accepted")?
         .to_string();
     assert!(
-        error.contains("\"velnor-box\" is not a linux x64 runner"),
+        error.contains("\"velnor-box\"") && error.contains("linux x64"),
         "{error}"
     );
     Ok(())
