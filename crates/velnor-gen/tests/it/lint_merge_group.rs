@@ -31,7 +31,11 @@ fn repo_with(
     let mut repo = view(roots, Some(config.as_bytes()))?;
     repo.files
         .insert(RepoPath::new("mise.toml")?, MISE.as_bytes().to_vec());
-    crate::pipeline::pin_helper(&mut repo, "0.1.103")?;
+    if lints == LINT_OWN {
+        crate::pipeline::pin_for_keys(&mut repo)?;
+    } else {
+        crate::pipeline::pin_helper(&mut repo, "0.1.103")?;
+    }
     Ok(repo)
 }
 

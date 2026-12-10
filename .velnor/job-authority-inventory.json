@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "generator_source_sha": "93496682832d26254a39635d69529df95c86e5fb",
-  "inventory_sha256": "4b6aafb1600c3fcf9c61c672b454ef6ad9f34513253b70fbd44f8347fe11710c",
+  "inventory_sha256": "4291cb26ffcd0e8601f84623f5e8f925060b3bfe9f8b3d79242140f67f226018",
   "workflows": [
     {
       "path": ".github/workflows/ci.yml",
-      "content_sha256": "3a3657fe11bb791c76faca77a2f237e97307f7bffd3978860c6af5726b5ca13b",
+      "content_sha256": "8ab91fa9629302cbc63f25c1556ebc9fc6db2fc9543254db5d742d1dbcb1835e",
       "calls": [],
       "jobs": [
         {
@@ -431,6 +431,7 @@
             "policy",
             "rust",
             "rust-lane-local-mode",
+            "rust-merge-group",
             "rust-plan"
           ]
         },
@@ -562,7 +563,7 @@
         {
           "root_path": ".github/workflows/ci.yml",
           "workflow_path": ".github/workflows/ci.yml",
-          "job_key": "rust-plan",
+          "job_key": "rust-merge-group",
           "role": "verification",
           "contexts": [
             {
@@ -598,6 +599,47 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": []
+        },
+        {
+          "root_path": ".github/workflows/ci.yml",
+          "workflow_path": ".github/workflows/ci.yml",
+          "job_key": "rust-plan",
+          "role": "verification",
+          "contexts": [
+            {
+              "event": "pull_request",
+              "branch_filters": [],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "push",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "merge_group",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            }
+          ],
+          "permissions_declared": true,
+          "permissions": {
+            "contents": "read"
+          },
+          "secrets": [],
+          "environments": [],
+          "condition_sha256": null,
+          "concurrency": null,
+          "needs": [
+            "rust-merge-group"
+          ]
         }
       ]
     }

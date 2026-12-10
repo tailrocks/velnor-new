@@ -130,3 +130,24 @@ fn the_lookup_runs_on_a_push_to_the_default_branch_and_the_jobs_that_need_it_run
     }
     Ok(())
 }
+
+#[test]
+fn the_required_job_still_runs_and_fails_when_a_job_it_waits_for_failed() -> TestResult {
+    for shape in SHAPES {
+        let tree = tree(shape)?;
+        let first = first_job(&tree);
+        for event in [other("push", "refs/heads/main"), pull(false, &[])] {
+            let (results, verdict) = outcome(&tree, &event, &[first])?;
+            assert_eq!(state(&results, first), "failure", "{shape}");
+            assert_ne!(state(&results, "required"), "skipped", "{shape}");
+            assert!(!verdict.passed, "{shape}: {results:?}");
+        }
+        let condition = tree
+            .pointer("/jobs/required/if")
+            .and_then(Json::as_str)
+            .ok_or("no required condition")?;
+        assert!(condition.contains("always()"), "{shape}: {condition}");
+        assert!(!condition.contains("!cancelled()"), "{shape}: {condition}");
+    }
+    Ok(())
+}
