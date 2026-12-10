@@ -190,26 +190,34 @@ fn the_policy_lane_runs_each_tool_only_when_its_output_says_run() -> TestResult 
 }
 
 #[test]
-fn a_single_job_workflow_gives_the_policy_lane_the_rust_jobs_plan() -> TestResult {
+fn a_single_job_workflow_runs_the_policy_in_the_rust_job_on_its_own_plan() -> TestResult {
     let mut files = view(&["Cargo.toml"], None)?;
     track(&mut files, "deny.toml", "")?;
     track(&mut files, "mise.toml", MISE_WITH_MACHETE)?;
     let text = text(&files)?;
-    let job = policy_job(&text);
-    assert!(job.contains("needs:\n      - rust\n"), "{job}");
-    assert!(!job.contains(r#""$VELNOR_EXEC" plan"#), "{job}");
-    let deny = step(&job, "Dependency policy").join("\n");
+    assert!(!text.contains("\n  policy:\n"), "{text}");
+    let rust = rust_job(&text);
+    let deny = step(&rust, "Dependency policy").join("\n");
     assert!(
-        deny.contains("needs.rust.outputs.rust_deny == 'run'"),
+        deny.contains("steps.plan.outputs.rust_deny"),
         "{deny}"
     );
-    assert!(!deny.contains("steps.plan."), "{deny}");
+    assert!(!deny.contains("needs.rust"), "{deny}");
     Ok(())
 }
 
 fn policy_job(text: &str) -> String {
     text.lines()
         .skip_while(|line| *line != "  policy:")
+        .skip(1)
+        .take_while(|line| line.starts_with("   "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn rust_job(text: &str) -> String {
+    text.lines()
+        .skip_while(|line| *line != "  rust:")
         .skip(1)
         .take_while(|line| line.starts_with("   "))
         .collect::<Vec<_>>()

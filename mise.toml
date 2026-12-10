@@ -124,19 +124,29 @@ python3 scripts/hosted_phase_measurement/tests/test_report_counters.py
 
 [tasks.lint-reuse]
 description = "Check REUSE compliance: every file has copyright and license information. reuse installs from the hashed .config/reuse-requirements.txt; regenerate it with: uv pip compile .config/reuse-requirements.in --generate-hashes --universal --no-build -o .config/reuse-requirements.txt"
+depends = ["check-reuse-requirements"]
 tools = { uv = "0.13.10" }
 run = '''
 set -eu
 ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+bun test scripts/check-reuse-requirements.test.ts
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+printf '{"private":true,"dependencies":{"@types/bun":"1.3.5","typescript":"5.9.3"}}\n' > "$TMP/package.json"
+(cd "$TMP" && bun install --no-save --ignore-scripts)
+"$TMP/node_modules/.bin/tsc" --noEmit --strict --target esnext --module preserve --moduleResolution bundler --types bun --typeRoots "$TMP/node_modules/@types" scripts/check-reuse-requirements.ts scripts/check-reuse-requirements.test.ts
 UV_PYTHON_DOWNLOADS=never
 export UV_PYTHON_DOWNLOADS
 uv venv "$TMP/venv"
 uv pip install --python "$TMP/venv/bin/python" --require-hashes --no-build -r "$ROOT/.config/reuse-requirements.txt"
-cd "$ROOT"
 "$TMP/venv/bin/reuse" lint
 '''
+
+[tasks.check-reuse-requirements]
+description = "Check that the compiled REUSE requirements match their input"
+tools = { uv = "0.13.10", bun = "1.4.5" }
+run = "bun run scripts/check-reuse-requirements.ts \"$(git rev-parse --show-toplevel)\""
 
 [tasks.validate-hk]
 description = "Validate hk.pkl: fail when hk cannot load the config"
