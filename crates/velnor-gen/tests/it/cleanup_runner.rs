@@ -248,6 +248,22 @@ fn explicitly_self_hosted_labels_are_not_used_for_immediate_closed_cleanup() -> 
     Ok(())
 }
 
+#[test]
+fn closed_cleanup_requires_a_hosted_runner_with_a_pinned_helper_platform() -> TestResult {
+    for (override_runner, want) in [("xcode-26", "ubuntu-26.04"), ("ubuntu-26.04-arm", "ubuntu-26.04-arm")] {
+        let config = format!("cleanup_runner = '{override_runner}'\n");
+        let generated = files(SWEPT, &config)?;
+        let workflow = crate::yaml_tree::document(generated.get(&WORKFLOW_PATH).ok_or("no workflow")?)?;
+        let job = &workflow["jobs"]["rust-trim-closed"];
+        assert_eq!(job["runs-on"], want, "{override_runner}");
+        assert_eq!(job["permissions"], serde_json::json!({"actions": "write", "pull-requests": "read"}));
+        let condition = job["if"].as_str().ok_or("no closed cleanup condition")?;
+        assert!(condition.contains("github.event.action == 'closed'"), "{condition}");
+        assert!(condition.contains("github.event.pull_request.head.repo.full_name == github.repository"), "{condition}");
+    }
+    Ok(())
+}
+
 const SCALE_SET: &str = "ubuntu-26.04-scale-set";
 const POOL: &str = "ubuntu-26.04-scale-set-trusted";
 

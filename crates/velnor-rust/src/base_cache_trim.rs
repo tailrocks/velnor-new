@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    Access, CacheKey, DELTA_SWEEP_HELPER, Job, JobId, PermissionScope, Permissions, PrRun,
-    RepoFacts, RunnerLabel, RustCiConfig, Step, StepKind, SweepScope, TrimFamily, When,
-    names_known_github_runner,
+    Access, CacheKey, DELTA_SWEEP_HELPER, HelperRelease, Job, JobId, MisePlatform, PermissionScope,
+    Permissions, PrRun, RepoFacts, RunnerLabel, RustCiConfig, Step, StepKind, SweepScope,
+    TrimFamily, When, names_known_github_runner,
 };
 
 use crate::base_cache::has_saving_helper;
@@ -127,7 +127,7 @@ pub(crate) fn closed_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
     let release = facts.helper.as_ref().filter(|_| sweeps(facts, jobs))?;
     Some(Job {
         name: Some("Delete the deltas of a closed pull request".to_owned()),
-        runs_on: closed_runner(&facts.config)?.clone(),
+        runs_on: closed_runner(&facts.config, release)?.clone(),
         when: When::ClosedPullRequest,
         pr: PrRun::Always,
         timeout_minutes: CLOSED_TIMEOUT_MINUTES,
@@ -143,7 +143,7 @@ pub(crate) fn closed_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
     })
 }
 
-fn closed_runner(config: &RustCiConfig) -> Option<&RunnerLabel> {
+fn closed_runner<'a>(config: &'a RustCiConfig, release: &HelperRelease) -> Option<&'a RunnerLabel> {
     if config.gate_declared() {
         return Some(&config.gate_runner);
     }
@@ -153,7 +153,15 @@ fn closed_runner(config: &RustCiConfig) -> Option<&RunnerLabel> {
         .into_iter()
         .chain([&config.runner])
         .find(|label| {
-            names_known_github_runner(label.as_str())
-                && !config.hosted_runners.declares_self_hosted(label.as_str())
+            let label = label.as_str();
+            names_known_github_runner(label)
+                && !config.hosted_runners.declares_self_hosted(label)
+                && MisePlatform::runner(label).is_some_and(|platform| {
+                    let key = platform.lock_key();
+                    release.digests().keys().any(|pinned| {
+                        pinned.file_suffix() == key
+                            && release.launcher_digests().contains_key(pinned)
+                    })
+                })
         })
 }
