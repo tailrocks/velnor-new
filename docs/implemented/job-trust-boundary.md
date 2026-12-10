@@ -31,7 +31,9 @@ workflow in `generator/samples/*/expected/`, and the repository's own workflows.
 step carries a token while it runs repository code or after such code has run in
 the job. A step is repository code unless it is a recognised plumbing step (see "Plumbing shapes" below). A token includes `GITHUB_TOKEN`, `GH_TOKEN`,
 `github.token`, `ACTIONS_RUNTIME_TOKEN`, `VELNOR_APP_TOKEN`, secret expressions, inherited
-environment values and explicit credentials passed to a reusable workflow.
+environment values and explicit credentials passed to a reusable workflow. A step that exports a
+token or secret to every later step (`core.exportVariable`, `$GITHUB_ENV`) makes the job carry that token from
+that step on, so repository code after the export is a violation.
 Token detection is one normaliser (`token_reference`): the text is lowercased and its whitespace
 removed, so `GITHUB.TOKEN`, `github["token"]`, `github . token`, `toJSON(github)` and `github.*` are the same
 reference everywhere, including the ruleset guard.
@@ -1045,6 +1047,9 @@ is not met in full.
   the like), release packaging and the hand-written qualification steps. They are accepted by their
   exact shape, and a forged verdict is tracked in
   [#3782](https://github.com/tailrocks/velnor-new/issues/3782).
+  `check-metadata` starts `cargo metadata`, so before it starts cargo it refuses a `rust-toolchain` or
+  `rust-toolchain.toml` that names a `path`, in the working folder or any folder above it up to the repository
+  root; rustup would otherwise run a cargo from the repository.
 - The repository's own generated workflows, listed in `job_trust_boundary_job_exceptions.rs`,
   each tied to its reviewed whole-job shape. `qualification.yml`: manual `workflow_dispatch` qualification jobs that run committed
   qualification scripts with the job token (read-only permissions), two fixed `curl` cancel steps with

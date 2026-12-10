@@ -105,16 +105,25 @@ impl Repository {
     }
 
     pub(crate) fn record_tamper_verify(&self, check: &Check, tamper: &str) -> Result<Output, Box<dyn std::error::Error>> {
-        let env = self.record(check)?;
+        self.record_tamper_verify_under(check, tamper, &[])
+    }
+
+    pub(crate) fn record_tamper_verify_under(&self, check: &Check, tamper: &str, ambient: &[(String, String)]) -> Result<Output, Box<dyn std::error::Error>> {
+        let mut env = self.record_under(check, ambient)?;
+        env.extend(ambient.iter().cloned());
         if !tamper.is_empty() {
-            let done = self.run_script(tamper, &[])?;
+            let done = self.run_script(tamper, ambient)?;
             assert_eq!(done.status.code(), Some(0), "the tamper script itself must run: {}", report(&done));
         }
         self.run_script(&check.verify, &env)
     }
 
     pub(crate) fn record(&self, check: &Check) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
-        let recorded = self.run_script(&check.record, &[])?;
+        self.record_under(check, &[])
+    }
+
+    fn record_under(&self, check: &Check, ambient: &[(String, String)]) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+        let recorded = self.run_script(&check.record, ambient)?;
         assert_eq!(recorded.status.code(), Some(0), "the record task must pass on a clean tree: {}", report(&recorded));
         let written = baseline(&String::from_utf8(recorded.stdout)?);
         let mut env = Vec::new();

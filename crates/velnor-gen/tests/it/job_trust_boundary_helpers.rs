@@ -88,6 +88,15 @@ pub(crate) fn token_reference(value: &Value) -> bool {
     token_text(&text(&without_blank_values(value)))
 }
 
+const EXPORT_MARKERS: &[&str] = &["exportvariable", "github_env"];
+const CREDENTIAL_MARKERS: &[&str] = &["token", "secret", "password"];
+
+pub(crate) fn exports_a_credential(step: &Value) -> bool {
+    let written = ["env", "with", "run"].iter().map(|key| text(&step[*key])).collect::<String>().to_ascii_lowercase();
+    EXPORT_MARKERS.iter().any(|marker| written.contains(marker))
+        && (token_reference(step) || field_references_secret(step) || CREDENTIAL_MARKERS.iter().any(|marker| written.contains(marker)))
+}
+
 pub(crate) fn single_shell_invocation(run: &str) -> bool {
     if run
         .chars()

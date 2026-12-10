@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use velnor_model::RepoPath;
 use velnor_rust::{
-    METADATA_PATH, MetadataFileError, metadata_file, metadata_roots, recorded_metadata,
-    reduce_metadata,
+    METADATA_PATH, MetadataFileError, TOOLCHAIN_PLAIN, TOOLCHAIN_TOML, metadata_file,
+    metadata_roots, recorded_metadata, reduce_metadata, toolchain,
 };
 
 use super::{
@@ -32,6 +34,7 @@ pub fn check_metadata(directory: &Path) -> Result<(), Error> {
         .join(MANIFEST);
     let manifest =
         RepoPath::new(relative.to_string_lossy()).map_err(|e| Error::Repository(e.to_string()))?;
+    refuse_toolchain_paths(&root, &inside)?;
     let mut view = read_tracked(&root)?;
     add_manifests(&mut view, |paths| read_files(&root, paths))?;
     let mut recorded = read_files(&root, &[METADATA_PATH])?;
@@ -50,6 +53,27 @@ pub fn check_metadata(directory: &Path) -> Result<(), Error> {
     } else {
         Err(Error::MetadataFile(MetadataFileError::Differs(manifest)))
     }
+}
+
+fn refuse_toolchain_paths(root: &Path, directory: &Path) -> Result<(), Error> {
+    for folder in directory
+        .ancestors()
+        .take_while(|folder| folder.starts_with(root))
+    {
+        for name in [TOOLCHAIN_PLAIN, TOOLCHAIN_TOML] {
+            let file = folder.join(name.as_str());
+            let bytes = match fs::read(&file) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                Err(error) => return Err(Error::File(file, error)),
+            };
+            let named = toolchain(&BTreeMap::from([(name, bytes)])).map_err(Error::Detect)?;
+            if named.is_some_and(|named| named.path.is_some()) {
+                return Err(Error::ToolchainPath(file));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -38,13 +38,15 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
             found.push(format!("{id}: reusable workflow carries a token"));
         }
         let minted = Minted::of(job);
+        let mut exported = false;
         for (step, runs_code) in steps_with_code(job, &parsed) {
             if (executed || runs_code)
-                && let Some(why) = needs_a_clean_job(step, inherited || minted.read_by(step), inherited_secret)
+                && let Some(why) = needs_a_clean_job(step, inherited || exported || minted.read_by(step), inherited_secret)
             {
                 found.push(format!("{id}: {} {why}", step["name"]));
             }
             executed |= runs_code;
+            exported |= exports_a_credential(step);
         }
         if executed {
             for producer in tainted_reads(job, &bearing) {

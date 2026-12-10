@@ -163,15 +163,15 @@ cd "$ROOT"
 set -o pipefail
 export LC_ALL=C
 git_dir=$(git rev-parse --path-format=absolute --git-common-dir)
-config=$({ git hash-object --no-filters "$git_dir/config" || exit 1; for hook in "$git_dir"/hooks/*; do if [ -f "$hook" ]; then printf '%s %s ' "${hook##*/}" "$(test -x "$hook" && echo x || echo -)"; git hash-object --no-filters "$hook" || exit 1; fi; done; } | git hash-object --stdin)
-gitlinks=$(git ls-files -s | awk '$1 == "160000" { print $4 }' | while IFS= read -r path; do printf '%s\n' "$path"; if [ -d "$path" ]; then find "$path" | sort | while IFS= read -r entry; do if [ -L "$entry" ]; then printf '%s -> %s\n' "$entry" "$(readlink "$entry")"; elif [ -f "$entry" ]; then printf '%s %s %s\n' "$entry" "$(test -x "$entry" && echo x || echo -)" "$(git hash-object --no-filters "$entry")"; else printf '%s\n' "$entry"; fi; done; fi; done | git hash-object --stdin)
+config=$({ git hash-object --no-filters "$git_dir/config" || exit 1; git config --list --show-origin --show-scope || exit 1; if [ -L "$git_dir/hooks" ] || [ -d "$git_dir/hooks" ]; then find -H "$git_dir/hooks" -print0 | sort -z | while IFS= read -r -d '' entry; do if [ -L "$entry" ]; then printf '%s -> %s\n' "$entry" "$(readlink "$entry")"; elif [ -f "$entry" ]; then printf '%s %s %s\n' "$entry" "$(test -x "$entry" && echo x || echo -)" "$(git hash-object --no-filters "$entry")"; else printf '%s\n' "$entry"; fi; done; fi; } | git hash-object --stdin)
+gitlinks=$(git ls-files -s -z | while IFS= read -r -d '' record; do [ "${record%% *}" = 160000 ] || continue; path=${record#*$'\t'}; printf '%s\n' "$path"; if [ -d "$path" ]; then find "./$path" -print0 | sort -z | while IFS= read -r -d '' entry; do if [ -L "$entry" ]; then printf '%s -> %s\n' "$entry" "$(readlink "$entry")"; elif [ -f "$entry" ]; then printf '%s %s %s\n' "$entry" "$(test -x "$entry" && echo x || echo -)" "$(git hash-object --no-filters "$entry")"; else printf '%s\n' "$entry"; fi; done; fi; done | git hash-object --stdin)
 printf 'START_HEAD=%s\n' "$(git rev-parse HEAD)"
 printf 'START_CONFIG=%s\n' "$config"
 printf 'START_GITLINKS=%s\n' "$gitlinks"
 '''
 
 [tasks.tree-clean-verify]
-description = "Fail when the working tree, HEAD, the git config, a hook or a gitlink directory differs from the state tree-clean-record printed"
+description = "Fail when the working tree, HEAD, the git configuration, a hook or a gitlink directory differs from the state tree-clean-record printed"
 shell = "bash -c"
 run = '''
 set -eu
@@ -184,14 +184,14 @@ fi
 set -o pipefail
 export LC_ALL=C
 git_dir=$(git rev-parse --path-format=absolute --git-common-dir)
-config=$({ git hash-object --no-filters "$git_dir/config" || exit 1; for hook in "$git_dir"/hooks/*; do if [ -f "$hook" ]; then printf '%s %s ' "${hook##*/}" "$(test -x "$hook" && echo x || echo -)"; git hash-object --no-filters "$hook" || exit 1; fi; done; } | git hash-object --stdin)
-gitlinks=$(git ls-files -s | awk '$1 == "160000" { print $4 }' | while IFS= read -r path; do printf '%s\n' "$path"; if [ -d "$path" ]; then find "$path" | sort | while IFS= read -r entry; do if [ -L "$entry" ]; then printf '%s -> %s\n' "$entry" "$(readlink "$entry")"; elif [ -f "$entry" ]; then printf '%s %s %s\n' "$entry" "$(test -x "$entry" && echo x || echo -)" "$(git hash-object --no-filters "$entry")"; else printf '%s\n' "$entry"; fi; done; fi; done | git hash-object --stdin)
+config=$({ git hash-object --no-filters "$git_dir/config" || exit 1; git config --list --show-origin --show-scope || exit 1; if [ -L "$git_dir/hooks" ] || [ -d "$git_dir/hooks" ]; then find -H "$git_dir/hooks" -print0 | sort -z | while IFS= read -r -d '' entry; do if [ -L "$entry" ]; then printf '%s -> %s\n' "$entry" "$(readlink "$entry")"; elif [ -f "$entry" ]; then printf '%s %s %s\n' "$entry" "$(test -x "$entry" && echo x || echo -)" "$(git hash-object --no-filters "$entry")"; else printf '%s\n' "$entry"; fi; done; fi; } | git hash-object --stdin)
+gitlinks=$(git ls-files -s -z | while IFS= read -r -d '' record; do [ "${record%% *}" = 160000 ] || continue; path=${record#*$'\t'}; printf '%s\n' "$path"; if [ -d "$path" ]; then find "./$path" -print0 | sort -z | while IFS= read -r -d '' entry; do if [ -L "$entry" ]; then printf '%s -> %s\n' "$entry" "$(readlink "$entry")"; elif [ -f "$entry" ]; then printf '%s %s %s\n' "$entry" "$(test -x "$entry" && echo x || echo -)" "$(git hash-object --no-filters "$entry")"; else printf '%s\n' "$entry"; fi; done; fi; done | git hash-object --stdin)
 problems=""
 if [ "$(git rev-parse HEAD)" != "$START_HEAD" ]; then
   problems="$problems"$(printf 'HEAD moved from %s to %s\n' "$START_HEAD" "$(git rev-parse HEAD)")$'\n'
 fi
 if [ "$config" != "$START_CONFIG" ]; then
-  problems="$problems"$'.git/config or a file in .git/hooks changed\n'
+  problems="$problems"$'.git/config, the effective git configuration or an entry in .git/hooks changed\n'
 fi
 if [ "$gitlinks" != "$START_GITLINKS" ]; then
   problems="$problems"$'the files inside a gitlink directory changed\n'

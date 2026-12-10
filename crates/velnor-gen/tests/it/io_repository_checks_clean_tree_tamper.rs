@@ -28,6 +28,9 @@ fn a_test_that_hides_its_change_from_git_status_is_reported() -> TestResult {
         ("writes a git hook", "printf '#!/bin/sh\\n' > .git/hooks/pre-commit".to_owned()),
         ("flips only the executable bit of an existing hook", "chmod -x .git/hooks/pre-commit.sample".to_owned()),
         ("redirects the hooks path", "git config core.hooksPath ./hooks".to_owned()),
+        ("adds a dangling symbolic link as a hook", "ln -s /nonexistent/hook .git/hooks/pre-push".to_owned()),
+        ("adds a directory under the hooks", "mkdir .git/hooks/pre-push.d".to_owned()),
+        ("replaces a hook with a dangling symbolic link", "rm .git/hooks/pre-commit.sample && ln -s /nonexistent/hook .git/hooks/pre-commit.sample".to_owned()),
     ] {
         let (code, shown) = after(&tamper)?;
         if code != 1 {
@@ -49,6 +52,36 @@ fn the_failure_names_what_changed() -> TestResult {
     let (code, shown) = after("git config core.hooksPath ./hooks")?;
     assert_eq!(code, 1, "{shown}");
     assert!(shown.contains(".git/config"), "the failure must name the config:\n{shown}");
+    Ok(())
+}
+
+#[test]
+fn a_change_to_the_global_git_configuration_is_reported() -> TestResult {
+    let repository = Repository::new("global-config")?;
+    let global = repository.runner_temp().join("global-gitconfig");
+    std::fs::create_dir_all(repository.runner_temp())?;
+    std::fs::write(&global, "[user]\n\tname = recorded\n")?;
+    let ambient = [("GIT_CONFIG_GLOBAL".to_owned(), global.to_string_lossy().into_owned())];
+    let check = check_steps()?;
+    let clean = repository.record_tamper_verify_under(&check, "", &ambient)?;
+    assert_eq!(clean.status.code(), Some(0), "control: an untouched global configuration passes: {}", report(&clean));
+    let tampered = repository.record_tamper_verify_under(&check, "git config --global core.hooksPath /tmp/elsewhere", &ambient)?;
+    assert_eq!(tampered.status.code(), Some(1), "{}", report(&tampered));
+    assert!(report(&tampered).contains("effective git configuration"), "{}", report(&tampered));
+    Ok(())
+}
+
+#[test]
+fn a_file_added_inside_a_gitlink_directory_whose_path_has_a_space_is_reported() -> TestResult {
+    let repository = Repository::new("gitlink-space")?;
+    repository.git(&["update-index", "--add", "--cacheinfo", &format!("160000,{EMPTY_TREE},lib dir")])?;
+    std::fs::create_dir_all(repository.0.join("lib dir"))?;
+    repository.git(&["commit", "-q", "-m", "gitlink"])?;
+    let check = check_steps()?;
+    let clean = repository.record_tamper_verify(&check, "")?;
+    assert_eq!(clean.status.code(), Some(0), "control: an untouched gitlink directory passes: {}", report(&clean));
+    let tampered = repository.record_tamper_verify(&check, "echo x > 'lib dir/file'")?;
+    assert_eq!(tampered.status.code(), Some(1), "{}", report(&tampered));
     Ok(())
 }
 

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use velnor_model::{PathGlob, RepoPath};
+use velnor_rust::wanted_files;
 
 use crate::facts::TestResult;
 use crate::golden_modes::copy;
@@ -140,6 +141,12 @@ fn walk_sources(directory: &Path, found: &mut Vec<PathBuf>) -> TestResult {
 const ACCESSORS: [&str; 8] = ["root().join(", "repository_root().join(", "root.join(", "repo.join(", "source.join(", "repo_file(", "read(", "repo("];
 const UNSCANNABLE: [&str; 1] = ["crates"];
 
+fn tracked_paths() -> Result<BTreeSet<RepoPath>, Box<dyn std::error::Error>> {
+    let output = Command::new(crate::setup_action::program("git")).args(["ls-files", "-z"]).current_dir(root()).output()?;
+    assert!(output.status.success(), "git ls-files: {}", String::from_utf8_lossy(&output.stderr));
+    Ok(output.stdout.split(|byte| *byte == 0).filter(|name| !name.is_empty()).filter_map(|name| RepoPath::new(std::str::from_utf8(name).ok()?).ok()).collect())
+}
+
 fn repository_reads() -> Result<BTreeSet<String>, Box<dyn std::error::Error>> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
@@ -147,6 +154,7 @@ fn repository_reads() -> Result<BTreeSet<String>, Box<dyn std::error::Error>> {
         walk_sources(&manifest.join(folder), &mut files)?;
     }
     let mut reads: BTreeSet<String> = UNSCANNABLE.iter().map(|path| (*path).to_owned()).collect();
+    reads.extend(wanted_files(&tracked_paths()?).iter().map(|path| path.as_str().to_owned()));
     for file in files {
         for line in fs::read_to_string(file)?.lines() {
             let accessed = ACCESSORS.iter().any(|accessor| line.contains(accessor));
