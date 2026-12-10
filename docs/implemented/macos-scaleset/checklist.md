@@ -4,6 +4,8 @@ Status vocabulary: `PASS`, `FAIL`, `BLOCKED_EXTERNAL`, `NOT_RUN`. A skipped
 test is not a pass. No row below is `PASS` unless `evidence.md` cites a command
 this repository ran.
 
+For the credentials the Mac host registers with and verifies the runner release with, see [Mac host credential](host-credential.md).
+
 | ID | Requirement | Status | Evidence |
 |---|---|---|---|
 | G0-identity | Current heads, tags, open PRs recorded | PASS | `evidence.md` identity table, parent `gh api` on 2026-10-03 |

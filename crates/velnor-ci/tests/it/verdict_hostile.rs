@@ -3,17 +3,16 @@
 
 use serde_json::json;
 
-use velnor_model::{CARRY_VERDICT_STEP, REUSE_RUN_MAX_BYTES};
+use velnor_model::{CARRY_VERDICT_STEP, DRAFT_GUARD_STEP, REUSE_RUN_MAX_BYTES};
 
-use crate::verdict_world::{BASE, HEAD, REPOSITORY, Reuse, World, jobs, json_body, path};
+use crate::verdict_world::{
+    BASE, HEAD, REPOSITORY, Reuse, World, jobs, json_body, linked, listed, path, pull_of,
+};
 
 fn runs_body(ids: &[u64]) -> Vec<u8> {
     let runs: Vec<_> = ids
         .iter()
-        .map(|id| {
-            json!({"id": id, "event": "pull_request", "status": "completed",
-                "head_sha": HEAD, "pull_requests": [{"number": 7}]})
-        })
+        .map(|id| listed(*id, 1, &json!([linked(7)])))
         .collect();
     json_body(&json!({"total_count": runs.len(), "workflow_runs": runs}))
 }
@@ -28,12 +27,6 @@ fn jobs_key(run: u64) -> String {
     path(&format!(
         "/actions/runs/{run}/jobs?filter=latest&per_page=100&page=1"
     ))
-}
-
-fn pull_of(repository: Option<&str>) -> Vec<u8> {
-    json_body(
-        &json!({"head": {"sha": HEAD, "repo": repository.map(|name| json!({"full_name": name}))}}),
-    )
 }
 
 fn leaves_reuse_off(key: &str, bodies: &[Option<&[u8]>]) {
@@ -162,7 +155,14 @@ fn a_draft_style_run_is_a_carry_run_and_never_reused() {
         jobs_key(101),
         jobs(&[
             ("rust-plan", "skipped", &[]),
-            ("Required", "success", &[(CARRY_VERDICT_STEP, "skipped")]),
+            (
+                "Required",
+                "failure",
+                &[
+                    (DRAFT_GUARD_STEP, "failure"),
+                    (CARRY_VERDICT_STEP, "skipped"),
+                ],
+            ),
         ]),
     );
     let result = world.run();
@@ -184,7 +184,7 @@ fn a_run_that_only_carried_a_verdict_is_never_reused() {
 }
 
 #[test]
-fn a_newer_failed_run_of_the_same_head_does_not_hide_an_older_green_one() {
+fn a_newer_failed_run_of_the_same_head_hides_an_older_green_one() {
     let mut world = World::new();
     world.routes.insert(runs_key(), runs_body(&[100, 101]));
     world.routes.insert(
@@ -198,22 +198,28 @@ fn a_newer_failed_run_of_the_same_head_does_not_hide_an_older_green_one() {
             ),
         ]),
     );
-    assert_eq!(world.run().outputs["reuse"], "true");
+    assert_eq!(world.run().outputs["reuse"], "false");
 }
 
 #[test]
 fn a_head_repository_that_is_not_exactly_this_one_is_refused() {
-    for head in [
-        None,
-        Some(REPOSITORY.to_uppercase()),
-        Some("evil/velnor-new".to_owned()),
-    ] {
+    for head in [None, Some("evil/velnor-new".to_owned())] {
         let mut world = World::new();
         world
             .routes
-            .insert(path("/pulls/7"), pull_of(head.as_deref()));
+            .insert(path("/pulls/7"), pull_of(HEAD, head.as_deref()));
         assert_eq!(world.run().outputs["reuse"], "false", "{head:?}");
     }
+}
+
+#[test]
+fn a_head_repository_in_capitals_is_the_same_repository() {
+    let mut world = World::new();
+    world.routes.insert(
+        path("/pulls/7"),
+        pull_of(HEAD, Some(&REPOSITORY.to_uppercase())),
+    );
+    assert_eq!(world.run().outputs["reuse"], "true");
 }
 
 #[test]
@@ -234,10 +240,9 @@ const MOVED: &str = "3333333333333333333333333333333333333333";
 fn a_pull_request_head_that_moved_to_another_tree_since_it_was_queued_is_refused() {
     let mut world = World::new();
     let moved_tree = "f".repeat(40);
-    world.routes.insert(
-        path("/pulls/7"),
-        json_body(&json!({"head": {"sha": MOVED, "repo": {"full_name": REPOSITORY}}})),
-    );
+    world
+        .routes
+        .insert(path("/pulls/7"), pull_of(MOVED, Some(REPOSITORY)));
     world.routes.insert(
         path(&format!("/compare/{BASE}...{MOVED}?per_page=1")),
         json_body(&json!({"behind_by": 0})),
@@ -268,10 +273,9 @@ fn a_pull_request_head_that_moved_to_another_tree_since_it_was_queued_is_refused
 fn a_pull_request_head_that_moved_to_a_commit_of_the_same_tree_since_it_was_queued_may_reuse() {
     let mut world = World::new();
     let moved_tree = crate::verdict_world::tree(&world.checkout);
-    world.routes.insert(
-        path("/pulls/7"),
-        json_body(&json!({"head": {"sha": MOVED, "repo": {"full_name": REPOSITORY}}})),
-    );
+    world
+        .routes
+        .insert(path("/pulls/7"), pull_of(MOVED, Some(REPOSITORY)));
     world.routes.insert(
         path(&format!("/compare/{BASE}...{MOVED}?per_page=1")),
         json_body(&json!({"behind_by": 0})),
