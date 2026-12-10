@@ -3,8 +3,8 @@
 
 use serde::Deserialize;
 use velnor_model::{
-    CancelSupersededPush, DocsRun, JobAuthorityRouting, OnMain, PushAfterMergeGroup,
-    ReusePrVerdict, RustCiConfig,
+    CancelSupersededPush, JobAuthorityRouting, OnMain, PushAfterMergeGroup, ReusePrVerdict,
+    RustCiConfig,
 };
 
 use crate::error::Reason;
@@ -31,12 +31,9 @@ pub(crate) fn cancel_superseded_push(ci: Option<&RawCi>) -> CancelSupersededPush
 }
 
 pub(crate) fn check(config: &RustCiConfig) -> Result<(), Reason> {
-    let queue_judges_everything = config.push_after_merge_group
-        == PushAfterMergeGroup::SkipWhenQueueRunPassed
-        && config.docs_run == DocsRun::Always
-        && config.check_alone_run == DocsRun::Always;
-    let covered = config.on_main == OnMain::Everything || queue_judges_everything;
-    if config.cancel_superseded_push == CancelSupersededPush::On && !covered {
+    if config.cancel_superseded_push == CancelSupersededPush::On
+        && config.on_main != OnMain::Everything
+    {
         return Err(Reason::CancelPushWithoutCoverage);
     }
     Ok(())

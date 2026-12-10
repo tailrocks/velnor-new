@@ -5,19 +5,10 @@ use std::fmt;
 
 use crate::error::Reason;
 
-impl Reason {
-    fn fmt_ci(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ReuseWithoutPlanJob => f.write_str(
-                "ci.reuse_pr_verdict needs a workflow with a plan job (more than one job): the queue run reads the verdict in the plan job",
-            ),
-            Self::CancelPushWithoutCoverage => f.write_str(
-                "ci.cancel_superseded_push needs on_main = \"everything\", or ci.skip_push_after_merge_group = true with docs and check_alone left at \"always\": with on_main = \"affected\" a push run judges only its own commits, so a cancelled run would leave its changes, and the checks only a push runs, unchecked on the default branch",
-            ),
-            _ => Ok(()),
-        }
-    }
+const REUSE_WITHOUT_PLAN_JOB: &str = "ci.reuse_pr_verdict needs a workflow with a plan job (more than one job): the queue run reads the verdict in the plan job";
+const CANCEL_PUSH_WITHOUT_COVERAGE: &str = "ci.cancel_superseded_push needs on_main = \"everything\": with on_main = \"affected\" a push run judges only its own commits, so a cancelled run would leave its changes, and the checks only a push runs, unchecked on the default branch; a merge queue does not cover a direct push that bypasses it";
 
+impl Reason {
     fn fmt_build_target(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UndeclaredTarget(target) => write!(
@@ -186,7 +177,8 @@ impl fmt::Display for Reason {
             Self::MissingTable(table) => write!(f, "missing table [{table}]"),
             Self::MissingKey(key) => write!(f, "missing key {key}"),
             Self::InvalidValue { key, value } => invalid_value(f, key, value),
-            Self::ReuseWithoutPlanJob | Self::CancelPushWithoutCoverage => self.fmt_ci(f),
+            Self::ReuseWithoutPlanJob => f.write_str(REUSE_WITHOUT_PLAN_JOB),
+            Self::CancelPushWithoutCoverage => f.write_str(CANCEL_PUSH_WITHOUT_COVERAGE),
             Self::UnsupportedGlob { key, value } => write!(
                 f,
                 "{key} entry {value:?} uses ?, [ or ]; only * and ** are supported in a glob"

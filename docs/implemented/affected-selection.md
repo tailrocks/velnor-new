@@ -39,8 +39,8 @@ GitHub runs one run of a group at a time, keeps one pending, and drops an older
 pending push when a newer one arrives; nothing is cancelled in progress unless
 `[ci] cancel_superseded_push` is set, which also cancels the run in progress for
 a first attempt on the default branch and is refused unless the newest run covers
-what a cancelled run would have judged (`on_main = "everything"`, or the merge
-queue judged each change first). With `on_main = "affected"` a push run selects
+what a cancelled run would have judged (`on_main = "everything"`; a merge queue
+does not cover a direct push that bypasses it). With `on_main = "affected"` a push run selects
 by the commits of its own push, so the newest run does not cover a dropped
 pending push; that is the cost of the default and what the key refuses. A dropped commit
 has no green `Required` and no `sha-<commit>` image of its own: re-running its Image push run publishes that image, which a release

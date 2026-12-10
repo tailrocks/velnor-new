@@ -8,12 +8,11 @@ use velnor_rust::LOCK_PATH;
 use crate::facts::TestResult;
 use crate::image_workflow::{edited, image};
 use crate::pr_ci::render;
-use crate::pr_ci_sim::{other, pull};
+use crate::pr_ci_sim::{Event, other, pull};
 use crate::push_groups::{Run, expanded, main_push, other_runs, run};
 
 const FIRST: &str = "0.1.130";
 const ENABLED: &str = "on_main = \"everything\"\n\n[ci]\ncancel_superseded_push = true\n";
-const QUEUE: &str = "[ci]\nskip_push_after_merge_group = true\ncancel_superseded_push = true\n";
 const EXPLICIT_OFF: &str = "on_main = \"everything\"\n\n[ci]\ncancel_superseded_push = false\n";
 
 fn ci_workflow(config: &str) -> Result<Json, Box<dyn std::error::Error>> {
@@ -24,10 +23,14 @@ fn ci_workflow(config: &str) -> Result<Json, Box<dyn std::error::Error>> {
 }
 
 fn image_workflow(config: &str) -> Result<Json, Box<dyn std::error::Error>> {
+    image_workflow_on("main", config)
+}
+
+fn image_workflow_on(branch: &str, config: &str) -> Result<Json, Box<dyn std::error::Error>> {
     let mut view = edited("image-plain", |text| {
         text.replacen(
             "default_branch = \"main\"\n",
-            &format!("default_branch = \"main\"\n{config}"),
+            &format!("default_branch = \"{branch}\"\n{config}"),
             1,
         )
     })?;
@@ -144,45 +147,82 @@ fn cancelled_pushes_never_share_a_group_with_a_rerun_and_still_share_one_with_ea
     Ok(())
 }
 
-#[test]
-fn the_merge_queue_alternative_cancels_a_superseded_push_too() -> TestResult {
-    for (name, tree) in [
-        ("ci", ci_workflow(QUEUE)?),
-        ("image", image_workflow(QUEUE)?),
-    ] {
-        assert!(cancels(&tree, &main_push("100", "1"))?, "{name}");
-        assert!(!cancels(&tree, &main_push("100", "2"))?, "{name}");
-    }
-    Ok(())
-}
-
 fn config_refusal(config: &str, version: &str) -> Result<Option<String>, Box<dyn std::error::Error>> {
     let view = crate::base_save::pinned(version, &format!("shape = \"lint-test\"\n{config}"))?;
     Ok(expected_with_notes(&view).err().map(|error| error.to_string()))
 }
 
+const COVERAGE_RULE: &str = "needs on_main = \"everything\"";
+const HELPER_RULE: &str = "0.1.130";
+
 #[test]
-fn the_key_is_refused_unless_a_cancelled_push_leaves_nothing_unchecked() -> TestResult {
-    let affected = config_refusal("[ci]\ncancel_superseded_push = true\n", FIRST)?
-        .ok_or("on_main = affected without the merge queue skip accepted the key")?;
-    assert!(affected.contains("cancel_superseded_push"), "{affected}");
-    for config in [ENABLED, QUEUE] {
-        assert_eq!(config_refusal(config, FIRST)?, None, "{config}");
-    }
-    for deferred in ["docs = \"post_merge\"\n", "check_alone = \"post_merge\"\n"] {
-        let config = format!(
-            "{deferred}[ci]\nskip_push_after_merge_group = true\ncancel_superseded_push = true\n"
+fn the_key_is_accepted_only_with_on_main_everything_and_names_the_rule_that_refuses_it() -> TestResult {
+    assert_eq!(config_refusal(ENABLED, FIRST)?, None);
+    let queue_skip = "[ci]\nskip_push_after_merge_group = true\ncancel_superseded_push = true\n";
+    let refused = [
+        (
+            "on_main affected",
+            "[ci]\ncancel_superseded_push = true\n".to_owned(),
+            FIRST,
+            COVERAGE_RULE,
+        ),
+        (
+            "a merge queue skip, which a direct push bypasses",
+            queue_skip.to_owned(),
+            FIRST,
+            "a direct push that bypasses it",
+        ),
+        (
+            "a merge queue skip with docs post_merge",
+            format!("docs = \"post_merge\"\n{queue_skip}"),
+            FIRST,
+            COVERAGE_RULE,
+        ),
+        (
+            "a merge queue skip with check_alone post_merge",
+            format!("check_alone = \"post_merge\"\n{queue_skip}"),
+            FIRST,
+            COVERAGE_RULE,
+        ),
+        (
+            "a helper before 0.1.130 with the key true",
+            "on_main = \"everything\"\n\n[ci]\ncancel_superseded_push = true\n".to_owned(),
+            "0.1.129",
+            HELPER_RULE,
+        ),
+        (
+            "a helper before 0.1.130 with the key false",
+            "on_main = \"everything\"\n\n[ci]\ncancel_superseded_push = false\n".to_owned(),
+            "0.1.129",
+            HELPER_RULE,
+        ),
+    ];
+    for (name, config, version, rule) in refused {
+        let refusal = config_refusal(&config, version)?.ok_or_else(|| format!("{name} was accepted"))?;
+        assert!(refusal.contains(rule), "{name}: {refusal}");
+        assert_eq!(
+            refusal.contains(COVERAGE_RULE),
+            rule != HELPER_RULE,
+            "{name}: {refusal}"
         );
-        let refusal = config_refusal(&config, FIRST)?
-            .ok_or("a post_merge check that only a push runs was accepted with the queue skip")?;
-        assert!(refusal.contains("cancel_superseded_push"), "{deferred}: {refusal}");
     }
-    for value in ["true", "false"] {
-        let config = format!("on_main = \"everything\"\n\n[ci]\ncancel_superseded_push = {value}\n");
-        assert!(
-            config_refusal(&config, "0.1.129")?.is_some(),
-            "the helper before 0.1.130 cannot parse the key, even with the value {value}"
-        );
+    Ok(())
+}
+
+#[test]
+fn a_default_branch_that_is_not_main_is_the_one_whose_push_cancels() -> TestResult {
+    let config = "on_main = \"everything\"\n\n[ci]\ncancel_superseded_push = true\n";
+    let trunk = |event: Event| event.in_repository_with_default_branch("trunk");
+    let push = |branch: &'static str, attempt: &'static str| {
+        run(trunk(other("push", branch)), "100", attempt)
+    };
+    for (name, tree) in [
+        ("ci", ci_workflow(&format!("default_branch = \"trunk\"\n{config}"))?),
+        ("image", image_workflow_on("trunk", config)?),
+    ] {
+        assert!(cancels(&tree, &push("refs/heads/trunk", "1"))?, "{name}: trunk");
+        assert!(!cancels(&tree, &push("refs/heads/trunk", "2"))?, "{name}: a re-run");
+        assert!(!cancels(&tree, &push("refs/heads/main", "1"))?, "{name}: main is not the default");
     }
     Ok(())
 }
