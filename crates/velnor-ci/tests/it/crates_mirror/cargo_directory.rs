@@ -47,7 +47,15 @@ fn recorded_build() -> Result<(Repo, PathBuf), Box<dyn Error>> {
         )?;
         fs::set_permissions(command, fs::Permissions::from_mode(0o755))?;
     }
-    let output = super::fixture::setup_command(root, REGISTRY).output()?;
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    let output = super::fixture::setup_command(root, REGISTRY)
+        .env(
+            "PATH",
+            std::env::join_paths(
+                std::iter::once(command_bin.clone()).chain(std::env::split_paths(&inherited)),
+            )?,
+        )
+        .output()?;
     assert!(output.status.success(), "{output:?}");
     let wrapper = fs::canonicalize(root.join("velnor-cargo/cargo"))?;
     let config = job_config(root)?;
