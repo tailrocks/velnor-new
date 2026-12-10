@@ -337,8 +337,14 @@ switch (args[0]) {
     if (Number(setting("FAKE_ORB_SLOW_GUEST_MS")) > 0) Bun.sleepSync(Number(setting("FAKE_ORB_SLOW_GUEST_MS")));
     const hold = setting("FAKE_ORB_GUEST_HOLD");
     if (hold !== "" && args.join(" ").includes(setting("FAKE_ORB_GUEST_HOLD_CALL"))) {
-      writeFileSync(`${hold}.reached`, "");
-      for (let waited = 0; existsSync(hold) && waited < GUEST_HOLD_CAP_MS; waited += 10) Bun.sleepSync(10);
+      const counted = `${hold}.count`;
+      const before = existsSync(counted) ? Number(readFileSync(counted, "utf8")) : 0;
+      writeFileSync(counted, String(before + 1));
+      const cap = Number(setting("FAKE_ORB_GUEST_HOLD_CAP_MS") || GUEST_HOLD_CAP_MS);
+      if (before >= Number(setting("FAKE_ORB_GUEST_HOLD_SKIP") || 0)) {
+        writeFileSync(`${hold}.reached`, "");
+        for (let waited = 0; existsSync(hold) && waited < cap; waited += 10) Bun.sleepSync(10);
+      }
     }
     inGuest(args);
   }
