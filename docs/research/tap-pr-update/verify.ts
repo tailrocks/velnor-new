@@ -3,11 +3,11 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { selectRequiredPair } from "./required-pair.ts";
 import type { Measurement, RequiredPair } from "./required-pair.ts";
-import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, gqlPull, J, listed, normPolicy, readKeyed, readList, time } from "./trial-5/harness/evaluate.ts";
+import { APP_LOGIN, evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, gqlPull, J, listed, normPolicy, parseRecord, readKeyed, readList, time } from "./trial-5/harness/evaluate.ts";
 import type { Predicates } from "./trial-5/harness/evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./trial-5/harness/evaluate-controls.ts";
 import { evalOwned } from "./trial-5/harness/evaluate-owned.ts";
-import { REPO, RULESET_PAYLOAD, arr, isSha, obj, same } from "./trial-5/harness/lib.ts";
+import { BOT_ID, BOT_LOGIN, REPO, RULESET_PAYLOAD, WORKFLOW_FIX_PULL_REQUEST, arr, isSha, obj, same } from "./trial-5/harness/lib.ts";
 import type { CommandRecord } from "./trial-5/harness/lib.ts";
 import { REQUIRED_PREDICATES, rawTreeProblems, readEvidence, verifyTrial } from "./trial-6/verify.ts";
 
@@ -65,6 +65,10 @@ function fullSha(value: Json | undefined): boolean {
   return /^[a-f0-9]{40}$/.test(str(value));
 }
 
+function labResource(endpoint = ""): string {
+  return endpoint === "" ? `repos/${REPO}` : `repos/${REPO}/${endpoint}`;
+}
+
 function gh(args: string[]): Json {
   const result = Bun.spawnSync({ cmd: ["gh", ...args], env: { ...process.env, GH_HOST: "github.com" }, stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) throw new Error("GitHub state could not be read");
@@ -80,6 +84,13 @@ export function ghMaybe(args: string[]): Json | null {
   const result = Bun.spawnSync({ cmd: ["gh", ...args], env: { ...process.env, GH_HOST: "github.com" }, stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) return null;
   const text = result.stdout.toString();
+  if (args[0] === "run") {
+    const prefix = `probe\t${FRESH_STEP}\t`;
+    const records = text.split("\n").filter((line) => line.startsWith(prefix) && line.includes("Z RECORD "));
+    const parsed = records.length === 1 ? parseRecord(records[0]!) : null;
+    if (parsed === null) return null;
+    return normalizeFreshRecord(parsed);
+  }
   try {
     return args.includes("--paginate") ? text.split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as Json) : JSON.parse(text) as Json;
   } catch {
@@ -196,6 +207,9 @@ function pullInventory(values: Json[]): RecordJson | undefined {
 type Files = Record<string, RecordJson>;
 type ReadScope = { kind: "check run" | "workflow run"; head: string; scope: (entry: RecordJson) => boolean };
 type Corroboration = { what: string; args: string[]; expected: Json; mode: "equal" | "includes" | "absent"; scope?: ReadScope; refute?: (live: Json) => string[] };
+type ReadAnswer = (args: string[]) => Json | null;
+const FRESH_STEP = "Reconcile experiment proposal";
+const FRESH_ATTEMPT = 1;
 
 const REQUIRED_CHECK_NAMES = ["Formula checks", "Other required", "DCO"];
 const EXPERIMENT_WORKFLOWS = [{ name: "Tap experiment check", path: ".github/workflows/tap-experiment-check.yml" }, { name: "Tap experiment other", path: ".github/workflows/tap-experiment-other.yml" }];
@@ -206,6 +220,10 @@ const RUN_FIELDS = ["id", "name", "path", "event", "head_sha", "status", "conclu
 const DISPATCH_RUN_FIELDS = ["id", "event", "head_sha", "status", "conclusion", "created_at"];
 const COMMIT_FIELDS = ["sha", "parents.0.sha", "parents.1.sha", "commit.message", "commit.author.email", "commit.committer.email", "commit.committer.date"];
 const REVIEW_FIELDS = ["id", "user.login", "state", "commit_id", "submitted_at"];
+const REPOSITORY_SETTINGS = ["allow_auto_merge", "default_branch", "delete_branch_on_merge", "visibility", "allow_squash_merge", "allow_merge_commit", "allow_rebase_merge"];
+const ACTIONS_SETTINGS = ["enabled", "allowed_actions", "sha_pinning_required"];
+const EXPERIMENT_BRANCHES = ["tap-experiment", "velnor/formula"];
+const LIVE_EXPERIMENT_PULLS = `.[] | select(.base.ref == "tap-experiment" or .head.ref == "tap-experiment" or (.head.ref | startswith("velnor/formula/"))) | {number, "head.ref":.head.ref, "base.ref":.base.ref}`;
 const HEAD_READS = [
   { file: "fresh.json", pull: "fresh.pr", runs: "fresh.runs", checks: "fresh.check-runs" },
   { file: "rerun.json", pull: "rerun-a.after.rest", runs: "rerun-a.runs", checks: "rerun-a.check-runs" },
@@ -228,6 +246,10 @@ const [REPO_OWNER, REPO_NAME] = REPO.split("/");
 const HEAD_QUERY = `query($number:Int!, $endCursor:String) { repository(owner:"${REPO_OWNER}", name:"${REPO_NAME}") { pullRequest(number:$number) { timelineItems(first:100, after:$endCursor, itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT, PULL_REQUEST_COMMIT]) { pageInfo { hasNextPage endCursor } nodes { ... on HeadRefForcePushedEvent { beforeCommit { oid } afterCommit { oid } } ... on PullRequestCommit { commit { oid } } } } } } }`;
 const HEAD_JQ = ".data.repository.pullRequest.timelineItems.nodes[] | (.commit.oid, .beforeCommit.oid, .afterCommit.oid) | select(. != null) | tojson";
 const AUTO_MERGE_JQ = `.[] | select(.event | test("^auto_(squash|merge)_(enabled|disabled)$")) | {"created_at":.created_at,"enabled":(.event | endswith("enabled"))}`;
+const FRESH_EVENTS_JQ = `.[] | select(.event | test("^auto_(squash|merge)_(enabled|disabled)$")) | {event,created_at,"actor.id":.actor.id,"actor.login":.actor.login,"actor.type":.actor.type}`;
+const FRESH_ATTEMPT_FIELDS = ["id", "event", "head_sha", "head_branch", "path", "run_attempt", "status", "conclusion", "repository.full_name", "head_repository.full_name"];
+const FRESH_JOB_FIELDS = ["id", "name", "run_id", "run_attempt", "head_sha", "status", "conclusion"];
+const FRESH_REC_FIELDS = ["pullRequestNumber", "path", "expectedHeadOid", "resultingHead"];
 const PULL_READS = [
   { file: "fresh.json", tag: "fresh.pr", fields: TERMINAL_PULL_FIELDS },
   { file: "rerun.json", tag: "rerun-c.after.rest", fields: TERMINAL_PULL_FIELDS },
@@ -270,6 +292,10 @@ function project(value: Json | undefined, fields: string[]): RecordJson {
 function jqProjection(fields: string[]): string {
   const path = (field: string): string => field.split(".").map((segment) => /^\d+$/.test(segment) ? `[${segment}]` : `.${segment}`).join("");
   return `{${fields.map((field) => `"${field}":${path(field)}`).join(",")}}`;
+}
+
+function normalizeFreshRecord(receipt: Json): RecordJson {
+  return { ...project(receipt, FRESH_REC_FIELDS), enabledBy: project(record(receipt).enabledBy, ["__typename", "login"]) };
 }
 
 function headOf(cmds: CommandRecord[], tag: string): string {
@@ -392,6 +418,39 @@ function matches(live: Json, expected: Json, mode: Corroboration["mode"]): boole
   return Array.isArray(live) && Array.isArray(expected) && expected.length > 0 && expected.every((item) => live.some((candidate) => equal(candidate, item)));
 }
 
+function freshReceipt(files: Files, ids: Record<string, string>): { args: string[]; expected: Json; jobs: string[] } {
+  const head = freshWorkflowHead(files);
+  const attempt = `repos/${REPO}/actions/runs/${ids.FRESH_RUN}/attempts/${FRESH_ATTEMPT}`;
+  return {
+    args: ["api", attempt, "--jq", jqProjection(FRESH_ATTEMPT_FIELDS)],
+    expected: project({ id: Number(ids.FRESH_RUN), event: "workflow_dispatch", head_sha: head, head_branch: "main", path: ".github/workflows/tap-experiment.yml", run_attempt: FRESH_ATTEMPT, status: "completed", conclusion: "success", repository: { full_name: REPO }, head_repository: { full_name: REPO } }, FRESH_ATTEMPT_FIELDS),
+    jobs: ["api", `${attempt}/jobs?per_page=100`, "--paginate", "--jq", `.jobs[] | select(.name == "probe") | ${jqProjection(FRESH_JOB_FIELDS)}`],
+  };
+}
+
+function freshWorkflowHead(files: Files): string {
+  const preflight = obj(files["preflight.json"]?.observed);
+  return str(obj(obj(preflight.prerequisites).workflow_identity).merge_commit_sha);
+}
+
+function freshReceiptProblems(files: Files, ids: Record<string, string>, read: ReadAnswer): string[] {
+  const what = "fresh dispatch RECORD";
+  const { args, expected, jobs } = freshReceipt(files, ids);
+  const attempt = read(args);
+  if (attempt === null || !equal(attempt, expected)) return [`live ${what} workflow attempt differs from the recorded`];
+  const result = read(jobs);
+  const job = record(list(result ?? undefined)[0]);
+  if (!Array.isArray(result) || result.length !== 1 || !Number.isSafeInteger(job.id) || Number(job.id) <= 0 ||
+    job.name !== "probe" || job.run_id !== record(attempt).id || job.run_attempt !== FRESH_ATTEMPT || job.head_sha !== record(attempt).head_sha ||
+    job.status !== "completed" || job.conclusion !== "success") return [`live ${what} has no unique successful probe job`];
+  const live = read(["run", "view", "--repo", REPO, "--job", String(job.id), "--log"]);
+  const cmds = commandsOf(files, "fresh.json");
+  const pr = obj(J(cmds, "fresh.pr"));
+  const head = str(obj(pr.head).sha);
+  const receipt = { pullRequestNumber: pr.number, path: "enabled", expectedHeadOid: head, resultingHead: head, enabledBy: { __typename: "Bot", login: APP_LOGIN } };
+  return live !== null && equal(live, normalizeFreshRecord(receipt)) ? [] : [`live ${what} disagrees with the recorded PR, head or actor`];
+}
+
 function corroborations(files: Files, ids: Record<string, string>): { reads: Corroboration[]; problems: string[] } {
   const reads: Corroboration[] = [];
   const problems: string[] = [];
@@ -401,7 +460,7 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
   };
   const add = (what: string, endpoint: string, jq: string, expected: Json, mode: Corroboration["mode"] = "equal", scope?: ReadScope, refute?: Corroboration["refute"]): void => {
-    reads.push({ what, args: ["api", `repos/${REPO}/${endpoint}`, ...(endpoint.includes("per_page=100") ? ["--paginate"] : []), "--jq", jq], expected, mode, scope, refute });
+    reads.push({ what, args: ["api", labResource(endpoint), ...(endpoint.includes("per_page=100") ? ["--paginate"] : []), "--jq", jq], expected, mode, scope, refute });
   };
   add("setup commit", `commits/${ids.SETUP_SHA}`, jqProjection(["sha"]), { sha: ids.SETUP_SHA ?? null });
   for (const entry of arr(files["dispatch.json"]?.observed?.dispatches).map(obj)) {
@@ -450,11 +509,29 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     const commit = recorded(file, tag);
     if (commit !== null) add(`commit of ${tag}`, `commits/${str(commit.sha)}`, jqProjection(COMMIT_FIELDS), project(commit, COMMIT_FIELDS));
   }
+  const fresh = commandsOf(files, "fresh.json");
+  const freshPull = obj(J(fresh, "fresh.pr"));
+  const freshNumber = String(freshPull.number);
+  const freshEnabled = enabledAt(gqlPull(J(fresh, "fresh.graphql")));
+  add("fresh dispatch workflow revision", `pulls/${WORKFLOW_FIX_PULL_REQUEST}`, jqProjection(["number", "merged", "merge_commit_sha"]), { number: WORKFLOW_FIX_PULL_REQUEST, merged: true, merge_commit_sha: freshWorkflowHead(files) });
+  add("fresh auto-merge event actor", `issues/${freshNumber}/events?per_page=100`, FRESH_EVENTS_JQ,
+    [{ event: "auto_squash_enabled", created_at: freshEnabled, "actor.id": BOT_ID, "actor.login": BOT_LOGIN, "actor.type": "Bot" }]);
+  add("fresh pull request reviews", `pulls/${freshNumber}/reviews?per_page=100`, `.[] | ${jqProjection(REVIEW_FIELDS)}`, []);
   const owned = commandsOf(files, "owned.json");
   for (const { reviews, pull } of [{ reviews: "owned.reviews", pull: "owned-3.pr" }, { reviews: "neg.reviews", pull: "neg.pr" }]) {
     const read = readList(owned, reviews);
     add(`reviews of ${reviews}`, `pulls/${String(obj(J(owned, pull)).number)}/reviews?per_page=100`, `.[] | ${jqProjection(REVIEW_FIELDS)}`, read.ok ? read.value.map((entry) => project(entry, REVIEW_FIELDS)) : null);
   }
+  const baseline = obj(files["lab-before.json"]?.observed);
+  add("restored lab repository settings", "", jqProjection(REPOSITORY_SETTINGS), project(baseline.settings, REPOSITORY_SETTINGS));
+  add("restored lab Actions settings", "actions/permissions", jqProjection(ACTIONS_SETTINGS), project(baseline.actions, ACTIONS_SETTINGS));
+  for (const branch of EXPERIMENT_BRANCHES) {
+    const scope = branch === "tap-experiment" ? `.ref == "refs/heads/${branch}"` : `.ref | startswith("refs/heads/${branch}/")`;
+    add(`remaining experiment refs under ${branch}`, `git/matching-refs/heads/${branch}`, `[.[] | select(${scope}) | .ref]`, []);
+  }
+  add("open experiment pull requests after cleanup", "pulls?state=open&per_page=100", LIVE_EXPERIMENT_PULLS, []);
+  const ownedPull = obj(J(owned, "owned-3.pr"));
+  add("closed owned pull request after cleanup", `pulls/${String(ownedPull.number)}`, jqProjection(["number", "head.sha", "state"]), { ...project(ownedPull, ["number", "head.sha"]), state: "closed" });
   const rulesetId = obj(files["ruleset.json"]?.observed?.readback).id;
   for (const tag of ["direct.suite-app", "direct.suite-owner"]) {
     const suite = recorded("direct.json", tag);
@@ -466,7 +543,9 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
   }
   if (typeof rulesetId === "number") {
     add(`experiment ruleset ${rulesetId} (it must be deleted)`, `rulesets/${rulesetId}`, ".", null, "absent");
-    add(`rulesets without the experiment ruleset ${rulesetId}`, "rulesets?per_page=100", `.[] | select(.id==${rulesetId}) | .id`, []);
+    const baselineRules = list(baseline.ruleset_inventory).map((rule) => project(rule, ["id", "name"]));
+    add("restored ruleset inventory", "rulesets?per_page=100", ".[] | {id,name}", baselineRules, "includes", undefined,
+      (live) => list(live).length === baselineRules.length ? [] : ["live restored ruleset inventory has a different size from the recorded"]);
   } else problems.push("ruleset.json readback does not record the experiment ruleset ID");
   return { reads, problems };
 }
@@ -474,6 +553,11 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
 export function liveReads(dir: string): Array<{ args: string[]; absent: boolean }> {
   const { files, ids } = loadPass(join(dir, "raw"));
   return corroborations(files, ids).reads.map((read) => ({ args: read.args, absent: read.mode === "absent" }));
+}
+
+export function collectFreshReceipt(dir: string, read: ReadAnswer): string[] {
+  const { files, ids } = loadPass(join(dir, "raw"));
+  return freshReceiptProblems(files, ids, read);
 }
 
 const RULE_SUITE_JQ = `{"id":.id,"result":.result,"ref":.ref,"before_sha":.before_sha,"after_sha":.after_sha,"evaluations":[.rule_evaluations[] | {"rule_source_type":.rule_source.type,"enforcement":.enforcement,"rule_type":.rule_type,"result":.result,"details":.details}]}`;
@@ -508,7 +592,7 @@ async function verifyPass(rawPath: string, result: string): Promise<string[]> {
     if (answer === null) return [`live ${read.what} could not be read`];
     return [...(matches(answer, read.expected, read.mode) ? [] : [`live ${read.what} differs from the recorded`]), ...(read.scope === undefined ? [] : omittedFromRecord(answer, read.expected, read.scope, read.what)), ...(read.refute?.(answer) ?? [])];
   });
-  return [...offline, ...problems, ...live];
+  return [...offline, ...problems, ...live, ...freshReceiptProblems(files, ids, ghMaybe)];
 }
 
 async function main(dir: string): Promise<void> {
@@ -586,7 +670,7 @@ async function main(dir: string): Promise<void> {
   const initialRefs = record(preflight.branch_refs);
   const initialBranches = Array.isArray(initialRefs["tap-experiment"]) && Array.isArray(initialRefs["velnor/formula"]) ? branchInventory([...list(initialRefs["tap-experiment"]), ...list(initialRefs["velnor/formula"])]) : undefined;
   const initialPulls = Array.isArray(preflight.open_experiment_pull_requests) ? pullInventory(preflight.open_experiment_pull_requests) : undefined;
-  const pages = gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets?per_page=100"]);
+  const pages = gh(["api", "--paginate", "--slurp", labResource("rulesets?per_page=100")]);
   const liveRules = rulesetInventory(flattenPages(pages));
   const names = rulesetNames(before.rulesets);
   const beforeInventory = rulesetInventory(before.ruleset_inventory);
@@ -595,26 +679,26 @@ async function main(dir: string): Promise<void> {
     const original = list(before.ruleset_inventory).map(record).find((entry) => entry.name === name && entry.id === id);
     const restored = list(after.ruleset_inventory).map(record).find((entry) => entry.name === name && entry.id === id);
     const policy = normalizedPolicy(original);
-    const live = record(ghMaybe(["api", `repos/tailrocks/velnor-lab/rulesets/${String(id)}`]));
+    const live = record(ghMaybe(["api", labResource(`rulesets/${String(id)}`)]));
     return policy !== undefined && live.id === id && live.name === name && equal(policy, normalizedPolicy(restored) ?? null) && equal(policy, normalizedPolicy(live) ?? null);
   });
   check("live rulesets retain the baseline", Array.isArray(pages) && pages.length > 0 && pages.every(Array.isArray) && liveRules !== undefined && !Object.values(liveRules).includes(ids.RULESET_ID ?? null) && equal(names, rulesetNames(flattenPages(pages))) && (frozen || identitiesMatch));
-  const repo = record(gh(["api", "repos/tailrocks/velnor-lab"]));
-  const actions = record(gh(["api", "repos/tailrocks/velnor-lab/actions/permissions"]));
+  const repo = record(gh(["api", labResource()]));
+  const actions = record(gh(["api", labResource("actions/permissions")]));
   check("live settings restored", equal({ allow_auto_merge: repo.allow_auto_merge ?? null, default_branch: repo.default_branch ?? null, delete_branch_on_merge: repo.delete_branch_on_merge ?? null, visibility: repo.visibility ?? null, actions }, after.settings ?? null));
   const refs: Json[] = [];
   let refsValid = true;
   for (const branch of plannedBranches) {
-    const values = gh(["api", `repos/tailrocks/velnor-lab/git/matching-refs/heads/${branch}`]);
+    const values = gh(["api", labResource(`git/matching-refs/heads/${branch}`)]);
     refsValid &&= Array.isArray(values) && values.every((value) => str(record(value).ref) !== "");
     refs.push(...list(values).filter((value) => record(value).ref === `refs/heads/${branch}`));
   }
   const liveBranches = branchInventory(refs);
   check("live branches retain the baseline", refsValid && initialBranches !== undefined && liveBranches !== undefined && equal(initialBranches, liveBranches) && branches.every((branch) => !Object.hasOwn(liveBranches, `refs/heads/${branch}`)));
-  const pullPages = gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/pulls?state=open&per_page=100"]);
+  const pullPages = gh(["api", "--paginate", "--slurp", labResource("pulls?state=open&per_page=100")]);
   const livePulls = Array.isArray(pullPages) && pullPages.length > 0 && pullPages.every(Array.isArray) ? pullInventory(flattenPages(pullPages)) : undefined;
-  check("live pull requests retain the baseline", initialPulls !== undefined && livePulls !== undefined && equal(initialPulls, livePulls) && prs.every((id) => { const pull = record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${String(id)}`])); return pull.number === id && pull.state === "closed"; }));
-  check("recorded probe runs are terminal", runs.every((id) => { const run = record(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${String(id)}`])); return run.id === id && run.status === "completed"; }));
+  check("live pull requests retain the baseline", initialPulls !== undefined && livePulls !== undefined && equal(initialPulls, livePulls) && prs.every((id) => { const pull = record(gh(["api", labResource(`pulls/${String(id)}`)])); return pull.number === id && pull.state === "closed"; }));
+  check("recorded probe runs are terminal", runs.every((id) => { const run = record(gh(["api", labResource(`actions/runs/${String(id)}`)])); return run.id === id && run.status === "completed"; }));
   const failed = checks.filter((item) => !item.ok);
   if (failed.length) { for (const item of failed) console.error(`evidence check failed: ${item.name}`); process.exitCode = 1; return; }
   console.log("evidence ok FAIL");

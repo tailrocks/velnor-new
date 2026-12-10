@@ -119,6 +119,7 @@ pub use rust_runner::{
     supervise_rust_runner_host, wait_for_rust_runner_connection_admitted,
     wait_for_rust_runner_connection_drain, wait_for_rust_runner_drain,
 };
+pub use rust_runner::{HeldReport, controller_held};
 pub use scale_set::{EnsureError, EnsuredSet, product_runner_groups};
 pub use stage::remove_recorded;
 pub use velnor_runner_github::workflow_run::RepositoryVisibility;

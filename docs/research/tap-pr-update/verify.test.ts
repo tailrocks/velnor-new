@@ -37,7 +37,7 @@ class Fixture {
     cpSync(join(evidence, "raw"), join(this.dir, "raw"), { recursive: true });
     cpSync(join(evidence, "result.md"), join(this.dir, "result.md"));
     mkdirSync(join(this.dir, "bin"));
-    const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, JSON.stringify(args) + "\\n");\nconst query = args[1] === "graphql" && !args.some((arg) => arg.includes("mutation"));\nif (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || (!query && (args.includes("-f") || args.includes("-F")))) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nif (!Object.hasOwn(entries, key)) process.exit(65);\nif (entries[key] !== null && typeof entries[key] === "object" && typeof entries[key].http_status === "number") { process.stderr.write("gh: Not Found (HTTP " + entries[key].http_status + ")"); process.exit(1); }\nconst lines = args.includes("--paginate") && args.includes("--jq") && Array.isArray(entries[key]);\nprocess.stdout.write(lines ? entries[key].map((entry) => JSON.stringify(entry)).join("\\n") : JSON.stringify(entries[key]));\n`;
+    const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, JSON.stringify(args) + "\\n");\nconst query = args[1] === "graphql" && !args.some((arg) => arg.includes("mutation"));\nconst log = args[0] === "run" && args[1] === "view" && args[2] === "--repo" && args[3] === "tailrocks/velnor-lab" && args[4] === "--job" && /^\\d+$/.test(args[5]) && args[6] === "--log" && args.length === 7;\nif (!log && (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || (!query && (args.includes("-f") || args.includes("-F"))))) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nif (!Object.hasOwn(entries, key)) process.exit(65);\nif (entries[key] !== null && typeof entries[key] === "object" && typeof entries[key].http_status === "number") { process.stderr.write("gh: Not Found (HTTP " + entries[key].http_status + ")"); process.exit(1); }\nif (log) { process.stdout.write("probe\\tReconcile experiment proposal\\t2026-12-10T14:10:30Z RECORD " + JSON.stringify(entries[key]) + "\\n"); process.exit(0); }\nconst lines = args.includes("--paginate") && args.includes("--jq") && Array.isArray(entries[key]);\nprocess.stdout.write(lines ? entries[key].map((entry) => JSON.stringify(entry)).join("\\n") : JSON.stringify(entries[key]));\n`;
     writeFileSync(join(this.dir, "bin", "gh"), shim);
     chmodSync(join(this.dir, "bin", "gh"), 0o700);
     writeFileSync(join(this.dir, "bin", "touch"), `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], "");\n`);
@@ -240,6 +240,52 @@ test("B1 accepts a real PASS with live answers replayed", () => {
     expect(readFileSync(join(fixture.dir, "calls"), "utf8").length).toBeGreaterThan(0);
   } finally { fixture.dispose(); }
 });
+
+function liveAnswer(fixture: Fixture, endpoint: string, projection = ""): Json | undefined {
+  const answer = Object.keys(fixture.api).find((entry) => entry.includes(`"repos/tailrocks/velnor-lab${endpoint}"`) && entry.includes(projection));
+  if (answer === undefined) throw new Error(`No live answer for ${endpoint}`);
+  return fixture.api[answer];
+}
+
+test("PASS requires the live auto-merge setting to be restored", () => rejectsPass((fixture) => {
+  object(liveAnswer(fixture, "")).allow_auto_merge = true;
+}, /live restored lab repository settings differs from the recorded/));
+
+test("PASS requires the owned pull request to be closed live", () => rejectsPass((fixture) => {
+  object(liveAnswer(fixture, "/pulls/451", "state")).state = "open";
+}, /live closed owned pull request after cleanup differs from the recorded/));
+
+test("PASS requires the live experiment refs to be gone", () => rejectsPass((fixture) => {
+  items(liveAnswer(fixture, "/git/matching-refs/heads/velnor/formula")).push("refs/heads/velnor/formula/owned");
+}, /live remaining experiment refs under velnor\/formula differs from the recorded/));
+
+test("PASS requires the live experiment pull request inventory to be empty", () => rejectsPass((fixture) => {
+  items(liveAnswer(fixture, "/pulls?state=open&per_page=100")).push({ number: 453, "head.ref": "velnor/formula/extra", "base.ref": "main" });
+}, /live open experiment pull requests after cleanup differs from the recorded/));
+
+test("PASS requires every baseline ruleset to remain live", () => rejectsPass((fixture) => {
+  items(liveAnswer(fixture, "/rulesets?per_page=100")).pop();
+}, /live restored ruleset inventory differs from the recorded/));
+
+test("PASS requires the authenticated fresh auto-merge actor", () => rejectsPass((fixture) => {
+  const events = items(liveAnswer(fixture, "/issues/447/events?per_page=100"));
+  object(events[0])["actor.login"] = "other";
+}, /live fresh auto-merge event actor differs from the recorded/));
+
+test("PASS requires the authenticated fresh review history to be empty", () => rejectsPass((fixture) => {
+  items(liveAnswer(fixture, "/pulls/447/reviews?per_page=100")).push({ id: 1 });
+}, /live fresh pull request reviews differs from the recorded/));
+
+test("PASS requires the authenticated fresh receipt to match the PR head", () => rejectsPass((fixture) => {
+  const log = JSON.stringify(["run", "view", "--repo", "tailrocks/velnor-lab", "--job", "149213100062", "--log"]);
+  object(fixture.api[log]).resultingHead = "0".repeat(40);
+}, /live fresh dispatch RECORD disagrees with the recorded PR, head or actor/));
+
+test("PASS requires the probe job to belong to the exact fresh dispatch attempt", () => rejectsPass((fixture) => {
+  const jobs = items(liveAnswer(fixture, "/actions/runs/48563842074/attempts/1/jobs?per_page=100"));
+  object(jobs[0]).run_attempt = 2;
+}, /live fresh dispatch RECORD has no unique successful probe job/));
+
 test("B2 measurement 1 rejects a ruleset readback that is not active", () => rejectsPass((fixture) => {
   const file = fixture.read("ruleset.json");
   object(object(file.observed).readback).enforcement = "evaluate";
@@ -299,7 +345,9 @@ test("B18 rejects a live app suite with one changed details", () => rejectsPass(
 test("B18 rejects a live app suite with a dropped evaluation", () => rejectsPass((fixture) => liveSuite(fixture, 5720912686, (answer, evaluations) => { answer.evaluations = evaluations.slice(0, -1); }), /live rule suite of direct\.suite-app differs from the recorded/));
 test("B18 rejects a recorded evaluation attributed to another ruleset", () => rejectsPass((fixture) => editCommand(fixture, "direct.json", "direct.suite-app", (value) => { for (const entry of items(object(value).rule_evaluations).map(object)) object(entry.rule_source).id = 1; }), new RegExp(`direct\\.json direct\\.suite-app attributes the pull_request evaluation to ruleset 1, not the experiment ruleset ${experimentRuleset}`)));
 test("B18 rejects a live experiment ruleset that still exists", () => rejectsPass((fixture) => { fixture.api[liveKey(fixture, `rulesets/${experimentRuleset}`)] = { id: experimentRuleset, name: "tap-experiment" }; }, new RegExp(`live experiment ruleset ${experimentRuleset} \\(it must be deleted\\) was not found absent`)));
-test("B18 rejects a live ruleset list that contains the experiment ruleset", () => rejectsPass((fixture) => { fixture.api[liveKey(fixture, "rulesets?per_page=100")] = [experimentRuleset]; }, new RegExp(`live rulesets without the experiment ruleset ${experimentRuleset} differs from the recorded`)));
+test("B18 rejects a live ruleset list that contains the experiment ruleset", () => rejectsPass((fixture) => {
+  items(liveAnswer(fixture, "/rulesets?per_page=100")).push({ id: experimentRuleset, name: "tap-experiment" });
+}, /live restored ruleset inventory has a different size from the recorded/));
 
 function editChecks(fixture: Fixture, file: string, tag: string, change: (check: ObjectJson) => void, name = "Formula checks"): void {
   editCommand(fixture, file, tag, (value) => { for (const check of pages(value, "check_runs")) if (check.name === name) change(check); });

@@ -11,6 +11,7 @@ use crate::error::{HostError, RustRunnerFailure};
 mod atomic;
 mod census;
 mod controller;
+pub use controller::readiness::{HeldReport, controller_held};
 mod doctor;
 mod frames;
 mod job;

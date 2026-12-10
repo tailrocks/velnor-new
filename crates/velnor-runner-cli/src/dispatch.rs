@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, ExitCode};
 use std::time::Duration;
 
-use clap::Parser;
-use velnor_runner_host::{LaunchMode, READINESS_BUDGET, Readiness, doctor_json, status_json};
+use clap::{CommandFactory, FromArgMatches};
+use velnor_runner_host::{
+    HeldReport, LaunchMode, READINESS_BUDGET, Readiness, controller_held, doctor_json, status_json,
+};
 
 use crate::args::{Cli, Command, CredentialAction, DaemonAction, JournalAction};
 use crate::state_directory::user_home;
@@ -37,7 +39,20 @@ pub fn run() -> ExitCode {
     if let Some(code) = crate::readiness_probe::run_internal() {
         return code;
     }
-    match Cli::try_parse() {
+    let matches = match Cli::command()
+        .version(crate::build_identity::version_text())
+        .try_get_matches()
+    {
+        Ok(matches) => matches,
+        Err(error) => {
+            let code = error.exit_code();
+            if error.print().is_err() {
+                return ExitCode::from(2);
+            }
+            return u8::try_from(code).map_or(ExitCode::from(2), ExitCode::from);
+        }
+    };
+    match Cli::from_arg_matches(&matches) {
         Ok(cli) => dispatch(&cli),
         Err(error) => {
             let code = error.exit_code();
@@ -161,12 +176,34 @@ pub(crate) fn home_unresolved() -> ExitCode {
     ExitCode::from(1)
 }
 
+fn held_for(state: &Path, readiness: Readiness) -> Option<HeldReport> {
+    matches!(readiness, Readiness::Reconciling | Readiness::Degraded)
+        .then(|| controller_held(state))
+        .flatten()
+}
+
 fn print_status(state: &Path, json: bool) -> ExitCode {
     let readiness = observe(state);
+    let held = held_for(state, readiness);
     if json {
-        println!("{}", status_json(readiness));
+        println!(
+            "{}",
+            status_json(
+                readiness,
+                &crate::build_identity::version_text(),
+                held.as_ref()
+            )
+        );
     } else {
         println!("{}", readiness.as_str());
+        if let Some(held) = held {
+            println!(
+                "held: {} {} {}",
+                held.step,
+                held.connection.as_deref().unwrap_or("-"),
+                held.reason
+            );
+        }
     }
     ExitCode::SUCCESS
 }
@@ -184,8 +221,14 @@ fn print_doctor(state: &Path, probe: bool) -> ExitCode {
             }
         };
     }
-    println!("{}", doctor_json(observe(state), false));
-    ExitCode::SUCCESS
+    let readiness = observe(state);
+    let held = held_for(state, readiness);
+    println!("{}", doctor_json(readiness, false, held.as_ref()));
+    if readiness == Readiness::Ready {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
 }
 
 fn observe(state: &Path) -> Readiness {

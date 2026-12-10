@@ -254,3 +254,23 @@ fn handoff_an_asset_with_the_wrong_digest_is_refused_and_leaves_git_db_alone() -
     assert_untouched(&f.a);
     Ok(())
 }
+
+#[test]
+fn handoff_a_registry_src_entry_is_refused_before_anything_lands() -> TestResult {
+    let f = fixture("handoff-registry-src-entry")?;
+    f.sealed()?;
+    let bundle = crafted(&f, |builder| {
+        entry(builder, b"git/db/dep-1/HEAD", tar::EntryType::Regular, None);
+        entry(
+            builder,
+            b"registry/src/idx/dep-1-1/lib.rs",
+            tar::EntryType::Regular,
+            None,
+        );
+    })?;
+    refused(
+        &f,
+        signed_for_a(&bundle),
+        "the sealed bundle holds \"registry/src/idx/dep-1-1/lib.rs\", outside git/db/, registry/index/, registry/cache/ and assets/<index>/",
+    )
+}
