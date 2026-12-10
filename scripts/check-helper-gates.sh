@@ -150,9 +150,17 @@ scan() {
     sub(/ $/, "", s)
     return s
   }
-  function counts(text,    legacy) {
-    legacy = tolower(text) ~ /helper|gate|minimum|at_least|pin|_since/ || text ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/
-    return second ? (!legacy && tolower(text) ~ /velnor[-_]ci|tools-v/) : legacy
+  function legacy(text) {
+    return tolower(text) ~ /helper|gate|minimum|at_least|pin|_since/ || text ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/
+  }
+  function counts(text) {
+    return second ? (legacy(text) || tolower(text) ~ /velnor[-_]ci|tools-v/) : legacy(text)
+  }
+  function skip(i, round) {
+    return second && ((round == 1) == !legacyOf[i])
+  }
+  function usable(b, j, round) {
+    return !second || round != 1 || rmLegacy[b SUBSEP j]
   }
   function kind(line) {
     return (line ~ /^[ \t]*(\/\/|\/\*|\*)/) ? "c" : "k"
@@ -171,13 +179,14 @@ scan() {
     if (counted) {
       rtext = substr($0, 2)
       nr = versions(rtext, rv)
-      if (nr > 0 && (counts(rtext) || (second && tolower(rtext) ~ /velnor[-_]ci|tools-v/))) {
+      if (nr > 0 && counts(rtext)) {
         ri = ++rmN[blk]
         fk = file SUBSEP rtext
         frN[fk] = frN[fk] + 1
         fr[fk SUBSEP frN[fk]] = blk SUBSEP ri
         rmNorm[blk SUBSEP ri] = norm(rtext)
         rmKind[blk SUBSEP ri] = kind(rtext)
+        rmLegacy[blk SUBSEP ri] = legacy(rtext)
         for (j = 1; j <= nr; j++) rmVer[blk SUBSEP ri SUBSEP rv[j]] = 1
       }
     }
@@ -213,42 +222,46 @@ scan() {
     added[++count] = file SUBSEP stripped
     blkOf[count] = blk
     kindOf[count] = kind(stripped)
+    legacyOf[count] = legacy(stripped)
     markN[count] = markN_now
     markC[count] = markC_now
   }
   END {
-    for (i = 1; i <= count; i++) {
-      if (ctx[i] || markN[i] != "") continue
-      fk = added[i]
-      for (j = 1; j <= frN[fk]; j++) {
-        if (fr[fk SUBSEP j] in taken) continue
-        taken[fr[fk SUBSEP j]] = 1
-        same[i] = 1
-        break
+    for (round = 1; round <= (second ? 2 : 1); round++) {
+      for (i = 1; i <= count; i++) {
+        if (ctx[i] || markN[i] != "" || skip(i, round)) continue
+        fk = added[i]
+        for (j = 1; j <= frN[fk]; j++) {
+          if (fr[fk SUBSEP j] in taken) continue
+          taken[fr[fk SUBSEP j]] = 1
+          same[i] = 1
+          break
+        }
+      }
+      for (i = 1; i <= count; i++) {
+        if (ctx[i] || (i in same) || skip(i, round)) continue
+        split(added[i], parts, SUBSEP)
+        b = blkOf[i]
+        for (j = 1; j <= rmN[b]; j++) {
+          if ((b SUBSEP j) in taken || !usable(b, j, round) || rmKind[b SUBSEP j] != kindOf[i] || rmNorm[b SUBSEP j] != norm(parts[2])) continue
+          pair[i] = j
+          taken[b SUBSEP j] = 1
+          break
+        }
+      }
+      for (i = 1; i <= count; i++) {
+        if (ctx[i] || (i in same) || (i in pair) || skip(i, round)) continue
+        b = blkOf[i]
+        for (j = 1; j <= rmN[b]; j++) {
+          if ((b SUBSEP j) in taken || !usable(b, j, round) || rmKind[b SUBSEP j] != kindOf[i]) continue
+          pair[i] = j
+          taken[b SUBSEP j] = 1
+          break
+        }
       }
     }
     for (i = 1; i <= count; i++) {
-      if (ctx[i] || (i in same)) continue
-      split(added[i], parts, SUBSEP)
-      b = blkOf[i]
-      for (j = 1; j <= rmN[b]; j++) {
-        if ((b SUBSEP j) in taken || rmKind[b SUBSEP j] != kindOf[i] || rmNorm[b SUBSEP j] != norm(parts[2])) continue
-        pair[i] = j
-        taken[b SUBSEP j] = 1
-        break
-      }
-    }
-    for (i = 1; i <= count; i++) {
-      if (ctx[i] || (i in same) || (i in pair)) continue
-      b = blkOf[i]
-      for (j = 1; j <= rmN[b]; j++) {
-        if ((b SUBSEP j) in taken || rmKind[b SUBSEP j] != kindOf[i]) continue
-        pair[i] = j
-        taken[b SUBSEP j] = 1
-        break
-      }
-    }
-    for (i = 1; i <= count; i++) {
+      if (second && legacyOf[i]) continue
       split(added[i], parts, SUBSEP)
       n = versions(parts[2], found)
       for (k = 1; k <= n; k++) {

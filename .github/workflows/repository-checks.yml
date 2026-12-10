@@ -114,8 +114,14 @@ jobs:
             fi
           done < "$fixtures/gate-keyword-cases.tsv"
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-velnor-ci-edit.diff" --current 0.1.110
-          for f in gate-reword-pin-to-upgrade gate-reword-min-to-floor; do
+          for f in gate-reword-pin-to-upgrade gate-reword-min-to-floor gate-reword-min-api-to-floor gate-reword-drop-helper; do
             bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.129
+          done
+          for f in gate-reuse-consumed-removal gate-reuse-first-fit gate-reuse-wrong-class-removal; do
+            if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.129; then
+              echo "the check let the second pass reuse a removed line of the first: $f.diff" >&2
+              exit 1
+            fi
           done
           for f in gate-greedy-pair-a gate-greedy-pair-b; do
             for current in 0.1.50 0.1.100 0.1.110 0.1.129; do
