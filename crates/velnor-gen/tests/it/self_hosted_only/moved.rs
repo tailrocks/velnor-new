@@ -4,11 +4,11 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 
-use velnor_gen::expected_files;
+use velnor_gen::{GenerateError, expected_files};
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
-use super::{ONLY, edit, refused, release, self_hosted_image_repo};
+use super::{ONLY, edit, refused, refuses_pool, release, self_hosted_image_repo};
 use crate::facts::TestResult;
 use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
@@ -78,9 +78,9 @@ fn a_linux_x64_job_is_not_moved_onto_an_arm64_pool() -> TestResult {
         "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n",
         "runner = 'ubuntu-26.04-arm-scale-set'\ncredential_runner = 'ubuntu-x64-26.04-scale-set-release'\n",
     )?;
-    let error = refused(&view)?.to_string();
+    let error = refused(&view)?;
     assert!(
-        error.contains("ubuntu-26.04-arm-scale-set") && error.contains("x64"),
+        refuses_pool(&error, "ubuntu-26.04-arm-scale-set"),
         "{error}"
     );
     Ok(())
@@ -100,15 +100,12 @@ fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResul
                 "runner = 'velnor-box'\nos = '{os}'\ncredential_runner = 'ubuntu-x64-26.04-scale-set-release'\n"
             );
             edit(&mut view, &CONFIG_PATH, root, &keys)?;
-            let outcome = expected_files(&view).map(drop).map_err(|e| e.to_string());
+            let outcome = expected_files(&view).map(drop);
             if accepted {
                 assert_eq!(outcome, Ok(()), "{name} {os}");
             } else {
                 let error = outcome.err().ok_or(format!("{name} {os} was accepted"))?;
-                assert!(
-                    error.contains("velnor-box") && error.contains("x64"),
-                    "{name} {os}: {error}"
-                );
+                assert!(refuses_pool(&error, "velnor-box"), "{name} {os}: {error}");
             }
         }
     }
@@ -116,24 +113,24 @@ fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResul
 }
 
 #[test]
-fn a_declared_os_does_not_lift_the_linux_x64_rule_of_a_job_that_holds_the_app_token() -> TestResult
-{
-    let mut view = release("")?;
-    edit(
-        &mut view,
-        &CONFIG_PATH,
-        "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n",
-        "runner = 'velnor-box'\nos = 'linux'\n",
-    )?;
-    let error = expected_files(&view)
-        .map(drop)
-        .err()
-        .ok_or("accepted")?
-        .to_string();
-    assert!(
-        error.contains("\"velnor-box\" is not a linux x64 runner"),
-        "{error}"
-    );
+fn a_label_that_starts_with_windows_is_refused_in_either_position() -> TestResult {
+    let root = "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n";
+    let label = "windows11-runner";
+    let builds =
+        format!("runner = '{label}'\ncredential_runner = 'ubuntu-x64-26.04-scale-set-release'\n");
+    let credentials =
+        format!("runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\ncredential_runner = '{label}'\n");
+    for (position, keys) in [("runner", builds), ("credential_runner", credentials)] {
+        let mut view = release("")?;
+        edit(&mut view, &CONFIG_PATH, root, &keys)?;
+        let error = refused(&view)?;
+        let at_config =
+            matches!(error, GenerateError::Detect(_)) && error.to_string().contains(label);
+        assert!(
+            at_config || refuses_pool(&error, label),
+            "{position}: {error}"
+        );
+    }
     Ok(())
 }
 
@@ -144,7 +141,6 @@ fn only_a_label_that_names_linux_x64_receives_a_moved_job() -> TestResult {
         ("macbook-pro-pool", false),
         ("osx-build", false),
         ("win11-pool", false),
-        ("windows11-runner", false),
         ("winnt-pool", false),
         ("pool-aarch64", false),
         ("build-arm64", false),
@@ -162,14 +158,14 @@ fn only_a_label_that_names_linux_x64_receives_a_moved_job() -> TestResult {
         for (position, keys) in [("runner", builds), ("credential_runner", credentials)] {
             let mut view = release("")?;
             edit(&mut view, &CONFIG_PATH, root, &keys)?;
-            let outcome = expected_files(&view).map(drop).map_err(|e| e.to_string());
+            let outcome = expected_files(&view).map(drop);
             if accepted {
                 assert_eq!(outcome, Ok(()), "{position} {label}");
             } else {
                 let error = outcome
                     .err()
                     .ok_or(format!("{position} {label} was accepted"))?;
-                assert!(error.contains(label), "{position} {label}: {error}");
+                assert!(refuses_pool(&error, label), "{position} {label}: {error}");
             }
         }
     }

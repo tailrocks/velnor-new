@@ -130,12 +130,20 @@ fn a_gated_policy_job_waits_for_the_plan_job_and_is_skipped_by_its_job_condition
 }
 
 #[test]
-fn a_policy_job_without_the_key_still_plans_alone_and_allocates_a_runner() -> TestResult {
+fn a_policy_without_the_key_runs_in_the_rust_job_and_allocates_no_runner_of_its_own() -> TestResult {
     let text = workflow(&policy_repo(None, FIRST)?)?;
-    let policy = job(&text, "policy")?;
-    assert!(policy["needs"].is_null(), "{policy}");
-    assert!(plans(&policy), "{policy}");
+    assert!(job(&text, "policy").is_err());
     assert!(job(&text, "rust-plan").is_err());
+    let rust = job(&text, "rust")?;
+    assert!(plans(&rust), "{rust}");
+    assert!(
+        rust["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|step| step["name"] == "Dependency policy"),
+        "{rust}"
+    );
     Ok(())
 }
 

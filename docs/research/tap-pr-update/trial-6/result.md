@@ -33,6 +33,10 @@ The App authored the pull request and the owner pushed its branch, so this trial
 
 Pull requests: 447 fresh (merged `a06d4e7ea07d6c75b8e6bb6f4efbf07dd3d837d6`), 448 rerun (merged), 449 strict-a (merged `ac0f35c9f4bc6fff823e751aadfec5cd1bf240a6`), 450 strict-b (rebuilt, head `5baa2ea3adbbf1f5a840ee48f771dd1acd914eea`, merged), 451 owned (closed by cleanup), 452 negative control (administrator merge). IDs are in `raw/ids.env`.
 
+## Redaction
+
+The recorded stdout of `preflight.user` and `preflight.owner-scopes` in `raw/preflight.json` held the owner's full GitHub profile and the full response headers, which the private-names guard rejects. They were reduced to the fields the verdict reads: `login` and `id` for `preflight.user`, and the status line and the `X-OAuth-Scopes` header for `preflight.owner-scopes`. No predicate reads the rest of the profile. The record structure is unchanged, and `verify.ts` printed `evidence ok PASS` again after the reduction.
+
 ## Files
 
 `raw/` holds the evidence the harness wrote. Responses that carry a commit signature contain the public `-----BEGIN PGP SIGNATURE-----` block that GitHub returns for a verified commit; no token or private key is stored. The harness writes no `derived/` directory, so none is published.
