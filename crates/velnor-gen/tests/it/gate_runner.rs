@@ -134,22 +134,24 @@ fn required_and_cache_jobs_run_on_the_gate_runner_and_builds_keep_the_runner() -
 }
 
 #[test]
-fn cleanup_runner_takes_precedence_over_the_gate_runner() -> TestResult {
+fn cleanup_runner_is_ignored_once_the_sweep_replaces_the_workflow() -> TestResult {
     let config = format!(
         "runner = '{SCALE_SET}'\ncleanup_runner = 'velnor-box'\n{}",
         declared(GATE_SET)
     );
     let generated = files(GATE, &config)?;
     assert_eq!(runs_on(&generated, &WORKFLOW_PATH, "required")?, fenced(GATE_SET));
-    assert_eq!(runs_on(&generated, &DELTA_CLEANUP_PATH, "rust-trim")?, "velnor-box");
+    assert!(!generated.contains_key(&DELTA_CLEANUP_PATH));
+    assert!(!runs_on(&generated, &WORKFLOW_PATH, "rust-trim-closed")?.contains("velnor-box"));
     Ok(())
 }
 
 #[test]
-fn the_cleanup_workflow_stays_on_runner_when_gate_runner_is_set() -> TestResult {
+fn the_closed_job_stays_on_runner_when_gate_runner_is_set() -> TestResult {
     let config = format!("runner = '{SCALE_SET}'\n{}", declared(GATE_SET));
     let generated = files(GATE, &config)?;
-    assert_eq!(runs_on(&generated, &DELTA_CLEANUP_PATH, "rust-trim")?, SCALE_SET);
+    let on = runs_on(&generated, &WORKFLOW_PATH, "rust-trim-closed")?;
+    assert!(on.contains(SCALE_SET) && !on.contains(GATE_SET), "{on}");
     Ok(())
 }
 
