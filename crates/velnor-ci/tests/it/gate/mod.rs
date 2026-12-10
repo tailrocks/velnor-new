@@ -19,6 +19,7 @@ mod pr_rules;
 mod skipped;
 mod status;
 mod support;
+mod unseen_push_run;
 
 pub(crate) const GATE: &str = include_str!("../data/gate.json");
 pub(crate) const GREEN: &str = "21ec8b9ff9268c1e2445755d325906d26757babb";

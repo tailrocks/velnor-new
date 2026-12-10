@@ -1,0 +1,8 @@
+diff --git a/crates/velnor-gen/src/error.rs b/crates/velnor-gen/src/error.rs
+--- a/crates/velnor-gen/src/error.rs
++++ b/crates/velnor-gen/src/error.rs
+@@ -1,2 +1,2 @@
+-    let note = "needs velnor-ci ≥ 0.1.50";
+-    let helper = "0.1.103";
++    let helper_x = "0.1.103";
++    let note = "velnor-ci ≥ 0.1.103";
