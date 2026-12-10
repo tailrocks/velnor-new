@@ -170,6 +170,7 @@ rust-ci:check_configurations	110	097ba810d5
 rust-ci:check_configurations.configurations	110	097ba810d5
 rust-ci:check_configurations.root	110	097ba810d5
 rust-ci:ci	88	5e731ce593
+rust-ci:ci.cancel_superseded_push	130	-
 rust-ci:ci.reuse_pr_verdict	118	956bb6e9fd
 rust-ci:ci.route_by_job_authority	125	6a8b0be5f8
 rust-ci:ci.skip_push_after_merge_group	88	5e731ce593

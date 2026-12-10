@@ -13,16 +13,15 @@ use crate::os::Os;
 use crate::policy_table::PolicyTable;
 pub use crate::public_sources::{GitRepository, PublicSources};
 use crate::runner_refusal::RUNNER_X64;
+pub use crate::setup_phase::SetupPhase;
 use crate::shape::Shape;
+use crate::test_group::TestGroup;
 use crate::test_lane::TestLane;
+use crate::trusted::TrustedRunners;
+pub use labels::SelfHostedPools;
 
 mod default;
 mod labels;
-
-pub use crate::setup_phase::SetupPhase;
-use crate::test_group::TestGroup;
-use crate::trusted::TrustedRunners;
-pub use labels::SelfHostedPools;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustCiConfig {
@@ -68,6 +67,7 @@ pub struct RustCiConfig {
     pub mbx_remote: MbxRemote,
     pub mbx: MbxMode,
     pub push_after_merge_group: PushAfterMergeGroup,
+    pub cancel_superseded_push: crate::CancelSupersededPush,
     pub reuse_pr_verdict: ReusePrVerdict,
     pub job_authority_routing: JobAuthorityRouting,
     pub test_setup: Vec<TestSetup>,

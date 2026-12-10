@@ -10,8 +10,8 @@ use velnor_model::{
 };
 
 use crate::config_cache::mbx_settings;
-use crate::config_events::full_run_or;
-use crate::config_events::{docs_run, on_main};
+use crate::config_ci::parse;
+use crate::config_events::{docs_run, full_run_or, on_main};
 use crate::config_external;
 use crate::config_fork::PoolKeys;
 use crate::config_glob::unsupported_glob;
@@ -123,7 +123,10 @@ fn raw_config(bytes: &[u8]) -> Result<(RawConfig, PoolKeys), Reason> {
     Ok((raw, pools))
 }
 
-pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfig, DetectError> {
+pub(crate) fn parse_fields(
+    bytes: &[u8],
+    runners: ReleaseRunners,
+) -> Result<RustCiConfig, DetectError> {
     let invalid = |reason| DetectError::invalid(&CONFIG_PATH, reason);
     let (raw, pools) = raw_config(bytes).map_err(invalid)?;
     let keys = raw.runner_keys();
@@ -181,7 +184,8 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
             mbx,
             reuse_pr_verdict: crate::config_ci::reuse_pr_verdict(raw.ci.as_ref()),
             job_authority_routing: crate::config_ci::job_authority_routing(raw.ci.as_ref()),
-            push_after_merge_group: crate::config_ci::push_after_merge_group(raw.ci),
+            cancel_superseded_push: crate::config_ci::cancel_superseded_push(raw.ci.as_ref()),
+            push_after_merge_group: crate::config_ci::push_after_merge_group(raw.ci.as_ref()),
             crates_mirror: runners.crates_mirror,
             hosted_runners: runners.hosted,
             trusted_runners: runners.trusted,

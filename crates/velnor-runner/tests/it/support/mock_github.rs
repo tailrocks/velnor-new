@@ -62,6 +62,8 @@ pub(crate) enum Online {
     JobForFreshTokenOnly,
     ForceTokenRefreshThenJob,
     Idle,
+    SessionExpiresOnce,
+    Fails(u16),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -123,6 +125,7 @@ pub(crate) enum SessionCreate {
     ConflictsFirst(usize),
     ConflictsAlways,
     Slow(Duration),
+    SlowWhenRecreated(Duration),
     Answers(&'static [u16]),
     Fails {
         fault: SessionFault,
