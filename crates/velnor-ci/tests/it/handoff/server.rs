@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 pub(crate) const REPOSITORY: &str = "acme/app";
 pub(crate) const RUN: u64 = 7;
@@ -39,6 +40,7 @@ struct State {
     remaining: u64,
     listings: usize,
     next_id: u64,
+    download_delay: Duration,
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +89,10 @@ impl Server {
                 visible_after: 0,
             },
         );
+    }
+
+    pub(crate) fn slow_downloads(&self, delay: Duration) {
+        lock(&self.state).download_delay = delay;
     }
 
     pub(crate) fn artifact(&self, name: &str) -> Option<Vec<u8>> {
@@ -196,12 +202,14 @@ fn read_request(stream: &mut TcpStream) -> Option<(String, String, Vec<u8>)> {
     Some((method, path, body))
 }
 
-fn reply(stream: &mut TcpStream, status: u16, body: &[u8]) {
+fn reply(stream: &mut TcpStream, status: u16, body: &[u8], delay: Duration) {
     let head = format!(
         "HTTP/1.1 {status} Reply\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
         body.len()
     );
     drop(stream.write_all(head.as_bytes()));
+    drop(stream.flush());
+    thread::sleep(delay);
     drop(stream.write_all(body));
 }
 
@@ -241,7 +249,12 @@ fn answer(mut stream: TcpStream, base: &str, state: &Mutex<State>) {
         ("POST", route) if route.ends_with("/FinalizeArtifact") => finalize(state, &body),
         _ => (404, br#"{"message":"not found"}"#.to_vec()),
     };
-    reply(&mut stream, status, &payload);
+    let delay = if route.starts_with(&format!("/repos/{REPOSITORY}/actions/artifacts/")) {
+        lock(state).download_delay
+    } else {
+        Duration::ZERO
+    };
+    reply(&mut stream, status, &payload, delay);
 }
 
 fn count(state: &Mutex<State>, kind: &'static str) {

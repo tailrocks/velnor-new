@@ -17,6 +17,7 @@ const PAGE_SIZE: usize = 100;
 const PAGE_LIMIT: usize = 50;
 const LISTING_LIMIT: u64 = 16 << 20;
 const ARCHIVE_LIMIT: u64 = 256 << 20;
+const SCALE_VARIABLE: &str = "VELNOR_CI_TIMEOUT_DIVISOR";
 const REUSE_TIMEOUT: Duration = Duration::from_secs(30);
 pub(super) const TRANSFER_TIMEOUT: Duration = Duration::from_mins(30);
 
@@ -28,6 +29,15 @@ pub(super) struct Bound {
 }
 
 impl Bound {
+    fn divided(self, divisor: u32) -> Self {
+        let floor = |budget: Duration| (budget / divisor.max(1)).max(Duration::from_millis(1));
+        Self {
+            timeout: floor(self.timeout),
+            download_timeout: floor(self.download_timeout),
+            attempts: self.attempts,
+        }
+    }
+
     pub(super) const DEFAULT: Self = Self {
         timeout: DEFAULT_TIMEOUT,
         download_timeout: DEFAULT_TIMEOUT,
@@ -64,6 +74,11 @@ impl std::fmt::Debug for ArtifactApi {
 
 impl ArtifactApi {
     pub(super) fn new(api: String, token: String, bound: Bound) -> Self {
+        let divisor = std::env::var(SCALE_VARIABLE)
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1);
+        let bound = bound.divided(divisor);
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(bound.timeout))
             .build()

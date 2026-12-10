@@ -89,18 +89,10 @@ fn state_of(job: &Job) -> JobState {
 
 impl RunApi {
     pub(super) fn from_env() -> Result<Self, CiError> {
-        Ok(Self::new(
-            crate::io::api_url(),
-            crate::io::token()?,
-            RunContext::from_env()?,
-        ))
-    }
-
-    fn new(api: String, token: String, ctx: RunContext) -> Self {
-        Self {
-            api: ArtifactApi::new(api, token, Bound::SEALED),
-            ctx,
-        }
+        Ok(Self {
+            api: ArtifactApi::new(crate::io::api_url(), crate::io::token()?, Bound::SEALED),
+            ctx: RunContext::from_env()?,
+        })
     }
 
     pub(super) fn artifacts(&self, name: Option<&str>) -> Result<Vec<Listed>, CiError> {
@@ -166,7 +158,3 @@ pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
         "{remaining} API requests remain; the hand-off needs at most {needed}\n"
     ))
 }
-
-#[cfg(test)]
-#[path = "api_tests.rs"]
-mod tests;

@@ -357,7 +357,7 @@ sealed copies are signed, so a compiling job can trust only what
    SHA-256 of each asset again. Before it installs anything it refuses a `registry` or `git` directory of
    `$CARGO_HOME` that is a link and deletes any restored `registry/src` and
    `git/checkouts`, which Cargo unpacks again from `registry/cache` and
-   `git/db`; a `registry/src` entry of an older bundle is read and discarded. An empty bundle means the tokenless path.
+   `git/db`. An empty bundle means the tokenless path.
 
 The signing key lives only in `private-sources`, whose memory repository code
 never reaches. Repository code in job A can upload a forged copy under job B's

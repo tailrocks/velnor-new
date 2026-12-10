@@ -63,14 +63,6 @@ fn only_git_db_and_declared_assets_are_entries() {
         ))
     );
     assert_eq!(
-        classify(b"registry/src/idx/dep-1/lib.rs", file, &assets),
-        Ok(Target::Cargo(
-            ["registry", "src", "idx", "dep-1", "lib.rs"]
-                .map(String::from)
-                .to_vec()
-        ))
-    );
-    assert_eq!(
         classify(b"assets/0/tool.tar", file, &assets),
         Ok(Target::Asset(0))
     );
@@ -83,6 +75,7 @@ fn only_git_db_and_declared_assets_are_entries() {
         b"git/x",
         b"registry/other/x",
         b"registry/src",
+        b"registry/src/idx/dep-1/lib.rs",
         b"assets/1/tool.tar",
         b"assets/0/other",
         b"etc/passwd",

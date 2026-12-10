@@ -70,3 +70,15 @@ fn an_archive_body_slower_than_the_request_timeout_downloads_within_the_download
     assert_eq!(body, "abcd");
     server.join().expect("server");
 }
+
+#[test]
+fn a_divisor_shortens_each_budget_and_never_takes_one_to_zero() {
+    let divided = Bound::SEALED.divided(1000);
+    assert_eq!(divided.timeout, Duration::from_millis(300));
+    assert_eq!(divided.download_timeout, Duration::from_millis(1800));
+    let floored = Bound::REUSE.divided(u32::MAX);
+    assert_eq!(floored.timeout, Duration::from_millis(1));
+    assert_eq!(floored.download_timeout, Duration::from_millis(1));
+    assert_eq!(Bound::SEALED.divided(0), Bound::SEALED);
+    assert_eq!(Bound::SEALED.divided(1), Bound::SEALED);
+}
