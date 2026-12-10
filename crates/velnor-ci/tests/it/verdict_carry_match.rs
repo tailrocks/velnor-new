@@ -42,7 +42,7 @@ fn a_green_run_of_another_pull_request_on_the_same_head_is_not_carried() {
 }
 
 #[test]
-fn a_newer_real_run_of_another_pull_request_fails_closed_over_an_older_green_run() {
+fn a_newer_real_run_of_another_pull_request_does_not_hide_an_older_green_run_of_this_one() {
     let carried = scene(
         vec![runs(&[
             run(10, "completed"),
@@ -53,12 +53,7 @@ fn a_newer_real_run_of_another_pull_request_fails_closed_over_an_older_green_run
             one(11, real(Some("failure"))),
         ],
     );
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(
-        carried.output.contains("does not list this pull request"),
-        "{}",
-        carried.output
-    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
 }
 
 #[test]
@@ -127,7 +122,7 @@ fn an_unlabeled_run_with_no_real_predecessor_of_its_own_fails_closed() {
     );
     assert!(carried.failed(), "{}", carried.output);
     assert!(
-        carried.output.contains("does not list this pull request"),
+        carried.output.contains("no real Required run"),
         "{}",
         carried.output
     );

@@ -143,9 +143,9 @@ fn a_later_start_wins_whatever_the_ids() {
 }
 
 #[test]
-fn equal_starts_are_broken_by_the_run_id() {
+fn equal_starts_are_refused_whatever_the_run_ids() {
     assert!(pair((10, 4, "success"), (11, 4, "failure")).failed());
-    assert_eq!(pair((10, 4, "failure"), (11, 4, "success")).code, Some(0));
+    assert!(pair((10, 4, "failure"), (11, 4, "success")).failed());
 }
 
 #[test]

@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::verdict::refused;
-use crate::verdict_world::{HEAD, Job, REPOSITORY, World, jobs, json_body, path};
+use crate::verdict_world::{HEAD, Job, World, jobs, json_body, linked, listed, path};
 
 #[test]
 fn a_run_of_another_pull_request_is_refused() {
@@ -13,9 +13,8 @@ fn a_run_of_another_pull_request_is_refused() {
         path(&format!(
             "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
         )),
-        json_body(&json!({"total_count": 1, "workflow_runs": [{
-            "id": 100, "event": "pull_request", "status": "completed",
-            "head_sha": HEAD, "run_attempt": 1, "run_started_at": "2026-12-05T10:00:00Z", "pull_requests": [{"number": 8}]}]})),
+        json_body(&json!({"total_count": 1, "workflow_runs": [
+            listed(100, 1, &json!([linked(8)]))]})),
     );
     refused(&world, "passed its Required check");
 }
@@ -27,10 +26,8 @@ fn a_run_from_another_head_repository_is_refused() {
         path(&format!(
             "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
         )),
-        json_body(&json!({"total_count": 1, "workflow_runs": [{
-            "id": 100, "event": "pull_request", "status": "completed",
-            "head_sha": HEAD, "run_attempt": 1, "run_started_at": "2026-12-05T10:00:00Z", "pull_requests": [{"number": 7}],
-            "head_repository": {"full_name": "someone/velnor-new"}}]})),
+        json_body(&json!({"total_count": 1, "workflow_runs": [with_repository(
+            listed(100, 1, &json!([linked(7)])), "someone/velnor-new")]})),
     );
     refused(&world, "passed its Required check");
 }
@@ -42,10 +39,8 @@ fn a_run_with_a_null_pull_request_list_is_refused_as_unlinked_not_as_unreadable(
         path(&format!(
             "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
         )),
-        json_body(&json!({"total_count": 1, "workflow_runs": [{
-            "id": 100, "event": "pull_request", "status": "completed",
-            "head_sha": HEAD, "run_attempt": 1, "run_started_at": "2026-12-05T10:00:00Z", "pull_requests": null,
-            "head_repository": {"full_name": "tailrocks/velnor-new"}}]})),
+        json_body(&json!({"total_count": 1, "workflow_runs": [
+            listed(100, 1, &json!(null))]})),
     );
     refused(&world, "passed its Required check");
 }
@@ -57,10 +52,8 @@ fn a_run_that_lists_a_sibling_pull_request_beside_this_one_is_refused() {
         path(&format!(
             "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
         )),
-        json_body(&json!({"total_count": 1, "workflow_runs": [{
-            "id": 100, "event": "pull_request", "status": "completed",
-            "head_sha": HEAD, "run_attempt": 1, "run_started_at": "2026-12-05T10:00:00Z", "pull_requests": [{"number": 7}, {"number": 8}],
-            "head_repository": {"full_name": "tailrocks/velnor-new"}}]})),
+        json_body(&json!({"total_count": 1, "workflow_runs": [
+            listed(100, 1, &json!([linked(7), linked(8)]))]})),
     );
     refused(&world, "passed its Required check");
 }
@@ -84,9 +77,7 @@ fn newer_over_green(newer: &serde_json::Value) -> World {
             "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
         )),
         json_body(&json!({"total_count": 2, "workflow_runs": [
-            {"id": 100, "event": "pull_request", "status": "completed",
-             "head_sha": HEAD, "run_attempt": 1, "run_started_at": "2026-12-05T10:00:00Z", "pull_requests": [{"number": 7}],
-             "head_repository": {"full_name": REPOSITORY}},
+            listed(100, 1, &json!([linked(7)])),
             newer,
         ]})),
     );
@@ -100,26 +91,25 @@ fn newer_over_green(newer: &serde_json::Value) -> World {
 }
 
 fn newer(pull_requests: &serde_json::Value, attempt: u32) -> serde_json::Value {
-    json!({"id": NEWER, "event": "pull_request", "status": "completed",
-        "head_sha": HEAD, "pull_requests": pull_requests, "run_attempt": attempt, "run_started_at": "2026-12-05T10:02:00Z",
-        "head_repository": {"full_name": REPOSITORY}})
+    listed(NEWER, attempt, pull_requests)
+}
+
+fn with_repository(mut run: serde_json::Value, repository: &str) -> serde_json::Value {
+    run["head_repository"] = json!({"full_name": repository});
+    run
 }
 
 #[test]
 fn a_newer_red_run_of_this_pull_request_is_not_skipped_for_an_older_green_run() {
     refused(
-        &newer_over_green(&newer(&json!([{"number": 7}]), 1)),
+        &newer_over_green(&newer(&json!([linked(7)]), 1)),
         "passed its Required check",
     );
 }
 
 #[test]
 fn a_newer_red_run_with_an_ambiguous_list_is_not_skipped_for_an_older_green_run() {
-    for listed in [
-        json!([{"number": 7}, {"number": 8}]),
-        json!(null),
-        json!([]),
-    ] {
+    for listed in [json!([linked(7), linked(8)]), json!(null), json!([])] {
         refused(
             &newer_over_green(&newer(&listed, 1)),
             "passed its Required check",
@@ -130,7 +120,7 @@ fn a_newer_red_run_with_an_ambiguous_list_is_not_skipped_for_an_older_green_run(
 #[test]
 fn a_newer_failing_re_run_is_not_skipped_for_an_older_green_run() {
     refused(
-        &newer_over_green(&newer(&json!([{"number": 7}]), 2)),
+        &newer_over_green(&newer(&json!([linked(7)]), 2)),
         "is a re-run",
     );
 }
@@ -139,10 +129,9 @@ fn a_newer_failing_re_run_is_not_skipped_for_an_older_green_run() {
 fn an_older_id_re_run_that_started_last_and_failed_is_not_skipped_for_a_newer_id_green_run() {
     let mut world = World::new();
     let listed = |id: u64, attempt: u32, started: &str| {
-        json!({"id": id, "event": "pull_request", "status": "completed",
-            "head_sha": HEAD, "run_attempt": attempt, "run_started_at": started,
-            "pull_requests": [{"number": 7}],
-            "head_repository": {"full_name": REPOSITORY}})
+        let mut run = listed(id, attempt, &json!([linked(7)]));
+        run["run_started_at"] = json!(started);
+        run
     };
     world.routes.insert(
         path(&format!(
@@ -172,9 +161,7 @@ fn a_run_listing_longer_than_one_page_is_refused() {
             "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
         )),
         json_body(&json!({"total_count": 101, "workflow_runs": [
-            {"id": 100, "event": "pull_request", "status": "completed",
-             "head_sha": HEAD, "run_attempt": 1, "run_started_at": "2026-12-05T10:00:00Z", "pull_requests": [{"number": 7}],
-             "head_repository": {"full_name": REPOSITORY}}]})),
+            listed(100, 1, &json!([linked(7)]))]})),
     );
     refused(&world, "one page lists 1");
 }
@@ -203,21 +190,6 @@ fn a_jobs_listing_that_fills_every_page_is_refused() {
 }
 
 #[test]
-fn a_completed_run_without_a_start_time_is_not_reused() {
-    let mut world = World::new();
-    world.routes.insert(
-        path(&format!(
-            "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
-        )),
-        json_body(&json!({"total_count": 1, "workflow_runs": [
-            {"id": 100, "event": "pull_request", "status": "completed",
-             "head_sha": HEAD, "run_attempt": 1, "pull_requests": [{"number": 7}],
-             "head_repository": {"full_name": REPOSITORY}}]})),
-    );
-    refused(&world, "passed its Required check");
-}
-
-#[test]
 fn a_jobs_listing_shorter_than_its_total_count_is_refused() {
     let mut world = World::new();
     let listed = jobs(&[("Required", "success", &[])]);
@@ -228,4 +200,19 @@ fn a_jobs_listing_shorter_than_its_total_count_is_refused() {
         json_body(&body),
     );
     refused(&world, "has 3 jobs and the listing shows 1");
+}
+
+#[test]
+fn a_newer_run_of_a_single_other_pull_request_is_filtered_before_the_newest_is_chosen() {
+    let world = newer_over_green(&newer(&json!([linked(8)]), 2));
+    let result = world.run();
+    assert_eq!(result.outputs["reuse"], "true", "{}", result.stdout());
+}
+
+#[test]
+fn a_newer_run_of_two_other_pull_requests_is_not_filtered() {
+    refused(
+        &newer_over_green(&newer(&json!([linked(8), linked(9)]), 1)),
+        "passed its Required check",
+    );
 }

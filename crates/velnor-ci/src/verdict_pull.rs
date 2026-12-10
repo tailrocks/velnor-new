@@ -8,8 +8,9 @@ use crate::error::CiError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullIdentity {
     number: u64,
-    head_repository: String,
+    base_repository: String,
     base_sha: String,
+    head_repository: String,
 }
 
 #[derive(Deserialize)]
@@ -20,13 +21,14 @@ struct Event {
 #[derive(Deserialize)]
 struct EventPull {
     number: u64,
-    head: EventHead,
-    base: Base,
+    head: EventSide,
+    base: EventSide,
 }
 
 #[derive(Deserialize)]
-struct EventHead {
-    repo: Option<HeadRepository>,
+struct EventSide {
+    sha: String,
+    repo: Option<Repository>,
 }
 
 pub fn null_as_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
@@ -38,62 +40,113 @@ where
 }
 
 #[derive(Debug, Deserialize)]
-pub struct HeadRepository {
+pub struct Repository {
     pub full_name: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct Base {
-    sha: String,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct Linked {
     pub(crate) number: u64,
-    base: Option<Base>,
+    base: Option<LinkedBase>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LinkedBase {
+    sha: String,
+    repo: Option<LinkedRepository>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LinkedRepository {
+    url: String,
 }
 
 fn is_sha(text: &str) -> bool {
     text.len() >= 40 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+fn repository_of(url: &str) -> Option<&str> {
+    url.rsplit_once("/repos/")
+        .map(|(_, name)| name.trim_end_matches('/'))
+}
+
+fn named(side: EventSide, what: &str) -> Result<(String, String), CiError> {
+    let repository = side
+        .repo
+        .map(|repo| repo.full_name)
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| {
+            CiError::new(format!(
+                "the pull request event has no {what} repository, so no verdict is carried"
+            ))
+        })?;
+    if !is_sha(&side.sha) {
+        return Err(CiError::new(format!(
+            "the pull request event {what}.sha is not a commit sha"
+        )));
+    }
+    Ok((repository, side.sha.to_ascii_lowercase()))
+}
+
 impl PullIdentity {
-    pub fn from_event(payload: &[u8]) -> Result<Self, CiError> {
+    #[must_use]
+    pub fn new(number: u64, base_repository: &str, base_sha: &str, head_repository: &str) -> Self {
+        Self {
+            number,
+            base_repository: base_repository.to_owned(),
+            base_sha: base_sha.to_ascii_lowercase(),
+            head_repository: head_repository.to_owned(),
+        }
+    }
+
+    pub fn from_event(payload: &[u8], head_sha: &str) -> Result<Self, CiError> {
         let event: Event = serde_json::from_slice(payload).map_err(|error| {
             CiError::new(format!(
-                "GITHUB_EVENT_PATH is not a pull request event with number, head.repo.full_name and base.sha: {error}"
+                "GITHUB_EVENT_PATH is not a pull request event with number, head.sha, head.repo.full_name, base.sha and base.repo.full_name: {error}"
             ))
         })?;
         let pull = event.pull_request;
-        let head_repository = pull
-            .head
-            .repo
-            .map(|repo| repo.full_name)
-            .filter(|name| !name.is_empty())
-            .ok_or_else(|| {
-                CiError::new(
-                    "the pull request event has no head repository, so no verdict is carried",
-                )
-            })?;
-        if !is_sha(&pull.base.sha) {
-            return Err(CiError::new(
-                "the pull request event base.sha is not a commit sha",
-            ));
+        let (head_repository, event_head) = named(pull.head, "head")?;
+        let (base_repository, base_sha) = named(pull.base, "base")?;
+        if event_head != head_sha.to_ascii_lowercase() {
+            return Err(CiError::new(format!(
+                "the pull request event head.sha {event_head} is not VELNOR_HEAD_SHA {head_sha}, so no verdict is carried"
+            )));
         }
-        Ok(Self {
-            number: pull.number,
-            head_repository,
-            base_sha: pull.base.sha,
-        })
+        if !head_repository.eq_ignore_ascii_case(&base_repository) {
+            return Err(CiError::new(format!(
+                "this pull request comes from the fork {head_repository}, and a verdict is never carried into a fork pull request; the Required check needs a real run of this commit"
+            )));
+        }
+        Ok(Self::new(
+            pull.number,
+            &base_repository,
+            &base_sha,
+            &head_repository,
+        ))
     }
 
-    pub(crate) fn owns(&self, linked: &[Linked], head_repository: Option<&HeadRepository>) -> bool {
+    pub(crate) fn owns(&self, linked: &[Linked], head_repository: Option<&Repository>) -> bool {
         head_repository
             .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(&self.head_repository))
             && matches!(linked, [pull] if pull.number == self.number
-                && pull
-                    .base
-                    .as_ref()
-                    .is_some_and(|base| base.sha.eq_ignore_ascii_case(&self.base_sha)))
+            && pull.base.as_ref().is_some_and(|base| {
+                base.sha.eq_ignore_ascii_case(&self.base_sha)
+                    && base
+                        .repo
+                        .as_ref()
+                        .and_then(|repo| repository_of(&repo.url))
+                        .is_some_and(|name| name.eq_ignore_ascii_case(&self.base_repository))
+            }))
+    }
+
+    pub(crate) fn is_foreign(
+        &self,
+        linked: &[Linked],
+        head_repository: Option<&Repository>,
+    ) -> bool {
+        matches!(linked, [pull] if pull.number != self.number)
+            || head_repository
+                .is_some_and(|repo| !repo.full_name.eq_ignore_ascii_case(&self.head_repository))
     }
 }

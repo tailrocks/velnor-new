@@ -6,13 +6,19 @@ use std::collections::BTreeMap;
 use velnor_model::CARRY_VERDICT_STEP;
 
 use crate::error::CiError;
-use crate::github::{ApiJobs, ApiPage, GitHub, Repo, parse, run_jobs_path};
+use crate::github::{ApiPage, GitHub, Repo, parse, run_jobs_path};
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
 use crate::verdict_pull::PullIdentity;
-use crate::verdict_runs::{PullRun, newest_first};
+use crate::verdict_runs::{PullRun, RunJob, newest_first};
 
 pub const MAX_CARRIED_RUNS: usize = 30;
+
+#[derive(serde::Deserialize)]
+struct RunJobs {
+    total_count: usize,
+    jobs: Vec<RunJob>,
+}
 
 #[derive(Debug, Clone)]
 enum Verdict {
@@ -102,7 +108,7 @@ impl<'a> Carrier<'a> {
             return Ok(kind.clone());
         }
         let body = self.github.get(&run_jobs_path(&self.repo, run.id, 1))?;
-        let listed: ApiJobs = parse(&body, "run jobs")?;
+        let listed: RunJobs = parse(&body, "run jobs")?;
         if listed.total_count > listed.jobs.len() {
             return Err(CiError::new(format!(
                 "run {} has {} jobs and one page lists {}, so the {} job cannot be told apart",
@@ -112,20 +118,8 @@ impl<'a> Carrier<'a> {
                 self.check
             )));
         }
-        let jobs: Vec<JobEvidence> = listed
-            .jobs
-            .into_iter()
-            .map(|job| JobEvidence {
-                name: job.name,
-                attempt: 0,
-                conclusion: job.conclusion,
-                steps: job
-                    .steps
-                    .into_iter()
-                    .map(|step| (step.name, step.conclusion))
-                    .collect(),
-            })
-            .collect();
+        let jobs: Vec<JobEvidence> = listed.jobs.into_iter().map(RunJob::evidence).collect();
+        run.same_attempt(&jobs)?;
         if jobs.iter().filter(|job| job.name == self.check).count() > 1 {
             return Err(CiError::new(format!(
                 "run {} has more than one job named {}, so its verdict cannot be told",
@@ -154,7 +148,7 @@ impl<'a> Carrier<'a> {
             .github
             .get(&pull_request_runs_path(&self.repo, &self.file, &self.head))?;
         let page: ApiPage<PullRun> = parse(&body, "workflow runs")?;
-        let runs = newest_first(&page, &self.head, Some(self.own))?;
+        let runs = newest_first(&page, &self.head, Some(self.own), &self.pull)?;
         let mut skipped = 0;
         for run in runs {
             let Kind::Real(verdict) = self.kind(run)? else {

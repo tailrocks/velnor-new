@@ -27,17 +27,17 @@ fn number(name: &str, default: u64) -> Result<u64, CiError> {
 fn head_sha() -> Result<String, CiError> {
     let sha = required("VELNOR_HEAD_SHA")?;
     if sha.len() >= 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        Ok(sha)
+        Ok(sha.to_ascii_lowercase())
     } else {
         Err(CiError::new("VELNOR_HEAD_SHA is not a commit sha"))
     }
 }
 
-fn pull() -> Result<PullIdentity, CiError> {
+fn pull(head: &str) -> Result<PullIdentity, CiError> {
     let path = required("GITHUB_EVENT_PATH")?;
     let payload = std::fs::read(&path)
         .map_err(|error| CiError::new(format!("cannot read GITHUB_EVENT_PATH {path}: {error}")))?;
-    PullIdentity::from_event(&payload)
+    PullIdentity::from_event(&payload, head)
 }
 
 pub(super) fn run() -> Result<String, CiError> {
@@ -54,7 +54,7 @@ pub(super) fn run() -> Result<String, CiError> {
         .parse()
         .map_err(|e| CiError::new(format!("GITHUB_RUN_ID is not a number: {e}")))?;
     let head = head_sha()?;
-    let pull = pull()?;
+    let pull = pull(&head)?;
     let initial = number("VELNOR_CARRY_POLL_SECONDS", DEFAULT_POLL_SECONDS)?;
     let max_polls = number("VELNOR_CARRY_MAX_POLLS", DEFAULT_MAX_POLLS)?;
     let github = http::HttpGitHub::new(api_url(), required("GITHUB_TOKEN")?, LOOKUP_TIMEOUT);

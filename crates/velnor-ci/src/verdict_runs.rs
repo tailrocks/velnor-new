@@ -7,7 +7,8 @@ use serde::Deserialize;
 
 use crate::error::CiError;
 use crate::github::ApiPage;
-use crate::verdict_pull::{HeadRepository, Linked, null_as_empty};
+use crate::verdict::JobEvidence;
+use crate::verdict_pull::{Linked, PullIdentity, Repository, null_as_empty};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct PullRun {
@@ -20,7 +21,49 @@ pub(crate) struct PullRun {
     pub(crate) html_url: Option<String>,
     #[serde(default, deserialize_with = "null_as_empty")]
     pub(crate) pull_requests: Vec<Linked>,
-    pub(crate) head_repository: Option<HeadRepository>,
+    pub(crate) head_repository: Option<Repository>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct RunJob {
+    name: String,
+    run_attempt: u32,
+    conclusion: Option<String>,
+    #[serde(default)]
+    steps: Vec<RunStep>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RunStep {
+    name: String,
+    conclusion: Option<String>,
+}
+
+impl RunJob {
+    pub(crate) fn evidence(self) -> JobEvidence {
+        JobEvidence {
+            name: self.name,
+            attempt: self.run_attempt,
+            conclusion: self.conclusion,
+            steps: self
+                .steps
+                .into_iter()
+                .map(|step| (step.name, step.conclusion))
+                .collect(),
+        }
+    }
+}
+
+impl PullRun {
+    pub(crate) fn same_attempt(&self, jobs: &[JobEvidence]) -> Result<(), CiError> {
+        match jobs.iter().find(|job| job.attempt != self.run_attempt) {
+            Some(job) => Err(CiError::new(format!(
+                "run {} lists the job {} of attempt {} under its attempt {}, so its jobs cannot be told apart from another attempt's",
+                self.id, job.name, job.attempt, self.run_attempt
+            ))),
+            None => Ok(()),
+        }
+    }
 }
 
 fn utc_time(text: &str) -> bool {
@@ -38,6 +81,7 @@ pub(crate) fn newest_first<'a>(
     page: &'a ApiPage<PullRun>,
     head: &str,
     except: Option<u64>,
+    pull: &PullIdentity,
 ) -> Result<Vec<&'a PullRun>, CiError> {
     if page.total_count > page.items.len() {
         return Err(CiError::new(format!(
@@ -49,7 +93,12 @@ pub(crate) fn newest_first<'a>(
     let mut listed: Vec<&PullRun> = page
         .items
         .iter()
-        .filter(|run| run.event == "pull_request" && run.head_sha == head && Some(run.id) != except)
+        .filter(|run| {
+            run.event == "pull_request"
+                && run.head_sha.eq_ignore_ascii_case(head)
+                && Some(run.id) != except
+                && !pull.is_foreign(&run.pull_requests, run.head_repository.as_ref())
+        })
         .collect();
     if let Some(run) = listed.iter().find(|run| run.run_attempt != 1) {
         return Err(CiError::new(format!(
@@ -76,5 +125,14 @@ pub(crate) fn newest_first<'a>(
             run.id,
         ))
     });
+    if let Some(pair) = listed
+        .windows(2)
+        .find(|pair| pair[0].run_started_at == pair[1].run_started_at)
+    {
+        return Err(CiError::new(format!(
+            "runs {} and {} of this pull request started at the same time, so the newest cannot be told; push a commit or add the ci:run label again for a real run",
+            pair[0].id, pair[1].id
+        )));
+    }
     Ok(listed)
 }
