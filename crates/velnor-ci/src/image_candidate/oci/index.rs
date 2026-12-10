@@ -215,6 +215,9 @@ fn attested(
             return fail("OCI attestation platform is incorrect.");
         }
         names_reference(&runtime.described, reference)?;
+        if [&described.hex, &runtime.described.hex].contains(&&child.described.hex) {
+            return fail("OCI attestation entry is not an attestation manifest.");
+        }
         limited(&child.described)?;
         listed(scan, &child.described)?;
         if !manifests.insert(child.described.hex.clone()) {

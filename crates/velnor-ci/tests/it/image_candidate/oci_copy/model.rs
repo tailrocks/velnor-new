@@ -36,6 +36,7 @@ pub(crate) struct Model {
     pub(crate) subject_size: SubjectSize,
     pub(crate) sbom_only: bool,
     pub(crate) repeat_size: Option<u64>,
+    pub(crate) runtime_as_attestation: bool,
 }
 
 fn parse(data: &[u8]) -> Value {
@@ -120,6 +121,7 @@ impl Model {
             subject_size: SubjectSize::Honest,
             sbom_only: false,
             repeat_size: None,
+            runtime_as_attestation: false,
         }
     }
 
@@ -136,6 +138,23 @@ impl Model {
         self.layers = tars.iter().map(|data| gzip(data)).collect();
         self.runtime["layers"] = Value::Array(vec![template; count]);
         self
+    }
+
+    fn append_children(&self, root: &mut Value, runtime_bytes: &[u8]) {
+        let mut added = Vec::new();
+        if let Some(size) = self.repeat_size {
+            let mut again = root["manifests"][1].clone();
+            again["size"] = json!(size);
+            added.push(again);
+        }
+        if self.runtime_as_attestation {
+            let mut pointing = root["manifests"][1].clone();
+            wire(&mut pointing, runtime_bytes);
+            added.push(pointing);
+        }
+        if let Some(children) = root["manifests"].as_array_mut() {
+            children.extend(added);
+        }
     }
 
     fn size_subject(&self, attestation: &mut Value, runtime_len: usize) {
@@ -235,13 +254,7 @@ impl Model {
                 children.push(extra);
             }
         }
-        if let Some(size) = self.repeat_size {
-            let mut again = root["manifests"][1].clone();
-            again["size"] = json!(size);
-            if let Some(children) = root["manifests"].as_array_mut() {
-                children.push(again);
-            }
-        }
+        self.append_children(&mut root, &runtime_bytes);
         let root_bytes = json_bytes(&root);
         archive.add_blob(&root_bytes);
         wire(&mut index["manifests"][0], &root_bytes);

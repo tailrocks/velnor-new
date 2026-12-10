@@ -191,6 +191,11 @@ fn graph_rows() -> Vec<Row> {
             |model| model.repeat_size = Some(1),
         ),
         modelled(
+            "an attestation entry that points at the runtime manifest",
+            "OCI attestation entry is not an attestation manifest.",
+            |model| model.runtime_as_attestation = true,
+        ),
+        modelled(
             "one child",
             "OCI index must have two to eight manifests.",
             |model| {
