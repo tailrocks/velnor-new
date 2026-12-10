@@ -112,6 +112,7 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::BaseExpired
         | When::SavingRun
         | When::Always
+        | When::AlwaysUnlessPush
         | When::Failure
         | When::CacheDebug
         | When::ClearRunLabel

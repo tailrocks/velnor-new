@@ -144,6 +144,7 @@ pub use trusted::{TRUSTED_EVENT, TrustedRunners};
 pub use verdict::{JobCondition, VerdictJob, VerdictSpec};
 
 pub use steps::{
-    BUDGET_JOB, BaseExpiry, GroupFilter, GroupUpload, HelperCommand, InputsCli, PrepareLocks,
-    PrivateVerdict, StepKind, ToolsLocalVerb, ToolsTelemetry, TrimFamily, VerifiedSave,
+    BUDGET_JOB, BaseExpiry, CACHE_CHECK, CacheVerdict, GroupFilter, GroupUpload, HelperCommand,
+    InputsCli, PrepareLocks, PrivateVerdict, StepKind, ToolsLocalVerb, ToolsTelemetry, TrimFamily,
+    VerifiedSave,
 };

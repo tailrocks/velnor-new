@@ -6,9 +6,11 @@ use std::collections::BTreeMap;
 use crate::lane::{PLAN_JOB, present_plan_job, used_outputs};
 use crate::plan::{HELPER_JOB, job, step};
 use crate::plan_tools::TOOLS_SAVED_KEY_HELPER;
+use crate::required_size::needs_max_bytes;
 use velnor_model::{
-    Access, CI_RUN_LABEL, CacheKey, HelperVersion, Job, JobId, PermissionScope, Permissions, PrCi,
-    PrRun, PushAfterMergeGroup, RepoFacts, Step, StepKind, ToolsLocalVerb, ToolsTelemetry, When,
+    Access, CACHE_CHECK, CI_RUN_LABEL, CacheKey, CacheVerdict, HelperVersion, Job, JobId,
+    PermissionScope, Permissions, PrCi, PrRun, PushAfterMergeGroup, RepoFacts, Step, StepKind,
+    ToolsLocalVerb, ToolsTelemetry, When,
 };
 
 // helper-gate: first in tools-v0.1.111 via 2c70d48ddc
@@ -17,6 +19,7 @@ const NOT_GENERATED_HELPER: (u64, u64, u64) = (0, 1, 111);
 const CACHE_AFTER_PRODUCER_HELPER: (u64, u64, u64) = (0, 1, 112);
 // helper-gate: first in tools-v0.1.112 via 9ae30da2fc
 const REPORT_FIELDS_HELPER: (u64, u64, u64) = (0, 1, 112);
+const CHECK_RUN_HELPER: (u64, u64, u64) = (0, 1, 129);
 
 fn helper_at_least(facts: &RepoFacts, gate: (u64, u64, u64)) -> bool {
     facts
@@ -32,7 +35,7 @@ fn not_generated(facts: &RepoFacts) -> Option<&'static str> {
     refused.then_some("private dependencies")
 }
 
-fn attach(facts: &RepoFacts, jobs: &mut [Job], maintenance: Option<&Job>) -> Job {
+fn instrument(facts: &RepoFacts, jobs: &mut [Job]) -> Vec<JobId> {
     let nextest_artifacts = crate::mise::nextest_tool(&facts.tools)
         .and_then(|name| facts.tools.tools.get(name))
         .is_some_and(|pin| {
@@ -64,9 +67,22 @@ fn attach(facts: &RepoFacts, jobs: &mut [Job], maintenance: Option<&Job>) -> Job
             not_generated,
             optional_saves,
         );
-        producers.push(&*job);
+        producers.push(job.id.clone());
     }
-    producers.extend(maintenance);
+    producers
+}
+
+fn cache_job(
+    facts: &RepoFacts,
+    jobs: &[Job],
+    producers: &[JobId],
+    maintenance: Option<&Job>,
+) -> Job {
+    let producers: Vec<&Job> = jobs
+        .iter()
+        .filter(|job| producers.contains(&job.id))
+        .chain(maintenance)
+        .collect();
     let needs: Vec<JobId> = producers.iter().map(|job| job.id.clone()).collect();
     let after_producer =
         !facts.config.cache_check_blocks && helper_at_least(facts, CACHE_AFTER_PRODUCER_HELPER);
@@ -75,7 +91,7 @@ fn attach(facts: &RepoFacts, jobs: &mut [Job], maintenance: Option<&Job>) -> Job
     } else {
         When::Finalizer
     };
-    let needs_max_bytes = crate::required_size::needs_max_bytes(facts, producers);
+    let needs_max_bytes = needs_max_bytes(facts, producers);
     let mut steps: Vec<_> = facts
         .helper
         .iter()
@@ -86,10 +102,11 @@ fn attach(facts: &RepoFacts, jobs: &mut [Job], maintenance: Option<&Job>) -> Job
         step(StepKind::CheckMetrics {
             needs_max_bytes,
             trusted_api: true,
+            verdict: CacheVerdict::FailsStep,
         }),
     ]);
     let mut cache = Job {
-        name: Some("Cache".to_owned()),
+        name: Some(CACHE_CHECK.to_owned()),
         needs,
         when,
         pr: crate::plan::quick(facts),
@@ -101,6 +118,59 @@ fn attach(facts: &RepoFacts, jobs: &mut [Job], maintenance: Option<&Job>) -> Job
         .0
         .insert(PermissionScope::Actions, Access::Read);
     cache
+}
+
+fn publish_check(
+    facts: &RepoFacts,
+    jobs: &[Job],
+    producers: &[JobId],
+    maintenance: Option<&mut Job>,
+    required: &mut Job,
+) {
+    let steps = |when, pr, needs_max_bytes| {
+        [
+            StepKind::DownloadMetrics,
+            StepKind::CheckMetrics {
+                needs_max_bytes,
+                trusted_api: true,
+                verdict: CacheVerdict::PublishesCheck {
+                    producers: producers.to_vec(),
+                },
+            },
+        ]
+        .map(|kind| Step {
+            when,
+            pr,
+            ..step(kind)
+        })
+    };
+    let unless_push = if maintenance.is_some() {
+        When::AlwaysUnlessPush
+    } else {
+        When::Always
+    };
+    required.permissions.0.extend([
+        (PermissionScope::Actions, Access::Read),
+        (PermissionScope::Checks, Access::Write),
+    ]);
+    required.steps.extend(steps(
+        unless_push,
+        crate::plan::full(facts),
+        needs_max_bytes(facts, jobs.iter()),
+    ));
+    if let Some(maintenance) = maintenance {
+        maintenance.needs = producers.to_vec();
+        maintenance
+            .permissions
+            .0
+            .insert(PermissionScope::Checks, Access::Write);
+        let lanes = jobs.iter().filter(|job| producers.contains(&job.id));
+        maintenance.steps.extend(steps(
+            When::Finalizer,
+            PrRun::Always,
+            needs_max_bytes(facts, lanes),
+        ));
+    }
 }
 
 fn attach_metrics(
@@ -189,19 +259,24 @@ pub(crate) fn finish(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool, draft
         crate::merge_group_skip::ask(facts, jobs, single);
     }
     crate::merge_queue_check::ask(facts, jobs, single);
-    let trim = crate::base_cache_trim::trim_job(facts, jobs);
-    let cache = attach(facts, jobs, trim.as_ref());
+    let mut trim = crate::base_cache_trim::trim_job(facts, jobs);
+    let producers = instrument(facts, jobs);
+    let publishes = !facts.config.cache_check_blocks && helper_at_least(facts, CHECK_RUN_HELPER);
+    let cache = (!publishes).then(|| cache_job(facts, jobs, &producers, trim.as_ref()));
     if facts.config.cache_check_blocks {
-        jobs.push(cache.clone());
+        jobs.extend(cache.clone());
     }
-    let required = crate::required_job::verdict_job(facts, jobs, single, draft_guard);
+    let mut required = crate::required_job::verdict_job(facts, jobs, single, draft_guard);
+    if publishes {
+        publish_check(facts, jobs, &producers, trim.as_mut(), &mut required);
+    }
     let budget = crate::plan_budget::budget_job(facts, jobs, single, &required.id);
     jobs.extend(trim);
     jobs.push(required);
     jobs.extend(budget);
     jobs.extend(label_reset(facts));
     if !facts.config.cache_check_blocks {
-        jobs.push(cache);
+        jobs.extend(cache);
     }
 }
 

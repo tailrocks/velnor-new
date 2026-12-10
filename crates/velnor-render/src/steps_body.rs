@@ -41,7 +41,8 @@ pub(super) fn step_body(
         StepKind::CheckMetrics {
             needs_max_bytes,
             trusted_api,
-        } => crate::report::check(*needs_max_bytes, *trusted_api),
+            verdict,
+        } => crate::report::check(*needs_max_bytes, *trusted_api, verdict),
         StepKind::Checkout { depth, sparse } => checkout_step(*depth, sparse.as_deref()),
         StepKind::InstallTools { only } => install_tools(only.as_deref()),
         StepKind::InstallMise => install_mise(),

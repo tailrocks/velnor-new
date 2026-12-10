@@ -17,6 +17,7 @@ pub(crate) const NOT_CANCELLED: &str = "!cancelled()";
 const ALWAYS: &str = "always()";
 const NOT_DRAFT: &str = "github.event.pull_request.draft != true";
 const IS_PULL_REQUEST_NOT: &str = "github.event_name != 'pull_request'";
+const NOT_PUSH: &str = "github.event_name != 'push'";
 const IS_PULL_REQUEST: &str = "github.event_name == 'pull_request'";
 const PULL_REQUEST_LABELS: &str = "github.event.pull_request.labels.*.name";
 pub(crate) const RELATED_EVENT: &str = "(github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)";
@@ -155,6 +156,7 @@ pub(crate) fn condition(
         When::Success => {}
         When::Finalizer | When::FinalizerAfterProducer => parts.push(NOT_CANCELLED.to_owned()),
         When::Always => parts.push(ALWAYS.to_owned()),
+        When::AlwaysUnlessPush => parts.extend([ALWAYS.to_owned(), NOT_PUSH.to_owned()]),
         When::Failure => parts.push("failure()".to_owned()),
         When::NotCancelled
         | When::NotCancelledPostMerge

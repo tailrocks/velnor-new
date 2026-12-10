@@ -86,3 +86,11 @@ pub enum HelperCommand {
     Restored(BaseExpiry),
     InputsAudit,
 }
+
+pub const CACHE_CHECK: &str = "Cache";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CacheVerdict {
+    FailsStep,
+    PublishesCheck { producers: Vec<crate::ids::JobId> },
+}

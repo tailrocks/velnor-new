@@ -201,6 +201,7 @@ pub enum StepKind {
     CheckMetrics {
         needs_max_bytes: usize,
         trusted_api: bool,
+        verdict: CacheVerdict,
     },
     Ansible {
         name: String,
