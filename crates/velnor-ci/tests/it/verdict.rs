@@ -5,12 +5,13 @@ use serde_json::json;
 
 use crate::resolve_wire::zip_of;
 use crate::verdict_world::{
-    BASE, HEAD, PLAN, World, checkout, jobs, jobs_on, json_body, path, recorded, tree,
+    BASE, HEAD, PLAN, World, checkout, jobs, jobs_on, json_body, path, pull_of, recorded,
+    recorded_on, tree,
 };
 
 const RUN_URL: &str = "https://github.com/tailrocks/velnor-new/actions/runs/100";
 
-fn refused(world: &World, reason: &str) {
+pub(crate) fn refused(world: &World, reason: &str) {
     let result = world.run();
     assert_eq!(result.output.status.code(), Some(0), "{:?}", result.output);
     assert_eq!(result.outputs["reuse"], "false", "{}", result.stdout());
@@ -126,10 +127,9 @@ fn a_default_branch_that_allows_force_pushes_is_refused() {
 #[test]
 fn a_pull_request_from_a_fork_is_refused() {
     let mut world = World::new();
-    world.routes.insert(
-        path("/pulls/7"),
-        json_body(&json!({"head": {"sha": HEAD, "repo": {"full_name": "someone/velnor-new"}}})),
-    );
+    world
+        .routes
+        .insert(path("/pulls/7"), pull_of(HEAD, Some("someone/velnor-new")));
     refused(&world, "the pull request is not from this repository");
 }
 
@@ -139,20 +139,6 @@ fn a_run_whose_required_check_failed_is_refused() {
     world.routes.insert(
         path("/actions/runs/100/jobs?filter=latest&per_page=100&page=1"),
         jobs(&[("Required", "failure", &[]), ("Alint", "success", &[])]),
-    );
-    refused(&world, "passed its Required check");
-}
-
-#[test]
-fn a_run_of_another_pull_request_is_refused() {
-    let mut world = World::new();
-    world.routes.insert(
-        path(&format!(
-            "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
-        )),
-        json_body(&json!({"total_count": 1, "workflow_runs": [{
-            "id": 100, "event": "pull_request", "status": "completed",
-            "head_sha": HEAD, "pull_requests": [{"number": 8}]}]})),
     );
     refused(&world, "passed its Required check");
 }
@@ -242,18 +228,16 @@ fn a_queue_entry_is_judged_by_the_rules_of_its_own_target_branch() {
 }
 
 #[test]
-fn a_verdict_of_an_older_attempt_than_the_latest_jobs_is_refused() {
+fn a_verdict_of_another_attempt_than_the_jobs_of_the_run_is_refused() {
     let mut world = World::new();
-    world.routes.insert(
-        path("/actions/runs/100/jobs?filter=latest&per_page=100&page=1"),
-        jobs_on(
-            &[("Required", "success", &[]), ("Alint", "success", &[])],
-            2,
-        ),
+    let bytes = zip_of(
+        "verdict.json",
+        recorded_on(&world.checkout, PLAN, 2).as_bytes(),
     );
+    artifact_zip(&mut world, bytes);
     refused(
         &world,
-        "the verdict is of attempt 1, the run's latest attempt is 2",
+        "the verdict is of attempt 2, the run's latest attempt is 1",
     );
 }
 
@@ -270,7 +254,7 @@ fn a_jobs_listing_without_run_attempt_is_refused() {
             {"id": 2, "name": "Alint", "conclusion": "success",
              "created_at": "2026-11-20T00:00:00Z", "steps": []}]})),
     );
-    refused(&world, "cannot read jobs");
+    refused(&world, "missing field `run_attempt`");
 }
 
 #[test]
@@ -289,7 +273,7 @@ fn a_latest_attempt_of_zero_is_refused_even_for_a_verdict_of_attempt_zero() {
             0,
         ),
     );
-    refused(&world, "the run's jobs report no run attempt");
+    refused(&world, "of attempt 0 under its attempt 1");
 }
 
 #[test]

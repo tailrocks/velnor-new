@@ -100,6 +100,8 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::NotCancelledVerifiedTools
         | When::NotCancelledPostMergeVerifiedTools
         | When::Finalizer
+        | When::Folded
+        | When::FoldedVerifiedTools
         | When::FinalizerAfterProducer
         | When::SaveBase
         | When::SaveBaseDecided

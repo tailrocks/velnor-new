@@ -15,7 +15,7 @@ use super::job_authority_routed::{
 use crate::facts::TestResult;
 use crate::trusted_events::REPOSITORY;
 
-const OLD_FENCE: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+const OLD_FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
 fn old_fence(runner: &str) -> String {
     format!("${{{{ {OLD_FENCE} && '{runner}' || 'ubuntu-26.04' }}}}")

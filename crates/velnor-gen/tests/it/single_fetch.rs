@@ -203,6 +203,7 @@ fn step_of(kind: StepKind) -> Step {
         gate: None,
         reads: None,
         setup_order: SetupOrder::Unordered,
+        timeout_minutes: None,
         skip_after_merge_group: None,
         reuse: None,
         skip_when_cold: false,

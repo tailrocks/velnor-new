@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    HelperRelease, RUNNER_X64, RepoPath, RepoView, Routing, RunnerLabel, WORKFLOWS_CONFIG_PATH,
-    WorkflowPlan,
+    HelperRelease, PrivateSources, RUNNER_X64, RepoPath, RepoView, Routing, RunnerLabel,
+    RustCiConfig, WORKFLOWS_CONFIG_PATH, WorkflowPlan,
 };
 use velnor_render::render_reusable;
 use velnor_workflows::{WorkflowsError, WorkflowsPlan};
@@ -17,7 +17,7 @@ pub(crate) fn reusable_workflows(
     view: &RepoView,
     helper: &HelperRelease,
     rust_ci: &WorkflowPlan,
-    private_handoff: bool,
+    config: &RustCiConfig,
     cleanup_runner: Option<&RunnerLabel>,
     listed: &[RepoPath],
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
@@ -26,9 +26,16 @@ pub(crate) fn reusable_workflows(
     };
     let text = std::str::from_utf8(bytes)
         .map_err(|_| GenerateError::ReleaseFileNotUtf8(WORKFLOWS_CONFIG_PATH))?;
-    let mut plan = WorkflowsPlan::read_for(text, crate::release::release_runners(helper))
-        .map_err(GenerateError::Workflows)?;
-    if private_handoff
+    let mut plan = WorkflowsPlan::read_for(
+        text,
+        crate::release::release_runners(helper),
+        config.fork_fallback(),
+    )
+    .map_err(GenerateError::Workflows)?;
+    if config
+        .private_sources
+        .as_ref()
+        .is_some_and(PrivateSources::requires_hosted_default_runner)
         && plan
             .self_hosted_labels()
             .iter()

@@ -18,6 +18,12 @@ mod display;
 pub enum GenerateError {
     MiseVersion(velnor_model::UnknownMiseVersion),
     MiseVersionNotText,
+    MiseLockTooNew {
+        found: i64,
+        mise: &'static str,
+        max: u32,
+    },
+    MiseLockFormatInvalid,
     Detect(DetectError),
     IncompatibleHelper(HelperVersion),
     Release(ReleaseError),
@@ -88,6 +94,20 @@ pub enum GenerateError {
     PrivateSourcesHelperTooOld(HelperVersion),
     PrivateHandoffHelperTooOld(HelperVersion),
     PrivateSources(PrivateSourcesRefusal),
+    HostedLabelWritten {
+        key: &'static str,
+        label: String,
+    },
+    HostedRunnerRefused {
+        workflow: RepoPath,
+        job: String,
+        label: String,
+    },
+    ReusableCallRefused {
+        workflow: RepoPath,
+        job: String,
+        uses: String,
+    },
     MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
     Workflows(WorkflowsError),
@@ -145,13 +165,13 @@ impl fmt::Display for PrivateSourcesRefusal {
             ),
             Self::ProducerNotHosted { label, source } => write!(
                 f,
-                "the private-sources job runs on the GitHub-hosted label {label}, but {source} declares {label} self-hosted (`hosted = false`): it would hold the App key and the signing key on that pool; use another label for the self-hosted runner, or declare it `hosted = true`"
+                "the private-sources job runs on the GitHub-hosted label {label}, but {source} declares {label} self-hosted (`hosted = false`): it would hold the App key and the signing key on that pool; use another label for the self-hosted runner, declare it `hosted = true`, or set [private_sources] `runner` to a label whose runners are ephemeral"
             ),
             Self::CratesMirror => f.write_str(
                 "[private_sources] with the sealed hand-off cannot be combined with [crates_mirror]: the private-sources job would fetch from crates.io while the compiling job reads the mirror",
             ),
             Self::TrustedRunner => f.write_str(
-                "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job runs on a GitHub-hosted runner of its own",
+                "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job does not run on a trusted pool",
             ),
         }
     }
@@ -243,6 +263,10 @@ impl fmt::Display for GenerateError {
             Self::PrivateSourcesHelperTooOld(version) => fmt_private_sources_floor(f, version),
             Self::PrivateHandoffHelperTooOld(version) => fmt_private_handoff_floor(f, version),
             Self::PrivateSources(refusal) => refusal.fmt(f),
+            Self::HostedLabelWritten { key, label } => write!(
+                f,
+                "self_hosted_only = true, but `{key}` names the GitHub-hosted label {label}: name a self-hosted label or remove the key"
+            ),
             Self::MacosRunnerHelperMissing => write!(
                 f,
                 "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"

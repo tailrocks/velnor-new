@@ -143,6 +143,7 @@ fn workflow_with_producer(mut jobs: Vec<Job>) -> WorkflowPlan {
             signing_public_key: Some("public".to_owned()),
             owner: "acme".to_owned(),
             repositories: vec!["private".to_owned()],
+            runner: None,
         },
         recipients,
         assets: Vec::new(),

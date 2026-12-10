@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, VecDeque};
 use velnor_model::{RepoPath, RustPackage};
 
 use crate::cargo_lock::{CargoLock, Package};
+use crate::public_git::{is_public_registry, pinned_github};
 
 #[must_use]
 pub fn prove_local_dependency_closure(
@@ -57,8 +58,7 @@ pub fn prove_local_dependency_closure(
 }
 
 fn supported_remote_source(source: &str) -> bool {
-    source == "registry+https://github.com/rust-lang/crates.io-index"
-        || source.starts_with("sparse+https://index.crates.io/")
+    is_public_registry(source) || pinned_github(source).is_some()
 }
 
 fn unique_manifest<'a>(
@@ -274,5 +274,81 @@ mod tests {
             ),
             None
         );
+    }
+
+    const COMMIT: &str = "2208dbc0123456789abcdef0123456789abcdef0";
+    const LOCKED_GIT: &str = "git+https://github.com/tailrocks/schemalane?rev=2208dbc#2208dbc0123456789abcdef0123456789abcdef0";
+    const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
+
+    fn app_only() -> BTreeSet<RepoPath> {
+        [RepoPath::from_static("app/Cargo.toml")]
+            .into_iter()
+            .collect()
+    }
+
+    fn closure_of(lock: &str) -> Option<BTreeSet<RepoPath>> {
+        let inventory = vec![package("app", "1.0.0", "app/Cargo.toml", Vec::new())];
+        prove_local_dependency_closure(lock, &RepoPath::from_static("app/Cargo.toml"), &inventory)
+    }
+
+    fn source_closure(source: &str) -> Option<BTreeSet<RepoPath>> {
+        closure_of(&format!(
+            "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\ndependencies = [\"dep 0.1.0 ({source})\"]\n\n[[package]]\nname = \"dep\"\nversion = \"0.1.0\"\nsource = \"{source}\"\n"
+        ))
+    }
+
+    fn nested_closure(child_source: &str) -> Option<BTreeSet<RepoPath>> {
+        closure_of(&format!(
+            "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\ndependencies = [\"dep 0.1.0 ({LOCKED_GIT})\"]\n\n[[package]]\nname = \"dep\"\nversion = \"0.1.0\"\nsource = \"{LOCKED_GIT}\"\ndependencies = [\"child 2.0.0 ({child_source})\"]\n\n[[package]]\nname = \"child\"\nversion = \"2.0.0\"\nsource = \"{child_source}\"\n"
+        ))
+    }
+
+    #[test]
+    fn admits_github_sources_locked_to_a_full_commit() {
+        for source in [
+            LOCKED_GIT.to_owned(),
+            format!("git+https://github.com/tailrocks/schemalane?branch=main#{COMMIT}"),
+            format!("git+https://github.com/tailrocks/schemalane.git#{COMMIT}"),
+        ] {
+            assert_eq!(source_closure(&source), Some(app_only()), "{source}");
+        }
+    }
+
+    #[test]
+    fn rejects_git_sources_not_locked_to_a_full_github_commit() {
+        for source in [
+            format!("git+https://gitlab.com/tailrocks/schemalane#{COMMIT}"),
+            "git+https://github.com/tailrocks/schemalane#2208dbc".to_owned(),
+            "git+https://github.com/tailrocks/schemalane?branch=main".to_owned(),
+            format!("https://github.com/tailrocks/schemalane#{COMMIT}"),
+        ] {
+            assert_eq!(source_closure(&source), None, "{source}");
+        }
+    }
+
+    #[test]
+    fn follows_the_dependencies_of_a_locked_git_package() {
+        assert_eq!(nested_closure(REGISTRY), Some(app_only()));
+        for child in [
+            format!("git+https://gitlab.com/tailrocks/child#{COMMIT}"),
+            "git+https://github.com/tailrocks/child?rev=2208dbc#2208dbc".to_owned(),
+            "registry+https://registry.example/index".to_owned(),
+        ] {
+            assert_eq!(nested_closure(&child), None, "{child}");
+        }
+    }
+
+    #[test]
+    fn admits_only_the_exact_public_registry_sources() {
+        for source in [REGISTRY, "sparse+https://index.crates.io/"] {
+            assert_eq!(source_closure(source), Some(app_only()), "{source}");
+        }
+        for source in [
+            "sparse+https://index.crates.io/evil",
+            "sparse+https://index.crates.io.evil/",
+            "registry+https://github.com/rust-lang/crates.io-index/evil",
+        ] {
+            assert_eq!(source_closure(source), None, "{source}");
+        }
     }
 }
