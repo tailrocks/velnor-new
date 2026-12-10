@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, VecDeque};
 use velnor_model::{RepoPath, RustPackage};
 
 use crate::cargo_lock::{CargoLock, Package};
+use crate::public_git::pinned_github;
 
 #[must_use]
 pub fn prove_local_dependency_closure(
@@ -59,6 +60,7 @@ pub fn prove_local_dependency_closure(
 fn supported_remote_source(source: &str) -> bool {
     source == "registry+https://github.com/rust-lang/crates.io-index"
         || source.starts_with("sparse+https://index.crates.io/")
+        || pinned_github(source).is_some()
 }
 
 fn unique_manifest<'a>(
