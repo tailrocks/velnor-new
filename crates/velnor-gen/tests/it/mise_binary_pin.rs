@@ -314,10 +314,7 @@ fn a_mixed_case_ubuntu_label_below_the_case_insensitive_helper_selects_the_diges
 const LONG_LINT: &str = "[[lint]]\nkind = 'jactionlint'\nconfig = '.github/jactionlint.yaml'\ntimeout_minutes = 20\n\n[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\nprobe = 'scripts/alint-line-cap-probe.sh'\ntimeout_minutes = 20\n\n[[lint]]\nkind = 'mise-task'\ntask = 'lint-generator-samples'\ntools = ['jactionlint']\ntimeout_minutes = 20\n";
 
 fn lint_job_inputs(helper: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let config = format!(
-        "runner = 'Ubuntu-26.04'\nhosted = true\n\n{}",
-        LONG_LINT
-    );
+    let config = format!("runner = 'Ubuntu-26.04'\nhosted = true\n\n{LONG_LINT}");
     let mut repo = crate::lint_lane::repo(&config)?;
     pin_helper(&mut repo, helper)?;
     let yaml: serde_json::Value = serde_saphyr::from_str(&workflow(&repo)?)?;
