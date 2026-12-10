@@ -39,17 +39,16 @@ impl MisePlatform<'static> {
     #[must_use]
     pub fn runner(label: &str) -> Option<Self> {
         let label = label.to_ascii_lowercase();
-        let has_token = |token| label.split('-').any(|part| part == token);
-        let arm = names_arm(&label);
+        let words = label_words(&label);
+        let has_token = |token: &str| words.contains(&token);
+        let arm = words.iter().copied().any(names_arm);
         if has_token("ubuntu") || has_token("linux") {
             Some(Self::new("linux", if arm { "arm64" } else { "x64" }))
         } else if has_token("macos") {
             let intel = label.ends_with("-13")
                 || label.ends_with("-intel")
                 || label.ends_with("-large")
-                || ["x64", "amd64", "x86_64"]
-                    .iter()
-                    .any(|token| has_token(token));
+                || names_x64(&words);
             Some(Self::new("macos", if intel { "x64" } else { "arm64" }))
         } else if has_token("windows") {
             Some(Self::new("windows", if arm { "arm64" } else { "x64" }))
@@ -61,18 +60,15 @@ impl MisePlatform<'static> {
     #[must_use]
     pub fn is_linux_x64_pool(label: &str, declared_os: Option<Os>) -> bool {
         let label = label.to_ascii_lowercase();
-        let words: Vec<&str> = label.split(['-', '_', '.']).collect();
-        let names = |word: &str| words.contains(&word);
-        if OTHER_OS_OR_ARCH.iter().any(|word| names(word)) {
+        let words = label_words(&label);
+        if words.iter().copied().any(names_other_os_or_arch) {
             return false;
         }
         if let Some(os) = declared_os {
             return os == Os::Linux;
         }
-        let linux = names("ubuntu") || names("linux");
-        let x64 =
-            names("x64") || names("amd64") || words.windows(2).any(|pair| pair == ["x86", "64"]);
-        linux && (x64 || looks_github_hosted(&label))
+        let linux = words.contains(&"ubuntu") || words.contains(&"linux");
+        linux && (names_x64(&words) || looks_github_hosted(&label))
     }
 }
 
@@ -80,32 +76,41 @@ pub const LINUX_X64_NAMING: &str = "a whole word ubuntu or linux and a whole wor
     x86_64 or x86-64, and no word naming another OS or architecture, such as arm64, s390x, mac \
     or windows";
 
-const OTHER_OS_OR_ARCH: [&str; 21] = [
-    "arm",
-    "arm64",
-    "aarch64",
-    "s390x",
-    "ppc64le",
-    "ppc64",
-    "riscv64",
-    "i386",
-    "i686",
-    "mips",
-    "mips64",
-    "mips64el",
-    "loongarch64",
-    "loong64",
-    "sparc64",
-    "mac",
-    "macos",
-    "osx",
-    "darwin",
-    "win",
-    "windows",
+const ARM_PREFIXES: [&str; 2] = ["arm", "aarch"];
+
+const OTHER_OS_OR_ARCH_PREFIXES: [&str; 16] = [
+    "ppc", "power", "riscv", "s390", "sparc", "mips", "loong", "i386", "i486", "i586", "i686",
+    "osx", "darwin", "freebsd", "openbsd", "netbsd",
 ];
 
-fn names_arm(label: &str) -> bool {
-    label.contains("arm") || label.contains("aarch64")
+fn label_words(label: &str) -> Vec<&str> {
+    label.split(['-', '_', '.']).collect()
+}
+
+fn names_arm(word: &str) -> bool {
+    ARM_PREFIXES.iter().any(|prefix| word.starts_with(prefix))
+}
+
+fn names_other_os_or_arch(word: &str) -> bool {
+    names_arm(word)
+        || OTHER_OS_OR_ARCH_PREFIXES
+            .iter()
+            .any(|prefix| word.starts_with(prefix))
+        || stem_then_digits(word, "win")
+        || word == "windows"
+        || stem_then_digits(word, "mac")
+        || word.starts_with("macos")
+}
+
+fn stem_then_digits(word: &str, stem: &str) -> bool {
+    word.strip_prefix(stem)
+        .is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn names_x64(words: &[&str]) -> bool {
+    words.contains(&"x64")
+        || words.contains(&"amd64")
+        || words.windows(2).any(|pair| pair == ["x86", "64"])
 }
 
 fn normalized_os(os: &str) -> &str {
@@ -238,12 +243,45 @@ mod tests {
             ("ubuntu-slim", None, true),
             ("ubuntu-26.04-arm", None, false),
             ("macos-15", None, false),
+            ("ubuntu-26.04-x64-farm", None, true),
+            ("ubuntu-x64-armv7l-pool", None, false),
+            ("ubuntu-x64-armv7l-pool", Some(Os::Linux), false),
+            ("ubuntu-x64-riscv-pool", None, false),
+            ("ubuntu-x64-ppc-pool", None, false),
+            ("ubuntu-x64-i586-pool", None, false),
+            ("ubuntu-x64-s390-pool", None, false),
+            ("ubuntu-x64-sparc-pool", None, false),
+            ("ubuntu-x64-freebsd-pool", None, false),
+            ("ubuntu-x64-machine-pool", None, true),
+            ("ubuntu-x64-winter-pool", None, true),
         ];
         for (label, declared_os, accepted) in rows {
             assert_eq!(
                 MisePlatform::is_linux_x64_pool(label, declared_os),
                 accepted,
                 "{label} {declared_os:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn arm_is_a_whole_word_token_for_the_runner_and_the_linux_x64_predicate() {
+        let rows = [
+            ("ubuntu-26.04-x64-farm", "x64"),
+            ("ubuntu-26.04-arm-scale-set", "arm64"),
+            ("ubuntu-x64-armv7l-pool", "arm64"),
+            ("linux-aarch64-pool", "arm64"),
+        ];
+        for (label, arch) in rows {
+            assert_eq!(
+                MisePlatform::runner(label),
+                Some(MisePlatform::new("linux", arch)),
+                "{label}"
+            );
+            assert_eq!(
+                MisePlatform::is_linux_x64_pool(label, None),
+                arch == "x64",
+                "{label}"
             );
         }
     }

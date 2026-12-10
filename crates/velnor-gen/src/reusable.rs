@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     HelperRelease, PrivateSources, RUNNER_X64, RepoPath, RepoView, Routing, RunnerLabel,
-    RustCiConfig, SelfHostedPools, WORKFLOWS_CONFIG_PATH, WorkflowPlan,
+    RustCiConfig, WORKFLOWS_CONFIG_PATH, WorkflowPlan,
 };
 use velnor_render::render_reusable;
 use velnor_workflows::{WorkflowsError, WorkflowsPlan};
@@ -61,9 +61,7 @@ pub(crate) fn reusable_workflows(
         .collect();
     plan.reserve_against(&runners, &trusted)
         .map_err(GenerateError::Workflows)?;
-    let declared = config
-        .self_hosted_pools()
-        .and_then(SelfHostedPools::declared_linux_root);
+    let declared = config.declared_linux_root();
     let mut files = render_reusable(&plan, helper, declared).map_err(GenerateError::Rules)?;
     let mut routed = false;
     for (workflow, (path, text)) in plan.workflows.iter_mut().zip(&files) {
