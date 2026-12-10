@@ -190,7 +190,6 @@ describe("strict queue evaluator", () => {
   });
 });
 
-// The owner's git steps and the ref read that follows them; `branchAt` is what that read shows.
 function ownerPush(head: string, failing?: string, branchAt: string | "unreadable" | "absent" = head): CommandRecord[] {
   const steps = NEG_GIT_TAGS.map((tag) => cmd(tag, null, { raw: tag === "neg.commit-sha" ? `${head}\n` : "", exit: tag === failing ? 128 : 0 }));
   if (branchAt === "absent") return steps;

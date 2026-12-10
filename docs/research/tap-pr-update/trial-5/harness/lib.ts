@@ -63,10 +63,8 @@ export const RULESET_PAYLOAD: Obj = {
 };
 export const OWNER_LOGIN = "donbeave";
 export const PRODUCTION_APP_SLUG = "tailrocks-tap-bot";
-// The OAuth scope that GitHub requires of a token that pushes a workflow file.
 export const WORKFLOW_SCOPE = "workflow";
 export const WORKFLOW_FIX_PULL_REQUEST = 446;
-// The effective permissions of both lab and production Apps: no `workflows`, because the owner pushes the negative-control branch.
 export const APP_PERMISSIONS: Record<string, string> = { contents: "write", metadata: "read", pull_requests: "write" };
 
 export const WAIT_BOUNDS = {
@@ -228,7 +226,6 @@ export async function run(
   return record;
 }
 
-// The scopes of a token, read from the X-OAuth-Scopes header of a `gh api --include` response; null when the response carries no such header.
 export function oauthScopes(stdout: string): string[] | null {
   const header = /^x-oauth-scopes:[ \t]*(.*?)\r?$/im.exec(stdout.split(/\r?\n\r?\n/)[0] ?? "");
   return header === null ? null : header[1]!.split(",").map((scope) => scope.trim()).filter((scope) => scope !== "");

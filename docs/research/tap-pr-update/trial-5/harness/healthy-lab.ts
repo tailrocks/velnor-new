@@ -14,7 +14,6 @@ export const dispatchWorkflow = [
   "NEGATIVE_BRANCH=velnor/formula/negative-control",
 ].join("\n");
 
-// The reply of `gh api --include user`: the status line, the headers GitHub sends for a token, a blank line and the body.
 export const ownerScopesReply = (scopes: string): Reply => ({ stdout: `HTTP/2.0 200 OK\r\nContent-Type: application/json\r\nX-Oauth-Scopes: ${scopes}\r\n\r\n{"login":"donbeave"}` });
 
 export function healthyLab(overrides: Array<[(call: Call) => boolean, Reply | ((call: Call) => Reply)]> = []): Responder {

@@ -88,14 +88,12 @@ function negRecord(cmds: CommandRecord[]): Obj | null {
   return parseRecord(str(latest(cmds, `dispatch.${NEG_LABEL}.log`)?.stdout));
 }
 
-// The one reading of "this git step exited zero": the evaluator and the push enrollment in controls.ts both use it.
 export function exitedZero(cmds: CommandRecord[], tag: string): boolean {
   return latest(cmds, tag)?.exit_code === 0;
 }
 
 export const NEG_GIT_TAGS = ["neg.fetch", "neg.checkout", "neg.add", "neg.commit", "neg.commit-sha", "neg.push"];
 
-// What the owner's push left: the predicates that hold before any dispatch, so a stop at the push names the push and nothing the dispatch would have shown.
 export function evalNegativePush(cmds: CommandRecord[]): Predicates {
   const at = now();
     const ownerCommit = str(latest(cmds, "neg.commit-sha")?.stdout).trim();
@@ -118,7 +116,6 @@ export function evalNegativeCreation(cmds: CommandRecord[]): Predicates {
   return out;
 }
 
-// The two timeline predicates, read exit-code aware from the raw receipts. The evaluator reports them and the trial-6 verifier recomputes them with this one function.
 export function negTimelinePredicates(cmds: CommandRecord[]): { blocked: boolean; codeOwner: boolean } {
   const head = str(obj(obj(J(cmds, "neg.pr")).head).sha);
   const gql = gqlPull(J(cmds, "neg.graphql"));
@@ -173,7 +170,6 @@ export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates
   return out;
 }
 
-// Every predicate the negative control reports once it has run, from the push to the merge. The merge gate in controls.ts and the verifier in trial-6 both read this set, so a predicate added above is gated and required without a second list.
 export const NEGATIVE_PREDICATE_NAMES = Object.keys({ ...evalNegativeCreation([]), ...evalNegative([], "") }).filter((name) => name !== "lists_readable");
 
 export function suiteRejected(cmds: CommandRecord[], listingTag: string, detailTag: string, rulesetId: number, before: string, after: string, unreadable: string[]): boolean {

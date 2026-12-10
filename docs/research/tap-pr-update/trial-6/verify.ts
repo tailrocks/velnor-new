@@ -199,9 +199,6 @@ function preflightProblems(file: Evidence): string[] {
   return problems;
 }
 
-// The negative-control predicates are re-read from the raw receipts, whatever the recorded predicate values say: a PASS needs a
-// pull request authored by the App, and a commit that the owner made, signed off, pushed (the push exited zero and a ref read shows
-// the branch at it) and that the RECORD names. A receipt that is missing or unreadable fails closed.
 function negativeControlProblems(file: Evidence): string[] {
   const problems: string[] = [];
   const author = obj(commandJson(file, "neg.pr")?.user).login;
@@ -219,8 +216,6 @@ function negativeControlProblems(file: Evidence): string[] {
   const identityOk = [commit.author, commit.committer].every((who) => obj(who).name === OWNER_NAME && obj(who).email === OWNER_EMAIL);
   const lines = str(commit.message).split(/\r?\n/);
   if (head === null || head.sha !== ownerCommit || !identityOk || lines[0] !== "experiment negative control" || !lines.includes(`Signed-off-by: ${OWNER_NAME} <${OWNER_EMAIL}>`)) problems.push(`owned.json is pass although the negative-control head commit is not the owner's commit (author and committer ${OWNER_NAME} <${OWNER_EMAIL}>, subject "experiment negative control", signed off by the owner)`);
-  // The two timeline predicates are recomputed from the raw neg.graphql (and neg.reviews) receipts with negTimelinePredicates, the function the evaluator reports them with;
-  // a recorded value that differs, or a receipt that is missing or unreadable, fails closed.
   const cmds = arr(file.observed?.commands) as unknown as CommandRecord[];
   const recorded = obj(file.observed?.predicates);
   if (J(cmds, "neg.graphql") === null) {

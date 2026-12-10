@@ -307,7 +307,6 @@ export function makeLab(env: Env) {
       }
       if (found.refs.length > 0) {
         const sha = str(obj(found.refs[0]!.object).sha);
-        // The owner pushes the negative-control branch and enrolls its own commit; a dispatch RECORD only names what the run saw there, so it never decides which head is ours. Every other branch is the dispatch's own push.
         const ownerPushed = branch === NEG_BRANCH;
         const headSource = ownerPushed ? "the owner's pushed head" : "the confirmed dispatch RECORD resultingHead";
         const noHead = ownerPushed ? "no pushed head of the owner is recorded for this branch" : "no confirmed dispatch RECORD names a resultingHead for this branch";

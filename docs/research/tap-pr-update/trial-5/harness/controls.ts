@@ -13,12 +13,10 @@ import type { Env } from "./env.ts";
 import { d } from "./dispatch.ts";
 import type { Dispatch } from "./dispatch.ts";
 
-// The predicates that only the merge itself can make true (`lists_readable` includes the tip read after it); every other negative-control predicate gates the merge, so a predicate added to an evaluator can never be left out of the gate.
 export const AFTER_MERGE = ["neg_admin_merged", "neg_merged_by_owner", "neg_base_matches_premerge_tip_after_merge", "lists_readable"];
 
 export const OWNER_ENV = { GIT_AUTHOR_NAME: OWNER_NAME, GIT_AUTHOR_EMAIL: OWNER_EMAIL, GIT_COMMITTER_NAME: OWNER_NAME, GIT_COMMITTER_EMAIL: OWNER_EMAIL };
 
-// The owner pushes this file with the `workflow` scope; the lab App has no `workflows` permission and only opens the pull request.
 export const NEGATIVE_WORKFLOW = `name: Tap experiment check
 on:
   pull_request:
@@ -167,7 +165,6 @@ export function makeControls(env: Env, dispatch: Dispatch) {
       );
     }
     const ownerCommit = str(latest(readLog(log), "neg.commit-sha")?.stdout).trim();
-    // A push that reported failure may still have created the ref, so the branch is read back whenever a commit exists.
     if (isSha(ownerCommit)) await dispatch.recordBranchAtHead(NEG_BRANCH, ownerCommit, exitedZero(readLog(log), "neg.push"));
     const pushed = evalNegativePush(readLog(log));
     if (!allTrue(pushed)) return { predicates: pushed, complete: false };

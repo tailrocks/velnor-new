@@ -117,7 +117,6 @@ export function makeDispatch(env: Env) {
     const done = await dispatchDone(log, label, post);
     const rec = done.record === null ? null : obj(done.record);
     const branch = BRANCH_OF_CASE[c];
-    // The owner pushes the negative-control branch and enrolls it from its own commit; a RECORD names only what the run saw there, so it never enrolls the branch.
     if (branch !== undefined && branch !== NEG_BRANCH && rec !== null) await recordBranchAtHead(branch, str(rec.resultingHead));
     return { post, done, rec };
   }
@@ -177,8 +176,6 @@ export function makeDispatch(env: Env) {
     save();
   }
 
-  // pushExitedZero: our own push reported success, so a readback that lists no ref is propagation lag, not proof that the push never
-  // happened: the branch is recorded as unconfirmed for that head and cleanup re-reads it. A readback that lists another head is not ours.
   async function recordBranchAtHead(branch: string, head: string, pushExitedZero = false): Promise<Enrollment> {
     if (!isSha(head)) return "not_ours";
     const found = refInventory(await api(`branch.read.${branch}`, refPath(branch)), branch);
