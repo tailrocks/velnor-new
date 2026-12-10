@@ -266,7 +266,7 @@ gate_runner = { labels = ["ubuntu-26.04-gate"], ephemeral = true }
 - `trusted_runner` may be set or not. A gate that differs from it needs no more than the table form above; `trusted_runner` still has to differ from the gate.
 - A gate spelled as a GitHub-hosted name is refused whatever `hosted` and `self_hosted_only` say: the gate holds the cache-deletion token, so it must be a self-hosted pool of its own. `self_hosted_only = true` does not declare the gate pool ephemeral.
 
-The key needs `velnor-ci` 0.1.129, because `velnor-ci` reads `rust-ci.toml` at run time; an earlier pin is refused when the key is written.
+The key needs `velnor-ci` 0.1.130, because `velnor-ci` reads `rust-ci.toml` at run time; an earlier pin is refused when the key is written.
 
 ## Optional crates mirror
 

@@ -16,7 +16,7 @@ use crate::golden::{load, sample_dirs, samples};
 use crate::lock::{COMMIT_FILE, SUMS};
 use crate::yaml_tree::document;
 
-const GATE: &str = "0.1.129";
+const GATE: &str = "0.1.130";
 const BELOW: &str = "0.1.128";
 const SCALE_SET: &str = "ubuntu-26.04-scale-set";
 pub(crate) const GATE_SET: &str = "ubuntu-26.04-gate";
@@ -179,7 +179,7 @@ fn the_key_is_refused_by_a_helper_pin_below_its_gate() -> TestResult {
         return Err(format!("unexpected error: {error}").into());
     };
     assert_eq!(*key, "gate_runner");
-    assert_eq!(*first, (0, 1, 129));
+    assert_eq!(*first, (0, 1, 130));
     Ok(())
 }
 

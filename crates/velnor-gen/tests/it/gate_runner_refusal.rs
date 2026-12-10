@@ -9,7 +9,7 @@ use crate::facts::TestResult;
 use crate::gate_runner::{declared, repinned};
 use crate::golden::{load, samples};
 
-const GATE: &str = "0.1.129";
+const GATE: &str = "0.1.130";
 const SCALE_SET: &str = "ubuntu-26.04-scale-set";
 const GATE_SET: &str = "ubuntu-26.04-gate";
 const POOL: &str = "ubuntu-26.04-pool";
