@@ -25,7 +25,7 @@ use crate::release_steps::{
     shell_word, variables,
 };
 use crate::rules::{
-    MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow,
+    MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow, Rule,
     RuleViolation, Value, check_rules,
 };
 use crate::steps::install_helper;
@@ -63,6 +63,20 @@ pub fn render_release(
     render_release_with_mise(plan, helper, branch, private, (None, None), tools)
 }
 
+fn tools_resolved(
+    plan: &ReleasePlan,
+    tools: Option<&BuildTools>,
+) -> Result<(), Vec<RuleViolation>> {
+    if tools.is_none() && plan.needs_build_tools() {
+        return Err(vec![RuleViolation {
+            job: String::new(),
+            step: 0,
+            rule: Rule::BuildToolsMissing,
+        }]);
+    }
+    Ok(())
+}
+
 pub fn render_release_with_mise(
     plan: &ReleasePlan,
     helper: &HelperRelease,
@@ -80,6 +94,7 @@ pub fn render_release_with_mise(
     if !collisions.is_empty() {
         return Err(collisions);
     }
+    tools_resolved(plan, tools)?;
     let mut jobs = vec![gate(plan, helper, &source)];
     if !source.tag_push {
         jobs.push(release_pr(plan, helper));

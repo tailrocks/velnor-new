@@ -6,9 +6,9 @@ use std::error::Error;
 use super::forms::{Site, text_sites};
 use super::toml_forms::toml_sites;
 
-type Found = Vec<(usize, &'static str, String)>;
+pub(super) type Found = Vec<(usize, &'static str, String)>;
 
-fn found(sites: Vec<Site>) -> Found {
+pub(super) fn found(sites: Vec<Site>) -> Found {
     let mut found: Found = sites
         .into_iter()
         .map(|site| (site.line, site.form, site.value))
@@ -17,7 +17,7 @@ fn found(sites: Vec<Site>) -> Found {
     found
 }
 
-fn expect(rows: &[(usize, &'static str, &str)]) -> Found {
+pub(super) fn expect(rows: &[(usize, &'static str, &str)]) -> Found {
     let mut want: Found = rows
         .iter()
         .map(|(line, form, value)| (*line, *form, (*value).to_owned()))

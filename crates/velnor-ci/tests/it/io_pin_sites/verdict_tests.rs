@@ -164,7 +164,7 @@ fn an_allowlist_entry_must_allow_exactly_the_stale_pins_it_declares() {
     let fewer = [historical("old/", 0, "a frozen fixture")];
     let problems = judged(&files, &fewer, &[], REQUIRED, FORMS);
     assert!(
-        mentions(&problems, &["old/", "old/mise.toml"]),
+        mentions(&problems, &["old/", "allows 0 stale pins but 1 were found"]),
         "{problems:?}"
     );
     let more = [historical("old/", 2, "a frozen fixture")];
@@ -195,7 +195,7 @@ fn an_unused_unscanned_entry_is_a_problem() {
 }
 
 #[test]
-fn a_sample_without_a_pin_is_a_problem() {
+fn a_sample_without_a_mise_toml_is_a_problem() {
     let mut expected = expected();
     expected.samples.insert("beta".to_owned());
     let rules = Rules {
@@ -220,4 +220,91 @@ fn an_empty_tree_is_a_problem() {
     };
     let problems = verdict(&expected(), &rules, &[]);
     assert!(mentions(&problems, &["no file is tracked"]), "{problems:?}");
+}
+
+#[test]
+fn a_sample_whose_mise_toml_pins_neither_tool_is_a_problem() {
+    let files = vec![
+        ("mise.toml".to_owned(), text(MISE)),
+        (SAMPLE.to_owned(), text("[tools]\n")),
+    ];
+    let problems = plain(&files);
+    for tool in ["rust", "mr-boxington"] {
+        assert!(
+            mentions(&problems, &["sample alpha", &format!("pins no {tool}")]),
+            "{problems:?}"
+        );
+    }
+}
+
+#[test]
+fn a_file_that_is_not_valid_toml_is_a_problem() {
+    let files = tree(vec![("other/mise.toml", text("[tools\n"))]);
+    let problems = plain(&files);
+    assert!(
+        mentions(&problems, &["other/mise.toml", "not valid TOML"]),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn an_allowlist_entry_without_a_reason_is_a_problem() {
+    let files = tree(vec![("old/mise.toml", text("[tools]\nrust = \"1.0.0\"\n"))]);
+    let entries = [historical("old/", 1, "")];
+    let problems = judged(&files, &entries, &[], REQUIRED, FORMS);
+    assert!(
+        mentions(&problems, &["old/", "has no reason"]),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn an_unscanned_entry_without_a_reason_is_a_problem() {
+    let listed = [Unscanned {
+        path: "blob.bin",
+        reason: "",
+    }];
+    let files = tree(vec![("blob.bin", Content::NotUtf8)]);
+    let problems = judged(&files, &[], &listed, REQUIRED, FORMS);
+    assert!(
+        mentions(&problems, &["blob.bin", "has no reason"]),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_tree_without_a_generator_sample_is_a_problem() {
+    let mut expected = expected();
+    expected.samples.clear();
+    let rules = Rules {
+        entries: &[],
+        unscanned: &[],
+        required: REQUIRED,
+        forms: FORMS,
+        samples_without_mise: &[],
+    };
+    let problems = verdict(&expected, &rules, &tree(Vec::new()));
+    assert!(
+        mentions(&problems, &["no generator sample"]),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_v_prefixed_rust_pin_is_a_problem_and_a_v_prefixed_mbx_pin_is_not() {
+    let rust = MISE.replace("\"9.1.0\"", "\"v9.1.0\"");
+    let mbx = MISE.replace("\"9.2.0\"", "\"v9.2.0\"");
+    let files = tree(vec![
+        ("rust/mise.toml", text(&rust)),
+        ("mbx/mise.toml", text(&mbx)),
+    ]);
+    let problems = plain(&files);
+    assert!(
+        mentions(&problems, &["rust/mise.toml", "pins v9.1.0"]),
+        "{problems:?}"
+    );
+    assert!(
+        !problems.iter().any(|problem| problem.contains("mbx/")),
+        "{problems:?}"
+    );
 }

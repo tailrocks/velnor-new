@@ -255,6 +255,11 @@ impl Source<'_> {
 }
 
 impl ReleasePlan {
+    #[must_use]
+    pub fn needs_build_tools(&self) -> bool {
+        !self.binaries.is_empty() || (self.family.is_some() && self.mbx)
+    }
+
     pub fn build_tools(
         &self,
         pins: &ToolPins,
@@ -266,7 +271,7 @@ impl ReleasePlan {
                 file: "mise.lock".to_owned(),
                 message: error.to_string(),
             })?;
-        if self.binaries.is_empty() && !(self.family.is_some() && self.mbx) {
+        if !self.needs_build_tools() {
             return Ok(None);
         }
         let mut runners: BTreeSet<&'static str> = self

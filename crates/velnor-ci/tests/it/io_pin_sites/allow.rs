@@ -50,6 +50,7 @@ pub(super) const fn owned(
 }
 
 const FIXTURE: &str = "a fixture or test that feeds an arbitrary toolchain to the code under test";
+const INDIRECT: &str = "runs a toolchain named by a variable that its caller resolves from mise.toml, which this test checks";
 const OWNED: &str = "the owned-tool build tuple recorded in [exemptions.owned-tool-bootstrap]";
 
 pub(super) const ENTRIES: &[Entry] = &[
@@ -62,6 +63,11 @@ pub(super) const ENTRIES: &[Entry] = &[
     historical("crates/velnor-ci/tests/it/fetch_real_cargo.rs", 3, FIXTURE),
     historical("crates/velnor-ci/tests/it/fetch_server.rs", 1, FIXTURE),
     historical("crates/velnor-ci/tests/it/fetch_unpinned.rs", 1, FIXTURE),
+    historical(
+        "crates/velnor-ci/tests/it/io_pin_sites/fail_closed.rs",
+        6,
+        FIXTURE,
+    ),
     historical(
         "crates/velnor-ci/tests/it/io_pin_sites/scanner.rs",
         21,
@@ -90,7 +96,7 @@ pub(super) const ENTRIES: &[Entry] = &[
     ),
     historical(
         "docs/implemented/evidence/",
-        137,
+        138,
         "frozen run evidence quotes the pins of the day it was taken",
     ),
     historical(
@@ -107,6 +113,14 @@ pub(super) const ENTRIES: &[Entry] = &[
         "docs/implemented/cache-measurements.md",
         1,
         "a measurement record of one dated run",
+    ),
+    historical("images/resource-probe/build-image.sh", 1, INDIRECT),
+    historical("qualification/mbx-cache-roundtrip.sh", 3, INDIRECT),
+    historical("qualification/stable-sources.sh", 1, INDIRECT),
+    historical(
+        "scripts/generator-release/stable-source-consumer.sh",
+        1,
+        INDIRECT,
     ),
     historical("scripts/test_owned_tool_build.py", 7, FIXTURE),
     historical(

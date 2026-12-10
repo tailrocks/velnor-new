@@ -51,15 +51,19 @@ handled on an expedited update path.
 Exemptions in `.velnor/version-policy.toml` have one of three classes, and each
 records its tool, version, owner and reason. A `hold` is the temporary
 exception above: it also records the blocking issue, the date it was granted
-and its expiry, at most `max_exception_days` after that date, and a test fails
-once the expiry passes. A `compatibility` exemption keeps an older release
+and its expiry, at most `max_exception_days` after that date and no earlier
+than the grant, and a test fails once the expiry passes or when the grant lies
+in the future. A `compatibility` exemption keeps an older release
 only for repositories whose velnor-ci helper is older than the release that can
 read the policy pin; it records the condition that ends it, and a test fails
 once the generator accepts no helper that old. A `bootstrap` exemption is the
 one permanent class: it holds the tool and compiler tuple with which the
 owned-tool build bootstraps itself, it is owned by the owned-tool build, and it
 needs no expiry because the tuple changes only when that build is requalified.
-The version scanner allows a bootstrap pin only on the lines that carry it.
+The version scanner allows a bootstrap pin only on the lines that carry it. The
+class of `mbx-action-release` is `compatibility` and the class of
+`owned-tool-bootstrap` is `bootstrap`; no other exemption may be a bootstrap, so
+changing a class cannot drop the end condition.
 
 The default language channel is stable. V1 MUST NOT use nightly Rust. If a
 later check requires nightly, its exact dated toolchain, purpose, owner, and

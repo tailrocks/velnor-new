@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_gen::GenerateError;
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
+use velnor_render::Rule;
 
 use crate::facts::TestResult;
 use crate::release_fixture::{APP, macho_pin, release_view};
-use crate::release_unguarded::expected_release;
+use crate::release_unguarded::{expected_release, render_without_tools};
 use crate::yaml_tree::document;
 
 const BINARY: &str = "[[binaries]]\npackage = \"app\"\n";
@@ -110,5 +112,22 @@ fn the_target_and_build_steps_of_a_job_pin_the_same_toolchain() -> TestResult {
         }
     }
     assert_ne!(seen, 0);
+    Ok(())
+}
+
+#[test]
+fn a_plan_with_binaries_is_refused_when_no_build_tools_were_resolved() -> TestResult {
+    let view = release_view(&[APP], Some(BINARY))?;
+    let error = render_without_tools(&view)
+        .err()
+        .ok_or("a plan with binaries rendered without build tools")?;
+    assert!(
+        matches!(
+            &error,
+            GenerateError::Rules(violations)
+                if violations.iter().any(|violation| violation.rule == Rule::BuildToolsMissing)
+        ),
+        "{error}"
+    );
     Ok(())
 }

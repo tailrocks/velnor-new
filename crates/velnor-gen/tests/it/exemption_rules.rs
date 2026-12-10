@@ -48,15 +48,38 @@ pub(crate) fn semver(version: &str) -> Result<(u64, u64, u64), String> {
     }
 }
 
+const BOUND: [(&str, &str); 2] = [
+    ("mbx-action-release", "compatibility"),
+    ("owned-tool-bootstrap", "bootstrap"),
+];
+
 pub(crate) fn check(name: &str, table: &toml::Table, limits: &Limits) -> Result<(), String> {
     for key in ["tool", "version", "owner", "reason"] {
         text(table, name, key)?;
     }
-    match text(table, name, "class")? {
+    let class = text(table, name, "class")?;
+    if let Some((_, bound)) = BOUND.iter().find(|(bound, _)| *bound == name)
+        && *bound != class
+    {
+        return Err(format!("[exemptions.{name}] must have the class {bound}"));
+    }
+    if class == "bootstrap"
+        && !BOUND
+            .iter()
+            .any(|(bound, kind)| *bound == name && *kind == class)
+    {
+        return Err(format!(
+            "[exemptions.{name}] is a bootstrap, and only the named bootstrap exemption has no end condition"
+        ));
+    }
+    match class {
         "hold" => {
             text(table, name, "blocking_issue")?;
             let granted = civil_days(text(table, name, "granted")?)?;
             let expires = civil_days(text(table, name, "expires")?)?;
+            if granted > limits.today {
+                return Err(format!("[exemptions.{name}] is granted in the future"));
+            }
             if expires - granted > limits.max_days {
                 return Err(format!(
                     "[exemptions.{name}] expires more than {} days after it was granted",
@@ -102,13 +125,17 @@ fn limits() -> Limits {
     }
 }
 
-fn verdict(extra: &str) -> Result<(), String> {
+fn named(name: &str, extra: &str) -> Result<(), String> {
     let source = format!("{BASE}{extra}");
     check(
-        "x",
+        name,
         &table(&source).map_err(|error| error.to_string())?,
         &limits(),
     )
+}
+
+fn verdict(extra: &str) -> Result<(), String> {
+    named("x", extra)
 }
 
 #[test]
@@ -150,6 +177,17 @@ fn a_hold_needs_a_blocking_issue_and_an_expiry_within_the_limit() {
 }
 
 #[test]
+fn a_hold_cannot_be_granted_in_the_future() {
+    let hold = "class = \"hold\"\nblocking_issue = \"owner/repo#1\"\n";
+    assert!(
+        verdict(&format!(
+            "{hold}granted = \"2099-01-01\"\nexpires = \"2099-01-10\"\n"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
 fn a_compatibility_exemption_ends_when_the_generator_drops_the_helper() {
     let live =
         "class = \"compatibility\"\nends_when = \"the minimum helper reaches below_helper\"\n";
@@ -163,8 +201,24 @@ fn a_compatibility_exemption_ends_when_the_generator_drops_the_helper() {
 
 #[test]
 fn a_bootstrap_has_no_expiry_and_an_unknown_class_is_refused() {
-    assert_eq!(verdict("class = \"bootstrap\"\n"), Ok(()));
-    assert!(verdict("class = \"bootstrap\"\nexpires = \"2026-12-15\"\n").is_err());
+    let bootstrap = "owned-tool-bootstrap";
+    assert_eq!(named(bootstrap, "class = \"bootstrap\"\n"), Ok(()));
+    assert!(
+        named(
+            bootstrap,
+            "class = \"bootstrap\"\nexpires = \"2026-12-15\"\n"
+        )
+        .is_err()
+    );
     assert!(verdict("class = \"permanent\"\n").is_err());
     assert!(verdict("").is_err());
+}
+
+#[test]
+fn a_class_is_bound_to_the_exemption_it_describes() {
+    let live = "class = \"compatibility\"\nends_when = \"the minimum helper reaches below_helper\"\nbelow_helper = \"0.1.109\"\n";
+    assert_eq!(named("mbx-action-release", live), Ok(()));
+    assert!(named("mbx-action-release", "class = \"bootstrap\"\n").is_err());
+    assert!(named("owned-tool-bootstrap", live).is_err());
+    assert!(verdict("class = \"bootstrap\"\n").is_err());
 }

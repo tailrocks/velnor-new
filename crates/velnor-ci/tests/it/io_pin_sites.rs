@@ -3,9 +3,11 @@
 
 mod actions;
 mod allow;
+mod fail_closed;
 mod forms;
 mod scanner;
 mod toml_forms;
+mod toolchain_forms;
 mod verdict;
 mod verdict_tests;
 
