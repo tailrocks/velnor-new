@@ -119,10 +119,10 @@ fn handoff_the_sealed_download_outlasts_the_request_timeout_that_other_calls_get
     f.sealed()?;
     f.world
         .server
-        .slow_downloads(std::time::Duration::from_millis(4500));
+        .pace_downloads(std::time::Duration::from_millis(750), false);
     let mut command = f.world.base(&f.a);
     command
-        .env("VELNOR_CI_TIMEOUT_DIVISOR", "200")
+        .env("VELNOR_CI_TIMEOUT_DIVISOR", "20")
         .args(["sources", "open", "--from"])
         .arg(f.a.dir.join("from"))
         .args([
@@ -157,5 +157,39 @@ fn handoff_a_linked_registry_directory_is_refused_and_nothing_is_installed() -> 
     assert!(elsewhere.join("cache").read_dir()?.next().is_none());
     assert!(!f.a.cargo().join("git").exists());
     assert!(!f.a.work().join("vendor").exists());
+    Ok(())
+}
+
+#[test]
+fn handoff_a_download_that_stalls_mid_body_fails_on_the_read_budget_not_the_sealed_one()
+-> TestResult {
+    let f = fixture("handoff-stalled-sealed-download")?;
+    f.sealed()?;
+    f.world
+        .server
+        .pace_downloads(std::time::Duration::ZERO, true);
+    let mut command = f.world.base(&f.a);
+    command
+        .env("VELNOR_CI_TIMEOUT_DIVISOR", "20")
+        .args(["sources", "open", "--from"])
+        .arg(f.a.dir.join("from"))
+        .args([
+            "--public-key",
+            &super::world::public_hex(super::world::SIGNING_SEED),
+            "--job-key",
+            "test-a",
+            "--asset",
+            &f.asset,
+        ]);
+    let started = std::time::Instant::now();
+    let output = super::world::run(&mut command)?;
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("failed after 3 attempts"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(45));
+    assert!(!f.a.cargo().join("git").exists());
     Ok(())
 }

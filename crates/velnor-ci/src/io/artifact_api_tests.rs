@@ -47,6 +47,8 @@ fn an_archive_body_slower_than_the_request_timeout_downloads_within_the_download
     let bound = Bound {
         timeout: Duration::from_millis(500),
         download_timeout: Duration::from_secs(10),
+        connect_timeout: Duration::from_secs(10),
+        read_timeout: Duration::from_secs(10),
         attempts: 1,
     };
     let client = ArtifactApi::new(api, "token".to_owned(), bound);
@@ -67,15 +69,21 @@ fn a_divisor_shortens_each_budget_and_never_takes_one_to_zero() {
     let bound = Bound {
         timeout: Duration::from_secs(3),
         download_timeout: Duration::from_secs(18),
+        connect_timeout: Duration::from_secs(6),
+        read_timeout: Duration::from_secs(12),
         attempts: 2,
     };
     let divided = bound.divided(10);
     assert_eq!(divided.timeout, Duration::from_millis(300));
     assert_eq!(divided.download_timeout, Duration::from_millis(1800));
+    assert_eq!(divided.connect_timeout, Duration::from_millis(600));
+    assert_eq!(divided.read_timeout, Duration::from_millis(1200));
     assert_eq!(divided.attempts, 2);
     let floored = bound.divided(u32::MAX);
     assert_eq!(floored.timeout, Duration::from_millis(1));
     assert_eq!(floored.download_timeout, Duration::from_millis(1));
+    assert_eq!(floored.connect_timeout, Duration::from_millis(1));
+    assert_eq!(floored.read_timeout, Duration::from_millis(1));
     assert_eq!(bound.divided(0), bound);
     assert_eq!(bound.divided(1), bound);
 }
