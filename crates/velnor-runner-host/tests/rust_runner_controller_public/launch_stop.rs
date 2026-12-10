@@ -36,7 +36,10 @@ fn a_stop_during_a_launch_refresh_is_seen_by_the_controller_at_once() -> TestRes
     let reached = world.root.join("guest-hold.reached");
     std::fs::remove_file(&reached).ok();
     std::fs::write(&hold, "")?;
-    world.configure_orb(&format!("FAKE_ORB_GUEST_HOLD={}\n", hold.display()))?;
+    world.configure_orb(&format!(
+        "FAKE_ORB_GUEST_HOLD={}\nFAKE_ORB_GUEST_HOLD_CALL=set -e; umask 077\n",
+        hold.display()
+    ))?;
     world.queue_message(74, &[push_offer(1, 7401, "main", WORKFLOW)])?;
     wait_for("the launch refresh to reach the guest", 60, || {
         reached.exists()

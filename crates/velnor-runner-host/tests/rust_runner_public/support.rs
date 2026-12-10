@@ -18,6 +18,9 @@ const CAP_GIB: u64 = 172;
 const FAKE_ORB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake_orb.ts");
 pub(super) const GUEST: &str =
     "-m velnor -u root /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C";
+pub(super) const STAGE_CALL: &str = "set -e; umask 077";
+pub(super) const INSTALLED_STAT_CALL: &str = "%F /var/lib/velnor/bin/velnor-runner";
+const HELD_CALL_WAIT: Duration = Duration::from_secs(60);
 pub(super) const SECRET_JIT: &str = "eyJ2ZWxub3IiOiJzZWNyZXQtaml0LWNvbmZpZyJ9";
 
 pub(super) struct Fixture {
@@ -76,20 +79,23 @@ impl Fixture {
         Ok(())
     }
 
-    pub(super) fn hold_stage(&self) -> Result<PathBuf, Box<dyn Error>> {
+    pub(super) fn hold_guest_call(&self, call: &str) -> Result<PathBuf, Box<dyn Error>> {
         let hold = self.root.join("guest-hold");
         std::fs::remove_file(self.root.join("guest-hold.reached")).ok();
         std::fs::write(&hold, "")?;
-        self.configure(&format!("FAKE_ORB_GUEST_HOLD={}\n", hold.display()))?;
+        self.configure(&format!(
+            "FAKE_ORB_GUEST_HOLD={}\nFAKE_ORB_GUEST_HOLD_CALL={call}\n",
+            hold.display()
+        ))?;
         Ok(hold)
     }
 
     pub(super) fn wait_held(&self) -> Result<(), Box<dyn Error>> {
         let reached = self.root.join("guest-hold.reached");
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + HELD_CALL_WAIT;
         while !reached.exists() {
             if Instant::now() >= deadline {
-                return Err("timed out waiting for the held stage write".into());
+                return Err("timed out waiting for the held guest call".into());
             }
             std::thread::sleep(Duration::from_millis(20));
         }

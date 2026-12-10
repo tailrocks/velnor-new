@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use velnor_runner_host::{HostError, RustRunnerFailure};
 
-use super::support::{Fixture, SECRET_JIT, facts, jit, reservation};
+use super::support::{Fixture, SECRET_JIT, STAGE_CALL, facts, jit, reservation};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -88,7 +88,7 @@ fn a_host_runner_rewritten_in_place_during_the_refresh_installs_the_bytes_it_has
     host_runner(&fixture, "installed-build")?;
     fixture.launcher().ensure_machine()?;
     host_runner(&fixture, "first-contents")?;
-    let hold = fixture.hold_stage()?;
+    let hold = fixture.hold_guest_call(STAGE_CALL)?;
     let launcher = fixture.launcher();
     let refreshed = std::thread::scope(|scope| {
         let running = scope.spawn(|| launcher.refresh_guest_runner());

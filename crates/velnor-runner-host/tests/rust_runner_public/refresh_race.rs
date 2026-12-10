@@ -5,7 +5,7 @@ use std::error::Error;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
-use super::support::Fixture;
+use super::support::{Fixture, INSTALLED_STAT_CALL};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -63,11 +63,11 @@ fn two_concurrent_refreshes_both_succeed_and_install_the_host_runner() -> Check 
 fn a_host_runner_replaced_mid_refresh_installs_the_bytes_it_hashed() -> Check {
     let fixture = provisioned("installed-build")?;
     replace_host(&fixture, "first-replacement")?;
-    let hold = fixture.hold_stage()?;
+    let hold = fixture.hold_guest_call(INSTALLED_STAT_CALL)?;
     let launcher = fixture.launcher();
     let refreshed = std::thread::scope(|scope| {
         let running = scope.spawn(|| launcher.refresh_guest_runner());
-        fixture.wait_held().expect("the held stage write");
+        fixture.wait_held().expect("the held installed-runner stat");
         replace_host(&fixture, "second-replacement").expect("the replacement");
         std::fs::remove_file(&hold).expect("the release");
         running.join()
