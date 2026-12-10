@@ -332,6 +332,12 @@ pub(super) fn mount_broker(
     let delivered = AtomicBool::new(false);
     let expiry_pending = AtomicBool::new(matches!(online, Online::SessionExpiresOnce));
     let expired = Arc::clone(&held);
+    let forget_expired = move || {
+        expired
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(SESSION_ID);
+    };
     let busy_polls = Arc::new(AtomicUsize::new(0));
     server.respond("GET", "/broker/message", move |seen| {
         match seen.query("status") {
@@ -342,10 +348,7 @@ pub(super) fn mount_broker(
                 Reply::json(200, &refresh)
             }
             Some("Online") if expiry_pending.swap(false, Ordering::SeqCst) => {
-                expired
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .remove(SESSION_ID);
+                forget_expired();
                 session_invalid.clone()
             }
             Some("Online") if matches!(online, Online::Idle) => {
@@ -361,6 +364,7 @@ pub(super) fn mount_broker(
                     return failure.clone();
                 }
                 if expires_session && seen.query("sessionId") == Some(SESSION_ID) {
+                    forget_expired();
                     return session_invalid.clone();
                 }
                 match cancel_after {

@@ -15,7 +15,20 @@ use crate::protocol::{RunnerStatus, TaskAgentMessage};
 
 const KILL_RESERVE: Duration = Duration::from_secs(15);
 
-pub(super) type CancelPollHandle = BackgroundTask;
+#[derive(Debug)]
+pub(super) struct CancelPollHandle {
+    poll: BackgroundTask,
+    stop: JobCancel,
+    forward: BackgroundTask,
+}
+
+impl CancelPollHandle {
+    pub(super) async fn stop(mut self) {
+        drop(self.forward);
+        self.stop.cancel();
+        self.poll.finished().await;
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(super) struct CancelGrace {
@@ -69,10 +82,16 @@ pub(super) fn spawn_cancel_poll(
     grace: CancelGrace,
     error_delay: Duration,
 ) -> CancelPollHandle {
-    BackgroundTask::spawn(async move {
+    let stop = JobCancel::new();
+    stop.adopt(&cancel);
+    let forwarded = stop.clone();
+    let source = cancel.clone();
+    let forward = BackgroundTask::spawn(async move { source.forward_to(&forwarded).await });
+    let polling = stop.clone();
+    let poll = BackgroundTask::spawn(async move {
         let mut streak = 0_u32;
         loop {
-            match session.poll(RunnerStatus::Busy, &cancel).await {
+            match session.poll(RunnerStatus::Busy, &polling).await {
                 Ok(Polled::Stopped) => return,
                 Ok(Polled::Message(Some(message))) => {
                     streak = 0;
@@ -101,5 +120,10 @@ pub(super) fn spawn_cancel_poll(
                 }
             }
         }
-    })
+    });
+    CancelPollHandle {
+        poll,
+        stop,
+        forward,
+    }
 }

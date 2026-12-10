@@ -196,7 +196,7 @@ async fn shutdown_while_the_busy_poll_recreates_the_session_closes_the_recreated
 -> Result<()> {
     let behavior = Behavior {
         cancel: Cancel::BusyPollSessionExpiresOnce,
-        session: SessionCreate::SlowWhenRecreated(Duration::from_millis(500)),
+        session: SessionCreate::SlowWhenRecreated(Duration::from_secs(2)),
         ..Behavior::default()
     };
     let mock = MockGithub::start(fixture_job("hello", Some("sleep 30"))?, behavior).await?;
