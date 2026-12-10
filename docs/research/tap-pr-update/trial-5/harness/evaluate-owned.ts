@@ -92,7 +92,7 @@ function reviewRequestNodes(pull: Obj): Obj[] | null {
   return Array.isArray(requests.nodes) ? requests.nodes.map(obj) : null;
 }
 
-function codeOwnerRequested(pull: Obj): boolean {
+export function codeOwnerRequested(pull: Obj): boolean {
   return (reviewRequestNodes(pull) ?? []).some((node) => node.asCodeOwner === true && obj(node.requestedReviewer).__typename === "User" && obj(node.requestedReviewer).login === OWNER_LOGIN);
 }
 

@@ -131,6 +131,7 @@ mod save_after_build;
 mod save_after_compile;
 mod save_gate_outcomes;
 mod save_lint_job;
+mod secret_patterns;
 mod select;
 mod self_hosted_only;
 mod setup_action;
