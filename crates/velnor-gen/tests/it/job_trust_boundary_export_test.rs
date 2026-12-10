@@ -10,7 +10,7 @@ const SCRIPT_ACTION: &str = "actions/github-script@3a2844b7e9c422d3c10d287c89557
 fn script_job(script: &str, after: &str) -> String {
     let indented = format!("            {}\n", script.lines().collect::<Vec<_>>().join("\n            "));
     format!(
-        "jobs:\n  j:\n    permissions:\n      contents: read\n    runs-on: ubuntu-latest\n    steps:\n      - name: export\n        if: '${{{{ !cancelled() }}}}'\n        uses: {SCRIPT_ACTION}\n        with:\n          script: |\n{indented}{after}"
+        "jobs:\n  j:\n    permissions:\n      contents: read\n    runs-on: ubuntu-26.04\n    steps:\n      - name: export\n        if: '${{{{ !cancelled() }}}}'\n        uses: {SCRIPT_ACTION}\n        with:\n          script: |\n{indented}{after}"
     )
 }
 
@@ -40,7 +40,7 @@ fn any_token_exported_to_every_later_step_makes_later_repository_code_a_violatio
 fn a_secret_written_to_github_env_makes_later_repository_code_a_violation() -> TestResult {
     command_layer_only(|| -> TestResult {
         let export = "      - name: export\n        env:\n          VELNOR_DEPLOY_SECRET: ${{ secrets.DEPLOY }}\n        run: 'echo \"DEPLOY=$VELNOR_DEPLOY_SECRET\" >> \"$GITHUB_ENV\"'\n";
-        let workflow = format!("jobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n{export}{BUILD}");
+        let workflow = format!("jobs:\n  j:\n    runs-on: ubuntu-26.04\n    steps:\n{export}{BUILD}");
         assert!(violations(&workflow)?.contains(&"j: \"build\" carries a token".to_owned()));
         Ok(())
     })
@@ -52,7 +52,7 @@ fn an_export_that_carries_no_credential_leaves_later_repository_code_alone() -> 
         let script = "core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL);";
         assert_eq!(violations(&script_job(script, BUILD))?, Vec::<String>::new());
         let path = "      - name: path\n        run: 'echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\"'\n";
-        let workflow = format!("jobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n{path}{BUILD}");
+        let workflow = format!("jobs:\n  j:\n    runs-on: ubuntu-26.04\n    steps:\n{path}{BUILD}");
         assert_eq!(violations(&workflow)?, Vec::<String>::new());
         Ok(())
     })
