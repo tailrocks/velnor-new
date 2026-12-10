@@ -359,3 +359,4 @@ pub use crate::repo_config::{
     PublicSources, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SHARED_RUNS_HELPER,
     SelfHostedPools, SetupPhase, SpeedBudget, TestSetup, WorkspaceGroup,
 };
+pub use crate::superseded_push::CancelSupersededPush;
