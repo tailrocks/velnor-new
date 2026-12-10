@@ -10,6 +10,7 @@ use crate::units::{Unit, units};
 
 const HOSTED_SECOND_JOB_COST_SECONDS: u64 = 5;
 const SELF_HOSTED_SECOND_JOB_COST_SECONDS: u64 = 120;
+const RUNNER_COST_HELPER: (u64, u64, u64) = (0, 1, 129);
 pub const SHARD_THRESHOLD_SECONDS: Option<u64> = None;
 const CHECK_ALONE_PULL_REQUEST_LIMIT_SECONDS: u64 = 30;
 const CHECK_ALONE_MEASURED_SECONDS: u64 = 1;
@@ -58,7 +59,7 @@ pub fn decide_shape(
         decision(
             Shape::OneJob,
             format!(
-                "one job: the shorter build takes {shorter} s, not longer than the {second_job_cost} s a second job adds (#585)"
+                "one job: the shorter build takes {shorter} s, not longer than the {second_job_cost} s a second job adds; a planned lint, a parallel test lane, a helper root, gate_on_plan or a private-sources handoff keeps the plan job (#585)"
             ),
         )
     }
@@ -161,11 +162,13 @@ pub(crate) fn parse_shape(configured: Option<&str>) -> Result<Option<Shape>, Rea
     }
 }
 
-/// What a second job costs: a start-up measured on hosted runners, and the queue wait of a pod
-/// on a self-hosted pool unless `[runner_cost] second_job_seconds` says otherwise.
 #[must_use]
 pub fn second_job_cost(facts: &RepoFacts) -> u64 {
-    if facts.config.hosted_runners.contains(&facts.config.runner) {
+    let priced = facts
+        .helper
+        .as_ref()
+        .is_some_and(|release| release.version().at_least(RUNNER_COST_HELPER));
+    if facts.config.hosted_runners.contains(&facts.config.runner) || !priced {
         HOSTED_SECOND_JOB_COST_SECONDS
     } else {
         facts
