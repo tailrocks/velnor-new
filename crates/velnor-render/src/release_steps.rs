@@ -175,8 +175,10 @@ pub(crate) fn revoke_app_token(mut job: RenderedJob) -> RenderedJob {
         .iter()
         .any(|step| step.id.as_deref() == Some(APP_STEP))
     {
-        job.steps
-            .push(crate::revoking::revoke("Revoke the release App token", APP_STEP));
+        job.steps.push(crate::revoking::revoke(
+            "Revoke the release App token",
+            APP_STEP,
+        ));
     }
     job
 }

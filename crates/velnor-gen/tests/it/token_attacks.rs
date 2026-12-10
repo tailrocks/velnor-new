@@ -85,9 +85,10 @@ fn the_recorder_never_records_a_form_only_revoke_with_the_revoke_role() {
 #[test]
 fn a_mint_shape_whose_token_is_not_its_step_id_is_refused() {
     let odd = mint("x");
-    let reviewed = pool(vec![role_shape(&odd, "mint", "app")]);
+    let reviewed = pool(vec![role_shape(&odd, "mint", "app"), role_shape(&revoke("x"), "revoke", "x")]);
     let mut steps = clean();
     steps[2] = odd;
+    steps[5] = revoke("x");
     let workflow = workflow(&steps);
     refused_with(
         crate::release_token_pin::token_job_is_pinned_with(&reviewed, &workflow, "job", &workflow["jobs"]["job"]),
@@ -141,7 +142,8 @@ fn a_run_that_only_prints_the_word_app_token_is_not_a_mint() {
 fn an_action_outside_the_reviewed_list_is_a_possible_mint_in_any_job() {
     for uses in ["./.github/actions/mint", "someone/composite@v1", "docker://alpine"] {
         let step = json!({"name": "Composite", "uses": uses, "with": {"key": "${{ vars.APP_KEY }}"}});
-        let outcome = token_jobs_are_pinned_with(&shapes(), &extra_job(step));
+        let reviewed = pool(vec![shape(&step, &["before", "window"], None, &[])]);
+        let outcome = token_jobs_are_pinned_with(&reviewed, &extra_job(step));
         assert!(outcome.clone().is_err_and(|error| error.contains("mints a token and has no reviewed mint shape")), "{uses}: {outcome:?}");
     }
 }

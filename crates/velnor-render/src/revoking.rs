@@ -15,15 +15,13 @@ pub(crate) fn condition(token: &str) -> String {
 }
 
 pub(crate) fn revoke(name: &str, token: &str) -> RenderedStep {
+    let output = format!("${{{{ steps.{token}.outputs.token }}}}");
     RenderedStep {
         name: name.to_owned(),
         condition: Some(condition(token)),
         continue_on_error: true,
         env: variables(&[
-            (
-                "VELNOR_APP_TOKEN",
-                &format!("${{{{ steps.{token}.outputs.token }}}}"),
-            ),
+            ("VELNOR_APP_TOKEN", output.as_str()),
             ("VELNOR_API_URL", "${{ github.api_url }}"),
         ]),
         run: Some("velnor-ci revoke-token".to_owned()),

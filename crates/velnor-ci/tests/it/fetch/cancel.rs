@@ -11,9 +11,11 @@ use nix::unistd::Pid;
 use super::*;
 
 fn deletes(api: &Api) -> usize {
-    api.requests
-        .lock()
-        .map_or(0, |seen| seen.iter().filter(|line| line.starts_with("delete /installation/token")).count())
+    api.requests.lock().map_or(0, |seen| {
+        seen.iter()
+            .filter(|line| line.starts_with("delete /installation/token"))
+            .count()
+    })
 }
 
 fn wait_until(what: &str, ready: impl Fn() -> bool) -> TestResult {
@@ -37,14 +39,33 @@ fn a_cancellation_during_the_fetch_revokes_the_token_before_the_process_exits() 
             &format!("echo started > {}/log/started\nsleep 20", root.display()),
         )?;
         let api = serve(204)?;
-        let mut command = fixture.command(&api, Some(TOKEN), None, &["--manifest-path", "Cargo.toml"], &[]);
-        let mut child = command.stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-        wait_until("the fetch to start cargo", || !fixture.log("started").is_empty())?;
-        assert_eq!(deletes(&api), 0, "the token was revoked before the cancellation");
+        let mut command = fixture.command(
+            &api,
+            Some(TOKEN),
+            None,
+            &["--manifest-path", "Cargo.toml"],
+            &[],
+        );
+        let mut child = command
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        wait_until("the fetch to start cargo", || {
+            !fixture.log("started").is_empty()
+        })?;
+        assert_eq!(
+            deletes(&api),
+            0,
+            "the token was revoked before the cancellation"
+        );
         kill(Pid::from_raw(i32::try_from(child.id())?), signal)?;
         let status = child.wait()?;
         assert!(!status.success(), "{signal}: {status:?}");
-        assert_eq!(deletes(&api), 1, "{signal}: the cancelled fetch left the token live");
+        assert_eq!(
+            deletes(&api),
+            1,
+            "{signal}: the cancelled fetch left the token live"
+        );
     }
     Ok(())
 }
@@ -53,8 +74,16 @@ fn a_cancellation_during_the_fetch_revokes_the_token_before_the_process_exits() 
 fn an_unset_api_url_still_tries_to_revoke_on_the_api_the_runner_names() -> TestResult {
     let fixture = Fixture::new("fetch-unset-api", 0)?;
     let api = serve(204)?;
-    let mut command = fixture.command(&api, Some(TOKEN), None, &["--manifest-path", "Cargo.toml"], &[]);
-    command.env_remove("VELNOR_API_URL").env("GITHUB_API_URL", &api.url);
+    let mut command = fixture.command(
+        &api,
+        Some(TOKEN),
+        None,
+        &["--manifest-path", "Cargo.toml"],
+        &[],
+    );
+    command
+        .env_remove("VELNOR_API_URL")
+        .env("GITHUB_API_URL", &api.url);
     let output = command.output()?;
     assert!(!output.status.success(), "{output:?}");
     assert_eq!(fixture.log("cargo.args"), "");
