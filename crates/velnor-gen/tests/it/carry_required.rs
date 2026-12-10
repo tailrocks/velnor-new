@@ -11,7 +11,7 @@ use velnor_test_support::gh_expr::{Value, evaluate};
 use crate::facts::TestResult;
 use crate::pr_ci::{DRAFT_REASON, DRAFT_STEP, LABEL_CONFIG, RESET, render};
 use crate::pr_ci_sim::{
-    Event, context, edited, fork_pull, labeled, other, outcome, pull, state, strings,
+    Event, context, edited, fork_pull, labeled, other, outcome, pull, state,
 };
 
 const BELOW: &str = "0.1.124";
@@ -271,7 +271,7 @@ fn a_draft_pull_request_never_carries_a_verdict() -> TestResult {
 }
 
 #[test]
-fn the_required_job_reads_actions_only_at_the_gate_in_label_mode() -> TestResult {
+fn the_required_job_reads_actions_only_at_the_gate() -> TestResult {
     let expected = [
         (
             LABEL_CONFIG,
@@ -280,7 +280,7 @@ fn the_required_job_reads_actions_only_at_the_gate_in_label_mode() -> TestResult
         ),
         (
             ALWAYS_CONFIG,
-            json!({"contents": "read"}),
+            json!({"actions": "read", "contents": "read"}),
             json!({"contents": "read"}),
         ),
     ];
@@ -355,23 +355,5 @@ fn the_carry_step_receives_only_the_trusted_inputs() -> TestResult {
     assert!(!run.contains("${{"));
     let head = step["env"]["VELNOR_HEAD_SHA"].as_str().ok_or("no sha")?;
     assert_eq!(expand(head, &edited(false, &[]))?, HEAD);
-    Ok(())
-}
-
-#[test]
-fn with_pr_ci_always_the_workflow_has_no_carry_step_at_any_helper() -> TestResult {
-    let at = render(AT, ALWAYS_CONFIG)?;
-    let below = render(BELOW, ALWAYS_CONFIG)?;
-    assert!(!at.contains(CARRY_VERDICT_STEP));
-    assert!(!at.contains("checks:"));
-    let tree = crate::yaml_tree::document(&at)?;
-    let before = crate::yaml_tree::document(&below)?;
-    for pointer in ["/jobs/required/name", "/jobs/required/if"] {
-        assert_eq!(tree.pointer(pointer), before.pointer(pointer), "{pointer}");
-    }
-    assert_eq!(
-        strings(tree.pointer("/jobs/required/needs")),
-        strings(before.pointer("/jobs/required/needs"))
-    );
     Ok(())
 }

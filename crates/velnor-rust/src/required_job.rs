@@ -156,6 +156,13 @@ pub(crate) fn expose_in_single(jobs: &mut [Job]) {
     }
 }
 
+pub(crate) fn carries(facts: &RepoFacts) -> bool {
+    facts
+        .helper
+        .as_ref()
+        .is_some_and(|release| release.version().at_least(CARRY_VERDICT_HELPER))
+}
+
 pub(crate) fn verdict_job(
     facts: &RepoFacts,
     jobs: &[Job],
@@ -163,21 +170,17 @@ pub(crate) fn verdict_job(
     draft_guard: Vec<Step>,
 ) -> Job {
     let on_label = facts.config.pr_ci == PrCi::Label;
-    let carries = on_label
-        && facts
-            .helper
-            .as_ref()
-            .is_some_and(|release| release.version().at_least(CARRY_VERDICT_HELPER));
-    let strict = if on_label {
-        PrRun::Requested
-    } else {
-        PrRun::Always
+    let carries = carries(facts);
+    let strict = match (on_label, carries) {
+        (true, _) => PrRun::Requested,
+        (false, true) => PrRun::Related,
+        (false, false) => PrRun::Always,
     };
     let install = facts.helper.as_ref().map(|release| Step {
-        pr: if carries {
-            PrRun::RequestedOrIgnored
-        } else {
-            strict
+        pr: match (on_label, carries) {
+            (true, true) => PrRun::RequestedOrIgnored,
+            (false, true) => PrRun::Always,
+            (_, false) => strict,
         },
         ..step(StepKind::InstallHelper(release.clone()))
     });
@@ -201,7 +204,11 @@ pub(crate) fn verdict_job(
             ..step(StepKind::FailWhenANeedFailed)
         }))
         .chain(carries.then(|| Step {
-            pr: PrRun::Ignored,
+            pr: if on_label {
+                PrRun::Ignored
+            } else {
+                PrRun::Unrelated
+            },
             ..step(StepKind::CarryRequiredVerdict(
                 facts.config.required_check.clone(),
             ))
