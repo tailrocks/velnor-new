@@ -29,7 +29,7 @@ fn group(tree: &Json, event: &Event) -> Result<String, Box<dyn std::error::Error
     expanded(tree, "/concurrency/group", event)
 }
 
-fn expanded(
+pub(crate) fn expanded(
     tree: &Json,
     pointer: &str,
     event: &Event,

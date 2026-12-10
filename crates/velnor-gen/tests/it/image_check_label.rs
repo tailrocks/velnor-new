@@ -8,6 +8,7 @@ use velnor_test_support::gh_expr::evaluate;
 
 use crate::facts::TestResult;
 use crate::image_workflow::{jobs, rendered, step_named};
+use crate::pr_ci_labels::expanded;
 use crate::pr_ci_sim::{Event, context, edited, labeled, pull, simulate, state};
 
 const CHECK: &str = "image-plain-svc-check";
@@ -19,25 +20,6 @@ fn started(tree: &Json, event: &Event) -> Result<Vec<String>, Box<dyn std::error
         .filter(|(_, result)| result != "skipped")
         .map(|(job, _)| job)
         .collect())
-}
-
-fn evaluated(tree: &Json, pointer: &str, event: &Event) -> Result<String, String> {
-    let text = tree
-        .pointer(pointer)
-        .and_then(Json::as_str)
-        .ok_or_else(|| format!("no {pointer}"))?;
-    let results = BTreeMap::new();
-    let resolve = context(event, &results, &[]);
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("${{") {
-        out.push_str(&rest[..start]);
-        let end = rest.find("}}").ok_or("unterminated expression")?;
-        out.push_str(&evaluate(&rest[start..end + 2], &resolve)?.text());
-        rest = &rest[end + 2..];
-    }
-    out.push_str(rest);
-    Ok(out)
 }
 
 #[test]
@@ -76,23 +58,30 @@ fn image_check_label_an_unrelated_label_neither_builds_nor_cancels_the_run_in_pr
     let tree = rendered("image-plain")?;
     let unrelated = labeled("bug", &["bug", "image-check"]);
     assert_eq!(started(&tree, &unrelated)?, Vec::<String>::new());
-    let running = evaluated(&tree, "/concurrency/group", &pull(false, &["image-check"]))?;
+    let running = expanded(&tree, "/concurrency/group", &pull(false, &["image-check"]))?;
     assert_eq!(
-        evaluated(&tree, "/concurrency/group", &labeled("image-check", &["image-check"]))?,
+        expanded(&tree, "/concurrency/group", &labeled("image-check", &["image-check"]))?,
         running
     );
-    assert_ne!(evaluated(&tree, "/concurrency/group", &unrelated)?, running);
+    assert_ne!(expanded(&tree, "/concurrency/group", &unrelated)?, running);
     assert_eq!(
-        evaluated(&tree, "/concurrency/cancel-in-progress", &unrelated)?,
+        expanded(&tree, "/concurrency/cancel-in-progress", &unrelated)?,
         "false"
     );
     assert_eq!(
-        evaluated(&tree, "/concurrency/cancel-in-progress", &pull(false, &["image-check"]))?,
+        expanded(&tree, "/concurrency/cancel-in-progress", &pull(false, &["image-check"]))?,
         "true"
     );
     Ok(())
 }
 
+#[test]
+fn image_check_label_gates_the_private_sources_job_and_the_build_jobs_of_the_handoff_sample()
+-> TestResult {
+    let workflow = rendered("image-private-handoff")?;
+    assert!(jobs(&workflow)?.contains_key("private-sources"));
+    the_build_gate_follows_the_label_and_the_edit("image-private-handoff", &workflow)
+}
 
 pub(crate) fn the_build_gate_follows_the_label_and_the_edit(
     name: &str,
@@ -100,7 +89,7 @@ pub(crate) fn the_build_gate_follows_the_label_and_the_edit(
 ) -> TestResult {
     let builds: Vec<(&String, &str)> = jobs(workflow)?
         .iter()
-        .filter(|(id, _)| id.ends_with("-build"))
+        .filter(|(id, _)| id.ends_with("-build") || *id == "private-sources")
         .map(|(id, job)| Ok((id, job["if"].as_str().ok_or("no build condition")?)))
         .collect::<Result<_, Box<dyn std::error::Error>>>()?;
     assert!(!builds.is_empty(), "{name}");

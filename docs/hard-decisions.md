@@ -224,7 +224,9 @@ rebuilds an image. Pull requests build and validate images only when they carry 
 `image-check` label, and hold neither `packages: write` nor
 `id-token: write`. An unlabelled pull request skips `image-<name>-check` and
 reports success, so that check must not be a required check. Whoever can add a
-label (triage) can start the secret-bearing image run.
+label (triage) can start the image run, which is secret-bearing only with
+`[private_sources]`. The `image-check` label must exist in the consumer
+repository.
 
 **Rationale.** Publication is a new authority boundary. Keeping every
 repository-controlled step (Dockerfile `RUN`, prebuilt compilation) in
