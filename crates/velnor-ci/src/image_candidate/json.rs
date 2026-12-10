@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::HashSet;
 use std::fmt;
 
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
 use crate::error::CiError;
+
+const DUPLICATE_KEY: &str = "Duplicate JSON key";
+const CASE_FOLDED_KEYS: &str = "JSON object has keys that differ only in case";
+const NON_ASCII_KEY: &str = "JSON object key is not ASCII";
 
 struct Strict(Value);
 
@@ -55,10 +60,18 @@ impl<'de> Visitor<'de> for StrictVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Strict, A::Error> {
         let mut object = Map::new();
+        let mut folded = HashSet::new();
         while let Some((key, Strict(value))) = map.next_entry::<String, Strict>()? {
-            if object.insert(key.clone(), value).is_some() {
-                return Err(de::Error::custom(format!("Duplicate JSON key: {key}")));
+            if object.contains_key(&key) {
+                return Err(de::Error::custom(format!("{DUPLICATE_KEY}: {key}")));
             }
+            if !key.is_ascii() {
+                return Err(de::Error::custom(NON_ASCII_KEY));
+            }
+            if !folded.insert(key.to_ascii_lowercase()) {
+                return Err(de::Error::custom(CASE_FOLDED_KEYS));
+            }
+            object.insert(key, value);
         }
         Ok(Strict(Value::Object(object)))
     }
@@ -76,7 +89,13 @@ pub fn parse(data: &[u8], label: &str) -> Result<Value, CiError> {
         .map_err(|error| {
             let message = error.to_string();
             match message.split(" at line ").next() {
-                Some(text) if text.starts_with("Duplicate JSON key") => CiError::new(text),
+                Some(text)
+                    if text.starts_with(DUPLICATE_KEY)
+                        || text == CASE_FOLDED_KEYS
+                        || text == NON_ASCII_KEY =>
+                {
+                    CiError::new(text)
+                }
                 _ => constant_before(data, &error).map_or_else(
                     || CiError::new(format!("{label} JSON has an incorrect format.")),
                     |name| CiError::new(format!("JSON constant has an incorrect value: {name}.")),

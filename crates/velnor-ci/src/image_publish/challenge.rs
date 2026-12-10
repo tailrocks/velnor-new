@@ -5,7 +5,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use zeroize::Zeroizing;
 
-use super::location::{PACKAGE, REGISTRY};
+use super::target::{Host, Target};
 use crate::error::CiError;
 use crate::image_candidate::json::parse;
 
@@ -36,7 +36,7 @@ fn parameter(text: &str) -> Option<(&str, &str, &str)> {
     }
 }
 
-pub fn verify(header: &str) -> Result<(), CiError> {
+pub fn verify(host: Host, header: &str) -> Result<(), CiError> {
     let Some(mut rest) = header
         .strip_prefix("Bearer")
         .filter(|rest| rest.starts_with(char::is_whitespace) && !rest.contains('\n'))
@@ -61,8 +61,8 @@ pub fn verify(header: &str) -> Result<(), CiError> {
         .iter()
         .all(|(name, _)| matches!(*name, "realm" | "service" | "scope"));
     if !allowed
-        || value("realm") != Some(format!("https://{REGISTRY}/token").as_str())
-        || value("service") != Some(REGISTRY)
+        || value("realm") != Some(format!("https://{}/token", host.token_host()).as_str())
+        || value("service") != Some(host.service())
     {
         return fail(FORMAT);
     }
@@ -70,10 +70,12 @@ pub fn verify(header: &str) -> Result<(), CiError> {
 }
 
 #[must_use]
-pub fn token_url() -> String {
+pub fn token_url(target: &Target) -> String {
     format!(
-        "https://{REGISTRY}/token?service={REGISTRY}&scope=repository%3A{}%3Apull%2Cpush",
-        PACKAGE.replace('/', "%2F")
+        "https://{}/token?service={}&scope=repository%3A{}%3Apull%2Cpush",
+        target.host.token_host(),
+        target.host.service(),
+        target.repository.as_str().replace('/', "%2F")
     )
 }
 
