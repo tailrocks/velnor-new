@@ -1,14 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::error::Error;
 
-use velnor_model::{MBX_ACTION_RELEASE, RepoPath};
+use velnor_model::MBX_ACTION_RELEASE;
 use velnor_render::rendered_pins;
-use velnor_rust::{DetectError, MBX_PIN_HELPER};
-
-use crate::golden::{files_under, sample_dirs, samples};
 
 const POLICY: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -146,104 +143,66 @@ fn version_policy_entries_are_unique_full_shas_with_iso_eligible_dates()
     Ok(())
 }
 
-pub(crate) fn policy_tool(name: &str) -> Result<String, Box<dyn Error>> {
-    let text = std::fs::read_to_string(POLICY)?;
-    let doc: toml::Table = toml::from_str(&text)?;
-    doc.get("tools")
-        .and_then(toml::Value::as_table)
-        .and_then(|tools| tools.get(name))
-        .and_then(toml::Value::as_str)
-        .map(str::to_owned)
-        .ok_or_else(|| format!("version-policy.toml [tools] pins no {name}").into())
-}
-
-fn toml_file(
-    files: &BTreeMap<RepoPath, Vec<u8>>,
-    path: &str,
-) -> Result<Option<toml::Table>, Box<dyn Error>> {
-    let Some(bytes) = files.get(&RepoPath::new(path)?) else {
-        return Ok(None);
-    };
-    Ok(Some(std::str::from_utf8(bytes)?.parse()?))
-}
-
-type Semver = (u64, u64, u64);
-
-fn helper_version(files: &BTreeMap<RepoPath, Vec<u8>>) -> Result<Option<Semver>, Box<dyn Error>> {
-    let Some(lock) = toml_file(files, ".velnor/rust-ci.lock")? else {
-        return Ok(None);
-    };
-    let version = lock
-        .get("version")
-        .and_then(toml::Value::as_str)
-        .ok_or("rust-ci.lock has no version")?;
+fn parse_semver(version: &str) -> Result<(u64, u64, u64), Box<dyn Error>> {
     let parts = version
         .split('.')
         .map(str::parse::<u64>)
         .collect::<Result<Vec<_>, _>>()?;
     match parts.as_slice() {
-        [major, minor, patch] => Ok(Some((*major, *minor, *patch))),
-        _ => Err(format!("rust-ci.lock version {version} is not X.Y.Z").into()),
+        [major, minor, patch] => Ok((*major, *minor, *patch)),
+        _ => Err(format!("{version} is not X.Y.Z").into()),
     }
 }
 
-fn expected_mbx(
-    files: &BTreeMap<RepoPath, Vec<u8>>,
-    policy: &str,
-) -> Result<String, Box<dyn Error>> {
-    let remote = toml_file(files, ".velnor/rust-ci.toml")?.and_then(|config| {
-        config
-            .get("cache")?
-            .get("mbx_remote")?
-            .as_str()
-            .map(str::to_owned)
-    });
-    let helper_reads_policy = helper_version(files)?.is_some_and(|helper| helper >= MBX_PIN_HELPER);
-    if remote.as_deref() == Some("github-actions") && !helper_reads_policy {
-        Ok(MBX_ACTION_RELEASE.to_owned())
-    } else {
-        Ok(policy.to_owned())
-    }
+struct Exemption {
+    tool: String,
+    version: String,
+    below_helper: (u64, u64, u64),
+    mbx_remote: String,
+}
+
+fn policy_exemption() -> Result<Exemption, Box<dyn Error>> {
+    let text = std::fs::read_to_string(POLICY)?;
+    let doc: toml::Table = toml::from_str(&text)?;
+    let table = doc
+        .get("exemptions")
+        .and_then(toml::Value::as_table)
+        .and_then(|exemptions| exemptions.get("mbx-action-release"))
+        .and_then(toml::Value::as_table)
+        .ok_or("version-policy.toml has no [exemptions.mbx-action-release]")?;
+    let field = |key: &str| {
+        table
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .ok_or_else(|| format!("[exemptions.mbx-action-release] has no {key}"))
+    };
+    Ok(Exemption {
+        tool: field("tool")?.to_owned(),
+        version: field("version")?.to_owned(),
+        below_helper: parse_semver(field("below_helper")?)?,
+        mbx_remote: field("mbx_remote")?.to_owned(),
+    })
+}
+
+fn helper_gate(name: &str) -> Result<u64, Box<dyn Error>> {
+    let gates = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/helper-gates.tsv"
+    ))?;
+    let patch = gates
+        .lines()
+        .find_map(|line| line.strip_prefix(name)?.strip_prefix('\t')?.split('\t').next())
+        .ok_or_else(|| format!("helper-gates.tsv has no {name}"))?;
+    Ok(patch.parse()?)
 }
 
 #[test]
-fn sample_rust_and_mbx_pins_match_the_version_policy() -> Result<(), Box<dyn Error>> {
-    let rust = policy_tool("rust")?;
-    let mbx = policy_tool("mr-boxington")?;
-    let mut checked = 0;
-    let mut problems = Vec::new();
-    for sample in sample_dirs(&samples())? {
-        let files = files_under(&sample.join("view"))?;
-        let pins = match velnor_rust::tool_pins(&files) {
-            Ok(pins) => pins,
-            Err(DetectError::MiseRequired { .. }) => continue,
-            Err(error) => return Err(format!("{}: {error}", sample.display()).into()),
-        };
-        let mbx_expected = expected_mbx(&files, &mbx)?;
-        for (tool, expected) in [
-            ("rust", rust.as_str()),
-            ("mr-boxington", mbx_expected.as_str()),
-        ] {
-            let Some(pin) = pins.tools.get(tool) else {
-                continue;
-            };
-            for request in &pin.requested {
-                checked += 1;
-                if request.version.trim_start_matches('v') != expected {
-                    problems.push(format!(
-                        "{}: {tool} is pinned {} but the sample must pin {expected}",
-                        sample.display(),
-                        request.version
-                    ));
-                }
-            }
-        }
-    }
-    assert_ne!(checked, 0, "no sample pins rust or mr-boxington");
-    assert!(
-        problems.is_empty(),
-        "sample pins disagree with .velnor/version-policy.toml:\n{}",
-        problems.join("\n")
-    );
+fn the_mbx_exemption_in_the_policy_is_the_one_the_generator_enforces() -> Result<(), Box<dyn Error>>
+{
+    let exemption = policy_exemption()?;
+    assert_eq!(exemption.tool, "mr-boxington");
+    assert_eq!(exemption.version, MBX_ACTION_RELEASE);
+    assert_eq!(exemption.below_helper, (0, 1, helper_gate("MBX_PIN_HELPER")?));
+    assert_eq!(exemption.mbx_remote, "github-actions");
     Ok(())
 }

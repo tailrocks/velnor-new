@@ -201,6 +201,23 @@ fn scripted_jobs_call_scripts_that_exist_with_a_phase_they_have() -> TestResult 
 }
 
 #[test]
+fn both_rust_verifiers_catalog_the_channel_manifest_of_the_policy_rust() -> TestResult {
+    let policy: toml::Table = read(".velnor/version-policy.toml")?.parse()?;
+    let rust = policy
+        .get("tools")
+        .and_then(|tools| tools.get("rust"))
+        .and_then(toml::Value::as_str)
+        .ok_or("version-policy.toml [tools] pins no rust")?;
+    for path in [MBX_SCRIPT, "qualification/stable-sources-verify-rust.sh"] {
+        assert!(
+            read(path)?.contains(&format!("{rust}) want=")),
+            "{path} has no channel-manifest digest for Rust {rust}, so it would refuse the policy pin"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn the_mbx_script_parses_and_refuses_an_unknown_phase() -> TestResult {
     let script = repo("qualification/mbx-cache-roundtrip.sh");
     let parsed = std::process::Command::new("/bin/bash")

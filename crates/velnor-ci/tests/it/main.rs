@@ -87,6 +87,7 @@ mod fetch_unpinned;
 mod fresh_dir_sweep;
 mod gate;
 mod handoff;
+mod pin_sites;
 mod pinned_image;
 
 mod group_runs;

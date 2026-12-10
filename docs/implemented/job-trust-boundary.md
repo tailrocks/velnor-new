@@ -708,7 +708,7 @@ until the version check lands it describes the target for that part.
   `.cargo/config.toml` anywhere in the checkout, and a symlinked `.cargo`
   directory at any depth, not only on the ancestors of the release root, because
   release-plz runs `cargo package --list` in each member directory.
-- The release-plz jobs pin the reviewed Rust toolchain, 1.100.1, instead of
+- The release-plz jobs pin the Rust toolchain, 1.100.1, instead of
   `stable`, and
   the step `env` sets `RUSTUP_TOOLCHAIN` to it and clears the compiler wrappers,
   so `rust-toolchain.toml` and a wrapper in the checkout are not read. The jobs
@@ -720,8 +720,9 @@ until the version check lands it describes the target for that part.
 - The key is already an environment secret of `release`: in every generated
   sample, each job that references it names an `environment`.
 
-The claim is about the reviewed tuple: release-plz 0.4.3 with Rust 1.100.1 (cargo
-1.100.1), the versions that were read and run. A version can start
+The claim is about the reviewed tuple: release-plz 0.4.3 with Rust 1.100.0 (cargo
+1.100.0), the versions that were read and run. The release jobs now pin 1.100.1; that
+patch release was not read against this list. A version can start
 another program, so `velnor-release` refuses a release-plz version outside the
 reviewed list. A version joins the list after every `Command::new` and
 `run_cargo` call of its source, and every in-process path below, is shown to be
