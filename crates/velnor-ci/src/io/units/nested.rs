@@ -27,9 +27,7 @@ impl NestedPath {
 pub(super) fn roots(target: &Path, declared: &[RepoPath]) -> Result<Vec<NestedPath>, CiError> {
     let mut roots = BTreeSet::new();
     for entry in declared {
-        let Some(path) = walk(target, entry)? else {
-            continue;
-        };
+        let path = walk(target, entry)?;
         let in_profile = path
             .ancestors()
             .take_while(|directory| *directory != target)
@@ -56,14 +54,16 @@ pub(super) fn roots(target: &Path, declared: &[RepoPath]) -> Result<Vec<NestedPa
     Ok(kept.into_iter().map(NestedPath).collect())
 }
 
-fn walk(target: &Path, entry: &RepoPath) -> Result<Option<PathBuf>, CiError> {
+fn walk(target: &Path, entry: &RepoPath) -> Result<PathBuf, CiError> {
     let parts: Vec<&str> = entry.as_str().split('/').collect();
     let mut current = target.to_path_buf();
     for (index, part) in parts.iter().enumerate() {
         current.push(part);
         let metadata = match fs::symlink_metadata(&current) {
             Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(target.join(entry.as_str()));
+            }
             Err(error) => {
                 return Err(CiError::new(format!(
                     "cannot inspect declared nested target directory {}: {error}",
@@ -88,5 +88,5 @@ fn walk(target: &Path, entry: &RepoPath) -> Result<Option<PathBuf>, CiError> {
             current.display()
         )));
     }
-    Ok(Some(current))
+    Ok(current)
 }

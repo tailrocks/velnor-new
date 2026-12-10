@@ -284,15 +284,12 @@ impl Builder<'_> {
     }
 
     fn target_directory(&self) -> Option<&Path> {
-        self.workspaces
+        let invoked = self.invoked()?;
+        self.facts
+            .rust_roots
             .iter()
-            .filter_map(|workspace| {
-                let root = fs::canonicalize(&workspace.root).ok()?;
-                self.location
-                    .starts_with(&root)
-                    .then_some((root.components().count(), workspace))
-            })
-            .max_by_key(|(depth, _)| *depth)
+            .zip(&self.workspaces)
+            .find(|(root, _)| root.manifest == invoked.manifest)
             .map(|(_, workspace)| workspace.target_directory.as_path())
     }
 

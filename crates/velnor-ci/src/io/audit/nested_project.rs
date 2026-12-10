@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,6 +23,14 @@ struct Package {
     source: Option<String>,
     manifest_path: PathBuf,
     targets: Vec<Target>,
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(Deserialize)]
+struct Dependency {
+    name: String,
+    kind: Option<String>,
+    path: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -102,7 +111,13 @@ fn path_packages(
     let mut command = Command::new("cargo");
     command
         .current_dir(manifest_directory)
-        .args(["metadata", "--format-version=1", "--offline", "--locked"])
+        .args([
+            "metadata",
+            "--format-version=1",
+            "--offline",
+            "--locked",
+            "--all-features",
+        ])
         .arg("--manifest-path")
         .arg(&copied_manifest);
     crate::cargo_run::leave_cargo_run(&mut command);
@@ -121,8 +136,22 @@ fn path_packages(
     }
     let metadata: Metadata = serde_json::from_slice(&output.stdout)
         .map_err(|error| uncacheable(manifest, root, &error.to_string()))?;
+    let local: Vec<Package> = metadata
+        .packages
+        .into_iter()
+        .filter(|package| package.source.is_none())
+        .collect();
+    if let Some(dependency) = unresolved_path_dependency(&local) {
+        return Err(uncacheable(
+            manifest,
+            root,
+            &format!(
+                "the path dependency {dependency} is not resolved with all features, so its build script cannot be ruled out"
+            ),
+        ));
+    }
     let mut found = Vec::new();
-    for package in metadata.packages.into_iter().filter(|p| p.source.is_none()) {
+    for package in local {
         let directory = package
             .manifest_path
             .parent()
@@ -149,6 +178,24 @@ fn path_packages(
         });
     }
     Ok(found)
+}
+
+fn unresolved_path_dependency(local: &[Package]) -> Option<&str> {
+    let resolved: BTreeSet<&Path> = local
+        .iter()
+        .filter_map(|package| package.manifest_path.parent())
+        .collect();
+    local
+        .iter()
+        .flat_map(|package| &package.dependencies)
+        .filter(|dependency| dependency.kind.as_deref() != Some("dev"))
+        .find(|dependency| {
+            dependency
+                .path
+                .as_deref()
+                .is_some_and(|path| !resolved.contains(path))
+        })
+        .map(|dependency| dependency.name.as_str())
 }
 
 fn scratch_directory() -> Result<PathBuf, CiError> {

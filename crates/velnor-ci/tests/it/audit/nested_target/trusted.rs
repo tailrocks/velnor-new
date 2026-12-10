@@ -3,9 +3,9 @@
 
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::process::{Command, Output};
+use std::process::Output;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{
     DEBUG, NESTED_TARGET, SCRIPTS, TRIPLE, absolute, audit_recorded, declaration, markers,
@@ -69,20 +69,16 @@ fn fifo(repo: &Repo, path: &str) {
     fs::create_dir_all(path.parent().unwrap_or_else(|| unreachable!()))
         .unwrap_or_else(|error| unreachable!("{error}"));
     let _ = fs::remove_file(&path);
-    let status = Command::new("mkfifo")
-        .arg(&path)
-        .status()
+    nix::unistd::mkfifo(&path, nix::sys::stat::Mode::S_IRWXU)
         .unwrap_or_else(|error| unreachable!("{error}"));
-    assert!(status.success());
 }
 
-fn touch(repo: &Repo, path: &str, stamp: &str) {
-    let status = Command::new("touch")
-        .args(["-t", stamp])
-        .arg(repo.root().join(path))
-        .status()
+fn touch(repo: &Repo, path: &str, modified: SystemTime) {
+    fs::File::options()
+        .write(true)
+        .open(repo.root().join(path))
+        .and_then(|file| file.set_modified(modified))
         .unwrap_or_else(|error| unreachable!("{error}"));
-    assert!(status.success());
 }
 
 pub(super) fn rejected_by_the_build(repo: &Repo, named: &[&str]) {
@@ -163,10 +159,14 @@ fn a_hard_linked_tracked_file_in_the_nested_tree_changes_nothing() {
 #[test]
 fn the_mtime_of_a_nested_dep_info_changes_nothing() {
     let expected = control();
-    for stamp in ["200001010000", "209901010000"] {
+    for seconds in [946_684_800, 4_070_908_800] {
         let repo = prepared();
-        touch(&repo, &compiled(), stamp);
-        assert_eq!(accepted(&repo), expected, "{stamp}");
+        touch(
+            &repo,
+            &compiled(),
+            UNIX_EPOCH + Duration::from_secs(seconds),
+        );
+        assert_eq!(accepted(&repo), expected, "{seconds}");
     }
 }
 
