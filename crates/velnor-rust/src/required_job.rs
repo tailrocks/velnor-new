@@ -10,10 +10,11 @@ use velnor_model::{
 
 use crate::harness::uses_nextest;
 use crate::lane::PLAN_JOB;
-use crate::plan::{RUST_JOB, job, step};
+use crate::plan::{RUST_JOB, gate_job, step};
 use crate::required_size::needs_max_bytes;
 
 pub(crate) const VERDICT_JOB: JobId = JobId::from_static("required");
+// helper-gate: first in tools-v0.1.125 via 7a932db6aa
 const CARRY_VERDICT_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 fn tests_lane(job: &Job) -> Vec<RootSlug> {
@@ -99,6 +100,8 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::NotCancelledVerifiedTools
         | When::NotCancelledPostMergeVerifiedTools
         | When::Finalizer
+        | When::Folded
+        | When::FoldedVerifiedTools
         | When::FinalizerAfterProducer
         | When::SaveBase
         | When::SaveBaseDecided
@@ -217,7 +220,7 @@ pub(crate) fn verdict_job(
         needs: jobs.iter().map(|job| job.id.clone()).collect(),
         when: When::Always,
         steps: draft_guard.into_iter().chain(steps).collect(),
-        ..job(facts, VERDICT_JOB)
+        ..gate_job(facts, VERDICT_JOB)
     }
 }
 

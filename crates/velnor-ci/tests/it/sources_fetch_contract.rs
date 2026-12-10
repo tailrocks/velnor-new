@@ -62,6 +62,7 @@ pub(crate) fn plan(
             mbx_stats: velnor_model::MbxStats::Summary,
             selection_name: None,
             machine: None,
+            producer: None,
             gate: None,
             skip_after_merge_group: None,
             reuse: None,
@@ -87,6 +88,7 @@ pub(crate) fn plan(
                 gate: None,
                 reads: None,
                 setup_order: SetupOrder::Unordered,
+                timeout_minutes: None,
             }],
         }],
     }

@@ -1,0 +1,7 @@
+diff --git a/crates/velnor-gen/src/error.rs b/crates/velnor-gen/src/error.rs
+--- a/crates/velnor-gen/src/error.rs
++++ b/crates/velnor-gen/src/error.rs
+@@ -1,1 +1,2 @@
+-const MIN_API: (u64, u64, u64) = (0, 1, 103);
++const VELNOR_CI_FLOOR: (u64, u64, u64) = (0, 1, 103);
++const MIN_OTHER: (u64, u64, u64) = (0, 1, 103);

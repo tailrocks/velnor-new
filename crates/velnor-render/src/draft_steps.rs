@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::CI_RUN_LABEL;
+use velnor_model::{CI_RUN_LABEL, DRAFT_GUARD_STEP};
 
 use crate::rules::{RenderedStep, Value};
 
@@ -40,8 +40,7 @@ pub(crate) fn clear_run_label() -> RenderedStep {
 
 pub(crate) fn fail_on_draft() -> RenderedStep {
     RenderedStep {
-        name: "Fail: CI is not requested on a draft pull request, so its jobs were skipped"
-            .to_owned(),
+        name: DRAFT_GUARD_STEP.to_owned(),
         condition: Some(IS_DRAFT.to_owned()),
         run: Some("exit 1".to_owned()),
         ..RenderedStep::default()

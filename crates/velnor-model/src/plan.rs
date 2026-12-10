@@ -101,7 +101,7 @@ pub enum PermissionScope {
     Contents,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Access {
     None,
     Read,
@@ -132,6 +132,7 @@ pub struct Job {
     /// Titles the job with the selection of the run, read from the plan outputs.
     pub selection_name: Option<SelectionName>,
     pub machine: Option<RunnerLabel>,
+    pub producer: Option<crate::PrivateProducer>,
     pub steps: Vec<Step>,
 }
 
@@ -156,6 +157,7 @@ pub struct Step {
     /// Set on the `[[test_setup]]` steps and on the steps after them: they are skipped
     /// when a setup step before them failed or was cancelled.
     pub setup_order: SetupOrder,
+    pub timeout_minutes: Option<u16>,
 }
 
 pub const CI_RUN_LABEL: &str = "ci:run";
@@ -191,6 +193,8 @@ pub enum When {
     NotCancelledPostMergeVerifiedTools,
     FetchSourcesVerifiedTools,
     Finalizer,
+    Folded,
+    FoldedVerifiedTools,
     FinalizerAfterProducer,
     Always,
     Scheduled,
@@ -236,6 +240,7 @@ impl When {
             Self::NotCancelled => Self::NotCancelledVerifiedTools,
             Self::NotCancelledPostMerge => Self::NotCancelledPostMergeVerifiedTools,
             Self::FetchSources => Self::FetchSourcesVerifiedTools,
+            Self::Folded => Self::FoldedVerifiedTools,
             other => other,
         }
     }
