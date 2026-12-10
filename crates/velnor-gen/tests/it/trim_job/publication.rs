@@ -3,6 +3,9 @@
 
 use super::*;
 
+const SAME_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name == github.repository";
+const CLOSED_ONLY: &str = "github.event.action == ''closed''";
+
 #[test]
 fn target_publication_follows_its_test_build_and_input_audit() -> TestResult {
     for (config, id) in [("", "rust"), ("shape = \"lint-test\"\n", "rust-test")] {
@@ -106,7 +109,12 @@ fn pull_request_writers(text: &str) -> Vec<String> {
                     && !line.contains("== ''pull_request''")
                     && !line.contains("== ''pull_request_target''")
             });
-            scopes.iter().any(|scope| scope == "actions: write") && !guarded
+            let closed_in_this_repository = lines.contains(
+                &format!("    if: '${{{{ {CLOSED_ONLY} && {SAME_REPOSITORY} }}}}'").as_str(),
+            );
+            scopes.iter().any(|scope| scope == "actions: write")
+                && !guarded
+                && !closed_in_this_repository
         })
         .map(|(id, _)| id)
         .collect()
@@ -149,6 +157,21 @@ fn the_pull_request_check_flags_a_lane_that_holds_actions_write_and_passes_the_g
     assert_eq!(pull_request_writers(&broken), ["rust"]);
     let unguarded = text.replace(&format!("({EVENTS})"), "true");
     assert_eq!(pull_request_writers(&unguarded), ["rust-trim"]);
+    Ok(())
+}
+
+#[test]
+fn the_pull_request_check_passes_the_closed_job_only_while_it_is_limited_to_this_repository()
+-> TestResult {
+    let text = crate::pipeline::workflow(&crate::base_save::pinned("0.1.130", "")?)?;
+    assert!(text.contains("  rust-trim-closed:\n"), "{text}");
+    assert!(pull_request_writers(&text).is_empty(), "{text}");
+    let forks = text.replace(&format!(" && {SAME_REPOSITORY} }}}}'"), " }}}}'");
+    assert_ne!(forks, text);
+    assert_eq!(pull_request_writers(&forks), ["rust-trim-closed"]);
+    let any_event = text.replace(&format!("{CLOSED_ONLY} && "), "");
+    assert_ne!(any_event, text);
+    assert_eq!(pull_request_writers(&any_event), ["rust-trim-closed"]);
     Ok(())
 }
 
