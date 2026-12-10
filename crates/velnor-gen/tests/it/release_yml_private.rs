@@ -10,7 +10,7 @@ use velnor_model::{HelperVersion, RELEASE_WORKFLOW_PATH, RepoPath};
 
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
-use crate::private_sources::SECTION;
+use crate::private_sources::section_at;
 use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
 use crate::release_token_order::builds_take_the_token_before_untrusted_steps;
 use crate::yaml_tree::document;
@@ -28,7 +28,7 @@ fn release_files(
     private: bool,
 ) -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
     let mut view = release_view(&[APP], Some(BINARY))?;
-    let section = if private { SECTION } else { "" };
+    let section = if private { section_at(helper) } else { "" };
     view.files.insert(
         CONFIG_PATH,
         format!("full_run = \"off\"\n{section}").into_bytes(),

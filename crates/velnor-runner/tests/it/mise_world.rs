@@ -3,23 +3,23 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::time::Instant;
 
-use anyhow::{Context, Result, ensure};
-use serde_json::{Value, json};
+use anyhow::{Context, Result};
 
 use crate::exec_support::{Ran, Scratch};
-use crate::mise_store::StoreMode;
+use crate::mise_store::{Committed, StoreMode};
 
 pub(crate) use crate::mise_helpers::{
     git, job_fixture, manifest, pinned_mise_action, real_action, sha256_hex,
 };
 
-const DEFAULT_SERVER: &str = "file:///velnor-test";
+pub(crate) const DEFAULT_SERVER: &str = "file:///velnor-test";
 pub(crate) const VERSION: &str = "2026.11.10";
 pub(crate) const SHA_PLACEHOLDER: &str = "__SETUP_VELNOR_SHA__";
 pub(crate) const CONFIG: &str = "[settings]\nlockfile = true\n\n[tools]\nnode = \"26.13.1\"\n";
-const LOCK: &str = "lockfile_version = 3\n\n[[tools.jactionlint]]\nversion = \"2.6.0\"\nbackend = \"github:jdx/jactionlint\"\n\n[[tools.shellcheck]]\nversion = \"0.11.0\"\nbackend = \"aqua:koalaman/shellcheck\"\n\n[[tools.node]]\nversion = \"26.13.1\"\nbackend = \"core:node\"\n";
+pub(crate) const LOCK: &str = "lockfile_version = 3\n\n[[tools.jactionlint]]\nversion = \"2.6.0\"\nbackend = \"github:jdx/jactionlint\"\n\n[[tools.shellcheck]]\nversion = \"0.11.0\"\nbackend = \"aqua:koalaman/shellcheck\"\n\n[[tools.node]]\nversion = \"26.13.1\"\nbackend = \"core:node\"\n";
 const TOOL: &str = "#!/bin/sh\necho tooly-ran\n";
 
 pub(crate) struct World {
@@ -28,6 +28,7 @@ pub(crate) struct World {
     pub(crate) root: PathBuf,
     temp: PathBuf,
     pub(crate) store_mode: StoreMode,
+    pub(crate) committed: Mutex<Committed>,
 }
 
 impl World {
@@ -44,6 +45,10 @@ impl World {
             root,
             temp,
             store_mode: StoreMode::Sealed,
+            committed: Mutex::new(Committed {
+                lock: Some(LOCK.as_bytes().to_vec()),
+                toolchain: None,
+            }),
         })
     }
 
@@ -141,6 +146,10 @@ impl World {
         git(&workspace, &["init", "--quiet"])?;
         std::fs::write(workspace.join("mise.toml"), config).context("write mise.toml")?;
         std::fs::write(workspace.join("mise.lock"), lock).context("write mise.lock")?;
+        self.committed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .lock = commit_lock.then(|| lock.to_vec());
         let tracked: &[&str] = if commit_lock {
             &["mise.toml", "mise.lock"]
         } else {
@@ -176,153 +185,6 @@ impl World {
         git(&source, &["rev-parse", "HEAD"])
     }
 
-    pub(crate) fn with_text(&self, job: &Path, replace: &[(&str, &str)]) -> Result<PathBuf> {
-        let mut text = std::fs::read_to_string(job)
-            .context("read the job fixture")?
-            .replace(DEFAULT_SERVER, &self.server_url());
-        for (from, to) in replace {
-            ensure!(text.contains(from), "{from} is not in {}", job.display());
-            text = text.replace(from, to);
-        }
-        let patched = self.root.join("patched.json");
-        std::fs::write(&patched, text).context("write the job")?;
-        Ok(patched)
-    }
-
-    pub(crate) fn without_input(&self, job: &Path, name: &str) -> Result<PathBuf> {
-        let mut message: Value =
-            serde_json::from_slice(&std::fs::read(job).context("read the job fixture")?)
-                .context("parse the job fixture")?;
-        let inputs = message["Steps"][0]["Inputs"]["map"]
-            .as_array_mut()
-            .context("the step inputs")?;
-        let before = inputs.len();
-        inputs.retain(|pair| pair["key"]["lit"] != name);
-        ensure!(inputs.len() < before, "{name} is not an input of the step");
-        let patched = self.root.join("without-input.json");
-        std::fs::write(&patched, serde_json::to_vec(&message)?).context("write the job")?;
-        Ok(patched)
-    }
-
-    pub(crate) fn with_input(&self, job: &Path, name: &str, value: &str) -> Result<PathBuf> {
-        let mut message: Value =
-            serde_json::from_slice(&std::fs::read(job).context("read the job fixture")?)
-                .context("parse the job fixture")?;
-        let inputs = message["Steps"][0]["Inputs"]["map"]
-            .as_array_mut()
-            .context("the step inputs")?;
-        inputs.retain(|pair| pair["key"]["lit"] != name);
-        inputs.push(json!({
-            "key": {"type": 0, "lit": name},
-            "value": {"type": 0, "lit": value}
-        }));
-        let patched = self.root.join("with-input.json");
-        std::fs::write(&patched, serde_json::to_vec(&message)?).context("write the job")?;
-        Ok(patched)
-    }
-
-    pub(crate) fn with_job_env(&self, job: &Path, env: &[(&str, &str)]) -> Result<PathBuf> {
-        let mut message: Value =
-            serde_json::from_slice(&std::fs::read(job).context("read the job fixture")?)
-                .context("parse the job fixture")?;
-        let pairs: Vec<Value> = env
-            .iter()
-            .map(|(name, value)| {
-                json!({
-                    "key": {"type": 0, "lit": name},
-                    "value": {"type": 0, "lit": value}
-                })
-            })
-            .collect();
-        message["EnvironmentVariables"] = json!([{"type": 2, "map": pairs}]);
-        let patched = self.root.join("with-env.json");
-        std::fs::write(&patched, serde_json::to_vec(&message)?).context("write the job")?;
-        Ok(patched)
-    }
-
-    pub(crate) fn only_first_step(&self, job: &Path) -> Result<PathBuf> {
-        let mut message: Value =
-            serde_json::from_slice(&std::fs::read(job).context("read the job fixture")?)
-                .context("parse the job fixture")?;
-        message["Steps"]
-            .as_array_mut()
-            .context("the job steps")?
-            .truncate(1);
-        let patched = self.root.join("first-step.json");
-        std::fs::write(&patched, serde_json::to_vec(&message)?).context("write the job")?;
-        Ok(patched)
-    }
-
-    pub(crate) fn with_final_script(&self, job: &Path, script: &str) -> Result<PathBuf> {
-        let mut message: Value =
-            serde_json::from_slice(&std::fs::read(job).context("read the job fixture")?)
-                .context("parse the job fixture")?;
-        let inputs = message["Steps"][1]["Inputs"]["map"]
-            .as_array_mut()
-            .context("the script inputs")?;
-        inputs[0]["value"]["lit"] = script.into();
-        let patched = self.root.join("with-script.json");
-        std::fs::write(&patched, serde_json::to_vec(&message)?).context("write the job")?;
-        Ok(patched)
-    }
-
-    pub(crate) fn with_final_condition(&self, job: &Path, condition: &str) -> Result<PathBuf> {
-        let mut message: Value =
-            serde_json::from_slice(&std::fs::read(job).context("read the job fixture")?)
-                .context("parse the job fixture")?;
-        message["Steps"][1]["Condition"] = condition.into();
-        let patched = self.root.join("with-condition.json");
-        std::fs::write(&patched, serde_json::to_vec(&message)?).context("write the job")?;
-        Ok(patched)
-    }
-
-    pub(crate) fn with_leading_script(&self, job: &Path, script: &str) -> Result<PathBuf> {
-        let mut message: Value =
-            serde_json::from_slice(&std::fs::read(job).context("read the job fixture")?)
-                .context("parse the job fixture")?;
-        let step = json!({
-            "Type": "action",
-            "Id": "00000000-0000-0000-0000-0000000000f1",
-            "Name": "__run",
-            "ContextName": "__run",
-            "Reference": {"Type": "script"},
-            "DisplayNameToken": {"type": 0, "lit": "Plant a fake git"},
-            "Inputs": {"type": 2, "map": [
-                {"key": {"type": 0, "lit": "script"}, "value": {"type": 0, "lit": script}}
-            ]}
-        });
-        message["Steps"]
-            .as_array_mut()
-            .context("the job steps")?
-            .insert(0, step);
-        let patched = self.root.join("leading.json");
-        std::fs::write(&patched, serde_json::to_vec(&message)?).context("write the job")?;
-        Ok(patched)
-    }
-
-    pub(crate) fn with_trailing_scripts(&self, job: &Path, scripts: &[Value]) -> Result<PathBuf> {
-        let mut message: Value =
-            serde_json::from_slice(&std::fs::read(job).context("read the job fixture")?)
-                .context("parse the job fixture")?;
-        let steps = message["Steps"].as_array_mut().context("the job steps")?;
-        for (index, script) in scripts.iter().enumerate() {
-            steps.push(json!({
-                "Type": "action",
-                "Id": format!("00000000-0000-0000-0000-0000000001{index:02}"),
-                "Name": format!("__run_{index}"),
-                "ContextName": format!("__run_{index}"),
-                "Reference": {"Type": "script"},
-                "DisplayNameToken": {"type": 0, "lit": "Probe"},
-                "Inputs": {"type": 2, "map": [
-                    {"key": {"type": 0, "lit": "script"}, "value": script}
-                ]}
-            }));
-        }
-        let patched = self.root.join("trailing.json");
-        std::fs::write(&patched, serde_json::to_vec(&message)?).context("write the job")?;
-        Ok(patched)
-    }
-
     pub(crate) fn fake_git_marker(&self) -> PathBuf {
         self.temp().join("fake-git-ran")
     }
@@ -354,6 +216,7 @@ impl World {
     }
 
     pub(crate) fn command(&self, job: &Path) -> Result<Command> {
+        std::fs::create_dir_all(self.home()).context("create HOME")?;
         let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-runner"));
         command
             .arg("exec")
@@ -365,10 +228,20 @@ impl World {
             .arg(&self.temp)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        self.declare_host_digest(&mut command)?;
         if let Some(facts) = self.trusted_facts()? {
             command.arg("--trusted").arg(facts);
         }
         Ok(command)
+    }
+
+    /// Declares the digest of the installed host mise as the pinned one.
+    pub(crate) fn declare_host_digest(&self, command: &mut Command) -> Result<()> {
+        let host = self.binary_dir().join("mise");
+        if host.is_file() {
+            command.env(crate::mise_job_home::DIGEST, sha256_hex(&host)?);
+        }
+        Ok(())
     }
 
     pub(crate) fn run(&self, job: &Path, extra_env: &[(&str, &str)]) -> Result<Ran> {

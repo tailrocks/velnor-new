@@ -161,6 +161,7 @@ pub(crate) fn routed(
 pub(crate) fn cleanup_runner(
     plan: &WorkflowPlan,
     helper: &HelperRelease,
+    default_runner: &RunnerLabel,
     configured: Option<&RunnerLabel>,
 ) -> Result<Option<RunnerLabel>, GenerateError> {
     let saves_deltas = plan
@@ -175,12 +176,12 @@ pub(crate) fn cleanup_runner(
     let runner = configured.filter(|_| gated).cloned().or_else(|| {
         plan.jobs
             .iter()
-            .find(|job| job.id.as_str() == "rust-trim")
-            .map(|job| match plan.routing.route(job.id.as_str()) {
-                Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => {
+            .any(|job| job.id.as_str() == "rust-trim")
+            .then(|| match plan.routing.route("rust-trim") {
+                Route::Hosted if !plan.hosted_runners.contains(default_runner) => {
                     plan.fork_runner.clone()
                 }
-                _ => job.runs_on.clone(),
+                _ => default_runner.clone(),
             })
     });
     match runner {
