@@ -6,15 +6,16 @@ use velnor_model::CARRY_VERDICT_STEP;
 
 use crate::facts::TestResult;
 use crate::pr_ci::{GATE, render};
-use crate::pr_ci_sim::{Event, edited, other, outcome, pull, state};
+use crate::pr_ci_sim::{Event, converted_to_draft, edited, other, outcome, pull, state};
 
 const BELOW: &str = "0.1.124";
 const AT: &str = "0.1.125";
+const SKIP_DRAFTS: &str = "shape = \"lint-test\"\nskip_draft_pull_requests = true\n";
 const CONFIGS: [&str; 4] = [
     "shape = \"lint-test\"\n",
     "shape = \"groups\"\n",
     "shape = \"one-job\"\n",
-    "shape = \"lint-test\"\nskip_draft_pull_requests = true\n",
+    SKIP_DRAFTS,
 ];
 
 fn workflow(version: &str, config: &str) -> Result<Json, Box<dyn std::error::Error>> {
@@ -28,6 +29,18 @@ fn drafted(mut event: Event) -> Event {
     event
 }
 
+fn acting(draft: bool, action: &'static str) -> Event {
+    let mut event = pull(draft, &[]);
+    if let Some(pull) = event.pull_request.as_mut() {
+        pull.action = action;
+    }
+    event
+}
+
+fn is_draft(event: &Event) -> bool {
+    event.pull_request.as_ref().is_some_and(|pull| pull.draft)
+}
+
 fn carry_only() -> Vec<String> {
     vec![
         "Resolve released helper tools".to_owned(),
@@ -37,19 +50,35 @@ fn carry_only() -> Vec<String> {
     ]
 }
 
+fn carries(steps: &[String]) -> bool {
+    steps.iter().any(|step| step == CARRY_VERDICT_STEP)
+}
+
 #[test]
 fn an_edit_carries_the_verdict_only_when_it_keeps_the_base_and_the_helper_knows_how() -> TestResult {
     let queue = "refs/heads/gh-readonly-queue/main/pr-7";
     let real_runs = [
         pull(false, &[]),
         pull(true, &[]),
+        acting(false, "opened"),
+        acting(false, "reopened"),
+        acting(true, "reopened"),
+        acting(false, "ready_for_review"),
+        converted_to_draft(&[]),
         edited(true, &[]),
+        drafted(edited(true, &[])),
         other("merge_group", queue),
         other("push", "refs/heads/main"),
     ];
     for config in CONFIGS {
-        let below = workflow(BELOW, config)?;
+        let below_text = render(BELOW, config)?;
+        assert!(!below_text.contains(CARRY_VERDICT_STEP), "{config}");
+        let below = crate::yaml_tree::document(&below_text)?;
         let at = workflow(AT, config)?;
+        let skipping = config == SKIP_DRAFTS;
+        for pointer in ["/jobs/required/name", "/jobs/required/if", "/jobs/required/needs"] {
+            assert_eq!(at.pointer(pointer), below.pointer(pointer), "{config} {pointer}");
+        }
 
         let (results, verdict) = outcome(&at, &edited(false, &[]), &[])?;
         for (job, result) in &results {
@@ -59,17 +88,26 @@ fn an_edit_carries_the_verdict_only_when_it_keeps_the_base_and_the_helper_knows_
         assert_eq!(verdict.steps, carry_only(), "{config}");
         assert!(verdict.passed, "{config}");
 
-        let (ran, _) = outcome(&below, &edited(false, &[]), &[])?;
-        assert!(ran.iter().any(|(job, result)| job != "required" && result != "skipped"));
+        let (old, old_verdict) = outcome(&below, &edited(false, &[]), &[])?;
+        let (full, full_verdict) = outcome(&below, &pull(false, &[]), &[])?;
+        assert_eq!(old, full, "{config}");
+        assert_eq!(old_verdict.steps, full_verdict.steps, "{config}");
+        assert!(!carries(&old_verdict.steps), "{config}");
 
         for event in &real_runs {
             let (before, before_verdict) = outcome(&below, event, &[])?;
             let (after, after_verdict) = outcome(&at, event, &[])?;
+            let renamed: Vec<String> = before_verdict
+                .steps
+                .iter()
+                .map(|step| step.replace(BELOW, AT))
+                .collect();
             assert_eq!(after, before, "{config} {}", event.name);
-            assert_eq!(after_verdict.passed, before_verdict.passed, "{config} {}", event.name);
-            let is_draft = event.pull_request.as_ref().is_some_and(|pull| pull.draft);
-            assert!(is_draft || after_verdict.steps.iter().any(|step| step == GATE), "{config}");
-            assert!(!after_verdict.steps.iter().any(|step| step == CARRY_VERDICT_STEP));
+            assert_eq!(after_verdict.steps, renamed, "{config} {}", event.name);
+            assert_eq!(after_verdict.passed, before_verdict.passed, "{config}");
+            assert!(!carries(&after_verdict.steps), "{config}");
+            let gated = after_verdict.steps.iter().any(|step| step == GATE);
+            assert!(gated || (skipping && is_draft(event)), "{config} {}", event.name);
         }
     }
     Ok(())
