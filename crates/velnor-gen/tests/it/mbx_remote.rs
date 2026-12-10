@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::facts::TestResult;
+use crate::mbx_default::STORE;
 use crate::pipeline::{view, workflow};
 use crate::yaml_tree::document;
 use velnor_model::RepoPath;
@@ -31,6 +32,33 @@ fn the_remote_cache_is_off_unless_opted_in_and_off_output_is_unchanged() -> Test
     for config in [&b"[cache]\n"[..], b"cache_debug = false\n"] {
         assert_eq!(workflow(&pinned(&["Cargo.toml"], Some(config))?)?, plain);
     }
+    Ok(())
+}
+
+#[test]
+fn a_remote_cache_restores_into_a_private_store_from_the_helper_that_isolates_it() -> TestResult {
+    let mut repo = view(&["Cargo.toml"], Some(ON))?;
+    crate::pipeline::pin_helper(&mut repo, "0.1.130")?;
+    let yaml = document(&workflow(&repo)?)?;
+    let mut configured = 0;
+    for (id, job) in yaml["jobs"].as_object().ok_or("no jobs")? {
+        let steps = job["steps"].as_array().ok_or("no steps")?;
+        let remote = steps.iter().position(|step| {
+            step["uses"]
+                .as_str()
+                .is_some_and(|uses| uses.starts_with(ACTION))
+        });
+        let Some(remote) = remote else {
+            continue;
+        };
+        let store = steps
+            .iter()
+            .position(|step| step["run"].as_str().is_some_and(|run| run.contains(STORE)))
+            .ok_or(format!("{id} has remote cache without private store"))?;
+        assert!(store < remote, "{id}");
+        configured += 1;
+    }
+    assert_ne!(configured, 0);
     Ok(())
 }
 
