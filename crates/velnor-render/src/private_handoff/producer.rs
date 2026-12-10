@@ -5,6 +5,7 @@ use velnor_model::{PrivateSources, ReleaseAsset, ReleaseAssetPart};
 
 use super::{RECIPIENTS, SIGNING_SECRET, api_env, recipients};
 use crate::gate::{ON_DEFAULT_BRANCH, SAVING_EVENTS};
+use crate::pinned_actions::GITHUB_SCRIPT;
 use crate::private_steps::release_asset_steps;
 use crate::private_steps::{CHECK_STEP, TOKEN_STEP, token, token_allowed};
 use crate::rules::{RenderedStep, Value};
@@ -63,6 +64,7 @@ pub(crate) fn steps(
     for candidate in candidates {
         steps.extend(candidate_steps(sources, candidate, restore, checked));
     }
+    steps.push(runtime_env());
     steps.push(seal(&recipients, assets));
     steps
 }
@@ -231,6 +233,19 @@ fn budget(recipients: &Value) -> RenderedStep {
     }
 }
 
+const EXPORT_RUNTIME_SCRIPT: &str = "core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL);\ncore.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN);\n";
+
+fn runtime_env() -> RenderedStep {
+    RenderedStep {
+        condition: Some("${{ !cancelled() }}".to_owned()),
+        with: vec![(
+            "script".to_owned(),
+            Value::Text(EXPORT_RUNTIME_SCRIPT.to_owned()),
+        )],
+        ..GITHUB_SCRIPT.step("Give the seal step the artifact service".to_owned())
+    }
+}
+
 fn seal(recipients: &Value, assets: &[ReleaseAsset]) -> RenderedStep {
     let assets = super::asset_arguments(assets);
     let mut env = api_env();
@@ -267,6 +282,7 @@ mod tests {
             signing_public_key: Some("public".to_owned()),
             owner: "acme".to_owned(),
             repositories: vec!["private".to_owned()],
+            runner: None,
         };
         let assets = [ReleaseAsset {
             owner: "acme".to_owned(),

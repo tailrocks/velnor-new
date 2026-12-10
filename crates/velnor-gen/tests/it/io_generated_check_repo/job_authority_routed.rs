@@ -123,6 +123,7 @@ fn event(name: &'static str, head: Option<&'static str>) -> Event {
         head_repository: head,
         default_branch: Some("main"),
         ref_protected: true,
+        fork_run: false,
     }
 }
 
@@ -153,6 +154,14 @@ pub(super) fn cells() -> Vec<(&'static str, Event, &'static str)> {
             HOSTED,
         ),
         ("workflow_run", event("workflow_run", None), HOSTED),
+        (
+            "fork workflow_run",
+            Event {
+                fork_run: true,
+                ..event("workflow_run", None)
+            },
+            HOSTED,
+        ),
         ("release", event("release", None), HOSTED),
     ]
 }
