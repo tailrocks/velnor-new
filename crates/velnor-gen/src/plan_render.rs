@@ -77,21 +77,34 @@ pub(crate) fn plan_and_render(
     };
     let roots = facts.rust_roots.len();
     let Some(bytes) = oversized(&violations) else {
-        return Err(GenerateError::Rules(violations));
+        return Err(render_failure(violations));
     };
     if !has_deltas(&full) {
-        return Err(GenerateError::Rules(with_roots(violations, roots)));
+        return Err(render_failure(with_roots(violations, roots)));
     }
     let reduced = prepared(view, facts, plan_without_deltas(facts))?;
     if reduced.jobs.is_empty() {
         return Ok((reduced, BTreeMap::new(), Vec::new()));
     }
     let files = render_with_mise(&reduced, mise)
-        .map_err(|violations| GenerateError::Rules(with_roots(violations, roots)))?;
+        .map_err(|violations| render_failure(with_roots(violations, roots)))?;
     let note = format!(
         "the delta cache layer was left out because the workflow with it would be {bytes} bytes, above the {MAX_WORKFLOW_BYTES}-byte limit GitHub sets on a workflow file"
     );
     Ok((reduced, files, vec![note]))
+}
+
+fn render_failure(violations: Vec<RuleViolation>) -> GenerateError {
+    if let Some(jobs) = violations
+        .iter()
+        .find_map(|violation| match &violation.rule {
+            Rule::PrivateSourcesCycle(jobs) => Some(jobs.clone()),
+            _ => None,
+        })
+    {
+        return GenerateError::PrivateSources(PrivateSourcesRefusal::RecipientCycle(jobs));
+    }
+    GenerateError::Rules(violations)
 }
 
 fn with_roots(mut violations: Vec<RuleViolation>, roots: usize) -> Vec<RuleViolation> {
@@ -148,6 +161,7 @@ pub(crate) fn routed(
 pub(crate) fn cleanup_runner(
     plan: &WorkflowPlan,
     helper: &HelperRelease,
+    default_runner: &RunnerLabel,
     configured: Option<&RunnerLabel>,
 ) -> Result<Option<RunnerLabel>, GenerateError> {
     let saves_deltas = plan
@@ -162,12 +176,12 @@ pub(crate) fn cleanup_runner(
     let runner = configured.filter(|_| gated).cloned().or_else(|| {
         plan.jobs
             .iter()
-            .find(|job| job.id.as_str() == "rust-trim")
-            .map(|job| match plan.routing.route(job.id.as_str()) {
-                Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => {
+            .any(|job| job.id.as_str() == "rust-trim")
+            .then(|| match plan.routing.route("rust-trim") {
+                Route::Hosted if !plan.hosted_runners.contains(default_runner) => {
                     plan.fork_runner.clone()
                 }
-                _ => job.runs_on.clone(),
+                _ => default_runner.clone(),
             })
     });
     match runner {

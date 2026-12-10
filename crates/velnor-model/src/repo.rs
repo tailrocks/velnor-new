@@ -127,10 +127,22 @@ pub struct RepoFacts {
     pub private_sources: Option<String>,
     pub private_base_caches: bool,
     pub private_suggestion: Option<String>,
+    pub local_patches: BTreeMap<RepoPath, LocalPatches>,
     pub unowned: BTreeMap<RepoPath, UnownedPackage>,
     pub policy: PolicyTools,
     pub deny_configs: BTreeMap<RepoPath, RepoPath>,
     pub weakenings: Vec<Weakening>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalPatches {
+    pub targets: BTreeMap<RepoPath, LocalPatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalPatch {
+    pub name: PackageName,
+    pub possible_consumers: Option<Vec<RepoPath>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,6 +184,7 @@ pub struct Weakening {
     pub file: RepoPath,
     pub setting: String,
     pub effect: String,
+    pub inherited_checked_profile_policy: bool,
 }
 
 impl fmt::Display for Weakening {
@@ -381,6 +394,6 @@ pub use crate::repo_config::{
     CacheDebug, CheckoutScope, CiDebugInfo, CratesMirror, DocsRun, FullRun, GitRepository,
     InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, OnMain,
     PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PrCi, PrivateHandoff, PrivateSources,
-    PublicSources, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SetupPhase, SpeedBudget,
-    TestSetup, WorkspaceGroup,
+    PublicSources, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SHARED_RUNS_HELPER,
+    SelfHostedPools, SetupPhase, SpeedBudget, TestSetup, WorkspaceGroup,
 };

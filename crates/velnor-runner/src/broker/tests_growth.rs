@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -130,6 +131,21 @@ async fn fetch(
     (mirror, notices)
 }
 
+async fn assert_replaced_mirror(mirror: &Path, tip: &str) {
+    let metadata = tokio::fs::symlink_metadata(mirror)
+        .await
+        .expect("mirror metadata");
+    assert!(metadata.is_dir());
+    assert!(!metadata.file_type().is_symlink());
+    assert!(present(mirror, tip));
+    for name in ["config", "objects", "refs"] {
+        assert!(
+            tokio::fs::symlink_metadata(mirror.join(name)).await.is_ok(),
+            "{name}"
+        );
+    }
+}
+
 fn plant(mirror: &Path) -> String {
     let planted = Command::new("sh")
         .arg("-c")
@@ -155,6 +171,42 @@ const EAGER: Limits = Limits {
     quota_bytes: u64::MAX,
     prune_expiry: "now",
 };
+
+#[tokio::test]
+async fn a_symlinked_mirror_root_is_replaced_and_its_target_is_left_alone() {
+    let upstream = Upstream::new("symlink-root");
+    let tip = upstream.commit_blob("feature", 0);
+    let facts = upstream.facts("feature", &tip);
+    let mirror = mirror_path(&upstream.store(), &facts).expect("mirror path");
+    std::fs::create_dir_all(mirror.parent().expect("mirror parent")).expect("create mirror parent");
+    let target = upstream.root.join("target");
+    std::fs::create_dir(&target).expect("create target");
+    let unrelated = target.join("outside-allowlist");
+    std::fs::write(&unrelated, "keep").expect("write unrelated file");
+    symlink(&target, &mirror).expect("symlink mirror root");
+
+    fetch(&upstream, "feature", &tip, Limits::default()).await;
+
+    assert_eq!(
+        std::fs::read(&unrelated).expect("read target file"),
+        b"keep"
+    );
+    assert_replaced_mirror(&mirror, &tip).await;
+}
+
+#[tokio::test]
+async fn a_mirror_root_that_is_a_regular_file_is_replaced_by_a_directory() {
+    let upstream = Upstream::new("file-root");
+    let tip = upstream.commit_blob("feature", 0);
+    let facts = upstream.facts("feature", &tip);
+    let mirror = mirror_path(&upstream.store(), &facts).expect("mirror path");
+    std::fs::create_dir_all(mirror.parent().expect("mirror parent")).expect("create mirror parent");
+    std::fs::write(&mirror, "not a directory").expect("write mirror file");
+
+    fetch(&upstream, "feature", &tip, Limits::default()).await;
+
+    assert_replaced_mirror(&mirror, &tip).await;
+}
 
 #[tokio::test]
 async fn deleted_branch_objects_are_pruned() {

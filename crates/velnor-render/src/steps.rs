@@ -29,6 +29,8 @@ pub(crate) const UPLOAD_ARTIFACT: &str =
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 pub(crate) const DOWNLOAD_ARTIFACT: &str =
     "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333";
+// helper-gate: first in tools-v0.1.126 via f22db9bbca
+const INPUTS_LINT_READS_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 pub(crate) const ATTEST_BUILD_PROVENANCE: &str =
     "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8";
@@ -53,21 +55,25 @@ pub(crate) fn rendered_job(
     job: &Job,
     plan: &WorkflowPlan,
     mise: Option<&velnor_model::MiseBinary>,
+    budgets: &crate::private_handoff::ci::QueueBudgets,
 ) -> RenderedJob {
     let mise_version = mise.map_or(velnor_model::MISE_VERSION, |pin| pin.version);
     let (restores, audit) = crate::base_steps::job_setup(job);
     let lane = crate::cargo::cargo_lane(job, plan);
     let tests = Tests::of(job);
+    // helper-gate: first in tools-v0.1.126 via 0053e6d912
+    let tools_save_timeout = crate::job_helper::at_least(job, plan, (0, 1, 126));
     let raw = job_steps(
         job,
+        plan,
         restores,
         audit,
         &tests,
-        (lane, mise_version, &plan.routing),
+        (lane, mise_version, &plan.routing, tools_save_timeout),
     );
     let mut steps = crate::helper_integrity::secure_steps(
         job,
-        crate::private_handoff::ci::with_producer(job, plan, raw),
+        crate::private_handoff::ci::with_producer(job, plan, budgets, raw),
     );
     crate::verdict_steps::qualify_shared(&mut steps);
     let mut env = crate::cargo::hoist_target_dir(job, &mut steps);
@@ -124,7 +130,7 @@ pub(crate) fn rendered_job(
         ..RenderedJob::default()
     };
     crate::mise_digest::pin_to_runner_platform(
-        crate::private_handoff::ci::shaped(rendered, job, plan),
+        crate::private_handoff::ci::shaped(rendered, job, plan, budgets),
         crate::job_helper::release_of(job, plan),
         mise,
     )
@@ -132,10 +138,16 @@ pub(crate) fn rendered_job(
 
 fn job_steps(
     job: &Job,
+    plan: &WorkflowPlan,
     restores: bool,
     audit: bool,
     tests: &Tests,
-    (lane, mise_version, routing): (CargoLane, &str, &velnor_model::Routing),
+    (lane, mise_version, routing, tools_save_timeout): (
+        CargoLane,
+        &str,
+        &velnor_model::Routing,
+        bool,
+    ),
 ) -> Vec<RenderedStep> {
     let gate = SaveGate::of(job);
     let verified = job
@@ -148,6 +160,11 @@ fn job_steps(
         .scan(
             (false, BTreeMap::<Option<RepoPath>, Vec<String>>::new()),
             |(replanned, setups), (index, step)| {
+                if needs_lint_reads_helper(step)
+                    && !crate::job_helper::at_least(job, plan, INPUTS_LINT_READS_HELPER)
+                {
+                    return None;
+                }
                 let setup = Setup::of(restores, *replanned);
                 *replanned |= step.kind == StepKind::Helper(HelperCommand::PlanFull);
                 let own = (step.setup_order == SetupOrder::AfterSetup
@@ -166,9 +183,10 @@ fn job_steps(
                         .and_then(|step| step.gate.as_ref().or(job.gate.as_ref())),
                     after_setup: after_setup(step, setups),
                     mise_version,
+                    tools_save_timeout,
                     off_host: crate::routed::off_host(routing, &step.kind),
                 };
-                let mut rendered = rendered_steps(step, setup, audit, tests, lane, &around);
+                let mut rendered = rendered_steps(step, setup, audit, tests, lane, job, &around);
                 let tools_key = matches!(
                     &step.kind,
                     StepKind::CacheRestore(velnor_model::CacheKey::Tools { .. })
@@ -194,6 +212,16 @@ fn job_steps(
         .collect()
 }
 
+fn needs_lint_reads_helper(step: &Step) -> bool {
+    matches!(
+        step.kind,
+        StepKind::InputsReadsExport { .. }
+            | StepKind::UploadInputsReads { .. }
+            | StepKind::DownloadInputsReads { .. }
+            | StepKind::InputsAuditRootWithLintReads { .. }
+    )
+}
+
 /// What the job around a step adds to it.
 pub(super) struct Around<'a> {
     /// The id a compile or audit step gets so a save can wait for it.
@@ -205,6 +233,7 @@ pub(super) struct Around<'a> {
     privacy_gate: Option<&'a velnor_model::Gate>,
     after_setup: Vec<String>,
     mise_version: &'a str,
+    tools_save_timeout: bool,
     off_host: Option<String>,
 }
 
@@ -214,10 +243,22 @@ fn rendered_steps(
     audit: bool,
     tests: &Tests,
     lane: CargoLane,
+    job: &Job,
     around: &Around<'_>,
 ) -> Vec<RenderedStep> {
     let mut rendered = leading_steps(step, audit, lane);
-    let mut body = step_body(step, audit, tests, lane, around.mise_version);
+    if let StepKind::DownloadInputsReads { lint_job, .. } = &step.kind {
+        rendered.push(crate::artifact_steps::require_lint_reads(lint_job));
+    }
+    let mut body = step_body(
+        step,
+        audit,
+        tests,
+        lane,
+        around.mise_version,
+        around.tools_save_timeout,
+        crate::cargo_target::shared_target_dir(job).is_some(),
+    );
     if body.id.is_none() {
         body.id = around.id.map(str::to_owned);
     }
@@ -242,6 +283,7 @@ fn rendered_steps(
         {
             body.env.push(crate::cargo::offline_env());
         }
+        body.timeout_minutes = step.timeout_minutes.or(body.timeout_minutes);
         report_env(step, body, around, setup);
         let extra = crate::verdict_steps::for_body(
             extra_conditions(

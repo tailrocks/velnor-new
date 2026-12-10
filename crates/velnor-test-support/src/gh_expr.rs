@@ -126,10 +126,11 @@ fn tokens(text: &str) -> Result<Vec<Token>, String> {
                 out.push(Token::Not);
                 at += 1;
             }
-            ch if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '*') => {
+            ch if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '*' | '[' | ']') => {
                 let start = at;
                 while at < chars.len()
-                    && (chars[at].is_alphanumeric() || matches!(chars[at], '_' | '-' | '.' | '*'))
+                    && (chars[at].is_alphanumeric()
+                        || matches!(chars[at], '_' | '-' | '.' | '*' | '[' | ']'))
                 {
                     at += 1;
                 }
@@ -229,6 +230,7 @@ impl Parser<'_> {
                 "true" => Value::Bool(true),
                 "false" => Value::Bool(false),
                 "null" => Value::Null,
+                _ if word.parse::<f64>().is_ok() => Value::Str(word.clone()),
                 _ => return (self.resolve)(&word),
             }),
             other => Err(format!("unexpected {other:?}")),
