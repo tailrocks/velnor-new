@@ -99,6 +99,7 @@ pub enum PermissionScope {
     PullRequests,
     Actions,
     Contents,
+    IdToken,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

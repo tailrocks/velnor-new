@@ -163,6 +163,7 @@ pub enum StepKind {
     },
     MbxPin,
     MbxPrivate,
+    MbxCluster,
     MbxOutDirs,
     MbxStore,
     ToolsLocal(ToolsLocalVerb, crate::ToolsAnchor),
@@ -291,6 +292,7 @@ impl StepKind {
             | Self::MbxRemote { .. }
             | Self::MbxPin
             | Self::MbxPrivate
+            | Self::MbxCluster
             | Self::MbxOutDirs
             | Self::MbxStore { .. }
             | Self::ToolsLocal(..)

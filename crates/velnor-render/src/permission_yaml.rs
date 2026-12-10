@@ -14,6 +14,7 @@ pub(crate) fn permission_pairs(permissions: &Permissions) -> Vec<(String, String
                 PermissionScope::PullRequests => "pull-requests",
                 PermissionScope::Actions => "actions",
                 PermissionScope::Contents => "contents",
+                PermissionScope::IdToken => "id-token",
             };
             let access = match access {
                 Access::None => "none",

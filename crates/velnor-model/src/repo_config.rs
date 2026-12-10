@@ -245,6 +245,7 @@ pub enum FullRun {
 pub enum MbxRemote {
     Off,
     GithubActions,
+    Cluster,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

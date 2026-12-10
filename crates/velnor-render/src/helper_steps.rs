@@ -244,11 +244,15 @@ pub(crate) fn test_groups_step(groups: &[GroupFilter], features: &LaneFeatures) 
 
 pub(crate) fn mirror_step(mirror: &CratesMirror) -> RenderedStep {
     RenderedStep {
-    name: "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml".to_owned(),
-    condition: Some("${{ runner.environment == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}".to_owned()),
-    run: Some(format!("velnor-ci crates-mirror --registry {} --cainfo {}", crate::release_steps::shell_word(&mirror.registry), crate::release_steps::shell_word(&mirror.cainfo))),
-    ..RenderedStep::default()
-}
+        name: "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml".to_owned(),
+        condition: Some(crate::mbx_cluster::SELF_HOSTED_TRUSTED_SOURCE.to_owned()),
+        run: Some(format!(
+            "velnor-ci crates-mirror --registry {} --cainfo {}",
+            crate::release_steps::shell_word(&mirror.registry),
+            crate::release_steps::shell_word(&mirror.cainfo)
+        )),
+        ..RenderedStep::default()
+    }
 }
 
 pub(crate) fn mbx_store_step() -> RenderedStep {

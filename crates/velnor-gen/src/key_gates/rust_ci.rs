@@ -56,6 +56,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "cache.mbx", (0, 1, 109)),
     // helper-gate: first in tools-v0.1.88 via 08d1b3495d
     gate(RustCi, "cache.mbx_remote", (0, 1, 88)),
+    gate_value(RustCi, "cache.mbx_remote", "cluster", (0, 1, 129)),
     // helper-gate: first in rust-ci-v0.1.82 via c0d0b51181
     gate(RustCi, "cache_budget_bytes", (0, 1, 82)),
     gate(RustCi, "cache_check_blocks", HELPER_MINIMUM),
