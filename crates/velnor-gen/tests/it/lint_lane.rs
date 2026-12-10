@@ -5,6 +5,7 @@ use serde_json::Value;
 use velnor_model::{RepoPath, RepoView};
 
 use crate::facts::TestResult;
+use crate::legacy_label::legacy;
 use crate::pipeline::{view, workflow};
 
 const SCALE_SET: &str = "ubuntu-26.04-scale-set";
