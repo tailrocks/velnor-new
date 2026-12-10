@@ -9,7 +9,7 @@ use velnor_model::{
 };
 
 use crate::base_cache::has_saving_helper;
-use crate::plan::{gate_job, step};
+use crate::plan::{gate_job, job, step};
 
 const TRIM_JOB: JobId = JobId::from_static("rust-trim");
 const CLOSED_JOB: JobId = JobId::from_static("rust-trim-closed");
