@@ -129,7 +129,10 @@ pub(crate) fn policy(facts: &RepoFacts, host: &mut Job, deltas: bool) -> bool {
 
 pub(crate) fn lint(facts: &RepoFacts, host: &mut Job, lint: &LintJob, job: &Job) -> bool {
     let foldable = lint.placement == LintPlacement::Lane
-        && !matches!(lint.kind, LintKind::GeneratedCheck { .. })
+        && !matches!(
+            lint.kind,
+            LintKind::GeneratedCheck { .. } | LintKind::SecretPatterns { .. }
+        )
         && lint.timeout_minutes <= FOLD_MAX_MINUTES
         && !lint.planned()
         && job.gate.is_none()

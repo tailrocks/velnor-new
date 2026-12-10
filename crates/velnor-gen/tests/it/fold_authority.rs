@@ -31,12 +31,7 @@ fn the_rust_job_that_runs_the_folded_steps_holds_no_secret_and_no_job_environmen
     let rust = &jobs["rust"];
     assert!(steps(rust).iter().any(is_folded), "{text}");
     assert!(!rust.to_string().contains("secrets."), "{rust}");
-    let env: Vec<&String> = rust["env"]
-        .as_object()
-        .into_iter()
-        .flat_map(|env| env.keys())
-        .collect();
-    assert_eq!(env, ["CARGO_TARGET_DIR"], "{rust}");
+    assert!(rust["env"].is_null(), "{rust}");
     Ok(())
 }
 
@@ -53,5 +48,23 @@ fn a_rust_job_that_holds_the_private_sources_app_key_keeps_policy_and_lints_as_j
     assert!(!steps(rust).iter().any(is_folded), "{text}");
     assert!(jobs["policy"].is_object(), "{text}");
     assert!(jobs["lint-jactionlint"].is_object(), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_secret_patterns_lint_keeps_its_own_job() -> TestResult {
+    let config = format!("{LINT}[[lint]]\nkind = 'secret-patterns'\n");
+    let text = workflow(&with_policy(&config)?)?;
+    let jobs = jobs_of(&text)?;
+    assert!(jobs["lint-secret-patterns"].is_object(), "{text}");
+    assert!(
+        !steps(&jobs["rust"]).iter().any(|step| {
+            step["run"]
+                .as_str()
+                .is_some_and(|run| run.contains("scan-secrets"))
+        }),
+        "{text}"
+    );
+    assert!(steps(&jobs["rust"]).iter().any(is_folded), "{text}");
     Ok(())
 }
