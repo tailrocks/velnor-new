@@ -193,7 +193,7 @@ from that job as a sealed artifact and never references `private_key`.
   restore keys and privacy condition. Then, for each compiling job the plan
   selects (see "One bundle per job"): that job's own `velnor-ci app-token`
   step, then `velnor-ci sources stage --job-key <job key>`, which copies the
-  restored `registry/index`, `registry/cache`, `registry/src` and `git/db`
+  restored `registry/index`, `registry/cache` and `git/db`
   into `$RUNNER_TEMP/velnor-sources/<job key>` when the job has a Sources
   restore, and uses `--empty` when it does not,
   then that job's own `velnor-ci app-token` and `velnor-ci fetch` steps,
@@ -309,8 +309,8 @@ sealed copies are signed, so a compiling job can trust only what
    jobs API reports as skipped, cancelled or completed without a key stops being
    waited for at once, so it cannot hold the others up.
 3. `velnor-ci sources seal --into <dir>` writes, for each key, a tar of
-   that job's stage directory, `git/db`, `registry/index`, `registry/cache`
-   and `registry/src` under `$RUNNER_TEMP/velnor-sources/<job key>` (an
+   that job's stage directory, `git/db`, `registry/index` and `registry/cache`
+   under `$RUNNER_TEMP/velnor-sources/<job key>` (an
    offline fetch needs the index cache entries to resolve crates), and the
    release-asset files that job declares, encrypted in 64 KiB chunks with
    the `ring` crate. The producer makes an ephemeral X25519 key pair and
@@ -351,10 +351,13 @@ sealed copies are signed, so a compiling job can trust only what
    fails the step before anything is decrypted or extracted. It then decrypts
    with the job's private key and extracts only regular files and directories to
    relative paths under `$CARGO_HOME/git/db`, `$CARGO_HOME/registry/index`,
-   `registry/cache`, `registry/src` and under the declared
+   `registry/cache` and under the declared
    `<dest>/<asset>` of each release asset. A link, an absolute path, a `..`
    part or a changed byte fails the step and extracts nothing. It checks the
-   SHA-256 of each asset again. An empty bundle means the tokenless path.
+   SHA-256 of each asset again. Before it installs anything it refuses a `registry` or `git` directory of
+   `$CARGO_HOME` that is a link and deletes any restored `registry/src` and
+   `git/checkouts`, which Cargo unpacks again from `registry/cache` and
+   `git/db`. An empty bundle means the tokenless path.
 
 The signing key lives only in `private-sources`, whose memory repository code
 never reaches. Repository code in job A can upload a forged copy under job B's

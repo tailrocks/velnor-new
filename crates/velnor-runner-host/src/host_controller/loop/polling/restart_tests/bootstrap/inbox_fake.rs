@@ -4,7 +4,8 @@
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use super::super::{Prepared, TestResult};
 use velnor_runner_github::{
@@ -12,6 +13,7 @@ use velnor_runner_github::{
 };
 
 const DIRECTORY: &str = "VELNOR_JIT_INBOX_FAKE";
+const CHILD_LIMIT: Duration = Duration::from_secs(150);
 
 pub(super) fn isolated(name: &str) -> TestResult<bool> {
     if std::env::var_os(DIRECTORY).is_some() {
@@ -33,11 +35,12 @@ pub(super) fn isolated(name: &str) -> TestResult<bool> {
         &std::env::var_os("PATH").ok_or("PATH")?,
     ));
     let (_, name) = name.split_once("::").ok_or("qualified test name")?;
-    let output = Command::new(std::env::current_exe()?)
+    let mut command = Command::new(std::env::current_exe()?);
+    command
         .args(["--exact", name, "--nocapture"])
         .env(DIRECTORY, directory.path())
-        .env("PATH", std::env::join_paths(paths)?)
-        .output()?;
+        .env("PATH", std::env::join_paths(paths)?);
+    let output = run_bounded(&mut command, CHILD_LIMIT)?;
     std::io::stdout().write_all(&output.stdout)?;
     std::io::stderr().write_all(&output.stderr)?;
     assert!(String::from_utf8_lossy(&output.stdout).contains("running 1 test"));
@@ -47,6 +50,67 @@ pub(super) fn isolated(name: &str) -> TestResult<bool> {
         output.status
     );
     Ok(true)
+}
+
+struct Running {
+    child: Child,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _killed = self.child.kill();
+        let _reaped = self.child.wait();
+    }
+}
+
+fn run_bounded(command: &mut Command, limit: Duration) -> TestResult<Output> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut running = Running {
+        child: command.spawn()?,
+    };
+    let stdout = drain(running.child.stdout.take().ok_or("child stdout")?)?;
+    let stderr = drain(running.child.stderr.take().ok_or("child stderr")?)?;
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = running.child.try_wait()? {
+            break Some(status);
+        }
+        if started.elapsed() >= limit {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let _killed = running.child.kill();
+    let _reaped = running.child.wait();
+    let stdout = stdout.join().map_err(|_| "child stdout reader")?;
+    let stderr = stderr.join().map_err(|_| "child stderr reader")?;
+    let Some(status) = status else {
+        std::io::stdout().write_all(&stdout)?;
+        std::io::stderr().write_all(&stderr)?;
+        return Err(
+            format!("isolated inbox recovery test exceeded {limit:?} and was killed").into(),
+        );
+    };
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn drain<R: std::io::Read + Send + 'static>(
+    mut reader: R,
+) -> std::io::Result<std::thread::JoinHandle<Vec<u8>>> {
+    std::thread::Builder::new()
+        .name("inbox-fake-child-output".to_owned())
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            let _read = reader.read_to_end(&mut bytes);
+            bytes
+        })
 }
 
 fn bun_executable() -> TestResult<PathBuf> {
@@ -210,4 +274,45 @@ impl Transport for Github {
             body: serde_json::to_vec(&body).expect("GitHub response"),
         })
     }
+}
+
+#[test]
+fn a_child_past_its_limit_is_killed_reaped_and_reported_in_one_line() -> TestResult<()> {
+    let directory = tempfile::tempdir()?;
+    let pid_file = directory.path().join("pid");
+    let limit = Duration::from_secs(3);
+    let mut command = Command::new("sh");
+    command
+        .arg("-c")
+        .arg(r#"echo $$ > "$1"; exec sleep 30"#)
+        .arg("sh")
+        .arg(&pid_file);
+    let started = Instant::now();
+    let error = run_bounded(&mut command, limit)
+        .err()
+        .ok_or("a child past its limit must fail")?;
+    assert!(started.elapsed() < Duration::from_secs(25));
+    assert_eq!(
+        error.to_string(),
+        format!("isolated inbox recovery test exceeded {limit:?} and was killed")
+    );
+    let pid = std::fs::read_to_string(&pid_file)?;
+    let alive = Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(Stdio::null())
+        .status()?
+        .success();
+    assert!(!alive, "child {} is still present", pid.trim());
+    Ok(())
+}
+
+#[test]
+fn a_child_within_its_limit_returns_its_output() -> TestResult<()> {
+    let mut command = Command::new("sh");
+    command.arg("-c").arg("echo out; echo err >&2");
+    let output = run_bounded(&mut command, Duration::from_secs(60))?;
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"out\n");
+    assert_eq!(output.stderr, b"err\n");
+    Ok(())
 }
