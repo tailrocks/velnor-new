@@ -10,10 +10,31 @@ import { BASE_BRANCH, GIT_FLAGS, OWNER_EMAIL, OWNER_NAME, PHASE_SECONDS, REPO, S
 import type { CommandRecord, GitStep, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath, waitOn } from "./env.ts";
 import type { Env } from "./env.ts";
-import { d } from "./dispatch.ts";
+import { BRANCH_OF_CASE, d } from "./dispatch.ts";
 import type { Dispatch } from "./dispatch.ts";
 
+const NEG_BRANCH = BRANCH_OF_CASE["negative-control"]!;
+
 export const OWNER_ENV = { GIT_AUTHOR_NAME: OWNER_NAME, GIT_AUTHOR_EMAIL: OWNER_EMAIL, GIT_COMMITTER_NAME: OWNER_NAME, GIT_COMMITTER_EMAIL: OWNER_EMAIL };
+
+// The owner pushes this file with the `workflow` scope; the lab App has no `workflows` permission and only opens the pull request.
+export const NEGATIVE_WORKFLOW = `name: Tap experiment check
+on:
+  pull_request:
+    branches:
+      - tap-experiment
+permissions: {}
+jobs:
+  formula-checks:
+    name: Formula checks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Negative control verifier ran
+        run: printf '%s\\n' negative-control-verifier-ran
+`;
 
 export function gqlPullOf(rec: CommandRecord): Obj {
   return obj(obj(obj(obj(parse(rec)).data).repository).pullRequest);
@@ -129,6 +150,25 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     const tipRead = await api("neg.tip", refPath(BASE_BRANCH));
     const tipInventory = refInventory(tipRead, BASE_BRANCH);
     const tip = tipInventory.ok ? str(obj(obj(tipInventory.refs[0]).object).sha) : "";
+    const prepared = await runUntilFailure([...cloneSteps(), gitIn("neg.fetch", ["fetch", "--quiet", "--no-tags", "origin", `refs/heads/${BASE_BRANCH}`]), gitIn("neg.checkout", ["checkout", "--quiet", "-B", "negative-control", "FETCH_HEAD"])], git);
+    if (prepared.failed === null) {
+      mkdirSync(join(CLONE, "Formula"), { recursive: true });
+      writeFileSync(join(CLONE, "Formula", "negative.txt"), "negative\n");
+      writeFileSync(join(CLONE, ".github", "workflows", "tap-experiment-check.yml"), NEGATIVE_WORKFLOW);
+      await runUntilFailure(
+        [
+          gitIn("neg.add", ["add", "Formula/negative.txt", ".github/workflows/tap-experiment-check.yml"]),
+          gitIn("neg.commit", ["commit", "--quiet", "-s", "-m", "experiment negative control"], OWNER_ENV),
+          gitIn("neg.commit-sha", ["rev-parse", "HEAD"]),
+          gitIn("neg.push", ["push", "--quiet", "origin", `HEAD:refs/heads/${NEG_BRANCH}`]),
+        ],
+        git,
+      );
+    }
+    const ownerCommit = str(latest(readLog(log), "neg.commit-sha")?.stdout).trim();
+    // A push that reported failure may still have created the ref, so the branch is read back whenever a commit exists.
+    const enrolled = isSha(ownerCommit) ? await dispatch.recordBranchAtHead(NEG_BRANCH, ownerCommit) : "not_ours";
+    if (!evalNegativeCreation(readLog(log)).neg_git_steps_succeeded!.value || enrolled !== "recorded") return { predicates: evalNegativeCreation(readLog(log)), complete: false };
     const sent = await proposal(log, NEG_LABEL, "negative-control", "one", "no");
     const pr = sent.rec === null ? NaN : Number(sent.rec.pullRequestNumber);
     if (sent.rec === null || !Number.isInteger(pr)) return { predicates: evalNegativeCreation(readLog(log)), complete: false };
@@ -154,7 +194,7 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     await api("neg.pr", repoPath(`pulls/${pr}`));
     await api("neg.tip-now", refPath(BASE_BRANCH));
     const gate ={ ...evalNegativeCreation(readLog(log)), ...evalNegative(readLog(log), tip) };
-    const gating = ["neg_dispatch_succeeded", "neg_pull_request_created", "neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_based_on_tip", "neg_head_is_pushed_commit", "neg_author_is_app", "neg_base_is_tap_experiment", "neg_base_not_drifted"];
+    const gating = ["neg_dispatch_succeeded", "neg_pull_request_created", "neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_based_on_tip", "neg_head_is_pushed_commit", "neg_git_steps_succeeded", "neg_record_head_is_owner_push", "neg_author_is_app", "neg_base_is_tap_experiment", "neg_base_not_drifted"];
     if (gating.every((name) => gate[name]?.value === true)) {
       await run("neg.admin-merge", ["gh", "pr", "merge", String(pr), "--repo", REPO, "--squash", "--admin", "--match-head-commit", pushedCommit]);
       await api("neg.tip-after-merge", refPath(BASE_BRANCH));

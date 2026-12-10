@@ -3,7 +3,7 @@ import type { Env } from "./env.ts";
 import { loadLedger, record, saveLedger, step } from "./lib.ts";
 import type { CommandRecord, Json, Ledger, LedgerStore } from "./lib.ts";
 
-export type Call = { kind: "api" | "list" | "graphql" | "run" | "git"; tag: string; endpoint: string; argv: string[]; method: string; log: string };
+export type Call = { kind: "api" | "list" | "graphql" | "run" | "git"; tag: string; endpoint: string; argv: string[]; method: string; log: string; env?: Record<string, string> };
 export type Reply = { stdout?: Json | string; exit_code?: number; elapsed_ms?: number };
 export type Responder = (call: Call) => Reply | undefined;
 
@@ -57,7 +57,7 @@ export function fakeEnv(responder: Responder, ledger: Ledger = emptyLedger(), ho
     list: async (tag, endpoint, opts) => reply({ kind: "list", tag, endpoint, argv: [], method: "GET", log: logOf(opts) }),
     graphql: async (tag, pr, opts) => reply({ kind: "graphql", tag, endpoint: String(pr), argv: [], method: "POST", log: logOf(opts) }),
     run: async (tag, argv, opts) => reply({ kind: "run", tag, endpoint: argv.join(" "), argv, method: "RUN", log: logOf(opts) }),
-    git: async (gitStep) => reply({ kind: "git", tag: gitStep.tag, endpoint: gitStep.argv.join(" "), argv: gitStep.argv, method: "GIT", log: currentLog }),
+    git: async (gitStep) => reply({ kind: "git", tag: gitStep.tag, endpoint: gitStep.argv.join(" "), argv: gitStep.argv, method: "GIT", log: currentLog, env: gitStep.env }),
     useLog: (name) => void (currentLog = name),
     readLog: (name) => logs.get(name) ?? [],
     appendRecord: (log, entry) => void logs.set(log, [...(logs.get(log) ?? []), entry]),

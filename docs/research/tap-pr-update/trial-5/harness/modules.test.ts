@@ -3,7 +3,7 @@ import { makeDispatch } from "./dispatch.ts";
 import { expectedReadback, pred } from "./evaluate.ts";
 import { emptyLedger, endpointIs, fakeEnv, route, tagIs } from "./fake-env.ts";
 import type { Reply } from "./fake-env.ts";
-import { healthyLab } from "./healthy-lab.ts";
+import { dispatchWorkflow, healthyLab } from "./healthy-lab.ts";
 import { cleanupOk, makeLab } from "./lab.ts";
 import { makeTrial } from "./trial.ts";
 import { RULESET_PAYLOAD, SETUP_SHA as SETUP, obj } from "./lib.ts";
@@ -20,7 +20,14 @@ describe("preflight and the trial before the first write", () => {
     expect(result.status).toBe("pass");
   });
 
-  test("a lab workflow without the negative-control case and the workflows token fails the preflight", async () => {
+  test("a lab workflow that still requests the workflows permission fails the preflight", async () => {
+    const { env } = fakeEnv(healthyLab([[tagIs(/^preflight\.workflow-tap-experiment$/), { stdout: `${dispatchWorkflow}\npermission-workflows: write` }]]));
+    const result = await makeLab(env).preflight();
+    expect(result.status).toBe("fail");
+    expect(result.reasons).toContain("lab main tap-experiment.yml lacks a fix marker");
+  });
+
+  test("a lab workflow without the negative-control case fails the preflight", async () => {
     const stale = "settle_pr_read() { :; }\nread_pr_settled\nread_rest_settled\njq 'try fromjson catch {}'\nif [ attempt < 7 ]; then :; fi";
     const { env } = fakeEnv(healthyLab([[tagIs(/^preflight\.workflow-tap-experiment$/), { stdout: stale }]]));
     const result = await makeLab(env).preflight();
@@ -115,32 +122,45 @@ describe("preflight and the trial before the first write", () => {
 
   describe("the permissions the lab App installation was granted", () => {
     const installation = (permissions: Obj, extra: Obj = {}) => [(call: { kind: string; endpoint: string }) => call.kind === "list" && /^orgs\/tailrocks\/installations\?/.test(call.endpoint), { stdout: [{ total_count: 1, installations: [{ app_slug: "tailrocks-lab-tap-bot", suspended_at: null, permissions, ...extra }] }] }] as NonNullable<Parameters<typeof healthyLab>[0]>[number];
-    const write: Record<string, string> = { contents: "write", pull_requests: "write", workflows: "write" };
+    const write: Record<string, string> = { contents: "write", metadata: "read", pull_requests: "write" };
 
-    test("contents, pull_requests and workflows write pass and are recorded", async () => {
+    test("exactly contents write, metadata read and pull_requests write pass and are recorded", async () => {
       const result = await makeLab(fakeEnv(healthyLab([installation(write, { repository_selection: "selected" })])).env).preflight();
       expect(result.status).toBe("pass");
       expect(obj(obj(result.observed.prerequisites).lab_app_installation)).toEqual({ app_slug: "tailrocks-lab-tap-bot", suspended_at: null, repository_selection: "selected", permissions: write });
     });
 
-    for (const name of ["contents", "pull_requests", "workflows"]) {
+    for (const name of ["contents", "pull_requests"]) {
       test(`${name} granted read only fails the preflight`, async () => {
         const result = await makeLab(fakeEnv(healthyLab([installation({ ...write, [name]: "read" })])).env).preflight();
         expect(result.status).toBe("fail");
-        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted ${name} read, not write`]);
+        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted ${name} read, not write, so its permissions differ from production's`]);
       });
 
       test(`${name} not granted at all fails the preflight`, async () => {
         const { [name]: _removed, ...rest } = write;
         const result = await makeLab(fakeEnv(healthyLab([installation(rest)])).env).preflight();
-        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted ${name} none, not write`]);
+        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted ${name} none, not write, so its permissions differ from production's`]);
       });
     }
 
+    for (const level of ["write", "read"]) {
+      test(`an installation that grants workflows ${level} fails the preflight, because production's App lacks the permission`, async () => {
+        const result = await makeLab(fakeEnv(healthyLab([installation({ ...write, workflows: level })])).env).preflight();
+        expect(result.status).toBe("fail");
+        expect(result.reasons).toEqual([`the installation of tailrocks-lab-tap-bot is granted workflows ${level}, not absent, so its permissions differ from production's`]);
+      });
+    }
+
+    test("any other permission beyond production's fails the preflight", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([installation({ ...write, actions: "write" })])).env).preflight();
+      expect(result.reasons).toEqual(["the installation of tailrocks-lab-tap-bot is granted actions write, not absent, so its permissions differ from production's"]);
+    });
+
     test("a permission that only the workflow text declares is not a grant", async () => {
-      const declared = healthyLab([installation({ contents: "write", pull_requests: "write" })]);
+      const declared = healthyLab([installation({ metadata: "read", pull_requests: "write" })]);
       const result = await makeLab(fakeEnv(declared).env).preflight();
-      expect(result.reasons.some((reason) => reason.includes("workflows none"))).toBe(true);
+      expect(result.reasons.some((reason) => reason.includes("contents none"))).toBe(true);
     });
 
     test("a suspended installation fails the preflight", async () => {
@@ -165,25 +185,25 @@ describe("preflight and the trial before the first write", () => {
   describe("the installed workflow is the audited one", () => {
     test("a healthy preflight records the pull request, its merge commit and both blobs", async () => {
       const result = await makeLab(fakeEnv(healthyLab()).env).preflight();
-      expect(obj(obj(result.observed.prerequisites).workflow_identity)).toEqual({ pull_request: 442, merged: true, merge_commit_sha: "c".repeat(40), installed_blob: "b".repeat(40), merge_commit_blob: "b".repeat(40) });
+      expect(obj(obj(result.observed.prerequisites).workflow_identity)).toEqual({ pull_request: 446, merged: true, merge_commit_sha: "c".repeat(40), installed_blob: "b".repeat(40), merge_commit_blob: "b".repeat(40) });
     });
 
-    test("lab pull request 442 that is not merged fails the preflight", async () => {
-      const result = await makeLab(fakeEnv(healthyLab([[endpointIs(/pulls\/442$/), { stdout: { merged: false, merge_commit_sha: null } }]])).env).preflight();
+    test("lab pull request 446 that is not merged fails the preflight", async () => {
+      const result = await makeLab(fakeEnv(healthyLab([[endpointIs(/pulls\/446$/), { stdout: { merged: false, merge_commit_sha: null } }]])).env).preflight();
       expect(result.status).toBe("fail");
-      expect(result.reasons).toContain("velnor-lab pull request 442 is not merged");
+      expect(result.reasons).toContain("velnor-lab pull request 446 is not merged");
     });
 
     test("an installed tap-experiment.yml that differs from the file at the merge commit fails the preflight", async () => {
       const content = Buffer.from("name: Tap experiment\n").toString("base64");
       const result = await makeLab(fakeEnv(healthyLab([[tagIs(/^preflight\.blob-fix$/), { stdout: { sha: "d".repeat(40), content } }]])).env).preflight();
       expect(result.status).toBe("fail");
-      expect(result.reasons).toEqual(["the installed tap-experiment.yml is not the file at the merge commit of velnor-lab pull request 442"]);
+      expect(result.reasons).toEqual(["the installed tap-experiment.yml is not the file at the merge commit of velnor-lab pull request 446"]);
     });
 
     test("a merge commit file that cannot be read is never equal to the installed file", async () => {
       const result = await makeLab(fakeEnv(healthyLab([[tagIs(/^preflight\.blob-fix$/), { exit_code: 1, stdout: { message: "Not Found" } }]])).env).preflight();
-      expect(result.reasons).toEqual(["the installed tap-experiment.yml is not the file at the merge commit of velnor-lab pull request 442"]);
+      expect(result.reasons).toEqual(["the installed tap-experiment.yml is not the file at the merge commit of velnor-lab pull request 446"]);
     });
   });
 });

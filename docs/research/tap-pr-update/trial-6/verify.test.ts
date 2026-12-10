@@ -10,6 +10,7 @@ import { evalOwned } from "../trial-5/harness/evaluate-owned.ts";
 import { endpointIs, fakeEnv, tagIs } from "../trial-5/harness/fake-env.ts";
 import { healthyLab } from "../trial-5/harness/healthy-lab.ts";
 import { PLANNED_BRANCHES, SETUP_SHA } from "../trial-5/harness/lib.ts";
+import { arr } from "../trial-5/harness/lib.ts";
 import type { Json, Obj } from "../trial-5/harness/lib.ts";
 import { summarize } from "../trial-5/harness/report.ts";
 import type { MeasurementFile } from "../trial-5/harness/report.ts";
@@ -73,9 +74,9 @@ function passing(): Fixture {
       prerequisites: {
         setup_sha_vs_main: "identical",
         owner_user: { login: "donbeave", id: 139017 },
-        lab_app_installation: { app_slug: "tailrocks-lab-tap-bot", suspended_at: null, repository_selection: "selected", permissions: { contents: "write", pull_requests: "write", workflows: "write" } },
-        workflow_identity: { pull_request: 442, merged: true, merge_commit_sha: SHA("c"), installed_blob: SHA("b"), merge_commit_blob: SHA("b") },
-        fix_markers_on_main: { settle_pr_read: true, read_pr_settled: true, read_rest_settled: true, lagging_read_object: true, unknown_retry_seven_attempts: true, negative_control_case: true, workflows_permission_token: true },
+        lab_app_installation: { app_slug: "tailrocks-lab-tap-bot", suspended_at: null, repository_selection: "selected", permissions: { contents: "write", metadata: "read", pull_requests: "write" } },
+        workflow_identity: { pull_request: 446, merged: true, merge_commit_sha: SHA("c"), installed_blob: SHA("b"), merge_commit_blob: SHA("b") },
+        fix_markers_on_main: { settle_pr_read: true, read_pr_settled: true, read_rest_settled: true, lagging_read_object: true, unknown_retry_seven_attempts: true, negative_control_case: true, no_workflows_permission: true },
         in_flight_tap_experiment_runs: noInflight(),
       },
       collision_check: { rulesets: lab.rulesets!, branch_refs: emptyExperimentRefs(), experiment_open_pull_requests: [] },
@@ -117,6 +118,8 @@ function passing(): Fixture {
       { tag: "dispatch.owned-3.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":15,"resultingHead":"${SHA("a")}"}` },
       { tag: "dispatch.owned-neg.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":16,"resultingHead":"${SHA("5")}"}` },
       { tag: "neg.created", stdout: JSON.stringify({ number: 16, head: { sha: SHA("5") } }) },
+      { tag: "neg.commit-sha", stdout: `${SHA("5")}\n` },
+      { tag: "neg.pr", stdout: JSON.stringify({ number: 16, head: { sha: SHA("5") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }) },
     ] }),
     "direct.json": pass({ ...measured(REQUIRED_PREDICATES["direct.json"]!, [waitReceipt("direct-app:rule-suite-visible", "reporting", 900), waitReceipt("direct-owner:rule-suite-visible", "reporting", 900)]), app: { run_id: 6 } }),
     "cleanup.json": pass(cleanObserved()),
@@ -365,8 +368,29 @@ describe("missing or contradictory measurement evidence", () => {
     expectRejected(verify(fixture), "owned.json is pass although its evidence records an unmet");
   });
 
+  test("a negative-control pull request that the owner authored is rejected even when its predicates say pass", () => {
+    const fixture = passing();
+    const commands = arr(obj(fixture.files["owned.json"]!.observed).commands).map(obj);
+    commands.find((entry) => entry.tag === "neg.pr")!.stdout = JSON.stringify({ number: 16, head: { sha: SHA("5") }, user: { login: "donbeave" } });
+    expectRejected(verify(fixture), "owned.json is pass although the negative-control pull request was authored by donbeave");
+  });
+
+  test("a negative-control pull request without a readable author is rejected", () => {
+    const fixture = passing();
+    const commands = arr(obj(fixture.files["owned.json"]!.observed).commands).map(obj);
+    commands.find((entry) => entry.tag === "neg.pr")!.stdout = JSON.stringify({ number: 16, head: { sha: SHA("5") } });
+    expectRejected(verify(fixture), "authored by an unreadable user");
+  });
+
+  test("a RECORD head that is not the commit the owner pushed is rejected even when its predicates say pass", () => {
+    const fixture = passing();
+    const commands = arr(obj(fixture.files["owned.json"]!.observed).commands).map(obj);
+    commands.find((entry) => entry.tag === "neg.commit-sha")!.stdout = `${SHA("6")}\n`;
+    expectRejected(verify(fixture), "the negative-control RECORD head is not the commit the owner pushed");
+  });
+
   test("a pass file without a predicate the plan requires is rejected", () => {
-    for (const [name, predicate] of [["owned.json", "neg_merged_by_owner"], ["owned.json", "neg_base_not_drifted"], ["strict.json", "b_merged"], ["fresh.json", "measurement_complete"], ["branch-rules.json", "no_classic_protection"]] as const) {
+    for (const [name, predicate] of [["owned.json", "neg_merged_by_owner"], ["owned.json", "neg_base_not_drifted"], ["owned.json", "neg_record_head_is_owner_push"], ["owned.json", "neg_git_steps_succeeded"], ["strict.json", "b_merged"], ["fresh.json", "measurement_complete"], ["branch-rules.json", "no_classic_protection"]] as const) {
       const fixture = passing();
       delete obj(obj(fixture.files[name]!.observed).predicates)[predicate];
       expectRejected(verify(fixture), `${name} is pass without true evidence for ${predicate}`);
@@ -822,7 +846,7 @@ describe("the guards of the preflight", () => {
     expectRejected(verify(fixture), "setup commit identical to or ahead of main");
   });
 
-  for (const name of ["contents", "pull_requests", "workflows"]) {
+  for (const name of ["contents", "pull_requests"]) {
     test(`an installation granted ${name} read only is rejected`, () => {
       const fixture = passing();
       obj(obj(preflightOf(fixture).lab_app_installation).permissions)[name] = "read";
@@ -830,13 +854,27 @@ describe("the guards of the preflight", () => {
     });
   }
 
-  test("an installed workflow that differs from the file at the merge commit of pull request 442 is rejected", () => {
+  for (const [name, level] of [["workflows", "write"], ["workflows", "read"], ["actions", "write"]] as const) {
+    test(`an installation that also grants ${name} ${level} is rejected, because production's App lacks the permission`, () => {
+      const fixture = passing();
+      obj(obj(preflightOf(fixture).lab_app_installation).permissions)[name] = level;
+      expectRejected(verify(fixture), "exactly contents write, pull_requests write and metadata read (no workflows)");
+    });
+  }
+
+  test("a lab workflow that still requests the workflows permission is rejected", () => {
+    const fixture = passing();
+    obj(preflightOf(fixture).fix_markers_on_main).no_workflows_permission = false;
+    expectRejected(verify(fixture), "does not record every fix marker on the lab workflow");
+  });
+
+  test("an installed workflow that differs from the file at the merge commit of pull request 446 is rejected", () => {
     const fixture = passing();
     obj(preflightOf(fixture).workflow_identity).merge_commit_blob = SHA("d");
-    expectRejected(verify(fixture), "equal to the file at the merge commit of pull request 442");
+    expectRejected(verify(fixture), "equal to the file at the merge commit of pull request 446");
     const unmerged = passing();
     obj(preflightOf(unmerged).workflow_identity).merged = false;
-    expectRejected(verify(unmerged), "equal to the file at the merge commit of pull request 442");
+    expectRejected(verify(unmerged), "equal to the file at the merge commit of pull request 446");
   });
 
   test("a preflight that passes while recording a collision or an incomplete in-flight inventory is rejected", () => {

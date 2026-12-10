@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { makeControls } from "./controls.ts";
 import { makeDispatch } from "./dispatch.ts";
 import { fakeEnv, route } from "./fake-env.ts";
+import { NEGATIVE_WORKFLOW, OWNER_ENV } from "./controls.ts";
 import { LOCAL, MERGED, OTHER, NEG_BRANCH as BRANCH, negativeRoutes } from "./negative-lab.ts";
 import type { NegativeScenario as Scenario } from "./negative-lab.ts";
 import type { WaitRecord } from "./lib.ts";
@@ -120,7 +121,7 @@ describe("negative control admin merge", () => {
     expect(lab.calls.filter((call) => call.kind === "api" && call.method === "POST" && /\/pulls$/.test(call.endpoint))).toEqual([]);
     expect(lab.calls.filter((call) => /check-runs|actions\/runs\?/.test(call.endpoint))).toEqual([]);
     expect(lab.env.ledger.created.prs).toEqual([]);
-    expect(lab.env.ledger.created.branches).toEqual([]);
+    expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
     expect(result.complete).toBe(false);
     expect(result.predicates.neg_dispatch_succeeded!.value).toBe(false);
     expect(result.predicates.neg_pull_request_created!.value).toBe(false);
@@ -153,20 +154,61 @@ describe("negative control admin merge", () => {
     expect(lab.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: BRANCH, head: LOCAL }]);
   });
 
-  test("the fixed-name branch is enrolled only after the dispatch and a read that shows its resultingHead", async () => {
+  test("the fixed-name branch is enrolled only after the owner's push and a read that shows the pushed commit, before the dispatch", async () => {
     const { lab } = await runNegative();
+    const pushed = lab.calls.findIndex((call) => call.tag === "neg.push");
     const enrolled = lab.calls.findIndex((call) => call.tag === "branch.read.velnor/formula/negative-control");
     const dispatched = lab.calls.findIndex((call) => call.tag === "dispatch.owned-neg");
-    expect(dispatched).toBeGreaterThanOrEqual(0);
-    expect(enrolled).toBeGreaterThan(dispatched);
+    expect(pushed).toBeGreaterThanOrEqual(0);
+    expect(enrolled).toBeGreaterThan(pushed);
+    expect(dispatched).toBeGreaterThan(enrolled);
     expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
     expect(lab.env.ledger.intents.pushed_heads).toEqual({ [BRANCH]: [LOCAL] });
   });
 
-  test("a branch that a read shows at another commit than the dispatch's resultingHead is never enrolled for cleanup", async () => {
-    const { lab } = await runNegative({ branchSha: OTHER });
+  test("a branch that a read shows at another commit than the owner pushed is never enrolled for cleanup and nothing is dispatched", async () => {
+    const { lab, result, merges } = await runNegative({ branchSha: OTHER });
     expect(lab.env.ledger.created.branches).toEqual([]);
     expect(lab.env.ledger.intents.pushed_heads).toBeUndefined();
+    expect(lab.calls.some((call) => call.tag === "dispatch.owned-neg")).toBe(false);
+    expect(result.complete).toBe(false);
+    expect(merges).toEqual([]);
+  });
+
+  test("the owner credential pushes the negative-control commit: owner identity, signed off, one commit on the tip, and the App path pushes nothing", async () => {
+    const { lab } = await runNegative();
+    const git = lab.calls.filter((call) => call.kind === "git");
+    const step = (tag: string) => git.find((call) => call.tag === tag)!;
+    expect(step("neg.commit").env).toEqual(OWNER_ENV);
+    expect(step("neg.commit").argv).toContain("-s");
+    expect(step("neg.commit").argv.slice(-2)).toEqual(["-m", "experiment negative control"]);
+    expect(step("neg.add").argv.slice(-2)).toEqual(["Formula/negative.txt", ".github/workflows/tap-experiment-check.yml"]);
+    expect(step("neg.push").argv.slice(-2)).toEqual(["origin", "HEAD:refs/heads/velnor/formula/negative-control"]);
+    expect(git.map((call) => call.tag).filter((tag) => tag.startsWith("neg."))).toEqual(["neg.fetch", "neg.checkout", "neg.add", "neg.commit", "neg.commit-sha", "neg.push"]);
+    expect(lab.files.get("/state/clone/Formula/negative.txt")).toBe("negative\n");
+    expect(lab.files.get("/state/clone/.github/workflows/tap-experiment-check.yml")).toBe(NEGATIVE_WORKFLOW);
+    const dispatch = lab.calls.find((call) => call.tag === "dispatch.owned-neg")!;
+    expect(dispatch.kind).toBe("run");
+    expect(dispatch.argv.some((arg) => arg === "push" || arg.includes("refs/heads/velnor/formula/negative-control"))).toBe(false);
+    expect(lab.calls.findIndex((call) => call.tag === "neg.push")).toBeLessThan(lab.calls.findIndex((call) => call.tag === "dispatch.owned-neg"));
+  });
+
+  test("a RECORD resultingHead that differs from the commit the owner pushed is rejected before the merge, even when the pull request matches the RECORD", async () => {
+    const { result, merges, lab } = await runNegative({ recordHead: OTHER, prHead: OTHER });
+    expect(merges).toEqual([]);
+    expect(result.complete).toBe(false);
+    expect(result.predicates.neg_record_head_is_owner_push!.value).toBe(false);
+    expect(result.predicates.neg_head_is_pushed_commit!.value).toBe(true);
+    expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
+    expect(lab.env.ledger.intents.pushed_heads).toEqual({ [BRANCH]: [LOCAL] });
+  });
+
+  test("an owner push that fails creates no dispatch, no pull request and no merge", async () => {
+    const { result, merges, lab } = await runNegative({ pushExit: 128 });
+    expect(merges).toEqual([]);
+    expect(lab.calls.some((call) => call.tag === "dispatch.owned-neg")).toBe(false);
+    expect(result.complete).toBe(false);
+    expect(result.predicates.neg_git_steps_succeeded!.value).toBe(false);
   });
 
   test("a tap-experiment ref that moved after the dispatch is never admin-merged", async () => {

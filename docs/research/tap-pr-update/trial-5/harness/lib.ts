@@ -61,7 +61,9 @@ export const RULESET_PAYLOAD: Obj = {
   ],
 };
 export const OWNER_LOGIN = "donbeave";
-export const WORKFLOW_FIX_PULL_REQUEST = 442;
+export const WORKFLOW_FIX_PULL_REQUEST = 446;
+// The effective permissions of both lab and production Apps: no `workflows`, because the owner pushes the negative-control branch.
+export const APP_PERMISSIONS: Record<string, string> = { contents: "write", metadata: "read", pull_requests: "write" };
 
 export const WAIT_BOUNDS = {
   queue: { seconds: 21600, applies_to: "a dispatched run completing, required checks completing on a head, a pull request merging after its checks, both strict pull requests reading CLEAN" },

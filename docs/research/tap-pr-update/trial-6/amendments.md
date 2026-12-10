@@ -23,3 +23,33 @@ Date: 2026-12-07. Source: [issue 3562](https://github.com/tailrocks/velnor-new/i
 | The negative control dispatch is a measurement 6 dispatch: its label `owned-neg` falls under measurement 6, so an expired wait on it fails measurement 6 and measurement 2, like the other owned dispatches. | Measurement 2 (dispatch contract) and measurement 6 (expired waits). |
 
 The harness holds only the owner's credential (`gh auth token`). The App token exists only inside a dispatched lab run, so the dispatched run is the only way the lab can author the negative control as a non-owner.
+
+## Amendment 2 (2026-12-10)
+
+Source: [issue 3858](https://github.com/tailrocks/velnor-new/issues/3858), the workaround for [issue 3564](https://github.com/tailrocks/velnor-new/issues/3564). The lab workflow change is [velnor-lab pull request 446](https://github.com/tailrocks/velnor-lab/pull/446). Amendment 2 is merged before any trial 6 lab write, and trial 6 runs under the plan at the merge commit of this pull request.
+
+Amendment 2 supersedes these rows of the table above:
+
+- "The negative control's replacement of `.github/workflows/tap-experiment-check.yml` is a workflow-file push … `permission-workflows: write`" (the `negative-control` case mints its token in its own step with `permission-workflows: write`, and the App must be granted Workflows write first).
+- "Granted permissions" (the preflight requires `contents`, `pull_requests` and `workflows` each `write`).
+- "Workflow identity" (the pull request is 442, not 446).
+
+It also replaces the parts of two other rows that name them: the first row's statement that the dispatched run pushes `velnor/formula/negative-control`, and the fix marker `permission-workflows: write` in the preflight row.
+
+| Change | Predicate or measurement it changes |
+| --- | --- |
+| The owner pushes the negative-control branch; the App opens its pull request. The harness creates one commit on the `tap-experiment` tip with the owner credential (owner author and committer, owner `Signed-off-by`, subject `experiment negative control`; it adds `Formula/negative.txt` and replaces `.github/workflows/tap-experiment-check.yml`), pushes it to `refs/heads/velnor/formula/negative-control`, and records the branch only after a readback shows that head. The dispatched run validates the branch (it exists, its head's only parent is the base, and the compare shows exactly those two files) and opens the pull request as the App. It pushes nothing and never checks out or runs code from the branch. | Measurement 6: new predicates `neg_git_steps_succeeded` (the owner's fetch, checkout, add, commit and push each exited zero) and `neg_record_head_is_owner_push` (the `RECORD`'s `resultingHead` equals the commit the owner pushed). `neg_author_is_app`, `neg_head_is_pushed_commit`, `neg_base_not_drifted` and `neg_merged_by_owner` are unchanged. |
+| The lab App has the same permissions as production. The preflight reads the installation's effective permissions (`gh api orgs/tailrocks/installations`) and requires them to be exactly `contents: write`, `pull_requests: write` and `metadata: read`, equal to those of `tailrocks-tap-bot`. A `workflows` grant, or any other permission, fails the prerequisite. Every case of the lab workflow now uses the contents and pull-requests token. | Measurement 1 (preflight prerequisite). |
+| The preflight fix marker `workflows_permission_token` becomes `no_workflows_permission`: the installed `tap-experiment.yml` contains no `permission-workflows`. The workflow identity check compares the installed blob with the blob at the merge commit of velnor-lab pull request 446. | Measurement 1 (preflight prerequisite). |
+| The verifier rereads two raw receipts of a PASS: the pull request read just before the merge (`neg.pr`) must have `user.login` `tailrocks-lab-tap-bot[bot]`, and the owner's `neg.commit-sha` must equal the `RECORD`'s `resultingHead`, whatever the recorded predicate values say. | The verdict of measurement 6. |
+
+Why:
+
+- Pushing a workflow file needs the Workflows permission, and an App permission can be changed only in the web UI, so [issue 3564](https://github.com/tailrocks/velnor-new/issues/3564) needs an owner action.
+- The grant would give the lab bot a permission that production's `tailrocks-tap-bot` lacks, which contradicts the plan's Question: the experiment must measure the production App's behavior.
+- Opening a pull request from a branch that changes a workflow file needs only `pull_requests: write`. GitHub's permission table lists `POST /repos/{owner}/{repo}/pulls` under Pull requests only, and a probe on 2026-12-10 with an installation token that had no `workflows` permission opened a pull request whose diff modified `.github/workflows/`.
+
+What does not change:
+
+- The pull request author is still the App, so measurement 6 still tests the code-owner rule against a non-owner, non-administrator author. The owner still performs the administrator merge.
+- The pusher is not evaluated: the ruleset's `require_last_push_approval` is false, so the owner's push does not make the owner the pull request's last pusher for any rule.

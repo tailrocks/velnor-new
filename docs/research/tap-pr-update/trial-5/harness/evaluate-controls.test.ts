@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { failedNames } from "./evaluate.ts";
-import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./evaluate-controls.ts";
+import { NEG_GIT_TAGS, evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./evaluate-controls.ts";
 import { BOT_EMAIL } from "./lib.ts";
 import type { CommandRecord, Json } from "./lib.ts";
 
@@ -189,6 +189,10 @@ describe("strict queue evaluator", () => {
   });
 });
 
+function ownerPush(head: string, failing?: string): CommandRecord[] {
+  return NEG_GIT_TAGS.map((tag) => cmd(tag, null, { raw: tag === "neg.commit-sha" ? `${head}\n` : "", exit: tag === failing ? 128 : 0 }));
+}
+
 function dispatchLog(head: string): CommandRecord {
   return cmd("dispatch.owned-neg.log", null, { raw: `probe\tRun\t2026-12-06T00:00:00.0000000Z RECORD ${JSON.stringify({ pullRequestNumber: 12, resultingHead: head })}\n` });
 }
@@ -272,12 +276,27 @@ describe("negative-control evaluator", () => {
   });
 
   test("a dispatch run that failed leaves no pull request and the creation predicates false", () => {
-    const receipts = [cmd("dispatch.owned-neg.run", { conclusion: "failure" }), cmd("dispatch.owned-neg.log", null, { raw: "" })];
-    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_dispatch_succeeded", "neg_pull_request_created"]);
+    const receipts = [...ownerPush(sha("c")), cmd("dispatch.owned-neg.run", { conclusion: "failure" }), cmd("dispatch.owned-neg.log", null, { raw: "" })];
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_record_head_is_owner_push", "neg_dispatch_succeeded", "neg_pull_request_created"]);
   });
 
   test("a successful dispatch whose RECORD names the pull request and the pushed commit passes the creation predicates", () => {
-    expect(failedNames(evalNegativeCreation([cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))]))).toEqual([]);
+    expect(failedNames(evalNegativeCreation([...ownerPush(sha("c")), cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))]))).toEqual([]);
+  });
+
+  test("a RECORD resultingHead that is not the commit the owner pushed fails neg_record_head_is_owner_push alone", () => {
+    const receipts = [...ownerPush(sha("9")), cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))];
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_record_head_is_owner_push"]);
+  });
+
+  test("a negative control without a recorded owner push never matches the RECORD head", () => {
+    const receipts = [cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))];
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_git_steps_succeeded", "neg_record_head_is_owner_push"]);
+  });
+
+  test("an owner push that exited nonzero fails neg_git_steps_succeeded", () => {
+    const receipts = [...ownerPush(sha("c"), "neg.push"), cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))];
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_git_steps_succeeded"]);
   });
 
   test("a tap-experiment ref that moved between the dispatch and the merge fails neg_base_not_drifted", () => {

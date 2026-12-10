@@ -3,7 +3,7 @@ import { APP_LOGIN, evalBranchRules, expectedReadback, failedNames, listOf, norm
 import { confirmTerminal, createBaseBranch, deletableBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
 import { completion, fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, WORKFLOW_FIX_PULL_REQUEST, arr, isSha, now, obj, parse, same, str } from "./lib.ts";
+import { APP_PERMISSIONS, BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, WORKFLOW_FIX_PULL_REQUEST, arr, isSha, now, obj, parse, same, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -140,7 +140,7 @@ export function makeLab(env: Env) {
       lagging_read_object: text.includes("try fromjson catch"),
       unknown_retry_seven_attempts: /attempt < 7/.test(text),
       negative_control_case: text.includes("NEGATIVE_BRANCH=velnor/formula/negative-control"),
-      workflows_permission_token: text.includes("permission-workflows: write"),
+      no_workflows_permission: !text.includes("permission-workflows"),
     };
     const bot = obj(parse(await api("preflight.bot", "users/tailrocks-lab-tap-bot%5Bbot%5D")));
     const secrets = obj(parse(await api("preflight.secrets", repoPath("actions/secrets"))));
@@ -167,7 +167,10 @@ export function makeLab(env: Env) {
     else if (installation === undefined) reasons.push(`no installation of ${APP_LOGIN} is visible to the owner credential`);
     else {
       if (installation.suspended_at !== null) reasons.push(`the installation of ${APP_LOGIN} is suspended`);
-      for (const name of ["contents", "pull_requests", "workflows"]) if (permissions[name] !== "write") reasons.push(`the installation of ${APP_LOGIN} is granted ${name} ${str(permissions[name]) === "" ? "none" : str(permissions[name])}, not write`);
+      for (const name of [...new Set([...Object.keys(APP_PERMISSIONS), ...Object.keys(permissions)])].sort()) {
+        const expected = APP_PERMISSIONS[name];
+        if (permissions[name] !== expected) reasons.push(`the installation of ${APP_LOGIN} is granted ${name} ${str(permissions[name]) === "" ? "none" : str(permissions[name])}, not ${expected ?? "absent"}, so its permissions differ from production's`);
+      }
     }
     if (obj(prs[String(WORKFLOW_FIX_PULL_REQUEST)]).merged !== true) reasons.push(`velnor-lab pull request ${WORKFLOW_FIX_PULL_REQUEST} is not merged`);
     else if (!isSha(fixBlob) || fixBlob !== blobs["tap-experiment"]) reasons.push(`the installed tap-experiment.yml is not the file at the merge commit of velnor-lab pull request ${WORKFLOW_FIX_PULL_REQUEST}`);
@@ -190,7 +193,7 @@ export function makeLab(env: Env) {
         owner_permissions: obj(repo.permissions) as Json,
         in_flight_tap_experiment_runs: inflight,
         owner_user: { login: user.login as Json, id: user.id as Json },
-        lab_app_installation: installation === undefined ? null : { app_slug: installation.app_slug as Json, suspended_at: installation.suspended_at as Json, repository_selection: installation.repository_selection as Json, permissions: { contents: permissions.contents as Json, pull_requests: permissions.pull_requests as Json, workflows: permissions.workflows as Json } },
+        lab_app_installation: installation === undefined ? null : { app_slug: installation.app_slug as Json, suspended_at: installation.suspended_at as Json, repository_selection: installation.repository_selection as Json, permissions: permissions as Json },
         workflow_identity: { pull_request: WORKFLOW_FIX_PULL_REQUEST, merged: obj(prs[String(WORKFLOW_FIX_PULL_REQUEST)]).merged as Json, merge_commit_sha: fixMerge, installed_blob: blobs["tap-experiment"] as Json, merge_commit_blob: fixBlob as Json },
       },
       collision_check: {
