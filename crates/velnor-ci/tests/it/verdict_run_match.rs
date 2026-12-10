@@ -42,7 +42,7 @@ fn a_run_with_a_null_pull_request_list_is_refused_as_unlinked_not_as_unreadable(
         json_body(&json!({"total_count": 1, "workflow_runs": [
             listed(100, 1, &json!(null))]})),
     );
-    refused(&world, "passed its Required check");
+    refused(&world, "does not list this pull request");
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn a_run_that_lists_a_sibling_pull_request_beside_this_one_is_refused() {
         json_body(&json!({"total_count": 1, "workflow_runs": [
             listed(100, 1, &json!([linked(7), linked(8)]))]})),
     );
-    refused(&world, "passed its Required check");
+    refused(&world, "does not list this pull request");
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn a_newer_red_run_with_an_ambiguous_list_is_not_skipped_for_an_older_green_run(
     for listed in [json!([linked(7), linked(8)]), json!(null), json!([])] {
         refused(
             &newer_over_green(&newer(&listed, 1)),
-            "passed its Required check",
+            "does not list this pull request",
         );
     }
 }
@@ -213,6 +213,6 @@ fn a_newer_run_of_a_single_other_pull_request_is_filtered_before_the_newest_is_c
 fn a_newer_run_of_two_other_pull_requests_is_not_filtered() {
     refused(
         &newer_over_green(&newer(&json!([linked(8), linked(9)]), 1)),
-        "passed its Required check",
+        "does not list this pull request",
     );
 }

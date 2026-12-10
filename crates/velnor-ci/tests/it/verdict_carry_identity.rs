@@ -285,8 +285,10 @@ fn a_newer_run_with_an_empty_or_blank_head_repository_fails_closed() {
 #[test]
 fn a_sha_that_is_not_exactly_forty_hex_characters_is_refused_before_any_request() {
     let long = format!("{HEAD}a");
+    let sixty_four = format!("{HEAD}{}", &HEAD[..24]);
+    let short = HEAD[..39].to_owned();
     let odd = format!("g{}", &HEAD[1..]);
-    for bad in [long, odd] {
+    for bad in [long, sixty_four, short, odd] {
         let (listing, jobs) = green_ten();
         let carried = scene_with(listing, jobs, &[("VELNOR_HEAD_SHA", &bad)]);
         assert!(carried.failed(), "{bad}: {}", carried.output);
@@ -309,4 +311,22 @@ fn a_sha_that_is_not_exactly_forty_hex_characters_is_refused_before_any_request(
             assert!(carried.requests.is_empty(), "{side} {bad}");
         }
     }
+}
+
+#[test]
+fn a_newer_run_whose_head_repository_name_is_padded_with_spaces_is_this_repository() {
+    let padded = with(
+        run(11, "completed"),
+        "head_repository",
+        json!({"full_name": format!(" {REPOSITORY} ")}),
+    );
+    let carried = scene(
+        vec![runs(&[run(10, "completed"), padded])],
+        vec![
+            one(10, real(Some("failure"))),
+            one(11, real(Some("success"))),
+        ],
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.output.contains("runs/11"), "{}", carried.output);
 }

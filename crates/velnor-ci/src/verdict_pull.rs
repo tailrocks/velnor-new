@@ -70,8 +70,8 @@ fn repository_of(url: &str) -> Option<&str> {
 fn named(side: EventSide, what: &str) -> Result<(String, String), CiError> {
     let repository = side
         .repo
-        .map(|repo| repo.full_name)
-        .filter(|name| !name.trim().is_empty())
+        .map(|repo| repo.full_name.trim().to_owned())
+        .filter(|name| !name.is_empty())
         .ok_or_else(|| {
             CiError::new(format!(
                 "the pull request event has no {what} repository, so no verdict is carried"
@@ -124,17 +124,19 @@ impl PullIdentity {
     }
 
     pub(crate) fn owns(&self, linked: &[Linked], head_repository: Option<&Repository>) -> bool {
-        head_repository
-            .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(&self.head_repository))
-            && matches!(linked, [pull] if pull.number == self.number
-            && pull.base.as_ref().is_some_and(|base| {
-                base.sha.eq_ignore_ascii_case(&self.base_sha)
-                    && base
-                        .repo
-                        .as_ref()
-                        .and_then(|repo| repository_of(&repo.url))
-                        .is_some_and(|name| name.eq_ignore_ascii_case(&self.base_repository))
-            }))
+        head_repository.is_some_and(|repo| {
+            repo.full_name
+                .trim()
+                .eq_ignore_ascii_case(&self.head_repository)
+        }) && matches!(linked, [pull] if pull.number == self.number
+        && pull.base.as_ref().is_some_and(|base| {
+            base.sha.eq_ignore_ascii_case(&self.base_sha)
+                && base
+                    .repo
+                    .as_ref()
+                    .and_then(|repo| repository_of(&repo.url))
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&self.base_repository))
+        }))
     }
 
     pub(crate) fn is_foreign(

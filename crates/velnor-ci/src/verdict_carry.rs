@@ -45,14 +45,15 @@ pub fn carried_run(jobs: &[JobEvidence], required: &str) -> bool {
         && job.steps.iter().any(|(name, conclusion)| {
             name == DRAFT_GUARD_STEP && conclusion.as_deref() == Some("failure")
         });
+    step_ran || (draft_gate && carry_shaped(jobs, required))
+}
+
+fn carry_shaped(jobs: &[JobEvidence], required: &str) -> bool {
     let mut others = jobs
         .iter()
         .filter(|other| other.name != required)
         .peekable();
-    step_ran
-        || (others.peek().is_some()
-            && (draft_gate || matches!(job.conclusion.as_deref(), None | Some("cancelled")))
-            && others.all(|other| other.conclusion.as_deref() == Some("skipped")))
+    others.peek().is_some() && others.all(|other| other.conclusion.as_deref() == Some("skipped"))
 }
 
 pub fn delays(initial: u64) -> impl Iterator<Item = u64> {
@@ -128,7 +129,7 @@ impl<'a> Carrier<'a> {
                     }),
             )
         };
-        if matches!(kind, Kind::Carry) || run.status == "completed" {
+        if run.status == "completed" {
             self.classified.insert(run.id, kind.clone());
         }
         Ok(kind)
@@ -142,6 +143,15 @@ impl<'a> Carrier<'a> {
         let runs = newest_first(&page, &self.head, Some(self.own), &self.pull)?;
         let mut skipped = 0;
         for run in runs {
+            let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
+            if !self
+                .pull
+                .owns(&run.pull_requests, run.head_repository.as_ref())
+            {
+                return Err(CiError::new(format!(
+                    "a run of this commit does not list this pull request, head repository and base as its single pull request, so its class cannot be told and no verdict is carried; push a commit or add the ci:run label again for a real run: {url}"
+                )));
+            }
             let Kind::Real(verdict) = self.kind(run)? else {
                 skipped += 1;
                 if skipped > MAX_CARRIED_RUNS {
@@ -152,15 +162,6 @@ impl<'a> Carrier<'a> {
                 }
                 continue;
             };
-            let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
-            if !self
-                .pull
-                .owns(&run.pull_requests, run.head_repository.as_ref())
-            {
-                return Err(CiError::new(format!(
-                    "the newest real run of this commit does not list this pull request, head repository and base as its single pull request, so no verdict is carried; push a commit or add the ci:run label again for a real run: {url}"
-                )));
-            }
             if run.status != "completed" || run.run_started_at.is_none() {
                 return Ok(Carry::Running(url));
             }
@@ -176,6 +177,12 @@ impl<'a> Carrier<'a> {
                 Verdict::Done(conclusion) if conclusion == "success" => {
                     Ok(Carry::Success(format!(
                         "velnor: the {} job of the newest real run of this commit succeeded: {url}\n",
+                        self.check
+                    )))
+                }
+                Verdict::Done(conclusion) if conclusion == "cancelled" => {
+                    Err(CiError::new(format!(
+                        "the {} job of the newest real run of this commit was cancelled, so no verdict is carried; re-run it: {url}",
                         self.check
                     )))
                 }

@@ -51,6 +51,7 @@ pub(crate) struct RunJob {
 #[derive(Debug, Deserialize)]
 struct RunStep {
     name: String,
+    status: Option<String>,
     conclusion: Option<String>,
 }
 
@@ -60,12 +61,20 @@ impl RunJob {
             name: self.name,
             attempt: self.run_attempt,
             conclusion: self.conclusion,
-            steps: self
-                .steps
-                .into_iter()
-                .map(|step| (step.name, step.conclusion))
-                .collect(),
+            steps: self.steps.into_iter().map(RunStep::evidence).collect(),
         }
+    }
+}
+
+impl RunStep {
+    fn evidence(self) -> (String, Option<String>) {
+        let running = self.conclusion.is_none() && self.status.as_deref() == Some("in_progress");
+        let conclusion = if running {
+            Some("in_progress".to_owned())
+        } else {
+            self.conclusion
+        };
+        (self.name, conclusion)
     }
 }
 

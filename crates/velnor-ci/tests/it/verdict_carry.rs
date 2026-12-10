@@ -4,8 +4,8 @@
 use serde_json::json;
 
 use crate::verdict_carry_world::{
-    CARRY, HEAD, TOKEN, alone, carry, job, jobs, one, real, run, runs, runs_route, scene,
-    started_at, with,
+    BASE, CARRY, HEAD, PULL, TOKEN, alone, carry, job, jobs, linked, one, real, run, runs,
+    runs_route, scene, started_at, with,
 };
 use crate::verdict_carry_world::{Carried, carry_with, status};
 
@@ -78,13 +78,19 @@ fn a_run_that_met_a_transient_error_leaves_no_verdict_behind() {
 }
 
 #[test]
-fn a_carry_cancelled_before_its_step_started_is_not_a_verdict() {
+fn a_carry_cancelled_before_its_step_started_fails_closed_and_is_not_skipped() {
     let cancelled = jobs(&[
         job("rust-plan", Some("skipped"), &[]),
         job("Required", Some("cancelled"), &[]),
     ]);
     let carried = carried_over_success(cancelled);
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried.output.contains("was cancelled"),
+        "{}",
+        carried.output
+    );
+    assert!(carried.output.contains("re-run"), "{}", carried.output);
 }
 
 #[test]
@@ -241,4 +247,83 @@ fn a_draft_style_run_is_a_carry_run_by_decision() {
     ]);
     let carried = carried_over_success(draft);
     assert_eq!(carried.code, Some(0), "{}", carried.output);
+}
+
+#[test]
+fn a_green_required_that_skipped_every_other_job_is_its_own_verdict_not_carried() {
+    let carried = scene(
+        vec![runs(&[run(10, "completed"), run(11, "completed")])],
+        vec![
+            one(10, real(Some("failure"))),
+            one(11, carry(Some("success"), Some("skipped"))),
+        ],
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.output.contains("runs/11"), "{}", carried.output);
+}
+
+fn draft_gate_jobs() -> String {
+    jobs(&[
+        job("rust-plan", Some("skipped"), &[]),
+        job(
+            "Required",
+            Some("failure"),
+            &[
+                (velnor_model::DRAFT_GUARD_STEP, Some("failure")),
+                (CARRY, Some("skipped")),
+            ],
+        ),
+    ])
+}
+
+#[test]
+fn an_ambiguous_carry_shaped_run_fails_closed_on_carry() {
+    let variants = [
+        (
+            "an empty head repository",
+            with(
+                run(11, "completed"),
+                "head_repository",
+                json!({"full_name": ""}),
+            ),
+        ),
+        (
+            "a blank head repository",
+            with(
+                run(11, "completed"),
+                "head_repository",
+                json!({"full_name": " "}),
+            ),
+        ),
+        (
+            "a null head repository",
+            with(run(11, "completed"), "head_repository", json!(null)),
+        ),
+        (
+            "no pull request",
+            with(run(11, "completed"), "pull_requests", json!([])),
+        ),
+        (
+            "two pull requests",
+            with(
+                run(11, "completed"),
+                "pull_requests",
+                json!([linked(PULL, BASE), linked(8, BASE)]),
+            ),
+        ),
+    ];
+    for (case, newest) in variants {
+        for shape in [draft_gate_jobs(), carry(Some("success"), Some("success"))] {
+            let carried = scene(
+                vec![runs(&[run(10, "completed"), newest.clone()])],
+                vec![one(10, real(Some("success"))), one(11, shape)],
+            );
+            assert!(carried.failed(), "{case}: {}", carried.output);
+            assert!(
+                carried.output.contains("does not list this pull request"),
+                "{case}: {}",
+                carried.output
+            );
+        }
+    }
 }

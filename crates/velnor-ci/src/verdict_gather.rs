@@ -160,6 +160,15 @@ fn passed_run(
     })?;
     let mut carried = 0;
     for run in runs {
+        if !pull.owns(&run.pull_requests, run.head_repository.as_ref()) {
+            return Err(Refusal::Unreadable {
+                what: "workflow runs",
+                reason: format!(
+                    "run {} does not list this pull request, head repository and base as its single pull request, so its class cannot be told",
+                    run.id
+                ),
+            });
+        }
         let jobs = jobs_of(github, repo, run.id)?;
         run.same_attempt(&jobs)
             .map_err(|error| Refusal::Unreadable {
@@ -176,13 +185,16 @@ fn passed_run(
             }
             continue;
         }
-        let ours = run.status == "completed"
-            && run.run_started_at.is_some()
-            && pull.owns(&run.pull_requests, run.head_repository.as_ref());
+        if run.status != "completed" {
+            return Err(Refusal::Unreadable {
+                what: "workflow runs",
+                reason: "a newer run of this pull request has no verdict yet".to_owned(),
+            });
+        }
         let passed = jobs
             .iter()
             .any(|job| job.name == required && job.conclusion.as_deref() == Some("success"));
-        return Ok((ours && passed).then_some((run.id, jobs)));
+        return Ok((passed && run.run_started_at.is_some()).then_some((run.id, jobs)));
     }
     Ok(None)
 }

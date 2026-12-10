@@ -56,6 +56,7 @@ fn a_red_run_whose_draft_gate_step_did_not_fail_is_not_skipped() {
         ],
     );
     assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("is failure"), "{}", carried.output);
 }
 
 #[test]

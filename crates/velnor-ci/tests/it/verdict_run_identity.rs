@@ -111,7 +111,7 @@ fn a_run_of_the_same_number_in_another_base_repository_is_refused() {
     other["pull_requests"][0]["base"]["repo"]["url"] =
         json!("https://api.github.com/repos/evil/other");
     serve(&mut world, &[other]);
-    refused(&world, "passed its Required check");
+    refused(&world, "does not list this pull request");
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn a_run_of_the_same_number_on_another_base_commit_is_refused() {
     other["pull_requests"][0]["base"]["sha"] = json!("5".repeat(40));
     assert_ne!(other["pull_requests"][0]["base"]["sha"], json!(PULL_BASE));
     serve(&mut world, &[other]);
-    refused(&world, "passed its Required check");
+    refused(&world, "does not list this pull request");
 }
 
 fn with_repository(mut run: Value, repository: Option<&str>) -> Value {
@@ -150,7 +150,10 @@ fn a_newer_run_of_another_head_repository_is_filtered_before_the_newest_is_chose
 #[test]
 fn a_newer_run_without_a_head_repository_fails_closed() {
     let unknown = with_repository(listed(101, 1, &json!([linked(7)])), None);
-    refused(&newer_over_green(unknown), "passed its Required check");
+    refused(
+        &newer_over_green(unknown),
+        "does not list this pull request",
+    );
 }
 
 #[test]
@@ -171,7 +174,10 @@ fn one_job_without_a_run_attempt_among_listed_jobs_refuses_the_reuse() {
 fn a_newer_run_with_an_empty_or_blank_head_repository_fails_closed() {
     for name in ["", "   "] {
         let unknown = with_repository(listed(101, 1, &json!([linked(7)])), Some(name));
-        refused(&newer_over_green(unknown), "passed its Required check");
+        refused(
+            &newer_over_green(unknown),
+            "does not list this pull request",
+        );
     }
 }
 
