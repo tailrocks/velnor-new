@@ -10,7 +10,7 @@ use crate::units::{Unit, units};
 
 const HOSTED_SECOND_JOB_COST_SECONDS: u64 = 5;
 const SELF_HOSTED_SECOND_JOB_COST_SECONDS: u64 = 120;
-const RUNNER_COST_HELPER: (u64, u64, u64) = (0, 1, 129);
+const RUNNER_COST_HELPER: (u64, u64, u64) = (0, 1, 130);
 pub const SHARD_THRESHOLD_SECONDS: Option<u64> = None;
 const CHECK_ALONE_PULL_REQUEST_LIMIT_SECONDS: u64 = 30;
 const CHECK_ALONE_MEASURED_SECONDS: u64 = 1;

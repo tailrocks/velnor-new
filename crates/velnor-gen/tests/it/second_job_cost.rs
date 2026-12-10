@@ -22,7 +22,7 @@ fn repo(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut repo = view(&["Cargo.toml"], Some(config.as_bytes()))?;
     repo.tracked_paths.insert(TIMINGS_PATH);
     repo.files.insert(TIMINGS_PATH, TIMED.as_bytes().to_vec());
-    pin_helper(&mut repo, "0.1.129")?;
+    pin_helper(&mut repo, "0.1.130")?;
     Ok(repo)
 }
 
@@ -122,7 +122,7 @@ fn runner_cost_is_refused_under_a_helper_pin_below_the_release_that_reads_it() -
             error.downcast_ref::<GenerateError>(),
             Some(GenerateError::ConfigKeyHelperTooOld {
                 key: "runner_cost",
-                first: (0, 1, 129),
+                first: (0, 1, 130),
                 ..
             })
         ),
