@@ -80,11 +80,54 @@ fn a_release_pr_whose_unpaged_commits_end_on_an_ancestor_is_refused() {
 }
 
 #[test]
+fn an_empty_release_pr_commit_list_is_refused() {
+    let mut fake = FakeGitHub::default();
+    pulls(&mut fake, &[(7, "release-plz-2026", PR_HEAD)]);
+    commits(&mut fake, 7, &[]);
+    let error = check(&fake).err().unwrap_or_default();
+    assert!(
+        error.contains("#7") && error.contains("no commits"),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_unknown_comparison_status_is_refused() {
+    let mut fake = FakeGitHub::default();
+    pulls(&mut fake, &[(7, "release-plz-2026", PR_HEAD)]);
+    commits(&mut fake, 7, &[PR_HEAD.to_owned()]);
+    compare(&mut fake, PR_HEAD, "unexpected");
+    let error = check(&fake).err().unwrap_or_default();
+    assert!(
+        error.contains("#7") && error.contains("unknown comparison status unexpected"),
+        "{error}"
+    );
+}
+
+#[test]
 fn a_squash_merged_release_pr_is_accepted() {
     let mut fake = FakeGitHub::default();
     pulls(&mut fake, &[(7, "release-plz-2026", PR_HEAD)]);
     commits(&mut fake, 7, &[PR_HEAD.to_owned()]);
     compare(&mut fake, PR_HEAD, "diverged");
+    assert_eq!(check(&fake), Ok(()));
+}
+
+#[test]
+fn a_release_pr_with_a_behind_comparison_is_accepted() {
+    let mut fake = FakeGitHub::default();
+    pulls(&mut fake, &[(7, "release-plz-2026", PR_HEAD)]);
+    commits(&mut fake, 7, &[PR_HEAD.to_owned()]);
+    compare(&mut fake, PR_HEAD, "behind");
+    assert_eq!(check(&fake), Ok(()));
+}
+
+#[test]
+fn a_release_pr_with_an_identical_comparison_is_accepted() {
+    let mut fake = FakeGitHub::default();
+    pulls(&mut fake, &[(7, "release-plz-2026", PR_HEAD)]);
+    commits(&mut fake, 7, &[PR_HEAD.to_owned()]);
+    compare(&mut fake, PR_HEAD, "identical");
     assert_eq!(check(&fake), Ok(()));
 }
 

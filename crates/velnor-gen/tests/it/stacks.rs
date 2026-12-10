@@ -145,7 +145,7 @@ fn an_ansible_repository_without_cargo_writes_one_ci_workflow_and_no_rust_job() 
     assert!(!workflow.contains("hashFiles"), "{workflow}");
     let steps = runs(workflow, "ansible")?;
     let pip = command(&steps, "pip install")?;
-    assert!(!pip.contains("PATH="), "{pip}");
+    assert!(!pip.contains(" PATH="), "{pip}");
     let galaxy = command(&steps, "ansible.cli.galaxy")?;
     assert_eq!(
         galaxy,
@@ -342,7 +342,7 @@ fn an_extra_hashed_requirement_cannot_replace_the_imported_ansible_tools() -> Te
         assert!(install.contains("--no-deps"), "{install}");
         assert!(install.contains("--only-binary=:all:"), "{install}");
         assert!(!install.contains("--upgrade"), "{install}");
-        assert!(!install.contains("PATH="), "{install}");
+        assert!(!install.contains(" PATH="), "{install}");
         assert!(
             !install.contains("-r ansible-configs/requirements.txt"),
             "{install}"

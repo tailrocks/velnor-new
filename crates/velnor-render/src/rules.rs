@@ -12,6 +12,7 @@ use crate::pinned_actions::{
 
 mod check;
 mod model;
+mod secrets;
 
 pub use check::check_rules;
 pub(crate) use check::holds_app_token;
@@ -78,6 +79,10 @@ pub enum Rule {
     UnreadableCommandInTokenJob,
     CombinedCacheNotLastStep,
     TokenJobRunnerNotX64(String),
+    SecretJobMatrix,
+    AppKeyJobWritesEnvironment,
+    SelfHostedPoolNotX64(String),
+    ReleaseAppKeyHelperTooOld(String),
     WorkflowTooLarge(usize),
     SourceRootsEnvCollision(String),
     CacheKeyTooLong(usize),
@@ -90,6 +95,9 @@ pub enum Rule {
     ReusableStepNameShared(String),
     JobNameShared(String),
     BuildOnlyTwinUnparsable(String),
+    PrivateSourcesCycle(Vec<String>),
+    NeedsCycle(String),
+    LintReadsDownloadWithoutAudit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,7 +113,19 @@ impl fmt::Display for RuleViolation {
             return f.write_str(&message);
         }
         write!(f, "job {} step {}: ", self.job, self.step + 1)?;
+        if let Some(message) = crate::rule_messages::secret_job(&self.rule) {
+            return f.write_str(&message);
+        }
         match &self.rule {
+            Rule::PrivateSourcesCycle(jobs) => write!(
+                f,
+                "the private-sources job would wait on recipient jobs in its dependency chain: {}",
+                jobs.join(" -> ")
+            ),
+            Rule::NeedsCycle(job) => write!(f, "the needs graph contains a cycle involving {job}"),
+            Rule::LintReadsDownloadWithoutAudit => {
+                f.write_str("a lint-reads download has no audit for its root")
+            }
             Rule::MultiLineRun => f.write_str("a run value has more than one line"),
             Rule::ForbiddenSyntax(token) => write!(f, "a run value contains `{token}`"),
             Rule::RunTooLong => write!(
@@ -146,10 +166,15 @@ impl fmt::Display for RuleViolation {
                 "a job that holds the release App token runs a command that cannot be read, which may run mise with the repository config",
             ),
             Rule::CombinedCacheNotLastStep => f.write_str(crate::combined_cache::MESSAGE),
-            Rule::WorkflowTooLarge(_)
+            Rule::ReleaseAppKeyHelperTooOld(_)
+            | Rule::WorkflowTooLarge(_)
             | Rule::SourceRootsEnvCollision(_)
             | Rule::OutputNameCollision(_)
-            | Rule::DistFileCollision(_) => Ok(()),
+            | Rule::DistFileCollision(_)
+            | Rule::SelfHostedPoolNotX64(_)
+            | Rule::SecretJobMatrix
+            | Rule::AppKeyJobWritesEnvironment
+            | Rule::TokenJobRunnerNotX64(_) => Ok(()),
             Rule::CacheKeyTooLong(length) => write!(
                 f,
                 "a cache key can be {length} UTF-16 code units long at run time, and actions/cache allows at most {CACHE_KEY_MAX_UNITS}; shorten the job id or the root directory name"
@@ -178,10 +203,6 @@ impl fmt::Display for RuleViolation {
             Rule::BuildOnlyTwinUnparsable(name) => write!(
                 f,
                 "the step {name:?} has a command the build-only twin cannot be derived from, because it holds a command substitution, ANSI-C quoting, a backtick or an unbalanced quote; simplify the filter"
-            ),
-            Rule::TokenJobRunnerNotX64(runner) => write!(
-                f,
-                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner to ubuntu-26.04 or another ubuntu x64 label for releases"
             ),
         }
     }

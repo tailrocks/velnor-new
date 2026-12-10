@@ -24,6 +24,16 @@ pub(super) fn helper_at(
     expected: Option<&str>,
     directory: &Path,
 ) -> (Output, String) {
+    helper_at_with_env(repo, arguments, expected, directory, &[])
+}
+
+pub(super) fn helper_at_with_env(
+    repo: &Repo,
+    arguments: &[&str],
+    expected: Option<&str>,
+    directory: &Path,
+    environment: &[(&str, &str)],
+) -> (Output, String) {
     let outputs = repo.root().join(".git/velnor-source-output");
     fs::write(&outputs, "").unwrap_or_else(|error| unreachable!("{error}"));
     let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
@@ -33,11 +43,13 @@ pub(super) fn helper_at(
         .env("BASE_CACHE_KEY", "base")
         .env("RUNNER_TEMP", repo.root())
         .env("GITHUB_OUTPUT", &outputs)
+        .env_remove("CARGO_TARGET_DIR")
         .env_remove("EXPECTED_SOURCE_IDENTITY");
     ci_safe_cargo_env(&mut command);
     if let Some(expected) = expected {
         command.env("EXPECTED_SOURCE_IDENTITY", expected);
     }
+    command.envs(environment.iter().copied());
     let output = command
         .output()
         .unwrap_or_else(|error| unreachable!("{error}"));

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::cell::Cell;
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -8,9 +9,11 @@ use std::time::{Duration, Instant};
 
 use x25519_dalek::StaticSecret;
 
+use super::MAX_ARCHIVE_ENTRIES;
 use super::api::{COPY_LIMIT, RunApi};
 use super::bundle::{extract, sha256_file, sha256_reader, staged_path};
 use super::install::replace_tree;
+use super::zip_index::{IndexBudget, MAX_INDEX_BYTES, check_archive_directory};
 use crate::cli::SourcesOpenArgs;
 use crate::error::CiError;
 use crate::handoff::{
@@ -34,7 +37,7 @@ impl Drop for Staging {
 
 pub(super) fn run(args: &SourcesOpenArgs) -> Result<String, CiError> {
     let temp = super::runner_temp()?;
-    let secret = super::keygen::load_private(&temp)?;
+    let secret = super::keygen::consume_private(&temp)?;
     let entries = args
         .asset
         .iter()
@@ -110,9 +113,30 @@ fn fetch_into(api: &RunApi, id: u64, from: &Path, temp: &Path) -> Result<(), CiE
         drop(fs::remove_file(from.join(name)));
     }
     let scratch = temp.join(super::unique(".velnor-copy"));
-    let archive = api.download(id, &scratch, COPY_LIMIT)?;
-    let mut zip = zip::ZipArchive::new(archive)
-        .map_err(|e| CiError::new(format!("the sealed copy is not a zip archive: {e}")))?;
+    let budget = Cell::new(MAX_INDEX_BYTES);
+    let exceeded = Cell::new(false);
+    let mut archive = IndexBudget {
+        inner: api.download(id, &scratch, COPY_LIMIT)?,
+        left: &budget,
+        exceeded: &exceeded,
+    };
+    check_archive_directory(&mut archive)?;
+    let mut zip = zip::ZipArchive::new(archive).map_err(|e| {
+        if exceeded.get() {
+            CiError::new(format!(
+                "the zip index is larger than {MAX_INDEX_BYTES} bytes"
+            ))
+        } else {
+            CiError::new(format!("the sealed copy is not a zip archive: {e}"))
+        }
+    })?;
+    budget.set(u64::MAX);
+    if zip.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(CiError::new(format!(
+            "the sealed copy zip has {} entries; at most {MAX_ARCHIVE_ENTRIES} are allowed",
+            zip.len()
+        )));
+    }
     for (name, limit) in [
         (SEALED_FILE, COPY_LIMIT),
         (SIGNATURE_FILE, SIGNATURE_LENGTH),
@@ -188,15 +212,15 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
                 .map_err(|e| CiError::new(format!("cannot read {}: {e}", staged.display())))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    for ((entry, placement), file) in entries.iter().zip(&placements).zip(files) {
+        placement.store(file, |actual| entry.expect_digest(actual))?;
+    }
     let cargo = super::cargo_home()?;
     for tree in CARGO_TREES {
         let staged = staging.join(tree);
         if staged.is_dir() {
             replace_tree(&staged, &cargo.join(tree))?;
         }
-    }
-    for ((entry, placement), file) in entries.iter().zip(&placements).zip(files) {
-        placement.store(file, |actual| entry.expect_digest(actual))?;
     }
     Ok(())
 }

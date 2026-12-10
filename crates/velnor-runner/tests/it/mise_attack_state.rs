@@ -16,12 +16,10 @@ use crate::mise_world::{World, git};
 
 pub(crate) const STATE_IDS: [&str; 7] = ["S1", "S2", "S3", "P1", "P2", "P3", "P4"];
 
-pub(crate) const RUST_CONFIG: &str =
-    "[settings]\nlockfile = true\n\n[env]\nACCEPTED = \"1\"\n\n[tools]\nrust = \"1.90.0\"\n";
+pub(crate) const RUST_CONFIG: &str = "[settings]\nlockfile = true\n\n[tools]\nrust = \"1.90.0\"\n";
 pub(crate) const RUST_LOCK: &str =
     "[[tools.rust]]\nversion = \"1.90.0\"\nbackend = \"core:rust\"\nspecifiers = [\"1.90.0\"]\n";
-const RUST_SCRIPT: &str =
-    "echo \"accepted=$ACCEPTED\"\necho \"$PATH\" | tr ':' '\\n' | sed 's/^/pathentry=/'";
+const RUST_SCRIPT: &str = "[ \"$RUSTUP_TOOLCHAIN\" = 1.90.0 ] && echo \"accepted=1\"\necho \"$PATH\" | tr ':' '\\n' | sed 's/^/pathentry=/'";
 const GIT_CONFIG: &str = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n";
 
 fn marker(world: &World, label: &str) -> PathBuf {
@@ -42,7 +40,7 @@ fn stub(marker: Option<&Path>) -> Result<String> {
 impl World {
     pub(crate) fn install_store_homes(&self) -> Result<()> {
         self.unseal_store()?;
-        let tools = self.store.join("tools");
+        let tools = self.tools_dir();
         let bin = tools.join("cargo/bin");
         std::fs::create_dir_all(&bin).context("create the store cargo home")?;
         std::fs::create_dir_all(tools.join("rustup")).context("create the store rustup home")?;
@@ -53,6 +51,7 @@ impl World {
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&bin, &link).context("link the rust install")?;
         link_runtime_versions(&installs, "1.90.0")?;
+        self.mark_ready()?;
         for name in ["rustup", "cargo", "rustc"] {
             let path = bin.join(name);
             std::fs::write(&path, stub(None)?).context("write the store proxy")?;
@@ -145,8 +144,8 @@ fn homes_control(cargo: PathBuf, rustup: PathBuf) -> Check {
 
 fn homes_verify(planted_bin: PathBuf) -> Verify {
     Box::new(move |world, ran: &Ran| {
-        let store_bin = world.store.join("tools/cargo/bin");
-        let link = world.store.join("tools/data/installs/rust/1.90.0");
+        let store_bin = world.cargo_dir().join("bin");
+        let link = world.data_dir().join("installs/rust/1.90.0");
         let target = std::fs::read_link(&link).ok();
         let mut problems = Vec::new();
         if target.as_deref().map(canonical) != Some(canonical(&store_bin)) {
