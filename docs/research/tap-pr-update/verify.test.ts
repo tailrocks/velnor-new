@@ -352,19 +352,33 @@ const extras = [
   { kind: "run" as const, label: "workflow run", name: "Tap experiment check", file: "strict.json", tag: "strict-a.runs", what: "workflow runs of strict-a\\.runs" },
 ];
 
-for (const extra of extras) {
-  test(`B19 rejects a live ${extra.name} ${extra.label} created before the recorded read of ${extra.tag}`, () => rejectsPass((fixture) => addLiveExtra(fixture, extra.file, extra.tag, extra.kind, -60_000), new RegExp(`live ${extra.what} omits live ${extra.label} 987654321 \\(${extra.name}\\) with \\w+ \\S+ before the recorded read at \\S+`)));
-  test(`B19 accepts a live ${extra.name} ${extra.label} created after the recorded read of ${extra.tag}`, () => {
-    const fixture = new Fixture(trial);
-    try {
-      addLiveExtra(fixture, extra.file, extra.tag, extra.kind, 60_000);
-      const result = fixture.run();
-      expect(result.stderr).toBe("");
-      expect(result.exit).toBe(0);
-      expect(result.stdout.trim()).toBe("evidence ok PASS");
-    } finally { fixture.dispose(); }
-  });
+function backdateRead(fixture: Fixture, file: string, tag: string, offsetMs: number): void {
+  const evidence = fixture.read(file);
+  const command = items(object(evidence.observed).commands).map(object).filter((entry) => entry.tag === tag).at(-1);
+  if (command === undefined || typeof command.at !== "string") throw new Error(`No recorded read ${tag}`);
+  command.at = new Date(Date.parse(command.at) + offsetMs).toISOString();
+  fixture.write(file, evidence);
 }
+
+for (const extra of extras) {
+  for (const [when, offsetMs] of [["before", -60_000], ["after", 60_000]] as const) {
+    test(`B19 rejects a live ${extra.name} ${extra.label} created ${when} the recorded read of ${extra.tag}`, () => rejectsPass((fixture) => addLiveExtra(fixture, extra.file, extra.tag, extra.kind, offsetMs), new RegExp(`live ${extra.what} holds ${extra.label} 987654321 \\(${extra.name}\\) that the recorded read omits`)));
+  }
+}
+
+test("B19 rejects a failed live pair that backdated read times would place after the recorded reads", () => {
+  const fixture = new Fixture(trial);
+  try {
+    addLiveExtra(fixture, "fresh.json", "fresh.check-runs", "check", -60_000);
+    addLiveExtra(fixture, "fresh.json", "fresh.runs", "run", -60_000);
+    backdateRead(fixture, "fresh.json", "fresh.runs", -120_000);
+    backdateRead(fixture, "fresh.json", "fresh.check-runs", -120_000);
+    const result = fixture.run();
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toMatch(/live check runs of fresh\.check-runs holds check run 987654321 \(Formula checks\) that the recorded read omits/);
+    expect(result.stderr).toMatch(/live workflow runs of fresh\.runs holds workflow run 987654321 \(Tap experiment check\) that the recorded read omits/);
+  } finally { fixture.dispose(); }
+});
 
 const nestedSecret = `ghp_${"a".repeat(30)}`;
 

@@ -193,8 +193,8 @@ function pullInventory(values: Json[]): RecordJson | undefined {
 }
 
 type Files = Record<string, RecordJson>;
-type ReadWindow = { kind: "check run" | "workflow run"; stamp: "started_at" | "created_at"; head: string; at: string; scope: (entry: RecordJson) => boolean };
-type Corroboration = { what: string; endpoint: string; jq: string; expected: Json; mode: "equal" | "includes" | "absent"; window?: ReadWindow };
+type ReadScope = { kind: "check run" | "workflow run"; head: string; scope: (entry: RecordJson) => boolean };
+type Corroboration = { what: string; endpoint: string; jq: string; expected: Json; mode: "equal" | "includes" | "absent"; scope?: ReadScope };
 
 const REQUIRED_CHECK_NAMES = ["Formula checks", "Other required", "DCO"];
 const EXPERIMENT_WORKFLOWS = [{ name: "Tap experiment check", path: ".github/workflows/tap-experiment-check.yml" }, { name: "Tap experiment other", path: ".github/workflows/tap-experiment-other.yml" }];
@@ -353,12 +353,11 @@ function ownedWaitProblems(files: Files): string[] {
   });
 }
 
-function omittedFromRecord(live: Json, expected: Json, { kind, stamp, head, at, scope }: ReadWindow, what: string): string[] {
-  const until = Date.parse(at);
+function omittedFromRecord(live: Json, expected: Json, { kind, head, scope }: ReadScope, what: string): string[] {
   const recordedIds = new Set(list(expected).map((entry) => record(entry).id));
   return list(live).map(record)
-    .filter((entry) => entry.head_sha === head && scope(entry) && !(time(entry[stamp]) > until) && !recordedIds.has(entry.id))
-    .map((entry) => `live ${what} omits live ${kind} ${String(entry.id)} (${str(entry.name)}) with ${stamp} ${str(entry[stamp])} before the recorded read at ${at}`);
+    .filter((entry) => entry.head_sha === head && scope(entry) && !recordedIds.has(entry.id))
+    .map((entry) => `live ${what} holds ${kind} ${String(entry.id)} (${str(entry.name)}) that the recorded read omits`);
 }
 
 function matches(live: Json, expected: Json, mode: Corroboration["mode"]): boolean {
@@ -374,7 +373,7 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     if (value === null || typeof value !== "object" || Array.isArray(value)) problems.push(`${file} does not record ${tag}`);
     return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
   };
-  const add = (what: string, endpoint: string, jq: string, expected: Json, mode: Corroboration["mode"] = "equal", window?: ReadWindow): void => { reads.push({ what, endpoint: `repos/${REPO}/${endpoint}`, jq, expected, mode, window }); };
+  const add = (what: string, endpoint: string, jq: string, expected: Json, mode: Corroboration["mode"] = "equal", scope?: ReadScope): void => { reads.push({ what, endpoint: `repos/${REPO}/${endpoint}`, jq, expected, mode, scope }); };
   add("setup commit", `commits/${ids.SETUP_SHA}`, jqProjection(["sha"]), { sha: ids.SETUP_SHA ?? null });
   for (const entry of arr(files["dispatch.json"]?.observed?.dispatches).map(obj)) {
     const run = obj(entry.run);
@@ -399,8 +398,8 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
       }
     }
     const names = REQUIRED_CHECK_NAMES.map((name) => `.name==${JSON.stringify(name)}`).join(" or ");
-    add(`check runs of ${checks}`, `commits/${head}/check-runs?per_page=100`, `[.check_runs[] | select(${names}) | ${jqProjection(CHECK_FIELDS)}]`, recordedChecks.map((entry) => project(entry, CHECK_FIELDS)), "includes", { kind: "check run", stamp: "started_at", head, at: latest(cmds, checks)?.at ?? "", scope: requiredCheck });
-    add(`workflow runs of ${runs}`, `actions/runs?event=pull_request&head_sha=${head}&per_page=100`, `[.workflow_runs[] | ${jqProjection(RUN_FIELDS)}]`, recordedRuns.map((entry) => project(entry, RUN_FIELDS)), "includes", { kind: "workflow run", stamp: "created_at", head, at: latest(cmds, runs)?.at ?? "", scope: experimentRun });
+    add(`check runs of ${checks}`, `commits/${head}/check-runs?per_page=100`, `[.check_runs[] | select(${names}) | ${jqProjection(CHECK_FIELDS)}]`, recordedChecks.map((entry) => project(entry, CHECK_FIELDS)), "includes", { kind: "check run", head, scope: requiredCheck });
+    add(`workflow runs of ${runs}`, `actions/runs?event=pull_request&head_sha=${head}&per_page=100`, `[.workflow_runs[] | ${jqProjection(RUN_FIELDS)}]`, recordedRuns.map((entry) => project(entry, RUN_FIELDS)), "includes", { kind: "workflow run", head, scope: experimentRun });
   }
   for (const { file, pull, graphql } of [{ file: "rerun.json", pull: "rerun-a.after.rest", graphql: "rerun-a.after.graphql" }, { file: "strict.json", pull: "strict-b.pr", graphql: "strict-b.graphql" }]) {
     const cmds = commandsOf(files, file);
@@ -466,7 +465,7 @@ async function verifyPass(rawPath: string, result: string): Promise<string[]> {
     if (read.mode === "absent") return ghAbsent(["api", read.endpoint, "--jq", read.jq]) ? [] : [`live ${read.what} was not found absent`];
     const answer = ghMaybe(["api", read.endpoint, "--jq", read.jq]);
     if (answer === null) return [`live ${read.what} could not be read`];
-    return [...(matches(answer, read.expected, read.mode) ? [] : [`live ${read.what} differs from the recorded`]), ...(read.window === undefined ? [] : omittedFromRecord(answer, read.expected, read.window, read.what))];
+    return [...(matches(answer, read.expected, read.mode) ? [] : [`live ${read.what} differs from the recorded`]), ...(read.scope === undefined ? [] : omittedFromRecord(answer, read.expected, read.scope, read.what))];
   });
   return [...offline, ...problems, ...live];
 }
