@@ -157,6 +157,7 @@ rust-ci:budget.setup_seconds	92	1605e9c34d
 rust-ci:cache	88	08d1b3495d
 rust-ci:cache.mbx	109	a755b81e3a
 rust-ci:cache.mbx_remote	88	08d1b3495d
+rust-ci:cache.mbx_remote=cluster	129	537e28f7dc
 rust-ci:cache_budget_bytes	82	c0d0b51181
 rust-ci:cache_check_blocks	81	-
 rust-ci:cache_debug	82	bfc3528bd7

@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{HelperCommand, Job, MbxRemote, MbxStats, MbxStore, RepoFacts, Step, StepKind};
+use velnor_model::{
+    HelperCommand, Job, MBX_GRANT_JOB, MbxRemote, MbxStats, MbxStore, RepoFacts, Step, StepKind,
+};
 
 use crate::mbx_pin::{MBX_PIN_HELPER, MBX_TOOL, exact_release};
 use crate::plan::{MBX_STORE_OUT_DIR_HELPER, step};
@@ -14,12 +16,17 @@ pub(crate) const MBX_COMPILING_ONLY_HELPER: (u64, u64, u64) = (0, 1, 112);
 const MBX_REPORTS_HELPER: (u64, u64, u64) = (0, 1, 111);
 const MBX_REPORTS_RELEASE: (u64, u64, u64) = (1, 30, 0);
 
-pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
+pub(crate) fn apply(facts: &RepoFacts, jobs: &mut Vec<Job>) {
     let remote = facts.config.mbx_remote == MbxRemote::GithubActions;
     let from_pin = facts
         .helper
         .as_ref()
         .is_some_and(|helper| helper.version().at_least(MBX_PIN_HELPER));
+    let cluster = facts
+        .helper
+        .as_ref()
+        .filter(|_| facts.config.mbx_remote == MbxRemote::Cluster);
+    let mut redeemers = false;
     let shared = facts.config.mbx_store == MbxStore::Shared;
     let isolated = facts.config.mbx.routed() && (shared || !remote);
     let out_dirs_in_target = facts
@@ -41,7 +48,7 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
     } else {
         MbxStats::Summary
     };
-    for job in jobs {
+    for job in &mut *jobs {
         if !compiles(job) {
             if compiling_only && !prepares_cargo(job) {
                 job.steps.retain(|step| !is_shared_store_step(&step.kind));
@@ -73,6 +80,10 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
                 After::Tools,
             );
         }
+        if cluster.is_some() && insert(job, &[StepKind::MbxRedeem], After::Helper) {
+            job.needs.push(MBX_GRANT_JOB);
+            redeemers = true;
+        }
         if isolated {
             insert(
                 job,
@@ -80,6 +91,9 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
                 After::Helper,
             );
         }
+    }
+    if let Some(helper) = cluster.filter(|_| redeemers) {
+        crate::mbx_grant::insert_job(facts, helper, jobs);
     }
 }
 
@@ -130,13 +144,13 @@ fn compiles(job: &Job) -> bool {
     })
 }
 
-fn insert(job: &mut Job, kinds: &[StepKind], place: After) {
+fn insert(job: &mut Job, kinds: &[StepKind], place: After) -> bool {
     let Some(at) = job
         .steps
         .iter()
         .position(|step| matches!(step.kind, StepKind::InstallTools { .. }))
     else {
-        return;
+        return false;
     };
     let installed = job.steps[at].clone();
     let steps: Vec<Step> = kinds
@@ -161,4 +175,5 @@ fn insert(job: &mut Job, kinds: &[StepKind], place: After) {
             .map_or(at, |helper| (helper + 1).min(at)),
     };
     job.steps.splice(index..index, steps);
+    true
 }

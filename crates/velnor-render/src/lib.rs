@@ -44,6 +44,7 @@ mod install_steps;
 mod job_helper;
 mod key_length;
 mod lint_steps;
+mod mbx_grant;
 mod mbx_out_dirs;
 mod mise_digest;
 mod not_cancelled_gate;
@@ -131,6 +132,7 @@ pub fn render_workflow(
     rendered: &RenderedWorkflow,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     check_rules(rendered)?;
+    crate::rules::check_id_token_jobs(rendered)?;
     let roots = source_roots::workflow_roots(plan)?;
     let mut file = document(plan, rendered, &roots, ShellcheckMarks::Steps);
     if file.len() > rules::MAX_WORKFLOW_BYTES {

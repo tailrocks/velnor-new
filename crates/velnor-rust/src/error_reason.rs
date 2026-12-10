@@ -83,7 +83,7 @@ impl Reason {
             ),
             Self::MbxRemotePrivate(cause) => write!(
                 f,
-                "cache.mbx_remote is refused: fork pull requests can restore that cache and this repository has private dependencies ({cause}); remove cache.mbx_remote"
+                "cache.mbx_remote is refused: the remote cache would hold output compiled from private dependencies ({cause}); remove cache.mbx_remote"
             ),
             Self::MbxOffConflict(key) => write!(
                 f,

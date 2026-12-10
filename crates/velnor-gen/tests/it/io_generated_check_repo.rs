@@ -22,6 +22,7 @@ mod job_authority_fallback;
 mod job_authority_identity;
 mod job_authority_inventory;
 mod job_authority_limits;
+mod job_authority_mbx_grant;
 mod job_authority_platform;
 mod job_authority_routed;
 mod job_authority_routing;

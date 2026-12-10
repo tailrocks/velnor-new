@@ -83,6 +83,7 @@ mod lock_check;
 mod lock_key;
 mod lock_scope;
 mod manifest_diff;
+mod mbx_grant;
 mod mbx_layout;
 mod mbx_pin;
 mod mbx_steps;

@@ -7,6 +7,7 @@ use clap::{Args, Parser, Subcommand};
 
 mod app_token;
 mod fetch_reports;
+mod mbx_ticket;
 pub use crate::cli_inputs::{
     AuditArgs, InputsArgs, InputsBatchArgs, InputsBuildArgs, InputsCommand, InputsReadsCommand,
     InputsReadsExportArgs, InputsSaveArgs, RestoredArgs,
@@ -16,6 +17,7 @@ mod report;
 mod resolve_qualification;
 pub use app_token::AppTokenArgs;
 pub use fetch_reports::FetchReportsArgs;
+pub use mbx_ticket::{MbxGrantArgs, MbxRedeemArgs};
 mod write_request;
 pub use crate::cli_args::{
     BaseFile, BenchCommand, BudgetArgs, BuildArgs, CheckConfigurationsArgs, CollectArgs,
@@ -141,6 +143,14 @@ pub enum Command {
         about = "Use the runner's shared MBX store: when VELNOR_MBX_SHARED_DIR names an absolute, existing, symlink-free, writable directory and the event is trusted (a push or schedule on the default branch), append MBX_CACHE_DIR to $GITHUB_ENV. Every other event, and a directory that fails a check (with a warning), keeps the per-job store that the generated `Private mbx store` step sets before this one. Whenever the variable is set, every event appends the same pod-private MBX_SHIMS_DIR under $RUNNER_TEMP, because mbx names its compiler shims in HOST_CC and a different path recompiles build scripts. Always appends MBX_SHARE_OUT_DIR=0, so that build script outputs stay under target/ and a restored target does not depend on the store"
     )]
     MbxStore,
+    #[command(
+        about = "Request an OIDC token for --audience from the runner and write it to $GITHUB_OUTPUT as ticket, unmasked: the token is a ticket the cache server binds to the run, not a credential. Reads ACTIONS_ID_TOKEN_REQUEST_URL and ACTIONS_ID_TOKEN_REQUEST_TOKEN, which the runner sets only in a job with id-token: write. Without them, or on any failure, writes an empty ticket with a notice or warning and exits 0"
+    )]
+    MbxGrant(MbxGrantArgs),
+    #[command(
+        about = "Redeem the ticket in MBX_TICKET with POST <url>/v1/credentials, a body of exactly {\"ticket\":...}, and no GitHub token. On 200, mask the credential and append MBX_REMOTE_URL, MBX_REMOTE_NAMESPACE, MBX_REMOTE_TOKEN and MBX_REMOTE_MODE to $GITHUB_ENV. Prints the age of the ticket as a notice. A refusal (403 run_mismatch, 403 ticket_stale or any other status), an unreachable server or an empty ticket prints a warning and exits 0, so the build keeps its local cache. Trusts the certificates in SSL_CERT_FILE when it is set"
+    )]
+    MbxRedeem(MbxRedeemArgs),
     #[command(
         about = "Keep the mise, rustup and cargo proxy directories on the node's own disk. restore copies ~/.local/share/mise and ~/.rustup from tools/<key> and stages ~/.cargo/bin in $RUNNER_TEMP/velnor-tools/cargo-bin, never in ~/.cargo/bin of the store (VELNOR_MBX_SHARED_DIR on a trusted event, VELNOR_MBX_SEED_DIR otherwise) and writes hit=true or hit=false to $GITHUB_OUTPUT, so the network cache action can be skipped on a hit; save, on a trusted event only, copies them into tools/<key> with an atomic rename, keeping the two newest keys. A missing store, a failed check or a failed copy is a miss, never an error. restore first deletes ~/.local/share/mise, ~/.rustup and ~/.cargo/bin so that the home holds exactly the stored tree, and clear (no --key) deletes the same three directories and the stage before any restore; both refuse, with a warning and nothing deleted, a symlinked tool directory or parent, and (helper 0.1.111 or later) a HOME that is a symlink, dangling or looping included, not absolute or the filesystem root"
     )]

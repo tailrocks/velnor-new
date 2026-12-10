@@ -11,10 +11,12 @@ use crate::pinned_actions::{
 };
 
 mod check;
+mod id_token;
 mod model;
 
 pub use check::check_rules;
 pub(crate) use check::holds_app_token;
+pub(crate) use id_token::check as check_id_token_jobs;
 pub use model::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Value,
@@ -94,6 +96,7 @@ pub enum Rule {
     PrivateSourcesCycle(Vec<String>),
     NeedsCycle(String),
     LintReadsDownloadWithoutAudit,
+    IdTokenJobRunsOnlyTheGrant,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,6 +122,9 @@ impl fmt::Display for RuleViolation {
             Rule::LintReadsDownloadWithoutAudit => {
                 f.write_str("a lint-reads download has no audit for its root")
             }
+            Rule::IdTokenJobRunsOnlyTheGrant => f.write_str(
+                "a job that holds id-token write runs a step other than the setup action and the mbx-grant step",
+            ),
             Rule::MultiLineRun => f.write_str("a run value has more than one line"),
             Rule::ForbiddenSyntax(token) => write!(f, "a run value contains `{token}`"),
             Rule::RunTooLong => write!(

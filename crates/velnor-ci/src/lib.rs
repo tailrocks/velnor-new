@@ -49,6 +49,7 @@ pub mod macho;
 pub mod mbx_declared;
 pub mod mbx_report;
 pub mod mbx_store;
+pub mod mbx_ticket;
 pub mod merge_group;
 pub mod merge_group_lock;
 pub mod merge_queue;

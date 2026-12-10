@@ -12,6 +12,9 @@ pub(crate) const SHELLCHECK_IGNORE: &str = "jactionlint ignore=shellcheck";
 
 pub(crate) const INVOCATION_PREFIX: &str = ". \"$VELNOR_EXEC\" ";
 
+pub(crate) const RESOLVE_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_TOOLS\"";
+pub(crate) const INSTALL_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"";
+
 pub(crate) fn defaults(jobs: &[RenderedJob]) -> Option<Yaml> {
     jobs.iter()
         .flat_map(|job| &job.steps)
@@ -70,7 +73,7 @@ fn resolve_tools(condition: Option<&str>) -> RenderedStep {
     RenderedStep {
         name: "Resolve released helper tools".to_owned(),
         condition: condition.map(str::to_owned),
-        run: Some("eval \"$VELNOR_HELPER_INSTALL_TOOLS\"".to_owned()),
+        run: Some(RESOLVE_RUN.to_owned()),
         env: vec![(
             "VELNOR_HELPER_INSTALL_TOOLS".to_owned(),
             Value::Text(INSTALL_TOOLS.to_owned()),
@@ -83,7 +86,7 @@ fn install_launcher(condition: Option<&str>, release: &HelperRelease) -> Rendere
     RenderedStep {
         name: "Install the released helper launcher".to_owned(),
         condition: condition.map(str::to_owned),
-        run: Some("eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"".to_owned()),
+        run: Some(INSTALL_RUN.to_owned()),
         env: vec![
             (
                 "VELNOR_HELPER_INSTALL_LAUNCHER".to_owned(),
