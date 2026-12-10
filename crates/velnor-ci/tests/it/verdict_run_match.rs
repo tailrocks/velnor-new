@@ -131,7 +131,7 @@ fn a_newer_red_run_with_an_ambiguous_list_is_not_skipped_for_an_older_green_run(
 fn a_newer_failing_re_run_is_not_skipped_for_an_older_green_run() {
     refused(
         &newer_over_green(&newer(&json!([{"number": 7}]), 2)),
-        "passed its Required check",
+        "is a re-run",
     );
 }
 
@@ -161,7 +161,7 @@ fn an_older_id_re_run_that_started_last_and_failed_is_not_skipped_for_a_newer_id
         path("/actions/runs/101/jobs?filter=latest&per_page=100&page=1"),
         jobs(&[("Required", "success", &[])]),
     );
-    refused(&world, "passed its Required check");
+    refused(&world, "is a re-run");
 }
 
 #[test]
