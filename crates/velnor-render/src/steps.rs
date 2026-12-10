@@ -262,11 +262,6 @@ fn rendered_steps(
     if body.id.is_none() {
         body.id = around.id.map(str::to_owned);
     }
-    if matches!(step.kind, StepKind::InstallHelper(_))
-        && step.pr == velnor_model::PrRun::CacheVerdictSetup
-    {
-        body.continue_on_error_expression = Some(crate::gate::optional_cache_verdict_setup());
-    }
     rendered.extend(crate::verdict_steps::with_twin(step, body));
     rendered.extend(trailing_steps(&step.kind, lane));
     for body in &mut rendered {

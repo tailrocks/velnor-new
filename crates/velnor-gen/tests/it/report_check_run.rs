@@ -345,3 +345,43 @@ fn the_cache_job_serves_every_pull_request_except_where_the_check_run_replaces_i
     }
     Ok(())
 }
+
+#[test]
+fn only_isolated_jobs_can_publish_cache_checks() -> TestResult {
+    for (config, isolated) in [
+        ("", Some("ubuntu-26.04")),
+        ("runner = 'ubuntu-26.04-scale-set'\ngate_runner = { labels = ['ubuntu-26.04-gate'], ephemeral = true }\n", Some("ubuntu-26.04-gate")),
+        ("runner = 'ubuntu-26.04-scale-set'\n", None),
+        ("runner = 'ubuntu-26.04'\nhosted = false\n", None),
+        ("runner = 'ubuntu-26.04-custom'\nhosted = true\n", None),
+    ] {
+        let parsed = rendered_with("0.1.130", &format!("pr_ci = 'label'\n{config}"))?;
+        let jobs = parsed["jobs"].as_object().ok_or("jobs")?;
+        let writers: Vec<_> = jobs.iter().filter(|(_, job)| job["permissions"]["checks"] == "write").collect();
+        if let Some(label) = isolated {
+            let names: Vec<_> = writers.iter().map(|(name, _)| name.as_str()).collect();
+            assert_eq!(names, ["required", "rust-trim"], "{config}");
+            for (name, job) in writers {
+                assert!(job["runs-on"].as_str().is_some_and(|runner| runner.contains(label)), "{name}: {job}");
+            }
+        } else {
+            assert!(writers.is_empty(), "{config}: {writers:?}");
+            assert!(check_step(&parsed, "required").is_err(), "{config}");
+            let cache = &parsed["jobs"]["cache"];
+            assert_eq!(cache["permissions"]["actions"], "read", "{config}");
+            assert!(!strings(&parsed["jobs"]["required"]["needs"]).contains(&"cache"));
+            let steps = cache["steps"].as_array().ok_or("steps")?;
+            assert!(steps.iter().all(|step| !step["uses"].as_str().is_some_and(|action| action.starts_with("actions/checkout") || action.starts_with("./"))));
+            assert_eq!(check_step(&parsed, "cache")?["run"], "velnor-ci report --check \"$RUNNER_TEMP/ci-metrics\"");
+            let mut context = Context::new(&[("true", "true"), ("github.event_name", "pull_request"), ("github.event.action", "synchronize"), ("github.event.pull_request.state", "open"), ("github.event.pull_request.head.repo.full_name", "example/project"), ("github.repository", "example/project"), ("github.ref", "refs/pull/1/merge")]);
+            assert!(admitted(cache, &context)?, "quick: {config}");
+            context.set("github.event.pull_request.draft", "true");
+            context.set("needs.rust.result", "skipped");
+            assert!(admitted(cache, &context)?, "draft: {config}");
+            context.set("github.event.action", "labeled");
+            context.set("github.event.label.name", "unrelated");
+            assert!(!admitted(cache, &context)?, "unrelated: {config}");
+        }
+    }
+    Ok(())
+}

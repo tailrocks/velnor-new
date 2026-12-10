@@ -16,7 +16,7 @@ use crate::helper_steps::{
     audit_root_step, inputs_step, restore_inputs_step, restored_targets_step,
 };
 use crate::install_steps::{
-    generator_check_step, install_generator_step, install_helper, install_mise, install_tools,
+    generator_check_step, install_generator_step, install_mise, install_step_helper, install_tools,
 };
 
 use crate::tools_steps::{tools_local_step, tools_lookup};
@@ -256,7 +256,7 @@ fn step_body_tail(
             generator_check_step(*from_source, directory, lane)
         }
         StepKind::InstallGenerator(release) => install_generator_step(release),
-        StepKind::InstallHelper(release) => install_helper(release),
+        StepKind::InstallHelper(release) => install_step_helper(release, step.pr),
         StepKind::SayDraftFailed => crate::draft_steps::say_draft_failed(),
         StepKind::FailOnDraftRun => crate::draft_steps::fail_on_draft(),
         StepKind::ClearRunLabel => crate::draft_steps::clear_run_label(),
