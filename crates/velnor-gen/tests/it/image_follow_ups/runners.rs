@@ -175,3 +175,24 @@ fn a_control_or_publish_runner_that_names_another_os_or_arch_is_refused() -> Tes
     }
     Ok(())
 }
+
+#[test]
+fn every_runner_label_the_config_reference_shows_names_linux_x64() {
+    let docs = include_str!("../../../../../generator/CONFIG.md");
+    let shown: Vec<(&str, &str)> = docs
+        .lines()
+        .filter_map(|line| line.split_once(" = \""))
+        .filter(|(key, _)| {
+            ["runner", "publish_runner", "control_runner", "credential_runner", "trusted_runner"]
+                .contains(key)
+        })
+        .filter_map(|(key, rest)| Some((key, rest.split_once('"')?.0)))
+        .collect();
+    assert!(shown.iter().any(|(key, _)| *key == "publish_runner"));
+    for (key, label) in shown {
+        assert!(
+            velnor_model::MisePlatform::is_linux_x64_pool(label, None),
+            "{key} = {label:?}"
+        );
+    }
+}

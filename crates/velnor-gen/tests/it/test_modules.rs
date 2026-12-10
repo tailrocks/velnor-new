@@ -68,6 +68,7 @@ mod declared_jobs;
 mod declared_local_actions;
 mod declared_matrix_include;
 mod declared_matrix_runner;
+mod declared_matrix_token;
 mod declared_paths;
 mod declared_rules;
 mod declared_secrets;

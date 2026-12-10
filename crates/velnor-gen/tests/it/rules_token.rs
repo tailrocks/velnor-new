@@ -161,3 +161,39 @@ fn the_legacy_private_token_step_holds_the_app_key_and_is_checked_like_any_other
         );
     }
 }
+
+#[test]
+fn a_token_job_with_a_matrix_runner_is_judged_on_every_leg() {
+    let token = mints().into_iter().next().unwrap_or_default();
+    let job = |axis: Option<&str>, legs: &[(&str, bool)]| {
+        let mut workflow = token_job(Vec::new(), "ubuntu-26.04", token.clone());
+        workflow.jobs[0].runs_on_axis = axis.map(str::to_owned);
+        workflow.jobs[0].self_hosted_legs = legs
+            .iter()
+            .filter(|(_, hosted)| !hosted)
+            .map(|(label, _)| (*label).to_owned())
+            .collect();
+        workflow
+    };
+    let refused = |label: &str| vec![Rule::TokenJobRunnerNotX64(label.to_owned())];
+    assert_eq!(
+        rules_of(&job(Some("runner"), &[("ubuntu-26.04", true), ("ubuntu-26.04-scale-set", false)])),
+        Vec::<Rule>::new()
+    );
+    assert_eq!(
+        rules_of(&job(Some("runner"), &[("ubuntu-26.04-scale-set", false), ("velnor-arm", false)])),
+        refused("velnor-arm")
+    );
+    assert_eq!(
+        rules_of(&job(Some("runner"), &[("ubuntu-26.04", true), ("ubuntu-26.04-arm", true)])),
+        refused("ubuntu-26.04-arm")
+    );
+    assert_eq!(
+        rules_of(&job(Some("runner"), &[("velnor-arm", false), ("macos-15", true)])),
+        [refused("velnor-arm"), refused("macos-15")].concat()
+    );
+    assert_eq!(
+        rules_of(&job(Some("runner"), &[])),
+        refused("${{ matrix.runner }}")
+    );
+}

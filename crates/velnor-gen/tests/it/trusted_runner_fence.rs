@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::declared_fixture::{DECLARED_FILE, TestResult, refusal, rendered_file, workflow};
+use crate::declared_fixture::{DECLARED_FILE, JOB, TestResult, refusal, rendered_file, workflow};
 use crate::pipeline::{pin_helper, view, workflow as rust_workflow};
 
 const POOL: &str = "velnor-box-trusted";
@@ -220,6 +220,29 @@ fn a_reusable_workflow_cannot_set_the_trusted_runner() -> TestResult {
         let message = refusal(&workflow(HEADER, on, &job))?;
         assert!(message.contains("trusted_runner"), "{on:?}: {message}");
         assert!(message.contains("workflow_call"), "{on:?}: {message}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_trusted_runner_names_linux_x64_when_the_pool_it_replaces_does() -> TestResult {
+    let header = |trusted: &str| format!("runner = \"ubuntu-x64-pool\"\ntrusted_runner = \"{trusted}\"");
+    for trusted in [
+        "ubuntu-x86-trusted",
+        "linux-trusted",
+        "linux-x86-trusted",
+        "ubuntu-x64-solaris-trusted",
+        "ubuntu-x64-ia64-trusted",
+    ] {
+        let message = refusal(&workflow(&header(trusted), ON, JOB))?;
+        assert!(
+            message.contains("trusted_runner") && message.contains("linux x64"),
+            "{trusted}: {message}"
+        );
+    }
+    for trusted in ["ubuntu-x64-pool-trusted", "linux-amd64-trusted", "ubuntu-26.04-trusted"] {
+        let file = rendered_file(&workflow(&header(trusted), ON, JOB), DECLARED_FILE)?;
+        assert!(file.get("jobs").is_some(), "{trusted}");
     }
     Ok(())
 }
