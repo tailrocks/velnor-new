@@ -153,6 +153,9 @@ scan() {
   function kind(line) {
     return (line ~ /^[ \t]*(\/\/|\/\*|\*)/) ? "c" : "k"
   }
+  function gate_like(text) {
+    return tolower(text) ~ /helper|gate|minimum|at_least|(^|[^a-z])pin([^a-z]|$)|_since/ || text ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/
+  }
   function strip(line,    s) {
     s = line
     sub(/helper-gate: first in (tools|rust-ci)-v0\.1\.[0-9]+ via [^ ]+/, "", s)
@@ -167,7 +170,7 @@ scan() {
     if (counted) {
       rtext = substr($0, 2)
       nr = versions(rtext, rv)
-      if (nr > 0 && (tolower(rtext) ~ /helper|gate|minimum|at_least|pin|_since/ || rtext ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/)) {
+      if (nr > 0 && gate_like(rtext)) {
         ri = ++rmN[blk]
         fk = file SUBSEP rtext
         frN[fk] = frN[fk] + 1
@@ -205,7 +208,7 @@ scan() {
     markC_now = has ? mk["commit"] : ""
     delete mk
     if (has && versions(stripped, probe) == 0) next
-    if (tolower(stripped) !~ /helper|gate|minimum|at_least|pin|_since/ && stripped !~ /(^|[[:space:]])MIN_[A-Z0-9_]+/) next
+    if (!gate_like(stripped)) next
     added[++count] = file SUBSEP stripped
     blkOf[count] = blk
     kindOf[count] = kind(stripped)
