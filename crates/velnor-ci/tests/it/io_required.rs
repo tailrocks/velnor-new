@@ -34,12 +34,7 @@ fn gate_with(label: &str, spec: &str, needs: Option<&str>) -> (Output, String) {
     gate_with_event(label, spec, needs, "pull_request")
 }
 
-fn gate_with_event(
-    label: &str,
-    spec: &str,
-    needs: Option<&str>,
-    event: &str,
-) -> (Output, String) {
+fn gate_with_event(label: &str, spec: &str, needs: Option<&str>, event: &str) -> (Output, String) {
     let dir = fresh_dir("velnor-ci-gate", label);
     let summary = dir.join("summary");
     let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
@@ -218,7 +213,8 @@ fn the_workflow_spec_fails_a_skipped_planned_job_and_passes_an_unplanned_job() {
                     "lint_generator_samples": "skip",
                     "lint_hosted_phase_measurement": "skip",
                     "lint_mise_binary_digests": "skip",
-                    "lint_validate_hk": "skip"
+                    "lint_validate_hk": "skip",
+                    "lint_generated_check": "run"
                 }
             },
             "rust": {
@@ -247,11 +243,19 @@ fn the_workflow_spec_fails_a_skipped_planned_job_and_passes_an_unplanned_job() {
             "lint-generated-check": {"result": "success"}
         }
     "#;
-    let (output, _) = gate_with("workflow-planned-skipped", WORKFLOW_SPEC, Some(skipped_planned));
+    let (output, _) = gate_with(
+        "workflow-planned-skipped",
+        WORKFLOW_SPEC,
+        Some(skipped_planned),
+    );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stderr).contains("lint-alint"));
 
-    let unplanned = skipped_planned.replace("\"skip_push\":\"false\"", "\"skip_push\":\"true\"");
+    let unplanned = skipped_planned.replace("\"skip_push\": \"false\"", "\"skip_push\": \"true\"");
+    assert_ne!(
+        unplanned, skipped_planned,
+        "the skip_push replacement must change the fixture"
+    );
     let (output, _) = gate_with_event(
         "workflow-unplanned-skipped",
         WORKFLOW_SPEC,
