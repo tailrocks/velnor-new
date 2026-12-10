@@ -1460,6 +1460,12 @@
               "kind": "normal",
               "manifest": null,
               "platform": "cfg(target_os = \"linux\")"
+            },
+            {
+              "name": "security-framework",
+              "kind": "normal",
+              "manifest": null,
+              "platform": "cfg(target_os = \"macos\")"
             }
           ],
           "targets": [
@@ -2683,7 +2689,7 @@
     }
   },
   "manifests": {
-    "Cargo.toml": "ffb6adc52a356976c5813719f943a77dfebd727b5408951f609bb35453335c81",
+    "Cargo.toml": "cce7b04b74d057475fd6fa244161dbf42cd269cc1a38df99481e7e2dbbff49fa",
     "crates/velnor-archive-guard/Cargo.toml": "d2b908ecde6678ad8d49c6c59aef788bc2f0f735e9c9e7a6e1a996104ca9b9f9",
     "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
     "crates/velnor-ci/Cargo.toml": "aa48c6c0831b3192d6df364981c35d82b7a6e4b499375eb6fb35b8fc8f50abfb",
@@ -2700,7 +2706,7 @@
     "crates/velnor-runner-host/Cargo.toml": "caab91ce3fd2c5327969066591b97a5cbf3ae0045bdfa6715ff8f8ecc194e525",
     "crates/velnor-runner-image-manifest/Cargo.toml": "88138fa1bdeb8d4db2fbcf5f126cfb43aa182904d1e40ae8a09e848999d6da04",
     "crates/velnor-runner-qualification/Cargo.toml": "ec7d6d10f70bd284156c4f5849d6b3ca6c9fe90eb97f0ac93d79c9d9663ad731",
-    "crates/velnor-runner/Cargo.toml": "9718bf60a0b1c4b0b33338fe08aa41179412586b4bcd8af8b2c99c874b501f64",
+    "crates/velnor-runner/Cargo.toml": "dd30bc6bd6d4a002d05283c61abd6d164a97c303a0cdae971fb3649c3ee62caa",
     "crates/velnor-rust/Cargo.toml": "c9be26a0cb2e638e019b6660a3a1204aea86063f479c1ea015724dd6957ba5d8",
     "crates/velnor-test-support/Cargo.toml": "49ec531d224c06872e3d7b89032ffbcf60a195949b2fd68154bc8338dbb8dabf",
     "crates/velnor-workflows/Cargo.toml": "bc00d8eb2af26ef6bfb8601e325ae837846d2711848cf1854e5b91cceb36b6de"
