@@ -150,9 +150,19 @@ scan() {
     sub(/ $/, "", s)
     return s
   }
-  function kind(line) {
+  function kind(line,    pre, i, c, quoted) {
     if (line ~ /^[ \t]*(\/\/|\/\*|\*)/) return "c"
-    return (line ~ /(^|[[:space:]])(const|static)[[:space:]]/) ? "d" : "k"
+    pre = line
+    if (match(line, /\(0, ?1, ?[0-9]+\)|0\.1\.[0-9]+/)) pre = substr(line, 1, RSTART - 1)
+    quoted = 0
+    for (i = 1; i <= length(pre); i++) {
+      c = substr(pre, i, 1)
+      if (c == "\\" && quoted) { i++; continue }
+      if (c == "\"") quoted = !quoted
+      else if (!quoted && c == "/" && substr(pre, i + 1, 1) == "/") return "c"
+    }
+    if (quoted) return "s"
+    return "k"
   }
   function gate_like(text,    low) {
     low = tolower(text)
