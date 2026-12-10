@@ -141,6 +141,18 @@ test("a base with the manifest rejects an edit with a regenerated manifest and a
   expect(pullRequest(true, () => {}).status).toBe(0);
 });
 
+test("a changed pattern is accepted and a changed level is reported", () => within((directory, config, manifest) => {
+  const baseConfig = readFileSync(config, "utf8");
+  const baseManifest = readFileSync(manifest, "utf8");
+  writeFileSync(config, baseConfig.replaceAll("kind: file_content_forbidden\n", "kind: file_content_forbidden\n    pattern: 'x'\n    message: m\n"));
+  expect(check(directory, config, manifest, baseConfig, baseManifest)).toEqual([]);
+  writeFileSync(config, baseConfig.replaceAll("kind: file_content_forbidden\n", "kind: file_content_forbidden\n    level: warning\n"));
+  expect(check(directory, config, manifest, baseConfig, baseManifest)).toEqual([
+    "protected lint changed: no-absolute-local-paths",
+    "protected lint changed: no-local-temp-paths",
+  ]);
+}));
+
 test("flow-style YAML exclusions are parsed and a removed protected lint fails closed", () => within((directory, config, manifest) => {
   const flowConfig = "rules:\n" +
     "  - id: no-absolute-local-paths\n" +

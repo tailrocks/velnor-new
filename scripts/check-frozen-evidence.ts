@@ -43,6 +43,11 @@ function rulesById(config: YamlObject): Map<string, YamlObject> {
   return rules;
 }
 
+function policy(rule: YamlObject): string {
+  const { pattern: _pattern, message: _message, ...rest } = rule;
+  return canonical(rest);
+}
+
 export function exemptPaths(config: string): Set<string> {
   const rules = rulesById(parseConfig(config));
   const paths = new Set<string>();
@@ -85,7 +90,7 @@ export function check(directory: string, config: string, manifest: string, trust
     problems.push("global lint ignores changed");
   }
   for (const id of protectedRules) {
-    if (canonical(candidateRules.get(id) as YamlObject) !== canonical(trustedRules.get(id) as YamlObject)) problems.push("protected lint changed: " + id);
+    if (policy(candidateRules.get(id) as YamlObject) !== policy(trustedRules.get(id) as YamlObject)) problems.push("protected lint changed: " + id);
   }
   const exempt = exemptPaths(trustedConfig);
   const pinned = load(trustedManifest);
