@@ -280,6 +280,16 @@ check cfg_attr_newline_closes_html fail '/// <div>\n#[cfg_attr(all(), doc = "\\n
 check cfg_attr_blank_closes_html fail '/// <div>\n#[cfg_attr(all(), doc = "\\n\\n")]\n#[doc = "```rust\\nx\\n```"]\npub fn f(){}\n'
 check cfg_attr_closes_raw  fail '/// <pre>\n#[cfg_attr(all(), doc = "</pre>")]\n#[doc = "```rust\\nx\\n```"]\npub fn f(){}\n'
 check cfg_attr_raw_then_indent fail '#[cfg_attr(all(), doc = "<pre>")]\n/// </pre>\n#[doc = "\\n    code"]\npub fn f(){}\n'
+check unindent_attr_then_line fail '#[doc = "    code"]\n/// prose\npub fn f(){}\n'
+check unindent_attr_then_attr fail '#[doc = "    code"]\n#[doc = "prose"]\npub fn f(){}\n'
+check unindent_attr_blank_line fail '#[doc = "\\n    code"]\n///\n/// prose\npub fn f(){}\n'
+check unindent_attr_then_block fail '#[doc = "    code"]\n/** prose */\npub fn f(){}\n'
+check unindent_attr_two_lines fail '#[doc = "    code\\n    more"]\n/// prose\npub fn f(){}\n'
+check unindent_attr_blank_attr fail '#[doc = "\\n    code"]\n#[doc = "\\nprose"]\npub fn f(){}\n'
+check unindent_attr_wide_line pass '#[doc = "    code"]\n///   prose\npub fn f(){}\n'
+check unindent_attr_space_attr pass '#[doc = "    code"]\n#[doc = " prose"]\npub fn f(){}\n'
+check unindent_attr_alone  pass '#[doc = "    code"]\npub fn f(){}\n'
+check unindent_line_then_attr pass '/// prose\n#[doc = "    code"]\npub fn f(){}\n'
 
 missing="$work/scanner_missing"
 mkdir -p "$missing/crates/fx/src"

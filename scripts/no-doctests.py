@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+import itertools
 import re
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 IDENT = re.compile(r"[^\W\d]\w*")
@@ -132,13 +134,13 @@ def line_indent_text(body):
     return expand_tabs(body)
 
 
-def new_doc_state():
-    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "list": None, "footnote": None, "kind": None, "seen": False}
+def new_doc_state(ident):
+    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "list": None, "footnote": None, "kind": None, "id": ident}
 
 
-def doc_state_for(state, kind):
+def doc_state_for(state, kind, ids):
     if state["kind"] not in (None, kind):
-        state = new_doc_state()
+        state = new_doc_state(next(ids))
     state["kind"] = kind
     return state
 
@@ -151,12 +153,30 @@ def unindent(lines):
     return [line[margin:] for line in lines]
 
 
-def value_has_fence(value, state):
-    value = expand_tabs(value)
-    lines = re.split(r"\r\n|\r|\n", value)
-    margin = 0 if state["seen"] else min((len(line) - len(line.lstrip(" ")) for line in lines if line.strip()), default=0)
-    for line in lines:
-        body = " " + line[margin:]
+def lead_ws(line):
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def fragment_indent(lines):
+    return min((lead_ws(line) for line in lines if line.strip()), default=None)
+
+
+def item_indents(frags):
+    add = 1 if len({sugared for sugared, _ in frags}) == 2 else 0
+    widths = [indent + (0 if sugared else add) for sugared, indent in frags if indent is not None]
+    if not widths:
+        return 0, 0
+    least = min(widths)
+    return least, least - add if least > 0 else least
+
+
+def strip_indent(line, count):
+    return expand_tabs(line[min(count, lead_ws(line)) :])
+
+
+def value_has_fence(value, state, strip):
+    for line in re.split(r"\r\n|\r|\n", value):
+        body = " " + strip_indent(line, strip)
         if not state["html"] and state["raw"] is None and FENCE_START.match(body):
             return True
         if doc_line(body, state):
@@ -225,7 +245,6 @@ def split_quote(rel, marked):
 
 
 def doc_line(body, state, block=False):
-    state["seen"] = True
     rel = body if block else doc_content(body)
     depth, pos, nested = split_quote(rel, state["list"])
     text = rel[pos:]
@@ -342,6 +361,14 @@ def doc_line(body, state, block=False):
 
 
 def doc_findings(src):
+    frags = defaultdict(list)
+    for _ in scan_docs(src, frags, True):
+        pass
+    yield from scan_docs(src, frags, False)
+
+
+def scan_docs(src, frags, counting):
+    ids = itertools.count()
     i = 0
     attr_depth = 0
     attr_name = ""
@@ -350,15 +377,18 @@ def doc_findings(src):
     doc_paren = 0
     doc_value = False
     doc_maybe = False
-    doc_state = new_doc_state()
+    doc_state = new_doc_state(next(ids))
     doc_parts = []
     doc_start = 0
     while i <= len(src):
         if doc_parts and (not doc_value or i == len(src)):
-            if value_has_fence("".join(doc_parts), dict(doc_state) if doc_maybe else doc_state):
+            value = "".join(doc_parts)
+            if counting:
+                frags[doc_state["id"]].append((False, fragment_indent(re.split(r"\r\n|\r|\n", value))))
+            elif value_has_fence(value, dict(doc_state) if doc_maybe else doc_state, item_indents(frags[doc_state["id"]])[1]):
                 yield doc_start
             if doc_maybe:
-                doc_state = new_doc_state()
+                doc_state = new_doc_state(doc_state["id"])
             doc_parts = []
         if i == len(src):
             break
@@ -367,24 +397,33 @@ def doc_findings(src):
             k = src.find("\n", i)
             end = len(src) if k < 0 else k
             if LINE_DOC.match(src, i):
-                doc_state = doc_state_for(doc_state, "inner" if src.startswith("//!", i) else "outer")
-                if doc_line(src[i + 3 : end], doc_state):
+                doc_state = doc_state_for(doc_state, "inner" if src.startswith("//!", i) else "outer", ids)
+                text = src[i + 3 : end]
+                if counting:
+                    frags[doc_state["id"]].append((True, fragment_indent([text])))
+                elif doc_line(" " + strip_indent(text, min(item_indents(frags[doc_state["id"]])[0], 1)), doc_state):
                     yield i
             i = end
         elif src.startswith("/*", i):
             end = block_end(src, i)
             if DOC_OPEN.match(src, i):
-                doc_state = doc_state_for(doc_state, "inner" if src.startswith("/*!", i) else "outer")
+                doc_state = doc_state_for(doc_state, "inner" if src.startswith("/*!", i) else "outer", ids)
                 raw_lines = NEWLINE.split(src[i + 3 : end - 2])
                 lines = [BLOCK_MARGIN.sub("", line, count=1) if len(raw_lines) > 1 and index else line for index, line in enumerate(raw_lines)]
-                tab_indented = [line.startswith("\t") for line in lines]
-                lines = unindent(lines)
-                lines = [
-                    (" " + line[1:] if tab and line.startswith("\t") else line).expandtabs(4)
-                    for tab, line in zip(tab_indented, lines)
-                ]
-                if any(doc_line(line, doc_state, block=True) for line in lines):
-                    yield i
+                if counting:
+                    frags[doc_state["id"]].append((True, fragment_indent(lines)))
+                else:
+                    if len(frags[doc_state["id"]]) == 1:
+                        tab_indented = [line.startswith("\t") for line in lines]
+                        lines = [
+                            (" " + line[1:] if tab and line.startswith("\t") else line).expandtabs(4)
+                            for tab, line in zip(tab_indented, unindent(lines))
+                        ]
+                    else:
+                        indent = min(item_indents(frags[doc_state["id"]])[0], 1)
+                        lines = [strip_indent(line, indent) for line in lines]
+                    if any(doc_line(line, doc_state, block=True) for line in lines):
+                        yield i
             i = end
         elif c == '"':
             end = skip_string(src, i)
@@ -403,7 +442,7 @@ def doc_findings(src):
         elif c == "#" and (j := attr_open(src, i)) is not None:
             attr_kind_pos = skip_trivia(src, i + 1)
             attr_kind = "inner" if src.startswith("!", attr_kind_pos) else "outer"
-            doc_state = doc_state_for(doc_state, attr_kind)
+            doc_state = doc_state_for(doc_state, attr_kind, ids)
             attr_depth = 1
             paren = 0
             cfg_comma = False
@@ -432,11 +471,11 @@ def doc_findings(src):
                 if attr_name == "cfg_attr" and paren == 1:
                     cfg_comma = True
             elif c == ",":
-                doc_state = new_doc_state()
+                doc_state = new_doc_state(next(ids))
             i += 1
         elif m := IDENT.match(src, i):
             if not attr_depth:
-                doc_state = new_doc_state()
+                doc_state = new_doc_state(next(ids))
             word = m.group()
             j = i + len(word)
             if word in RAW_PREFIX and j < len(src) and src[j] in '#"':
@@ -467,7 +506,7 @@ def doc_findings(src):
                 i = j
         else:
             if c in ";{}" and not attr_depth:
-                doc_state = new_doc_state()
+                doc_state = new_doc_state(next(ids))
             i += 1
 
 
