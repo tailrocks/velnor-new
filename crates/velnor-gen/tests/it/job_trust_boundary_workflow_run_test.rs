@@ -36,8 +36,13 @@ fn yaml_files(directory: &Path) -> Vec<PathBuf> {
 fn groups() -> Result<Vec<Group>, Box<dyn std::error::Error>> {
     let mut groups = Vec::new();
     for sample in sample_dirs(&samples())? {
-        let mut files = yaml_files(&sample.join("expected/.github/workflows"));
-        files.extend(yaml_files(&sample.join("view/.github/workflows")));
+        let mut by_path = std::collections::BTreeMap::new();
+        for directory in ["view", "expected"] {
+            for file in yaml_files(&sample.join(directory).join(".github/workflows")) {
+                by_path.insert(file.file_name().ok_or("file")?.to_owned(), file);
+            }
+        }
+        let files: Vec<PathBuf> = by_path.into_values().collect();
         let label = sample.file_name().ok_or("sample")?.to_string_lossy().into_owned();
         groups.push(Group { label, files });
     }

@@ -60,7 +60,9 @@ fn unreviewed_env(env: &Value, found: &mut Vec<String>, id: &str) {
         Value::Object(entries) => {
             for (name, value) in entries {
                 let text = env_text(value);
-                if !text.is_empty() && !value.is_null() && !reviewed.contains(&(name.as_str(), text.as_str())) {
+                // A blank token is no credential, but a blank `PATH` makes the shell search the current directory.
+                let blank = text.is_empty() && name != "PATH";
+                if !blank && !value.is_null() && !reviewed.contains(&(name.as_str(), text.as_str())) {
                     found.push(format!("{id}: env {name}={text} is not a reviewed credentialed-job env"));
                 }
             }

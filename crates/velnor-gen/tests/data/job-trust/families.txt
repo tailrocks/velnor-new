@@ -237,6 +237,7 @@ tailrocks/velnor-new/actions/setup-velnor@5dbd84e88c11132810803de5bffc862ba42807
 tailrocks/velnor-new/actions/setup-velnor@5dbd84e88c11132810803de5bffc862ba42807c5	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@6f1359196bb14dadee8cfdd4329536b36ce70ce7	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@911bef6ec7c6d84f864369d6dad43b8ae1edf702	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
+tailrocks/velnor-new/actions/setup-velnor@93496682832d26254a39635d69529df95c86e5fb	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@93496682832d26254a39635d69529df95c86e5fb	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
 tailrocks/velnor-new/actions/setup-velnor@deecd34963d017f58a6bccb190ee30f3e3332492	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version

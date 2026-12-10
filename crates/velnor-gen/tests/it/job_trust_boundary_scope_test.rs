@@ -78,5 +78,7 @@ fn a_blank_env_value_is_not_a_credential_and_a_set_one_is() -> TestResult {
     passes("a blank env value", &scan(ENV_SCAN, Some(&samples), Some(&workflows))?);
     fs::write(workflows.join(HANDWRITTEN), probe(json!({"contents": "write"}), json!({"BASH_ENV": "x"})))?;
     fails_naming("a set env value", &scan(ENV_SCAN, Some(&samples), Some(&workflows))?, &["BASH_ENV"]);
+    fs::write(workflows.join(HANDWRITTEN), probe(json!({"contents": "write"}), json!({"PATH": ""})))?;
+    fails_naming("a blank PATH", &scan(ENV_SCAN, Some(&samples), Some(&workflows))?, &["PATH"]);
     Ok(())
 }

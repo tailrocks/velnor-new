@@ -26,6 +26,7 @@ fn a_test_that_hides_its_change_from_git_status_is_reported() -> TestResult {
         ("marks a deleted file assume-unchanged", "git update-index --assume-unchanged README.md && rm README.md".to_owned()),
         ("turns off the file mode and changes it", "git config core.filemode false && chmod +x README.md".to_owned()),
         ("writes a git hook", "printf '#!/bin/sh\\n' > .git/hooks/pre-commit".to_owned()),
+        ("flips only the executable bit of an existing hook", "chmod -x .git/hooks/pre-commit.sample".to_owned()),
         ("redirects the hooks path", "git config core.hooksPath ./hooks".to_owned()),
     ] {
         let (code, shown) = after(&tamper)?;
