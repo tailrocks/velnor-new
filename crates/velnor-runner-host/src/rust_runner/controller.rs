@@ -17,7 +17,7 @@ use crate::daemon_lock::DaemonLock;
 use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
 use crate::listen::PollPathResult;
-use crate::rust_runner::{GuestUser, ReservationId, RustRunnerLauncher};
+use crate::rust_runner::{GuestUser, ReservationId, RunningJob, RustRunnerLauncher};
 
 mod admission;
 mod batch;
@@ -109,6 +109,10 @@ enum Event {
         connection: usize,
         message_id: i64,
         result: Result<github::Acked, ListenFault>,
+    },
+    Started {
+        reservation: ReservationId,
+        result: Result<RunningJob, ListenFault>,
     },
     Ended {
         reservation: ReservationId,
@@ -307,6 +311,10 @@ impl Run<'_> {
                 message_id,
                 result,
             } => self.on_acked(connection, message_id, result),
+            Event::Started {
+                reservation,
+                result,
+            } => self.on_started(reservation, result),
             Event::Ended {
                 reservation,
                 exit,

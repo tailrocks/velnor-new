@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs::File;
 use std::process::Stdio;
 use std::sync::{Mutex, PoisonError};
 
 use super::parse;
 use crate::error::{HostError, RustRunnerFailure};
 use crate::rust_runner::machine::failure;
-use crate::rust_runner::{GUEST_RUNNER, RustRunnerLauncher, orb, runner_binary};
+use crate::rust_runner::runner_binary::{self, Snapshot};
+use crate::rust_runner::{GUEST_RUNNER, RustRunnerLauncher, orb};
 
 static REFRESH: Mutex<()> = Mutex::new(());
 
@@ -39,30 +39,36 @@ impl RustRunnerLauncher {
     }
 
     pub fn refresh_guest_runner(&self) -> Result<(), HostError> {
-        self.refresh_runner(self.open_runner()?)
+        self.refresh_runner(self.snapshot_runner()?)
     }
 
-    pub(in crate::rust_runner) fn open_runner(&self) -> Result<File, HostError> {
-        runner_binary::open(&self.runner_binary, &self.lister, self.budget())
+    pub(in crate::rust_runner) fn snapshot_runner(&self) -> Result<Snapshot, HostError> {
+        runner_binary::snapshot(
+            &self.runner_binary,
+            &self.lister,
+            self.budget(),
+            &self.host_store,
+        )
     }
 
-    pub(super) fn refresh_runner(&self, mut source: File) -> Result<(), HostError> {
-        let digest = runner_binary::digest_of(&mut source)?;
+    pub(super) fn refresh_runner(&self, runner: Snapshot) -> Result<(), HostError> {
         let _refreshing = REFRESH.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.installed_digest()?.as_deref() == Some(digest.as_str()) {
+        if self.installed_digest()?.as_deref() == Some(runner.digest.as_str()) {
             return Ok(());
         }
-        let staged = self.stage_runner(source, &digest);
+        let staged = self.stage_runner(runner);
         if staged.is_err() {
             let _ = self.apply(&["rm", "-f", "--", RUNNER_STAGE]);
         }
         staged
     }
 
-    fn stage_runner(&self, source: File, digest: &str) -> Result<(), HostError> {
+    fn stage_runner(&self, runner: Snapshot) -> Result<(), HostError> {
+        let Snapshot { file, digest } = runner;
+        let digest = digest.as_str();
         let mut command = self.guest()?;
         command.args(["sh", "-c", STAGE_WRITER, "sh", RUNNER_STAGE]);
-        let streamed = orb::run_with_stdin(command, self.budget(), false, Stdio::from(source))
+        let streamed = orb::run_with_stdin(command, self.budget(), false, Stdio::from(file))
             .map_err(failure)?;
         if !streamed.status.success() {
             return Err(failure(RustRunnerFailure::MachineProvision));

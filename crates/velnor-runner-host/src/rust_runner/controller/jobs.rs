@@ -74,11 +74,27 @@ impl Run<'_> {
             self.begin_proof(reservation, JobExit::SpawnFailed);
             return;
         };
-        match self.cx.launcher.refresh_guest_runner().and_then(|()| {
-            self.cx
-                .launcher
-                .start_job(reservation, &jit, &facts, &self.guest)
-        }) {
+        let launcher = self.cx.launcher.clone();
+        let guest = self.guest.clone();
+        self.tasks.spawn(async move {
+            let result = blocking(move || {
+                launcher.refresh_guest_runner()?;
+                Ok(launcher.start_job(reservation, &jit, &facts, &guest)?)
+            })
+            .await;
+            Event::Started {
+                reservation,
+                result,
+            }
+        });
+    }
+
+    pub(super) fn on_started(
+        &mut self,
+        reservation: ReservationId,
+        result: Result<RunningJob, ListenFault>,
+    ) {
+        match result {
             Ok(job) => {
                 let (stop, stopped) = oneshot::channel();
                 if self.slots.start_running(reservation, stop) {
@@ -86,6 +102,9 @@ impl Run<'_> {
                     let max_runtime = Duration::from_secs(self.config.host.max_job_runtime_secs);
                     self.tasks
                         .spawn(supervise(reservation, job, stopped, max_runtime));
+                    if self.stopping {
+                        self.slots.stop_all();
+                    }
                 }
             }
             Err(error) => {

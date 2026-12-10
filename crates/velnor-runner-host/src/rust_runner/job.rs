@@ -10,7 +10,6 @@ use super::frames;
 use super::machine::failure;
 use super::{
     GUEST_RUNNER, GuestUser, JobPaths, ReservationId, RustRunnerLauncher, TrustedFacts, orb,
-    runner_binary,
 };
 use crate::error::{HostError, RustRunnerFailure};
 
@@ -75,9 +74,12 @@ impl RustRunnerLauncher {
         facts: &TrustedFacts,
         user: &GuestUser,
     ) -> Result<RunningJob, HostError> {
-        runner_binary::open(&self.runner_binary, &self.lister, self.budget())?;
+        let verified = self.runner_digest()?;
         let paths = JobPaths::of(reservation);
         let binary = self.installed_runner_digest()?;
+        if binary != verified {
+            return Err(failure(RustRunnerFailure::BinaryCopy));
+        }
         let frames = frames::encode(jit.expose(), &facts.to_file())
             .ok_or_else(|| failure(RustRunnerFailure::FrameDelivery))?;
         let mut child = self.spawn_sandbox(reservation, &paths, user, frames)?;
