@@ -9,6 +9,7 @@ use crate::{CLEANUP_RUNNER_HELPER, HELPER_MINIMUM};
 // helper-gate: first in tools-v0.1.116 via 1adc10de34
 const IMAGE_HELPER: (u64, u64, u64) = (0, 1, 116);
 
+// helper-gate: first in tools-v0.1.129 via 66313bed69
 const SECRET_PATTERNS_HELPER: (u64, u64, u64) = (0, 1, 129);
 
 pub(super) const RUST_CI: &[KeyGate] = &[
