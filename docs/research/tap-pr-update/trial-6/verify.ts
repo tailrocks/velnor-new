@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NEGATIVE_PREDICATE_NAMES, negTimelinePredicates } from "../trial-5/harness/evaluate-controls.ts";
 import { J } from "../trial-5/harness/evaluate.ts";
@@ -636,6 +636,15 @@ export function verifyTrial(texts: Record<string, string>, result: string): Veri
   return problems.length === 0 ? { ok: true, verdict } : { ok: false, problems };
 }
 
+export function rawTreeProblems(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true, recursive: true }).flatMap((entry) => {
+    const path = relative(directory, join(entry.parentPath, entry.name));
+    if (!entry.isFile()) return [`${path} is not a regular file`];
+    const nested = entry.parentPath === directory ? [] : [`${path} is nested in a directory`];
+    return containsSecret(readFileSync(join(entry.parentPath, entry.name), "utf8")) ? [...nested, `${path} contains a credential`] : nested;
+  });
+}
+
 export function readEvidence(directory: string): Record<string, string> {
   return Object.fromEntries(readdirSync(directory, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => [entry.name, readFileSync(join(directory, entry.name), "utf8")]));
 }
@@ -644,9 +653,10 @@ if (import.meta.main) {
   const root = process.argv[2] ?? fileURLToPath(new URL("./", import.meta.url));
   try {
     const outcome = verifyTrial(readEvidence(join(root, "raw")), readFileSync(join(root, "result.md"), "utf8"));
-    if (outcome.ok) console.log(`evidence ok ${outcome.verdict}`);
+    const problems = [...rawTreeProblems(join(root, "raw")), ...(outcome.ok ? [] : outcome.problems)];
+    if (problems.length === 0 && outcome.ok) console.log(`evidence ok ${outcome.verdict}`);
     else {
-      for (const problem of outcome.problems) console.error(`evidence check failed: ${problem}`);
+      for (const problem of problems) console.error(`evidence check failed: ${problem}`);
       process.exitCode = 1;
     }
   } catch {

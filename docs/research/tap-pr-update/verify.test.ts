@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -278,3 +278,64 @@ test("B10 rejects a PASS over evidence with a fail status", () => rejectsPass((f
   file.reason = "forced failure";
   fixture.write("fresh.json", file);
 }, /fresh\.json has status fail/));
+
+function editChecks(fixture: Fixture, file: string, tag: string, change: (check: ObjectJson) => void, name = "Formula checks"): void {
+  editCommand(fixture, file, tag, (value) => { for (const check of pages(value, "check_runs")) if (check.name === name) change(check); });
+}
+
+function editRuns(fixture: Fixture, file: string, tag: string, change: (run: ObjectJson) => void, name = "Tap experiment check"): void {
+  editCommand(fixture, file, tag, (value) => { for (const run of pages(value, "workflow_runs")) if (run.name === name) change(run); });
+}
+
+const foreignHead = "f".repeat(40);
+
+for (const [file, tag] of [["fresh.json", "fresh.check-runs"], ["rerun.json", "rerun-c.check-runs"], ["owned.json", "neg.check-runs"]]) {
+  for (const name of ["Formula checks", "Other required", "DCO"]) {
+    test(`B11 rejects ${name} recorded on a foreign head in ${tag}`, () => rejectsPass((fixture) => editChecks(fixture, file!, tag!, (check) => { check.head_sha = foreignHead; }, name), new RegExp(`${file} ${tag.replace(".", "\\.")} records check run \\d+ \\(${name}\\) on head ${foreignHead}, not the measured head [0-9a-f]{40}`)));
+  }
+}
+test("B11 rejects a workflow run recorded on a foreign head", () => rejectsPass((fixture) => editRuns(fixture, "fresh.json", "fresh.runs", (run) => { run.head_sha = foreignHead; }), /fresh\.json fresh\.runs records workflow run \d+ \(Tap experiment check\) on head f{40}, not the measured head/));
+test("B12 rejects a required check run that is not completed", () => rejectsPass((fixture) => editChecks(fixture, "rerun.json", "rerun-c.check-runs", (check) => { check.status = "in_progress"; }, "DCO"), /rerun\.json rerun-c\.check-runs records check run \d+ \(DCO\) with status in_progress, not completed/));
+test("B12 rejects an experiment workflow run that is not completed", () => rejectsPass((fixture) => editRuns(fixture, "owned.json", "neg.runs", (run) => { run.status = "queued"; }, "Tap experiment other"), /owned\.json neg\.runs records workflow run \d+ \(Tap experiment other\) with status queued, not completed/));
+for (const [what, change] of [
+  ["conclusion", (check: ObjectJson) => { check.conclusion = "neutral"; }],
+  ["completed_at", (check: ObjectJson) => { check.completed_at = "2099-01-01T00:00:00Z"; }],
+  ["id", (check: ObjectJson) => { check.id = 1; }],
+] as const) {
+  test(`B13 corroborates the strict-a check runs: a changed ${what} is rejected`, () => rejectsPass((fixture) => editChecks(fixture, "strict.json", "strict-a.check-runs", change, "Other required"), /live check runs of strict-a\.check-runs differs from the recorded/));
+}
+test("B13 corroborates the strict-a workflow runs", () => rejectsPass((fixture) => editRuns(fixture, "strict.json", "strict-a.runs", (run) => { run.run_attempt = 9; }), /live workflow runs of strict-a\.runs differs from the recorded/));
+test("B14 rejects an emptied recorded check run list", () => rejectsPass((fixture) => editCommand(fixture, "fresh.json", "fresh.check-runs", (value) => { for (const page of items(value).map(object)) page.check_runs = []; }), /live check runs of fresh\.check-runs differs from the recorded/));
+test("B14 rejects an emptied recorded workflow run list", () => rejectsPass((fixture) => editCommand(fixture, "fresh.json", "fresh.runs", (value) => { for (const page of items(value).map(object)) page.workflow_runs = []; }), /live workflow runs of fresh\.runs differs from the recorded/));
+
+const nestedSecret = `ghp_${"a".repeat(30)}`;
+
+test("B15 rejects a credential in a nested raw file without disclosing it", () => rejectsPass((fixture) => {
+  mkdirSync(join(fixture.dir, "raw", "extra"));
+  writeFileSync(join(fixture.dir, "raw", "extra", "secret.txt"), nestedSecret);
+}, /extra\/secret\.txt contains a credential/));
+test("B15 reports a nested credential without printing it", () => {
+  const fixture = new Fixture(trial);
+  try {
+    mkdirSync(join(fixture.dir, "raw", "extra"));
+    writeFileSync(join(fixture.dir, "raw", "extra", "secret.txt"), nestedSecret);
+    const result = fixture.run();
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).not.toContain(nestedSecret);
+    expect(result.stdout).toBe("");
+  } finally { fixture.dispose(); }
+});
+test("B16 rejects a nested raw file that holds no credential", () => rejectsPass((fixture) => {
+  mkdirSync(join(fixture.dir, "raw", "extra"));
+  writeFileSync(join(fixture.dir, "raw", "extra", "note.txt"), "harmless");
+}, /extra\/note\.txt is nested in a directory/));
+test("B16 rejects an empty raw subdirectory", () => rejectsPass((fixture) => mkdirSync(join(fixture.dir, "raw", "extra")), /extra is not a regular file/));
+test("B16 rejects a symlink in the raw tree", () => rejectsPass((fixture) => symlinkSync(join(fixture.dir, "result.md"), join(fixture.dir, "raw", "link.txt")), /link\.txt is not a regular file/));
+test("B17 rejects a nested credential beside a FAIL verdict", () => withFixture((fixture) => {
+  mkdirSync(join(fixture.dir, "raw", "extra"));
+  writeFileSync(join(fixture.dir, "raw", "extra", "secret.txt"), nestedSecret);
+  const result = fixture.run();
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toMatch(/extra\/secret\.txt contains a credential/);
+  expect(result.stderr).not.toContain(nestedSecret);
+}));

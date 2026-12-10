@@ -9,7 +9,7 @@ import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./tr
 import { evalOwned } from "./trial-5/harness/evaluate-owned.ts";
 import { REPO, RULESET_PAYLOAD, arr, isSha, obj, same } from "./trial-5/harness/lib.ts";
 import type { CommandRecord } from "./trial-5/harness/lib.ts";
-import { REQUIRED_PREDICATES, readEvidence, verifyTrial } from "./trial-6/verify.ts";
+import { REQUIRED_PREDICATES, rawTreeProblems, readEvidence, verifyTrial } from "./trial-6/verify.ts";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type RecordJson = { [key: string]: Json };
@@ -191,6 +191,7 @@ type Files = Record<string, RecordJson>;
 type Corroboration = { what: string; endpoint: string; jq: string; expected: Json; mode: "equal" | "includes" };
 
 const REQUIRED_CHECK_NAMES = ["Formula checks", "Other required", "DCO"];
+const EXPERIMENT_WORKFLOWS = [{ name: "Tap experiment check", path: ".github/workflows/tap-experiment-check.yml" }, { name: "Tap experiment other", path: ".github/workflows/tap-experiment-other.yml" }];
 const PULL_FIELDS = ["number", "user.login", "created_at", "base.ref"];
 const TERMINAL_PULL_FIELDS = [...PULL_FIELDS, "head.sha", "state", "title", "merged_at", "merge_commit_sha", "merged_by.login"];
 const CHECK_FIELDS = ["id", "name", "app.id", "head_sha", "status", "conclusion", "started_at", "completed_at", "check_suite.id"];
@@ -202,6 +203,7 @@ const HEAD_READS = [
   { file: "fresh.json", pull: "fresh.pr", runs: "fresh.runs", checks: "fresh.check-runs" },
   { file: "rerun.json", pull: "rerun-a.after.rest", runs: "rerun-a.runs", checks: "rerun-a.check-runs" },
   { file: "rerun.json", pull: "rerun-c.after.rest", runs: "rerun-c.runs", checks: "rerun-c.check-runs" },
+  { file: "strict.json", pull: "strict-a.pr", runs: "strict-a.runs", checks: "strict-a.check-runs" },
   { file: "strict.json", pull: "strict-b.pr", runs: "strict-b.runs", checks: "strict-b.check-runs" },
   { file: "owned.json", pull: "owned-1.pr", runs: "owned-1.runs", checks: "owned-1.check-runs" },
   { file: "owned.json", pull: "owned-3.pr", runs: "owned-3.runs", checks: "owned-3.check-runs" },
@@ -347,7 +349,7 @@ function ownedWaitProblems(files: Files): string[] {
 
 function matches(live: Json, expected: Json, mode: Corroboration["mode"]): boolean {
   if (mode === "equal") return equal(live, expected);
-  return Array.isArray(live) && Array.isArray(expected) && expected.every((item) => live.some((candidate) => equal(candidate, item)));
+  return Array.isArray(live) && Array.isArray(expected) && expected.length > 0 && expected.every((item) => live.some((candidate) => equal(candidate, item)));
 }
 
 function corroborations(files: Files, ids: Record<string, string>): { reads: Corroboration[]; problems: string[] } {
@@ -371,9 +373,15 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
   for (const { file, pull, runs, checks } of HEAD_READS) {
     const cmds = commandsOf(files, file);
     const head = headOf(cmds, pull);
-    const wanted = (entry: RecordJson): boolean => entry.head_sha === head && entry.status === "completed";
-    const recordedChecks = listed(readKeyed(cmds, checks, "check_runs"), []).filter((entry) => wanted(entry) && REQUIRED_CHECK_NAMES.includes(str(entry.name)));
-    const recordedRuns = listed(readKeyed(cmds, runs, "workflow_runs"), []).filter((entry) => wanted(entry) && entry.event === "pull_request");
+    const recordedChecks = listed(readKeyed(cmds, checks, "check_runs"), []).filter((entry) => REQUIRED_CHECK_NAMES.includes(str(entry.name)));
+    const recordedRuns = listed(readKeyed(cmds, runs, "workflow_runs"), []).filter((entry) => entry.event === "pull_request" && EXPERIMENT_WORKFLOWS.some((workflow) => entry.name === workflow.name || entry.path === workflow.path));
+    for (const [kind, tag, entries] of [["check run", checks, recordedChecks], ["workflow run", runs, recordedRuns]] as const) {
+      for (const entry of entries) {
+        const label = `${file} ${tag} records ${kind} ${String(entry.id)} (${str(entry.name)})`;
+        if (entry.head_sha !== head) problems.push(`${label} on head ${str(entry.head_sha)}, not the measured head ${head}`);
+        else if (entry.status !== "completed") problems.push(`${label} with status ${str(entry.status)}, not completed`);
+      }
+    }
     const names = REQUIRED_CHECK_NAMES.map((name) => `.name==${JSON.stringify(name)}`).join(" or ");
     add(`check runs of ${checks}`, `commits/${head}/check-runs?per_page=100`, `[.check_runs[] | select(${names}) | ${jqProjection(CHECK_FIELDS)}]`, recordedChecks.map((entry) => project(entry, CHECK_FIELDS)), "includes");
     add(`workflow runs of ${runs}`, `actions/runs?event=pull_request&head_sha=${head}&per_page=100`, `[.workflow_runs[] | ${jqProjection(RUN_FIELDS)}]`, recordedRuns.map((entry) => project(entry, RUN_FIELDS)), "includes");
@@ -437,6 +445,12 @@ async function verifyPass(rawPath: string, result: string): Promise<string[]> {
 async function main(dir: string): Promise<void> {
   const rawPath = join(dir, "raw");
   const result = await Bun.file(join(dir, "result.md")).text();
+  const treeProblems = rawTreeProblems(rawPath);
+  if (treeProblems.length > 0) {
+    for (const problem of treeProblems) console.error(`evidence check failed: ${problem}`);
+    process.exitCode = 1;
+    return;
+  }
   const verdicts = result.split(/\r?\n/).filter((line) => line.startsWith("Verdict:"));
   if (verdicts.includes("Verdict: PASS")) {
     const problems = await verifyPass(rawPath, result);
@@ -450,14 +464,10 @@ async function main(dir: string): Promise<void> {
   const paths = [...new Bun.Glob("**/*").scanSync({ cwd: rawPath, dot: true, onlyFiles: true })];
   const frozen = await isFrozenCapture(dir, paths);
   const files: Record<string, RecordJson> = {};
-  const secret = /(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._~+/-]{20,}|(?:access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*["']?[A-Za-z0-9._~+/-]{16,})/i;
-  let clean = true;
   for (const path of paths) {
     const text = await Bun.file(join(rawPath, path)).text();
-    clean &&= !secret.test(text);
     if (path.endsWith(".json")) files[path] = record(parseArchivedJson(text));
   }
-  check("raw evidence contains no credentials", clean);
   const required = ["lab-before.json", "ruleset.json", "dispatch.json", "fresh.json", "rerun.json", "strict.json", "owned.json", "direct.json", "lab-after.json", "cleanup.json"];
   check("required evidence exists", required.every((name) => Object.hasOwn(files, name)));
   const order: Record<string, number> = { "preflight.json": 1, "lab-before.json": 1, "setup.json": 1, "ruleset.json": 1, "dispatch.json": 2, "fresh.json": 3, "rerun.json": 4, "strict.json": 5, "owned.json": 6, "direct.json": 7, "lab-after.json": 8, "cleanup.json": 8 };
