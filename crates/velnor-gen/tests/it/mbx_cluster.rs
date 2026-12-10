@@ -123,7 +123,7 @@ fn the_step_sets_the_cluster_remote_and_only_writes_to_the_environment_file() ->
     }
     assert!(run.ends_with(" >> \"$GITHUB_ENV\""), "{run}");
     assert!(!run.contains("${{"), "{run}");
-    assert_eq!(step["env"].as_object().map(|env| env.len()), Some(1));
+    assert_eq!(step["env"].as_object().map(serde_json::Map::len), Some(1));
     Ok(())
 }
 
@@ -199,7 +199,7 @@ fn the_trust_boundary_exception_exists_only_with_the_cluster_key() -> TestResult
     let jobs = jobs(Some(ON))?;
     let holders = ids(&jobs, |job| cluster_step(job).is_some());
     let found = violations(&generated(Some(ON), FIRST)?)?;
-    assert!(!found.is_empty());
+    assert_ne!(found, Vec::<String>::new());
     for violation in &found {
         let (job, rest) = violation.split_once(": ").ok_or("no job id")?;
         assert!(holders.contains(job), "{violation}");
@@ -210,7 +210,7 @@ fn the_trust_boundary_exception_exists_only_with_the_cluster_key() -> TestResult
 }
 
 #[test]
-fn a_helper_older_than_the_value_refuses_it_and_still_accepts_the_other_value() -> TestResult {
+fn a_helper_older_than_the_value_refuses_it_and_still_accepts_the_other_value() {
     let error = generated(Some(ON), "0.1.128").expect_err("an old helper and cluster");
     assert!(
         matches!(
@@ -227,11 +227,10 @@ fn a_helper_older_than_the_value_refuses_it_and_still_accepts_the_other_value() 
     assert!(generated(Some(ON), FIRST).is_ok());
     let other = b"[cache]\nmbx_remote = \"github-actions\"\n";
     assert!(generated(Some(other), "0.1.128").is_ok());
-    Ok(())
 }
 
 #[test]
-fn cluster_conflicts_with_mbx_off_and_each_is_accepted_alone() -> TestResult {
+fn cluster_conflicts_with_mbx_off_and_each_is_accepted_alone() {
     let both = b"[cache]\nmbx_remote = \"cluster\"\nmbx = false\n";
     let error = generated(Some(both), FIRST).expect_err("cluster with mbx off");
     assert!(
@@ -246,5 +245,4 @@ fn cluster_conflicts_with_mbx_off_and_each_is_accepted_alone() -> TestResult {
     );
     assert!(generated(Some(b"[cache]\nmbx = false\n"), FIRST).is_ok());
     assert!(generated(Some(ON), FIRST).is_ok());
-    Ok(())
 }
