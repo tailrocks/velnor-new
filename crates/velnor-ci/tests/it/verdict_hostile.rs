@@ -185,7 +185,7 @@ fn a_run_that_only_carried_a_verdict_is_never_reused() {
 }
 
 #[test]
-fn a_newer_failed_run_of_the_same_head_does_not_hide_an_older_green_one() {
+fn a_newer_failed_run_of_the_same_head_hides_an_older_green_one() {
     let mut world = World::new();
     world.routes.insert(runs_key(), runs_body(&[100, 101]));
     world.routes.insert(
@@ -199,7 +199,7 @@ fn a_newer_failed_run_of_the_same_head_does_not_hide_an_older_green_one() {
             ),
         ]),
     );
-    assert_eq!(world.run().outputs["reuse"], "true");
+    assert_eq!(world.run().outputs["reuse"], "false");
 }
 
 #[test]

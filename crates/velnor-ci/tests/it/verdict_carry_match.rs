@@ -42,7 +42,7 @@ fn a_green_run_of_another_pull_request_on_the_same_head_is_not_carried() {
 }
 
 #[test]
-fn a_failed_run_of_another_pull_request_does_not_turn_this_one_red() {
+fn a_newer_real_run_of_another_pull_request_fails_closed_over_an_older_green_run() {
     let carried = scene(
         vec![runs(&[
             run(10, "completed"),
@@ -53,7 +53,12 @@ fn a_failed_run_of_another_pull_request_does_not_turn_this_one_red() {
             one(11, real(Some("failure"))),
         ],
     );
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried.output.contains("is not of this pull request"),
+        "{}",
+        carried.output
+    );
 }
 
 #[test]
@@ -121,7 +126,11 @@ fn an_unlabeled_run_with_no_real_predecessor_of_its_own_fails_closed() {
         ],
     );
     assert!(carried.failed(), "{}", carried.output);
-    assert!(carried.output.contains("no real"), "{}", carried.output);
+    assert!(
+        carried.output.contains("is not of this pull request"),
+        "{}",
+        carried.output
+    );
 }
 
 #[test]
@@ -185,7 +194,7 @@ fn an_event_that_names_no_pull_request_head_or_base_is_refused_before_any_reques
 }
 
 #[test]
-fn a_run_listing_a_null_pull_request_list_is_not_carried_and_does_not_hide_the_others() {
+fn a_newer_run_with_a_null_pull_request_list_fails_closed_over_an_older_green_run() {
     let nulled = with(run(11, "completed"), "pull_requests", json!(null));
     let carried = scene(
         vec![runs(&[run(10, "completed"), nulled.clone()])],
@@ -194,7 +203,7 @@ fn a_run_listing_a_null_pull_request_list_is_not_carried_and_does_not_hide_the_o
             one(11, real(Some("failure"))),
         ],
     );
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.failed(), "{}", carried.output);
     let carried = scene(vec![runs(&[nulled])], vec![one(11, real(Some("success")))]);
     assert!(carried.failed(), "{}", carried.output);
     assert!(
@@ -226,16 +235,39 @@ fn a_re_run_is_not_carried_because_its_recorded_base_is_not_the_base_it_tested()
 }
 
 #[test]
-fn a_re_run_is_not_skipped_in_favour_of_an_older_green_run() {
+fn a_green_re_run_is_not_carried_over_an_older_red_run() {
     let rerun = with(run(11, "completed"), "run_attempt", json!(2));
     let carried = scene(
         vec![runs(&[run(10, "completed"), rerun])],
+        vec![
+            one(10, real(Some("failure"))),
+            one(11, real(Some("success"))),
+        ],
+    );
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("re-run"), "{}", carried.output);
+}
+
+#[test]
+fn a_newer_run_that_lists_a_sibling_pull_request_is_not_skipped_in_favour_of_an_older_green_run() {
+    let ambiguous = with(
+        run(11, "completed"),
+        "pull_requests",
+        json!([linked(PULL, BASE), linked(PULL + 1, OTHER_BASE)]),
+    );
+    let carried = scene(
+        vec![runs(&[run(10, "completed"), ambiguous])],
         vec![
             one(10, real(Some("success"))),
             one(11, real(Some("failure"))),
         ],
     );
     assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried.output.contains("is not of this pull request"),
+        "{}",
+        carried.output
+    );
 }
 
 #[test]

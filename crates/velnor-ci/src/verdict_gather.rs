@@ -17,7 +17,6 @@ use crate::verdict_pull::null_as_empty;
 
 const JOB_PAGES: u32 = 5;
 const RULE_PAGES: u32 = 5;
-const RUNS_TRIED: usize = 10;
 const NON_FAST_FORWARD: &str = "non_fast_forward";
 
 #[derive(Debug)]
@@ -185,26 +184,15 @@ fn passed_run(
     let mut runs: Vec<&PullRequestRun> = page
         .items
         .iter()
-        .filter(|run| {
-            run.event == "pull_request"
-                && run.status == "completed"
-                && run.head_sha == head
-                && matches!(run.pull_requests.as_slice(), [linked] if linked.number == number)
-                && head_repository.is_some_and(|name| {
-                    run.head_repository
-                        .as_ref()
-                        .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(name))
-                })
-        })
+        .filter(|run| run.event == "pull_request" && run.head_sha == head)
         .collect();
     runs.sort_by_key(|run| std::cmp::Reverse(run.id));
-    let mut tried = 0;
     let mut carried = 0;
     for run in runs {
-        if tried == RUNS_TRIED {
-            break;
-        }
         let jobs = jobs_of(github, repo, run.id)?;
+        if jobs.iter().filter(|job| job.name == required).count() > 1 {
+            return Ok(None);
+        }
         if carried_run(&jobs, required) {
             carried += 1;
             if carried > MAX_CARRIED_RUNS {
@@ -212,15 +200,17 @@ fn passed_run(
             }
             continue;
         }
-        tried += 1;
-        let required_passed = jobs
+        let ours = run.status == "completed"
+            && matches!(run.pull_requests.as_slice(), [linked] if linked.number == number)
+            && head_repository.is_some_and(|name| {
+                run.head_repository
+                    .as_ref()
+                    .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(name))
+            });
+        let passed = jobs
             .iter()
-            .filter(|job| job.name == required)
-            .map(|job| job.conclusion.as_deref() == Some("success"))
-            .eq([true]);
-        if required_passed {
-            return Ok(Some((run.id, jobs)));
-        }
+            .any(|job| job.name == required && job.conclusion.as_deref() == Some("success"));
+        return Ok((ours && passed).then_some((run.id, jobs)));
     }
     Ok(None)
 }

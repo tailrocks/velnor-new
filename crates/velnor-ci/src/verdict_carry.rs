@@ -182,12 +182,7 @@ impl<'a> Carrier<'a> {
             .items
             .iter()
             .filter(|run| {
-                run.event == "pull_request"
-                    && run.head_sha == self.head
-                    && run.id != self.own
-                    && self
-                        .pull
-                        .owns(&run.pull_requests, run.head_repository.as_ref())
+                run.event == "pull_request" && run.head_sha == self.head && run.id != self.own
             })
             .collect();
         runs.sort_by_key(|run| {
@@ -210,14 +205,21 @@ impl<'a> Carrier<'a> {
                 }
                 continue;
             };
+            let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
+            if !self
+                .pull
+                .owns(&run.pull_requests, run.head_repository.as_ref())
+            {
+                return Err(CiError::new(format!(
+                    "the newest real run of this commit is not of this pull request, head repository and base (it lists no matching single pull request, for example a fork, a sibling pull request or a reopened pull request), so no verdict is carried; push a commit or add the ci:run label again for a real run: {url}"
+                )));
+            }
             if run.attempt > 1 {
                 return Err(CiError::new(format!(
                     "the newest real run of this pull request is a re-run (attempt {}), and the base it tested is not recorded, so no verdict is carried; push a commit or add the ci:run label again for a real run: {}",
-                    run.attempt,
-                    run.html_url.as_deref().unwrap_or_default()
+                    run.attempt, url
                 )));
             }
-            let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
             if run.status != "completed" || run.started.is_none() {
                 return Ok(Carry::Running(url));
             }
@@ -243,7 +245,7 @@ impl<'a> Carrier<'a> {
             };
         }
         Err(CiError::new(format!(
-            "no real {} run of this commit for this pull request, head repository and base yet; push a commit or add the ci:run label again to start a real run (GitHub lists no pull request on the runs of a fork or of a reopened pull request)",
+            "no real {} run of this commit for this pull request, head repository and base yet; push a commit or add the ci:run label again to start a real run",
             self.check
         )))
     }
