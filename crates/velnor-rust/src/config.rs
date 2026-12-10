@@ -9,6 +9,7 @@ use velnor_model::{
     RunnerLabel, RustCiConfig, SpeedBudget, TargetName,
 };
 
+use crate::config_events::full_run_or;
 use crate::config_events::{docs_run, on_main};
 use crate::config_external;
 use crate::config_glob::unsupported_glob;
@@ -126,8 +127,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         crate::config_branch::default_branch(raw.default_branch, defaults.default_branch)
             .map_err(invalid)?;
     let on_main = on_main(raw.on_main.as_deref(), defaults.on_main).map_err(invalid)?;
-    let full_run =
-        crate::config_events::full_run_or(raw.full_run, defaults.full_run).map_err(invalid)?;
+    let full_run = full_run_or(raw.full_run, defaults.full_run).map_err(invalid)?;
     let helper = crate::config_helper::path(raw.helper).map_err(invalid)?;
     let test_setup = crate::config_test_setup::parse(raw.test_setup).map_err(invalid)?;
     let private_sources = crate::config_private::optional(raw.private_sources).map_err(invalid)?;
