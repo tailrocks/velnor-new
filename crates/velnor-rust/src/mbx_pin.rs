@@ -7,7 +7,7 @@ use crate::error::{DetectError, Reason};
 use crate::mise::MISE_CONFIG;
 
 pub(crate) const MBX_TOOL: &str = "mr-boxington";
-pub(crate) const MBX_PIN_HELPER: (u64, u64, u64) = (0, 1, 109);
+pub const MBX_PIN_HELPER: (u64, u64, u64) = (0, 1, 109);
 
 #[must_use]
 pub fn exact_release(text: &str) -> Option<&str> {
