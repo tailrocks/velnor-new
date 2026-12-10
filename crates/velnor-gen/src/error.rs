@@ -92,6 +92,7 @@ pub enum GenerateError {
         key: &'static str,
         label: String,
     },
+    GateRunnerRunsReleaseCheck(String),
     HostedRunnerRefused {
         workflow: RepoPath,
         job: String,
@@ -260,6 +261,10 @@ impl fmt::Display for GenerateError {
             Self::HostedLabelWritten { key, label } => write!(
                 f,
                 "self_hosted_only = true, but `{key}` names the GitHub-hosted label {label}: name a self-hosted label or remove the key"
+            ),
+            Self::GateRunnerRunsReleaseCheck(label) => write!(
+                f,
+                "a `[[checks]]` entry of release.toml runs on {label}, the gate_runner of rust-ci.toml, which would run its own jobs beside the Required and Cache maintenance jobs"
             ),
             Self::MacosRunnerHelperMissing => write!(
                 f,

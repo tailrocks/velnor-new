@@ -52,11 +52,11 @@ impl fmt::Display for HostingError {
             ),
             Self::GateHosted(label) => write!(
                 f,
-                "gate_runner {label} looks GitHub-hosted: the gate holds the cache-deletion token, so it must be a self-hosted pool of its own"
+                "gate_runner {label} looks GitHub-hosted: the gate runs the `Required` and `Cache maintenance` jobs, so it must be a self-hosted pool of its own"
             ),
             Self::GateShares { gate, key } => write!(
                 f,
-                "gate_runner {gate} is the same pool as {key}: the gate holds the cache-deletion token, so it needs a pool of its own"
+                "gate_runner {gate} is the same pool as {key}: the gate runs the `Required` and `Cache maintenance` jobs, so it needs a pool of its own"
             ),
         }
     }

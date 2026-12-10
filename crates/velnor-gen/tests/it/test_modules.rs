@@ -104,6 +104,7 @@ mod from_source_build;
 mod from_source_review;
 mod gate_eval;
 mod gate_runner;
+mod gate_runner_files;
 mod gate_runner_image;
 mod gate_runner_refusal;
 mod generated_check;

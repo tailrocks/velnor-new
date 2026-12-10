@@ -21,6 +21,15 @@ pub(crate) struct RawDeclared {
     ephemeral: Option<bool>,
 }
 
+const TRUSTED_DISTINCT_FROM: [&str; 6] = [
+    "runner",
+    "fork_runner",
+    "cleanup_runner",
+    "crates_mirror.runner",
+    "test_groups.runner",
+    "test_lane.runner",
+];
+
 fn undeclared(label: &str) -> Reason {
     Reason::Hosting(HostingError::GateUndeclared(label.to_owned()))
 }
@@ -82,14 +91,14 @@ pub(crate) fn checked(config: RustCiConfig, gate_declared: bool) -> Result<RustC
         }));
     }
     let trusted_shares = pools.iter().find(|(key, label)| {
-        *key == "trusted_runner"
-            && pools
-                .iter()
-                .any(|(other, other_label)| *other != "trusted_runner" && same(label, other_label))
+        key.ends_with("trusted_runner")
+            && pools.iter().any(|(other, other_label)| {
+                TRUSTED_DISTINCT_FROM.contains(other) && same(label, other_label)
+            })
     });
-    if let Some((_, label)) = trusted_shares {
+    if let Some((key, label)) = trusted_shares {
         return Err(Reason::InvalidValue {
-            key: "trusted_runner",
+            key: *key,
             value: label.as_str().to_owned(),
         });
     }

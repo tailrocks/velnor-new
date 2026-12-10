@@ -109,6 +109,15 @@ pub(crate) fn release_workflow(
                 .filter_map(|check| Some(("checks.runs_on", check.runs_on.as_deref()?))),
         )?;
     }
+    if facts.config.gate_declared()
+        && let Some(label) = plan
+            .checks
+            .iter()
+            .filter_map(|check| check.runs_on.as_deref())
+            .find(|label| label.eq_ignore_ascii_case(facts.config.gate_runner.as_str()))
+    {
+        return Err(GenerateError::GateRunnerRunsReleaseCheck(label.to_owned()));
+    }
     let files = render_release_with_mise(
         &plan,
         helper,

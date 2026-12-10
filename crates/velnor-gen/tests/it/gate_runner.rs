@@ -8,7 +8,7 @@ use std::path::Path;
 use velnor_gen::{GenerateError, expected_files};
 use velnor_model::{RepoPath, RepoView, StepKind, WORKFLOW_PATH};
 use velnor_render::DELTA_CLEANUP_PATH;
-use velnor_rust::{DetectError, LOCK_PATH, Reason, pin_lock};
+use velnor_rust::{DetectError, HostingError, LOCK_PATH, Reason, pin_lock};
 
 use crate::base_save::pinned;
 use crate::facts::TestResult;
@@ -16,9 +16,9 @@ use crate::golden::{load, sample_dirs, samples};
 use crate::lock::{COMMIT_FILE, SUMS};
 use crate::yaml_tree::document;
 
-const GATE: &str = "0.1.130";
+pub(crate) const GATE: &str = "0.1.130";
 const BELOW: &str = "0.1.128";
-const SCALE_SET: &str = "ubuntu-26.04-scale-set";
+pub(crate) const SCALE_SET: &str = "ubuntu-26.04-scale-set";
 pub(crate) const GATE_SET: &str = "ubuntu-26.04-gate";
 const POOL: &str = "ubuntu-26.04-pool";
 const CONFIG: &str = ".velnor/rust-ci.toml";
@@ -32,6 +32,27 @@ fn run(
 
 fn files(pin: &str, config: &str) -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
     run(pin, config)?.map_err(|error| format!("{pin} {config:?}: {error}").into())
+}
+
+pub(crate) fn reason_of(error: GenerateError) -> Result<Reason, Box<dyn Error>> {
+    match error {
+        GenerateError::Detect(DetectError::Invalid { reason, .. }) => Ok(reason),
+        other => Err(format!("not a configuration refusal: {other}").into()),
+    }
+}
+
+pub(crate) fn refusal(config: &str) -> Result<Reason, Box<dyn Error>> {
+    match run(GATE, config)? {
+        Ok(_) => Err(format!("accepted: {config:?}").into()),
+        Err(error) => reason_of(error),
+    }
+}
+
+pub(crate) fn shared_key(reason: Reason) -> Result<&'static str, Box<dyn Error>> {
+    match reason {
+        Reason::Hosting(HostingError::GateShares { key, .. }) => Ok(key),
+        other => Err(format!("not a shared gate: {other}").into()),
+    }
 }
 
 fn fenced(label: &str) -> String {
@@ -146,16 +167,22 @@ fn a_github_hosted_gate_runner_is_refused_when_hosted_is_false() -> TestResult {
         "runner = '{SCALE_SET}'\nhosted = false\n{}",
         declared("ubuntu-26.04")
     );
-    let message = run(GATE, &config)?.err().ok_or("accepted")?.to_string();
-    assert!(message.contains("gate_runner"), "{message}");
+    let reason = refusal(&config)?;
+    assert!(
+        matches!(reason, Reason::Hosting(HostingError::GateHosted(_))),
+        "{reason}"
+    );
     Ok(())
 }
 
 #[test]
 fn a_github_hosted_gate_runner_equal_to_the_fork_fallback_is_refused() -> TestResult {
     let config = format!("runner = '{SCALE_SET}'\n{}", declared("ubuntu-26.04"));
-    let message = run(GATE, &config)?.err().ok_or("accepted")?.to_string();
-    assert!(message.contains("looks GitHub-hosted"), "{message}");
+    let reason = refusal(&config)?;
+    assert!(
+        matches!(reason, Reason::Hosting(HostingError::GateHosted(_))),
+        "{reason}"
+    );
     Ok(())
 }
 
@@ -210,16 +237,21 @@ fn an_invalid_gate_runner_value_is_refused() -> TestResult {
 #[test]
 fn a_gate_runner_equal_to_the_trusted_pool_is_refused() -> TestResult {
     let config = format!("runner = '{SCALE_SET}'\ntrusted_runner = '{GATE_SET}'\n{}", declared(GATE_SET));
-    let error = run(GATE, &config)?.err().ok_or("accepted")?;
-    assert!(error.to_string().contains("trusted_runner"), "{error}");
+    assert_eq!(shared_key(refusal(&config)?)?, "trusted_runner");
     Ok(())
 }
 
 #[test]
 fn a_gate_runner_on_another_platform_than_the_runner_is_refused() -> TestResult {
-    let config = format!("runner = '{SCALE_SET}'\n{}", declared("ubuntu-26.04-arm"));
-    let error = run(GATE, &config)?.err().ok_or("accepted")?;
-    assert!(error.to_string().contains("gate_runner"), "{error}");
+    let config = format!(
+        "runner = 'ubuntu-26.04-arm-scale-set'\n{}",
+        declared(GATE_SET)
+    );
+    let reason = refusal(&config)?;
+    assert!(
+        matches!(reason, Reason::InvalidValue { key: "gate_runner", .. }),
+        "{reason}"
+    );
     Ok(())
 }
 
@@ -256,8 +288,11 @@ fn a_hosted_gate_runner_is_refused_under_self_hosted_only_for_every_spelling() -
             "runner = '{SCALE_SET}'\nself_hosted_only = true\n{}",
             declared(label)
         );
-        let message = run(GATE, &config)?.err().ok_or("accepted")?.to_string();
-        assert!(message.contains("gate_runner"), "{label}: {message}");
+        let reason = refusal(&config)?;
+        assert!(
+            matches!(reason, Reason::Hosting(HostingError::GateHosted(_))),
+            "{label}: {reason}"
+        );
     }
     Ok(())
 }
