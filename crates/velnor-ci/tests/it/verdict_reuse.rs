@@ -187,9 +187,7 @@ fn a_green_required_that_skipped_every_other_job_is_a_run_of_its_own_not_skipped
     let result = world.run();
     assert_eq!(result.outputs["reuse"], "false", "{}", result.stdout());
     assert!(
-        result
-            .stdout()
-            .contains("no reusable step or job passed in that run"),
+        result.stdout().contains("/actions/runs/101/artifacts"),
         "{}",
         result.stdout()
     );
