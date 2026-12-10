@@ -62,40 +62,44 @@ fn deny_condition(job: &Value) -> String {
 #[test]
 fn the_policy_checks_skip_after_a_passed_queue_run_in_a_one_root_and_a_many_root_workflow()
 -> TestResult {
-    for (helper, roots, producer) in [
-        ("0.1.103", &["Cargo.toml"][..], "rust"),
-        ("0.1.109", &["Cargo.toml"][..], "rust"),
-        (
-            "0.1.103",
-            &["Cargo.toml", "lab/Cargo.toml"][..],
-            "rust-plan",
-        ),
-    ] {
-        let all = jobs(&workflow(&repo_at(roots, KNOB, helper)?)?)?;
-        let policy = &all["policy"];
-        let skip = format!("needs.{producer}.outputs.skip_push != 'true'");
-        let when = deny_condition(policy);
-        assert!(when.contains(&skip), "{producer}: {when}");
-        let needs: Vec<&str> = policy["needs"]
-            .as_array()
-            .ok_or("needs")?
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        assert!(needs.contains(&producer), "{needs:?}");
+    for helper in ["0.1.103", "0.1.109"] {
+        let all = jobs(&workflow(&repo_at(&["Cargo.toml"], KNOB, helper)?)?)?;
+        assert!(all["policy"].is_null(), "{helper}");
+        let when = deny_condition(&all["rust"]);
+        assert!(
+            when.contains("needs.rust-merge-group.outputs.skip_push != 'true'"),
+            "{helper}: {when}"
+        );
     }
+    let all = jobs(&workflow(&repo_at(
+        &["Cargo.toml", "lab/Cargo.toml"],
+        KNOB,
+        "0.1.103",
+    )?)?)?;
+    let policy = &all["policy"];
+    let when = deny_condition(policy);
+    assert!(
+        when.contains("needs.rust-plan.outputs.skip_push != 'true'"),
+        "{when}"
+    );
+    let needs: Vec<&str> = policy["needs"]
+        .as_array()
+        .ok_or("needs")?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(needs.contains(&"rust-plan"), "{needs:?}");
     Ok(())
 }
 
 #[test]
-fn the_policy_job_of_a_one_root_workflow_runs_after_the_rust_job_failed_at_a_later_step()
+fn the_policy_step_of_a_one_root_workflow_runs_after_an_earlier_step_of_the_rust_job_failed()
 -> TestResult {
     let all = jobs(&workflow(&repo(&["Cargo.toml"], "")?)?)?;
-    let policy = all["policy"]["if"].as_str().ok_or("if")?;
+    let policy = deny_condition(&all["rust"]);
     assert!(policy.contains("!cancelled()"), "{policy}");
-    assert!(!policy.contains("needs.rust.result"), "{policy}");
     assert!(
-        policy.contains("needs.rust.outputs.rust_deny == 'run'"),
+        policy.contains("steps.plan.outputs.rust_deny"),
         "{policy}"
     );
     let planned = jobs(&workflow(&repo(&["Cargo.toml", "lab/Cargo.toml"], "")?)?)?;

@@ -806,6 +806,22 @@ is not met in full.
   sources caches runs after the tests. A build script can tamper with the
   directory before the save. The trusted base cache is written by the `cache`
   job; the per-job saves are the gap.
+- Folded verdict steps: in a one-job workflow the `Dependency policy` and
+  `Unused dependencies` steps and every short `[[lint]]` (`jactionlint`,
+  `alint`, a mise task) run as the last steps of the `rust` job, after Cargo
+  steps. A build script or test can write `GITHUB_ENV` or `GITHUB_PATH` before
+  them and forge their result, and the folded steps run in a job with
+  `cache-mode: write`. The owner chose this for the runner start each job costs.
+  The fold keeps what it can: it never adds a write scope, a job-level gate or a
+  credential to the job, and it refuses to join a job that holds the private
+  sources App-key token, the release asset credential or a hand-off step (the
+  `policy` job and the lints stay jobs there). A repository that needs the verdict of a lint to
+  be independent of its tests sets `job = "own"` on that `[[lint]]`; the
+  `policy` steps have no such key.
+  The folded steps also run with the permissions of the `rust` job: the policy
+  and lint jobs held `contents: read`, plus `actions: read` where the merge-group
+  skip adds it, and the `rust` job holds `actions: read` always (never a write scope: the fold refuses a host that
+  holds one).
 - Hosted concurrency is a per-account limit, not a per-job one. The producer's
   hosted runner can queue behind the compiling jobs when the account is at its
   limit. The compiling jobs then wait out their 15 minutes and fail, and the

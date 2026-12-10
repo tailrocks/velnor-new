@@ -159,7 +159,7 @@ fn a_same_repository_pull_request_may_save_and_a_fork_never_does() -> TestResult
 
 #[test]
 fn a_policy_lane_that_builds_nothing_gets_no_remote_cache() -> TestResult {
-    let mut repo = pinned(&["Cargo.toml"], Some(ON))?;
+    let mut repo = pinned(&["Cargo.toml", "lab/Cargo.toml"], Some(ON))?;
     repo.files.insert(
         RepoPath::new("mise.toml")?,
         b"[wrappers.cargo]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n\n[tools]\nrust = { version = \"1.99.1\", mr_boxington = true }\nmr-boxington = \"v1.30.0\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\ncargo-machete = \"0.9.1\"\n"
@@ -175,6 +175,35 @@ fn a_policy_lane_that_builds_nothing_gets_no_remote_cache() -> TestResult {
         .ok_or("no policy job end")?;
     assert!(policy.contains("cargo machete"), "{policy}");
     assert!(!policy.contains(ACTION), "{policy}");
+    Ok(())
+}
+
+#[test]
+fn a_folded_policy_adds_no_remote_cache_step_and_does_not_widen_the_lane_one() -> TestResult {
+    let mut repo = pinned(&["Cargo.toml"], Some(ON))?;
+    repo.files.insert(
+        RepoPath::new("mise.toml")?,
+        b"[wrappers.cargo]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n\n[tools]\nrust = { version = \"1.99.1\", mr_boxington = true }\nmr-boxington = \"v1.30.0\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\ncargo-machete = \"0.9.1\"\n"
+            .to_vec(),
+    );
+    let text = workflow(&repo)?;
+    let yaml = document(&text)?;
+    assert!(yaml["jobs"]["policy"].is_null(), "{text}");
+    let steps = yaml["jobs"]["rust"]["steps"].as_array().ok_or("no steps")?;
+    let machete = steps
+        .iter()
+        .position(|step| step["name"] == "Unused dependencies")
+        .ok_or("no machete step")?;
+    let remote: Vec<usize> = steps
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| step["uses"].as_str().is_some_and(|uses| uses.starts_with(ACTION)))
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(remote.len(), 1, "{steps:?}");
+    assert!(remote[0] < machete, "{steps:?}");
+    let condition = steps[remote[0]]["if"].as_str().unwrap_or_default();
+    assert!(!condition.contains("rust_machete"), "{condition}");
     Ok(())
 }
 

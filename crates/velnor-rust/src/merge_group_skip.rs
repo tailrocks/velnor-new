@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     Access, CargoCommand, HelperCommand, Job, JobId, MERGE_GROUP_JOB, PermissionScope, Permissions,
-    PlanFrom, RepoFacts, RepoPath, RustRoot, Step, StepKind, When,
+    PlanFrom, PushAfterMergeGroup, RepoFacts, RepoPath, RustRoot, Step, StepKind, When,
 };
 
 use crate::lane::{PLAN_JOB, POLICY_JOB};
@@ -16,6 +16,10 @@ use crate::test_setup;
 const PER_ROOT_SETUP_HELPER: (u64, u64, u64) = (0, 1, 112);
 const LOOKUP_JOB_NAME: &str = "Merge queue lookup";
 const LOOKUP_TIMEOUT_MINUTES: u16 = 5;
+
+pub(crate) fn enabled(facts: &RepoFacts) -> bool {
+    facts.config.push_after_merge_group == PushAfterMergeGroup::SkipWhenQueueRunPassed
+}
 
 pub(crate) fn apply(
     facts: &RepoFacts,
@@ -140,6 +144,7 @@ fn is_lint_job(job: &Job) -> bool {
     job.steps
         .iter()
         .any(|step| matches!(step.kind, StepKind::Lint(_)))
+        && !job.steps.iter().any(|step| step.kind.runs_cargo())
 }
 
 fn skip_lint_job(job: &mut Job, from: &PlanFrom, single: bool) {
@@ -187,8 +192,27 @@ pub(crate) fn ask(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool) {
     }) {
         job.needs.push(lookup_id());
     }
+    for job in jobs.iter_mut().filter(|job| job.needs_merge_group_lookup()) {
+        read_the_lookup(job);
+    }
     jobs.insert(0, lookup_job(facts));
     assert_skips_resolve(jobs);
+}
+
+/// A step that the job folded in from another job asks "this job" before the lookup job
+/// exists. The job holds no `merge-group-passed` step of its own, so the mark reads the
+/// lookup job instead.
+fn read_the_lookup(job: &mut Job) {
+    let lookup = PlanFrom::Job(lookup_id());
+    let reroute = |mark: &mut Option<PlanFrom>| {
+        if *mark == Some(PlanFrom::ThisJob) {
+            *mark = Some(lookup.clone());
+        }
+    };
+    reroute(&mut job.skip_after_merge_group);
+    for step in &mut job.steps {
+        reroute(&mut step.skip_after_merge_group);
+    }
 }
 
 /// `apply` marks steps before `ask` inserts the `merge-group-passed` steps they
