@@ -197,7 +197,7 @@ pub enum StepKind {
         unsuppressed: Vec<CacheKey>,
     },
     UploadMetrics,
-    DownloadMetrics,
+    DownloadMetrics(CacheVerdict),
     CheckMetrics {
         needs_max_bytes: usize,
         trusted_api: bool,

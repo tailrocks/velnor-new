@@ -19,7 +19,11 @@ const NOT_GENERATED_HELPER: (u64, u64, u64) = (0, 1, 111);
 const CACHE_AFTER_PRODUCER_HELPER: (u64, u64, u64) = (0, 1, 112);
 // helper-gate: first in tools-v0.1.112 via 9ae30da2fc
 const REPORT_FIELDS_HELPER: (u64, u64, u64) = (0, 1, 112);
-const CHECK_RUN_HELPER: (u64, u64, u64) = (0, 1, 129);
+const CHECK_RUN_HELPER: (u64, u64, u64) = (0, 1, 130);
+
+fn publishes_check(facts: &RepoFacts) -> bool {
+    !facts.config.cache_check_blocks && helper_at_least(facts, CHECK_RUN_HELPER)
+}
 
 fn helper_at_least(facts: &RepoFacts, gate: (u64, u64, u64)) -> bool {
     facts
@@ -86,7 +90,9 @@ fn cache_job(
     let needs: Vec<JobId> = producers.iter().map(|job| job.id.clone()).collect();
     let after_producer =
         !facts.config.cache_check_blocks && helper_at_least(facts, CACHE_AFTER_PRODUCER_HELPER);
-    let when = if after_producer {
+    let when = if publishes_check(facts) {
+        When::ForkPullRequestAfterProducer
+    } else if after_producer {
         When::FinalizerAfterProducer
     } else {
         When::Finalizer
@@ -98,7 +104,7 @@ fn cache_job(
         .map(|release| step(StepKind::InstallHelper(release.clone())))
         .collect();
     steps.extend([
-        step(StepKind::DownloadMetrics),
+        step(StepKind::DownloadMetrics(CacheVerdict::FailsStep)),
         step(StepKind::CheckMetrics {
             needs_max_bytes,
             trusted_api: true,
@@ -127,15 +133,16 @@ fn publish_check(
     maintenance: Option<&mut Job>,
     required: &mut Job,
 ) {
+    let verdict = CacheVerdict::PublishesCheck {
+        producers: producers.to_vec(),
+    };
     let steps = |when, pr, needs_max_bytes| {
         [
-            StepKind::DownloadMetrics,
+            StepKind::DownloadMetrics(verdict.clone()),
             StepKind::CheckMetrics {
                 needs_max_bytes,
                 trusted_api: true,
-                verdict: CacheVerdict::PublishesCheck {
-                    producers: producers.to_vec(),
-                },
+                verdict: verdict.clone(),
             },
         ]
         .map(|kind| Step {
@@ -261,13 +268,12 @@ pub(crate) fn finish(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool, draft
     crate::merge_queue_check::ask(facts, jobs, single);
     let mut trim = crate::base_cache_trim::trim_job(facts, jobs);
     let producers = instrument(facts, jobs);
-    let publishes = !facts.config.cache_check_blocks && helper_at_least(facts, CHECK_RUN_HELPER);
-    let cache = (!publishes).then(|| cache_job(facts, jobs, &producers, trim.as_ref()));
+    let cache = cache_job(facts, jobs, &producers, trim.as_ref());
     if facts.config.cache_check_blocks {
-        jobs.extend(cache.clone());
+        jobs.push(cache.clone());
     }
     let mut required = crate::required_job::verdict_job(facts, jobs, single, draft_guard);
-    if publishes {
+    if publishes_check(facts) {
         publish_check(facts, jobs, &producers, trim.as_mut(), &mut required);
     }
     let budget = crate::plan_budget::budget_job(facts, jobs, single, &required.id);
@@ -276,7 +282,7 @@ pub(crate) fn finish(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool, draft
     jobs.extend(budget);
     jobs.extend(label_reset(facts));
     if !facts.config.cache_check_blocks {
-        jobs.extend(cache);
+        jobs.push(cache);
     }
 }
 

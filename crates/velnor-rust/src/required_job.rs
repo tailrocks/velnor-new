@@ -103,6 +103,7 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::Folded
         | When::FoldedVerifiedTools
         | When::FinalizerAfterProducer
+        | When::ForkPullRequestAfterProducer
         | When::SaveBase
         | When::SaveBaseDecided
         | When::SaveSources

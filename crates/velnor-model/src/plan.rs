@@ -197,6 +197,7 @@ pub enum When {
     Folded,
     FoldedVerifiedTools,
     FinalizerAfterProducer,
+    ForkPullRequestAfterProducer,
     Always,
     AlwaysUnlessPush,
     Scheduled,

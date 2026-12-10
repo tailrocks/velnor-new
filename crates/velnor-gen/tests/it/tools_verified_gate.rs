@@ -43,6 +43,7 @@ fn cancel_tolerant(when: When) -> bool {
         | When::Folded
         | When::FoldedVerifiedTools
         | When::FinalizerAfterProducer
+        | When::ForkPullRequestAfterProducer
         | When::Always
         | When::AlwaysUnlessPush
         | When::Failure

@@ -37,7 +37,7 @@ pub(super) fn step_body(
     match kind {
         StepKind::ReportCaches { .. } => crate::report::lane(kind, tests.first_id()),
         StepKind::UploadMetrics => crate::report::artifact(true),
-        StepKind::DownloadMetrics => crate::report::artifact(false),
+        StepKind::DownloadMetrics(verdict) => crate::report::download(verdict),
         StepKind::CheckMetrics {
             needs_max_bytes,
             trusted_api,
@@ -217,7 +217,7 @@ fn step_body_rest(
         | StepKind::Budget { .. } => step_body_tail(step, lane, mise, tools_save_timeout),
         StepKind::ReportCaches { .. }
         | StepKind::UploadMetrics
-        | StepKind::DownloadMetrics
+        | StepKind::DownloadMetrics(_)
         | StepKind::CheckMetrics { .. }
         | StepKind::Checkout { .. }
         | StepKind::InstallTools { .. }
@@ -274,7 +274,7 @@ fn step_body_tail(
         } => budget_step(*last, selection.as_ref(), required_check.as_deref()),
         StepKind::ReportCaches { .. }
         | StepKind::UploadMetrics
-        | StepKind::DownloadMetrics
+        | StepKind::DownloadMetrics(_)
         | StepKind::CheckMetrics { .. }
         | StepKind::Checkout { .. }
         | StepKind::InstallTools { .. }

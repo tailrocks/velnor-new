@@ -18,6 +18,7 @@ const ALWAYS: &str = "always()";
 const NOT_DRAFT: &str = "github.event.pull_request.draft != true";
 const IS_PULL_REQUEST_NOT: &str = "github.event_name != 'pull_request'";
 const NOT_PUSH: &str = "github.event_name != 'push'";
+const FORK_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name != github.repository";
 const IS_PULL_REQUEST: &str = "github.event_name == 'pull_request'";
 const PULL_REQUEST_LABELS: &str = "github.event.pull_request.labels.*.name";
 pub(crate) const RELATED_EVENT: &str = "(github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)";
@@ -158,6 +159,11 @@ pub(crate) fn condition(
         When::Folded | When::FoldedVerifiedTools => {
             parts.extend(crate::not_cancelled_gate::folded(when));
         }
+        When::ForkPullRequestAfterProducer => parts.extend([
+            NOT_CANCELLED.to_owned(),
+            IS_PULL_REQUEST.to_owned(),
+            FORK_REPOSITORY.to_owned(),
+        ]),
         When::Always => parts.push(ALWAYS.to_owned()),
         When::AlwaysUnlessPush => parts.extend([ALWAYS.to_owned(), NOT_PUSH.to_owned()]),
         When::Failure => parts.push("failure()".to_owned()),

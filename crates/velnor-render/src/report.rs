@@ -154,6 +154,13 @@ pub(crate) fn artifact(upload: bool) -> RenderedStep {
         ..RenderedStep::default()
     }
 }
+pub(crate) fn download(verdict: &CacheVerdict) -> RenderedStep {
+    RenderedStep {
+        continue_on_error: matches!(verdict, CacheVerdict::PublishesCheck { .. }),
+        ..artifact(false)
+    }
+}
+
 pub(crate) fn check(
     needs_max_bytes: usize,
     trusted_api: bool,
