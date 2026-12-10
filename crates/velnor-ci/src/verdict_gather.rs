@@ -178,7 +178,7 @@ fn passed_run(
         if jobs.iter().filter(|job| job.name == required).count() > 1 {
             return Ok(None);
         }
-        if carried_run(&jobs, required) {
+        if carried_run(run, &jobs, required) {
             carried += 1;
             if carried > MAX_CARRIED_RUNS {
                 break;
@@ -223,6 +223,14 @@ pub fn gather(
             reason: "its head or base sha is not a commit sha".to_owned(),
         });
     }
+    let same_repository = pull.head.repo.as_ref().is_some_and(|head_repo| {
+        head_repo
+            .full_name
+            .eq_ignore_ascii_case(&context.repository)
+    });
+    if !same_repository {
+        return Err(Refusal::ForkPullRequest);
+    }
     let head = pull.head.sha.to_ascii_lowercase();
     let comparison: Comparison = read(
         github,
@@ -252,11 +260,7 @@ pub fn gather(
                 .and_then(|text| VerdictMatch::parse(&text)),
         });
     Ok(Evidence {
-        same_repository: pull.head.repo.is_some_and(|head_repo| {
-            head_repo
-                .full_name
-                .eq_ignore_ascii_case(&context.repository)
-        }),
+        same_repository,
         head_tree: commit.tree.sha,
         behind_by: comparison.behind_by,
         target: entry.base,

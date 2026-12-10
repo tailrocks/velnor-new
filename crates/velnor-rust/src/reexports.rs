@@ -15,6 +15,7 @@ pub use crate::compat::{
 };
 pub use crate::config::{CONFIG_PATH, budget, ci_debuginfo, declared_public_sources};
 pub use crate::config_budget::BUDGET_KEYS;
+pub use crate::config_hosting::HostingError;
 pub use crate::config_keys::KEYS;
 pub use crate::credentials::{reject_release_credential_hooks, reject_release_mise_wrappers};
 pub use crate::dependency_closure::prove_local_dependency_closure;
