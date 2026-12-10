@@ -9,6 +9,7 @@ use velnor_model::{
 use crate::lane::{Lane, policy_job};
 
 const FOLD_MAX_MINUTES: u16 = 10;
+const JOB_MAX_MINUTES: u16 = 360;
 const ONE_JOB: bool = true;
 const EARLY_PLAN: bool = true;
 
@@ -42,6 +43,7 @@ fn shares(host: &Job, job: &Job) -> bool {
         && host.needs.is_empty()
         && job.gate.is_none()
         && job.needs.is_empty()
+        && host.timeout_minutes.saturating_add(job.timeout_minutes) <= JOB_MAX_MINUTES
         && host
             .permissions
             .0

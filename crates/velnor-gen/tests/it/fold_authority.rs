@@ -149,3 +149,20 @@ fn a_workflow_with_the_sealed_hand_off_keeps_policy_and_lints_as_jobs() -> TestR
     assert!(jobs["lint-jactionlint"].is_object(), "{text}");
     Ok(())
 }
+
+#[test]
+fn a_fold_that_would_pass_the_job_limit_keeps_policy_and_lints_as_jobs() -> TestResult {
+    let text = workflow(&with_policy(&format!("timeout_minutes = 355\n{LINT}"))?)?;
+    let jobs = jobs_of(&text)?;
+    assert!(!steps(&jobs["rust"]).iter().any(is_folded), "{text}");
+    assert_eq!(jobs["rust"]["timeout-minutes"], 355, "{text}");
+    assert!(jobs["policy"].is_object(), "{text}");
+    for id in [
+        "lint-jactionlint",
+        "lint-alint",
+        "lint-lint-generator-samples",
+    ] {
+        assert!(jobs[id].is_object(), "{id} missing in {text}");
+    }
+    Ok(())
+}

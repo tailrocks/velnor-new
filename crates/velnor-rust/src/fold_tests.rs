@@ -110,3 +110,15 @@ fn a_folded_job_adds_its_own_timeout_to_the_host_once() {
     append(&mut host, &folded, std::iter::empty());
     assert_eq!(host.timeout_minutes, 55);
 }
+
+#[test]
+fn a_job_whose_budget_would_take_the_host_past_the_job_limit_is_not_shared() {
+    let mut host = job(&READ);
+    host.timeout_minutes = 350;
+    let mut fits = job(&[(PermissionScope::Contents, Access::Read)]);
+    fits.timeout_minutes = 10;
+    assert!(shares(&host, &fits));
+    let mut over = fits.clone();
+    over.timeout_minutes = 11;
+    assert!(!shares(&host, &over));
+}
