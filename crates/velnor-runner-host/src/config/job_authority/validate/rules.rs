@@ -79,6 +79,7 @@ fn valid_ref(value: &str) -> bool {
 }
 
 pub(super) fn valid_workflow_path(value: &str) -> bool {
+    let final_component = value.split('/').count() - 1;
     let yaml_extension = std::path::Path::new(value)
         .extension()
         .and_then(std::ffi::OsStr::to_str)
@@ -88,13 +89,17 @@ pub(super) fn valid_workflow_path(value: &str) -> bool {
     value.starts_with(".github/workflows/")
         && value.len() <= MAX_TEXT_BYTES
         && yaml_extension
-        && value.split('/').all(|part| {
+        && value.split('/').enumerate().all(|(index, part)| {
             !part.is_empty()
                 && part != "."
                 && part != ".."
                 && part
                     .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+                    .all(|byte| {
+                        byte.is_ascii_alphanumeric()
+                            || matches!(byte, b'_' | b'-' | b'.')
+                            || (index == final_component && byte == b'@')
+                    })
         })
         && !value.contains('\\')
 }

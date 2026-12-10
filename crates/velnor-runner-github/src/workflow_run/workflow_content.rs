@@ -129,7 +129,7 @@ fn workflow_components(path: &str) -> Result<[&str; 3], WorkflowRunError> {
             })
         || !filename
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'@'))
     {
         return Err(WorkflowRunError::InvalidRequest);
     }
