@@ -23,8 +23,6 @@ pub(crate) fn read(view: &RepoView) -> Result<Option<&'static MiseBinary>, Gener
         .map_err(GenerateError::MiseVersion)
 }
 
-/// Refuses a `mise.lock` written in a format the runner's pinned mise cannot read.
-/// No `lockfile_version` line is format 0, which every mise reads (upstream semantics).
 pub(crate) fn check_lock(
     view: &RepoView,
     pinned: Option<&'static MiseBinary>,

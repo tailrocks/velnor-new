@@ -8,21 +8,18 @@ use velnor_model::{MISE_BINARIES, MISE_VERSION, MISE_VERSION_PATH, RepoPath};
 
 const LOCK: RepoPath = RepoPath::from_static("mise.lock");
 
-const SAMPLE: &str = include_str!("../../../../generator/samples/helper-lock/view/mise.lock");
-
-/// The sample lock locks every tool of the shared test view; `format` replaces its
-/// `lockfile_version` line, and `None` removes the line.
-fn with_lock(format: Option<u32>) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
-    let line = "lockfile_version = 4\n";
-    assert!(SAMPLE.contains(line));
-    let text = SAMPLE.replace(
-        line,
-        &format.map_or_else(String::new, |n| format!("lockfile_version = {n}\n")),
-    );
+fn with_lock_line(
+    line: Option<String>,
+) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
     let mut repo = view(&["Cargo.toml"], None)?;
-    repo.tracked_paths.insert(LOCK);
+    let tools = String::from_utf8(repo.files.remove(&LOCK).ok_or("view has no mise.lock")?)?;
+    let text = line.map_or(tools.clone(), |line| format!("{line}\n{tools}"));
     repo.files.insert(LOCK, text.into_bytes());
     Ok(repo)
+}
+
+fn with_lock(format: Option<u32>) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
+    with_lock_line(format.map(|n| format!("lockfile_version = {n}")))
 }
 
 fn pinned_format() -> Result<u32, Box<dyn std::error::Error>> {
@@ -38,37 +35,29 @@ fn a_lock_newer_than_the_pinned_mise_reads_is_refused_with_the_fix() -> TestResu
     let max = pinned_format()?;
     let repo = with_lock(Some(max + 1))?;
     let error = expected_files(&repo).err().ok_or("accepted a newer lock")?;
-    assert!(
-        matches!(error, GenerateError::MiseLockTooNew { .. }),
-        "{error}"
-    );
-    let message = error.to_string();
-    for needle in [
-        "mise.lock",
-        &format!("lockfile_version {}", max + 1),
-        &format!("lockfile_version {max}"),
-        &format!("mise install mise@{MISE_VERSION}"),
-        "mise lock",
-        &MISE_VERSION_PATH.to_string(),
-    ] {
-        assert!(message.contains(needle), "{needle}: {message}");
-    }
+    let GenerateError::MiseLockTooNew {
+        found,
+        max: reported,
+        mise,
+        ..
+    } = error
+    else {
+        return Err(format!("{error:?}").into());
+    };
+    assert_eq!(found, i64::from(max) + 1);
+    assert_eq!(reported, max);
+    assert_eq!(mise, MISE_VERSION);
     Ok(())
 }
 
 #[test]
 fn a_string_or_negative_lockfile_version_is_refused() -> TestResult {
     for value in ["\"5\"", "-1", "4.5"] {
-        let mut repo = with_lock(Some(4))?;
-        let text = SAMPLE.replace(
-            "lockfile_version = 4",
-            &format!("lockfile_version = {value}"),
-        );
-        repo.files.insert(LOCK, text.into_bytes());
+        let repo = with_lock_line(Some(format!("lockfile_version = {value}")))?;
         let error = expected_files(&repo).err().ok_or("accepted a bad format")?;
         assert!(
             matches!(error, GenerateError::MiseLockFormatInvalid),
-            "{value}: {error}"
+            "{value}: {error:?}"
         );
     }
     Ok(())

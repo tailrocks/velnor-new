@@ -9,10 +9,6 @@ pub const MISE_VERSION: &str = "2026.11.10";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MiseBinary {
     pub version: &'static str,
-    /// Highest `lockfile_version` of `mise.lock` this release reads; a newer file fails with
-    /// "unsupported lockfile version". A file with no `lockfile_version` is format 0 and is
-    /// always read. Source: `CURRENT_LOCKFILE_VERSION` (and, for 2026.12.5, `SKILLS_LOCKFILE_VERSION`)
-    /// in `src/lockfile.rs` of jdx/mise at tag `v<version>`.
     pub max_lock_format: u32,
     pub sha256: [(&'static str, &'static str); 4],
 }
