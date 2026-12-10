@@ -102,6 +102,41 @@ jobs:
             exit 1
           fi
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-good.diff" --current 0.1.100
+          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-non-helper-tag.diff" --current 0.1.101
+          while IFS=$'\t' read -r verdict line; do
+            case_diff=$(mktemp)
+            printf 'diff --git a/crates/velnor-rust/src/x.rs b/crates/velnor-rust/src/x.rs\n--- a/crates/velnor-rust/src/x.rs\n+++ b/crates/velnor-rust/src/x.rs\n@@ -1,1 +1,1 @@\n+%s\n' "$line" > "$case_diff"
+            if bash scripts/check-helper-gates.sh --diff "$case_diff" --current 0.1.100 > /dev/null 2>&1; then got=accept; else got=reject; fi
+            rm -f "$case_diff"
+            if [ "$got" != "$verdict" ]; then
+              echo "the check should $verdict the line: $line" >&2
+              exit 1
+            fi
+          done < "$fixtures/gate-keyword-cases.tsv"
+          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-velnor-ci-edit.diff" --current 0.1.110
+          for f in gate-reword-pin-to-upgrade gate-reword-min-to-floor gate-reword-min-api-to-floor gate-reword-drop-helper; do
+            bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.129
+          done
+          for f in gate-reuse-consumed-removal gate-reuse-first-fit gate-reuse-wrong-class-removal; do
+            if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.129; then
+              echo "the check let the second pass reuse a removed line of the first: $f.diff" >&2
+              exit 1
+            fi
+          done
+          for f in gate-greedy-pair-a gate-greedy-pair-b; do
+            for current in 0.1.50 0.1.100 0.1.110 0.1.129; do
+              if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current "$current"; then
+                echo "the check accepted $f.diff at $current" >&2
+                exit 1
+              fi
+            done
+          done
+          for f in gate-model gate-min-threshold gate-since-threshold; do
+            if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.101; then
+              echo "the check accepted $f.diff" >&2
+              exit 1
+            fi
+          done
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-correction-good.diff" --current 0.1.100
           out=$(bash scripts/check-helper-gates.sh --diff "$fixtures/gate-correction-untagged.diff" --current 0.1.111)
           case "$out" in
@@ -150,6 +185,10 @@ jobs:
             echo "the check accepted an unmarked gate already in the tree at the release bump" >&2
             exit 1
           fi
+          if bash scripts/check-helper-gates.sh --diff /dev/null --tree "$fixtures/gate-tree-velnor-ci.diff" "${rel[@]}"; then
+            echo "the check accepted a velnor-ci gate already in the tree at the release bump" >&2
+            exit 1
+          fi
           bash scripts/check-helper-gates.sh --diff /dev/null --tree "$fixtures/gate-tree-marked.diff" "${rel[@]}"
           bash scripts/check-helper-gates.sh --diff /dev/null --tree "$fixtures/gate-tree-future.diff" "${rel[@]}"
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-marker-in-code.diff" --current 0.1.110
@@ -169,6 +208,21 @@ jobs:
         run: |
           git fetch --force --tags --quiet origin
           bash scripts/check-helper-gates.sh "origin/${BASE_REF#refs/heads/}"
+      - name: Regression check against the base scanner
+        env:
+          BASE_REF: ${{ github.event.merge_group.base_ref || github.base_ref }}
+        run: |
+          base_scanner=$(mktemp)
+          trap 'rm -f "$base_scanner"' EXIT
+          git show "origin/${BASE_REF#refs/heads/}:scripts/check-helper-gates.sh" > "$base_scanner"
+          for f in scripts/fixtures/gate-*.diff; do
+            for current in 0.1.100 0.1.101 0.1.109 0.1.110 0.1.111; do
+              if ! bash "$base_scanner" --diff "$f" --current "$current" > /dev/null 2>&1 && bash scripts/check-helper-gates.sh --diff "$f" --current "$current" > /dev/null 2>&1; then
+                echo "$f at $current: the base scanner rejects it and this scanner accepts it" >&2
+                exit 1
+              fi
+            done
+          done
   secret-scan:
     name: Secret scanners
     runs-on: [velnor, ubuntu-26.04-scale-set]

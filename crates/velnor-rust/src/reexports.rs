@@ -15,11 +15,12 @@ pub use crate::compat::{
 };
 pub use crate::config::{CONFIG_PATH, budget, ci_debuginfo, declared_public_sources};
 pub use crate::config_budget::BUDGET_KEYS;
+pub use crate::config_hosting::HostingError;
 pub use crate::config_keys::KEYS;
 pub use crate::credentials::{reject_release_credential_hooks, reject_release_mise_wrappers};
 pub use crate::dependency_closure::prove_local_dependency_closure;
 pub use crate::detect::{cargo_files, detect, manifests, metadata_roots, wanted_files};
-pub use crate::doc_steps::{member_sources, optional_steps, root_sources};
+pub use crate::doc_steps::{load_module_sources, member_sources, optional_steps, root_sources};
 pub use crate::docs_post_merge::defer_post_merge_docs;
 pub use crate::embedded::{is_plain_source, is_rust_source};
 pub use crate::error::{DetectError, ExclusiveLane, Reason};
@@ -70,7 +71,7 @@ pub use crate::reads::{
 pub use crate::repo_profile::{cargo_config_paths, check_runtime_configs, repo_profile};
 pub use crate::report::finish_present;
 pub use crate::required_job::tests_expected;
-pub use crate::select::{select, unknown_paths, unread_packages};
+pub use crate::select::{configured_check_reasons, select, unknown_paths, unread_packages};
 pub use crate::select_event::{select_event, selects_by_diff};
 pub use crate::sha256::sha256_hex;
 pub use crate::shape::{

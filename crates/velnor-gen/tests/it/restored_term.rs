@@ -95,28 +95,24 @@ fn the_rule_flags_a_condition_that_reads_a_missing_step() {
 }
 
 #[test]
-fn the_policy_lane_runs_its_policy_steps_without_a_restore_term() -> TestResult {
+fn the_folded_policy_steps_run_without_a_restore_term() -> TestResult {
     let path = samples().join("policy-lane/expected/.github/workflows/ci.yml");
     let text = fs::read_to_string(path)?;
+    assert!(jobs(&text).iter().all(|(id, _)| *id != "policy"));
     let (_, lines) = jobs(&text)
         .into_iter()
-        .find(|(id, _)| *id == "policy")
-        .ok_or("no policy job")?;
-    let runs: Vec<&str> = lines
-        .iter()
-        .filter_map(|line| line.strip_prefix("run: "))
-        .collect();
-    assert!(
-        runs.iter().any(|run| run.contains("cargo-deny")),
-        "{runs:?}"
-    );
-    assert!(
-        runs.iter().any(|run| run.contains("cargo machete")),
-        "{runs:?}"
-    );
-    assert!(
-        lines.iter().all(|line| !line.contains("restored")),
-        "{lines:?}"
-    );
+        .find(|(id, _)| *id == "rust")
+        .ok_or("no rust job")?;
+    for (name, tool) in [
+        ("name: Dependency policy", "cargo-deny"),
+        ("name: Unused dependencies", "cargo machete"),
+    ] {
+        let at = lines
+            .iter()
+            .position(|line| *line == name)
+            .ok_or(format!("no step {name}"))?;
+        assert!(!lines[at + 1].contains("restored"), "{}", lines[at + 1]);
+        assert!(lines[at + 2].contains(tool), "{}", lines[at + 2]);
+    }
     Ok(())
 }

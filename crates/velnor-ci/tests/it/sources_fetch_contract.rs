@@ -34,7 +34,10 @@ pub(crate) fn plan(
             schedule: None,
             workflow_dispatch: false,
         },
-        concurrency: Concurrency::CancelOlderPullRequestRuns,
+        concurrency: Concurrency {
+            pull_requests: velnor_model::PullRequestCancel::OlderRuns,
+            push: velnor_model::CancelSupersededPush::Off,
+        },
         permissions: Permissions::default(),
         fork_runner: RunnerLabel::new("ubuntu-26.04").unwrap_or_else(|e| unreachable!("{e}")),
         hosted_runners: velnor_model::HostedRunners::new(
@@ -62,6 +65,7 @@ pub(crate) fn plan(
             mbx_stats: velnor_model::MbxStats::Summary,
             selection_name: None,
             machine: None,
+            producer: None,
             gate: None,
             skip_after_merge_group: None,
             reuse: None,
@@ -87,6 +91,7 @@ pub(crate) fn plan(
                 gate: None,
                 reads: None,
                 setup_order: SetupOrder::Unordered,
+                timeout_minutes: None,
             }],
         }],
     }

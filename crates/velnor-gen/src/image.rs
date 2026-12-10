@@ -46,14 +46,7 @@ pub(crate) fn image_workflow(
         .map(|(owner, _)| owner.to_ascii_lowercase());
     check_all(images, &facts.config.default_branch)?;
     check_runners(facts, images)?;
-    if MisePlatform::runner(facts.config.runner.as_str())
-        .is_some_and(|platform| platform.lock_key() != "linux-x64")
-    {
-        return Err(ImageError::NotLinuxRunner {
-            runner: facts.config.runner.to_string(),
-        }
-        .into());
-    }
+    runner::linux_x64(&facts.config.runner)?;
     let mut builds = Vec::new();
     for image in images {
         check_registries(image, owner.as_deref())?;
@@ -85,6 +78,7 @@ pub(crate) fn image_workflow(
         control_runner: images
             .first()
             .and_then(|image| image.control_runner.as_ref()),
+        self_hosted: facts.config.self_hosted_pools(),
         private: facts.config.private_sources.as_ref(),
         sources: velnor_rust::image_sources_restore(facts),
         mirror: facts
@@ -94,6 +88,7 @@ pub(crate) fn image_workflow(
             .filter(|mirror| mirror.runner == facts.config.runner),
         mbx: mbx_of(facts),
         skip_draft_pull_requests: facts.config.skip_draft_pull_requests,
+        cancel_superseded_push: facts.config.cancel_superseded_push,
         runners: crate::release::release_runners(helper),
     };
     render_image_with_mise(&workflow, mise).map_err(GenerateError::Rules)
