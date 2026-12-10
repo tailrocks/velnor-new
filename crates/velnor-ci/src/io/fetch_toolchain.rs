@@ -34,7 +34,7 @@ pub(super) fn resolve(
         return Ok(Resolved {
             cargo: cargo.to_path_buf(),
             toolchain: chosen()
-                .or_else(|| default_toolchain(rustup_home))
+                .or_else(|| setting(rustup_home, "default_toolchain").map(OsString::from))
                 .unwrap_or_else(unpinned),
             rustc: fixed.map(|fixed| sealed_rustc(cargo, fixed)).transpose()?,
         });
@@ -180,11 +180,11 @@ pub(super) fn chosen() -> Option<OsString> {
         .map(OsString::from)
 }
 
-fn default_toolchain(rustup_home: &Path) -> Option<OsString> {
+pub(super) fn setting(rustup_home: &Path, key: &str) -> Option<String> {
     let text = std::fs::read_to_string(rustup_home.join("settings.toml")).ok()?;
     let table = text.parse::<toml::Table>().ok()?;
-    let name = table.get("default_toolchain")?.as_str()?;
-    named(name).then(|| OsString::from(name))
+    let name = table.get(key)?.as_str()?;
+    named(name).then(|| name.to_owned())
 }
 
 fn named(name: &str) -> bool {

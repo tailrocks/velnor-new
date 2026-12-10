@@ -101,12 +101,7 @@ fn fetch_with(
     } else {
         super::fetch_fixed::Fixed::system()
             .find()
-            .filter(|located| {
-                located.serves(
-                    access.token().is_some(),
-                    super::fetch_toolchain::chosen().as_deref(),
-                )
-            })
+            .filter(|located| located.serves(access, super::fetch_toolchain::chosen().as_deref()))
     };
     let mut roots = args.trusted_dir.clone();
     roots.extend(fixed.iter().flat_map(super::fetch_fixed::Located::roots));

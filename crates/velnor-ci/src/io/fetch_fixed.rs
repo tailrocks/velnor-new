@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::CiError;
 
-use super::fetch::{Inherited, Trusted};
+use super::fetch::{Access, Inherited, Trusted};
 
 const BASE: &str = "/opt/rust";
 const GROUP_AND_OTHER_WRITE: u32 = 0o022;
@@ -72,21 +72,44 @@ impl Located {
         self.seal.sealed(path)
     }
 
-    pub(super) fn serves(&self, token: bool, toolchain: Option<&OsStr>) -> bool {
-        token || toolchain.is_none_or(|name| self.holds(name))
+    pub(super) fn serves(&self, access: Access<'_>, toolchain: Option<&OsStr>) -> bool {
+        match access {
+            Access::Token(_) => true,
+            Access::Anonymous | Access::Offline => {
+                toolchain.is_none_or(|name| self.has_rustup() && self.holds(name))
+            }
+        }
+    }
+
+    fn has_rustup(&self) -> bool {
+        let trusted = Trusted {
+            roots: self.roots().into(),
+        };
+        std::fs::canonicalize(&self.cargo).is_ok_and(|resolved| {
+            super::fetch_toolchain::beside(&self.cargo, &resolved, &trusted, Some(self)).is_some()
+        })
     }
 
     fn holds(&self, toolchain: &OsStr) -> bool {
-        let name = toolchain.to_string_lossy();
-        std::fs::read_dir(self.rustup_home.join("toolchains")).is_ok_and(|entries| {
-            entries.flatten().any(|entry| {
-                let installed = entry.file_name().to_string_lossy().into_owned();
-                installed == name
-                    || installed
-                        .strip_prefix(&*name)
-                        .is_some_and(|rest| rest.starts_with('-'))
-            })
-        })
+        let mut host_build = toolchain.to_os_string();
+        host_build.push("-");
+        host_build.push(self.host_triple());
+        [toolchain, &host_build]
+            .iter()
+            .any(|name| self.rustup_home.join("toolchains").join(name).is_dir())
+    }
+
+    fn host_triple(&self) -> String {
+        super::fetch_toolchain::setting(&self.rustup_home, "default_host_triple").unwrap_or_else(
+            || {
+                let system = if cfg!(target_os = "macos") {
+                    "apple-darwin"
+                } else {
+                    "unknown-linux-gnu"
+                };
+                format!("{}-{system}", std::env::consts::ARCH)
+            },
+        )
     }
 
     pub(super) fn roots(&self) -> [PathBuf; 2] {

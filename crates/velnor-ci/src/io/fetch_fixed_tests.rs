@@ -74,21 +74,21 @@ fn proxied(name: &str, toolchains: &[&str]) -> Located {
 }
 
 fn keeps(found: &Located, pin: &str) -> bool {
-    found.serves(false, Some(OsStr::new(pin)))
+    found.serves(Access::Anonymous, Some(OsStr::new(pin)))
 }
 
 #[test]
 fn a_pinned_anonymous_fetch_keeps_the_sealed_toolchain_for_that_name_or_its_host_build() {
     let build = format!("1.100.0-{}", runner_host());
     let found = proxied("pin", &[&build, "linked"]);
-    assert!(found.serves(false, None));
+    assert!(found.serves(Access::Anonymous, None));
     for pin in ["1.100.0", &build, "linked"] {
         assert!(keeps(&found, pin), "{pin}");
     }
     for pin in ["1.100.1", "1.100"] {
         assert!(!keeps(&found, pin), "{pin}");
     }
-    assert!(found.serves(true, Some(OsStr::new("1.100.1"))));
+    assert!(found.serves(Access::Token("t"), Some(OsStr::new("1.100.1"))));
 }
 
 #[test]
@@ -121,9 +121,9 @@ fn the_host_triple_the_sealed_rustup_home_records_names_its_builds() {
 fn a_sealed_cargo_without_rustup_serves_no_named_toolchain() {
     let (_, fixed) = sealed_tree("pin-no-rustup");
     let found = installed(&fixed, &["1.100.0"]);
-    assert!(found.serves(false, None));
+    assert!(found.serves(Access::Anonymous, None));
     assert!(!keeps(&found, "1.100.0"));
-    assert!(found.serves(true, Some(OsStr::new("1.100.0"))));
+    assert!(found.serves(Access::Token("t"), Some(OsStr::new("1.100.0"))));
 }
 
 #[test]

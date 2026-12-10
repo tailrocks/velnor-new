@@ -417,9 +417,10 @@ exposes nothing the compile steps do not.
 
 Which cargo the anonymous fetch runs. Without `RUSTUP_TOOLCHAIN`, the sealed
 toolchain of the runner image when it has one, else the runner's rustup
-default. With `RUSTUP_TOOLCHAIN`, the sealed toolchain only if its home holds
-that toolchain; otherwise the toolchain in the job's own rustup home, the home
-the install step wrote. `Trusted::new` (`fetch.rs`) lists
+default. With `RUSTUP_TOOLCHAIN`, the sealed toolchain only if the sealed cargo
+has a sealed rustup and the sealed home holds a toolchain of exactly that name
+or of `<name>-<host triple>`; otherwise the toolchain in the job's own rustup
+home, the home the install step wrote. `Trusted::new` (`fetch.rs`) lists
 `~/.local/share/mise`, `~/.cargo` and `~/.rustup` as tool directories, so
 without a sealed toolchain the fetch can run a cargo that the checkout's mise
 config installed. That adds no secret access, because the fetch holds no token
