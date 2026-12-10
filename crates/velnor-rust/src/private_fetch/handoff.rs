@@ -11,11 +11,7 @@ use velnor_model::{
 use crate::lane::PLAN_JOB;
 use crate::plan::{CHECKOUT_DEPTH, head, job, step};
 
-pub(crate) fn consumer_kinds(
-    job: &JobId,
-    handoff: PrivateHandoff<'_>,
-    fetch: StepKind,
-) -> Vec<StepKind> {
+pub(crate) fn consumer_kinds(job: &JobId, handoff: PrivateHandoff<'_>) -> Vec<StepKind> {
     vec![
         StepKind::Handoff(HandoffStep::Keygen),
         StepKind::Handoff(HandoffStep::Key),
@@ -24,7 +20,6 @@ pub(crate) fn consumer_kinds(
             signing_public_key: handoff.signing_public_key.to_owned(),
             assets: Vec::new(),
         }),
-        fetch,
     ]
 }
 
