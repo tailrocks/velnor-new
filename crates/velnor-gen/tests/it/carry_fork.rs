@@ -7,7 +7,7 @@ use serde_json::Value as Json;
 use velnor_model::CARRY_VERDICT_STEP;
 
 use crate::facts::TestResult;
-use crate::pr_ci::{LABEL_CONFIG, render};
+use crate::pr_ci::{GATE, LABEL_CONFIG, render};
 use crate::pr_ci_sim::{
     Event, edited, fork_pull, forked, labeled, outcome, pull, state, test_step_states,
 };
@@ -89,12 +89,15 @@ fn a_same_repository_pull_request_without_a_label_still_skips_the_test_step() ->
 }
 
 #[test]
-fn a_fork_edit_fails_required_when_the_suite_fails_instead_of_carrying_an_old_verdict() -> TestResult
-{
+fn a_fork_edit_hands_a_failed_suite_to_the_gate_instead_of_carrying_an_old_verdict() -> TestResult {
     let tree = workflow(LABEL_CONFIG)?;
     let (results, verdict) = outcome(&tree, &forked(edited(false, &[])), &["rust-lint"])?;
     assert_eq!(state(&results, "rust-lint"), "failure");
-    assert!(!verdict.passed);
+    assert!(
+        verdict.steps.iter().any(|step| step == GATE),
+        "{:?}",
+        verdict.steps
+    );
     assert!(!verdict.steps.iter().any(|step| step == CARRY_VERDICT_STEP));
     Ok(())
 }
