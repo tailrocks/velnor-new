@@ -4,7 +4,8 @@
 use std::fs::{File, TryLockError};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::symlink;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use super::Held;
@@ -146,20 +147,88 @@ async fn concurrent_repairs_of_one_bad_lock_entry_never_both_hold_a_lock() {
         let root = Scratch::new(&format!("raced-{round}"));
         let path = root.path().join("mirror.lock");
         std::fs::create_dir(&path).expect("create lock directory");
+        let holders = Arc::new(AtomicUsize::new(0));
         let callers: Vec<_> = (0..6)
             .map(|_| {
                 let path = path.clone();
-                tokio::spawn(async move { Held::acquire(&path).await.expect("acquire") })
+                let holders = Arc::clone(&holders);
+                tokio::spawn(async move {
+                    let held = Held::acquire(&path).await.expect("acquire");
+                    let concurrent = holders.fetch_add(1, Ordering::SeqCst) + 1;
+                    for _ in 0..20 {
+                        tokio::task::yield_now().await;
+                    }
+                    holders.fetch_sub(1, Ordering::SeqCst);
+                    drop(held);
+                    concurrent
+                })
             })
             .collect();
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        let finished = callers.iter().filter(|caller| caller.is_finished()).count();
-        assert_eq!(
-            finished, 1,
-            "round {round}: more than one caller holds the lock"
-        );
         for caller in callers {
-            caller.abort();
+            let concurrent = tokio::time::timeout(Duration::from_secs(30), caller)
+                .await
+                .expect("every caller gets the lock in turn")
+                .expect("join");
+            assert_eq!(
+                concurrent, 1,
+                "round {round}: more than one caller holds the lock"
+            );
         }
     }
+}
+
+#[test]
+fn a_cancelled_acquire_keeps_the_directory_lock_until_its_repair_ends() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .expect("build runtime");
+    runtime.block_on(async {
+        let root = Scratch::new("cancelled");
+        let path = root.path().join("mirror.lock");
+        let (occupied, occupying) = tokio::sync::oneshot::channel();
+        let (release_first, first_released) = mpsc::channel::<()>();
+        let first = tokio::task::spawn_blocking(move || {
+            occupied.send(()).expect("announce");
+            let _ = first_released.recv();
+        });
+        occupying.await.expect("the blocking thread is occupied");
+        let acquire = tokio::spawn({
+            let path = path.clone();
+            async move { Held::acquire(&path).await }
+        });
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        let (reached, reaching) = tokio::sync::oneshot::channel();
+        let (release_second, second_released) = mpsc::channel::<()>();
+        let second = tokio::task::spawn_blocking(move || {
+            reached.send(()).expect("announce");
+            let _ = second_released.recv();
+        });
+        release_first.send(()).expect("release the first");
+        first.await.expect("first");
+        reaching.await.expect("the second ran");
+        assert!(
+            is_locked(root.path()),
+            "the acquire never took the directory lock"
+        );
+        acquire.abort();
+        let _ = acquire.await;
+        assert!(
+            is_locked(root.path()),
+            "the directory lock was released under the repair"
+        );
+        release_second.send(()).expect("release the second");
+        second.await.expect("second");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while is_locked(root.path()) && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            !is_locked(root.path()),
+            "the directory lock was never released"
+        );
+    });
 }
