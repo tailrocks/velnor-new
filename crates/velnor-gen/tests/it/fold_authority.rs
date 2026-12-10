@@ -7,20 +7,33 @@ use crate::lint_lane::LINT;
 use crate::pipeline::workflow;
 use crate::private_sources::SECTION;
 
-const BASE_TIMEOUT: u64 = 30;
+const TIMEOUT: &str = "timeout_minutes = 41\n";
+const SEPARATE: [&str; 5] = [
+    "rust",
+    "policy",
+    "lint-jactionlint",
+    "lint-alint",
+    "lint-lint-generator-samples",
+];
+
+fn budget(jobs: &serde_json::Value, id: &str) -> Result<u64, Box<dyn std::error::Error>> {
+    jobs[id]["timeout-minutes"]
+        .as_u64()
+        .ok_or_else(|| format!("{id} has no timeout-minutes in {jobs}").into())
+}
 
 #[test]
-fn the_rust_job_timeout_covers_the_budget_of_every_folded_step() -> TestResult {
-    let text = workflow(&with_policy(LINT)?)?;
-    let jobs = jobs_of(&text)?;
-    let rust = &jobs["rust"];
-    let budget: u64 = steps(rust)
-        .iter()
-        .filter(|step| is_folded(step))
-        .filter_map(|step| step["timeout-minutes"].as_u64())
-        .sum();
-    assert!(budget > 0, "{text}");
-    assert_eq!(rust["timeout-minutes"], BASE_TIMEOUT + budget, "{text}");
+fn the_rust_job_timeout_is_the_sum_of_the_budgets_of_the_jobs_the_fold_removed() -> TestResult {
+    let folded = jobs_of(&workflow(&with_policy(&format!("{TIMEOUT}{LINT}"))?)?)?;
+    let separate = jobs_of(&workflow(&with_policy(&format!(
+        "{TIMEOUT}{SECTION}{LINT}"
+    ))?)?)?;
+    let mut expected = 0;
+    for id in SEPARATE {
+        expected += budget(&separate, id)?;
+    }
+    assert!(expected > 41, "{separate}");
+    assert_eq!(budget(&folded, "rust")?, expected, "{folded}");
     Ok(())
 }
 

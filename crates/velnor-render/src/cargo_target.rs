@@ -4,6 +4,7 @@
 use velnor_model::{CargoCommand, Job, RepoPath, StepKind, When};
 
 use crate::rules::{RenderedStep, Value};
+use crate::save_gate::SaveGate;
 
 pub(crate) fn hoist_target_dir(job: &Job, steps: &mut [RenderedStep]) -> Vec<(String, Value)> {
     let Some(target) = shared_target_dir(job) else {
@@ -58,3 +59,32 @@ pub(crate) fn mbx_reports_env(job: &Job) -> Option<(String, Value)> {
         )
     })
 }
+
+const SECRET_REFERENCES: [&str; 3] = ["secrets.", "github.token", "app-token"];
+
+fn carries_secret(value: &Value) -> bool {
+    let text = match value {
+        Value::Text(text) | Value::Expr(text) | Value::BoundedExpr { text, .. } => text,
+        Value::Int(_) | Value::Bool(_) => return false,
+    };
+    SECRET_REFERENCES
+        .iter()
+        .any(|reference| text.contains(reference))
+}
+
+pub(crate) fn without_secrets(env: Vec<(String, Value)>) -> Vec<(String, Value)> {
+    env.into_iter()
+        .filter(|(_, value)| !carries_secret(value))
+        .collect()
+}
+
+pub(crate) fn job_env(job: &Job, steps: &mut [RenderedStep]) -> Vec<(String, Value)> {
+    let mut env = hoist_target_dir(job, steps);
+    env.extend(mbx_reports_env(job));
+    env.extend(SaveGate::of(job).mode_env());
+    without_secrets(env)
+}
+
+#[cfg(test)]
+#[path = "cargo_target_tests.rs"]
+mod tests;

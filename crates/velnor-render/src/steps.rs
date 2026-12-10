@@ -76,9 +76,7 @@ pub(crate) fn rendered_job(
         crate::private_handoff::ci::with_producer(job, plan, budgets, raw),
     );
     crate::verdict_steps::qualify_shared(&mut steps);
-    let mut env = crate::cargo::hoist_target_dir(job, &mut steps);
-    env.extend(crate::cargo_target::mbx_reports_env(job));
-    env.extend(SaveGate::of(job).mode_env());
+    let env = crate::cargo_target::job_env(job, &mut steps);
     crate::shared_runs::mark(job, &mut steps);
     let rendered = RenderedJob {
         id: job.id.to_string(),

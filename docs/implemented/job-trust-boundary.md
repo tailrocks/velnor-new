@@ -788,6 +788,10 @@ is not met in full.
   the lints stay jobs there). A repository that needs the verdict of a lint to
   be independent of its tests sets `job = "own"` on that `[[lint]]`; the
   `policy` steps have no such key.
+  The folded steps also run with the permissions of the `rust` job: the policy
+  and lint jobs held `contents: read` only, and the `rust` job holds
+  `actions: read` as well (never a write scope: the fold refuses a host that
+  holds one).
 - Hosted concurrency is a per-account limit, not a per-job one. The producer's
   hosted runner can queue behind the compiling jobs when the account is at its
   limit. The compiling jobs then wait out their 15 minutes and fail, and the

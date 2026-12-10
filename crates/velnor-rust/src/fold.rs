@@ -40,6 +40,8 @@ fn shares(host: &Job, job: &Job) -> bool {
         && job.pr == host.pr
         && host.gate.is_none()
         && host.needs.is_empty()
+        && job.gate.is_none()
+        && job.needs.is_empty()
         && host
             .permissions
             .0
@@ -57,25 +59,19 @@ fn is_folded(step: &Step) -> bool {
     matches!(step.when, When::Folded | When::FoldedVerifiedTools)
 }
 
-pub(crate) fn beside_a_credential(jobs: &[Job]) -> bool {
+pub(crate) fn beside_a_secret(jobs: &[Job]) -> bool {
     jobs.iter().any(|job| {
-        job.steps.iter().any(is_folded) && job.steps.iter().any(|step| step.kind.holds_credential())
+        job.steps.iter().any(is_folded) && job.steps.iter().any(|step| step.kind.carries_secret())
     })
 }
 
-fn append(host: &mut Job, steps: impl Iterator<Item = Step>) {
-    let steps: Vec<Step> = steps
-        .map(|step| Step {
-            when: When::Folded,
-            pr: PrRun::Always,
-            ..step
-        })
-        .collect();
-    host.timeout_minutes = steps
-        .iter()
-        .filter_map(|step| step.timeout_minutes)
-        .fold(host.timeout_minutes, u16::saturating_add);
-    host.steps.extend(steps);
+fn append(host: &mut Job, folded: &Job, steps: impl Iterator<Item = Step>) {
+    host.timeout_minutes = host.timeout_minutes.saturating_add(folded.timeout_minutes);
+    host.steps.extend(steps.map(|step| Step {
+        when: When::Folded,
+        pr: PrRun::Always,
+        ..step
+    }));
 }
 
 fn widenable(gate: Option<&Gate>) -> bool {
@@ -123,7 +119,7 @@ pub(crate) fn policy(facts: &RepoFacts, host: &mut Job, deltas: bool) -> bool {
     for slot in slots {
         widen(&mut host.steps[slot], &gates);
     }
-    append(host, commands.into_iter().cloned());
+    append(host, &policy, commands.into_iter().cloned());
     true
 }
 
@@ -135,8 +131,6 @@ pub(crate) fn lint(facts: &RepoFacts, host: &mut Job, lint: &LintJob, job: &Job)
         )
         && lint.timeout_minutes <= FOLD_MAX_MINUTES
         && !lint.planned()
-        && job.gate.is_none()
-        && job.needs.is_empty()
         && shares(host, job);
     if !foldable {
         return false;
@@ -144,6 +138,7 @@ pub(crate) fn lint(facts: &RepoFacts, host: &mut Job, lint: &LintJob, job: &Job)
     let skip = crate::merge_group_skip::enabled(facts).then_some(PlanFrom::ThisJob);
     append(
         host,
+        job,
         job.steps
             .iter()
             .filter(|step| !is_head(step))

@@ -90,3 +90,23 @@ fn a_host_with_a_job_level_gate_or_needs_is_not_shared() {
     waiting.needs = vec![JobId::from_static("plan")];
     assert!(!shares(&waiting, &lint));
 }
+
+#[test]
+fn a_job_with_its_own_gate_or_needs_is_not_shared() {
+    let host = job(&READ);
+    let mut gated = job(&[(PermissionScope::Contents, Access::Read)]);
+    gated.gate = Some(gate());
+    assert!(!shares(&host, &gated));
+    let mut waiting = job(&[(PermissionScope::Contents, Access::Read)]);
+    waiting.needs = vec![JobId::from_static("plan")];
+    assert!(!shares(&host, &waiting));
+}
+
+#[test]
+fn a_folded_job_adds_its_own_timeout_to_the_host_once() {
+    let mut host = job(&READ);
+    let mut folded = job(&[(PermissionScope::Contents, Access::Read)]);
+    folded.timeout_minutes = 25;
+    append(&mut host, &folded, std::iter::empty());
+    assert_eq!(host.timeout_minutes, 55);
+}

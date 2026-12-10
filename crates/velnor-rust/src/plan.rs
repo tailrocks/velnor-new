@@ -109,7 +109,7 @@ fn plan_with(facts: &RepoFacts, deltas: bool, fold: Fold) -> WorkflowPlan {
     apply_extensions(facts, &mut jobs, single);
     crate::plan_tools::mark_anchor_keys(facts, &mut jobs);
     crate::report::finish(facts, &mut jobs, single, draft_guard);
-    if crate::fold::beside_a_credential(&jobs) {
+    if crate::fold::beside_a_secret(&jobs) {
         return plan_with(facts, deltas, Fold::Off);
     }
     workflow(facts, jobs)
