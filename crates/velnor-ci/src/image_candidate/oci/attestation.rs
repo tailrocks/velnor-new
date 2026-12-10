@@ -15,7 +15,6 @@ const ARTIFACT_TYPE: &str = "application/vnd.docker.attestation.manifest.v1+json
 const EMPTY_TYPE: &str = "application/vnd.oci.empty.v1+json";
 const IN_TOTO: &str = "application/vnd.in-toto+json";
 const PREDICATE: &str = "in-toto.io/predicate-type";
-// BuildKit emits one or two statements per attestation manifest; more is hostile.
 const MAX_LAYERS: usize = 8;
 const NAMES_OTHER: &str = "OCI attestation does not name the runtime manifest.";
 

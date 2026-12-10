@@ -185,7 +185,6 @@ fn an_archive_whose_blobs_total_over_four_gibibytes_is_refused_before_any_reques
     fs::remove_file(&path).ok();
 }
 
-/// Layers are unreadable statements, so any read would fail with another message.
 fn unread_layers(count: usize) -> Model {
     let mut model = Model::real();
     let template = model.att_layers[0].0.clone();
