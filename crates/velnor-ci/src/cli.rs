@@ -29,6 +29,7 @@ pub use crate::cli_handoff::{
 };
 pub use crate::cli_homebrew::{CheckDetectedArgs, HomebrewCommand, UpdateArgs, VerifyArgs};
 pub use crate::cli_image::{ImageStageArgs, ImageSysrootArgs, OpensslMode};
+pub use crate::cli_secrets::ScanSecretsArgs;
 pub use crate::cli_test_groups::{GroupFilter, TestGroupsCheckArgs, TestGroupsCommand};
 pub use gate::GateArgs;
 pub use report::ReportArgs;
@@ -162,6 +163,10 @@ pub enum Command {
     )]
     CheckConfigurations(CheckConfigurationsArgs),
     #[command(
+        about = "Run in a checkout: exit 1 when a tracked file outside the --allow paths holds a cak_ key or cat_ access token pattern (cak_ or cat_, 22 base64url characters, an underscore, 43 base64url characters). Prints `match <path>:<line>: <pattern>` for each, never the matched text. Reads the files git ls-files lists, never follows a symbolic link, and fails on a file it cannot read or that is over 32 MiB"
+    )]
+    ScanSecrets(ScanSecretsArgs),
+    #[command(
         about = "Run in the directory of a Cargo root after the feature test lane: exit 1 unless the lane filter selects every test that exists only with the features, as cargo-nextest lists them. Lists the workspace three times (default features, the features, and the features under the filter) with cargo-nextest, so the build is the lane's own; ignored tests are exempt, and a listing error fails the guard"
     )]
     LaneGuard(LaneGuardArgs),
@@ -224,7 +229,7 @@ pub enum VerdictCommand {
     )]
     Reuse,
     #[command(
-        about = "On a pull_request run of an event that the generated workflow ignores, succeed only when the Required job of the newest real run of this workflow on the commit VELNOR_HEAD_SHA succeeded. A real run is a run of this workflow file (GITHUB_WORKFLOW_REF) and the pull_request event, other than GITHUB_RUN_ID itself, whose Required job is not itself a carry (its carry step did not conclude, and some other job did not skip); real runs are ordered by the start of their latest attempt (run_started_at, newest first, ties by run id and attempt). Waits, after VELNOR_CARRY_POLL_SECONDS (default 15, doubled up to four times that) for at most VELNOR_CARRY_MAX_POLLS polls (default 21), while the newest real run is not completed or has no start time. Fails when no real run exists, when it has no Required job or no conclusion, when more than 30 runs only carried a verdict, when a listing is longer than one page, and on an HTTP error or an unreadable answer. Reads GITHUB_TOKEN, which needs actions: read"
+        about = "On a pull_request run of an event that the generated workflow ignores, succeed only when the Required job of the newest real run of this workflow on the commit VELNOR_HEAD_SHA succeeded. A real run is a run of this workflow file (GITHUB_WORKFLOW_REF) and the pull_request event, other than GITHUB_RUN_ID itself, of this pull request, head repository and base (the pull request number, head.repo.full_name and base.sha of the event file GITHUB_EVENT_PATH, matched against the run's pull_requests and head_repository), whose Required job is not itself a carry (its carry step did not conclude, and some other job did not skip); real runs are ordered newest first by one key shared with the merge-queue reuse: a run without a start time first, then run_started_at, then run id. The merge-queue reuse refuses on a run listing longer than one page and on a run that lists more than 500 jobs. Waits, after VELNOR_CARRY_POLL_SECONDS (default 15, doubled up to four times that) for at most VELNOR_CARRY_MAX_POLLS polls (default 21), while the newest real run is not completed or has no start time. Fails when no real run of this pull request exists, when any run of this commit is a re-run or lacks run_attempt (attempt 2 or later: the listing does not prove the newest attempt or the base it tested), when the newest real run is of no single pull request of this one, or of another head repository or base, and never falls back to an older run, when a run has more than one job named like the required check, when GITHUB_EVENT_PATH cannot be read or names no pull request, head repository or a base sha that is a commit sha, when the run listing has no run_attempt or a start time that is not a UTC time, when it has no Required job or no conclusion, when more than 30 runs only carried a verdict, when a listing is longer than one page, and on an HTTP error or an unreadable answer. Reads GITHUB_TOKEN, which needs actions: read"
     )]
     Carry,
 }

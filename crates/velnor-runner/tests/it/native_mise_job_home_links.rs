@@ -30,8 +30,8 @@ fn linked_world(link: &str, with_pinned_binary: bool) -> Result<World> {
         plant_pinned_binary(&outside)?;
     }
     let at = world.home().join(link);
-    if link == ".local/share/velnor" {
-        std::fs::remove_dir_all(world.home().join(link))?;
+    if at.symlink_metadata().is_ok() {
+        std::fs::remove_dir_all(&at)?;
     }
     std::fs::create_dir_all(at.parent().context("a link needs a parent")?)?;
     symlink(&outside, &at)?;
@@ -40,11 +40,14 @@ fn linked_world(link: &str, with_pinned_binary: bool) -> Result<World> {
 
 #[test]
 fn mise_action_refuses_a_link_at_a_home_leaf_and_writes_nothing_through_it() -> Result<()> {
+    let version_directory = format!(".local/share/velnor/mise/{VERSION}");
     for link in [
         ".cargo",
         ".rustup",
         ".local/share/mise",
         ".local/share/velnor",
+        ".local/share/velnor/mise",
+        version_directory.as_str(),
     ] {
         for with_pinned_binary in [false, true] {
             let world = linked_world(link, with_pinned_binary)?;

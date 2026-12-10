@@ -220,7 +220,9 @@ fn own_files(lint: &LintJob) -> impl Iterator<Item = &RepoPath> {
     let (config, probe) = match &lint.kind {
         LintKind::Jactionlint { config } => (config.as_ref(), None),
         LintKind::Alint { config, probe, .. } => (Some(config), probe.as_ref()),
-        LintKind::MiseTask { .. } | LintKind::GeneratedCheck { .. } => (None, None),
+        LintKind::MiseTask { .. }
+        | LintKind::GeneratedCheck { .. }
+        | LintKind::SecretPatterns { .. } => (None, None),
     };
     config.into_iter().chain(probe)
 }

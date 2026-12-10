@@ -120,7 +120,7 @@ impl fmt::Display for LintFault {
                 "lint runs the mise task {task}, which is defined twice: in a [tasks] table of the mise config and by {path}; define it once"
             ),
             Self::NodeRequired => f.write_str(
-                "a workflow uses actions/github-script, and jactionlint checks its script only with node on PATH; pin node in mise.toml and run `mise lock`",
+                "a workflow uses actions/github-script (the private-sources hand-off renders one), and jactionlint checks its script only with node on PATH; pin node in mise.toml and run `mise lock`",
             ),
         }
     }
