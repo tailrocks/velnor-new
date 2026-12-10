@@ -49,7 +49,6 @@ pub struct WorkflowPlan {
     pub concurrency: Concurrency,
     pub permissions: Permissions,
     pub fork_runner: RunnerLabel,
-    pub declared_linux_root: Option<RunnerLabel>,
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,
     pub routing: crate::Routing,

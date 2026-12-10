@@ -18,6 +18,7 @@ use crate::yaml_tree::document;
 mod moved;
 mod run_fence;
 mod token_job;
+mod token_os;
 mod written;
 
 const RUNNER: &str = "ubuntu-26.04-scale-set";

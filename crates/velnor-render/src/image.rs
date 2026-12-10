@@ -23,7 +23,7 @@ mod pinned;
 use crate::image_publish::publish_job;
 use crate::image_release::{authority_job, promote_job};
 use crate::release_steps::{require_app_token_helper, revoke_app_token};
-use crate::rules::{RenderedJob, RuleViolation, check_rules_with_root};
+use crate::rules::{RenderedJob, RuleViolation, check_rules};
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 use crate::{GENERATED_HEADER, MAX_WORKFLOW_BYTES, RenderedWorkflow, seal};
@@ -61,7 +61,6 @@ pub struct ImageWorkflow<'a> {
     pub runner: &'a RunnerLabel,
     pub control_runner: Option<&'a RunnerLabel>,
     pub self_hosted: Option<velnor_model::SelfHostedPools<'a>>,
-    pub declared_linux_root: Option<&'a RunnerLabel>,
     pub private: Option<&'a PrivateSources>,
     pub mirror: Option<&'a CratesMirror>,
     pub sources: Vec<Step>,
@@ -237,7 +236,7 @@ pub fn render_image_with_mise(
         return Err(boundary);
     }
     let rendered = RenderedWorkflow { jobs };
-    check_rules_with_root(&rendered, workflow.declared_linux_root)?;
+    check_rules(&rendered)?;
     require_app_token_helper(&rendered.jobs, workflow.helper)?;
     let document = [
         Some(entry("name", text("Image"))),

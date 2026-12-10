@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_render::{RenderedJob, RenderedStep, RenderedWorkflow, Rule, check_rules};
+use velnor_render::{RenderedJob, RenderedStep, RenderedWorkflow, Rule, Value, check_rules};
 
 fn workflow(step: RenderedStep) -> RenderedWorkflow {
     RenderedWorkflow {
@@ -108,6 +108,7 @@ fn a_job_with_the_release_app_token_runs_only_on_a_linux_x64_runner() {
             "ubuntu-slim",
             "linux-x64-pool",
             "velnor-linux-amd64",
+            "ubuntu-26.04-scale-set",
         ] {
             assert_eq!(
                 rules_of(&token_job(Vec::new(), runner, token.clone())),
@@ -123,6 +124,9 @@ fn a_job_with_the_release_app_token_runs_only_on_a_linux_x64_runner() {
             "ubuntu-ampere-pool",
             "ubuntu-x64-arm64-pool",
             "darwin-amd64-notubuntu",
+            "ubuntu-26.04-arm-scale-set",
+            "ubuntu-26.04-s390x",
+            "linux-pool",
         ] {
             assert_eq!(
                 rules_of(&token_job(Vec::new(), runner, token.clone())),
@@ -130,5 +134,30 @@ fn a_job_with_the_release_app_token_runs_only_on_a_linux_x64_runner() {
                 "{runner} {token:?}"
             );
         }
+    }
+}
+
+#[test]
+fn the_legacy_private_token_step_holds_the_app_key_and_is_checked_like_any_other() {
+    let step = RenderedStep {
+        id: Some("private-token".to_owned()),
+        env: vec![(
+            "VELNOR_APP_PRIVATE_KEY".to_owned(),
+            Value::Expr("${{ secrets.APP_KEY }}".to_owned()),
+        )],
+        ..run("velnor-ci app-token --owner=acme --repository=sources")
+    };
+    for (runner, wanted) in [
+        ("ubuntu-26.04", Vec::<Rule>::new()),
+        (
+            "velnor-mac-box",
+            vec![Rule::TokenJobRunnerNotX64("velnor-mac-box".to_owned())],
+        ),
+    ] {
+        assert_eq!(
+            rules_of(&token_job(Vec::new(), runner, step.clone())),
+            wanted,
+            "{runner}"
+        );
     }
 }

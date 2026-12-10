@@ -8,16 +8,9 @@ use super::{
 };
 use crate::key_length::longest_cache_key;
 use crate::pinned_actions::{credential_rules, pin_rules};
-use velnor_model::{CACHE_KEY_MAX_UNITS, MisePlatform, Os, REUSE_STEP, RunnerLabel};
+use velnor_model::{CACHE_KEY_MAX_UNITS, MisePlatform, REUSE_STEP};
 
 pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>> {
-    check_rules_with_root(workflow, None)
-}
-
-pub fn check_rules_with_root(
-    workflow: &RenderedWorkflow,
-    declared_linux_root: Option<&RunnerLabel>,
-) -> Result<(), Vec<RuleViolation>> {
     let violations: Vec<RuleViolation> = private_sources_cycle(workflow)
         .into_iter()
         .chain(shared_job_names(workflow))
@@ -38,15 +31,13 @@ pub fn check_rules_with_root(
                     rule,
                 })
             });
-            let root_os = declared_linux_root
-                .filter(|root| root.as_str() == job.runs_on)
-                .map(|_| Os::Linux);
-            let runner = (holds_token && !MisePlatform::is_linux_x64_pool(&job.runs_on, root_os))
-                .then(|| RuleViolation {
-                    job: job.id.clone(),
-                    step: 0,
-                    rule: Rule::TokenJobRunnerNotX64(job.runs_on.clone()),
-                });
+            let runner = ((holds_token || reads_app_key(job))
+                && !MisePlatform::is_linux_x64_pool(&job.runs_on, None))
+            .then(|| RuleViolation {
+                job: job.id.clone(),
+                step: 0,
+                rule: Rule::TokenJobRunnerNotX64(job.runs_on.clone()),
+            });
             step_violations
                 .chain(runner)
                 .chain(shared_names(job))
@@ -178,6 +169,14 @@ pub(crate) fn holds_app_token(job: &RenderedJob) -> bool {
                                 .is_some_and(|command| command.starts_with("app-token "))
                         })
                 }))
+    })
+}
+
+fn reads_app_key(job: &RenderedJob) -> bool {
+    job.steps.iter().any(|step| {
+        step.env
+            .iter()
+            .any(|(name, _)| name == "VELNOR_APP_PRIVATE_KEY")
     })
 }
 

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    HelperRelease, PrivateSources, RELEASE_PLZ_FILE, RELEASE_WORKFLOW_PATH, RepoPath, RunnerLabel,
+    HelperRelease, PrivateSources, RELEASE_PLZ_FILE, RELEASE_WORKFLOW_PATH, RepoPath,
 };
 use velnor_release::{
     BuildTools, DEFAULT_RELEASE_APP_SLUG, ReleasePlan, ReleaseRunners, TAG_JOB_BASE_MINUTES,
@@ -26,7 +26,7 @@ use crate::release_steps::{
 };
 use crate::rules::{
     MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow,
-    RuleViolation, Value, check_rules_with_root,
+    RuleViolation, Value, check_rules,
 };
 use crate::steps::install_helper;
 use crate::workflow::{ShellcheckMarks, yaml_job};
@@ -60,7 +60,7 @@ pub fn render_release(
     private: Option<&PrivateSources>,
     tools: &BuildTools,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    render_release_with_mise(plan, helper, branch, private, (None, None, None), tools)
+    render_release_with_mise(plan, helper, branch, private, (None, None), tools)
 }
 
 pub fn render_release_with_mise(
@@ -68,10 +68,9 @@ pub fn render_release_with_mise(
     helper: &HelperRelease,
     branch: &str,
     private: Option<&PrivateSources>,
-    (mise, self_hosted, declared_linux_root): (
+    (mise, self_hosted): (
         Option<&velnor_model::MiseBinary>,
         Option<velnor_model::SelfHostedPools<'_>>,
-        Option<&RunnerLabel>,
     ),
     tools: &BuildTools,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
@@ -108,7 +107,7 @@ pub fn render_release_with_mise(
     let rendered = RenderedWorkflow {
         jobs: jobs.collect(),
     };
-    check_rules_with_root(&rendered, declared_linux_root)?;
+    check_rules(&rendered)?;
     require_app_token_helper(&rendered.jobs, helper)?;
     let isolation = crate::release_isolation::violations(&rendered);
     if !isolation.is_empty() {

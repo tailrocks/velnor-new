@@ -133,3 +133,45 @@ fn images_cannot_disagree_on_the_one_gate_and_every_runner_must_be_linux_x64() -
     }
     Ok(())
 }
+
+#[test]
+fn a_control_or_publish_runner_that_names_another_os_or_arch_is_refused() -> TestResult {
+    for (key, labels) in [
+        (
+            "control_runner",
+            ["mac-arm64-pool", "darwin-x64", "win64-x64-pool", "ubuntu-x64-s390x-pool"].as_slice(),
+        ),
+        (
+            "publish_runner",
+            [
+                "mac-arm64-pool",
+                "darwin-x64",
+                "win64-x64-pool",
+                "ubuntu-x64-s390x-pool",
+                "arm",
+                "velnor-arm-publish",
+                "velnor-mac-box",
+                "ubuntu-x64-s390x",
+            ]
+            .as_slice(),
+        ),
+    ] {
+        for label in labels {
+            let view = edited("image-plain", |text| {
+                text.replace(
+                    "publish_runner = \"ubuntu-26.04-scale-set-publish\"\n",
+                    &format!("{key} = \"{label}\"\n"),
+                )
+            })?;
+            assert!(
+                matches!(
+                    expected_files(&view),
+                    Err(GenerateError::Image(ImageError::NotLinuxRunner { .. }))
+                ),
+                "{key} {label}: {:?}",
+                expected_files(&view).err()
+            );
+        }
+    }
+    Ok(())
+}

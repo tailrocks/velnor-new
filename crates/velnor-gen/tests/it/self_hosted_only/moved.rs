@@ -90,16 +90,9 @@ fn a_linux_x64_job_is_not_moved_onto_an_arm64_pool() -> TestResult {
 fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResult {
     let release_root = "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n";
     let image_root = "runner = \"ubuntu-26.04-scale-set\"\nos = 'linux'\n";
-    let mut image = self_hosted_image_repo()?;
-    edit(
-        &mut image,
-        &CONFIG_PATH,
-        "[private_sources]\nrunner = 'ubuntu-26.04-scale-set'\n",
-        "[private_sources]\nrunner = 'ubuntu-x64-26.04-scale-set'\n",
-    )?;
     for (name, view, root) in [
         ("release.yml", release("")?, release_root),
-        ("image.yml", image, image_root),
+        ("image.yml", self_hosted_image_repo()?, image_root),
     ] {
         for (os, accepted) in [("linux", true), ("windows", false), ("macos", false)] {
             let mut view = view.clone();
@@ -119,66 +112,6 @@ fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResul
             }
         }
     }
-    Ok(())
-}
-
-#[test]
-fn a_declared_os_does_not_lift_a_token_job_label_that_is_not_the_root() -> TestResult {
-    let mut view = release("")?;
-    edit(
-        &mut view,
-        &CONFIG_PATH,
-        "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n",
-        "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\ncredential_runner = 'velnor-box'\n",
-    )?;
-    let error = expected_files(&view)
-        .map(drop)
-        .err()
-        .ok_or("accepted")?
-        .to_string();
-    assert!(
-        error.contains("\"velnor-box\"") && error.contains("linux x64"),
-        "{error}"
-    );
-    Ok(())
-}
-
-#[test]
-fn a_declared_os_lifts_the_linux_x64_rule_of_a_token_job_only_for_the_root_runner_label()
--> TestResult {
-    let root = "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n";
-
-    let mut view = release("")?;
-    edit(&mut view, &CONFIG_PATH, root, "runner = 'velnor-box'\nos = 'linux'\n")?;
-    expected_files(&view).map(drop).map_err(|e| e.to_string())?;
-
-    let mut view = release("")?;
-    edit(
-        &mut view,
-        &CONFIG_PATH,
-        root,
-        "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\ncredential_runner = 'velnor-box'\n",
-    )?;
-    let error = expected_files(&view)
-        .map(drop)
-        .err()
-        .ok_or("a token job on another label was accepted")?
-        .to_string();
-    assert!(error.contains("velnor-box"), "{error}");
-
-    let mut view = release("")?;
-    edit(
-        &mut view,
-        &CONFIG_PATH,
-        root,
-        "runner = 'ubuntu-26.04-arm-scale-set'\nos = 'linux'\n",
-    )?;
-    let error = expected_files(&view)
-        .map(drop)
-        .err()
-        .ok_or("an arm label was accepted under os = linux")?
-        .to_string();
-    assert!(error.contains("ubuntu-26.04-arm-scale-set"), "{error}");
     Ok(())
 }
 

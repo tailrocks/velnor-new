@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{HelperRelease, RunnerLabel};
+use velnor_model::HelperRelease;
 use velnor_workflows::{
     Action, Body, CallTarget, CallValue, Concurrency, Env, Job, Matrix, MatrixSource, Step,
     Workflow, WorkflowsPlan,
@@ -18,7 +18,7 @@ use crate::rules::APP_TOKEN_ACTION;
 use crate::rules::{
     MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix,
     RenderedMatrixSource, RenderedStep, RenderedTrusted, RenderedWorkflow, RuleViolation, Value,
-    check_rules_with_root,
+    check_rules,
 };
 use crate::self_hosted::fork_fence;
 use crate::steps::{
@@ -36,18 +36,16 @@ pub const REUSABLE_HEADER: &str =
 pub fn render_reusable(
     plan: &WorkflowsPlan,
     helper: &HelperRelease,
-    declared_linux_root: Option<&RunnerLabel>,
 ) -> Result<Vec<(String, String)>, Vec<RuleViolation>> {
     plan.workflows
         .iter()
-        .map(|workflow| render_one(workflow, helper, declared_linux_root))
+        .map(|workflow| render_one(workflow, helper))
         .collect()
 }
 
 fn render_one(
     workflow: &Workflow,
     helper: &HelperRelease,
-    declared_linux_root: Option<&RunnerLabel>,
 ) -> Result<(String, String), Vec<RuleViolation>> {
     let rendered = RenderedWorkflow {
         jobs: workflow
@@ -61,7 +59,7 @@ fn render_one(
             })
             .collect(),
     };
-    check_rules_with_root(&rendered, declared_linux_root)?;
+    check_rules(&rendered)?;
     let mut document = vec![
         entry("name", text(&workflow.name)),
         entry("on", on(&workflow.triggers)),

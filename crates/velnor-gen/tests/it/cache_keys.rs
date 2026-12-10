@@ -245,7 +245,6 @@ fn a_save_step_renders_the_same_key_without_fallbacks() -> TestResult {
         concurrency: Concurrency::CancelOlderPullRequestRuns,
         permissions: Permissions::default(),
         fork_runner: RunnerLabel::new("ubuntu-26.04")?,
-        declared_linux_root: None,
         hosted_runners: velnor_model::HostedRunners::new(vec![RunnerLabel::new("ubuntu-26.04")?]),
         trusted_runners: velnor_model::TrustedRunners::default(),
         routing: velnor_model::Routing::default(),

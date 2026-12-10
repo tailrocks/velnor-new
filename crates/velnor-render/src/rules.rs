@@ -13,8 +13,8 @@ use crate::pinned_actions::{
 mod check;
 mod model;
 
+pub use check::check_rules;
 pub(crate) use check::holds_app_token;
-pub use check::{check_rules, check_rules_with_root};
 pub use model::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Value,
@@ -201,7 +201,7 @@ impl fmt::Display for RuleViolation {
             ),
             Rule::TokenJobRunnerNotX64(runner) => write!(
                 f,
-                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner (for the private-sources job, [private_sources] runner) to ubuntu-26.04, or rename the pool to name {}",
+                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner (for the private-sources job, [private_sources] runner) to ubuntu-26.04, or rename the pool to name {}; `os` never lifts this rule",
                 velnor_model::LINUX_X64_NAMING
             ),
         }

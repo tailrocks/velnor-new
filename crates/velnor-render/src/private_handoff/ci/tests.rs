@@ -53,7 +53,6 @@ fn workflow(jobs: Vec<Job>) -> WorkflowPlan {
         concurrency: Concurrency::CancelOlderPullRequestRuns,
         permissions: Permissions::default(),
         fork_runner: RunnerLabel::from_static("ubuntu-26.04"),
-        declared_linux_root: None,
         hosted_runners: HostedRunners::default(),
         trusted_runners: TrustedRunners::default(),
         routing: Routing::default(),
