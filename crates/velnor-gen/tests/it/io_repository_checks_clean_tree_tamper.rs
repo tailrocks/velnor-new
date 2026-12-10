@@ -148,3 +148,60 @@ fn a_check_without_a_record_fails_instead_of_passing() -> TestResult {
     assert!(report(&output).contains("no baseline"), "{}", report(&output));
     Ok(())
 }
+
+fn after_setup(setup: &str, tamper: &str) -> Result<(i32, String), Box<dyn std::error::Error>> {
+    let repository = Repository::new("tamper-setup")?;
+    repository.write("target/debug/build.o", "object")?;
+    let prepared = repository.run_script(setup, &[])?;
+    assert_eq!(prepared.status.code(), Some(0), "the setup script itself must run: {}", report(&prepared));
+    let output = repository.record_tamper_verify(&check_steps()?, tamper)?;
+    Ok((output.status.code().unwrap_or(-1), report(&output)))
+}
+
+const COMMIT_TREE: &str = "git -c user.name=t -c user.email=t@example.invalid commit-tree -m fake";
+const EDITED_TREE: &str = "export GIT_INDEX_FILE=\"$RUNNER_TEMP/index\" && git read-tree HEAD && git update-index --cacheinfo \"100644,$(echo changed | git hash-object -w --stdin),README.md\" && edited=$(git write-tree) && unset GIT_INDEX_FILE";
+const EDIT_AND_STAGE: &str = "echo changed > README.md && git add README.md";
+
+#[test]
+fn a_replace_ref_that_makes_the_staged_edit_look_like_the_baseline_is_reported() -> TestResult {
+    let (code, shown) = after(&format!("{EDIT_AND_STAGE} && fake=$({COMMIT_TREE} \"$(git write-tree)\") && git replace -f \"$(git rev-parse HEAD)\" \"$fake\""))?;
+    assert_eq!(code, 1, "{shown}");
+    assert!(shown.contains("replace ref"), "the failure must name the replace ref:\n{shown}");
+    Ok(())
+}
+
+#[test]
+fn a_replace_ref_that_existed_at_the_start_does_not_hide_a_staged_edit() -> TestResult {
+    let setup = format!("{EDITED_TREE} && fake=$({COMMIT_TREE} \"$edited\") && git replace -f \"$(git rev-parse HEAD)\" \"$fake\"");
+    let (code, shown) = after_setup(&setup, EDIT_AND_STAGE)?;
+    assert_eq!(code, 1, "{shown}");
+    assert!(shown.contains("README.md"), "the failure must name README.md:\n{shown}");
+    let (code, shown) = after_setup(&setup, "")?;
+    assert_eq!((code, shown.as_str()), (0, ""), "control: an untouched tree with a recorded replace ref passes");
+    Ok(())
+}
+
+#[test]
+fn a_graft_a_shallow_file_or_an_alternate_that_appears_is_reported() -> TestResult {
+    for (kind, tamper) in [
+        ("a grafts file", "git rev-parse HEAD > .git/info/grafts"),
+        ("a shallow file", "git rev-parse HEAD > .git/shallow"),
+        ("an alternates file", "echo /nonexistent > .git/objects/info/alternates"),
+    ] {
+        let (code, shown) = after(tamper)?;
+        assert_eq!(code, 1, "{kind}: {shown}");
+        assert!(shown.contains("replace ref"), "{kind}: the failure must name the config line:\n{shown}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_hook_rewritten_in_the_effective_hooks_directory_outside_the_repository_is_reported() -> TestResult {
+    let setup = "mkdir -p \"$RUNNER_TEMP/hooks\" && printf '#!/bin/sh\\n' > \"$RUNNER_TEMP/hooks/pre-commit\" && git config core.hooksPath \"$RUNNER_TEMP/hooks\"";
+    let (code, shown) = after_setup(setup, "")?;
+    assert_eq!((code, shown.as_str()), (0, ""), "control: an untouched external hooks directory passes");
+    let (code, shown) = after_setup(setup, "printf '#!/bin/sh\\necho changed\\n' > \"$RUNNER_TEMP/hooks/pre-commit\"")?;
+    assert_eq!(code, 1, "{shown}");
+    assert!(shown.contains(".git/config"), "{shown}");
+    Ok(())
+}
