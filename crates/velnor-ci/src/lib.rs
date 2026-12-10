@@ -90,6 +90,7 @@ pub mod run_verdict;
 pub mod runner_drift;
 pub mod runner_drift_bug;
 pub mod scope;
+pub mod secret_scan;
 pub mod setup;
 pub mod sparse_hint;
 pub mod stream;

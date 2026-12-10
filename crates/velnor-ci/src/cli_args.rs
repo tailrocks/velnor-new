@@ -45,6 +45,15 @@ pub struct CheckConfigurationsArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct ScanSecretsArgs {
+    #[arg(
+        long,
+        help = "A tracked file, or a folder with everything below it, that may hold a key pattern (a test fixture); repeatable"
+    )]
+    pub allow: Vec<String>,
+}
+
+#[derive(Debug, Args)]
 pub struct PlanArgs {
     #[arg(
         long,

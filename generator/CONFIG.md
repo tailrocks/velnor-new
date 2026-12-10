@@ -798,13 +798,14 @@ timeout_minutes = 5
 
 | Key | Kinds | Meaning |
 |---|---|---|
-| `kind` | all | `jactionlint`, `alint`, `mise-task` or `generated-check`. |
+| `kind` | all | `jactionlint`, `alint`, `mise-task`, `generated-check` or `secret-patterns`. |
 | `id` | all | Job id suffix. Defaults to the kind, or to the task name for `mise-task`. Two entries cannot share it. |
 | `name` | all | Job name. Defaults to `Jactionlint`, `Alint`, `Mise task <task>` or `Generated workflows`. |
 | `timeout_minutes` | all | 1 to 360, default 10. |
 | `gate_on_plan` | `generated-check` | `true` makes the job wait for the plan and run only when the plan selects it, see below. Needs `velnor-ci` 0.1.113 or later, the first release that selects a Markdown file by what the generator reads. |
 | `inputs` | `jactionlint`, `alint`, `mise-task` | Globs of the files the lint reads, in the grammar of `[[inputs]] glob` (a `*` is one whole path segment, a trailing `/**` is everything below a folder; an entry without a `*` covers the path itself and everything below it, so `cfg` matches a tracked file named `cfg` and every file under `cfg/`, while `cfg/**` matches only what is below `cfg/` and not a file named `cfg`, and a list that matches no tracked file runs the lint, both from `velnor-ci` 0.1.111; `?`, `[` and `]` are refused at config load, since only `*` and `**` are supported). A non-empty list. Without the key the lint runs on every pull request. The key needs `velnor-ci` 0.1.111 or later. |
 | `from_source` | `generated-check` | `true` builds `velnor-gen` from the checkout instead of installing the pinned release. The repository must have exactly one Cargo workspace member named `velnor-gen`, and `mise.toml` must pin Rust. The job runs `velnor-ci run -- cargo run --locked --target host-tuple --package velnor-gen --bin velnor-gen` in the folder of that workspace, so the Rust pin must be 1.91.0 or newer. For a repository that contains the generator, whose `velnor-gen` binary needs no `required-features`. The key needs `velnor-ci` 0.1.112 or later. |
+| `allow` | `secret-patterns` | Repository paths the scan skips: a file, or a folder with everything below it (for example `fixtures/keys`). Plain paths only: a `*`, `..`, a leading `/` or `.` is refused. Needs `velnor-ci` 0.1.129 or later. |
 | `config` | `jactionlint`, `alint` | Configuration file. Required for `alint`. |
 | `probe` | `alint` | A script run with `bash` after alint, for rules alint cannot express. |
 | `task` | `mise-task` | The mise task, run as `mise run --force --skip-tools <task>`, so a task with fresh `sources` and `outputs` still runs. It must be a key of `[tasks]` in `mise.toml` or a file in a mise task folder (`mise-tasks`, `.mise-tasks`, `mise/tasks`, `.mise/tasks`, `.config/mise/tasks`); generation fails otherwise. |
@@ -832,6 +833,14 @@ inputs = ["hk.pkl", "mise.toml"]
 ```
 
 The plan job writes one output `lint_<id>` (the id without the `lint-` prefix, lowercased, with every character that is not a letter or digit written as `_`) with the value `run` or `skip`, and the lint job waits for the plan job and carries that output as its condition, so a skipped lint never allocates a runner. A workflow with any lint that declares `inputs` always has a plan job, also for one Cargo root: the one-job shape without a plan job is not used. Two entries whose ids give one output name are refused. A lint without `inputs` is generated as before and writes no output.
+
+### Committed key patterns
+
+`[[lint]]` with `kind = "secret-patterns"` (optional `allow`, `id`, `name`, `timeout_minutes`) adds the job `lint-secret-patterns`. It checks out the repository at depth 1, installs `velnor-ci` and runs one command, `velnor-ci scan-secrets` with one `--allow <path>` for each `allow` entry. The command fails the job when a tracked file outside the allowed paths holds a ChainArgos MCP key (`cak_`) or access token (`cat_`): the prefix, 22 characters of `[A-Za-z0-9_-]`, an underscore and 43 characters of the same set. The match has no boundary on either side, so a longer string that contains the shape still fails, and so does a longer word that ends in `cak_` or `cat_`.
+
+The report names each match as `match <path>:<line>: <pattern>` and never prints the matched text. The command reads the files `git ls-files` lists, never follows a symbolic link, scans a file that is not UTF-8 as bytes, and fails on a file it cannot read or that is over 32 MiB (list such a file under `allow`). It checks the tip of the checkout, not the commits of a pull request. The pattern table is one constant in the `velnor-ci` source, so a new pattern ships with a helper release and every repository that has the entry gets it when it pins that release.
+
+The entry takes no `inputs`, `gate_on_plan`, `config`, `probe`, `task`, `tools` or `from_source`. The job needs no mise tool. It has `contents: read` only, runs on every pull request (a draft too), merge group and push, never waits for the plan job, and is listed in `Required` like a lint without `inputs`. A repository that has no entry generates what it did before. A fixture that must hold a value of the shape goes under `allow`; build the value at run time in a test, so the source has no match, whenever that is possible.
 
 ### Generated workflows cannot be edited by hand
 

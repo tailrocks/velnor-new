@@ -15,6 +15,7 @@ use crate::mise::tool_pins;
 
 const MISE_TASK: &str = "mise-task";
 const GENERATED_CHECK: &str = "generated-check";
+const SECRET_PATTERNS: &str = "secret-patterns";
 const PREFIX: &str = "lint-";
 const DEFAULT_TIMEOUT_MINUTES: u16 = 10;
 const TIMEOUT_RANGE: std::ops::RangeInclusive<u16> = 1..=360;
@@ -33,6 +34,7 @@ pub(crate) struct RawLint {
     inputs: Option<Vec<String>>,
     from_source: Option<bool>,
     gate_on_plan: Option<bool>,
+    allow: Option<Vec<String>>,
 }
 
 fn word(value: &str) -> bool {
@@ -131,8 +133,33 @@ fn inputs(raw: Option<Vec<String>>) -> Result<Vec<PathGlob>, Reason> {
         .collect()
 }
 
+fn allowed(raw: Option<Vec<String>>) -> Result<Vec<RepoPath>, Reason> {
+    let mut paths = Vec::new();
+    for entry in raw.unwrap_or_default() {
+        let invalid = |value: String| Reason::InvalidValue {
+            key: "lint.allow",
+            value,
+        };
+        let text = entry.trim_end_matches('/');
+        if !word(text) || text == "." || text.split('/').any(|part| part.is_empty() || part == "..")
+        {
+            return Err(invalid(entry));
+        }
+        let path = RepoPath::new(text.to_owned()).map_err(|_| invalid(entry.clone()))?;
+        if paths.contains(&path) {
+            return Err(invalid(entry));
+        }
+        paths.push(path);
+    }
+    paths.sort();
+    Ok(paths)
+}
+
 fn lint(raw: RawLint) -> Result<LintJob, Reason> {
     let kind = raw.kind.as_str();
+    if kind != SECRET_PATTERNS {
+        foreign(kind, "allow", raw.allow.is_some())?;
+    }
     if kind != GENERATED_CHECK {
         foreign(kind, "gate_on_plan", raw.gate_on_plan.is_some())?;
     }
@@ -193,6 +220,20 @@ fn lint(raw: RawLint) -> Result<LintJob, Reason> {
                 },
                 GENERATED_CHECK.to_owned(),
                 "Generated workflows".to_owned(),
+            )
+        }
+        SECRET_PATTERNS => {
+            foreign(kind, "inputs", raw.inputs.is_some())?;
+            foreign(kind, "config", config.is_some())?;
+            foreign(kind, "probe", probe.is_some())?;
+            foreign(kind, "task", raw.task.is_some())?;
+            foreign(kind, "tools", raw.tools.is_some())?;
+            (
+                LintKind::SecretPatterns {
+                    allow: allowed(raw.allow.clone())?,
+                },
+                SECRET_PATTERNS.to_owned(),
+                "Secret patterns".to_owned(),
             )
         }
         other => {
