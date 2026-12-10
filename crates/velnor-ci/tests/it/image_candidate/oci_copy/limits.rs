@@ -184,3 +184,47 @@ fn an_archive_whose_blobs_total_over_four_gibibytes_is_refused_before_any_reques
     assert_eq!(rig.requests(), 0);
     fs::remove_file(&path).ok();
 }
+
+/// Layers are unreadable statements, so any read would fail with another message.
+fn unread_layers(count: usize) -> Model {
+    let mut model = Model::real();
+    let template = model.att_layers[0].0.clone();
+    model.att_layers = (0..count)
+        .map(|n| (template.clone(), format!("unread-{n}").into_bytes()))
+        .collect();
+    model
+}
+
+fn refused_with(model: &Model, message: &str, label: &str) {
+    let bytes = model.rebuilt().bytes();
+    let rig = Rig::new("attestation-layers");
+    let outcome = rig.push(&Job::new(&bytes).attested());
+    assert_eq!(outcome.result, Err(message.to_owned()), "{label}");
+    assert_eq!(rig.requests(), 0, "{label}");
+    assert_eq!(outcome.output, "", "{label}");
+}
+
+#[test]
+fn an_attestation_manifest_over_eight_layers_is_refused_before_any_statement_is_read() {
+    refused_with(
+        &unread_layers(9),
+        "OCI attestation manifest has too many layers.",
+        "nine layers",
+    );
+    refused_with(
+        &unread_layers(8),
+        "OCI attestation statement JSON has an incorrect format.",
+        "eight layers reach the statement reads",
+    );
+}
+
+#[test]
+fn an_attestation_layer_listed_twice_is_refused_before_any_statement_is_read() {
+    let mut model = unread_layers(1);
+    model.att_layers.push(model.att_layers[0].clone());
+    refused_with(
+        &model,
+        "OCI attestation manifest repeats a layer descriptor.",
+        "one descriptor twice",
+    );
+}

@@ -15,6 +15,8 @@ const ARTIFACT_TYPE: &str = "application/vnd.docker.attestation.manifest.v1+json
 const EMPTY_TYPE: &str = "application/vnd.oci.empty.v1+json";
 const IN_TOTO: &str = "application/vnd.in-toto+json";
 const PREDICATE: &str = "in-toto.io/predicate-type";
+// BuildKit emits one or two statements per attestation manifest; more is hostile.
+const MAX_LAYERS: usize = 8;
 const NAMES_OTHER: &str = "OCI attestation does not name the runtime manifest.";
 
 pub(super) struct Attestation {
@@ -121,7 +123,10 @@ pub(super) fn read_attestation(
         config.size,
         &config.media_type,
     )?;
-    let mut statements = Vec::new();
+    if layers.len() > MAX_LAYERS {
+        return fail("OCI attestation manifest has too many layers.");
+    }
+    let mut entries = Vec::with_capacity(layers.len());
     for layer in layers {
         let entry = descriptor(Some(layer), "attestation layer")?;
         if entry.media_type != IN_TOTO {
@@ -131,7 +136,17 @@ pub(super) fn read_attestation(
         let Some(predicate) = Predicate::from_url(annotation) else {
             return fail("OCI attestation predicate type is not allowed.");
         };
+        if entries
+            .iter()
+            .any(|(seen, _): &(Descriptor, Predicate)| seen.hex == entry.hex)
+        {
+            return fail("OCI attestation manifest repeats a layer descriptor.");
+        }
         record_blob(&mut referenced, &entry.hex, entry.size, &entry.media_type)?;
+        entries.push((entry, predicate));
+    }
+    let mut statements = Vec::with_capacity(entries.len());
+    for (entry, predicate) in entries {
         statements.push(read_statement(scan, source, &entry, predicate)?);
     }
     judge(&statements, &runtime.hex, revision)
