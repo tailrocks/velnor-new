@@ -117,7 +117,7 @@ pub use crate::rules::{
     ALLOWED_ACTIONS, APP_TOKEN_ACTION, MAX_ENV_CHARACTERS, MAX_RUN_CHARACTERS, MAX_WORKFLOW_BYTES,
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Rule, RuleViolation,
-    SETUP_VELNOR_ACTION, Value, check_rules,
+    SETUP_VELNOR_ACTION, Value, check_rules, check_rules_with_root,
 };
 use crate::workflow::ShellcheckMarks;
 use std::collections::BTreeMap;
@@ -131,7 +131,7 @@ pub fn render_workflow(
     plan: &WorkflowPlan,
     rendered: &RenderedWorkflow,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    check_rules(rendered)?;
+    check_rules_with_root(rendered, plan.declared_linux_root.as_ref())?;
     let roots = source_roots::workflow_roots(plan)?;
     let mut file = document(plan, rendered, &roots, ShellcheckMarks::Steps);
     if file.len() > rules::MAX_WORKFLOW_BYTES {

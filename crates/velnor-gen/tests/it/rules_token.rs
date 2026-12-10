@@ -103,7 +103,12 @@ fn a_job_with_the_release_app_token_may_not_use_mise_action_or_run_mise_with_the
 #[test]
 fn a_job_with_the_release_app_token_runs_only_on_a_linux_x64_runner() {
     for token in mints() {
-        for runner in ["ubuntu-26.04", "ubuntu-slim"] {
+        for runner in [
+            "ubuntu-26.04",
+            "ubuntu-slim",
+            "linux-x64-pool",
+            "velnor-linux-amd64",
+        ] {
             assert_eq!(
                 rules_of(&token_job(Vec::new(), runner, token.clone())),
                 Vec::<Rule>::new(),
@@ -115,6 +120,9 @@ fn a_job_with_the_release_app_token_runs_only_on_a_linux_x64_runner() {
             "macos-15",
             "windows-latest",
             "self-hosted",
+            "ubuntu-ampere-pool",
+            "ubuntu-x64-arm64-pool",
+            "darwin-amd64-notubuntu",
         ] {
             assert_eq!(
                 rules_of(&token_job(Vec::new(), runner, token.clone())),

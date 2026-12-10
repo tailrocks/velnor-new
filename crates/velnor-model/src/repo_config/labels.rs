@@ -13,6 +13,15 @@ pub struct SelfHostedPools<'a> {
     pub builds_os: Option<Os>,
 }
 
+impl<'a> SelfHostedPools<'a> {
+    /// The builds pool, when the repository declares it `os = "linux"`. That is the only label
+    /// the declared os lifts the linux x64 rule for.
+    #[must_use]
+    pub fn declared_linux_root(self) -> Option<&'a RunnerLabel> {
+        (self.builds_os == Some(Os::Linux)).then_some(self.builds)
+    }
+}
+
 impl RustCiConfig {
     #[must_use]
     pub fn fork_fallback(&self) -> ForkFallback {

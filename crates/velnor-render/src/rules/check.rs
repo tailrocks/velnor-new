@@ -8,9 +8,20 @@ use super::{
 };
 use crate::key_length::longest_cache_key;
 use crate::pinned_actions::{credential_rules, pin_rules};
-use velnor_model::{CACHE_KEY_MAX_UNITS, REUSE_STEP};
+use velnor_model::{CACHE_KEY_MAX_UNITS, MisePlatform, Os, REUSE_STEP, RunnerLabel};
 
+/// Checks a workflow whose runners are judged by their labels alone.
 pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>> {
+    check_rules_with_root(workflow, None)
+}
+
+/// Checks a workflow. `declared_linux_root` is the root runner label when `os = "linux"` is
+/// declared for it: a token-holding job on exactly that label is judged as linux x64, and no
+/// other label is lifted.
+pub fn check_rules_with_root(
+    workflow: &RenderedWorkflow,
+    declared_linux_root: Option<&RunnerLabel>,
+) -> Result<(), Vec<RuleViolation>> {
     let violations: Vec<RuleViolation> = private_sources_cycle(workflow)
         .into_iter()
         .chain(shared_job_names(workflow))
@@ -31,11 +42,15 @@ pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>
                     rule,
                 })
             });
-            let runner = (holds_token && !is_linux_x64(&job.runs_on)).then(|| RuleViolation {
-                job: job.id.clone(),
-                step: 0,
-                rule: Rule::TokenJobRunnerNotX64(job.runs_on.clone()),
-            });
+            let root_os = declared_linux_root
+                .filter(|root| root.as_str() == job.runs_on)
+                .map(|_| Os::Linux);
+            let runner = (holds_token && !MisePlatform::is_linux_x64_pool(&job.runs_on, root_os))
+                .then(|| RuleViolation {
+                    job: job.id.clone(),
+                    step: 0,
+                    rule: Rule::TokenJobRunnerNotX64(job.runs_on.clone()),
+                });
             step_violations
                 .chain(runner)
                 .chain(shared_names(job))
@@ -168,10 +183,6 @@ pub(crate) fn holds_app_token(job: &RenderedJob) -> bool {
                         })
                 }))
     })
-}
-
-fn is_linux_x64(runner: &str) -> bool {
-    runner.starts_with("ubuntu-") && !runner.contains("arm")
 }
 
 fn token_step_rules(step: &RenderedStep, rules: &mut Vec<Rule>) {

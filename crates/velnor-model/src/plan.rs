@@ -49,6 +49,8 @@ pub struct WorkflowPlan {
     pub concurrency: Concurrency,
     pub permissions: Permissions,
     pub fork_runner: RunnerLabel,
+    /// The root runner label when the repository declares `os = "linux"` for it.
+    pub declared_linux_root: Option<RunnerLabel>,
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,
     pub routing: crate::Routing,

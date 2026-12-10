@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{Os, ToolLock, ToolPin, ToolRequest};
+use crate::{Os, ToolLock, ToolPin, ToolRequest, looks_github_hosted};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MisePlatform<'a> {
@@ -58,16 +58,34 @@ impl MisePlatform<'static> {
         }
     }
 
+    /// The one linux x64 rule, shared by the self-hosted pools and the token-holding jobs.
+    /// The label is split on `-`, `_` and `.`, and each rule names whole words only. A word
+    /// that names another OS or arch always refuses, even under `os = "linux"`.
     #[must_use]
     pub fn is_linux_x64_pool(label: &str, declared_os: Option<Os>) -> bool {
         let label = label.to_ascii_lowercase();
-        let names = |words: &[&str]| words.iter().any(|word| label.contains(word));
-        match declared_os {
-            Some(os) => os == Os::Linux,
-            None => names(&["x64", "amd64", "x86_64", "x86-64"]) && names(&["ubuntu", "linux"]),
+        let words: Vec<&str> = label.split(['-', '_', '.']).collect();
+        let names = |word: &str| words.contains(&word);
+        if OTHER_OS_OR_ARCH.iter().any(|word| names(word)) {
+            return false;
         }
+        if let Some(os) = declared_os {
+            return os == Os::Linux;
+        }
+        let linux = names("ubuntu") || names("linux");
+        let x64 =
+            names("x64") || names("amd64") || words.windows(2).any(|pair| pair == ["x86", "64"]);
+        linux && (x64 || looks_github_hosted(&label))
     }
 }
+
+/// The words of the linux x64 rule, as a refusal message states them.
+pub const LINUX_X64_NAMING: &str = "a whole word ubuntu or linux and a whole word x64, amd64, \
+    x86_64 or x86-64, and no word arm, arm64, aarch64, mac, macos, osx, darwin, win or windows";
+
+const OTHER_OS_OR_ARCH: [&str; 9] = [
+    "arm", "arm64", "aarch64", "mac", "macos", "osx", "darwin", "win", "windows",
+];
 
 fn names_arm(label: &str) -> bool {
     label.contains("arm") || label.contains("aarch64")
@@ -187,6 +205,21 @@ mod tests {
             ("velnor-box", Some(Os::Macos), false),
             ("velnor-box", Some(Os::Windows), false),
             ("ubuntu-x64-pool", Some(Os::Macos), false),
+            ("linux-x64-pool", None, true),
+            ("velnor-linux-amd64", None, true),
+            ("x86_64-ubuntu-pool", None, true),
+            ("linux-x86-64", None, true),
+            ("velnor-box", Some(Os::Linux), true),
+            ("ubuntu-26.04-arm-scale-set", Some(Os::Linux), false),
+            ("ubuntu-26.04-arm-scale-set", None, false),
+            ("ubuntu-x64-arm64-pool", None, false),
+            ("ubuntu-x64-arm64-pool", Some(Os::Linux), false),
+            ("darwin-amd64-notubuntu", None, false),
+            ("darwin-amd64-notubuntu", Some(Os::Linux), false),
+            ("ubuntu-26.04", None, true),
+            ("ubuntu-slim", None, true),
+            ("ubuntu-26.04-arm", None, false),
+            ("macos-15", None, false),
         ];
         for (label, declared_os, accepted) in rows {
             assert_eq!(

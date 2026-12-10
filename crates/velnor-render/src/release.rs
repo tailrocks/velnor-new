@@ -26,7 +26,7 @@ use crate::release_steps::{
 };
 use crate::rules::{
     MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow,
-    RuleViolation, Value, check_rules,
+    RuleViolation, Value, check_rules_with_root,
 };
 use crate::steps::install_helper;
 use crate::workflow::{ShellcheckMarks, yaml_job};
@@ -107,7 +107,10 @@ pub fn render_release_with_mise(
     let rendered = RenderedWorkflow {
         jobs: jobs.collect(),
     };
-    check_rules(&rendered)?;
+    check_rules_with_root(
+        &rendered,
+        self_hosted.and_then(velnor_model::SelfHostedPools::declared_linux_root),
+    )?;
     require_app_token_helper(&rendered.jobs, helper)?;
     let isolation = crate::release_isolation::violations(&rendered);
     if !isolation.is_empty() {
