@@ -202,6 +202,7 @@ mod metadata_file;
 mod mise_env;
 mod mise_identity;
 mod mise_install;
+mod mise_lock_format;
 mod mise_names;
 mod mise_platform;
 mod mise_version_pin;
