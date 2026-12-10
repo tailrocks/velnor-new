@@ -6,10 +6,10 @@ use std::fmt::Write as _;
 use velnor_model::RepoView;
 
 use crate::facts::{TestResult, path};
-use crate::lint_lane::{MISE, repo, runs};
+use crate::lint_lane::{MISE, commands, install_step, repo};
 use crate::pipeline::workflow;
 
-const JACTIONLINT: &str = "[[lint]]\nkind = 'jactionlint'\n";
+const JACTIONLINT: &str = "[[lint]]\njob = 'own'\nkind = 'jactionlint'\n";
 const SCALE_SET: &str = "runner = 'ubuntu-26.04-scale-set'\n";
 
 fn with_mise(config: &str, extra: &str) -> Result<RepoView, Box<dyn std::error::Error>> {
@@ -40,7 +40,7 @@ fn refused(view: &RepoView, mention: &str) -> TestResult {
 
 fn install_args(view: &RepoView, job: &str) -> Result<String, Box<dyn std::error::Error>> {
     let jobs = crate::yaml_tree::document(&workflow(view)?)?["jobs"].clone();
-    Ok(jobs[job]["steps"][1]["with"]["install_args"]
+    Ok(install_step(&jobs[job])["with"]["install_args"]
         .as_str()
         .ok_or("no install_args")?
         .to_owned())
@@ -81,7 +81,7 @@ fn a_shellcheck_filtered_out_on_the_runner_is_not_installed() -> TestResult {
     )?;
     assert_eq!(install_args(&view, "lint-jactionlint")?, "jactionlint");
     let jobs = crate::yaml_tree::document(&workflow(&view)?)?["jobs"].clone();
-    assert!(runs(&jobs["lint-jactionlint"])[0].ends_with("--shellcheck="));
+    assert!(commands(&jobs["lint-jactionlint"])[0].ends_with("--shellcheck="));
     Ok(())
 }
 
@@ -93,7 +93,7 @@ fn a_lint_tool_name_that_matches_two_configured_tools_is_refused_until_it_is_qua
         &replacing_tools(&format!("{SCALE_SET}{JACTIONLINT}"), both)?,
         "name one of them in full",
     )?;
-    let task = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\ntools = ['ubi:o/jactionlint']\n";
+    let task = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'check'\ntools = ['ubi:o/jactionlint']\n";
     let mut view = replacing_tools(&format!("{SCALE_SET}{task}"), both)?;
     view.files.insert(
         path("mise.toml")?,
@@ -105,14 +105,14 @@ fn a_lint_tool_name_that_matches_two_configured_tools_is_refused_until_it_is_qua
 
 #[test]
 fn a_mise_task_that_no_task_table_or_task_file_defines_is_refused() -> TestResult {
-    let typo = "[[lint]]\nkind = 'mise-task'\ntask = 'chek'\n";
+    let typo = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'chek'\n";
     refused(&with_mise(typo, "")?, "chek")?;
-    let known = "[[lint]]\nkind = 'mise-task'\ntask = 'docs:lint'\n";
+    let known = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'docs:lint'\n";
     refused(&with_mise(known, "")?, "docs:lint")?;
     let mut view = with_mise(known, "")?;
     view.tracked_paths.insert(path("mise-tasks/docs/lint.sh")?);
     workflow(&view)?;
-    let toml = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\n";
+    let toml = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'check'\n";
     workflow(&with_mise(toml, "")?)?;
     Ok(())
 }
@@ -121,14 +121,14 @@ fn a_mise_task_that_no_task_table_or_task_file_defines_is_refused() -> TestResul
 fn a_task_that_uses_a_tool_lint_tools_omits_is_refused_even_through_depends() -> TestResult {
     let pins = "jq = \"1.8.1\"\njactionlint = \"2.4.0\"\n";
     let tasks = "\n[tasks.base]\nrun = \"true\"\ntools = { jq = \"1.8.1\" }\n\n[tasks.check]\nrun = \"true\"\ndepends = [\"base\"]\n";
-    let omitted = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\ntools = ['jactionlint']\n";
+    let omitted = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'check'\ntools = ['jactionlint']\n";
     let mut view = replacing_tools(omitted, pins)?;
     view.files.insert(
         path("mise.toml")?,
         format!("{}{tasks}", tools(pins)).into_bytes(),
     );
     refused(&view, "jq")?;
-    let named = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\ntools = ['jq']\n";
+    let named = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'check'\ntools = ['jq']\n";
     let mut view = replacing_tools(named, pins)?;
     view.files.insert(
         path("mise.toml")?,
@@ -191,13 +191,16 @@ fn a_lint_pin_that_mise_lock_holds_at_another_version_is_refused() -> TestResult
 
 #[test]
 fn a_lint_job_runs_on_every_ready_pull_request_even_when_ci_is_label_gated() -> TestResult {
-    let mut view = crate::base_save::pinned("0.1.89", &format!("pr_ci = 'label'\n{JACTIONLINT}"))?;
+    let mut view = crate::base_save::pinned("0.1.89", "pr_ci = 'label'\n[[lint]]\nkind = 'jactionlint'\n")?;
     view.files
         .insert(path("mise.toml")?, MISE.as_bytes().to_vec());
     let jobs = crate::yaml_tree::document(&workflow(&view)?)?["jobs"].clone();
-    let condition = jobs["lint-jactionlint"]["if"]
-        .as_str()
-        .ok_or("no condition")?;
+    let condition = jobs["rust"]["if"].as_str().ok_or("no condition")?;
+    assert!(
+        commands(&jobs["rust"])
+            .iter()
+            .any(|run| run.starts_with("jactionlint"))
+    );
     assert!(
         condition.contains("pull_request.draft != true"),
         "{condition}"

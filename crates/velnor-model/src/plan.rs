@@ -86,9 +86,15 @@ impl PullRequestType {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Concurrency {
-    CancelOlderPullRequestRuns,
-    CancelOlderPullRequestRunsExceptUnrelatedLabels,
+pub struct Concurrency {
+    pub pull_requests: PullRequestCancel,
+    pub push: crate::CancelSupersededPush,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullRequestCancel {
+    OlderRuns,
+    OlderRunsExceptUnrelatedLabels,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -101,7 +107,7 @@ pub enum PermissionScope {
     Contents,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Access {
     None,
     Read,
@@ -157,6 +163,7 @@ pub struct Step {
     /// Set on the `[[test_setup]]` steps and on the steps after them: they are skipped
     /// when a setup step before them failed or was cancelled.
     pub setup_order: SetupOrder,
+    pub timeout_minutes: Option<u16>,
 }
 
 pub const CI_RUN_LABEL: &str = "ci:run";
@@ -192,6 +199,8 @@ pub enum When {
     NotCancelledPostMergeVerifiedTools,
     FetchSourcesVerifiedTools,
     Finalizer,
+    Folded,
+    FoldedVerifiedTools,
     FinalizerAfterProducer,
     Always,
     Scheduled,
@@ -237,6 +246,7 @@ impl When {
             Self::NotCancelled => Self::NotCancelledVerifiedTools,
             Self::NotCancelledPostMerge => Self::NotCancelledPostMergeVerifiedTools,
             Self::FetchSources => Self::FetchSourcesVerifiedTools,
+            Self::Folded => Self::FoldedVerifiedTools,
             other => other,
         }
     }

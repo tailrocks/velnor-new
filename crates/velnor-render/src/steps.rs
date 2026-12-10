@@ -283,6 +283,7 @@ fn rendered_steps(
         {
             body.env.push(crate::cargo::offline_env());
         }
+        body.timeout_minutes = step.timeout_minutes.or(body.timeout_minutes);
         report_env(step, body, around, setup);
         let extra = crate::verdict_steps::for_body(
             extra_conditions(

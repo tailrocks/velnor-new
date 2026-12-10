@@ -1,11 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeMap;
+
 use serde_json::json;
+use velnor_ci::verdict::{Evidence, Refusal, RunEvidence, VerdictMatch, decide};
 
 use crate::resolve_wire::zip_of;
 use crate::verdict_world::{
-    BASE, HEAD, PLAN, World, checkout, jobs, jobs_on, json_body, path, recorded, tree,
+    BASE, HEAD, PLAN, World, checkout, jobs, jobs_on, json_body, path, pull_of, recorded,
+    recorded_on, tree,
 };
 
 const RUN_URL: &str = "https://github.com/tailrocks/velnor-new/actions/runs/100";
@@ -126,11 +130,29 @@ fn a_default_branch_that_allows_force_pushes_is_refused() {
 #[test]
 fn a_pull_request_from_a_fork_is_refused() {
     let mut world = World::new();
-    world.routes.insert(
-        path("/pulls/7"),
-        json_body(&json!({"head": {"sha": HEAD, "repo": {"full_name": "someone/velnor-new"}}})),
-    );
+    world
+        .routes
+        .insert(path("/pulls/7"), pull_of(HEAD, Some("someone/velnor-new")));
     refused(&world, "the pull request is not from this repository");
+}
+
+#[test]
+fn a_pull_request_from_a_fork_is_refused_before_any_run_job_or_artifact_is_read() {
+    let mut world = World::new();
+    world
+        .routes
+        .insert(path("/pulls/7"), pull_of(HEAD, Some("someone/velnor-new")));
+    let result = world.run();
+    assert_eq!(result.outputs["reuse"], "false", "{}", result.stdout());
+    assert!(
+        result.requests.iter().all(|request| {
+            !request.contains("/actions/")
+                && !request.contains("/artifacts")
+                && !request.contains("/compare")
+        }),
+        "{:?}",
+        result.requests
+    );
 }
 
 #[test]
@@ -228,18 +250,16 @@ fn a_queue_entry_is_judged_by_the_rules_of_its_own_target_branch() {
 }
 
 #[test]
-fn a_verdict_of_an_older_attempt_than_the_latest_jobs_is_refused() {
+fn a_verdict_of_another_attempt_than_the_jobs_of_the_run_is_refused() {
     let mut world = World::new();
-    world.routes.insert(
-        path("/actions/runs/100/jobs?filter=latest&per_page=100&page=1"),
-        jobs_on(
-            &[("Required", "success", &[]), ("Alint", "success", &[])],
-            2,
-        ),
+    let bytes = zip_of(
+        "verdict.json",
+        recorded_on(&world.checkout, PLAN, 2).as_bytes(),
     );
+    artifact_zip(&mut world, bytes);
     refused(
         &world,
-        "the verdict is of attempt 1, the run's latest attempt is 2",
+        "the verdict is of attempt 2, the run's latest attempt is 1",
     );
 }
 
@@ -256,7 +276,7 @@ fn a_jobs_listing_without_run_attempt_is_refused() {
             {"id": 2, "name": "Alint", "conclusion": "success",
              "created_at": "2026-11-20T00:00:00Z", "steps": []}]})),
     );
-    refused(&world, "cannot read jobs");
+    refused(&world, "missing field `run_attempt`");
 }
 
 #[test]
@@ -275,7 +295,7 @@ fn a_latest_attempt_of_zero_is_refused_even_for_a_verdict_of_attempt_zero() {
             0,
         ),
     );
-    refused(&world, "the run's jobs report no run attempt");
+    refused(&world, "of attempt 0 under its attempt 1");
 }
 
 #[test]
@@ -333,4 +353,27 @@ fn record_writes_the_attempt_tree_and_plan_and_is_repeatable() {
         .map(|entry| entry.file_name())
         .collect();
     assert_eq!(files, ["verdict.json"]);
+}
+
+#[test]
+fn a_run_whose_jobs_report_no_attempt_is_refused_even_for_a_verdict_of_attempt_zero() {
+    let own = VerdictMatch {
+        format: 2,
+        attempt: 0,
+        tree: "tree".to_owned(),
+        plan: BTreeMap::new(),
+    };
+    let evidence = Evidence {
+        same_repository: true,
+        head_tree: "tree".to_owned(),
+        behind_by: 0,
+        target: "main".to_owned(),
+        forbids_force_push: true,
+        run: Some(RunEvidence {
+            url: RUN_URL.to_owned(),
+            jobs: Vec::new(),
+            verdict: Ok(own.clone()),
+        }),
+    };
+    assert_eq!(decide(&evidence, &own, &[]), Err(Refusal::NoAttempt));
 }
