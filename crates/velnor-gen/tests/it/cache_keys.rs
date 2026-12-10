@@ -291,6 +291,7 @@ fn a_save_step_renders_the_same_key_without_fallbacks() -> TestResult {
                 gate: None,
                 reads: None,
                 setup_order: SetupOrder::Unordered,
+                timeout_minutes: None,
             }],
         }],
     };

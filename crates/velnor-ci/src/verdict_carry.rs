@@ -3,14 +3,14 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::CARRY_VERDICT_STEP;
+use velnor_model::{CARRY_VERDICT_STEP, DRAFT_GUARD_STEP};
 
 use crate::error::CiError;
-use crate::github::{ApiJobs, ApiPage, GitHub, Repo, parse, run_jobs_path};
+use crate::github::{ApiPage, GitHub, Repo, parse, run_jobs_path};
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
 use crate::verdict_pull::PullIdentity;
-use crate::verdict_runs::{PullRun, newest_first};
+use crate::verdict_runs::{PullRun, RunJob, RunJobs, listing_complete, newest_first};
 
 pub const MAX_CARRIED_RUNS: usize = 30;
 
@@ -41,13 +41,19 @@ pub fn carried_run(jobs: &[JobEvidence], required: &str) -> bool {
     let step_ran = job.steps.iter().any(|(name, conclusion)| {
         name == CARRY_VERDICT_STEP && conclusion.as_deref().is_some_and(|text| text != "skipped")
     });
+    let draft_gate = job.conclusion.as_deref() == Some("failure")
+        && job.steps.iter().any(|(name, conclusion)| {
+            name == DRAFT_GUARD_STEP && conclusion.as_deref() == Some("failure")
+        });
+    step_ran || (draft_gate && carry_shaped(jobs, required))
+}
+
+fn carry_shaped(jobs: &[JobEvidence], required: &str) -> bool {
     let mut others = jobs
         .iter()
         .filter(|other| other.name != required)
         .peekable();
-    step_ran
-        || (others.peek().is_some()
-            && others.all(|other| other.conclusion.as_deref() == Some("skipped")))
+    others.peek().is_some() && others.all(|other| other.conclusion.as_deref() == Some("skipped"))
 }
 
 pub fn delays(initial: u64) -> impl Iterator<Item = u64> {
@@ -102,30 +108,10 @@ impl<'a> Carrier<'a> {
             return Ok(kind.clone());
         }
         let body = self.github.get(&run_jobs_path(&self.repo, run.id, 1))?;
-        let listed: ApiJobs = parse(&body, "run jobs")?;
-        if listed.total_count > listed.jobs.len() {
-            return Err(CiError::new(format!(
-                "run {} has {} jobs and one page lists {}, so the {} job cannot be told apart",
-                run.id,
-                listed.total_count,
-                listed.jobs.len(),
-                self.check
-            )));
-        }
-        let jobs: Vec<JobEvidence> = listed
-            .jobs
-            .into_iter()
-            .map(|job| JobEvidence {
-                name: job.name,
-                attempt: 0,
-                conclusion: job.conclusion,
-                steps: job
-                    .steps
-                    .into_iter()
-                    .map(|step| (step.name, step.conclusion))
-                    .collect(),
-            })
-            .collect();
+        let listed: RunJobs = parse(&body, "run jobs")?;
+        listing_complete(run.id, listed.total_count, listed.jobs.len())?;
+        let jobs: Vec<JobEvidence> = listed.jobs.into_iter().map(RunJob::evidence).collect();
+        run.same_attempt(&jobs)?;
         if jobs.iter().filter(|job| job.name == self.check).count() > 1 {
             return Err(CiError::new(format!(
                 "run {} has more than one job named {}, so its verdict cannot be told",
@@ -143,7 +129,7 @@ impl<'a> Carrier<'a> {
                     }),
             )
         };
-        if matches!(kind, Kind::Carry) || run.status == "completed" {
+        if run.status == "completed" {
             self.classified.insert(run.id, kind.clone());
         }
         Ok(kind)
@@ -154,16 +140,18 @@ impl<'a> Carrier<'a> {
             .github
             .get(&pull_request_runs_path(&self.repo, &self.file, &self.head))?;
         let page: ApiPage<PullRun> = parse(&body, "workflow runs")?;
-        if page.total_count > page.items.len() {
-            return Err(CiError::new(format!(
-                "this commit has {} runs of this workflow and one page lists {}, so the newest real run cannot be told; push a new commit",
-                page.total_count,
-                page.items.len()
-            )));
-        }
-        let runs = newest_first(&page.items, &self.head, Some(self.own))?;
+        let runs = newest_first(&page, &self.head, Some(self.own), &self.pull)?;
         let mut skipped = 0;
         for run in runs {
+            let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
+            if !self
+                .pull
+                .owns(&run.pull_requests, run.head_repository.as_ref())
+            {
+                return Err(CiError::new(format!(
+                    "a run of this commit does not list this pull request, head repository and base as its single pull request, so its class cannot be told and no verdict is carried; push a commit or add the ci:run label again for a real run: {url}"
+                )));
+            }
             let Kind::Real(verdict) = self.kind(run)? else {
                 skipped += 1;
                 if skipped > MAX_CARRIED_RUNS {
@@ -174,15 +162,6 @@ impl<'a> Carrier<'a> {
                 }
                 continue;
             };
-            let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
-            if !self
-                .pull
-                .owns(&run.pull_requests, run.head_repository.as_ref())
-            {
-                return Err(CiError::new(format!(
-                    "the newest real run of this commit does not list this pull request, head repository and base as its single pull request, so no verdict is carried; push a commit or add the ci:run label again for a real run: {url}"
-                )));
-            }
             if run.status != "completed" || run.run_started_at.is_none() {
                 return Ok(Carry::Running(url));
             }
@@ -198,6 +177,12 @@ impl<'a> Carrier<'a> {
                 Verdict::Done(conclusion) if conclusion == "success" => {
                     Ok(Carry::Success(format!(
                         "velnor: the {} job of the newest real run of this commit succeeded: {url}\n",
+                        self.check
+                    )))
+                }
+                Verdict::Done(conclusion) if conclusion == "cancelled" => {
+                    Err(CiError::new(format!(
+                        "the {} job of the newest real run of this commit was cancelled, so no verdict is carried; re-run it: {url}",
                         self.check
                     )))
                 }

@@ -104,6 +104,7 @@ pub(crate) fn locks_hash(manifests: &[&str]) -> Result<String, Box<dyn std::erro
                 gate: None,
                 reads: None,
                 setup_order: SetupOrder::Unordered,
+                timeout_minutes: None,
                 skip_after_merge_group: None,
                 reuse: None,
                 skip_when_cold: false,

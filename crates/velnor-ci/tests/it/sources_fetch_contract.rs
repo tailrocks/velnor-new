@@ -91,6 +91,7 @@ pub(crate) fn plan(
                 gate: None,
                 reads: None,
                 setup_order: SetupOrder::Unordered,
+                timeout_minutes: None,
             }],
         }],
     }
