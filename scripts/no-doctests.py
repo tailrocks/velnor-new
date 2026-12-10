@@ -133,7 +133,7 @@ def line_indent_text(body):
 
 
 def new_doc_state():
-    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "list": None, "footnote": None, "kind": None}
+    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "list": None, "footnote": None, "kind": None, "seen": False}
 
 
 def doc_state_for(state, kind):
@@ -154,7 +154,7 @@ def unindent(lines):
 def value_has_fence(value, state):
     value = expand_tabs(value)
     lines = re.split(r"\r\n|\r|\n", value)
-    margin = min((len(line) - len(line.lstrip(" ")) for line in lines if line.strip()), default=0)
+    margin = 0 if state["seen"] else min((len(line) - len(line.lstrip(" ")) for line in lines if line.strip()), default=0)
     for line in lines:
         body = " " + line[margin:]
         if not state["html"] and state["raw"] is None and FENCE_START.match(body):
@@ -225,6 +225,7 @@ def split_quote(rel, marked):
 
 
 def doc_line(body, state, block=False):
+    state["seen"] = True
     rel = body if block else doc_content(body)
     depth, pos, nested = split_quote(rel, state["list"])
     text = rel[pos:]
@@ -356,6 +357,8 @@ def doc_findings(src):
         if doc_parts and (not doc_value or i == len(src)):
             if value_has_fence("".join(doc_parts), dict(doc_state) if doc_maybe else doc_state):
                 yield doc_start
+            if doc_maybe:
+                doc_state = new_doc_state()
             doc_parts = []
         if i == len(src):
             break
