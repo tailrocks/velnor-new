@@ -17,7 +17,8 @@ impl StepKind {
             | Self::MbxRemote { .. }
             | Self::MbxPin
             | Self::MbxPrivate
-            | Self::MbxCluster
+            | Self::MbxGrant
+            | Self::MbxRedeem
             | Self::MbxStore
             | Self::CratesMirror(_) => true,
             Self::Helper(command) => match command {

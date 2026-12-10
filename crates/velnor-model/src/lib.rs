@@ -18,6 +18,7 @@ mod job_authority_limit;
 mod lint;
 mod mbx;
 mod mbx_config;
+mod mbx_grant;
 mod mise;
 mod mise_binary;
 mod os;
@@ -88,6 +89,7 @@ pub use mbx_config::{
     MBX_ACTION_RELEASE, MBX_BACKEND, MBX_SHIM_MODE, MBX_TOOL, MbxConflict, MbxDeclaration, MbxRule,
     mbx_declaration, rust_option_accepted, standard_wrapper, strip_mbx_routing,
 };
+pub use mbx_grant::{MBX_GRANT_JOB, MBX_TICKET_OUTPUT};
 pub use mise::MisePlatform;
 pub use mise_binary::{MISE_BINARIES, MISE_VERSION, MiseBinary, UnknownMiseVersion, mise_binary};
 pub use os::Os;

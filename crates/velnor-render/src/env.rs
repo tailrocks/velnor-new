@@ -30,7 +30,6 @@ fn installs_rust(plan: &WorkflowPlan) -> bool {
                 | StepKind::MbxRemote { .. }
                 | StepKind::MbxPin
                 | StepKind::MbxPrivate
-                | StepKind::MbxCluster
                 | StepKind::MbxOutDirs
                 | StepKind::MbxStore
         )
