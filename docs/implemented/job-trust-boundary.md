@@ -33,7 +33,10 @@ the job. A step is repository code unless it is a recognised plumbing step (see 
 `github.token`, `ACTIONS_RUNTIME_TOKEN`, `VELNOR_APP_TOKEN`, secret expressions, inherited
 environment values and explicit credentials passed to a reusable workflow. A step that exports a
 token or secret to every later step (`core.exportVariable`, `$GITHUB_ENV`) makes the job carry that token from
-that step on, so repository code after the export is a violation.
+that step on, so repository code after the export is a violation. A step that is not plumbing and writes the job
+environment or path (`core.exportVariable`, `GITHUB_ENV`, `GITHUB_PATH`, `github.env`, `github.path`) counts as exporting a
+credential unless every write is a reviewed literal form with a reviewed non-credential name: it fails closed on
+an enumeration of `process.env`, a computed name or value, an alias of `core` and any other script statement.
 Token detection is one normaliser (`token_reference`): the text is lowercased and its whitespace
 removed, so `GITHUB.TOKEN`, `github["token"]`, `github . token`, `toJSON(github)` and `github.*` are the same
 reference everywhere, including the ruleset guard.
@@ -99,7 +102,9 @@ goldens: it needs `--root` to contain `generator/samples`, never searches
 the ancestors of the directory, stages every file before it renames any of them, and refuses under `CI` or
 `GITHUB_ACTIONS`. The behavioural proof is the planned `lint-test-clean-tree` job of `ci.yml` (and
 `mise run test-clean-tree` locally): after the `velnor-gen` tests the working tree, ignored files included,
-must be clean apart from `target`.
+must be clean apart from `target`. The check runs every git call with `GIT_NO_REPLACE_OBJECTS=1` and also compares the
+`refs/replace` refs, `info/grafts`, `shallow`, `objects/info/alternates` and the effective hooks directory (the one
+`core.hooksPath` selects) with their state at the start.
 
 ### Threat model
 
@@ -1049,7 +1054,11 @@ is not met in full.
   [#3782](https://github.com/tailrocks/velnor-new/issues/3782).
   `check-metadata` starts `cargo metadata`, so before it starts cargo it refuses a `rust-toolchain` or
   `rust-toolchain.toml` that names a `path`, in the working folder or any folder above it up to the repository
-  root; rustup would otherwise run a cargo from the repository.
+  root; rustup would otherwise run a cargo from the repository. It starts cargo with `MISE_NO_CONFIG=1` and
+  without adding the repository to `MISE_TRUSTED_CONFIG_PATHS`, so no mise config of the repository is read:
+  a `[env] _.source` script, an `exec()` template or a `[wrappers.cargo]` entry never runs, and the mise `cargo`
+  wrapper hands over to the next `cargo` on `PATH`. `velnor-gen generate` and `velnor-gen check` still trust
+  the checkout they are pointed at, because a developer runs them on their own repository.
 - The repository's own generated workflows, listed in `job_trust_boundary_job_exceptions.rs`,
   each tied to its reviewed whole-job shape. `qualification.yml`: manual `workflow_dispatch` qualification jobs that run committed
   qualification scripts with the job token (read-only permissions), two fixed `curl` cancel steps with

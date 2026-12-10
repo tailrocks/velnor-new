@@ -14,7 +14,8 @@ use velnor_rust::{
 };
 
 use super::{
-    Error, add_manifests, manifest_file, program_trusting, read_files, read_tracked, toplevel,
+    Error, add_manifests, manifest_file, program_ignoring_mise_config, program_trusting,
+    read_files, read_tracked, toplevel,
 };
 
 const MANIFEST: &str = "Cargo.toml";
@@ -41,7 +42,7 @@ pub fn check_metadata(directory: &Path) -> Result<(), Error> {
     let on_disk = recorded.remove(&METADATA_PATH);
     view.rust_metadata =
         recorded_metadata(&view, on_disk.as_deref()).map_err(Error::MetadataFile)?;
-    let output = cargo_metadata(&root, &manifest, None)?;
+    let output = cargo_metadata(&root, &manifest, None, RepositoryConfig::Ignored)?;
     let (workspace, fresh) = reduce_metadata(&root, &output).map_err(Error::Metadata)?;
     view.rust_metadata.insert(workspace, fresh);
     let roots = metadata_roots(&view).map_err(Error::Detect)?;
@@ -82,10 +83,17 @@ pub struct Cargo<'a> {
     pub toolchain: Option<&'a str>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RepositoryConfig {
+    Trusted,
+    Ignored,
+}
+
 pub(super) fn cargo_metadata(
     root: &Path,
     manifest: &RepoPath,
     cargo: Option<&Cargo<'_>>,
+    config: RepositoryConfig,
 ) -> Result<Vec<u8>, Error> {
     let path = manifest_file(root, manifest)?;
     let directory = path.parent().unwrap_or(root);
@@ -106,10 +114,9 @@ pub(super) fn cargo_metadata(
         ],
     ]
     .concat();
-    program_trusting(
-        directory,
-        root,
-        cargo.map_or("cargo", |cargo| cargo.executable),
-        &arguments,
-    )
+    let executable = cargo.map_or("cargo", |cargo| cargo.executable);
+    match config {
+        RepositoryConfig::Trusted => program_trusting(directory, root, executable, &arguments),
+        RepositoryConfig::Ignored => program_ignoring_mise_config(directory, executable, &arguments),
+    }
 }

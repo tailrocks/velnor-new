@@ -181,3 +181,28 @@ fn a_toolchain_channel_in_the_repository_is_not_refused() -> TestResult {
     check_metadata(checkout.path())?;
     Ok(())
 }
+
+#[test]
+fn a_mise_config_of_the_repository_never_runs_during_the_check() -> TestResult {
+    let checkout = Checkout::new("mise-source")?;
+    let marker = checkout.path().join("source-ran");
+    checkout.write("src.sh", &format!("touch '{}'\n", marker.display()))?;
+    checkout.write(
+        "mise.toml",
+        "[env]\n_.source = \"src.sh\"\n\n[wrappers.cargo]\ncommand = \"env\"\n",
+    )?;
+    checkout.git(&["add", "."])?;
+
+    let mut control = Command::new("cargo");
+    velnor_test_support::trust_mise_dir(&mut control, checkout.path());
+    control.arg("--version").current_dir(checkout.path()).output()?;
+    assert!(
+        marker.exists(),
+        "control: mise must run the sourced script when it trusts the repository"
+    );
+    fs::remove_file(&marker)?;
+
+    check_metadata(checkout.path())?;
+    assert!(!marker.exists(), "the repository's mise config ran");
+    Ok(())
+}

@@ -349,6 +349,21 @@ fn program_trusting(
     )
 }
 
+fn program_ignoring_mise_config(
+    directory: &Path,
+    name: &str,
+    args: &[&OsStr],
+) -> Result<Vec<u8>, Error> {
+    run(
+        Process::new(name)
+            .args(args)
+            .current_dir(directory)
+            .env("MISE_NO_CONFIG", "1"),
+        name,
+        args,
+    )
+}
+
 fn run(command: &mut Process, name: &str, args: &[&OsStr]) -> Result<Vec<u8>, Error> {
     let label = format!("{name} {}", args[0].display());
     let output = command
