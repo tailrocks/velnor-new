@@ -30,8 +30,6 @@ pub const TESTS_BY_PACKAGE_OUTPUT: &str = "tests_by_package";
 pub const EMPTY_PACKAGE_MAP: &str = "{}";
 pub const MERGE_GROUP_STEP: &str = "merge_group";
 pub const MERGE_GROUP_SKIP_OUTPUT: &str = "skip_push";
-/// The job that asks whether the merge queue already tested a pushed commit. It holds `actions: read`
-/// and runs no code of the repository, so no job that checks the code out holds that scope.
 pub const MERGE_GROUP_JOB: &str = "rust-merge-group";
 pub const REUSE_STEP: &str = "verdict_reuse";
 pub const REUSE_OUTPUT: &str = "reuse";
@@ -347,7 +345,6 @@ impl CargoCommand {
 }
 
 impl Job {
-    /// The job waits for the merge-group lookup job and reads its answer.
     #[must_use]
     pub fn needs_merge_group_lookup(&self) -> bool {
         self.needs
@@ -355,7 +352,6 @@ impl Job {
             .any(|need| need.as_str() == MERGE_GROUP_JOB)
     }
 
-    /// The job publishes `skip_push`: it asks itself, or it relays the lookup job's answer.
     #[must_use]
     pub fn has_skip_push_output(&self) -> bool {
         self.needs_merge_group_lookup()
@@ -367,10 +363,6 @@ impl Job {
 }
 
 impl WorkflowPlan {
-    /// The job waits for the merge-group lookup job, directly or through the jobs it needs.
-    /// GitHub skips a job without a status function in its condition when any job before it in
-    /// the chain of `needs` was skipped, which is what the lookup job is on every event but a
-    /// push to the default branch.
     #[must_use]
     pub fn follows_merge_group_lookup(&self, job: &Job) -> bool {
         let mut seen: Vec<&JobId> = Vec::new();

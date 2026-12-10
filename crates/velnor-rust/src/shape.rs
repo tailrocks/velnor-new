@@ -48,7 +48,7 @@ pub fn decide_shape(
         return decision(
             Shape::BuildThenGroups,
             format!(
-                "build once, then test groups: the tests take {} s, longer than the {threshold} s shard threshold (#585)",
+                "build once, then test groups: the tests take {} s, longer than the {threshold} s shard threshold",
                 timings.test_seconds
             ),
         );
@@ -59,7 +59,7 @@ pub fn decide_shape(
         decision(
             Shape::LintAndTest,
             format!(
-                "lint and test jobs: the shorter build takes {shorter} s, longer than the {cost} s a second job adds (#585)"
+                "lint and test jobs: the shorter build takes {shorter} s, longer than the {cost} s a second job adds"
             ),
         )
     } else {
@@ -71,7 +71,7 @@ pub fn decide_shape(
         decision(
             Shape::OneJob,
             format!(
-                "one job: the shorter build takes {shorter} s, not longer than the {cost} s a second job adds{keeps_plan} (#585)"
+                "one job: the shorter build takes {shorter} s, not longer than the {cost} s a second job adds{keeps_plan}"
             ),
         )
     }

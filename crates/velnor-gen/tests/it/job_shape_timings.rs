@@ -44,7 +44,7 @@ fn a_committed_timings_entry_splits_only_its_own_root_and_the_config_names_the_v
             "  cache:"
         ]
     );
-    assert!(text.contains("  # lint and test jobs: the shorter build takes 10 s, longer than the 5 s a second job adds (#585)\n  rust-lint-lab:\n"), "{text}");
+    assert!(text.contains("  # lint and test jobs: the shorter build takes 10 s, longer than the 5 s a second job adds\n  rust-lint-lab:\n"), "{text}");
     assert!(text.contains("    name: CI passed\n"), "{text}");
     assert_eq!(text.matches("      - name: Install tools\n").count(), 4);
     assert!(!text.contains("install_args"), "{text}");
@@ -94,7 +94,7 @@ fn the_file_that_is_rendered_from_measured_timings_decides_the_shape_and_gives_t
     assert!(file.ends_with("}\n"));
     let text = workflow(&timed_view(&file, "")?)?;
     assert!(
-        text.contains("# lint and test jobs: the shorter build takes 10 s, longer than the 5 s a second job adds (#585)"),
+        text.contains("# lint and test jobs: the shorter build takes 10 s, longer than the 5 s a second job adds"),
         "{text}"
     );
     assert!(text.contains("  rust-lint-lab:"), "{text}");
@@ -107,8 +107,6 @@ const LAB: &str = r#"{"lab/Cargo.toml": {"lint_build_seconds": 10, "test_build_s
 const GONE: &str =
     r#"{"gone/Cargo.toml": {"lint_build_seconds": 1, "test_build_seconds": 1, "test_seconds": 1}}"#;
 
-/// The notes that are not the `shape = "auto"` note of an untimed root or the note about the
-/// fixture's helper restoring the tools unverified.
 fn without_auto_note(notes: &[String]) -> Vec<&str> {
     notes
         .iter()

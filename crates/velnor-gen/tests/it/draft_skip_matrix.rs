@@ -69,4 +69,4 @@ fn draft_skip_on_with_pr_ci_label_is_refused() {
 
 const PIN_OFF_ALWAYS: u64 = 0x85ec_05a0_7226_be1a;
 const PIN_ON_ALWAYS: u64 = 0x00ac_9347_5d37_38f4;
-const PIN_OFF_LABEL: u64 = 0x884e_1634_7eea_8092;
+const PIN_OFF_LABEL: u64 = 0x02b8_185a_b1c4_aa54;

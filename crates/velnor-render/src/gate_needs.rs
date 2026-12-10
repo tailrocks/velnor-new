@@ -5,9 +5,6 @@ use velnor_model::{Gate, JobId, MERGE_GROUP_JOB, PlanFrom, PrRun, When};
 
 use crate::gate::{ACTIVE_EVENT, NOT_CANCELLED, Setup, condition, merge_group_skipped};
 
-/// The job-level condition of a job: the events it runs on, the plan it waits for, the jobs it
-/// needs and the merge-group skip. `after_lookup` is set for a job that waits, directly or
-/// through the jobs it needs, for the merge-group lookup job.
 pub(crate) fn admission(
     when: When,
     gate: Option<&Gate>,
@@ -45,8 +42,6 @@ pub(crate) fn admission(
     }
 }
 
-/// A condition with a status function runs whatever the jobs before it did; one without runs
-/// only when all of them succeeded.
 pub(crate) fn has_status_function(condition: &str) -> bool {
     ["always()", "cancelled()", "failure()", "success()"]
         .iter()
@@ -71,13 +66,6 @@ pub(crate) fn succeeded(when: When, needs: &[JobId]) -> Vec<String> {
     }
 }
 
-/// The merge-group lookup job runs on a push to the default branch only, so it is skipped on
-/// every other event. A job without a status function in its condition runs only when every
-/// job before it in the chain of `needs` succeeded, so a skipped lookup would skip the jobs
-/// that need it and every job after them. A status function lets them run; the success of the
-/// jobs they need directly keeps the check the implicit one made. A job that has a status
-/// function of its own needs none of this: a gate that runs `always()` already runs after a
-/// skipped job, and a success check of its needs would stop it after a failed job.
 pub(crate) fn lookup_tolerant(needs: &[JobId]) -> Vec<String> {
     std::iter::once(NOT_CANCELLED.to_owned())
         .chain(

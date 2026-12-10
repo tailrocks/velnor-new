@@ -140,7 +140,7 @@ fn a_pin_below_the_runner_cost_release_keeps_the_one_job_reason_it_had() -> Test
     let text = workflow(&old)?;
     assert!(
         text.contains(
-            "one job: the shorter build takes 4 s, not longer than the 5 s a second job adds (#585)"
+            "one job: the shorter build takes 4 s, not longer than the 5 s a second job adds"
         ),
         "{text}"
     );

@@ -160,9 +160,6 @@ fn lookup_id() -> JobId {
     JobId::from_static(MERGE_GROUP_JOB)
 }
 
-/// The Actions API read of the merge-group lookup runs in a job of its own: no checkout, so no
-/// code of the repository runs with `actions: read`. `contents: read` is for the compare of
-/// the pushed commits, which the step makes through the API.
 fn lookup_job(facts: &RepoFacts) -> Job {
     Job {
         name: Some(LOOKUP_JOB_NAME.to_owned()),
@@ -199,9 +196,6 @@ pub(crate) fn ask(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool) {
     assert_skips_resolve(jobs);
 }
 
-/// A step that the job folded in from another job asks "this job" before the lookup job
-/// exists. The job holds no `merge-group-passed` step of its own, so the mark reads the
-/// lookup job instead.
 fn read_the_lookup(job: &mut Job) {
     let lookup = PlanFrom::Job(lookup_id());
     let reroute = |mark: &mut Option<PlanFrom>| {

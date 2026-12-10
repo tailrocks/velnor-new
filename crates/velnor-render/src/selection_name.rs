@@ -11,9 +11,9 @@ use crate::gate::{ACTIVE_EVENT, RELATED_EVENT, Setup, merge_group_skipped, pr_pa
 /// The expression for the title of a job, when it needs one: the title of the
 /// job that records the selection of its run, or the title of a job whose check
 /// the pull request events may ignore.
-pub(crate) fn title(job: &Job, after_lookup: bool) -> Option<String> {
+pub(crate) fn title(job: &Job) -> Option<String> {
     match &job.selection_name {
-        Some(name) => Some(expression(name, job, after_lookup)),
+        Some(name) => Some(expression(name, job)),
         None => check_name(job.name.as_ref(), job.pr),
     }
 }
@@ -26,7 +26,7 @@ fn check_name(name: Option<&String>, pr: PrRun) -> Option<String> {
     ))
 }
 
-fn guard(job: &Job, after_lookup: bool) -> String {
+fn guard(job: &Job) -> String {
     let mut parts = vec![ACTIVE_EVENT.to_owned(), event_gate(job.when)];
     parts.extend(crate::gate_needs::succeeded(job.when, &job.needs));
     parts.extend(
@@ -35,9 +35,6 @@ fn guard(job: &Job, after_lookup: bool) -> String {
             .map(|from| merge_group_skipped(from, Setup::Before)),
     );
     parts.extend(pr_parts(job.pr));
-    if after_lookup && !crate::gate_needs::has_status_function(&parts.join(" && ")) {
-        parts.extend(crate::gate_needs::lookup_tolerant(&job.needs));
-    }
     parts.join(" && ")
 }
 
@@ -75,8 +72,8 @@ fn selected(name: &SelectionName) -> String {
     )
 }
 
-fn expression(name: &SelectionName, job: &Job, after_lookup: bool) -> String {
-    let ran = guard(job, after_lookup);
+fn expression(name: &SelectionName, job: &Job) -> String {
+    let ran = guard(job);
     let selected = selected(name);
     format!(
         "${{{{ ({ran}) && format('{BUDGET_JOB_NAME} ({{0}})', {selected}) || '{BUDGET_JOB_NAME}' }}}}"

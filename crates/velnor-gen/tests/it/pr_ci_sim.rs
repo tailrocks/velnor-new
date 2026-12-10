@@ -128,6 +128,8 @@ pub(crate) fn context_in_mode(
             "github.event.label.name" => pull
                 .filter(|pull| pull.action == "labeled")
                 .map_or(Value::Null, |pull| text(pull.label)),
+            "github.actor" => text("octocat"),
+            "github.event.pull_request.user.login" => pull.map_or(Value::Null, |_| text("octocat")),
             "github.event.repository.default_branch" => text("main"),
             "github.event.pull_request.state" => pull.map_or(Value::Null, |_| text("open")),
             "github.event.pull_request.draft" => {
@@ -174,8 +176,6 @@ pub(crate) fn strings(value: Option<&Json>) -> Vec<String> {
     })
 }
 
-/// Every job before the given ones in the chain of `needs`. GitHub runs a job without a status
-/// function in its condition only when all of them succeeded, not only the jobs it names.
 fn ancestors(jobs: &serde_json::Map<String, Json>, needs: &[String]) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     let mut pending: Vec<String> = needs.to_vec();
@@ -197,8 +197,6 @@ pub(crate) fn simulate(
     simulate_chain(tree, event, failing, false)
 }
 
-/// `simulate`, where a job without a status function is skipped when any job before it in the
-/// chain of `needs` was skipped or failed, as on GitHub, and not only a job it needs directly.
 pub(crate) fn simulate_chain(
     tree: &Json,
     event: &Event,

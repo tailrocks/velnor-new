@@ -84,7 +84,7 @@ pub(crate) fn rendered_job(
     let rendered = RenderedJob {
         id: job.id.to_string(),
         name: job.name.clone(),
-        check_name: crate::selection_name::title(job, after_lookup),
+        check_name: crate::selection_name::title(job),
         comment: job.comment.clone(),
         env,
         needs: job.needs.iter().map(ToString::to_string).collect(),

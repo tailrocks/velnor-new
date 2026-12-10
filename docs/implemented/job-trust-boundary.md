@@ -109,12 +109,22 @@ nothing, and nothing is skipped. The repository that opts in pays one small pod
 on a push to the default branch; a repository that does not opt in renders no
 lookup job and no extra pod.
 
+A job that waits for the lookup through another job (a lane job behind the plan
+job, a `[[lint]]` job, the private-sources producer) gets the same two additions
+to its condition: `!cancelled()` and the `success` check of the jobs it waits for,
+except the lookup. A job that already holds a status function keeps its own
+condition.
+
 `crates/velnor-gen/tests/it/merge_group_lookup.rs` renders the one-job,
-lint-test and groups shapes with the key on and fails when a job that checks
+lint-test and groups shapes with the key on and fails when a lane job that checks
 the code out holds an `actions` permission, or when the lookup job checks the
 code out or holds any other scope than `actions: read` and `contents: read`.
-Other keys that read the Actions API in a job that runs repository code are
-listed under "Remaining same-job gaps".
+`merge_group_private_sources.rs` renders the same shapes with a private source
+and fails when the producer is skipped on a pull request or a merge group.
+Two jobs hold `actions: read` with a checkout and are not part of that claim:
+`rust-budget` (push and schedule only, runs only the helper) and the producer
+(see "Remaining same-job gaps"). Other keys that read the Actions API in a job
+that runs repository code are listed there too.
 
 ## Release build jobs never load the repository's mise config
 
@@ -836,10 +846,11 @@ is not met in full.
   `private-sources`, not that its bytes are clean. The restore is exact-key and
   privacy-gated, as today.
 - `actions: read` for other keys: `reuse_pr_verdict` (the plan job), the
-  private-source hand-off and the release-asset steps read the Actions API in
-  a job that checks the code out, so the scope covers the code that runs
+  private-source hand-off, the release-asset steps and the `rust-budget` job (a
+  push or a schedule, never a pull request; it runs only the helper) read the
+  Actions API in a job that checks the code out, so the scope covers the code that runs
   there. The merge-group lookup is the one reader that moved to a job of its
-  own; these three stay until they get the same treatment.
+  own; these stay until they get the same treatment.
 - Runner-injected credentials: `actions/upload-artifact`, `actions/cache/save`
   and `actions/cache/restore` run as JavaScript actions that receive
   `ACTIONS_RUNTIME_TOKEN`. The generated lane jobs run them after Cargo, so a

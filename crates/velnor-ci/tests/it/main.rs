@@ -86,6 +86,7 @@ mod fetch_server;
 mod fetch_unpinned;
 mod fresh_dir_sweep;
 mod gate;
+mod gate_rendered_spec;
 mod handoff;
 mod pinned_image;
 
