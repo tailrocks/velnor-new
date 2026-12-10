@@ -275,4 +275,48 @@ mod tests {
             None
         );
     }
+
+    const PINNED: &str = "git+https://github.com/tailrocks/schemalane?rev=2208dbc#2208dbc0123456789abcdef0123456789abcdef0";
+
+    fn git_lock(source: &str) -> String {
+        format!(
+            "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\ndependencies = [\"schemalane-core 0.1.0 ({source})\"]\n\n[[package]]\nname = \"schemalane-core\"\nversion = \"0.1.0\"\nsource = \"{source}\"\n"
+        )
+    }
+
+    fn git_closure(source: &str) -> Option<BTreeSet<RepoPath>> {
+        let inventory = vec![package("app", "1.0.0", "app/Cargo.toml", Vec::new())];
+        prove_local_dependency_closure(
+            &git_lock(source),
+            &RepoPath::from_static("app/Cargo.toml"),
+            &inventory,
+        )
+    }
+
+    #[test]
+    fn admits_git_sources_pinned_to_a_full_commit() {
+        assert_eq!(
+            git_closure(PINNED),
+            Some(
+                [RepoPath::from_static("app/Cargo.toml")]
+                    .into_iter()
+                    .collect()
+            )
+        );
+    }
+
+    #[test]
+    fn rejects_git_sources_without_a_full_commit_or_on_other_hosts() {
+        for source in [
+            "git+https://github.com/tailrocks/schemalane?branch=main",
+            "git+https://github.com/tailrocks/schemalane?tag=v1",
+            "git+https://github.com/tailrocks/schemalane#2208dbc",
+            "git+https://github.com/tailrocks/schemalane#2208DBC0123456789ABCDEF0123456789ABCDEF0",
+            "git+https://gitlab.com/tailrocks/schemalane#2208dbc0123456789abcdef0123456789abcdef0",
+            "git+ssh://git@github.com/tailrocks/schemalane#2208dbc0123456789abcdef0123456789abcdef0",
+            "path+file:///tmp/schemalane",
+        ] {
+            assert_eq!(git_closure(source), None, "{source}");
+        }
+    }
 }
