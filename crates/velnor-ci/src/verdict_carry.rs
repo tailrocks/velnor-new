@@ -1,31 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
 use velnor_model::CARRY_VERDICT_STEP;
 
 use crate::error::CiError;
 use crate::github::{ApiJobs, ApiPage, GitHub, Repo, parse, run_jobs_path};
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
+use crate::verdict_pull::PullIdentity;
+use crate::verdict_runs::{PullRun, newest_first};
 
 pub const MAX_CARRIED_RUNS: usize = 30;
-
-#[derive(Debug, Deserialize)]
-struct Run {
-    id: u64,
-    status: String,
-    event: String,
-    head_sha: String,
-    #[serde(default, rename = "run_attempt")]
-    attempt: u32,
-    #[serde(rename = "run_started_at")]
-    started: Option<String>,
-    html_url: Option<String>,
-}
 
 #[derive(Debug, Clone)]
 enum Verdict {
@@ -72,6 +59,7 @@ pub struct Carrier<'a> {
     repo: Repo,
     file: String,
     head: String,
+    pull: PullIdentity,
     check: String,
     own: u64,
     classified: BTreeMap<u64, Kind>,
@@ -93,6 +81,7 @@ impl<'a> Carrier<'a> {
         repo: Repo,
         file: String,
         head: String,
+        pull: PullIdentity,
         check: String,
         own: u64,
     ) -> Self {
@@ -101,13 +90,14 @@ impl<'a> Carrier<'a> {
             repo,
             file,
             head,
+            pull,
             check,
             own,
             classified: BTreeMap::new(),
         }
     }
 
-    fn kind(&mut self, run: &Run) -> Result<Kind, CiError> {
+    fn kind(&mut self, run: &PullRun) -> Result<Kind, CiError> {
         if let Some(kind) = self.classified.get(&run.id) {
             return Ok(kind.clone());
         }
@@ -136,6 +126,12 @@ impl<'a> Carrier<'a> {
                     .collect(),
             })
             .collect();
+        if jobs.iter().filter(|job| job.name == self.check).count() > 1 {
+            return Err(CiError::new(format!(
+                "run {} has more than one job named {}, so its verdict cannot be told",
+                run.id, self.check
+            )));
+        }
         let kind = if carried_run(&jobs, &self.check) {
             Kind::Carry
         } else {
@@ -157,7 +153,7 @@ impl<'a> Carrier<'a> {
         let body = self
             .github
             .get(&pull_request_runs_path(&self.repo, &self.file, &self.head))?;
-        let page: ApiPage<Run> = parse(&body, "workflow runs")?;
+        let page: ApiPage<PullRun> = parse(&body, "workflow runs")?;
         if page.total_count > page.items.len() {
             return Err(CiError::new(format!(
                 "this commit has {} runs of this workflow and one page lists {}, so the newest real run cannot be told; push a new commit",
@@ -165,21 +161,7 @@ impl<'a> Carrier<'a> {
                 page.items.len()
             )));
         }
-        let mut runs: Vec<&Run> = page
-            .items
-            .iter()
-            .filter(|run| {
-                run.event == "pull_request" && run.head_sha == self.head && run.id != self.own
-            })
-            .collect();
-        runs.sort_by_key(|run| {
-            Reverse((
-                run.started.is_none(),
-                run.started.clone(),
-                run.id,
-                run.attempt,
-            ))
-        });
+        let runs = newest_first(&page.items, &self.head, Some(self.own))?;
         let mut skipped = 0;
         for run in runs {
             let Kind::Real(verdict) = self.kind(run)? else {
@@ -193,7 +175,15 @@ impl<'a> Carrier<'a> {
                 continue;
             };
             let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
-            if run.status != "completed" || run.started.is_none() {
+            if !self
+                .pull
+                .owns(&run.pull_requests, run.head_repository.as_ref())
+            {
+                return Err(CiError::new(format!(
+                    "the newest real run of this commit does not list this pull request, head repository and base as its single pull request, so no verdict is carried; push a commit or add the ci:run label again for a real run: {url}"
+                )));
+            }
+            if run.status != "completed" || run.run_started_at.is_none() {
                 return Ok(Carry::Running(url));
             }
             return match verdict {
@@ -218,7 +208,7 @@ impl<'a> Carrier<'a> {
             };
         }
         Err(CiError::new(format!(
-            "no real {} run of this commit yet; add the ci:run label to start a run",
+            "no real {} run of this commit for this pull request, head repository and base yet; push a commit or add the ci:run label again to start a real run",
             self.check
         )))
     }
