@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    BuildRecord, Gate, GateNeed, JobId, MbxStats, PermissionScope, RepoPath, RootSlug, RunnerLabel,
+    BuildRecord, Gate, GateNeed, JobId, MbxStats, PermissionScope, Permissions, RepoPath, RootSlug,
+    RunnerLabel,
 };
 
 use super::*;
