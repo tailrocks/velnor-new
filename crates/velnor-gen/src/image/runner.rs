@@ -5,12 +5,27 @@ use velnor_model::{ImageConfig, MisePlatform, RepoFacts, RunnerLabel};
 
 use crate::ImageError;
 
-fn linux_x64(label: &RunnerLabel) -> Result<(), ImageError> {
+pub(super) fn linux_x64(label: &RunnerLabel) -> Result<(), ImageError> {
     match MisePlatform::runner(label.as_str()) {
         Some(platform) if platform.lock_key() != "linux-x64" => Err(ImageError::NotLinuxRunner {
             runner: label.to_string(),
         }),
+        None if MisePlatform::names_other_os_or_arch(label.as_str()) => {
+            Err(ImageError::NotLinuxRunner {
+                runner: label.to_string(),
+            })
+        }
         _ => Ok(()),
+    }
+}
+
+fn publish_runner(label: &RunnerLabel) -> Result<(), ImageError> {
+    if MisePlatform::is_linux_x64_pool(label.as_str(), None) {
+        Ok(())
+    } else {
+        Err(ImageError::NotLinuxRunner {
+            runner: label.to_string(),
+        })
     }
 }
 
@@ -18,12 +33,10 @@ pub(crate) fn check_runners(facts: &RepoFacts, images: &[ImageConfig]) -> Result
     let runner = &facts.config.runner;
     let mut control: Option<(&str, Option<&RunnerLabel>)> = None;
     for image in images {
-        for label in [&image.control_runner, &image.publish_runner]
-            .into_iter()
-            .flatten()
-        {
+        if let Some(label) = &image.control_runner {
             linux_x64(label)?;
         }
+        publish_runner(image.publish_runner.as_ref().unwrap_or(runner))?;
         if !facts.config.hosted_runners.contains(runner) && image.publish_runner.is_none() {
             return Err(ImageError::PublishPoolShared {
                 image: image.name.clone(),

@@ -24,6 +24,26 @@ pub enum InputsCommand {
         about = "Run after velnor-ci inputs build -- cargo clippy --workspace --all-targets and velnor-ci inputs build -- cargo build --workspace --all-targets in every Cargo root: read cargo's dep-info and build script output, and exit 1 when .velnor/rust-inputs.lock does not list a file that a package read at compile time from outside its own directory, lists a line nothing reads, or the build is incomplete: every unit an all-targets build makes (each target, its test harness when it is tested, each build script run, and the library and build script run of each path dependency outside the workspaces wherever cargo built it) needs a current unit, identified by cargo's fingerprint, in each dev-profile directory (debug or <triple>/debug) that holds a test harness of a member, with proc-macro libraries in the host debug directory (targets that need features are skipped). A unit with a cargo fingerprint and no dep-info, and Cargo roots whose target directories hold one another, are refused. Only the features, target and profile of that build are seen. Files that tests read at run time, and files a build script reads without naming them with cargo:rerun-if-changed, are not seen here; declare them with [[inputs]] in .velnor/rust-ci.toml. A unit's source is the dep-info path that is a target source of its package, so the units cargo clippy builds are credited too: clippy.toml and the workspace Cargo.toml are listed as reads, and a lock written by a helper before 0.1.111 needs one --write when the helper pin moves to 0.1.111 or later"
     )]
     Audit(AuditArgs),
+    #[command(subcommand, about = "Export compile-time reads observed by one CI job")]
+    Reads(InputsReadsCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum InputsReadsCommand {
+    #[command(about = "Write a run-bound manifest of compile-time reads for a Cargo root")]
+    Export(InputsReadsExportArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct InputsReadsExportArgs {
+    #[arg(
+        long,
+        required = true,
+        help = "Cargo root directory relative to the repository"
+    )]
+    pub root: String,
+    #[arg(long, required = true, value_name = "FILE")]
+    pub out: PathBuf,
 }
 
 #[derive(Debug, Args)]
@@ -97,4 +117,10 @@ pub struct AuditArgs {
         help = "Audit only the Cargo root whose manifest is in DIR (. for the repository root), plus every root of its workspace group, so each lane that built a root audits it. Other roots are neither read nor required to be built, and only the lock lines of the audited packages are compared"
     )]
     pub root: Option<String>,
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Require and merge the run-bound compile-time reads manifest exported by the lint job"
+    )]
+    pub lint_reads: Option<PathBuf>,
 }

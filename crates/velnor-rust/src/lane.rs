@@ -20,6 +20,7 @@ pub(crate) const EARLY_POLICY_HELPER: (u64, u64, u64) = (0, 1, 110);
 // helper-gate: first in tools-v0.1.111 via 68c167d71e
 const LANE_JOB_FIXES_HELPER: (u64, u64, u64) = (0, 1, 111);
 
+// helper-gate: first in tools-v0.1.126 via 951a585bd7
 const PR_LANE_PACKAGES_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 pub(crate) fn pr_lane_packages(facts: &RepoFacts) -> bool {
@@ -198,6 +199,7 @@ impl Lane {
             pr: PrRun::Always,
             hosted_only: false,
             setup_order: SetupOrder::Unordered,
+            timeout_minutes: None,
             any_gate: Vec::new(),
         }
     }

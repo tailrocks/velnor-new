@@ -261,7 +261,7 @@ fn build(
         )
     };
     RenderedJob {
-        permissions: permissions(&[("contents", "read")]),
+        permissions: crate::release_binaries::build_permissions(private),
         env: isolation_env(),
         runs_on: runner.to_owned(),
         timeout_minutes: BUILD_TIMEOUT_MINUTES,

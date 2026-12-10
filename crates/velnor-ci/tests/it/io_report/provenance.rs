@@ -17,6 +17,7 @@ mod links;
 mod restored_units;
 mod roots;
 mod targets;
+mod witness_controls;
 
 fn cache() -> Value {
     json!([{"family":"target","root":".","restore_step":"restore","save_step":"save"}])
