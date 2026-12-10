@@ -24,6 +24,15 @@ pub(super) fn judged(lane: &str) -> bool {
 }
 
 pub(super) fn verdict(directory: &Path, check_run: Option<&str>) -> Result<String, CiError> {
+    if check_run.is_some()
+        && !env("GITHUB_TOKEN").is_empty()
+        && !super::http::trusted_api(&super::api_url())
+    {
+        return Err(CiError::new(format!(
+            "refusing to send a token to {}",
+            super::api_url()
+        )));
+    }
     let verdict = super::report::check_directory(directory);
     match check_run {
         Some(name) => {
@@ -61,10 +70,6 @@ fn publish(name: &str, verdict: &Result<String, CiError>) -> Result<(), CiError>
         );
         return Ok(());
     }
-    let api = super::api_url();
-    if !super::http::trusted_api(&api) {
-        return Err(CiError::new(format!("refusing to send a token to {api}")));
-    }
     let sha = [env("VELNOR_REPORT_HEAD_SHA"), env("GITHUB_SHA")]
         .into_iter()
         .find(|sha| !sha.is_empty())
@@ -82,7 +87,7 @@ fn publish(name: &str, verdict: &Result<String, CiError>) -> Result<(), CiError>
         "conclusion": conclusion,
         "output": {"title": format!("{name}: {headline}"), "summary": fenced(&summary)},
     });
-    super::http::HttpGitHub::new(api, token, super::http::DEFAULT_TIMEOUT)
+    super::http::HttpGitHub::new(super::api_url(), token, super::http::DEFAULT_TIMEOUT)
         .post(&format!("/repos/{repo}/check-runs"), &body.to_string())
         .map(drop)
 }
