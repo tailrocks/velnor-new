@@ -5,7 +5,7 @@ use crate::error::Reason;
 use serde::Deserialize;
 use velnor_model::RunnerLabel;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawCratesMirror {
     runner: String,

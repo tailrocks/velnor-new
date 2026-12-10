@@ -1,0 +1,5 @@
+runner = "ubuntu-26.04-scale-set"
+
+[[lint]]
+kind = "secret-patterns"
+allow = ["fixtures/keys", "crates/mcp/tests/data/token.txt"]

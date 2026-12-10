@@ -102,16 +102,37 @@ pub(crate) fn release_workflow(
             reject_release_credential_hooks(view, &detected.manifest)?;
         }
     }
+    if facts.config.self_hosted_pools().is_some() {
+        crate::self_hosted::require_no_written_label(
+            plan.checks
+                .iter()
+                .filter_map(|check| Some(("checks.runs_on", check.runs_on.as_deref()?))),
+        )?;
+    }
+    require_gate_free(facts, &plan)?;
     let files = render_release_with_mise(
         &plan,
         helper,
         &facts.config.default_branch,
         facts.config.private_sources.as_ref(),
-        mise,
+        (mise, facts.config.self_hosted_pools()),
         &tools,
     )
     .map_err(GenerateError::Rules)?;
     Ok((files, Vec::new()))
+}
+
+fn require_gate_free(facts: &RepoFacts, plan: &ReleasePlan) -> Result<(), GenerateError> {
+    let gate = facts.config.gate_runner.as_str();
+    let on_gate = plan
+        .checks
+        .iter()
+        .filter_map(|check| check.runs_on.as_deref())
+        .find(|label| facts.config.gate_declared() && label.eq_ignore_ascii_case(gate));
+    match on_gate {
+        Some(label) => Err(GenerateError::GateRunnerRunsReleaseCheck(label.to_owned())),
+        None => Ok(()),
+    }
 }
 
 fn read_plan(files: &ReleaseFiles) -> Result<ReleasePlan, GenerateError> {

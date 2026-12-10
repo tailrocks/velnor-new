@@ -19,6 +19,7 @@ mod mise_version;
 mod plan_render;
 mod release;
 mod reusable;
+mod self_hosted;
 mod tag;
 mod workflow_triggers;
 
@@ -57,5 +58,6 @@ pub const SPARSE_HINT_HELPER: (u64, u64, u64) = (0, 1, 103);
 pub const NEXTEST_WEAKENINGS_HELPER: (u64, u64, u64) = (0, 1, 126);
 // helper-gate: first in tools-v0.1.125 via b4b3f10d8d
 pub const CLEANUP_RUNNER_HELPER: (u64, u64, u64) = (0, 1, 125);
+pub const GATE_RUNNER_HELPER: (u64, u64, u64) = (0, 1, 130);
 
 mod zigbuild;

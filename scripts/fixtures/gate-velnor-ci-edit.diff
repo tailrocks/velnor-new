@@ -1,0 +1,6 @@
+diff --git a/crates/velnor-gen/src/external.rs b/crates/velnor-gen/src/external.rs
+--- a/crates/velnor-gen/src/external.rs
++++ b/crates/velnor-gen/src/external.rs
+@@ -1,1 +1,1 @@
+-    let note = "needs velnor-ci ≥ 0.1.109";
++    let note = "requires velnor-ci ≥ 0.1.109 or newer";
