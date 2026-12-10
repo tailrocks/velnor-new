@@ -162,8 +162,6 @@ pub struct Step {
 pub const CI_RUN_LABEL: &str = "ci:run";
 pub const CI_AUTO_LABEL: &str = "ci:auto";
 pub const CARRY_VERDICT_STEP: &str = "Carry the verdict of the last finished Required run";
-pub const DRAFT_GUARD_STEP: &str =
-    "Fail: CI is not requested on a draft pull request, so its jobs were skipped";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PrRun {
