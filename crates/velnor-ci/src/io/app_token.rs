@@ -103,6 +103,8 @@ pub(super) fn revoke() -> Result<String, CiError> {
         Err(error) if error.to_string().contains(UNAUTHORIZED) => {
             Ok("The App token was already revoked\n".to_owned())
         }
-        Err(error) => Err(error.context("the token could not be revoked; it expires within the hour")),
+        Err(error) => {
+            Err(error.context("the token could not be revoked; it expires within the hour"))
+        }
     }
 }

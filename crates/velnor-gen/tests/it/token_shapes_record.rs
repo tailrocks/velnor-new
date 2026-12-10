@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::{Value, json};
+use similar::TextDiff;
 
 use crate::facts::TestResult;
 use crate::golden::update_requested;
@@ -193,11 +194,24 @@ fn the_reviewed_shape_files_are_exactly_what_every_rendering_records() -> TestRe
         }
         return Ok(());
     }
+    let mut drift = Vec::new();
     for ((name, text), recorded) in names.iter().zip(committed).zip(&files) {
-        assert!(
-            text == recorded,
-            "{name} holds a shape or region that no rendering produces, or lacks one it produces; run `UPDATE_GOLDENS=1 cargo nextest run -p velnor-gen -E 'test(the_reviewed_shape_files_are_exactly)'` and review the diff"
-        );
+        if text != recorded {
+            let diff = TextDiff::from_lines(text, recorded.as_str())
+                .unified_diff()
+                .header(&format!("committed/{name}"), &format!("recorded/{name}"))
+                .to_string();
+            drift.push(format!(
+                "{name} holds a shape or region that no rendering produces, or lacks one it produces\n{diff}"
+            ));
+        }
+    }
+    if !drift.is_empty() {
+        return Err(format!(
+            "run `UPDATE_GOLDENS=1 cargo nextest run -p velnor-gen -E 'test(the_reviewed_shape_files_are_exactly)'`, review the diff and commit it:\n{}",
+            drift.join("\n")
+        )
+        .into());
     }
     Ok(())
 }
