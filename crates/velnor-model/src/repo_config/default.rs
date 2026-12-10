@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
 use super::{
-    CacheDebug, CheckoutScope, CiDebugInfo, DocsRun, FullRun, JobAuthorityRouting, LaneFeatures,
-    MbxRemote, MbxStore, OnMain, PrCi, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig,
+    CacheDebug, CancelSupersededPush, CheckoutScope, CiDebugInfo, DocsRun, FullRun,
+    JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, OnMain, PrCi, PushAfterMergeGroup,
+    ReusePrVerdict, RustCiConfig,
 };
 use crate::hosted::HostedRunners;
 use crate::ids::RunnerLabel;
@@ -55,6 +56,7 @@ impl RustCiConfig {
             mbx_remote: MbxRemote::Off,
             mbx: MbxMode::Default,
             push_after_merge_group: PushAfterMergeGroup::Run,
+            cancel_superseded_push: CancelSupersededPush::Off,
             reuse_pr_verdict: ReusePrVerdict::Off,
             job_authority_routing: JobAuthorityRouting::Off,
             test_setup: Vec::new(),

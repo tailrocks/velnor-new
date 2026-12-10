@@ -95,6 +95,7 @@ pub(crate) fn image_workflow(
             .filter(|mirror| mirror.runner == facts.config.runner),
         mbx: mbx_of(facts),
         skip_draft_pull_requests: facts.config.skip_draft_pull_requests,
+        cancel_superseded_push: facts.config.cancel_superseded_push,
         runners: crate::release::release_runners(helper),
     };
     render_image_with_mise(&workflow, mise).map_err(GenerateError::Rules)

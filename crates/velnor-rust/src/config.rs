@@ -9,6 +9,7 @@ use velnor_model::{
     RunnerLabel, RustCiConfig, SpeedBudget, TargetName,
 };
 
+use crate::config_branch::default_branch;
 use crate::config_events::{docs_run, on_main};
 use crate::config_external;
 use crate::config_fork::PoolKeys;
@@ -117,6 +118,13 @@ fn raw_config(bytes: &[u8]) -> Result<(RawConfig, PoolKeys), Reason> {
 }
 
 pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfig, DetectError> {
+    let config = parse_fields(bytes, runners)?;
+    crate::config_ci::check(&config)
+        .map_err(|reason| DetectError::invalid(&CONFIG_PATH, reason))?;
+    Ok(config)
+}
+
+fn parse_fields(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfig, DetectError> {
     let invalid = |reason| DetectError::invalid(&CONFIG_PATH, reason);
     let (raw, pools) = raw_config(bytes).map_err(invalid)?;
     let defaults = RustCiConfig::default_for(runners);
@@ -131,8 +139,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         .unwrap_or(defaults.skip_draft_pull_requests);
     let pr_ci = parse_pr_ci(raw.pr_ci.as_deref(), skip_draft_pull_requests).map_err(invalid)?;
     let default_branch =
-        crate::config_branch::default_branch(raw.default_branch, defaults.default_branch)
-            .map_err(invalid)?;
+        default_branch(raw.default_branch, defaults.default_branch).map_err(invalid)?;
     let on_main = on_main(raw.on_main.as_deref(), defaults.on_main).map_err(invalid)?;
     let full_run =
         crate::config_events::full_run_or(raw.full_run, defaults.full_run).map_err(invalid)?;
@@ -183,7 +190,8 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         mbx,
         reuse_pr_verdict: crate::config_ci::reuse_pr_verdict(raw.ci.as_ref()),
         job_authority_routing: crate::config_ci::job_authority_routing(raw.ci.as_ref()),
-        push_after_merge_group: crate::config_ci::push_after_merge_group(raw.ci),
+        cancel_superseded_push: crate::config_ci::cancel_superseded_push(raw.ci.as_ref()),
+        push_after_merge_group: crate::config_ci::push_after_merge_group(raw.ci.as_ref()),
         crates_mirror: runners.crates_mirror,
         hosted_runners: runners.hosted,
         trusted_runners: runners.trusted,

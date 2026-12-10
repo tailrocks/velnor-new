@@ -76,7 +76,10 @@ pub(crate) fn plan(kinds: Vec<StepKind>) -> Result<WorkflowPlan, Box<dyn Error>>
             schedule: None,
             workflow_dispatch: false,
         },
-        concurrency: Concurrency::CancelOlderPullRequestRuns,
+        concurrency: Concurrency {
+            pull_requests: velnor_model::PullRequestCancel::OlderRuns,
+            push: velnor_model::CancelSupersededPush::Off,
+        },
         permissions: Permissions::default(),
         fork_runner: RunnerLabel::new("ubuntu-26.04")?,
         hosted_runners: velnor_model::HostedRunners::new(vec![RunnerLabel::new("ubuntu-26.04")?]),
