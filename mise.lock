@@ -729,7 +729,7 @@ repository_ids = { repository = "922514152" }
 [[tools.jactionlint]]
 version = "2.7.1"
 backend = "github:jdx/jactionlint"
-specifiers = ["v2.7.1"]
+specifiers = ["2.7.1"]
 
 [tools.jactionlint."platforms.linux-arm64"]
 checksum = "sha256:a299fff0ccb1aafe4b34ad28912ba0325a45f712ead9cff7ed1a833f3ba78f74"
