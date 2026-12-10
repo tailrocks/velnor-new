@@ -46,6 +46,7 @@ pub const HELPER_COMMANDS: &[&str] = &[
     "validate-artifact-id",
     "qualification",
     "runner-drift",
+    "scan-secrets",
 ];
 
 pub(crate) fn subcommand(run: &str) -> Option<String> {

@@ -10,7 +10,14 @@ pub struct LintJob {
     pub timeout_minutes: u16,
     pub inputs: Vec<PathGlob>,
     pub plan_gated: bool,
+    pub placement: LintPlacement,
     pub kind: LintKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LintPlacement {
+    Lane,
+    Own,
 }
 
 const JOB_PREFIX: &str = "lint-";
@@ -60,6 +67,9 @@ pub enum LintKind {
     GeneratedCheck {
         from_source: bool,
     },
+    SecretPatterns {
+        allow: Vec<RepoPath>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,4 +83,7 @@ pub enum LintCommand {
     },
     Probe(RepoPath),
     MiseTask(String),
+    SecretScan {
+        allow: Vec<RepoPath>,
+    },
 }

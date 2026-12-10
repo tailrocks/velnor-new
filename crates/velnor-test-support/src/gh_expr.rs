@@ -126,10 +126,11 @@ fn tokens(text: &str) -> Result<Vec<Token>, String> {
                 out.push(Token::Not);
                 at += 1;
             }
-            ch if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '*') => {
+            ch if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '*' | '[' | ']') => {
                 let start = at;
                 while at < chars.len()
-                    && (chars[at].is_alphanumeric() || matches!(chars[at], '_' | '-' | '.' | '*'))
+                    && (chars[at].is_alphanumeric()
+                        || matches!(chars[at], '_' | '-' | '.' | '*' | '[' | ']'))
                 {
                     at += 1;
                 }

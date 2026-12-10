@@ -148,7 +148,9 @@ fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(
             release.version().clone(),
         ));
     }
-    if sources.handoff().is_some() && facts.config.hosted_runners.declares_self_hosted(RUNNER_X64) {
+    if sources.requires_hosted_default_runner()
+        && facts.config.hosted_runners.declares_self_hosted(RUNNER_X64)
+    {
         return Err(GenerateError::PrivateSources(
             PrivateSourcesRefusal::ProducerNotHosted {
                 label: RUNNER_X64.to_owned(),
@@ -279,11 +281,12 @@ fn needs_pinned_helper(view: &RepoView, facts: &RepoFacts) -> bool {
     view.files.contains_key(&WORKFLOWS_CONFIG_PATH)
         || view.files.contains_key(&RELEASE_CONFIG_PATH)
         || view.files.contains_key(&HOMEBREW_CONFIG_PATH)
-        || facts
-            .config
-            .lint
-            .iter()
-            .any(|lint| matches!(lint.kind, LintKind::GeneratedCheck { .. }) || lint.planned())
+        || facts.config.lint.iter().any(|lint| {
+            matches!(
+                lint.kind,
+                LintKind::GeneratedCheck { .. } | LintKind::SecretPatterns { .. }
+            ) || lint.planned()
+        })
 }
 
 fn needs_lint_tools(facts: &RepoFacts) -> bool {
