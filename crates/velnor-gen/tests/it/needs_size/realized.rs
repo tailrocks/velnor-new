@@ -79,7 +79,13 @@ fn realized_output(
         return Ok("\u{1}".repeat(512));
     }
     if name == "skip_push" {
-        assert_eq!(expression, "steps.merge_group.outputs.skip");
+        assert!(
+            matches!(
+                expression,
+                "steps.merge_group.outputs.skip" | "needs.rust-merge-group.outputs.skip_push"
+            ),
+            "{expression}"
+        );
         return Ok("false".to_owned());
     }
     if matches!(name, "base_save" | "sources_saved") {

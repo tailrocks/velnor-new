@@ -81,7 +81,37 @@ release.
 |---|---|
 | Required verdict | `required`, which runs no repository code |
 | Upload verification, cache waste check (token) | `rust-trim` and `cache`, which run no repository code |
+| Merge-group lookup (`skip_push_after_merge_group`, `actions: read`) | `rust-merge-group`, which has no checkout and runs no repository code |
 | Release tokens (GitHub App token, `contents: write`) | release jobs that run no repository code, fed by artifacts; the `release-pr` and `tag` jobs run release-plz only after `velnor-ci release check-config`, which makes it no repository code (see the decision on the release App key) |
+
+## The merge-group lookup is a job of its own
+
+`skip_push_after_merge_group` makes a push to the default branch ask the GitHub
+API whether the merge queue already passed the commit. The ask reads runs and
+jobs of the repository, which takes `actions: read`, and that scope also lets a
+step download run logs and artifact contents. In a private repository both can
+hold sensitive output. GitHub grants a permission to the whole job, so a job
+that checks the code out and holds `actions: read` gives that scope to every
+test, build script and task of a same-repository pull request.
+
+With the key on, `velnor-gen` therefore renders the ask as the job
+`rust-merge-group`: no checkout, the helper installation and the
+`velnor-ci merge-group-passed` step, `actions: read` and `contents: read`
+(the helper compares the pushed commits through the API), and a job condition
+that limits it to a push to the default branch. The plan job, or the single job
+and every `[[lint]]` job of a one-job workflow, waits for it and carries its
+`skip_push` answer; their conditions hold `!cancelled()`, because a skipped
+lookup would otherwise skip them on every other event. A failed lookup answers
+nothing, and nothing is skipped. The repository that opts in pays one small pod
+on a push to the default branch; a repository that does not opt in renders no
+lookup job and no extra pod.
+
+`crates/velnor-gen/tests/it/merge_group_lookup.rs` renders the one-job,
+lint-test and groups shapes with the key on and fails when a job that checks
+the code out holds an `actions` permission, or when the lookup job checks the
+code out or holds any other scope than `actions: read` and `contents: read`.
+Other keys that read the Actions API in a job that runs repository code are
+listed under "Remaining same-job gaps".
 
 ## Release build jobs never load the repository's mise config
 
@@ -786,6 +816,11 @@ is not met in full.
   every consumer trusts it. The signature proves the copy came from
   `private-sources`, not that its bytes are clean. The restore is exact-key and
   privacy-gated, as today.
+- `actions: read` for other keys: `reuse_pr_verdict` (the plan job), the
+  private-source hand-off and the release-asset steps read the Actions API in
+  a job that checks the code out, so the scope covers the code that runs
+  there. The merge-group lookup is the one reader that moved to a job of its
+  own; these three stay until they get the same treatment.
 - Runner-injected credentials: `actions/upload-artifact`, `actions/cache/save`
   and `actions/cache/restore` run as JavaScript actions that receive
   `ACTIONS_RUNTIME_TOKEN`. The generated lane jobs run them after Cargo, so a

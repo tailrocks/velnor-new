@@ -53,11 +53,7 @@ pub(crate) fn needs_max_bytes<'a>(
                 )),
             None => 0,
         };
-        let skip_push = if job
-            .steps
-            .iter()
-            .any(|step| matches!(step.kind, StepKind::MergeGroupPassed { .. }))
-        {
+        let skip_push = if job.has_skip_push_output() {
             property_bytes(MERGE_GROUP_SKIP_OUTPUT, 5)
         } else {
             0

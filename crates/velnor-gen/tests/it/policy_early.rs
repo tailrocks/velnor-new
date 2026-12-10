@@ -103,10 +103,10 @@ fn an_older_pin_still_renders_the_policy_lane_after_the_rust_job() -> TestResult
 fn the_early_policy_lane_still_skips_a_push_the_queue_run_already_passed() -> TestResult {
     let text = workflow(&repo(&["Cargo.toml"], "0.1.110", Some(SKIP_PUSH))?)?;
     let policy = job(&text, "policy")?;
-    assert!(needs(&policy).is_empty(), "{policy}");
+    assert_eq!(needs(&policy), ["rust-merge-group"], "{policy}");
     let steps = conditions(&policy);
     assert!(
-        steps.contains("steps.merge_group.outputs.skip != 'true'"),
+        steps.contains("needs.rust-merge-group.outputs.skip_push != 'true'"),
         "{steps}"
     );
     assert!(!steps.contains("needs.rust.outputs.skip_push"), "{steps}");

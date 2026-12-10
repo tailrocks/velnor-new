@@ -13,8 +13,10 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 const SELF_HOSTED: &str = "runner = \"ubuntu-26.04-scale-set\"\nhosted = false\n";
 const HOSTED: &str = "runner = \"ubuntu-26.04\"\nhosted = true\n";
-const TIMED: &str = r#"{"Cargo.toml": {"lint_build_seconds": 60, "test_build_seconds": 90, "test_seconds": 4}}"#;
-const FAST_TIMED: &str = r#"{"Cargo.toml": {"lint_build_seconds": 4, "test_build_seconds": 9, "test_seconds": 4}}"#;
+const TIMED: &str =
+    r#"{"Cargo.toml": {"lint_build_seconds": 60, "test_build_seconds": 90, "test_seconds": 4}}"#;
+const FAST_TIMED: &str =
+    r#"{"Cargo.toml": {"lint_build_seconds": 4, "test_build_seconds": 9, "test_seconds": 4}}"#;
 
 fn repo(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut repo = view(&["Cargo.toml"], Some(config.as_bytes()))?;
@@ -61,7 +63,10 @@ fn an_explicit_lint_test_shape_on_a_self_hosted_runner_still_splits_and_says_why
     let text = workflow(&repo(&format!("{SELF_HOSTED}shape = \"lint-test\"\n"))?)?;
     assert!(has_job(&text, "rust-lint"), "{text}");
     assert!(has_job(&text, "rust-test"), "{text}");
-    assert!(text.contains("shape = \"lint-test\" in .velnor/rust-ci.toml"), "{text}");
+    assert!(
+        text.contains("shape = \"lint-test\" in .velnor/rust-ci.toml"),
+        "{text}"
+    );
     Ok(())
 }
 
@@ -94,8 +99,13 @@ fn a_parallel_test_lane_keeps_the_plan_job_and_the_reason_says_so() -> TestResul
 #[test]
 fn a_zero_second_job_cost_is_refused_by_name() -> TestResult {
     let config = format!("{SELF_HOSTED}\n[runner_cost]\nsecond_job_seconds = 0\n");
-    let error = workflow(&repo(&config)?).err().ok_or("a zero cost was accepted")?;
-    assert!(error.to_string().contains("runner_cost.second_job_seconds"), "{error}");
+    let error = workflow(&repo(&config)?)
+        .err()
+        .ok_or("a zero cost was accepted")?;
+    assert!(
+        error.to_string().contains("runner_cost.second_job_seconds"),
+        "{error}"
+    );
     Ok(())
 }
 
@@ -104,7 +114,9 @@ fn runner_cost_is_refused_under_a_helper_pin_below_the_release_that_reads_it() -
     let config = format!("{SELF_HOSTED}\n[runner_cost]\nsecond_job_seconds = 30\n");
     let mut old = repo(&config)?;
     pin_helper(&mut old, "0.1.128")?;
-    let error = workflow(&old).err().ok_or("a 0.1.128 pin rendered the runner cost")?;
+    let error = workflow(&old)
+        .err()
+        .ok_or("a 0.1.128 pin rendered the runner cost")?;
     assert!(
         matches!(
             error.downcast_ref::<GenerateError>(),
@@ -123,7 +135,8 @@ fn runner_cost_is_refused_under_a_helper_pin_below_the_release_that_reads_it() -
 fn a_pin_below_the_runner_cost_release_keeps_the_one_job_reason_it_had() -> TestResult {
     let mut old = repo(SELF_HOSTED)?;
     pin_helper(&mut old, "0.1.128")?;
-    old.files.insert(TIMINGS_PATH, FAST_TIMED.as_bytes().to_vec());
+    old.files
+        .insert(TIMINGS_PATH, FAST_TIMED.as_bytes().to_vec());
     let text = workflow(&old)?;
     assert!(
         text.contains(
@@ -203,16 +216,22 @@ fn the_single_job_holds_contents_read_and_no_scope_a_step_does_not_use() -> Test
 }
 
 #[test]
-fn the_merge_group_ask_is_the_only_step_that_gives_the_single_job_actions_read() -> TestResult {
+fn the_merge_group_ask_runs_in_a_job_of_its_own_so_the_single_job_keeps_contents_read() -> TestResult
+{
     let config = format!("{SELF_HOSTED}\n[ci]\nskip_push_after_merge_group = true\n");
     let text = workflow(&repo(&config)?)?;
+    assert_eq!(permissions_of(&text, "rust"), ["contents: read"], "{text}");
+    assert!(
+        !job_text(&text, "rust").contains("merge-group-passed"),
+        "{text}"
+    );
     assert_eq!(
-        permissions_of(&text, "rust"),
+        permissions_of(&text, "rust-merge-group"),
         ["actions: read", "contents: read"],
         "{text}"
     );
     assert!(
-        job_text(&text, "rust").contains("merge-group-passed"),
+        job_text(&text, "rust-merge-group").contains("merge-group-passed"),
         "{text}"
     );
     Ok(())

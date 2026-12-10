@@ -115,7 +115,7 @@ fn the_ask_step_names_the_required_check_whose_success_counts_in_a_running_queue
         (format!("required_check = \"Gate\"\n{KNOB}"), "Gate"),
     ] {
         let all = jobs(&workflow(&repo(&["Cargo.toml"], &config)?)?)?;
-        let ask = all["rust"]["steps"]
+        let ask = all["rust-merge-group"]["steps"]
             .as_array()
             .into_iter()
             .flatten()
@@ -132,7 +132,7 @@ fn a_lane_that_planned_everything_again_runs_its_checks_whatever_the_queue_run_d
     let when = condition(&all["rust"], "Lint");
     assert!(
         when.contains(
-            "(steps.merge_group.outputs.skip != 'true' || steps.replan.outcome == 'success')"
+            "(needs.rust-merge-group.outputs.skip_push != 'true' || steps.replan.outcome == 'success')"
         ),
         "{when}"
     );
