@@ -4,6 +4,7 @@
 use anyhow::Result;
 
 use crate::native_checkout::{Rig, git};
+use crate::native_checkout_env::wrapper_env;
 use crate::native_checkout_packed::{
     assert_mirror_verifies, corrupt_packed, damage_packed, loose_of, repairs_with_loose_copies,
     run_checked_out, warm,
@@ -54,4 +55,22 @@ fn a_corrupt_packed_blob_is_repaired_in_a_mirror_that_holds_more_than_the_job_fe
     git(&rig.mirror(), &["cat-file", "-e", &rig.merge])?;
     let spec = format!("{}:second", rig.head);
     repairs_with_loose_copies(&rig, &live, &rig.head, &[spec], 3, "second", b"second")
+}
+
+#[test]
+fn the_object_writer_of_a_packed_repair_inherits_the_mirror_lock() -> Result<()> {
+    let rig = Rig::new()?;
+    let live = warm(&rig, &rig.head)?;
+    let marker = rig.root.join("writer-held-the-lock");
+    wrapper_env(
+        &rig.root,
+        &format!(
+            "case \" $* \" in *\" hash-object \"*) [ -f /dev/stdin ] && : > '{}';; esac\n",
+            marker.display()
+        ),
+    )?;
+    let spec = format!("{}:second", rig.head);
+    repairs_with_loose_copies(&rig, &live, &rig.head, &[spec], 3, "second", b"second")?;
+    assert!(marker.is_file(), "the writer had no lock descriptor");
+    Ok(())
 }

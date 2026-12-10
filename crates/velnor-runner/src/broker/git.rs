@@ -272,22 +272,12 @@ pub(super) async fn git(args: &[String], env: &[(OsString, OsString)]) -> Result
     Ok(())
 }
 
-pub(super) async fn pipe(
-    from: &[String],
-    to: &[String],
-    to_env: &[(OsString, OsString)],
-) -> Result<()> {
-    let mut source = Leader::spawn(from, &[], Pipes::Capture { feed: false })?;
-    let stdout = source.child.stdout.take().context("git has no stdout")?;
-    let mut sink = Leader::launch(to, to_env, Stdio::from(stdout), Stdio::piped())?;
-    let (read, wrote) = tokio::join!(source.finish(""), sink.finish(""));
-    let wrote = wrote?;
-    if !wrote.succeeded {
-        bail!("git {}: {}", to.join(" "), wrote.stderr);
-    }
-    let read = read?;
-    if !read.succeeded {
-        bail!("git {}: {}", from.join(" "), read.stderr);
+pub(super) async fn spool(from: &[String], to: &Path) -> Result<()> {
+    let file = File::create(to).with_context(|| format!("create {}", to.display()))?;
+    let mut source = Leader::launch(from, &[], held_lock(), Stdio::from(file))?;
+    let out = source.finish("").await?;
+    if !out.succeeded {
+        bail!("git {}: {}", from.join(" "), out.stderr);
     }
     Ok(())
 }

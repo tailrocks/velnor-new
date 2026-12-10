@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 
 use super::facts::TrustedFacts;
-use super::git::{Output, git, git_args, has_commit, line_per, output, pipe};
+use super::git::{Output, git, git_args, has_commit, line_per, output, spool};
 use super::proto::Window;
 use super::walk::{Walk, walk};
 
@@ -335,19 +335,39 @@ pub(super) async fn patch_packed(stage: &Path, mirror: &Path, ids: &[String]) ->
     tokio::fs::create_dir_all(&patch)
         .await
         .with_context(|| format!("create {}", patch.display()))?;
+    let spooled = stage.join("patch-spool");
     let env = [(
         OsString::from("GIT_OBJECT_DIRECTORY"),
         patch.clone().into_os_string(),
     )];
     for id in ids {
-        let typed = output(&git_args(Some(stage), &["cat-file", "-t", id]), None).await?;
-        if !typed.succeeded {
-            bail!("git cat-file -t {id}: {}", typed.stderr);
+        let probe = git_args(Some(stage), &["cat-file", "--batch-check"]);
+        let probed = output(&probe, Some(&format!("{id}\n"))).await?;
+        if !probed.succeeded {
+            bail!("git cat-file --batch-check {id}: {}", probed.stderr);
         }
-        let kind = typed.stdout.trim();
+        let Some(kind) = probed.stdout.split_whitespace().nth(1) else {
+            bail!("git cat-file --batch-check {id}: no answer");
+        };
+        if kind == "missing" {
+            continue;
+        }
         let read = git_args(Some(stage), &["cat-file", kind, id]);
-        let write = git_args(Some(stage), &["hash-object", "-w", "-t", kind, "--stdin"]);
-        pipe(&read, &write, &env).await?;
+        spool(&read, &spooled).await?;
+        let spooled_arg = spooled.to_string_lossy();
+        let write = git_args(
+            Some(stage),
+            &[
+                "hash-object",
+                "-w",
+                "-t",
+                kind,
+                "--no-filters",
+                "--",
+                &spooled_arg,
+            ],
+        );
+        git(&write, &env).await?;
         let (fan_out, rest) = id.split_at(2);
         let dir = mirror.join("objects").join(fan_out);
         tokio::fs::create_dir_all(&dir)
