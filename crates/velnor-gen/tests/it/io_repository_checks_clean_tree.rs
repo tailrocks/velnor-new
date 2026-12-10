@@ -119,7 +119,7 @@ fn the_ci_job_that_runs_the_task_is_planned_by_the_inputs_of_velnor_gen() -> Tes
         .and_then(|lints| lints.iter().find(|lint| lint.get("task").and_then(toml::Value::as_str) == Some("test-clean-tree")))
         .ok_or("rust-ci.toml has no lint that runs the test-clean-tree task")?;
     assert_eq!(lint["kind"].as_str(), Some("mise-task"));
-    let inputs: BTreeSet<String> = lint["inputs"].as_array().ok_or("the lint has no inputs, so it would run on every pull request")?.iter().filter_map(|input| input.as_str().map(str::to_owned)).collect();
+    assert!(lint["inputs"].as_array().is_some_and(|inputs| !inputs.is_empty()), "the lint has no inputs, so it would run on every pull request");
     let workflow = fs::read_to_string(root().join(".github/workflows/repository-checks.yml"))?;
     assert!(!workflow.contains("nextest"), "repository-checks.yml must not run the velnor-gen tests outside the planned job");
     Ok(())
