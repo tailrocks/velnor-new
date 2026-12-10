@@ -24,9 +24,9 @@ Date: 2026-12-07. Source: [issue 3562](https://github.com/tailrocks/velnor-new/i
 
 The harness holds only the owner's credential (`gh auth token`). The App token exists only inside a dispatched lab run, so the dispatched run is the only way the lab can author the negative control as a non-owner.
 
-## Amendment 2 (2026-12-10)
+## Amendment 2
 
-Source: [issue 3858](https://github.com/tailrocks/velnor-new/issues/3858), the workaround for [issue 3564](https://github.com/tailrocks/velnor-new/issues/3564). The lab workflow change is [velnor-lab pull request 446](https://github.com/tailrocks/velnor-lab/pull/446). Amendment 2 is merged before any trial 6 lab write, and trial 6 runs under the plan at the merge commit of this pull request.
+Source: [issue 3858](https://github.com/tailrocks/velnor-new/issues/3858), the workaround for [issue 3564](https://github.com/tailrocks/velnor-new/issues/3564). The lab workflow change is [velnor-lab pull request 446](https://github.com/tailrocks/velnor-lab/pull/446). Amendment 2 must be merged before any trial 6 lab write, and trial 6 runs under the plan as merged.
 
 Amendment 2 supersedes these rows of the table above:
 
@@ -53,7 +53,7 @@ Why:
 
 - Pushing a workflow file needs the Workflows permission, and an App permission can be changed only in the web UI, so [issue 3564](https://github.com/tailrocks/velnor-new/issues/3564) needs an owner action.
 - The grant would give the lab bot a permission that production's `tailrocks-tap-bot` lacks, which contradicts the plan's Question: the experiment must measure the production App's behavior.
-- Opening a pull request from a branch that changes a workflow file needs only `pull_requests: write`. GitHub's permission table lists `POST /repos/{owner}/{repo}/pulls` under Pull requests only, and a probe on 2026-12-10 with an installation token that had no `workflows` permission opened a pull request whose diff modified `.github/workflows/`.
+- Opening a pull request from a branch that changes a workflow file needs only `pull_requests: write`. GitHub's permission table lists `POST /repos/{owner}/{repo}/pulls` under Pull requests only.
 
 Reading the outcome. The App authors the negative-control pull request and the owner pushes its branch. If the pull request is not `BLOCKED` (or is not `OPEN` on `NEG_HEAD`, or a review is `APPROVED`), `neg_blocked_no_approval` fails; if the timeline read has no `reviewRequests` node with `asCodeOwner` `true` for the `User` `donbeave`, `neg_code_owner_requested` fails. Either way the administrator merge does not run, the verdict is FAIL as published, and nothing in the evidence changes the verdict afterwards. `result.md` must record that the author rule and the pusher rule cannot be separated in this trial. The follow-up, trial 7, requires the App to push the branch, which needs the Workflows grant of [issue 3564](https://github.com/tailrocks/velnor-new/issues/3564), an owner decision.
 

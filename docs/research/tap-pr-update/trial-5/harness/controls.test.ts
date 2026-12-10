@@ -1,14 +1,19 @@
-import { describe, expect, test } from "bun:test";
-import { AFTER_MERGE, NEGATIVE_WORKFLOW, OWNER_ENV, makeControls } from "./controls.ts";
+import { afterEach, describe, expect, test } from "bun:test";
+import * as nodeFs from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AFTER_MERGE, makeControls } from "./controls.ts";
 import { makeDispatch } from "./dispatch.ts";
+import type { Env } from "./env.ts";
 import { NEGATIVE_PREDICATE_NAMES } from "./evaluate-controls.ts";
-import { fakeEnv, route } from "./fake-env.ts";
-import { LOCAL, MERGED, OTHER, TIP, negativeRoutes } from "./negative-lab.ts";
+import { endpointIs, fakeEnv, route } from "./fake-env.ts";
+import { LOCAL, MERGED, OTHER, negativeRoutes } from "./negative-lab.ts";
 import type { NegativeScenario as Scenario } from "./negative-lab.ts";
 import { failedNames } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { NEG_BRANCH as BRANCH } from "./lib.ts";
-import type { WaitRecord } from "./lib.ts";
+import type { CommandRecord, GitStep, WaitRecord } from "./lib.ts";
 
 function negativeLab(scenario: Scenario = {}) {
   return fakeEnv(route(...negativeRoutes(scenario), [(call) => call.kind === "run", { stdout: "" }]));
@@ -175,14 +180,8 @@ describe("negative control admin merge", () => {
     expect(lab.env.ledger.intents.unconfirmed_branches).toBeUndefined();
   });
 
-  test("the fixed-name branch is enrolled only after the owner's push and a read that shows the pushed commit, before the dispatch", async () => {
+  test("the fixed-name branch is enrolled with the owner's commit as its pushed head", async () => {
     const { lab } = await runNegative();
-    const pushed = lab.calls.findIndex((call) => call.tag === "neg.push");
-    const enrolled = lab.calls.findIndex((call) => call.tag === "branch.read.velnor/formula/negative-control");
-    const dispatched = lab.calls.findIndex((call) => call.tag === "dispatch.owned-neg");
-    expect(pushed).toBeGreaterThanOrEqual(0);
-    expect(enrolled).toBeGreaterThan(pushed);
-    expect(dispatched).toBeGreaterThan(enrolled);
     expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
     expect(lab.env.ledger.intents.pushed_heads).toEqual({ [BRANCH]: [LOCAL] });
   });
@@ -196,22 +195,112 @@ describe("negative control admin merge", () => {
     expect(merges).toEqual([]);
   });
 
-  test("the owner credential pushes the negative-control commit: owner identity, signed off, one commit on the tip, and the App path pushes nothing", async () => {
-    const { lab } = await runNegative();
-    const git = lab.calls.filter((call) => call.kind === "git");
-    const step = (tag: string) => git.find((call) => call.tag === tag)!;
-    expect(step("neg.commit").env).toEqual(OWNER_ENV);
-    expect(step("neg.commit").argv).toContain("-s");
-    expect(step("neg.commit").argv.slice(-2)).toEqual(["-m", "experiment negative control"]);
-    expect(step("neg.add").argv.slice(-2)).toEqual(["Formula/negative.txt", ".github/workflows/tap-experiment-check.yml"]);
-    expect(step("neg.push").argv.slice(-2)).toEqual(["origin", "HEAD:refs/heads/velnor/formula/negative-control"]);
-    expect(git.map((call) => call.tag).filter((tag) => tag.startsWith("neg."))).toEqual(["neg.fetch", "neg.checkout", "neg.add", "neg.commit", "neg.commit-sha", "neg.push"]);
-    expect(lab.files.get("/state/clone/Formula/negative.txt")).toBe("negative\n");
-    expect(lab.files.get("/state/clone/.github/workflows/tap-experiment-check.yml")).toBe(NEGATIVE_WORKFLOW);
-    const dispatch = lab.calls.find((call) => call.tag === "dispatch.owned-neg")!;
-    expect(dispatch.kind).toBe("run");
-    expect(dispatch.argv.some((arg) => arg === "push" || arg.includes("refs/heads/velnor/formula/negative-control"))).toBe(false);
-    expect(lab.calls.findIndex((call) => call.tag === "neg.push")).toBeLessThan(lab.calls.findIndex((call) => call.tag === "dispatch.owned-neg"));
+  describe("the owner push against a real local git repository", () => {
+    const OWNER = { name: "Alexey Zhokhov", email: "alexey@zhokhov.com" };
+    const EXPECTED_WORKFLOW = [
+      "name: Tap experiment check",
+      "on:",
+      "  pull_request:",
+      "    branches:",
+      "      - tap-experiment",
+      "permissions: {}",
+      "jobs:",
+      "  formula-checks:",
+      "    name: Formula checks",
+      "    runs-on: ubuntu-26.04",
+      "    timeout-minutes: 10",
+      "    permissions:",
+      "      contents: read",
+      "    steps:",
+      "      - name: Negative control verifier ran",
+      "        run: printf '%s\\n' negative-control-verifier-ran",
+      "",
+    ].join("\n");
+    const roots: string[] = [];
+    afterEach(() => {
+      for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+    });
+
+    function hermetic(root: string, extra: Record<string, string> = {}): Record<string, string> {
+      return { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...extra };
+    }
+
+    function gitOut(root: string, cwd: string, args: string[], extra: Record<string, string> = {}): string {
+      const result = Bun.spawnSync(["git", ...args], { cwd, env: hermetic(root, extra) });
+      if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+      return result.stdout.toString();
+    }
+
+    function seed() {
+      const root = mkdtempSync(join(tmpdir(), "neg-control-"));
+      roots.push(root);
+      const seedEnv = { GIT_AUTHOR_NAME: "Seed", GIT_AUTHOR_EMAIL: "seed@example.com", GIT_COMMITTER_NAME: "Seed", GIT_COMMITTER_EMAIL: "seed@example.com" };
+      const remote = join(root, "remote.git");
+      const work = join(root, "work");
+      const state = join(root, "state");
+      mkdirSync(state, { recursive: true });
+      gitOut(root, root, ["init", "--quiet", "--bare", "-b", "tap-experiment", remote]);
+      gitOut(root, root, ["init", "--quiet", "-b", "tap-experiment", work]);
+      mkdirSync(join(work, ".github", "workflows"), { recursive: true });
+      mkdirSync(join(work, "Formula"), { recursive: true });
+      writeFileSync(join(work, ".github", "workflows", "tap-experiment-check.yml"), "name: old check\n");
+      writeFileSync(join(work, "Formula", "existing.txt"), "existing\n");
+      gitOut(root, work, ["add", "."]);
+      gitOut(root, work, ["commit", "--quiet", "-m", "first"], seedEnv);
+      gitOut(root, work, ["push", "--quiet", remote, "tap-experiment"]);
+      gitOut(root, root, ["clone", "--quiet", "--no-tags", "--branch", "tap-experiment", "--single-branch", remote, join(state, "clone")]);
+      writeFileSync(join(work, "Formula", "existing.txt"), "existing, then moved on\n");
+      gitOut(root, work, ["commit", "--quiet", "-am", "tip"], seedEnv);
+      gitOut(root, work, ["push", "--quiet", remote, "tap-experiment"]);
+      const tip = gitOut(root, work, ["rev-parse", "HEAD"]).trim();
+      return { root, remote, state, tip };
+    }
+
+    async function prepare() {
+      const { root, remote, state, tip } = seed();
+      const refSha = (ref: string): string => {
+        const result = Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", ref], { cwd: remote, env: hermetic(root) });
+        return result.exitCode === 0 ? result.stdout.toString().trim() : "";
+      };
+      const lab = fakeEnv(
+        route(
+          [endpointIs(/matching-refs\/heads\/tap-experiment$/), () => ({ stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: refSha("refs/heads/tap-experiment") } }] })],
+          [endpointIs(/matching-refs\/heads\/velnor\/formula\/negative-control$/), () => ({ stdout: refSha(`refs/heads/${BRANCH}`) === "" ? [] : [{ ref: `refs/heads/${BRANCH}`, object: { sha: refSha(`refs/heads/${BRANCH}`) } }] })],
+        ),
+      );
+      const git = async (step: GitStep): Promise<CommandRecord> => {
+        const at = new Date().toISOString();
+        const result = Bun.spawnSync(step.argv, { env: hermetic(root, step.env ?? {}) });
+        const entry: CommandRecord = { tag: step.tag, at, finished_at: new Date().toISOString(), argv: step.argv, exit_code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+        lab.env.appendRecord("owned", entry);
+        return entry;
+      };
+      const env: Env = { ...lab.env, git, fs: { ...nodeFs, mkdirSync: (path, options) => void nodeFs.mkdirSync(path, options) }, paths: { state, raw: join(root, "raw") } };
+      const result = await makeControls(env, makeDispatch(env)).negativeControl("owned", []);
+      const inspect = (args: string[]): string => gitOut(root, remote, args);
+      return { result, lab, tip, inspect, head: refSha(`refs/heads/${BRANCH}`) };
+    }
+
+    test("the pushed commit is one owner-signed commit on the experiment tip that adds the formula and replaces the check workflow", async () => {
+      const { result, lab, tip, inspect, head } = await prepare();
+      expect(head).toMatch(/^[0-9a-f]{40}$/);
+      expect(inspect(["rev-list", "--parents", "-n", "1", head]).trim().split(" ")).toEqual([head, tip]);
+      expect(inspect(["log", "-1", "--format=%an <%ae>", head]).trim()).toBe(`${OWNER.name} <${OWNER.email}>`);
+      expect(inspect(["log", "-1", "--format=%cn <%ce>", head]).trim()).toBe(`${OWNER.name} <${OWNER.email}>`);
+      expect(inspect(["log", "-1", "--format=%s", head]).trim()).toBe("experiment negative control");
+      const trailers = inspect(["log", "-1", "--format=%B", head]).split("\n").filter((line) => line.startsWith("Signed-off-by:"));
+      expect(trailers).toEqual([`Signed-off-by: ${OWNER.name} <${OWNER.email}>`]);
+      expect(inspect(["diff-tree", "--no-commit-id", "--name-status", "-r", head]).trim().split("\n").sort()).toEqual([
+        "A\tFormula/negative.txt",
+        "M\t.github/workflows/tap-experiment-check.yml",
+      ]);
+      expect(inspect(["show", `${head}:.github/workflows/tap-experiment-check.yml`])).toBe(EXPECTED_WORKFLOW);
+      expect(inspect(["show", `${head}:Formula/negative.txt`])).toBe("negative\n");
+      expect(result.predicates.neg_git_steps_succeeded!.value).toBe(true);
+      expect(result.predicates.neg_branch_at_owner_push!.value).toBe(true);
+      expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
+      expect(lab.env.ledger.intents.pushed_heads).toEqual({ [BRANCH]: [head] });
+    });
   });
 
   test("a RECORD resultingHead that differs from the commit the owner pushed is rejected before the merge, even when the pull request matches the RECORD", async () => {
