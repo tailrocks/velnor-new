@@ -246,7 +246,7 @@ fn the_key_is_refused_by_a_helper_pin_below_its_gate() -> TestResult {
 
 #[test]
 fn an_invalid_gate_runner_value_is_refused() -> TestResult {
-    for value in ["", "${{ vars.GATE }}", "velnor-gate ", "[velnor-gate]", "velnor/gate", "velnor:gate"] {
+    for value in ["", "${{ vars.GATE }}", "velnor-gate ", "[velnor-gate]", "ubuntu-26.04-gate/x", "ubuntu-26.04-gate:x"] {
         let config = format!("gate_runner = {}\n", toml::Value::String(value.to_owned()));
         assert_eq!(refused_key(GATE, &config)?, "gate_runner", "{value:?}");
     }
