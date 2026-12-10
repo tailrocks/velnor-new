@@ -227,17 +227,10 @@ fn the_mise_layouts_that_follow_a_name_out_of_the_checked_file_are_refused_by_ev
             "uses file",
         ),
         (
-            "lint-edge-depends-link",
+            "lint-edge-depends-undefined",
             "run = \"true\"\ndepends = [\"gen\"]",
-            "mise-tasks/gen",
-            "../scripts/real.sh",
-            "reaches gen through depends",
-        ),
-        (
-            "lint-edge-depends-ignored",
-            "run = \"true\"\ndepends = [\"gen\"]",
-            "mise-tasks/gen",
-            "../gen-out/gen.sh",
+            "scripts/gen",
+            "real.sh",
             "reaches gen through depends",
         ),
     ] {

@@ -68,9 +68,11 @@ fn an_explicit_task_path_must_be_executable() -> TestResult {
 }
 
 #[test]
-fn a_symlink_or_gitlink_in_a_task_folder_is_refused_under_every_name_of_the_path() -> TestResult {
+fn a_symlink_or_gitlink_in_a_task_folder_is_a_link_fault_for_a_name_and_a_file_fault_for_its_path()
+-> TestResult {
     let target = path("mise-tasks/lint.ts")?;
     for task in ["lint", "lint.ts", "./mise-tasks/lint.ts"] {
+        let explicit = task.starts_with("./");
         let config = format!("[[lint]]\nkind = 'mise-task'\ntask = '{task}'\n");
         let mut regular = with_mise(&config, "")?;
         regular.tracked_paths.insert(target.clone());
@@ -78,46 +80,23 @@ fn a_symlink_or_gitlink_in_a_task_folder_is_refused_under_every_name_of_the_path
         workflow(&regular)?;
         let mut symlink = regular.clone();
         symlink.symlinks.insert(target.clone());
-        fault_is(
-            &symlink,
-            |f| matches!(f, LintFault::TaskFileSymlink { task: found, .. } if found == task),
-        )?;
+        fault_is(&symlink, |f| match f {
+            LintFault::TaskFileSymlink { task: found, .. } => explicit && found == task,
+            LintFault::TaskFolderLink {
+                kind: "symlink", ..
+            } => !explicit,
+            _ => false,
+        })?;
         let mut gitlink = regular.clone();
         gitlink.gitlinks.insert(target.clone());
-        fault_is(
-            &gitlink,
-            |f| matches!(f, LintFault::TaskFileSubmodule { task: found, .. } if found == task),
-        )?;
+        fault_is(&gitlink, |f| match f {
+            LintFault::TaskFileSubmodule { task: found, .. } => explicit && found == task,
+            LintFault::TaskFolderLink {
+                kind: "submodule", ..
+            } => !explicit,
+            _ => false,
+        })?;
     }
-    Ok(())
-}
-
-#[test]
-fn a_task_name_is_refused_when_any_file_that_provides_it_is_linked() -> TestResult {
-    for (provider, sibling) in [
-        ("mise-tasks/lint.sh", "mise-tasks/lint.ts"),
-        (".mise/tasks/lint.sh", "mise-tasks/lint.ts"),
-    ] {
-        let mut view = task_view("lint", &[(provider, true), (sibling, true)])?;
-        workflow(&view)?;
-        view.symlinks.insert(path(sibling)?);
-        fault_is(&view, |f| matches!(f, LintFault::TaskFileSymlink { .. }))?;
-        view.symlinks.clear();
-        view.gitlinks.insert(path(sibling)?);
-        fault_is(&view, |f| matches!(f, LintFault::TaskFileSubmodule { .. }))?;
-    }
-    Ok(())
-}
-
-#[test]
-fn an_extensionless_task_file_does_not_hide_a_linked_sibling_of_the_same_name() -> TestResult {
-    let mut view = task_view(
-        "lint",
-        &[("mise-tasks/lint", true), ("mise-tasks/lint.ts", true)],
-    )?;
-    workflow(&view)?;
-    view.symlinks.insert(path("mise-tasks/lint.ts")?);
-    fault_is(&view, |f| matches!(f, LintFault::TaskFileSymlink { .. }))?;
     Ok(())
 }
 

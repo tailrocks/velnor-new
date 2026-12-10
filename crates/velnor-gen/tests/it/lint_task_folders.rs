@@ -49,7 +49,13 @@ fn a_symlink_or_gitlink_on_the_task_folder_path_or_above_it_is_refused_for_every
 fn a_symlink_or_gitlink_at_or_below_a_task_folder_refuses_every_task_that_is_not_a_file_path()
 -> TestResult {
     let declared = "\n[tasks.\"directory:x\"]\nrun = \"true\"\n";
-    for link in ["mise-tasks/dir", "mise-tasks/sub/inner", ".mise/tasks/dir"] {
+    for link in [
+        "mise-tasks/dir",
+        "mise-tasks/sub/inner",
+        ".mise/tasks/dir",
+        "mise-tasks/lint.sh",
+        "mise-tasks/lint.ts",
+    ] {
         for task in ["check", "dir:x", "directory:x", "sub:inner:x", "lint"] {
             let config = format!("[[lint]]\nkind = 'mise-task'\ntask = '{task}'\n");
             let mut symlink = with_mise(&config, declared)?;
@@ -83,7 +89,6 @@ fn a_symlink_or_gitlink_at_or_below_a_task_folder_refuses_every_task_that_is_not
 
 #[test]
 fn a_link_outside_every_task_folder_and_a_file_path_task_are_not_refused() -> TestResult {
-    let declared = "\n[tasks.check]\nrun = \"true\"\n";
     for (link, task) in [
         ("mise-tasks/dir", "./scripts/lint.ts"),
         ("scripts/x", "check"),
@@ -91,7 +96,7 @@ fn a_link_outside_every_task_folder_and_a_file_path_task_are_not_refused() -> Te
         ("docs/mise/tasks", "check"),
     ] {
         let config = format!("[[lint]]\nkind = 'mise-task'\ntask = '{task}'\n");
-        let mut view = with_mise(&config, declared)?;
+        let mut view = with_mise(&config, "")?;
         executable(&mut view, "scripts/lint.ts")?;
         view.tracked_paths.insert(path(link)?);
         view.symlinks.insert(path(link)?);
@@ -182,12 +187,6 @@ fn a_default_file_provides_the_task_named_after_its_folder() -> TestResult {
     let mut alone = with_mise(config, "")?;
     executable(&mut alone, "mise-tasks/lint/_default")?;
     workflow(&alone)?;
-    let mut linked = with_mise(config, "")?;
-    linked
-        .tracked_paths
-        .insert(path("mise-tasks/lint/_default")?);
-    linked.symlinks.insert(path("mise-tasks/lint/_default")?);
-    fault_is(&linked, |f| matches!(f, LintFault::TaskFileSymlink { .. }))?;
     let mut dependency =
         edge_view("run = \"true\"\ndepends = [\"gen\"]\n\n[tasks.gen]\nrun = \"true\"\n")?;
     workflow(&dependency)?;
@@ -225,9 +224,6 @@ fn a_lint_name_defined_in_a_mise_table_and_by_a_task_folder_file_is_refused_as_d
             matches!(f, LintFault::TaskDefinedTwice { .. })
         })?;
     }
-    let mut linked = task_view("check", &[("mise-tasks/check.sh", true)])?;
-    linked.symlinks.insert(path("mise-tasks/check.sh")?);
-    fault_is(&linked, |f| matches!(f, LintFault::TaskFileSymlink { .. }))?;
     workflow(&task_view("check", &[("scripts/check", true)])?)?;
     Ok(())
 }
