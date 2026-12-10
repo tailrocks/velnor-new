@@ -2,13 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    CI_AUTO_LABEL, CI_RUN_LABEL, Gate, GateNeed, JobId, MERGE_GROUP_SKIP_OUTPUT, MERGE_GROUP_STEP,
-    PlanFrom, PrRun, RootSlug, VerdictSpec, When, group_output_name,
+    CI_RUN_LABEL, Gate, GateNeed, JobId, MERGE_GROUP_SKIP_OUTPUT, MERGE_GROUP_STEP, PlanFrom,
+    PrRun, RootSlug, VerdictSpec, When, group_output_name,
 };
 
 use crate::event_gate::event_gate;
 use crate::gate_packages::selects_packages;
 use crate::rules::{RenderedStep, Value};
+
+#[path = "gate_pr.rs"]
+mod pr;
+use pr::has_label;
+pub(crate) use pr::{optional_cache_verdict_setup, pr_parts};
 
 pub(crate) const SETUP_DONE: &str = "steps.restored.outcome == 'success'";
 pub(crate) const PLAN_STEP: &str = "plan";
@@ -238,50 +243,6 @@ pub(crate) fn condition(
         None
     } else {
         Some(format!("${{{{ {} }}}}", parts.join(" && ")))
-    }
-}
-
-fn has_label(label: &str) -> String {
-    format!("contains({PULL_REQUEST_LABELS}, '{label}')")
-}
-
-fn requested_here() -> String {
-    format!(
-        "({SAME_REPOSITORY} && ({} || {}))",
-        has_label(CI_RUN_LABEL),
-        has_label(CI_AUTO_LABEL)
-    )
-}
-
-pub(crate) fn pr_parts(pr: PrRun) -> Vec<String> {
-    match pr {
-        PrRun::Always => Vec::new(),
-        PrRun::Ready => vec![NOT_DRAFT.to_owned()],
-        PrRun::Quick => vec![NOT_DRAFT.to_owned(), RELATED_EVENT.to_owned()],
-        PrRun::Related => vec![RELATED_EVENT.to_owned()],
-        PrRun::RelatedOrReady => vec![format!("({RELATED_EVENT} || {NOT_DRAFT})")],
-        PrRun::RequestedOrIgnored => vec![
-            NOT_DRAFT.to_owned(),
-            format!(
-                "(!({RELATED_EVENT}) || {IS_PULL_REQUEST_NOT} || {})",
-                requested_here()
-            ),
-        ],
-        PrRun::Ignored => vec![
-            IS_PULL_REQUEST.to_owned(),
-            NOT_DRAFT.to_owned(),
-            format!("!({RELATED_EVENT})"),
-        ],
-        PrRun::Requested => vec![
-            NOT_DRAFT.to_owned(),
-            RELATED_EVENT.to_owned(),
-            format!("({IS_PULL_REQUEST_NOT} || {})", requested_here()),
-        ],
-        PrRun::Unrequested => vec![
-            IS_PULL_REQUEST.to_owned(),
-            NOT_DRAFT.to_owned(),
-            format!("!{}", requested_here()),
-        ],
     }
 }
 

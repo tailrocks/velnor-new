@@ -5,7 +5,7 @@ use serde_json::Value;
 use velnor_model::DRAFT_GUARD_STEP;
 
 use crate::facts::TestResult;
-use crate::gate_eval::{Context, runs};
+use crate::gate_eval::{Context, holds, runs};
 use crate::pipeline::workflow;
 
 const HEAD_SHA: &str = "${{ github.event.pull_request.head.sha || github.sha }}";
@@ -160,15 +160,63 @@ fn a_cancelled_run_publishes_no_cache_check() -> TestResult {
 #[test]
 fn a_pull_request_without_the_run_label_still_publishes_the_cache_check() -> TestResult {
     let parsed = rendered_with("0.1.130", "pr_ci = \"label\"\n")?;
-    for name in [
-        "Download cache metrics",
-        "Check cache waste",
-        "Install velnor-ci 0.1.130",
-    ] {
+    for name in ["Download cache metrics", "Check cache waste"] {
         let condition = step_named(&parsed, "required", name)?["if"]
             .as_str()
             .ok_or("condition")?;
         assert!(!condition.contains("labels.*.name"), "{name}: {condition}");
+    }
+    Ok(())
+}
+
+#[test]
+fn only_cache_publication_can_continue_after_helper_setup_fails() -> TestResult {
+    let parsed = rendered_with("0.1.130", "pr_ci = 'label'\n")?;
+    let earlier = rendered_with("0.1.129", "pr_ci = 'label'\n")?;
+    let repo = "example/project";
+    for (event, action, label, draft, head, reference, expected) in [
+        ("pull_request", "synchronize", "", "false", repo, "refs/pull/1/merge", Some(true)),
+        ("pull_request", "synchronize", "", "false", "fork/project", "refs/pull/1/merge", None),
+        ("pull_request", "labeled", "ci:run", "false", repo, "refs/pull/1/merge", Some(false)),
+        ("pull_request", "labeled", "ci:auto", "false", repo, "refs/pull/1/merge", Some(false)),
+        ("pull_request", "labeled", "unrelated", "false", repo, "refs/pull/1/merge", Some(false)),
+        ("pull_request", "labeled", "unrelated", "false", "fork/project", "refs/pull/1/merge", Some(false)),
+        ("pull_request", "synchronize", "", "true", repo, "refs/pull/1/merge", Some(true)),
+        ("pull_request", "labeled", "unrelated", "true", repo, "refs/pull/1/merge", None),
+        ("merge_group", "", "", "", "", "refs/heads/gh-readonly-queue/main/pr-1", Some(false)),
+        ("workflow_dispatch", "", "", "", "", "refs/heads/main", Some(false)),
+    ] {
+        let context = Context::new(&[
+            ("true", "true"),
+            ("github.event_name", event),
+            ("github.event.action", action),
+            ("github.event.label.name", label),
+            ("github.event.pull_request.labels.*.name", label),
+            ("github.event.pull_request.draft", draft),
+            ("github.event.pull_request.state", "open"),
+            ("github.event.pull_request.head.repo.full_name", head),
+            ("github.event.repository.default_branch", "main"),
+            ("github.repository", repo),
+            ("github.ref", reference),
+        ]);
+        for (name, old_name) in [
+            ("Resolve released helper tools", "Resolve released helper tools"),
+            ("Install velnor-ci 0.1.130", "Install velnor-ci 0.1.129"),
+            ("Install the released helper launcher", "Install the released helper launcher"),
+        ] {
+            let setup = step_named(&parsed, "required", name)?;
+            let old = step_named(&earlier, "required", old_name)?;
+            assert!(old["continue-on-error"].is_null(), "{event}: {old_name}");
+            let optional = match &setup["continue-on-error"] {
+                Value::String(expression) => {
+                    let predicate = expression.trim_start_matches("${{ ").trim_end_matches(" }}");
+                    holds(predicate, &context)?
+                }
+                value => value.as_bool().unwrap_or_default(),
+            };
+            let behavior = admitted(setup, &context)?.then_some(optional);
+            assert_eq!(behavior, expected, "{event} {action} {label} {draft} {head}: {name}");
+        }
     }
     Ok(())
 }
@@ -203,7 +251,11 @@ fn a_draft_pull_request_still_publishes_the_cache_check_when_drafts_skip_the_sui
             assert!(!admitted(&steps[install], &context)?, "fork draft: {name}");
             assert!(admitted(&steps[guard], &context)?, "fork draft guard");
             context.set("github.event.pull_request.draft", "false");
-            assert!(admitted(&steps[install], &context)?, "ready fork needs {name}");
+            assert_eq!(
+                admitted(&steps[install], &context)?,
+                !config.contains("label"),
+                "ready fork: {name}"
+            );
             context.set("github.event.pull_request.draft", "true");
             context.set("github.event.pull_request.head.repo.full_name", "example/project");
             if config.contains("label") {
