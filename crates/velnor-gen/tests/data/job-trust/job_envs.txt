@@ -1,4 +1,3 @@
-# Reviewed job-level and workflow-level env of a credentialed or token-referencing job: one NAME=value per line, exact (digits are not collapsed).
 ACTIONS_CACHE_MODE=write
 CARGO_TARGET_DIR=${{ github.workspace }}/target
 MBX_GC_AUTO=0

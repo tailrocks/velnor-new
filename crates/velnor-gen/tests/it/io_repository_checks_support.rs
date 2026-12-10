@@ -5,8 +5,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use serde_json::Value;
-
 use crate::facts::TestResult;
 
 pub(crate) const TOOLS: &str = "/usr/bin:/bin";
@@ -66,14 +64,13 @@ pub(crate) fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-pub(crate) fn steps() -> Result<Vec<Value>, Box<dyn std::error::Error>> {
-    let workflow: Value = crate::yaml_tree::document(&fs::read_to_string(root().join(".github/workflows/repository-checks.yml"))?)?;
-    let jobs = workflow["jobs"].as_object().ok_or("jobs")?;
-    let job = jobs
-        .values()
-        .find(|job| job["steps"].as_array().is_some_and(|steps| steps.iter().any(|step| step["run"].as_str().is_some_and(|run| run.contains("nextest") && run.contains("velnor-gen")))))
-        .ok_or("no job of repository-checks.yml runs the velnor-gen tests")?;
-    Ok(job["steps"].as_array().cloned().unwrap_or_default())
+pub(crate) const BASELINE: [&str; 3] = ["START_HEAD", "START_CONFIG", "START_GITLINKS"];
+
+pub(crate) fn task(name: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let mise: toml::Value = toml::from_str(&fs::read_to_string(root().join("mise.toml"))?)?;
+    let task = mise["tasks"].get(name).ok_or_else(|| format!("mise.toml has no task {name}"))?;
+    assert_eq!(task["shell"].as_str(), Some("bash -c"), "{name}: the blocks use bash syntax");
+    Ok(task["run"].as_str().ok_or_else(|| format!("the task {name} has no run"))?.to_owned())
 }
 
 pub(crate) fn report(output: &Output) -> String {
@@ -83,36 +80,14 @@ pub(crate) fn report(output: &Output) -> String {
 pub(crate) struct Check {
     pub(crate) record: String,
     pub(crate) verify: String,
-    pub(crate) verify_env: Vec<(String, String)>,
 }
 
 pub(crate) fn check_steps() -> Result<Check, Box<dyn std::error::Error>> {
-    let steps = steps()?;
-    let [.., record, tests, verify] = steps.as_slice() else { return Err("the job needs the record, test and check steps".into()) };
-    assert_eq!(record["id"], "record", "the record step must have the id record");
-    assert!(tests["run"].as_str().is_some_and(|run| run.contains("nextest") && run.contains("velnor-gen")), "the tests sit between the record and the check");
-    assert!(verify["if"].is_null() && verify["continue-on-error"].is_null(), "the tree check must run unconditionally after the tests and fail the job");
-    let env = verify["env"].as_object().ok_or("the tree check takes its baseline through env:")?;
-    let verify_env = env.iter().map(|(name, value)| (name.clone(), value.as_str().unwrap_or_default().to_owned())).collect();
-    Ok(Check {
-        record: record["run"].as_str().ok_or("the record step has no run")?.to_owned(),
-        verify: verify["run"].as_str().ok_or("the tree check has no run")?.to_owned(),
-        verify_env,
-    })
+    Ok(Check { record: task("tree-clean-record")?, verify: task("tree-clean-verify")? })
 }
 
-fn outputs(text: &str) -> Vec<(String, String)> {
-    let mut found = Vec::new();
-    let mut lines = text.lines();
-    while let Some(line) = lines.next() {
-        if let Some((name, delimiter)) = line.split_once("<<") {
-            let value: Vec<&str> = lines.by_ref().take_while(|next| *next != delimiter).collect();
-            found.push((name.to_owned(), value.join("\n")));
-        } else if let Some((name, value)) = line.split_once('=') {
-            found.push((name.to_owned(), value.to_owned()));
-        }
-    }
-    found
+fn baseline(text: &str) -> Vec<(String, String)> {
+    text.lines().filter_map(|line| line.split_once('=')).map(|(name, value)| (name.to_owned(), value.to_owned())).collect()
 }
 
 impl Repository {
@@ -139,21 +114,13 @@ impl Repository {
     }
 
     pub(crate) fn record(&self, check: &Check) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
-        let output_file = self.runner_temp().join("github-output");
-        fs::create_dir_all(self.runner_temp())?;
-        fs::write(&output_file, "")?;
-        let github_output = vec![("GITHUB_OUTPUT".to_owned(), output_file.display().to_string())];
-        let recorded = self.run_script(&check.record, &github_output)?;
-        assert_eq!(recorded.status.code(), Some(0), "the record step must pass on a clean tree: {}", report(&recorded));
-        let written = outputs(&fs::read_to_string(&output_file)?);
+        let recorded = self.run_script(&check.record, &[])?;
+        assert_eq!(recorded.status.code(), Some(0), "the record task must pass on a clean tree: {}", report(&recorded));
+        let written = baseline(&String::from_utf8(recorded.stdout)?);
         let mut env = Vec::new();
-        for (name, value) in &check.verify_env {
-            let output = value
-                .strip_prefix("${{ steps.record.outputs.")
-                .and_then(|rest| rest.strip_suffix(" }}"))
-                .ok_or_else(|| format!("the check env {name} is {value:?}, not a steps.record.outputs reference"))?;
-            let resolved = written.iter().find(|(key, _)| key == output).map(|(_, value)| value.clone());
-            env.push((name.clone(), resolved.ok_or_else(|| format!("the record step wrote no output {output}"))?));
+        for name in BASELINE {
+            let value = written.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+            env.push((name.to_owned(), value.ok_or_else(|| format!("the record task wrote no {name}"))?));
         }
         Ok(env)
     }
@@ -163,7 +130,7 @@ impl Repository {
     }
 
     pub(crate) fn verify_without_record(&self, check: &Check) -> Result<Output, Box<dyn std::error::Error>> {
-        let env: Vec<(String, String)> = check.verify_env.iter().map(|(name, _)| (name.clone(), String::new())).collect();
+        let env: Vec<(String, String)> = BASELINE.iter().map(|name| ((*name).to_owned(), String::new())).collect();
         self.run_script(&check.verify, &env)
     }
 }

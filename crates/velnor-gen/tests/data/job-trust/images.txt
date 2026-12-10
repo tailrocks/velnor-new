@@ -1,3 +1,2 @@
-# Service and container images that jobs may start: exact `image` values, each pinned by digest. Any other image is repository code.
 alpine:3.24.4@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b
 redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403

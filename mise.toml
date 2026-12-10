@@ -153,32 +153,31 @@ python3 scripts/test_mise_binary_digests.py
 python3 scripts/test_mise_binary_digests_entry.py
 '''
 
-[tasks.test-clean-tree]
-description = "Run the velnor-gen tests and fail when they changed the working tree; the same record, test and check commands as the velnor-gen-tree-clean job"
+[tasks.tree-clean-record]
+description = "Print the repository state that tree-clean-verify compares against, as START_HEAD, START_CONFIG and START_GITLINKS lines"
 shell = "bash -c"
 run = '''
 set -eu
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
-GITHUB_OUTPUT=$(mktemp)
-export GITHUB_OUTPUT
 set -o pipefail
 export LC_ALL=C
 git_dir=$(git rev-parse --path-format=absolute --git-common-dir)
 config=$({ git hash-object --no-filters "$git_dir/config" || exit 1; for hook in "$git_dir"/hooks/*; do if [ -f "$hook" ]; then printf '%s %s ' "${hook##*/}" "$(test -x "$hook" && echo x || echo -)"; git hash-object --no-filters "$hook" || exit 1; fi; done; } | git hash-object --stdin)
 gitlinks=$(git ls-files -s | awk '$1 == "160000" { print $4 }' | while IFS= read -r path; do printf '%s\n' "$path"; if [ -d "$path" ]; then find "$path" | sort | while IFS= read -r entry; do if [ -L "$entry" ]; then printf '%s -> %s\n' "$entry" "$(readlink "$entry")"; elif [ -f "$entry" ]; then printf '%s %s %s\n' "$entry" "$(test -x "$entry" && echo x || echo -)" "$(git hash-object --no-filters "$entry")"; else printf '%s\n' "$entry"; fi; done; fi; done | git hash-object --stdin)
-{
-  printf 'head=%s\n' "$(git rev-parse HEAD)"
-  printf 'config=%s\n' "$config"
-  printf 'gitlinks=%s\n' "$gitlinks"
-} >> "$GITHUB_OUTPUT"
-START_HEAD=$(sed -n 's/^head=//p' "$GITHUB_OUTPUT")
-START_CONFIG=$(sed -n 's/^config=//p' "$GITHUB_OUTPUT")
-START_GITLINKS=$(sed -n 's/^gitlinks=//p' "$GITHUB_OUTPUT")
-rm -f "$GITHUB_OUTPUT"
-export START_HEAD START_CONFIG START_GITLINKS
-mise exec -- cargo nextest run --locked -j 4 -p velnor-gen
-if [ -z "$START_HEAD" ] || [ -z "$START_CONFIG" ] || [ -z "$START_GITLINKS" ]; then
+printf 'START_HEAD=%s\n' "$(git rev-parse HEAD)"
+printf 'START_CONFIG=%s\n' "$config"
+printf 'START_GITLINKS=%s\n' "$gitlinks"
+'''
+
+[tasks.tree-clean-verify]
+description = "Fail when the working tree, HEAD, the git config, a hook or a gitlink directory differs from the state tree-clean-record printed"
+shell = "bash -c"
+run = '''
+set -eu
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+if [ -z "${START_HEAD:-}" ] || [ -z "${START_CONFIG:-}" ] || [ -z "${START_GITLINKS:-}" ]; then
   printf 'the record step left no baseline, so the working tree cannot be checked\n' >&2
   exit 1
 fi
@@ -213,6 +212,18 @@ if [ -n "$problems" ]; then
   printf 'the tests changed the working tree:\n%s' "$problems" >&2
   exit 1
 fi
+'''
+
+[tasks.test-clean-tree]
+description = "Run the velnor-gen tests and fail when they changed the working tree; CI runs this task as the lint-test-clean-tree job"
+shell = "bash -c"
+run = '''
+set -eu
+baseline=$(mise run --skip-tools --quiet tree-clean-record)
+eval "$baseline"
+export START_HEAD START_CONFIG START_GITLINKS
+cargo nextest run --locked -j 4 -p velnor-gen
+mise run --skip-tools --quiet tree-clean-verify
 '''
 
 [tasks."velnor-runner:install"]

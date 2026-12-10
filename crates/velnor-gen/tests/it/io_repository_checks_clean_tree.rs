@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::process::Command;
 
 use crate::facts::TestResult;
 use crate::golden_modes::copy;
-use crate::io_repository_checks_support::{Repository, TOOLS, check_steps, report, root, steps};
-
-const TASK: &str = "test-clean-tree";
+use crate::io_repository_checks_support::{BASELINE, Repository, TOOLS, check_steps, report, root, task};
 
 const SCRIPT_DIRTY: &str = "mkdir -p target/debug && echo object > target/debug/build.o";
 
@@ -57,7 +56,7 @@ fn the_tree_check_fails_outside_a_git_repository() -> TestResult {
     let check = check_steps()?;
     let directory = std::env::temp_dir().join(format!("velnor-gen-clean-tree-nogit-{}", std::process::id()));
     fs::create_dir_all(&directory)?;
-    let env: Vec<(String, String)> = check.verify_env.iter().map(|(name, _)| (name.clone(), "x".to_owned())).collect();
+    let env: Vec<(&str, &str)> = BASELINE.iter().map(|name| (*name, "x")).collect();
     let output = Command::new(crate::setup_action::program("bash"))
         .args(["-e", "-c", &check.verify])
         .current_dir(&directory)
@@ -101,17 +100,47 @@ fn a_bless_spawned_without_the_ci_variables_leaves_a_dirty_tree_that_the_check_r
 }
 
 #[test]
-fn the_local_task_runs_the_same_record_tests_and_check() -> TestResult {
-    let steps = steps()?;
-    let [.., record, test, check] = steps.as_slice() else { return Err("steps".into()) };
-    let mise: toml::Value = toml::from_str(&fs::read_to_string(root().join("mise.toml"))?)?;
-    let task = mise["tasks"][TASK]["run"].as_str().ok_or("mise.toml has no test-clean-tree task")?;
-    let at = |step: &serde_json::Value| -> Result<usize, Box<dyn std::error::Error>> {
-        let run = step["run"].as_str().ok_or("run")?;
-        task.find(run.trim_end()).ok_or_else(|| format!("the task does not run the text of the workflow step:\n{run}").into())
-    };
-    let (record_at, test_at, check_at) = (at(record)?, at(test)?, at(check)?);
-    assert!(record_at < test_at && test_at < check_at, "the task must record, then test, then check");
-    assert_eq!(mise["tasks"][TASK]["shell"].as_str(), Some("bash -c"), "the blocks use bash syntax");
+fn the_local_task_records_then_tests_then_verifies() -> TestResult {
+    let run = task("test-clean-tree")?;
+    let at = |needle: &str| run.find(needle).ok_or_else(|| format!("the task does not run {needle}"));
+    let (record, tests, verify) = (at("mise run --skip-tools --quiet tree-clean-record")?, at("cargo nextest run --locked -j 4 -p velnor-gen")?, at("mise run --skip-tools --quiet tree-clean-verify")?);
+    assert!(record < tests && tests < verify, "the task must record, then test, then verify");
+    Ok(())
+}
+
+fn closure(metadata: &serde_json::Value, start: &str) -> BTreeSet<String> {
+    let members: BTreeMap<&str, &serde_json::Value> = metadata["roots"]
+        .as_object()
+        .into_iter()
+        .flat_map(|roots| roots.values())
+        .flat_map(|root| root["members"].as_array().into_iter().flatten())
+        .filter_map(|member| Some((member["name"].as_str()?, member)))
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut todo = vec![start.to_owned()];
+    while let Some(name) = todo.pop() {
+        let Some(member) = members.get(name.as_str()) else { continue };
+        if seen.insert(name) {
+            let paths = member["dependencies"].as_array().into_iter().flatten();
+            todo.extend(paths.filter(|dependency| !dependency["manifest"].is_null()).filter_map(|dependency| dependency["name"].as_str().map(str::to_owned)));
+        }
+    }
+    seen.into_iter().filter_map(|name| members[name.as_str()]["manifest"].as_str()?.strip_suffix("/Cargo.toml").map(|folder| format!("{folder}/**"))).collect()
+}
+
+#[test]
+fn the_ci_job_that_runs_the_task_is_planned_by_the_inputs_of_velnor_gen() -> TestResult {
+    let config: toml::Value = toml::from_str(&fs::read_to_string(root().join(".velnor/rust-ci.toml"))?)?;
+    let lint = config["lint"]
+        .as_array()
+        .and_then(|lints| lints.iter().find(|lint| lint.get("task").and_then(toml::Value::as_str) == Some("test-clean-tree")))
+        .ok_or("rust-ci.toml has no lint that runs the test-clean-tree task")?;
+    assert_eq!(lint["kind"].as_str(), Some("mise-task"));
+    let inputs: BTreeSet<String> = lint["inputs"].as_array().ok_or("the lint has no inputs, so it would run on every pull request")?.iter().filter_map(|input| input.as_str().map(str::to_owned)).collect();
+    let metadata: serde_json::Value = serde_json::from_str(&fs::read_to_string(root().join(".velnor/rust-metadata.json"))?)?;
+    let folders: BTreeSet<String> = inputs.iter().filter(|input| input.starts_with("crates/")).cloned().collect();
+    assert_eq!(folders, closure(&metadata, "velnor-gen"), "the crate folders in inputs must be the workspace dependency closure of velnor-gen, dev dependencies included");
+    let workflow = fs::read_to_string(root().join(".github/workflows/repository-checks.yml"))?;
+    assert!(!workflow.contains("nextest"), "repository-checks.yml must not run the velnor-gen tests outside the planned job");
     Ok(())
 }

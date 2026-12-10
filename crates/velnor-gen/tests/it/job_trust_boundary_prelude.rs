@@ -12,7 +12,7 @@ const KEY: &str = "release_app_private_key";
 const MINT_PERMISSION: &str = "--permission=contents:write";
 
 fn rows(table: &'static str) -> impl Iterator<Item = &'static str> {
-    table.lines().filter(|line| !line.is_empty() && !line.starts_with('#'))
+    table.lines().filter(|line| !line.is_empty())
 }
 
 fn reviewed(image: &str) -> bool {

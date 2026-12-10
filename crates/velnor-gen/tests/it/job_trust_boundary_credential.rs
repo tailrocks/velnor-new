@@ -60,9 +60,8 @@ fn unreviewed_env(env: &Value, found: &mut Vec<String>, id: &str) {
         Value::Object(entries) => {
             for (name, value) in entries {
                 let text = env_text(value);
-                // A blank token is no credential, but a blank `PATH` makes the shell search the current directory.
-                let blank = text.is_empty() && name != "PATH";
-                if !blank && !value.is_null() && !reviewed.contains(&(name.as_str(), text.as_str())) {
+                let blank_non_path_value = text.is_empty() && name != "PATH";
+                if !blank_non_path_value && !value.is_null() && !reviewed.contains(&(name.as_str(), text.as_str())) {
                     found.push(format!("{id}: env {name}={text} is not a reviewed credentialed-job env"));
                 }
             }
@@ -86,7 +85,7 @@ pub(crate) fn credential_env_violations(workflow: &str) -> Result<Vec<String>, B
 pub(crate) fn job_envs() -> Vec<(&'static str, &'static str)> {
     include_str!("../data/job-trust/job_envs.txt")
         .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter(|line| !line.is_empty())
         .filter_map(|line| line.split_once('='))
         .collect()
 }

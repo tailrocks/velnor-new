@@ -95,7 +95,7 @@ Tests only compare. `mise run job-shapes` rewrites the shape files from the comm
 test, `write_the_job_shapes`); review its diff before committing. `velnor-gen bless` is the only writer of the
 goldens: it needs `--root` to contain `generator/samples`, never searches
 the ancestors of the directory, stages every file before it renames any of them, and refuses under `CI` or
-`GITHUB_ACTIONS`. The behavioural proof is the `velnor-gen-tree-clean` job of `repository-checks.yml` (and
+`GITHUB_ACTIONS`. The behavioural proof is the planned `lint-test-clean-tree` job of `ci.yml` (and
 `mise run test-clean-tree` locally): after the `velnor-gen` tests the working tree, ignored files included,
 must be clean apart from `target`.
 
@@ -240,7 +240,7 @@ the workspace (a checkout, an artifact download, an extraction or any unknown st
 generated helper invocation leave it standing.
 
 Out of scope, tracked in [#3792](https://github.com/tailrocks/velnor-new/issues/3792): the
-`velnor-gen-tree-clean` job runs the `velnor-gen` tests only, so a test in another workspace crate that writes
+`lint-test-clean-tree` job runs the `velnor-gen` tests only, so a test in another workspace crate that writes
 into the source tree is not caught by it.
 
 The whole-job rule fails when a job references a secret anywhere, including
