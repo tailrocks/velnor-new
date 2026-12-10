@@ -183,3 +183,23 @@ fn an_event_that_names_no_pull_request_head_or_base_is_refused_before_any_reques
         assert!(carried.requests.is_empty(), "{payload}");
     }
 }
+
+#[test]
+fn a_run_listing_a_null_pull_request_list_is_not_carried_and_does_not_hide_the_others() {
+    let nulled = with(run(11, "completed"), "pull_requests", json!(null));
+    let carried = scene(
+        vec![runs(&[run(10, "completed"), nulled.clone()])],
+        vec![
+            one(10, real(Some("success"))),
+            one(11, real(Some("failure"))),
+        ],
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    let carried = scene(vec![runs(&[nulled])], vec![one(11, real(Some("success")))]);
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried.output.contains("push a commit"),
+        "{}",
+        carried.output
+    );
+}

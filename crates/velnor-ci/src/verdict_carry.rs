@@ -11,7 +11,7 @@ use crate::error::CiError;
 use crate::github::{ApiJobs, ApiPage, GitHub, Repo, parse, run_jobs_path};
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
-use crate::verdict_pull::{HeadRepository, Linked, PullIdentity};
+use crate::verdict_pull::{HeadRepository, Linked, PullIdentity, null_as_empty};
 
 pub const MAX_CARRIED_RUNS: usize = 30;
 
@@ -26,7 +26,7 @@ struct Run {
     #[serde(rename = "run_started_at")]
     started: Option<String>,
     html_url: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pull_requests: Vec<Linked>,
     head_repository: Option<HeadRepository>,
 }
@@ -230,7 +230,7 @@ impl<'a> Carrier<'a> {
             };
         }
         Err(CiError::new(format!(
-            "no real {} run of this commit for this pull request, head repository and base yet; add the ci:run label to start a run",
+            "no real {} run of this commit for this pull request, head repository and base yet; push a commit or add the ci:run label again to start a real run (GitHub lists no pull request on the runs of a fork or of a reopened pull request)",
             self.check
         )))
     }

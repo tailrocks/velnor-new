@@ -5,10 +5,6 @@ use serde::Deserialize;
 
 use crate::error::CiError;
 
-/// A pull request, as the current `pull_request` event names it: the number, the repository the
-/// head lives in and the base commit. A run may stand in for this run only when it names the same
-/// three, because the same head commit under another pull request, base or fork builds another
-/// merge result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullIdentity {
     number: u64,
@@ -31,6 +27,14 @@ struct EventPull {
 #[derive(Deserialize)]
 struct EventHead {
     repo: Option<HeadRepository>,
+}
+
+pub fn null_as_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,9 +87,6 @@ impl PullIdentity {
         })
     }
 
-    /// Whether a run of this workflow was started for this pull request, from this head
-    /// repository, on this base. A run that does not say so (a fork run lists no pull request)
-    /// is not this pull request's.
     pub(crate) fn owns(&self, linked: &[Linked], head_repository: Option<&HeadRepository>) -> bool {
         head_repository
             .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(&self.head_repository))

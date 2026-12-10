@@ -13,6 +13,7 @@ use crate::verdict::{
     Evidence, JobEvidence, Refusal, Reusable, Reuse, RunEvidence, VerdictMatch, decide,
 };
 use crate::verdict_carry::{MAX_CARRIED_RUNS, carried_run};
+use crate::verdict_pull::null_as_empty;
 
 const JOB_PAGES: u32 = 5;
 const RULE_PAGES: u32 = 5;
@@ -70,7 +71,7 @@ struct PullRequestRun {
     event: String,
     status: String,
     head_sha: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pull_requests: Vec<Linked>,
     head_repository: Option<PullRepo>,
 }

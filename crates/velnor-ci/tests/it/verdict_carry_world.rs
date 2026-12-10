@@ -188,7 +188,6 @@ pub(crate) fn linked(number: u64, base: &str) -> Value {
     json!({"number": number, "base": {"ref": "main", "sha": base}})
 }
 
-/// The `pull_request` event of this run, written where `GITHUB_EVENT_PATH` points.
 pub(crate) fn event(number: u64, head_repository: &str, base: &str) -> String {
     json!({
         "action": "labeled",
