@@ -4,8 +4,6 @@
 mod artifact_paths;
 mod budget_mode;
 mod cache;
-mod cache_layout;
-mod cache_outputs;
 mod cargo_build;
 mod check_configurations;
 mod cron;
@@ -55,17 +53,13 @@ pub use budget_mode::{
     BUDGET_STEP_NAME, ModeBudget, Selection, SelectionName,
 };
 pub use cache::{
-    AnchorSource, BaseScope, CacheKey, CachePath, CacheRoot, Host, LockIdentity, SourcesRegistry,
-    TOOLS_STAGE_DIR, ToolsAnchor, ToolsTree,
-};
-pub use cache_layout::{
-    CACHE_COMPAT_LENGTH, CacheKeyLayout, CacheKeySegment, DIRECT_SOURCES_OWNER, LOCK_OUTPUT_PREFIX,
-    PRIVATE_SOURCES_TAG, PRIVATE_TARGET_TAG, RUNNER_ARCH_MAX_LENGTH, RUNNER_OS_MAX_LENGTH,
-    SHARED_SOURCES_OWNER, TOOLS_ANCHOR_LENGTH, json_char_bytes, json_string_bytes,
-};
-pub use cache_outputs::{
-    BASE_PREFIX_OUTPUT, BASE_SAVE_OUTPUT, CacheLaneOutput, PUBLIC_SOURCES_STEP,
-    PUBLIC_VERDICTS_OUTPUT, SOURCES_PREFIX_OUTPUT, SOURCES_SAVED_OUTPUT, cache_lane_outputs,
+    AnchorSource, BASE_PREFIX_OUTPUT, BASE_SAVE_OUTPUT, BaseScope, CACHE_COMPAT_LENGTH, CacheKey,
+    CacheKeyLayout, CacheKeySegment, CacheLaneOutput, CachePath, CacheRoot, DIRECT_SOURCES_OWNER,
+    Host, LOCK_OUTPUT_PREFIX, LockIdentity, PRIVATE_SOURCES_TAG, PRIVATE_TARGET_TAG,
+    PUBLIC_SOURCES_STEP, PUBLIC_VERDICTS_OUTPUT, RUNNER_ARCH_MAX_LENGTH, RUNNER_OS_MAX_LENGTH,
+    SHARED_SOURCES_OWNER, SOURCES_PREFIX_OUTPUT, SOURCES_SAVED_OUTPUT, SourcesRegistry,
+    TOOLS_ANCHOR_LENGTH, TOOLS_STAGE_DIR, ToolsAnchor, ToolsTree, cache_lane_outputs,
+    json_char_bytes, json_string_bytes,
 };
 pub use cargo_build::BuildRecord;
 pub use check_configurations::CheckConfigurations;
@@ -147,4 +141,4 @@ pub use token_permission::{
 };
 pub use tools_store::TOOLS_KEY_LOCK_STALE_AFTER;
 pub use trusted::{TRUSTED_EVENT, TrustedRunners};
-pub use verdict::{JobCondition, VerdictJob, VerdictSpec};
+pub use verdict::{DRAFT_GUARD_STEP, JobCondition, VerdictJob, VerdictSpec};
