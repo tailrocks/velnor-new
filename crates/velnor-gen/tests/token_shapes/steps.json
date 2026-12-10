@@ -4612,7 +4612,7 @@
         "VELNOR_APP_PRIVATE_KEY": "${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}"
       },
       "id": "private-token-rust-xtask",
-      "if": "${{ needs.rust-plan.outputs.rust_xtask_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_xtask.outputs.cache-hit != 'true') }}",
+      "if": "${{ needs.rust-plan.outputs.rust_xtask_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
       "name": "Create a read-only token for the private repositories",
       "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
     },
@@ -6106,5 +6106,25 @@
       "name": "Report cache telemetry",
       "run": ". \"$VELNOR_EXEC\" report"
     }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.private-token-rust-xtask.outputs.token }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-xtask.outputs.token != '' }}",
+      "name": "Revoke the private sources token",
+      "run": ". \"$VELNOR_EXEC\" revoke-token"
+    },
+    "token": "private-token-rust-xtask"
   }
 ]

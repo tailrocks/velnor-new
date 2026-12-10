@@ -134,7 +134,7 @@ fn a_cancellation_during_the_final_delete_waits_for_the_delete_to_return() -> Te
     kill(Pid::from_raw(i32::try_from(child.id())?), Signal::SIGTERM)?;
     child.wait()?;
     assert!(
-        sent.elapsed() >= delay - Duration::from_millis(500),
+        sent.elapsed() >= delay.saturating_sub(Duration::from_millis(500)),
         "the process exited {:?} after the signal, while the delete was still in flight",
         sent.elapsed()
     );
