@@ -144,7 +144,7 @@ fn a_gate_runner_equal_to_the_private_sources_runner_is_refused() -> TestResult 
 #[test]
 fn a_gate_runner_equal_to_the_test_lane_runner_is_refused() -> TestResult {
     let config = format!(
-        "runner = '{SCALE_SET}'\n{}[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['single-crate']\nfilter = 'package(single-crate) and test(~local::)'\nexclusive = true\nlint = true\ndoc = true\njob = 'parallel'\nrunner = '{GATE_SET}'\n",
+        "runner = '{SCALE_SET}'\n{}[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['package-0']\nfilter = 'package(package-0) and test(~local::)'\nexclusive = true\nlint = true\ndoc = true\njob = 'parallel'\nrunner = '{GATE_SET}'\n",
         declared(GATE_SET)
     );
     assert_eq!(shares(&config)?, "test_lane.runner");
