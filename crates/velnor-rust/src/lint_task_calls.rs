@@ -12,6 +12,7 @@ pub(crate) enum Call {
 pub(crate) struct Declared {
     pub(crate) tools: Vec<String>,
     pub(crate) file: bool,
+    pub(crate) extends: bool,
     pub(crate) calls: Vec<(&'static str, Call)>,
 }
 
@@ -95,6 +96,7 @@ pub(crate) fn declared(value: &Value) -> Declared {
             .and_then(Value::as_table)
             .map_or_default(|tools| tools.keys().cloned().collect()),
         file: entry.contains_key("file"),
+        extends: entry.contains_key("extends"),
         calls: tagged
             .chain(
                 run_calls(entry.get("run"))

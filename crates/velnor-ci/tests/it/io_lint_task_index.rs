@@ -173,7 +173,7 @@ fn a_task_file_with_a_filter_attribute_is_refused_by_every_reader() {
 }
 
 #[test]
-fn a_tracked_symlink_on_a_task_folder_path_is_refused_only_for_a_task_it_could_provide() {
+fn a_tracked_symlink_below_a_task_folder_refuses_every_task_that_is_not_a_file_path() {
     let repo = file_repo("lint-folder-link");
     accepted(&repo);
     fs::create_dir_all(repo.root().join("mise-tasks")).unwrap_or_else(|e| unreachable!("{e}"));
@@ -181,12 +181,14 @@ fn a_tracked_symlink_on_a_task_folder_path_is_refused_only_for_a_task_it_could_p
         .unwrap_or_else(|e| unreachable!("{e}"));
     repo.git(&["add", "--all"]);
     accepted(&repo);
-    repo.write(".velnor/rust-ci.toml", &config("dir:x"));
-    repo.write(
-        "mise.toml",
-        &format!("{MISE}\n[tasks.\"dir:x\"]\nrun = \"true\"\n"),
-    );
-    refused(&repo, "symlink");
+    for task in ["dir:x", "lint"] {
+        repo.write(".velnor/rust-ci.toml", &config(task));
+        repo.write(
+            "mise.toml",
+            &format!("{MISE}\n[tasks.\"{task}\"]\nrun = \"true\"\n"),
+        );
+        refused(&repo, "symlink");
+    }
 }
 
 #[test]

@@ -46,18 +46,6 @@ pub(crate) struct FolderLink {
     pub(crate) kind: &'static str,
 }
 
-impl FolderLink {
-    pub(crate) fn can_provide(&self, task: &str) -> bool {
-        if task.starts_with("./") {
-            return false;
-        }
-        match folder_rest(&self.path) {
-            Some(rest) => task.starts_with(&format!("{}:", rest.replace('/', ":"))),
-            None => true,
-        }
-    }
-}
-
 fn folder_rest(path: &str) -> Option<&str> {
     TASK_FOLDERS
         .iter()

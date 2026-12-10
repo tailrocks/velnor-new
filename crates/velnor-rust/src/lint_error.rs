@@ -53,6 +53,7 @@ pub enum LintFault {
         task: String,
         path: String,
     },
+    TaskExtends(String),
     TaskFolderToml {
         task: String,
         path: String,
@@ -115,7 +116,7 @@ impl fmt::Display for LintFault {
             ),
             Self::TaskFolderLink { task, path, kind } => write!(
                 f,
-                "lint runs the mise task {task}, but {path} is a {kind} on a mise task folder path; mise follows it to files this check cannot read and could take {task} from them, so replace it with regular files"
+                "lint runs the mise task {task}, but {path} is a {kind} on a mise task folder path; mise follows it to files this check cannot read, and any named task could come from them, so replace it with regular files or name the task by its file path (./<path>)"
             ),
             Self::TaskFileFiltered { task, path } => write!(
                 f,
@@ -124,6 +125,10 @@ impl fmt::Display for LintFault {
             Self::TaskDefinedTwice { task, path } => write!(
                 f,
                 "lint runs the mise task {task}, which is defined twice: in a [tasks] table of the mise config and by {path}; define it once"
+            ),
+            Self::TaskExtends(task) => write!(
+                f,
+                "lint runs the mise task {task}, or a task it reaches, which uses extends; mise merges a template this check does not read, so inline the template into the task"
             ),
             Self::TaskFolderToml { task, path } => write!(
                 f,

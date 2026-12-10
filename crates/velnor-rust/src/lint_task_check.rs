@@ -23,15 +23,19 @@ fn unread(catalog: &Catalog, task: &str) -> Result<(), LintFault> {
     Ok(())
 }
 
-fn guard(catalog: &Catalog, name: &str) -> Result<(), LintFault> {
-    let task = name.to_owned();
-    if let Some(link) = catalog.links.iter().find(|link| link.can_provide(name)) {
-        return Err(LintFault::TaskFolderLink {
-            task,
+fn linked(catalog: &Catalog, task: &str) -> Result<(), LintFault> {
+    match catalog.links.first() {
+        Some(link) if !task.starts_with("./") => Err(LintFault::TaskFolderLink {
+            task: task.to_owned(),
             path: link.path.clone(),
             kind: link.kind,
-        });
+        }),
+        _ => Ok(()),
     }
+}
+
+fn guard(catalog: &Catalog, name: &str) -> Result<(), LintFault> {
+    let task = name.to_owned();
     let providers = catalog.files.get(name);
     if let Some(provider) = providers.and_then(|all| all.iter().find(|p| p.defect.is_some())) {
         let path = provider.path.as_str().to_owned();
@@ -131,6 +135,7 @@ pub(crate) fn check(
     named: &[String],
 ) -> Result<(), LintFault> {
     unread(catalog, task)?;
+    linked(catalog, task)?;
     let allowed: BTreeSet<&str> = named
         .iter()
         .filter_map(|name| match lookup(tools, name) {
@@ -149,6 +154,9 @@ pub(crate) fn check(
             exists(catalog, task)?;
         }
         for definition in catalog.declared.get(name).into_iter().flatten() {
+            if definition.extends {
+                return Err(LintFault::TaskExtends(task.to_owned()));
+            }
             if definition.file {
                 return Err(LintFault::TaskEdge {
                     task: task.to_owned(),
