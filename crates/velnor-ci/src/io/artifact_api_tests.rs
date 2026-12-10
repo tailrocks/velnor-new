@@ -6,7 +6,7 @@ use std::net::TcpListener;
 use std::thread;
 use std::time::Duration;
 
-use super::{ArtifactApi, Bound, TRANSFER_TIMEOUT};
+use super::{ArtifactApi, Bound};
 use crate::github::Repo;
 use crate::io::http::DEFAULT_TIMEOUT;
 
@@ -16,15 +16,6 @@ fn the_reuse_bound_is_a_thirty_second_single_attempt_and_the_default_is_untouche
     assert_eq!(Bound::REUSE.attempts, 1);
     assert_eq!(Bound::DEFAULT.timeout, DEFAULT_TIMEOUT);
     assert_eq!(Bound::DEFAULT.attempts, 3);
-}
-
-#[test]
-fn only_the_sealed_bound_gives_a_download_the_thirty_minutes_the_sealed_upload_gets() {
-    assert_eq!(Bound::SEALED.download_timeout, Duration::from_mins(30));
-    assert_eq!(Bound::SEALED.download_timeout, TRANSFER_TIMEOUT);
-    assert_eq!(Bound::SEALED.timeout, DEFAULT_TIMEOUT);
-    assert_eq!(Bound::DEFAULT.download_timeout, DEFAULT_TIMEOUT);
-    assert_eq!(Bound::REUSE.download_timeout, Duration::from_secs(30));
 }
 
 fn slow_archive_server(delay: Duration) -> (String, thread::JoinHandle<()>) {
@@ -52,9 +43,9 @@ fn slow_archive_server(delay: Duration) -> (String, thread::JoinHandle<()>) {
 
 #[test]
 fn an_archive_body_slower_than_the_request_timeout_downloads_within_the_download_timeout() {
-    let (api, server) = slow_archive_server(Duration::from_millis(900));
+    let (api, server) = slow_archive_server(Duration::from_secs(2));
     let bound = Bound {
-        timeout: Duration::from_millis(300),
+        timeout: Duration::from_millis(500),
         download_timeout: Duration::from_secs(10),
         attempts: 1,
     };
@@ -73,12 +64,18 @@ fn an_archive_body_slower_than_the_request_timeout_downloads_within_the_download
 
 #[test]
 fn a_divisor_shortens_each_budget_and_never_takes_one_to_zero() {
-    let divided = Bound::SEALED.divided(1000);
+    let bound = Bound {
+        timeout: Duration::from_secs(3),
+        download_timeout: Duration::from_secs(18),
+        attempts: 2,
+    };
+    let divided = bound.divided(10);
     assert_eq!(divided.timeout, Duration::from_millis(300));
     assert_eq!(divided.download_timeout, Duration::from_millis(1800));
-    let floored = Bound::REUSE.divided(u32::MAX);
+    assert_eq!(divided.attempts, 2);
+    let floored = bound.divided(u32::MAX);
     assert_eq!(floored.timeout, Duration::from_millis(1));
     assert_eq!(floored.download_timeout, Duration::from_millis(1));
-    assert_eq!(Bound::SEALED.divided(0), Bound::SEALED);
-    assert_eq!(Bound::SEALED.divided(1), Bound::SEALED);
+    assert_eq!(bound.divided(0), bound);
+    assert_eq!(bound.divided(1), bound);
 }

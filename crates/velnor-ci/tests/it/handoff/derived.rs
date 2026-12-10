@@ -119,10 +119,10 @@ fn handoff_the_sealed_download_outlasts_the_request_timeout_that_other_calls_get
     f.sealed()?;
     f.world
         .server
-        .slow_downloads(std::time::Duration::from_millis(900));
+        .slow_downloads(std::time::Duration::from_millis(4500));
     let mut command = f.world.base(&f.a);
     command
-        .env("VELNOR_CI_TIMEOUT_DIVISOR", "1000")
+        .env("VELNOR_CI_TIMEOUT_DIVISOR", "200")
         .args(["sources", "open", "--from"])
         .arg(f.a.dir.join("from"))
         .args([
