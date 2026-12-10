@@ -119,8 +119,8 @@ verify_correction() {
 }
 
 scan() {
-  local tree=$1 file=$2
-  awk -v series="$series" -v patch="$patch" -v tree="$tree" -v lo="${base_version##*.}" '
+  local tree=$1 file=$2 second=$3
+  awk -v series="$series" -v patch="$patch" -v tree="$tree" -v second="$second" -v lo="${base_version##*.}" '
   function versions(line, out,    rest, n, v) {
     n = 0
     rest = line
@@ -150,38 +150,12 @@ scan() {
     sub(/ $/, "", s)
     return s
   }
-  function legacy_kind(line) {
-    return (line ~ /^[ \t]*(\/\/|\/\*|\*)/) ? "c" : "k"
-  }
-  function position(line,    pre, i, c, quoted) {
-    pre = line
-    if (match(line, /\(0, ?1, ?[0-9]+\)|0\.1\.[0-9]+/)) pre = substr(line, 1, RSTART - 1)
-    quoted = 0
-    for (i = 1; i <= length(pre); i++) {
-      c = substr(pre, i, 1)
-      if (c == "\\" && quoted) { i++; continue }
-      if (c == "\"") quoted = !quoted
-      else if (!quoted && c == "/" && (substr(pre, i + 1, 1) == "/" || substr(pre, i + 1, 1) == "*")) return "c"
-    }
-    return quoted ? "s" : "k"
+  function counts(text,    legacy) {
+    legacy = tolower(text) ~ /helper|gate|minimum|at_least|pin|_since/ || text ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/
+    return second ? (!legacy && tolower(text) ~ /velnor[-_]ci|tools-v/) : legacy
   }
   function kind(line) {
-    return legacy_kind(line) position(line)
-  }
-  function legacy_gate_like(text) {
-    return tolower(text) ~ /helper|gate|minimum|at_least|pin|_since/ || text ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/
-  }
-  function gate_like(text,    low) {
-    low = tolower(text)
-    return low ~ /velnor[-_]ci/ ||
-      low ~ /helper/ ||
-      low ~ /tools-v/ ||
-      low ~ /gate/ ||
-      low ~ /minimum/ ||
-      low ~ /at_least/ ||
-      low ~ /_since/ ||
-      text ~ /(^|[^A-Za-z0-9_])[Pp]in(s|ned|ning)?([^A-Za-z0-9_]|$)/ ||
-      text ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/
+    return (line ~ /^[ \t]*(\/\/|\/\*|\*)/) ? "c" : "k"
   }
   function strip(line,    s) {
     s = line
@@ -197,14 +171,13 @@ scan() {
     if (counted) {
       rtext = substr($0, 2)
       nr = versions(rtext, rv)
-      if (nr > 0 && gate_like(rtext)) {
+      if (nr > 0 && counts(rtext)) {
         ri = ++rmN[blk]
         fk = file SUBSEP rtext
         frN[fk] = frN[fk] + 1
         fr[fk SUBSEP frN[fk]] = blk SUBSEP ri
         rmNorm[blk SUBSEP ri] = norm(rtext)
         rmKind[blk SUBSEP ri] = kind(rtext)
-        rmLegacy[blk SUBSEP ri] = legacy_gate_like(rtext)
         for (j = 1; j <= nr; j++) rmVer[blk SUBSEP ri SUBSEP rv[j]] = 1
       }
     }
@@ -218,7 +191,7 @@ scan() {
     prevnew = text
     prevadded = ($0 ~ /^\+/)
     if (!prevadded) {
-      if (!counted || !aboveadded || !marker(above, am) || versions(strip(above), av) > 0) next
+      if (second || !counted || !aboveadded || !marker(above, am) || versions(strip(above), av) > 0) next
       added[++count] = file SUBSEP strip(text)
       blkOf[count] = blk
       markN[count] = am["n"]
@@ -227,8 +200,8 @@ scan() {
       delete am
       next
     }
-    if (!tree && tolower(text) ~ /^[ \t]*(\/\/|\/\*|\*).*(first released in|not tagged yet)/) { printf "PROSE\t%s\t%s\n", file, text; next }
-    if (!tree && text ~ /^[ \t]*(\/\/|\/\*|\*).*helper-gate:|[;,{}][ \t]*\/\/.*helper-gate:/ && !marker(text, probe_mk)) { printf "MARKER\t%s\t%s\n", file, text; next }
+    if (!second && !tree && tolower(text) ~ /^[ \t]*(\/\/|\/\*|\*).*(first released in|not tagged yet)/) { printf "PROSE\t%s\t%s\n", file, text; next }
+    if (!second && !tree && text ~ /^[ \t]*(\/\/|\/\*|\*).*helper-gate:|[;,{}][ \t]*\/\/.*helper-gate:/ && !marker(text, probe_mk)) { printf "MARKER\t%s\t%s\n", file, text; next }
     if (!counted) next
     stripped = strip(text)
     has = marker(text, mk) || marker(above, mk)
@@ -236,7 +209,7 @@ scan() {
     markC_now = has ? mk["commit"] : ""
     delete mk
     if (has && versions(stripped, probe) == 0) next
-    if (!gate_like(stripped)) next
+    if (!counts(stripped)) next
     added[++count] = file SUBSEP stripped
     blkOf[count] = blk
     kindOf[count] = kind(stripped)
@@ -259,7 +232,7 @@ scan() {
       split(added[i], parts, SUBSEP)
       b = blkOf[i]
       for (j = 1; j <= rmN[b]; j++) {
-        if ((b SUBSEP j) in taken || !rmLegacy[b SUBSEP j] || rmKind[b SUBSEP j] != kindOf[i] || rmNorm[b SUBSEP j] != norm(parts[2])) continue
+        if ((b SUBSEP j) in taken || rmKind[b SUBSEP j] != kindOf[i] || rmNorm[b SUBSEP j] != norm(parts[2])) continue
         pair[i] = j
         taken[b SUBSEP j] = 1
         break
@@ -269,7 +242,7 @@ scan() {
       if (ctx[i] || (i in same) || (i in pair)) continue
       b = blkOf[i]
       for (j = 1; j <= rmN[b]; j++) {
-        if ((b SUBSEP j) in taken || !rmLegacy[b SUBSEP j] || rmKind[b SUBSEP j] != kindOf[i]) continue
+        if ((b SUBSEP j) in taken || rmKind[b SUBSEP j] != kindOf[i]) continue
         pair[i] = j
         taken[b SUBSEP j] = 1
         break
@@ -300,9 +273,9 @@ scan() {
 ' "$file"
 }
 
-report=$(scan 0 "$diff_file")
+report=$(scan 0 "$diff_file" 0; scan 0 "$diff_file" 1)
 if [ -n "$tree_file" ] && [ "$scan_tree" = 1 ]; then
-  report=$(printf '%s\n%s' "$report" "$(scan 1 "$tree_file")")
+  report=$(printf '%s\n%s' "$report" "$(scan 1 "$tree_file" 0; scan 1 "$tree_file" 1)")
 fi
 
 bad=0
