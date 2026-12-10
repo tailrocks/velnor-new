@@ -61,6 +61,8 @@ mod lost_create;
 mod once;
 #[path = "rust_runner_controller_public/organization.rs"]
 mod organization;
+#[path = "rust_runner_controller_public/organization_cases.rs"]
+mod organization_cases;
 #[path = "rust_runner_controller_public/output.rs"]
 mod output;
 #[path = "rust_runner_controller_public/public_repository.rs"]
@@ -241,26 +243,6 @@ fn rust_runner_controller_reports_stale_heartbeats_as_degraded() -> TestResult<(
 }
 
 public_test!(
-    rust_runner_controller_holds_a_same_named_organization_set_nobody_recorded,
-    organization::holds_a_matching_set_nobody_recorded
-);
-public_test!(
-    rust_runner_controller_adopts_an_organization_set_after_a_recorded_intent,
-    organization::adopts_a_set_after_a_recorded_intent
-);
-public_test!(
-    rust_runner_controller_records_its_intent_before_creating_an_organization_set,
-    organization::records_the_intent_before_it_creates_a_set
-);
-public_test!(
-    rust_runner_controller_refuses_an_organization_set_recorded_for_another_id,
-    organization::refuses_a_set_the_record_assigns_to_another_id
-);
-public_test!(
-    rust_runner_controller_refuses_an_organization_set_with_other_labels,
-    organization::refuses_a_set_with_other_labels
-);
-public_test!(
     rust_runner_controller_leaves_a_held_startup_when_host_toml_changes,
     startup::run
 );
@@ -303,14 +285,6 @@ public_test!(
 public_test!(
     rust_runner_controller_refuses_a_jit_for_another_runner,
     failure::refuses_a_jit_for_another_runner
-);
-public_test!(
-    rust_runner_controller_forgets_its_intent_after_a_refused_create,
-    organization::forgets_its_intent_after_a_refused_create
-);
-public_test!(
-    rust_runner_controller_refuses_a_created_set_that_keeps_other_labels,
-    organization::refuses_a_created_set_that_keeps_other_labels
 );
 public_test!(
     rust_runner_controller_waits_while_another_controller_holds_the_store,
@@ -375,10 +349,6 @@ public_tests! {
     rust_runner_restarts_when_a_removal_comes_with_another_change => retire::restart,
     rust_runner_detach_hands_the_set_to_the_connection_that_replaced_it => claimant::run,
     rust_runner_disconnect_removes_a_set_whose_create_response_was_lost => lost_create::run,
-    rust_runner_controller_holds_a_recorded_set_the_listing_does_not_show
-        => organization::holds_a_recorded_set_the_listing_does_not_show,
-    rust_runner_controller_holds_a_repository_set_listed_under_another_id_than_its_record
-        => organization::holds_a_repository_set_listed_under_another_id_than_its_record,
     rust_runner_serves_a_connection_again_when_its_removal_is_reverted_before_the_close
         => retire::revert,
     rust_runner_detach_holds_the_set_while_the_replacing_connection_has_another_record
@@ -397,8 +367,4 @@ public_tests! {
     rust_runner_stop_counts_a_404_after_a_timed_out_retired_close_as_closed
         => retire::stop_counts_a_404_after_a_timed_out_close_as_closed,
     rust_runner_stop_holds_a_404_on_a_first_close => retire::stop_holds_a_first_attempt_404,
-    rust_runner_serves_again_after_the_full_recovery_of_a_recorded_set_the_listing_does_not_show
-        => organization::serves_again_after_the_full_recovery_of_a_recorded_set_the_listing_does_not_show,
-    rust_runner_serves_again_after_the_full_recovery_of_a_set_listed_under_another_id
-        => organization::serves_again_after_the_full_recovery_of_a_set_listed_under_another_id,
 }

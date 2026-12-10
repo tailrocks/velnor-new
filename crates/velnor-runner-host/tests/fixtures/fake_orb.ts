@@ -334,6 +334,7 @@ switch (args[0]) {
     finish(0);
   case "-m":
     if (Number(setting("FAKE_ORB_SLOW_GUEST_MS")) > 0) Bun.sleepSync(Number(setting("FAKE_ORB_SLOW_GUEST_MS")));
+    for (let waited = 0; existsSync(setting("FAKE_ORB_GUEST_HOLD") || "/nonexistent") && waited < 60000; waited += 10) Bun.sleepSync(10);
     inGuest(args);
   default:
     finish(64);
