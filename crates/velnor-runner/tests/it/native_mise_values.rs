@@ -150,19 +150,21 @@ fn mise_action_refuses_tool_options_outside_the_safe_set() -> Result<()> {
     each_row(&rows, |row| {
         refused(row.0, &format!("{NODE}{}", row.1), row.2, row.3)
     })?;
+    for value in ["false", "\"true\"", "[true]"] {
+        let rust = format!("[tools]\nrust = {{ version = \"1.90.0\", mr_boxington = {value} }}\n");
+        refused(
+            value,
+            &rust,
+            RUST_LOCK,
+            "tool option 'mr_boxington' of 'rust'",
+        )?;
+    }
     let inline = "[tools]\n\"npm:foo[scripts=true]\" = \"1\"\n";
     refused(
         "inline options",
         inline,
         "",
         "tool 'npm:foo[scripts=true]' with inline options",
-    )?;
-    let rust = "[tools]\nrust = { version = \"1.90.0\", mr_boxington = true }\n";
-    refused(
-        "rust",
-        rust,
-        RUST_LOCK,
-        "tool option 'mr_boxington' of 'rust'",
     )
 }
 

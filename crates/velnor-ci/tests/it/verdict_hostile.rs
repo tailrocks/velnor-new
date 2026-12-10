@@ -12,7 +12,8 @@ fn runs_body(ids: &[u64]) -> Vec<u8> {
         .iter()
         .map(|id| {
             json!({"id": id, "event": "pull_request", "status": "completed",
-                "head_sha": HEAD, "pull_requests": [{"number": 7}]})
+                "head_sha": HEAD, "run_attempt": 1, "pull_requests": [{"number": 7}],
+                "head_repository": {"full_name": REPOSITORY}})
         })
         .collect();
     json_body(&json!({"total_count": runs.len(), "workflow_runs": runs}))
@@ -184,7 +185,7 @@ fn a_run_that_only_carried_a_verdict_is_never_reused() {
 }
 
 #[test]
-fn a_newer_failed_run_of_the_same_head_does_not_hide_an_older_green_one() {
+fn a_newer_failed_run_of_the_same_head_hides_an_older_green_one() {
     let mut world = World::new();
     world.routes.insert(runs_key(), runs_body(&[100, 101]));
     world.routes.insert(
@@ -198,7 +199,7 @@ fn a_newer_failed_run_of_the_same_head_does_not_hide_an_older_green_one() {
             ),
         ]),
     );
-    assert_eq!(world.run().outputs["reuse"], "true");
+    assert_eq!(world.run().outputs["reuse"], "false");
 }
 
 #[test]
