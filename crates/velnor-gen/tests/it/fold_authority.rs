@@ -9,6 +9,7 @@ use crate::golden::{load, sample_dirs, samples};
 use crate::lint_lane::LINT;
 use crate::pipeline::workflow;
 use crate::private_sources::SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 
 const TIMEOUT: &str = "timeout_minutes = 41\n";
 const SEPARATE: [&str; 5] = [
@@ -85,31 +86,60 @@ fn a_secret_patterns_lint_keeps_its_own_job() -> TestResult {
     Ok(())
 }
 
+fn secret_in_folded_job_env(jobs: &serde_json::Value) -> Option<String> {
+    let rust = &jobs["rust"];
+    if !steps(rust).iter().any(is_folded) {
+        return None;
+    }
+    let env = rust["env"].to_string();
+    (env.contains("secrets.") || env.contains("${{ github.token")).then_some(env)
+}
+
+#[test]
+fn a_secret_in_the_job_env_of_a_rust_job_with_a_folded_step_is_flagged() {
+    let folded = serde_json::json!({"name": "Dependency policy"});
+    let plain = serde_json::json!({"name": "Check out"});
+    for env in [
+        serde_json::json!({"X": "${{ secrets.X }}"}),
+        serde_json::json!({"X": "${{ github.token }}"}),
+    ] {
+        let jobs = serde_json::json!({"rust": {"env": env, "steps": [plain, folded]}});
+        assert!(secret_in_folded_job_env(&jobs).is_some(), "{jobs}");
+    }
+    let constant =
+        serde_json::json!({"rust": {"env": {"VELNOR_MBX_REPORTS": "true"}, "steps": [folded]}});
+    assert!(secret_in_folded_job_env(&constant).is_none());
+    let unfolded =
+        serde_json::json!({"rust": {"env": {"X": "${{ secrets.X }}"}, "steps": [plain]}});
+    assert!(secret_in_folded_job_env(&unfolded).is_none());
+}
+
 #[test]
 fn no_sample_rust_job_that_holds_a_folded_step_has_a_secret_in_its_job_env() -> TestResult {
     let mut folded_jobs = 0;
     for sample in sample_dirs(&samples())? {
-        let Ok((files, _)) = expected_with_notes(&load(&sample)?) else {
-            continue;
-        };
+        let (files, _) = expected_with_notes(&load(&sample)?)?;
         for (path, text) in files {
             if !path.as_str().starts_with(".github/workflows/") {
                 continue;
             }
             let jobs = jobs_of(&text)?;
-            let rust = &jobs["rust"];
-            if !steps(rust).iter().any(is_folded) {
-                continue;
+            if steps(&jobs["rust"]).iter().any(is_folded) {
+                folded_jobs += 1;
             }
-            folded_jobs += 1;
-            let env = rust["env"].to_string();
-            assert!(
-                !env.contains("secrets.") && !env.contains("${{ github.token"),
-                "{}: {env}",
-                path.as_str()
-            );
+            assert_eq!(secret_in_folded_job_env(&jobs), None, "{}", path.as_str());
         }
     }
     assert!(folded_jobs >= 4, "{folded_jobs} folded rust jobs");
+    Ok(())
+}
+
+#[test]
+fn a_workflow_with_the_sealed_hand_off_keeps_policy_and_lints_as_jobs() -> TestResult {
+    let text = workflow(&with_policy(&format!("{HANDOFF_SECTION}{LINT}"))?)?;
+    let jobs = jobs_of(&text)?;
+    assert!(!steps(&jobs["rust"]).iter().any(is_folded), "{text}");
+    assert!(jobs["policy"].is_object(), "{text}");
+    assert!(jobs["lint-jactionlint"].is_object(), "{text}");
     Ok(())
 }
