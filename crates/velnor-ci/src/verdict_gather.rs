@@ -62,6 +62,7 @@ struct Tree {
 
 #[derive(Deserialize)]
 struct RunJobs {
+    total_count: usize,
     jobs: Vec<RunJob>,
 }
 
@@ -126,8 +127,10 @@ fn forbids_force_push(github: &dyn GitHub, repo: &Repo, branch: &str) -> Result<
 fn jobs_of(github: &dyn GitHub, repo: &Repo, run: u64) -> Result<Vec<JobEvidence>, Refusal> {
     let mut found = Vec::new();
     let mut complete = false;
+    let mut total = 0;
     for page in 1..=JOB_PAGES {
         let jobs: RunJobs = read(github, &run_jobs_path(repo, run, page), "jobs")?;
+        total = total.max(jobs.total_count);
         let last = jobs.jobs.len() < 100;
         found.extend(jobs.jobs.into_iter().map(|job| {
             JobEvidence {
@@ -145,6 +148,15 @@ fn jobs_of(github: &dyn GitHub, repo: &Repo, run: u64) -> Result<Vec<JobEvidence
             complete = true;
             break;
         }
+    }
+    if complete && found.len() < total {
+        return Err(Refusal::Unreadable {
+            what: "jobs",
+            reason: format!(
+                "run {run} has {total} jobs and the listing shows {}, so the required job cannot be told apart",
+                found.len()
+            ),
+        });
     }
     if !complete {
         return Err(Refusal::Unreadable {
@@ -190,6 +202,7 @@ fn passed_run(
             continue;
         }
         let ours = run.status == "completed"
+            && run.run_started_at.is_some()
             && matches!(run.pull_requests.as_slice(), [linked] if linked.number == number)
             && head_repository.is_some_and(|name| {
                 run.head_repository
