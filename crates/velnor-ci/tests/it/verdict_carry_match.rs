@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::verdict_carry_world::ok;
 use crate::verdict_carry_world::{
     BASE, CARRY, Carried, PULL, REPOSITORY, carry, carry_for, event, job, jobs, jobs_route, linked,
-    one, real, run, runs, runs_route, scene, with,
+    one, real, run, runs, runs_route, scene, started_at, with,
 };
 
 const OTHER_BASE: &str = "4444444444444444444444444444444444444444";
@@ -55,7 +55,7 @@ fn a_newer_real_run_of_another_pull_request_fails_closed_over_an_older_green_run
     );
     assert!(carried.failed(), "{}", carried.output);
     assert!(
-        carried.output.contains("is not of this pull request"),
+        carried.output.contains("does not list this pull request"),
         "{}",
         carried.output
     );
@@ -127,7 +127,7 @@ fn an_unlabeled_run_with_no_real_predecessor_of_its_own_fails_closed() {
     );
     assert!(carried.failed(), "{}", carried.output);
     assert!(
-        carried.output.contains("is not of this pull request"),
+        carried.output.contains("does not list this pull request"),
         "{}",
         carried.output
     );
@@ -227,7 +227,7 @@ fn a_run_that_lists_this_pull_request_and_a_sibling_on_another_base_is_not_carri
 }
 
 #[test]
-fn a_re_run_is_not_carried_because_its_recorded_base_is_not_the_base_it_tested() {
+fn a_re_run_is_not_carried_because_the_base_it_tested_cannot_be_confirmed() {
     let rerun = with(run(10, "completed"), "run_attempt", json!(2));
     let carried = scene(vec![runs(&[rerun])], vec![one(10, real(Some("success")))]);
     assert!(carried.failed(), "{}", carried.output);
@@ -264,7 +264,7 @@ fn a_newer_run_that_lists_a_sibling_pull_request_is_not_skipped_in_favour_of_an_
     );
     assert!(carried.failed(), "{}", carried.output);
     assert!(
-        carried.output.contains("is not of this pull request"),
+        carried.output.contains("does not list this pull request"),
         "{}",
         carried.output
     );
@@ -286,4 +286,39 @@ fn a_run_with_two_required_jobs_is_refused_whatever_their_order() {
             carried.output
         );
     }
+}
+
+#[test]
+fn a_re_run_anywhere_in_the_listing_fails_closed_because_the_order_cannot_be_proven() {
+    let rerun = with(
+        with(run(10, "completed"), "run_attempt", json!(2)),
+        "run_started_at",
+        json!(started_at(1)),
+    );
+    let green = with(run(11, "completed"), "run_started_at", json!(started_at(5)));
+    let carried = scene(
+        vec![runs(&[rerun, green])],
+        vec![
+            one(10, real(Some("failure"))),
+            one(11, real(Some("success"))),
+        ],
+    );
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("re-run"), "{}", carried.output);
+}
+
+#[test]
+fn a_start_time_that_is_not_a_utc_time_fails_closed() {
+    let odd = with(run(10, "completed"), "run_started_at", json!("yesterday"));
+    let carried = scene(vec![runs(&[odd])], vec![one(10, real(Some("success")))]);
+    assert!(carried.failed(), "{}", carried.output);
+}
+
+#[test]
+fn a_listing_without_run_attempt_fails_closed() {
+    let mut bare = run(10, "completed");
+    bare.as_object_mut()
+        .map(|fields| fields.remove("run_attempt"));
+    let carried = scene(vec![runs(&[bare])], vec![one(10, real(Some("success")))]);
+    assert!(carried.failed(), "{}", carried.output);
 }

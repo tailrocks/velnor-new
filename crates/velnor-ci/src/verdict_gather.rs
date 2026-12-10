@@ -13,7 +13,8 @@ use crate::verdict::{
     Evidence, JobEvidence, Refusal, Reusable, Reuse, RunEvidence, VerdictMatch, decide,
 };
 use crate::verdict_carry::{MAX_CARRIED_RUNS, carried_run};
-use crate::verdict_pull::null_as_empty;
+use crate::verdict_pull::HeadRepository;
+use crate::verdict_runs::{PullRun, newest_first};
 
 const JOB_PAGES: u32 = 5;
 const RULE_PAGES: u32 = 5;
@@ -41,12 +42,7 @@ struct Pull {
 #[derive(Deserialize)]
 struct PullHead {
     sha: String,
-    repo: Option<PullRepo>,
-}
-
-#[derive(Deserialize)]
-struct PullRepo {
-    full_name: String,
+    repo: Option<HeadRepository>,
 }
 
 #[derive(Deserialize)]
@@ -62,22 +58,6 @@ struct Commit {
 #[derive(Deserialize)]
 struct Tree {
     sha: String,
-}
-
-#[derive(Deserialize)]
-struct PullRequestRun {
-    id: u64,
-    event: String,
-    status: String,
-    head_sha: String,
-    #[serde(default, deserialize_with = "null_as_empty")]
-    pull_requests: Vec<Linked>,
-    head_repository: Option<PullRepo>,
-}
-
-#[derive(Deserialize)]
-struct Linked {
-    number: u64,
 }
 
 #[derive(Deserialize)]
@@ -145,6 +125,7 @@ fn forbids_force_push(github: &dyn GitHub, repo: &Repo, branch: &str) -> Result<
 
 fn jobs_of(github: &dyn GitHub, repo: &Repo, run: u64) -> Result<Vec<JobEvidence>, Refusal> {
     let mut found = Vec::new();
+    let mut complete = false;
     for page in 1..=JOB_PAGES {
         let jobs: RunJobs = read(github, &run_jobs_path(repo, run, page), "jobs")?;
         let last = jobs.jobs.len() < 100;
@@ -161,8 +142,18 @@ fn jobs_of(github: &dyn GitHub, repo: &Repo, run: u64) -> Result<Vec<JobEvidence
             }
         }));
         if last {
+            complete = true;
             break;
         }
+    }
+    if !complete {
+        return Err(Refusal::Unreadable {
+            what: "jobs",
+            reason: format!(
+                "run {run} lists more than {} jobs, so the required job cannot be told apart",
+                JOB_PAGES * 100
+            ),
+        });
     }
     Ok(found)
 }
@@ -176,17 +167,25 @@ fn passed_run(
     number: u64,
     required: &str,
 ) -> Result<Option<(u64, Vec<JobEvidence>)>, Refusal> {
-    let page: ApiPage<PullRequestRun> = read(
+    let page: ApiPage<PullRun> = read(
         github,
         &pull_request_runs_path(repo, file, head),
         "workflow runs",
     )?;
-    let mut runs: Vec<&PullRequestRun> = page
-        .items
-        .iter()
-        .filter(|run| run.event == "pull_request" && run.head_sha == head)
-        .collect();
-    runs.sort_by_key(|run| std::cmp::Reverse(run.id));
+    if page.total_count > page.items.len() {
+        return Err(Refusal::Unreadable {
+            what: "workflow runs",
+            reason: format!(
+                "this commit has {} runs of this workflow and one page lists {}, so the newest real run cannot be told",
+                page.total_count,
+                page.items.len()
+            ),
+        });
+    }
+    let runs = newest_first(&page.items, head, None).map_err(|error| Refusal::Unreadable {
+        what: "workflow runs",
+        reason: error.to_string(),
+    })?;
     let mut carried = 0;
     for run in runs {
         let jobs = jobs_of(github, repo, run.id)?;

@@ -39,7 +39,7 @@ where
 
 #[derive(Debug, Deserialize)]
 pub struct HeadRepository {
-    full_name: String,
+    pub full_name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -49,7 +49,7 @@ pub struct Base {
 
 #[derive(Debug, Deserialize)]
 pub struct Linked {
-    number: u64,
+    pub(crate) number: u64,
     base: Option<Base>,
 }
 

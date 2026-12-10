@@ -1,35 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
 use velnor_model::CARRY_VERDICT_STEP;
 
 use crate::error::CiError;
 use crate::github::{ApiJobs, ApiPage, GitHub, Repo, parse, run_jobs_path};
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
-use crate::verdict_pull::{HeadRepository, Linked, PullIdentity, null_as_empty};
+use crate::verdict_pull::PullIdentity;
+use crate::verdict_runs::{PullRun, newest_first};
 
 pub const MAX_CARRIED_RUNS: usize = 30;
-
-#[derive(Debug, Deserialize)]
-struct Run {
-    id: u64,
-    status: String,
-    event: String,
-    head_sha: String,
-    #[serde(default, rename = "run_attempt")]
-    attempt: u32,
-    #[serde(rename = "run_started_at")]
-    started: Option<String>,
-    html_url: Option<String>,
-    #[serde(default, deserialize_with = "null_as_empty")]
-    pull_requests: Vec<Linked>,
-    head_repository: Option<HeadRepository>,
-}
 
 #[derive(Debug, Clone)]
 enum Verdict {
@@ -114,7 +97,7 @@ impl<'a> Carrier<'a> {
         }
     }
 
-    fn kind(&mut self, run: &Run) -> Result<Kind, CiError> {
+    fn kind(&mut self, run: &PullRun) -> Result<Kind, CiError> {
         if let Some(kind) = self.classified.get(&run.id) {
             return Ok(kind.clone());
         }
@@ -170,7 +153,7 @@ impl<'a> Carrier<'a> {
         let body = self
             .github
             .get(&pull_request_runs_path(&self.repo, &self.file, &self.head))?;
-        let page: ApiPage<Run> = parse(&body, "workflow runs")?;
+        let page: ApiPage<PullRun> = parse(&body, "workflow runs")?;
         if page.total_count > page.items.len() {
             return Err(CiError::new(format!(
                 "this commit has {} runs of this workflow and one page lists {}, so the newest real run cannot be told; push a new commit",
@@ -178,21 +161,7 @@ impl<'a> Carrier<'a> {
                 page.items.len()
             )));
         }
-        let mut runs: Vec<&Run> = page
-            .items
-            .iter()
-            .filter(|run| {
-                run.event == "pull_request" && run.head_sha == self.head && run.id != self.own
-            })
-            .collect();
-        runs.sort_by_key(|run| {
-            Reverse((
-                run.started.is_none(),
-                run.started.clone(),
-                run.id,
-                run.attempt,
-            ))
-        });
+        let runs = newest_first(&page.items, &self.head, Some(self.own))?;
         let mut skipped = 0;
         for run in runs {
             let Kind::Real(verdict) = self.kind(run)? else {
@@ -211,16 +180,10 @@ impl<'a> Carrier<'a> {
                 .owns(&run.pull_requests, run.head_repository.as_ref())
             {
                 return Err(CiError::new(format!(
-                    "the newest real run of this commit is not of this pull request, head repository and base (it lists no matching single pull request, for example a fork, a sibling pull request or a reopened pull request), so no verdict is carried; push a commit or add the ci:run label again for a real run: {url}"
+                    "the newest real run of this commit does not list this pull request, head repository and base as its single pull request, so no verdict is carried; push a commit or add the ci:run label again for a real run: {url}"
                 )));
             }
-            if run.attempt > 1 {
-                return Err(CiError::new(format!(
-                    "the newest real run of this pull request is a re-run (attempt {}), and the base it tested is not recorded, so no verdict is carried; push a commit or add the ci:run label again for a real run: {}",
-                    run.attempt, url
-                )));
-            }
-            if run.status != "completed" || run.started.is_none() {
+            if run.status != "completed" || run.run_started_at.is_none() {
                 return Ok(Carry::Running(url));
             }
             return match verdict {
