@@ -138,7 +138,7 @@ pub(crate) fn budget_job(
     })
 }
 
-pub(crate) fn triggers(facts: &RepoFacts) -> Triggers {
+pub(crate) fn triggers(facts: &RepoFacts, jobs: &[Job]) -> Triggers {
     Triggers {
         pull_request: PullRequestType::ALL
             .into_iter()
@@ -147,6 +147,11 @@ pub(crate) fn triggers(facts: &RepoFacts) -> Triggers {
                     .then_some(PullRequestType::ConvertedToDraft),
             )
             .chain((facts.config.pr_ci == PrCi::Label).then_some(PullRequestType::Labeled))
+            .chain(
+                jobs.iter()
+                    .any(|job| job.when == When::ClosedPullRequest)
+                    .then_some(PullRequestType::Closed),
+            )
             .collect(),
         push_branch: Some(facts.config.default_branch.clone()),
         merge_group: true,
@@ -158,7 +163,7 @@ pub(crate) fn triggers(facts: &RepoFacts) -> Triggers {
 pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
     WorkflowPlan {
         name: WORKFLOW_NAME.to_owned(),
-        triggers: triggers(facts),
+        triggers: triggers(facts, &jobs),
         concurrency: match facts.config.pr_ci {
             PrCi::Always => Concurrency::CancelOlderPullRequestRuns,
             PrCi::Label => Concurrency::CancelOlderPullRequestRunsExceptUnrelatedLabels,

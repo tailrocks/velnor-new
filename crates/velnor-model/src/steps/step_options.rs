@@ -67,6 +67,12 @@ pub enum TrimFamily {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SweepScope {
+    AllPullRequests,
+    ClosedPullRequest,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BaseExpiry {
     Never,
     OnDefaultBranch,

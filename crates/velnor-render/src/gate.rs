@@ -17,6 +17,7 @@ pub(crate) const NOT_CANCELLED: &str = "!cancelled()";
 const ALWAYS: &str = "always()";
 const NOT_DRAFT: &str = "github.event.pull_request.draft != true";
 const IS_PULL_REQUEST_NOT: &str = "github.event_name != 'pull_request'";
+const IS_CLOSED: &str = "github.event.action == 'closed'";
 const IS_PULL_REQUEST: &str = "github.event_name == 'pull_request'";
 const PULL_REQUEST_LABELS: &str = "github.event.pull_request.labels.*.name";
 pub(crate) const RELATED_EVENT: &str = "(github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)";
@@ -215,6 +216,7 @@ pub(crate) fn condition(
             parts.push(ON_DEFAULT_BRANCH.to_owned());
             parts.push(SAVING_EVENTS.to_owned());
         }
+        When::ClosedPullRequest => parts.push(format!("{IS_CLOSED} && {SAME_REPOSITORY}")),
         When::ClearRunLabel => {
             parts.push(IS_PULL_REQUEST.to_owned());
             parts.push(SAME_REPOSITORY.to_owned());

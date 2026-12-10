@@ -4,14 +4,16 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    Access, CacheKey, Job, JobId, PermissionScope, Permissions, RepoFacts, Step, StepKind,
-    TrimFamily, When,
+    Access, CacheKey, DELTA_SWEEP_HELPER, Job, JobId, PermissionScope, Permissions, PrRun,
+    RepoFacts, Step, StepKind, SweepScope, TrimFamily, When,
 };
 
 use crate::base_cache::has_saving_helper;
 use crate::plan::{job, step};
 
 const TRIM_JOB: JobId = JobId::from_static("rust-trim");
+const CLOSED_JOB: JobId = JobId::from_static("rust-trim-closed");
+const CLOSED_TIMEOUT_MINUTES: u16 = 5;
 
 // helper-gate: first in tools-v0.1.112 via 81eb49accb
 const PRIVATE_PURGE_HELPER: (u64, u64, u64) = (0, 1, 112);
@@ -45,6 +47,8 @@ pub(crate) fn trim_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
         })
     });
     let result = (!uploads.is_empty()).then(|| step(StepKind::CacheResult(uploads.clone())));
+    let sweep =
+        sweeps(facts, jobs).then(|| step(StepKind::CacheSweep(SweepScope::AllPullRequests)));
     let purge = release
         .version()
         .at_least(PRIVATE_PURGE_HELPER)
@@ -56,6 +60,7 @@ pub(crate) fn trim_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
         .chain(trims)
         .chain(verifies)
         .chain(result)
+        .chain(sweep)
         .chain([step(StepKind::CacheBudget(facts.config.cache_budget_bytes))])
         .chain(purge)
         .collect();
@@ -96,4 +101,35 @@ fn lane_uploads(lane: &Job) -> Vec<(JobId, TrimFamily)> {
         .into_iter()
         .chain(saves_sources.then(|| (lane.id.clone(), TrimFamily::Sources)))
         .collect()
+}
+
+fn sweeps(facts: &RepoFacts, jobs: &[Job]) -> bool {
+    facts
+        .helper
+        .as_ref()
+        .is_some_and(|release| release.version().at_least(DELTA_SWEEP_HELPER))
+        && jobs
+            .iter()
+            .flat_map(|job| &job.steps)
+            .any(|step| matches!(step.kind, StepKind::CacheSave(CacheKey::Delta { .. })))
+}
+
+pub(crate) fn closed_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
+    let release = facts.helper.as_ref().filter(|_| sweeps(facts, jobs))?;
+    Some(Job {
+        name: Some("Delete the deltas of a closed pull request".to_owned()),
+        when: When::ClosedPullRequest,
+        pr: PrRun::Always,
+        timeout_minutes: CLOSED_TIMEOUT_MINUTES,
+        permissions: Permissions(BTreeMap::from([
+            (PermissionScope::Actions, Access::Write),
+            (PermissionScope::Contents, Access::Read),
+            (PermissionScope::PullRequests, Access::Read),
+        ])),
+        steps: vec![
+            step(StepKind::InstallHelper(release.clone())),
+            step(StepKind::CacheSweep(SweepScope::ClosedPullRequest)),
+        ],
+        ..job(facts, CLOSED_JOB)
+    })
 }

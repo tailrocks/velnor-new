@@ -271,7 +271,7 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Cache(CacheCommand::Verify(args)) => cache_upload::verify(&args.key),
         Command::Cache(CacheCommand::Check(args)) => cache_upload::check(&args.success),
         Command::Cache(CacheCommand::Trim(args)) => cache::run_trim(&args.prefix, args.keep),
-        Command::Cache(CacheCommand::TrimDeltas(args)) => delta_trim::run(args.run_id),
+        Command::Cache(CacheCommand::TrimDeltas(args)) => delta_trim::run(args.run_id, args.pr),
         Command::Cache(CacheCommand::Budget(args)) => cache_api::run_budget(&args),
         Command::Cache(CacheCommand::PurgePrivate(args)) => cache_purge::run(&args),
         Command::Restored(args) => small::run_restored(&args),

@@ -49,6 +49,7 @@ pub(crate) fn triggers(triggers: &Triggers) -> Yaml {
                 PullRequestType::Edited => "edited",
                 PullRequestType::ConvertedToDraft => "converted_to_draft",
                 PullRequestType::Labeled => "labeled",
+                PullRequestType::Closed => "closed",
             })
         });
         items.push(entry(

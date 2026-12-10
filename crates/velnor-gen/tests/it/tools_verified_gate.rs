@@ -69,7 +69,8 @@ fn cancel_tolerant(when: When) -> bool {
         | When::PullRequest
         | When::BaseExpired
         | When::SavingRun
-        | When::ClearRunLabel => false,
+        | When::ClearRunLabel
+        | When::ClosedPullRequest => false,
     }
 }
 
