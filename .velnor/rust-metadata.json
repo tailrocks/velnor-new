@@ -2694,7 +2694,7 @@
   },
   "manifests": {
     "Cargo.toml": "ffb6adc52a356976c5813719f943a77dfebd727b5408951f609bb35453335c81",
-    "crates/velnor-archive-guard/Cargo.toml": "d2b908ecde6678ad8d49c6c59aef788bc2f0f735e9c9e7a6e1a996104ca9b9f9",
+    "crates/velnor-archive-guard/Cargo.toml": "3a207ddcfde38abca6c0c74787639b0907fc94eb881ae5bb7b6a456092347439",
     "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
     "crates/velnor-ci/Cargo.toml": "aa48c6c0831b3192d6df364981c35d82b7a6e4b499375eb6fb35b8fc8f50abfb",
     "crates/velnor-gen/Cargo.toml": "343295a02f4d539be086503ee524d1bec038e2754561c5a2e1d0f275f6c3b6d1",
@@ -2715,5 +2715,5 @@
     "crates/velnor-test-support/Cargo.toml": "49ec531d224c06872e3d7b89032ffbcf60a195949b2fd68154bc8338dbb8dabf",
     "crates/velnor-workflows/Cargo.toml": "bc00d8eb2af26ef6bfb8601e325ae837846d2711848cf1854e5b91cceb36b6de"
   },
-  "layout": "a70184047464252610a0d06a155423335338a2df4735c0bb1aceb14a10e8b463"
+  "layout": "38c6df9507060e28dcc2fa342b4f537d03850f37f21081f5885085d6c533a879"
 }
