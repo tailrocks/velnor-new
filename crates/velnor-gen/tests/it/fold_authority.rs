@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_gen::expected_with_notes;
+use velnor_model::RepoPath;
 
 use crate::facts::TestResult;
 use crate::fold_lints::{is_folded, jobs_of, steps, with_policy};
@@ -136,7 +137,12 @@ fn no_sample_rust_job_that_holds_a_folded_step_has_a_secret_in_its_job_env() -> 
 
 #[test]
 fn a_workflow_with_the_sealed_hand_off_keeps_policy_and_lints_as_jobs() -> TestResult {
-    let text = workflow(&with_policy(&format!("{HANDOFF_SECTION}{LINT}"))?)?;
+    let mut repo = with_policy(&format!("{HANDOFF_SECTION}{LINT}"))?;
+    let mise = RepoPath::new("mise.toml")?;
+    let pinned = String::from_utf8(repo.files[&mise].clone())?
+        .replace("jactionlint = ", "node = \"24.11.0\"\njactionlint = ");
+    repo.files.insert(mise, pinned.into_bytes());
+    let text = workflow(&repo)?;
     let jobs = jobs_of(&text)?;
     assert!(!steps(&jobs["rust"]).iter().any(is_folded), "{text}");
     assert!(jobs["policy"].is_object(), "{text}");
