@@ -3,14 +3,14 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{HOMEBREW_WORKFLOW_PATH, HelperRelease, RepoPath, RunnerLabel};
+use velnor_model::{HOMEBREW_WORKFLOW_PATH, HelperRelease, RepoPath};
 use velnor_release::HomebrewConfig;
 
 use crate::release_attest::GH_VERSION;
 use crate::release_steps::{checkout, expression, install_tool, permissions, variables};
 use crate::rules::{
     MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow,
-    RuleViolation, check_rules_with_root,
+    RuleViolation, check_rules,
 };
 use crate::steps::install_helper;
 use crate::workflow::{ShellcheckMarks, yaml_concurrency, yaml_job};
@@ -28,11 +28,10 @@ pub fn render_homebrew(
     _config: &HomebrewConfig,
     helper: &HelperRelease,
     mise: Option<&velnor_model::MiseBinary>,
-    declared_linux_root: Option<&RunnerLabel>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let job = crate::mise_digest::pin_to_runner_platform(update_job(helper), Some(helper), mise);
     let rendered = RenderedWorkflow { jobs: vec![job] };
-    check_rules_with_root(&rendered, declared_linux_root)?;
+    check_rules(&rendered)?;
     let workflow = [
         entry("name", text("Update formulas")),
         entry("on", triggers()),

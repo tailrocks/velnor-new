@@ -165,10 +165,7 @@ pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
         },
         permissions: Permissions(BTreeMap::from([(PermissionScope::Contents, Access::Read)])),
         fork_runner: facts.config.fork_runner.clone(),
-        declared_linux_root: facts
-            .config
-            .self_hosted_pools()
-            .and_then(|pools| pools.declared_linux_root().cloned()),
+        declared_linux_root: facts.config.declared_linux_root().cloned(),
         hosted_runners: facts.config.hosted_runners.clone(),
         trusted_runners: facts.config.trusted_runners.clone(),
         routing: velnor_model::Routing::default(),

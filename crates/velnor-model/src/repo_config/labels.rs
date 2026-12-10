@@ -39,6 +39,12 @@ impl RustCiConfig {
         })
     }
 
+    #[must_use]
+    pub fn declared_linux_root(&self) -> Option<&RunnerLabel> {
+        self.self_hosted_pools()
+            .and_then(SelfHostedPools::declared_linux_root)
+    }
+
     pub fn runner_labels(&self) -> impl Iterator<Item = &RunnerLabel> {
         self.runner_keys().map(|(_, label)| label)
     }
