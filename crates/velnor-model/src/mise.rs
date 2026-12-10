@@ -62,16 +62,10 @@ impl MisePlatform<'static> {
     pub fn is_linux_x64_pool(label: &str, declared_os: Option<Os>) -> bool {
         let label = label.to_ascii_lowercase();
         let names = |words: &[&str]| words.iter().any(|word| label.contains(word));
-        let linux = match declared_os {
+        match declared_os {
             Some(os) => os == Os::Linux,
-            None => names(&["ubuntu", "linux"]),
-        };
-        linux
-            && !names_arm(&label)
-            && !names(&[
-                "mac", "osx", "darwin", "win", "aarch", "s390", "ppc", "riscv", "i386", "i686",
-                "graviton",
-            ])
+            None => names(&["x64", "amd64", "x86_64", "x86-64"]) && names(&["ubuntu", "linux"]),
+        }
     }
 }
 
@@ -179,33 +173,20 @@ mod tests {
     use crate::Os;
 
     #[test]
-    fn a_moved_linux_x64_job_needs_a_pool_that_names_linux_x64() {
+    fn a_moved_linux_x64_job_needs_a_pool_that_names_x64_or_declares_linux() {
         let rows = [
-            ("ubuntu-26.04-scale-set", None, true),
-            ("velnor-linux-x64", None, true),
-            ("velnor-box", Some(Os::Linux), true),
+            ("ubuntu-x64-pool", None, true),
+            ("linux-amd64", None, true),
             ("ubuntu-26.04-scale-set", Some(Os::Linux), true),
+            ("ubuntu-ampere-pool", None, false),
+            ("linux-mips64", None, false),
+            ("linux-x86", None, false),
+            ("ubuntu-m1", None, false),
+            ("ubuntu-26.04-scale-set", None, false),
             ("velnor-box", None, false),
-            ("build-pool", None, false),
-            ("macbook-pro-pool", None, false),
-            ("osx-build", None, false),
-            ("win11-pool", None, false),
-            ("windows11-runner", None, false),
-            ("winnt-pool", None, false),
-            ("my-mac-pool", None, false),
-            ("pool-aarch64", None, false),
-            ("ubuntu-aarch-pool", None, false),
-            ("linux-s390x-pool", None, false),
-            ("ubuntu-ppc64le", None, false),
-            ("linux-riscv64-pool", None, false),
-            ("linux-i386-pool", None, false),
-            ("linux-i686-pool", None, false),
-            ("ubuntu-graviton-pool", None, false),
-            ("build-arm64", None, false),
-            ("ubuntu-26.04-arm-scale-set", None, false),
             ("velnor-box", Some(Os::Macos), false),
             ("velnor-box", Some(Os::Windows), false),
-            ("ubuntu-26.04-scale-set", Some(Os::Macos), false),
+            ("ubuntu-x64-pool", Some(Os::Macos), false),
         ];
         for (label, declared_os, accepted) in rows {
             assert_eq!(

@@ -208,7 +208,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         non_inputs,
         inputs,
         default_ignores: raw.default_ignores.unwrap_or(defaults.default_ignores),
-        os: crate::config_os::root(raw.os.as_deref(), &runner).map_err(invalid)?,
+        os: crate::config_os::root(raw.os.as_deref()).map_err(invalid)?,
         runner,
         cleanup_runner: runners.cleanup,
         fork_runner: runners.fork,

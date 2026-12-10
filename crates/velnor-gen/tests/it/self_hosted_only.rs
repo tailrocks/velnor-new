@@ -22,15 +22,10 @@ mod written;
 const RUNNER: &str = "ubuntu-26.04-scale-set";
 const PUBLISH: &str = "ubuntu-26.04-scale-set-publish";
 const FENCED: &str = "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository || github.event.repository.visibility == 'private') && 'ubuntu-26.04-scale-set' || 'velnor-refused-public-fork' }}";
-const ONLY: &str = "runner = 'ubuntu-26.04-scale-set'\nself_hosted_only = true\n";
+const ONLY: &str = "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\nself_hosted_only = true\n";
 const DECLARED: &str = "[[workflow]]\nfile = \"declared\"\nname = \"Declared\"\nrunner = \"ubuntu-26.04-scale-set\"\n\n[workflow.on.pull_request]\ntypes = [\"opened\", \"synchronize\"]\n\n[[workflow.job]]\nid = \"a\"\ntimeout_minutes = 5\npermissions = { contents = \"read\" }\n\n[[workflow.job.step]]\nname = \"Step\"\nrun = \"echo ok\"\n";
 
-fn edit(
-    view: &mut RepoView,
-    path: &RepoPath,
-    from: &str,
-    to: &str,
-) -> Result<(), Box<dyn Error>> {
+fn edit(view: &mut RepoView, path: &RepoPath, from: &str, to: &str) -> Result<(), Box<dyn Error>> {
     let text = String::from_utf8(view.files.remove(path).ok_or("no file")?)?;
     if !text.contains(from) {
         return Err(format!("{path} lacks {from:?}").into());
@@ -54,7 +49,18 @@ fn self_hosted_image_repo() -> Result<RepoView, Box<dyn Error>> {
         "fork_runner = \"ubuntu-26.04\"\n",
         "self_hosted_only = true\n",
     )?;
-    edit(&mut view, &CONFIG_PATH, "control_runner = \"ubuntu-slim\"\n", "")?;
+    edit(
+        &mut view,
+        &CONFIG_PATH,
+        "runner = \"ubuntu-26.04-scale-set\"\n",
+        "runner = \"ubuntu-26.04-scale-set\"\nos = 'linux'\n",
+    )?;
+    edit(
+        &mut view,
+        &CONFIG_PATH,
+        "control_runner = \"ubuntu-slim\"\n",
+        "",
+    )?;
     edit(
         &mut view,
         &CONFIG_PATH,
@@ -174,7 +180,10 @@ fn a_configuration_that_would_still_use_a_hosted_runner_is_refused() -> TestResu
         format!("{ONLY}[ci]\nroute_by_job_authority = true\n"),
     ] {
         let error = refused(&private_repo(&["Cargo.toml"], &config, "0.1.129")?)?.to_string();
-        assert!(error.contains("self_hosted_only = true"), "{config}: {error}");
+        assert!(
+            error.contains("self_hosted_only = true"),
+            "{config}: {error}"
+        );
     }
     let mut hosted_producer = self_hosted_image_repo()?;
     edit(
@@ -227,7 +236,7 @@ fn a_configuration_that_would_still_use_a_hosted_runner_is_refused() -> TestResu
 }
 
 const CUSTOM: &str = "acme-large";
-const CREDENTIALS: &str = "ubuntu-26.04-scale-set-credentials";
+const CREDENTIALS: &str = "ubuntu-x64-26.04-scale-set-credentials";
 
 #[test]
 fn a_label_declared_hosted_is_refused_however_it_is_spelled() -> TestResult {

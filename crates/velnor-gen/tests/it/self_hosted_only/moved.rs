@@ -39,7 +39,9 @@ fn a_moved_job_installs_a_pinned_gh_before_it_calls_gh() -> TestResult {
     let mut callers = BTreeSet::new();
     for view in [release("")?, family()?] {
         let mut files = expected_files(&view)?;
-        let workflow = files.remove(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
+        let workflow = files
+            .remove(&RELEASE_WORKFLOW_PATH)
+            .ok_or("no release.yml")?;
         for (id, job) in document(&workflow)?["jobs"].as_object().ok_or("no jobs")? {
             let runs: Vec<&str> = job["steps"]
                 .as_array()
@@ -73,8 +75,8 @@ fn a_linux_x64_job_is_not_moved_onto_an_arm64_pool() -> TestResult {
     edit(
         &mut view,
         &CONFIG_PATH,
-        "runner = 'ubuntu-26.04-scale-set'\n",
-        "runner = 'ubuntu-26.04-arm-scale-set'\ncredential_runner = 'ubuntu-26.04-scale-set-release'\n",
+        "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n",
+        "runner = 'ubuntu-26.04-arm-scale-set'\ncredential_runner = 'ubuntu-x64-26.04-scale-set-release'\n",
     )?;
     let error = refused(&view)?.to_string();
     assert!(
@@ -86,8 +88,8 @@ fn a_linux_x64_job_is_not_moved_onto_an_arm64_pool() -> TestResult {
 
 #[test]
 fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResult {
-    let release_root = "runner = 'ubuntu-26.04-scale-set'\n";
-    let image_root = "runner = \"ubuntu-26.04-scale-set\"\n";
+    let release_root = "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n";
+    let image_root = "runner = \"ubuntu-26.04-scale-set\"\nos = 'linux'\n";
     for (name, view, root) in [
         ("release.yml", release("")?, release_root),
         ("image.yml", self_hosted_image_repo()?, image_root),
@@ -95,7 +97,7 @@ fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResul
         for (os, accepted) in [("linux", true), ("windows", false), ("macos", false)] {
             let mut view = view.clone();
             let keys = format!(
-                "runner = 'velnor-box'\nos = '{os}'\ncredential_runner = 'ubuntu-26.04-scale-set-release'\n"
+                "runner = 'velnor-box'\nos = '{os}'\ncredential_runner = 'ubuntu-x64-26.04-scale-set-release'\n"
             );
             edit(&mut view, &CONFIG_PATH, root, &keys)?;
             let outcome = expected_files(&view).map(drop).map_err(|e| e.to_string());
@@ -114,15 +116,20 @@ fn a_declared_os_keeps_a_linux_job_off_a_pool_with_a_custom_label() -> TestResul
 }
 
 #[test]
-fn a_declared_os_does_not_lift_the_linux_x64_rule_of_a_job_that_holds_the_app_token() -> TestResult {
+fn a_declared_os_does_not_lift_the_linux_x64_rule_of_a_job_that_holds_the_app_token() -> TestResult
+{
     let mut view = release("")?;
     edit(
         &mut view,
         &CONFIG_PATH,
-        "runner = 'ubuntu-26.04-scale-set'\n",
+        "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n",
         "runner = 'velnor-box'\nos = 'linux'\n",
     )?;
-    let error = expected_files(&view).map(drop).err().ok_or("accepted")?.to_string();
+    let error = expected_files(&view)
+        .map(drop)
+        .err()
+        .ok_or("accepted")?
+        .to_string();
     assert!(
         error.contains("\"velnor-box\" is not a linux x64 runner"),
         "{error}"
@@ -132,7 +139,7 @@ fn a_declared_os_does_not_lift_the_linux_x64_rule_of_a_job_that_holds_the_app_to
 
 #[test]
 fn only_a_label_that_names_linux_x64_receives_a_moved_job() -> TestResult {
-    let root = "runner = 'ubuntu-26.04-scale-set'\n";
+    let root = "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\n";
     let labels = [
         ("macbook-pro-pool", false),
         ("osx-build", false),
@@ -143,11 +150,15 @@ fn only_a_label_that_names_linux_x64_receives_a_moved_job() -> TestResult {
         ("build-arm64", false),
         ("my-mac-pool", false),
         ("build-pool", false),
-        ("ubuntu-26.04-scale-set", true),
+        ("ubuntu-x64-26.04-scale-set", true),
     ];
     for (label, accepted) in labels {
-        let builds = format!("runner = '{label}'\ncredential_runner = 'ubuntu-26.04-scale-set-release'\n");
-        let credentials = format!("runner = 'ubuntu-26.04-scale-set'\ncredential_runner = '{label}'\n");
+        let builds = format!(
+            "runner = '{label}'\ncredential_runner = 'ubuntu-x64-26.04-scale-set-release'\n"
+        );
+        let credentials = format!(
+            "runner = 'ubuntu-26.04-scale-set'\nos = 'linux'\ncredential_runner = '{label}'\n"
+        );
         for (position, keys) in [("runner", builds), ("credential_runner", credentials)] {
             let mut view = release("")?;
             edit(&mut view, &CONFIG_PATH, root, &keys)?;
@@ -155,13 +166,15 @@ fn only_a_label_that_names_linux_x64_receives_a_moved_job() -> TestResult {
             if accepted {
                 assert_eq!(outcome, Ok(()), "{position} {label}");
             } else {
-                let error = outcome.err().ok_or(format!("{position} {label} was accepted"))?;
+                let error = outcome
+                    .err()
+                    .ok_or(format!("{position} {label} was accepted"))?;
                 assert!(error.contains(label), "{position} {label}: {error}");
             }
         }
     }
     let mut view = release("")?;
-    let declared = "runner = 'velnor-box'\nos = 'linux'\ncredential_runner = 'ubuntu-26.04-scale-set-release'\n";
+    let declared = "runner = 'velnor-box'\nos = 'linux'\ncredential_runner = 'ubuntu-x64-26.04-scale-set-release'\n";
     edit(&mut view, &CONFIG_PATH, root, declared)?;
     expected_files(&view).map(drop).map_err(|e| e.to_string())?;
     Ok(())

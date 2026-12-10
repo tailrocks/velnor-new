@@ -51,6 +51,7 @@ fork_runner = "ubuntu-26.04"
 
 ```toml
 runner = "ubuntu-26.04-scale-set"
+os = "linux"
 self_hosted_only = true
 ```
 
@@ -72,8 +73,9 @@ A job that holds a credential and a job that runs pull request builds share `run
 
 ```toml
 runner = "ubuntu-26.04-scale-set"
+os = "linux"
 self_hosted_only = true
-credential_runner = "ubuntu-26.04-scale-set-release"   # optional
+credential_runner = "ubuntu-x64-26.04-scale-set-release"   # optional
 ```
 
 The key moves the jobs of `release.yml` and `image.yml` that would run on the built-in default and either run in a GitHub environment or hold `contents: write`: `release-pr`, `tag`, the family tag job, `finalize`, the publish jobs of a release, `image-exemptions`, and, with `pr_only_checks`, the release gate and the image authority jobs. It does not move `image-<name>-publish`, `-advance` or `-promote` (`publish_runner` names their runner), `private-sources` (`[private_sources] runner`), or the declared workflows (each job names its own `runner`). It needs `self_hosted_only = true` and helper `0.1.129` or later, and follows the label rules of `runner`; a job that creates the App token also needs a label that starts with `ubuntu-` and does not contain `arm`. Name a pool that no pull request build reaches.
@@ -90,7 +92,7 @@ The existing keys do not mean this. `control_runner` places the polling jobs and
 
 Each pool must meet the preconditions of [the runner of `private-sources`](#optional-private-dependencies): jobs that hold App keys and registry credentials run on self-hosted runners now, so each runner takes one job and is destroyed. `image-gate` holds a runner for up to 40 minutes while it waits for the checks of the commit, so give it a `control_runner` of its own or size the pool so that it cannot block those checks.
 
-**Platform and tools of the pools.** Every job that the key moves is a linux x64 job, so a pool must be shown to be linux x64. For a moved job of `release.yml` or `image.yml`, generation accepts a `runner` or `credential_runner` only when its label contains `ubuntu` or `linux` (any case, anywhere in the label) and contains none of `arm`, `aarch`, `aarch64`, `s390`, `ppc`, `riscv`, `i386`, `i686`, `graviton`, `mac`, `osx`, `darwin` or `win`; `ubuntu-26.04-scale-set` qualifies. Any other label is unknown and is refused, naming the label: `build-pool`, `macbook-pro-pool`, `win11-pool`, `pool-aarch64`. A `runner` whose label does not name Linux can instead declare `os = "linux"`, which the moved jobs accept (`velnor-box` with `os = "linux"`; `os = "macos"` or `"windows"` is refused). `os` does not state the architecture, so it does not lift a label that names arm or another operating system, and `credential_runner` has no `os` key.
+**Platform and tools of the pools.** Every job that the key moves is a linux x64 job, so a pool must be shown to be linux x64. For a moved job of `release.yml` or `image.yml`, generation accepts a `runner` or `credential_runner` only when its label contains one of `x64`, `amd64`, `x86_64` or `x86-64` together with `ubuntu` or `linux` (any case, anywhere in the label). Otherwise it accepts the `runner` only when it declares `os = "linux"`, which asserts a linux x64 pool, so `ubuntu-26.04-scale-set` needs that key (or a rename such as `ubuntu-x64-26.04-scale-set`). Any other label is refused, naming the label: `build-pool`, `ubuntu-ampere-pool`, `macbook-pro-pool`. `os = "macos"` or `"windows"` is refused, and `credential_runner` has no `os` key, so its label must name x64.
 
 What each kind of workflow accepts:
 

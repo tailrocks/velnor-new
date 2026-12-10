@@ -7,7 +7,6 @@ use super::{
 use crate::hosted::HostedRunners;
 use crate::ids::RunnerLabel;
 use crate::mbx::MbxMode;
-use crate::os::Os;
 use crate::release_runners::{ReleaseRunners, RunnerArch};
 use crate::trusted::TrustedRunners;
 impl Default for RustCiConfig {
@@ -21,7 +20,7 @@ impl RustCiConfig {
     pub fn default_for(runners: ReleaseRunners) -> Self {
         let hosted = RunnerLabel::fallback(runners, RunnerArch::X64);
         Self {
-            os: Some(Os::Linux),
+            os: None,
             runner: hosted.clone(),
             fork_runner: hosted.clone(),
             cleanup_runner: None,
