@@ -53,6 +53,11 @@ const NEWEST_OUTPUT: &str = "steps.newest.outputs.newest == 'true'";
 pub(crate) const VERIFIED_COMMIT: &str = "${{ github.event.workflow_run.head_sha }}";
 const RELEASE_TIMEOUT_MINUTES: u16 = TAG_JOB_BASE_MINUTES;
 
+pub type Hosting<'a> = (
+    Option<&'a velnor_model::MiseBinary>,
+    Option<velnor_model::SelfHostedPools<'a>>,
+);
+
 pub fn render_release(
     plan: &ReleasePlan,
     helper: &HelperRelease,
@@ -60,14 +65,14 @@ pub fn render_release(
     private: Option<&PrivateSources>,
     tools: &BuildTools,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    render_release_with_mise(plan, helper, branch, private, None, tools)
+    render_release_with_mise(plan, helper, branch, private, (None, None), tools)
 }
 
 fn rendered_release(
     plan: &ReleasePlan,
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
-    mise: Option<&velnor_model::MiseBinary>,
+    (mise, self_hosted): Hosting<'_>,
     tools: &BuildTools,
     source: &Source,
 ) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
@@ -89,15 +94,13 @@ fn rendered_release(
         None => binary_jobs(plan, helper, private, tools),
     });
     if let Some(sources) = private {
-        crate::private_handoff::derived::release(
-            &mut jobs,
-            sources,
-            velnor_model::RUNNER_X64,
-            (source.verified, helper),
-        );
+        crate::private_handoff::derived::release(&mut jobs, sources, (source.verified, helper));
     }
     jobs.extend(publish_stage(plan));
     jobs.extend(finalize_job(plan, helper));
+    if let Some(pools) = self_hosted {
+        crate::self_hosted::move_default_hosted_jobs(&mut jobs, plan.runners.hosted(), pools)?;
+    }
     let jobs = jobs
         .into_iter()
         .map(revoke_app_token)
@@ -118,10 +121,10 @@ pub fn trusted_release_steps(
     plan: &ReleasePlan,
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
-    mise: Option<&velnor_model::MiseBinary>,
+    hosting: Hosting<'_>,
     tools: &BuildTools,
 ) -> Result<String, Vec<RuleViolation>> {
-    rendered_release(plan, helper, private, mise, tools, &source_of(plan))
+    rendered_release(plan, helper, private, hosting, tools, &source_of(plan))
         .map(|rendered| crate::token_trust::trusted_steps(&rendered))
 }
 
@@ -130,11 +133,11 @@ pub fn render_release_with_mise(
     helper: &HelperRelease,
     branch: &str,
     private: Option<&PrivateSources>,
-    mise: Option<&velnor_model::MiseBinary>,
+    hosting: Hosting<'_>,
     tools: &BuildTools,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let source = source_of(plan);
-    let rendered = rendered_release(plan, helper, private, mise, tools, &source)?;
+    let rendered = rendered_release(plan, helper, private, hosting, tools, &source)?;
     let workflow = [
         Some(entry("name", text("Release"))),
         Some(entry("on", trigger(plan, branch, &source))),

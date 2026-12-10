@@ -60,6 +60,7 @@ pub struct ImageWorkflow<'a> {
     pub required_check: &'a str,
     pub runner: &'a RunnerLabel,
     pub control_runner: Option<&'a RunnerLabel>,
+    pub self_hosted: Option<velnor_model::SelfHostedPools<'a>>,
     pub private: Option<&'a PrivateSources>,
     pub mirror: Option<&'a CratesMirror>,
     pub sources: Vec<Step>,
@@ -189,7 +190,6 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
             &mut jobs,
             crate::private_handoff::derived::Derived {
                 sources,
-                runner: velnor_model::RUNNER_X64,
                 head,
                 restore,
                 checked: true,
@@ -223,6 +223,9 @@ fn rendered_image(
     mise: Option<&velnor_model::MiseBinary>,
 ) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
     let mut jobs = image_jobs(workflow);
+    if let Some(pools) = workflow.self_hosted {
+        crate::self_hosted::move_default_hosted_jobs(&mut jobs, workflow.runners.hosted(), pools)?;
+    }
     if let Some(binary) = mise {
         for job in &mut jobs {
             crate::mise_digest::select_for_job(job, binary);

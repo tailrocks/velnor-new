@@ -60,6 +60,9 @@ pub enum LintKind {
     GeneratedCheck {
         from_source: bool,
     },
+    SecretPatterns {
+        allow: Vec<RepoPath>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,4 +76,7 @@ pub enum LintCommand {
     },
     Probe(RepoPath),
     MiseTask(String),
+    SecretScan {
+        allow: Vec<RepoPath>,
+    },
 }

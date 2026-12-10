@@ -83,6 +83,7 @@ mod rules;
 mod save_condition;
 mod save_gate;
 mod selection_name;
+mod self_hosted;
 mod shared_runs;
 mod source_roots;
 mod steps;
@@ -118,7 +119,7 @@ pub use crate::pinned_actions::{
     GITHUB_SCRIPT, MR_BOXINGTON, PINNED_ACTIONS, PinnedAction,
 };
 pub use crate::release::{
-    RELEASE_HEADER, render_release, render_release_with_mise, trusted_release_steps,
+    Hosting, RELEASE_HEADER, render_release, render_release_with_mise, trusted_release_steps,
 };
 pub use crate::release_binaries::SAME_COMMIT_RUN;
 pub use crate::release_context::private_mbx_store_run;

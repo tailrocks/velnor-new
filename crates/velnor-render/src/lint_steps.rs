@@ -46,6 +46,16 @@ pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
             run: Some(format!("bash {script}")),
             ..RenderedStep::generated()
         },
+        LintCommand::SecretScan { allow } => RenderedStep {
+            name: "Scan for committed key patterns".to_owned(),
+            run: Some(
+                std::iter::once("velnor-ci scan-secrets".to_owned())
+                    .chain(allow.iter().map(|path| format!("--allow {path}")))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
+            ..RenderedStep::generated()
+        },
         LintCommand::MiseTask(task) => RenderedStep {
             name: format!("Run the mise task {task}"),
             run: Some(format!("mise run --force --skip-tools {task}")),

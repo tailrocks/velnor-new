@@ -1,7 +1,7 @@
 [
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -160,7 +160,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -298,7 +298,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "label": "checkout",
     "regions": [
@@ -485,7 +485,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "before"
@@ -706,7 +706,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -887,7 +887,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "window"
@@ -1096,7 +1096,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1116,7 +1116,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1212,7 +1212,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1230,7 +1230,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1249,7 +1249,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1282,7 +1282,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "before"
@@ -1435,7 +1435,7 @@
       "image-plain-svc-publish",
       "private-sources",
       "private-sources-2",
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "plain",
@@ -1471,7 +1471,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1526,7 +1526,7 @@
       "image-plain-svc-advance",
       "image-plain-svc-promote",
       "image-plain-svc-publish",
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "plain",
@@ -1696,7 +1696,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1713,7 +1713,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1764,7 +1764,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1833,7 +1833,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "before"
@@ -1881,7 +1881,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1915,7 +1915,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1933,7 +1933,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1972,7 +1972,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -1989,7 +1989,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2006,7 +2006,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2023,7 +2023,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2041,7 +2041,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2328,7 +2328,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2370,7 +2370,7 @@
       "private-sources",
       "private-sources-2",
       "private-sources-3",
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "plain",
@@ -2386,7 +2386,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2442,7 +2442,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "before"
@@ -2499,7 +2499,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2518,7 +2518,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2536,7 +2536,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2608,7 +2608,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2625,7 +2625,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2643,7 +2643,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2662,7 +2662,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2681,7 +2681,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2699,7 +2699,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -2980,7 +2980,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3038,7 +3038,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3117,7 +3117,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3238,7 +3238,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3251,7 +3251,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3267,7 +3267,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3284,7 +3284,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3303,7 +3303,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3317,7 +3317,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3330,7 +3330,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3344,7 +3344,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3370,7 +3370,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "before"
@@ -3383,7 +3383,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "before"
@@ -3396,7 +3396,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3410,7 +3410,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -3424,7 +3424,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"
@@ -4294,7 +4294,7 @@
   {
     "jobs": [
       "secret-hosted",
-      "secret-scale-set"
+      "secret-scale-set-2"
     ],
     "regions": [
       "plain"
@@ -4310,7 +4310,7 @@
   {
     "jobs": [
       "secret-hosted",
-      "secret-scale-set"
+      "secret-scale-set-2"
     ],
     "regions": [
       "plain"
@@ -4359,7 +4359,7 @@
   {
     "jobs": [
       "image-cluster-svc-build",
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "window"
@@ -4486,7 +4486,7 @@
   },
   {
     "jobs": [
-      "rust"
+      "rust-2"
     ],
     "regions": [
       "after"

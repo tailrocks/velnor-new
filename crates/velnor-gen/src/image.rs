@@ -86,6 +86,7 @@ pub(crate) fn image_workflow(
         control_runner: images
             .first()
             .and_then(|image| image.control_runner.as_ref()),
+        self_hosted: facts.config.self_hosted_pools(),
         private: facts.config.private_sources.as_ref(),
         sources: velnor_rust::image_sources_restore(facts),
         mirror: facts

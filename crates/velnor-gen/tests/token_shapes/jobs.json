@@ -1,7 +1,7 @@
 [
   {
     "mints": true,
-    "name": "rust",
+    "name": "rust-2",
     "shape": {
       "cache-mode": "write",
       "env": {
@@ -28,7 +28,7 @@
         "contents": "read",
         "pull-requests": "read"
       },
-      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "timeout-minutes": 30
     }
   },
@@ -478,13 +478,13 @@
   },
   {
     "mints": false,
-    "name": "secret-scale-set",
+    "name": "secret-scale-set-2",
     "shape": {
       "cache-mode": "read",
       "if": "${{ inputs.mode == 'secret' }}",
       "name": "Secret / Velnor Scale Set",
       "permissions": {},
-      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "timeout-minutes": 5
     }
   },

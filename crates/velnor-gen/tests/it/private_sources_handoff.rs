@@ -17,6 +17,7 @@ use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
 mod fetch_only;
+mod runner;
 mod seal;
 mod staging;
 mod token_order;
@@ -40,7 +41,7 @@ fn ci(roots: &[&str], config: &str) -> Result<Value, Box<dyn Error>> {
     Ok(document(&workflow(&ci_view(roots, config)?)?)?)
 }
 
-pub(crate) fn release_config_view(config: &str) -> Result<RepoView, Box<dyn Error>> {
+pub(crate) fn release_repo(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = release_view(&[APP], Some(BINARY))?;
     view.files.insert(
         CONFIG_PATH,
@@ -52,7 +53,7 @@ pub(crate) fn release_config_view(config: &str) -> Result<RepoView, Box<dyn Erro
 }
 
 fn release(config: &str) -> Result<Value, Box<dyn Error>> {
-    let mut files = expected_files(&release_config_view(config)?)?;
+    let mut files = expected_files(&release_repo(config)?)?;
     let text = files
         .remove(&RELEASE_WORKFLOW_PATH)
         .ok_or("no release.yml")?;
