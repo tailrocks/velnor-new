@@ -18,20 +18,24 @@ const PAGE_LIMIT: usize = 50;
 const LISTING_LIMIT: u64 = 16 << 20;
 const ARCHIVE_LIMIT: u64 = 256 << 20;
 const REUSE_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const TRANSFER_TIMEOUT: Duration = Duration::from_mins(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Bound {
     pub(super) timeout: Duration,
+    pub(super) download_timeout: Duration,
     pub(super) attempts: u32,
 }
 
 impl Bound {
     pub(super) const DEFAULT: Self = Self {
         timeout: DEFAULT_TIMEOUT,
+        download_timeout: TRANSFER_TIMEOUT,
         attempts: 3,
     };
     pub(super) const REUSE: Self = Self {
         timeout: REUSE_TIMEOUT,
+        download_timeout: REUSE_TIMEOUT,
         attempts: 1,
     };
 }
@@ -67,11 +71,14 @@ impl ArtifactApi {
         }
     }
 
-    fn get(&self, path: &str) -> Result<Response<ureq::Body>, CiError> {
+    fn get(&self, path: &str, timeout: Duration) -> Result<Response<ureq::Body>, CiError> {
         let url = format!("{}{path}", self.api);
         let response: Result<Response<ureq::Body>, ureq::Error> = self
             .agent
             .get(&url)
+            .config()
+            .timeout_global(Some(timeout))
+            .build()
             .header("Authorization", format!("Bearer {}", self.token))
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
@@ -90,13 +97,13 @@ impl ArtifactApi {
     }
 
     fn fetch(&self, path: &str, limit: u64) -> Result<Vec<u8>, CiError> {
-        let mut response = self.get(path)?;
+        let mut response = self.get(path, self.bound.timeout)?;
         super::read_limited(response.body_mut().as_reader(), limit)
             .map_err(|e| e.context(&format!("GET {path}")))
     }
 
     fn fetch_to_file(&self, path: &str, limit: u64, scratch: &Path) -> Result<File, CiError> {
-        let mut response = self.get(path)?;
+        let mut response = self.get(path, self.bound.download_timeout)?;
         let context = |e: &dyn std::fmt::Display| CiError::new(format!("GET {path}: {e}"));
         let mut file = OpenOptions::new()
             .read(true)

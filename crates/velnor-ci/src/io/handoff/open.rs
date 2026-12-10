@@ -222,5 +222,10 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
             replace_tree(&staged, &cargo.join(tree))?;
         }
     }
+    let derived = cargo.join("registry/src");
+    if fs::symlink_metadata(&derived).is_ok() {
+        fs::remove_dir_all(&derived)
+            .map_err(|e| CiError::new(format!("cannot remove {}: {e}", derived.display())))?;
+    }
     Ok(())
 }

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use super::Bound;
+use super::{Bound, TRANSFER_TIMEOUT};
 use crate::io::http::DEFAULT_TIMEOUT;
 
 #[test]
@@ -12,4 +12,11 @@ fn the_reuse_bound_is_a_thirty_second_single_attempt_and_the_default_is_untouche
     assert_eq!(Bound::REUSE.attempts, 1);
     assert_eq!(Bound::DEFAULT.timeout, DEFAULT_TIMEOUT);
     assert_eq!(Bound::DEFAULT.attempts, 3);
+}
+
+#[test]
+fn an_archive_download_gets_the_thirty_minutes_the_sealed_upload_gets_and_reuse_stays_short() {
+    assert_eq!(Bound::DEFAULT.download_timeout, Duration::from_mins(30));
+    assert_eq!(Bound::DEFAULT.download_timeout, TRANSFER_TIMEOUT);
+    assert_eq!(Bound::REUSE.download_timeout, Duration::from_secs(30));
 }
