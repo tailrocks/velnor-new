@@ -1,10 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+pub(crate) const MAX_HOLD_DAYS: i64 = 14;
+const MAX_HELPER_LEAD: u64 = 30;
+
 pub(crate) struct Limits {
     pub(crate) today: i64,
-    pub(crate) max_days: i64,
     pub(crate) helper_minimum: (u64, u64, u64),
+}
+
+pub(crate) fn policy_bound(max_exception_days: i64) -> Result<(), String> {
+    if max_exception_days > MAX_HOLD_DAYS {
+        return Err(format!(
+            "max_exception_days is {max_exception_days}, and the limit is {MAX_HOLD_DAYS} days"
+        ));
+    }
+    Ok(())
 }
 
 fn text<'a>(table: &'a toml::Table, name: &str, key: &str) -> Result<&'a str, String> {
@@ -48,9 +59,9 @@ pub(crate) fn semver(version: &str) -> Result<(u64, u64, u64), String> {
     }
 }
 
-const BOUND: [(&str, &str); 2] = [
-    ("mbx-action-release", "compatibility"),
-    ("owned-tool-bootstrap", "bootstrap"),
+const BOUND: [(&str, &str, &str); 2] = [
+    ("mbx-action-release", "compatibility", "velnor-gen"),
+    ("owned-tool-bootstrap", "bootstrap", "owned-tool build"),
 ];
 
 pub(crate) fn check(name: &str, table: &toml::Table, limits: &Limits) -> Result<(), String> {
@@ -58,15 +69,24 @@ pub(crate) fn check(name: &str, table: &toml::Table, limits: &Limits) -> Result<
         text(table, name, key)?;
     }
     let class = text(table, name, "class")?;
-    if let Some((_, bound)) = BOUND.iter().find(|(bound, _)| *bound == name)
-        && *bound != class
+    if let Some((_, expected_class, expected_owner)) =
+        BOUND.iter().find(|(bound, _, _)| *bound == name)
     {
-        return Err(format!("[exemptions.{name}] must have the class {bound}"));
+        if *expected_class != class {
+            return Err(format!(
+                "[exemptions.{name}] must have the class {expected_class}"
+            ));
+        }
+        if text(table, name, "owner")? != *expected_owner {
+            return Err(format!(
+                "[exemptions.{name}] must have the owner {expected_owner}"
+            ));
+        }
     }
     if class == "bootstrap"
         && !BOUND
             .iter()
-            .any(|(bound, kind)| *bound == name && *kind == class)
+            .any(|(bound, kind, _)| *bound == name && *kind == class)
     {
         return Err(format!(
             "[exemptions.{name}] is a bootstrap, and only the named bootstrap exemption has no end condition"
@@ -80,10 +100,9 @@ pub(crate) fn check(name: &str, table: &toml::Table, limits: &Limits) -> Result<
             if granted > limits.today {
                 return Err(format!("[exemptions.{name}] is granted in the future"));
             }
-            if expires - granted > limits.max_days {
+            if expires - granted > MAX_HOLD_DAYS {
                 return Err(format!(
-                    "[exemptions.{name}] expires more than {} days after it was granted",
-                    limits.max_days
+                    "[exemptions.{name}] expires more than {MAX_HOLD_DAYS} days after it was granted"
                 ));
             }
             if expires < limits.today {
@@ -93,9 +112,16 @@ pub(crate) fn check(name: &str, table: &toml::Table, limits: &Limits) -> Result<
         "compatibility" => {
             text(table, name, "ends_when")?;
             let below = semver(text(table, name, "below_helper")?)?;
+            let (major, minor, patch) = limits.helper_minimum;
             if limits.helper_minimum >= below {
                 return Err(format!(
                     "[exemptions.{name}]: the generator accepts no helper below {below:?} any more; delete the exemption"
+                ));
+            }
+            if below > (major, minor, patch + MAX_HELPER_LEAD) {
+                return Err(format!(
+                    "[exemptions.{name}]: below_helper {below:?} is more than {MAX_HELPER_LEAD} releases above the helper minimum {:?}",
+                    limits.helper_minimum
                 ));
             }
         }
@@ -115,23 +141,32 @@ fn table(source: &str) -> Result<toml::Table, toml::de::Error> {
     source.parse()
 }
 
-const BASE: &str = "tool = \"t\"\nversion = \"1.0.0\"\nowner = \"o\"\nreason = \"r\"\n";
+fn base(owner: &str) -> String {
+    format!("tool = \"t\"\nversion = \"1.0.0\"\nowner = \"{owner}\"\nreason = \"r\"\n")
+}
 
 fn limits() -> Limits {
     Limits {
         today: civil_days("2026-12-10").unwrap_or_default(),
-        max_days: 14,
         helper_minimum: (0, 1, 81),
     }
 }
 
-fn named(name: &str, extra: &str) -> Result<(), String> {
-    let source = format!("{BASE}{extra}");
+fn owned_by(name: &str, owner: &str, extra: &str) -> Result<(), String> {
+    let source = format!("{}{extra}", base(owner));
     check(
         name,
         &table(&source).map_err(|error| error.to_string())?,
         &limits(),
     )
+}
+
+fn named(name: &str, extra: &str) -> Result<(), String> {
+    let owner = BOUND
+        .iter()
+        .find(|(bound, _, _)| *bound == name)
+        .map_or("o", |(_, _, owner)| *owner);
+    owned_by(name, owner, extra)
 }
 
 fn verdict(extra: &str) -> Result<(), String> {
@@ -221,4 +256,65 @@ fn a_class_is_bound_to_the_exemption_it_describes() {
     assert!(named("mbx-action-release", "class = \"bootstrap\"\n").is_err());
     assert!(named("owned-tool-bootstrap", live).is_err());
     assert!(verdict("class = \"bootstrap\"\n").is_err());
+}
+
+#[test]
+fn a_bound_exemption_must_keep_its_owner() {
+    let live = "class = \"compatibility\"\nends_when = \"the minimum helper reaches below_helper\"\nbelow_helper = \"0.1.109\"\n";
+    assert_eq!(named("mbx-action-release", live), Ok(()));
+    assert!(owned_by("mbx-action-release", "somebody", live).is_err());
+    assert!(
+        owned_by(
+            "owned-tool-bootstrap",
+            "somebody",
+            "class = \"bootstrap\"\n"
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_below_helper_far_above_the_helper_minimum_is_refused() {
+    let live =
+        "class = \"compatibility\"\nends_when = \"the minimum helper reaches below_helper\"\n";
+    assert_eq!(
+        named(
+            "mbx-action-release",
+            &format!("{live}below_helper = \"0.1.111\"\n")
+        ),
+        Ok(())
+    );
+    assert!(
+        named(
+            "mbx-action-release",
+            &format!("{live}below_helper = \"0.1.112\"\n")
+        )
+        .is_err()
+    );
+    assert!(
+        named(
+            "mbx-action-release",
+            &format!("{live}below_helper = \"99.0.0\"\n")
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn the_policy_cannot_raise_the_hold_limit() {
+    assert_eq!(policy_bound(14), Ok(()));
+    assert_eq!(policy_bound(7), Ok(()));
+    assert!(policy_bound(15).is_err());
+    assert!(policy_bound(9999).is_err());
+}
+
+#[test]
+fn a_hold_longer_than_the_fixed_limit_is_refused_whatever_the_policy_says() {
+    let hold = "class = \"hold\"\nblocking_issue = \"owner/repo#1\"\nmax_exception_days = 9999\n";
+    assert!(
+        verdict(&format!(
+            "{hold}granted = \"2026-10-01\"\nexpires = \"2026-12-30\"\n"
+        ))
+        .is_err()
+    );
 }

@@ -3,18 +3,18 @@
 
 use std::collections::BTreeSet;
 
-use super::allow::{Entry, Required, Unscanned, historical};
+use super::allow::{Entry, Required, Unscanned, exact};
 use super::verdict::{Content, Expected, Rules, verdict};
 
-const MISE: &str = "[tools]\nrust = \"9.1.0\"\nmr-boxington = \"9.2.0\"\n";
+pub(super) const MISE: &str = "[tools]\nrust = \"9.1.0\"\nmr-boxington = \"9.2.0\"\n";
 const SAMPLE: &str = "generator/samples/alpha/view/mise.toml";
-const FORMS: &[&str] = &["mise.toml tool"];
-const REQUIRED: &[Required] = &[Required {
+pub(super) const FORMS: &[&str] = &["mise.toml tool"];
+pub(super) const REQUIRED: &[Required] = &[Required {
     path: "mise.toml",
     forms: &["mise.toml tool"],
 }];
 
-fn expected() -> Expected {
+pub(super) fn expected() -> Expected {
     Expected {
         rust: "9.1.0".to_owned(),
         mbx: "9.2.0".to_owned(),
@@ -26,7 +26,7 @@ fn expected() -> Expected {
     }
 }
 
-fn tree(extra: Vec<(&str, Content)>) -> Vec<(String, Content)> {
+pub(super) fn tree(extra: Vec<(&str, Content)>) -> Vec<(String, Content)> {
     let mut files = vec![
         ("mise.toml".to_owned(), Content::Text(MISE.to_owned())),
         (SAMPLE.to_owned(), Content::Text(MISE.to_owned())),
@@ -39,7 +39,7 @@ fn tree(extra: Vec<(&str, Content)>) -> Vec<(String, Content)> {
     files
 }
 
-fn judged(
+pub(super) fn judged(
     files: &[(String, Content)],
     entries: &[Entry],
     unscanned: &[Unscanned],
@@ -56,17 +56,17 @@ fn judged(
     verdict(&expected(), &rules, files)
 }
 
-fn plain(files: &[(String, Content)]) -> Vec<String> {
+pub(super) fn plain(files: &[(String, Content)]) -> Vec<String> {
     judged(files, &[], &[], REQUIRED, FORMS)
 }
 
-fn mentions(problems: &[String], needles: &[&str]) -> bool {
+pub(super) fn mentions(problems: &[String], needles: &[&str]) -> bool {
     problems
         .iter()
         .any(|problem| needles.iter().all(|needle| problem.contains(needle)))
 }
 
-fn text(body: &str) -> Content {
+pub(super) fn text(body: &str) -> Content {
     Content::Text(body.to_owned())
 }
 
@@ -156,24 +156,24 @@ fn a_pin_form_that_no_file_holds_is_a_problem() {
 fn an_allowlist_entry_must_allow_exactly_the_stale_pins_it_declares() {
     let stale = text("[tools]\nrust = \"1.0.0\"\n");
     let files = tree(vec![("old/mise.toml", stale)]);
-    let exact = [historical("old/", 1, "a frozen fixture")];
+    let matching = [exact("old/", None, &["1.0.0"], 1, "a frozen fixture")];
     assert_eq!(
-        judged(&files, &exact, &[], REQUIRED, FORMS),
+        judged(&files, &matching, &[], REQUIRED, FORMS),
         Vec::<String>::new()
     );
-    let fewer = [historical("old/", 0, "a frozen fixture")];
+    let fewer = [exact("old/", None, &["1.0.0"], 0, "a frozen fixture")];
     let problems = judged(&files, &fewer, &[], REQUIRED, FORMS);
     assert!(
         mentions(&problems, &["old/", "allows 0 stale pins but 1 were found"]),
         "{problems:?}"
     );
-    let more = [historical("old/", 2, "a frozen fixture")];
+    let more = [exact("old/", None, &["1.0.0"], 2, "a frozen fixture")];
     let problems = judged(&files, &more, &[], REQUIRED, FORMS);
     assert!(
         mentions(&problems, &["allows 2 stale pins but 1 were found"]),
         "{problems:?}"
     );
-    let unused = [historical("nowhere/", 1, "a frozen fixture")];
+    let unused = [exact("nowhere/", None, &["1.0.0"], 1, "a frozen fixture")];
     let problems = judged(&tree(Vec::new()), &unused, &[], REQUIRED, FORMS);
     assert!(
         mentions(&problems, &["nowhere/", "but 0 were found"]),
@@ -250,7 +250,7 @@ fn a_file_that_is_not_valid_toml_is_a_problem() {
 #[test]
 fn an_allowlist_entry_without_a_reason_is_a_problem() {
     let files = tree(vec![("old/mise.toml", text("[tools]\nrust = \"1.0.0\"\n"))]);
-    let entries = [historical("old/", 1, "")];
+    let entries = [exact("old/", None, &["1.0.0"], 1, "")];
     let problems = judged(&files, &entries, &[], REQUIRED, FORMS);
     assert!(
         mentions(&problems, &["old/", "has no reason"]),

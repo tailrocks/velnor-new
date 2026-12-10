@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod io_builder_run;
+
 use std::error::Error;
 use std::fs;
 use std::path::Path;

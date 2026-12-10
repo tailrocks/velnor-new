@@ -3,11 +3,16 @@
 
 mod actions;
 mod allow;
+mod allow_entries;
+mod env_forms;
 mod fail_closed;
 mod forms;
+mod keywords;
+mod mise_forms;
 mod scanner;
 mod toml_forms;
 mod toolchain_forms;
+mod unknown_forms;
 mod verdict;
 mod verdict_tests;
 
@@ -16,7 +21,8 @@ use std::error::Error;
 use std::path::Path;
 use std::process::Command;
 
-use allow::{ENTRIES, REQUIRED, UNSCANNED};
+use allow::{REQUIRED, UNSCANNED};
+use allow_entries::ENTRIES;
 use verdict::{Content, Expected, Rules, verdict};
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");

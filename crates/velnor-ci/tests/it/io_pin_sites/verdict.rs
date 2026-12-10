@@ -3,8 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::allow::{Entry, Kind, Required, Unscanned};
-use super::forms::{Site, Tool, text_sites};
+use super::allow::{Entry, Required, Unscanned};
+use super::forms::{Site, Tool, UNCLASSIFIED_FORM, logical};
+use super::keywords::all_sites;
 use super::toml_forms::toml_sites;
 
 pub(super) struct Expected {
@@ -64,17 +65,26 @@ fn sample_mise(path: &str) -> Option<&str> {
         .filter(|name| !name.contains('/'))
 }
 
-fn describe(sites: &[(&Site, &str)]) -> String {
+fn describe(sites: &[(&Site, &str, &str)]) -> String {
     sites
         .iter()
-        .map(|(site, expected)| {
-            format!(
-                "{}:{} {} pins {} (policy {expected})",
-                site.line,
-                site.form,
-                site.tool.name(),
-                site.value
-            )
+        .map(|(site, expected, line)| {
+            if site.form == UNCLASSIFIED_FORM {
+                format!(
+                    "{}:{} no reader classifies this toolchain keyword (`{}`); add a reader or an allow entry",
+                    site.line,
+                    site.form,
+                    line.trim()
+                )
+            } else {
+                format!(
+                    "{}:{} {} pins {} (policy {expected})",
+                    site.line,
+                    site.form,
+                    site.tool.name(),
+                    site.value
+                )
+            }
         })
         .collect::<Vec<_>>()
         .join("; ")
@@ -116,17 +126,18 @@ impl Scan<'_> {
                 return self.problems.push(format!("{path}: {error}"));
             }
         };
-        let mut sites = text_sites(path, text);
+        let mut sites = all_sites(path, text);
         match toml_sites(path, text) {
             Ok(found) => sites.extend(found),
             Err(error) => self
                 .problems
                 .push(format!("{path}: not valid TOML: {error}")),
         }
-        let forms: BTreeSet<&'static str> = sites.iter().map(|site| site.form).collect();
+        let pins = || sites.iter().filter(|site| site.form != UNCLASSIFIED_FORM);
+        let forms: BTreeSet<&'static str> = pins().map(|site| site.form).collect();
         self.seen_forms.extend(&forms);
         if let Some(name) = sample_mise(path) {
-            let tools = sites.iter().map(|site| site.tool.name()).collect();
+            let tools = pins().map(|site| site.tool.name()).collect();
             self.declared.insert(name.to_owned(), tools);
         }
         if self
@@ -141,26 +152,25 @@ impl Scan<'_> {
     }
 
     fn judge(&mut self, path: &str, text: &str, sites: &[Site]) {
-        let lines: Vec<&str> = text.lines().collect();
+        let lines: BTreeMap<usize, String> = logical(text)
+            .into_iter()
+            .map(|line| (line.number, line.text))
+            .collect();
         let mut wrong = Vec::new();
         for site in sites {
             let want = self.expected.value(path, site.tool);
             if site.value == want {
                 continue;
             }
-            let line = lines
-                .get(site.line.wrapping_sub(1))
-                .copied()
-                .unwrap_or_default();
+            let line = lines.get(&site.line).map_or("", String::as_str);
+            let owned = self.expected.owned(site.tool);
             let allowed = self.rules.entries.iter().position(|entry| {
-                entry.covers(path, line)
-                    && (entry.kind == Kind::Historical
-                        || site.value == self.expected.owned(site.tool))
+                entry.covers(path, line) && entry.allows(path, &site.value, owned)
             });
             if let Some(index) = allowed {
                 *self.allowed.entry(index).or_default() += 1;
             } else {
-                wrong.push((site, want));
+                wrong.push((site, want, line));
             }
         }
         if !wrong.is_empty() {
@@ -173,6 +183,12 @@ impl Scan<'_> {
             let found = self.allowed.get(&index).copied().unwrap_or(0);
             if entry.reason.is_empty() {
                 self.problems.push(format!("{} has no reason", entry.path));
+            }
+            if entry.unanchored_unclassified() {
+                self.problems.push(format!(
+                    "{} allows <unclassified> mentions without a needle; name the line it covers",
+                    entry.path
+                ));
             }
             if found != entry.sites {
                 self.problems.push(format!(

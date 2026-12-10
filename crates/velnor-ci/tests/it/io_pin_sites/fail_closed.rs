@@ -51,7 +51,7 @@ cargo-nextest +x run
             (2, "default toolchain flag", "9.1.8"),
             (4, "rustup toolchain flag", "9.1.9"),
             (5, "cargo toolchain", "nightly"),
-            (6, "cargo toolchain", "<expression>"),
+            (6, "cargo toolchain", "${{ matrix.rust }}"),
         ])
     );
 }
@@ -75,7 +75,7 @@ env:
         expect(&[
             (3, "RUSTUP_TOOLCHAIN", "9.1.1"),
             (6, "RUSTUP_TOOLCHAIN", "<unreadable>"),
-            (8, "RUSTUP_TOOLCHAIN", "<expression>"),
+            (8, "RUSTUP_TOOLCHAIN", "${{ matrix.rust }}"),
             (10, "RUSTUP_TOOLCHAIN", "v9.1.2"),
         ])
     );
@@ -96,9 +96,9 @@ run: mise exec rust@v9.1.1 -- true
     assert_eq!(
         found(text_sites("a.yml", workflow)),
         expect(&[
-            (1, "exec pin", "<expression>"),
+            (1, "exec pin", "${{ matrix.rust }}"),
             (2, "exec pin", "lts"),
-            (2, "exec pin", "<expression>"),
+            (2, "exec pin", "$VERSION"),
             (3, "exec pin", "v9.1.1"),
         ])
     );
@@ -123,7 +123,7 @@ FROM rust:slim
         found(text_sites("Dockerfile", dockerfile)),
         expect(&[
             (2, "image tag", "9.1.1"),
-            (3, "image tag", "<expression>"),
+            (3, "image tag", "$MISSING"),
             (4, "image tag", "slim"),
         ])
     );

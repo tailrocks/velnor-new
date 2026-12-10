@@ -61,9 +61,23 @@ one permanent class: it holds the tool and compiler tuple with which the
 owned-tool build bootstraps itself, it is owned by the owned-tool build, and it
 needs no expiry because the tuple changes only when that build is requalified.
 The version scanner allows a bootstrap pin only on the lines that carry it. The
+limits on exemptions live in the test, not in the policy file, so the file cannot
+loosen them: a test fixes the longest hold at 14 days whatever
+`max_exception_days` says, refuses a `below_helper` further above the helper
+floor than a small margin, and binds each named exemption to its owner and
+class. The
 class of `mbx-action-release` is `compatibility` and the class of
 `owned-tool-bootstrap` is `bootstrap`; no other exemption may be a bootstrap, so
 changing a class cannot drop the end condition.
+
+The version scanner reads every tracked text file whatever its extension and
+fails on a form it does not know: a line that names a toolchain keyword (a
+toolchain flag, a `+channel` argument, an environment variable, an action input,
+an image tag or a tool key) must be read completely by a reader, or an allow
+entry must cover it. Backslash continuations are joined before a line is read.
+Every allow entry records the exact literal it allows, so a variable reference
+allows only that reference and a literal that replaces it fails. Documents and
+fixtures are covered by entries that record their literals and an exact count.
 
 The default language channel is stable. V1 MUST NOT use nightly Rust. If a
 later check requires nightly, its exact dated toolchain, purpose, owner, and

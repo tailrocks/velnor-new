@@ -32,6 +32,10 @@ fn kind(path: &str) -> Option<Kind> {
     }
 }
 
+pub(super) fn is_structural(path: &str) -> bool {
+    kind(path).is_some()
+}
+
 fn strings(value: &toml::Value) -> Vec<&str> {
     match value {
         toml::Value::String(text) => vec![text.as_str()],

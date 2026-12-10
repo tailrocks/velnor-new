@@ -180,7 +180,7 @@ FROM rust:stable AS build
         found(text_sites("a.yml", workflow)),
         expect(&[
             (2, "RUSTUP_TOOLCHAIN", "9.1.1"),
-            (3, "RUSTUP_TOOLCHAIN", "<expression>"),
+            (3, "RUSTUP_TOOLCHAIN", "${{ matrix.rust }}"),
             (4, "rustup toolchain install", "stable"),
             (5, "rustup toolchain install", "9.1.2"),
             (6, "rustup default", "stable"),

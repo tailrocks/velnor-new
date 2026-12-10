@@ -1,10 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::Path;
+
 use velnor_release::{MBX_KEY, RUST_KEYS};
 
 use super::actions::{ActionStep, action_input};
-use super::toolchain_forms::{docker_args, image_tags, rustup_sites, toolchain_env};
+use super::env_forms::{image_tags, toolchain_env};
+use super::mise_forms::mise_env;
+use super::toolchain_forms::{flag_sites, plus_sites, rustup_sites};
+
+pub(super) const NO_AT: usize = usize::MAX;
+pub(super) const UNCLASSIFIED: &str = "<unclassified>";
+pub(super) const UNREADABLE: &str = "<unreadable>";
+pub(super) const UNCLASSIFIED_FORM: &str = "unclassified mention";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tool {
@@ -36,6 +45,14 @@ pub(super) struct Site {
     pub(super) form: &'static str,
     pub(super) line: usize,
     pub(super) value: String,
+    pub(super) at: usize,
+}
+
+impl Site {
+    pub(super) fn at(mut self, at: usize) -> Self {
+        self.at = at;
+        self
+    }
 }
 
 pub(super) fn site(tool: Tool, form: &'static str, line: usize, value: &str) -> Site {
@@ -48,6 +65,7 @@ pub(super) fn site(tool: Tool, form: &'static str, line: usize, value: &str) -> 
         form,
         line,
         value: value.to_owned(),
+        at: NO_AT,
     }
 }
 
@@ -69,55 +87,75 @@ pub(super) fn boundary(before: Option<char>, excluded: &[char]) -> bool {
     before.is_none_or(|c| !(c.is_ascii_alphanumeric() || excluded.contains(&c)))
 }
 
-pub(super) const EXPRESSION: &str = "<expression>";
+pub(super) fn expression(text: &str) -> String {
+    let end = if text.starts_with("${{") {
+        text.find("}}").map(|end| end + 2)
+    } else if text.starts_with("${") {
+        text.find('}').map(|end| end + 1)
+    } else if text.starts_with("$(") {
+        text.find(')').map(|end| end + 1)
+    } else {
+        let name = text[1..]
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(text.len() - 1);
+        Some(name + 1)
+    };
+    text[..end.unwrap_or(text.len())].to_owned()
+}
 
 pub(super) fn channel(text: &str) -> Option<String> {
     let text = text.trim_start_matches([' ', '\'', '"']);
     if text.starts_with('$') {
-        return Some(EXPRESSION.to_owned());
+        return Some(expression(text));
     }
     let value = token(text);
     (!value.is_empty()).then(|| value.to_owned())
 }
 
-fn mise_env(line_no: usize, line: &str, out: &mut Vec<Site>) {
-    if !line.contains("VELNOR_MISE_") {
-        return;
-    }
-    let keys: Vec<(Tool, String)> = TOOLS
-        .into_iter()
-        .flat_map(|tool| {
-            tool.keys()
-                .iter()
-                .map(move |key| (tool, format!("\"{key}\" = ")))
-        })
-        .collect();
-    for (tool, key) in &keys {
-        for (start, _) in line.match_indices(key.as_str()) {
-            let mut segment = &line[start + key.len()..];
-            for (_, other) in &keys {
-                segment = segment.split(other.as_str()).next().unwrap_or(segment);
-            }
-            if let Some(bare) = segment.strip_prefix('"') {
-                out.push(site(*tool, "VELNOR_MISE version", line_no, token(bare)));
-            }
-            for (marker, form) in [
-                ("version = \"", "VELNOR_MISE version"),
-                ("specifiers = [\"", "VELNOR_MISE specifiers"),
-            ] {
-                if let Some((_, after)) = segment.split_once(marker) {
-                    out.push(site(*tool, form, line_no, token(after)));
-                }
-            }
-        }
-    }
+pub(super) struct Logical {
+    pub(super) number: usize,
+    pub(super) text: String,
 }
 
-fn exec_pins(line_no: usize, line: &str, strict: bool, out: &mut Vec<Site>) {
+pub(super) fn logical(text: &str) -> Vec<Logical> {
+    let physical: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < physical.len() {
+        let number = index + 1;
+        let mut current = physical[index].to_owned();
+        while current.ends_with('\\') && index + 1 < physical.len() {
+            current.pop();
+            current.push(' ');
+            current.push_str(physical[index + 1].trim_start());
+            index += 1;
+        }
+        out.push(Logical {
+            number,
+            text: current,
+        });
+        index += 1;
+    }
+    out
+}
+
+pub(super) struct Exec<'a> {
+    pub(super) tool: Tool,
+    pub(super) at: usize,
+    pub(super) version: &'a str,
+}
+
+pub(super) fn exec_starts(line: &str) -> Vec<Exec<'_>> {
+    let mut out = Vec::new();
     for tool in TOOLS {
         for (start, _) in line.match_indices(tool.name()) {
+            let anchor = if tool == Tool::Rust && line[..start].ends_with("core:") {
+                start - "core:".len()
+            } else {
+                start
+            };
             if !boundary(
-                line[..start].chars().next_back(),
+                line[..anchor].chars().next_back(),
                 &['_', '-', '/', ':', '.'],
             ) {
                 continue;
@@ -132,15 +170,25 @@ fn exec_pins(line_no: usize, line: &str, strict: bool, out: &mut Vec<Site>) {
             let Some(version) = after.strip_prefix('@') else {
                 continue;
             };
-            let version = version.trim_start_matches(['\'', '"']);
-            let value = if version.starts_with('$') {
-                EXPRESSION
-            } else {
-                token(version)
-            };
-            if !value.is_empty() && (strict || versionish(value)) {
-                out.push(site(tool, "exec pin", line_no, value));
-            }
+            out.push(Exec {
+                tool,
+                at: anchor,
+                version: version.trim_start_matches(['\'', '"']),
+            });
+        }
+    }
+    out
+}
+
+fn exec_pins(line_no: usize, line: &str, strict: bool, out: &mut Vec<Site>) {
+    for exec in exec_starts(line) {
+        let value = if exec.version.starts_with('$') {
+            expression(exec.version)
+        } else {
+            token(exec.version).to_owned()
+        };
+        if !value.is_empty() && (strict || versionish(&value)) {
+            out.push(site(exec.tool, "exec pin", line_no, &value).at(exec.at));
         }
     }
 }
@@ -188,7 +236,7 @@ fn release_urls(line_no: usize, line: &str, out: &mut Vec<Site>) {
     for (start, _) in line.match_indices(MARKER) {
         let version = token(&line[start + MARKER.len()..]);
         if is_semver(version) {
-            out.push(site(Tool::Mbx, "mbx release url", line_no, version));
+            out.push(site(Tool::Mbx, "mbx release url", line_no, version).at(start));
         }
     }
 }
@@ -200,12 +248,7 @@ fn toolchain_action(line_no: usize, line: &str, out: &mut Vec<Site>) {
     }
     for (start, _) in line.match_indices(MARKER) {
         let reference = token(&line[start + MARKER.len()..]);
-        out.push(site(
-            Tool::Rust,
-            "rust-toolchain action",
-            line_no,
-            reference,
-        ));
+        out.push(site(Tool::Rust, "rust-toolchain action", line_no, reference).at(start));
     }
 }
 
@@ -214,45 +257,44 @@ fn mbx_constant(line_no: usize, line: &str, out: &mut Vec<Site>) {
     for (start, _) in line.match_indices(MARKER) {
         let version = token(&line[start + MARKER.len()..]);
         if is_semver(version) {
-            out.push(site(Tool::Mbx, "mbx version constant", line_no, version));
+            out.push(site(Tool::Mbx, "mbx version constant", line_no, version).at(start));
         }
     }
 }
 
-fn is_code(path: &str) -> bool {
-    std::path::Path::new(path).extension().is_some_and(|ext| {
-        ["sh", "py", "yml", "yaml", "toml", "lock"]
-            .iter()
-            .any(|code| ext.eq_ignore_ascii_case(code))
-    })
-}
+const LENIENT_EXTENSIONS: [&str; 5] = ["md", "txt", "rst", "adoc", "rs"];
+pub(super) const RECORDED_TREES: [&str; 2] = ["docs/", "crates/velnor-ci/tests/it/data/"];
 
-fn is_dockerfile(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    name.starts_with("Dockerfile") || name.ends_with(".Dockerfile")
+pub(super) fn lenient(path: &str) -> bool {
+    RECORDED_TREES.iter().any(|tree| path.starts_with(tree))
+        || Path::new(path).extension().is_some_and(|extension| {
+            LENIENT_EXTENSIONS
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+        })
 }
 
 pub(super) fn text_sites(path: &str, text: &str) -> Vec<Site> {
-    let code = is_code(path);
-    let strict = code || is_dockerfile(path);
-    let lines: Vec<&str> = text.lines().collect();
-    let args = docker_args(&lines);
+    let strict = !lenient(path);
+    let lines = logical(text);
     let mut out = Vec::new();
     let mut action: Option<ActionStep> = None;
-    for (index, line) in lines.iter().enumerate() {
-        let line_no = index + 1;
-        toolchain_env(line_no, &lines, strict, &mut out);
-        mise_env(line_no, line, &mut out);
-        exec_pins(line_no, line, strict, &mut out);
-        rustup_sites(line_no, line, strict, &mut out);
-        image_tags(line_no, line, strict, &args, &mut out);
-        if code {
-            compiler_identity(line_no, line, &mut out);
-            mbx_constant(line_no, line, &mut out);
-            release_urls(line_no, line, &mut out);
+    for (index, entry) in lines.iter().enumerate() {
+        let (number, line) = (entry.number, entry.text.as_str());
+        toolchain_env(index, &lines, strict, &mut out);
+        mise_env(number, line, &mut out);
+        exec_pins(number, line, strict, &mut out);
+        rustup_sites(number, line, strict, &mut out);
+        image_tags(index, &lines, strict, &mut out);
+        if strict {
+            flag_sites(number, line, &mut out);
+            plus_sites(number, line, &mut out);
+            compiler_identity(number, line, &mut out);
+            mbx_constant(number, line, &mut out);
+            release_urls(number, line, &mut out);
         }
-        toolchain_action(line_no, line, &mut out);
-        action_input(&mut action, line_no, line, &mut out);
+        toolchain_action(number, line, &mut out);
+        action_input(&mut action, number, line, &mut out);
     }
     out
 }

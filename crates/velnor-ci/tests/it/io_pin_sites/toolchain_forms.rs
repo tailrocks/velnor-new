@@ -1,12 +1,28 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
+use super::forms::{Site, Tool, UNREADABLE, boundary, channel, site};
 
-use super::forms::{EXPRESSION, Site, Tool, boundary, channel, site, token, versionish};
-
-const UNREADABLE: &str = "<unreadable>";
 const FLOATING: &str = "<none>";
+const BENIGN: [&str; 16] = [
+    "component",
+    "target",
+    "show",
+    "which",
+    "self",
+    "completions",
+    "doctor",
+    "man",
+    "doc",
+    "check",
+    "help",
+    "set",
+    "--version",
+    "-V",
+    "--help",
+    "-h",
+];
+const BENIGN_TOOLCHAIN: [&str; 5] = ["list", "uninstall", "remove", "link", "help"];
 const VALUE_FLAGS: [&str; 7] = [
     "--profile",
     "-c",
@@ -123,68 +139,116 @@ fn positionals(words: &[&str], (first_only, strict): (bool, bool)) -> Vec<String
     found
 }
 
-fn flag_values(
-    line_no: usize,
-    line: &str,
-    (flag, form): (&str, &'static str),
-    out: &mut Vec<Site>,
-) {
-    for (start, _) in line.match_indices(flag) {
-        if !boundary(line[..start].chars().next_back(), &['-', '_']) {
+pub(super) fn flag_starts(line: &str) -> Vec<(usize, &'static str)> {
+    let mut out = Vec::new();
+    for flag in ["--toolchain", "--default-toolchain"] {
+        for (start, _) in line.match_indices(flag) {
+            if boundary(line[..start].chars().next_back(), &['-', '_']) {
+                out.push((start, flag));
+            }
+        }
+    }
+    out
+}
+
+pub(super) fn flag_value(line: &str, start: usize, flag: &str) -> Option<String> {
+    let after = &line[start + flag.len()..];
+    let value = match after.strip_prefix('=') {
+        Some(value) => value,
+        None if after.starts_with(char::is_whitespace) => after.trim_start(),
+        None => return None,
+    };
+    Some(channel(value).unwrap_or_else(|| UNREADABLE.to_owned()))
+}
+
+pub(super) fn flag_sites(line_no: usize, line: &str, out: &mut Vec<Site>) {
+    for (start, flag) in flag_starts(line) {
+        let Some(value) = flag_value(line, start, flag) else {
+            continue;
+        };
+        if value == "none" {
             continue;
         }
-        let after = &line[start + flag.len()..];
-        let value = match after.strip_prefix('=') {
-            Some(value) => value,
-            None if after.starts_with(char::is_whitespace) => after.trim_start(),
-            None => continue,
+        let form = if flag == "--toolchain" {
+            "rustup toolchain flag"
+        } else {
+            "default toolchain flag"
         };
-        let value = channel(value).unwrap_or_else(|| UNREADABLE.to_owned());
-        if value != "none" {
-            out.push(site(Tool::Rust, form, line_no, &value));
-        }
+        out.push(site(Tool::Rust, form, line_no, &value).at(start));
     }
 }
 
-fn plus_toolchains(line_no: usize, line: &str, out: &mut Vec<Site>) {
+pub(super) fn plus_starts(line: &str) -> Vec<usize> {
+    let mut out = Vec::new();
     for program in ["cargo", "rustc", "rustfmt", "rustdoc"] {
         for (start, _) in line.match_indices(program) {
-            if !boundary(line[..start].chars().next_back(), &['_', '-', '.', '/']) {
+            if !boundary(line[..start].chars().next_back(), &['_', '-', '.']) {
                 continue;
             }
             let after = &line[start + program.len()..];
-            let Some(value) = after
-                .starts_with(' ')
-                .then(|| after.trim_start().strip_prefix('+'))
-                .flatten()
-                .filter(|value| value.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '$'))
-            else {
+            if !after.starts_with(char::is_whitespace) {
                 continue;
-            };
-            let value = channel(value).unwrap_or_else(|| UNREADABLE.to_owned());
-            out.push(site(Tool::Rust, "cargo toolchain", line_no, &value));
+            }
+            let rest = after.trim_start().trim_start_matches(['\'', '"']);
+            if rest.starts_with('+') {
+                out.push(line.len() - rest.len());
+            }
         }
+    }
+    out
+}
+
+pub(super) fn plus_sites(line_no: usize, line: &str, out: &mut Vec<Site>) {
+    for at in plus_starts(line) {
+        let value = line[at + 1..].trim_start_matches(['\'', '"']);
+        if !value.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '$') {
+            continue;
+        }
+        let value = channel(value).unwrap_or_else(|| UNREADABLE.to_owned());
+        out.push(site(Tool::Rust, "cargo toolchain", line_no, &value).at(at));
     }
 }
 
+pub(super) fn rustup_starts(line: &str) -> Vec<usize> {
+    line.match_indices("rustup")
+        .map(|(start, _)| start)
+        .filter(|start| {
+            let before = line[..*start].chars().next_back();
+            let next = line[start + "rustup".len()..].chars().next();
+            let spaced = next.is_none_or(char::is_whitespace);
+            boundary(before, &['_', '-', '.'])
+                && (spaced || matches!(next, Some('\'' | '"')))
+                && (before != Some('/') || spaced)
+        })
+        .collect()
+}
+
+pub(super) fn rustup_args(line: &str, start: usize) -> Vec<&str> {
+    let tail = words(&line[start + "rustup".len()..]);
+    let skipped = tail
+        .iter()
+        .take_while(|raw| {
+            let bare = word(raw).bare;
+            bare.starts_with('-') && !["--version", "-V", "--help", "-h"].contains(&bare)
+        })
+        .count();
+    tail[skipped..].to_vec()
+}
+
+pub(super) fn rustup_benign(args: &[&str]) -> bool {
+    let Some(first) = args.first().map(|raw| word(raw).bare) else {
+        return false;
+    };
+    BENIGN.contains(&first)
+        || (first == "toolchain"
+            && args
+                .get(1)
+                .is_some_and(|raw| BENIGN_TOOLCHAIN.contains(&word(raw).bare)))
+}
+
 pub(super) fn rustup_sites(line_no: usize, line: &str, strict: bool, out: &mut Vec<Site>) {
-    for (start, _) in line.match_indices("rustup") {
-        let end = start + "rustup".len();
-        let after = &line[end..];
-        if !boundary(line[..start].chars().next_back(), &['_', '-', '.'])
-            || !after
-                .chars()
-                .next()
-                .is_none_or(|next| next.is_whitespace() || matches!(next, '\'' | '"'))
-        {
-            continue;
-        }
-        let tail = words(after);
-        let args: Vec<&str> = tail
-            .iter()
-            .copied()
-            .skip_while(|raw| word(raw).bare.starts_with('-'))
-            .collect();
+    for start in rustup_starts(line) {
+        let args = rustup_args(line, start);
         for command in COMMANDS {
             let names = command.names;
             let matches = (strict || command.prose_too)
@@ -202,94 +266,8 @@ pub(super) fn rustup_sites(line_no: usize, line: &str, strict: bool, out: &mut V
                 channels.push(FLOATING.to_owned());
             }
             for value in channels {
-                out.push(site(Tool::Rust, command.form, line_no, &value));
+                out.push(site(Tool::Rust, command.form, line_no, &value).at(start));
             }
-        }
-    }
-    if strict {
-        if line.contains("rustup") {
-            flag_values(line_no, line, ("--toolchain", "rustup toolchain flag"), out);
-        }
-        flag_values(
-            line_no,
-            line,
-            ("--default-toolchain", "default toolchain flag"),
-            out,
-        );
-        plus_toolchains(line_no, line, out);
-    }
-}
-
-pub(super) fn toolchain_env(line_no: usize, lines: &[&str], strict: bool, out: &mut Vec<Site>) {
-    let line = lines[line_no - 1];
-    for (start, _) in line.match_indices("RUSTUP_TOOLCHAIN") {
-        if !boundary(line[..start].chars().next_back(), &['_', '$', '{']) {
-            continue;
-        }
-        let after = line[start + "RUSTUP_TOOLCHAIN".len()..]
-            .trim_start_matches(['\'', '"', ']', ' ', '\t']);
-        let (colon, value) = match (after.strip_prefix(':'), after.strip_prefix('=')) {
-            (Some(value), _) => (true, value.trim_start()),
-            (None, Some(value)) => (false, value.trim_start()),
-            (None, None) => continue,
-        };
-        let found = if strict && colon && (value.is_empty() || value.starts_with(['|', '>'])) {
-            let indent = line.len() - line.trim_start().len();
-            let next = lines[line_no..].iter().find(|next| !next.trim().is_empty());
-            Some(
-                next.filter(|next| next.len() - next.trim_start().len() > indent)
-                    .and_then(|next| channel(next.trim()))
-                    .unwrap_or_else(|| UNREADABLE.to_owned()),
-            )
-        } else {
-            channel(value)
-        };
-        if let Some(value) = found {
-            out.push(site(Tool::Rust, "RUSTUP_TOOLCHAIN", line_no, &value));
-        }
-    }
-}
-
-pub(super) fn docker_args(lines: &[&str]) -> BTreeMap<String, String> {
-    lines
-        .iter()
-        .filter_map(|line| line.trim_start().strip_prefix("ARG "))
-        .filter_map(|rest| rest.trim().split_once('='))
-        .map(|(name, value)| {
-            (
-                name.trim().to_owned(),
-                channel(value).unwrap_or_else(|| EXPRESSION.to_owned()),
-            )
-        })
-        .collect()
-}
-
-pub(super) fn image_tags(
-    line_no: usize,
-    line: &str,
-    strict: bool,
-    args: &BTreeMap<String, String>,
-    out: &mut Vec<Site>,
-) {
-    for (start, _) in line.match_indices("rust:") {
-        if !boundary(line[..start].chars().next_back(), &['_', '-', '.']) {
-            continue;
-        }
-        let tag = &line[start + "rust:".len()..];
-        let value = match tag.strip_prefix("${").or_else(|| tag.strip_prefix('$')) {
-            Some(reference) => {
-                let name: String = reference
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                    .collect();
-                args.get(&name)
-                    .cloned()
-                    .unwrap_or_else(|| EXPRESSION.to_owned())
-            }
-            None => token(tag).to_owned(),
-        };
-        if !value.is_empty() && (strict || versionish(&value)) {
-            out.push(site(Tool::Rust, "image tag", line_no, &value));
         }
     }
 }

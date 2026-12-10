@@ -59,12 +59,12 @@ pub(super) fn action_input(
             "action toolchain input"
         };
         let value = channel(value.trim_start()).unwrap_or_default();
-        out.push(site(Tool::Rust, form, line_no, &value));
+        out.push(site(Tool::Rust, form, line_no, &value).at(column));
     }
     if open.mbx
         && let Some(value) = trimmed.strip_prefix("version:")
     {
         let value = token(value.trim_start_matches([' ', '\'', '"']));
-        out.push(site(Tool::Mbx, "mbx action version", line_no, value));
+        out.push(site(Tool::Mbx, "mbx action version", line_no, value).at(column));
     }
 }

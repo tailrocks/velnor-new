@@ -7,7 +7,7 @@ use std::error::Error;
 use velnor_model::MBX_ACTION_RELEASE;
 use velnor_render::{release_toolchain, rendered_pins};
 
-use crate::exemption_rules::{Limits, check, semver};
+use crate::exemption_rules::{Limits, check, policy_bound, semver};
 
 const POLICY: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -196,10 +196,10 @@ fn every_exemption_meets_the_rules_of_its_class() -> Result<(), Box<dyn Error>> 
         .get("max_exception_days")
         .and_then(toml::Value::as_integer)
         .ok_or("version-policy.toml has no max_exception_days")?;
+    policy_bound(max_days)?;
     let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
     let limits = Limits {
         today: i64::try_from(seconds.as_secs() / 86_400)?,
-        max_days,
         helper_minimum: velnor_gen::HELPER_MINIMUM,
     };
     for (name, value) in exemptions {
