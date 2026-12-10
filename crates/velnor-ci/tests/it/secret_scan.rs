@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_ci::secret_scan::{Hit, find, label};
+use velnor_ci::secret_scan::{Allowed, Hit, find, label};
 
 pub(crate) fn fill(length: usize) -> String {
     "aB3-xY9".chars().cycle().take(length).collect()
@@ -110,4 +110,29 @@ fn a_path_is_shown_without_control_characters_and_never_with_a_key() {
         !shown.contains(&fill(22)) && !shown.contains("keys"),
         "{shown}"
     );
+}
+
+#[test]
+fn an_allowed_folder_covers_a_file_below_it_whatever_the_bytes_of_its_name() {
+    let allowed = Allowed::parse(&["fixtures/".to_owned(), "single.txt".to_owned()])
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    for name in [
+        &b"fixtures/key.txt"[..],
+        b"fixtures/deep/er.txt",
+        b"fixtures/\xff\xfe.bin",
+        b"fixtures/sub\xffdir/key.txt",
+        b"single.txt",
+    ] {
+        assert!(allowed.covers(name), "{}", label(name));
+    }
+    for name in [
+        &b"fixtures"[..],
+        b"fixtures-extra/key.txt",
+        b"fixturesx",
+        b"other/fixtures/key.txt",
+        b"single.txt.bak",
+        b"\xffixtures/key.txt",
+    ] {
+        assert_eq!(allowed.covers(name), name == b"fixtures", "{}", label(name));
+    }
 }

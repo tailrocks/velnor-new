@@ -118,13 +118,12 @@ impl Allowed {
 
     #[must_use]
     pub fn covers(&self, name: &[u8]) -> bool {
-        std::str::from_utf8(name).is_ok_and(|text| {
-            self.0.iter().any(|allowed| {
-                text == allowed.as_str()
-                    || text
-                        .strip_prefix(allowed.as_str())
-                        .is_some_and(|rest| rest.starts_with('/'))
-            })
+        self.0.iter().any(|allowed| {
+            let allowed = allowed.as_str().as_bytes();
+            name == allowed
+                || name
+                    .strip_prefix(allowed)
+                    .is_some_and(|rest| rest.starts_with(b"/"))
         })
     }
 }
