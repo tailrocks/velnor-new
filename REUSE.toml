@@ -6033,6 +6033,8 @@ path = [
   "scripts/fixtures/gate-correction-untagged.diff",
   "scripts/fixtures/gate-correction-wrong-tag.diff",
   "scripts/fixtures/gate-good.diff",
+  "scripts/fixtures/gate-greedy-pair-a.diff",
+  "scripts/fixtures/gate-greedy-pair-b.diff",
   "scripts/fixtures/gate-keyword-cases.tsv",
   "scripts/fixtures/gate-marker-in-code.diff",
   "scripts/fixtures/gate-marker-malformed.diff",

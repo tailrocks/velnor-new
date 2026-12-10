@@ -114,6 +114,14 @@ jobs:
             fi
           done < "$fixtures/gate-keyword-cases.tsv"
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-velnor-ci-edit.diff" --current 0.1.110
+          for f in gate-greedy-pair-a gate-greedy-pair-b; do
+            for current in 0.1.50 0.1.100 0.1.110 0.1.129; do
+              if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current "$current"; then
+                echo "the check accepted $f.diff at $current" >&2
+                exit 1
+              fi
+            done
+          done
           for f in gate-model gate-min-threshold gate-since-threshold; do
             if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.101; then
               echo "the check accepted $f.diff" >&2
