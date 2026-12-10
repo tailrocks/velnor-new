@@ -134,7 +134,7 @@ impl fmt::Display for LintFault {
             ),
             Self::TaskFileUnread(path) => write!(
                 f,
-                "lint runs the mise task file {path}, which is tracked and executable but cannot be read from the work tree, so its MISE header cannot be checked; check out the whole tree"
+                "lint runs the mise task file {path}, which is tracked and executable but whose git blob cannot be read, so its MISE header cannot be checked; fetch the missing objects"
             ),
             Self::TaskFileHeader { task, path, key } => write!(
                 f,

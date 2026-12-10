@@ -43,6 +43,16 @@ pub struct Listing {
     pub filtered: BTreeSet<RepoPath>,
 }
 
+pub(super) fn index_blob(root: &Path, path: &RepoPath) -> Option<Vec<u8>> {
+    let object = format!(":0:{path}");
+    let output = Process::new("git")
+        .args(["cat-file", "blob", object.as_str()])
+        .current_dir(root)
+        .output()
+        .ok()?;
+    output.status.success().then_some(output.stdout)
+}
+
 pub(super) fn tracked(root: &Path) -> Result<Listing, Error> {
     let listing = index_listing(root)?;
     refuse_untracked_config(root, &listing.paths)?;

@@ -251,11 +251,20 @@ fn a_mise_header_in_the_lint_file_is_refused_by_every_reader() {
 }
 
 #[test]
-fn a_tracked_lint_file_missing_from_the_work_tree_is_refused_by_every_reader() {
-    let repo = file_repo("lint-file-unread");
+fn a_lint_file_left_out_of_a_sparse_work_tree_is_read_from_its_index_blob() {
+    let repo = file_repo("lint-file-sparse");
     accepted(&repo);
     fs::remove_file(repo.root().join("scripts/lint.ts")).unwrap_or_else(|e| unreachable!("{e}"));
-    refused(&repo, "cannot be read from the work tree");
+    accepted(&repo);
+}
+
+#[test]
+fn a_mise_header_in_the_index_blob_is_refused_although_the_work_tree_lacks_the_file() {
+    let repo = file_repo("lint-header-blob");
+    repo.write("scripts/lint.ts", "#!/bin/sh\n#MISE depends=[\"gen\"]\n");
+    repo.git(&["add", "scripts/lint.ts"]);
+    fs::remove_file(repo.root().join("scripts/lint.ts")).unwrap_or_else(|e| unreachable!("{e}"));
+    refused(&repo, "sets depends in a MISE header");
 }
 
 #[test]

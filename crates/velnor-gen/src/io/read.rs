@@ -15,7 +15,7 @@ use velnor_rust::{
 use super::check::{Cargo, cargo_metadata};
 use super::error::Error;
 use super::identity;
-use super::tracked::{Listing, build_setup_of, tracked, uncommitted};
+use super::tracked::{Listing, build_setup_of, index_blob, tracked, uncommitted};
 
 type Recorded = (RepoView, BTreeMap<RepoPath, Vec<u8>>);
 
@@ -86,13 +86,16 @@ pub fn view_of(
 }
 
 pub fn add_module_files(root: &Path, view: &mut RepoView) -> Result<(), Error> {
-    let mut read = |path: &RepoPath| {
-        regular_file(root, path)?
-            .map(|file| fs::read(&file).map_err(|error| Error::File(file, error)))
-            .transpose()
-    };
-    load_module_sources(view, &mut read, Error::Detect)?;
-    load_task_files(view, &mut read, Error::Detect)
+    load_module_sources(
+        view,
+        |path| {
+            regular_file(root, path)?
+                .map(|file| fs::read(&file).map_err(|error| Error::File(file, error)))
+                .transpose()
+        },
+        Error::Detect,
+    )?;
+    load_task_files(view, |path| Ok(index_blob(root, path)), Error::Detect)
 }
 
 pub fn add_manifests(
