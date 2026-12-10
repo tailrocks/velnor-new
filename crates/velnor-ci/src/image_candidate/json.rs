@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::HashSet;
 use std::fmt;
 
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
 use crate::error::CiError;
+
+const DUPLICATE_KEY: &str = "Duplicate JSON key";
+const CASE_FOLDED_KEYS: &str = "JSON object has keys that differ only in case";
 
 struct Strict(Value);
 
@@ -55,13 +59,35 @@ impl<'de> Visitor<'de> for StrictVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Strict, A::Error> {
         let mut object = Map::new();
+        let mut folded = HashSet::new();
         while let Some((key, Strict(value))) = map.next_entry::<String, Strict>()? {
-            if object.insert(key.clone(), value).is_some() {
-                return Err(de::Error::custom(format!("Duplicate JSON key: {key}")));
+            if object.contains_key(&key) {
+                return Err(de::Error::custom(format!("{DUPLICATE_KEY}: {key}")));
             }
+            if !folded.insert(fold(&key)) {
+                return Err(de::Error::custom(CASE_FOLDED_KEYS));
+            }
+            object.insert(key, value);
         }
         Ok(Strict(Value::Object(object)))
     }
+}
+
+fn fold(key: &str) -> String {
+    key.chars().map(fold_char).collect()
+}
+
+fn fold_char(character: char) -> char {
+    if character == '\u{130}' {
+        return 'i';
+    }
+    let upper = single(character.to_uppercase()).unwrap_or(character);
+    single(upper.to_lowercase()).unwrap_or(upper)
+}
+
+fn single(mut chars: impl Iterator<Item = char>) -> Option<char> {
+    let first = chars.next()?;
+    chars.next().is_none().then_some(first)
 }
 
 impl<'de> Deserialize<'de> for Strict {
@@ -76,7 +102,9 @@ pub fn parse(data: &[u8], label: &str) -> Result<Value, CiError> {
         .map_err(|error| {
             let message = error.to_string();
             match message.split(" at line ").next() {
-                Some(text) if text.starts_with("Duplicate JSON key") => CiError::new(text),
+                Some(text) if text.starts_with(DUPLICATE_KEY) || text == CASE_FOLDED_KEYS => {
+                    CiError::new(text)
+                }
                 _ => constant_before(data, &error).map_or_else(
                     || CiError::new(format!("{label} JSON has an incorrect format.")),
                     |name| CiError::new(format!("JSON constant has an incorrect value: {name}.")),

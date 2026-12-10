@@ -4,6 +4,7 @@
 pub(crate) mod archive;
 mod copies;
 mod faults;
+mod folded_keys;
 mod harness;
 mod limits;
 mod model;
