@@ -259,6 +259,61 @@ fn a_feature_forwarded_only_by_a_disabled_sibling_feature_does_not_enable_the_ga
 }
 
 #[test]
+fn a_feature_forwarded_behind_a_target_table_is_refused_when_a_gated_harness_needs_it()
+-> TestResult {
+    let manifest = "[package]\nname = \"b\"\n[features]\ndefault = [\"aa/x\"]\n[target.'cfg(windows)'.dependencies]\naa = { package = \"a\", path = \"../a\" }\n";
+    let mut view = forwarding_view(manifest, DependencyKind::Normal, &[], WORKSPACE)?;
+    view.rust_metadata
+        .values_mut()
+        .flat_map(|metadata| metadata.members.iter_mut())
+        .filter(|member| member.name.as_str() == "b")
+        .for_each(|member| member.dependencies[0].rename = Some("aa".to_owned()));
+    let error = workflow(&view).expect_err("generation must refuse");
+    let text = error.to_string();
+    assert!(text.contains("a/Cargo.toml"), "{text}");
+    assert!(text.contains("aa"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn an_inherited_alias_forwarded_through_a_target_table_is_refused_when_a_gated_harness_needs_it()
+-> TestResult {
+    let manifest = "[package]\nname = \"b\"\n[features]\ndefault = [\"aa/x\"]\n[target.'cfg(windows)'.dependencies]\naa.workspace = true\n";
+    let root = "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n[workspace.dependencies]\naa = { package = \"a\", path = \"a\" }\n";
+    let mut view = forwarding_view(manifest, DependencyKind::Normal, &[], root)?;
+    view.rust_metadata
+        .values_mut()
+        .flat_map(|metadata| metadata.members.iter_mut())
+        .filter(|member| member.name.as_str() == "b")
+        .for_each(|member| member.dependencies[0].rename = Some("aa".to_owned()));
+    let error = workflow(&view).expect_err("generation must refuse");
+    let text = error.to_string();
+    assert!(text.contains("a/Cargo.toml"), "{text}");
+    assert!(text.contains("aa"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_feature_forwarded_behind_a_target_table_is_ignored_when_no_gated_harness_needs_it()
+-> TestResult {
+    let manifest = "[package]\nname = \"b\"\n[features]\ndefault = [\"aa/x\"]\n[target.'cfg(windows)'.dependencies]\naa = { package = \"a\", path = \"../a\" }\n";
+    let mut view = forwarding_view(manifest, DependencyKind::Normal, &[], WORKSPACE)?;
+    view.rust_metadata
+        .values_mut()
+        .flat_map(|metadata| metadata.members.iter_mut())
+        .filter(|member| member.name.as_str() == "b")
+        .for_each(|member| member.dependencies[0].rename = Some("aa".to_owned()));
+    view.files.insert(
+        velnor_model::RepoPath::new("a/Cargo.toml")?,
+        GATED.replace("required-features = [\"x\"]", "required-features = [\"y\"]")
+            .into_bytes(),
+    );
+    let text = workflow(&view)?;
+    assert!(!text.contains("--test=gated"), "{text}");
+    Ok(())
+}
+
+#[test]
 fn a_build_dependency_feature_reaches_the_tests_only_when_the_resolver_unifies_it() -> TestResult {
     let manifest = "[package]\nname = \"b\"\n[build-dependencies]\na = { path = \"../a\" }\n";
     let split = workflow(&forwarding_view(
