@@ -101,7 +101,10 @@ With the key on, `velnor-gen` therefore renders the ask as the job
 that limits it to a push to the default branch. The plan job, or the single job
 and every `[[lint]]` job of a one-job workflow, waits for it and carries its
 `skip_push` answer; their conditions hold `!cancelled()`, because a skipped
-lookup would otherwise skip them on every other event. A failed lookup answers
+lookup would otherwise skip them on every other event. It would also skip every
+job after them, since GitHub skips a job without a status function when any job
+before it in its chain of `needs` was skipped, so those jobs hold `!cancelled()`
+and the `success` check of the jobs they wait for. `Required` keeps `always()`. A failed lookup answers
 nothing, and nothing is skipped. The repository that opts in pays one small pod
 on a push to the default branch; a repository that does not opt in renders no
 lookup job and no extra pod.

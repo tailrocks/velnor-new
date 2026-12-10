@@ -13,7 +13,16 @@ const LOOKUP: &str = "rust-merge-group";
 const SHAPES: [&str; 3] = ["one-job", "lint-test", "groups"];
 
 fn tree(shape: &str) -> Result<Json, Box<dyn Error>> {
-    let config = format!("shape = \"{shape}\"\n\n[ci]\nskip_push_after_merge_group = true\n");
+    tree_with(shape, true)
+}
+
+fn tree_with(shape: &str, knob: bool) -> Result<Json, Box<dyn Error>> {
+    let knob = if knob {
+        "\n[ci]\nskip_push_after_merge_group = true\n"
+    } else {
+        ""
+    };
+    let config = format!("shape = \"{shape}\"\n{knob}");
     let mut repo = view(&["Cargo.toml", "lab/Cargo.toml"], Some(config.as_bytes()))?;
     pin_helper(&mut repo, "0.1.129")?;
     Ok(crate::yaml_tree::document(&workflow(&repo)?)?)
@@ -148,6 +157,43 @@ fn the_required_job_still_runs_and_fails_when_a_job_it_waits_for_failed() -> Tes
             .ok_or("no required condition")?;
         assert!(condition.contains("always()"), "{shape}: {condition}");
         assert!(!condition.contains("!cancelled()"), "{shape}: {condition}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_knob_changes_no_job_outcome_and_no_failure_passes_required() -> TestResult {
+    let events = [
+        pull(false, &[]),
+        pull(true, &[]),
+        other("push", "refs/heads/main"),
+    ];
+    for shape in SHAPES {
+        let (on, off) = (tree(shape)?, tree_with(shape, false)?);
+        let ids: Vec<String> = jobs(&off).iter().map(|(id, _)| (*id).to_owned()).collect();
+        for event in &events {
+            let (results_on, verdict_on) = outcome(&on, event, &[])?;
+            let (results_off, verdict_off) = outcome(&off, event, &[])?;
+            for id in &ids {
+                assert_eq!(
+                    state(&results_on, id),
+                    state(&results_off, id),
+                    "{shape}: {id} on {}",
+                    event.name
+                );
+            }
+            assert_eq!(verdict_on.passed, verdict_off.passed, "{shape}");
+            for id in ids.iter().filter(|id| *id != "required") {
+                let failing = [id.as_str()];
+                let (_, with) = outcome(&on, event, &failing)?;
+                let (_, without) = outcome(&off, event, &failing)?;
+                assert_eq!(
+                    with.passed, without.passed,
+                    "{shape}: {id} fails on {}",
+                    event.name
+                );
+            }
+        }
     }
     Ok(())
 }

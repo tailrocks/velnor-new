@@ -11,9 +11,9 @@ use velnor_model::{
 use crate::base_steps::{lane_outputs, trimmed_lane};
 use crate::cargo::{CargoLane, cargo_step};
 use crate::gate::{
-    PLAN_STEP, Setup, admission, condition, merge_group_skipped, output, plan_read, plan_source,
-    sources_step,
+    PLAN_STEP, Setup, condition, merge_group_skipped, output, plan_read, plan_source, sources_step,
 };
+use crate::gate_needs::admission;
 pub(crate) use crate::install_steps::install_helper;
 use crate::permission_pairs;
 use crate::rules::{RenderedJob, RenderedStep, Value};
@@ -80,10 +80,11 @@ pub(crate) fn rendered_job(
     env.extend(crate::cargo_target::mbx_reports_env(job));
     env.extend(SaveGate::of(job).mode_env());
     crate::shared_runs::mark(job, &mut steps);
+    let after_lookup = plan.follows_merge_group_lookup(job);
     let rendered = RenderedJob {
         id: job.id.to_string(),
         name: job.name.clone(),
-        check_name: crate::selection_name::title(job),
+        check_name: crate::selection_name::title(job, after_lookup),
         comment: job.comment.clone(),
         env,
         needs: job.needs.iter().map(ToString::to_string).collect(),
@@ -95,6 +96,7 @@ pub(crate) fn rendered_job(
                     job.pr,
                     &job.needs,
                     job.skip_after_merge_group.as_ref(),
+                    after_lookup,
                 ),
                 job,
             ),

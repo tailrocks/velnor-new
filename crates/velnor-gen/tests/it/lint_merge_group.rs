@@ -114,12 +114,15 @@ fn a_lookup_job_is_never_folded_into_the_rust_job() -> TestResult {
     let all = jobs(&["Cargo.toml"], true)?;
     let lookup = &all["rust-merge-group"];
     let steps = lookup["steps"].as_array().ok_or("steps")?;
-    let names: Vec<_> = steps.iter().filter_map(|step| step["name"].as_str()).collect();
+    let names: Vec<_> = steps
+        .iter()
+        .filter_map(|step| step["name"].as_str())
+        .collect();
     assert!(names.contains(&"velnor-ci merge-group-passed"), "{names:?}");
     assert!(
-        steps
-            .iter()
-            .all(|step| !step["uses"].as_str().is_some_and(|uses| uses.starts_with("actions/checkout"))),
+        steps.iter().all(|step| !step["uses"]
+            .as_str()
+            .is_some_and(|uses| uses.starts_with("actions/checkout"))),
         "{lookup}"
     );
     assert!(lookup["needs"].is_null(), "{lookup}");
@@ -135,7 +138,11 @@ fn a_single_job_lint_job_of_its_own_waits_for_the_lookup_job_and_skips_every_ste
         .clone();
     for id in IDS {
         let job = &all[id];
-        assert_eq!(job["needs"], serde_json::json!(["rust-merge-group"]), "{id}");
+        assert_eq!(
+            job["needs"],
+            serde_json::json!(["rust-merge-group"]),
+            "{id}"
+        );
         assert!(job["permissions"]["actions"].is_null(), "{id}: {job}");
         let steps = job["steps"].as_array().ok_or("steps")?;
         assert!(

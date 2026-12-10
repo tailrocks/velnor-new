@@ -109,8 +109,16 @@ pub(crate) fn context_in_mode(
             "github.ref" => text(event.git_ref),
             "github.repository" => text("owner/repo"),
             "github.run_id" => text("99"),
-            "github.run_attempt" | "github.event.repository.id" | "github.event.workflow_run.head_repository.id" => text("1"),
-            "github.event.pusher" => if event.name == "push" { text("octocat") } else { Value::Null },
+            "github.run_attempt"
+            | "github.event.repository.id"
+            | "github.event.workflow_run.head_repository.id" => text("1"),
+            "github.event.pusher" => {
+                if event.name == "push" {
+                    text("octocat")
+                } else {
+                    Value::Null
+                }
+            }
             "github.workflow_ref" => text("owner/repo/.github/workflows/ci.yml@refs/pull/7/merge"),
             "github.event.pull_request.number" => pull.map_or(Value::Null, |_| text("7")),
             "github.event.action" => pull.map_or(Value::Null, |pull| text(pull.action)),
@@ -166,6 +174,21 @@ pub(crate) fn strings(value: Option<&Json>) -> Vec<String> {
     })
 }
 
+/// Every job before the given ones in the chain of `needs`. A job without a status function in
+/// its condition runs only when all of them succeeded, not only the jobs it names.
+fn ancestors(jobs: &serde_json::Map<String, Json>, needs: &[String]) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut pending: Vec<String> = needs.to_vec();
+    while let Some(id) = pending.pop() {
+        if seen.contains(&id) {
+            continue;
+        }
+        pending.extend(strings(jobs.get(&id).and_then(|job| job.get("needs"))));
+        seen.push(id);
+    }
+    seen
+}
+
 pub(crate) fn simulate(
     tree: &Json,
     event: &Event,
@@ -185,7 +208,11 @@ pub(crate) fn simulate(
             }
             let condition = job.get("if").and_then(Json::as_str);
             let implicit = condition.is_none_or(|text| !has_status_function(text))
-                && needs.iter().any(|need| results[need] != "success");
+                && ancestors(jobs, &needs).iter().any(|ancestor| {
+                    results
+                        .get(ancestor)
+                        .is_some_and(|result| result != "success")
+                });
             let holds = match condition {
                 _ if implicit => false,
                 None => true,

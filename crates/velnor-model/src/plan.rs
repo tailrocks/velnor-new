@@ -365,3 +365,31 @@ impl Job {
                 .any(|step| matches!(step.kind, StepKind::MergeGroupPassed { .. }))
     }
 }
+
+impl WorkflowPlan {
+    /// The job waits for the merge-group lookup job, directly or through the jobs it needs.
+    /// GitHub skips a job without a status function in its condition when any job before it in
+    /// the chain of `needs` was skipped, which is what the lookup job is on every event but a
+    /// push to the default branch.
+    #[must_use]
+    pub fn follows_merge_group_lookup(&self, job: &Job) -> bool {
+        let mut seen: Vec<&JobId> = Vec::new();
+        let mut pending: Vec<&JobId> = job.needs.iter().collect();
+        while let Some(id) = pending.pop() {
+            if id.as_str() == MERGE_GROUP_JOB {
+                return true;
+            }
+            if seen.contains(&id) {
+                continue;
+            }
+            seen.push(id);
+            pending.extend(
+                self.jobs
+                    .iter()
+                    .filter(|other| &other.id == id)
+                    .flat_map(|other| other.needs.iter()),
+            );
+        }
+        false
+    }
+}
