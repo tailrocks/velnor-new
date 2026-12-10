@@ -32,11 +32,16 @@ struct Outcome {
 }
 
 impl Outcome {
-    fn delete(&mut self, github: &dyn GitHubWrite, repo: &Repo, id: u64) {
-        match github.delete(&format!("/repos/{repo}/actions/caches/{id}")) {
-            Ok(()) => self.deleted += 1,
-            Err(error) if error.is_missing() => {}
-            Err(error) => self.failures.push(error),
+    fn delete_all(&mut self, github: &dyn GitHubWrite, repo: &Repo, ids: Vec<u64>) {
+        for id in ids {
+            match github.delete(&format!("/repos/{repo}/actions/caches/{id}")) {
+                Ok(()) => self.deleted += 1,
+                Err(error) if error.is_missing() => {}
+                Err(error) => {
+                    self.failures.push(error);
+                    return;
+                }
+            }
         }
     }
 
@@ -55,6 +60,29 @@ impl Outcome {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Standing {
+    Closed,
+    Own,
+    Other,
+}
+
+impl Pull {
+    fn same_repository(&self, identity: &Identity) -> bool {
+        [&self.base, &self.head]
+            .iter()
+            .all(|side| side.repo.as_ref().is_some_and(|r| r.id == identity.id))
+    }
+
+    fn standing(&self, identity: &Identity) -> Standing {
+        match self.state.as_str() {
+            "closed" => Standing::Closed,
+            "open" if self.same_repository(identity) => Standing::Own,
+            _ => Standing::Other,
+        }
+    }
+}
+
 pub fn sweep_deltas(
     github: &dyn GitHubWrite,
     repo: &Repo,
@@ -67,48 +95,45 @@ pub fn sweep_deltas(
             by_pull.entry(number).or_default().push(entry);
         }
     }
-    let open = if by_pull.is_empty() {
-        BTreeSet::new()
+    let listed = if by_pull.is_empty() || pull.is_some() {
+        BTreeMap::new()
     } else {
-        open_pulls(github, repo, &identity, pull)?
+        open_pulls(github, repo, &identity)?
     };
     let mut outcome = Outcome::default();
     for (number, entries) in &by_pull {
-        let doomed = if open.contains(number) {
-            older_per_lane(entries, &format!("velnor-dlt-pr{number}-")).unwrap_or_else(|error| {
+        let standing = match listed.get(number) {
+            Some(standing) => Ok(*standing),
+            None => lookup(github, repo, *number).map(|found| found.standing(&identity)),
+        };
+        let doomed: Vec<u64> = match standing {
+            Ok(Standing::Closed) => entries.iter().map(|entry| entry.id).collect(),
+            Ok(Standing::Own) => older_per_lane(entries, &format!("velnor-dlt-pr{number}-"))
+                .unwrap_or_else(|error| {
+                    outcome.failures.push(error);
+                    Vec::new()
+                }),
+            Ok(Standing::Other) => Vec::new(),
+            Err(error) => {
                 outcome.failures.push(error);
                 Vec::new()
-            })
-        } else {
-            entries.iter().map(|entry| entry.id).collect()
+            }
         };
-        for id in doomed {
-            outcome.delete(github, repo, id);
-        }
+        outcome.delete_all(github, repo, doomed);
     }
     outcome.finish(by_pull.len())
+}
+
+fn lookup(github: &dyn GitHubWrite, repo: &Repo, number: u64) -> Result<Pull, CiError> {
+    decode(&github.get(&format!("/repos/{repo}/pulls/{number}"))?)
 }
 
 fn open_pulls(
     github: &dyn GitHubWrite,
     repo: &Repo,
     identity: &Identity,
-    pull: Option<u64>,
-) -> Result<BTreeSet<u64>, CiError> {
-    let own = |pull: &Pull| {
-        pull.state == "open"
-            && [&pull.base, &pull.head]
-                .iter()
-                .all(|side| side.repo.as_ref().is_some_and(|r| r.id == identity.id))
-    };
-    let mut open = BTreeSet::new();
-    if let Some(number) = pull {
-        let found: Pull = decode(&github.get(&format!("/repos/{repo}/pulls/{number}"))?)?;
-        if own(&found) {
-            open.insert(found.number);
-        }
-        return Ok(open);
-    }
+) -> Result<BTreeMap<u64, Standing>, CiError> {
+    let mut open = BTreeMap::new();
     let mut seen = BTreeSet::new();
     for page in 1.. {
         let pulls: Vec<Pull> = decode(&github.get(&format!(
@@ -118,9 +143,7 @@ fn open_pulls(
         let mut fresh = false;
         for found in pulls {
             fresh |= seen.insert(found.number);
-            if own(&found) {
-                open.insert(found.number);
-            }
+            open.insert(found.number, found.standing(identity));
         }
         if count < PAGE || !fresh {
             break;

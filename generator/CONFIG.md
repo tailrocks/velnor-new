@@ -253,7 +253,7 @@ A Cargo root at the repository root builds into `target`. A root in a subdirecto
 
 ## Gate runner
 
-`gate_runner` names the runner of the two jobs that carry no build: the `Required` job, which reads the verdict of the other jobs, and the `Cache maintenance` job, which trims the caches. Every build job keeps `runner`. Unset, it defaults to `runner`, so a repository that does not write it renders as before.
+`gate_runner` names the runner of the jobs that carry no build: the `Required` job, which reads the verdict of the other jobs, the `Cache maintenance` job, which trims the caches, and, from `velnor-ci` 0.1.130, the `rust-trim-closed` job, which deletes the delta caches of a closed pull request. Every build job keeps `runner`. Unset, it defaults to `runner`, so a repository that does not write it renders as before.
 
 It takes a table that declares the pool as ephemeral:
 
@@ -265,8 +265,8 @@ gate_runner = { labels = ["ubuntu-26.04-gate"], ephemeral = true }
 - `ephemeral = true` is the repository's statement that every runner of the label takes one job on a fresh runner and is destroyed after it. Generation cannot verify that, so it enforces only what it can see: the label is linux x64 by spelling and it is the same platform as `runner`.
 - A plain string, or a table without `ephemeral = true`, is refused. The message names the table form.
 - The gate must be a different pool from every other runner of the repository: the `rust-ci.toml` keys `runner`, `fork_runner`, `cleanup_runner`, `credential_runner`, `trusted_runner`, the crates mirror's runner and `crates_mirror.trusted_runner`, `private_sources.runner`, the runner of every `[[test_groups]]` entry and parallel `[[test_lane]]`, and `image.control_runner` and `image.publish_runner`; the `runner` of every workflow of `workflows.toml` and of its jobs, and the `hosted_runner` and `scale_set_runner` of a workflow that declares cases (they are unused in a workflow without cases); and the `runs_on` of every `[[checks]]` entry of `release.toml`. A gate that equals one of them is refused. A key of `rust-ci.toml` is named in the message.
-- The `Required` and `Cache maintenance` jobs run on the gate for every event they run on, including a push to the default branch, and `trusted_runner` does not replace the gate.
-- The generated cleanup workflow `rust-cache-trim.yml` and its `rust-trim` job stay on `runner` (or `cleanup_runner`). Moving them to the gate is future work.
+- The `Required`, `Cache maintenance` and `rust-trim-closed` jobs run on the gate for every event they run on, including a push to the default branch, and `trusted_runner` does not replace the gate.
+- The generated cleanup workflow `rust-cache-trim.yml` and its `rust-trim` job stay on `runner` (or `cleanup_runner`). From `velnor-ci` 0.1.130 there is no such workflow, and the `rust-trim-closed` job, which deletes the delta caches of a closed pull request with `actions: write`, runs on the gate. Without `gate_runner` that job runs on `runner`, which also runs the builds of pull requests; its token adds nothing a collaborator with write access lacks, because the collaborator can already declare `actions: write` in the workflow of their own same-repository pull request.
 - `gate_runner` cannot be combined with `[ci] route_by_job_authority = true`: the routing moves `rust-trim` and, for some events, `required` to `fork_runner`, so the generator refuses the combination and names both keys.
 - The generator cannot check which workflow files a runner group admits. Declaring the pool ephemeral is the only protection the generator states: restrict the runner group of the gate to the default-branch workflow files if a same-repository pull request must not be able to name the label.
 - `trusted_runner` may be set or not. A gate that differs from it needs no more than the table form above; `trusted_runner` still has to differ from the gate.

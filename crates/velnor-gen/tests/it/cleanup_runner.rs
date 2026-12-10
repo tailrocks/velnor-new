@@ -209,7 +209,7 @@ fn a_velnor_mac_runner_is_accepted_when_no_cleanup_workflow_is_generated() -> Te
 }
 
 #[test]
-fn a_velnor_mac_runner_is_accepted_once_the_delta_sweep_replaces_the_cleanup_workflow() -> TestResult {
+fn a_velnor_mac_runner_is_accepted_from_the_delta_sweep_pin_and_refused_below_it() -> TestResult {
     for config in [
         "runner = \"velnor-mac\"\n",
         "runner = \"velnor-mac\"\ncleanup_runner = \"ubuntu-26.04\"\n",

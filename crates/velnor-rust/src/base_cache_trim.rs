@@ -9,7 +9,7 @@ use velnor_model::{
 };
 
 use crate::base_cache::has_saving_helper;
-use crate::plan::{gate_job, job, step};
+use crate::plan::{gate_job, step};
 
 const TRIM_JOB: JobId = JobId::from_static("rust-trim");
 const CLOSED_JOB: JobId = JobId::from_static("rust-trim-closed");
@@ -137,6 +137,6 @@ pub(crate) fn closed_job(facts: &RepoFacts, jobs: &[Job]) -> Option<Job> {
             step(StepKind::InstallHelper(release.clone())),
             step(StepKind::CacheSweep(SweepScope::ClosedPullRequest)),
         ],
-        ..job(facts, CLOSED_JOB)
+        ..gate_job(facts, CLOSED_JOB)
     })
 }

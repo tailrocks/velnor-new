@@ -100,6 +100,12 @@ fn with_open(mut routes: Routes, pages: &[Vec<Value>]) -> Routes {
     }
     routes
 }
+fn closed_pull(number: u64) -> (u64, (u16, String)) {
+    (number, pull(number, "closed", 1, Some(1)))
+}
+fn open_pull(number: u64) -> (u64, (u16, String)) {
+    (number, pull(number, "open", 1, Some(1)))
+}
 fn closed_and_open() -> Vec<Value> {
     vec![
         on_pull(1, 42, "rust-test"),
@@ -111,9 +117,12 @@ fn closed_and_open() -> Vec<Value> {
 
 #[test]
 fn a_scheduled_trim_deltas_sweep_deletes_a_closed_pull_requests_deltas_and_keeps_an_open_ones() {
-    let routes = with_open(
-        routes(vec![page(4, &closed_and_open())]),
-        &[vec![pull_json(43, "open", 1, Some(1))]],
+    let routes = with_pulls(
+        with_open(
+            routes(vec![page(4, &closed_and_open())]),
+            &[vec![pull_json(43, "open", 1, Some(1))]],
+        ),
+        &[closed_pull(42)],
     );
     let (output, deleted) = run(routes, &["--sweep"]);
     assert!(output.status.success(), "{}", text(&output));
@@ -126,7 +135,7 @@ fn a_scheduled_trim_deltas_sweep_deletes_a_closed_pull_requests_deltas_and_keeps
 }
 
 #[test]
-fn a_trim_deltas_sweep_deletes_fork_pull_requests_and_leaves_foreign_refs_and_keys_alone() {
+fn a_trim_deltas_sweep_leaves_open_fork_pull_requests_foreign_refs_and_keys_alone() {
     let mut entries = closed_and_open();
     entries.extend([
         on_pull(5, 44, "rust-test"),
@@ -134,24 +143,33 @@ fn a_trim_deltas_sweep_deletes_fork_pull_requests_and_leaves_foreign_refs_and_ke
         entry(7, 46, "rust-test", "refs/heads/main"),
         entry(8, 47, "rust-test", "refs/pull/48/merge"),
         foreign_entry(9, 49),
+        on_pull(10, 50, "rust-test"),
     ]);
-    let routes = with_open(
-        routes(vec![page(9, &entries)]),
-        &[vec![
-            pull_json(43, "open", 1, Some(1)),
-            pull_json(44, "open", 99, Some(1)),
-            pull_json(45, "open", 1, None),
-        ]],
+    let routes = with_pulls(
+        with_open(
+            routes(vec![page(10, &entries)]),
+            &[vec![
+                pull_json(43, "open", 1, Some(1)),
+                pull_json(44, "open", 99, Some(1)),
+                pull_json(45, "open", 1, None),
+            ]],
+        ),
+        &[closed_pull(42), (50, pull(50, "closed", 1, Some(99)))],
     );
     let (output, deleted) = run(routes, &["--sweep"]);
     assert!(output.status.success(), "{}", text(&output));
-    assert_eq!(deleted, [1, 2, 3, 5, 6]);
+    assert_eq!(deleted, [1, 2, 3, 10]);
 }
 
 #[test]
-fn a_trim_deltas_sweep_that_loses_one_delete_still_deletes_the_rest_and_reports_it() {
+fn a_trim_deltas_sweep_that_loses_one_delete_stops_that_pull_request_reports_it_and_sweeps_the_rest()
+ {
     let open = [vec![pull_json(43, "open", 1, Some(1))]];
-    let mut failing = with_open(routes(vec![page(4, &closed_and_open())]), &open);
+    let pulls = [closed_pull(42)];
+    let mut failing = with_pulls(
+        with_open(routes(vec![page(4, &closed_and_open())]), &open),
+        &pulls,
+    );
     failing.insert(
         "/repos/owner/repo/actions/caches/1".to_owned(),
         (500, String::new()),
@@ -159,8 +177,11 @@ fn a_trim_deltas_sweep_that_loses_one_delete_still_deletes_the_rest_and_reports_
     let (output, deleted) = run(failing, &["--sweep"]);
     assert!(!output.status.success(), "{}", text(&output));
     assert!(text(&output).contains("1 failed"), "{}", text(&output));
-    assert_eq!(deleted, [1, 2, 3]);
-    let mut gone = with_open(routes(vec![page(4, &closed_and_open())]), &open);
+    assert_eq!(deleted, [1, 3]);
+    let mut gone = with_pulls(
+        with_open(routes(vec![page(4, &closed_and_open())]), &open),
+        &pulls,
+    );
     gone.remove("/repos/owner/repo/actions/caches/1");
     let (output, deleted) = run(gone, &["--sweep"]);
     assert!(output.status.success(), "{}", text(&output));
@@ -168,8 +189,34 @@ fn a_trim_deltas_sweep_that_loses_one_delete_still_deletes_the_rest_and_reports_
 }
 
 #[test]
+fn a_trim_deltas_sweep_confirms_a_pull_request_the_open_listing_omitted_before_deleting_it() {
+    let routes = with_pulls(
+        with_open(routes(vec![page(4, &closed_and_open())]), &[vec![]]),
+        &[closed_pull(42), open_pull(43)],
+    );
+    let (output, deleted) = run(routes, &["--sweep"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(deleted, [1, 2, 3]);
+}
+
+#[test]
+fn a_trim_deltas_sweep_skips_a_pull_request_it_cannot_confirm_as_closed_and_reports_it() {
+    let routes = with_pulls(
+        with_open(routes(vec![page(4, &closed_and_open())]), &[vec![]]),
+        &[(42, (500, String::new())), open_pull(43)],
+    );
+    let (output, deleted) = run(routes, &["--sweep"]);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(text(&output).contains("1 failed"), "{}", text(&output));
+    assert_eq!(deleted, [3]);
+}
+
+#[test]
 fn a_trim_deltas_sweep_that_cannot_list_the_open_pull_requests_deletes_nothing() {
-    let routes = routes(vec![page(4, &closed_and_open())]);
+    let routes = with_pulls(
+        routes(vec![page(4, &closed_and_open())]),
+        &[closed_pull(42)],
+    );
     let mut broken = routes.clone();
     broken.insert(open_listing(1), (500, String::new()));
     let (output, deleted) = run(broken, &["--sweep"]);
@@ -204,9 +251,12 @@ fn a_trim_deltas_sweep_reads_every_page_of_open_pull_requests() {
 fn a_trim_deltas_sweep_survives_a_drifting_total_and_a_repeated_entry_between_pages() {
     let first: Vec<Value> = (1..=100).map(|id| on_pull(id, 42, "rust-test")).collect();
     let second = vec![on_pull(100, 42, "rust-test"), on_pull(101, 42, "rust-test")];
-    let drifting = with_open(
-        routes(vec![page(150, &first), page(160, &second)]),
-        &[vec![]],
+    let drifting = with_pulls(
+        with_open(
+            routes(vec![page(150, &first), page(160, &second)]),
+            &[vec![]],
+        ),
+        &[closed_pull(42)],
     );
     let (output, deleted) = run(drifting, &["--sweep"]);
     assert!(output.status.success(), "{}", text(&output));
@@ -221,7 +271,7 @@ fn a_trim_deltas_sweep_survives_a_drifting_total_and_a_repeated_entry_between_pa
 }
 
 #[test]
-fn a_trim_deltas_pr_deletes_one_closed_pull_requests_deltas_and_a_fork_pull_requests() {
+fn a_trim_deltas_pr_deletes_one_closed_pull_requests_deltas_and_leaves_an_open_fork_pull_request() {
     let pulls = [
         (42, pull(42, "closed", 1, Some(1))),
         (44, pull(44, "open", 99, Some(1))),
@@ -247,7 +297,7 @@ fn a_trim_deltas_pr_deletes_one_closed_pull_requests_deltas_and_a_fork_pull_requ
     );
     let (output, deleted) = run(with_pulls(fork, &pulls), &["--pr", "44"]);
     assert!(output.status.success(), "{}", text(&output));
-    assert_eq!(deleted, [3]);
+    assert!(deleted.is_empty(), "{deleted:?}");
 }
 
 #[test]

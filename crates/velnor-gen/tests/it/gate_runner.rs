@@ -115,7 +115,7 @@ fn required_and_cache_jobs_run_on_the_gate_runner_and_builds_keep_the_runner() -
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(id, _)| !matches!(id.as_str(), "required" | "rust-trim"));
+        .filter(|(id, _)| !matches!(id.as_str(), "required" | "rust-trim" | "rust-trim-closed"));
     assert!(builds.clone().count() > 0, "{text}");
     assert!(
         builds
@@ -147,11 +147,18 @@ fn cleanup_runner_is_ignored_once_the_sweep_replaces_the_workflow() -> TestResul
 }
 
 #[test]
-fn the_closed_job_stays_on_runner_when_gate_runner_is_set() -> TestResult {
+fn the_closed_job_runs_on_the_gate_runner_when_one_is_declared_and_on_runner_otherwise() -> TestResult {
     let config = format!("runner = '{SCALE_SET}'\n{}", declared(GATE_SET));
     let generated = files(GATE, &config)?;
-    let on = runs_on(&generated, &WORKFLOW_PATH, "rust-trim-closed")?;
-    assert!(on.contains(SCALE_SET) && !on.contains(GATE_SET), "{on}");
+    assert_eq!(
+        runs_on(&generated, &WORKFLOW_PATH, "rust-trim-closed")?,
+        fenced(GATE_SET)
+    );
+    let undeclared = files(GATE, &format!("runner = '{SCALE_SET}'\n"))?;
+    assert_eq!(
+        runs_on(&undeclared, &WORKFLOW_PATH, "rust-trim-closed")?,
+        fenced(SCALE_SET)
+    );
     Ok(())
 }
 
