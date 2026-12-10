@@ -19,6 +19,7 @@ mod mise_version;
 mod plan_render;
 mod release;
 mod reusable;
+mod self_hosted;
 mod tag;
 mod workflow_triggers;
 

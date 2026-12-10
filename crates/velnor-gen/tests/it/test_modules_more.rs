@@ -142,6 +142,7 @@ mod save_after_compile;
 mod save_gate_outcomes;
 mod save_lint_job;
 mod select;
+mod self_hosted_only;
 mod setup_action;
 mod setup_action_cache;
 mod setup_action_guard;
