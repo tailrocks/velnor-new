@@ -127,7 +127,7 @@ function passing(): Fixture {
       { tag: "neg.push", stdout: "", exit_code: 0 },
       { tag: `branch.read.${NEG_BRANCH}`, stdout: JSON.stringify([{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: SHA("5") } }]), exit_code: 0 },
       { tag: "neg.head-commit", stdout: JSON.stringify({ sha: SHA("5"), commit: { author: { name: OWNER_NAME, email: OWNER_EMAIL }, committer: { name: OWNER_NAME, email: OWNER_EMAIL }, message: `experiment negative control\n\nSigned-off-by: ${OWNER_NAME} <${OWNER_EMAIL}>` } }), exit_code: 0 },
-      { tag: "neg.pr", stdout: JSON.stringify({ number: 16, head: { sha: SHA("5") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }) },
+      { tag: "neg.pr", stdout: JSON.stringify({ number: 16, head: { sha: SHA("5") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }), exit_code: 0 },
       { tag: "neg.graphql", stdout: JSON.stringify(negGraphql(true)), exit_code: 0 },
       { tag: "neg.reviews", stdout: "[]", exit_code: 0 },
     ] }),
@@ -449,6 +449,12 @@ describe("missing or contradictory measurement evidence", () => {
       const garbled = passing();
       receipt(garbled, "neg.graphql").stdout = "not json";
       expectRejected(verify(garbled), "the negative-control timeline receipt (neg.graphql) is missing or unreadable");
+    });
+
+    test("a timeline receipt that exited nonzero is rejected even when its JSON parses", () => {
+      const fixture = passing();
+      receipt(fixture, "neg.graphql").exit_code = 1;
+      expectRejected(verify(fixture), "the negative-control timeline receipt (neg.graphql) is missing or unreadable");
     });
 
     test("a push that exited nonzero is rejected", () => {

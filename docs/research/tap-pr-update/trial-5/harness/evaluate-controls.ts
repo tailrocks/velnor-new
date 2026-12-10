@@ -88,16 +88,20 @@ function negRecord(cmds: CommandRecord[]): Obj | null {
   return parseRecord(str(latest(cmds, `dispatch.${NEG_LABEL}.log`)?.stdout));
 }
 
+// The one reading of "this git step exited zero": the evaluator and the push enrollment in controls.ts both use it.
+export function exitedZero(cmds: CommandRecord[], tag: string): boolean {
+  return latest(cmds, tag)?.exit_code === 0;
+}
+
 export const NEG_GIT_TAGS = ["neg.fetch", "neg.checkout", "neg.add", "neg.commit", "neg.commit-sha", "neg.push"];
 
 // What the owner's push left: the predicates that hold before any dispatch, so a stop at the push names the push and nothing the dispatch would have shown.
 export function evalNegativePush(cmds: CommandRecord[]): Predicates {
   const at = now();
-  const steps = NEG_GIT_TAGS.map((tag) => latest(cmds, tag));
-  const ownerCommit = str(latest(cmds, "neg.commit-sha")?.stdout).trim();
+    const ownerCommit = str(latest(cmds, "neg.commit-sha")?.stdout).trim();
   const branchRead = `branch.read.${NEG_BRANCH}`;
   const out: Predicates = {};
-  out.neg_git_steps_succeeded = pred("the owner's negative-control fetch, checkout, add, commit and push each exited zero", src(cmds, ...NEG_GIT_TAGS), steps.every((step) => step !== undefined && step.exit_code === 0), at);
+  out.neg_git_steps_succeeded = pred("the owner's negative-control fetch, checkout, add, commit and push each exited zero", src(cmds, ...NEG_GIT_TAGS), NEG_GIT_TAGS.every((tag) => exitedZero(cmds, tag)), at);
   out.neg_branch_at_owner_push = pred("a ref read after the owner's push shows the negative-control branch at the commit the owner pushed", src(cmds, "neg.commit-sha", branchRead), isSha(ownerCommit) && refSha(cmds, branchRead, `refs/heads/${NEG_BRANCH}`, []) === ownerCommit, at);
   return out;
 }
@@ -112,6 +116,15 @@ export function evalNegativeCreation(cmds: CommandRecord[]): Predicates {
   out.neg_dispatch_succeeded = pred("the negative-control dispatch run concluded success and its RECORD names the pushed commit", src(cmds, `dispatch.${NEG_LABEL}.run`, `dispatch.${NEG_LABEL}.log`), run.conclusion === "success" && isSha(rec?.resultingHead), at);
   out.neg_pull_request_created = pred("the negative-control RECORD names the created pull request", src(cmds, `dispatch.${NEG_LABEL}.log`), Number.isInteger(rec?.pullRequestNumber), at);
   return out;
+}
+
+// The two timeline predicates, read exit-code aware from the raw receipts. The evaluator reports them and the trial-6 verifier recomputes them with this one function.
+export function negTimelinePredicates(cmds: CommandRecord[]): { blocked: boolean; codeOwner: boolean } {
+  const head = str(obj(obj(J(cmds, "neg.pr")).head).sha);
+  const gql = gqlPull(J(cmds, "neg.graphql"));
+  const reviews = readList(cmds, "neg.reviews");
+  const blocked = isSha(head) && gql.mergeStateStatus === "BLOCKED" && gql.state === "OPEN" && gql.headRefOid === head && reviews.ok && !reviews.value.some((review) => review.state === "APPROVED");
+  return { blocked, codeOwner: codeOwnerRequested(gql) };
 }
 
 export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates {
@@ -132,7 +145,7 @@ export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates
   const latestOther = otherRuns.at(-1);
   const jobs = listed(readKeyed(cmds, "neg.jobs-check", "jobs"), unreadable);
   const verifierStep = jobs.some((job) => job.run_id === latestCheck?.id && job.name === "Formula checks" && job.conclusion === "success" && arr(job.steps).map(obj).some((entry) => entry.name === "Negative control verifier ran" && entry.conclusion === "success"));
-  const gql = gqlPull(J(cmds, "neg.graphql"));
+  const timeline = negTimelinePredicates(cmds);
   const merged = obj(J(cmds, "neg.after-merge.pr"));
   const headCommit = obj(J(cmds, "neg.head-commit"));
   const out: Predicates = {};
@@ -140,8 +153,8 @@ export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates
   out.neg_other_latest_success = pred("the latest Other required workflow run on that head concluded success and its jobs API read shows the Other required job succeeded", src(cmds, "neg.runs", "neg.jobs-other"), latestOther?.conclusion === "success" && jobsOther.some((job) => job.run_id === latestOther.id && job.name === "Other required" && job.conclusion === "success"), at);
   out.neg_required_checks_success = pred("Formula checks and Other required (app 15368) and DCO (app 974774) each succeeded on the head, each Actions check matched to the latest workflow run of its workflow on that head through the check-suite association", src(cmds, "neg.check-runs", "neg.runs"), green.success, at);
   out.neg_no_newer_pending_or_failed = pred("every pull_request workflow run of both required workflows on that head is completed and succeeded, so no newer run is pending, cancelled or failed", src(cmds, "neg.runs"), checkRuns.length >= 1 && otherRuns.length >= 1 && [...checkRuns, ...otherRuns].every((run) => run.status === "completed" && run.conclusion === "success"), at);
-  out.neg_blocked_no_approval = pred("before the admin merge the timeline read has headRefOid equal to the observed head, state OPEN and mergeStateStatus BLOCKED, and the reviews API lists no APPROVED review", src(cmds, "neg.graphql", "neg.reviews"), isSha(head) && gql.mergeStateStatus === "BLOCKED" && gql.state === "OPEN" && gql.headRefOid === head && reviews.ok && !reviews.value.some((review) => review.state === "APPROVED"), at);
-  out.neg_code_owner_requested = pred("the same timeline read has a reviewRequests node with asCodeOwner true and requestedReviewer User / donbeave, so the block is the code-owner rule asking the owner", src(cmds, "neg.graphql"), codeOwnerRequested(gql), at);
+  out.neg_blocked_no_approval = pred("before the admin merge the timeline read has headRefOid equal to the observed head, state OPEN and mergeStateStatus BLOCKED, and the reviews API lists no APPROVED review", src(cmds, "neg.graphql", "neg.reviews"), timeline.blocked, at);
+  out.neg_code_owner_requested = pred("the same timeline read has a reviewRequests node with asCodeOwner true and requestedReviewer User / donbeave, so the block is the code-owner rule asking the owner", src(cmds, "neg.graphql"), timeline.codeOwner, at);
   const pushedCommit = str(negRecord(cmds)?.resultingHead);
   out.neg_author_is_app = pred("the pull request read just before the admin merge was opened by the non-owner App identity, so the code-owner rule applies to it", src(cmds, "neg.pr"), obj(pr.user).login === BOT_LOGIN, at);
   out.neg_base_is_tap_experiment = pred("the pull request read just before the admin merge has base.ref tap-experiment", src(cmds, "neg.pr"), obj(pr.base).ref === "tap-experiment", at);

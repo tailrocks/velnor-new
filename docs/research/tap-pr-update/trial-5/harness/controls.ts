@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { allTrue, latest, listOf, listed, pred, readKeyed, requiredGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
-import { NEG_LABEL, evalDirect, evalNegative, evalNegativeCreation, evalNegativePush } from "./evaluate-controls.ts";
+import { NEG_LABEL, evalDirect, exitedZero, evalNegative, evalNegativeCreation, evalNegativePush } from "./evaluate-controls.ts";
 import { approvalRequest, approvedPhaseProbe, phaseWindowProbe, refInventory, suiteProbe } from "./decisions.ts";
 import { fail } from "./report.ts";
 import type { MResult } from "./report.ts";
@@ -168,7 +168,7 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     }
     const ownerCommit = str(latest(readLog(log), "neg.commit-sha")?.stdout).trim();
     // A push that reported failure may still have created the ref, so the branch is read back whenever a commit exists.
-    if (isSha(ownerCommit)) await dispatch.recordBranchAtHead(NEG_BRANCH, ownerCommit, latest(readLog(log), "neg.push")?.exit_code === 0);
+    if (isSha(ownerCommit)) await dispatch.recordBranchAtHead(NEG_BRANCH, ownerCommit, exitedZero(readLog(log), "neg.push"));
     const pushed = evalNegativePush(readLog(log));
     if (!allTrue(pushed)) return { predicates: pushed, complete: false };
     const sent = await proposal(log, NEG_LABEL, "negative-control", "one", "no");

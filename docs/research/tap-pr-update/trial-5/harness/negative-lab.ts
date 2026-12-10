@@ -1,7 +1,7 @@
 import { endpointIs, tagIs } from "./fake-env.ts";
 import type { Call, Reply } from "./fake-env.ts";
 import { NEG_BRANCH } from "./lib.ts";
-import type { Obj } from "./lib.ts";
+import type { Json, Obj } from "./lib.ts";
 
 export const LOCAL = "1".repeat(40);
 export const OTHER = "2".repeat(40);
@@ -18,6 +18,12 @@ export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
   let baseTip = TIP;
   let prReads = 0;
   let branchReads = 0;
+  const branchReadBody = (): Json => {
+    if (scenario.branchReadExit !== undefined) return { message: "Server Error" };
+    if (scenario.noBranch === true) return [];
+    const sha = branchReads > 1 ? (scenario.branchAfterDispatch ?? scenario.branchSha ?? LOCAL) : (scenario.branchSha ?? LOCAL);
+    return [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha } }];
+  };
   const prHead = scenario.prHead ?? LOCAL;
   const check = (name: string, app: number, id: number): Obj => ({ id, name, app: { id: app }, status: "completed", conclusion: "success", completed_at: "2026-12-06T00:00:00Z", check_suite: { id: suites[name] ?? 0 } });
   const workflow = (name: string, id: number, suite: number): Obj => ({ id, name, event: "pull_request", head_sha: prHead, status: "completed", conclusion: "success", check_suite_id: suite });
@@ -31,7 +37,7 @@ export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
     [endpointIs(/actions\/runs\/200\/jobs/), { stdout: [[]] }],
     [(call) => call.kind === "run" && call.tag === "dispatch.owned-neg.log", () => ({ stdout: scenario.failedRunKeepsRecord === true || scenario.runConclusion === undefined || scenario.runConclusion === "success" ? `probe\tRun\t2026-12-06T00:00:00.0000000Z RECORD ${JSON.stringify({ pullRequestNumber: 9, previousHead: "", resultingHead: scenario.recordHead ?? LOCAL, attemptedSha: scenario.recordHead ?? LOCAL, path: "none" })}\n` : "" })],
     [endpointIs(/matching-refs\/heads\/tap-experiment$/), (call) => ({ stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: call.tag === "neg.tip-now" ? (scenario.tipNow ?? TIP) : call.tag === "neg.tip-after-merge" && merged ? MERGED : baseTip } }] })],
-    [endpointIs(/matching-refs\/heads\/velnor\/formula\/negative-control$/), () => ((branchReads += 1), { exit_code: scenario.branchReadExit, stdout: scenario.branchReadExit === undefined ? scenario.noBranch === true ? [] : [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: branchReads > 1 ? (scenario.branchAfterDispatch ?? scenario.branchSha ?? LOCAL) : (scenario.branchSha ?? LOCAL) } }] : { message: "Server Error" } })],
+    [endpointIs(/matching-refs\/heads\/velnor\/formula\/negative-control$/), () => ((branchReads += 1), { exit_code: scenario.branchReadExit, stdout: branchReadBody() })],
     [endpointIs(/pulls\/9\/reviews/), { stdout: [[]] }],
     [(call) => call.kind === "api" && /pulls\/9$/.test(call.endpoint), (call) => {
       prReads += call.tag === "neg.pr" ? 1 : 0;
