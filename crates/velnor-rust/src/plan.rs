@@ -13,6 +13,7 @@ use velnor_model::{
 use crate::audit_job::audit_job;
 use crate::base_cache::sources_locks;
 use crate::detect::HELPER_PACKAGE;
+use crate::fold::Fold;
 use crate::lane::{
     EARLY_POLICY_HELPER, Lane, PLAN_JOB, expose_read_outputs, plan_job, policy_job,
     used_group_outputs, used_outputs,
@@ -43,15 +44,15 @@ const IGNORED_COUNT_HELPER: (u64, u64, u64) = (0, 1, 86);
 
 #[must_use]
 pub fn plan(facts: &RepoFacts) -> WorkflowPlan {
-    plan_with(facts, true)
+    plan_with(facts, true, Fold::On)
 }
 
 #[must_use]
 pub fn plan_without_deltas(facts: &RepoFacts) -> WorkflowPlan {
-    plan_with(facts, false)
+    plan_with(facts, false, Fold::On)
 }
 
-fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
+fn plan_with(facts: &RepoFacts, deltas: bool, fold: Fold) -> WorkflowPlan {
     if facts.rust_roots.is_empty() {
         return workflow(facts, crate::lint_jobs::lint_jobs(facts, None));
     }
@@ -78,13 +79,13 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
             .helper
             .as_ref()
             .is_some_and(|release| release.version().at_least(EARLY_POLICY_HELPER));
-        let folded = crate::fold::host(&mut jobs, single)
+        let folded = crate::fold::host(&mut jobs, single, fold)
             .is_some_and(|host| crate::fold::policy(facts, host, deltas));
         if !folded {
             jobs.push(policy_job(facts, &Lane::policy(single, early, deltas)));
         }
     }
-    let lints = crate::lint_jobs::lint_jobs(facts, crate::fold::host(&mut jobs, single));
+    let lints = crate::lint_jobs::lint_jobs(facts, crate::fold::host(&mut jobs, single, fold));
     jobs.extend(lints);
     let draft_guard = draft_guard(facts);
     if single {
@@ -108,6 +109,9 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
     apply_extensions(facts, &mut jobs, single);
     crate::plan_tools::mark_anchor_keys(facts, &mut jobs);
     crate::report::finish(facts, &mut jobs, single, draft_guard);
+    if crate::fold::beside_a_credential(&jobs) {
+        return plan_with(facts, deltas, Fold::Off);
+    }
     workflow(facts, jobs)
 }
 

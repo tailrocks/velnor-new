@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    CargoCommand, Gate, GateNeed, HelperCommand, Job, LintJob, LintKind, LintPlacement, PlanFrom,
-    PrRun, RepoFacts, Step, StepKind, When,
+    Access, CargoCommand, Gate, GateNeed, HelperCommand, Job, LintJob, LintKind, LintPlacement,
+    PlanFrom, PrRun, RepoFacts, Step, StepKind, When,
 };
 
 use crate::lane::{Lane, policy_job};
 
 const FOLD_MAX_MINUTES: u16 = 10;
+const ONE_JOB: bool = true;
+const EARLY_PLAN: bool = true;
 
 fn is_head(step: &Step) -> bool {
     matches!(
@@ -26,24 +28,54 @@ fn is_policy_command(step: &Step) -> bool {
     )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fold {
+    On,
+    Off,
+}
+
 fn shares(host: &Job, job: &Job) -> bool {
     job.runs_on == host.runs_on
+        && job.machine == host.machine
+        && job.pr == host.pr
+        && host.gate.is_none()
+        && host.needs.is_empty()
+        && host
+            .permissions
+            .0
+            .values()
+            .all(|access| *access <= Access::Read)
         && job.permissions.0.iter().all(|(scope, access)| {
             host.permissions
                 .0
                 .get(scope)
                 .is_some_and(|granted| granted >= access)
         })
-        && job.machine == host.machine
-        && job.pr == host.pr
+}
+
+fn is_folded(step: &Step) -> bool {
+    matches!(step.when, When::Folded | When::FoldedVerifiedTools)
+}
+
+pub(crate) fn beside_a_credential(jobs: &[Job]) -> bool {
+    jobs.iter().any(|job| {
+        job.steps.iter().any(is_folded) && job.steps.iter().any(|step| step.kind.holds_credential())
+    })
 }
 
 fn append(host: &mut Job, steps: impl Iterator<Item = Step>) {
-    host.steps.extend(steps.map(|step| Step {
-        when: When::Folded,
-        pr: PrRun::Always,
-        ..step
-    }));
+    let steps: Vec<Step> = steps
+        .map(|step| Step {
+            when: When::Folded,
+            pr: PrRun::Always,
+            ..step
+        })
+        .collect();
+    host.timeout_minutes = steps
+        .iter()
+        .filter_map(|step| step.timeout_minutes)
+        .fold(host.timeout_minutes, u16::saturating_add);
+    host.steps.extend(steps);
 }
 
 fn widenable(gate: Option<&Gate>) -> bool {
@@ -58,13 +90,13 @@ fn widen(step: &mut Step, policy: &[Gate]) {
     }
 }
 
-pub(crate) fn host(jobs: &mut [Job], single: bool) -> Option<&mut Job> {
+pub(crate) fn host(jobs: &mut [Job], single: bool, fold: Fold) -> Option<&mut Job> {
     jobs.iter_mut()
-        .find(|job| single && job.id == crate::plan::RUST_JOB)
+        .find(|job| single && fold == Fold::On && job.id == crate::plan::RUST_JOB)
 }
 
 pub(crate) fn policy(facts: &RepoFacts, host: &mut Job, deltas: bool) -> bool {
-    let policy = policy_job(facts, &Lane::policy(true, true, deltas));
+    let policy = policy_job(facts, &Lane::policy(ONE_JOB, EARLY_PLAN, deltas));
     if !shares(host, &policy) {
         return false;
     }
@@ -100,6 +132,8 @@ pub(crate) fn lint(facts: &RepoFacts, host: &mut Job, lint: &LintJob, job: &Job)
         && !matches!(lint.kind, LintKind::GeneratedCheck { .. })
         && lint.timeout_minutes <= FOLD_MAX_MINUTES
         && !lint.planned()
+        && job.gate.is_none()
+        && job.needs.is_empty()
         && shares(host, job);
     if !foldable {
         return false;
@@ -109,7 +143,7 @@ pub(crate) fn lint(facts: &RepoFacts, host: &mut Job, lint: &LintJob, job: &Job)
         host,
         job.steps
             .iter()
-            .filter(|step| !matches!(step.kind, StepKind::Checkout { .. }))
+            .filter(|step| !is_head(step))
             .map(|step| Step {
                 timeout_minutes: Some(lint.timeout_minutes),
                 skip_after_merge_group: skip.clone(),
@@ -118,3 +152,7 @@ pub(crate) fn lint(facts: &RepoFacts, host: &mut Job, lint: &LintJob, job: &Job)
     );
     true
 }
+
+#[cfg(test)]
+#[path = "fold_tests.rs"]
+mod tests;

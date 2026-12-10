@@ -75,7 +75,7 @@ pub use helper::{HelperRelease, Platform};
 pub use hosted::HostedRunners;
 pub use ids::{
     CommitSha, HelperVersion, InvalidId, JobId, PackageName, PathGlob, RepoPath, RootSlug,
-    RunnerLabel, Sha256, TargetName, looks_github_hosted,
+    RunnerLabel, Sha256, TargetName, looks_github_hosted, names_known_github_runner,
 };
 pub use image::{
     ImageConfig, ImageCredential, ImageHost, ImageOpenssl, ImagePrBuild, ImageRegistry,
@@ -110,14 +110,16 @@ pub use repo::{
     MemberDependency, OnMain, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PackageDependency,
     PolicyTable, PolicyTools, PrCi, PrivateHandoff, PrivateSources, PublicSources,
     PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict,
-    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SHARED_RUNS_HELPER, SetupPhase,
-    SpeedBudget, Target, TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest,
-    Toolchain, UnownedPackage, Unread, Weakening, WorkspaceGroup,
+    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SHARED_RUNS_HELPER,
+    SelfHostedPools, SetupPhase, SpeedBudget, Target, TargetKind, TestSetup, Timings, ToolLock,
+    ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage, Unread, Weakening, WorkspaceGroup,
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use routing::{ADMITTED_EVENTS, Route, Routing};
 pub use runner_protocol::RUNNER_PROTOCOL_VERSION;
-pub use runner_refusal::{RUNNER_ARM64, RUNNER_X64, refused_runner_label};
+pub use runner_refusal::{
+    ForkFallback, REFUSED_FORK_RUNNER, RUNNER_ARM64, RUNNER_X64, refused_runner_label,
+};
 pub use sealed::{Owner, VELNOR_GEN_MARKER, lf_normalized, owner_of, seal, sha256_hex};
 pub use selection::{
     AllTrigger, CACHE_TRIM_WORKFLOW_PATH, ChangeSet, EventKind, HOMEBREW_CHECK_WORKFLOW_PATH,
@@ -128,6 +130,10 @@ pub use selection::{
 };
 pub use setup_phase::SetupOrder;
 pub use shape::{Shape, ShapeDecision};
+pub use steps::{
+    BUDGET_JOB, BaseExpiry, GroupFilter, GroupUpload, HelperCommand, InputsCli, PrepareLocks,
+    PrivateVerdict, StepKind, ToolsLocalVerb, ToolsTelemetry, TrimFamily, VerifiedSave,
+};
 pub use test_group::{
     ARTIFACT_RETENTION_DEFAULT, ArtifactWhen, GroupArtifact, GroupEvent, GroupRoot, NoTests,
     TestGroup, TestNeed,
@@ -142,8 +148,3 @@ pub use token_permission::{
 pub use tools_store::TOOLS_KEY_LOCK_STALE_AFTER;
 pub use trusted::{TRUSTED_EVENT, TrustedRunners};
 pub use verdict::{JobCondition, VerdictJob, VerdictSpec};
-
-pub use steps::{
-    BUDGET_JOB, BaseExpiry, GroupFilter, GroupUpload, HelperCommand, InputsCli, PrepareLocks,
-    PrivateVerdict, StepKind, ToolsLocalVerb, ToolsTelemetry, TrimFamily, VerifiedSave,
-};

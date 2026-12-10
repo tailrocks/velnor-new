@@ -21,7 +21,9 @@ const FOLDED_RUNS: [&str; 5] = [
     ". \"$VELNOR_EXEC\" run -- cargo",
 ];
 
-fn with_policy(config: &str) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
+pub(crate) fn with_policy(
+    config: &str,
+) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
     let mut repo = repo(config)?;
     let mise = MISE.replace("jactionlint = \"2.4.0\"\n", POLICY_TOOLS);
     repo.files
@@ -31,15 +33,15 @@ fn with_policy(config: &str) -> Result<velnor_model::RepoView, Box<dyn std::erro
     Ok(repo)
 }
 
-fn jobs_of(text: &str) -> Result<Value, Box<dyn std::error::Error>> {
+pub(crate) fn jobs_of(text: &str) -> Result<Value, Box<dyn std::error::Error>> {
     Ok(document(text)?["jobs"].clone())
 }
 
-fn steps(job: &Value) -> Vec<Value> {
+pub(crate) fn steps(job: &Value) -> Vec<Value> {
     job["steps"].as_array().cloned().unwrap_or_default()
 }
 
-fn is_folded(step: &Value) -> bool {
+pub(crate) fn is_folded(step: &Value) -> bool {
     step["name"] == "Dependency policy"
         || step["name"] == "Unused dependencies"
         || step["run"]
@@ -81,7 +83,11 @@ fn a_one_job_workflow_runs_its_policy_and_short_lints_as_steps_of_the_rust_job()
             })
         })
         .ok_or("no cargo step")?;
-    let folded: Vec<(usize, &Value)> = rust.iter().enumerate().filter(|(_, step)| is_folded(step)).collect();
+    let folded: Vec<(usize, &Value)> = rust
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| is_folded(step))
+        .collect();
     assert_eq!(folded.len(), 9, "{folded:?}");
     assert!(folded.iter().all(|(at, _)| *at > last_cargo), "{folded:?}");
     for (_, step) in &folded {
@@ -97,9 +103,11 @@ fn a_one_job_workflow_runs_its_policy_and_short_lints_as_steps_of_the_rust_job()
         })
         .collect();
     assert_eq!(timeouts.len(), 4, "{timeouts:?}");
-    assert!(timeouts.iter().all(|(run, minutes)| {
-        *minutes == if run.starts_with("mise run") { 5 } else { 10 }
-    }));
+    assert!(
+        timeouts
+            .iter()
+            .all(|(run, minutes)| { *minutes == if run.starts_with("mise run") { 5 } else { 10 } })
+    );
     for (_, step) in folded.iter().filter(|(_, step)| {
         step["name"] != "Dependency policy" && step["name"] != "Unused dependencies"
     }) {
@@ -124,13 +132,22 @@ fn a_failing_folded_step_fails_the_gate_through_the_rust_job_alone() -> TestResu
 fn the_rust_job_keeps_the_read_only_authority_for_the_folded_steps() -> TestResult {
     let text = workflow(&with_policy(LINT)?)?;
     let document = document(&text)?;
-    assert_eq!(document["permissions"], serde_json::json!({"contents": "read"}));
+    assert_eq!(
+        document["permissions"],
+        serde_json::json!({"contents": "read"})
+    );
     let rust = &document["jobs"]["rust"];
     let granted = rust["permissions"].as_object().ok_or("no permissions")?;
-    assert!(granted.values().all(|access| access == "read"), "{granted:?}");
+    assert!(
+        granted.values().all(|access| access == "read"),
+        "{granted:?}"
+    );
     assert_eq!(granted.get("contents"), Some(&Value::from("read")));
     for step in steps(rust).iter().filter(|step| is_folded(step)) {
-        assert!(step["permissions"].is_null() && step["env"]["GITHUB_TOKEN"].is_null(), "{step}");
+        assert!(
+            step["permissions"].is_null() && step["env"]["GITHUB_TOKEN"].is_null(),
+            "{step}"
+        );
     }
     Ok(())
 }
@@ -142,14 +159,19 @@ fn a_lint_over_ten_minutes_stays_a_job_while_its_short_sibling_folds() -> TestRe
     let jobs = jobs_of(&text)?;
     assert!(jobs["lint-jactionlint"].is_null(), "{text}");
     assert!(
-        steps(&jobs["rust"])
-            .iter()
-            .any(|step| step["run"].as_str().is_some_and(|run| run.starts_with("jactionlint"))),
+        steps(&jobs["rust"]).iter().any(|step| step["run"]
+            .as_str()
+            .is_some_and(|run| run.starts_with("jactionlint"))),
         "{text}"
     );
     assert_eq!(jobs["lint-check"]["timeout-minutes"], 11);
     assert!(needs_of(&text)?.contains(&"lint-check".to_owned()));
-    assert!(spec(&text)?.jobs.iter().any(|job| job.id.to_string() == "lint-check"));
+    assert!(
+        spec(&text)?
+            .jobs
+            .iter()
+            .any(|job| job.id.to_string() == "lint-check")
+    );
     Ok(())
 }
 
@@ -161,7 +183,12 @@ fn a_lint_with_job_own_stays_a_job_while_its_sibling_folds() -> TestResult {
     assert!(jobs["lint-jactionlint"].is_null(), "{text}");
     assert!(jobs["lint-check"].is_object(), "{text}");
     assert_eq!(needs_of(&text)?, ["rust", "lint-check"]);
-    assert!(spec(&text)?.jobs.iter().any(|job| job.id.to_string() == "lint-check"));
+    assert!(
+        spec(&text)?
+            .jobs
+            .iter()
+            .any(|job| job.id.to_string() == "lint-check")
+    );
     Ok(())
 }
 
@@ -198,9 +225,15 @@ fn the_job_key_is_validated_and_needs_the_helper_that_reads_it() -> TestResult {
         "a value other than own must be refused naming lint.job"
     );
     let mut old = repo("[[lint]]\nkind = 'jactionlint'\njob = 'own'\n")?;
-    pin_helper(&mut old, "0.1.128")?;
-    let error = workflow(&old).err().ok_or("accepted at 0.1.128")?.to_string();
-    assert!(error.contains("lint.job") && error.contains("129"), "{error}");
+    pin_helper(&mut old, "0.1.129")?;
+    let error = workflow(&old)
+        .err()
+        .ok_or("accepted at 0.1.129")?
+        .to_string();
+    assert!(
+        error.contains("lint.job") && error.contains("130"),
+        "{error}"
+    );
     Ok(())
 }
 
@@ -221,11 +254,23 @@ fn policy_steps_exist_only_for_a_deny_config_or_a_pinned_machete() -> TestResult
             .filter(|name| name == "Dependency policy" || name == "Unused dependencies")
             .collect())
     };
-    let deny_mise = MISE.replace("jactionlint = \"2.4.0\"\n", "jactionlint = \"2.4.0\"\n\"aqua:EmbarkStudios/cargo-deny\" = \"0.18.3\"\n");
-    let machete_mise = MISE.replace("jactionlint = \"2.4.0\"\n", "jactionlint = \"2.4.0\"\ncargo-machete = \"0.9.1\"\n");
+    let deny_mise = MISE.replace(
+        "jactionlint = \"2.4.0\"\n",
+        "jactionlint = \"2.4.0\"\n\"aqua:EmbarkStudios/cargo-deny\" = \"0.18.3\"\n",
+    );
+    let machete_mise = MISE.replace(
+        "jactionlint = \"2.4.0\"\n",
+        "jactionlint = \"2.4.0\"\ncargo-machete = \"0.9.1\"\n",
+    );
     assert_eq!(names_in(&[])?, Vec::<String>::new());
-    assert_eq!(names_in(&[("deny.toml", ""), ("mise.toml", &deny_mise)])?, ["Dependency policy"]);
-    assert_eq!(names_in(&[("mise.toml", &machete_mise)])?, ["Unused dependencies"]);
+    assert_eq!(
+        names_in(&[("deny.toml", ""), ("mise.toml", &deny_mise)])?,
+        ["Dependency policy"]
+    );
+    assert_eq!(
+        names_in(&[("mise.toml", &machete_mise)])?,
+        ["Unused dependencies"]
+    );
     Ok(())
 }
 
@@ -236,10 +281,14 @@ fn the_folded_policy_runs_after_the_tools_are_restored_recorded_and_saved() -> T
     assert!(!text.contains("\n  policy:\n"), "{text}");
     let steps = steps_of(&text, "rust")?;
     let at = |matches: &dyn Fn(&Value) -> bool| steps.iter().position(matches);
-    let restore = at(&|step| step["id"] == "toolslocal" || step["id"] == "tools").ok_or("no tools restore")?;
+    let restore = at(&|step| step["id"] == "toolslocal" || step["id"] == "tools")
+        .ok_or("no tools restore")?;
     let record = at(&named("Record anchor")).ok_or("no Record anchor")?;
     let save = at(&|step| runs(step, "tools-local save")).ok_or("no tools-local save")?;
     let deny = at(&named("Dependency policy")).ok_or("no deny step")?;
-    assert!(restore < record && record < save && save < deny, "{steps:?}");
+    assert!(
+        restore < record && record < save && save < deny,
+        "{steps:?}"
+    );
     Ok(())
 }

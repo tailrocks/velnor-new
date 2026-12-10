@@ -316,6 +316,13 @@ impl StepKind {
         }
     }
 
+    /// Whether the step mints or reads a credential beyond the job token. A handoff consumer
+    /// holds none: the App key stays in the producer job.
+    #[must_use]
+    pub fn holds_credential(&self) -> bool {
+        matches!(self, Self::PrivateToken { .. } | Self::ReleaseAssets { .. })
+    }
+
     /// Whether the step saves to the Actions cache service, which `cache-mode: read` denies. The
     /// trim steps delete over the REST API with the job token, which the mode does not gate, and
     /// the node-local stores and the scope-cache directory are not the service.

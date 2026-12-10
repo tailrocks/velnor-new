@@ -102,7 +102,9 @@ pub(crate) fn uses(job: &Value) -> Vec<String> {
 #[test]
 fn every_lint_entry_renders_one_fenced_least_privilege_job_that_waits_for_nothing() -> TestResult {
     let jobs = jobs(&format!("runner = '{SCALE_SET}'\n{LINT_OWN}"))?;
-    let fence = "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}";
+    let fence = legacy(
+        "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+    );
     for id in IDS.iter().copied() {
         let job = &jobs[id];
         assert!(job.is_object(), "{id} missing");
@@ -136,7 +138,9 @@ fn every_lint_entry_renders_one_fenced_least_privilege_job_that_waits_for_nothin
 
 #[test]
 fn a_hosted_runner_needs_no_fence_for_lint_jobs() -> TestResult {
-    let jobs = jobs(&format!("runner = 'ubuntu-26.04'\nhosted = true\n{LINT_OWN}"))?;
+    let jobs = jobs(&format!(
+        "runner = 'ubuntu-26.04'\nhosted = true\n{LINT_OWN}"
+    ))?;
     for id in IDS.iter().copied() {
         assert_eq!(jobs[id]["runs-on"].as_str(), Some("ubuntu-26.04"), "{id}");
     }
@@ -176,7 +180,8 @@ fn each_lint_job_runs_its_tool_as_one_command_or_one_pinned_action() -> TestResu
 
 #[test]
 fn alint_installs_its_additional_mise_tools() -> TestResult {
-    let config = "[[lint]]\njob = 'own'\nkind = 'alint'\nconfig = '.alint.yml'\ntools = ['jactionlint']\n";
+    let config =
+        "[[lint]]\njob = 'own'\nkind = 'alint'\nconfig = '.alint.yml'\ntools = ['jactionlint']\n";
     let jobs = jobs(config)?;
     assert_eq!(
         install_args(&jobs["lint-alint"]),
@@ -197,7 +202,8 @@ fn a_mise_task_without_tools_installs_mise_but_no_tools() -> TestResult {
 
 #[test]
 fn a_mise_task_installs_the_configured_backend_qualified_tool_key() -> TestResult {
-    let config = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'check'\ntools = ['cargo-nextest']\n";
+    let config =
+        "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'check'\ntools = ['cargo-nextest']\n";
     let jobs = jobs(config)?;
     let install = install_step(&jobs["lint-check"]);
     assert_eq!(
