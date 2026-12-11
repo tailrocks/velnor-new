@@ -33,7 +33,7 @@ minisign = { version = "0.12", os = ["linux", "windows", "macos/arm64"] }
 # jactionlint checks the script of every actions/github-script step with node on PATH.
 node = "26.13.1"
 # Python for the unittest lint (lint-hosted-phase-measurement): CI installs this pin.
-python = "3.15.2"
+python = "3.15.3"
 # Owner hk standard (hk.pkl): secret scanners for the pre-commit, pre-push and
 # security-audit hooks, and the tools behind the stack builtins.
 kingfisher = "v2.20.0"
