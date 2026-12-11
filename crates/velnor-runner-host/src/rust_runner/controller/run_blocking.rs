@@ -90,6 +90,7 @@ pub async fn supervise_rust_runner_host(
             config_sha256,
             launcher: launcher.clone(),
             swept: Mutex::default(),
+            held: Mutex::default(),
         };
         let mut shutdown = Shutdown(Box::pin(signals.requested()));
         let pats = match load_pats(&cx, &config, source, &mut shutdown).await {

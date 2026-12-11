@@ -11,8 +11,7 @@ use velnor_model::{
 use crate::base_steps::{lane_outputs, trimmed_lane};
 use crate::cargo::{CargoLane, cargo_step};
 use crate::gate::{
-    PLAN_STEP, Setup, admission, condition, merge_group_skipped, output, plan_read, plan_source,
-    sources_step,
+    PLAN_STEP, Setup, condition, merge_group_skipped, output, plan_read, plan_source, sources_step,
 };
 pub(crate) use crate::install_steps::install_helper;
 use crate::permission_pairs;
@@ -89,7 +88,7 @@ pub(crate) fn rendered_job(
         needs: job.needs.iter().map(ToString::to_string).collect(),
         condition: Some(crate::verdict_steps::job_condition(
             crate::base_steps::audited_lane(
-                admission(
+                crate::gate_needs::admission(
                     job.when,
                     job.gate.as_ref(),
                     job.pr,
@@ -101,7 +100,7 @@ pub(crate) fn rendered_job(
             job,
         )),
         runs_on: job.runs_on.as_str().to_owned(),
-        fork_runner: crate::workflow::fork_runner(job, plan),
+        fork_runner: crate::self_hosted::fork_runner(job, plan),
         trusted_runner: crate::workflow::trusted_runner(job, plan),
         permissions: permission_pairs(&job.permissions),
         timeout_minutes: job.timeout_minutes,

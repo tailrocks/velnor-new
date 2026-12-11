@@ -67,6 +67,12 @@ pub enum TrimFamily {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SweepScope {
+    AllPullRequests,
+    ClosedPullRequest,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BaseExpiry {
     Never,
     OnDefaultBranch,
@@ -85,4 +91,15 @@ pub enum HelperCommand {
     CheckMetadata,
     Restored(BaseExpiry),
     InputsAudit,
+}
+
+pub const CACHE_CHECK: &str = "Cache";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CacheVerdict {
+    FailsStep,
+    PublishesCheck {
+        producers: Vec<crate::ids::JobId>,
+        own_status: bool,
+    },
 }

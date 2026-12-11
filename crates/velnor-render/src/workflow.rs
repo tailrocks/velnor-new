@@ -232,10 +232,6 @@ fn launches_helper(step: &RenderedStep) -> bool {
         .is_some_and(|run| run.starts_with(crate::helper_integrity::INVOCATION_PREFIX))
 }
 
-pub(crate) fn fork_runner(job: &Job, plan: &WorkflowPlan) -> Option<String> {
-    (!plan.hosted_runners.contains(&job.runs_on)).then(|| plan.fork_runner.to_string())
-}
-
 pub(crate) fn trusted_runner(job: &Job, plan: &WorkflowPlan) -> Option<RenderedTrusted> {
     plan.trusted_runners
         .for_runner(&job.runs_on)
@@ -310,7 +306,9 @@ pub(crate) fn yaml_step(step: &RenderedStep, marks: ShellcheckMarks) -> Yaml {
             },
         ));
     }
-    if step.continue_on_error {
+    if let Some(expression) = &step.continue_on_error_expression {
+        items.push(entry("continue-on-error", Yaml::Expr(expression.clone())));
+    } else if step.continue_on_error {
         items.push(entry("continue-on-error", Yaml::Bool(true)));
     }
     if let Some(minutes) = step.timeout_minutes {

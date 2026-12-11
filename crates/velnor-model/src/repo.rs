@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 
 use crate::helper::HelperRelease;
 use crate::ids::{PackageName, RepoPath, TargetName};
+use crate::repo_findings::{Unread, Weakening};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RepoView {
@@ -14,6 +14,8 @@ pub struct RepoView {
     pub tracked_paths: BTreeSet<RepoPath>,
     pub symlinks: BTreeSet<RepoPath>,
     pub gitlinks: BTreeSet<RepoPath>,
+    pub executables: BTreeSet<RepoPath>,
+    pub filtered: BTreeSet<RepoPath>,
     pub rust_metadata: BTreeMap<RepoPath, RustMetadata>,
 }
 
@@ -179,20 +181,6 @@ impl PolicyTools {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Weakening {
-    pub file: RepoPath,
-    pub setting: String,
-    pub effect: String,
-    pub inherited_checked_profile_policy: bool,
-}
-
-impl fmt::Display for Weakening {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}: {}", self.file, self.setting, self.effect)
-    }
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Timings {
     pub lint_build_seconds: u64,
@@ -206,32 +194,6 @@ pub struct UnownedPackage {
     pub name: PackageName,
     pub dependencies: Vec<MemberDependency>,
     pub unread: Option<Unread>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Unread {
-    Missing,
-    Invalid(String),
-    Git(String),
-    Inherited(String),
-    Outside(String),
-}
-
-impl fmt::Display for Unread {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Missing => f.write_str("its manifest is not in the checkout"),
-            Self::Invalid(detail) => write!(f, "its manifest does not parse: {detail}"),
-            Self::Git(key) => write!(f, "it has the git dependency {key}"),
-            Self::Inherited(key) => {
-                write!(
-                    f,
-                    "its workspace does not say where the dependency {key} is"
-                )
-            }
-            Self::Outside(key) => write!(f, "its dependency {key} is outside the repository"),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

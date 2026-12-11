@@ -72,7 +72,7 @@ fn the_default_runner_family_follows_the_gate() -> TestResult {
 
 #[test]
 fn the_cleanup_job_default_follows_the_gate() -> TestResult {
-    for pin in ["0.1.102", "0.1.124", "0.1.125", "0.1.200"] {
+    for pin in ["0.1.102", "0.1.124", "0.1.125"] {
         let text = expected_files(&pinned(pin, "")?)?
             .remove(&velnor_render::DELTA_CLEANUP_PATH)
             .ok_or("no cleanup workflow")?;
@@ -82,6 +82,9 @@ fn the_cleanup_job_default_follows_the_gate() -> TestResult {
             "{pin}: {text}"
         );
     }
+    let closed = &crate::yaml_tree::document(&crate::pipeline::workflow(&pinned("0.1.200", "")?)?)?
+        ["jobs"]["rust-trim-closed"]["runs-on"];
+    assert_eq!(closed, &tier("0.1.200").hosted().to_string());
     Ok(())
 }
 

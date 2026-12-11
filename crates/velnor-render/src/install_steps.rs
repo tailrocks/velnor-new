@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{HelperRelease, Platform, RepoPath};
+use velnor_model::{HelperRelease, Platform, PrRun, RepoPath};
 
 use crate::cargo::{CargoLane, cache_debug_env, offline_env};
 use crate::mise_digest::pinned_sha256;
@@ -60,6 +60,14 @@ pub(crate) fn install_helper(release: &HelperRelease) -> RenderedStep {
         uses_comment: Some(version.release_tag()),
         with,
         ..RenderedStep::generated()
+    }
+}
+
+pub(crate) fn install_step_helper(release: &HelperRelease, pr: PrRun) -> RenderedStep {
+    RenderedStep {
+        continue_on_error_expression: (pr == PrRun::CacheVerdictSetup)
+            .then(crate::gate::optional_cache_verdict_setup),
+        ..install_helper(release)
     }
 }
 

@@ -7,7 +7,10 @@ use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
-use velnor_model::{CACHE_TRIM_WORKFLOW_PATH, HelperRelease, RepoPath, RunnerLabel, WORKFLOW_PATH};
+use velnor_model::{
+    CACHE_TRIM_WORKFLOW_PATH, DELTA_SWEEP_HELPER, HelperRelease, RepoPath, RunnerLabel,
+    WORKFLOW_PATH,
+};
 
 pub const DELTA_CLEANUP_PATH: RepoPath = CACHE_TRIM_WORKFLOW_PATH;
 
@@ -20,7 +23,9 @@ pub fn delta_cleanup(
     workflow: &str,
     runner: &RunnerLabel,
 ) -> Option<String> {
-    if !helper.version().at_least(DELTA_CLEANUP_HELPER) {
+    if !helper.version().at_least(DELTA_CLEANUP_HELPER)
+        || helper.version().at_least(DELTA_SWEEP_HELPER)
+    {
         return None;
     }
     let job = RenderedJob {

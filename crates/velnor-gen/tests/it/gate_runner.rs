@@ -17,6 +17,7 @@ use crate::lock::{COMMIT_FILE, SUMS};
 use crate::yaml_tree::document;
 
 pub(crate) const GATE: &str = "0.1.130";
+const SWEEP: &str = "0.1.131";
 const BELOW: &str = "0.1.128";
 pub(crate) const SCALE_SET: &str = "ubuntu-26.04-scale-set";
 pub(crate) const GATE_SET: &str = "ubuntu-26.04-gate";
@@ -115,7 +116,7 @@ fn required_and_cache_jobs_run_on_the_gate_runner_and_builds_keep_the_runner() -
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(id, _)| !matches!(id.as_str(), "required" | "rust-trim"));
+        .filter(|(id, _)| !matches!(id.as_str(), "required" | "rust-trim" | "rust-trim-closed"));
     assert!(builds.clone().count() > 0, "{text}");
     assert!(
         builds
@@ -134,22 +135,41 @@ fn required_and_cache_jobs_run_on_the_gate_runner_and_builds_keep_the_runner() -
 }
 
 #[test]
-fn cleanup_runner_takes_precedence_over_the_gate_runner() -> TestResult {
+fn cleanup_runner_is_ignored_once_the_sweep_replaces_the_workflow() -> TestResult {
     let config = format!(
         "runner = '{SCALE_SET}'\ncleanup_runner = 'velnor-box'\n{}",
         declared(GATE_SET)
     );
-    let generated = files(GATE, &config)?;
+    let generated = files(SWEEP, &config)?;
     assert_eq!(runs_on(&generated, &WORKFLOW_PATH, "required")?, fenced(GATE_SET));
-    assert_eq!(runs_on(&generated, &DELTA_CLEANUP_PATH, "rust-trim")?, "velnor-box");
+    assert!(!generated.contains_key(&DELTA_CLEANUP_PATH));
+    assert!(!runs_on(&generated, &WORKFLOW_PATH, "rust-trim-closed")?.contains("velnor-box"));
     Ok(())
 }
 
 #[test]
-fn the_cleanup_workflow_stays_on_runner_when_gate_runner_is_set() -> TestResult {
+fn a_persistent_build_pool_needs_an_ephemeral_gate_for_immediate_closed_cleanup() -> TestResult {
     let config = format!("runner = '{SCALE_SET}'\n{}", declared(GATE_SET));
-    let generated = files(GATE, &config)?;
-    assert_eq!(runs_on(&generated, &DELTA_CLEANUP_PATH, "rust-trim")?, SCALE_SET);
+    let generated = files(SWEEP, &config)?;
+    assert_eq!(
+        runs_on(&generated, &WORKFLOW_PATH, "rust-trim-closed")?,
+        fenced(GATE_SET)
+    );
+    let undeclared = files(SWEEP, &format!("runner = '{SCALE_SET}'\n"))?;
+    let workflow = document(undeclared.get(&WORKFLOW_PATH).ok_or("no workflow")?)?;
+    assert!(workflow["jobs"].get("rust-trim-closed").is_none());
+    assert!(
+        workflow["on"]["pull_request"]["types"]
+            .as_array()
+            .is_some_and(|types| types.iter().all(|event| event != "closed"))
+    );
+    assert!(
+        workflow["jobs"]["rust-trim"]["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|step| step["run"].as_str().is_some_and(|run| run.contains("trim-deltas --sweep")))
+    );
     Ok(())
 }
 
@@ -309,6 +329,9 @@ fn gate_step_allowed(kind: &StepKind) -> bool {
             | StepKind::CacheVerify { .. }
             | StepKind::CacheResult(_)
             | StepKind::CacheBudget(_)
+            | StepKind::CacheSweep(_)
+            | StepKind::DownloadMetrics(_)
+            | StepKind::CheckMetrics { .. }
             | StepKind::CachePurgePrivate
             | StepKind::SayDraftFailed
             | StepKind::FailOnDraftRun

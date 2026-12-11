@@ -4,7 +4,7 @@
 use velnor_model::{
     BASE_PREFIX_OUTPUT, BASE_SAVE_OUTPUT, BaseExpiry, CacheKey, CacheLaneOutput, HelperCommand,
     InputsCli, JobId, PlanFrom, RepoPath, SOURCES_PREFIX_OUTPUT, SOURCES_SAVED_OUTPUT, Step,
-    StepKind, TrimFamily, cache_lane_outputs,
+    StepKind, SweepScope, TrimFamily, cache_lane_outputs,
 };
 
 pub(crate) mod public;
@@ -301,5 +301,34 @@ pub(crate) fn cache_budget(bytes: u64) -> RenderedStep {
         env,
         run: Some(format!("velnor-ci cache budget --budget-bytes {bytes}")),
         ..RenderedStep::generated()
+    }
+}
+
+pub(crate) fn cache_sweep(scope: SweepScope) -> RenderedStep {
+    let mut env = vec![(
+        "GITHUB_TOKEN".to_owned(),
+        Value::Expr("${{ github.token }}".to_owned()),
+    )];
+    let (name, run) = match scope {
+        SweepScope::AllPullRequests => (
+            "Delete the delta caches of closed pull requests and the older ones of open pull requests",
+            "velnor-ci cache trim-deltas --sweep",
+        ),
+        SweepScope::ClosedPullRequest => {
+            env.push((
+                "PULL_REQUEST".to_owned(),
+                Value::Expr("${{ github.event.pull_request.number }}".to_owned()),
+            ));
+            (
+                "Delete the delta caches of this pull request",
+                "velnor-ci cache trim-deltas --pr \"$PULL_REQUEST\"",
+            )
+        }
+    };
+    RenderedStep {
+        name: name.to_owned(),
+        env,
+        run: Some(run.to_owned()),
+        ..RenderedStep::default()
     }
 }

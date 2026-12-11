@@ -3,7 +3,7 @@
 
 use crate::rules::{RenderedStep, Value};
 use crate::steps::{DOWNLOAD_ARTIFACT, UPLOAD_ARTIFACT};
-use velnor_model::{CacheKey, StepKind};
+use velnor_model::{CACHE_CHECK, CacheKey, CacheVerdict, JobId, StepKind};
 
 const REPORT_STEP: &str = "report_cache_metrics";
 
@@ -154,10 +154,62 @@ pub(crate) fn artifact(upload: bool) -> RenderedStep {
         ..RenderedStep::generated()
     }
 }
-pub(crate) fn check(needs_max_bytes: usize, trusted_api: bool) -> RenderedStep {
+pub(crate) fn download(verdict: &CacheVerdict) -> RenderedStep {
+    RenderedStep {
+        continue_on_error: matches!(verdict, CacheVerdict::PublishesCheck { .. }),
+        ..artifact(false)
+    }
+}
+
+pub(crate) fn check(
+    needs_max_bytes: usize,
+    trusted_api: bool,
+    verdict: &CacheVerdict,
+) -> RenderedStep {
+    let (run, publish) = match verdict {
+        CacheVerdict::FailsStep => (
+            "velnor-ci report --check \"$RUNNER_TEMP/ci-metrics\"".to_owned(),
+            Vec::new(),
+        ),
+        CacheVerdict::PublishesCheck {
+            producers,
+            own_status,
+        } => (
+            format!(
+                "velnor-ci report --check \"$RUNNER_TEMP/ci-metrics\" --check-run {CACHE_CHECK}"
+            ),
+            vec![
+                (
+                    "VELNOR_REPORT_PRODUCERS".to_owned(),
+                    Value::Text(
+                        producers
+                            .iter()
+                            .map(JobId::as_str)
+                            .collect::<Vec<_>>()
+                            .join(","),
+                    ),
+                ),
+                (
+                    "VELNOR_REPORT_HEAD_SHA".to_owned(),
+                    Value::Expr(
+                        "${{ github.event.pull_request.head.sha || github.sha }}".to_owned(),
+                    ),
+                ),
+            ]
+            .into_iter()
+            .chain(own_status.then(|| {
+                (
+                    "VELNOR_REPORT_JOB_STATUS".to_owned(),
+                    Value::Expr("${{ job.status }}".to_owned()),
+                )
+            }))
+            .collect(),
+        ),
+    };
     RenderedStep {
         name: "Check cache waste".to_owned(),
-        run: Some("velnor-ci report --check \"$RUNNER_TEMP/ci-metrics\"".to_owned()),
+        run: Some(run),
+        continue_on_error: !publish.is_empty(),
         env: vec![(
             "VELNOR_REPORT_NEEDS".to_owned(),
             Value::BoundedExpr {
@@ -170,7 +222,7 @@ pub(crate) fn check(needs_max_bytes: usize, trusted_api: bool) -> RenderedStep {
         ))).chain([(
             "VELNOR_REPORT_DEFAULT_BRANCH".to_owned(),
             Value::Expr("${{ github.event.repository.default_branch }}".to_owned()),
-        )]).collect(),
+        )]).chain(publish).collect(),
         ..RenderedStep::generated()
     }
 }
