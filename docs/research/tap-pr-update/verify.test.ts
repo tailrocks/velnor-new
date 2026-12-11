@@ -496,9 +496,9 @@ const rerunAHead = "0135c225634c32cc4da146f57e9763af20868040";
 const owned1Head = "813c352668786f428600fd3463390d6cb7f42df7";
 const owned3Head = "53452afe9b0cc646b54ee1b9def8758baaac597d";
 
-test("B20 rejects a held-rerun head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "rerun.json", rerunAHead, substituteHead), /live commit list of pull request 448 \(it must hold every head the predicates use\) differs from the recorded/));
-test("B20 rejects an owned-1 head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "owned.json", owned1Head, substituteHead), /live commit list of pull request 451 \(it must hold every head the predicates use\) differs from the recorded/));
-test("B20 rejects an owned-3 head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "owned.json", owned3Head, substituteHead), /live commit list of pull request 451 \(it must hold every head the predicates use\) differs from the recorded/));
+test("B20 rejects a held-rerun head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "rerun.json", rerunAHead, substituteHead), /live head history of pull request 448 differs from the recorded/));
+test("B20 rejects an owned-1 head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "owned.json", owned1Head, substituteHead), /live head history of pull request 451 differs from the recorded/));
+test("B20 rejects an owned-3 head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "owned.json", owned3Head, substituteHead), /live head history of pull request 451 differs from the recorded/));
 test("B20 corroborates the owned-3 head against the live pull request", () => rejectsPass((fixture) => forgeHead(fixture, "owned.json", owned3Head, substituteHead, false), /live pull request of owned-3\.pr differs from the recorded/));
 
 function addLiveEvent(fixture: Fixture, number: number, created: string, enabled: boolean): void {
