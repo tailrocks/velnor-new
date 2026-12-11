@@ -37,6 +37,7 @@ LFS_VERSIONS = (
     b"version https://hawser.github.com/spec/v1",
     b"version http://git-media.io/v/2",
 )
+LFS_POINTER_PREFIX_BYTES = 1024
 LFS_POINTER = re.compile(
     rb"\Aversion (?:https://git-lfs\.github\.com/spec/v1|https://hawser\.github\.com/spec/v1|http://git-media\.io/v/2)\r?\n"
     rb"((?:ext-[0-9]+-[^ \r\n]+ [^\r\n]*\r?\n)*?)"
@@ -262,11 +263,23 @@ def stream_blobs(root, objects):
             raise SystemExit("git cat-file failed; the guard cannot scan what it cannot read")
 
 
+def has_lfs_header(content):
+    if content.startswith(LFS_VERSIONS):
+        return True
+    start = content.find(b"version ", 0, LFS_POINTER_PREFIX_BYTES)
+    if start < 1 or not content.startswith(LFS_VERSIONS, start):
+        return False
+    try:
+        return content[:start].decode("utf-8").isspace()
+    except UnicodeDecodeError:
+        return False
+
+
 def lfs_payload(root, content):
     pointer = LFS_POINTER.match(content)
     if content == UNFETCHED_LFS_FIXTURE:
         return b"", None
-    if content.lstrip().startswith(LFS_VERSIONS):
+    if has_lfs_header(content):
         if not pointer:
             return None, "lfs-pointer-invalid"
         if pointer.group(1):

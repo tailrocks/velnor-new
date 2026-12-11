@@ -229,9 +229,11 @@ class LfsTests(unittest.TestCase):
 
     def test_noncanonical_lfs_metadata_is_refused_without_rejecting_indented_text(self):
         pointer = self.pointer(b"ordinary content\n")
-        tmp, root = indexed({b"big.bin": b" " + pointer, b"plain.txt": b"  ordinary text\n"})
-        with tmp:
-            self.assertEqual(guard.scan(root, planted("zzother")), ["big.bin:lfs-pointer-invalid"])
+        for leading_space in [b" ", "\u00a0".encode(), "\t\u2003".encode()]:
+            with self.subTest(leading_space=leading_space):
+                tmp, root = indexed({b"big.bin": leading_space + pointer, b"plain.txt": leading_space + b"ordinary text\n"})
+                with tmp:
+                    self.assertEqual(guard.scan(root, planted("zzother")), ["big.bin:lfs-pointer-invalid"])
 
     def test_extension_pointers_fail_closed(self):
         pointer = self.pointer(b"zzplanted\n", extensions=b"ext-0-example value\n")
