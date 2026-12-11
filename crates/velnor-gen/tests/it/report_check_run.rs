@@ -58,7 +58,7 @@ fn admitted(value: &Value, context: &Context) -> Result<bool, Box<dyn std::error
 #[test]
 fn both_publishing_jobs_run_the_check_run_step_on_the_head_commit_with_a_token_that_forks_do_not_get()
 -> TestResult {
-    let parsed = rendered("0.1.130", false)?;
+    let parsed = rendered("0.1.131", false)?;
     for job in ["required", "rust-trim"] {
         let step = check_step(&parsed, job)?;
         assert_eq!(
@@ -78,7 +78,7 @@ fn both_publishing_jobs_run_the_check_run_step_on_the_head_commit_with_a_token_t
 
 #[test]
 fn cache_verdicts_have_one_publisher_and_maintenance_waits_for_every_producer() -> TestResult {
-    let parsed = rendered_with("0.1.130", "shape = \"lint-test\"\n")?;
+    let parsed = rendered_with("0.1.131", "shape = \"lint-test\"\n")?;
     let cache = &parsed["jobs"]["cache"];
     assert_eq!(cache["name"], "Cache");
     let condition = cache["if"].as_str().ok_or("cache condition")?;
@@ -133,7 +133,7 @@ fn cache_verdicts_have_one_publisher_and_maintenance_waits_for_every_producer() 
 
 #[test]
 fn only_cache_maintenance_folds_its_own_job_status_into_the_verdict() -> TestResult {
-    let parsed = rendered("0.1.130", false)?;
+    let parsed = rendered("0.1.131", false)?;
     assert_eq!(
         check_step(&parsed, "rust-trim")?["env"]["VELNOR_REPORT_JOB_STATUS"],
         "${{ job.status }}"
@@ -144,7 +144,7 @@ fn only_cache_maintenance_folds_its_own_job_status_into_the_verdict() -> TestRes
 
 #[test]
 fn a_cancelled_run_publishes_no_cache_check() -> TestResult {
-    let parsed = rendered("0.1.130", false)?;
+    let parsed = rendered("0.1.131", false)?;
     for job in ["required", "rust-trim"] {
         for name in ["Download cache metrics", "Check cache waste"] {
             let condition = step_named(&parsed, job, name)?["if"]
@@ -159,7 +159,7 @@ fn a_cancelled_run_publishes_no_cache_check() -> TestResult {
 
 #[test]
 fn a_pull_request_without_the_run_label_still_publishes_the_cache_check() -> TestResult {
-    let parsed = rendered_with("0.1.130", "pr_ci = \"label\"\n")?;
+    let parsed = rendered_with("0.1.131", "pr_ci = \"label\"\n")?;
     for name in ["Download cache metrics", "Check cache waste"] {
         let condition = step_named(&parsed, "required", name)?["if"]
             .as_str()
@@ -171,7 +171,7 @@ fn a_pull_request_without_the_run_label_still_publishes_the_cache_check() -> Tes
 
 #[test]
 fn only_cache_publication_can_continue_after_helper_setup_fails() -> TestResult {
-    let parsed = rendered_with("0.1.130", "pr_ci = 'label'\n")?;
+    let parsed = rendered_with("0.1.131", "pr_ci = 'label'\n")?;
     let earlier = rendered_with("0.1.129", "pr_ci = 'label'\n")?;
     let repo = "example/project";
     for (event, action, label, draft, head, reference, expected) in [
@@ -201,7 +201,7 @@ fn only_cache_publication_can_continue_after_helper_setup_fails() -> TestResult 
         ]);
         for (name, old_name) in [
             ("Resolve released helper tools", "Resolve released helper tools"),
-            ("Install velnor-ci 0.1.130", "Install velnor-ci 0.1.129"),
+            ("Install velnor-ci 0.1.131", "Install velnor-ci 0.1.129"),
             ("Install the released helper launcher", "Install the released helper launcher"),
         ] {
             let setup = step_named(&parsed, "required", name)?;
@@ -224,7 +224,7 @@ fn only_cache_publication_can_continue_after_helper_setup_fails() -> TestResult 
 #[test]
 fn a_draft_pull_request_still_publishes_the_cache_check_when_drafts_skip_the_suite() -> TestResult {
     for config in ["skip_draft_pull_requests = true\n", "pr_ci = 'label'\n"] {
-        let parsed = rendered_with("0.1.130", config)?;
+        let parsed = rendered_with("0.1.131", config)?;
         let required = &parsed["jobs"]["required"];
         let steps = required["steps"].as_array().ok_or("steps")?;
         let mut context = Context::new(&[
@@ -242,7 +242,7 @@ fn a_draft_pull_request_still_publishes_the_cache_check_when_drafts_skip_the_sui
             steps.iter().position(|step| step["name"] == name).ok_or_else(|| format!("missing {name}"))
         };
         let guard = index(DRAFT_GUARD_STEP)?;
-        for name in ["Install velnor-ci 0.1.130", "Install the released helper launcher"] {
+        for name in ["Install velnor-ci 0.1.131", "Install the released helper launcher"] {
             let install = index(name)?;
             assert!(install < guard, "{config}: {name}");
             let condition = &steps[install]["if"];
@@ -291,7 +291,7 @@ fn a_draft_pull_request_still_publishes_the_cache_check_when_drafts_skip_the_sui
 
 #[test]
 fn no_job_that_holds_checks_write_runs_repository_code() -> TestResult {
-    let parsed = rendered("0.1.130", false)?;
+    let parsed = rendered("0.1.131", false)?;
     let writers: Vec<(&String, &Value)> = parsed["jobs"]
         .as_object()
         .ok_or("jobs")?
@@ -320,8 +320,8 @@ fn the_cache_job_serves_every_pull_request_except_where_the_check_run_replaces_i
 -> TestResult {
     for (version, blocks, forks_only) in [
         ("0.1.129", false, false),
-        ("0.1.130", true, false),
-        ("0.1.130", false, true),
+        ("0.1.131", true, false),
+        ("0.1.131", false, true),
     ] {
         let parsed = rendered(version, blocks)?;
         let condition = parsed["jobs"]["cache"]["if"]
@@ -355,7 +355,7 @@ fn only_isolated_jobs_can_publish_cache_checks() -> TestResult {
         ("runner = 'ubuntu-26.04'\nhosted = false\n", None),
         ("runner = 'ubuntu-26.04-custom'\nhosted = true\n", None),
     ] {
-        let parsed = rendered_with("0.1.130", &format!("pr_ci = 'label'\n{config}"))?;
+        let parsed = rendered_with("0.1.131", &format!("pr_ci = 'label'\n{config}"))?;
         let jobs = parsed["jobs"].as_object().ok_or("jobs")?;
         let writers: Vec<_> = jobs.iter().filter(|(_, job)| job["permissions"]["checks"] == "write").collect();
         if let Some(label) = isolated {
