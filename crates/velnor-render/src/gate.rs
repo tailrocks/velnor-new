@@ -144,7 +144,7 @@ pub(crate) fn condition(
 ) -> Option<String> {
     let mut parts = Vec::new();
     match when {
-        When::Success => {}
+        When::Success | When::ClosedPullRequest => {}
         When::Finalizer | When::FinalizerAfterProducer => parts.push(NOT_CANCELLED.to_owned()),
         When::Folded | When::FoldedVerifiedTools => {
             parts.extend(crate::not_cancelled_gate::folded(when));

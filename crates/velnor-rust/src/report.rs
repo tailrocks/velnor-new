@@ -317,6 +317,8 @@ pub(crate) fn finish(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool, draft
     jobs.push(required);
     jobs.extend(budget);
     jobs.extend(label_reset(facts));
+    let closed = crate::base_cache_trim::closed_job(facts, jobs);
+    jobs.extend(closed);
     if !facts.config.cache_check_blocks {
         jobs.push(cache);
     }

@@ -163,7 +163,7 @@ impl Shape for RustCi {
             Err(error) => return Err(error),
         };
         if self.cleanup
-            && effective >= DELTA_CLEANUP_HELPER.2
+            && (DELTA_CLEANUP_HELPER.2..velnor_model::DELTA_SWEEP_HELPER.2).contains(&effective)
             && !files.contains_key(&DELTA_CLEANUP_PATH)
         {
             return Err(format!(

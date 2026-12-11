@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{MisePlatform, PRIVATE_SOURCES_JOB_NAME, SelfHostedPools};
+use velnor_model::{
+    Job, MisePlatform, PRIVATE_SOURCES_JOB_NAME, SelfHostedPools, When, WorkflowPlan,
+    names_known_github_runner,
+};
 
 use crate::release_attest::{GH_LINUX_X64_SHA256_OF_GH_VERSION, GH_VERSION};
 use crate::release_steps::run_step;
@@ -13,6 +16,13 @@ const SAME_REPOSITORY_RUN: &str = "(github.event_name != 'workflow_run' || githu
 
 pub(crate) fn fork_fence() -> String {
     format!("{SAME_REPOSITORY_RUN} && {SAME_REPOSITORY}")
+}
+
+pub(crate) fn fork_runner(job: &Job, plan: &WorkflowPlan) -> Option<String> {
+    let hosted_cleanup =
+        job.when == When::ClosedPullRequest && names_known_github_runner(job.runs_on.as_str());
+    (!(hosted_cleanup || plan.hosted_runners.contains(&job.runs_on)))
+        .then(|| plan.fork_runner.to_string())
 }
 
 pub(crate) fn move_default_hosted_jobs(
