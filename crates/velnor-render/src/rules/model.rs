@@ -10,7 +10,14 @@ pub enum Value {
     Bool(bool),
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trust {
+    Generated,
+    Configured,
+    ThirdParty,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderedStep {
     pub id: Option<String>,
     pub name: String,
@@ -29,6 +36,56 @@ pub struct RenderedStep {
     pub shared: bool,
     pub share_run: bool,
     pub reuse: Option<RenderedReuse>,
+    pub trust: Trust,
+}
+
+impl RenderedStep {
+    #[must_use]
+    pub fn of(trust: Trust) -> Self {
+        Self {
+            id: None,
+            name: String::new(),
+            name_expression: None,
+            condition: None,
+            continue_on_error: false,
+            timeout_minutes: None,
+            uses: None,
+            uses_comment: None,
+            with: Vec::new(),
+            working_directory: None,
+            env: Vec::new(),
+            shell: None,
+            run: None,
+            shared: false,
+            share_run: false,
+            reuse: None,
+            trust,
+        }
+    }
+
+    #[must_use]
+    pub fn command(name: String, run: String, trust: Trust) -> Self {
+        Self {
+            name,
+            run: Some(run),
+            ..Self::of(trust)
+        }
+    }
+
+    #[must_use]
+    pub fn generated() -> Self {
+        Self::of(Trust::Generated)
+    }
+
+    #[must_use]
+    pub fn configured() -> Self {
+        Self::of(Trust::Configured)
+    }
+
+    #[must_use]
+    pub fn third_party() -> Self {
+        Self::of(Trust::ThirdParty)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

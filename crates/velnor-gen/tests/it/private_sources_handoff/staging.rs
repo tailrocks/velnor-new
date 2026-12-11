@@ -9,6 +9,7 @@ use super::{
     ASSET, HANDOFF_SECTION, PRODUCER, ci, consumers, image_with_assets, release, runs, steps,
 };
 use crate::facts::TestResult;
+use crate::token_identity::is_revoke_form;
 
 fn asset_step(step: &Value) -> Result<usize, Box<dyn Error>> {
     let condition = step["if"].as_str().unwrap_or_default();
@@ -76,12 +77,13 @@ fn the_private_sources_job_fetches_only_with_a_token_and_stages_by_selection() -
                 assert!(!condition.contains(".outputs.token"), "{condition}");
             } else if run.contains("fetch-assets") {
                 assert!(
-                    condition.contains(".outputs.token != ''") && condition.contains("cache-hit"),
+                    is_revoke_form(condition)
+                        || (condition.contains(".outputs.token == ''") && condition.contains("cache-hit")),
                     "{condition}"
                 );
             } else if run.contains("fetch ") {
                 fetched += 1;
-                assert!(condition.contains(".outputs.token != ''"), "{run}: {condition}");
+                assert!(is_revoke_form(condition), "{run}: {condition}");
             }
             if run.contains("sources seal ") {
                 assert_eq!(condition, "${{ !cancelled() }}");

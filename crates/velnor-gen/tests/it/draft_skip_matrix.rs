@@ -67,6 +67,6 @@ fn draft_skip_on_with_pr_ci_label_is_refused() {
     );
 }
 
-const PIN_OFF_ALWAYS: u64 = 0x6779_0516_c63d_6cf0;
-const PIN_ON_ALWAYS: u64 = 0x2a96_8e57_534b_6ce9;
-const PIN_OFF_LABEL: u64 = 0x3f01_fc72_1b96_d6d1;
+const PIN_OFF_ALWAYS: u64 = 0xdf00_60e7_d910_f8bc;
+const PIN_ON_ALWAYS: u64 = 0xc05e_ba90_8342_ceb1;
+const PIN_OFF_LABEL: u64 = 0x8b83_da82_779d_28da;

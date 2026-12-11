@@ -17,7 +17,7 @@ fn reusable(name: &str, root: &str, build_only: bool) -> RenderedStep {
             build_only,
             root: root.to_owned(),
         }),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -25,7 +25,7 @@ fn user(name: &str) -> RenderedStep {
     RenderedStep {
         name: name.to_owned(),
         run: Some("true".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -177,7 +177,7 @@ fn with_twin_leaves_the_twin_without_a_command_when_the_run_cannot_be_split()
     let body = |run: &str| RenderedStep {
         name: "Test".to_owned(),
         run: Some(run.to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     let steps = with_twin(&test_step()?, body("cargo nextest run -E 'unbalanced"));
     assert_eq!(names(&steps), ["Test (build only)", "Test"]);
@@ -192,7 +192,7 @@ fn a_run_the_word_splitter_cannot_parse_is_refused() -> Result<(), Box<dyn std::
     let body = RenderedStep {
         name: "Test".to_owned(),
         run: Some("cargo nextest run -E 'unbalanced".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     let job = RenderedJob {
         id: "rust-root".to_owned(),

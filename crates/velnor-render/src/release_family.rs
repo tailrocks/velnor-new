@@ -7,7 +7,7 @@ use velnor_release::{
 };
 
 use crate::release::{GATE_IS_READY, after_the_gate_with, newest_check, only_while_newest};
-use crate::release_binaries::{BUILD_TIMEOUT_MINUTES, build_steps, command, download_to, upload};
+use crate::release_binaries::{BUILD_TIMEOUT_MINUTES, build_steps, download_to, upload};
 use crate::release_checks::tag_needs;
 use crate::release_context::{BuildContext, Private, private_mbx_store};
 use crate::release_family_publish::{publish, sums, verify};
@@ -17,7 +17,7 @@ use crate::release_steps::{
     TOOLCHAIN, app_token, checkout, expression, join, permissions, shell_word, variables,
 };
 use crate::release_tools::{exec, isolation_env, tool_steps};
-use crate::rules::{RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 use crate::steps::install_helper;
 
 const TAG_STEP: &str = "family";
@@ -26,6 +26,8 @@ const VERSIONS_ARTIFACT: &str = "family-versions";
 const VERSIONS_DIR: &str = "family-versions";
 pub(crate) const TAG_OUTPUT: &str = "needs.family.outputs.tag";
 pub(crate) const COMMIT_OUTPUT: &str = "needs.family.outputs.commit";
+pub const FAMILY_CHECK_RUN: &str =
+    "test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\"";
 pub(crate) const BUILD_OUTPUT: &str = "needs.family.outputs.build == 'true'";
 
 pub(crate) fn family_jobs(
@@ -101,13 +103,15 @@ fn versions_job(
         steps.push(newest_check());
     }
     steps.extend([
-        command(
+        RenderedStep::command(
             "Install the Rust toolchain".to_owned(),
             format!("rustup toolchain install {TOOLCHAIN} --profile minimal --no-self-update"),
+            Trust::Generated,
         ),
-        command(
+        RenderedStep::command(
             "Make the versions folder".to_owned(),
             format!("mkdir {VERSIONS_DIR}"),
+            Trust::Generated,
         ),
     ]);
     let requests = tools.cargo_requests();
@@ -123,13 +127,14 @@ fn versions_job(
                     "RUSTUP_TOOLCHAIN".to_owned(),
                     Value::Text(TOOLCHAIN.to_owned()),
                 )],
-                ..command(
+                ..RenderedStep::command(
                     format!("Read the versions of the binaries of {root}"),
                     format!(
                         "{} --no-deps --locked --format-version 1 --manifest-path {} > {file}",
                         cargo_metadata(plan.mbx, &requests),
                         shell_word(&join(root, "Cargo.toml"))
                     ),
+                    Trust::Configured,
                 )
             }),
     );
@@ -203,7 +208,7 @@ fn tag_job(
             packages.join(" "),
             files.join(" ")
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     if !source.tag_push {
         only_while_newest(&mut steps);
@@ -254,10 +259,10 @@ fn build(
             ("FAMILY", &format!("${{{{ {COMMIT_OUTPUT} }}}}")),
             ("CHECKED_OUT", "${{ steps.source.outputs.commit }}"),
         ]),
-        ..command(
+        ..RenderedStep::command(
             "Check that the family tag is on the verified commit itself".to_owned(),
-            "test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\""
-                .to_owned(),
+            FAMILY_CHECK_RUN.to_owned(),
+            Trust::Generated,
         )
     };
     RenderedJob {

@@ -17,7 +17,7 @@ use crate::release_optional::{
 };
 use crate::release_source::Source;
 use crate::release_steps::{permissions, shell_word, variables};
-use crate::rules::{RenderedJob, RenderedStep};
+use crate::rules::{RenderedJob, RenderedStep, Trust};
 use crate::steps::install_helper;
 
 const SUMS_ARTIFACT: &str = "family-sums";
@@ -102,9 +102,10 @@ pub(crate) fn sums(plan: &ReleasePlan, family: &FamilyPlan, source: &Source) -> 
         steps.push(RenderedStep {
             working_directory: Some(DIST.to_owned()),
             env: variables(&[("COMMIT", &format!("${{{{ {COMMIT_OUTPUT} }}}}"))]),
-            ..crate::release_binaries::command(
+            ..RenderedStep::command(
                 "Record the commit of the release".to_owned(),
                 format!("echo \"$COMMIT\" > {COMMIT_FILE}"),
+                Trust::Generated,
             )
         });
     }
@@ -115,18 +116,20 @@ pub(crate) fn sums(plan: &ReleasePlan, family: &FamilyPlan, source: &Source) -> 
     let names = words(plan, family, None, false).join(" ");
     steps.push(RenderedStep {
         working_directory: Some(DIST.to_owned()),
-        ..crate::release_binaries::command(
+        ..RenderedStep::command(
             format!("Write {SUMS_FILE}"),
             format!("sha256sum {names} > {SUMS_FILE}"),
+            Trust::Generated,
         )
     });
     for name in plan.binaries.iter().flat_map(optional_files) {
         steps.push(RenderedStep {
             working_directory: Some(DIST.to_owned()),
             condition: Some(when_present(&name)),
-            ..crate::release_binaries::command(
+            ..RenderedStep::command(
                 format!("Add {name} to {SUMS_FILE}"),
                 format!("sha256sum {} >> {SUMS_FILE}", shell_word(&name)),
+                Trust::Generated,
             )
         });
     }
@@ -226,7 +229,7 @@ pub(crate) fn publish(
             plan.app_slug(),
             publish_files(plan, family)
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     bind_version(&mut steps);
     let gate = if family.attest {

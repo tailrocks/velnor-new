@@ -348,6 +348,6 @@ fn rendered_step(step: &Step) -> RenderedStep {
             .collect(),
         env: values(&step.env),
         run,
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

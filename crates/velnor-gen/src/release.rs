@@ -11,12 +11,12 @@ use velnor_model::{
 use velnor_release::{
     ReleaseFiles, ReleasePlan, ReleaseRunners, check_publish_budget, ruleset_drift, ruleset_json,
 };
-use velnor_render::{Owner, owner_of, render_release_with_mise};
+use velnor_render::{Owner, owner_of, render_release_with_mise, trusted_release_steps};
 use velnor_rust::{
     MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks, reject_release_mise_wrappers,
 };
 
-use crate::GenerateError;
+use crate::{GenerateError, Generated};
 
 // helper-gate: first in tools-v0.1.125 via 8cf64f9126
 pub const MACHO_HELPER: (u64, u64, u64) = (0, 1, 125);
@@ -54,9 +54,9 @@ pub(crate) fn release_workflow(
     helper: &HelperRelease,
     generated: &BTreeMap<RepoPath, String>,
     mise: Option<&MiseBinary>,
-) -> Result<(BTreeMap<RepoPath, String>, Vec<String>), GenerateError> {
+) -> Result<Generated, GenerateError> {
     if !view.files.contains_key(&RELEASE_CONFIG_PATH) {
-        return Ok((BTreeMap::new(), Vec::new()));
+        return Ok(Generated::default());
     }
     if facts
         .toolchain
@@ -119,7 +119,19 @@ pub(crate) fn release_workflow(
         &tools,
     )
     .map_err(GenerateError::Rules)?;
-    Ok((files, Vec::new()))
+    let trusted = trusted_release_steps(
+        &plan,
+        helper,
+        facts.config.private_sources.as_ref(),
+        (mise, facts.config.self_hosted_pools()),
+        &tools,
+    )
+    .map_err(GenerateError::Rules)?;
+    Ok(Generated {
+        files,
+        notes: Vec::new(),
+        trusted: BTreeMap::from([(velnor_model::RELEASE_WORKFLOW_PATH, trusted)]),
+    })
 }
 
 fn require_gate_free(facts: &RepoFacts, plan: &ReleasePlan) -> Result<(), GenerateError> {

@@ -10,9 +10,8 @@ use crate::image_build::{job_id, setup_buildx};
 use crate::image_gate::{GATE_JOB, GateOptions, gate_scopes, gate_step};
 use crate::image_publish::{login, registry_scopes};
 use crate::install_steps::install_helper;
-use crate::release_binaries::command;
 use crate::release_steps::{expression, shell_word, variables};
-use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value};
 
 const PROMOTE_TIMEOUT_MINUTES: u16 = 10;
 const AUTHORITY_WAIT_SECONDS: u32 = 1200;
@@ -46,9 +45,10 @@ pub(crate) fn authority_job(
             install_helper(workflow.helper),
             RenderedStep {
                 env: ref_name(),
-                ..command(
+                ..RenderedStep::command(
                     "Check that the tag names a strict version".to_owned(),
                     format!("[[ \"$REF_NAME\" =~ {strict} ]]"),
+                    Trust::Generated,
                 )
             },
             authorize(image),
@@ -63,9 +63,10 @@ pub(crate) fn authority_job(
             RenderedStep {
                 id: Some(VERSION_STEP.to_owned()),
                 env: ref_name(),
-                ..command(
+                ..RenderedStep::command(
                     "Read the version from the tag".to_owned(),
                     format!("echo \"{strip}\" >> \"$GITHUB_OUTPUT\""),
+                    Trust::Generated,
                 )
             },
         ],
@@ -87,10 +88,11 @@ fn authorize(image: &ImageConfig) -> RenderedStep {
             ("REF_NAME", "${{ github.ref_name }}"),
             ("ACTOR", "${{ github.actor }}"),
         ]),
-        ..command(
+        ..RenderedStep::command(
             "Check that a trusted actor or a protected tag ruleset authorizes the release"
                 .to_owned(),
             run,
+            Trust::Generated,
         )
     }
 }
@@ -131,9 +133,10 @@ pub(crate) fn promote_job(workflow: &ImageWorkflow<'_>, build: &ImageBuild<'_>) 
                 Value::Expr("${{ github.ref_name }}".to_owned()),
             ),
         ],
-        ..command(
+        ..RenderedStep::command(
             "Promote the pushed digest unless the version already names another".to_owned(),
             format!("velnor-ci image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\"{images}"),
+            Trust::Generated,
         )
     });
     RenderedJob {

@@ -20,9 +20,9 @@ use crate::release_outputs::{commit_outputs, output_collisions};
 use crate::release_source::{Source, source_of};
 use crate::release_steps::{
     APP_TOKEN_OUTPUT, RECORD_GROUPS_HELPER, RECORD_RECOVERY_HELPER, TOOLCHAIN, app_token, checkout,
-    expression, install_release_plz, join, label, permissions, refuse_commands,
-    release_plz_arguments, release_plz_step, require_app_token_helper, revoke_app_token,
-    shell_word, variables,
+    expression, install_release_plz, join, label, open_release_pr_step, permissions,
+    refuse_commands, release_plz_arguments, require_app_token_helper, revoke_app_token, shell_word,
+    tag_releases_step, variables,
 };
 use crate::rules::{
     MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow,
@@ -53,6 +53,11 @@ const NEWEST_OUTPUT: &str = "steps.newest.outputs.newest == 'true'";
 pub(crate) const VERIFIED_COMMIT: &str = "${{ github.event.workflow_run.head_sha }}";
 const RELEASE_TIMEOUT_MINUTES: u16 = TAG_JOB_BASE_MINUTES;
 
+pub type Hosting<'a> = (
+    Option<&'a velnor_model::MiseBinary>,
+    Option<velnor_model::SelfHostedPools<'a>>,
+);
+
 pub fn render_release(
     plan: &ReleasePlan,
     helper: &HelperRelease,
@@ -63,24 +68,20 @@ pub fn render_release(
     render_release_with_mise(plan, helper, branch, private, (None, None), tools)
 }
 
-pub fn render_release_with_mise(
+fn rendered_release(
     plan: &ReleasePlan,
     helper: &HelperRelease,
-    branch: &str,
     private: Option<&PrivateSources>,
-    (mise, self_hosted): (
-        Option<&velnor_model::MiseBinary>,
-        Option<velnor_model::SelfHostedPools<'_>>,
-    ),
+    (mise, self_hosted): Hosting<'_>,
     tools: &BuildTools,
-) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    let source = source_of(plan);
+    source: &Source,
+) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
     let mut collisions = output_collisions(plan, "tag");
     collisions.extend(dist_collisions(plan));
     if !collisions.is_empty() {
         return Err(collisions);
     }
-    let mut jobs = vec![gate(plan, helper, &source)];
+    let mut jobs = vec![gate(plan, helper, source)];
     if !source.tag_push {
         jobs.push(release_pr(plan, helper));
     }
@@ -113,11 +114,35 @@ pub fn render_release_with_mise(
     if !isolation.is_empty() {
         return Err(isolation);
     }
+    Ok(rendered)
+}
+
+pub fn trusted_release_steps(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    private: Option<&PrivateSources>,
+    hosting: Hosting<'_>,
+    tools: &BuildTools,
+) -> Result<String, Vec<RuleViolation>> {
+    rendered_release(plan, helper, private, hosting, tools, &source_of(plan))
+        .map(|rendered| crate::token_trust::trusted_steps(&rendered))
+}
+
+pub fn render_release_with_mise(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    branch: &str,
+    private: Option<&PrivateSources>,
+    hosting: Hosting<'_>,
+    tools: &BuildTools,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    let source = source_of(plan);
+    let rendered = rendered_release(plan, helper, private, hosting, tools, &source)?;
     let workflow = [
-        entry("name", text("Release")),
-        entry("on", trigger(plan, branch, &source)),
-        entry("permissions", Yaml::Map(Vec::new())),
-        entry(
+        Some(entry("name", text("Release"))),
+        Some(entry("on", trigger(plan, branch, &source))),
+        Some(entry("permissions", Yaml::Map(Vec::new()))),
+        Some(entry(
             "concurrency",
             Yaml::Map(vec![
                 entry(
@@ -140,8 +165,9 @@ pub fn render_release_with_mise(
                 ),
                 entry("cancel-in-progress", Yaml::Bool(false)),
             ]),
-        ),
-        entry(
+        )),
+        crate::helper_integrity::defaults(&rendered.jobs).map(|value| entry("defaults", value)),
+        Some(entry(
             "jobs",
             Yaml::Map(
                 rendered
@@ -150,8 +176,11 @@ pub fn render_release_with_mise(
                     .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs)))
                     .collect(),
             ),
-        ),
-    ];
+        )),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
     let file = crate::seal(RELEASE_HEADER, &emit(&workflow));
     if file.len() > MAX_WORKFLOW_BYTES {
         return Err(vec![crate::rule_messages::size_report::too_large(
@@ -190,9 +219,9 @@ fn release_pr(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
         ("pull-requests", "write"),
     ]));
     steps.extend(plan.roots.iter().map(|root| {
-        release_plz_step(
+        open_release_pr_step(
             format!("Open the release pull request of {}", label(root)),
-            &format!("release-plz release-pr {}", release_plz_arguments(root)),
+            &release_plz_arguments(root),
         )
     }));
     only_while_newest(&mut steps);
@@ -236,12 +265,10 @@ fn tag(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
         .map(|index| format!("\"$RUNNER_TEMP/release-{index}.json\""))
         .collect();
     steps.extend(plan.roots.iter().zip(&files).map(|(root, file)| {
-        release_plz_step(
+        tag_releases_step(
             format!("Tag the releases of {}", label(root)),
-            &format!(
-                "release-plz release {} -o json > {file}",
-                release_plz_arguments(root)
-            ),
+            &release_plz_arguments(root),
+            file,
         )
     }));
     steps.push(record(plan, helper, &files));
@@ -298,7 +325,7 @@ fn source_preflight(plan: &ReleasePlan) -> RenderedStep {
         run: Some(format!(
             "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" {prefixes}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -337,7 +364,7 @@ fn record(plan: &ReleasePlan, helper: &HelperRelease, files: &[String]) -> Rende
         name: "Record the released packages and the commits their tags are on".to_owned(),
         env,
         run: Some(format!("{run} {files}")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -368,6 +395,6 @@ pub(crate) fn newest_check() -> RenderedStep {
             "gh api \"repos/$REPOSITORY/git/ref/heads/$BRANCH\" --jq '\"newest=\\(.object.sha == env.COMMIT)\"' >> \"$GITHUB_OUTPUT\""
                 .to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

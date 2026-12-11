@@ -109,7 +109,7 @@ fn step(run: &str) -> RenderedStep {
     RenderedStep {
         name: run.to_owned(),
         run: Some(run.to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -125,7 +125,7 @@ fn building() -> RenderedJob {
                     Value::Expr("${{ steps.mint.outputs.token }}".to_owned()),
                 )],
                 run: Some("velnor-ci fetch".to_owned()),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
             step("cargo zigbuild"),
             step("velnor-ci image stage"),
@@ -194,7 +194,7 @@ fn the_generator_refuses_an_image_job_that_mixes_repository_code_with_credential
             Value::Expr("${{ secrets.DOCKERHUB_TOKEN }}".to_owned()),
         )],
         run: Some("velnor-ci image stage".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     assert!(
         !check_image_boundary(&[late]).is_empty(),
@@ -205,7 +205,7 @@ fn the_generator_refuses_an_image_job_that_mixes_repository_code_with_credential
         0,
         RenderedStep {
             uses: Some("docker/login-action@abc".to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
     );
     assert!(
@@ -216,7 +216,7 @@ fn the_generator_refuses_an_image_job_that_mixes_repository_code_with_credential
         id: "image-x-publish".to_owned(),
         steps: vec![RenderedStep {
             uses: Some("docker/login-action@abc".to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         }],
         ..RenderedJob::default()
     };

@@ -148,7 +148,18 @@ fn an_exact_sources_hit_skips_the_token_and_the_fetch_and_a_partial_hit_fetches(
             .filter_map(|s| s["id"].as_str())
             .filter(|id| id.starts_with("sources_") && *id != "sources_locks")
             .collect();
-        let guards = [&steps[token], &steps[token + 1]]
+        assert_eq!(
+            steps[token + 1]["if"].as_str(),
+            Some("${{ always() && steps.private-token.outputs.token != '' }}"),
+            "{job}"
+        );
+        assert!(
+            steps.iter().all(|step| step["run"]
+                .as_str()
+                .is_none_or(|run| !run.ends_with("revoke-token"))),
+            "{job}: a helper without the revoke-token subcommand got a backstop"
+        );
+        let guards = [&steps[token], &steps[token + 2]]
             .map(|step| step["if"].as_str().unwrap_or_default().to_owned());
         if restores.is_empty() {
             assert!(guards.iter().all(|g| !g.contains("cache-hit")), "{job}");

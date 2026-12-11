@@ -12,7 +12,7 @@ use crate::cli::FetchAssetsArgs;
 use crate::error::CiError;
 use crate::github::GitHub;
 
-use super::fetch::{TOKEN_VARIABLE, api_client};
+use super::fetch::{TOKEN_VARIABLE, api_client_or_revoke};
 use super::release_assets_files::{Entry, Placement};
 use super::revocation::Revocation;
 
@@ -26,7 +26,7 @@ pub(super) fn fetch_assets(args: &FetchAssetsArgs) -> Result<String, CiError> {
     let revocation = Revocation::new(
         token
             .clone()
-            .map(|token| api_client(token, DOWNLOAD_TIMEOUT)),
+            .map(|token| api_client_or_revoke(token, DOWNLOAD_TIMEOUT)),
         "the release asset token could not be revoked; it expires within the hour",
     )?;
     let outcome = run(args, revocation.client().as_deref());

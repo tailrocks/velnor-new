@@ -22,7 +22,7 @@ pub(crate) fn restore_inputs_step(
     if cli == InputsCli::PerRoot {
         return roots
             .first()
-            .map_or_else(RenderedStep::default, |(_, target)| {
+            .map_or_else(RenderedStep::generated, |(_, target)| {
                 inputs_step("restore", target, directory, cli)
             });
     }
@@ -39,7 +39,7 @@ pub(crate) fn restore_inputs_step(
         run: Some(format!(
             "velnor-ci inputs restore-all{args} --scope-cache {SCOPE_CACHE}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     if roots.iter().any(|(manifest, target)| {
         manifest.as_str().contains("${{") || target.as_str().contains("${{")
@@ -159,7 +159,7 @@ pub(crate) fn inputs_step(
                 "velnor-ci inputs {verb} --target-dir {}",
                 shell_word(&relative)
             )),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         };
     }
     let mut rendered = RenderedStep {
@@ -169,7 +169,7 @@ pub(crate) fn inputs_step(
             "velnor-ci inputs {verb} --target-dir {} --scope-cache {SCOPE_CACHE}",
             shell_word(&relative)
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     if relative.contains("${{")
         || rendered
@@ -196,7 +196,7 @@ pub(crate) fn audit_root_step(directory: Option<&RepoPath>) -> RenderedStep {
             "velnor-ci inputs audit --root {}",
             shell_word(directory)
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -222,7 +222,7 @@ pub(crate) fn helper_step(command: HelperCommand) -> RenderedStep {
             HelperCommand::Plan => format!("velnor-ci {arguments} --explain"),
             _ => format!("velnor-ci {arguments}"),
         }),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -238,7 +238,7 @@ pub(crate) fn test_groups_step(groups: &[GroupFilter], features: &LaneFeatures) 
     RenderedStep {
         name: "velnor-ci test-groups check".to_owned(),
         run: Some(run),
-        ..RenderedStep::default()
+        ..RenderedStep::configured()
     }
 }
 
@@ -247,7 +247,7 @@ pub(crate) fn mirror_step(mirror: &CratesMirror) -> RenderedStep {
     name: "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml".to_owned(),
     condition: Some("${{ runner.environment == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}".to_owned()),
     run: Some(format!("velnor-ci crates-mirror --registry {} --cainfo {}", crate::release_steps::shell_word(&mirror.registry), crate::release_steps::shell_word(&mirror.cainfo))),
-    ..RenderedStep::default()
+    ..RenderedStep::generated()
 }
 }
 
@@ -255,17 +255,19 @@ pub(crate) fn mbx_store_step() -> RenderedStep {
     RenderedStep {
         name: "velnor-ci mbx-store".to_owned(),
         run: Some("velnor-ci mbx-store".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
 pub(crate) const MBX_ACTION_SHA: &str = "88acf2bb50552c7c508cbac13e5f8c576b95b1de";
 
+pub const MBX_PRIVATE_RUN: &str = "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\"";
+
 pub(crate) fn mbx_private_step() -> RenderedStep {
     RenderedStep {
         name: "Private mbx store".to_owned(),
-        run: Some("echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\"".to_owned()),
-        ..RenderedStep::default()
+        run: Some(MBX_PRIVATE_RUN.to_owned()),
+        ..RenderedStep::generated()
     }
 }
 
@@ -283,7 +285,7 @@ pub(crate) fn mbx_pin_step() -> RenderedStep {
         name: "Read the mbx release from mise.toml".to_owned(),
         id: Some(MBX_PIN_STEP.to_owned()),
         run: Some("velnor-ci mise-pin mr-boxington".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -322,7 +324,7 @@ pub(crate) fn mbx_remote_step(from_pin: bool) -> RenderedStep {
             text("save-on-protected-branch", "false"),
             text("save-on-workflow-dispatch", "false"),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::configured()
     }
 }
 
@@ -343,7 +345,7 @@ pub(crate) fn merge_group_step(required: &str) -> RenderedStep {
             ),
         ],
         run: Some("velnor-ci merge-group-passed".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -357,7 +359,7 @@ pub(crate) fn merge_queue_step() -> RenderedStep {
             crate::rules::Value::Expr("${{ github.token }}".to_owned()),
         )],
         run: Some("velnor-ci merge-queue-check".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -365,7 +367,7 @@ pub(crate) fn components_step() -> RenderedStep {
     RenderedStep {
         name: "velnor-ci prepare components".to_owned(),
         run: Some("velnor-ci prepare --no-locks".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -385,6 +387,6 @@ pub(crate) fn prepare_step(locks: &PrepareLocks) -> RenderedStep {
         name: "velnor-ci prepare".to_owned(),
         id: Some(PREPARE_STEP.to_owned()),
         run: Some(run),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

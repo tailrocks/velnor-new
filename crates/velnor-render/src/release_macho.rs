@@ -4,10 +4,10 @@
 use velnor_release::{BinaryFormat, BinaryPlan, ReleaseTarget};
 
 use crate::release_assets::{STAGE, stem, versioned, word};
-use crate::release_binaries::command;
 use crate::release_raw::bin_names;
 use crate::release_steps::expression;
 use crate::rules::RenderedStep;
+use crate::rules::Trust;
 
 const MACHO_STEP: &str = "macho";
 
@@ -56,7 +56,7 @@ pub(crate) fn macho_steps(
             RenderedStep {
                 id: main.then(|| MACHO_STEP.to_owned()),
                 working_directory: (raw && versioned(binary)).then(|| STAGE.to_owned()),
-                ..command(
+                ..RenderedStep::command(
                     format!("Check the Mach-O of {name}"),
                     format!(
                         "velnor-ci release check-macho {executable} --arch={} --deployment-target={}{}",
@@ -64,6 +64,7 @@ pub(crate) fn macho_steps(
                         binary.macos_deployment_target,
                         if main { " --report-host-runnable" } else { "" }
                     ),
+                    Trust::Generated,
                 )
             }
         })

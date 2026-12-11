@@ -15,7 +15,7 @@ pub(crate) fn export(root: Option<&RepoPath>, output: &RepoPath) -> RenderedStep
             shell_word(root),
             shell_word(output.as_str())
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -28,6 +28,6 @@ pub(crate) fn audit(root: Option<&RepoPath>, file: &RepoPath) -> RenderedStep {
             shell_word(root),
             shell_word(file.as_str())
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

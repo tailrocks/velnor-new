@@ -1,0 +1,4939 @@
+[
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Add Rust components",
+      "run": "rustup component add clippy rustfmt"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+      "name": "Add the x86_64-unknown-linux-gnu target",
+      "run": "rustup target add x86_64-unknown-linux-gnu"
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "RUSTUP_TOOLCHAIN": "stable"
+      },
+      "name": "Add the x86_64-unknown-linux-musl target",
+      "run": "mise --no-config --no-env --no-hooks exec 'rust[mr_boxington=true]@1.99.1' 'mr-boxington@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1' -- rustup target add x86_64-unknown-linux-musl"
+    }
+  },
+  {
+    "jobs": [
+      "family-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "family",
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Bind the family tag to the verified commit and open its draft release",
+      "run": "velnor-ci release family-tag --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --tag-pattern='tools-v{{ version }}' --package=app family-versions/family-0.json"
+    }
+  },
+  {
+    "jobs": [
+      "family",
+      "family-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "PUSHED_TAG": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "family",
+      "name": "Bind the family tag to the verified commit and open its draft release",
+      "run": "velnor-ci release family-tag --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --pushed-tag=\"$PUSHED_TAG\" --tag-pattern='family-v{{ version }}' --package=app family-versions/family-0.json"
+    }
+  },
+  {
+    "jobs": [
+      "family",
+      "family-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "PUSHED_TAG": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "family",
+      "name": "Bind the family tag to the verified commit and open its draft release",
+      "run": "velnor-ci release family-tag --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --pushed-tag=\"$PUSHED_TAG\" --tag-pattern='tools-v{{ version }}' --package=app --package=tools family-versions/family-0.json"
+    }
+  },
+  {
+    "jobs": [
+      "family"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "PUSHED_TAG": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "family",
+      "name": "Bind the family tag to the verified commit and open its draft release",
+      "run": "velnor-ci release family-tag --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --pushed-tag=\"$PUSHED_TAG\" --tag-pattern='tools-v{{ version }}' --package=app family-versions/family-0.json"
+    }
+  },
+  {
+    "jobs": [
+      "family-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "PUSHED_TAG": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "family",
+      "name": "Bind the family tag to the verified commit and open its draft release",
+      "run": "velnor-ci release family-tag --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --pushed-tag=\"$PUSHED_TAG\" --tag-pattern='tools-v{{ version }}' --package=velnor-ci --package=velnor-gen family-versions/family-0.json"
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_COMMIT": "${{ github.sha }}"
+      },
+      "name": "Build app for linux-x64",
+      "run": "mise --no-config --no-env --no-hooks exec 'rust[mr_boxington=true]@1.99.1' 'mr-boxington@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1' -- cargo zigbuild --release --locked --offline --manifest-path Cargo.toml --package app --bin app --target x86_64-unknown-linux-musl --target-dir target"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "CARGO_NET_OFFLINE": "true"
+      },
+      "id": "compile_3",
+      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.plan.outcome == 'success' && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || steps.plan.outputs.rust_root_package_args)), ' -p cluster-svc ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || steps.plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
+      "name": "Check cluster-svc alone",
+      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo check -p cluster-svc --locked --offline --message-format=json-render-diagnostics"
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-4"
+    ],
+    "label": "checkout",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "id": "source",
+      "name": "Check out",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "refs/tags/${{ needs.family.outputs.tag }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-3"
+    ],
+    "label": "checkout",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "id": "source",
+      "name": "Check out",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "refs/tags/${{ needs.tag.outputs.app }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2",
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "label": "checkout",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Check out",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 0,
+        "persist-credentials": false,
+        "ref": "${{ github.event.workflow_run.head_sha }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-4"
+    ],
+    "label": "checkout",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Check out",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "${{ github.event.workflow_run.head_sha }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-5"
+    ],
+    "label": "checkout",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Check out",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "${{ github.sha }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build",
+      "private-sources",
+      "private-sources-2",
+      "private-sources-3",
+      "private-sources-6"
+    ],
+    "label": "checkout",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Check out",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "label": "checkout",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Check out",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 2,
+        "persist-credentials": false
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-authority",
+      "image-cluster-svc-authority-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "ACTOR": "${{ github.actor }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REF_NAME": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "name": "Check that a trusted actor or a protected tag ruleset authorizes the release",
+      "run": ". \"$VELNOR_EXEC\" image authorize --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --actor \"$ACTOR\""
+    }
+  },
+  {
+    "jobs": [
+      "gate"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "gate",
+      "name": "Check that every required check passed on the commit",
+      "run": "velnor-ci release-gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --pr-only-check=DCO"
+    }
+  },
+  {
+    "jobs": [
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Check that release-plz would tag the verified commit",
+      "run": "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --branch-prefix=release-plz-"
+    }
+  },
+  {
+    "jobs": [
+      "tag",
+      "tag-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Check that release-plz would tag the verified commit",
+      "run": "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --branch-prefix=release-plz-app-"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "STAGED": "${{ steps.stage-cluster-svc.outputs.dir }}",
+        "SUMS": "${{ steps.stage-cluster-svc.outputs.sums }}"
+      },
+      "if": "${{ (needs.image-changes.outputs.cluster-svc == 'true') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true')) }}",
+      "name": "Check that the cluster-svc directory is unchanged right before the upload",
+      "run": ". \"$VELNOR_EXEC\" image verify --dir \"$STAGED\" --sums \"$SUMS\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "recheck",
+      "if": "${{ (github.event_name == 'push' && github.run_attempt == 1) && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+      "name": "Check that the commit is still the tip of the default branch",
+      "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --only=tip"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "tip",
+      "if": "${{ github.event_name == 'push' && github.run_attempt == 1 }}",
+      "name": "Check that the commit is still the tip of the default branch",
+      "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --only=tip"
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CHECKED_OUT": "${{ steps.source.outputs.commit }}",
+        "FAMILY": "${{ needs.family.outputs.commit }}",
+        "VERIFIED": "${{ github.sha }}"
+      },
+      "name": "Check that the family tag is on the verified commit itself",
+      "run": "test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_MERGE_GROUP_HEAD_REF": "${{ github.event.merge_group.head_ref }}"
+      },
+      "id": "private-check",
+      "if": "${{ (github.event_name == 'merge_group') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+      "name": "Check that the merge queue entry is not from a fork",
+      "run": ". \"$VELNOR_EXEC\" private-token-allowed"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_MERGE_GROUP_HEAD_REF": "${{ github.event.merge_group.head_ref }}"
+      },
+      "id": "private-check",
+      "if": "${{ (github.event_name == 'merge_group') && (steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none') }}",
+      "name": "Check that the merge queue entry is not from a fork",
+      "run": ". \"$VELNOR_EXEC\" private-token-allowed"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources",
+      "private-sources-2",
+      "private-sources-3",
+      "private-sources-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_MERGE_GROUP_HEAD_REF": "${{ github.event.merge_group.head_ref }}"
+      },
+      "id": "private-check",
+      "if": "${{ github.event_name == 'merge_group' }}",
+      "name": "Check that the merge queue entry is not from a fork",
+      "run": ". \"$VELNOR_EXEC\" private-token-allowed"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_MERGE_GROUP_HEAD_REF": "${{ github.event.merge_group.head_ref }}"
+      },
+      "id": "release-assets-check",
+      "if": "${{ github.event_name == 'merge_group' && (steps.release-asset-0.outputs.cache-hit != 'true') }}",
+      "name": "Check that the merge queue entry is not from a fork",
+      "run": ". \"$VELNOR_EXEC\" private-token-allowed"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}"
+      },
+      "id": "private_repo",
+      "name": "Check that the repository is private",
+      "run": ". \"$VELNOR_EXEC\" cache private-repo"
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-3"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CHECKED_OUT": "${{ steps.source.outputs.commit }}",
+        "COMMIT": "${{ needs.tag.outputs.app_commit }}"
+      },
+      "name": "Check that the tag is on the verified commit itself",
+      "run": "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-authority",
+      "image-cluster-svc-authority-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "REF_NAME": "${{ github.ref_name }}"
+      },
+      "name": "Check that the tag names a strict version",
+      "run": "[[ \"$REF_NAME\" =~ ^cluster-svc-v[0-9]{1,40}[.][0-9]{1,40}[.][0-9]{1,40}$ ]]"
+    }
+  },
+  {
+    "jobs": [
+      "family-2",
+      "release-pr",
+      "release-pr-2",
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "BRANCH": "${{ github.event.repository.default_branch }}",
+        "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+        "GH_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "newest",
+      "name": "Check that the verified commit is still the newest on the default branch",
+      "run": "gh api \"repos/$REPOSITORY/git/ref/heads/$BRANCH\" --jq '\"newest=\\(.object.sha == env.COMMIT)\"' >> \"$GITHUB_OUTPUT\""
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure')))) && '{\"job_key\":\"image-cluster-svc-build\",\"job_name\":\"image-cluster-svc-build\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"
+      },
+      "name": "Check the request budget of the hand-off",
+      "run": ". \"$VELNOR_EXEC\" sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-4"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"
+      },
+      "name": "Check the request budget of the hand-off",
+      "run": "velnor-ci sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-5"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"
+      },
+      "name": "Check the request budget of the hand-off",
+      "run": "velnor-ci sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust-root\",\"job_name\":\"rust-root\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}${{ (needs.rust-plan.outputs.rust_tools_mode != 'none') && ((needs.rust-plan.outputs.rust_root_mode != 'none')) && ',' || '' }}${{ (needs.rust-plan.outputs.rust_tools_mode != 'none') && '{\"job_key\":\"rust-tools\",\"job_name\":\"rust-tools\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}]"
+      },
+      "name": "Check the request budget of the hand-off",
+      "run": ". \"$VELNOR_EXEC\" sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust\",\"job_name\":\"rust\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"
+      },
+      "name": "Check the request budget of the hand-off",
+      "run": ". \"$VELNOR_EXEC\" sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Clear the tools directories",
+      "run": ". \"$VELNOR_EXEC\" tools-local clear"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "CARGO_INCREMENTAL": "0",
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_TERM_COLOR": "never",
+        "SOURCE_DATE_EPOCH": "0"
+      },
+      "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true') }}",
+      "name": "Compile cluster-svc with zigbuild",
+      "run": ". \"$VELNOR_EXEC\" run -- cargo zigbuild --release --locked --offline --target-dir target --target x86_64-unknown-linux-gnu.2.41 --package cluster-svc --bin cluster-svc"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "release-assets-token",
+      "if": "${{ (steps.release-asset-0.outputs.cache-hit != 'true') && ((github.event_name == 'merge_group' && steps.release-assets-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) }}",
+      "name": "Create a read-only token for the private release assets",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=fixtures"
+    },
+    "token": "release-assets-token"
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token",
+      "name": "Create a read-only token for the private repositories",
+      "run": "velnor-ci app-token --owner=acme --repository=shared-lib --repository=other-lib"
+    },
+    "token": "private-token"
+  },
+  {
+    "jobs": [
+      "private-sources-4"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token-build-app-linux-x64",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": "velnor-ci app-token --owner=acme --repository=shared-lib --repository=other-lib"
+    },
+    "token": "private-token-build-app-linux-x64"
+  },
+  {
+    "jobs": [
+      "private-sources-5"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token-build-app-linux-x64",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": "velnor-ci app-token --owner=acme --repository=shared-lib --repository=other-lib"
+    },
+    "token": "private-token-build-app-linux-x64"
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token-rust-root",
+      "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-lib --repository=other-lib"
+    },
+    "token": "private-token-rust-root"
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token-rust-tools",
+      "if": "${{ needs.rust-plan.outputs.rust_tools_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-lib --repository=other-lib"
+    },
+    "token": "private-token-rust-tools"
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.VELNOR_DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token",
+      "if": "${{ (((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true')) && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
+    },
+    "token": "private-token"
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.VELNOR_DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token",
+      "if": "${{ ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && ((steps.sources_root.outputs.cache-hit != 'true') && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none') }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
+    },
+    "token": "private-token"
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.VELNOR_DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token-image-cluster-svc-build",
+      "if": "${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure'))) && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
+    },
+    "token": "private-token-image-cluster-svc-build"
+  },
+  {
+    "jobs": [
+      "private-sources"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.VELNOR_DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token-rust",
+      "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
+    },
+    "token": "private-token-rust"
+  },
+  {
+    "jobs": [
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "OWNER": "${{ github.repository_owner }}",
+        "REPOSITORY": "${{ github.event.repository.name }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ secrets.RELEASE_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
+      },
+      "id": "app",
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Create the release App token",
+      "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write --permission=pull_requests:read"
+    },
+    "token": "app"
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "OWNER": "${{ github.repository_owner }}",
+        "REPOSITORY": "${{ github.event.repository.name }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ secrets.RELEASE_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
+      },
+      "id": "app",
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Create the release App token",
+      "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write --permission=pull_requests:write"
+    },
+    "token": "app"
+  },
+  {
+    "jobs": [
+      "family-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "OWNER": "${{ github.repository_owner }}",
+        "REPOSITORY": "${{ github.event.repository.name }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ secrets.RELEASE_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
+      },
+      "id": "app",
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Create the release App token",
+      "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write"
+    },
+    "token": "app"
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-authority",
+      "image-cluster-svc-authority-2",
+      "image-exemptions",
+      "image-exemptions-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "OWNER": "${{ github.repository_owner }}",
+        "REPOSITORY": "${{ github.event.repository.name }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ secrets.RELEASE_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
+      },
+      "id": "app",
+      "name": "Create the release App token",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=actions:read --permission=checks:read --permission=contents:read --permission=statuses:read --permission=administration:write"
+    },
+    "token": "app"
+  },
+  {
+    "jobs": [
+      "gate"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "OWNER": "${{ github.repository_owner }}",
+        "REPOSITORY": "${{ github.event.repository.name }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ secrets.RELEASE_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
+      },
+      "id": "app",
+      "name": "Create the release App token",
+      "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=actions:read --permission=contents:read --permission=statuses:read --permission=checks:read --permission=administration:write"
+    },
+    "token": "app"
+  },
+  {
+    "jobs": [
+      "family",
+      "family-3",
+      "finalize"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "OWNER": "${{ github.repository_owner }}",
+        "REPOSITORY": "${{ github.event.repository.name }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ secrets.RELEASE_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
+      },
+      "id": "app",
+      "name": "Create the release App token",
+      "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write"
+    },
+    "token": "app"
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_CACHE_BUDGET_BYTES": "8000000000",
+        "VELNOR_CACHE_MANIFESTS": "Cargo.toml",
+        "VELNOR_REPOSITORY_PRIVATE": "",
+        "VELNOR_SOURCES_RESTORED": "${{ steps.sources_root.outputs.cache-hit }}"
+      },
+      "id": "base",
+      "if": "${{ !cancelled() && steps.inputs_save.outcome == 'success' }}",
+      "name": "Decide whether to save the build directory",
+      "run": ". \"$VELNOR_EXEC\" cache decide --target-dir target"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "CARGO_NET_OFFLINE": "true"
+      },
+      "id": "compile_2",
+      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' && (steps.replan.outputs.rust_root_docs || steps.plan.outputs.rust_root_docs) == 'run' && (steps.replan.outputs.rust_root_package_args || steps.plan.outputs.rust_root_package_args) != '' }}",
+      "name": "Documentation",
+      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo doc --workspace --no-deps --locked --offline --config 'build.rustdocflags=[\"-D\",\"warnings\"]' --message-format=json-render-diagnostics"
+    }
+  },
+  {
+    "jobs": [
+      "family-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Download family-versions",
+      "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "with": {
+        "name": "family-versions",
+        "path": "family-versions"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "family",
+      "family-3"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Download family-versions",
+      "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "with": {
+        "name": "family-versions",
+        "path": "family-versions"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2",
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Download release-plz",
+      "run": "curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/release-plz.tar.gz\" 'https://github.com/release-plz/release-plz/releases/download/release-plz-v0.4.3/release-plz-x86_64-unknown-linux-gnu.tar.gz'"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "if": "${{ (needs.image-changes.result == 'failure') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+      "name": "Fail because the image selection failed",
+      "run": "false"
+    }
+  },
+  {
+    "jobs": [
+      "finalize"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "if": "${{ steps.publish_0.outcome == 'failure' }}",
+      "name": "Fail when a draft release was not published",
+      "run": "exit 1"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "CARGO_NET_OFFLINE": "true"
+      },
+      "id": "sources_fetch_all",
+      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.base.outputs.sources == 'true' && steps.sources_root.outputs.cache-hit != 'true' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "Fetch the sources of every root",
+      "run": ". \"$VELNOR_EXEC\" sources fetch --roots ."
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "toolsanchor",
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Find the anchor",
+      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-tools-anchor-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+        "path": "${{ runner.temp }}/velnor-tools-anchor",
+        "restore-keys": "velnor-tools-anchor-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "CARGO_NET_OFFLINE": "true"
+      },
+      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "Format",
+      "run": ". \"$VELNOR_EXEC\" run -- cargo-fmt --all --check"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "SOURCES_LOCKS": "${{ hashFiles('Cargo.lock') }}"
+      },
+      "id": "sources_locks",
+      "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+      "name": "Hash the sources lockfiles",
+      "run": "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "SOURCES_LOCKS": "${{ hashFiles('Cargo.lock') }}"
+      },
+      "id": "sources_locks",
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Hash the sources lockfiles",
+      "run": "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\""
+    }
+  },
+  {
+    "jobs": [
+      "private-sources",
+      "private-sources-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "SOURCES_LOCKS": "${{ hashFiles('Cargo.lock') }}"
+      },
+      "id": "sources_locks",
+      "name": "Hash the sources lockfiles",
+      "run": "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\""
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "SOURCES_LOCKS": "${{ hashFiles('Cargo.lock', 'tools/Cargo.lock') }}"
+      },
+      "id": "sources_locks",
+      "name": "Hash the sources lockfiles",
+      "run": "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\""
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "name": "Install mise",
+      "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+      "with": {
+        "add_shims_to_path": false,
+        "cache": false,
+        "env": false,
+        "export_path": false,
+        "install": false,
+        "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+        "version": "2026.11.10",
+        "working_directory": "${{ runner.temp }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2",
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install the Rust toolchain",
+      "run": "rustup toolchain install 1.100.0 --profile minimal --no-self-update"
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "MISE_CEILING_PATHS": "${{ runner.temp }}",
+        "MISE_GLOBAL_CONFIG_FILE": "${{ runner.temp }}/mise-release/empty.toml",
+        "MISE_NO_CONFIG": "false",
+        "MISE_SYSTEM_CONFIG_FILE": "${{ runner.temp }}/mise-release/empty.toml",
+        "MISE_TRUSTED_CONFIG_PATHS": "${{ runner.temp }}/mise-release"
+      },
+      "name": "Install the build tools",
+      "run": "mise -C \"$RUNNER_TEMP/mise-release\" --no-env --no-hooks install --locked"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+        "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+        "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e' || runner.os == 'Linux' && runner.arch == 'ARM64' && '56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6' || runner.os == 'macOS' && runner.arch == 'ARM64' && '39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607' || '' }}"
+      },
+      "name": "Install the released helper launcher",
+      "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-cluster-svc-authority",
+      "image-cluster-svc-authority-2",
+      "image-cluster-svc-build",
+      "image-cluster-svc-promote",
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2",
+      "image-exemptions",
+      "image-exemptions-2",
+      "image-multi-bin-svc-advance",
+      "image-multi-bin-svc-promote",
+      "image-multi-bin-svc-publish",
+      "image-ops-job-advance",
+      "image-ops-job-promote",
+      "image-ops-job-publish",
+      "image-plain-svc-advance",
+      "image-plain-svc-promote",
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
+      "private-sources",
+      "private-sources-2",
+      "private-sources-6",
+      "rust-2"
+    ],
+    "regions": [
+      "plain",
+      "before"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+        "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+        "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c' || runner.os == 'Linux' && runner.arch == 'ARM64' && 'de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c' || runner.os == 'macOS' && runner.arch == 'ARM64' && '21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51' || '' }}"
+      },
+      "name": "Install the released helper launcher",
+      "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+      "name": "Install tools",
+      "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+      "with": {
+        "cache": false,
+        "sha256": "${{ runner.os != 'Windows' && runner.os != 'Linux' && (runner.os == 'macOS' && runner.arch == 'ARM64' && '3f4ba9d21c6f2170048d0870fd98ab287e04730b76a6fc8e83964d59c80eb704' || runner.os == 'macOS' && runner.arch == 'X64' && '7eab8054d301b75dcbd93440ff184bee6864d95799cfdc4a00ce858313b68783' || 'no-mise-digest-for-this-runner') || '' }}",
+        "version": "2026.11.10"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Install tools",
+      "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+      "with": {
+        "cache": false,
+        "sha256": "${{ runner.os != 'Windows' && runner.os != 'Linux' && (runner.os == 'macOS' && runner.arch == 'ARM64' && '3f4ba9d21c6f2170048d0870fd98ab287e04730b76a6fc8e83964d59c80eb704' || runner.os == 'macOS' && runner.arch == 'X64' && '7eab8054d301b75dcbd93440ff184bee6864d95799cfdc4a00ce858313b68783' || 'no-mise-digest-for-this-runner') || '' }}",
+        "version": "2026.11.10"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "family-3",
+      "release-pr-2",
+      "tag-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.114",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36",
+      "with": {
+        "sha256-linux-arm64": "56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6",
+        "sha256-linux-x64": "10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e",
+        "sha256-macos-arm64": "39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607",
+        "version": "0.1.114"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-cluster-svc-authority",
+      "image-cluster-svc-build",
+      "image-cluster-svc-promote",
+      "image-cluster-svc-publish",
+      "image-exemptions",
+      "image-multi-bin-svc-advance",
+      "image-multi-bin-svc-promote",
+      "image-multi-bin-svc-publish",
+      "image-ops-job-advance",
+      "image-ops-job-promote",
+      "image-ops-job-publish",
+      "image-plain-svc-advance",
+      "image-plain-svc-promote",
+      "image-plain-svc-publish",
+      "rust-2"
+    ],
+    "regions": [
+      "plain",
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.116",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+      "with": {
+        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+        "version": "0.1.116"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "family-3"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.124",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@4652dfef59d5f2a3e2a8e963067e4df98aa0bafd",
+      "with": {
+        "sha256-linux-arm64": "97540825bb5622ea52121cfb5f906fe209a5493900ace6f8dc9368cf95129eb7",
+        "sha256-linux-x64": "4f8f8b3e778edda3d556929696bf0f205bffe52b64f86f354907ba0069421416",
+        "version": "0.1.124"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4",
+      "family",
+      "release-pr",
+      "tag"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.125",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36",
+      "with": {
+        "sha256-linux-arm64": "56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6",
+        "sha256-linux-x64": "10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e",
+        "sha256-macos-arm64": "39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607",
+        "version": "0.1.125"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "finalize",
+      "release-pr",
+      "tag",
+      "tag-3",
+      "tag-4"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.125",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@46f7a043952f82ef1a78d8ebb63143faca8f268c",
+      "with": {
+        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+        "version": "0.1.125"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "family",
+      "family-2",
+      "release-pr",
+      "tag-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.125",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@911bef6ec7c6d84f864369d6dad43b8ae1edf702",
+      "with": {
+        "sha256-linux-arm64": "a5d66effbe6557b97541ca466c24abcde731043508d3db6e1336edf2d6d0117a",
+        "sha256-linux-x64": "79357c15479702f6b9da8a7d5ec93076a8ca090c16f8e62ecdb616caf636d2a6",
+        "sha256-macos-arm64": "3ec8b464d1ffb7a479ec295ef7bcf978696b9fe9f5363177d665d0aa479ce6a4",
+        "version": "0.1.125"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "gate",
+      "release-pr",
+      "tag",
+      "tag-5"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.125",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+      "with": {
+        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+        "version": "0.1.125"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "family",
+      "private-sources-3",
+      "private-sources-4",
+      "private-sources-5",
+      "release-pr",
+      "tag"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.126",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36",
+      "with": {
+        "sha256-linux-arm64": "56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6",
+        "sha256-linux-x64": "10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e",
+        "sha256-macos-arm64": "39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607",
+        "version": "0.1.126"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-cluster-svc-authority-2",
+      "image-cluster-svc-promote",
+      "image-cluster-svc-publish-2",
+      "image-exemptions-2",
+      "private-sources",
+      "private-sources-2",
+      "private-sources-6"
+    ],
+    "regions": [
+      "plain",
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.126",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+      "with": {
+        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+        "version": "0.1.126"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "CARGO_NET_OFFLINE": "true"
+      },
+      "id": "compile_1",
+      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "Lint",
+      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo-clippy clippy --workspace --all-targets --locked --offline --message-format=json-render-diagnostics -- -D warnings"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "toolslookup",
+      "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.toolslocal.outputs.hit == 'true' && runner.environment != 'self-hosted' && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Look up the tools cache",
+      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ steps.toolsread.outputs.anchor }}",
+        "lookup-only": "true",
+        "path": "~/.local/share/mise\n~/.rustup\n"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "name": "Make the build tools folder",
+      "run": "mkdir \"$RUNNER_TEMP/mise-release\""
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "BRANCH": "${{ github.event.repository.default_branch }}"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Move the verified commit onto the default branch",
+      "run": "git switch --force-create \"$BRANCH\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.save_target_root.outcome == 'success' && steps.test.outcome == 'failure' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "Note the target cache saved after a test failure",
+      "run": "echo 'target cache saved after test failure'"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "requires_before": [
+      "check-config:release-plz.toml"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "GIT_TOKEN": "${{ steps.app.outputs.token }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Open the release pull request of the repository root",
+      "run": "\"$RUNNER_TEMP/release-plz\" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml"
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "name": "Pack app-x86_64-unknown-linux-musl.tar.gz",
+      "run": "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf app-x86_64-unknown-linux-musl.tar.gz -C target/x86_64-unknown-linux-musl/release app"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+      "name": "Private mbx store",
+      "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Private mbx store",
+      "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\""
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Private mbx store",
+      "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-linux-x64\" >> \"$GITHUB_ENV\""
+    }
+  },
+  {
+    "jobs": [
+      "finalize"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "TAG": "${{ needs.tag.outputs.helper }}"
+      },
+      "id": "publish_0",
+      "if": "${{ needs.tag.outputs.helper != '' }}",
+      "name": "Publish the draft release of helper",
+      "run": "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app=velnor-release --no-files"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_ANCHOR_MATCHED": "${{ steps.toolsanchor.outputs.cache-matched-key }}"
+      },
+      "id": "toolsread",
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Read the anchor",
+      "run": ". \"$VELNOR_EXEC\" tools-verify read"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-authority",
+      "image-cluster-svc-authority-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "REF_NAME": "${{ github.ref_name }}"
+      },
+      "id": "version",
+      "name": "Read the version from the tag",
+      "run": "echo \"version=${REF_NAME#cluster-svc-v}\" >> \"$GITHUB_OUTPUT\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_TOOLS_ANCHOR": "${{ steps.toolsread.outputs.anchor }}",
+        "VELNOR_TOOLS_VERIFIED": "${{ steps.toolsverify.outputs.verified }}"
+      },
+      "id": "toolsrecord",
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Record anchor",
+      "run": ". \"$VELNOR_EXEC\" tools-verify record"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "saveable",
+      "if": "${{ !cancelled() && steps.test.outputs.built == 'true' && (steps.audit_1.outcome == 'success' || !((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.restored.outputs.expired == 'true'))) && steps.compile_1.outcome != 'failure' && steps.compile_2.outcome != 'failure' && steps.compile_3.outcome != 'failure' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "Record that the build can be saved",
+      "run": "echo 'the build can be saved'"
+    }
+  },
+  {
+    "jobs": [
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "id": "record",
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Record the released packages and the commits their tags are on",
+      "run": "velnor-ci release record --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --config=release-plz.toml \"$RUNNER_TEMP/release-0.json\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "CACHE_KEY": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}"
+      },
+      "id": "sources_root_key",
+      "if": "${{ (!cancelled() && steps.base.outputs.sources == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.sources_root.outputs.cache-hit != 'true' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none') && (steps.sources_fetch_all.outcome == 'success') }}",
+      "name": "Record the sources cache key",
+      "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "CACHE_KEY": "velnor-tgt-rust.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}"
+      },
+      "id": "target_key",
+      "if": "${{ !cancelled() && steps.base.outputs.save == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.prepare.outputs.cold != 'true' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "Record the target cache key",
+      "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "CACHE_KEY": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ steps.toolsrecord.outputs.digest }}"
+      },
+      "id": "tools_saved_key",
+      "if": "${{ (!cancelled() && steps.save_tools.outcome != 'skipped') && (steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none') }}",
+      "name": "Record the tools cache key",
+      "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "CACHE_OK": "${{ steps.toolslocalsave.outcome != 'failure' && steps.save_tools.outcome != 'failure' }}"
+      },
+      "id": "save_tools_node",
+      "if": "${{ (!cancelled() && (steps.toolslocalsave.outcome == 'failure' || steps.save_tools.outcome == 'success' || steps.save_tools.outcome == 'failure')) && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none') }}",
+      "name": "Record the tools save",
+      "run": ". \"$VELNOR_EXEC\" cache check --success \"$CACHE_OK\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "CACHE_KEY": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ steps.toolsread.outputs.anchor }}",
+        "EXACT": "${{ steps.toolslocal.outputs.hit == 'true' && 'true' || steps.tools.outputs.cache-hit }}",
+        "MATCHED": "${{ steps.tools.outputs.cache-matched-key }}",
+        "NODE_HIT": "${{ steps.toolslocal.outputs.hit == 'true' && 'true' || '' }}"
+      },
+      "id": "tools_restored",
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Record where the tools came from",
+      "run": "printf 'cache-primary-key=%s\\ncache-matched-key=%s\\ncache-hit=%s\\n' \"$CACHE_KEY\" \"${NODE_HIT:+$CACHE_KEY}$MATCHED\" \"$EXACT\" >> \"$GITHUB_OUTPUT\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+      "name": "Refuse CPU-specific rustflags from the environment",
+      "run": ". \"$VELNOR_EXEC\" image cpu-flags"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "if": "${{ (github.server_url != 'https://github.com') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+      "name": "Refuse a GitHub host other than github.com",
+      "run": "false"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr"
+    ],
+    "label": "check-config:release-plz.toml",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml 'tools-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2"
+    ],
+    "label": "check-config:release-plz.toml",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr"
+    ],
+    "label": "check-config:release-plz.toml",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'host-v{{ version }}' --tag-pattern release-plz.toml 'helper-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr"
+    ],
+    "label": "check-config:release-plz.toml",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests"
+    }
+  },
+  {
+    "jobs": [
+      "tag-5"
+    ],
+    "label": "check-config:release-plz.toml",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml 'tools-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests --released-versions"
+    }
+  },
+  {
+    "jobs": [
+      "tag",
+      "tag-3"
+    ],
+    "label": "check-config:release-plz.toml",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests --released-versions"
+    }
+  },
+  {
+    "jobs": [
+      "tag",
+      "tag-6"
+    ],
+    "label": "check-config:release-plz.toml",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz-app- --repo=\"$REPOSITORY\" --manifests --released-versions"
+    }
+  },
+  {
+    "jobs": [
+      "tag-4"
+    ],
+    "label": "check-config:release-plz.toml",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'host-v{{ version }}' --tag-pattern release-plz.toml 'helper-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests --released-versions"
+    }
+  },
+  {
+    "jobs": [
+      "tag-2"
+    ],
+    "label": "check-config:release-plz.toml",
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests --released-versions"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "if": "${{ (github.event.repository.visibility != 'private') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+      "name": "Refuse to stage private-source binaries in a public repository",
+      "run": "false"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_REPORT_CACHES": "[{\"family\":\"sources\",\"restore_step\":\"sources_root\",\"root\":null,\"save_key_step\":\"sources_root_key\",\"save_step\":\"sources_save_root\"},{\"family\":\"tools\",\"restore_step\":\"tools_restored\",\"root\":null,\"save_key_step\":\"tools_saved_key\",\"save_step\":\"save_tools_node\"},{\"family\":\"target\",\"restore_step\":\"target_root\",\"root\":\".\",\"save_key_step\":\"target_key\",\"save_step\":\"save_target_root\"},{\"family\":\"delta\",\"restore_step\":\"delta_root\",\"root\":\".\",\"save_step\":\"save_delta_root\"}]",
+        "VELNOR_REPORT_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
+        "VELNOR_REPORT_STEPS": "${{ toJSON(steps) }}",
+        "VELNOR_TESTS_RUN": "${{ steps.test.outputs.tests_run }}"
+      },
+      "id": "report_cache_metrics",
+      "if": "${{ !cancelled() }}",
+      "name": "Report cache telemetry",
+      "run": ". \"$VELNOR_EXEC\" report"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-cluster-svc-authority",
+      "image-cluster-svc-authority-2",
+      "image-cluster-svc-build",
+      "image-cluster-svc-promote",
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2",
+      "image-exemptions",
+      "image-exemptions-2",
+      "image-multi-bin-svc-advance",
+      "image-multi-bin-svc-promote",
+      "image-multi-bin-svc-publish",
+      "image-ops-job-advance",
+      "image-ops-job-promote",
+      "image-ops-job-publish",
+      "image-plain-svc-advance",
+      "image-plain-svc-promote",
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2",
+      "private-sources",
+      "private-sources-2",
+      "private-sources-3",
+      "private-sources-6",
+      "rust-2"
+    ],
+    "regions": [
+      "plain",
+      "before"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+      },
+      "name": "Resolve released helper tools",
+      "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "delta_root",
+      "if": "${{ github.event_name == 'pull_request' && steps.delta_base_root.outcome == 'success' && steps.target_root.outputs.cache-matched-key != '' && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Restore the delta cache",
+      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_root.outputs.base8 }}-${{ github.run_id }}",
+        "path": "target.velnor-delta",
+        "restore-keys": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_root.outputs.base8 }}-"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "id": "release-asset-0",
+      "if": "${{ steps.private_repo.outputs.private == 'true' }}",
+      "name": "Restore the release asset dataset.tar.zst",
+      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "release-asset-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "path": "tests/fixtures/dataset/dataset.tar.zst"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "id": "sources_root",
+      "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+      "name": "Restore the sources cache",
+      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
+        "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n",
+        "restore-keys": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "id": "sources_root",
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Restore the sources cache",
+      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
+        "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n",
+        "restore-keys": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "id": "sources_root",
+      "if": "${{ steps.private_repo.outputs.private == 'true' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) }}",
+      "name": "Restore the sources cache",
+      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-private-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
+        "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n",
+        "restore-keys": "velnor-private-src-${{ runner.os }}-${{ runner.arch }}-all.roots-"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "private-sources",
+      "private-sources-2",
+      "private-sources-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "id": "sources_root",
+      "name": "Restore the sources cache",
+      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
+        "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n",
+        "restore-keys": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "target_root",
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Restore the target cache",
+      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-tgt-rust.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}",
+        "path": "target",
+        "restore-keys": "velnor-tgt-rust.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-\nvelnor-tgt-rust.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-\n"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "tools",
+      "if": "${{ steps.toolslocal.outputs.hit != 'true' && runner.environment != 'self-hosted' && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Restore the tools cache",
+      "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ steps.toolsread.outputs.anchor }}",
+        "path": "~/.local/share/mise\n~/.rustup\n"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_TOOLS_KEY": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ steps.toolsread.outputs.anchor }}"
+      },
+      "id": "toolslocal",
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Restore the tools from the node store",
+      "run": ". \"$VELNOR_EXEC\" tools-local restore --key \"$VELNOR_TOOLS_KEY\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-authority",
+      "image-cluster-svc-authority-2",
+      "image-exemptions",
+      "image-exemptions-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.app.outputs.token }}"
+      },
+      "if": "${{ always() && steps.app.outputs.token != '' }}",
+      "name": "Revoke the release App token",
+      "run": ". \"$VELNOR_EXEC\" revoke-token"
+    },
+    "token": "app"
+  },
+  {
+    "jobs": [
+      "family",
+      "family-2",
+      "family-3",
+      "finalize",
+      "gate",
+      "release-pr",
+      "release-pr-2",
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.app.outputs.token }}"
+      },
+      "if": "${{ always() && steps.app.outputs.token != '' }}",
+      "name": "Revoke the release App token",
+      "run": "velnor-ci revoke-token"
+    },
+    "token": "app"
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.toolsrecord.outputs.recorded == 'true' && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Save anchor",
+      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-tools-anchor-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+        "path": "${{ runner.temp }}/velnor-tools-anchor"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "save_delta_root",
+      "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && steps.delta.outputs.save == 'true' && steps.prepare.outputs.cold != 'true' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "Save the delta cache",
+      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_root.outputs.base8 }}-${{ github.run_id }}",
+        "path": "target.velnor-delta"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "continue-on-error": true,
+      "id": "sources_save_root",
+      "if": "${{ (!cancelled() && steps.base.outputs.sources == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.sources_root.outputs.cache-hit != 'true' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none') && (steps.sources_fetch_all.outcome == 'success') }}",
+      "name": "Save the sources cache",
+      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
+        "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "continue-on-error": true,
+      "id": "save_target_root",
+      "if": "${{ !cancelled() && steps.base.outputs.save == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.prepare.outputs.cold != 'true' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "Save the target cache",
+      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-tgt-rust.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}",
+        "path": "target"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "save_tools",
+      "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.toolsrecord.outputs.matches == 'true' && (steps.toolsrecord.outputs.recorded == 'true' || (steps.tools.outputs.cache-hit != 'true' && steps.toolslookup.outputs.cache-hit != 'true')) && runner.environment != 'self-hosted' && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Save the tools cache",
+      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ steps.toolsrecord.outputs.digest }}",
+        "path": "~/.local/share/mise\n~/.rustup\n"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_TOOLS_KEY": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-${{ steps.toolsrecord.outputs.digest }}"
+      },
+      "id": "toolslocalsave",
+      "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.toolsrecord.outputs.matches == 'true' && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Save the tools to the node store",
+      "run": ". \"$VELNOR_EXEC\" tools-local save --key \"$VELNOR_TOOLS_KEY\""
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "between"
+    ],
+    "step": {
+      "continue-on-error": true,
+      "if": "${{ (steps.private_repo.outputs.private == 'true' && steps.release-asset-0.outputs.cache-hit != 'true' && steps.release-assets-fetch.outcome == 'success') && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}",
+      "name": "Save the verified release asset dataset.tar.zst",
+      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "release-asset-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "path": "tests/fixtures/dataset/dataset.tar.zst"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "if": "${{ (github.server_url != 'https://github.com') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+      "name": "Say why: Refuse a GitHub host other than github.com",
+      "run": "echo \"::error title=Image::Image workflows run on github.com only: their artifact actions and ghcr.io do not work on a GitHub Enterprise Server or a custom domain\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "if": "${{ (github.event.repository.visibility != 'private') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+      "name": "Say why: Refuse to stage private-source binaries in a public repository",
+      "run": "echo \"::error title=Image::The staged binaries contain private dependencies and the artifact of a public or internal repository is downloadable by every signed-in user or enterprise member who can read it, so image builds with private_sources need a private repository\""
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "exported"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure')))) && '{\"job_key\":\"image-cluster-svc-build\",\"job_name\":\"image-cluster-svc-build\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]",
+        "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}"
+      },
+      "if": "${{ !cancelled() }}",
+      "name": "Seal the private sources to each job",
+      "run": ". \"$VELNOR_EXEC\" sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-4"
+    ],
+    "regions": [
+      "exported"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]",
+        "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}"
+      },
+      "if": "${{ !cancelled() }}",
+      "name": "Seal the private sources to each job",
+      "run": "velnor-ci sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-5"
+    ],
+    "regions": [
+      "exported"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]",
+        "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}"
+      },
+      "if": "${{ !cancelled() }}",
+      "name": "Seal the private sources to each job",
+      "run": "velnor-ci sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "exported"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust-root\",\"job_name\":\"rust-root\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}${{ (needs.rust-plan.outputs.rust_tools_mode != 'none') && ((needs.rust-plan.outputs.rust_root_mode != 'none')) && ',' || '' }}${{ (needs.rust-plan.outputs.rust_tools_mode != 'none') && '{\"job_key\":\"rust-tools\",\"job_name\":\"rust-tools\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}]",
+        "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}"
+      },
+      "if": "${{ !cancelled() }}",
+      "name": "Seal the private sources to each job",
+      "run": ". \"$VELNOR_EXEC\" sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources"
+    ],
+    "regions": [
+      "exported"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust\",\"job_name\":\"rust\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]",
+        "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}"
+      },
+      "if": "${{ !cancelled() }}",
+      "name": "Seal the private sources to each job",
+      "run": ". \"$VELNOR_EXEC\" sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "stage-cluster-svc",
+      "if": "${{ (needs.image-changes.outputs.cluster-svc == 'true') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true')) }}",
+      "name": "Stage the cluster-svc binaries and check their glibc ceiling",
+      "run": ". \"$VELNOR_EXEC\" image stage --target-dir target --profile release --glibc 2.41 --openssl none --private-under \"$RUNNER_TEMP\" --bin cluster-svc"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-4"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+      "name": "Stage the sources of build-app-linux-x64",
+      "run": "velnor-ci sources stage --job-key build-app-linux-x64 --empty"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-5"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}",
+      "name": "Stage the sources of build-app-linux-x64",
+      "run": "velnor-ci sources stage --job-key build-app-linux-x64 --empty"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "if": "${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure'))) }}",
+      "name": "Stage the sources of image-cluster-svc-build",
+      "run": ". \"$VELNOR_EXEC\" sources stage --job-key image-cluster-svc-build"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Stage the sources of rust",
+      "run": ". \"$VELNOR_EXEC\" sources stage --job-key rust"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3",
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Stage the sources of rust-root",
+      "run": ". \"$VELNOR_EXEC\" sources stage --job-key rust-root"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "if": "${{ needs.rust-plan.outputs.rust_tools_mode != 'none' }}",
+      "name": "Stage the sources of rust-tools",
+      "run": ". \"$VELNOR_EXEC\" sources stage --job-key rust-tools"
+    }
+  },
+  {
+    "jobs": [
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "requires_before": [
+      "check-config:release-plz.toml"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "GIT_TOKEN": "${{ steps.app.outputs.token }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.0"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Tag the releases of the repository root",
+      "run": "\"$RUNNER_TEMP/release-plz\" release --no-verify --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "CARGO_NET_OFFLINE": "true",
+        "TEST_FILTER": "${{ steps.replan.outputs.rust_root_test_filter || steps.plan.outputs.rust_root_test_filter }}"
+      },
+      "id": "test",
+      "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "Test",
+      "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --offline --cargo-message-format=json-render-diagnostics --no-fail-fast --ignore-default-filter --status-level pass -E \"$TEST_FILTER\" --no-tests=pass"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2",
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Unpack release-plz",
+      "run": "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz"
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "name": "Upload app-linux-x64",
+      "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "with": {
+        "if-no-files-found": "error",
+        "name": "app-linux-x64",
+        "path": "app-x86_64-unknown-linux-musl.tar.gz",
+        "retention-days": 1
+      }
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "continue-on-error": true,
+      "if": "${{ (steps.report_cache_metrics.outcome == 'success') && (!cancelled()) }}",
+      "name": "Upload cache metrics",
+      "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "with": {
+        "if-no-files-found": "error",
+        "name": "ci-metrics-${{ github.job }}",
+        "overwrite": true,
+        "path": "${{ runner.temp }}/ci-metrics.json",
+        "retention-days": 3
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ (needs.image-changes.outputs.cluster-svc == 'true') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true')) }}",
+      "name": "Upload image-cluster-svc",
+      "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "with": {
+        "if-no-files-found": "error",
+        "include-hidden-files": true,
+        "name": "image-cluster-svc",
+        "path": "${{ steps.stage-cluster-svc.outputs.dir }}",
+        "retention-days": 7
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-exemptions",
+      "image-exemptions-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "exemptions",
+      "name": "Verify that the PR-only checks sit under a non-bypassable ruleset",
+      "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --only=exemptions --pr-only-check=DCO"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2",
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Verify the release-plz digest",
+      "run": "sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_ANCHOR_CACHE_KEY": "${{ steps.toolsanchor.outputs.cache-matched-key }}",
+        "VELNOR_TOOLS_ANCHOR": "${{ steps.toolsread.outputs.anchor }}",
+        "VELNOR_TOOLS_CACHE_KEY": "${{ steps.tools.outputs.cache-matched-key }}"
+      },
+      "id": "toolsverify",
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Verify tools",
+      "run": ". \"$VELNOR_EXEC\" tools-verify check"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-authority",
+      "image-cluster-svc-authority-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "gate",
+      "name": "Wait for every required check of the commit",
+      "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --wait-seconds=1200 --verify-exemptions --pr-only-check=DCO --ignore-job=image-gate --require-published=image-cluster-svc-publish"
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "name": "Write an empty mise config",
+      "run": ": > \"$RUNNER_TEMP/mise-release/empty.toml\""
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_MISE_CONFIG": "tools = { \"rust\" = { version = \"1.99.1\", mr_boxington = true }, \"mr-boxington\" = \"v1.30.0\", \"zig\" = \"0.17.1\", \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }"
+      },
+      "name": "Write the build tools config",
+      "run": "printf '%s\\n' \"$VELNOR_MISE_CONFIG\" > \"$RUNNER_TEMP/mise-release/mise.toml\""
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_MISE_LOCK": "tools = { \"rust\" = [ { version = \"1.99.1\", backend = \"core:rust\", specifiers = [\"1.99.1\"] } ], \"mr-boxington\" = [ { version = \"1.30.0\", backend = \"packslip:github.com/jdx/mr-boxington\", specifiers = [\"v1.30.0\"], \"platforms.linux-x64\" = { checksum = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", url = \"https://github.com/jdx/mr-boxington/releases/download/v1.30.0/mbx-x86_64-unknown-linux-gnu.tar.gz\", signer = \"sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml\" } } ], \"zig\" = [ { version = \"0.17.1\", backend = \"core:zig\", specifiers = [\"0.17.1\"], \"platforms.linux-x64\" = { checksum = \"sha256:4444444444444444444444444444444444444444444444444444444444444444\", url = \"https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz\" } } ], \"aqua:rust-cross/cargo-zigbuild\" = [ { version = \"0.24.1\", backend = \"aqua:rust-cross/cargo-zigbuild\", specifiers = [\"0.24.1\"], \"platforms.linux-x64\" = { checksum = \"sha256:6666666666666666666666666666666666666666666666666666666666666666\", url = \"https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.24.1/cargo-zigbuild-x86_64-unknown-linux-gnu.tar.xz\" } } ] }"
+      },
+      "name": "Write the build tools lock",
+      "run": "printf 'lockfile_version = 3\\n%s\\n' \"$VELNOR_MISE_LOCK\" > \"$RUNNER_TEMP/mise-release/mise.lock\""
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2",
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Write the release-plz digest",
+      "run": "printf '%s  %s/release-plz.tar.gz\\n' a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90 \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\""
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "tag"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Write the release-plz digest",
+      "run": "printf '%s  %s/release-plz.tar.gz\\n' f4b0cc404cd9a58cd1b33f49e439bba65186773f63e323ea47f3ea57e557a3d3 \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "velnor-ci check-metadata",
+      "run": ". \"$VELNOR_EXEC\" check-metadata"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "BASE_CACHE_KEY": "${{ steps.target_root.outputs.cache-matched-key }}"
+      },
+      "if": "${{ github.event_name == 'pull_request' && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "velnor-ci delta apply",
+      "run": ". \"$VELNOR_EXEC\" delta apply --target-dir target --staging-dir target.velnor-delta"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "BASE_CACHE_KEY": "${{ steps.target_root.outputs.cache-matched-key }}"
+      },
+      "id": "delta_base_root",
+      "if": "${{ github.event_name == 'pull_request' && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "velnor-ci delta prepare",
+      "run": ". \"$VELNOR_EXEC\" delta prepare --target-dir target --staging-dir target.velnor-delta"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "BASE_CACHE_KEY": "${{ steps.target_root.outputs.cache-matched-key }}",
+        "EXPECTED_SOURCE_IDENTITY": "${{ steps.delta_base_root.outputs.source_identity }}",
+        "VELNOR_DELTA_PACKAGES": "cluster-svc"
+      },
+      "id": "delta",
+      "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "velnor-ci delta stage",
+      "run": ". \"$VELNOR_EXEC\" delta stage --target-dir target --staging-dir target.velnor-delta"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "audit_1",
+      "if": "${{ (!cancelled() && steps.test.outputs.built == 'true') && ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.restored.outputs.expired == 'true') && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none') }}",
+      "name": "velnor-ci inputs audit --root .",
+      "run": ". \"$VELNOR_EXEC\" inputs audit --root ."
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "velnor-ci inputs restore",
+      "run": ". \"$VELNOR_EXEC\" inputs restore-all --root-target \"${GITHUB_WORKSPACE}\"/. \"${GITHUB_WORKSPACE}\"/target --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "inputs_save",
+      "if": "${{ !cancelled() && steps.saveable.outcome == 'success' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "velnor-ci inputs save",
+      "run": ". \"$VELNOR_EXEC\" inputs save --target-dir target --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\""
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && steps.plan.outcome == 'success' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != 'none' }}",
+      "name": "velnor-ci inputs save",
+      "run": ". \"$VELNOR_EXEC\" inputs save --target-dir target --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "if": "${{ github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true') }}",
+      "name": "velnor-ci mbx-store",
+      "run": ". \"$VELNOR_EXEC\" mbx-store"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "velnor-ci mbx-store",
+      "run": ". \"$VELNOR_EXEC\" mbx-store"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "id": "plan",
+      "name": "velnor-ci plan",
+      "run": ". \"$VELNOR_EXEC\" plan --explain"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "replan",
+      "if": "${{ steps.restored.outputs.expired == 'true' && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "velnor-ci plan --full",
+      "run": ". \"$VELNOR_EXEC\" plan --full"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "id": "prepare",
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "velnor-ci prepare",
+      "run": ". \"$VELNOR_EXEC\" prepare --lock-root root"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_BASE_MAX_AGE_DAYS": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && '7' || '0' }}"
+      },
+      "id": "restored",
+      "if": "${{ steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none' }}",
+      "name": "velnor-ci restored",
+      "run": ". \"$VELNOR_EXEC\" restored --target-dir \"${GITHUB_WORKSPACE}\"/target"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-cluster-svc-promote",
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2",
+      "image-multi-bin-svc-advance",
+      "image-multi-bin-svc-promote",
+      "image-multi-bin-svc-publish",
+      "image-ops-job-advance",
+      "image-ops-job-promote",
+      "image-ops-job-publish",
+      "image-plain-svc-advance",
+      "image-plain-svc-promote",
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "if": "${{ github.server_url != 'https://github.com' }}",
+      "name": "Say why: Refuse a GitHub host other than github.com",
+      "run": "echo \"::error title=Image::Image workflows run on github.com only: their artifact actions and ghcr.io do not work on a GitHub Enterprise Server or a custom domain\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-cluster-svc-promote",
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2",
+      "image-multi-bin-svc-advance",
+      "image-multi-bin-svc-promote",
+      "image-multi-bin-svc-publish",
+      "image-ops-job-advance",
+      "image-ops-job-promote",
+      "image-ops-job-publish",
+      "image-plain-svc-advance",
+      "image-plain-svc-promote",
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "if": "${{ github.server_url != 'https://github.com' }}",
+      "name": "Refuse a GitHub host other than github.com",
+      "run": "false"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-cluster-svc-promote",
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2",
+      "image-multi-bin-svc-advance",
+      "image-multi-bin-svc-promote",
+      "image-multi-bin-svc-publish",
+      "image-ops-job-advance",
+      "image-ops-job-promote",
+      "image-ops-job-publish",
+      "image-plain-svc-advance",
+      "image-plain-svc-promote",
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Set up Docker Buildx",
+      "uses": "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069",
+      "with": {
+        "driver-opts": "image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-cluster-svc-promote",
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2",
+      "image-multi-bin-svc-advance",
+      "image-multi-bin-svc-promote",
+      "image-multi-bin-svc-publish",
+      "image-ops-job-advance",
+      "image-ops-job-promote",
+      "image-ops-job-publish",
+      "image-plain-svc-advance",
+      "image-plain-svc-promote",
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Log in to docker.io",
+      "uses": "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550",
+      "with": {
+        "password": "${{ secrets.DOCKERHUB_TOKEN }}",
+        "username": "${{ secrets.DOCKERHUB_USERNAME }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-cluster-svc-promote",
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Log in to ghcr.io",
+      "uses": "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550",
+      "with": {
+        "password": "${{ github.token }}",
+        "registry": "ghcr.io",
+        "username": "${{ github.actor }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "BRANCH": "main",
+        "COMMIT": "${{ github.sha }}",
+        "DIGEST": "${{ needs.image-cluster-svc-publish.outputs.digest }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "advance",
+      "name": "Point the default-branch tag at the image of the tip",
+      "run": ". \"$VELNOR_EXEC\" image advance --repo \"$REPOSITORY\" --commit \"$COMMIT\" --digest \"$DIGEST\" --branch \"$BRANCH\" --image=docker.io/acme/cluster-svc --image=ghcr.io/acme/cluster-svc"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-multi-bin-svc-advance",
+      "image-ops-job-advance",
+      "image-plain-svc-advance"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "if": "${{ steps.advance.outputs.moved != 'true' }}",
+      "name": "Say that the default-branch tag was withheld",
+      "run": "echo \"::notice title=Image::the main tag was not moved by this commit because the tip has no image to point it at\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-multi-bin-svc-advance",
+      "image-ops-job-advance",
+      "image-plain-svc-advance"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}"
+      },
+      "if": "${{ steps.advance.outputs.moved != 'true' }}",
+      "name": "Record that the default-branch tag was withheld",
+      "run": "echo \"The main tag was not moved by this run: the tip of main has no image in every registry, so only sha-$COMMIT was pushed.\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-promote"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REF_NAME": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "VERSION": "${{ needs.image-cluster-svc-authority.outputs.version }}"
+      },
+      "name": "Promote the pushed digest unless the version already names another",
+      "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/cluster-svc --image=ghcr.io/acme/cluster-svc"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Check out the Dockerfile and its inputs",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "${{ github.sha }}",
+        "sparse-checkout": "/Dockerfile\n/Dockerfile.dockerignore\n/.dockerignore\n/migrations\n",
+        "sparse-checkout-cone-mode": false
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Download image-cluster-svc",
+      "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "with": {
+        "name": "image-cluster-svc",
+        "path": "dist"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "SUMS": "${{ needs.image-cluster-svc-build.outputs.sums-cluster-svc }}"
+      },
+      "name": "Check that the downloaded binaries are the ones that were staged",
+      "run": ". \"$VELNOR_EXEC\" image verify --dir dist --sums \"$SUMS\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "IMAGE_TAG": "sha-${{ github.sha }}",
+        "VELNOR_HUB_TOKEN": "${{ secrets.DOCKERHUB_TOKEN }}",
+        "VELNOR_HUB_USERNAME": "${{ secrets.DOCKERHUB_USERNAME }}"
+      },
+      "id": "preflight",
+      "name": "Refuse to push to a Docker Hub repository that is missing or public",
+      "run": ". \"$VELNOR_EXEC\" image preflight --repository acme/cluster-svc --tag \"$IMAGE_TAG\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}"
+      },
+      "name": "Refuse to push to a ghcr.io package that is public",
+      "run": ". \"$VELNOR_EXEC\" image ghcr-preflight --repository ghcr.io/acme/cluster-svc"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Restore the executable bits of the staged binaries",
+      "run": "chmod 0755 dist/cluster-svc"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "id": "push",
+      "name": "Build and push the cluster-svc image",
+      "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+      "with": {
+        "context": ".",
+        "file": "Dockerfile",
+        "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
+        "platforms": "linux/amd64",
+        "provenance": "mode=max",
+        "push": true,
+        "sbom": true,
+        "tags": "docker.io/acme/cluster-svc:sha-${{ github.sha }}\nghcr.io/acme/cluster-svc:sha-${{ github.sha }}\n"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "DIGEST": "${{ steps.push.outputs.digest }}",
+        "IMAGE": "docker.io/acme/cluster-svc:sha-${{ github.sha }}"
+      },
+      "name": "Record the digest pushed to docker.io",
+      "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-publish",
+      "image-cluster-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "DIGEST": "${{ steps.push.outputs.digest }}",
+        "IMAGE": "ghcr.io/acme/cluster-svc:sha-${{ github.sha }}"
+      },
+      "name": "Record the digest pushed to ghcr.io",
+      "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-advance"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "BRANCH": "main",
+        "COMMIT": "${{ github.sha }}",
+        "DIGEST": "${{ needs.image-plain-svc-publish.outputs.digest }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "advance",
+      "name": "Point the default-branch tag at the image of the tip",
+      "run": ". \"$VELNOR_EXEC\" image advance --repo \"$REPOSITORY\" --commit \"$COMMIT\" --digest \"$DIGEST\" --branch \"$BRANCH\" --image=docker.io/acme/plain-svc"
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-promote"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REF_NAME": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "VERSION": "${{ needs.image-plain-svc-authority.outputs.version }}"
+      },
+      "name": "Promote the pushed digest unless the version already names another",
+      "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/plain-svc"
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Check out the Dockerfile and its inputs",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "${{ github.sha }}",
+        "sparse-checkout": "/Dockerfile\n/Dockerfile.dockerignore\n/.dockerignore\n",
+        "sparse-checkout-cone-mode": false
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Download image-plain-svc",
+      "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "with": {
+        "name": "image-plain-svc",
+        "path": "dist"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "SUMS": "${{ needs.image-plain-svc-build.outputs.sums-plain-svc }}"
+      },
+      "name": "Check that the downloaded binaries are the ones that were staged",
+      "run": ". \"$VELNOR_EXEC\" image verify --dir dist --sums \"$SUMS\""
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "IMAGE_TAG": "sha-${{ github.sha }}",
+        "VELNOR_HUB_TOKEN": "${{ secrets.DOCKERHUB_TOKEN }}",
+        "VELNOR_HUB_USERNAME": "${{ secrets.DOCKERHUB_USERNAME }}"
+      },
+      "id": "preflight",
+      "name": "Refuse to push to a Docker Hub repository that is missing or public",
+      "run": ". \"$VELNOR_EXEC\" image preflight --repository acme/plain-svc --tag \"$IMAGE_TAG\""
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Restore the executable bits of the staged binaries",
+      "run": "chmod 0755 dist/plain-svc"
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "id": "push",
+      "name": "Build and push the plain-svc image",
+      "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+      "with": {
+        "context": ".",
+        "file": "Dockerfile",
+        "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
+        "platforms": "linux/amd64",
+        "provenance": false,
+        "push": true,
+        "sbom": false,
+        "tags": "docker.io/acme/plain-svc:sha-${{ github.sha }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-publish",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "DIGEST": "${{ steps.push.outputs.digest }}",
+        "IMAGE": "docker.io/acme/plain-svc:sha-${{ github.sha }}"
+      },
+      "name": "Record the digest pushed to docker.io",
+      "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "jobs": [
+      "private-sources",
+      "private-sources-2",
+      "private-sources-3",
+      "private-sources-4",
+      "private-sources-5",
+      "private-sources-6"
+    ],
+    "regions": [
+      "exported"
+    ],
+    "step": {
+      "if": "${{ !cancelled() }}",
+      "name": "Give the seal step the artifact service",
+      "uses": "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3",
+      "with": {
+        "script": "core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL);\ncore.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN);\n"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-multi-bin-svc-advance"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "BRANCH": "main",
+        "COMMIT": "${{ github.sha }}",
+        "DIGEST": "${{ needs.image-multi-bin-svc-publish.outputs.digest }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "advance",
+      "name": "Point the default-branch tag at the image of the tip",
+      "run": ". \"$VELNOR_EXEC\" image advance --repo \"$REPOSITORY\" --commit \"$COMMIT\" --digest \"$DIGEST\" --branch \"$BRANCH\" --image=docker.io/acme/multi-bin-svc"
+    }
+  },
+  {
+    "jobs": [
+      "image-multi-bin-svc-promote"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REF_NAME": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "VERSION": "${{ needs.image-multi-bin-svc-authority.outputs.version }}"
+      },
+      "name": "Promote the pushed digest unless the version already names another",
+      "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/multi-bin-svc"
+    }
+  },
+  {
+    "jobs": [
+      "image-multi-bin-svc-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Check out the Dockerfile and its inputs",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "${{ github.sha }}",
+        "sparse-checkout": "/docker/Dockerfile\n/docker/Dockerfile.dockerignore\n/.dockerignore\n",
+        "sparse-checkout-cone-mode": false
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-multi-bin-svc-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Download image-multi-bin-svc",
+      "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "with": {
+        "name": "image-multi-bin-svc",
+        "path": "dist"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-multi-bin-svc-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "SUMS": "${{ needs.image-multi-bin-svc-build.outputs.sums-multi-bin-svc }}"
+      },
+      "name": "Check that the downloaded binaries are the ones that were staged",
+      "run": ". \"$VELNOR_EXEC\" image verify --dir dist --sums \"$SUMS\""
+    }
+  },
+  {
+    "jobs": [
+      "image-multi-bin-svc-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "IMAGE_TAG": "sha-${{ github.sha }}",
+        "VELNOR_HUB_TOKEN": "${{ secrets.DOCKERHUB_TOKEN }}",
+        "VELNOR_HUB_USERNAME": "${{ secrets.DOCKERHUB_USERNAME }}"
+      },
+      "id": "preflight",
+      "name": "Refuse to push to a Docker Hub repository that is missing or public",
+      "run": ". \"$VELNOR_EXEC\" image preflight --repository acme/multi-bin-svc --tag \"$IMAGE_TAG\""
+    }
+  },
+  {
+    "jobs": [
+      "image-multi-bin-svc-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Restore the executable bits of the staged binaries",
+      "run": "chmod 0755 dist/legacy-server dist/legacy-migration"
+    }
+  },
+  {
+    "jobs": [
+      "image-multi-bin-svc-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "id": "push",
+      "name": "Build and push the multi-bin-svc image",
+      "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+      "with": {
+        "context": ".",
+        "file": "docker/Dockerfile",
+        "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
+        "platforms": "linux/amd64",
+        "provenance": "mode=max",
+        "push": true,
+        "sbom": true,
+        "tags": "docker.io/acme/multi-bin-svc:sha-${{ github.sha }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-multi-bin-svc-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "DIGEST": "${{ steps.push.outputs.digest }}",
+        "IMAGE": "docker.io/acme/multi-bin-svc:sha-${{ github.sha }}"
+      },
+      "name": "Record the digest pushed to docker.io",
+      "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "jobs": [
+      "image-ops-job-advance"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "BRANCH": "main",
+        "COMMIT": "${{ github.sha }}",
+        "DIGEST": "${{ needs.image-ops-job-publish.outputs.digest }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "id": "advance",
+      "name": "Point the default-branch tag at the image of the tip",
+      "run": ". \"$VELNOR_EXEC\" image advance --repo \"$REPOSITORY\" --commit \"$COMMIT\" --digest \"$DIGEST\" --branch \"$BRANCH\" --image=docker.io/acme/ops-job"
+    }
+  },
+  {
+    "jobs": [
+      "image-ops-job-promote"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REF_NAME": "${{ github.ref_name }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "VERSION": "${{ needs.image-ops-job-authority.outputs.version }}"
+      },
+      "name": "Promote the pushed digest unless the version already names another",
+      "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/ops-job"
+    }
+  },
+  {
+    "jobs": [
+      "image-ops-job-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Check out the Dockerfile and its inputs",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "${{ github.sha }}",
+        "sparse-checkout": "/docker/Dockerfile.ops\n/docker/Dockerfile.ops.dockerignore\n/.dockerignore\n",
+        "sparse-checkout-cone-mode": false
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-ops-job-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Download image-ops-job",
+      "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "with": {
+        "name": "image-ops-job",
+        "path": "dist-ops"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-ops-job-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "SUMS": "${{ needs.image-multi-bin-svc-build.outputs.sums-ops-job }}"
+      },
+      "name": "Check that the downloaded binaries are the ones that were staged",
+      "run": ". \"$VELNOR_EXEC\" image verify --dir dist-ops --sums \"$SUMS\""
+    }
+  },
+  {
+    "jobs": [
+      "image-ops-job-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "IMAGE_TAG": "sha-${{ github.sha }}",
+        "VELNOR_HUB_TOKEN": "${{ secrets.DOCKERHUB_TOKEN }}",
+        "VELNOR_HUB_USERNAME": "${{ secrets.DOCKERHUB_USERNAME }}"
+      },
+      "id": "preflight",
+      "name": "Refuse to push to a Docker Hub repository that is missing or public",
+      "run": ". \"$VELNOR_EXEC\" image preflight --repository acme/ops-job --tag \"$IMAGE_TAG\""
+    }
+  },
+  {
+    "jobs": [
+      "image-ops-job-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Restore the executable bits of the staged binaries",
+      "run": "chmod 0755 dist-ops/legacy-server dist-ops/legacy-migration"
+    }
+  },
+  {
+    "jobs": [
+      "image-ops-job-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "id": "push",
+      "name": "Build and push the ops-job image",
+      "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+      "with": {
+        "context": ".",
+        "file": "docker/Dockerfile.ops",
+        "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
+        "platforms": "linux/amd64",
+        "provenance": "mode=max",
+        "push": true,
+        "sbom": true,
+        "tags": "docker.io/acme/ops-job:sha-${{ github.sha }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-ops-job-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "DIGEST": "${{ steps.push.outputs.digest }}",
+        "IMAGE": "docker.io/acme/ops-job:sha-${{ github.sha }}"
+      },
+      "name": "Record the digest pushed to docker.io",
+      "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+    }
+  },
+  {
+    "jobs": [
+      "secret-hosted",
+      "secret-scale-set-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "G3_CANARY": "${{ secrets.G3_CANARY }}"
+      },
+      "name": "Require secret canary",
+      "run": "test -n \"$G3_CANARY\""
+    }
+  },
+  {
+    "jobs": [
+      "secret-hosted",
+      "secret-scale-set-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "G3_CANARY": "${{ secrets.G3_CANARY }}"
+      },
+      "name": "Hold secret canary",
+      "run": "sleep 180"
+    }
+  },
+  {
+    "jobs": [
+      "tag-ruleset-drift",
+      "tag-ruleset-drift-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Check out",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "persist-credentials": false
+      }
+    }
+  },
+  {
+    "jobs": [
+      "tag-ruleset-drift",
+      "tag-ruleset-drift-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_REPOSITORY": "${{ github.repository }}",
+        "TAG_RULESET_ADMIN_READ_TOKEN": "${{ secrets.TAG_RULESET_ADMIN_READ_TOKEN }}"
+      },
+      "name": "Check tag immutability rulesets",
+      "run": "node scripts/tag-ruleset-drift.mjs"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build",
+      "rust-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token-rust.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/image-cluster-svc-build",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-image-cluster-svc-build.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token-image-cluster-svc-build.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.release-assets-token.outputs.token }}"
+      },
+      "id": "release-assets-fetch",
+      "if": "${{ always() && steps.release-assets-token.outputs.token != '' }}",
+      "name": "Fetch the release assets, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch-assets --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
+    }
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": "velnor-ci fetch --manifest-path Cargo.toml"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-4",
+      "private-sources-5"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/build-app-linux-x64",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-build-app-linux-x64.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token-build-app-linux-x64.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": "velnor-ci fetch --manifest-path Cargo.toml"
+    }
+  },
+  {
+    "jobs": [
+      "rust-2"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ ((steps.sources_root.outputs.cache-hit != 'true') && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none') && steps.private-token.outputs.token == '' }}",
+      "name": "Fetch the dependencies without a token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build"
+    ],
+    "regions": [
+      "after"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ ((steps.sources_root.outputs.cache-hit != 'true') && steps.private-token.outputs.token == '') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+      "name": "Fetch the dependencies without a token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "between"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}"
+      },
+      "if": "${{ (!(steps.release-asset-0.outputs.cache-hit != 'true')) && steps.release-assets-token.outputs.token == '' }}",
+      "name": "Check the cached release assets without a token",
+      "run": ". \"$VELNOR_EXEC\" fetch-assets --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-root",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_FETCH_MANIFESTS": "[[\"436172676f2e746f6d6c\",true],[\"746f6f6c732f436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.private_repo.outputs.private == 'true' }}]]",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust-root.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-root.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-tools",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_FETCH_MANIFESTS": "[[\"746f6f6c732f436172676f2e746f6d6c\",true],[\"436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.private_repo.outputs.private == 'true' }}]]",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust-tools.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-tools.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.VELNOR_DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token-rust-root",
+      "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
+    },
+    "token": "private-token-rust-root"
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.VELNOR_DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token-rust-xtask",
+      "if": "${{ needs.rust-plan.outputs.rust_xtask_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
+    },
+    "token": "private-token-rust-xtask"
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build",
+      "rust-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.private-token.outputs.token }}"
+      },
+      "if": "${{ always() && steps.private-token.outputs.token != '' }}",
+      "name": "Revoke the private sources token",
+      "run": ". \"$VELNOR_EXEC\" revoke-token"
+    },
+    "token": "private-token"
+  },
+  {
+    "jobs": [
+      "private-sources"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.private-token-rust.outputs.token }}"
+      },
+      "if": "${{ always() && steps.private-token-rust.outputs.token != '' }}",
+      "name": "Revoke the private sources token",
+      "run": ". \"$VELNOR_EXEC\" revoke-token"
+    },
+    "token": "private-token-rust"
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.private-token-image-cluster-svc-build.outputs.token }}"
+      },
+      "if": "${{ always() && steps.private-token-image-cluster-svc-build.outputs.token != '' }}",
+      "name": "Revoke the private sources token",
+      "run": ". \"$VELNOR_EXEC\" revoke-token"
+    },
+    "token": "private-token-image-cluster-svc-build"
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.release-assets-token.outputs.token }}"
+      },
+      "if": "${{ always() && steps.release-assets-token.outputs.token != '' }}",
+      "name": "Revoke the private sources token",
+      "run": ". \"$VELNOR_EXEC\" revoke-token"
+    },
+    "token": "release-assets-token"
+  },
+  {
+    "jobs": [
+      "private-sources-3",
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.private-token-rust-root.outputs.token }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-root.outputs.token != '' }}",
+      "name": "Revoke the private sources token",
+      "run": ". \"$VELNOR_EXEC\" revoke-token"
+    },
+    "token": "private-token-rust-root"
+  },
+  {
+    "jobs": [
+      "private-sources-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.private-token-rust-tools.outputs.token }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-tools.outputs.token != '' }}",
+      "name": "Revoke the private sources token",
+      "run": ". \"$VELNOR_EXEC\" revoke-token"
+    },
+    "token": "private-token-rust-tools"
+  },
+  {
+    "jobs": [
+      "build-app-linux-x64",
+      "build-app-linux-x64-2",
+      "build-app-linux-x64-3",
+      "build-app-linux-x64-4"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.private-token.outputs.token }}"
+      },
+      "if": "${{ always() && steps.private-token.outputs.token != '' }}",
+      "name": "Revoke the private sources token",
+      "run": "velnor-ci revoke-token"
+    },
+    "token": "private-token"
+  },
+  {
+    "jobs": [
+      "private-sources-4",
+      "private-sources-5"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.private-token-build-app-linux-x64.outputs.token }}"
+      },
+      "if": "${{ always() && steps.private-token-build-app-linux-x64.outputs.token != '' }}",
+      "name": "Revoke the private sources token",
+      "run": "velnor-ci revoke-token"
+    },
+    "token": "private-token-build-app-linux-x64"
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "SOURCES_LOCKS": "${{ hashFiles('Cargo.lock', 'xtask/Cargo.lock') }}"
+      },
+      "id": "sources_locks",
+      "name": "Hash the sources lockfiles",
+      "run": "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\""
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "revoke",
+    "step": {
+      "continue-on-error": true,
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_TOKEN": "${{ steps.private-token-rust-xtask.outputs.token }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-xtask.outputs.token != '' }}",
+      "name": "Revoke the private sources token",
+      "run": ". \"$VELNOR_EXEC\" revoke-token"
+    },
+    "token": "private-token-rust-xtask"
+  },
+  {
+    "jobs": [
+      "image-plain-svc-advance",
+      "image-plain-svc-promote",
+      "image-plain-svc-publish-2"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.130",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+      "with": {
+        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+        "version": "0.1.130"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust-root\",\"job_name\":\"rust-root\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}${{ (needs.rust-plan.outputs.rust_xtask_mode != 'none') && ((needs.rust-plan.outputs.rust_root_mode != 'none')) && ',' || '' }}${{ (needs.rust-plan.outputs.rust_xtask_mode != 'none') && '{\"job_key\":\"rust-xtask\",\"job_name\":\"rust-xtask\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"
+      },
+      "name": "Check the request budget of the hand-off",
+      "run": ". \"$VELNOR_EXEC\" sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-root",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_FETCH_MANIFESTS": "[[\"436172676f2e746f6d6c\",true],[\"787461736b2f436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}]]",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust-root.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-root.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "if": "${{ needs.rust-plan.outputs.rust_xtask_mode != 'none' }}",
+      "name": "Stage the sources of rust-xtask",
+      "run": ". \"$VELNOR_EXEC\" sources stage --job-key rust-xtask"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-xtask",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_FETCH_MANIFESTS": "[[\"787461736b2f436172676f2e746f6d6c\",true],[\"436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}]]",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust-xtask.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-xtask.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-6"
+    ],
+    "regions": [
+      "exported"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust-root\",\"job_name\":\"rust-root\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}${{ (needs.rust-plan.outputs.rust_xtask_mode != 'none') && ((needs.rust-plan.outputs.rust_root_mode != 'none')) && ',' || '' }}${{ (needs.rust-plan.outputs.rust_xtask_mode != 'none') && '{\"job_key\":\"rust-xtask\",\"job_name\":\"rust-xtask\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]",
+        "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}"
+      },
+      "if": "${{ !cancelled() }}",
+      "name": "Seal the private sources to each job",
+      "run": ". \"$VELNOR_EXEC\" sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  }
+]

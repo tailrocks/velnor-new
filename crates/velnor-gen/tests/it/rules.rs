@@ -36,7 +36,7 @@ fn run(text: &str) -> RenderedStep {
     RenderedStep {
         name: "step".to_owned(),
         run: Some(text.to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -44,7 +44,7 @@ fn uses(text: &str) -> RenderedStep {
     RenderedStep {
         name: "step".to_owned(),
         uses: Some(text.to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -166,7 +166,7 @@ fn each_rule_refuses_a_violating_step_with_its_violation() {
         (run("echo `date`"), Rule::ForbiddenSyntax("`")),
         (run("cat <(echo a)"), Rule::ForbiddenSyntax("<(")),
         (run("tee >(cat)"), Rule::ForbiddenSyntax(">(")),
-        (RenderedStep::default(), Rule::NotExactlyOneOfRunAndUses),
+        (RenderedStep::generated(), Rule::NotExactlyOneOfRunAndUses),
         (
             RenderedStep {
                 run: Some("echo a".to_owned()),

@@ -10,7 +10,7 @@ use crate::release_binaries::{
 };
 use crate::release_context::package_tag;
 use crate::release_steps::{install_tool, permissions, variables};
-use crate::rules::{RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 
 pub(crate) const GH_VERSION: &str = "2.104.0";
 pub(crate) const GH_LINUX_X64_SHA256_OF_GH_VERSION: &str =
@@ -24,7 +24,7 @@ pub(crate) fn attest(binary: &BinaryPlan) -> RenderedStep {
 pub(crate) fn provenance(name: String) -> RenderedStep {
     RenderedStep {
         with: vec![("subject-path".to_owned(), Value::Text(format!("{DIST}/*")))],
-        ..ATTEST_BUILD_PROVENANCE.step(name)
+        ..ATTEST_BUILD_PROVENANCE.step(name, Trust::Generated)
     }
 }
 
@@ -91,7 +91,7 @@ pub(crate) fn verification_step(name: &str, path: &str) -> RenderedStep {
         name: format!("Verify the build provenance of {name}"),
         env: variables(&[("GH_TOKEN", "${{ github.token }}")]),
         run: Some(verify_command(path)),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

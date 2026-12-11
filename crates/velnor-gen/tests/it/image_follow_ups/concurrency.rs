@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use crate::facts::TestResult;
 use crate::image_workflow::{SAMPLES, jobs, rendered, steps};
+use crate::token_identity::is_revoke_form;
 
 fn position(job: &Value, name: &str) -> Result<usize, Box<dyn std::error::Error>> {
     steps(job)
@@ -84,6 +85,9 @@ fn a_build_or_gate_of_a_commit_that_is_not_the_tip_stands_down_before_any_expens
                 assert!(again < expensive, "{name} {id}");
                 for step in &ordered[expensive..] {
                     let condition = step["if"].as_str().unwrap_or_default();
+                    if is_revoke_form(condition) {
+                        continue;
+                    }
                     assert!(
                         condition.contains("steps.recheck.outputs.ready == 'true'"),
                         "{name} {id}: {}",
@@ -93,6 +97,9 @@ fn a_build_or_gate_of_a_commit_that_is_not_the_tip_stands_down_before_any_expens
             }
             for step in &ordered[tip + 1..] {
                 let condition = step["if"].as_str().unwrap_or_default();
+                if is_revoke_form(condition) {
+                    continue;
+                }
                 assert!(
                     condition.contains("steps.tip.outputs.ready == 'true'"),
                     "{name} {id}: {}",

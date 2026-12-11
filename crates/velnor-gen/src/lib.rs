@@ -27,8 +27,8 @@ pub use crate::release::{release_ruleset, release_ruleset_drift};
 pub use advice::{NO_FULL_RUN_NOTE, SPARSE_SUGGESTION_BYTES, notes, sparse_note, suggest_groups};
 pub use drifts::{Drift, drift};
 pub use entry::{
-    build_commit, expected_files, expected_over, expected_with_notes, generated_files,
-    generated_with_notes, plan_generate,
+    Generated, build_commit, expected_files, expected_over, expected_traced, expected_with_notes,
+    generated_files, generated_with_notes, plan_generate,
 };
 pub use error::{ExternalWorkflowError, GenerateError, PrivateSourcesRefusal};
 pub use external::external_skips;

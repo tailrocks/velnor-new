@@ -9,9 +9,9 @@ use crate::image_gate::GATE_JOB;
 use crate::image_stage::verify_step;
 use crate::install_steps::install_helper;
 use crate::pinned_actions::{DOCKER_BUILD_PUSH, DOCKER_LOGIN};
-use crate::release_binaries::{command, download_to};
+use crate::release_binaries::download_to;
 use crate::release_steps::{expression, permissions, shell_word, variables};
-use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value};
 
 pub(crate) const PUBLISH_TIMEOUT_MINUTES: u16 = 30;
 const PREFLIGHT_STEP: &str = "preflight";
@@ -57,9 +57,10 @@ pub(crate) fn sparse_checkout(image: &ImageConfig) -> RenderedStep {
 }
 
 pub(crate) fn restore_modes(image: &ImageConfig) -> RenderedStep {
-    command(
+    RenderedStep::command(
         "Restore the executable bits of the staged binaries".to_owned(),
         format!("chmod 0755 {}", executables(image)),
+        Trust::Generated,
     )
 }
 
@@ -96,12 +97,13 @@ pub(crate) fn private_hub(image: &ImageConfig) -> Option<Hub<'_>> {
 pub(crate) fn ghcr_preflight(registry: &ImageRegistry) -> RenderedStep {
     RenderedStep {
         env: variables(&[("GITHUB_TOKEN", "${{ github.token }}")]),
-        ..command(
+        ..RenderedStep::command(
             "Refuse to push to a ghcr.io package that is public".to_owned(),
             format!(
                 "velnor-ci image ghcr-preflight --repository {}",
                 registry.reference()
             ),
+            Trust::Generated,
         )
     }
 }
@@ -133,13 +135,13 @@ pub(crate) fn preflight(hub: &Hub<'_>) -> RenderedStep {
             "velnor-ci image preflight --repository {} --tag \"$IMAGE_TAG\"",
             registry.repository
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
 pub(crate) fn login(registry: &ImageRegistry) -> RenderedStep {
     let name = format!("Log in to {}", registry.host.name());
-    let step = DOCKER_LOGIN.step(name);
+    let step = DOCKER_LOGIN.step(name, Trust::Generated);
     let with = match (&registry.username, &registry.token) {
         (Some(username), Some(token)) => vec![
             ("username".to_owned(), Value::Expr(username.expression())),
@@ -193,7 +195,10 @@ pub(crate) fn push(image: &ImageConfig) -> RenderedStep {
             ("tags".to_owned(), tags(image)),
             ("labels".to_owned(), labels()),
         ],
-        ..DOCKER_BUILD_PUSH.step(format!("Build and push the {} image", image.name))
+        ..DOCKER_BUILD_PUSH.step(
+            format!("Build and push the {} image", image.name),
+            Trust::Configured,
+        )
     }
 }
 
@@ -206,9 +211,10 @@ pub(crate) fn tip(id: &str, condition: Option<String>) -> RenderedStep {
             ("REPOSITORY", "${{ github.repository }}"),
             ("COMMIT", "${{ github.sha }}"),
         ]),
-        ..command(
+        ..RenderedStep::command(
             "Check that the commit is still the tip of the default branch".to_owned(),
             "velnor-ci image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --only=tip".to_owned(),
+            Trust::Generated,
         )
     }
 }
@@ -234,14 +240,15 @@ fn guard(when: &str, message: &str, name: &str) -> Vec<RenderedStep> {
     vec![
         RenderedStep {
             condition: Some(condition.clone()),
-            ..command(
+            ..RenderedStep::command(
                 format!("Say why: {name}"),
                 format!("echo \"::error title=Image::{message}\""),
+                Trust::Generated,
             )
         },
         RenderedStep {
             condition: Some(condition),
-            ..command(name.to_owned(), "false".to_owned())
+            ..RenderedStep::command(name.to_owned(), "false".to_owned(), Trust::Generated)
         },
     ]
 }
@@ -257,9 +264,10 @@ fn report(registry: &ImageRegistry) -> Vec<RenderedStep> {
                 Value::Expr(format!("${{{{ steps.{PUSH_STEP}.outputs.digest }}}}")),
             ),
         ],
-        ..command(
+        ..RenderedStep::command(
             format!("Record the digest pushed to {host}"),
             "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\"".to_owned(),
+            Trust::Generated,
         )
     }]
 }

@@ -59,13 +59,6 @@ pub(super) fn trailing_steps(kind: &StepKind, lane: CargoLane) -> Vec<RenderedSt
         StepKind::SourcesFetchAll { manifests, .. } => {
             crate::base_steps::sources_fetch_all_rest(manifests, lane)
         }
-        StepKind::PrivateFetch {
-            filled,
-            filled_private,
-            listed,
-            anonymous: false,
-            ..
-        } => crate::private_steps::filled_fetch(filled, *filled_private, *listed),
         _ => Vec::new(),
     }
 }
@@ -82,7 +75,7 @@ pub(super) fn rustup_add(kind: &str, items: &[String]) -> RenderedStep {
     RenderedStep {
         name: format!("Add Rust {kind}s"),
         run: Some(format!("rustup {kind} add {}", items.join(" "))),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

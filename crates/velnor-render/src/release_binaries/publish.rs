@@ -5,7 +5,7 @@ use velnor_model::HelperRelease;
 use velnor_release::{BinaryPlan, ReleasePlan, ReleaseRunners};
 
 use super::{
-    DIST, PUBLISH_TIMEOUT_MINUTES, SUMS_FILE, artifact, behind_the_gate, builds, command, download,
+    DIST, PUBLISH_TIMEOUT_MINUTES, SUMS_FILE, artifact, behind_the_gate, builds, download,
     tag_commit, upload,
 };
 use crate::release_assets::{COMMIT_FILE, assets, bind_version, quoted, read_version};
@@ -14,7 +14,7 @@ use crate::release_binary_sums::{steps as binary_sums_steps, upload_paths};
 use crate::release_checks::publish_needs;
 use crate::release_context::package_tag;
 use crate::release_steps::{permissions, variables};
-use crate::rules::{RenderedJob, RenderedStep};
+use crate::rules::{RenderedJob, RenderedStep, Trust};
 use crate::steps::install_helper;
 
 pub(super) fn sums(binary: &BinaryPlan, runners: ReleaseRunners) -> RenderedJob {
@@ -28,9 +28,10 @@ pub(super) fn sums(binary: &BinaryPlan, runners: ReleaseRunners) -> RenderedJob 
         steps.push(RenderedStep {
             working_directory: Some(DIST.to_owned()),
             env: variables(&[("COMMIT", &tag_commit(binary))]),
-            ..command(
+            ..RenderedStep::command(
                 "Record the commit of the release".to_owned(),
                 format!("echo \"$COMMIT\" > {COMMIT_FILE}"),
+                Trust::Generated,
             )
         });
     }
@@ -38,9 +39,10 @@ pub(super) fn sums(binary: &BinaryPlan, runners: ReleaseRunners) -> RenderedJob 
     let names = quoted(binary, &assets(binary)).join(" ");
     steps.push(RenderedStep {
         working_directory: Some(DIST.to_owned()),
-        ..command(
+        ..RenderedStep::command(
             format!("Write {SUMS_FILE}"),
             format!("sha256sum {names} > {SUMS_FILE}"),
+            Trust::Generated,
         )
     });
     if binary.attest {
@@ -96,7 +98,7 @@ pub(super) fn publish(
             plan.app_slug(),
             quoted(binary, &assets(binary)).join(" ")
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     bind_version(&mut steps);
     RenderedJob {

@@ -20,7 +20,7 @@ pub(crate) use exec::{execute_environment, fixture};
 
 use crate::facts::TestResult;
 
-pub(crate) const DEFAULT_SHELL: &str = "bash -p {0}";
+pub(crate) const DEFAULT_SHELL: &str = velnor_render::PRIVILEGED_SHELL;
 
 pub(crate) fn workflow_text(digest: &str, extra: Vec<StepKind>) -> Result<String, Box<dyn Error>> {
     let release = HelperRelease::new(
@@ -243,7 +243,7 @@ fn trusted_helper_arguments_still_reject_shell_syntax() -> TestResult {
                 steps: vec![RenderedStep {
                     name: "trusted helper".to_owned(),
                     run: Some(format!("{command}{suffix}")),
-                    ..RenderedStep::default()
+                    ..RenderedStep::generated()
                 }],
                 ..RenderedJob::default()
             }],

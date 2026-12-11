@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::release_steps::APP_TOKEN_COMMIT;
-use crate::rules::{APP_TOKEN_ACTION, RenderedStep, Rule, Value};
+use crate::rules::{APP_TOKEN_ACTION, RenderedStep, Rule, Trust, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PinnedAction {
@@ -13,12 +13,12 @@ pub struct PinnedAction {
 
 impl PinnedAction {
     #[must_use]
-    pub fn step(&self, name: String) -> RenderedStep {
+    pub fn step(&self, name: String, trust: Trust) -> RenderedStep {
         RenderedStep {
             name,
             uses: Some(format!("{}@{}", self.action, self.commit)),
             uses_comment: Some(self.tag.to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::of(trust)
         }
     }
 }

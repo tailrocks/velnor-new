@@ -4,7 +4,7 @@
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::github::GitHub;
@@ -116,4 +116,93 @@ fn a_client_that_could_not_be_built_refuses_the_run_before_any_token_use() {
         refused.err(),
         Some(CiError::new("no api").context("context"))
     );
+}
+
+struct Held {
+    entered: Mutex<mpsc::Sender<()>>,
+    release: Mutex<mpsc::Receiver<()>>,
+}
+
+impl GitHub for Arc<Held> {
+    fn get(&self, _path: &str) -> Result<String, CiError> {
+        Err(CiError::new("unused"))
+    }
+}
+
+impl GitHubWrite for Arc<Held> {
+    fn wait(&self, _duration: Duration) {}
+
+    fn upload(&self, _url: &str, _bytes: &[u8]) -> Result<String, CiError> {
+        Err(CiError::new("unused"))
+    }
+
+    fn patch(&self, _path: &str, _json: &str) -> Result<String, CiError> {
+        Err(CiError::new("unused"))
+    }
+
+    fn delete(&self, _path: &str) -> Result<(), CiError> {
+        let _ = lock(&self.entered).send(());
+        let _ = lock(&self.release).recv_timeout(Duration::from_secs(20));
+        Ok(())
+    }
+}
+
+type InFlight = (
+    Live<Arc<Held>>,
+    mpsc::Receiver<()>,
+    mpsc::Sender<()>,
+    thread::JoinHandle<Result<(), CiError>>,
+);
+
+fn in_flight() -> InFlight {
+    let (entered, started) = mpsc::channel();
+    let (open, release) = mpsc::channel();
+    let held = Arc::new(Held {
+        entered: Mutex::new(entered),
+        release: Mutex::new(release),
+    });
+    let revocation =
+        Revocation::new(Some(Ok(held)), "context").unwrap_or_else(|error| unreachable!("{error}"));
+    let live = Arc::clone(&revocation.live);
+    (
+        live,
+        started,
+        open,
+        thread::spawn(move || revocation.revoke()),
+    )
+}
+
+#[test]
+fn a_cancellation_waits_for_a_delete_already_in_flight_instead_of_abandoning_it() {
+    let (live, started, open, worker) = in_flight();
+    assert_eq!(started.recv_timeout(Duration::from_secs(20)), Ok(()));
+    let releasing = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(300));
+        let _ = open.send(());
+    });
+    let waited = Instant::now();
+    assert!(send_within(&live, Duration::from_secs(20)).is_none());
+    assert!(
+        waited.elapsed() >= Duration::from_millis(250),
+        "the cancellation went on while the delete was still in flight: {:?}",
+        waited.elapsed()
+    );
+    assert_eq!(worker.join().ok(), Some(Ok(())));
+    assert!(releasing.join().is_ok());
+}
+
+#[test]
+fn a_cancellation_gives_up_on_a_delete_that_does_not_return_within_its_patience() {
+    let (live, started, open, worker) = in_flight();
+    assert_eq!(started.recv_timeout(Duration::from_secs(20)), Ok(()));
+    let waited = Instant::now();
+    assert!(send_within(&live, Duration::from_millis(100)).is_none());
+    assert!(waited.elapsed() >= Duration::from_millis(100));
+    assert!(
+        waited.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        waited.elapsed()
+    );
+    let _ = open.send(());
+    assert_eq!(worker.join().ok(), Some(Ok(())));
 }

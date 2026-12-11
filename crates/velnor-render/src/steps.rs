@@ -185,7 +185,10 @@ fn job_steps(
                     tools_save_timeout,
                     off_host: crate::routed::off_host(routing, &step.kind),
                 };
-                let mut rendered = rendered_steps(step, setup, audit, tests, lane, job, &around);
+                let mut rendered = consuming(
+                    &step.kind,
+                    rendered_steps(step, setup, audit, tests, lane, job, &around),
+                );
                 let tools_key = matches!(
                     &step.kind,
                     StepKind::CacheRestore(velnor_model::CacheKey::Tools { .. })
@@ -234,6 +237,22 @@ pub(super) struct Around<'a> {
     mise_version: &'a str,
     tools_save_timeout: bool,
     off_host: Option<String>,
+}
+
+fn consuming(kind: &StepKind, rendered: Vec<RenderedStep>) -> Vec<RenderedStep> {
+    if matches!(
+        kind,
+        StepKind::PrivateFetch {
+            anonymous: false,
+            ..
+        }
+    ) {
+        return rendered
+            .into_iter()
+            .flat_map(crate::private_steps::consume_fetch)
+            .collect();
+    }
+    rendered
 }
 
 fn rendered_steps(

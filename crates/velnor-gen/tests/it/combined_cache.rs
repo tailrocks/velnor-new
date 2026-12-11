@@ -7,7 +7,7 @@ fn uses(text: &str) -> RenderedStep {
     RenderedStep {
         name: "step".to_owned(),
         uses: Some(text.to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -15,7 +15,7 @@ fn run(text: &str) -> RenderedStep {
     RenderedStep {
         name: "step".to_owned(),
         run: Some(text.to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

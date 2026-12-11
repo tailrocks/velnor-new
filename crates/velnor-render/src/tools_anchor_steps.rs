@@ -34,7 +34,7 @@ pub(super) fn anchor_cache_step(action: &str, verb: &str, mise_version: &str) ->
             ("path".to_owned(), Value::Expr(ANCHOR_DIR.to_owned())),
             ("key".to_owned(), Value::Expr(anchor_prefix(mise_version))),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -68,7 +68,7 @@ pub(super) fn newest_anchor_step(
         shared: true,
         uses: Some(action.to_owned()),
         with,
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -84,6 +84,6 @@ pub(super) fn read_step() -> RenderedStep {
             )),
         )],
         run: Some("velnor-ci tools-verify read".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

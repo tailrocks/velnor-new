@@ -59,7 +59,7 @@ pub(crate) fn cache_decide(
                 shell_word(file.as_str())
             ))
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     rendered.env.extend(
         verdicts
@@ -91,6 +91,8 @@ pub(crate) fn cache_decide(
     rendered
 }
 
+pub const SOURCES_LOCKS_RUN: &str = "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\"";
+
 pub(crate) fn sources_locks(locks: &[RepoPath]) -> RenderedStep {
     RenderedStep {
         id: Some(SOURCES_LOCKS_STEP.to_owned()),
@@ -99,8 +101,8 @@ pub(crate) fn sources_locks(locks: &[RepoPath]) -> RenderedStep {
             "SOURCES_LOCKS".to_owned(),
             Value::Expr(crate::cache::hash_files(locks)),
         )],
-        run: Some("echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\"".to_owned()),
-        ..RenderedStep::default()
+        run: Some(SOURCES_LOCKS_RUN.to_owned()),
+        ..RenderedStep::generated()
     }
 }
 
@@ -175,7 +177,7 @@ pub(crate) fn cache_trim(lane: &JobId, family: TrimFamily) -> RenderedStep {
         name,
         env,
         run: Some("velnor-ci cache trim --prefix \"$CACHE_PREFIX\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -285,7 +287,7 @@ pub(crate) fn cache_purge_private() -> RenderedStep {
             Value::Expr("${{ github.token }}".to_owned()),
         )],
         run: Some("velnor-ci cache purge-private --if-public".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -298,7 +300,7 @@ pub(crate) fn cache_budget(bytes: u64) -> RenderedStep {
         name: "Enforce the repository cache budget".to_owned(),
         env,
         run: Some(format!("velnor-ci cache budget --budget-bytes {bytes}")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

@@ -12,7 +12,7 @@ fn token_job(command: &str) -> RenderedWorkflow {
         name: "step".to_owned(),
         run: run.map(str::to_owned),
         uses: uses.map(str::to_owned),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     RenderedWorkflow {
         jobs: vec![RenderedJob {

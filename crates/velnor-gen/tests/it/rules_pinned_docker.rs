@@ -12,7 +12,7 @@ fn uses(text: &str) -> RenderedWorkflow {
             steps: vec![RenderedStep {
                 name: "step".to_owned(),
                 uses: Some(text.to_owned()),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             }],
             ..RenderedJob::default()
         }],

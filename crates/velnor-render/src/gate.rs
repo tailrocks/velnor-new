@@ -75,7 +75,7 @@ pub(crate) fn verdict_step(spec: &VerdictSpec, needs_max_bytes: usize) -> Render
             (GATE_SPEC.to_owned(), Value::Text(spec.text())),
         ],
         run: Some(format!("velnor-ci gate --spec-env {GATE_SPEC}")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

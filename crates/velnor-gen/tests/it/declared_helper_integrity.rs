@@ -63,7 +63,7 @@ fn helper_calls_go_through_the_per_invocation_launcher() -> TestResult {
     assert!(runs.contains(&". \"$VELNOR_EXEC\" plan".to_owned()));
     assert_eq!(
         tree.at(&["defaults", "run", "shell"]).and_then(Node::text),
-        Some("bash -p {0}")
+        Some(velnor_render::PRIVILEGED_SHELL)
     );
     Ok(())
 }

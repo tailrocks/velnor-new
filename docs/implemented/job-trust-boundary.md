@@ -64,16 +64,18 @@ not repository code. The rule matches `secrets.`, `secrets[` and
 `toJSON(secrets)`. No job is excepted by name, with one temporary exception
 for the legacy path below.
 
-The sample test runs the rule over every sample. A pin below helper 0.1.125,
-the first helper with the private-sources hand-off, is the legacy path: a
+The sample test runs the rule over every sample. A pin below helper 0.1.126,
+the first helper with the sealed private-sources hand-off, is the legacy path: a
 `[private_sources]` table there still mints the App token inside each compiling
 job, so the sample `image-ghcr` references the key in the jobs `rust` of
 `ci.yml` and `image-cluster-svc-build` of `image.yml` and runs repository code
 in them. The test lists those six (workflow, job, step) triples in
 `LEGACY_PER_JOB_TOKEN`. It fails on any violation outside the list, and it
 fails when a listed triple no longer occurs, so the list cannot go stale. The
-list is removed when the samples' pin is bumped after the `tools-v0.1.125`
-release.
+list is removed when the samples' pin is bumped after the `tools-v0.1.126`
+release. The samples `image-private-handoff` and `private-two-roots` render on
+the hand-off path (pin 0.1.126 with `environment` and `signing_public_key`) and
+need no entry.
 
 ## Where the generated workflows put the boundary
 
@@ -156,9 +158,8 @@ from that job as a sealed artifact and never references `private_key`.
   because it waits for their public keys (see "The seal").
 - `environment: { name: <environment>, deployment: false }`, where
   `<environment>` is the new required key `[private_sources].environment`, with
-  `signing_public_key`, accepted from helper 0.1.125; the sealed hand-off
-  requires helper 0.1.126. Without these keys, the table keeps the per-job
-  token below that helper version.
+  `signing_public_key`; the sealed hand-off requires helper 0.1.126. Without
+  these keys, or below that helper version, the table keeps the per-job token.
   The `private_key` and `sources_signing_key` secrets are environment secrets
   of that environment, and no other job references either.
   `deployment: false` creates no deployment record. See "Environment
@@ -197,15 +198,16 @@ from that job as a sealed artifact and never references `private_key`.
   into `$RUNNER_TEMP/velnor-sources/<job key>` when the job has a Sources
   restore, and uses `--empty` when it does not,
   then that job's own `velnor-ci app-token` and `velnor-ci fetch` steps,
-  rendered as today's steps of that job, with the same `if:` on the plan's
-  `*_mode` outputs, and run with `CARGO_HOME` set to its stage directory.
+  rendered as today's steps of that job, the token with the same `if:` on the
+  plan's `*_mode` outputs and the fetch with the revoke `if:`, and run with `CARGO_HOME` set to its stage directory.
   They fetch what that job fetches today: its roots, a grouped job's members as
   today's fetch names them (only the members the run selects off the default
   branch, every member on it), and every root for the job that saves the
-  Sources cache on a run that saves it, as today's second fetch does. Each
-  fetch revokes its own token, as today. The token and fetch steps carry
-  `private_steps::unless_hit` over the restore: on an exact hit they mint no
-  token and download nothing, and the compiling job's own Sources restore
+  Sources cache, on every run, in one fetch. That fetch is the only step that
+  uses the token and revokes it, and it runs whenever the token exists. A
+  `velnor-ci revoke-token` backstop step follows it. The token
+  step carries `private_steps::unless_hit` over the restore: on an exact hit it
+  mints no token and the fetch is skipped, and the compiling job's own Sources restore
   supplies the sources. The stage runs by selection: it needs only that the
   plan selects the job, and it exists only for a job with a Sources restore or
   a private fetch, so an asset-only job gets no Cargo trees. The fetch runs
@@ -727,6 +729,102 @@ until the version check lands it describes the target for that part.
   `check-config` refuses `semver_check` other than `false`, and refuses a
   crates.io publish without `publish_no_verify = true`, so `cargo publish` gets
   `--no-verify`. None of the rest compiles or runs a build script.
+- The generated `tag` step passes `--no-verify` itself, so the guard does not
+  rest on the config alone: release-plz copies the flag into the default and
+  every package config (`release_plz/src/args/release.rs:114`,
+  `release_plz/src/config.rs:117-130`), and `cargo publish --no-verify` skips
+  `verify::run_verify` (cargo 0.101.0, `ops/cargo_package/mod.rs:348`). The
+  token-order check in `release_token_pin.rs` admits a step that runs while a token is
+  alive only when it equals a reviewed shape of `steps.json`, field for field.
+  The two release-plz steps are such shapes. Each carries the label of the
+  `check-config` shape for its config, and the check refuses it unless a step
+  with that label comes before it. For the `tag` step the reviewed value holds
+  the `--no-verify` flag; the `release-pr` step has no such flag and rests on
+  the `check-config` guard alone. A renderer mark does not admit a step.
+- Every rendered step that runs repository code, repository config through
+  cargo or mise, or a binary built from the repository is `Trust::Configured`:
+  the smoke and `check-tag` steps, the `release_checks` commands, the cargo
+  steps, the source fetch, the `velnor-gen` install from source, the tool
+  installs (`jdx/mise-action` reads the repository's mise config), the
+  `velnor-ci test-groups check` step (`cargo nextest list` runs build scripts)
+  and `docker/build-push-action` (it builds the repository's Dockerfile).
+  `RenderedStep::command` and `PinnedAction::step` take the trust as an
+  argument, so no shared helper chooses it. `jdx/mr-boxington-action` is
+  `Configured`: its post step runs `cargo metadata` without `--no-deps`, which
+  runs the repository's `build.rustc` wrapper.
+- The guard of the token order does not read shell and has no lexer of its
+  own. A job is a secret job when it inherits every secret, holds a step that
+  mints an App token, or reads a secret anywhere in the job or the workflow
+  `env` (the reader is `velnor_workflows::reads_secret_in_value`, the one the
+  job-authority check uses). A step mints by its identity, whatever its key
+  source or the spelling of its binary: it runs `app-token` as the command's
+  first argument or anywhere in a command the reader cannot follow (read by
+  `velnor_workflows::invoked`), or it uses an action that is not on the
+  reviewed list of actions that mint nothing (`actions/create-github-app-token`
+  in any letter case is never on it). A mint that no shape names is refused,
+  its shape must name the mint's own step `id` as its `token`, and the recorder
+  refuses to record it. Every secret job must
+  equal reviewed values, compared as parsed YAML:
+  - Every step equals one complete step shape of
+    `crates/velnor-gen/tests/token_shapes/steps.json`: `name`, `id`, `if`,
+    `uses`, `with`, `run`, `shell`, `env`, `working-directory`,
+    `continue-on-error` and `timeout-minutes`. Each shape lists the regions it
+    may sit in: `plain` (a job that mints nothing), `before` the first mint,
+    `window` (from a mint to the revoke step of its own token), `between` two
+    windows, `after` the last revoke step, or `exported` (the step that writes
+    `ACTIONS_RUNTIME_TOKEN` to the environment, and every step after it). A shape
+    also lists the job shapes of `jobs.json` it was reviewed in, by name; a step
+    that equals a shape reviewed only in other job shapes is refused. A shape that varies by sample or
+    by helper version is one literal shape per value; no class, prefix or free
+    argument exists. A shape may also name a role (`mint` or `revoke`) with the
+    `token` it opens or closes, a label, and the labels of the shapes that must
+    precede it.
+  - A window ends at the revoke step of its token. That step is reviewed as a
+    whole: it equals a shape with the role `revoke` and that token, its `if` is
+    exactly `${{ always() && steps.<token>.outputs.token != '' }}`, its `run` is
+    `velnor-ci revoke-token` (or the helper launcher form), its `continue-on-error`
+    is true and its `env` holds the token only as
+    `steps.<token>.outputs.token` of the same id, plus `github.api_url`. The
+    generator renders it after every private-source fetch as a backstop, because
+    the helper revokes on a signal too, and a cancelled job still runs it. It
+    is rendered only for a helper that ships `revoke-token` (0.1.114); below it
+    the fetch's own revoke is the only one and no guarded rendering pins that
+    low. A helper older than the release that treats an already revoked token
+    as done shows the backstop step as failed (the step tolerates it) when the
+    fetch revoked the token first. The
+    fetch that drops a token keeps the same `if` but is not a revoke; the same fetch
+    without a token is a separate step for the runs that mint none. A step
+    that revokes a token no mint of its job created is refused, as are two
+    mints of one token and any action inside a window. It does not end at the last step
+    that names the token, so repository code that runs after the revoke step
+    sits in `after`, and a shape reviewed for `after` only is refused anywhere
+    between a mint and its revoke step. A mint without a revoke step after it
+    is refused.
+  - A step that names a guard label runs after a step with that label and the same
+    `if`, and every step between them is a reviewed non-writing step (a helper
+    `app-token` or `release preflight`); any other step, a `git` run or an
+    action, is refused.
+  - The job, apart from its steps, equals one entry of `jobs.json` with the same
+    `mints` flag as the job, so `env`,
+    `if`, `outputs`, `permissions`, `container`, `services`, `secrets`,
+    `defaults`, `runs-on` and `needs` are reviewed values. The workflow `env`,
+    `defaults` and `permissions` equal one entry of `workflows.json`.
+    `ACTIONS_RUNTIME_TOKEN` in the job or workflow `env` is refused, and the
+    recorder never records such a scope.
+  - A change to a secret job that the renderer makes fails the guard. The
+    failure names the job, the step, the field and the nearest reviewed value,
+    and says to review the new shape and add it to the file. The three files
+    are what the test `the_reviewed_shape_files_are_exactly_what_every_rendering_records`
+    records from every rendering: it fails on a shape or a region that nothing
+    renders, and `UPDATE_GOLDENS=1` rewrites the files for review. A new mint
+    never gets its role from the recorder, and the recorder refuses it; a person
+    adds it. A new revoke gets its role only when the whole step is the reviewed
+    revoke of a token its job mints; a step that names `revoke-token` and is not
+    that step is refused.
+- `check-metadata` (`cargo metadata --no-deps --offline`) stays `Generated`: it
+  compiles nothing and runs no rustc wrapper. `velnor-ci inputs audit` runs
+  `cargo metadata` with dependencies after the revoke, so it holds no token;
+  running it with `--no-deps --offline` is a follow-up.
 - `check-config` runs before the token exists and refuses every setting that
   names a program: external commands, `rustc-wrapper`, credential providers,
   `include` and any key off the allowlist. It also refuses a `.cargo/config` or

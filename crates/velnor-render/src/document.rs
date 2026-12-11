@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{MiseBinary, RepoPath, StepKind, WorkflowPlan, seal};
+use velnor_model::{MiseBinary, RepoPath, StepKind, WORKFLOW_PATH, WorkflowPlan, seal};
 
 use crate::events::{concurrency, triggers};
 use crate::permission_yaml::permissions;
@@ -13,7 +13,8 @@ use crate::steps::rendered_job;
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 use crate::{
-    GENERATED_HEADER, RuleViolation, env, helper_integrity, render_workflow, verdict_steps,
+    GENERATED_HEADER, RuleViolation, env, helper_integrity, rule_messages, rules, source_roots,
+    verdict_steps,
 };
 
 pub(crate) fn document(
@@ -55,6 +56,14 @@ pub fn render_with_mise(
     mise: Option<&MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     render_workflow(plan, &rendered_workflow_with_mise(plan, mise)?)
+}
+
+pub fn trusted_workflow_steps(
+    plan: &WorkflowPlan,
+    mise: Option<&MiseBinary>,
+) -> Result<String, Vec<RuleViolation>> {
+    rendered_workflow_with_mise(plan, mise)
+        .map(|rendered| crate::token_trust::trusted_steps(&rendered))
 }
 
 pub fn rendered_workflow(plan: &WorkflowPlan) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
@@ -110,4 +119,23 @@ fn rendered_workflow_with_mise(
         .collect();
     verdict_steps::fill_reusable(&plan.jobs, &mut jobs);
     Ok(RenderedWorkflow { jobs })
+}
+
+pub fn render_workflow(
+    plan: &WorkflowPlan,
+    rendered: &RenderedWorkflow,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    crate::check_rules(rendered)?;
+    let roots = source_roots::workflow_roots(plan)?;
+    let mut file = document(plan, rendered, &roots, ShellcheckMarks::Steps);
+    if file.len() > rules::MAX_WORKFLOW_BYTES {
+        file = document(plan, rendered, &roots, ShellcheckMarks::Jobs);
+    }
+    if file.len() > rules::MAX_WORKFLOW_BYTES {
+        return Err(vec![rule_messages::size_report::too_large(
+            WORKFLOW_PATH.as_str(),
+            &file,
+        )]);
+    }
+    Ok(BTreeMap::from([(WORKFLOW_PATH, file)]))
 }

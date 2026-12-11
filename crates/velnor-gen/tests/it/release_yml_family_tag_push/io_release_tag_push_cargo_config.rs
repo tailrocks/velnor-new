@@ -17,7 +17,7 @@ use crate::release_token_order::{
     builds_take_the_token_before_untrusted_steps,
     handoff_holds_the_key_and_token_only_in_the_private_sources_job,
 };
-use crate::release_yml_private::release_at;
+use crate::release_yml_private::rendered_release_at;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -55,7 +55,7 @@ fn a_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_
 #[test]
 fn a_release_plz_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_pin()
 -> TestResult {
-    builds_take_the_token_before_untrusted_steps(&release_at(&pin()?, true)?)
+    builds_take_the_token_before_untrusted_steps(&rendered_release_at(&pin()?, true)?)
 }
 
 fn handoff_pin() -> String {
@@ -72,7 +72,7 @@ fn a_handoff_keyed_tag_push_release_holds_the_key_and_token_only_in_the_private_
 #[test]
 fn a_handoff_keyed_release_plz_release_holds_the_key_and_token_only_in_the_private_sources_job()
 -> TestResult {
-    handoff_holds_the_key_and_token_only_in_the_private_sources_job(&release_at(
+    handoff_holds_the_key_and_token_only_in_the_private_sources_job(&rendered_release_at(
         &handoff_pin(),
         true,
     )?)
@@ -82,7 +82,7 @@ fn a_handoff_keyed_release_plz_release_holds_the_key_and_token_only_in_the_priva
 fn the_invariant_refuses_a_release_without_the_handoff_producer_job() -> TestResult {
     let below = format!("0.1.{}", PRIVATE_HANDOFF_HELPER.2 - 1);
     let refusal =
-        handoff_holds_the_key_and_token_only_in_the_private_sources_job(&release_at(&below, true)?)
+        handoff_holds_the_key_and_token_only_in_the_private_sources_job(&rendered_release_at(&below, true)?)
             .err()
             .map(|e| e.to_string());
     assert_eq!(refusal.as_deref(), Some("no private-sources job"));
@@ -90,8 +90,8 @@ fn the_invariant_refuses_a_release_without_the_handoff_producer_job() -> TestRes
 }
 
 fn refused_after(mutate: impl FnOnce(&mut serde_json::Value)) -> Result<String, Box<dyn Error>> {
-    let mut workflow = release_at(&handoff_pin(), true)?;
-    mutate(&mut workflow);
+    let mut workflow = rendered_release_at(&handoff_pin(), true)?;
+    mutate(&mut workflow.workflow);
     Ok(
         handoff_holds_the_key_and_token_only_in_the_private_sources_job(&workflow)
             .err()
@@ -114,7 +114,9 @@ fn a_second_command_between_the_mint_and_the_fetch_is_refused() -> TestResult {
             }
         }
     })?;
-    assert!(refusal.starts_with("checkout 0, first secret"), "{refusal}");
+    assert!(refusal.starts_with("private-sources: the step "), "{refusal}");
+    assert!(refusal.contains("matches no reviewed shape: the field run is"), "{refusal}");
+    assert!(refusal.contains("token_shapes/steps.json"), "{refusal}");
     Ok(())
 }
 
@@ -125,6 +127,9 @@ fn a_secret_in_a_build_job_is_refused() -> TestResult {
             steps.push(serde_json::json!({"run": "echo ${{ secrets.DEPS_APP_KEY }}"}));
         }
     })?;
-    assert_eq!(refusal, "build-app-linux-x64 holds a secret or the token");
+    assert!(
+        refusal.starts_with("build-app-linux-x64: the workflow env, defaults and permissions match no reviewed shape"),
+        "{refusal}"
+    );
     Ok(())
 }

@@ -34,7 +34,7 @@ pub(crate) fn upload_cargo_log() -> RenderedStep {
             ),
             ("overwrite".to_owned(), Value::Bool(true)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -56,7 +56,7 @@ pub(crate) fn upload_step(name: &str, file: &RepoPath) -> RenderedStep {
             ),
             ("overwrite".to_owned(), Value::Bool(true)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn download_step(name: &str, into: Option<&RepoPath>) -> RenderedStep
         name: "Download the tests".to_owned(),
         uses: Some(DOWNLOAD_ARTIFACT.to_owned()),
         with,
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -88,7 +88,7 @@ pub(crate) fn upload_lint_reads(name: &str, file: &RepoPath) -> RenderedStep {
             ("retention-days".to_owned(), Value::Int(1)),
             ("overwrite".to_owned(), Value::Bool(true)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn download_lint_reads(
             ),
             ("path".to_owned(), Value::Text(directory.to_string())),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -122,7 +122,7 @@ pub(crate) fn require_lint_reads(lint_job: &velnor_model::JobId) -> RenderedStep
             )),
         )],
         run: Some("velnor-ci validate-artifact-id".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -147,7 +147,7 @@ pub(crate) fn group_artifact(upload: &GroupUpload) -> RenderedStep {
             ),
             ("overwrite".to_owned(), Value::Bool(true)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -176,6 +176,6 @@ pub(crate) fn group_stage(upload: &GroupUpload) -> RenderedStep {
         id: Some(stage_id(upload)),
         name: format!("Stage {} for upload", upload.name),
         run: Some(run),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
