@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, test } from "bun:test"
-import { chmod, mkdtemp, rm } from "node:fs/promises"
+import { chmod, mkdtemp, realpath, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { changedPaths, hasMergeBase, parseHostTriple, resolveBase, sanitizedEnvironment, shellQuote, spawnSanitized, withRunnerTemp } from "./main.ts"
 
@@ -243,6 +243,49 @@ describe("local gate process inputs", () => {
     await withRunnerTemp({ RUNNER_TEMP: "/provided/runner-temp" }, async (env) => {
       expect(env.RUNNER_TEMP).toBe("/provided/runner-temp")
     })
+  })
+
+  test("keeps a tool a step installs usable by the later steps of its job only", async () => {
+    const root = await mkdtemp(join(tmpdir(), "gate-job-path-"))
+    try {
+      await git(root, "init", "--quiet")
+      const preinstalled = join(root, "preinstalled")
+      await Bun.write(join(preinstalled, "probe-scanner"), "#!/bin/sh\necho preinstalled\n")
+      await chmod(join(preinstalled, "probe-scanner"), 0o755)
+      await Bun.write(join(root, ".github/workflows/ci.yml"), `jobs:
+  scan:
+    steps:
+      - name: install
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools/bin"
+          printf '#!/bin/sh\\necho installed\\n' > "$RUNNER_TEMP/tools/bin/probe-scanner"
+          chmod +x "$RUNNER_TEMP/tools/bin/probe-scanner"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: use
+        run: |
+          probe-scanner > same-job
+          printf '%s' "$RUNNER_TEMP" > runner-temp
+  other:
+    steps:
+      - name: use
+        run: probe-scanner > other-job
+`)
+      await Bun.write(join(root, ".github/workflows/repository-checks.yml"), "jobs: {}\n")
+      const gate = Bun.spawn([process.execPath, "--no-env-file", fileURLToPath(new URL("./main.ts", import.meta.url))], {
+        cwd: root,
+        env: { PATH: `${preinstalled}:${process.env.PATH}` },
+        stdout: "ignore",
+        stderr: "inherit",
+      })
+      expect(await gate.exited).toBe(0)
+      expect(await Bun.file(join(root, "same-job")).text()).toBe("installed\n")
+      expect(await Bun.file(join(root, "other-job")).text()).toBe("preinstalled\n")
+      const runnerTemp = await Bun.file(join(root, "runner-temp")).text()
+      expect(relative(await realpath(root), runnerTemp).startsWith("..")).toBe(true)
+      await expect(stat(runnerTemp)).rejects.toThrow("ENOENT")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   test("disables checkout dotenv loading and filters dotenv aliases from gate children", async () => {

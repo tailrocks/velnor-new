@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-import { entries, packageGuardAllows, shellCommand, type Workflow } from "./translate.ts"
+import { entries, packageGuardAllows, shellCommand, type Entry, type Workflow } from "./translate.ts"
 import { mkdtemp, readdir, rm } from "node:fs/promises"
-import { join } from "node:path"
+import { tmpdir } from "node:os"
+import { delimiter, join } from "node:path"
 
 type Options = { list: boolean; dryRun: boolean; json: boolean; base: string; jobs: string[]; platform?: string; shallow?: boolean }
 
@@ -33,6 +34,7 @@ const allowedEnvironmentReasons = {
   RUSTUP_HOME: "locates installed Rust toolchains",
   GITHUB_WORKSPACE: "provides the checkout root expected by workflow commands",
   RUNNER_TEMP: "provides the temporary directory expected by workflow commands",
+  GITHUB_PATH: "lets a step add directories to PATH for the later steps of its job",
   GITHUB_JOB: "identifies the selected workflow job to helper commands",
   GITHUB_OUTPUT: "lets the local planner write its workflow output",
   TEST_FILTER: "carries the planner test filter to workflow commands as CI does",
@@ -89,13 +91,34 @@ export async function changedPaths(base: string, cwd = process.cwd()): Promise<s
 }
 
 export async function withRunnerTemp<T>(env: NodeJS.ProcessEnv, run: (env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
-  if (env.RUNNER_TEMP) return run(env)
-  const directory = await mkdtemp(join(process.cwd(), ".gate-runner-temp-"))
+  const directory = await mkdtemp(join(tmpdir(), "gate-runner-temp-"))
   try {
-    return await run({ ...env, RUNNER_TEMP: directory })
+    const pathFile = join(directory, "github-path")
+    await Bun.write(pathFile, "")
+    return await run({ ...env, RUNNER_TEMP: env.RUNNER_TEMP || directory, GITHUB_PATH: pathFile })
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+}
+
+async function runJob(steps: Entry[], filter?: string): Promise<void> {
+  await withRunnerTemp(process.env, async (env) => {
+    const added: string[] = []
+    for (const entry of steps) {
+      const command = entry.command!
+      console.log(`${entry.job}: ${command}`)
+      const path = [...added.toReversed(), env.PATH].join(delimiter)
+      const child = spawnSanitized(shellCommand(entry.shell, command), {
+        stdin: "inherit",
+        stdout: "inherit",
+        stderr: "inherit",
+        env: stepEnvironment({ ...env, PATH: path }, entry.job, filter),
+      })
+      if (await child.exited !== 0) throw new Error(`gate command failed: ${entry.job}: ${entry.step}`)
+      added.push(...(await Bun.file(env.GITHUB_PATH!).text()).split("\n").filter(Boolean))
+      await Bun.write(env.GITHUB_PATH!, "")
+    }
+  })
 }
 
 async function rustHostTriple(): Promise<string> {
@@ -231,33 +254,17 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
     }
   }
   if (executing && needsPlan) planned = await plan(opts.base, mergeBase)
-  for (const entry of selected) {
-    if (entry.reason || (entry.platforms && !entry.platforms.includes(platform))) {
-      console.log(`skip ${entry.job}: ${entry.step}: ${entry.reason ?? `requires ${entry.platforms!.join(" or ")}`}`)
-      continue
-    }
-    if (planned && entry.needsMode && planned.mode === "none") {
-      console.log(`skip ${entry.job}: ${entry.step}: plan selects no Rust packages`)
-      continue
-    }
-    if (planned && !packageGuardAllows(entry.guard, planned.packageArgs)) {
-      console.log(`skip ${entry.job}: ${entry.step}: plan selects ${planned.packageArgs}`)
-      continue
-    }
-    const command = entry.command!
-    if (opts.list) console.log(`${entry.job}: ${command}`)
-    else {
-      console.log(`${entry.job}: ${command}`)
-      await withRunnerTemp(process.env, async (env) => {
-        const child = spawnSanitized(shellCommand(entry.shell, command), {
-          stdin: "inherit",
-          stdout: "inherit",
-          stderr: "inherit",
-          env: stepEnvironment(env, entry.job, planned?.filter),
-        })
-        if (await child.exited !== 0) throw new Error(`gate command failed: ${entry.job}: ${entry.step}`)
-      })
-    }
+  for (const steps of Map.groupBy(selected, (entry) => entry.job).values()) {
+    const runnable = steps.filter((entry) => {
+      const skip = entry.reason ??
+        (entry.platforms && !entry.platforms.includes(platform) ? `requires ${entry.platforms.join(" or ")}` : undefined) ??
+        (planned && entry.needsMode && planned.mode === "none" ? "plan selects no Rust packages" : undefined) ??
+        (planned && !packageGuardAllows(entry.guard, planned.packageArgs) ? `plan selects ${planned.packageArgs}` : undefined)
+      if (skip !== undefined) console.log(`skip ${entry.job}: ${entry.step}: ${skip}`)
+      return skip === undefined
+    })
+    if (opts.list) for (const entry of runnable) console.log(`${entry.job}: ${entry.command}`)
+    else if (runnable.length > 0) await runJob(runnable, planned?.filter)
   }
 }
 
