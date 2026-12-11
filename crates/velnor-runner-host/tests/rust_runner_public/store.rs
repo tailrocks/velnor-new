@@ -117,8 +117,7 @@ fn unsafe_roots() -> Check {
             fixture.root.join("orb"),
             store.clone(),
             fixture.root.join("host-runner"),
-        )
-        .with_open_launch_for_tests();
+        );
         let outcome = launcher.ensure_machine();
         let error = outcome.err().ok_or("unsafe store was accepted")?;
         assert!(matches!(

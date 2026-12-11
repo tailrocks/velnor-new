@@ -122,8 +122,9 @@ pub struct RustRunnerLauncher {
     deadline: Duration,
     redelivery: Duration,
     admin_renewal: Duration,
+    machine_probe: Duration,
     until: Option<Instant>,
-    launch_open: bool,
+    unchecked_orb: bool,
 }
 
 impl RustRunnerLauncher {
@@ -140,15 +141,16 @@ impl RustRunnerLauncher {
             deadline: ORB_DEADLINE,
             redelivery: crate::launch::steady::RETRY,
             admin_renewal: controller::ADMIN_RENEWAL,
+            machine_probe: controller::MACHINE_PROBE,
             until: None,
-            launch_open: false,
+            unchecked_orb: false,
         }
     }
 
     #[cfg(feature = "test-support")]
     #[must_use]
-    pub const fn with_open_launch_for_tests(mut self) -> Self {
-        self.launch_open = true;
+    pub const fn with_unchecked_orb_for_tests(mut self) -> Self {
+        self.unchecked_orb = true;
         self
     }
 
@@ -174,6 +176,17 @@ impl RustRunnerLauncher {
     pub const fn with_admin_renewal_for_tests(mut self, interval: Duration) -> Self {
         self.admin_renewal = interval;
         self
+    }
+
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub const fn with_machine_probe_for_tests(mut self, interval: Duration) -> Self {
+        self.machine_probe = interval;
+        self
+    }
+
+    pub(crate) const fn machine_probe(&self) -> Duration {
+        self.machine_probe
     }
 
     pub(crate) const fn admin_renewal(&self) -> Duration {
@@ -250,7 +263,7 @@ impl RustRunnerLauncher {
     fn orb(&self) -> Result<Command, HostError> {
         let resolved = resolve_orb(&self.orb)
             .filter(|path| {
-                self.launch_open
+                self.unchecked_orb
                     || crate::path_trust::untrusted_path(path, rustix::process::geteuid().as_raw())
                         .is_none()
             })

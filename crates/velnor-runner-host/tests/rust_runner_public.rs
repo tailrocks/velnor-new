@@ -25,10 +25,14 @@ mod migration;
 mod orb_calls;
 #[path = "rust_runner_public/orb_trust.rs"]
 mod orb_trust;
+#[path = "rust_runner_public/refresh_race.rs"]
+mod refresh_race;
 #[path = "rust_runner_public/removal.rs"]
 mod removal;
 #[path = "rust_runner_public/runner_copy.rs"]
 mod runner_copy;
+#[path = "rust_runner_public/runner_snapshot.rs"]
+mod runner_snapshot;
 #[path = "rust_runner_public/state_fifo.rs"]
 mod state_fifo;
 #[path = "rust_runner_public/store.rs"]

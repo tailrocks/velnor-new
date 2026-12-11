@@ -49,6 +49,12 @@ mod harness;
 mod heartbeat;
 #[path = "rust_runner_controller_public/last_connection.rs"]
 mod last_connection;
+#[path = "rust_runner_controller_public/launch_gate.rs"]
+mod launch_gate;
+#[path = "rust_runner_controller_public/launch_refresh.rs"]
+mod launch_refresh;
+#[path = "rust_runner_controller_public/launch_stop.rs"]
+mod launch_stop;
 #[path = "rust_runner_controller_public/limit.rs"]
 mod limit;
 #[path = "rust_runner_controller_public/lost_create.rs"]
@@ -57,6 +63,8 @@ mod lost_create;
 mod once;
 #[path = "rust_runner_controller_public/organization.rs"]
 mod organization;
+#[path = "rust_runner_controller_public/organization_cases.rs"]
+mod organization_cases;
 #[path = "rust_runner_controller_public/output.rs"]
 mod output;
 #[path = "rust_runner_controller_public/public_repository.rs"]
@@ -167,8 +175,8 @@ public_test!(
     failure::run
 );
 public_test!(
-    rust_runner_controller_refuses_to_launch_while_the_launch_gate_is_closed,
-    failure::refuses_to_launch_while_the_launch_gate_is_closed
+    rust_runner_controller_proves_cleanup_after_a_launch_without_the_runner_binary,
+    failure::proves_cleanup_after_a_launch_without_the_runner_binary
 );
 public_test!(
     rust_runner_controller_defers_a_check_github_could_not_answer,
@@ -242,26 +250,6 @@ fn rust_runner_controller_reports_fresh_held_heartbeat_details() -> TestResult<(
 }
 
 public_test!(
-    rust_runner_controller_holds_a_same_named_organization_set_nobody_recorded,
-    organization::holds_a_matching_set_nobody_recorded
-);
-public_test!(
-    rust_runner_controller_adopts_an_organization_set_after_a_recorded_intent,
-    organization::adopts_a_set_after_a_recorded_intent
-);
-public_test!(
-    rust_runner_controller_records_its_intent_before_creating_an_organization_set,
-    organization::records_the_intent_before_it_creates_a_set
-);
-public_test!(
-    rust_runner_controller_refuses_an_organization_set_recorded_for_another_id,
-    organization::refuses_a_set_the_record_assigns_to_another_id
-);
-public_test!(
-    rust_runner_controller_refuses_an_organization_set_with_other_labels,
-    organization::refuses_a_set_with_other_labels
-);
-public_test!(
     rust_runner_controller_reports_a_refused_create_in_its_heartbeat,
     organization::reports_a_refused_create_in_the_heartbeat
 );
@@ -308,14 +296,6 @@ public_test!(
 public_test!(
     rust_runner_controller_refuses_a_jit_for_another_runner,
     failure::refuses_a_jit_for_another_runner
-);
-public_test!(
-    rust_runner_controller_forgets_its_intent_after_a_refused_create,
-    organization::forgets_its_intent_after_a_refused_create
-);
-public_test!(
-    rust_runner_controller_refuses_a_created_set_that_keeps_other_labels,
-    organization::refuses_a_created_set_that_keeps_other_labels
 );
 public_test!(
     rust_runner_controller_waits_while_another_controller_holds_the_store,

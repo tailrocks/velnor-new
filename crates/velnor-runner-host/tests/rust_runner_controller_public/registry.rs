@@ -44,10 +44,6 @@ public_tests! {
     rust_runner_restarts_when_a_removal_comes_with_another_change => retire::restart,
     rust_runner_detach_hands_the_set_to_the_connection_that_replaced_it => claimant::run,
     rust_runner_disconnect_removes_a_set_whose_create_response_was_lost => lost_create::run,
-    rust_runner_controller_holds_a_recorded_set_the_listing_does_not_show
-        => organization::holds_a_recorded_set_the_listing_does_not_show,
-    rust_runner_controller_holds_a_repository_set_listed_under_another_id_than_its_record
-        => organization::holds_a_repository_set_listed_under_another_id_than_its_record,
     rust_runner_serves_a_connection_again_when_its_removal_is_reverted_before_the_close
         => retire::revert,
     rust_runner_detach_holds_the_set_while_the_replacing_connection_has_another_record
@@ -66,8 +62,4 @@ public_tests! {
     rust_runner_stop_counts_a_404_after_a_timed_out_retired_close_as_closed
         => retire::stop_counts_a_404_after_a_timed_out_close_as_closed,
     rust_runner_stop_holds_a_404_on_a_first_close => retire::stop_holds_a_first_attempt_404,
-    rust_runner_serves_again_after_the_full_recovery_of_a_recorded_set_the_listing_does_not_show
-        => organization::serves_again_after_the_full_recovery_of_a_recorded_set_the_listing_does_not_show,
-    rust_runner_serves_again_after_the_full_recovery_of_a_set_listed_under_another_id
-        => organization::serves_again_after_the_full_recovery_of_a_set_listed_under_another_id,
 }
