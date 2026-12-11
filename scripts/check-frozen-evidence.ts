@@ -14,6 +14,16 @@ const gitEnvironment = {
   GIT_CONFIG_GLOBAL: "/dev/null",
 };
 const protectedRules = ["no-absolute-local-paths", "no-local-temp-paths"] as const;
+const approvedPatternUpgrades: Readonly<Record<(typeof protectedRules)[number], readonly [string, string]>> = {
+  "no-absolute-local-paths": [
+    "011a3ea93b9d0ff1921e0954e881edd38f74e02cbc8f38926e5a3d503c175301",
+    "2275d61b0dd2a511f5b14a6c6dc1983df86854dde39a578e82b4777e77bbd944",
+  ],
+  "no-local-temp-paths": [
+    "3926abdf1b70d67ddbce0e488e8874e11b0a25138089a0b42b1f79ab1802b059",
+    "4527ad23749ca7a258376e91697a2704b5ea1c83a23bead0da72108c4f9579b7",
+  ],
+};
 type YamlValue = null | boolean | number | string | YamlValue[] | { [key: string]: YamlValue };
 type YamlObject = { [key: string]: YamlValue };
 
@@ -211,6 +221,14 @@ function policy(rule: YamlObject): string {
   return canonical(rest);
 }
 
+function sameProtectedPattern(id: (typeof protectedRules)[number], candidate: YamlValue | undefined, trusted: YamlValue | undefined): boolean {
+  if (candidate === trusted) return candidate === undefined || typeof candidate === "string";
+  if (typeof candidate !== "string" || typeof trusted !== "string") return false;
+  const approved = approvedPatternUpgrades[id];
+  const patternHash = (pattern: string): string => createHash("sha256").update(pattern).digest("hex");
+  return patternHash(trusted) === approved[0] && patternHash(candidate) === approved[1];
+}
+
 export function exemptPaths(config: string): Set<string> {
   const rules = rulesById(parseConfig(config));
   const paths = new Set<string>();
@@ -253,7 +271,10 @@ export function check(directory: string, config: string, manifest: string, trust
     problems.push("global lint ignores changed");
   }
   for (const id of protectedRules) {
-    if (policy(candidateRules.get(id) as YamlObject) !== policy(trustedRules.get(id) as YamlObject)) problems.push("protected lint changed: " + id);
+    const candidate = candidateRules.get(id);
+    const trusted = trustedRules.get(id);
+    if (candidate === undefined || trusted === undefined || policy(candidate) !== policy(trusted) ||
+      !sameProtectedPattern(id, candidate.pattern, trusted.pattern)) problems.push("protected lint changed: " + id);
   }
   const exempt = exemptPaths(trustedConfig);
   const pinned = load(trustedManifest);
