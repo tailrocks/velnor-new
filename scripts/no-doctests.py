@@ -28,7 +28,6 @@ HTML_BLOCK7 = re.compile(r"[ ]{0,3}(?:" + TAG_OPEN + "|" + TAG_CLOSE + r")[ \t]*
 RAW_OPEN = re.compile(r"[ ]{0,3}(?:<((?i:script|pre|style|textarea))(?=[\s>]|$)|<!--|<\?|<!\[CDATA\[|<![A-Za-z])")
 RAW_END = {"<!--": "-->", "<?": "?>", "<![cdata[": "]]>"}
 SINGLE_QUOTE = re.compile(r" {0,3}>[ \t]?")
-QUOTE_PREFIX = re.compile(r"(?: {0,3}>[ \t]?)*")
 NON_PROSE = re.compile(r"[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|\[\^[^\]\s]+\]:[ \t]*$)")
 THEMATIC_BREAK = re.compile(r"[ ]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
 EQ_UNDERLINE = re.compile(r" {0,3}=+[ \t]*$")
@@ -141,7 +140,7 @@ def line_indent_text(body):
 
 
 def new_doc_state(ident):
-    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "list": None, "footnote": None, "kind": None, "id": ident}
+    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "lists": (), "footnote": None, "kind": None, "id": ident}
 
 
 def doc_state_for(state, kind, ids):
@@ -177,14 +176,17 @@ def world_indents(frags):
 
 
 def item_indents(frags):
-    sure = [(sugared, indent) for sugared, indent, maybe in frags if not maybe]
-    maybes = [(sugared, indent) for sugared, indent, maybe in frags if maybe]
-    if len(maybes) > 8:
+    guards = sorted({guard for _, _, scopes in frags for guard in scopes})
+    if len(guards) > 8:
         return 0, 0
-    worlds = (
-        world_indents(sure + [m for m, keep in zip(maybes, mask) if keep])
-        for mask in itertools.product((False, True), repeat=len(maybes))
-    )
+    worlds = []
+    for mask in itertools.product((False, True), repeat=len(guards)):
+        enabled = {guard for guard, keep in zip(guards, mask) if keep}
+        worlds.append(world_indents([
+            (sugared, indent)
+            for sugared, indent, scopes in frags
+            if all(guard in enabled for guard in scopes)
+        ]))
     return tuple(map(min, zip(*worlds)))
 
 
@@ -245,35 +247,35 @@ def raw_end(opener):
     return RAW_END.get(opener.group().lstrip(" ").lower(), ">")
 
 
-def quote_column(rel, depth):
-    pos = 0
-    for _ in range(depth):
-        pos = SINGLE_QUOTE.match(rel, pos).end()
-    rest = rel[pos:]
-    column = len(rest) - len(rest.lstrip(" "))
-    return column if rest[column : column + 1] == ">" else None
-
-
-def split_quote(rel, marked):
+def split_quote(rel, lists):
     depth = 0
     pos = 0
     nested = False
+    parents = ()
     while True:
-        quote = QUOTE_PREFIX.match(rel, pos)
-        depth += quote.group().count(">")
+        present = tuple(mark for mark in lists if mark[0] == depth)
+        indent = lead_ws(rel[pos:])
+        marks = tuple(mark for mark in present if mark[1] <= indent)
+        quote = next(
+            (match for _, column in reversed(marks)
+             if (match := SINGLE_QUOTE.match(rel, pos + column))),
+            None,
+        )
+        if quote is not None:
+            parents += marks
+            nested = True
+        else:
+            quote = SINGLE_QUOTE.match(rel, pos)
+            if quote is None:
+                return depth, pos, nested, parents + present
         pos = quote.end()
-        if marked is None or marked[0] != depth:
-            return depth, pos, nested
-        rest = rel[pos:]
-        if len(rest) - len(rest.lstrip(" ")) < marked[1] or not QUOTE_PREFIX.match(rel, pos + marked[1]).group():
-            return depth, pos, nested
-        pos += marked[1]
-        nested = True
+        depth += 1
 
 
 def doc_line(body, state, block=False):
     rel = body if block else doc_content(body)
-    depth, pos, nested = split_quote(rel, state["list"])
+    depth, pos, nested, lists = split_quote(rel, state["lists"])
+    state["lists"] = lists
     text = rel[pos:]
     indent = len(text) - len(text.lstrip(" "))
     container_changed = depth != state["depth"]
@@ -283,7 +285,7 @@ def doc_line(body, state, block=False):
         state["raw"] = None
         state["item"] = None
         if raw_container_changed:
-            state["list"] = None
+            state["lists"] = tuple(mark for mark in lists if mark[0] < depth)
     if state["html"]:
         state["html"] = bool(text.strip())
         if not state["html"]:
@@ -298,11 +300,11 @@ def doc_line(body, state, block=False):
         state["footnote"] = None
     if not text.strip():
         state["prose"] = None
-        if state["list"] is not None and depth != state["list"][0]:
-            state["list"] = None
         return False
-    marked = state["list"]
-    list_col = marked[1] if marked is not None and marked[0] == depth and indent >= marked[1] else 0
+    parents = tuple(mark for mark in state["lists"] if mark[0] < depth)
+    current = tuple(mark for mark in state["lists"] if mark[0] == depth)
+    within = tuple(mark for mark in current if mark[1] <= indent)
+    list_col = within[-1][1] if within else 0
     if FOOTNOTE_DEF.match(text) and indent - list_col < 4:
         state["footnote"] = (depth, list_col)
     elif state["footnote"] is not None and (
@@ -311,18 +313,14 @@ def doc_line(body, state, block=False):
     ):
         state["footnote"] = None
     if THEMATIC_BREAK.match(text[list_col:]):
-        state["list"] = None
+        state["lists"] = parents + within
         state["prose"] = None
         return False
-    if state["list"] is not None and depth > state["list"][0]:
-        column = quote_column(rel, state["list"][0])
-        if column is not None and column < state["list"][1]:
-            state["list"] = None
     item = LIST_ITEM.match(text) if indent - list_col < 4 else None
     opener = text[item.end() :] if item else text[list_col:]
     prose_depth = state["prose"]
     continued = prose_depth is not None and depth <= prose_depth and not (
-        state["list"] is not None and state["list"][0] == depth and prose_depth > depth
+        current and prose_depth > depth
     )
     ordered = ORDERED_LEAD.match(text)
     ordered_continuation = continued and depth == prose_depth and ordered is not None and int(ordered.group(1)) != 1
@@ -330,23 +328,16 @@ def doc_line(body, state, block=False):
         item = None
         opener = text
     if item and not ordered_continuation:
-        state["list"] = (depth, item.end())
+        state["lists"] = (*parents, *within, (depth, item.end()))
         state["prose"] = depth
-    elif state["list"] is not None and (
-        state["list"][0] > depth or (state["list"][0] < depth and not text.strip())
-        or (
-            indent < state["list"][1]
-            and not (depth > state["list"][0] and text.strip())
-            and (
-                not continued
-                or not is_prose(text)
-                or RAW_OPEN.match(opener)
-                or HTML_BLOCK6.match(opener)
-                or (HTML_BLOCK7.match(opener) and (item is not None or state["prose"] is None or (prose_depth is not None and depth > prose_depth)))
-            )
-        )
+    elif len(within) < len(current) and (
+        not continued
+        or not is_prose(text)
+        or RAW_OPEN.match(opener)
+        or HTML_BLOCK6.match(opener)
+        or (HTML_BLOCK7.match(opener) and (item is not None or state["prose"] is None or (prose_depth is not None and depth > prose_depth)))
     ):
-        state["list"] = None
+        state["lists"] = parents + within
     item_col = item.end() if item else list_col or None
     list_code = (LIST_CODE.match(text) is not None or NESTED_LIST_CODE.match(text) is not None) and not ordered_continuation
     if list_code:
@@ -407,14 +398,29 @@ def doc_findings(src):
     yield from scan_docs(src, frags, margins)
 
 
-def advance_doc_states(states, scan, optional=False):
-    next_states = states.copy() if optional else {}
+def guard_branches(decisions, scopes):
+    known = dict(decisions)
+    active = list(decisions)
+    for guard in scopes:
+        if guard not in known:
+            yield False, (*active, (guard, False))
+            active.append((guard, True))
+        elif not known[guard]:
+            yield False, tuple(active)
+            return
+    yield True, tuple(active)
+
+
+def advance_doc_states(states, scan, scopes, last, index):
+    next_states = {}
     found = False
-    for state in states.values():
-        updated = state.copy() if optional else state
-        if scan(updated):
-            found = True
-        next_states[tuple(updated.values())] = updated
+    for (_, decisions), state in states.items():
+        for enabled, assigned in guard_branches(decisions, scopes):
+            updated = state.copy() if scopes else state
+            if enabled and scan(updated):
+                found = True
+            remaining = tuple(sorted((guard, value) for guard, value in assigned if last[guard] > index))
+            next_states[(tuple(updated.values()), remaining)] = updated
     return next_states, found
 
 
@@ -429,20 +435,29 @@ def scan_docs(src, frags, margins=None):
     cfg_args = []
     doc_paren = 0
     doc_value = False
-    doc_maybe = False
+    doc_guards = ()
     doc_state = new_doc_state(next(ids))
     active_item = None
+    fragment_index = 0
+    last_guard_use = {}
     states = {}
     doc_parts = []
     doc_start = None
 
-    def scan_fragment(scan, optional=False):
-        nonlocal active_item, states
+    def scan_fragment(scan, scopes=()):
+        nonlocal active_item, fragment_index, last_guard_use, states
         if active_item != doc_state["id"]:
             active_item = doc_state["id"]
+            fragment_index = 0
+            last_guard_use = {
+                guard: index
+                for index, (_, _, guards) in enumerate(frags[active_item])
+                for guard in guards
+            }
             initial = doc_state.copy()
-            states = {tuple(initial.values()): initial}
-        states, found = advance_doc_states(states, scan, optional)
+            states = {(tuple(initial.values()), ()): initial}
+        states, found = advance_doc_states(states, scan, scopes, last_guard_use, fragment_index)
+        fragment_index += 1
         if len(states) > MAX_DOC_STATES:
             raise TooManyDocStates(active_item)
         return found
@@ -451,8 +466,8 @@ def scan_docs(src, frags, margins=None):
         if doc_start is not None and (not doc_value or i == len(src)):
             value = "".join(doc_parts)
             if counting:
-                frags[doc_state["id"]].append((False, fragment_indent(re.split(r"\r\n|\r|\n", value)), doc_maybe))
-            elif scan_fragment(lambda state: value_has_fence(value, state, margins[doc_state["id"]][1]), optional=doc_maybe):
+                frags[doc_state["id"]].append((False, fragment_indent(re.split(r"\r\n|\r|\n", value)), doc_guards))
+            elif scan_fragment(lambda state: value_has_fence(value, state, margins[doc_state["id"]][1]), doc_guards):
                 yield doc_start
             doc_parts = []
             doc_start = None
@@ -466,7 +481,7 @@ def scan_docs(src, frags, margins=None):
                 doc_state = doc_state_for(doc_state, "inner" if src.startswith("//!", i) else "outer", ids)
                 text = src[i + 3 : end]
                 if counting:
-                    frags[doc_state["id"]].append((True, fragment_indent([text]), False))
+                    frags[doc_state["id"]].append((True, fragment_indent([text]), ()))
                 elif scan_fragment(lambda state: doc_line(" " + strip_indent(text, min(margins[doc_state["id"]][0], 1)), state)):
                     yield i
             i = end
@@ -479,7 +494,7 @@ def scan_docs(src, frags, margins=None):
                 if all(BLOCK_MARGIN.match(line) for line in tail if line.strip()):
                     lines[1:] = [BLOCK_MARGIN.sub("", line, count=1) for line in tail]
                 if counting:
-                    frags[doc_state["id"]].append((True, fragment_indent(lines), False))
+                    frags[doc_state["id"]].append((True, fragment_indent(lines), ()))
                 else:
                     if len(frags[doc_state["id"]]) == 1:
                         tab_indented = [line.startswith("\t") for line in lines]
@@ -534,7 +549,7 @@ def scan_docs(src, frags, margins=None):
             if attr_depth and c == "(":
                 paren += 1
                 if i == cfg_open:
-                    cfg_args.append((paren, False))
+                    cfg_args.append((paren, False, i))
                     cfg_open = None
             elif attr_depth and c == ")":
                 if cfg_args and paren == cfg_args[-1][0]:
@@ -544,7 +559,7 @@ def scan_docs(src, frags, margins=None):
             elif attr_depth and c == ",":
                 doc_value = doc_value and paren > doc_paren
                 if cfg_args and paren == cfg_args[-1][0]:
-                    cfg_args[-1] = (paren, True)
+                    cfg_args[-1] = (paren, True, cfg_args[-1][2])
             elif c == ",":
                 doc_state = new_doc_state(next(ids))
             i += 1
@@ -553,7 +568,7 @@ def scan_docs(src, frags, margins=None):
                 doc_state = new_doc_state(next(ids))
             word = m.group()
             j = i + len(word)
-            cfg_meta = bool(cfg_args and cfg_args[-1] == (paren, True))
+            cfg_meta = bool(cfg_args and cfg_args[-1][:2] == (paren, True))
             if word in RAW_PREFIX and j < len(src) and src[j] in '#"':
                 end = skip_raw(src, j - 1)
                 if end is None:
@@ -580,7 +595,7 @@ def scan_docs(src, frags, margins=None):
                         yield i
                     elif DOC_EQ.match(src, k):
                         doc_value = True
-                        doc_maybe = cfg_meta
+                        doc_guards = tuple(guard for _, _, guard in cfg_args) if cfg_meta else ()
                         doc_paren = paren
                         doc_start = i
                 i = j
