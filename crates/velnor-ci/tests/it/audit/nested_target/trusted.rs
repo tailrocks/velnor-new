@@ -108,20 +108,18 @@ pub(super) fn refused_naming(repo: &Repo, named: &[&str]) {
 }
 
 #[test]
-fn a_nested_dep_info_naming_another_tracked_source_still_credits_the_whole_project() {
+fn a_nested_dep_info_adds_no_read_to_the_lock() {
     let repo = prepared();
-    unit(&repo, "rust/lib/src/other.rs", "pub fn other() {}\n");
-    repo.git(&["add", "--all"]);
     unit(
         &repo,
         &compiled(),
         &format!(
-            "{NESTED_TARGET}/x.d: {}\n",
-            absolute(&repo, "rust/lib/src/other.rs")
+            "{NESTED_TARGET}/x.d: {} {}\n",
+            absolute(&repo, "rust/lib/src/lib.rs"),
+            absolute(&repo, "shared/greeting.txt")
         ),
     );
-    let lock = accepted(&repo);
-    assert!(lock.contains(CREDITED), "{lock}");
+    assert_eq!(accepted(&repo), control());
 }
 
 #[test]
