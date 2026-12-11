@@ -89,6 +89,7 @@ mod release_assets_files;
 mod release_macho;
 mod release_recovery;
 mod report;
+mod report_check_run;
 mod report_checkout;
 mod report_inputs;
 mod report_sparse;

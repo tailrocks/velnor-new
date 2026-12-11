@@ -106,6 +106,7 @@ mod repo_lint_jobs;
 mod repo_profile_include;
 mod repo_sample;
 mod report;
+mod report_check_run;
 mod report_not_generated;
 mod report_one_helper_pin;
 mod required_gate;

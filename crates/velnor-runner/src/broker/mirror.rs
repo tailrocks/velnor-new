@@ -15,7 +15,7 @@ use super::facts::TrustedFacts;
 use super::git::{HELD_LOCK, fetch_env, git, git_args, has_commit, has_tree};
 use super::location::mirror_path;
 use super::proto::{FailedStep, Window};
-use super::repair::{Scan, drop_broken_refs, holds_commit, quarantine_corrupt};
+use super::repair::{Scan, drop_broken_refs, holds_commit, quarantine_corrupt, tag_ref};
 use super::transfer::{Transfer, fetch_wanted};
 use super::within;
 
@@ -43,9 +43,16 @@ pub(super) const MIRROR_QUOTA_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MIRROR_HEAD: &str = "ref: refs/heads/main\n";
 
 async fn remove_entry(path: &Path) -> Result<()> {
-    let removed = match tokio::fs::symlink_metadata(path).await {
-        Ok(meta) if meta.is_dir() => tokio::fs::remove_dir_all(path).await,
-        Ok(_) => tokio::fs::remove_file(path).await,
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || remove_entry_sync(&path))
+        .await
+        .context("wait for the mirror entry removal")?
+}
+
+fn remove_entry_sync(path: &Path) -> Result<()> {
+    let removed = match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     };
@@ -216,7 +223,8 @@ async fn fetch_locked(
         } else {
             Window::COMMIT
         };
-        let scanned = quarantine_corrupt(mirror, sha, window).await?;
+        let tag_ref = tag_ref(facts);
+        let scanned = quarantine_corrupt(mirror, sha, window, tag_ref.as_deref()).await?;
         if scanned.scan == Scan::Quarantined
             || !scanned.packed.is_empty()
             || !notices.is_empty()
@@ -261,7 +269,8 @@ async fn repair_locked(
     let remembers = failed.reads_only_the_commit();
     let cached = remembers && sound::is_fresh(mirror, sha, window).await;
     let scope = if cached { Window::COMMIT } else { window };
-    let scanned = quarantine_corrupt(mirror, sha, scope).await?;
+    let tag_ref = tag_ref(facts);
+    let scanned = quarantine_corrupt(mirror, sha, scope, tag_ref.as_deref()).await?;
     if scanned.scan == Scan::Sound {
         if remembers && !cached {
             let _ = sound::record(mirror, sha, window).await;

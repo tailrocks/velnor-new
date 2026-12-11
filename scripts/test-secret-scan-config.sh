@@ -30,6 +30,7 @@ fixtures=(
   crates/velnor-runner/crates/velnor-runner-attestation/tests/fixtures/tough/snakeoil.pem
   crates/velnor-runner/crates/velnor-runner-host/src/launch/gate/removal_tests.rs
   generator/crates/velnor-gen/tests/it/detect_private.rs
+  scripts/gate/translate.test.ts
 )
 for f in "${fixtures[@]}"; do
   mkdir -p "$tmp/tree/$(dirname "$f")"

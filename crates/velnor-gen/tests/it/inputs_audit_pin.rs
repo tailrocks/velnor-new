@@ -28,7 +28,7 @@ fn an_inputs_audit_builds_with_inventories() -> TestResult {
 
 #[test]
 fn nested_target_declarations_are_read_from_config_by_the_generated_audit() -> TestResult {
-    let mut repo = crate::lock::locked("0.1.130")?;
+    let mut repo = crate::lock::locked("0.1.131")?;
     repo.files.insert(
         RepoPath::new(".velnor/rust-ci.toml")?,
         b"nested_target_dirs = [\"tests/trybuild\"]\n".to_vec(),

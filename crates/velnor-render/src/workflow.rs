@@ -310,7 +310,9 @@ fn yaml_step(step: &RenderedStep, marks: ShellcheckMarks) -> Yaml {
             },
         ));
     }
-    if step.continue_on_error {
+    if let Some(expression) = &step.continue_on_error_expression {
+        items.push(entry("continue-on-error", Yaml::Expr(expression.clone())));
+    } else if step.continue_on_error {
         items.push(entry("continue-on-error", Yaml::Bool(true)));
     }
     if let Some(minutes) = step.timeout_minutes {

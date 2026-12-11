@@ -74,6 +74,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "check_configurations.root", (0, 1, 110)),
     // helper-gate: first in tools-v0.1.88 via 5e731ce593
     gate(RustCi, "ci", (0, 1, 88)),
+    // helper-gate: first in tools-v0.1.130 via 59e173879a
     gate_untagged(RustCi, "ci.cancel_superseded_push", (0, 1, 130)),
     // helper-gate: first in tools-v0.1.118 via 956bb6e9fd
     gate_untagged(RustCi, "ci.reuse_pr_verdict", (0, 1, 118)),
@@ -83,6 +84,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "ci.skip_push_after_merge_group", (0, 1, 88)),
     gate(RustCi, "ci_debuginfo", HELPER_MINIMUM),
     gate(RustCi, "cleanup_runner", CLEANUP_RUNNER_HELPER),
+    // helper-gate: first in tools-v0.1.130 via 17be80420c
     gate(RustCi, "gate_runner", GATE_RUNNER_HELPER),
     // helper-gate: first in tools-v0.1.93 via 3147d5485a
     gate(RustCi, "crates_mirror", (0, 1, 93)),
@@ -171,6 +173,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "lint.id", (0, 1, 89)),
     // helper-gate: first in tools-v0.1.111 via 78cb5295bf
     gate(RustCi, "lint.inputs", (0, 1, 111)),
+    // helper-gate: first in tools-v0.1.130 via 48a2b21a35
     gate(RustCi, "lint.job", (0, 1, 130)),
     // helper-gate: first in tools-v0.1.89 via 330573ef6d
     gate(RustCi, "lint.kind", (0, 1, 89)),
@@ -196,7 +199,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     // helper-gate: first in tools-v0.1.85 via e79060d249
     gate(RustCi, "mbx_shared_store", (0, 1, 85)),
     gate(RustCi, "nextest_harnesses", HELPER_MINIMUM),
-    gate(RustCi, "nested_target_dirs", (0, 1, 130)),
+    gate(RustCi, "nested_target_dirs", (0, 1, 131)),
     gate(RustCi, "non_inputs", HELPER_MINIMUM),
     gate(RustCi, "on_main", HELPER_MINIMUM),
     // helper-gate: first in tools-v0.1.126 via bd85b6e7e1

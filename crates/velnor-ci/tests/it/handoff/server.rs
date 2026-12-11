@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 pub(crate) const REPOSITORY: &str = "acme/app";
 pub(crate) const RUN: u64 = 7;
@@ -39,6 +40,7 @@ struct State {
     remaining: u64,
     listings: usize,
     next_id: u64,
+    download_pace: (Duration, bool),
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +89,10 @@ impl Server {
                 visible_after: 0,
             },
         );
+    }
+
+    pub(crate) fn pace_downloads(&self, gap: Duration, stall: bool) {
+        lock(&self.state).download_pace = (gap, stall);
     }
 
     pub(crate) fn artifact(&self, name: &str) -> Option<Vec<u8>> {
@@ -196,13 +202,26 @@ fn read_request(stream: &mut TcpStream) -> Option<(String, String, Vec<u8>)> {
     Some((method, path, body))
 }
 
-fn reply(stream: &mut TcpStream, status: u16, body: &[u8]) {
+const TRICKLE: usize = 24;
+
+fn reply(stream: &mut TcpStream, status: u16, body: &[u8], (gap, stall): (Duration, bool)) {
     let head = format!(
         "HTTP/1.1 {status} Reply\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
         body.len()
     );
     drop(stream.write_all(head.as_bytes()));
-    drop(stream.write_all(body));
+    drop(stream.flush());
+    let paced = !gap.is_zero() || stall;
+    let (first, rest) = body.split_at(if paced { body.len().min(TRICKLE) } else { 0 });
+    for byte in first.chunks(1) {
+        drop(stream.write_all(byte));
+        drop(stream.flush());
+        thread::sleep(gap);
+    }
+    if stall {
+        thread::sleep(Duration::from_mins(5));
+    }
+    drop(stream.write_all(rest));
 }
 
 fn answer(mut stream: TcpStream, base: &str, state: &Mutex<State>) {
@@ -241,7 +260,12 @@ fn answer(mut stream: TcpStream, base: &str, state: &Mutex<State>) {
         ("POST", route) if route.ends_with("/FinalizeArtifact") => finalize(state, &body),
         _ => (404, br#"{"message":"not found"}"#.to_vec()),
     };
-    reply(&mut stream, status, &payload);
+    let pace = if route.starts_with(&format!("/repos/{REPOSITORY}/actions/artifacts/")) {
+        lock(state).download_pace
+    } else {
+        (Duration::ZERO, false)
+    };
+    reply(&mut stream, status, &payload, pace);
 }
 
 fn count(state: &Mutex<State>, kind: &'static str) {

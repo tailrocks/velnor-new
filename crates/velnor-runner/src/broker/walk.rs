@@ -11,6 +11,7 @@ use super::git::{Batch, Commit};
 
 pub(super) struct Walk {
     pub(super) commits: Vec<String>,
+    pub(super) tags: Vec<String>,
     pub(super) damaged: HashSet<String>,
     pub(super) stderr: String,
 }
@@ -19,6 +20,7 @@ impl Walk {
     pub(super) fn commit(sha: &str) -> Self {
         Self {
             commits: vec![sha.to_owned()],
+            tags: Vec::new(),
             damaged: HashSet::new(),
             stderr: String::new(),
         }
