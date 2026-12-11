@@ -48,6 +48,11 @@ SIMPLE_ESCAPE = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "\\": "\\", "'": "'
 RAW_PREFIX = {"r", "br", "cr"}
 BYTE_PREFIX = {"b", "c"}
 DOC_HINT = ("///", "//!", "/**", "/*!", "doc")
+MAX_DOC_STATES = 64
+
+
+class TooManyDocStates(Exception):
+    pass
 
 
 def block_end(src, i):
@@ -399,6 +404,17 @@ def doc_findings(src):
     yield from scan_docs(src, frags, margins)
 
 
+def advance_doc_states(states, scan, optional=False):
+    next_states = states.copy() if optional else {}
+    found = False
+    for state in states.values():
+        updated = state.copy() if optional else state
+        if scan(updated):
+            found = True
+        next_states[tuple(updated.values())] = updated
+    return next_states, found
+
+
 def scan_docs(src, frags, margins=None):
     counting = margins is None
     ids = itertools.count()
@@ -411,17 +427,29 @@ def scan_docs(src, frags, margins=None):
     doc_value = False
     doc_maybe = False
     doc_state = new_doc_state(next(ids))
+    active_item = None
+    states = {}
     doc_parts = []
     doc_start = None
+
+    def scan_fragment(scan, optional=False):
+        nonlocal active_item, states
+        if active_item != doc_state["id"]:
+            active_item = doc_state["id"]
+            initial = doc_state.copy()
+            states = {tuple(initial.values()): initial}
+        states, found = advance_doc_states(states, scan, optional)
+        if len(states) > MAX_DOC_STATES:
+            raise TooManyDocStates(active_item)
+        return found
+
     while i <= len(src):
         if doc_start is not None and (not doc_value or i == len(src)):
             value = "".join(doc_parts)
             if counting:
                 frags[doc_state["id"]].append((False, fragment_indent(re.split(r"\r\n|\r|\n", value)), doc_maybe))
-            elif value_has_fence(value, dict(doc_state) if doc_maybe else doc_state, margins[doc_state["id"]][1]):
+            elif scan_fragment(lambda state: value_has_fence(value, state, margins[doc_state["id"]][1]), optional=doc_maybe):
                 yield doc_start
-            if doc_maybe:
-                doc_state = new_doc_state(doc_state["id"])
             doc_parts = []
             doc_start = None
         if i == len(src):
@@ -435,7 +463,7 @@ def scan_docs(src, frags, margins=None):
                 text = src[i + 3 : end]
                 if counting:
                     frags[doc_state["id"]].append((True, fragment_indent([text]), False))
-                elif doc_line(" " + strip_indent(text, min(margins[doc_state["id"]][0], 1)), doc_state):
+                elif scan_fragment(lambda state: doc_line(" " + strip_indent(text, min(margins[doc_state["id"]][0], 1)), state)):
                     yield i
             i = end
         elif src.startswith("/*", i):
@@ -456,7 +484,7 @@ def scan_docs(src, frags, margins=None):
                     else:
                         indent = margins[doc_state["id"]][0]
                         lines = [strip_indent(line, indent) for line in lines]
-                    if any(doc_line(line, doc_state, block=True) for line in lines):
+                    if scan_fragment(lambda state: any(doc_line(line, state, block=True) for line in lines)):
                         yield i
             i = end
         elif c == '"':
@@ -572,9 +600,13 @@ def main(args):
         if not any(hint in src for hint in DOC_HINT):
             continue
         src = strip_shebang(src)
-        for pos in doc_findings(src):
-            line = src.count("\n", 0, pos) + 1
-            print(f"{path}:{line}: doctest form in a doc comment or doc attribute")
+        try:
+            for pos in doc_findings(src):
+                line = src.count("\n", 0, pos) + 1
+                print(f"{path}:{line}: doctest form in a doc comment or doc attribute")
+                bad += 1
+        except TooManyDocStates:
+            print(f"{path}: too many possible conditional documentation states")
             bad += 1
     return 1 if bad else 0
 
