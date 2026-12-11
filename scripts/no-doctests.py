@@ -391,12 +391,14 @@ def doc_line(body, state, block=False):
 
 def doc_findings(src):
     frags = defaultdict(list)
-    for _ in scan_docs(src, frags, True):
+    for _ in scan_docs(src, frags):
         pass
-    yield from scan_docs(src, frags, False)
+    margins = {item: item_indents(parts) for item, parts in frags.items()}
+    yield from scan_docs(src, frags, margins)
 
 
-def scan_docs(src, frags, counting):
+def scan_docs(src, frags, margins=None):
+    counting = margins is None
     ids = itertools.count()
     i = 0
     attr_depth = 0
@@ -414,7 +416,7 @@ def scan_docs(src, frags, counting):
             value = "".join(doc_parts)
             if counting:
                 frags[doc_state["id"]].append((False, fragment_indent(re.split(r"\r\n|\r|\n", value)), doc_maybe))
-            elif value_has_fence(value, dict(doc_state) if doc_maybe else doc_state, item_indents(frags[doc_state["id"]])[1]):
+            elif value_has_fence(value, dict(doc_state) if doc_maybe else doc_state, margins[doc_state["id"]][1]):
                 yield doc_start
             if doc_maybe:
                 doc_state = new_doc_state(doc_state["id"])
@@ -430,7 +432,7 @@ def scan_docs(src, frags, counting):
                 text = src[i + 3 : end]
                 if counting:
                     frags[doc_state["id"]].append((True, fragment_indent([text]), False))
-                elif doc_line(" " + strip_indent(text, min(item_indents(frags[doc_state["id"]])[0], 1)), doc_state):
+                elif doc_line(" " + strip_indent(text, min(margins[doc_state["id"]][0], 1)), doc_state):
                     yield i
             i = end
         elif src.startswith("/*", i):
@@ -449,7 +451,7 @@ def scan_docs(src, frags, counting):
                             for tab, line in zip(tab_indented, unindent(lines))
                         ]
                     else:
-                        indent = min(item_indents(frags[doc_state["id"]])[0], 1)
+                        indent = min(margins[doc_state["id"]][0], 1)
                         lines = [strip_indent(line, indent) for line in lines]
                     if any(doc_line(line, doc_state, block=True) for line in lines):
                         yield i
