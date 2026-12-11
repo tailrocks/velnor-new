@@ -451,7 +451,7 @@ def scan_docs(src, frags, margins=None):
                             for tab, line in zip(tab_indented, unindent(lines))
                         ]
                     else:
-                        indent = min(margins[doc_state["id"]][0], 1)
+                        indent = margins[doc_state["id"]][0]
                         lines = [strip_indent(line, indent) for line in lines]
                     if any(doc_line(line, doc_state, block=True) for line in lines):
                         yield i

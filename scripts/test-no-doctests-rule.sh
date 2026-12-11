@@ -257,6 +257,8 @@ check nested_list_cont     pass '/// - - item\n///       continuation text\npub 
 check triple_list_cont     pass '/// - - - item\n///       continuation text\npub fn f() {}\n'
 check block_margin_tab     pass '/** \tassert!(true); */\npub fn f() {}\n'
 check block_margin_tab_prose fail '/**\n * prose\n *\n * \tassert!(true);\n */\npub fn f() {}\n'
+check block_shared_margin  pass '/**     First explanation. */\n/**     Second explanation. */\npub fn f() {}\n'
+check block_relative_indent fail '/**     # Heading */\n/**         let x = 1; */\npub fn f() {}\n'
 check concat_split_html    fail '#[doc = concat!("<span>", "text\\n```\\nassert!(true);\\n```")]\npub fn f() {}\n'
 check ordered_cont_html    fail '/// prose\n/// 2. <span>\n///    ```\n///    assert!(true);\n///    ```\npub fn f() {}\n'
 check list_relative_html   fail '/// - item\n///\n///     <!-- note -->\n///       assert!(true);\npub fn f() {}\n'
