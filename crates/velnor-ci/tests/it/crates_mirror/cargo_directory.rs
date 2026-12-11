@@ -31,7 +31,7 @@ fn recorded_build() -> Result<(Repo, PathBuf), Box<dyn Error>> {
     std::fs::write(std::env::var("MIRROR_CARGO_RECORD").unwrap(), cargo).unwrap();
 }"#,
     );
-    let recorder = root.join("commands.txt");
+    let invocation_log = root.join("commands.txt");
     let command_bin = root.join("command-bin");
     fs::create_dir(&command_bin)?;
     for name in ["cargo", "mise"] {
@@ -40,9 +40,9 @@ fn recorded_build() -> Result<(Repo, PathBuf), Box<dyn Error>> {
             &command,
             format!(
                 "#!/bin/sh\nprintf '%s' '{name}' >> '{}'\nprintf ' %s' \"$@\" >> '{}'\nprintf '\\n' >> '{}'\nexit 97\n",
-                recorder.display(),
-                recorder.display(),
-                recorder.display()
+                invocation_log.display(),
+                invocation_log.display(),
+                invocation_log.display()
             ),
         )?;
         fs::set_permissions(command, fs::Permissions::from_mode(0o755))?;
@@ -81,9 +81,9 @@ fn recorded_build() -> Result<(Repo, PathBuf), Box<dyn Error>> {
         .output()?;
     assert!(output.status.success(), "{output:?}");
     assert!(
-        !recorder.exists(),
+        !invocation_log.exists(),
         "offline fixture setup invoked a command that can resolve dependencies or run mise: {}",
-        fs::read_to_string(&recorder).unwrap_or_default()
+        fs::read_to_string(&invocation_log).unwrap_or_default()
     );
     let recorded = PathBuf::from(fs::read_to_string(root.join("recorded-cargo.txt"))?);
     let mirror = fs::canonicalize(root.join("velnor-cargo"))?;
