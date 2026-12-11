@@ -168,12 +168,17 @@ test("duplicate keys, merge keys, aliases and unsupported layouts in a protected
   expect(() => exemptPaths(rule(block) + "rules:\n  - id: x\n")).toThrow("duplicate top-level key rules");
 });
 
-test("a changed pattern is accepted and a changed level is reported", () => within((directory, config, manifest) => {
-  const baseConfig = readFileSync(config, "utf8");
+test("protected patterns and levels are fixed and rule messages may change", () => within((directory, config, manifest) => {
+  const baseConfig = readFileSync(config, "utf8").replaceAll("kind: file_content_forbidden\n", "kind: file_content_forbidden\n    pattern: 'sample'\n    message: sample\n");
   const baseManifest = readFileSync(manifest, "utf8");
-  writeFileSync(config, baseConfig.replaceAll("kind: file_content_forbidden\n", "kind: file_content_forbidden\n    pattern: 'x'\n    message: m\n"));
+  writeFileSync(config, baseConfig.replaceAll("message: sample", "message: clarified"));
   expect(check(directory, config, manifest, baseConfig, baseManifest)).toEqual([]);
-  writeFileSync(config, baseConfig.replaceAll("kind: file_content_forbidden\n", "kind: file_content_forbidden\n    level: warning\n"));
+  writeFileSync(config, baseConfig.replaceAll("pattern: 'sample'", "pattern: 'changed'").replaceAll("message: sample", "message: clarified"));
+  expect(check(directory, config, manifest, baseConfig, baseManifest)).toEqual([
+    "protected lint changed: no-absolute-local-paths",
+    "protected lint changed: no-local-temp-paths",
+  ]);
+  writeFileSync(config, baseConfig.replaceAll("message: sample", "message: sample\n    level: warning"));
   expect(check(directory, config, manifest, baseConfig, baseManifest)).toEqual([
     "protected lint changed: no-absolute-local-paths",
     "protected lint changed: no-local-temp-paths",
