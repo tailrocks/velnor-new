@@ -267,6 +267,15 @@ test("PASS requires every baseline ruleset to remain live", () => rejectsPass((f
   items(liveAnswer(fixture, "/rulesets?per_page=100")).pop();
 }, /live restored ruleset inventory differs from the recorded/));
 
+test("PASS requires the live policy of each baseline ruleset to match the archive", () => rejectsPass((fixture) => {
+  object(liveAnswer(fixture, "/rulesets/27119695", "bypass_actors")).enforcement = "disabled";
+}, /live restored ruleset policy protect-main differs from the recorded/));
+
+test("PASS requires successful replacement in the verified negative-control attempt", () => rejectsPass((fixture) => {
+  const jobs = items(liveAnswer(fixture, "/actions/runs/48581660629/attempts/1/jobs?per_page=100"));
+  object(jobs[0]).steps = [];
+}, /live negative-control replacement step differs from the recorded/));
+
 test("PASS requires the authenticated fresh auto-merge actor", () => rejectsPass((fixture) => {
   const events = items(liveAnswer(fixture, "/issues/447/events?per_page=100"));
   object(events[0])["actor.login"] = "other";

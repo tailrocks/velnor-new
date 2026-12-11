@@ -157,6 +157,13 @@ function normalizedPolicy(value: Json | undefined): Json | undefined {
   return normalize({ name: policy.name, target: policy.target, enforcement: policy.enforcement, conditions: policy.conditions, rules: policy.rules, bypass_actors: actors });
 }
 
+function matchingRulesetPolicy(expected: Json, observed: Json): boolean {
+  const { id, name } = record(expected);
+  const live = record(observed);
+  const policy = normalizedPolicy(expected);
+  return policy !== undefined && live.id === id && live.name === name && equal(policy, normalizedPolicy(live) ?? null);
+}
+
 function rulesetNames(value: Json | undefined): Json[] {
   return list(value).map((entry) => typeof entry === "string" ? entry : record(entry).name ?? null);
 }
@@ -206,7 +213,7 @@ function pullInventory(values: Json[]): RecordJson | undefined {
 
 type Files = Record<string, RecordJson>;
 type ReadScope = { kind: "check run" | "workflow run"; head: string; scope: (entry: RecordJson) => boolean };
-type Corroboration = { what: string; args: string[]; expected: Json; mode: "equal" | "includes" | "absent"; scope?: ReadScope; refute?: (live: Json) => string[] };
+type Corroboration = { what: string; args: string[]; expected: Json; mode: "equal" | "includes" | "absent" | "ruleset-policy"; scope?: ReadScope; refute?: (live: Json) => string[] };
 type ReadAnswer = (args: string[]) => Json | null;
 const FRESH_STEP = "Reconcile experiment proposal";
 const FRESH_ATTEMPT = 1;
@@ -249,6 +256,7 @@ const AUTO_MERGE_JQ = `.[] | select(.event | test("^auto_(squash|merge)_(enabled
 const FRESH_EVENTS_JQ = `.[] | select(.event | test("^auto_(squash|merge)_(enabled|disabled)$")) | {event,created_at,"actor.id":.actor.id,"actor.login":.actor.login,"actor.type":.actor.type}`;
 const FRESH_ATTEMPT_FIELDS = ["id", "event", "head_sha", "head_branch", "path", "run_attempt", "status", "conclusion", "repository.full_name", "head_repository.full_name"];
 const FRESH_JOB_FIELDS = ["id", "name", "run_id", "run_attempt", "head_sha", "status", "conclusion"];
+const NEGATIVE_STEP = "Negative control verifier ran";
 const FRESH_REC_FIELDS = ["pullRequestNumber", "path", "expectedHeadOid", "resultingHead"];
 const PULL_READS = [
   { file: "fresh.json", tag: "fresh.pr", fields: TERMINAL_PULL_FIELDS },
@@ -415,6 +423,7 @@ function omittedFromRecord(live: Json, expected: Json, { kind, head, scope }: Re
 
 function matches(live: Json, expected: Json, mode: Corroboration["mode"]): boolean {
   if (mode === "equal") return equal(live, expected);
+  if (mode === "ruleset-policy") return matchingRulesetPolicy(expected, live);
   return Array.isArray(live) && Array.isArray(expected) && expected.length > 0 && expected.every((item) => live.some((candidate) => equal(candidate, item)));
 }
 
@@ -518,6 +527,20 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     [{ event: "auto_squash_enabled", created_at: freshEnabled, "actor.id": BOT_ID, "actor.login": BOT_LOGIN, "actor.type": "Bot" }]);
   add("fresh pull request reviews", `pulls/${freshNumber}/reviews?per_page=100`, `.[] | ${jqProjection(REVIEW_FIELDS)}`, []);
   const owned = commandsOf(files, "owned.json");
+  const negativeHead = headOf(owned, "neg.pr");
+  const negativePair = selectRequiredPair(measurementFor(owned, negativeHead, "neg.runs", "neg.check-runs"));
+  if (negativePair.kind === "absent") problems.push(`negative control: no required pair: ${negativePair.reason}`);
+  else {
+    const { run, check: checkRun } = negativePair.formula;
+    const runId = num(run.id);
+    const attempt = num(run.run_attempt);
+    const jobId = num(checkRun.id);
+    if (runId === undefined || attempt === undefined || jobId === undefined ||
+      ![runId, attempt, jobId].every((id) => Number.isSafeInteger(id) && id > 0)) problems.push("negative control: invalid Formula checks identity");
+    else add("negative-control replacement step", `actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`,
+      `.jobs[] | select(.id == ${jobId}) | {id,name,run_id,run_attempt,head_sha,status,conclusion,steps:[.steps[] | select(.name == "${NEGATIVE_STEP}") | {name,status,conclusion}]}`,
+      [{ id: jobId, name: "Formula checks", run_id: runId, run_attempt: attempt, head_sha: negativeHead, status: "completed", conclusion: "success", steps: [{ name: NEGATIVE_STEP, status: "completed", conclusion: "success" }] }]);
+  }
   for (const { reviews, pull } of [{ reviews: "owned.reviews", pull: "owned-3.pr" }, { reviews: "neg.reviews", pull: "neg.pr" }]) {
     const read = readList(owned, reviews);
     add(`reviews of ${reviews}`, `pulls/${String(obj(J(owned, pull)).number)}/reviews?per_page=100`, `.[] | ${jqProjection(REVIEW_FIELDS)}`, read.ok ? read.value.map((entry) => project(entry, REVIEW_FIELDS)) : null);
@@ -546,6 +569,18 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     const baselineRules = list(baseline.ruleset_inventory).map((rule) => project(rule, ["id", "name"]));
     add("restored ruleset inventory", "rulesets?per_page=100", ".[] | {id,name}", baselineRules, "includes", undefined,
       (live) => list(live).length === baselineRules.length ? [] : ["live restored ruleset inventory has a different size from the recorded"]);
+    const after = record(obj(files["lab-after.json"]?.observed).projection);
+    for (const original of list(baseline.ruleset_inventory)) {
+      const { id, name } = record(original);
+      if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || typeof name !== "string") {
+        problems.push("baseline ruleset has no valid identity");
+        continue;
+      }
+      const restored = list(after.ruleset_inventory).filter((rule) => record(rule).id === id);
+      if (restored.length !== 1 || !matchingRulesetPolicy(original, restored[0] ?? null)) problems.push(`archived restored ruleset policy ${name} differs from the baseline`);
+      const read = ["api", labResource(`rulesets/${id}`), "--jq", jqProjection(["id", "name", "target", "enforcement", "conditions", "rules", "bypass_actors"])];
+      reads.push({ what: `restored ruleset policy ${name}`, args: read, expected: original, mode: "ruleset-policy" });
+    }
   } else problems.push("ruleset.json readback does not record the experiment ruleset ID");
   return { reads, problems };
 }
