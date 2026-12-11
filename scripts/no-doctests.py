@@ -369,12 +369,14 @@ def doc_line(body, state, block=False):
     )
     footnote = state["footnote"]
     footnote_prose = footnote is not None and footnote[0] == depth and 4 <= indent - footnote[1] < 8
-    if footnote_prose and FENCE_START.match(text[footnote[1] + 4 :]):
-        state["prose"] = None
-        return True
     if footnote_prose:
+        continuation = text[footnote[1] + 4 :]
         state["prose"] = None
-        return False
+        if FENCE_START.match(continuation):
+            return True
+        return bool(SINGLE_QUOTE.match(continuation)) and doc_line(
+            continuation, new_doc_state(state["id"]), block=True
+        )
     if (block and FENCE_START.match(text)) or (indented and not continued) or (LINE_FENCE.match(body) and not (continued and indented)):
         state["prose"] = None
         return True
