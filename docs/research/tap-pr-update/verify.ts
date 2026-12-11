@@ -517,6 +517,15 @@ function liveDispatchReceipt(files: Files, what: string, runId: number, read: Re
   return { kind: "receipt", inputs, record: receipt };
 }
 
+function measurementReceipt(files: Files, label: string, caseName: string, runId: number): Json | null {
+  const measurement = caseName.startsWith("strict-") ? "strict" :
+    caseName === "negative-control" ? "owned" : caseName === "direct-control" ? "direct" : caseName;
+  const logs = commandsOf(files, `${measurement}.json`).filter((command) => command.tag === `dispatch.${label}.log`);
+  const log = logs.length === 1 ? logs[0] : undefined;
+  if (log?.exit_code !== 0 || !equal(log.argv, ["gh", "run", "view", String(runId), "--repo", REPO, "--log"])) return null;
+  return record(decodeDispatchReceipt(log.stdout)).record ?? null;
+}
+
 function experimentReceiptProblems(files: Files, ids: Record<string, string>, read: ReadAnswer): string[] {
   const fresh = obj(J(commandsOf(files, "fresh.json"), "fresh.pr"));
   const strict = obj(J(commandsOf(files, "strict.json"), "strict-a.pr"));
@@ -549,7 +558,8 @@ function experimentReceiptProblems(files: Files, ids: Record<string, string>, re
       return [`live ${what} disagrees with the recorded PR, head or actor`];
     }
     if (!equal(receipt.inputs, { CASE, PAYLOAD, AUTOMERGE })) return [`live ${what} disagrees with the planned inputs`];
-    return equal(receipt.record, entry.record ?? null) ? [] : [`live ${what} differs from the archived receipt`];
+    if (!equal(receipt.record, entry.record ?? null)) return [`live ${what} differs from the archived receipt`];
+    return equal(receipt.record, measurementReceipt(files, label, CASE, runId)) ? [] : [`live ${what} differs from the measurement receipt`];
   });
 }
 
@@ -692,6 +702,22 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
   add("open experiment pull requests after cleanup", "pulls?state=open&per_page=100", LIVE_EXPERIMENT_PULLS, []);
   const ownedPull = obj(J(owned, "owned-3.pr"));
   add("closed owned pull request after cleanup", `pulls/${String(ownedPull.number)}`, jqProjection(["number", "head.sha", "state"]), { ...project(ownedPull, ["number", "head.sha"]), state: "closed" });
+  const cleanup = files["cleanup.json"]?.observed;
+  const createdRuns = list(record(cleanup?.created).runs);
+  const cleanupRuns = new Set(createdRuns);
+  const archivedRuns = list(cleanup?.runs).map(record);
+  const terminalRuns = new Set(archivedRuns.filter((entry) => entry.status === "completed").map((entry) => entry.id));
+  const dispatchRuns = list(files["dispatch.json"]?.observed?.dispatches).map((entry) => record(record(entry).run).id);
+  if (cleanupRuns.size === 0 || createdRuns.length !== cleanupRuns.size ||
+    !createdRuns.every((id) => typeof id === "number" && Number.isSafeInteger(id) && id > 0) ||
+    archivedRuns.length !== cleanupRuns.size || terminalRuns.size !== cleanupRuns.size ||
+    !createdRuns.every((id) => terminalRuns.has(id)) ||
+    !dispatchRuns.every((id) => cleanupRuns.has(id ?? null))) {
+    problems.push("cleanup has no complete inventory of experiment runs");
+  } else {
+    for (const id of createdRuns) add(`terminal cleanup run ${String(id)}`, `actions/runs/${String(id)}`,
+      jqProjection(["id", "status"]), { id, status: "completed" });
+  }
   const rulesetId = obj(files["ruleset.json"]?.observed?.readback).id;
   for (const tag of ["direct.suite-app", "direct.suite-owner"]) {
     const suite = recorded("direct.json", tag);

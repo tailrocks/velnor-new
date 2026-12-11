@@ -345,6 +345,35 @@ test("PASS requires the authenticated no-op dispatch receipt", () => rejectsPass
   object(object(fixture.api[key]).record).leaseSha = "0".repeat(40);
 }, /live rerun-b dispatch RECORD differs from the archived receipt/));
 
+test("PASS requires the measurement to use the authenticated dispatch receipt", () => rejectsPass((fixture) => {
+  const rerun = fixture.read("rerun.json");
+  const log = items(object(rerun.observed).commands).map(object).find(({ tag }) => tag === "dispatch.rerun-b.log");
+  if (typeof log?.stdout !== "string") throw new Error("Missing the rerun-b measurement receipt");
+  const original = log.stdout;
+  log.stdout = original.replace(/(Z RECORD .*"leaseSha":")[a-f0-9]{40}/, `$1${"0".repeat(40)}`);
+  expect(log.stdout).not.toBe(original);
+  fixture.write("rerun.json", rerun);
+}, /live rerun-b dispatch RECORD differs from the measurement receipt/));
+
+test("PASS requires a measurement log from the measured run", () => rejectsPass((fixture) => {
+  const rerun = fixture.read("rerun.json");
+  const log = items(object(rerun.observed).commands).map(object).find(({ tag }) => tag === "dispatch.rerun-b.log");
+  items(log?.argv)[3] = "48566600216";
+  fixture.write("rerun.json", rerun);
+}, /live rerun-b dispatch RECORD differs from the measurement receipt/));
+
+test("PASS requires terminal status for runs on superseded measurement heads", () => rejectsPass((fixture) => {
+  const run = object(liveAnswer(fixture, "/actions/runs/48569025140", ".status"));
+  run.status = "in_progress";
+}, /live terminal cleanup run 48569025140 differs from the recorded/));
+
+test("PASS requires one cleanup status for each run", () => rejectsPass((fixture) => {
+  const cleanup = fixture.read("cleanup.json");
+  const runs = items(object(cleanup.observed).runs);
+  runs.push({ ...object(runs[0]), status: "in_progress" });
+  fixture.write("cleanup.json", cleanup);
+}, /cleanup has no complete inventory of experiment runs/));
+
 for (const [id, label] of [[449, "strict-a"], [450, "strict-b"]] as const) {
   test(`PASS requires an empty live review history for ${label}`, () => rejectsPass((fixture) => {
     items(liveAnswer(fixture, `/pulls/${id}/reviews?per_page=100`)).push({ id: 1, state: "COMMENTED" });
