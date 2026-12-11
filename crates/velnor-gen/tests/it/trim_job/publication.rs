@@ -163,7 +163,7 @@ fn the_pull_request_check_flags_a_lane_that_holds_actions_write_and_passes_the_g
 #[test]
 fn the_pull_request_check_passes_the_closed_job_only_while_it_is_limited_to_this_repository()
 -> TestResult {
-    let text = crate::pipeline::workflow(&crate::base_save::pinned("0.1.130", "")?)?;
+    let text = crate::pipeline::workflow(&crate::base_save::pinned("0.1.131", "")?)?;
     assert!(text.contains("  rust-trim-closed:\n"), "{text}");
     assert!(pull_request_writers(&text).is_empty(), "{text}");
     let forks = text.replace(&format!(" && {SAME_REPOSITORY} }}}}'"), " }}}}'");

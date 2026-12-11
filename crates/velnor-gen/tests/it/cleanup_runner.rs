@@ -17,7 +17,7 @@ use crate::pipeline::view;
 
 const GATE: &str = "0.1.125";
 const BELOW: &str = "0.1.124";
-const SWEPT: &str = "0.1.130";
+const SWEPT: &str = "0.1.131";
 
 type Generated = Result<BTreeMap<RepoPath, String>, GenerateError>;
 

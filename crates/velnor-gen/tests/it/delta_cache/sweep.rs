@@ -30,9 +30,9 @@ fn trims(job: &Value) -> Vec<String> {
 
 #[test]
 fn a_helper_with_the_delta_sweep_renders_no_cleanup_workflow_and_a_helper_before_it_keeps_it() -> TestResult {
-    let before = expected_files(&pinned("0.1.129", "")?)?;
+    let before = expected_files(&pinned("0.1.130", "")?)?;
     assert!(before.contains_key(&velnor_render::DELTA_CLEANUP_PATH));
-    let swept = expected_files(&pinned("0.1.130", "")?)?;
+    let swept = expected_files(&pinned("0.1.131", "")?)?;
     assert!(!swept.contains_key(&velnor_render::DELTA_CLEANUP_PATH));
     assert!(swept.contains_key(&velnor_model::RepoPath::new(".github/workflows/ci.yml")?));
     Ok(())
@@ -41,7 +41,7 @@ fn a_helper_with_the_delta_sweep_renders_no_cleanup_workflow_and_a_helper_before
 #[test]
 fn a_helper_with_the_delta_sweep_gets_one_closed_job_with_minimal_permissions_and_no_checkout()
 -> TestResult {
-    let ci = render("0.1.130")?;
+    let ci = render("0.1.131")?;
     assert!(
         ci["on"]["pull_request"]["types"]
             .as_array()
@@ -68,7 +68,7 @@ fn a_helper_with_the_delta_sweep_gets_one_closed_job_with_minimal_permissions_an
 
 #[test]
 fn every_other_job_of_a_helper_with_the_delta_sweep_skips_a_closed_pull_request() -> TestResult {
-    let ci = render("0.1.130")?;
+    let ci = render("0.1.131")?;
     let jobs = ci["jobs"].as_object().ok_or("no jobs")?;
     assert!(jobs.len() > 2, "{ci}");
     for (id, job) in jobs.iter().filter(|(id, _)| id.as_str() != CLOSED_JOB) {
@@ -88,22 +88,22 @@ fn budget_condition(job: &Value) -> Option<&str> {
 
 #[test]
 fn the_cache_budget_runs_after_a_failed_sweep_only_where_there_is_a_sweep() -> TestResult {
-    let swept = render("0.1.130")?;
+    let swept = render("0.1.131")?;
     let condition = budget_condition(&swept["jobs"][MAINTENANCE_JOB]).ok_or("no condition")?;
     assert!(condition.contains("always()"), "{condition}");
-    let before = render("0.1.129")?;
+    let before = render("0.1.130")?;
     assert_eq!(budget_condition(&before["jobs"][MAINTENANCE_JOB]), None);
     Ok(())
 }
 
 #[test]
 fn cache_maintenance_sweeps_the_delta_caches_only_for_a_helper_with_the_delta_sweep() -> TestResult {
-    let swept = render("0.1.130")?;
+    let swept = render("0.1.131")?;
     let maintenance = &swept["jobs"][MAINTENANCE_JOB];
     assert_eq!(maintenance["name"], "Cache maintenance");
     assert_eq!(trims(maintenance), [SWEEP]);
     assert_eq!(trims(&swept["jobs"][CLOSED_JOB]).len(), 1);
-    let before = render("0.1.129")?;
+    let before = render("0.1.130")?;
     assert_eq!(before["jobs"][MAINTENANCE_JOB]["name"], "Cache maintenance");
     assert!(!before.to_string().contains("trim-deltas"), "{before}");
     assert!(before["jobs"].get(CLOSED_JOB).is_none(), "{before}");

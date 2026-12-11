@@ -17,6 +17,7 @@ use crate::lock::{COMMIT_FILE, SUMS};
 use crate::yaml_tree::document;
 
 pub(crate) const GATE: &str = "0.1.130";
+const SWEEP: &str = "0.1.131";
 const BELOW: &str = "0.1.128";
 pub(crate) const SCALE_SET: &str = "ubuntu-26.04-scale-set";
 pub(crate) const GATE_SET: &str = "ubuntu-26.04-gate";
@@ -139,7 +140,7 @@ fn cleanup_runner_is_ignored_once_the_sweep_replaces_the_workflow() -> TestResul
         "runner = '{SCALE_SET}'\ncleanup_runner = 'velnor-box'\n{}",
         declared(GATE_SET)
     );
-    let generated = files(GATE, &config)?;
+    let generated = files(SWEEP, &config)?;
     assert_eq!(runs_on(&generated, &WORKFLOW_PATH, "required")?, fenced(GATE_SET));
     assert!(!generated.contains_key(&DELTA_CLEANUP_PATH));
     assert!(!runs_on(&generated, &WORKFLOW_PATH, "rust-trim-closed")?.contains("velnor-box"));
@@ -149,12 +150,12 @@ fn cleanup_runner_is_ignored_once_the_sweep_replaces_the_workflow() -> TestResul
 #[test]
 fn a_persistent_build_pool_needs_an_ephemeral_gate_for_immediate_closed_cleanup() -> TestResult {
     let config = format!("runner = '{SCALE_SET}'\n{}", declared(GATE_SET));
-    let generated = files(GATE, &config)?;
+    let generated = files(SWEEP, &config)?;
     assert_eq!(
         runs_on(&generated, &WORKFLOW_PATH, "rust-trim-closed")?,
         fenced(GATE_SET)
     );
-    let undeclared = files(GATE, &format!("runner = '{SCALE_SET}'\n"))?;
+    let undeclared = files(SWEEP, &format!("runner = '{SCALE_SET}'\n"))?;
     let workflow = document(undeclared.get(&WORKFLOW_PATH).ok_or("no workflow")?)?;
     assert!(workflow["jobs"].get("rust-trim-closed").is_none());
     assert!(
@@ -329,6 +330,8 @@ fn gate_step_allowed(kind: &StepKind) -> bool {
             | StepKind::CacheResult(_)
             | StepKind::CacheBudget(_)
             | StepKind::CacheSweep(_)
+            | StepKind::DownloadMetrics(_)
+            | StepKind::CheckMetrics { .. }
             | StepKind::CachePurgePrivate
             | StepKind::SayDraftFailed
             | StepKind::FailOnDraftRun
