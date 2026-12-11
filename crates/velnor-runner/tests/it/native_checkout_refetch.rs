@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::PathBuf;
+
 use anyhow::Result;
 
 use crate::exec_support::{Ran, Scratch};
@@ -151,7 +153,7 @@ fn a_corrupt_annotated_tag_object_is_repaired_by_a_refetch() -> Result<()> {
 }
 
 struct Recreated {
-    job: String,
+    job: PathBuf,
     first: String,
     stale: String,
     fresh: String,

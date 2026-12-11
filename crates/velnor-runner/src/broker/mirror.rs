@@ -43,9 +43,16 @@ pub(super) const MIRROR_QUOTA_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MIRROR_HEAD: &str = "ref: refs/heads/main\n";
 
 async fn remove_entry(path: &Path) -> Result<()> {
-    let removed = match tokio::fs::symlink_metadata(path).await {
-        Ok(meta) if meta.is_dir() => tokio::fs::remove_dir_all(path).await,
-        Ok(_) => tokio::fs::remove_file(path).await,
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || remove_entry_sync(&path))
+        .await
+        .context("wait for the mirror entry removal")?
+}
+
+fn remove_entry_sync(path: &Path) -> Result<()> {
+    let removed = match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     };
