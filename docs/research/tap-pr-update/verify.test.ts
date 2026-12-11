@@ -374,6 +374,26 @@ test("PASS requires one cleanup status for each run", () => rejectsPass((fixture
   fixture.write("cleanup.json", cleanup);
 }, /cleanup has no complete inventory of experiment runs/));
 
+test("PASS requires cleanup to include every run from authenticated experiment heads", () => rejectsPass((fixture) => {
+  const cleanup = fixture.read("cleanup.json");
+  const observed = object(cleanup.observed);
+  const created = object(observed.created);
+  created.runs = items(created.runs).filter((id) => id !== 48569025140);
+  observed.runs = items(observed.runs).filter((run) => object(run).id !== 48569025140);
+  fixture.write("cleanup.json", cleanup);
+}, /live cleanup run 48569025140 is absent from cleanup or not terminal/));
+
+for (const [slug, field] of [["tailrocks-lab-tap-bot", "permissions"], ["tailrocks-tap-bot", "suspension"]] as const) {
+  test(`PASS verifies current ${slug} installation ${field}`, () => rejectsPass((fixture) => {
+    const key = Object.keys(fixture.api).find((entry) => entry.includes("orgs/tailrocks/installations?per_page=100"));
+    if (key === undefined) throw new Error("Missing live App installations");
+    const installation = items(fixture.api[key]).map(object).find((entry) => entry.app_slug === slug);
+    if (installation === undefined) throw new Error("Missing App installation");
+    if (field === "permissions") object(installation.permissions).workflows = "write";
+    else installation.suspended_at = "2026-12-10T14:01:00Z";
+  }, /live active lab and production App installations differs from the recorded/));
+}
+
 for (const [id, label] of [[449, "strict-a"], [450, "strict-b"]] as const) {
   test(`PASS requires an empty live review history for ${label}`, () => rejectsPass((fixture) => {
     items(liveAnswer(fixture, `/pulls/${id}/reviews?per_page=100`)).push({ id: 1, state: "COMMENTED" });

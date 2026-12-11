@@ -7,7 +7,7 @@ import { APP_LOGIN, evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalReru
 import type { Predicates } from "./trial-5/harness/evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./trial-5/harness/evaluate-controls.ts";
 import { evalOwned } from "./trial-5/harness/evaluate-owned.ts";
-import { BOT_EMAIL, BOT_ID, BOT_LOGIN, REPO, RULESET_PAYLOAD, WORKFLOW_FIX_PULL_REQUEST, arr, isSha, obj, same } from "./trial-5/harness/lib.ts";
+import { APP_PERMISSIONS, BOT_EMAIL, BOT_ID, BOT_LOGIN, PRODUCTION_APP_SLUG, REPO, RULESET_PAYLOAD, WORKFLOW_FIX_PULL_REQUEST, arr, isSha, obj, same } from "./trial-5/harness/lib.ts";
 import type { CommandRecord } from "./trial-5/harness/lib.ts";
 import { REQUIRED_PREDICATES, rawTreeProblems, readEvidence, verifyTrial } from "./trial-6/verify.ts";
 
@@ -575,6 +575,16 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     reads.push({ what, args: ["api", labResource(endpoint), ...(endpoint.includes("per_page=100") ? ["--paginate"] : []), "--jq", jq], expected, mode, scope, refute });
   };
   add("setup commit", `commits/${ids.SETUP_SHA}`, jqProjection(["sha"]), { sha: ids.SETUP_SHA ?? null });
+  const installations = [
+    { id: 187008728, app_id: 5973607, app_slug: APP_LOGIN },
+    { id: 187010636, app_id: 5973672, app_slug: PRODUCTION_APP_SLUG },
+  ].map((app) => ({
+    ...app, owner: REPO_OWNER, target_type: "Organization", repository_selection: "selected",
+    suspended_at: null, permissions: APP_PERMISSIONS,
+  }));
+  const installationJq = `.installations[] | select(.app_slug == "${APP_LOGIN}" or .app_slug == "${PRODUCTION_APP_SLUG}") | {id,app_id,app_slug,owner:.account.login,target_type,repository_selection,suspended_at,permissions}`;
+  reads.push({ what: "active lab and production App installations", args: ["api", `orgs/${REPO_OWNER}/installations?per_page=100`, "--paginate", "--jq", installationJq],
+    expected: installations, mode: "includes", refute: (live) => list(live).length === installations.length ? [] : ["live App installation inventory contains a duplicate or missing installation"] });
   for (const entry of arr(files["dispatch.json"]?.observed?.dispatches).map(obj)) {
     const run = obj(entry.run);
     add(`dispatch run ${str(entry.label)}`, `actions/runs/${String(run.id)}`, jqProjection(DISPATCH_RUN_FIELDS), project(run, DISPATCH_RUN_FIELDS));
@@ -584,10 +594,16 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     if (pull !== null) add(`pull request of ${tag}`, `pulls/${String(pull.number)}`, jqProjection(fields), project(pull, fields));
   }
   const pullHeads = new Map<number, Set<string>>();
+  const headsByBranch = new Map<string, Set<string>>();
   const branchRuns = new Map<string, Map<number, RecordJson[]>>();
   for (const { file, pull } of HEAD_PULLS) {
     const read = recorded(file, pull);
-    if (read !== null) pullHeads.set(Number(read.number), (pullHeads.get(Number(read.number)) ?? new Set<string>()).add(headOf(commandsOf(files, file), pull)));
+    if (read !== null) {
+      const head = headOf(commandsOf(files, file), pull);
+      pullHeads.set(Number(read.number), (pullHeads.get(Number(read.number)) ?? new Set<string>()).add(head));
+      const branch = str(record(read.head).ref);
+      headsByBranch.set(branch, (headsByBranch.get(branch) ?? new Set<string>()).add(head));
+    }
   }
   for (const [number, heads] of pullHeads) {
     reads.push({ what: `head history of pull request ${number}`, args: ["api", "graphql", "--paginate", "-F", `number=${number}`, "-f", `query=${HEAD_QUERY}`, "--jq", HEAD_JQ], expected: [...heads].sort(), mode: "head-set" });
@@ -715,8 +731,42 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     !dispatchRuns.every((id) => cleanupRuns.has(id ?? null))) {
     problems.push("cleanup has no complete inventory of experiment runs");
   } else {
+    const enumerated = new Set(dispatchRuns);
+    const expectedHeads = new Set([...headsByBranch.values()].flatMap((heads) => [...heads]));
+    const archivedHeads = list(record(cleanup?.created).heads);
+    if (archivedHeads.length !== expectedHeads.size || new Set(archivedHeads).size !== expectedHeads.size ||
+      !archivedHeads.every((head) => typeof head === "string" && expectedHeads.has(head))) {
+      problems.push("cleanup has no complete inventory of authenticated experiment heads");
+    }
+    const knownPaths = EXPERIMENT_WORKFLOWS.map(({ path }) => `.path == ${JSON.stringify(path)}`).join(" or ");
+    const seen = new Map<number, RecordJson>();
+    for (const [branch, heads] of headsByBranch) {
+      for (const head of heads) {
+        const endpoint = `actions/runs?event=pull_request&head_sha=${head}&per_page=100`;
+        const projection = `.workflow_runs[] | select((${knownPaths}) and .head_branch == ${JSON.stringify(branch)}) | {id,status,event,path,head_sha,head_branch,repository:.repository.full_name,head_repository:.head_repository.full_name}`;
+        add(`cleanup run inventory for ${branch} at ${head}`, endpoint, projection, [], "run-pulls", undefined, (live) => {
+          const failures: string[] = [];
+          for (const run of list(live).map(record)) {
+            const id = num(run.id);
+            if (id === undefined || !Number.isSafeInteger(id) || id <= 0 || run.event !== "pull_request" ||
+              !EXPERIMENT_WORKFLOWS.some(({ path }) => path === run.path) ||
+              run.head_sha !== head || run.head_branch !== branch || run.repository !== REPO || run.head_repository !== REPO) {
+              failures.push(`live cleanup inventory for ${head} contains an invalid workflow run`);
+              continue;
+            }
+            const prior = seen.get(id);
+            if (prior !== undefined && !equal(prior, run)) failures.push(`live cleanup run ${id} has conflicting responses`);
+            seen.set(id, run);
+            enumerated.add(id);
+            if (!cleanupRuns.has(id) || run.status !== "completed") failures.push(`live cleanup run ${id} is absent from cleanup or not terminal`);
+          }
+          return failures;
+        });
+      }
+    }
     for (const id of createdRuns) add(`terminal cleanup run ${String(id)}`, `actions/runs/${String(id)}`,
-      jqProjection(["id", "status"]), { id, status: "completed" });
+      jqProjection(["id", "status"]), { id, status: "completed" }, "equal", undefined, () =>
+        enumerated.has(id) ? [] : [`terminal cleanup run ${String(id)} does not belong to the authenticated experiment inventory`]);
   }
   const rulesetId = obj(files["ruleset.json"]?.observed?.readback).id;
   for (const tag of ["direct.suite-app", "direct.suite-owner"]) {
