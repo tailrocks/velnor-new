@@ -150,8 +150,7 @@ fn a_hard_linked_tracked_file_in_the_nested_tree_changes_nothing() {
     )
     .unwrap_or_else(|error| unreachable!("{error}"));
     unit(&repo, &compiled(), &format!("{NESTED_TARGET}/x.d: hl.rs\n"));
-    let lock = accepted(&repo);
-    assert!(lock.contains(CREDITED), "{lock}");
+    assert_eq!(accepted(&repo), control());
 }
 
 #[test]

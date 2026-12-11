@@ -2,19 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Output;
 
 use velnor_test_support::real_cargo_str;
 
 use super::copied::{auditing, first_on_path, toolchain};
-use super::trusted::{CREDITED, lock_text};
+use super::trusted::{CREDITED, accepted, control, lock_text, refused_naming};
 use super::{
-    NESTED_TARGET, REGISTRY, SCRIPTS, absolute, declaration, prepared, quiet_workspace, record,
+    NESTED_TARGET, REGISTRY, SCRIPTS, absolute, audit_recorded, declaration, prepared,
+    quiet_workspace, record, refused,
 };
 use crate::io::Repo;
 
-use super::super::outside_reads::{SOMEWHERE, fake_cargo};
+use super::super::outside_reads::{APP_DEPS, SOMEWHERE, fake_cargo};
 use super::super::{command, own_units, unit};
 
 fn nested_build(repo: &Repo, declared: &Path, extra: &str) {
@@ -157,4 +159,66 @@ fn a_declared_directory_accepts_locked_package_and_sysroot_reads_and_dependency_
         String::from_utf8_lossy(&output.stderr).contains("payload.txt"),
         "{output:?}"
     );
+}
+
+#[test]
+fn a_nested_unit_that_reads_a_repository_file_is_held_to_its_outside_reads_in_any_order() {
+    let dependency = format!("{NESTED_TARGET}/debug/deps/dep-f00000000000000a.d");
+
+    let repo = prepared();
+    let generated = absolute(
+        &repo,
+        &format!("{NESTED_TARGET}/debug/build/dep/f00000000000000b/out/generated.rs"),
+    );
+    unit(
+        &repo,
+        &dependency,
+        &format!("x.d: {SOMEWHERE}/dep/src/lib.rs {generated}\n"),
+    );
+    assert_eq!(accepted(&repo), control());
+
+    let repo = prepared();
+    let data = absolute(&repo, "shared/greeting.txt");
+    unit(
+        &repo,
+        &dependency,
+        &format!("x.d: {SOMEWHERE}/secret.txt {data}\n"),
+    );
+    refused_naming(&repo, &["secret.txt", "outside the repository"]);
+}
+
+#[test]
+fn a_repository_link_that_leaves_the_repository_is_an_outside_read() {
+    let outside = Repo::empty("audit-linked-outside");
+    outside.write_unstaged("secret.txt", "secret");
+    let nested = format!("{NESTED_TARGET}/debug/deps/linked-f00000000000000c.d");
+    for (dep_info, source) in [
+        (nested.as_str(), "rust/lib/src/lib.rs"),
+        (APP_DEPS, "rust/app/src/lib.rs"),
+    ] {
+        let repo = prepared();
+        let link = repo.root().join("rust/app/linked.txt");
+        let point = |target: &Path| {
+            let _ = fs::remove_file(&link);
+            symlink(target, &link).unwrap_or_else(|error| unreachable!("{error}"));
+        };
+        point(&repo.root().join("shared/greeting.txt"));
+        unit(
+            &repo,
+            dep_info,
+            &format!(
+                "x.d: {} {}\n",
+                absolute(&repo, source),
+                absolute(&repo, "rust/app/linked.txt")
+            ),
+        );
+        record(&repo, "cargo", &["test"], None);
+        let output = audit_recorded(&repo);
+        assert!(output.status.success(), "{dep_info}: {output:?}");
+
+        fs::remove_file(repo.root().join(".velnor/rust-inputs.lock"))
+            .unwrap_or_else(|error| unreachable!("{error}"));
+        point(&outside.root().join("secret.txt"));
+        refused(&repo, "secret.txt");
+    }
 }
