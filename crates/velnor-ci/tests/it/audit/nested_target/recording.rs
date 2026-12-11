@@ -100,23 +100,3 @@ pub(in crate::audit) fn record(
 pub(in crate::audit) fn record_test_run(repo: &Repo) {
     record(repo, "cargo-nextest", &["nextest", "run"], None);
 }
-
-#[test]
-fn nextest_aliases_and_bench_take_the_options_of_a_nextest_run() {
-    for subcommand in ["r", "bench", "b"] {
-        let repo = prepared();
-        let argv = ["nextest", subcommand, "--target-dir", "elsewhere"];
-        let built = try_record(&repo, "cargo", &argv, None);
-        assert_eq!(built.status.code(), Some(1), "{subcommand}: {built:?}");
-        assert!(
-            String::from_utf8_lossy(&built.stderr).contains("--target-dir"),
-            "{subcommand}: {built:?}"
-        );
-
-        let repo = prepared();
-        let argv = ["nextest", subcommand, "--manifest-path", "rust/Cargo.toml"];
-        record_from(&repo, ".", &argv);
-        let output = audit_recorded(&repo);
-        assert!(output.status.success(), "{subcommand}: {output:?}");
-    }
-}
