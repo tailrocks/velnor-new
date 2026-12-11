@@ -171,6 +171,19 @@ fn release_record_treats_members_of_one_version_group_with_the_lead_tag_as_one_r
 }
 
 #[test]
+fn record_in_groups_preserves_each_group_to_tag_mapping() {
+    let app = release("app", "apps-v1.2.0");
+    let cli = release("cli", "tools-v2.3.0");
+    assert_eq!(
+        grouped(
+            &[("app.json", &app), ("cli.json", &cli)],
+            &[("app", "apps"), ("cli", "tools")]
+        ),
+        Ok("app=apps-v1.2.0\ncli=tools-v2.3.0\n".to_owned())
+    );
+}
+
+#[test]
 fn release_record_still_refuses_one_tag_for_packages_outside_one_group() {
     let lead = release("velnor-ci", "tools-v0.1.97");
     let other = release("velnor-gen", "tools-v0.1.97");
