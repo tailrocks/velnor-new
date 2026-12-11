@@ -7,7 +7,7 @@ import { APP_LOGIN, evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalReru
 import type { Predicates } from "./trial-5/harness/evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./trial-5/harness/evaluate-controls.ts";
 import { evalOwned } from "./trial-5/harness/evaluate-owned.ts";
-import { BOT_ID, BOT_LOGIN, REPO, RULESET_PAYLOAD, WORKFLOW_FIX_PULL_REQUEST, arr, isSha, obj, same } from "./trial-5/harness/lib.ts";
+import { BOT_EMAIL, BOT_ID, BOT_LOGIN, REPO, RULESET_PAYLOAD, WORKFLOW_FIX_PULL_REQUEST, arr, isSha, obj, same } from "./trial-5/harness/lib.ts";
 import type { CommandRecord } from "./trial-5/harness/lib.ts";
 import { REQUIRED_PREDICATES, rawTreeProblems, readEvidence, verifyTrial } from "./trial-6/verify.ts";
 
@@ -213,7 +213,7 @@ function pullInventory(values: Json[]): RecordJson | undefined {
 
 type Files = Record<string, RecordJson>;
 type ReadScope = { kind: "check run" | "workflow run"; head: string; scope: (entry: RecordJson) => boolean };
-type Corroboration = { what: string; args: string[]; expected: Json; mode: "equal" | "includes" | "absent" | "ruleset-policy"; scope?: ReadScope; refute?: (live: Json) => string[] };
+type Corroboration = { what: string; args: string[]; expected: Json; mode: "equal" | "includes" | "absent" | "ruleset-policy" | "head-set"; scope?: ReadScope; refute?: (live: Json) => string[] };
 type ReadAnswer = (args: string[]) => Json | null;
 const FRESH_STEP = "Reconcile experiment proposal";
 const FRESH_ATTEMPT = 1;
@@ -226,6 +226,7 @@ const CHECK_FIELDS = ["id", "name", "app.id", "head_sha", "status", "conclusion"
 const RUN_FIELDS = ["id", "name", "path", "event", "head_sha", "status", "conclusion", "created_at", "run_started_at", "check_suite_id", "run_attempt"];
 const DISPATCH_RUN_FIELDS = ["id", "event", "head_sha", "status", "conclusion", "created_at"];
 const COMMIT_FIELDS = ["sha", "parents.0.sha", "parents.1.sha", "commit.message", "commit.author.email", "commit.committer.email", "commit.committer.date"];
+const STRICT_COMMIT_IDENTITY = ["sha", "author.id", "author.login", "committer.id", "committer.login", "commit.author.name", "commit.author.email", "commit.committer.name", "commit.committer.email"];
 const REVIEW_FIELDS = ["id", "user.login", "state", "commit_id", "submitted_at"];
 const REPOSITORY_SETTINGS = ["allow_auto_merge", "default_branch", "delete_branch_on_merge", "visibility", "allow_squash_merge", "allow_merge_commit", "allow_rebase_merge"];
 const ACTIONS_SETTINGS = ["enabled", "allowed_actions", "sha_pinning_required"];
@@ -424,15 +425,16 @@ function omittedFromRecord(live: Json, expected: Json, { kind, head, scope }: Re
 function matches(live: Json, expected: Json, mode: Corroboration["mode"]): boolean {
   if (mode === "equal") return equal(live, expected);
   if (mode === "ruleset-policy") return matchingRulesetPolicy(expected, live);
+  if (mode === "head-set") return Array.isArray(live) && live.length > 0 && live.every(fullSha) && equal([...new Set(live)].sort(), expected);
   return Array.isArray(live) && Array.isArray(expected) && expected.length > 0 && expected.every((item) => live.some((candidate) => equal(candidate, item)));
 }
 
-function freshReceipt(files: Files, ids: Record<string, string>): { args: string[]; expected: Json; jobs: string[] } {
+function dispatchAttempt(files: Files, runId: number): { args: string[]; expected: Json; jobs: string[] } {
   const head = freshWorkflowHead(files);
-  const attempt = `repos/${REPO}/actions/runs/${ids.FRESH_RUN}/attempts/${FRESH_ATTEMPT}`;
+  const attempt = `repos/${REPO}/actions/runs/${runId}/attempts/${FRESH_ATTEMPT}`;
   return {
     args: ["api", attempt, "--jq", jqProjection(FRESH_ATTEMPT_FIELDS)],
-    expected: project({ id: Number(ids.FRESH_RUN), event: "workflow_dispatch", head_sha: head, head_branch: "main", path: ".github/workflows/tap-experiment.yml", run_attempt: FRESH_ATTEMPT, status: "completed", conclusion: "success", repository: { full_name: REPO }, head_repository: { full_name: REPO } }, FRESH_ATTEMPT_FIELDS),
+    expected: project({ id: runId, event: "workflow_dispatch", head_sha: head, head_branch: "main", path: ".github/workflows/tap-experiment.yml", run_attempt: FRESH_ATTEMPT, status: "completed", conclusion: "success", repository: { full_name: REPO }, head_repository: { full_name: REPO } }, FRESH_ATTEMPT_FIELDS),
     jobs: ["api", `${attempt}/jobs?per_page=100`, "--paginate", "--jq", `.jobs[] | select(.name == "probe") | ${jqProjection(FRESH_JOB_FIELDS)}`],
   };
 }
@@ -442,9 +444,9 @@ function freshWorkflowHead(files: Files): string {
   return str(obj(obj(preflight.prerequisites).workflow_identity).merge_commit_sha);
 }
 
-function freshReceiptProblems(files: Files, ids: Record<string, string>, read: ReadAnswer): string[] {
-  const what = "fresh dispatch RECORD";
-  const { args, expected, jobs } = freshReceipt(files, ids);
+function dispatchReceiptProblems(files: Files, what: string, runId: number, receipt: RecordJson, read: ReadAnswer): string[] {
+  if (!Number.isSafeInteger(runId) || runId <= 0) return [`${what} has no valid recorded workflow ID`];
+  const { args, expected, jobs } = dispatchAttempt(files, runId);
   const attempt = read(args);
   if (attempt === null || !equal(attempt, expected)) return [`live ${what} workflow attempt differs from the recorded`];
   const result = read(jobs);
@@ -453,11 +455,22 @@ function freshReceiptProblems(files: Files, ids: Record<string, string>, read: R
     job.name !== "probe" || job.run_id !== record(attempt).id || job.run_attempt !== FRESH_ATTEMPT || job.head_sha !== record(attempt).head_sha ||
     job.status !== "completed" || job.conclusion !== "success") return [`live ${what} has no unique successful probe job`];
   const live = read(["run", "view", "--repo", REPO, "--job", String(job.id), "--log"]);
-  const cmds = commandsOf(files, "fresh.json");
-  const pr = obj(J(cmds, "fresh.pr"));
-  const head = str(obj(pr.head).sha);
-  const receipt = { pullRequestNumber: pr.number, path: "enabled", expectedHeadOid: head, resultingHead: head, enabledBy: { __typename: "Bot", login: APP_LOGIN } };
   return live !== null && equal(live, normalizeFreshRecord(receipt)) ? [] : [`live ${what} disagrees with the recorded PR, head or actor`];
+}
+
+function experimentReceiptProblems(files: Files, ids: Record<string, string>, read: ReadAnswer): string[] {
+  const fresh = obj(J(commandsOf(files, "fresh.json"), "fresh.pr"));
+  const strict = obj(J(commandsOf(files, "strict.json"), "strict-a.pr"));
+  const dispatches = list(files["dispatch.json"]?.observed?.dispatches).map(record);
+  const strictDispatch = dispatches.filter(({ label }) => label === "strict-a-merge");
+  const freshHead = str(obj(fresh.head).sha);
+  const strictHead = str(obj(strict.head).sha);
+  const freshProblems = dispatchReceiptProblems(files, "fresh dispatch RECORD", Number(ids.FRESH_RUN),
+    { pullRequestNumber: fresh.number ?? null, path: "enabled", expectedHeadOid: freshHead, resultingHead: freshHead, enabledBy: { __typename: "Bot", login: APP_LOGIN } }, read);
+  if (strictDispatch.length !== 1) return [...freshProblems, "strict-a direct dispatch has no unique recorded run"];
+  const directId = num(record(strictDispatch[0]?.run).id) ?? 0;
+  return [...freshProblems, ...dispatchReceiptProblems(files, "strict-a direct dispatch RECORD", directId,
+    { pullRequestNumber: strict.number ?? null, path: "merged_directly", expectedHeadOid: strictHead, resultingHead: strictHead, enabledBy: null }, read)];
 }
 
 function corroborations(files: Files, ids: Record<string, string>): { reads: Corroboration[]; problems: string[] } {
@@ -486,7 +499,20 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     if (read !== null) pullHeads.set(Number(read.number), (pullHeads.get(Number(read.number)) ?? new Set<string>()).add(headOf(commandsOf(files, file), pull)));
   }
   for (const [number, heads] of pullHeads) {
-    reads.push({ what: `commit list of pull request ${number} (it must hold every head the predicates use)`, args: ["api", "graphql", "--paginate", "-F", `number=${number}`, "-f", `query=${HEAD_QUERY}`, "--jq", HEAD_JQ], expected: [...heads].sort(), mode: "includes" });
+    reads.push({ what: `head history of pull request ${number}`, args: ["api", "graphql", "--paginate", "-F", `number=${number}`, "-f", `query=${HEAD_QUERY}`, "--jq", HEAD_JQ], expected: [...heads].sort(), mode: "head-set" });
+  }
+  for (const tag of ["strict-a.pr", "strict-b.pr"]) {
+    const strictPull = recorded("strict.json", tag);
+    if (strictPull === null) continue;
+    const number = Number(strictPull.number);
+    add(`reviews of ${tag}`, `pulls/${number}/reviews?per_page=100`, `.[] | ${jqProjection(REVIEW_FIELDS)}`, []);
+    for (const head of pullHeads.get(number) ?? []) {
+      const bot = { id: BOT_ID, login: BOT_LOGIN };
+      const signature = { name: BOT_LOGIN, email: BOT_EMAIL };
+      add(`commit identity in ${tag} at ${head}`, `commits/${head}`, jqProjection(STRICT_COMMIT_IDENTITY),
+        project({ sha: head, author: bot, committer: bot, commit: { author: signature, committer: signature } }, STRICT_COMMIT_IDENTITY));
+    }
+    if (tag === "strict-a.pr") add("strict-a auto-merge events", `issues/${number}/events?per_page=100`, FRESH_EVENTS_JQ, []);
   }
   for (const { file, pull, runs, checks } of HEAD_READS) {
     const cmds = commandsOf(files, file);
@@ -590,9 +616,9 @@ export function liveReads(dir: string): Array<{ args: string[]; absent: boolean 
   return corroborations(files, ids).reads.map((read) => ({ args: read.args, absent: read.mode === "absent" }));
 }
 
-export function collectFreshReceipt(dir: string, read: ReadAnswer): string[] {
+export function collectExperimentReceipts(dir: string, read: ReadAnswer): string[] {
   const { files, ids } = loadPass(join(dir, "raw"));
-  return freshReceiptProblems(files, ids, read);
+  return experimentReceiptProblems(files, ids, read);
 }
 
 const RULE_SUITE_JQ = `{"id":.id,"result":.result,"ref":.ref,"before_sha":.before_sha,"after_sha":.after_sha,"evaluations":[.rule_evaluations[] | {"rule_source_type":.rule_source.type,"enforcement":.enforcement,"rule_type":.rule_type,"result":.result,"details":.details}]}`;
@@ -627,7 +653,7 @@ async function verifyPass(rawPath: string, result: string): Promise<string[]> {
     if (answer === null) return [`live ${read.what} could not be read`];
     return [...(matches(answer, read.expected, read.mode) ? [] : [`live ${read.what} differs from the recorded`]), ...(read.scope === undefined ? [] : omittedFromRecord(answer, read.expected, read.scope, read.what)), ...(read.refute?.(answer) ?? [])];
   });
-  return [...offline, ...problems, ...live, ...freshReceiptProblems(files, ids, ghMaybe)];
+  return [...offline, ...problems, ...live, ...experimentReceiptProblems(files, ids, ghMaybe)];
 }
 
 async function main(dir: string): Promise<void> {

@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { collectFreshReceipt, ghAbsent, ghMaybe, liveReads } from "./verify.ts";
+import { collectExperimentReceipts, ghAbsent, ghMaybe, liveReads } from "./verify.ts";
 
 const [evidence, output] = process.argv.slice(2);
 if (evidence === undefined || output === undefined) throw new Error("usage: bun record-live.ts <evidence-dir> <output.json>");
@@ -19,6 +19,6 @@ for (const { args, absent } of liveReads(dir)) {
   }
   if (read(args) === null) throw new Error(`gh ${args.join(" ")} failed`);
 }
-const problems = collectFreshReceipt(dir, read);
+const problems = collectExperimentReceipts(dir, read);
 if (problems.length > 0) throw new Error(problems.join("\n"));
 writeFileSync(output, `${JSON.stringify(answers)}\n`);

@@ -295,6 +295,26 @@ test("PASS requires the probe job to belong to the exact fresh dispatch attempt"
   object(jobs[0]).run_attempt = 2;
 }, /live fresh dispatch RECORD has no unique successful probe job/));
 
+test("PASS requires the complete strict-b pull request head history", () => rejectsPass((fixture) => {
+  const key = Object.keys(fixture.api).find((entry) => entry.includes("number=450") && entry.includes("timelineItems"));
+  if (key === undefined) throw new Error("Missing the strict-b history fixture");
+  items(fixture.api[key]).push("d".repeat(40));
+}, /live head history of pull request 450 differs from the recorded/));
+
+test("PASS requires the live GitHub bot identity on every strict-b head", () => rejectsPass((fixture) => {
+  const entry = object(liveAnswer(fixture, "/commits/5baa2ea3adbbf1f5a840ee48f771dd1acd914eea", "author.id"));
+  entry["author.id"] = 42;
+}, /live commit identity in strict-b\.pr .* differs from the recorded/));
+
+test("PASS requires strict-a to have no live automatic merge event", () => rejectsPass((fixture) => {
+  items(liveAnswer(fixture, "/issues/449/events?per_page=100")).push({ event: "auto_squash_enabled" });
+}, /live strict-a auto-merge events differs from the recorded/));
+
+test("PASS requires an authenticated strict-a direct-merge receipt", () => rejectsPass((fixture) => {
+  const key = JSON.stringify(["run", "view", "--repo", "tailrocks/velnor-lab", "--job", "149237014353", "--log"]);
+  object(fixture.api[key]).path = "enabled";
+}, /live strict-a direct dispatch RECORD disagrees with the recorded PR, head or actor/));
+
 test("B2 measurement 1 rejects a ruleset readback that is not active", () => rejectsPass((fixture) => {
   const file = fixture.read("ruleset.json");
   object(object(file.observed).readback).enforcement = "evaluate";
