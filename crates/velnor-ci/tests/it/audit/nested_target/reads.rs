@@ -7,7 +7,7 @@ use std::process::Output;
 
 use velnor_test_support::real_cargo_str;
 
-use super::copied::{auditing, first_on_path};
+use super::copied::{auditing, first_on_path, toolchain};
 use super::trusted::{CREDITED, lock_text};
 use super::{
     NESTED_TARGET, REGISTRY, SCRIPTS, absolute, declaration, prepared, quiet_workspace, record,
@@ -108,7 +108,8 @@ fn a_declared_directory_accepts_locked_package_and_sysroot_reads_and_dependency_
     tools.write_unstaged(
         "rustc.sh",
         &format!(
-            "#!/bin/sh\ncase \"$*\" in '--print sysroot') echo '{sysroot}';; *) exec rustc \"$@\";; esac\n"
+            "#!/bin/sh\ncase \"$*\" in '--print sysroot') echo '{sysroot}';; *) exec '{}' \"$@\";; esac\n",
+            toolchain("rustc").display()
         ),
     );
     let compiler = tools.root().join("rustc.sh");

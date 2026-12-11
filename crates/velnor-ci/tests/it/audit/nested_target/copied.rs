@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use velnor_test_support::real_cargo_str;
@@ -21,6 +22,10 @@ pub(super) fn auditing(repo: &Repo) -> Command {
         .env("RUNNER_TEMP", repo.root().join("runner-temp"))
         .args(["inputs", "audit"]);
     command
+}
+
+pub(super) fn toolchain(program: &str) -> PathBuf {
+    Path::new(env!("CARGO")).with_file_name(program)
 }
 
 pub(super) fn first_on_path(command: &mut Command, tools: &Repo, body: &str) {
@@ -48,7 +53,7 @@ fn git_package() -> (Repo, String, String) {
     );
     package.write("src/lib.rs", "");
     package.commit();
-    let head = Command::new("git")
+    let head = Command::new("/usr/bin/git")
         .current_dir(package.root())
         .args(["rev-parse", "HEAD"])
         .output()
@@ -80,17 +85,31 @@ fn the_audit_fetches_a_locked_package_that_the_job_does_not_hold() {
     );
     repo.git(&["add", "--all"]);
     let home = Repo::empty("audit-nested-empty-cargo-home");
+    let tools = Repo::empty("audit-nested-isolated-cargo");
+    let mut command = auditing(&repo);
+    first_on_path(
+        &mut command,
+        &tools,
+        &format!(
+            "unset CARGO_NET_OFFLINE CARGO_NET_GIT_FETCH_WITH_CLI RUSTC_WRAPPER\nexport CARGO_HOME='{home}' RUSTC='{rustc}'\nexec '{cargo}' \"$@\"",
+            home = home.root().display(),
+            rustc = toolchain("rustc").display(),
+            cargo = toolchain("cargo").display()
+        ),
+    );
 
-    let output = auditing(&repo)
+    let output = command
         .arg("--write")
-        .env("CARGO_HOME", home.root())
-        .env_remove("CARGO_NET_OFFLINE")
         .output()
         .unwrap_or_else(|error| unreachable!("{error}"));
 
     assert!(output.status.success(), "{output:?}");
     let written = lock_text(&repo);
     assert!(written.contains(CREDITED), "{written}");
+    assert!(
+        home.root().join("git/db").is_dir(),
+        "the fetch left the scratch Cargo home"
+    );
 }
 
 #[test]
@@ -104,7 +123,7 @@ fn the_copy_of_the_index_is_private_to_the_job_and_is_removed() {
         &mut command,
         &tools,
         &format!(
-            "case \"$PWD\" in */velnor-nested-*) pwd -P >> '{seen}'; ls -ld \"${{PWD%/src/*}}\" >> '{seen}';; esac\nexec '{cargo}' \"$@\"",
+            "case \"$PWD\" in */velnor-nested-*) pwd -P >> '{seen}'; /bin/ls -ld \"${{PWD%/src/*}}\" >> '{seen}';; esac\nexec '{cargo}' \"$@\"",
             seen = seen.display(),
             cargo = real_cargo_str()
         ),
