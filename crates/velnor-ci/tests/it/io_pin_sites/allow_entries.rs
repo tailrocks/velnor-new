@@ -253,7 +253,9 @@ pub(super) const ENTRIES: &[Entry] = &[
     ),
     exact(
         "scripts/gate/translate.test.ts",
-        Some(r#"{ job: "sample", step: "rustup", reason: "rustup tool installation", shell: "bash" },"#),
+        Some(
+            r#"{ job: "sample", step: "rustup", reason: "rustup tool installation", shell: "bash" },"#,
+        ),
         &["<unclassified>"],
         2,
         FIXTURE,
@@ -302,7 +304,7 @@ pub(super) const ENTRIES: &[Entry] = &[
             "v9.1.2",
             "velnor",
         ],
-        235,
+        241,
         SOURCE,
     ),
     recorded("crates/velnor-gen/src/", &["<unclassified>"], 2, SOURCE),

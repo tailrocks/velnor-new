@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tokio::task::JoinError;
@@ -24,8 +25,16 @@ pub const CONTROLLER_STOP_BUDGET: Duration = Duration::from_secs(
 impl Run<'_> {
     pub(super) async fn stop(&mut self) -> Result<(), ListenFault> {
         self.stopping = true;
+        self.launch_open.store(false, Ordering::SeqCst);
+        self.publish_census();
         let mut fault: Option<ListenFault> = None;
         self.slots.stop_all();
+        while self.launches > 0 {
+            match self.tasks.join_next().await {
+                Some(joined) => self.settle(joined, &mut fault),
+                None => break,
+            }
+        }
         let started = tokio::time::Instant::now();
         let jobs_deadline = started + JOB_STOP_WAIT;
         while !self.slots.settled() {

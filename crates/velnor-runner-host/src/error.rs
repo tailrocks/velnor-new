@@ -88,11 +88,6 @@ pub enum RustRunnerFailure {
     #[error("the velnor-runner copy in the machine is missing or does not match the host runner")]
     BinaryCopy,
 
-    #[error(
-        "jobs cannot start: the launch gate stays closed until the integrated rust-runner path is proven"
-    )]
-    LaunchClosed,
-
     #[error("the JIT and the trusted facts could not be sent to the sandbox")]
     FrameDelivery,
 

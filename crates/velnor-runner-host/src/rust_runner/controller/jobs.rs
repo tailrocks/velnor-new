@@ -1,17 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 use tokio::sync::oneshot;
 use velnor_runner_github::EncodedJit;
 
-use super::admission::JobExit;
+use super::admission::{Admission, JobExit};
 use super::cleanup::{CleanupProof, ProofInputs, prove};
-use super::{Event, MACHINE_PROBE, Run, blocking};
+use super::readiness::HeldReport;
+use super::{Event, Run, blocking};
 use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
-use crate::rust_runner::{ReservationId, RunningJob};
+use crate::readiness_scan::controller_config;
+use crate::rust_runner::{GuestUser, ReservationId, RunningJob, census};
 
 async fn supervise(
     reservation: ReservationId,
@@ -61,30 +65,120 @@ impl Run<'_> {
         format!("{scale_set}-{reservation}")
     }
 
-    pub(super) fn launch(&mut self, reservation: ReservationId, jit: &EncodedJit) {
+    pub(super) fn launch(
+        &mut self,
+        connection: usize,
+        reservation: ReservationId,
+        jit: EncodedJit,
+    ) {
+        if let Admission::Closed(reason) = self.admission() {
+            eprintln!("rust-runner refused to launch reservation {reservation}: {reason:?}");
+            drop(jit);
+            self.begin_proof(reservation, JobExit::Stopped);
+            return;
+        }
+        let Some(live) = self
+            .connections
+            .get(connection)
+            .filter(|_| self.connection_open(connection))
+        else {
+            eprintln!(
+                "rust-runner refused to launch reservation {reservation}: connection admission closed"
+            );
+            drop(jit);
+            self.begin_proof(reservation, JobExit::Stopped);
+            return;
+        };
         let Some(facts) = self.slots.launching_facts(reservation) else {
             eprintln!("rust-runner has no trusted facts for reservation {reservation}");
             self.machine_ok = false;
+            self.sync_launch_gate();
             self.begin_proof(reservation, JobExit::SpawnFailed);
             return;
         };
-        match self
-            .cx
-            .launcher
-            .start_job(reservation, jit, &facts, &self.guest)
-        {
-            Ok(job) => {
+        let launcher = self.cx.launcher.clone();
+        let guest = self.guest.clone();
+        let gate = Arc::clone(&self.launch_open);
+        let connection_gate = Arc::clone(&live.launch_open);
+        let state = self.cx.state.clone();
+        let config_sha256 = self.cx.config_sha256.clone();
+        let binding = live.binding.clone();
+        let drain = state.join("drain");
+        let connection_drain = census::connection_marker(&state, binding.connection_id.as_str());
+        let open = move || {
+            let admitting = || {
+                gate.load(Ordering::SeqCst)
+                    && connection_gate.load(Ordering::SeqCst)
+                    && census::marker_absent(&drain)
+                    && census::marker_absent(&connection_drain)
+            };
+            admitting()
+                && controller_config(&state).is_some_and(|(config, observed_sha256)| {
+                    observed_sha256 == config_sha256
+                        && config.connection(&binding.connection_id) == Some(&binding)
+                })
+                && admitting()
+        };
+        self.launches += 1;
+        self.tasks.spawn(async move {
+            let result = blocking(move || {
+                if !open() || !launcher.refresh_runner_while(&open)? || !open() {
+                    return Ok(None);
+                }
+                Ok(launcher.start_job_while(reservation, &jit, &facts, &guest, &open)?)
+            })
+            .await;
+            Event::Started {
+                reservation,
+                result,
+            }
+        });
+    }
+
+    pub(super) fn sync_launch_gate(&self) {
+        let open = matches!(self.admission(), Admission::Open { .. });
+        self.launch_open.store(open, Ordering::SeqCst);
+    }
+
+    pub(super) fn on_started(
+        &mut self,
+        reservation: ReservationId,
+        result: Result<Option<RunningJob>, ListenFault>,
+    ) {
+        self.launches = self.launches.saturating_sub(1);
+        match result {
+            Ok(Some(job)) => {
                 let (stop, stopped) = oneshot::channel();
                 if self.slots.start_running(reservation, stop) {
                     eprintln!("rust_runner_job=started reservation={reservation}");
                     let max_runtime = Duration::from_secs(self.config.host.max_job_runtime_secs);
                     self.tasks
                         .spawn(supervise(reservation, job, stopped, max_runtime));
+                    if self.stopping {
+                        self.slots.stop_all();
+                    }
+                } else {
+                    let binary = job.binary().to_owned();
+                    self.tasks.spawn(async move {
+                        let _ = job.stop().await;
+                        Event::Ended {
+                            reservation,
+                            exit: JobExit::Stopped,
+                            binary,
+                        }
+                    });
                 }
+            }
+            Ok(None) => {
+                eprintln!(
+                    "rust-runner refused to start reservation {reservation}: admission closed during the launch"
+                );
+                self.begin_proof(reservation, JobExit::Stopped);
             }
             Err(error) => {
                 eprintln!("rust-runner start failed for reservation {reservation}: {error}");
                 self.machine_ok = false;
+                self.sync_launch_gate();
                 self.begin_proof(reservation, JobExit::SpawnFailed);
             }
         }
@@ -97,6 +191,7 @@ impl Run<'_> {
             _ => return,
         };
         if let Some(failures) = self.runner.exited(healthy, binary) {
+            self.sync_launch_gate();
             eprintln!(
                 "rust-runner closing admission after {failures} consecutive failed runner exits until the runner binary changes or the daemon restarts"
             );
@@ -183,7 +278,7 @@ impl Run<'_> {
 
     pub(super) fn check_machine(&mut self) {
         if self.machine_checking
-            || (self.machine_ok && self.machine_probed.elapsed() < MACHINE_PROBE)
+            || (self.machine_ok && self.machine_probed.elapsed() < self.cx.launcher.machine_probe())
         {
             return;
         }
@@ -193,5 +288,25 @@ impl Run<'_> {
             let result = blocking(move || launcher.ensure_machine().map_err(Into::into)).await;
             Event::Machine(result)
         });
+    }
+
+    pub(super) fn on_machine(&mut self, result: Result<GuestUser, ListenFault>) {
+        self.machine_checking = false;
+        self.machine_probed = Instant::now();
+        match result {
+            Ok(guest) => {
+                self.cx.release();
+                self.guest = guest;
+                self.machine_ok = true;
+                self.sync_launch_gate();
+            }
+            Err(error) => {
+                self.machine_ok = false;
+                self.sync_launch_gate();
+                eprintln!("rust-runner machine check held: {error}");
+                self.cx
+                    .hold(HeldReport::new("machine_check", None, &error.to_string()));
+            }
+        }
     }
 }

@@ -74,12 +74,8 @@ impl GitHubPost for Fake {
 }
 
 fn run(fake: &Fake) -> Result<Family, CiError> {
-    family_tag(
-        fake,
-        &Repo::parse("tailrocks/velnor-new")?,
-        VERIFIED,
-        &tag_of("v{{ version }}", "0.1.80")?,
-    )
+    let tag = tag_of("v{{ version }}", "0.1.80")?;
+    family_tag(fake, &Repo::parse("tailrocks/velnor-new")?, VERIFIED, &tag)
 }
 
 #[test]
@@ -98,6 +94,55 @@ fn a_new_family_tag_is_created_on_the_verified_commit_with_one_draft_release() -
         2
     );
     Ok(())
+}
+
+#[test]
+fn the_family_tag_command_refuses_a_mismatched_pushed_tag_before_any_request() {
+    use std::net::TcpListener;
+    use std::process::Command;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
+    listener
+        .set_nonblocking(true)
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let address = listener
+        .local_addr()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let dir = std::env::temp_dir().join(format!("velnor-ci-family-tag-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| unreachable!("{e}"));
+    let metadata = dir.join("metadata.json");
+    std::fs::write(
+        &metadata,
+        r#"{"packages":[{"name":"app","version":"0.1.80"}]}"#,
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+        .args(["release", "family-tag", "--repo", "tailrocks/velnor-new"])
+        .args([
+            "--verified-commit",
+            VERIFIED,
+            "--tag-pattern",
+            "v{{ version }}",
+        ])
+        .args(["--pushed-tag", "v0.1.79", "--package", "app"])
+        .arg(&metadata)
+        .env("GITHUB_API_URL", format!("http://{address}"))
+        .env("GITHUB_TOKEN", "not-a-token")
+        .env_remove("GITHUB_OUTPUT")
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let _ignored = std::fs::remove_dir_all(&dir);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(
+            "the pushed tag v0.1.79 is not the family tag v0.1.80 of the package versions"
+        ),
+        "{output:?}"
+    );
+    assert!(
+        listener.accept().is_err(),
+        "the command reached the GitHub API before it refused the pushed tag"
+    );
 }
 
 #[test]

@@ -21,9 +21,9 @@ pub(super) const HOST_BLOCKING: &str = "VELNOR_CHILD_HOST_BLOCKING";
 pub(super) const ORB_DEADLINE_MS: &str = "VELNOR_CHILD_ORB_DEADLINE_MS";
 pub(super) const REDELIVERY_MS: &str = "VELNOR_CHILD_REDELIVERY_MS";
 pub(super) const RENEWAL_MS: &str = "VELNOR_CHILD_RENEWAL_MS";
+pub(super) const MACHINE_PROBE_MS: &str = "VELNOR_CHILD_MACHINE_PROBE_MS";
 pub(super) const SERVED_SECRET: &str = "VELNOR_CHILD_SERVED_SECRET";
 pub(super) const HOLD_STORE: &str = "VELNOR_CHILD_HOLD_STORE";
-pub(super) const LAUNCH_GATE_CLOSED: &str = "VELNOR_CHILD_LAUNCH_GATE_CLOSED";
 pub(super) const SECRET_LOOKUPS: &str = "secret-lookups";
 
 struct InjectedSecrets {
@@ -85,9 +85,6 @@ pub(super) fn run(root: &Path) -> TestResult<()> {
         root.join("store"),
         root.join("host-runner"),
     );
-    if std::env::var_os(LAUNCH_GATE_CLOSED).is_none() {
-        launcher = launcher.with_open_launch_for_tests();
-    }
     let _held = std::env::var_os(HOLD_STORE)
         .map(|_| launcher.hold_host())
         .transpose()?;
@@ -97,6 +94,10 @@ pub(super) fn run(root: &Path) -> TestResult<()> {
     if let Ok(milliseconds) = std::env::var(REDELIVERY_MS) {
         launcher = launcher
             .with_redelivery_interval_for_tests(Duration::from_millis(milliseconds.parse()?));
+    }
+    if let Ok(milliseconds) = std::env::var(MACHINE_PROBE_MS) {
+        launcher =
+            launcher.with_machine_probe_for_tests(Duration::from_millis(milliseconds.parse()?));
     }
     if let Ok(milliseconds) = std::env::var(RENEWAL_MS) {
         launcher =
@@ -129,14 +130,11 @@ fn blocking(state: &Path, text: &str) -> TestResult<()> {
     let served = std::env::var_os(SERVED_SECRET)
         .map(|path| std::fs::read(root.join(path)))
         .transpose()?;
-    install_rust_runner_launcher(
-        RustRunnerLauncher::new(
-            root.join("orb"),
-            root.join("store"),
-            root.join("host-runner"),
-        )
-        .with_open_launch_for_tests(),
-    )?;
+    install_rust_runner_launcher(RustRunnerLauncher::new(
+        root.join("orb"),
+        root.join("store"),
+        root.join("host-runner"),
+    ))?;
     install_secret_source(Box::new(InjectedSecrets {
         served,
         lookups: root.join("seen").join(SECRET_LOOKUPS),
@@ -155,8 +153,7 @@ fn supervised(root: &Path, state: &Path) -> TestResult<()> {
         root.join("orb"),
         root.join("store"),
         root.join("host-runner"),
-    )
-    .with_open_launch_for_tests();
+    );
     if let Ok(milliseconds) = std::env::var(RENEWAL_MS) {
         launcher =
             launcher.with_admin_renewal_for_tests(Duration::from_millis(milliseconds.parse()?));
