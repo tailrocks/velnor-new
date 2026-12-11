@@ -14,6 +14,7 @@ use super::readiness::HeldReport;
 use super::{Event, Run, blocking};
 use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
+use crate::readiness_scan::controller_config;
 use crate::rust_runner::{GuestUser, ReservationId, RunningJob, census};
 
 async fn supervise(
@@ -99,14 +100,24 @@ impl Run<'_> {
         let guest = self.guest.clone();
         let gate = Arc::clone(&self.launch_open);
         let connection_gate = Arc::clone(&live.launch_open);
-        let drain = self.cx.state.join("drain");
-        let connection_drain =
-            census::connection_marker(&self.cx.state, live.binding.connection_id.as_str());
+        let state = self.cx.state.clone();
+        let config_sha256 = self.cx.config_sha256.clone();
+        let binding = live.binding.clone();
+        let drain = state.join("drain");
+        let connection_drain = census::connection_marker(&state, binding.connection_id.as_str());
         let open = move || {
-            gate.load(Ordering::SeqCst)
-                && connection_gate.load(Ordering::SeqCst)
-                && census::marker_absent(&drain)
-                && census::marker_absent(&connection_drain)
+            let admitting = || {
+                gate.load(Ordering::SeqCst)
+                    && connection_gate.load(Ordering::SeqCst)
+                    && census::marker_absent(&drain)
+                    && census::marker_absent(&connection_drain)
+            };
+            admitting()
+                && controller_config(&state).is_some_and(|(config, observed_sha256)| {
+                    observed_sha256 == config_sha256
+                        && config.connection(&binding.connection_id) == Some(&binding)
+                })
+                && admitting()
         };
         self.launches += 1;
         self.tasks.spawn(async move {
