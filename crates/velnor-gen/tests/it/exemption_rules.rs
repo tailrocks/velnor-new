@@ -6,13 +6,14 @@ const MAX_HELPER_LEAD: u64 = 30;
 
 pub(crate) struct Limits {
     pub(crate) today: i64,
+    pub(crate) max_hold_days: i64,
     pub(crate) helper_minimum: (u64, u64, u64),
 }
 
 pub(crate) fn policy_bound(max_exception_days: i64) -> Result<(), String> {
-    if max_exception_days > MAX_HOLD_DAYS {
+    if !(0..=MAX_HOLD_DAYS).contains(&max_exception_days) {
         return Err(format!(
-            "max_exception_days is {max_exception_days}, and the limit is {MAX_HOLD_DAYS} days"
+            "max_exception_days is {max_exception_days}, and the allowed range is 0 to {MAX_HOLD_DAYS} days"
         ));
     }
     Ok(())
@@ -27,6 +28,14 @@ fn text<'a>(table: &'a toml::Table, name: &str, key: &str) -> Result<&'a str, St
 }
 
 pub(crate) fn civil_days(date: &str) -> Result<i64, String> {
+    if date.len() != 10
+        || !date.bytes().enumerate().all(|(index, byte)| match index {
+            4 | 7 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
+    {
+        return Err(format!("{date} is not YYYY-MM-DD"));
+    }
     let parts: Vec<i64> = date
         .split('-')
         .map(str::parse)
@@ -35,7 +44,14 @@ pub(crate) fn civil_days(date: &str) -> Result<i64, String> {
     let [year, month, day] = parts.as_slice() else {
         return Err(format!("{date} is not YYYY-MM-DD"));
     };
-    if !(1..=12).contains(month) || !(1..=31).contains(day) {
+    let last_day = match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        _ => 0,
+    };
+    if *year == 0 || !(1..=last_day).contains(day) {
         return Err(format!("{date} is not a calendar date"));
     }
     let year = if *month <= 2 { year - 1 } else { *year };
@@ -100,9 +116,13 @@ pub(crate) fn check(name: &str, table: &toml::Table, limits: &Limits) -> Result<
             if granted > limits.today {
                 return Err(format!("[exemptions.{name}] is granted in the future"));
             }
-            if expires - granted > MAX_HOLD_DAYS {
+            if expires < granted {
+                return Err(format!("[exemptions.{name}] expires before it was granted"));
+            }
+            if expires - granted > limits.max_hold_days {
                 return Err(format!(
-                    "[exemptions.{name}] expires more than {MAX_HOLD_DAYS} days after it was granted"
+                    "[exemptions.{name}] expires more than {} days after it was granted",
+                    limits.max_hold_days
                 ));
             }
             if expires < limits.today {
@@ -148,6 +168,7 @@ fn base(owner: &str) -> String {
 fn limits() -> Limits {
     Limits {
         today: civil_days("2026-12-10").unwrap_or_default(),
+        max_hold_days: MAX_HOLD_DAYS,
         helper_minimum: (0, 1, 81),
     }
 }
@@ -181,6 +202,9 @@ fn civil_days_counts_calendar_days() {
         Ok(14)
     );
     assert!(civil_days("2026-13-01").is_err());
+    assert!(civil_days("2026-02-29").is_err());
+    assert!(civil_days("2024-2-29").is_err());
+    assert!(civil_days("2024-02-29").is_ok());
     assert!(civil_days("soon").is_err());
 }
 
@@ -304,8 +328,37 @@ fn a_below_helper_far_above_the_helper_minimum_is_refused() {
 fn the_policy_cannot_raise_the_hold_limit() {
     assert_eq!(policy_bound(14), Ok(()));
     assert_eq!(policy_bound(7), Ok(()));
+    assert_eq!(policy_bound(0), Ok(()));
+    assert!(policy_bound(-1).is_err());
     assert!(policy_bound(15).is_err());
     assert!(policy_bound(9999).is_err());
+}
+
+#[test]
+fn a_hold_uses_the_tighter_policy_limit() -> Result<(), Box<dyn std::error::Error>> {
+    let limits = Limits {
+        max_hold_days: 7,
+        ..limits()
+    };
+    let hold = format!(
+        "{}class = \"hold\"\nblocking_issue = \"owner/repo#1\"\ngranted = \"2026-12-05\"\n",
+        base("o")
+    );
+    assert_eq!(
+        check("x", &table(&format!("{hold}expires = \"2026-12-12\""))?, &limits),
+        Ok(())
+    );
+    assert!(check("x", &table(&format!("{hold}expires = \"2026-12-13\""))?, &limits).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_hold_expiry_cannot_precede_its_grant() {
+    let hold = "class = \"hold\"\nblocking_issue = \"owner/repo#1\"\n";
+    let result = verdict(&format!(
+        "{hold}granted = \"2026-12-10\"\nexpires = \"2026-12-09\"\n"
+    ));
+    assert_eq!(result, Err("[exemptions.x] expires before it was granted".into()));
 }
 
 #[test]

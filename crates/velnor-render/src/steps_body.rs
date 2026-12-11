@@ -16,7 +16,7 @@ use crate::helper_steps::{
     audit_root_step, inputs_step, restore_inputs_step, restored_targets_step,
 };
 use crate::install_steps::{
-    generator_check_step, install_generator_step, install_helper, install_mise, install_tools,
+    generator_check_step, install_generator_step, install_mise, install_step_helper, install_tools,
 };
 
 use crate::tools_steps::{tools_local_step, tools_lookup};
@@ -37,11 +37,12 @@ pub(super) fn step_body(
     match kind {
         StepKind::ReportCaches { .. } => crate::report::lane(kind, tests.first_id()),
         StepKind::UploadMetrics => crate::report::artifact(true),
-        StepKind::DownloadMetrics => crate::report::artifact(false),
+        StepKind::DownloadMetrics(verdict) => crate::report::download(verdict),
         StepKind::CheckMetrics {
             needs_max_bytes,
             trusted_api,
-        } => crate::report::check(*needs_max_bytes, *trusted_api),
+            verdict,
+        } => crate::report::check(*needs_max_bytes, *trusted_api, verdict),
         StepKind::Checkout { depth, sparse } => checkout_step(*depth, sparse.as_deref()),
         StepKind::InstallTools { only } => install_tools(only.as_deref()),
         StepKind::InstallMise => install_mise(),
@@ -69,6 +70,7 @@ pub(super) fn step_body(
         | StepKind::CacheTrim { .. }
         | StepKind::CacheBudget(_)
         | StepKind::CachePurgePrivate
+        | StepKind::CacheSweep(_)
         | StepKind::DeltaPrepare(_)
         | StepKind::DeltaApply(_)
         | StepKind::DeltaStage(_, _)
@@ -148,6 +150,7 @@ fn step_body_rest(
         StepKind::CacheTrim { lane, family } => cache_trim(lane, *family),
         StepKind::CacheBudget(bytes) => cache_budget(*bytes),
         StepKind::CachePurgePrivate => crate::base_steps::cache_purge_private(),
+        StepKind::CacheSweep(scope) => crate::base_steps::cache_sweep(*scope),
         StepKind::DeltaPrepare(root) => crate::delta_steps::delta_step(root, "prepare"),
         StepKind::DeltaApply(root) => crate::delta_steps::delta_step(root, "apply"),
         StepKind::DeltaStage(root, packages) => crate::delta_steps::delta_stage(root, packages),
@@ -216,7 +219,7 @@ fn step_body_rest(
         | StepKind::Budget { .. } => step_body_tail(step, lane, mise, tools_save_timeout),
         StepKind::ReportCaches { .. }
         | StepKind::UploadMetrics
-        | StepKind::DownloadMetrics
+        | StepKind::DownloadMetrics(_)
         | StepKind::CheckMetrics { .. }
         | StepKind::Checkout { .. }
         | StepKind::InstallTools { .. }
@@ -255,7 +258,7 @@ fn step_body_tail(
             generator_check_step(*from_source, directory, lane)
         }
         StepKind::InstallGenerator(release) => install_generator_step(release),
-        StepKind::InstallHelper(release) => install_helper(release),
+        StepKind::InstallHelper(release) => install_step_helper(release, step.pr),
         StepKind::SayDraftFailed => crate::draft_steps::say_draft_failed(),
         StepKind::FailOnDraftRun => crate::draft_steps::fail_on_draft(),
         StepKind::ClearRunLabel => crate::draft_steps::clear_run_label(),
@@ -273,7 +276,7 @@ fn step_body_tail(
         } => budget_step(*last, selection.as_ref(), required_check.as_deref()),
         StepKind::ReportCaches { .. }
         | StepKind::UploadMetrics
-        | StepKind::DownloadMetrics
+        | StepKind::DownloadMetrics(_)
         | StepKind::CheckMetrics { .. }
         | StepKind::Checkout { .. }
         | StepKind::InstallTools { .. }
@@ -293,6 +296,7 @@ fn step_body_tail(
         | StepKind::CacheTrim { .. }
         | StepKind::CacheBudget(_)
         | StepKind::CachePurgePrivate
+        | StepKind::CacheSweep(_)
         | StepKind::DeltaPrepare(_)
         | StepKind::DeltaApply(_)
         | StepKind::DeltaStage(_, _)

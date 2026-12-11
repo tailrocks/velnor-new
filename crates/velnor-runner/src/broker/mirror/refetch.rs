@@ -11,7 +11,7 @@ use super::{is_file, missing_tree, remove_entry, sound};
 use crate::broker::facts::TrustedFacts;
 use crate::broker::git::{git, git_args, has_tree, update};
 use crate::broker::proto::Window;
-use crate::broker::repair::{Scanned, patch_packed, quarantine_corrupt, refs};
+use crate::broker::repair::{Scanned, patch_packed, quarantine_corrupt, refs, tag_ref};
 use crate::broker::transfer::{Transfer, fetch_trusted, fetch_wanted};
 use crate::broker::trusted::TrustedRef;
 
@@ -171,6 +171,7 @@ pub(in crate::broker) async fn refetch_job(
     env: &[(OsString, OsString)],
 ) -> Result<()> {
     let mut patched = BTreeSet::new();
+    let mut progress = 0;
     let mut ids = first.packed;
     loop {
         patched.extend(ids.iter().cloned());
@@ -183,16 +184,19 @@ pub(in crate::broker) async fn refetch_job(
         if ids.is_empty() {
             return Ok(());
         }
-        let again = quarantine_corrupt(mirror, facts.sha.as_str(), window).await?;
+        let tag_ref = tag_ref(facts);
+        let again =
+            quarantine_corrupt(mirror, facts.sha.as_str(), window, tag_ref.as_deref()).await?;
         if let Some(id) = again.packed.iter().find(|id| patched.contains(*id)) {
             bail!("packed object {id} is still corrupt after its repair");
         }
         if again.packed.is_empty() {
             return Ok(());
         }
-        if patched.len() + again.packed.len() > MAX_PATCHED {
-            bail!("the mirror holds more than {MAX_PATCHED} corrupt packed objects");
+        if progress >= MAX_PATCHED {
+            bail!("mirror pack repair exceeded {MAX_PATCHED} progress steps");
         }
+        progress += 1;
         ids = again.packed;
     }
 }

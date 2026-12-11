@@ -38,7 +38,7 @@ pub(super) const ENTRIES: &[Entry] = &[
         801,
         EVIDENCE,
     ),
-    recorded("docs/implemented/", &["1.98.1", "<unclassified>"], 46, DOCS),
+    recorded("docs/implemented/", &["1.98.1", "<unclassified>"], 54, DOCS),
     recorded(
         "docs/research/",
         &[
@@ -61,7 +61,7 @@ pub(super) const ENTRIES: &[Entry] = &[
         DOCS,
     ),
     recorded("docs/", &["<unclassified>"], 13, DOCS),
-    recorded("generator/CONFIG.md", &["<unclassified>"], 6, DOCS),
+    recorded("generator/CONFIG.md", &["<unclassified>"], 15, DOCS),
     recorded(
         "generator/samples/velnor-new/",
         &["<unclassified>", "stable"],
@@ -237,7 +237,49 @@ pub(super) const ENTRIES: &[Entry] = &[
         1,
         KEY,
     ),
-    recorded("crates/velnor-ci/src/", &["<unclassified>"], 47, SOURCE),
+    exact(
+        "scripts/gate/main.test.ts",
+        Some(r#"parseHostTriple("rustc 1.90.0\nhost: aarch64-apple-darwin\nrelease: 1.90.0\n")"#),
+        &["1.90.0"],
+        2,
+        FIXTURE,
+    ),
+    exact(
+        "scripts/gate/translate.test.ts",
+        Some(r#"{ name: "rustup", run: "rustup component add clippy" },"#),
+        &["<unclassified>"],
+        1,
+        FIXTURE,
+    ),
+    exact(
+        "scripts/gate/translate.test.ts",
+        Some(r#"{ job: "sample", step: "rustup", reason: "rustup tool installation", shell: "bash" },"#),
+        &["<unclassified>"],
+        2,
+        FIXTURE,
+    ),
+    exact(
+        "scripts/gate/translate.ts",
+        Some(r#"reason: "rustup tool installation","#),
+        &["<unclassified>"],
+        1,
+        "label for workflow setup omitted from local verification",
+    ),
+    exact(
+        "scripts/gate/translate.ts",
+        Some(r#"/^rustup (?:component|target) add\b/.test(step.run ?? "")"#),
+        &["<unclassified>"],
+        1,
+        "matches installation commands already recorded in the workflow",
+    ),
+    exact(
+        "scripts/gate/workflows.expected.json",
+        Some(r#""reason": "rustup tool installation","#),
+        &["<unclassified>"],
+        8,
+        "generated labels for workflow setup omitted from local verification",
+    ),
+    recorded("crates/velnor-ci/src/", &["<unclassified>"], 49, SOURCE),
     recorded(
         "crates/velnor-ci/tests/",
         &[
@@ -267,7 +309,7 @@ pub(super) const ENTRIES: &[Entry] = &[
     recorded(
         "crates/velnor-gen/tests/",
         &["1.30.0", "1.99.1", "<unclassified>"],
-        62,
+        64,
         SOURCE,
     ),
     recorded("crates/velnor-local/tests/", &["<unclassified>"], 3, SOURCE),

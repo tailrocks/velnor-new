@@ -200,6 +200,7 @@ fn every_exemption_meets_the_rules_of_its_class() -> Result<(), Box<dyn Error>> 
     let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
     let limits = Limits {
         today: i64::try_from(seconds.as_secs() / 86_400)?,
+        max_hold_days: max_days,
         helper_minimum: velnor_gen::HELPER_MINIMUM,
     };
     for (name, value) in exemptions {

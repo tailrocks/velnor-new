@@ -4,20 +4,15 @@
 use std::fmt::Write as _;
 
 use velnor_model::RepoView;
+use velnor_rust::LintFault;
 
 use crate::facts::{TestResult, path};
 use crate::lint_lane::{MISE, commands, install_step, repo};
+use crate::lint_task_view::{fault_is, with_mise};
 use crate::pipeline::workflow;
 
 const JACTIONLINT: &str = "[[lint]]\njob = 'own'\nkind = 'jactionlint'\n";
 const SCALE_SET: &str = "runner = 'ubuntu-26.04-scale-set'\n";
-
-fn with_mise(config: &str, extra: &str) -> Result<RepoView, Box<dyn std::error::Error>> {
-    let mut view = repo(config)?;
-    view.files
-        .insert(path("mise.toml")?, format!("{MISE}{extra}").into_bytes());
-    Ok(view)
-}
 
 fn tools(text: &str) -> String {
     format!(
@@ -32,7 +27,7 @@ fn replacing_tools(config: &str, text: &str) -> Result<RepoView, Box<dyn std::er
     Ok(view)
 }
 
-fn refused(view: &RepoView, mention: &str) -> TestResult {
+pub(crate) fn refused(view: &RepoView, mention: &str) -> TestResult {
     let error = workflow(view).err().ok_or("accepted")?;
     assert!(error.to_string().contains(mention), "{mention}: {error}");
     Ok(())
@@ -106,11 +101,18 @@ fn a_lint_tool_name_that_matches_two_configured_tools_is_refused_until_it_is_qua
 #[test]
 fn a_mise_task_that_no_task_table_or_task_file_defines_is_refused() -> TestResult {
     let typo = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'chek'\n";
-    refused(&with_mise(typo, "")?, "chek")?;
+    fault_is(
+        &with_mise(typo, "")?,
+        |f| matches!(f, LintFault::TaskMissing(task) if task == "chek"),
+    )?;
     let known = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'docs:lint'\n";
-    refused(&with_mise(known, "")?, "docs:lint")?;
+    fault_is(
+        &with_mise(known, "")?,
+        |f| matches!(f, LintFault::TaskMissing(task) if task == "docs:lint"),
+    )?;
     let mut view = with_mise(known, "")?;
     view.tracked_paths.insert(path("mise-tasks/docs/lint.sh")?);
+    view.executables.insert(path("mise-tasks/docs/lint.sh")?);
     workflow(&view)?;
     let toml = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'check'\n";
     workflow(&with_mise(toml, "")?)?;
@@ -121,13 +123,17 @@ fn a_mise_task_that_no_task_table_or_task_file_defines_is_refused() -> TestResul
 fn a_task_that_uses_a_tool_lint_tools_omits_is_refused_even_through_depends() -> TestResult {
     let pins = "jq = \"1.8.1\"\njactionlint = \"2.4.0\"\n";
     let tasks = "\n[tasks.base]\nrun = \"true\"\ntools = { jq = \"1.8.1\" }\n\n[tasks.check]\nrun = \"true\"\ndepends = [\"base\"]\n";
-    let omitted = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'check'\ntools = ['jactionlint']\n";
+    let omitted =
+        "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'check'\ntools = ['jactionlint']\n";
     let mut view = replacing_tools(omitted, pins)?;
     view.files.insert(
         path("mise.toml")?,
         format!("{}{tasks}", tools(pins)).into_bytes(),
     );
-    refused(&view, "jq")?;
+    fault_is(
+        &view,
+        |f| matches!(f, LintFault::TaskToolUndeclared { tool, .. } if tool == "jq"),
+    )?;
     let named = "[[lint]]\njob = 'own'\nkind = 'mise-task'\ntask = 'check'\ntools = ['jq']\n";
     let mut view = replacing_tools(named, pins)?;
     view.files.insert(
@@ -191,7 +197,10 @@ fn a_lint_pin_that_mise_lock_holds_at_another_version_is_refused() -> TestResult
 
 #[test]
 fn a_lint_job_runs_on_every_ready_pull_request_even_when_ci_is_label_gated() -> TestResult {
-    let mut view = crate::base_save::pinned("0.1.89", "pr_ci = 'label'\n[[lint]]\nkind = 'jactionlint'\n")?;
+    let mut view = crate::base_save::pinned(
+        "0.1.89",
+        "pr_ci = 'label'\n[[lint]]\nkind = 'jactionlint'\n",
+    )?;
     view.files
         .insert(path("mise.toml")?, MISE.as_bytes().to_vec());
     let jobs = crate::yaml_tree::document(&workflow(&view)?)?["jobs"].clone();

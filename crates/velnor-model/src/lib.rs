@@ -27,6 +27,7 @@ mod release_asset;
 mod release_runners;
 mod repo;
 mod repo_config;
+mod repo_findings;
 mod reuse;
 mod routing;
 mod runner_protocol;
@@ -88,12 +89,13 @@ pub use mise_binary::{MISE_BINARIES, MISE_VERSION, MiseBinary, UnknownMiseVersio
 pub use os::Os;
 pub use plan::{
     Access, BUILD_TESTS_STEP, BUILT_OUTPUT, CACHE_KEY_MAX_UNITS, CARRY_VERDICT_STEP, CI_AUTO_LABEL,
-    CI_RUN_LABEL, CargoCommand, Concurrency, EMPTY_PACKAGE_MAP, FilterRef, JSON_UNIT_MAX_BYTES,
-    Job, LINT_STEP, MERGE_GROUP_SKIP_OUTPUT, MERGE_GROUP_STEP, PermissionScope, Permissions,
-    PlanRef, PrRun, PullRequestCancel, PullRequestType, REUSE_OUTPUT, REUSE_RUN_MAX_BYTES,
-    REUSE_RUN_OUTPUT, REUSE_STEP, REUSED_OUTPUT, Step, TEST_STEP, TESTS_BY_PACKAGE_OUTPUT,
-    TESTS_IGNORED_OUTPUT, TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, TOOLS_ANCHOR_DIGEST_BYTES,
-    TOOLS_ANCHOR_KEY_OUTPUT, TOOLS_ANCHOR_OUTPUT, Triggers, When, WorkflowPlan,
+    CI_RUN_LABEL, CargoCommand, Concurrency, DELTA_SWEEP_HELPER, EMPTY_PACKAGE_MAP, FilterRef,
+    JSON_UNIT_MAX_BYTES, Job, LINT_STEP, MERGE_GROUP_SKIP_OUTPUT, MERGE_GROUP_STEP,
+    PermissionScope, Permissions, PlanRef, PrRun, PullRequestCancel, PullRequestType, REUSE_OUTPUT,
+    REUSE_RUN_MAX_BYTES, REUSE_RUN_OUTPUT, REUSE_STEP, REUSED_OUTPUT, Step, TEST_STEP,
+    TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT, TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT,
+    TOOLS_ANCHOR_DIGEST_BYTES, TOOLS_ANCHOR_KEY_OUTPUT, TOOLS_ANCHOR_OUTPUT, Triggers, When,
+    WorkflowPlan,
 };
 pub use plan_gate::{FetchedManifest, Gate, GateNeed, PlanFrom, group_output_name, mode_env};
 pub use release_asset::{ReleaseAsset, ReleaseAssetError, ReleaseAssetPart};
@@ -107,9 +109,9 @@ pub use repo::{
     PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity,
     RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot,
     SHARED_RUNS_HELPER, SelfHostedPools, SetupPhase, SpeedBudget, Target, TargetKind, TestSetup,
-    Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage, Unread,
-    Weakening, WorkspaceGroup,
+    Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage, WorkspaceGroup,
 };
+pub use repo_findings::{Unread, Weakening};
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use routing::{ADMITTED_EVENTS, Route, Routing};
 pub use runner_protocol::RUNNER_PROTOCOL_VERSION;
@@ -127,8 +129,9 @@ pub use selection::{
 pub use setup_phase::SetupOrder;
 pub use shape::{Shape, ShapeDecision};
 pub use steps::{
-    BUDGET_JOB, BaseExpiry, GroupFilter, GroupUpload, HelperCommand, InputsCli, PrepareLocks,
-    PrivateVerdict, StepKind, ToolsLocalVerb, ToolsTelemetry, TrimFamily, VerifiedSave,
+    BUDGET_JOB, BaseExpiry, CACHE_CHECK, CacheVerdict, GroupFilter, GroupUpload, HelperCommand,
+    InputsCli, PrepareLocks, PrivateVerdict, StepKind, SweepScope, ToolsLocalVerb, ToolsTelemetry,
+    TrimFamily, VerifiedSave,
 };
 pub use test_group::{
     ARTIFACT_RETENTION_DEFAULT, ArtifactWhen, GroupArtifact, GroupEvent, GroupRoot, NoTests,
