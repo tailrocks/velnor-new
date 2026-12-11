@@ -309,6 +309,8 @@ fn gate_step_allowed(kind: &StepKind) -> bool {
             | StepKind::CacheVerify { .. }
             | StepKind::CacheResult(_)
             | StepKind::CacheBudget(_)
+            | StepKind::DownloadMetrics(_)
+            | StepKind::CheckMetrics { .. }
             | StepKind::CachePurgePrivate
             | StepKind::SayDraftFailed
             | StepKind::FailOnDraftRun

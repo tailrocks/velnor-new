@@ -104,6 +104,7 @@ pub struct Permissions(pub BTreeMap<PermissionScope, Access>);
 pub enum PermissionScope {
     PullRequests,
     Actions,
+    Checks,
     Contents,
 }
 
@@ -177,6 +178,7 @@ pub enum PrRun {
     Ready,
     Quick,
     Related,
+    CacheVerdictSetup,
     Ignored,
     RequestedOrIgnored,
     Requested,
@@ -202,7 +204,11 @@ pub enum When {
     Folded,
     FoldedVerifiedTools,
     FinalizerAfterProducer,
+    ForkPullRequestAfterProducer,
     Always,
+    PublishesCheck,
+    PublishesCheckBeforeMerge,
+    PreparesCacheVerdict,
     Scheduled,
     ScheduledOrPush,
     DefaultBranchPush,

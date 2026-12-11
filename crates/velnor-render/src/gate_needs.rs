@@ -9,7 +9,7 @@ pub(crate) fn succeeded(when: When, needs: &[JobId]) -> Vec<String> {
             .iter()
             .map(|need| format!("needs.{need}.result == 'success'"))
             .collect(),
-        When::FinalizerAfterProducer => vec![format!(
+        When::FinalizerAfterProducer | When::ForkPullRequestAfterProducer => vec![format!(
             "({})",
             needs
                 .iter()
