@@ -37,7 +37,7 @@ class Fixture {
     cpSync(join(evidence, "raw"), join(this.dir, "raw"), { recursive: true });
     cpSync(join(evidence, "result.md"), join(this.dir, "result.md"));
     mkdirSync(join(this.dir, "bin"));
-    const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, JSON.stringify(args) + "\\n");\nconst query = args[1] === "graphql" && !args.some((arg) => arg.includes("mutation"));\nconst log = args[0] === "run" && args[1] === "view" && args[2] === "--repo" && args[3] === "tailrocks/velnor-lab" && args[4] === "--job" && /^\\d+$/.test(args[5]) && args[6] === "--log" && args.length === 7;\nif (!log && (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || (!query && (args.includes("-f") || args.includes("-F"))))) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nif (!Object.hasOwn(entries, key)) process.exit(65);\nif (entries[key] !== null && typeof entries[key] === "object" && typeof entries[key].http_status === "number") { process.stderr.write("gh: Not Found (HTTP " + entries[key].http_status + ")"); process.exit(1); }\nif (log) { process.stdout.write("probe\\tReconcile experiment proposal\\t2026-12-10T14:10:30Z RECORD " + JSON.stringify(entries[key]) + "\\n"); process.exit(0); }\nconst lines = args.includes("--paginate") && args.includes("--jq") && Array.isArray(entries[key]);\nprocess.stdout.write(lines ? entries[key].map((entry) => JSON.stringify(entry)).join("\\n") : JSON.stringify(entries[key]));\n`;
+    const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, JSON.stringify(args) + "\\n");\nconst query = args[1] === "graphql" && !args.some((arg) => arg.includes("mutation"));\nconst log = args[0] === "run" && args[1] === "view" && args[2] === "--repo" && args[3] === "tailrocks/velnor-lab" && args[4] === "--job" && /^\\d+$/.test(args[5]) && args[6] === "--log" && args.length === 7;\nif (!log && (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || (!query && (args.includes("-f") || args.includes("-F"))))) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nconst paged = Object.entries(entries).find(([key, value]) => value !== null && typeof value === "object" && Array.isArray(value.pages) && JSON.stringify(JSON.parse(key).filter((arg) => arg !== "--paginate")) === JSON.stringify(args.filter((arg) => arg !== "--paginate")));\nif (paged !== undefined) {\n  const pages = args.includes("--paginate") ? paged[1].pages : paged[1].pages.slice(0, 1);\n  process.stdout.write(pages.flat().map((entry) => JSON.stringify(entry)).join("\\n"));\n  process.exit(0);\n}\nif (!Object.hasOwn(entries, key)) process.exit(65);\nif (entries[key] !== null && typeof entries[key] === "object" && typeof entries[key].http_status === "number") { process.stderr.write("gh: Not Found (HTTP " + entries[key].http_status + ")"); process.exit(1); }\nif (log) { process.stdout.write("probe\\tReconcile experiment proposal\\t2026-12-10T14:10:30Z RECORD " + JSON.stringify(entries[key]) + "\\n"); process.exit(0); }\nconst lines = args.includes("--paginate") && args.includes("--jq") && Array.isArray(entries[key]);\nprocess.stdout.write(lines ? entries[key].map((entry) => JSON.stringify(entry)).join("\\n") : JSON.stringify(entries[key]));\n`;
     writeFileSync(join(this.dir, "bin", "gh"), shim);
     chmodSync(join(this.dir, "bin", "gh"), 0o700);
     writeFileSync(join(this.dir, "bin", "touch"), `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], "");\n`);
@@ -315,6 +315,12 @@ test("PASS requires an authenticated strict-a direct-merge receipt", () => rejec
   object(fixture.api[key]).path = "enabled";
 }, /live strict-a direct dispatch RECORD disagrees with the recorded PR, head or actor/));
 
+for (const [id, label] of [[449, "strict-a"], [450, "strict-b"]] as const) {
+  test(`PASS requires an empty live review history for ${label}`, () => rejectsPass((fixture) => {
+    items(liveAnswer(fixture, `/pulls/${id}/reviews?per_page=100`)).push({ id: 1, state: "COMMENTED" });
+  }, new RegExp(`live reviews of ${label}\\.pr differs from the recorded`)));
+}
+
 test("B2 measurement 1 rejects a ruleset readback that is not active", () => rejectsPass((fixture) => {
   const file = fixture.read("ruleset.json");
   object(object(file.observed).readback).enforcement = "evaluate";
@@ -372,6 +378,21 @@ test("B18 rejects a live rule suite whose evaluations are enforced by a live rul
 test("B18 rejects a live owner suite with one changed rule_type", () => rejectsPass((fixture) => liveSuite(fixture, 5720931740, (_answer, evaluations) => { object(evaluations[2]).rule_type = "required_signatures"; }), /live rule suite of direct\.suite-owner differs from the recorded/));
 test("B18 rejects a live app suite with one changed details", () => rejectsPass((fixture) => liveSuite(fixture, 5720912686, (_answer, evaluations) => { object(evaluations[1]).details = "2 of 3 required status checks are expected."; }), /live rule suite of direct\.suite-app differs from the recorded/));
 test("B18 rejects a live app suite with a dropped evaluation", () => rejectsPass((fixture) => liveSuite(fixture, 5720912686, (answer, evaluations) => { answer.evaluations = evaluations.slice(0, -1); }), /live rule suite of direct\.suite-app differs from the recorded/));
+test("B18 requires the measured owner push to match the authenticated suite's SHAs", () => rejectsPass((fixture) => {
+  const path = "direct.json";
+  const evidence = fixture.read(path);
+  const commands = items(object(evidence.observed).commands).map(object);
+  const ownerCommit = commands.find((cmd) => cmd.tag === "direct.owner-commit");
+  if (ownerCommit === undefined) throw new Error("Missing measured owner commit");
+  const changedHead = "a".repeat(40);
+  ownerCommit.stdout = changedHead + "\n";
+  fixture.write(path, evidence);
+  editCommand(fixture, path, "direct.suites-owner", (listings) => {
+    const row = items(listings).flatMap(items).map(object).find((suite) => suite.id === 5720931740);
+    if (row === undefined) throw new Error("Missing measured owner suite listing");
+    row.after_sha = changedHead;
+  });
+}, /direct\.json predicate owner_rule_suite_pull_request_fail recomputes false/));
 test("B18 rejects a recorded evaluation attributed to another ruleset", () => rejectsPass((fixture) => editCommand(fixture, "direct.json", "direct.suite-app", (value) => { for (const entry of items(object(value).rule_evaluations).map(object)) object(entry.rule_source).id = 1; }), new RegExp(`direct\\.json direct\\.suite-app attributes the pull_request evaluation to ruleset 1, not the experiment ruleset ${experimentRuleset}`)));
 test("B18 rejects a live experiment ruleset that still exists", () => rejectsPass((fixture) => { fixture.api[liveKey(fixture, `rulesets/${experimentRuleset}`)] = { id: experimentRuleset, name: "tap-experiment" }; }, new RegExp(`live experiment ruleset ${experimentRuleset} \\(it must be deleted\\) was not found absent`)));
 test("B18 rejects a live ruleset list that contains the experiment ruleset", () => rejectsPass((fixture) => {
@@ -522,14 +543,22 @@ test("B22 does not change the result when the recorded read times are moved past
   } finally { fixture.dispose(); }
 });
 
-test("B23 reads every full-size page through pagination", () => {
+test("B23 judges complete live head history across pages", () => {
   const fixture = new Fixture(trial);
   try {
+    const key = Object.keys(fixture.api).find((entry) => entry.includes("number=450") && entry.includes("timelineItems"));
+    if (key === undefined) throw new Error("Missing strict-b timeline fixture");
+    const recorded = [...new Set(items(fixture.api[key]))];
+    expect(recorded).toHaveLength(2);
+    const [first, second] = recorded;
+    if (typeof first !== "string" || typeof second !== "string") throw new Error("Missing strict-b timeline heads");
+    const firstPage = Array.from({ length: 100 }, () => first);
+    fixture.api[key] = { pages: [firstPage, [second]] };
     expect(fixture.run().exit).toBe(0);
-    const calls = readFileSync(join(fixture.dir, "calls"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as string[]);
-    const full = calls.filter((args) => args.some((arg) => arg.includes("per_page=100")));
-    expect(full.length).toBeGreaterThan(0);
-    for (const args of full) expect(args).toContain("--paginate");
+    fixture.api[key] = { pages: [firstPage, [second, "d".repeat(40)]] };
+    const result = fixture.run();
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("live head history of pull request 450 differs from the recorded");
   } finally { fixture.dispose(); }
 });
 
