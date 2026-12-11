@@ -4,6 +4,24 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
+archive_guard_policy_tool() {
+  awk -v tool="$2" '
+    /^\[tools\]$/ { in_tools = 1; next }
+    /^\[/ { in_tools = 0 }
+    in_tools && $1 == tool && $2 == "=" {
+      value = $3
+      gsub(/"/, "", value)
+      print value
+      count++
+    }
+    END { if (count != 1) exit 1 }
+  ' "$1"
+}
+
+archive_guard_compiler_is() {
+  [[ "$3" == "$1 $2 "* ]]
+}
+
 archive_guard_source_fingerprint() {
   local fingerprint executable="${ARCHIVE_GUARD_BOOTSTRAP_BIN:-}"
   [[ -n "$executable" && "$executable" == /* && -x "$executable" && ! -L "$executable" ]] \
@@ -45,7 +63,7 @@ archive_guard_target_identity() {
   cargo_identity="${cargo_identity//)/}"
   platform_name="$(uname -s)"
   platform_machine="$(uname -m)"
-  [[ "$rustc_release" == 1.100.0 && "$rustc_commit" =~ ^[A-Za-z0-9._-]+$ \
+  [[ "$rustc_release" == "$expected_rust_version" && "$rustc_commit" =~ ^[A-Za-z0-9._-]+$ \
     && "$rustc_host" =~ ^[A-Za-z0-9._-]+$ && "$llvm_version" =~ ^[A-Za-z0-9._-]+$ \
     && "$cargo_identity" =~ ^[A-Za-z0-9._-]+$ && "$platform_name" =~ ^[A-Za-z0-9._-]+$ \
     && "$platform_machine" =~ ^[A-Za-z0-9._-]+$ ]] \

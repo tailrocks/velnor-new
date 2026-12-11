@@ -4,7 +4,10 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 
-use velnor_render::rendered_pins;
+use velnor_model::MBX_ACTION_RELEASE;
+use velnor_render::{release_toolchain, rendered_pins};
+
+use crate::exemption_rules::{Limits, check, policy_bound, semver};
 
 const POLICY: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -139,5 +142,94 @@ fn version_policy_entries_are_unique_full_shas_with_iso_eligible_dates()
             );
         }
     }
+    Ok(())
+}
+
+pub(crate) struct Exemption {
+    pub(crate) tool: String,
+    pub(crate) version: String,
+    pub(crate) below_helper: (u64, u64, u64),
+    pub(crate) mbx_remote: String,
+}
+
+fn policy() -> Result<toml::Table, Box<dyn Error>> {
+    Ok(toml::from_str(&std::fs::read_to_string(POLICY)?)?)
+}
+
+fn exemption_table(doc: &toml::Table, name: &str) -> Result<toml::Table, Box<dyn Error>> {
+    doc.get("exemptions")
+        .and_then(toml::Value::as_table)
+        .and_then(|exemptions| exemptions.get(name))
+        .and_then(toml::Value::as_table)
+        .cloned()
+        .ok_or_else(|| format!("version-policy.toml has no [exemptions.{name}]").into())
+}
+
+fn field<'a>(table: &'a toml::Table, name: &str, key: &str) -> Result<&'a str, Box<dyn Error>> {
+    table
+        .get(key)
+        .and_then(toml::Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| format!("[exemptions.{name}] has no {key}").into())
+}
+
+pub(crate) fn policy_exemption() -> Result<Exemption, Box<dyn Error>> {
+    let name = "mbx-action-release";
+    let table = exemption_table(&policy()?, name)?;
+    Ok(Exemption {
+        tool: field(&table, name, "tool")?.to_owned(),
+        version: field(&table, name, "version")?.to_owned(),
+        below_helper: semver(field(&table, name, "below_helper")?)?,
+        mbx_remote: field(&table, name, "mbx_remote")?.to_owned(),
+    })
+}
+
+#[test]
+fn every_exemption_meets_the_rules_of_its_class() -> Result<(), Box<dyn Error>> {
+    let doc = policy()?;
+    let exemptions = doc
+        .get("exemptions")
+        .and_then(toml::Value::as_table)
+        .ok_or("version-policy.toml has no [exemptions]")?;
+    assert_ne!(exemptions.len(), 0);
+    let max_days = doc
+        .get("max_exception_days")
+        .and_then(toml::Value::as_integer)
+        .ok_or("version-policy.toml has no max_exception_days")?;
+    policy_bound(max_days)?;
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    let limits = Limits {
+        today: i64::try_from(seconds.as_secs() / 86_400)?,
+        max_hold_days: max_days,
+        helper_minimum: velnor_gen::HELPER_MINIMUM,
+    };
+    for (name, value) in exemptions {
+        let table = value
+            .as_table()
+            .ok_or_else(|| format!("[exemptions.{name}] is not a table"))?;
+        check(name, table, &limits)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn the_mbx_exemption_in_the_policy_names_the_release_the_generator_installs()
+-> Result<(), Box<dyn Error>> {
+    let exemption = policy_exemption()?;
+    assert_eq!(exemption.tool, "mr-boxington");
+    assert_eq!(exemption.version, MBX_ACTION_RELEASE);
+    assert_eq!(exemption.mbx_remote, "github-actions");
+    Ok(())
+}
+
+#[test]
+fn the_release_toolchain_is_the_policy_rust() -> Result<(), Box<dyn Error>> {
+    let doc = policy()?;
+    let rust = doc
+        .get("tools")
+        .and_then(|tools| tools.get("rust"))
+        .and_then(toml::Value::as_str)
+        .ok_or("version-policy.toml [tools] pins no rust")?;
+    assert_eq!(release_toolchain(), rust);
     Ok(())
 }

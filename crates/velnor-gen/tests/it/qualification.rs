@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::declared_fixture::{TestResult, rendered_text};
 use crate::yaml_tree::document;
 
+mod io_rust_catalog;
 mod token_arguments;
 
 /// Jobs whose commands are a call of a checked-in script under `qualification/`: velnor-gen

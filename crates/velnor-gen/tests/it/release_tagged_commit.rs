@@ -65,7 +65,7 @@ fn the_tag_job_records_the_commit_each_tag_is_on_and_requires_it_to_equal_the_ve
         ("GITHUB_TOKEN", "${{ github.token }}"),
         ("REPOSITORY", "${{ github.repository }}"),
         ("COMMIT", "${{ github.event.workflow_run.head_sha }}"),
-        ("RUSTUP_TOOLCHAIN", "1.100.0"),
+        ("RUSTUP_TOOLCHAIN", "1.100.1"),
     ] {
         assert_eq!(
             record.at(&["env", key]).and_then(Node::text),

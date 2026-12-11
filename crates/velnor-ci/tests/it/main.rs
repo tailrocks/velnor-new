@@ -109,6 +109,7 @@ mod io_inputs_scope;
 mod io_inputs_spec;
 mod io_lint_task_index;
 mod io_nested_targets;
+mod io_pin_sites;
 mod io_plan;
 mod io_plan_docs;
 mod io_plan_forged;

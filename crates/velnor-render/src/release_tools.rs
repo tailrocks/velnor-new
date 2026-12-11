@@ -17,6 +17,13 @@ const FOLDER: &str = "$RUNNER_TEMP/mise-release";
 
 pub(crate) const AUTO_INSTALL_ENV: &str = "MISE_AUTO_INSTALL";
 
+pub(crate) fn project_toolchain_env(tools: &BuildTools) -> Vec<(String, Value)> {
+    vec![(
+        "RUSTUP_TOOLCHAIN".to_owned(),
+        Value::Text(tools.rust_version().to_owned()),
+    )]
+}
+
 pub(crate) fn isolation_env() -> Vec<(String, Value)> {
     ISOLATION_ENV
         .iter()

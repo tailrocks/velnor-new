@@ -65,7 +65,7 @@ pub(super) fn files(prefix: &str, pin: &str) -> Vec<(String, String)> {
         (".velnor/rust-ci.toml".into(), CONFIG.into()),
         (".velnor/rust-ci.lock".into(), helper_lock(pin)),
         (".velnor/rust-inputs.lock".into(), inputs),
-        ("mise.toml".into(), "[tools]\nrust = \"1.99.1\"\n".into()),
+        ("mise.toml".into(), MISE.into()),
         ("mise.lock".into(), MISE_LOCK.into()),
         (
             own("Cargo.toml"),

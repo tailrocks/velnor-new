@@ -20,7 +20,7 @@ use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
 use crate::release_steps::{checkout, expression, join, shell_word, variables};
-use crate::release_tools::{cargo, exec, isolation_env, tool_steps};
+use crate::release_tools::{cargo, exec, isolation_env, project_toolchain_env, tool_steps};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
 
@@ -186,10 +186,7 @@ pub(crate) fn build_steps(
         format!("Add the {triple} target"),
         exec(&requests, &format!("rustup target add {triple}")),
     );
-    target_step.env = vec![(
-        "RUSTUP_TOOLCHAIN".to_owned(),
-        Value::Text("stable".to_owned()),
-    )];
+    target_step.env = project_toolchain_env(tools);
     steps.push(target_step);
     if let Some(script) = binary
         .build_setup
@@ -202,7 +199,7 @@ pub(crate) fn build_steps(
     steps.extend([
         RenderedStep {
             working_directory: (binary.root != ".").then(|| binary.root.clone()),
-            env: build_env(binary, platform),
+            env: build_env(binary, platform, tools),
             ..command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
@@ -282,7 +279,11 @@ fn packaging_steps(
     steps
 }
 
-fn build_env(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<(String, Value)> {
+fn build_env(
+    binary: &BinaryPlan,
+    platform: ReleaseTarget,
+    tools: &BuildTools,
+) -> Vec<(String, Value)> {
     let deployment = platform.is_macos().then(|| {
         (
             "MACOSX_DEPLOYMENT_TARGET".to_owned(),
@@ -291,6 +292,7 @@ fn build_env(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<(String, Value
     });
     deployment
         .into_iter()
+        .chain(project_toolchain_env(tools))
         .chain(variables(&[("VELNOR_COMMIT", PUSHED_COMMIT)]))
         .collect()
 }
