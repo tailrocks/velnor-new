@@ -849,7 +849,7 @@ The retired `.velnor/config.toml` still makes `velnor-gen check` skip every unow
 ## Cache and debug settings
 
 - `cache_budget_bytes` is the cache budget in bytes. It is `8000000000` (8 GB) by default, and a larger value is refused. `Cache maintenance` keeps the repository under it.
-- `cache_check_blocks` is `false` by default. `true` makes the `Cache` check part of `Required`.
+- `cache_check_blocks` is `false` by default. `true` makes the `Cache` check part of `Required`: it stays a job that `Required` needs. With `velnor-ci` 0.1.130 or later, the default uses a nonblocking Checks API report when `Required` and `Cache maintenance` run on a known GitHub-hosted runner supported by the pinned helper or a declared ephemeral `gate_runner`. Fork pull requests and configurations with a reusable runner for those jobs use the standalone advisory `Cache` job.
 - `ci_debuginfo` is `"line-tables-only"` (default), `"full"` or `"none"`. It sets the debug info of the CI build profile.
 - `nextest_harnesses` is a list of `"package:target"` entries for `harness = false` test targets that nextest can run. Other such targets run in a direct step.
 

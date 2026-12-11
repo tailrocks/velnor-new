@@ -79,7 +79,7 @@ impl StepKind {
             | Self::UploadCargoLog
             | Self::ReportCaches { .. }
             | Self::UploadMetrics
-            | Self::DownloadMetrics
+            | Self::DownloadMetrics(_)
             | Self::CheckMetrics { .. }
             | Self::Ansible { .. }
             | Self::Budget { .. }
