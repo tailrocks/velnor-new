@@ -38,6 +38,7 @@ LIST_CODE = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]{5,}\S")
 NESTED_LIST_CODE = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:[-*+]|\d{1,9}[.)])[ \t]{5,}\S")
 ORDERED_LEAD = re.compile(r"[ \t]*(?:>[ \t]*)*(\d{1,9})[.)](?=[ \t])")
 BLOCK_MARGIN = re.compile(r"^[ \t]*\*")
+BLOCK_DECORATION = re.compile(r"^[ \t]*\*(?=[ *]|$)")
 NEWLINE = re.compile(r"\r\n|\r|\n")
 DOC_OPEN = re.compile(r"/\*(?:!|\*(?![*/]))")
 DOC_EQ = re.compile(r"\s*=(?!=)")
@@ -148,14 +149,6 @@ def doc_state_for(state, kind, ids):
         state = new_doc_state(next(ids))
     state["kind"] = kind
     return state
-
-
-def unindent(lines):
-    margin = min(
-        (0 if line.startswith("\t") else len(line) - len(line.lstrip(" \t")) for line in lines if line.strip()),
-        default=0,
-    )
-    return [line[margin:] for line in lines]
 
 
 def lead_ws(line):
@@ -492,19 +485,12 @@ def scan_docs(src, frags, margins=None):
                 lines = NEWLINE.split(src[i + 3 : end - 2])
                 tail = lines[1:]
                 if all(BLOCK_MARGIN.match(line) for line in tail if line.strip()):
-                    lines[1:] = [BLOCK_MARGIN.sub("", line, count=1) for line in tail]
+                    lines[1:] = [BLOCK_DECORATION.sub("", line, count=1) for line in tail]
                 if counting:
                     frags[doc_state["id"]].append((True, fragment_indent(lines), ()))
                 else:
-                    if len(frags[doc_state["id"]]) == 1:
-                        tab_indented = [line.startswith("\t") for line in lines]
-                        lines = [
-                            (" " + line[1:] if tab and line.startswith("\t") else line).expandtabs(4)
-                            for tab, line in zip(tab_indented, unindent(lines))
-                        ]
-                    else:
-                        indent = margins[doc_state["id"]][0]
-                        lines = [strip_indent(line, indent) for line in lines]
+                    indent = margins[doc_state["id"]][0]
+                    lines = [strip_indent(line, indent) for line in lines]
                     if scan_fragment(lambda state: any(doc_line(line, state, block=True) for line in lines)):
                         yield i
             i = end
