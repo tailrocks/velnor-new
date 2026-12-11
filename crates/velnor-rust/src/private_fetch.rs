@@ -13,7 +13,8 @@ pub(crate) mod handoff;
 // helper-gate: first in tools-v0.1.116 via 18440c1489
 const LISTED_MANIFESTS_HELPER: (u64, u64, u64) = (0, 1, 116);
 
-const PINNED_FETCH_HELPER: (u64, u64, u64) = (0, 1, 130);
+// helper-gate: first in tools-v0.1.131 via bf230dce86
+const PINNED_FETCH_HELPER: (u64, u64, u64) = (0, 1, 131);
 
 fn pins_fetch_toolchain(facts: &RepoFacts) -> bool {
     facts

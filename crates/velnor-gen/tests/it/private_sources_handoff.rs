@@ -209,7 +209,7 @@ fn a_fork_or_bot_pull_request_run_waits_for_no_copy() -> TestResult {
 #[test]
 fn a_compiling_job_opens_its_copy_before_any_checkout_code_and_holds_no_token() -> TestResult {
     for channel in [Some("1.99.1"), None] {
-        let mut repo = private_repo(&["Cargo.toml"], HANDOFF_SECTION, "0.1.130")?;
+        let mut repo = private_repo(&["Cargo.toml"], HANDOFF_SECTION, "0.1.131")?;
         if let Some(channel) = channel {
             let toolchain = RepoPath::new("rust-toolchain.toml")?;
             repo.tracked_paths.insert(toolchain.clone());

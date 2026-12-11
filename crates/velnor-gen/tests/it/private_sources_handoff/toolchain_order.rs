@@ -14,7 +14,7 @@ use crate::pipeline::{pin_helper, view, workflow};
 use crate::yaml_tree::document;
 
 const CHANNEL: &str = "[toolchain]\nchannel = \"1.99.1\"\n";
-const PINNING: &str = "0.1.130";
+const PINNING: &str = "0.1.131";
 const BEFORE_PINNING: &str = "0.1.126";
 
 fn pinned(mut repo: RepoView) -> Result<RepoView, Box<dyn Error>> {
