@@ -313,7 +313,7 @@ def doc_line(body, state, block=False):
         column = quote_column(rel, state["list"][0])
         if column is not None and column < state["list"][1]:
             state["list"] = None
-    item = LIST_ITEM.match(text)
+    item = LIST_ITEM.match(text) if indent - list_col < 4 else None
     opener = text[item.end() :] if item else text[list_col:]
     prose_depth = state["prose"]
     continued = prose_depth is not None and depth <= prose_depth and not (
