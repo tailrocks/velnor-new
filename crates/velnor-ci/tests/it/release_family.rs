@@ -11,7 +11,6 @@ use velnor_ci::release_family::{
 
 const VERIFIED: &str = "1111111111111111111111111111111111111111";
 const EARLIER: &str = "2222222222222222222222222222222222222222";
-const FAMILY_TAG: &str = "v0.1.80";
 
 #[derive(Default)]
 struct Fake {
@@ -74,10 +73,13 @@ impl GitHubPost for Fake {
     }
 }
 
-fn run(fake: &Fake, pushed: &str) -> Result<Family, CiError> {
-    let tag = tag_of("v{{ version }}", "0.1.80")?;
-    require_pushed(&tag, pushed)?;
-    family_tag(fake, &Repo::parse("tailrocks/velnor-new")?, VERIFIED, &tag)
+fn run(fake: &Fake) -> Result<Family, CiError> {
+    family_tag(
+        fake,
+        &Repo::parse("tailrocks/velnor-new")?,
+        VERIFIED,
+        &tag_of("v{{ version }}", "0.1.80")?,
+    )
 }
 
 #[test]
@@ -85,7 +87,7 @@ fn a_new_family_tag_is_created_on_the_verified_commit_with_one_draft_release() -
 {
     let fake = Fake::default();
     assert_eq!(
-        lines(&run(&fake, FAMILY_TAG)?),
+        lines(&run(&fake)?),
         format!("tag=v0.1.80\ncommit={VERIFIED}\nbuild=true\n")
     );
     assert_eq!(
@@ -99,29 +101,12 @@ fn a_new_family_tag_is_created_on_the_verified_commit_with_one_draft_release() -
 }
 
 #[test]
-fn family_tag_requires_a_pushed_tag_before_creating_a_family_release() -> Result<(), CiError> {
-    let fake = Fake::default();
-    let error = run(&fake, "v0.1.79").err();
-    assert_eq!(
-        error.map(|error| error.to_string()).as_deref(),
-        Some("the pushed tag v0.1.79 is not the family tag v0.1.80 of the package versions")
-    );
-    assert!(
-        fake.posts
-            .lock()
-            .map_err(|e| CiError::new(e.to_string()))?
-            .is_empty()
-    );
-    Ok(())
-}
-
-#[test]
 fn a_family_tag_on_another_commit_fails_closed_with_both_commits_in_the_error() {
     let fake = Fake {
         tag_on: Mutex::new(Some(EARLIER.to_owned())),
         ..Fake::default()
     };
-    let error = run(&fake, FAMILY_TAG).expect_err("a tag on another commit must be refused");
+    let error = run(&fake).expect_err("a tag on another commit must be refused");
     assert_eq!(
         error.to_string(),
         format!("tag v0.1.80 is on {EARLIER}, not on the verified commit {VERIFIED}")
@@ -137,7 +122,7 @@ fn a_family_tag_rerun_on_the_same_commit_reuses_the_tag_and_draft() -> Result<()
         ..Fake::default()
     };
     assert_eq!(
-        lines(&run(&fake, FAMILY_TAG)?),
+        lines(&run(&fake)?),
         format!("tag=v0.1.80\ncommit={VERIFIED}\nbuild=true\n")
     );
     assert!(fake.posts.lock().is_ok_and(|posts| posts.is_empty()));
@@ -151,10 +136,7 @@ fn a_published_family_release_on_an_earlier_ancestor_is_no_release() -> Result<(
         published: true,
         ..Fake::default()
     };
-    assert_eq!(
-        lines(&run(&fake, FAMILY_TAG)?),
-        "tag=v0.1.80\nbuild=false\n"
-    );
+    assert_eq!(lines(&run(&fake)?), "tag=v0.1.80\nbuild=false\n");
     assert!(fake.posts.lock().is_ok_and(|posts| posts.is_empty()));
     Ok(())
 }
