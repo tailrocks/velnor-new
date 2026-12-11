@@ -379,7 +379,10 @@ def doc_line(body, state, block=False):
         state["prose"] = None
         if FENCE_START.match(continuation):
             return True
-        return bool(SINGLE_QUOTE.match(continuation)) and doc_line(
+        has_container = SINGLE_QUOTE.match(continuation) or (
+            lead_ws(continuation) < 4 and LIST_ITEM.match(continuation)
+        )
+        return bool(has_container) and doc_line(
             continuation, new_doc_state(state["id"]), block=True
         )
     if (block and FENCE_START.match(text)) or (indented and not continued) or (LINE_FENCE.match(body) and not (continued and indented)):
@@ -422,7 +425,8 @@ def scan_docs(src, frags, margins=None):
     attr_depth = 0
     attr_name = ""
     paren = 0
-    cfg_comma = False
+    cfg_open = None
+    cfg_args = []
     doc_paren = 0
     doc_value = False
     doc_maybe = False
@@ -470,8 +474,10 @@ def scan_docs(src, frags, margins=None):
             end = block_end(src, i)
             if DOC_OPEN.match(src, i):
                 doc_state = doc_state_for(doc_state, "inner" if src.startswith("/*!", i) else "outer", ids)
-                raw_lines = NEWLINE.split(src[i + 3 : end - 2])
-                lines = [BLOCK_MARGIN.sub("", line, count=1) if len(raw_lines) > 1 and index else line for index, line in enumerate(raw_lines)]
+                lines = NEWLINE.split(src[i + 3 : end - 2])
+                tail = lines[1:]
+                if all(BLOCK_MARGIN.match(line) for line in tail if line.strip()):
+                    lines[1:] = [BLOCK_MARGIN.sub("", line, count=1) for line in tail]
                 if counting:
                     frags[doc_state["id"]].append((True, fragment_indent(lines), False))
                 else:
@@ -508,7 +514,8 @@ def scan_docs(src, frags, margins=None):
             doc_state = doc_state_for(doc_state, attr_kind, ids)
             attr_depth = 1
             paren = 0
-            cfg_comma = False
+            cfg_open = None
+            cfg_args = []
             k = skip_trivia(src, j)
             k += 2 if src.startswith("r#", k) else 0
             name = IDENT.match(src, k)
@@ -526,13 +533,18 @@ def scan_docs(src, frags, margins=None):
         elif c in "(),":
             if attr_depth and c == "(":
                 paren += 1
+                if i == cfg_open:
+                    cfg_args.append((paren, False))
+                    cfg_open = None
             elif attr_depth and c == ")":
+                if cfg_args and paren == cfg_args[-1][0]:
+                    cfg_args.pop()
                 paren -= 1
                 doc_value = doc_value and paren >= doc_paren
             elif attr_depth and c == ",":
                 doc_value = doc_value and paren > doc_paren
-                if attr_name == "cfg_attr" and paren == 1:
-                    cfg_comma = True
+                if cfg_args and paren == cfg_args[-1][0]:
+                    cfg_args[-1] = (paren, True)
             elif c == ",":
                 doc_state = new_doc_state(next(ids))
             i += 1
@@ -541,6 +553,7 @@ def scan_docs(src, frags, margins=None):
                 doc_state = new_doc_state(next(ids))
             word = m.group()
             j = i + len(word)
+            cfg_meta = bool(cfg_args and cfg_args[-1] == (paren, True))
             if word in RAW_PREFIX and j < len(src) and src[j] in '#"':
                 end = skip_raw(src, j - 1)
                 if end is None:
@@ -557,15 +570,17 @@ def scan_docs(src, frags, margins=None):
                 yield i
                 i = j
             else:
-                if word == "doc":
+                if word == "cfg_attr" and (cfg_meta or (attr_name == "cfg_attr" and paren == 0)):
+                    k = skip_trivia(src, j)
+                    if src.startswith("(", k):
+                        cfg_open = k
+                elif word == "doc" and (cfg_meta or (attr_name == "doc" and paren == 0)):
                     k = skip_trivia(src, j)
                     if DOC_INCLUDE.match(src, k):
                         yield i
-                    elif DOC_EQ.match(src, k) and (
-                        (attr_name == "doc" and paren == 0) or (attr_name == "cfg_attr" and paren == 1 and cfg_comma)
-                    ):
+                    elif DOC_EQ.match(src, k):
                         doc_value = True
-                        doc_maybe = attr_name == "cfg_attr"
+                        doc_maybe = cfg_meta
                         doc_paren = paren
                         doc_start = i
                 i = j
