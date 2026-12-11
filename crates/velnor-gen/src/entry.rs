@@ -38,6 +38,7 @@ pub fn expected_over(
         )?;
     }
     let mise = crate::mise_version::read(view)?;
+    crate::mise_version::check_lock(view, mise)?;
     let (mut plan, mut files, budget_notes) =
         crate::plan_render::plan_and_render(view, &facts, mise)?;
     let listed = crate::plan_render::routed(view, &facts, &mut plan, &mut files, mise)?;
@@ -45,6 +46,7 @@ pub fn expected_over(
         let cleanup_runner = crate::plan_render::cleanup_runner(
             &plan,
             helper,
+            &facts.config.runner,
             facts.config.cleanup_runner.as_ref(),
         )?;
         let reusable = crate::reusable::reusable_workflows(

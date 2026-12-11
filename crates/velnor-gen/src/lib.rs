@@ -56,7 +56,11 @@ pub const TEST_LANE_HELPER: (u64, u64, u64) = (0, 1, 93);
 pub const TEST_LANE_JOB_HELPER: (u64, u64, u64) = (0, 1, 107);
 pub const SPARSE_HINT_HELPER: (u64, u64, u64) = (0, 1, 103);
 pub const NEXTEST_WEAKENINGS_HELPER: (u64, u64, u64) = (0, 1, 126);
+// helper-gate: first in tools-v0.1.130 via 4eb4bcef48
+pub const FILE_TASK_HELPER: (u64, u64, u64) = (0, 1, 130);
 // helper-gate: first in tools-v0.1.125 via b4b3f10d8d
 pub const CLEANUP_RUNNER_HELPER: (u64, u64, u64) = (0, 1, 125);
+// helper-gate: first in tools-v0.1.130 via 17be80420c
+pub const GATE_RUNNER_HELPER: (u64, u64, u64) = (0, 1, 130);
 
 mod zigbuild;

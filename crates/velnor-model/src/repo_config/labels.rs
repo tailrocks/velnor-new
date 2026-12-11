@@ -32,6 +32,14 @@ impl RustCiConfig {
         })
     }
 
+    #[must_use]
+    pub fn gate_declared(&self) -> bool {
+        !self
+            .gate_runner
+            .as_str()
+            .eq_ignore_ascii_case(self.runner.as_str())
+    }
+
     pub fn runner_labels(&self) -> impl Iterator<Item = &RunnerLabel> {
         self.runner_keys().map(|(_, label)| label)
     }
@@ -41,6 +49,7 @@ impl RustCiConfig {
             ("runner", Some(&self.runner)),
             ("fork_runner", Some(&self.fork_runner)),
             ("cleanup_runner", self.cleanup_runner.as_ref()),
+            ("gate_runner", Some(&self.gate_runner)),
             ("credential_runner", self.credential_runner.as_ref()),
             (
                 "crates_mirror.runner",
@@ -55,11 +64,14 @@ impl RustCiConfig {
         ]
         .into_iter()
         .filter_map(|(key, label)| Some((key, label?)))
-        .chain(
-            self.trusted_runners
-                .labels()
-                .map(|label| ("trusted_runner", label)),
-        )
+        .chain(self.trusted_runners.pairs().map(move |(primary, trusted)| {
+            let key = if primary.as_str().eq_ignore_ascii_case(self.runner.as_str()) {
+                "trusted_runner"
+            } else {
+                "crates_mirror.trusted_runner"
+            };
+            (key, trusted)
+        }))
         .chain(
             self.test_groups
                 .iter()

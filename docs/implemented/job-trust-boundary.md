@@ -193,7 +193,7 @@ from that job as a sealed artifact and never references `private_key`.
   restore keys and privacy condition. Then, for each compiling job the plan
   selects (see "One bundle per job"): that job's own `velnor-ci app-token`
   step, then `velnor-ci sources stage --job-key <job key>`, which copies the
-  restored `registry/index`, `registry/cache`, `registry/src` and `git/db`
+  restored `registry/index`, `registry/cache` and `git/db`
   into `$RUNNER_TEMP/velnor-sources/<job key>` when the job has a Sources
   restore, and uses `--empty` when it does not,
   then that job's own `velnor-ci app-token` and `velnor-ci fetch` steps,
@@ -309,8 +309,8 @@ sealed copies are signed, so a compiling job can trust only what
    jobs API reports as skipped, cancelled or completed without a key stops being
    waited for at once, so it cannot hold the others up.
 3. `velnor-ci sources seal --into <dir>` writes, for each key, a tar of
-   that job's stage directory, `git/db`, `registry/index`, `registry/cache`
-   and `registry/src` under `$RUNNER_TEMP/velnor-sources/<job key>` (an
+   that job's stage directory, `git/db`, `registry/index` and `registry/cache`
+   under `$RUNNER_TEMP/velnor-sources/<job key>` (an
    offline fetch needs the index cache entries to resolve crates), and the
    release-asset files that job declares, encrypted in 64 KiB chunks with
    the `ring` crate. The producer makes an ephemeral X25519 key pair and
@@ -351,10 +351,13 @@ sealed copies are signed, so a compiling job can trust only what
    fails the step before anything is decrypted or extracted. It then decrypts
    with the job's private key and extracts only regular files and directories to
    relative paths under `$CARGO_HOME/git/db`, `$CARGO_HOME/registry/index`,
-   `registry/cache`, `registry/src` and under the declared
+   `registry/cache` and under the declared
    `<dest>/<asset>` of each release asset. A link, an absolute path, a `..`
    part or a changed byte fails the step and extracts nothing. It checks the
-   SHA-256 of each asset again. An empty bundle means the tokenless path.
+   SHA-256 of each asset again. Before it installs anything it refuses a `registry` or `git` directory of
+   `$CARGO_HOME` that is a link and deletes any restored `registry/src` and
+   `git/checkouts`, which Cargo unpacks again from `registry/cache` and
+   `git/db`. An empty bundle means the tokenless path.
 
 The signing key lives only in `private-sources`, whose memory repository code
 never reaches. Repository code in job A can upload a forged copy under job B's
@@ -399,7 +402,29 @@ Each job that fetches private sources today keeps the check and loses the token 
 steps and gains no `needs: private-sources`. After the checkout and the helper
 setup, and before every step that runs checkout code, it runs `velnor-ci
 sources keygen` and the step that names its public key, then the
-privacy-gated Sources restore, then `velnor-ci sources open`, then `velnor-ci fetch --anonymous`. The restore is today's
+privacy-gated Sources restore, then `velnor-ci sources open`. When the repository declares a
+Rust toolchain and the helper pin is 0.1.130 or later, the tools install
+(`jdx/mise-action`) and the tools save follow, then
+`rustup toolchain install <toolchain>` and `velnor-ci fetch --anonymous` with
+`RUSTUP_TOOLCHAIN` set to it. They run after the tools install because the
+`rustup` that installs the toolchain is the one the tools install puts on
+`PATH`: a runner image keeps its own Rust off `PATH`. Without a declared
+toolchain, or below 0.1.130, the fetch has no `RUSTUP_TOOLCHAIN` and no install
+step, and it follows `sources open` before the tools install. The fetch holds
+no token and no key, and the copy it reads is plaintext that the job's own
+checkout code can read in any case, so running it after the tools install
+exposes nothing the compile steps do not.
+
+Which cargo the anonymous fetch runs. Without `RUSTUP_TOOLCHAIN`, the sealed
+toolchain of the runner image when it has one, else the runner's rustup
+default. With `RUSTUP_TOOLCHAIN`, the sealed toolchain only if the sealed cargo
+has a sealed rustup and the sealed home holds a toolchain of exactly that name
+or of `<name>-<host triple>`; otherwise the toolchain in the job's own rustup
+home, the home the install step wrote. `Trusted::new` (`fetch.rs`) lists
+`~/.local/share/mise`, `~/.cargo` and `~/.rustup` as tool directories, so
+without a sealed toolchain the fetch can run a cargo that the checkout's mise
+config installed. That adds no secret access, because the fetch holds no token
+and no key; a fetch with a token never leaves the sealed toolchain. The restore is today's
 `actions/cache/restore` step with id `sources_<slug>` (`gate::sources_step`),
 with today's keys and privacy condition; the `actions/cache/save` of the same
 job keeps reading `steps.sources_<slug>.outputs.cache-hit`, and
@@ -776,6 +801,22 @@ is not met in full.
   sources caches runs after the tests. A build script can tamper with the
   directory before the save. The trusted base cache is written by the `cache`
   job; the per-job saves are the gap.
+- Folded verdict steps: in a one-job workflow the `Dependency policy` and
+  `Unused dependencies` steps and every short `[[lint]]` (`jactionlint`,
+  `alint`, a mise task) run as the last steps of the `rust` job, after Cargo
+  steps. A build script or test can write `GITHUB_ENV` or `GITHUB_PATH` before
+  them and forge their result, and the folded steps run in a job with
+  `cache-mode: write`. The owner chose this for the runner start each job costs.
+  The fold keeps what it can: it never adds a write scope, a job-level gate or a
+  credential to the job, and it refuses to join a job that holds the private
+  sources App-key token, the release asset credential or a hand-off step (the
+  `policy` job and the lints stay jobs there). A repository that needs the verdict of a lint to
+  be independent of its tests sets `job = "own"` on that `[[lint]]`; the
+  `policy` steps have no such key.
+  The folded steps also run with the permissions of the `rust` job: the policy
+  and lint jobs held `contents: read`, plus `actions: read` where the merge-group
+  skip adds it, and the `rust` job holds `actions: read` always (never a write scope: the fold refuses a host that
+  holds one).
 - Hosted concurrency is a per-account limit, not a per-job one. The producer's
   hosted runner can queue behind the compiling jobs when the account is at its
   limit. The compiling jobs then wait out their 15 minutes and fail, and the

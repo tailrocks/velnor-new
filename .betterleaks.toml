@@ -5,6 +5,14 @@
 useDefault = true
 
 [[allowlists]]
+description = "local-gate environment test: only the known fake password in this one file, so a real credential added later is still reported"
+targetRules = ["generic-password"]
+condition = "AND"
+paths = ['''^scripts/gate/translate\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^sentinel-password$''']
+
+[[allowlists]]
 description = "matrix_key task-digest ids (m-<16 hex>), not credentials"
 regexes = ['''^m-[0-9a-f]{16}$''']
 

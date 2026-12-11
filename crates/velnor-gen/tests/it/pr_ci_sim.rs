@@ -11,7 +11,15 @@ use velnor_test_support::gh_expr::{Value, evaluate, has_status_function};
 pub(crate) struct Event {
     pub(crate) name: &'static str,
     pub(crate) git_ref: &'static str,
+    pub(crate) default_branch: &'static str,
     pub(crate) pull_request: Option<Pull>,
+}
+
+impl Event {
+    pub(crate) fn in_repository_with_default_branch(mut self, branch: &'static str) -> Self {
+        self.default_branch = branch;
+        self
+    }
 }
 
 #[derive(Clone)]
@@ -28,6 +36,7 @@ pub(crate) fn pull(draft: bool, labels: &[&'static str]) -> Event {
     Event {
         name: "pull_request",
         git_ref: "refs/pull/7/merge",
+        default_branch: "main",
         pull_request: Some(Pull {
             draft,
             labels: labels.to_vec(),
@@ -77,6 +86,7 @@ pub(crate) fn other(name: &'static str, git_ref: &'static str) -> Event {
     Event {
         name,
         git_ref,
+        default_branch: "main",
         pull_request: None,
     }
 }
@@ -117,7 +127,7 @@ pub(crate) fn context_in_mode(
             "github.event.label.name" => pull
                 .filter(|pull| pull.action == "labeled")
                 .map_or(Value::Null, |pull| text(pull.label)),
-            "github.event.repository.default_branch" => text("main"),
+            "github.event.repository.default_branch" => text(event.default_branch),
             "github.event.pull_request.state" => pull.map_or(Value::Null, |_| text("open")),
             "github.event.pull_request.draft" => {
                 pull.map_or(Value::Null, |pull| Value::Bool(pull.draft))

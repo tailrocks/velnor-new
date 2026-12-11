@@ -28,6 +28,13 @@ fn a_listing_longer_than_one_page_of_jobs_fails_closed() {
     let listed = jobs_of(5, &[job("Required", Some("success"), &[])]);
     let carried = scene(vec![runs(&[run(10, "completed")])], vec![one(10, listed)]);
     assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried
+            .output
+            .contains("has 5 jobs and the listing shows 1"),
+        "{}",
+        carried.output
+    );
 }
 
 #[test]

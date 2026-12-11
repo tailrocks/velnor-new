@@ -15,6 +15,7 @@ pub use crate::compat::{
 };
 pub use crate::config::{CONFIG_PATH, budget, ci_debuginfo, declared_public_sources};
 pub use crate::config_budget::BUDGET_KEYS;
+pub use crate::config_hosting::HostingError;
 pub use crate::config_keys::KEYS;
 pub use crate::credentials::{reject_release_credential_hooks, reject_release_mise_wrappers};
 pub use crate::dependency_closure::prove_local_dependency_closure;
@@ -30,6 +31,7 @@ pub use crate::group_runs::{GroupPlan, GroupRun, group_runs, plan_groups};
 pub use crate::image_sources::image_sources_restore;
 pub use crate::lint_error::LintFault;
 pub use crate::lint_inputs::{lint_runs, task_files, unmatched_entries, unmatched_inputs};
+pub use crate::lint_tasks::headers::load_task_files;
 pub use crate::lock::{
     LOCK_PATH, LockError, binary_sums_url, commit_url, lists_binary_sums, pin_lock,
     release_version, sums_url,

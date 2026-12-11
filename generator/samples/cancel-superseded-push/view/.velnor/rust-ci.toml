@@ -1,0 +1,21 @@
+runner = "ubuntu-26.04-scale-set"
+hosted = false
+fork_runner = "ubuntu-26.04"
+default_branch = "main"
+on_main = "everything"
+
+[ci]
+cancel_superseded_push = true
+
+[[image]]
+name = "plain-svc"
+bins = ["plain-svc"]
+pr_build = "always"
+attestations = false
+publish_runner = "ubuntu-26.04-scale-set-publish"
+
+[[image.registry]]
+host = "docker.io"
+repository = "acme/plain-svc"
+username = "secrets.DOCKERHUB_USERNAME"
+token = "secrets.DOCKERHUB_TOKEN"

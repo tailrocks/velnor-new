@@ -37,6 +37,12 @@ pub(super) fn fmt_version_free(
             "{} must be a regular UTF-8 file",
             velnor_model::MISE_VERSION_PATH
         ),
+        super::GenerateError::MiseLockTooNew { found, mise, max } => write!(
+            f,
+            "mise.lock: lockfile_version {found} is newer than lockfile_version {max}, the highest that mise {mise} (the mise Velnor pins for runners) reads, so every runner job would fail; regenerate mise.lock with mise {mise} (`mise install mise@{mise}`, then `mise lock --upgrade` with that version) or raise the pin in {}",
+            velnor_model::MISE_VERSION_PATH
+        ),
+        super::GenerateError::MiseLockFormatInvalid => f.write_str("mise.lock: lockfile_version must be a non-negative integer that fits in 32 bits (mise parses it as such and fails every runner job otherwise); regenerate mise.lock with the pinned mise"),
         super::GenerateError::ExternalWorkflow(error) => error.fmt(f),
         super::GenerateError::Image(error) => error.fmt(f),
         super::GenerateError::JobAuthority(error) => error.fmt(f),

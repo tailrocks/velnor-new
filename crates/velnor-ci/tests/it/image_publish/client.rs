@@ -6,7 +6,10 @@ use std::io::{Cursor, Read};
 use velnor_ci::image_candidate::hashing::sha256_hex;
 use velnor_ci::image_publish::digest::Digest;
 use velnor_ci::image_publish::location::Kind;
-use velnor_ci::io::Registry;
+use velnor_ci::image_publish::media::Manifest;
+use velnor_ci::image_publish::target::Target;
+use velnor_ci::io::{Credential, Registry};
+use zeroize::Zeroizing;
 
 use super::registry::{ACTOR, Fake, Flaws, TOKEN};
 
@@ -18,8 +21,16 @@ fn object(data: &[u8]) -> (Digest, String) {
     )
 }
 
+fn credential() -> Credential {
+    Credential {
+        username: ACTOR.to_owned(),
+        secret: Zeroizing::new(TOKEN.to_owned()),
+    }
+}
+
 fn login(fake: &Fake) -> Registry<'_> {
-    Registry::login(fake, ACTOR, TOKEN).unwrap_or_else(|e| unreachable!("{e}"))
+    Registry::login(fake, &Target::job_image(), &credential())
+        .unwrap_or_else(|e| unreachable!("{e}"))
 }
 
 fn open(bytes: &[u8]) -> impl Fn() -> std::io::Result<Box<dyn Read + Send>> + Sync + use<> {
@@ -32,12 +43,12 @@ fn a_blob_and_a_manifest_are_pushed_by_digest_and_read_back() {
     let fake = Fake::default();
     let registry = login(&fake);
     let (blob, _) = object(b"layer-bytes");
-    let (manifest, manifest_text) = object(br#"{"schemaVersion":2}"#);
+    let (manifest, _) = object(br#"{"schemaVersion":2}"#);
     registry
         .push_blob(&blob, 11, &open(b"layer-bytes"))
         .unwrap_or_else(|e| unreachable!("{e}"));
     registry
-        .push_manifest(&manifest_text, br#"{"schemaVersion":2}"#)
+        .push_manifest(&manifest, Manifest::Image, br#"{"schemaVersion":2}"#)
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(registry.exists(Kind::Blobs, &blob, 11).ok(), Some(true));
     assert_eq!(registry.exists(Kind::Blobs, &blob, 12).ok(), None);
@@ -50,16 +61,20 @@ fn a_blob_and_a_manifest_are_pushed_by_digest_and_read_back() {
 fn pushing_what_the_registry_already_holds_sends_no_upload() {
     let fake = Fake::default();
     let registry = login(&fake);
-    let (blob, manifest_text) = (object(b"layer-bytes").0, object(b"{}").1);
+    let (blob, manifest) = (object(b"layer-bytes").0, object(b"{}").0);
     registry
         .push_blob(&blob, 11, &open(b"layer-bytes"))
         .unwrap_or_else(|e| unreachable!("{e}"));
     registry
-        .push_manifest(&manifest_text, b"{}")
+        .push_manifest(&manifest, Manifest::Image, b"{}")
         .unwrap_or_else(|e| unreachable!("{e}"));
     let before = fake.seen().len();
     assert!(registry.push_blob(&blob, 11, &open(b"layer-bytes")).is_ok());
-    assert!(registry.push_manifest(&manifest_text, b"{}").is_ok());
+    assert!(
+        registry
+            .push_manifest(&manifest, Manifest::Image, b"{}")
+            .is_ok()
+    );
     let after = fake.seen();
     let writes = after[before..]
         .iter()
@@ -69,15 +84,16 @@ fn pushing_what_the_registry_already_holds_sends_no_upload() {
 }
 
 #[test]
-fn a_tag_reference_is_refused_and_never_requested() {
+fn a_manifest_whose_bytes_differ_from_its_digest_is_refused_and_never_requested() {
     let fake = Fake::default();
     let registry = login(&fake);
     let requests = fake.seen().len();
-    for tag in ["latest", "main", "v1.0", "sha256:abc"] {
-        assert!(registry.push_manifest(tag, b"{}").is_err(), "{tag}");
-    }
-    let other = format!("sha256:{}", "a".repeat(64));
-    assert!(registry.push_manifest(&other, b"{}").is_err());
+    let other = object(b"another body").0;
+    assert!(
+        registry
+            .push_manifest(&other, Manifest::Image, b"{}")
+            .is_err()
+    );
     assert_eq!(fake.seen().len(), requests, "nothing was requested");
     assert_eq!(fake.manifests(), Vec::<String>::new());
 }
@@ -90,7 +106,7 @@ fn credentials_are_never_sent_to_a_token_endpoint_outside_ghcr() {
         ),
         ..Flaws::default()
     });
-    assert!(Registry::login(&fake, ACTOR, TOKEN).is_err());
+    assert!(Registry::login(&fake, &Target::job_image(), &credential()).is_err());
     let seen = fake.seen();
     assert_eq!(seen.len(), 1, "only the unauthenticated challenge request");
     assert!(seen.iter().all(|seen| seen.authorization.is_none()));

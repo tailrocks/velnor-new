@@ -12,7 +12,7 @@ const BELOW: [&str; 3] = ["0.1.81", "0.1.109", "0.1.124"];
 const AT_OR_ABOVE: [&str; 2] = ["0.1.125", "0.1.126"];
 const GROUPS: &[u8] = b"shape = \"groups\"\n";
 const SELF_HOSTED: &[u8] = b"runner = 'ubuntu-26.04-scale-set'\n";
-const VERIFIED: &str = "steps.toolsverify.outcome == 'success'";
+const VERIFIED: &str = "steps.toolsverify.outcome != 'failure'";
 
 fn with_policy(mut repo: RepoView) -> Result<RepoView, Box<dyn std::error::Error>> {
     for (path, text) in [("deny.toml", ""), ("mise.toml", DENY_MISE)] {
@@ -40,8 +40,13 @@ fn cancel_tolerant(when: When) -> bool {
         | When::NotCancelledPostMergeVerifiedTools
         | When::FetchSourcesVerifiedTools
         | When::Finalizer
+        | When::Folded
+        | When::FoldedVerifiedTools
         | When::FinalizerAfterProducer
+        | When::ForkPullRequestAfterProducer
         | When::Always
+        | When::PublishesCheck
+        | When::PublishesCheckBeforeMerge
         | When::Failure
         | When::CacheDebug
         | When::DefaultBranchPushAfterNeeds
@@ -53,6 +58,7 @@ fn cancel_tolerant(when: When) -> bool {
         | When::SaveDelta
         | When::SaveDeltaDecided => true,
         When::Success
+        | When::PreparesCacheVerdict
         | When::Scheduled
         | When::ScheduledOrPush
         | When::DefaultBranchPush
@@ -79,6 +85,7 @@ fn verified(when: When) -> bool {
         When::NotCancelledVerifiedTools
             | When::NotCancelledPostMergeVerifiedTools
             | When::FetchSourcesVerifiedTools
+            | When::FoldedVerifiedTools
     )
 }
 
@@ -146,10 +153,11 @@ fn policy_conditions(pin: &str) -> Result<(String, Vec<String>), Box<dyn std::er
     pin_helper(&mut repo, pin)?;
     let text = workflow(&repo)?;
     let yaml = crate::yaml_tree::document(&text)?;
-    let steps = yaml["jobs"]["policy"]["steps"]
+    assert!(yaml["jobs"]["policy"].is_null());
+    let steps = yaml["jobs"]["rust"]["steps"]
         .as_array()
         .cloned()
-        .ok_or("no policy job")?;
+        .ok_or("no rust job")?;
     let after_verify = steps
         .iter()
         .skip_while(|step| step["id"] != "toolsverify")
