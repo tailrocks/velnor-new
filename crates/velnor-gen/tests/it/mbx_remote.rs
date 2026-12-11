@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::facts::TestResult;
+use crate::mbx_default::STORE;
 use crate::pipeline::{view, workflow};
 use crate::yaml_tree::document;
 use velnor_model::RepoPath;
@@ -31,6 +32,44 @@ fn the_remote_cache_is_off_unless_opted_in_and_off_output_is_unchanged() -> Test
     for config in [&b"[cache]\n"[..], b"cache_debug = false\n"] {
         assert_eq!(workflow(&pinned(&["Cargo.toml"], Some(config))?)?, plain);
     }
+    Ok(())
+}
+
+#[test]
+fn a_remote_cache_restores_into_a_private_store_from_the_helper_that_isolates_it() -> TestResult {
+    let mut repo = view(&["Cargo.toml"], Some(ON))?;
+    crate::pipeline::pin_helper(&mut repo, "0.1.130")?;
+    let yaml = document(&workflow(&repo)?)?;
+    let mut configured = 0;
+    for (id, job) in yaml["jobs"].as_object().ok_or("no jobs")? {
+        let order: Vec<&str> = job["steps"]
+            .as_array()
+            .ok_or("no steps")?
+            .iter()
+            .filter_map(|step| {
+                if step["uses"]
+                    .as_str()
+                    .is_some_and(|uses| uses.starts_with(ACTION))
+                {
+                    return Some(ACTION);
+                }
+                step["run"]
+                    .as_str()
+                    .filter(|run| run.contains(STORE) || run.contains("MBX_SHARE_OUT_DIR"))
+            })
+            .collect();
+        if !order.contains(&ACTION) {
+            continue;
+        }
+        let [store, out_dirs, remote] = order[..] else {
+            return Err(format!("{id}: {order:?}").into());
+        };
+        assert!(store.contains(STORE), "{id}: {order:?}");
+        assert!(out_dirs.contains("MBX_SHARE_OUT_DIR=0"), "{id}: {order:?}");
+        assert_eq!(remote, ACTION, "{id}: {order:?}");
+        configured += 1;
+    }
+    assert_ne!(configured, 0);
     Ok(())
 }
 
