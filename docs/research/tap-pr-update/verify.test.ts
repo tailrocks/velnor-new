@@ -494,12 +494,29 @@ function forgeHead(fixture: Fixture, file: string, from: string, to: string, liv
 
 const rerunAHead = "0135c225634c32cc4da146f57e9763af20868040";
 const owned1Head = "813c352668786f428600fd3463390d6cb7f42df7";
+const negativeHead = "50221cd0c1715db25e4a949fb10c75ce8d285b5b";
 const owned3Head = "53452afe9b0cc646b54ee1b9def8758baaac597d";
 
 test("B20 rejects a held-rerun head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "rerun.json", rerunAHead, substituteHead), /live head history of pull request 448 differs from the recorded/));
 test("B20 rejects an owned-1 head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "owned.json", owned1Head, substituteHead), /live head history of pull request 451 differs from the recorded/));
 test("B20 rejects an owned-3 head forged to another lab commit", () => rejectsPass((fixture) => forgeHead(fixture, "owned.json", owned3Head, substituteHead), /live head history of pull request 451 differs from the recorded/));
 test("B20 corroborates the owned-3 head against the live pull request", () => rejectsPass((fixture) => forgeHead(fixture, "owned.json", owned3Head, substituteHead, false), /live pull request of owned-3\.pr differs from the recorded/));
+
+test("PASS requires authenticated workflow runs to belong to the measured pull request", () => rejectsPass((fixture) => {
+  const endpoint = `/actions/runs?event=pull_request&head_sha=${negativeHead}&per_page=100`;
+  const runs = items(liveAnswer(fixture, endpoint)).map(object);
+  const formula = runs.find((run) => run.path === formulaPath);
+  if (formula === undefined) throw new Error("Missing the negative-control Formula run");
+  formula.pull_numbers = [453];
+}, /live workflow run 48581660629 cannot be attributed to measured pull request 452/));
+
+test("PASS requires unique authenticated pull request history when a run has no live association", () => rejectsPass((fixture) => {
+  const endpoint = "/pulls?state=all&head=tailrocks:velnor%2Fformula%2Fnegative-control&base=tap-experiment&per_page=100";
+  const pulls = items(liveAnswer(fixture, endpoint));
+  const pull = pulls.map(object).find((entry) => entry.number === 452);
+  if (pull === undefined) throw new Error("Missing the negative-control pull request");
+  pulls.push({ ...pull, number: 453 });
+}, /live workflow run 48581660629 cannot be attributed to measured pull request 452/));
 
 function addLiveEvent(fixture: Fixture, number: number, created: string, enabled: boolean): void {
   const answer = items(fixture.api[liveKey(fixture, `issues/${number}/events?per_page=100`)]);
@@ -518,12 +535,15 @@ test("B21 accepts a live disable that follows the Other required completion", ()
 
 test("B22 selects the latest run and check of a workflow without any observation window", () => {
   const head = "a".repeat(40);
-  const run = (id: number, path: string, suite: number) => ({ id, head_sha: head, event: "pull_request", path, check_suite_id: suite, created_at: "2026-01-01T00:00:00Z" });
+  const branch = "velnor/formula/example";
+  const run = (id: number, path: string, suite: number, number = 450) => ({ id, head_sha: head, head_branch: branch, event: "pull_request", path, check_suite_id: suite, created_at: "2026-01-01T00:00:00Z", pull_requests: [{ number }] });
   const check = (id: number, name: string, suite: number) => ({ id, name, app: { id: 15368 }, head_sha: head, check_suite: { id: suite } });
   const pair = selectRequiredPair({
     head,
-    runs: [run(101, ".github/workflows/tap-experiment-check.yml", 11), run(102, ".github/workflows/tap-experiment-other.yml", 12), run(103, ".github/workflows/tap-experiment-other.yml", 13)],
-    checks: [check(201, "Formula checks", 11), check(202, "Other required", 12), check(203, "Other required", 13)],
+    branch,
+    pullNumber: 450,
+    runs: [run(101, ".github/workflows/tap-experiment-check.yml", 11), run(102, ".github/workflows/tap-experiment-other.yml", 12), run(103, ".github/workflows/tap-experiment-other.yml", 13), run(104, ".github/workflows/tap-experiment-other.yml", 14, 451)],
+    checks: [check(201, "Formula checks", 11), check(202, "Other required", 12), check(203, "Other required", 13), check(204, "Other required", 14)],
   });
   expect(pair.kind).toBe("pair");
   if (pair.kind === "pair") {

@@ -7,6 +7,8 @@ const OTHER = { path: ".github/workflows/tap-experiment-other.yml", check: "Othe
 
 export type Measurement = {
   head: string;
+  pullNumber: number;
+  branch: string;
   runs: Obj[];
   checks: Obj[];
 };
@@ -18,9 +20,10 @@ function byId(left: Obj, right: Obj): number {
 }
 
 function select(measurement: Measurement, workflow: typeof FORMULA | typeof OTHER): Selected | string {
-  const { head } = measurement;
+  const { head, pullNumber, branch } = measurement;
   const run = measurement.runs
-    .filter((entry) => entry.head_sha === head && entry.event === "pull_request" && entry.path === workflow.path)
+    .filter((entry) => entry.head_sha === head && entry.head_branch === branch && entry.event === "pull_request" &&
+      entry.path === workflow.path && runMayBelongTo(entry, pullNumber))
     .sort(byId)
     .at(-1);
   if (run === undefined) return `no ${workflow.path} run on ${head}`;
@@ -30,6 +33,11 @@ function select(measurement: Measurement, workflow: typeof FORMULA | typeof OTHE
     .at(-1);
   if (check === undefined) return `no ${workflow.check} check run of ${head} belongs to run ${String(run.id)}`;
   return { run, check };
+}
+
+function runMayBelongTo(run: Obj, pullNumber: number): boolean {
+  if (!Number.isSafeInteger(pullNumber) || pullNumber <= 0 || !Array.isArray(run.pull_requests)) return false;
+  return run.pull_requests.length === 0 || run.pull_requests.every((pull) => obj(pull).number === pullNumber);
 }
 
 export function selectRequiredPair(measurement: Measurement): RequiredPair {

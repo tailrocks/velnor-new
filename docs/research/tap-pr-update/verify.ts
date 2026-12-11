@@ -213,7 +213,7 @@ function pullInventory(values: Json[]): RecordJson | undefined {
 
 type Files = Record<string, RecordJson>;
 type ReadScope = { kind: "check run" | "workflow run"; head: string; scope: (entry: RecordJson) => boolean };
-type Corroboration = { what: string; args: string[]; expected: Json; mode: "equal" | "includes" | "absent" | "ruleset-policy" | "head-set"; scope?: ReadScope; refute?: (live: Json) => string[] };
+type Corroboration = { what: string; args: string[]; expected: Json; mode: "equal" | "includes" | "absent" | "ruleset-policy" | "head-set" | "run-pulls"; scope?: ReadScope; refute?: (live: Json) => string[] };
 type ReadAnswer = (args: string[]) => Json | null;
 const FRESH_STEP = "Reconcile experiment proposal";
 const FRESH_ATTEMPT = 1;
@@ -223,7 +223,8 @@ const EXPERIMENT_WORKFLOWS = [{ name: "Tap experiment check", path: ".github/wor
 const PULL_FIELDS = ["number", "user.login", "created_at", "base.ref"];
 const TERMINAL_PULL_FIELDS = [...PULL_FIELDS, "head.sha", "state", "title", "merged_at", "merge_commit_sha", "merged_by.login"];
 const CHECK_FIELDS = ["id", "name", "app.id", "head_sha", "status", "conclusion", "started_at", "completed_at", "check_suite.id"];
-const RUN_FIELDS = ["id", "name", "path", "event", "head_sha", "status", "conclusion", "created_at", "run_started_at", "check_suite_id", "run_attempt"];
+const RUN_FIELDS = ["id", "name", "path", "event", "head_sha", "status", "conclusion", "created_at", "run_started_at", "check_suite_id", "run_attempt", "head_branch", "head_repository.full_name", "repository.full_name"];
+const BRANCH_PULL_JQ = `.[] | {number,created_at,closed_at,head_ref:.head.ref,head_repository:.head.repo.full_name,base_ref:.base.ref}`;
 const DISPATCH_RUN_FIELDS = ["id", "event", "head_sha", "status", "conclusion", "created_at"];
 const COMMIT_FIELDS = ["sha", "parents.0.sha", "parents.1.sha", "commit.message", "commit.author.email", "commit.committer.email", "commit.committer.date"];
 const STRICT_COMMIT_IDENTITY = ["sha", "author.id", "author.login", "committer.id", "committer.login", "commit.author.name", "commit.author.email", "commit.committer.name", "commit.committer.email"];
@@ -353,10 +354,13 @@ function rulesetProblems(files: Files, ids: Record<string, string>): string[] {
   return holds ? [] : ["ruleset.json readback does not match the ruleset of the plan"];
 }
 
-function measurementFor(cmds: CommandRecord[], head: string, runsTag: string, checksTag: string): Measurement {
+function measurementFor(cmds: CommandRecord[], pullTag: string, runsTag: string, checksTag: string): Measurement {
   const unreadable: string[] = [];
+  const pull = obj(J(cmds, pullTag));
   return {
-    head,
+    head: headOf(cmds, pullTag),
+    pullNumber: Number(pull.number),
+    branch: str(obj(pull.head).ref),
     runs: listed(readKeyed(cmds, runsTag, "workflow_runs"), unreadable),
     checks: listed(readKeyed(cmds, checksTag, "check_runs"), unreadable),
   };
@@ -380,7 +384,7 @@ const STRICT_B: Enablement = { file: "strict.json", pull: "strict-b.pr", graphql
 
 function enablementPair(files: Files, { file, pull, runs, checks }: Enablement): RequiredPair {
   const cmds = commandsOf(files, file);
-  return selectRequiredPair(measurementFor(cmds, headOf(cmds, pull), runs, checks));
+  return selectRequiredPair(measurementFor(cmds, pull, runs, checks));
 }
 
 function heldRerunProblems(files: Files): string[] {
@@ -407,7 +411,7 @@ function ownedWaitProblems(files: Files): string[] {
   const waits = arr(files["owned.json"]?.observed?.waits).map(obj);
   return [{ n: 1, checks: "owned-1:checks", phase: "owned:phase-1" }, { n: 3, checks: "owned-3:checks", phase: "owned:phase-3" }].flatMap(({ n, checks, phase }) => {
     const label = `owned wait for H${n}`;
-    const pair = selectRequiredPair(measurementFor(cmds, headOf(cmds, `owned-${n}.pr`), `owned-${n}.runs`, `owned-${n}.check-runs`));
+    const pair = selectRequiredPair(measurementFor(cmds, `owned-${n}.pr`, `owned-${n}.runs`, `owned-${n}.check-runs`));
     if (pair.kind === "absent") return pairProblems(label, pair);
     const completed = Math.max(time(pair.formula.check.completed_at), time(pair.other.check.completed_at));
     const waited = time(waits.find((wait) => wait.name === checks)?.ended_at) >= completed && time(waits.find((wait) => wait.name === phase)?.started_at) >= completed;
@@ -426,7 +430,29 @@ function matches(live: Json, expected: Json, mode: Corroboration["mode"]): boole
   if (mode === "equal") return equal(live, expected);
   if (mode === "ruleset-policy") return matchingRulesetPolicy(expected, live);
   if (mode === "head-set") return Array.isArray(live) && live.length > 0 && live.every(fullSha) && equal([...new Set(live)].sort(), expected);
+  if (mode === "run-pulls") return Array.isArray(live) && live.length > 0;
   return Array.isArray(live) && Array.isArray(expected) && expected.length > 0 && expected.every((item) => live.some((candidate) => equal(candidate, item)));
+}
+
+function runPullMatches(run: RecordJson, pullNumber: number, branch: string, pulls: Json): boolean {
+  if (run.head_branch !== branch || run["head_repository.full_name"] !== REPO || run["repository.full_name"] !== REPO) return false;
+  const numbers = run.pull_numbers;
+  if (!Array.isArray(numbers)) return false;
+  if (numbers.length !== 0) return numbers.every((number) => number === pullNumber);
+  const created = time(run.created_at);
+  if (!Number.isFinite(created) || !Array.isArray(pulls)) return false;
+  const candidates = new Set<number>();
+  for (const entry of pulls.map(record)) {
+    const number = num(entry.number);
+    const opened = time(entry.created_at);
+    const closed = entry.closed_at === null ? Infinity : time(entry.closed_at);
+    if (number === undefined || !Number.isSafeInteger(number) || number <= 0 ||
+      !Number.isFinite(opened) || Number.isNaN(closed) || closed <= opened ||
+      entry.head_ref !== branch || entry.head_repository !== REPO || entry.base_ref !== "tap-experiment") return false;
+    if (opened === created || closed === created) return false;
+    if (opened < created && created < closed) candidates.add(number);
+  }
+  return candidates.size === 1 && candidates.has(pullNumber);
 }
 
 function dispatchAttempt(files: Files, runId: number): { args: string[]; expected: Json; jobs: string[] } {
@@ -494,6 +520,7 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     if (pull !== null) add(`pull request of ${tag}`, `pulls/${String(pull.number)}`, jqProjection(fields), project(pull, fields));
   }
   const pullHeads = new Map<number, Set<string>>();
+  const branchRuns = new Map<string, Map<number, RecordJson[]>>();
   for (const { file, pull } of HEAD_PULLS) {
     const read = recorded(file, pull);
     if (read !== null) pullHeads.set(Number(read.number), (pullHeads.get(Number(read.number)) ?? new Set<string>()).add(headOf(commandsOf(files, file), pull)));
@@ -516,11 +543,16 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
   }
   for (const { file, pull, runs, checks } of HEAD_READS) {
     const cmds = commandsOf(files, file);
-    const head = headOf(cmds, pull);
+    const { head, pullNumber, branch } = measurementFor(cmds, pull, runs, checks);
     const requiredCheck = (entry: RecordJson): boolean => REQUIRED_CHECK_NAMES.includes(str(entry.name));
     const recordedChecks = listed(readKeyed(cmds, checks, "check_runs"), []).filter(requiredCheck);
-    const experimentRun = (entry: RecordJson): boolean => entry.event === "pull_request" && EXPERIMENT_WORKFLOWS.some((workflow) => entry.name === workflow.name || entry.path === workflow.path);
+    const experimentRun = (entry: RecordJson): boolean => entry.event === "pull_request" &&
+      EXPERIMENT_WORKFLOWS.some((workflow) => entry.name === workflow.name || entry.path === workflow.path);
     const recordedRuns = listed(readKeyed(cmds, runs, "workflow_runs"), []).filter(experimentRun);
+    if (recordedRuns.some((run) => !Array.isArray(run.pull_requests) ||
+      run.pull_requests.some((entry) => record(entry).number !== pullNumber))) {
+      problems.push(`${file} ${runs} records a run for a different pull request than ${pullNumber}`);
+    }
     for (const [kind, tag, entries] of [["check run", checks, recordedChecks], ["workflow run", runs, recordedRuns]] as const) {
       for (const entry of entries) {
         const label = `${file} ${tag} records ${kind} ${String(entry.id)} (${str(entry.name)})`;
@@ -530,7 +562,32 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     }
     const names = REQUIRED_CHECK_NAMES.map((name) => `.name==${JSON.stringify(name)}`).join(" or ");
     add(`check runs of ${checks}`, `commits/${head}/check-runs?per_page=100`, `.check_runs[] | select(${names}) | ${jqProjection(CHECK_FIELDS)}`, recordedChecks.map((entry) => project(entry, CHECK_FIELDS)), "includes", { kind: "check run", head, scope: requiredCheck });
-    add(`workflow runs of ${runs}`, `actions/runs?event=pull_request&head_sha=${head}&per_page=100`, `.workflow_runs[] | ${jqProjection(RUN_FIELDS)}`, recordedRuns.map((entry) => project(entry, RUN_FIELDS)), "includes", { kind: "workflow run", head, scope: experimentRun });
+    const archivedRuns = recordedRuns.map((entry) => project(entry, RUN_FIELDS));
+    const projection = `(${jqProjection(RUN_FIELDS)}) + {pull_numbers:[.pull_requests[].number]}`;
+    const inScope = (entry: RecordJson): boolean => experimentRun(entry) && entry.head_branch === branch &&
+      (!Array.isArray(entry.pull_numbers) || entry.pull_numbers.length === 0 || entry.pull_numbers.includes(pullNumber));
+    add(`workflow runs of ${runs}`, `actions/runs?event=pull_request&head_sha=${head}&per_page=100`, `.workflow_runs[] | ${projection}`, archivedRuns, "includes", { kind: "workflow run", head, scope: inScope }, (live) => {
+      const liveRuns = list(live).map(record).filter((entry) => archivedRuns.some((known) => known.id === entry.id));
+      const branchEntries = branchRuns.get(branch) ?? new Map<number, RecordJson[]>();
+      branchEntries.set(pullNumber, [...(branchEntries.get(pullNumber) ?? []), ...liveRuns]);
+      branchRuns.set(branch, branchEntries);
+      return [];
+    });
+  }
+  const branches = new Set(HEAD_READS.map(({ file, pull }) => str(obj(obj(J(commandsOf(files, file), pull)).head).ref)));
+  for (const branch of branches) {
+    if (!plannedBranches.slice(1).includes(branch)) {
+      problems.push("measured pull request has no experiment head branch");
+      continue;
+    }
+    const endpoint = `pulls?state=all&head=${REPO_OWNER}:${encodeURIComponent(branch)}&base=tap-experiment&per_page=100`;
+    add(`pull requests of experiment branch ${branch}`, endpoint, BRANCH_PULL_JQ, [], "run-pulls", undefined, (live) => {
+      const measured = branchRuns.get(branch);
+      if (measured === undefined) return [`live workflow runs of experiment branch ${branch} were not read`];
+      return [...measured].flatMap(([number, runs]) => runs
+        .filter((run) => !runPullMatches(run, number, branch, live))
+        .map((run) => `live workflow run ${String(run.id)} cannot be attributed to measured pull request ${number}`));
+    });
   }
   for (const enablement of [HELD_RERUN, STRICT_B]) {
     const { file, pull, graphql } = enablement;
@@ -554,7 +611,7 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
   add("fresh pull request reviews", `pulls/${freshNumber}/reviews?per_page=100`, `.[] | ${jqProjection(REVIEW_FIELDS)}`, []);
   const owned = commandsOf(files, "owned.json");
   const negativeHead = headOf(owned, "neg.pr");
-  const negativePair = selectRequiredPair(measurementFor(owned, negativeHead, "neg.runs", "neg.check-runs"));
+  const negativePair = selectRequiredPair(measurementFor(owned, "neg.pr", "neg.runs", "neg.check-runs"));
   if (negativePair.kind === "absent") problems.push(`negative control: no required pair: ${negativePair.reason}`);
   else {
     const { run, check: checkRun } = negativePair.formula;
@@ -651,7 +708,9 @@ async function verifyPass(rawPath: string, result: string): Promise<string[]> {
     if (read.mode === "absent") return ghAbsent(read.args) ? [] : [`live ${read.what} was not found absent`];
     const answer = ghMaybe(read.args);
     if (answer === null) return [`live ${read.what} could not be read`];
-    return [...(matches(answer, read.expected, read.mode) ? [] : [`live ${read.what} differs from the recorded`]), ...(read.scope === undefined ? [] : omittedFromRecord(answer, read.expected, read.scope, read.what)), ...(read.refute?.(answer) ?? [])];
+    const comparable = read.scope?.kind === "workflow run" ? list(answer).map((run) =>
+      Object.fromEntries(RUN_FIELDS.map((field) => [field, record(run)[field] ?? null]))) : answer;
+    return [...(matches(comparable, read.expected, read.mode) ? [] : [`live ${read.what} differs from the recorded`]), ...(read.scope === undefined ? [] : omittedFromRecord(answer, read.expected, read.scope, read.what)), ...(read.refute?.(answer) ?? [])];
   });
   return [...offline, ...problems, ...live, ...experimentReceiptProblems(files, ids, ghMaybe)];
 }
