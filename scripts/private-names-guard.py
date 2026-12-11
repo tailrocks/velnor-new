@@ -266,7 +266,7 @@ def lfs_payload(root, content):
     pointer = LFS_POINTER.match(content)
     if content == UNFETCHED_LFS_FIXTURE:
         return b"", None
-    if content.startswith(LFS_VERSIONS):
+    if content.lstrip().startswith(LFS_VERSIONS):
         if not pointer:
             return None, "lfs-pointer-invalid"
         if pointer.group(1):

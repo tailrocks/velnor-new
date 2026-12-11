@@ -227,6 +227,12 @@ class LfsTests(unittest.TestCase):
                 with tmp:
                     self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:lfs-payload-unavailable"])
 
+    def test_noncanonical_lfs_metadata_is_refused_without_rejecting_indented_text(self):
+        pointer = self.pointer(b"ordinary content\n")
+        tmp, root = indexed({b"big.bin": b" " + pointer, b"plain.txt": b"  ordinary text\n"})
+        with tmp:
+            self.assertEqual(guard.scan(root, planted("zzother")), ["big.bin:lfs-pointer-invalid"])
+
     def test_extension_pointers_fail_closed(self):
         pointer = self.pointer(b"zzplanted\n", extensions=b"ext-0-example value\n")
         tmp, root = indexed({b"big.bin": pointer})
