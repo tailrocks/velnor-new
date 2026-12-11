@@ -3,12 +3,14 @@
 # SPDX-License-Identifier: Apache-2.0
 import hashlib
 import html
+import itertools
 import json
 import multiprocessing
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from pathlib import Path
 from urllib.parse import unquote_to_bytes
@@ -29,6 +31,21 @@ NON_ASCII = re.compile(r"[^\x00-\x7f]+")
 IGNORED_CATEGORIES = frozenset({"Cf", "Mn", "Me"})
 MAX_PERCENT_ROUNDS = 4
 EXEMPT_PATHS = frozenset({b"docs/hard-decisions.md", b".velnor/runner.lock"})
+MARKUP = re.compile(rb"[*`~]+")
+LFS_VERSIONS = (
+    b"version https://git-lfs.github.com/spec/v1",
+    b"version https://hawser.github.com/spec/v1",
+    b"version http://git-media.io/v/2",
+)
+LFS_POINTER_PREFIX_BYTES = 1024
+LFS_POINTER = re.compile(
+    rb"\Aversion (?:https://git-lfs\.github\.com/spec/v1|https://hawser\.github\.com/spec/v1|http://git-media\.io/v/2)\r?\n"
+    rb"((?:ext-[0-9]+-[^ \r\n]+ [^\r\n]*\r?\n)*?)"
+    rb"oid sha256:([0-9a-f]{64})\r?\nsize ([0-9]+)\r?\n?\Z"
+)
+MAX_SEEN = 2_000_000
+BLOB_BATCH_BYTES = 1_000_000
+UNFETCHED_LFS_FIXTURE = b"version https://git-lfs.github.com/spec/v1\noid sha256:8c271ba1c7127e3409055b635a6a2e2671c004ff9f4a507c2cdfd9e0fb3bf90b\nsize 7\n"
 
 
 def sha(candidate):
@@ -89,6 +106,8 @@ class Matcher:
         self.seen = set()
 
     def learn(self, chunks):
+        if len(self.seen) > MAX_SEEN:
+            self.seen.clear()
         fresh = set(chunks) - self.seen
         self.seen |= fresh
         split = {chunk: chunk.split(b"/") for chunk in fresh}
@@ -138,18 +157,32 @@ class Matcher:
         return not self.bad.isdisjoint(chunks)
 
     def lines(self, text):
-        return [
+        found = (
             number
-            for number, line in enumerate(text.lower().split(b"\n"), 1)
+            for number, line in numbered(text.lower())
             if not self.bad.isdisjoint(CHUNK.findall(line))
-        ]
+        )
+        return list(itertools.islice(found, MAX_REPORTED))
 
     def flagged_lines(self, text):
         self.learn(CHUNK.findall(text.lower()))
         return self.lines(text)
 
     def view_lines(self, views):
-        return sorted({number for view in views for number in self.lines(view)})
+        return sorted({number for view in views for number in self.lines(view)})[:MAX_REPORTED]
+
+
+def numbered(text):
+    start = 0
+    number = 1
+    while True:
+        end = text.find(b"\n", start)
+        if end < 0:
+            yield number, text[start:]
+            return
+        yield number, text[start:end]
+        start = end + 1
+        number += 1
 
 
 def unpercent(line):
@@ -184,13 +217,17 @@ def spaced(text):
     return BLANKS.sub(b"", text)
 
 
+def unmarked(text):
+    return MARKUP.sub(b"", text)
+
+
 def views(content):
     lowered = content.lower()
     bases = (lowered, lowered.replace(b"\0", b"")) if b"\0" in lowered else (lowered,)
     found = []
     for base in bases:
         for view in (base, decoded(base)):
-            for candidate in (view, spaced(view)):
+            for candidate in (view, spaced(view), unmarked(view), spaced(unmarked(view))):
                 if candidate not in found:
                     found.append(candidate)
     return tuple(found)
@@ -207,25 +244,122 @@ def tracked_files(root):
     return entries
 
 
-def blobs(root, objects):
-    objects = sorted(objects)
-    output = subprocess.run(
-        ["git", "-C", str(root), "cat-file", "--batch"],
-        input="".join(f"{obj}\n" for obj in objects).encode(),
-        check=True,
-        capture_output=True,
-    ).stdout
-    texts = {}
-    position = 0
-    for obj in objects:
-        newline = output.index(b"\n", position)
-        header = output[position:newline].split(b" ")
-        if len(header) != 3:
-            raise SystemExit(f"git cat-file could not read blob {obj}; the guard cannot scan what it cannot read")
-        size = int(header[2])
-        texts[obj] = output[newline + 1 : newline + 1 + size]
-        position = newline + 2 + size
-    return texts
+def stream_blobs(root, objects):
+    with tempfile.TemporaryFile() as wanted:
+        wanted.write("".join(f"{obj}\n" for obj in objects).encode())
+        wanted.seek(0)
+        process = subprocess.Popen(
+            ["git", "-C", str(root), "cat-file", "--batch"], stdin=wanted, stdout=subprocess.PIPE
+        )
+        with process:
+            for obj in objects:
+                header = process.stdout.readline().rstrip(b"\n").split(b" ")
+                if len(header) != 3:
+                    raise SystemExit(f"git cat-file could not read blob {obj}; the guard cannot scan what it cannot read")
+                content = process.stdout.read(int(header[2]))
+                process.stdout.read(1)
+                yield obj, content
+        if process.returncode:
+            raise SystemExit("git cat-file failed; the guard cannot scan what it cannot read")
+
+
+def has_lfs_header(content):
+    if content.startswith(LFS_VERSIONS):
+        return True
+    start = content.find(b"version ", 0, LFS_POINTER_PREFIX_BYTES)
+    if start < 1 or not content.startswith(LFS_VERSIONS, start):
+        return False
+    try:
+        return content[:start].decode("utf-8").isspace()
+    except UnicodeDecodeError:
+        return False
+
+
+def lfs_payload(root, content):
+    pointer = LFS_POINTER.match(content)
+    if content == UNFETCHED_LFS_FIXTURE:
+        return b"", None
+    if has_lfs_header(content):
+        if not pointer:
+            return None, "lfs-pointer-invalid"
+        if pointer.group(1):
+            return None, "lfs-pointer-extension-unsupported"
+        oid = pointer.group(2).decode()
+        size = int(pointer.group(3))
+        common_dir = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--git-common-dir"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        common = Path(common_dir)
+        if not common.is_absolute():
+            common = Path(root, common)
+        configured = subprocess.run(
+            ["git", "-C", str(root), "config", "--path", "--get", "lfs.storage"], capture_output=True, text=True
+        )
+        store = Path(configured.stdout.strip()) if configured.returncode == 0 else Path("lfs")
+        if not store.is_absolute():
+            store = common / store
+        stored = store / "objects" / oid[:2] / oid[2:4] / oid
+        if not stored.is_file():
+            return None, "lfs-payload-unavailable"
+        payload = stored.read_bytes()
+        if len(payload) != size or hashlib.sha256(payload).hexdigest() != oid:
+            return None, "lfs-payload-mismatch"
+        return payload, None
+    return b"", None
+
+
+def prepare_blob(root, key, content, names):
+    if key[0]:
+        return key, names, content, b"", None
+    payload, failure = lfs_payload(root, content)
+    return key, names, content, payload or b"", failure
+
+
+def batch_findings(matcher, records):
+    prepared = []
+    chunks = set()
+    for key, names, content, payload, failure in records:
+        if failure:
+            prepared.append((key, names, (), failure))
+            continue
+        found_views = views(content)
+        if payload:
+            found_views += views(payload)
+        chunks.update(chunk for view in found_views for chunk in CHUNK.findall(view))
+        prepared.append((key, names, found_views, None))
+    matcher.learn(chunks)
+    found = []
+    for key, names, found_views, failure in prepared:
+        if failure:
+            found.extend(f"{name}:{failure}" for name in names)
+            continue
+        chunks = set().union(*(CHUNK.findall(view) for view in found_views))
+        lines = matcher.view_lines(found_views) if matcher.touches(chunks) else []
+        places = ["target"] if key[0] and lines else lines
+        found.extend(f"{name}:{place}" for name in names for place in places)
+    return found
+
+
+def blob_batches(records):
+    batch = []
+    size = 0
+    for record in records:
+        record_size = len(record[2]) + len(record[3])
+        if batch and size + record_size > BLOB_BATCH_BYTES:
+            yield batch
+            batch = []
+            size = 0
+        batch.append(record)
+        size += record_size
+        if size >= BLOB_BATCH_BYTES:
+            yield batch
+            batch = []
+            size = 0
+    if batch:
+        yield batch
 
 
 def scan(root, hashes, only=None):
@@ -242,22 +376,28 @@ def scan(root, hashes, only=None):
         if mode == GITLINK_MODE:
             continue
         by_object.setdefault((mode == SYMLINK_MODE, obj), []).append(path)
-    contents = blobs(root, {obj for _symlink, obj in by_object})
-    texts = {key: views(contents[key[1]]) for key in by_object}
-    seen = {key: set().union(*(CHUNK.findall(view) for view in found)) for key, found in texts.items()}
-    seen.update((path, set().union(*(CHUNK.findall(view) for view in views(path)))) for path in paths)
-    matcher.learn(set().union(*seen.values()))
+    flagged_paths = {}
+    for path in paths:
+        chunks = set().union(*(CHUNK.findall(view) for view in views(path)))
+        matcher.learn(chunks)
+        flagged_paths[path] = matcher.touches(chunks)
     found = []
     labels = {}
     for path, number in paths.items():
-        flagged = matcher.touches(seen[path])
-        labels[path] = f"ls-files line {number}" if flagged else path.decode("utf-8", "backslashreplace")
-        if flagged:
+        labels[path] = f"ls-files line {number}" if flagged_paths[path] else path.decode("utf-8", "backslashreplace")
+        if flagged_paths[path]:
             found.append(labels[path])
-    for key, found_views in texts.items():
-        lines = matcher.view_lines(found_views) if matcher.touches(seen[key]) else []
-        places = ["target"] if key[0] and lines else lines
-        found.extend(f"{labels[path]}:{place}" for path in by_object[key] for place in places)
+    keys = {}
+    for key in by_object:
+        keys.setdefault(key[1], []).append(key)
+    def records():
+        for obj, content in stream_blobs(root, sorted(keys)):
+            for key in keys[obj]:
+                names = [labels[path] for path in by_object[key]]
+                yield prepare_blob(root, key, content, names)
+
+    for batch in blob_batches(records()):
+        found.extend(batch_findings(matcher, batch))
     return sorted(found)
 
 
@@ -290,6 +430,7 @@ def run(root, hashes, environ):
 
 
 def main():
+    os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
     root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, capture_output=True, text=True).stdout.strip())
     return run(root, load_hashes(), os.environ)
 
