@@ -268,8 +268,8 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
         (
             "nested_target_dirs = [\"tests/trybuild\"]\n",
             "nested_target_dirs",
+            "0.1.132",
             "0.1.131",
-            "0.1.130",
         ),
         (
             "[[test_lane]]\nroot = \".\"\nall_features = true\nos = \"linux\"\n",

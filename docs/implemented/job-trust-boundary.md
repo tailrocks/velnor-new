@@ -403,13 +403,13 @@ steps and gains no `needs: private-sources`. After the checkout and the helper
 setup, and before every step that runs checkout code, it runs `velnor-ci
 sources keygen` and the step that names its public key, then the
 privacy-gated Sources restore, then `velnor-ci sources open`. When the repository declares a
-Rust toolchain and the helper pin is 0.1.130 or later, the tools install
+Rust toolchain and the helper pin is 0.1.131 or later, the tools install
 (`jdx/mise-action`) and the tools save follow, then
 `rustup toolchain install <toolchain>` and `velnor-ci fetch --anonymous` with
 `RUSTUP_TOOLCHAIN` set to it. They run after the tools install because the
 `rustup` that installs the toolchain is the one the tools install puts on
 `PATH`: a runner image keeps its own Rust off `PATH`. Without a declared
-toolchain, or below 0.1.130, the fetch has no `RUSTUP_TOOLCHAIN` and no install
+toolchain, or below 0.1.131, the fetch has no `RUSTUP_TOOLCHAIN` and no install
 step, and it follows `sources open` before the tools install. The fetch holds
 no token and no key, and the copy it reads is plaintext that the job's own
 checkout code can read in any case, so running it after the tools install

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use clap::{Args, Subcommand};
+use clap::{ArgGroup, Args, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Debug, Subcommand)]
@@ -34,7 +34,18 @@ pub struct DeltaArgs {
 }
 
 #[derive(Debug, Args)]
+#[command(group(ArgGroup::new("mode").required(true).args(["run_id", "sweep", "pr"])))]
 pub struct TrimDeltasArgs {
     #[arg(long, help = "Completed CI workflow run id")]
-    pub run_id: u64,
+    pub run_id: Option<u64>,
+    #[arg(
+        long,
+        help = "Trim every pull request's deltas without a workflow run: delete all of a closed pull request's, keep the newest per lane of an open one's"
+    )]
+    pub sweep: bool,
+    #[arg(
+        long,
+        help = "Trim the deltas of one pull request without a workflow run: delete all of them when it is closed, keep the newest per lane when it is open"
+    )]
+    pub pr: Option<u64>,
 }

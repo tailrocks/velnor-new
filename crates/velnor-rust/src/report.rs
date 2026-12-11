@@ -19,7 +19,8 @@ const NOT_GENERATED_HELPER: (u64, u64, u64) = (0, 1, 111);
 const CACHE_AFTER_PRODUCER_HELPER: (u64, u64, u64) = (0, 1, 112);
 // helper-gate: first in tools-v0.1.112 via 9ae30da2fc
 const REPORT_FIELDS_HELPER: (u64, u64, u64) = (0, 1, 112);
-const CHECK_RUN_HELPER: (u64, u64, u64) = (0, 1, 130);
+// helper-gate: first in tools-v0.1.131 via 654fbaa0f5
+const CHECK_RUN_HELPER: (u64, u64, u64) = (0, 1, 131);
 
 fn publishes_check(facts: &RepoFacts) -> bool {
     !facts.config.cache_check_blocks
@@ -317,6 +318,8 @@ pub(crate) fn finish(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool, draft
     jobs.push(required);
     jobs.extend(budget);
     jobs.extend(label_reset(facts));
+    let closed = crate::base_cache_trim::closed_job(facts, jobs);
+    jobs.extend(closed);
     if !facts.config.cache_check_blocks {
         jobs.push(cache);
     }
