@@ -10,7 +10,7 @@ use crate::self_hosted::fork_fence;
 use crate::yaml::{Yaml, entry, text};
 use velnor_model::{
     Job, MERGE_GROUP_SKIP_OUTPUT, TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT,
-    TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, When, WorkflowPlan, names_known_github_runner,
+    TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, WorkflowPlan,
 };
 
 /// Where the generated workflow tells jactionlint that `ShellCheck` cannot follow
@@ -230,13 +230,6 @@ fn launches_helper(step: &RenderedStep) -> bool {
     step.run
         .as_deref()
         .is_some_and(|run| run.starts_with(crate::helper_integrity::INVOCATION_PREFIX))
-}
-
-pub(crate) fn fork_runner(job: &Job, plan: &WorkflowPlan) -> Option<String> {
-    let hosted_cleanup =
-        job.when == When::ClosedPullRequest && names_known_github_runner(job.runs_on.as_str());
-    (!(hosted_cleanup || plan.hosted_runners.contains(&job.runs_on)))
-        .then(|| plan.fork_runner.to_string())
 }
 
 pub(crate) fn trusted_runner(job: &Job, plan: &WorkflowPlan) -> Option<RenderedTrusted> {
