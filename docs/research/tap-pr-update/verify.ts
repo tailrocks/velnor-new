@@ -85,17 +85,30 @@ export function ghMaybe(args: string[]): Json | null {
   if (result.exitCode !== 0) return null;
   const text = result.stdout.toString();
   if (args[0] === "run") {
-    const prefix = `probe\t${FRESH_STEP}\t`;
-    const records = text.split("\n").filter((line) => line.startsWith(prefix) && line.includes("Z RECORD "));
-    const parsed = records.length === 1 ? parseRecord(records[0]!) : null;
-    if (parsed === null) return null;
-    return normalizeFreshRecord(parsed);
+    return decodeDispatchReceipt(text);
   }
   try {
     return args.includes("--paginate") ? text.split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as Json) : JSON.parse(text) as Json;
   } catch {
     return null;
   }
+}
+
+function decodeDispatchReceipt(log: string): Json | null {
+  const prefix = `probe\t${FRESH_STEP}\t`;
+  const lines = log.split("\n");
+  const records = lines.filter((line) => line.startsWith(prefix) && line.includes("Z RECORD "));
+  const decoded = records.length === 1 ? parseRecord(records[0]!) : null;
+  if (decoded === null) return null;
+  const inputs: RecordJson = {};
+  for (const line of lines) {
+    const match = /^probe\tValidate inputs\t\S+Z +(?:\x1b\[[0-9;]+m)*(CASE|PAYLOAD|AUTOMERGE): ([a-z0-9-]+)(?:\x1b\[[0-9;]+m)*\r?$/.exec(line);
+    if (match === null) continue;
+    const [, key, value] = match;
+    if (key === undefined || value === undefined || Object.hasOwn(inputs, key)) return null;
+    inputs[key] = value;
+  }
+  return Object.keys(inputs).length === 3 ? { inputs, record: decoded } : null;
 }
 
 function branchInventory(values: Json[]): RecordJson | undefined {
@@ -215,6 +228,7 @@ type Files = Record<string, RecordJson>;
 type ReadScope = { kind: "check run" | "workflow run"; head: string; scope: (entry: RecordJson) => boolean };
 type Corroboration = { what: string; args: string[]; expected: Json; mode: "equal" | "includes" | "absent" | "ruleset-policy" | "head-set" | "run-pulls"; scope?: ReadScope; refute?: (live: Json) => string[] };
 type ReadAnswer = (args: string[]) => Json | null;
+type DispatchReceipt = { kind: "receipt"; inputs: RecordJson; record: RecordJson } | { kind: "error"; problem: string };
 const FRESH_STEP = "Reconcile experiment proposal";
 const FRESH_ATTEMPT = 1;
 
@@ -260,6 +274,21 @@ const FRESH_ATTEMPT_FIELDS = ["id", "event", "head_sha", "head_branch", "path", 
 const FRESH_JOB_FIELDS = ["id", "name", "run_id", "run_attempt", "head_sha", "status", "conclusion"];
 const NEGATIVE_STEP = "Negative control verifier ran";
 const FRESH_REC_FIELDS = ["pullRequestNumber", "path", "expectedHeadOid", "resultingHead"];
+const DISPATCH_INPUTS = {
+  fresh: ["fresh", "one", "yes"],
+  "rerun-a": ["rerun", "hold", "yes"],
+  "rerun-b": ["rerun", "hold", "yes"],
+  "rerun-c": ["rerun", "three", "yes"],
+  "strict-a-open": ["strict-a", "one", "no"],
+  "strict-b-open": ["strict-b", "one", "no"],
+  "strict-a-merge": ["strict-a", "one", "yes"],
+  "strict-b-merge": ["strict-b", "one", "yes"],
+  "owned-1": ["owned", "one", "yes"],
+  "owned-2": ["owned", "one", "no"],
+  "owned-3": ["owned", "three", "no"],
+  "owned-neg": ["negative-control", "one", "no"],
+  "direct-control": ["direct-control", "one", "no"],
+} as const;
 const PULL_READS = [
   { file: "fresh.json", tag: "fresh.pr", fields: TERMINAL_PULL_FIELDS },
   { file: "rerun.json", tag: "rerun-c.after.rest", fields: TERMINAL_PULL_FIELDS },
@@ -470,33 +499,58 @@ function freshWorkflowHead(files: Files): string {
   return str(obj(obj(preflight.prerequisites).workflow_identity).merge_commit_sha);
 }
 
-function dispatchReceiptProblems(files: Files, what: string, runId: number, receipt: RecordJson, read: ReadAnswer): string[] {
-  if (!Number.isSafeInteger(runId) || runId <= 0) return [`${what} has no valid recorded workflow ID`];
+function liveDispatchReceipt(files: Files, what: string, runId: number, read: ReadAnswer): DispatchReceipt {
+  const fail = (problem: string): DispatchReceipt => ({ kind: "error", problem });
+  if (!Number.isSafeInteger(runId) || runId <= 0) return fail(`${what} has no valid recorded workflow ID`);
   const { args, expected, jobs } = dispatchAttempt(files, runId);
   const attempt = read(args);
-  if (attempt === null || !equal(attempt, expected)) return [`live ${what} workflow attempt differs from the recorded`];
+  if (attempt === null || !equal(attempt, expected)) return fail(`live ${what} workflow attempt differs from the recorded`);
   const result = read(jobs);
   const job = record(list(result ?? undefined)[0]);
   if (!Array.isArray(result) || result.length !== 1 || !Number.isSafeInteger(job.id) || Number(job.id) <= 0 ||
     job.name !== "probe" || job.run_id !== record(attempt).id || job.run_attempt !== FRESH_ATTEMPT || job.head_sha !== record(attempt).head_sha ||
-    job.status !== "completed" || job.conclusion !== "success") return [`live ${what} has no unique successful probe job`];
-  const live = read(["run", "view", "--repo", REPO, "--job", String(job.id), "--log"]);
-  return live !== null && equal(live, normalizeFreshRecord(receipt)) ? [] : [`live ${what} disagrees with the recorded PR, head or actor`];
+    job.status !== "completed" || job.conclusion !== "success") return fail(`live ${what} has no unique successful probe job`);
+  const live = record(read(["run", "view", "--repo", REPO, "--job", String(job.id), "--log"]));
+  const inputs = record(live.inputs);
+  const receipt = record(live.record);
+  if (Object.keys(inputs).length !== 3 || Object.keys(receipt).length === 0) return fail(`live ${what} has no readable inputs and RECORD`);
+  return { kind: "receipt", inputs, record: receipt };
 }
 
 function experimentReceiptProblems(files: Files, ids: Record<string, string>, read: ReadAnswer): string[] {
   const fresh = obj(J(commandsOf(files, "fresh.json"), "fresh.pr"));
   const strict = obj(J(commandsOf(files, "strict.json"), "strict-a.pr"));
   const dispatches = list(files["dispatch.json"]?.observed?.dispatches).map(record);
-  const strictDispatch = dispatches.filter(({ label }) => label === "strict-a-merge");
   const freshHead = str(obj(fresh.head).sha);
   const strictHead = str(obj(strict.head).sha);
-  const freshProblems = dispatchReceiptProblems(files, "fresh dispatch RECORD", Number(ids.FRESH_RUN),
-    { pullRequestNumber: fresh.number ?? null, path: "enabled", expectedHeadOid: freshHead, resultingHead: freshHead, enabledBy: { __typename: "Bot", login: APP_LOGIN } }, read);
-  if (strictDispatch.length !== 1) return [...freshProblems, "strict-a direct dispatch has no unique recorded run"];
-  const directId = num(record(strictDispatch[0]?.run).id) ?? 0;
-  return [...freshProblems, ...dispatchReceiptProblems(files, "strict-a direct dispatch RECORD", directId,
-    { pullRequestNumber: strict.number ?? null, path: "merged_directly", expectedHeadOid: strictHead, resultingHead: strictHead, enabledBy: null }, read)];
+  const anchoredReceipts: Record<string, RecordJson> = {
+    fresh: { pullRequestNumber: fresh.number ?? null, path: "enabled", expectedHeadOid: freshHead, resultingHead: freshHead, enabledBy: { __typename: "Bot", login: APP_LOGIN } },
+    "strict-a-merge": { pullRequestNumber: strict.number ?? null, path: "merged_directly", expectedHeadOid: strictHead, resultingHead: strictHead, enabledBy: null },
+  };
+  const known = new Set<number>();
+  let previousStart = -Infinity;
+  return Object.entries(DISPATCH_INPUTS).flatMap(([label, [CASE, PAYLOAD, AUTOMERGE]]) => {
+    const candidates = dispatches.filter((entry) => entry.label === label);
+    const what = label === "strict-a-merge" ? "strict-a direct dispatch RECORD" : `${label} dispatch RECORD`;
+    if (candidates.length !== 1) return [`${what} has no unique recorded run`];
+    const entry = candidates[0]!;
+    const run = record(entry.run);
+    const runId = num(run.id) ?? 0;
+    if (label === "fresh" && runId !== Number(ids.FRESH_RUN)) return [`${what} has the wrong recorded workflow ID`];
+    if (known.has(runId)) return [`${what} reuses a recorded workflow ID`];
+    known.add(runId);
+    const started = time(run.created_at);
+    if (!Number.isFinite(started) || started <= previousStart) return [`${what} is outside the planned dispatch order`];
+    previousStart = started;
+    const receipt = liveDispatchReceipt(files, what, runId, read);
+    if (receipt.kind === "error") return [receipt.problem];
+    const anchored = anchoredReceipts[label];
+    if (anchored !== undefined && !equal(normalizeFreshRecord(receipt.record), normalizeFreshRecord(anchored))) {
+      return [`live ${what} disagrees with the recorded PR, head or actor`];
+    }
+    if (!equal(receipt.inputs, { CASE, PAYLOAD, AUTOMERGE })) return [`live ${what} disagrees with the planned inputs`];
+    return equal(receipt.record, entry.record ?? null) ? [] : [`live ${what} differs from the archived receipt`];
+  });
 }
 
 function corroborations(files: Files, ids: Record<string, string>): { reads: Corroboration[]; problems: string[] } {

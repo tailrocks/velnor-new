@@ -37,7 +37,7 @@ class Fixture {
     cpSync(join(evidence, "raw"), join(this.dir, "raw"), { recursive: true });
     cpSync(join(evidence, "result.md"), join(this.dir, "result.md"));
     mkdirSync(join(this.dir, "bin"));
-    const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, JSON.stringify(args) + "\\n");\nconst query = args[1] === "graphql" && !args.some((arg) => arg.includes("mutation"));\nconst log = args[0] === "run" && args[1] === "view" && args[2] === "--repo" && args[3] === "tailrocks/velnor-lab" && args[4] === "--job" && /^\\d+$/.test(args[5]) && args[6] === "--log" && args.length === 7;\nif (!log && (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || (!query && (args.includes("-f") || args.includes("-F"))))) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nconst paged = Object.entries(entries).find(([key, value]) => value !== null && typeof value === "object" && Array.isArray(value.pages) && JSON.stringify(JSON.parse(key).filter((arg) => arg !== "--paginate")) === JSON.stringify(args.filter((arg) => arg !== "--paginate")));\nif (paged !== undefined) {\n  const pages = args.includes("--paginate") ? paged[1].pages : paged[1].pages.slice(0, 1);\n  process.stdout.write(pages.flat().map((entry) => JSON.stringify(entry)).join("\\n"));\n  process.exit(0);\n}\nif (!Object.hasOwn(entries, key)) process.exit(65);\nif (entries[key] !== null && typeof entries[key] === "object" && typeof entries[key].http_status === "number") { process.stderr.write("gh: Not Found (HTTP " + entries[key].http_status + ")"); process.exit(1); }\nif (log) { process.stdout.write("probe\\tReconcile experiment proposal\\t2026-12-10T14:10:30Z RECORD " + JSON.stringify(entries[key]) + "\\n"); process.exit(0); }\nconst lines = args.includes("--paginate") && args.includes("--jq") && Array.isArray(entries[key]);\nprocess.stdout.write(lines ? entries[key].map((entry) => JSON.stringify(entry)).join("\\n") : JSON.stringify(entries[key]));\n`;
+    const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, JSON.stringify(args) + "\\n");\nconst query = args[1] === "graphql" && !args.some((arg) => arg.includes("mutation"));\nconst log = args[0] === "run" && args[1] === "view" && args[2] === "--repo" && args[3] === "tailrocks/velnor-lab" && args[4] === "--job" && /^\\d+$/.test(args[5]) && args[6] === "--log" && args.length === 7;\nif (!log && (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || (!query && (args.includes("-f") || args.includes("-F"))))) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nconst paged = Object.entries(entries).find(([key, value]) => value !== null && typeof value === "object" && Array.isArray(value.pages) && JSON.stringify(JSON.parse(key).filter((arg) => arg !== "--paginate")) === JSON.stringify(args.filter((arg) => arg !== "--paginate")));\nif (paged !== undefined) {\n  const pages = args.includes("--paginate") ? paged[1].pages : paged[1].pages.slice(0, 1);\n  process.stdout.write(pages.flat().map((entry) => JSON.stringify(entry)).join("\\n"));\n  process.exit(0);\n}\nif (!Object.hasOwn(entries, key)) process.exit(65);\nif (entries[key] !== null && typeof entries[key] === "object" && typeof entries[key].http_status === "number") { process.stderr.write("gh: Not Found (HTTP " + entries[key].http_status + ")"); process.exit(1); }\nif (log) { const receipt=entries[key]; for (const [name,value] of Object.entries(receipt.inputs ?? {})) process.stdout.write("probe\\tValidate inputs\\t2026-12-10T14:10:29Z   " + name + ": " + value + "\\n"); process.stdout.write("probe\\tReconcile experiment proposal\\t2026-12-10T14:10:30Z RECORD " + JSON.stringify(receipt.record) + "\\n"); process.exit(0); }\nconst lines = args.includes("--paginate") && args.includes("--jq") && Array.isArray(entries[key]);\nprocess.stdout.write(lines ? entries[key].map((entry) => JSON.stringify(entry)).join("\\n") : JSON.stringify(entries[key]));\n`;
     writeFileSync(join(this.dir, "bin", "gh"), shim);
     chmodSync(join(this.dir, "bin", "gh"), 0o700);
     writeFileSync(join(this.dir, "bin", "touch"), `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], "");\n`);
@@ -287,7 +287,7 @@ test("PASS requires the authenticated fresh review history to be empty", () => r
 
 test("PASS requires the authenticated fresh receipt to match the PR head", () => rejectsPass((fixture) => {
   const log = JSON.stringify(["run", "view", "--repo", "tailrocks/velnor-lab", "--job", "149213100062", "--log"]);
-  object(fixture.api[log]).resultingHead = "0".repeat(40);
+  object(object(fixture.api[log]).record).resultingHead = "0".repeat(40);
 }, /live fresh dispatch RECORD disagrees with the recorded PR, head or actor/));
 
 test("PASS requires the probe job to belong to the exact fresh dispatch attempt", () => rejectsPass((fixture) => {
@@ -312,8 +312,38 @@ test("PASS requires strict-a to have no live automatic merge event", () => rejec
 
 test("PASS requires an authenticated strict-a direct-merge receipt", () => rejectsPass((fixture) => {
   const key = JSON.stringify(["run", "view", "--repo", "tailrocks/velnor-lab", "--job", "149237014353", "--log"]);
-  object(fixture.api[key]).path = "enabled";
+  object(object(fixture.api[key]).record).path = "enabled";
 }, /live strict-a direct dispatch RECORD disagrees with the recorded PR, head or actor/));
+
+test("PASS requires a distinct run for each dispatch receipt", () => rejectsPass((fixture) => {
+  dispatch(fixture, (observed) => {
+    const entries = items(observed.dispatches).map(object);
+    const rerunA = entries.find(({ label }) => label === "rerun-a");
+    const rerunB = entries.find(({ label }) => label === "rerun-b");
+    if (rerunA === undefined || rerunB === undefined || rerunA.run === undefined) throw new Error("Missing rerun receipts");
+    rerunB.run = rerunA.run;
+  });
+}, /rerun-b dispatch RECORD reuses a recorded workflow ID/));
+
+test("PASS requires distinct dispatch receipts to preserve plan order", () => rejectsPass((fixture) => {
+  dispatch(fixture, (observed) => {
+    const entries = items(observed.dispatches).map(object);
+    const rerunA = entries.find(({ label }) => label === "rerun-a");
+    const rerunB = entries.find(({ label }) => label === "rerun-b");
+    if (rerunA?.run === undefined || rerunB?.run === undefined) throw new Error("Missing rerun receipts");
+    [rerunA.run, rerunB.run] = [rerunB.run, rerunA.run];
+  });
+}, /rerun-b dispatch RECORD is outside the planned dispatch order/));
+
+test("PASS requires authenticated inputs for each dispatch", () => rejectsPass((fixture) => {
+  const key = JSON.stringify(["run", "view", "--repo", "tailrocks/velnor-lab", "--job", "149224481080", "--log"]);
+  object(object(fixture.api[key]).inputs).PAYLOAD = "different";
+}, /live rerun-b dispatch RECORD disagrees with the planned inputs/));
+
+test("PASS requires the authenticated no-op dispatch receipt", () => rejectsPass((fixture) => {
+  const key = JSON.stringify(["run", "view", "--repo", "tailrocks/velnor-lab", "--job", "149224481080", "--log"]);
+  object(object(fixture.api[key]).record).leaseSha = "0".repeat(40);
+}, /live rerun-b dispatch RECORD differs from the archived receipt/));
 
 for (const [id, label] of [[449, "strict-a"], [450, "strict-b"]] as const) {
   test(`PASS requires an empty live review history for ${label}`, () => rejectsPass((fixture) => {
