@@ -12,10 +12,14 @@ use crate::error::CiError;
 
 const TEST_TARGETS: &str = "velnor-test-targets.jsonl";
 
-fn records() -> Option<PathBuf> {
+pub(super) fn runner_temp() -> Option<PathBuf> {
     std::env::var_os("RUNNER_TEMP")
         .filter(|temp| !temp.is_empty())
-        .map(|temp| PathBuf::from(temp).join(TEST_TARGETS))
+        .map(PathBuf::from)
+}
+
+fn records() -> Option<PathBuf> {
+    runner_temp().map(|temp| temp.join(TEST_TARGETS))
 }
 
 pub(super) fn record(command: &[String], target: Option<&Path>) -> Result<(), CiError> {
@@ -25,12 +29,13 @@ pub(super) fn record(command: &[String], target: Option<&Path>) -> Result<(), Ci
     let failed = |error: &dyn std::fmt::Display| {
         CiError::new(format!("cannot write {}: {error}", records.display()))
     };
-    let line = serde_json::to_string(target).map_err(|error| failed(&error))?;
+    let mut line = serde_json::to_string(target).map_err(|error| failed(&error))?;
+    line.push('\n');
     OpenOptions::new()
         .create(true)
         .append(true)
         .open(&records)
-        .and_then(|mut file| writeln!(file, "{line}"))
+        .and_then(|mut file| file.write_all(line.as_bytes()))
         .map_err(|error| failed(&error))
 }
 

@@ -3,14 +3,19 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Deserialize;
 use velnor_model::{InputKey, InputOwner, RepoPath};
+use velnor_rust::dep_info_paths;
 
-use super::Audit;
+use super::bounded::read;
+use super::dep_info::resolved;
+use super::{Audit, test_runs};
 use crate::error::CiError;
+use crate::io::SOURCE_LIMIT;
 
 #[derive(Deserialize)]
 struct Metadata {
@@ -78,6 +83,22 @@ impl Audit<'_> {
         }
         Ok(())
     }
+
+    pub(super) fn refuse_nested_reads(
+        &mut self,
+        index: usize,
+        declared: &Path,
+        file: &Path,
+    ) -> Result<(), CiError> {
+        let total = &mut self.target_bytes[index];
+        let paths = dep_info_paths(&read(file, total, SOURCE_LIMIT, "dep-info file")?);
+        let workspace = self.roots[index].clone();
+        if self.unit_source(&workspace, &paths, None).is_none() {
+            return Ok(());
+        }
+        let own = resolved(declared)?;
+        self.refuse_unexplained_reads(&workspace, index, Some(&own), file, &paths)
+    }
 }
 
 fn uncacheable(manifest: &RepoPath, root: &Path, why: &str) -> CiError {
@@ -93,7 +114,8 @@ fn path_packages(
     root: &Path,
 ) -> Result<Vec<PathPackage>, CiError> {
     let scratch = Scratch(scratch_directory()?);
-    let prefix = format!("--prefix={}/", scratch.0.display());
+    let source = scratch.0.join("src");
+    let prefix = format!("--prefix={}/", source.display());
     let checkout = Command::new("git")
         .current_dir(repository)
         .args(["checkout-index", "--all", "-q", &prefix])
@@ -106,15 +128,14 @@ fn path_packages(
             &String::from_utf8_lossy(&checkout.stderr),
         ));
     }
-    let copied_manifest = scratch.0.join(manifest.as_str());
-    let manifest_directory = copied_manifest.parent().unwrap_or(&scratch.0);
+    let copied_manifest = source.join(manifest.as_str());
+    let manifest_directory = copied_manifest.parent().unwrap_or(&source);
     let mut command = Command::new("cargo");
     command
         .current_dir(manifest_directory)
         .args([
             "metadata",
             "--format-version=1",
-            "--offline",
             "--locked",
             "--all-features",
         ])
@@ -129,7 +150,7 @@ fn path_packages(
             manifest,
             root,
             &format!(
-                "cargo metadata --offline --locked failed: {}",
+                "cargo metadata --locked failed: {}",
                 String::from_utf8_lossy(&output.stderr).trim()
             ),
         ));
@@ -155,7 +176,7 @@ fn path_packages(
         let directory = package
             .manifest_path
             .parent()
-            .and_then(|directory| directory.strip_prefix(&scratch.0).ok())
+            .and_then(|directory| directory.strip_prefix(&source).ok())
             .and_then(|relative| relative.to_str());
         if !directory.is_some_and(|relative| {
             relative.is_empty() || RepoPath::new(relative.to_owned()).is_ok()
@@ -199,12 +220,20 @@ fn unresolved_path_dependency(local: &[Package]) -> Option<&str> {
 }
 
 fn scratch_directory() -> Result<PathBuf, CiError> {
+    let temp = test_runs::runner_temp().ok_or_else(|| {
+        CiError::new(
+            "RUNNER_TEMP is not set, so there is no private place to copy the git index to",
+        )
+    })?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
-    let path = std::env::temp_dir().join(format!("velnor-nested-{}-{stamp}", std::process::id()));
+    let path = temp.join(format!("velnor-nested-{}-{stamp}", std::process::id()));
     let failed =
         |error: std::io::Error| CiError::new(format!("cannot create {}: {error}", path.display()));
-    fs::create_dir(&path).map_err(failed)?;
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&path)
+        .map_err(failed)?;
     fs::canonicalize(&path).map_err(failed)
 }

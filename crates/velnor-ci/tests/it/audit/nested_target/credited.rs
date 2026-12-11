@@ -235,5 +235,5 @@ fn a_path_dependency_whose_manifest_is_not_tracked_is_uncacheable() {
     let repo = prepared();
     shared_crate(&repo, false, true);
     repo.git(&["rm", "-q", "-f", "--cached", "shared-crate/src/lib.rs"]);
-    refused_naming(&repo, &["cargo metadata --offline --locked", "uncacheable"]);
+    refused_naming(&repo, &["cargo metadata --locked failed", "uncacheable"]);
 }

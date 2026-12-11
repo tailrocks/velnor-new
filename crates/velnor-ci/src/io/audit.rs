@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod bounded;
 mod build;
 mod freshness;
 mod groups;
@@ -126,7 +127,8 @@ pub fn audit_inputs_with_lint_reads(
     if options.root.is_some() {
         listed = within(listed, &facts, &chosen);
     }
-    compare(&audit.found, &listed, &summary, identified)
+    let nested = &facts.config.nested_target_dirs;
+    compare(&audit.found, &listed, &summary, identified, nested)
 }
 
 pub(super) fn run_audit(directory: &Path, args: AuditArgs) -> Result<String, CiError> {
@@ -285,6 +287,7 @@ fn compare(
     listed: &CompileInputs,
     summary: &str,
     identified: bool,
+    nested_target_dirs: &[RepoPath],
 ) -> Result<String, CiError> {
     let missing = unlisted(found, listed);
     let unread = unlisted(listed, found);
@@ -299,8 +302,13 @@ fn compare(
     .filter(|(_, entries)| !entries.is_empty())
     .map(|(heading, entries)| format!("{heading}:\n{}", inputs_lock_text(&entries, identified)))
     .collect();
+    let local = if nested_target_dirs.is_empty() {
+        ""
+    } else {
+        " (nested_target_dirs is declared: set RUNNER_TEMP to an empty directory for every one of these commands, and run the tests with velnor-ci inputs build -- cargo nextest run before the audit)"
+    };
     Err(CiError::new(format!(
-        "{INPUTS_LOCK} is stale; run {REBUILD}, then velnor-ci inputs audit --write and commit it\n{}",
+        "{INPUTS_LOCK} is stale; run {REBUILD}, then velnor-ci inputs audit --write and commit it{local}\n{}",
         sections.concat().trim_end()
     )))
 }

@@ -7,8 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use super::trusted::lock_text;
 use super::{
     DEBUG, SCRIPTS, TRIPLE, UNMATCHED, absolute, audit_recorded, declaration, prepared,
-    quiet_workspace, record_from, record_test_run, refused, try_record, try_record_in,
-    trybuild_tree,
+    quiet_workspace, record_from, refused, try_record, try_record_in, trybuild_tree,
 };
 use crate::io::Repo;
 
@@ -64,17 +63,6 @@ fn a_test_run_asks_cargo_nothing_before_it_starts_the_tests() {
     let calls = fs::read_to_string(calls).unwrap_or_else(|error| unreachable!("{error}"));
     assert!(calls.lines().any(|call| call == "test"), "{calls}");
     assert!(!calls.lines().any(|call| call == "metadata"), "{calls}");
-}
-
-#[test]
-fn a_declared_root_is_not_walked_so_a_deep_tree_in_it_does_not_fail_the_audit() {
-    let repo = prepared();
-    let deep = "d/".repeat(70);
-    unit(&repo, &format!("rust/target/tests/trybuild/{deep}file"), "");
-    record_test_run(&repo);
-
-    let output = audit_recorded(&repo);
-    assert!(output.status.success(), "{output:?}");
 }
 
 #[test]

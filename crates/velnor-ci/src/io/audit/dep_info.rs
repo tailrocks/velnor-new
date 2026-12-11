@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, btree_map::Entry};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -10,6 +9,7 @@ use velnor_model::RepoPath;
 use velnor_rust::{Located, dep_info_paths, locate, normalize, rerun_if_changed, resolve};
 
 use super::super::units::UnitFile;
+use super::bounded::read;
 use super::inventory::unresolved;
 use super::links::{self, Links, Resolved};
 use super::read_roots::read_only_source_roots;
@@ -88,7 +88,8 @@ impl Audit<'_> {
             }
             return Ok(None);
         }
-        self.refuse_unexplained_reads(workspace, index, unit, file, &paths)?;
+        let own = self.run_of(unit).and_then(|run| run.out.clone());
+        self.refuse_unexplained_reads(workspace, index, own.as_deref(), file, &paths)?;
         if self.run_of(unit).is_some() {
             let inside: Vec<RepoPath> = paths
                 .iter()
@@ -248,15 +249,14 @@ impl Audit<'_> {
             .get(&(target, configuration.to_owned(), run.clone()))
     }
 
-    fn refuse_unexplained_reads(
+    pub(super) fn refuse_unexplained_reads(
         &mut self,
         workspace: &Path,
         index: usize,
-        unit: UnitIdentity<'_>,
+        own: Option<&Path>,
         file: &Path,
         paths: &[String],
     ) -> Result<(), CiError> {
-        let own = self.run_of(unit).and_then(|run| run.out.as_ref());
         let mut foreign = None;
         for path in paths
             .iter()
@@ -268,7 +268,7 @@ impl Audit<'_> {
                 .runs
                 .values()
                 .filter_map(|run| run.out.as_ref())
-                .any(|out| Some(out) != own && full.starts_with(out))
+                .any(|out| Some(out.as_path()) != own && full.starts_with(out))
             {
                 foreign = Some(normalize(&workspace.join(path)));
                 break;
@@ -312,7 +312,7 @@ impl Audit<'_> {
         )))
     }
 
-    fn unit_source(
+    pub(super) fn unit_source(
         &self,
         workspace: &Path,
         paths: &[String],
@@ -351,7 +351,7 @@ impl Audit<'_> {
     }
 }
 
-fn resolved(path: &Path) -> Result<PathBuf, CiError> {
+pub(super) fn resolved(path: &Path) -> Result<PathBuf, CiError> {
     resolve(path).map_err(|error| unresolved(path, &error))
 }
 
@@ -370,30 +370,4 @@ fn own_out(output: &Path, recorded: &Path) -> bool {
                 .ok()
                 .zip(std::fs::canonicalize(parent).ok())
                 .is_some_and(|(unit, parent)| unit == parent))
-}
-
-fn read(file: &Path, total: &mut u64, file_limit: u64, kind: &str) -> Result<String, CiError> {
-    let handle = std::fs::File::open(file)
-        .map_err(|e| CiError::new(format!("cannot read {}: {e}", file.display())))?;
-    let remaining = SOURCE_TOTAL_LIMIT.saturating_sub(*total);
-    let limit = file_limit.min(remaining);
-    let mut bytes = Vec::new();
-    handle
-        .take(limit + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| CiError::new(format!("cannot read {}: {e}", file.display())))?;
-    if bytes.len() as u64 > limit {
-        let reason = if remaining < file_limit {
-            format!("target data of one Cargo root exceeds {SOURCE_TOTAL_LIMIT} bytes")
-        } else {
-            format!("{kind} exceeds {file_limit} bytes")
-        };
-        return Err(CiError::new(format!(
-            "{reason} while reading {}",
-            file.display()
-        )));
-    }
-    *total += bytes.len() as u64;
-    String::from_utf8(bytes)
-        .map_err(|e| CiError::new(format!("cannot read {}: {e}", file.display())))
 }

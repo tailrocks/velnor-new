@@ -112,6 +112,9 @@ impl Audit<'_> {
                     self.credit_nested_project(*index, &path)?;
                 }
             }
+            UnitFile::NestedDepInfo { declared } => {
+                self.refuse_nested_reads(indices[0], &declared, file)?;
+            }
         }
         Ok(())
     }

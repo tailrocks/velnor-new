@@ -80,6 +80,9 @@ pub(super) enum UnitFile {
         root: bool,
     },
     ForeignTargetRoot(NestedPath),
+    NestedDepInfo {
+        declared: PathBuf,
+    },
 }
 
 pub(super) fn unit_files(target: &Path) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
@@ -148,9 +151,9 @@ fn scan(
     let mut artifacts = Vec::new();
     let mut built = false;
     let roots = nested::roots(target, nested_target_dirs)?;
-    let mut pending = vec![(target.to_path_buf(), 0)];
+    let mut pending = vec![(target.to_path_buf(), 0, None::<PathBuf>)];
     let mut directories = 1;
-    while let Some((directory, depth)) = pending.pop() {
+    while let Some((directory, depth, declared)) = pending.pop() {
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -169,9 +172,7 @@ fn scan(
             let kind = entry
                 .file_type()
                 .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?;
-            if kind.is_dir()
-                && (skip == Some(path.as_path()) || roots.iter().any(|root| root.contains(&path)))
-            {
+            if kind.is_dir() && skip == Some(path.as_path()) {
                 continue;
             }
             if kind.is_dir() && entry.file_name() != "incremental" {
@@ -189,15 +190,17 @@ fn scan(
                     return Err(directory_limit_exceeded(&path, limit));
                 }
                 directories += 1;
-                pending.push((path, depth + 1));
+                let nested = roots.iter().any(|root| root.contains(&path));
+                let declared = declared.clone().or_else(|| nested.then(|| path.clone()));
+                pending.push((path, depth + 1, declared));
             } else if let Some(unit) = path
                 .strip_prefix(target)
                 .ok()
                 .and_then(unit_file)
                 .filter(|_| kind.is_file() && !built::generated(&path))
             {
-                found.push((unit, path));
-            } else if kind.is_file() && built::output(&entry.file_name()) {
+                found.extend(held(declared.as_deref(), unit).map(|unit| (unit, path)));
+            } else if declared.is_none() && kind.is_file() && built::output(&entry.file_name()) {
                 built = true;
                 if built::artifact(&entry.file_name())
                     && !built::generated(&path)
@@ -218,6 +221,17 @@ fn scan(
         found,
         built,
         artifacts,
+    })
+}
+
+fn held(declared: Option<&Path>, unit: UnitFile) -> Option<UnitFile> {
+    let Some(declared) = declared else {
+        return Some(unit);
+    };
+    matches!(unit, UnitFile::DepInfo { .. } | UnitFile::Script { .. }).then(|| {
+        UnitFile::NestedDepInfo {
+            declared: declared.to_path_buf(),
+        }
     })
 }
 

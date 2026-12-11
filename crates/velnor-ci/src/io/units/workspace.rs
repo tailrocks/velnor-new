@@ -119,7 +119,9 @@ fn apart(target: &Path, build: &Path, nested_target_dirs: &[RepoPath]) -> Result
     found.extend(in_target.found.into_iter().filter(|(unit, _)| {
         matches!(
             unit,
-            UnitFile::Directory { .. } | UnitFile::ForeignTargetRoot(_)
+            UnitFile::Directory { .. }
+                | UnitFile::ForeignTargetRoot(_)
+                | UnitFile::NestedDepInfo { .. }
         )
     }));
     Ok(Apart {
