@@ -47,6 +47,8 @@ pub(super) fn begin<'a>(
         placed: BTreeSet::new(),
         rooted: BTreeSet::new(),
         present: BTreeSet::new(),
+        foreign_nested_targets: BTreeSet::new(),
+        nested_credited: BTreeSet::new(),
         scripts: BTreeMap::new(),
         targets: workspaces
             .iter()
@@ -67,6 +69,11 @@ pub(super) fn begin<'a>(
         roots: workspaces
             .iter()
             .map(|workspace| workspace.root.clone())
+            .collect(),
+        workspace_manifests: facts
+            .rust_roots
+            .iter()
+            .map(|root| root.manifest.clone())
             .collect(),
         members,
         outputs: BuildOutputs::default(),
@@ -114,9 +121,11 @@ pub(super) fn restored_hashes(
 }
 
 pub(super) fn gathered_files(
+    facts: &RepoFacts,
     workspaces: &[Workspace],
     shared: &[Vec<usize>],
     groups: &[PathBuf],
+    test_targets: &[PathBuf],
     chosen: &[bool],
 ) -> Result<Vec<(UnitFile, PathBuf, Vec<usize>)>, CiError> {
     let mut scans: BTreeMap<(PathBuf, PathBuf), Scan> = BTreeMap::new();
@@ -153,7 +162,12 @@ pub(super) fn gathered_files(
     let mut files: Vec<(UnitFile, PathBuf, Vec<usize>)> = Vec::new();
     for scan in scans.into_values() {
         let indices: Vec<usize> = scan.indices.into_iter().collect();
-        for (unit, file) in unit_files_apart(&scan.target, &scan.build)? {
+        let declared = if test_targets.contains(&resolved(&scan.target)?) {
+            facts.config.nested_target_dirs.as_slice()
+        } else {
+            &[]
+        };
+        for (unit, file) in unit_files_apart(&scan.target, &scan.build, declared)? {
             files.push((unit, file, indices.clone()));
         }
     }

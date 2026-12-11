@@ -66,7 +66,9 @@ fn fake_script(repo: &Repo, name: &str, body: &str) -> std::path::PathBuf {
 }
 
 fn fake_compiler(repo: &Repo, prints: &str) -> std::path::PathBuf {
-    fake_script(repo, "compiler.sh", prints)
+    let targets = "printf 'x86_64-unknown-linux-gnu\\naarch64-unknown-linux-gnu\\n'";
+    let body = format!("case \"$*\" in\n'--print target-list') {targets};;\n*) {prints};;\nesac");
+    fake_script(repo, "compiler.sh", &body)
 }
 
 pub(super) fn fake_cargo(repo: &Repo, body: &str) -> std::path::PathBuf {

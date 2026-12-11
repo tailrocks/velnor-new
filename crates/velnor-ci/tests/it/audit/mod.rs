@@ -24,6 +24,7 @@ mod lock_identity;
 mod managed_target;
 mod migration;
 mod nested_roots;
+mod nested_target;
 mod new_layout;
 mod optional;
 mod outside_reads;
@@ -80,6 +81,7 @@ pub(super) fn command(program: impl AsRef<OsStr>) -> Command {
     command
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("CARGO_BUILD_TARGET_DIR")
+        .env_remove("CARGO_BUILD_TARGET")
         .env("MBX_BUILD_SCRIPT_EXECUTION", "0")
         .env("MBX_SHARE_OUT_DIR", "0")
         .env_remove("VELNOR_AUDIT_MAX_ENTRIES");
@@ -93,6 +95,7 @@ pub(super) fn velnor_ci() -> Command {
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("CARGO_BUILD_TARGET_DIR")
         .env_remove("CARGO_BUILD_BUILD_DIR")
+        .env_remove("CARGO_BUILD_TARGET")
         .env_remove("VELNOR_AUDIT_MAX_ENTRIES");
     command
 }

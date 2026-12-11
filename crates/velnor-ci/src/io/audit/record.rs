@@ -101,6 +101,20 @@ impl Audit<'_> {
                     self.directory(*index, name.clone(), root);
                 }
             }
+            UnitFile::ForeignTargetRoot(root) => {
+                let label = root.label();
+                let path = Path::new(&label)
+                    .strip_prefix(self.repository)
+                    .unwrap_or_else(|_| Path::new(&label))
+                    .to_path_buf();
+                self.foreign_nested_targets.insert(path.clone());
+                for index in indices {
+                    self.credit_nested_project(*index, &path)?;
+                }
+            }
+            UnitFile::NestedDepInfo { declared } => {
+                self.refuse_nested_reads(indices[0], &declared, file)?;
+            }
         }
         Ok(())
     }

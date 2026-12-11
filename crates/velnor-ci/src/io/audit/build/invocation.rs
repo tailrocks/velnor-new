@@ -33,7 +33,7 @@ pub(super) struct Invocation {
     pub(super) preflight: Option<Vec<String>>,
     pub(super) compiler: bool,
     pub(super) cargo: bool,
-    builds: bool,
+    pub(super) tests: bool,
     refusal: Option<&'static str>,
     globals: Vec<String>,
     chdir: Option<PathBuf>,
@@ -99,6 +99,14 @@ impl Invocation {
             (program, arguments),
             ("cargo", ["test" | "t" | "bench", ..])
         );
+        let tests = test
+            || matches!(
+                (program, arguments),
+                (
+                    "cargo" | "cargo-nextest",
+                    ["nextest", "run" | "r" | "bench" | "b", ..]
+                )
+            );
         let doctest = test && words.contains(&"--doc");
         let compilation = matches!(
             (program, arguments),
@@ -152,7 +160,7 @@ impl Invocation {
             preflight,
             compiler,
             cargo: compilation || nextest || test || running,
-            builds: compilation || nextest || test || running,
+            tests,
             refusal,
             globals,
             chdir,
@@ -211,12 +219,12 @@ impl Invocation {
     pub(super) fn step(&self, directory: &Path) -> PathBuf {
         self.chdir
             .as_ref()
-            .filter(|_| self.builds)
+            .filter(|_| self.cargo)
             .map_or_else(|| directory.to_path_buf(), |chdir| directory.join(chdir))
     }
 
     pub(super) fn location(&self, directory: &Path) -> PathBuf {
-        if !self.builds {
+        if !self.cargo {
             return directory.to_path_buf();
         }
         let base = self.step(directory);
@@ -251,7 +259,7 @@ impl Invocation {
         if let Some(refusal) = self.refusal {
             return Err(CiError::new(refusal));
         }
-        if !self.builds {
+        if !self.cargo {
             return Ok(());
         }
         if self

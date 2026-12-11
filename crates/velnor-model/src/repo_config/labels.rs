@@ -91,3 +91,9 @@ impl RustCiConfig {
         }))
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckoutScope {
+    Full,
+    Sparse,
+}

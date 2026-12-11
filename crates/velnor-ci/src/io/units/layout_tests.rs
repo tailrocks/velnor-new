@@ -229,8 +229,8 @@ fn a_shared_target_is_scanned_strictly_only_when_every_workspace_using_it_is_pla
     let root = target_with(&["debug/CACHEDIR.TAG", "debug/libapp.rlib"]);
     let plain = sharing(&root, &root);
     let apart = sharing(&root, &root.join("build"));
-    let alone = Roots::new(std::slice::from_ref(&plain)).unit_files(&root);
-    let mixed = Roots::new(&[apart, plain]).unit_files(&root);
+    let alone = Roots::new(std::slice::from_ref(&plain), &[]).unit_files(&root);
+    let mixed = Roots::new(&[apart, plain], &[]).unit_files(&root);
     fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
     let message = alone
         .expect_err("a plain target that holds outputs and no unit must be refused")
@@ -247,7 +247,7 @@ fn a_plain_root_that_shares_its_target_with_a_separate_build_root_reads_its_buil
 {
     let root = target_with(&["debug/CACHEDIR.TAG", "debug/libapp.rlib"]);
     let group = [sharing(&root, &root.join("build")), sharing(&root, &root)];
-    let found = group[1].build_units(&group);
+    let found = group[1].build_units(&group, &[]);
     fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
     assert!(found.is_ok(), "{found:?}");
 }
@@ -293,7 +293,7 @@ fn a_build_directory_inside_a_target_reached_through_a_link_is_not_scanned_twice
             shared_build: false,
         };
         workspace
-            .build_units(std::slice::from_ref(&workspace))
+            .build_units(std::slice::from_ref(&workspace), &[])
             .unwrap_or_else(|e| unreachable!("{e}"))
             .len()
     };

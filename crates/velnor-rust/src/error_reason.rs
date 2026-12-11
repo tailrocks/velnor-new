@@ -9,6 +9,33 @@ const REUSE_WITHOUT_PLAN_JOB: &str = "ci.reuse_pr_verdict needs a workflow with 
 const CANCEL_PUSH_WITHOUT_COVERAGE: &str = "ci.cancel_superseded_push needs on_main = \"everything\": with on_main = \"affected\" a push run judges only its own commits, so a cancelled run would leave its changes, and the checks only a push runs, unchecked on the default branch; a merge queue does not cover a direct push that bypasses it";
 
 impl Reason {
+    fn fmt_nested_target_dir(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidNestedTargetDir { value, fault } => {
+                let issue = match fault {
+                    crate::error::NestedTargetDirFault::Absolute => "must be relative",
+                    crate::error::NestedTargetDirFault::ParentTraversal => "must not contain `..`",
+                    crate::error::NestedTargetDirFault::NotNormalized => "must be normalized",
+                    crate::error::NestedTargetDirFault::TargetRoot => {
+                        "must be below the target root"
+                    }
+                    crate::error::NestedTargetDirFault::Profile => {
+                        "must not overlap a Cargo profile directory"
+                    }
+                    crate::error::NestedTargetDirFault::SingleComponent => {
+                        "needs two or more path components"
+                    }
+                    crate::error::NestedTargetDirFault::Duplicate => "is duplicated",
+                    crate::error::NestedTargetDirFault::NotDirectory => {
+                        "must be an existing directory and not a symlink"
+                    }
+                };
+                write!(f, "nested_target_dirs entry {value:?} {issue}")
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn fmt_build_target(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UndeclaredTarget(target) => write!(
@@ -174,6 +201,7 @@ impl fmt::Display for Reason {
             Self::NotUtf8 => f.write_str("is not UTF-8"),
             Self::Syntax(message) => f.write_str(message.trim_end()),
             Self::UnknownKey(key) => write!(f, "unknown key {key}"),
+            Self::InvalidNestedTargetDir { .. } => self.fmt_nested_target_dir(f),
             Self::MissingTable(table) => write!(f, "missing table [{table}]"),
             Self::MissingKey(key) => write!(f, "missing key {key}"),
             Self::InvalidValue { key, value } => invalid_value(f, key, value),
@@ -234,41 +262,46 @@ impl fmt::Display for Reason {
                 f,
                 "[env] sets {name}: cargo passes it to the compilers and clippy the checks run, and with force = true it replaces what the step sets, so a check could pass without checking; remove it, or set it without force and with a name that does not start with CLIPPY, RUST or CARGO"
             ),
-            Self::UnpinnedTool(_)
-            | Self::PolicyDenyWithoutConfig
-            | Self::PolicyGateWithoutLane
-            | Self::HelperBox(_)
-            | Self::MbxRemotePrivate(_)
-            | Self::MbxOffConflict(_)
-            | Self::PublicSourceOverlap(_)
-            | Self::PublicSourcesUnused(_)
-            | Self::PrCiWithSkipDraft => self.fmt_setup(f),
-            Self::BuildExecutable
-            | Self::CargoCredentialProvider(_)
-            | Self::LockedUrlCredentials(_)
-            | Self::CapLints
-            | Self::TargetDirOutside(_)
-            | Self::TargetDirOverlap(_)
-            | Self::BuildDirKey(_)
-            | Self::RuntimeTargetDir { .. }
-            | Self::CargoConfigInclude => self.fmt_cargo_config(f),
-            Self::DuplicateGroup(_)
-            | Self::GroupRootTwice { .. }
-            | Self::UnknownGroupRoot(_)
-            | Self::GroupNameTaken(_)
-            | Self::GroupHelper
-            | Self::GroupShape
-            | Self::GroupTestGroups(_)
-            | Self::Lint(_)
-            | Self::LintDuplicate(_)
-            | Self::LintKeyForeign { .. } => self.fmt_config(f),
-            Self::InvalidPatch(key) => {
-                write!(
-                    f,
-                    "{key} must be a table whose path is a folder in the repository"
-                )
-            }
+            _ => fmt_tail(self, f),
         }
+    }
+}
+
+fn fmt_tail(reason: &Reason, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match reason {
+        Reason::UnpinnedTool(_)
+        | Reason::PolicyDenyWithoutConfig
+        | Reason::PolicyGateWithoutLane
+        | Reason::HelperBox(_)
+        | Reason::MbxRemotePrivate(_)
+        | Reason::MbxOffConflict(_)
+        | Reason::PublicSourceOverlap(_)
+        | Reason::PublicSourcesUnused(_)
+        | Reason::PrCiWithSkipDraft => reason.fmt_setup(f),
+        Reason::BuildExecutable
+        | Reason::CargoCredentialProvider(_)
+        | Reason::LockedUrlCredentials(_)
+        | Reason::CapLints
+        | Reason::TargetDirOutside(_)
+        | Reason::TargetDirOverlap(_)
+        | Reason::BuildDirKey(_)
+        | Reason::RuntimeTargetDir { .. }
+        | Reason::CargoConfigInclude => reason.fmt_cargo_config(f),
+        Reason::DuplicateGroup(_)
+        | Reason::GroupRootTwice { .. }
+        | Reason::UnknownGroupRoot(_)
+        | Reason::GroupNameTaken(_)
+        | Reason::GroupHelper
+        | Reason::GroupShape
+        | Reason::GroupTestGroups(_)
+        | Reason::Lint(_)
+        | Reason::LintDuplicate(_)
+        | Reason::LintKeyForeign { .. } => reason.fmt_config(f),
+        Reason::InvalidPatch(key) => write!(
+            f,
+            "{key} must be a table whose path is a folder in the repository"
+        ),
+        _ => Ok(()),
     }
 }
 

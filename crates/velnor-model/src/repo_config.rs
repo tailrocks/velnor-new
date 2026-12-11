@@ -22,7 +22,7 @@ mod labels;
 pub use crate::setup_phase::SetupPhase;
 use crate::test_group::TestGroup;
 use crate::trusted::TrustedRunners;
-pub use labels::SelfHostedPools;
+pub use labels::{CheckoutScope, SelfHostedPools};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustCiConfig {
@@ -47,6 +47,7 @@ pub struct RustCiConfig {
     /// `[root_timeouts]`: the time limit of the jobs of one root, keyed by its folder (`None` is the
     /// repository root). A root without an entry keeps `timeout_minutes`.
     pub root_timeouts: BTreeMap<Option<RepoPath>, u16>,
+    pub nested_target_dirs: Vec<RepoPath>,
     pub exclude: Vec<PathGlob>,
     pub non_inputs: Vec<PathGlob>,
     pub inputs: Vec<InputRule>,
@@ -391,10 +392,4 @@ impl PrivateSources {
     pub fn requires_hosted_default_runner(&self) -> bool {
         self.handoff().is_some() && self.runner.is_none()
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CheckoutScope {
-    Full,
-    Sparse,
 }

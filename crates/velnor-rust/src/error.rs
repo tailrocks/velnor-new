@@ -55,6 +55,10 @@ pub enum Reason {
         key: &'static str,
         value: String,
     },
+    InvalidNestedTargetDir {
+        value: String,
+        fault: NestedTargetDirFault,
+    },
     UnsupportedGlob {
         key: &'static str,
         value: String,
@@ -164,6 +168,18 @@ pub enum Reason {
         used: RepoPath,
         rendered: RepoPath,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NestedTargetDirFault {
+    Absolute,
+    ParentTraversal,
+    NotNormalized,
+    TargetRoot,
+    Profile,
+    SingleComponent,
+    Duplicate,
+    NotDirectory,
 }
 
 impl DetectError {

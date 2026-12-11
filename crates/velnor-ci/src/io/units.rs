@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use velnor_model::RepoPath;
 use velnor_rust::NESTED_ROOTS_FOLDER;
 
 use crate::cache_prune::is_hash;
@@ -19,6 +20,7 @@ mod layout_tests;
 #[cfg(test)]
 mod limit_tests;
 mod metadata;
+mod nested;
 #[cfg(test)]
 mod owner_tests;
 mod separation;
@@ -27,6 +29,7 @@ mod workspace;
 pub(super) use build_dir::refuse_arguments;
 pub(super) use built::{artifact, owns_dep_info};
 pub(super) use metadata::{MetadataInvocation, own_workspace, workspace};
+pub(in crate::io) use nested::NestedPath;
 pub(super) use separation::{apart, outside_tracked};
 pub(super) use workspace::{Roots, physical, unit_files_apart};
 
@@ -76,10 +79,21 @@ pub(super) enum UnitFile {
         name: String,
         root: bool,
     },
+    ForeignTargetRoot(NestedPath),
+    NestedDepInfo {
+        declared: PathBuf,
+    },
 }
 
 pub(super) fn unit_files(target: &Path) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
     unit_files_within(target, directory_limit()?)
+}
+
+pub(super) fn unit_files_with_nested_targets(
+    target: &Path,
+    nested_target_dirs: &[RepoPath],
+) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
+    unit_files_within_declared(target, directory_limit()?, nested_target_dirs)
 }
 
 fn directory_limit() -> Result<usize, CiError> {
@@ -103,11 +117,19 @@ fn limit_from(value: Option<&OsStr>) -> Result<usize, CiError> {
 }
 
 fn unit_files_within(target: &Path, limit: usize) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
+    unit_files_within_declared(target, limit, &[])
+}
+
+fn unit_files_within_declared(
+    target: &Path,
+    limit: usize,
+    nested_target_dirs: &[RepoPath],
+) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
     let Scanned {
         found,
         built,
         artifacts,
-    } = scan(target, limit, None)?;
+    } = scan(target, limit, None, nested_target_dirs)?;
     built::refuse_without_units(target, built, &found)?;
     built::refuse_orphan(target, &found, &artifacts)?;
     Ok(found)
@@ -119,13 +141,19 @@ struct Scanned {
     artifacts: Vec<PathBuf>,
 }
 
-fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiError> {
+fn scan(
+    target: &Path,
+    limit: usize,
+    skip: Option<&Path>,
+    nested_target_dirs: &[RepoPath],
+) -> Result<Scanned, CiError> {
     let mut found = Vec::new();
     let mut artifacts = Vec::new();
-    let mut pending = vec![(target.to_path_buf(), 0)];
-    let mut directories = 1;
     let mut built = false;
-    while let Some((directory, depth)) = pending.pop() {
+    let roots = nested::roots(target, nested_target_dirs)?;
+    let mut pending = vec![(target.to_path_buf(), 0, None::<PathBuf>)];
+    let mut directories = 1;
+    while let Some((directory, depth, declared)) = pending.pop() {
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -162,15 +190,17 @@ fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiE
                     return Err(directory_limit_exceeded(&path, limit));
                 }
                 directories += 1;
-                pending.push((path, depth + 1));
+                let nested = roots.iter().any(|root| root.contains(&path));
+                let declared = declared.clone().or_else(|| nested.then(|| path.clone()));
+                pending.push((path, depth + 1, declared));
             } else if let Some(unit) = path
                 .strip_prefix(target)
                 .ok()
                 .and_then(unit_file)
                 .filter(|_| kind.is_file() && !built::generated(&path))
             {
-                found.push((unit, path));
-            } else if kind.is_file() && built::output(&entry.file_name()) {
+                found.extend(held(declared.as_deref(), unit).map(|unit| (unit, path)));
+            } else if declared.is_none() && kind.is_file() && built::output(&entry.file_name()) {
                 built = true;
                 if built::artifact(&entry.file_name())
                     && !built::generated(&path)
@@ -182,10 +212,26 @@ fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiE
             }
         }
     }
+    found.extend(
+        roots
+            .into_iter()
+            .map(|root| (UnitFile::ForeignTargetRoot(root), PathBuf::new())),
+    );
     Ok(Scanned {
         found,
         built,
         artifacts,
+    })
+}
+
+fn held(declared: Option<&Path>, unit: UnitFile) -> Option<UnitFile> {
+    let Some(declared) = declared else {
+        return Some(unit);
+    };
+    matches!(unit, UnitFile::DepInfo { .. } | UnitFile::Script { .. }).then(|| {
+        UnitFile::NestedDepInfo {
+            declared: declared.to_path_buf(),
+        }
     })
 }
 
