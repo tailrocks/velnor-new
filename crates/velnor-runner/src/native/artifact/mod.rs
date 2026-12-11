@@ -39,9 +39,9 @@ const DOWNLOAD_REVISIONS: [&str; 3] = ["9000827ccba6bdab643e8b6fd33ac0654aef8333
 
 fn action(reference: &str) -> Option<Action> {
     let (name, revision) = reference.split_once('@')?;
-    if name.eq_ignore_ascii_case(UPLOAD) && UPLOAD_REVISIONS.contains(&revision) {
+    if super::names_action(name, UPLOAD) && UPLOAD_REVISIONS.contains(&revision) {
         Some(Action::Upload)
-    } else if name.eq_ignore_ascii_case(DOWNLOAD) && DOWNLOAD_REVISIONS.contains(&revision) {
+    } else if super::names_action(name, DOWNLOAD) && DOWNLOAD_REVISIONS.contains(&revision) {
         Some(Action::Download)
     } else {
         None

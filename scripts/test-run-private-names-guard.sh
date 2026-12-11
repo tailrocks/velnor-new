@@ -110,6 +110,7 @@ print(guard.entry(sys.argv[2]))
 }
 
 mkdir -p "$work/probe-bin"
+real_bun="$(command -v bun)"
 cat > "$work/probe-bin/alint" <<'EOF'
 #!/usr/bin/env bash
 lines="$(wc -l < crates/velnor-ci/src/alint_line_cap_probe.rs)"
@@ -118,8 +119,11 @@ if [ "$lines" -gt 400 ]; then
   exit 1
 fi
 EOF
-cat > "$work/probe-bin/bun" <<'EOF'
-#!/usr/bin/env bash
+printf '#!/bin/bash\nreal_bun=%q\n' "$real_bun" > "$work/probe-bin/bun"
+cat >> "$work/probe-bin/bun" <<'EOF'
+for arg in "$@"; do
+  if [ "$arg" = "--eval" ]; then exec "$real_bun" "$@"; fi
+done
 printf '%s\n' "$*" >> "$(dirname "$0")/bun.log"
 EOF
 chmod +x "$work/probe-bin/alint" "$work/probe-bin/bun"
@@ -263,6 +267,14 @@ else
   echo "ok   probe_fails_closed_without_bun"
 fi
 
+printf '{"action":"synchronize","pull_request":{"state":"open","base":{"sha":17}}}\n' > "$work/malformed.event.json"
+if run_probe "$launcher_repo" GITHUB_EVENT_PATH="$work/malformed.event.json" > "$work/probe-malformed.log" 2>&1 || ! grep -q 'the event has no valid pull request base sha' "$work/probe-malformed.log"; then
+  echo "FAIL probe_fails_closed_on_an_invalid_base_sha"
+  fails=$((fails + 1))
+else
+  echo "ok   probe_fails_closed_on_an_invalid_base_sha"
+fi
+
 cd "$work"
 rule_repo="$work/probe-neutered-pattern"
 probe_fixture "$rule_repo" no
@@ -277,11 +289,7 @@ else
   echo "ok   probe_runs_the_base_path_rule_fixtures_against_the_candidate_config"
 fi
 
-real_bun="$(command -v bun || true)"
-if [ -z "$real_bun" ]; then
-  echo "FAIL probe_ignores_candidate_bun_and_env_configuration: bun is not on PATH"
-  fails=$((fails + 1))
-else
+if [ -n "$real_bun" ]; then
   mkdir -p "$work/real-bun-bin"
   ln -sf "$work/probe-bin/alint" "$work/real-bun-bin/alint"
   ln -sf "$real_bun" "$work/real-bun-bin/bun"
@@ -293,7 +301,7 @@ else
   git config user.email t@example.invalid
   git config user.name t
   cp "$repo/scripts/check-frozen-evidence.ts" "$repo/scripts/private-names-guard.py" "$repo/scripts/run-private-names-guard.sh" scripts/
-  entry zzplanted > scripts/private-names-hashes.txt
+  entry zzfixtureonly > scripts/private-names-hashes.txt
   printf '{}\n' > docs/a.json
   {
     printf 'rules:\n'
@@ -305,15 +313,30 @@ else
   git add -A
   git commit -q -m base
   bunfig_base="$(git rev-parse HEAD)"
+  cp "$repo/scripts/alint-line-cap-probe.sh" scripts/
+  for test_script in test-run-private-names-guard test-no-doctests-rule test-no-absolute-local-paths-rule; do
+    printf 'exit 0\n' > "scripts/$test_script.sh"
+  done
+  cp "$repo/scripts/check-frozen-evidence.test.ts" scripts/
+  cp "$repo/scripts/test_private_names_spellings.py" "$repo/scripts/test_private_names_guard.py" scripts/
+  mkdir -p crates/velnor-ci/src
+  git add -A
+  git commit -q -m "candidate runs the real checker"
+  printf '{"action":"synchronize","pull_request":{"state":"open","base":{"ref":"main","user":{"login":"example"},"sha":"%s"}}}\n' "$bunfig_base" > "$bunfig_repo.event.json"
+  if (cd "$bunfig_repo" && env PATH="$work/real-bun-bin:/usr/bin:/bin" TMPDIR="$work" RUNNER_TEMP="$work" ALINT_PROBE_TOOLS_FROM_PATH=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$bunfig_repo.event.json" bash scripts/alint-line-cap-probe.sh) > "$work/probe-nested-event.log" 2>&1; then
+    echo "ok   probe_runs_the_real_checker_with_a_nested_pull_request_event"
+  else
+    cat "$work/probe-nested-event.log"
+    echo "FAIL probe_runs_the_real_checker_with_a_nested_pull_request_event"
+    fails=$((fails + 1))
+  fi
   printf '{"path": "edited"}\n' > docs/a.json
   "$real_bun" run scripts/check-frozen-evidence.ts --write "$bunfig_repo"
   printf 'preload = ["./preload.ts"]\n' > bunfig.toml
   printf 'process.exit(0);\n' > preload.ts
   printf 'GIT_DIR=/nonexistent\nGIT_CONFIG_COUNT=1\nGIT_CONFIG_KEY_0=core.fsmonitor\nGIT_CONFIG_VALUE_0=true\n' > .env
-  cp "$repo/scripts/alint-line-cap-probe.sh" scripts/
   git add -A
   git commit -q -m "candidate edits pinned evidence under a preloading bunfig and a git-redirecting env file"
-  printf '{"pull_request":{"base":{"sha":"%s"}}}\n' "$bunfig_base" > "$bunfig_repo.event.json"
   ambient=0
   env GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$bunfig_repo.event.json" "$real_bun" run scripts/check-frozen-evidence.ts > /dev/null 2>&1 || ambient=$?
   if [ "$ambient" -ne 0 ]; then

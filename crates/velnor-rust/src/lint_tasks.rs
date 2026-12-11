@@ -1,15 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use toml::Value;
 use velnor_model::{RepoPath, RepoView, ToolPins};
 
+use self::calls::{Declared, declared};
 use crate::error::Reason;
-use crate::lint_error::LintFault;
-use crate::lint_tools::{Lookup, lookup};
 use crate::toml_file::table;
+
+pub(crate) mod calls;
+pub(crate) mod check;
+pub(crate) mod headers;
 
 pub(crate) const TASK_FOLDERS: &[&str] = &[
     "mise-tasks/",
@@ -20,143 +23,161 @@ pub(crate) const TASK_FOLDERS: &[&str] = &[
 ];
 
 #[derive(Default)]
-struct Declared {
-    tools: Vec<String>,
-    depends: Vec<String>,
-}
-
-#[derive(Default)]
 pub(crate) struct Catalog {
-    declared: BTreeMap<String, Declared>,
-    files: BTreeSet<String>,
+    pub(crate) declared: BTreeMap<String, Vec<Declared>>,
+    pub(crate) files: BTreeMap<String, Vec<Provider>>,
+    pub(crate) links: Vec<FolderLink>,
+    pub(crate) gitlinks: Vec<String>,
+    pub(crate) toml_files: Vec<String>,
 }
 
-fn words(value: Option<&Value>) -> Vec<String> {
-    match value {
-        Some(Value::String(text)) => text
-            .split_whitespace()
-            .next()
-            .map(str::to_owned)
-            .into_iter()
-            .collect(),
-        Some(Value::Array(items)) => items.iter().flat_map(|item| words(Some(item))).collect(),
-        Some(Value::Table(entry)) => words(entry.get("task")),
-        _ => Vec::new(),
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Defect {
+    Symlink,
+    Submodule,
+    Filtered,
+    NotExecutable,
+}
+
+pub(crate) struct Provider {
+    pub(crate) path: RepoPath,
+    pub(crate) defect: Option<Defect>,
+    pub(crate) skipped: bool,
+    pub(crate) header: Option<&'static str>,
+}
+
+pub(crate) struct FolderLink {
+    pub(crate) path: String,
+    pub(crate) kind: &'static str,
+}
+
+pub(super) fn folder_rest(path: &str) -> Option<&str> {
+    TASK_FOLDERS
+        .iter()
+        .find_map(|folder| path.strip_prefix(folder))
+}
+
+fn defect(view: &RepoView, path: &RepoPath) -> Option<Defect> {
+    if view.symlinks.contains(path) {
+        Some(Defect::Symlink)
+    } else if view.gitlinks.iter().any(|link| {
+        path == link
+            || path
+                .as_str()
+                .strip_prefix(link.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    }) {
+        Some(Defect::Submodule)
+    } else if view.filtered.contains(path) {
+        Some(Defect::Filtered)
+    } else {
+        None
     }
 }
 
-fn declared(value: &Value) -> Declared {
-    let Some(entry) = value.as_table() else {
-        return Declared::default();
-    };
-    Declared {
-        tools: entry
-            .get("tools")
-            .and_then(Value::as_table)
-            .map_or_default(|tools| tools.keys().cloned().collect()),
-        depends: ["depends", "depends_post"]
-            .iter()
-            .flat_map(|key| words(entry.get(*key)))
-            .collect(),
-    }
+fn is_toml(rest: &str) -> bool {
+    std::path::Path::new(rest)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"))
 }
 
-fn file_names(view: &RepoView) -> BTreeSet<String> {
-    view.tracked_paths.iter().flat_map(task_names).collect()
+fn providers(view: &RepoView) -> (BTreeMap<String, Vec<Provider>>, Vec<String>) {
+    let mut by_name: BTreeMap<String, Vec<Provider>> = BTreeMap::new();
+    let mut tomls = Vec::new();
+    for path in &view.tracked_paths {
+        let defect = defect(view, path);
+        let executable = view.executables.contains(path);
+        let names = if folder_rest(path.as_str()).is_some_and(is_toml) {
+            tomls.push(path.as_str().to_owned());
+            vec![format!("./{path}")]
+        } else {
+            task_names(path)
+        };
+        for name in names {
+            let explicit = name.starts_with("./");
+            by_name.entry(name).or_default().push(Provider {
+                path: path.clone(),
+                defect: defect.or((explicit && !executable).then_some(Defect::NotExecutable)),
+                skipped: !explicit && !executable,
+                header: view
+                    .files
+                    .get(path)
+                    .and_then(|bytes| headers::defining_key(bytes)),
+            });
+        }
+    }
+    (by_name, tomls)
+}
+
+pub(crate) fn runs_as(task: &str, path: &RepoPath) -> bool {
+    task_names(path).iter().any(|name| name == task)
 }
 
 pub(crate) fn task_names(path: &RepoPath) -> Vec<String> {
-    let Some(rest) = TASK_FOLDERS
-        .iter()
-        .find_map(|folder| path.as_str().strip_prefix(folder))
-    else {
-        return Vec::new();
+    let explicit = format!("./{}", path.as_str());
+    let Some(rest) = folder_rest(path.as_str()) else {
+        return vec![explicit];
     };
     let bare = rest
         .rsplit_once('.')
         .filter(|(stem, _)| !stem.is_empty() && !stem.ends_with('/'))
         .map(|(stem, _)| stem.replace('/', ":"));
+    let default_of = rest
+        .rsplit_once('/')
+        .filter(|(_, last)| last.rsplit_once('.').map_or(*last, |(stem, _)| stem) == "_default")
+        .map(|(parent, _)| parent.replace('/', ":"));
     std::iter::once(rest.replace('/', ":"))
         .chain(bare)
+        .chain(default_of)
+        .chain(std::iter::once(explicit))
+        .collect()
+}
+
+pub(crate) fn on_task_folder_path(path: &RepoPath) -> bool {
+    TASK_FOLDERS
+        .iter()
+        .any(|folder| path.as_str().starts_with(folder) || folder.starts_with(&format!("{path}/")))
+}
+
+fn folder_links(view: &RepoView) -> Vec<FolderLink> {
+    view.symlinks
+        .iter()
+        .map(|path| (path, "symlink"))
+        .chain(view.gitlinks.iter().map(|path| (path, "submodule")))
+        .filter(|(path, _)| on_task_folder_path(path))
+        .map(|(path, kind)| FolderLink {
+            path: path.as_str().to_owned(),
+            kind,
+        })
         .collect()
 }
 
 pub(crate) fn catalog(view: &RepoView, tools: &ToolPins) -> Result<Catalog, Reason> {
-    let mut declared_tasks = BTreeMap::new();
+    let mut declared_tasks: BTreeMap<String, Vec<Declared>> = BTreeMap::new();
     for config in &tools.configs {
         let Some(bytes) = view.files.get(config) else {
             continue;
         };
-        if let Some(Value::Table(tasks)) = table(bytes)?.get("tasks") {
-            declared_tasks.extend(
-                tasks
-                    .iter()
-                    .map(|(name, value)| (name.clone(), declared(value))),
-            );
+        let parsed = table(bytes)?;
+        if let Some(Value::Table(tasks)) = parsed.get("tasks") {
+            for (name, value) in tasks {
+                declared_tasks
+                    .entry(name.clone())
+                    .or_default()
+                    .push(declared(value));
+            }
         }
     }
+    let (files, toml_files) = providers(view);
     Ok(Catalog {
         declared: declared_tasks,
-        files: file_names(view),
+        files,
+        links: folder_links(view),
+        gitlinks: view
+            .gitlinks
+            .iter()
+            .map(|link| format!("./{link}/"))
+            .collect(),
+        toml_files,
     })
-}
-
-fn reached<'a>(catalog: &'a Catalog, start: &str) -> Vec<&'a str> {
-    let mut seen: Vec<&str> = Vec::new();
-    let mut queue = vec![start];
-    while let Some(name) = queue.pop() {
-        let Some((key, task)) = catalog.declared.get_key_value(name) else {
-            continue;
-        };
-        if seen.contains(&key.as_str()) {
-            continue;
-        }
-        seen.push(key);
-        for dependency in &task.depends {
-            match dependency.strip_suffix('*') {
-                Some(prefix) => queue.extend(
-                    catalog
-                        .declared
-                        .keys()
-                        .map(String::as_str)
-                        .filter(|name| name.starts_with(prefix)),
-                ),
-                None => queue.push(dependency),
-            }
-        }
-    }
-    seen
-}
-
-pub(crate) fn check(
-    catalog: &Catalog,
-    tools: &ToolPins,
-    task: &str,
-    named: &[String],
-) -> Result<(), LintFault> {
-    if !catalog.declared.contains_key(task) && !catalog.files.contains(task) {
-        return Err(LintFault::TaskMissing(task.to_owned()));
-    }
-    let allowed: BTreeSet<&str> = named
-        .iter()
-        .filter_map(|name| match lookup(tools, name) {
-            Lookup::One(key) => Some(key),
-            _ => None,
-        })
-        .collect();
-    for name in reached(catalog, task) {
-        for used in &catalog.declared[name].tools {
-            let key = match lookup(tools, used) {
-                Lookup::One(key) => key,
-                _ => used.as_str(),
-            };
-            if !allowed.contains(key) {
-                return Err(LintFault::TaskToolUndeclared {
-                    task: task.to_owned(),
-                    tool: used.clone(),
-                });
-            }
-        }
-    }
-    Ok(())
 }

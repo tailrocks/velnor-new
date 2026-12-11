@@ -1,40 +1,37 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use velnor_model::{RepoPath, RepoView};
 use velnor_rust::{
-    build_script_sources, is_rust_source, load_module_sources, manifests, metadata_roots,
-    reduce_metadata, wanted_files,
+    build_script_sources, is_rust_source, load_module_sources, load_task_files, manifests,
+    metadata_roots, reduce_metadata, wanted_files,
 };
 
 use super::check::{Cargo, cargo_metadata};
 use super::error::Error;
 use super::identity;
-use super::tracked::{build_setup_of, tracked, uncommitted};
+use super::tracked::{Listing, build_setup_of, index_blob, tracked, uncommitted};
 
 type Recorded = (RepoView, BTreeMap<RepoPath, Vec<u8>>);
 
-fn view_from(
-    root: &Path,
-    tracked_paths: BTreeSet<RepoPath>,
-    symlinks: BTreeSet<RepoPath>,
-    gitlinks: BTreeSet<RepoPath>,
-) -> Result<RepoView, Error> {
-    let wanted: Vec<RepoPath> = wanted_files(&tracked_paths)
+fn view_from(root: &Path, listing: Listing) -> Result<RepoView, Error> {
+    let wanted: Vec<RepoPath> = wanted_files(&listing.paths)
         .into_iter()
-        .filter(|path| !(symlinks.contains(path) && is_rust_source(path)))
+        .filter(|path| !(listing.symlinks.contains(path) && is_rust_source(path)))
         .collect();
     let mut view = RepoView {
         repository: identity::repository_name(root),
         files: read_files(root, &wanted)?,
-        tracked_paths,
-        symlinks,
-        gitlinks,
+        tracked_paths: listing.paths,
+        symlinks: listing.symlinks,
+        gitlinks: listing.gitlinks,
+        executables: listing.executables,
+        filtered: listing.filtered,
         rust_metadata: BTreeMap::new(),
     };
     let missing = uncommitted(root, &build_setup_of(&view.files))?;
@@ -43,8 +40,7 @@ fn view_from(
 }
 
 pub(super) fn read_tracked(root: &Path) -> Result<RepoView, Error> {
-    let (tracked_paths, symlinks, gitlinks) = tracked(root)?;
-    view_from(root, tracked_paths, symlinks, gitlinks)
+    view_from(root, tracked(root)?)
 }
 
 pub(super) fn read_view(
@@ -52,26 +48,16 @@ pub(super) fn read_view(
     keep_metadata: bool,
     cargo: Option<&Cargo<'_>>,
 ) -> Result<Recorded, Error> {
-    let (tracked_paths, symlinks, gitlinks) = tracked(root)?;
-    view_of(
-        root,
-        tracked_paths,
-        symlinks,
-        gitlinks,
-        keep_metadata,
-        cargo,
-    )
+    view_of(root, tracked(root)?, keep_metadata, cargo)
 }
 
 pub fn view_of(
     root: &Path,
-    tracked_paths: BTreeSet<RepoPath>,
-    symlinks: BTreeSet<RepoPath>,
-    gitlinks: BTreeSet<RepoPath>,
+    listing: Listing,
     keep_metadata: bool,
     cargo: Option<&Cargo<'_>>,
 ) -> Result<Recorded, Error> {
-    let mut view = view_from(root, tracked_paths, symlinks, gitlinks)?;
+    let mut view = view_from(root, listing)?;
     let mut recorded = BTreeMap::new();
     let roots = metadata_roots(&view).map_err(Error::Detect)?;
     for manifest in roots {
@@ -108,7 +94,8 @@ pub fn add_module_files(root: &Path, view: &mut RepoView) -> Result<(), Error> {
                 .transpose()
         },
         Error::Detect,
-    )
+    )?;
+    load_task_files(view, |path| Ok(index_blob(root, path)), Error::Detect)
 }
 
 pub fn add_manifests(

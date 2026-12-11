@@ -21,12 +21,32 @@ trap cleanup EXIT
 
 cd "$ROOT" || exit 1
 
+mkdir -p "$TRUSTED_DIR/mise" "$TRUSTED_DIR/home" || exit 1
+: > "$TRUSTED_DIR/bunfig.toml"
+
 BASE_SHA=""
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
-  event="$(<"${GITHUB_EVENT_PATH:?GITHUB_EVENT_PATH is required for pull request verification}")" || exit 1
-  base_pattern='"base"[[:space:]]*:[[:space:]]*\{[^}]*"sha"[[:space:]]*:[[:space:]]*"([0-9a-f]{40,64})"'
-  [[ "$event" =~ $base_pattern ]] || { echo "::error::the event has no pull request base sha" >&2; exit 1; }
-  BASE_SHA="${BASH_REMATCH[1]}"
+  event_path="${GITHUB_EVENT_PATH:?GITHUB_EVENT_PATH is required for pull request verification}"
+  bootstrap_bun="$(command -v bun)" || { echo "::error::bun must resolve from the base runner tools" >&2; exit 1; }
+  if [[ "$bootstrap_bun" != /* || "$event_path" != /* ]]; then
+    echo "::error::bun and the pull request event must have absolute paths" >&2
+    exit 1
+  fi
+  BASE_SHA="$(
+    cd "$TRUSTED_DIR" &&
+    env -i HOME="$TRUSTED_DIR/home" PATH=/usr/bin:/bin LC_ALL=C \
+      "$bootstrap_bun" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file --eval '
+        "use strict";
+        try {
+          const event: { pull_request?: { base?: { sha?: unknown } } } | null = await Bun.file(process.argv[1]!).json();
+          const sha = event?.pull_request?.base?.sha;
+          if (typeof sha !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) process.exit(1);
+          console.log(sha);
+        } catch {
+          process.exit(1);
+        }
+      ' -- "$event_path"
+  )" || { echo "::error::the event has no valid pull request base sha" >&2; exit 1; }
   git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA" || exit 1
 fi
 
@@ -39,7 +59,6 @@ differs_from_base() {
   ! cmp -s "$TRUSTED_DIR/$1" "$1"
 }
 
-mkdir -p "$TRUSTED_DIR/mise" "$TRUSTED_DIR/home" || exit 1
 for config in mise.toml mise.lock; do
   if [ -n "$BASE_SHA" ]; then
     if git cat-file -e "$BASE_SHA:$config" 2>/dev/null; then git show "$BASE_SHA:$config" > "$TRUSTED_DIR/mise/$config" || exit 1; fi
@@ -47,7 +66,6 @@ for config in mise.toml mise.lock; do
     cp "$config" "$TRUSTED_DIR/mise/$config" || exit 1
   fi
 done
-: > "$TRUSTED_DIR/bunfig.toml"
 
 BUN="" PYTHON="" ALINT=""
 list_tools='for tool in bun python3 alint; do command -v "$tool"; done'
