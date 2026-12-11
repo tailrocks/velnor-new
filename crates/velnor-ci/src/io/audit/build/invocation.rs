@@ -91,22 +91,8 @@ impl Invocation {
         let arguments = start
             .and_then(|start| words.get(start..))
             .unwrap_or_default();
-        let nextest = matches!(
-            (program, arguments),
-            ("cargo" | "cargo-nextest", ["nextest", "run", ..])
-        );
-        let test = matches!(
-            (program, arguments),
-            ("cargo", ["test" | "t" | "bench", ..])
-        );
-        let tests = test
-            || matches!(
-                (program, arguments),
-                (
-                    "cargo" | "cargo-nextest",
-                    ["nextest", "run" | "r" | "bench" | "b", ..]
-                )
-            );
+        let test = program == "cargo" && cargo_test(arguments);
+        let tests = test || matches!(program, "cargo" | "cargo-nextest") && nextest_run(arguments);
         let doctest = test && words.contains(&"--doc");
         let compilation = matches!(
             (program, arguments),
@@ -121,14 +107,14 @@ impl Invocation {
         );
         let doctests = program == "cargo" && runs_doctests(arguments, command);
         let compiler = compilation && !words.contains(&"--open") && !doctests
-            || (nextest || test && !doctest) && words.contains(&"--no-run");
+            || tests && !doctest && words.contains(&"--no-run");
         let running = matches!((program, arguments), ("cargo", ["run" | "r", ..]));
         let preflight = if running {
             start.map(|start| build_of(command, start))
         } else if compilation && words.contains(&"--open") && !doctests {
             Some(without_open(command))
         } else {
-            ((nextest || test && !doctest) && !compiler).then(|| velnor_model::no_run(command))
+            (tests && !doctest && !compiler).then(|| velnor_model::no_run(command))
         };
         let mut globals = if program == "cargo" {
             start.map_or_else(Vec::new, |start| command[1..=start].to_vec())
@@ -159,7 +145,7 @@ impl Invocation {
             command: command.to_vec(),
             preflight,
             compiler,
-            cargo: compilation || nextest || test || running,
+            cargo: compilation || tests || running,
             tests,
             refusal,
             globals,
@@ -314,6 +300,14 @@ impl Invocation {
         }
         Ok(())
     }
+}
+
+fn cargo_test(arguments: &[&str]) -> bool {
+    matches!(arguments, ["test" | "t" | "bench", ..])
+}
+
+fn nextest_run(arguments: &[&str]) -> bool {
+    matches!(arguments, ["nextest", "run" | "r" | "bench" | "b", ..])
 }
 
 fn chdir(globals: &[&str]) -> Option<PathBuf> {

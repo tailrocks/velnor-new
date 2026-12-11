@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::{BTreeMap, btree_map::Entry};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -12,11 +12,12 @@ use super::super::units::UnitFile;
 use super::bounded::read;
 use super::inventory::unresolved;
 use super::links::{self, Links, Resolved};
-use super::read_roots::read_only_source_roots;
 use super::tracked;
-use super::{Audit, REBUILD, modified};
+use super::{Audit, modified};
 use crate::error::CiError;
 use crate::io::{SOURCE_LIMIT, SOURCE_TOTAL_LIMIT};
+
+mod unexplained;
 
 const ROOT_OUTPUT_LIMIT: u64 = 8 << 10;
 const FINGERPRINT_LIMIT: u64 = 1 << 20;
@@ -249,70 +250,7 @@ impl Audit<'_> {
             .get(&(target, configuration.to_owned(), run.clone()))
     }
 
-    pub(super) fn refuse_unexplained_reads(
-        &mut self,
-        workspace: &Path,
-        index: usize,
-        own: Option<&Path>,
-        file: &Path,
-        paths: &[String],
-    ) -> Result<(), CiError> {
-        let mut foreign = None;
-        for path in paths
-            .iter()
-            .filter(|path| !matches!(locate(self.repository, workspace, path), Located::Outside))
-        {
-            let full = resolved(&workspace.join(path))?;
-            if self
-                .outputs
-                .runs
-                .values()
-                .filter_map(|run| run.out.as_ref())
-                .any(|out| Some(out.as_path()) != own && full.starts_with(out))
-            {
-                foreign = Some(normalize(&workspace.join(path)));
-                break;
-            }
-        }
-        if let Some(path) = foreign {
-            return Err(CiError::new(format!(
-                "{} names {}, which lies in the build-script output directory of another package's build: a package cannot read the OUT_DIR of another package, rebuild without that read",
-                file.display(),
-                path.display()
-            )));
-        }
-        let mut outside: Vec<PathBuf> = Vec::new();
-        for path in paths
-            .iter()
-            .filter(|path| matches!(locate(self.repository, workspace, path), Located::Outside))
-        {
-            let full = normalize(&workspace.join(path));
-            let real = resolved(&full)?;
-            if !own.is_some_and(|out| real.starts_with(out)) {
-                outside.push(full);
-            }
-        }
-        if outside.is_empty() {
-            return Ok(());
-        }
-        let roots = match self.outputs.read_only.entry(index) {
-            Entry::Occupied(known) => known.into_mut(),
-            Entry::Vacant(slot) => slot.insert(read_only_source_roots(workspace)?),
-        };
-        let Some(first) = outside
-            .iter()
-            .find(|full| !roots.iter().any(|root| full.starts_with(root)))
-        else {
-            return Ok(());
-        };
-        Err(CiError::new(format!(
-            "{} names {}, which is outside the repository, in no build-script output directory and in no read-only source root (the source directory of a locked package, the Rust sysroot); the target was built in another environment or a build reads a file this audit cannot see: rebuild every observed target in this checkout through {REBUILD}",
-            file.display(),
-            first.display()
-        )))
-    }
-
-    pub(super) fn unit_source(
+    fn unit_source(
         &self,
         workspace: &Path,
         paths: &[String],

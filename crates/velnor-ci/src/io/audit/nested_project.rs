@@ -9,7 +9,7 @@ use std::process::Command;
 
 use serde::Deserialize;
 use velnor_model::{InputKey, InputOwner, RepoPath};
-use velnor_rust::dep_info_paths;
+use velnor_rust::{Located, dep_info_paths, locate};
 
 use super::bounded::read;
 use super::dep_info::resolved;
@@ -93,7 +93,14 @@ impl Audit<'_> {
         let total = &mut self.target_bytes[index];
         let paths = dep_info_paths(&read(file, total, SOURCE_LIMIT, "dep-info file")?);
         let workspace = self.roots[index].clone();
-        if self.unit_source(&workspace, &paths, None).is_none() {
+        let rooted = paths.first().is_some_and(|path| {
+            !matches!(locate(self.repository, &workspace, path), Located::Outside)
+        });
+        if !rooted
+            && !paths
+                .iter()
+                .any(|path| self.repository_file(&workspace, path))
+        {
             return Ok(());
         }
         let own = resolved(declared)?;

@@ -11,7 +11,7 @@ use velnor_model::{
 };
 
 use super::package_spec::{Spec, parse};
-use super::{Invocation, subcommand};
+use super::{Invocation, cargo_test, nextest_run, subcommand};
 
 #[derive(Default, Serialize, Deserialize)]
 pub(in super::super) struct Selection {
@@ -56,23 +56,23 @@ impl Invocation {
         } else {
             &words[..]
         };
-        let dev = matches!(
-            arguments,
-            ["test" | "t" | "bench", ..] | ["nextest", "run" | "archive", ..]
-        ) || words.iter().any(|word| {
-            *word == "--all-targets"
-                || flag(
-                    word,
-                    &[
-                        "--tests",
-                        "--test",
-                        "--benches",
-                        "--bench",
-                        "--examples",
-                        "--example",
-                    ],
-                )
-        });
+        let dev = cargo_test(arguments)
+            || nextest_run(arguments)
+            || matches!(arguments, ["nextest", "archive", ..])
+            || words.iter().any(|word| {
+                *word == "--all-targets"
+                    || flag(
+                        word,
+                        &[
+                            "--tests",
+                            "--test",
+                            "--benches",
+                            "--bench",
+                            "--examples",
+                            "--example",
+                        ],
+                    )
+            });
         let workspace = !words.iter().any(|word| target_filter(word))
             && words
                 .iter()
