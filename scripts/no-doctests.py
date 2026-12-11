@@ -410,9 +410,9 @@ def scan_docs(src, frags, margins=None):
     doc_maybe = False
     doc_state = new_doc_state(next(ids))
     doc_parts = []
-    doc_start = 0
+    doc_start = None
     while i <= len(src):
-        if doc_parts and (not doc_value or i == len(src)):
+        if doc_start is not None and (not doc_value or i == len(src)):
             value = "".join(doc_parts)
             if counting:
                 frags[doc_state["id"]].append((False, fragment_indent(re.split(r"\r\n|\r|\n", value)), doc_maybe))
@@ -421,6 +421,7 @@ def scan_docs(src, frags, margins=None):
             if doc_maybe:
                 doc_state = new_doc_state(doc_state["id"])
             doc_parts = []
+            doc_start = None
         if i == len(src):
             break
         c = src[i]
@@ -459,7 +460,8 @@ def scan_docs(src, frags, margins=None):
         elif c == '"':
             end = skip_string(src, i)
             if doc_value:
-                doc_start = i if not doc_parts else doc_start
+                if not doc_parts:
+                    doc_start = i
                 doc_parts.append(plain_value(src[i:end]))
             i = end
         elif c == "'":
@@ -515,7 +517,8 @@ def scan_docs(src, frags, margins=None):
                     i = j
                 else:
                     if doc_value:
-                        doc_start = i if not doc_parts else doc_start
+                        if not doc_parts:
+                            doc_start = i
                         doc_parts.append(raw_value(src[i:end], len(word)))
                     i = end
             elif word in BYTE_PREFIX and j < len(src) and src[j] == '"':
@@ -534,6 +537,7 @@ def scan_docs(src, frags, margins=None):
                         doc_value = True
                         doc_maybe = attr_name == "cfg_attr"
                         doc_paren = paren
+                        doc_start = i
                 i = j
         else:
             if c in ";{}" and not attr_depth:
