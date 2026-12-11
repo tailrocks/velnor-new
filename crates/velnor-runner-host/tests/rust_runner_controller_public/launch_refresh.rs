@@ -58,6 +58,7 @@ fn a_host_runner_replaced_after_ready_is_refreshed_and_the_offer_starts_with_the
             .child_stderr()
             .contains("rust_runner_job=started reservation=1")
             && world.events().iter().any(Event::is_runner_start)
+            && world.seen.join("1.jit").exists()
     });
     let stderr = world.child_stderr();
     assert_eq!(
@@ -75,7 +76,6 @@ fn a_host_runner_replaced_after_ready_is_refreshed_and_the_offer_starts_with_the
         writes[1].seq < start.seq,
         "the runner started before the guest copy was refreshed: {stderr}"
     );
-    assert!(world.seen.join("1.jit").exists(), "{stderr}");
     assert!(!stderr.contains("start failed"), "{stderr}");
     assert!(!stderr.contains("refused to launch"), "{stderr}");
     world.stop()?;

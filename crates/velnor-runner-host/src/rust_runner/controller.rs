@@ -47,7 +47,7 @@ pub(in crate::rust_runner) use connection::ADMIN_RENEWAL;
 use connection::{Live, Service};
 use context::Context;
 use github::Acquisition;
-use readiness::{HeldReport, Phase};
+use readiness::Phase;
 use runner::RunnerHealth;
 use source::{LaunchGrant, Refusal};
 use startup::Started;
@@ -343,27 +343,12 @@ impl Run<'_> {
             } => self.on_proved(reservation, result),
             Event::RunnerBinary(result) => {
                 if self.runner.checked(result.ok()) {
+                    self.sync_launch_gate();
                     eprintln!("rust-runner runner binary changed; admission reopens");
                 }
             }
             Event::Closed { connection, result } => self.on_closed(connection, result),
-            Event::Machine(result) => {
-                self.machine_checking = false;
-                self.machine_probed = Instant::now();
-                match result {
-                    Ok(guest) => {
-                        self.cx.release();
-                        self.guest = guest;
-                        self.machine_ok = true;
-                    }
-                    Err(error) => {
-                        eprintln!("rust-runner machine check held: {error}");
-                        self.cx
-                            .hold(HeldReport::new("machine_check", None, &error.to_string()));
-                        self.machine_ok = false;
-                    }
-                }
-            }
+            Event::Machine(result) => self.on_machine(result),
         }
         Ok(())
     }

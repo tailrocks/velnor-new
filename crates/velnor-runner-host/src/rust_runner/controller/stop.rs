@@ -26,6 +26,7 @@ impl Run<'_> {
     pub(super) async fn stop(&mut self) -> Result<(), ListenFault> {
         self.stopping = true;
         self.launch_open.store(false, Ordering::SeqCst);
+        self.publish_census();
         let mut fault: Option<ListenFault> = None;
         self.slots.stop_all();
         while self.launches > 0 {

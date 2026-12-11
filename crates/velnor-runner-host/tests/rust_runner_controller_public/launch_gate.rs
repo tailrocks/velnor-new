@@ -179,9 +179,16 @@ fn a_launch_queued_on_the_refresh_lock_does_not_refresh_after_a_stop() -> TestRe
         .wait_for_event("the jit of the second job", 60, |events| {
             events.iter().filter(|event| event.label == "jit").count() == 2
         });
+    wait_for("the controller census to show admission open", 30, || {
+        held.world
+            .census_tally("lab")
+            .is_some_and(|tally| tally["admitting"] == true)
+    });
     held.world.stop()?;
-    wait_for("the controller to observe the stop", 30, || {
-        held.world.seen.join("stop-observed").exists()
+    wait_for("the controller census to close admission", 30, || {
+        held.world
+            .census_tally("lab")
+            .is_some_and(|tally| tally["admitting"] == false)
     });
     let before = held.installed_stats();
     held.release()?;

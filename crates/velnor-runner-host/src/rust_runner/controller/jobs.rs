@@ -3,17 +3,18 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::oneshot;
 use velnor_runner_github::EncodedJit;
 
 use super::admission::{Admission, JobExit};
 use super::cleanup::{CleanupProof, ProofInputs, prove};
+use super::readiness::HeldReport;
 use super::{Event, Run, blocking};
 use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
-use crate::rust_runner::{ReservationId, RunningJob, census};
+use crate::rust_runner::{GuestUser, ReservationId, RunningJob, census};
 
 async fn supervise(
     reservation: ReservationId,
@@ -63,28 +64,54 @@ impl Run<'_> {
         format!("{scale_set}-{reservation}")
     }
 
-    pub(super) fn launch(&mut self, reservation: ReservationId, jit: EncodedJit) {
+    pub(super) fn launch(
+        &mut self,
+        connection: usize,
+        reservation: ReservationId,
+        jit: EncodedJit,
+    ) {
         if let Admission::Closed(reason) = self.admission() {
             eprintln!("rust-runner refused to launch reservation {reservation}: {reason:?}");
             drop(jit);
             self.begin_proof(reservation, JobExit::Stopped);
             return;
         }
+        let Some(live) = self
+            .connections
+            .get(connection)
+            .filter(|_| self.connection_open(connection))
+        else {
+            eprintln!(
+                "rust-runner refused to launch reservation {reservation}: connection admission closed"
+            );
+            drop(jit);
+            self.begin_proof(reservation, JobExit::Stopped);
+            return;
+        };
         let Some(facts) = self.slots.launching_facts(reservation) else {
             eprintln!("rust-runner has no trusted facts for reservation {reservation}");
             self.machine_ok = false;
+            self.sync_launch_gate();
             self.begin_proof(reservation, JobExit::SpawnFailed);
             return;
         };
         let launcher = self.cx.launcher.clone();
         let guest = self.guest.clone();
         let gate = Arc::clone(&self.launch_open);
+        let connection_gate = Arc::clone(&live.launch_open);
         let drain = self.cx.state.join("drain");
-        let open = move || gate.load(Ordering::SeqCst) && census::marker_absent(&drain);
+        let connection_drain =
+            census::connection_marker(&self.cx.state, live.binding.connection_id.as_str());
+        let open = move || {
+            gate.load(Ordering::SeqCst)
+                && connection_gate.load(Ordering::SeqCst)
+                && census::marker_absent(&drain)
+                && census::marker_absent(&connection_drain)
+        };
         self.launches += 1;
         self.tasks.spawn(async move {
             let result = blocking(move || {
-                if !open() || !launcher.refresh_runner_while(&open)? {
+                if !open() || !launcher.refresh_runner_while(&open)? || !open() {
                     return Ok(None);
                 }
                 Ok(launcher.start_job_while(reservation, &jit, &facts, &guest, &open)?)
@@ -140,6 +167,7 @@ impl Run<'_> {
             Err(error) => {
                 eprintln!("rust-runner start failed for reservation {reservation}: {error}");
                 self.machine_ok = false;
+                self.sync_launch_gate();
                 self.begin_proof(reservation, JobExit::SpawnFailed);
             }
         }
@@ -152,6 +180,7 @@ impl Run<'_> {
             _ => return,
         };
         if let Some(failures) = self.runner.exited(healthy, binary) {
+            self.sync_launch_gate();
             eprintln!(
                 "rust-runner closing admission after {failures} consecutive failed runner exits until the runner binary changes or the daemon restarts"
             );
@@ -248,5 +277,25 @@ impl Run<'_> {
             let result = blocking(move || launcher.ensure_machine().map_err(Into::into)).await;
             Event::Machine(result)
         });
+    }
+
+    pub(super) fn on_machine(&mut self, result: Result<GuestUser, ListenFault>) {
+        self.machine_checking = false;
+        self.machine_probed = Instant::now();
+        match result {
+            Ok(guest) => {
+                self.cx.release();
+                self.guest = guest;
+                self.machine_ok = true;
+                self.sync_launch_gate();
+            }
+            Err(error) => {
+                self.machine_ok = false;
+                self.sync_launch_gate();
+                eprintln!("rust-runner machine check held: {error}");
+                self.cx
+                    .hold(HeldReport::new("machine_check", None, &error.to_string()));
+            }
+        }
     }
 }
