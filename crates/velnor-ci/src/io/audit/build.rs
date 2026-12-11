@@ -5,7 +5,7 @@ mod clock;
 mod declarations;
 mod failure;
 mod generated;
-pub(super) mod invocation;
+mod invocation;
 mod outputs;
 mod record;
 
@@ -127,7 +127,9 @@ impl Builder<'_> {
         if let Some(preflight) = &invocation.preflight {
             self.stabilize(preflight, true, true)?;
         }
-        test_runs::record(&invocation.command, self.target_directory())?;
+        if invocation.tests {
+            test_runs::record(self.target_directory())?;
+        }
         self.stabilize(
             &invocation.command,
             invocation.compiler,

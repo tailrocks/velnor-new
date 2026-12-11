@@ -33,6 +33,7 @@ pub(super) struct Invocation {
     pub(super) preflight: Option<Vec<String>>,
     pub(super) compiler: bool,
     pub(super) cargo: bool,
+    pub(super) tests: bool,
     builds: bool,
     refusal: Option<&'static str>,
     globals: Vec<String>,
@@ -99,6 +100,14 @@ impl Invocation {
             (program, arguments),
             ("cargo", ["test" | "t" | "bench", ..])
         );
+        let tests = test
+            || matches!(
+                (program, arguments),
+                (
+                    "cargo" | "cargo-nextest",
+                    ["nextest", "run" | "r" | "bench" | "b", ..]
+                )
+            );
         let doctest = test && words.contains(&"--doc");
         let compilation = matches!(
             (program, arguments),
@@ -152,6 +161,7 @@ impl Invocation {
             preflight,
             compiler,
             cargo: compilation || nextest || test || running,
+            tests,
             builds: compilation || nextest || test || running,
             refusal,
             globals,
@@ -331,7 +341,7 @@ fn chdir(globals: &[&str]) -> Option<PathBuf> {
     directory
 }
 
-pub(in crate::io) fn subcommand(words: &[&str]) -> Option<usize> {
+fn subcommand(words: &[&str]) -> Option<usize> {
     let mut index = usize::from(
         words
             .first()

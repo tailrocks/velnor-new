@@ -268,11 +268,18 @@ fn an_absent_nested_lock_with_no_nested_build_output_changes_nothing() {
 }
 
 #[test]
-fn a_test_run_after_cargo_global_options_exempts_the_declared_root() {
-    for argv in [&["--locked", "test"][..], &["--offline", "-q", "test"]] {
+fn every_spelling_of_a_test_run_exempts_the_declared_root() {
+    for (program, argv) in [
+        ("cargo", &["--locked", "test"][..]),
+        ("cargo", &["--offline", "-q", "test"]),
+        ("cargo", &["t"]),
+        ("cargo", &["bench"]),
+        ("cargo", &["nextest", "r"]),
+        ("cargo-nextest", &["nextest", "bench"]),
+    ] {
         let repo = prepared();
-        record(&repo, "cargo", argv, None);
+        record(&repo, program, argv, None);
         let output = audit_recorded(&repo);
-        assert!(output.status.success(), "{argv:?}: {output:?}");
+        assert!(output.status.success(), "{program} {argv:?}: {output:?}");
     }
 }

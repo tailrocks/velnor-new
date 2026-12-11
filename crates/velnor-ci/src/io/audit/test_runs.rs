@@ -22,8 +22,8 @@ fn records() -> Option<PathBuf> {
     runner_temp().map(|temp| temp.join(TEST_TARGETS))
 }
 
-pub(super) fn record(command: &[String], target: Option<&Path>) -> Result<(), CiError> {
-    let (true, Some(target), Some(records)) = (runs_tests(command), target, records()) else {
+pub(super) fn record(target: Option<&Path>) -> Result<(), CiError> {
+    let (Some(target), Some(records)) = (target, records()) else {
         return Ok(());
     };
     let failed = |error: &dyn std::fmt::Display| {
@@ -57,21 +57,4 @@ pub(super) fn target_directories() -> Result<Vec<PathBuf>, CiError> {
             resolve(&target).map_err(|error| unresolved(&target, &error))
         })
         .collect()
-}
-
-fn runs_tests(argv: &[String]) -> bool {
-    let Some((program, rest)) = argv.split_first() else {
-        return false;
-    };
-    let program = Path::new(program)
-        .file_name()
-        .and_then(|name| name.to_str());
-    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
-    let Some(at) = super::build::invocation::subcommand(&words) else {
-        return false;
-    };
-    matches!(
-        (program, words[at], words.get(at + 1).copied()),
-        (Some("cargo"), "test", _) | (Some("cargo" | "cargo-nextest"), "nextest", Some("run"))
-    )
 }
