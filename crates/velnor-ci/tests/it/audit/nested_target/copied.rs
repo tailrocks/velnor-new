@@ -25,7 +25,18 @@ pub(super) fn auditing(repo: &Repo) -> Command {
 }
 
 pub(super) fn toolchain(program: &str) -> PathBuf {
-    Path::new(env!("CARGO")).with_file_name(program)
+    let home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cargo")))
+        .unwrap_or_else(|| unreachable!("neither CARGO_HOME nor HOME is set"));
+    let output = Command::new(home.join("bin/rustc"))
+        .args(["--print", "sysroot"])
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(output.status.success(), "{output:?}");
+    Path::new(String::from_utf8_lossy(&output.stdout).trim())
+        .join("bin")
+        .join(program)
 }
 
 pub(super) fn first_on_path(command: &mut Command, tools: &Repo, body: &str) {
