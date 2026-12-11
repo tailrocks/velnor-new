@@ -70,6 +70,7 @@ pub(super) fn step_body(
         | StepKind::CacheTrim { .. }
         | StepKind::CacheBudget(_)
         | StepKind::CachePurgePrivate
+        | StepKind::CacheSweep(_)
         | StepKind::DeltaPrepare(_)
         | StepKind::DeltaApply(_)
         | StepKind::DeltaStage(_, _)
@@ -149,6 +150,7 @@ fn step_body_rest(
         StepKind::CacheTrim { lane, family } => cache_trim(lane, *family),
         StepKind::CacheBudget(bytes) => cache_budget(*bytes),
         StepKind::CachePurgePrivate => crate::base_steps::cache_purge_private(),
+        StepKind::CacheSweep(scope) => crate::base_steps::cache_sweep(*scope),
         StepKind::DeltaPrepare(root) => crate::delta_steps::delta_step(root, "prepare"),
         StepKind::DeltaApply(root) => crate::delta_steps::delta_step(root, "apply"),
         StepKind::DeltaStage(root, packages) => crate::delta_steps::delta_stage(root, packages),
@@ -294,6 +296,7 @@ fn step_body_tail(
         | StepKind::CacheTrim { .. }
         | StepKind::CacheBudget(_)
         | StepKind::CachePurgePrivate
+        | StepKind::CacheSweep(_)
         | StepKind::DeltaPrepare(_)
         | StepKind::DeltaApply(_)
         | StepKind::DeltaStage(_, _)
