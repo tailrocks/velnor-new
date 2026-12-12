@@ -403,8 +403,10 @@ with `RuntimeKind` in the same journal tables (`probe_record.rs`).
 - **Secrets**: JIT config lives in a per-Pod Secret owned by the Pod, deleted
   with it, never in env or labels; host kubeconfig is a credential in the
   existing keychain abstraction (`keychain.rs`) or a mounted SA token; no
-  Secret is readable by job Pods other than its own. etcd encryption at rest
-  is required (k3s `secrets-encryption`). Cache PVCs hold no credentials.
+  Secret is readable by job Pods other than its own. Encrypt Secrets at rest
+  in etcd with k3s `secrets-encryption` or kube-apiserver `EncryptionConfiguration`.
+  ChainArgos uses `EncryptionConfiguration` because it runs upstream Kubernetes
+  with kubeadm. Cache PVCs hold no credentials.
 - **Fork fence**: unchanged in meaning. Fork PRs and untrusted refs run only
   with `pr` trust scope: read-only cache, no write to trusted cache slots,
   dedicated cache slot family and node label so a fork job cannot land on or
@@ -469,11 +471,31 @@ Order: 1, 2, 5, 3, 4, 6 (all Docker-only, shippable behind no flag), then 7, 8,
 they should merge only with the existing recovery test suites green and each
 change split per module if it exceeds review size.
 
-## 9. Open questions for the owner
+## 9. Open questions and ChainArgos decisions
+
+The ChainArgos owner's answers apply only to ChainArgos. The questions
+remain open for the tailrocks k3s cluster.
 
 1. **dind**: accept privileged dind in a dedicated, tainted node pool for v1,
    or require a sandboxed RuntimeClass (Kata/gVisor/Sysbox) before enabling
    Kubernetes at all? It decides PR 12 timing and node image requirements.
+
+   **ChainArgos** uses privileged `dind` with `runc` in a dedicated, tainted
+   Helsinki pool for v1. Only an administrator can set the CI taint and label.
+   Job Pods get no service account token. Admission allows privileged CI
+   containers only in `ci-docker-*` namespaces. Cilium's `egressDeny` blocks
+   job traffic to production. The FSN host firewall drops traffic from Helsinki
+   nodes except TCP port 6443 to the control planes.
+
+   Move CI to Kata on the Helsinki nodes or to a separate CI cluster before
+   running any pull request from a fork. The same move is mandatory if the
+   firewall test fails or a Helsinki node suffers a root compromise.
+
+   The ChainArgos `docker` class keeps a warm `/var/lib/docker` slot per
+   organisation across jobs. The owner approved this exception to lab D's rule
+   "nothing one request leaves is visible to the next" because ChainArgos CI
+   runs only members' code in private repositories. Velnor keeps the rule.
+
 2. **Cache model**: local PVs per node with slots (recommended) vs hostPath
    (faster, weaker isolation) vs a remote cache backend only? Also: how many
    concurrent jobs per node, i.e. slot count?
@@ -483,6 +505,12 @@ change split per module if it exceeds review size.
 4. **Cluster scope**: is the tailrocks k3s cluster dedicated to CI, or shared
    with other workloads? Shared means a hard requirement for namespace PSA,
    dedicated nodes and NetworkPolicy from day one.
+
+   **ChainArgos** shares one cluster between CI and production. CI runs on
+   three dedicated, tainted Helsinki workers. The cluster must enforce Pod
+   Security, a `ValidatingAdmissionPolicy` and network policy from the first
+   CI job.
+
 5. **Seccomp distribution**: install `runner-v1.json` on every node
    (Localhost profile) or accept `RuntimeDefault`?
 6. **Pids and inode limits**: kubelet-level `podPidsLimit` is cluster-wide;
