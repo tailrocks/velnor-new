@@ -45,7 +45,7 @@ base64 = { workspace = true }
 clap = { workspace = true }
 flate2 = { workspace = true }
 futures-util = { workspace = true }
-jiff = { version = "=1.0.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+jiff = { version = "=1.0.3", default-features = false, features = ["std", "tzdb-bundle-always"] }
 libc = { workspace = true }
 nix = { version = "=0.32.0", default-features = false }
 reqwest = { workspace = true }

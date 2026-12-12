@@ -28,7 +28,7 @@ rustix = { workspace = true, features = ["process"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-sigstore-verify = { version = "=0.16.0", default-features = false, features = ["aws-lc-rs", "native-tls"] }
+sigstore-verify = { version = "=0.17.0", default-features = false, features = ["aws-lc-rs", "native-tls"] }
 tokio = { workspace = true, features = ["fs"] }
 tough = { version = "=0.24.0", default-features = false }
 url = { version = "=2.5.9" }
@@ -36,5 +36,5 @@ x509-cert = { version = "=0.2.5" }
 
 [dev-dependencies]
 aws-lc-rs = { version = "=1.19.0" }
-jiff = { version = "=1.0.1", features = ["serde"] }
+jiff = { version = "=1.0.3", features = ["serde"] }
 tempfile = { version = "=3.27.0" }
