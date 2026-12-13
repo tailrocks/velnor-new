@@ -67,6 +67,7 @@ pub struct RustCiConfig {
     pub mbx_remote: MbxRemote,
     pub mbx: MbxMode,
     pub push_after_merge_group: PushAfterMergeGroup,
+    pub cancel_superseded_push: crate::CancelSupersededPush,
     pub reuse_pr_verdict: ReusePrVerdict,
     pub job_authority_routing: JobAuthorityRouting,
     pub test_setup: Vec<TestSetup>,

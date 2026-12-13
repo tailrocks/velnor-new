@@ -67,7 +67,7 @@ fn read_log() -> Result<Vec<u8>, CiError> {
 
 pub(super) fn run_report(args: &ReportArgs) -> Result<String, CiError> {
     if let Some(directory) = &args.check {
-        return check_directory(directory);
+        return super::report_check_run::verdict(directory, args.check_run.as_deref());
     }
     let log_bytes = read_log()?;
     let (invocations, mut invocation_errors) = invocations();
@@ -290,7 +290,7 @@ fn inventory_entry<'a>(
     Ok(entry)
 }
 
-fn check_directory(directory: &Path) -> Result<String, CiError> {
+pub(super) fn check_directory(directory: &Path) -> Result<String, CiError> {
     let mut files = Vec::new();
     find_metrics(directory, &mut files)?;
     let mut lanes = files
@@ -304,6 +304,9 @@ fn check_directory(directory: &Path) -> Result<String, CiError> {
     let needs: serde_json::Map<String, Value> =
         json(&std::env::var("VELNOR_REPORT_NEEDS").unwrap_or_else(|_| "{}".to_owned()))?;
     for (lane, need) in needs {
+        if !super::report_check_run::judged(&lane) {
+            continue;
+        }
         if lane == "rust-trim" {
             if !matches!(need["result"].as_str(), Some("success" | "skipped")) {
                 return Err(CiError::new("cache upload verification failed"));

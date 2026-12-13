@@ -10,7 +10,8 @@ use velnor_model::{
     RustRoot, ToolPins, WORKFLOWS_CONFIG_PATH,
 };
 
-use crate::config::{CONFIG_PATH, excluded, parse};
+use crate::config::{CONFIG_PATH, excluded};
+use crate::config_ci::parse;
 use crate::detect_checks::{check_build_targets, check_nextest_harnesses, check_setup_files};
 use crate::embedded::{add_embedded_inputs, is_rust_source, locked_inputs};
 use crate::error::{DetectError, Reason};

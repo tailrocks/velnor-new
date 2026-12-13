@@ -10,7 +10,8 @@ use velnor_model::{
 };
 
 use crate::cargo_flags::flag_tokens;
-use crate::config::{CONFIG_PATH, parse};
+use crate::config::CONFIG_PATH;
+use crate::config_ci::parse;
 use crate::mise::MISE_CONFIGS;
 use crate::roots::is_cargo_config;
 use crate::toml_file::table;

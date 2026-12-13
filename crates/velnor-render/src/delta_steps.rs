@@ -3,7 +3,9 @@
 
 use crate::release_steps::shell_word;
 use crate::rules::{RenderedStep, Value};
-use velnor_model::{CacheRoot, PackageName};
+use velnor_model::{CacheRoot, PackageName, When};
+
+use crate::gate::{NOT_CANCELLED, REPLAN_STEP, SETUP_DONE, Setup};
 
 pub(crate) fn delta_step(root: &CacheRoot, verb: &str) -> RenderedStep {
     let slug = root.slug();
@@ -51,4 +53,19 @@ pub(crate) fn delta_stage(root: &CacheRoot, packages: &[PackageName]) -> Rendere
         ));
     }
     step
+}
+
+pub(crate) fn delta_conditions(when: When, setup: Setup, parts: &mut Vec<String>) {
+    parts.push("github.event_name == 'pull_request'".to_owned());
+    if when != When::PullRequest {
+        parts.push(NOT_CANCELLED.to_owned());
+        parts.push("github.event.pull_request.head.repo.full_name == github.repository".to_owned());
+        parts.push(SETUP_DONE.to_owned());
+        if setup == Setup::Replanned {
+            parts.push(format!("steps.{REPLAN_STEP}.outcome != 'failure'"));
+        }
+    }
+    if when == When::SaveDeltaDecided {
+        parts.push("steps.delta.outputs.save == 'true'".to_owned());
+    }
 }

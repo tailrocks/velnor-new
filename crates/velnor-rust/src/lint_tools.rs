@@ -196,7 +196,7 @@ fn check_job(
             for name in named {
                 check(name, Need::Required)?;
             }
-            lint_tasks::check(catalog, tools, task, named)
+            lint_tasks::check::check(catalog, tools, task, named)
         }
         LintKind::GeneratedCheck { from_source } => check(
             RUST,

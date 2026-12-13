@@ -34,7 +34,7 @@ async fn unsettled(path: &Path, connection_id: &ConnectionId) -> Result<bool, Ho
         .build()
         .await
         .map_err(|_| HostError::Journal)?;
-    let connection = database.connect().map_err(|_| HostError::Journal)?;
+    let connection = crate::journal::connect(&database)?;
     if count(&connection, DECISION_TABLE_SQL, ()).await? == 0 {
         return Ok(false);
     }

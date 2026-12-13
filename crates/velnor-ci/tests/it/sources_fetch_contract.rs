@@ -34,7 +34,10 @@ pub(crate) fn plan(
             schedule: None,
             workflow_dispatch: false,
         },
-        concurrency: Concurrency::CancelOlderPullRequestRuns,
+        concurrency: Concurrency {
+            pull_requests: velnor_model::PullRequestCancel::OlderRuns,
+            push: velnor_model::CancelSupersededPush::Off,
+        },
         permissions: Permissions::default(),
         fork_runner: RunnerLabel::new("ubuntu-26.04").unwrap_or_else(|e| unreachable!("{e}")),
         hosted_runners: velnor_model::HostedRunners::new(

@@ -9,7 +9,7 @@ pub const PRIVATE_SOURCES_JOB: &str = velnor_model::PRIVATE_SOURCES_JOB_NAME;
 pub const KEY_WAIT_MINUTES: u32 = 15;
 pub const SEALED_FILE: &str = "sources.sealed";
 pub const SIGNATURE_FILE: &str = "sources.sig";
-pub const CARGO_TREES: [&str; 4] = ["git/db", "registry/index", "registry/cache", "registry/src"];
+pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"];
 
 const BASE_DELAY_SECONDS: u64 = 5;
 const CEILING_SECONDS: u64 = 60;
@@ -236,7 +236,7 @@ impl fmt::Display for Refusal {
             ),
             Self::Outside(path) => write!(
                 f,
-                "{path:?}, outside git/db/, registry/index/, registry/cache/, registry/src/ and assets/<index>/"
+                "{path:?}, outside git/db/, registry/index/, registry/cache/ and assets/<index>/"
             ),
             Self::UnknownAsset(path) => write!(f, "{path:?}, which no --asset names"),
         }
@@ -267,9 +267,9 @@ pub fn classify(path: &[u8], kind: EntryKind, assets: &[&str]) -> Result<Target,
         return Err(Refusal::BadPart((*bad).to_owned()));
     }
     match (parts.as_slice(), kind) {
-        (["git", "db", _, ..] | ["registry", "index" | "cache" | "src", _, ..], _) => Ok(
-            Target::Cargo(parts.iter().map(|part| (*part).to_owned()).collect()),
-        ),
+        (["git", "db", _, ..] | ["registry", "index" | "cache", _, ..], _) => Ok(Target::Cargo(
+            parts.iter().map(|part| (*part).to_owned()).collect(),
+        )),
         (["assets", index, name], EntryKind::File { .. }) => {
             let index: usize = index
                 .parse()

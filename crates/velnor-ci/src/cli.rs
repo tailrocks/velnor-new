@@ -19,16 +19,17 @@ pub use fetch_reports::FetchReportsArgs;
 mod write_request;
 pub use crate::cli_args::{
     BaseFile, BenchCommand, BudgetArgs, BuildArgs, CheckConfigurationsArgs, CollectArgs,
-    CompareArgs, CratesMirrorArgs, ImageCommand, ImagePublishArgs, LaneGuardArgs, MisePinArgs,
-    PlanArgs, PlanMode, PrepareArgs, QualificationCommand, QualificationCompareArgs,
-    RunnerDriftArgs, ToolsLocalArgs, ToolsVerifyArgs, VerifyCandidateArgs,
+    CompareArgs, CratesMirrorArgs, ImageCommand, LaneGuardArgs, MisePinArgs, PlanArgs, PlanMode,
+    PrepareArgs, QualificationCommand, QualificationCompareArgs, RunnerDriftArgs, ToolsLocalArgs,
+    ToolsVerifyArgs, VerifyCandidateArgs,
 };
 pub use crate::cli_cache::{CacheCommand, DecideArgs, TrimArgs};
 pub use crate::cli_handoff::{
     SourcesBudgetArgs, SourcesKeygenArgs, SourcesOpenArgs, SourcesSealArgs, SourcesStageArgs,
 };
 pub use crate::cli_homebrew::{CheckDetectedArgs, HomebrewCommand, UpdateArgs, VerifyArgs};
-pub use crate::cli_image::{ImageStageArgs, ImageSysrootArgs, OpensslMode};
+pub use crate::cli_image::{ImagePublishArgs, ImageStageArgs, ImageSysrootArgs, OpensslMode};
+pub use crate::cli_image_oci::{ImagePushOciArgs, ImageSealArgs};
 pub use crate::cli_secrets::ScanSecretsArgs;
 pub use crate::cli_test_groups::{GroupFilter, TestGroupsCheckArgs, TestGroupsCommand};
 pub use gate::GateArgs;
@@ -245,15 +246,15 @@ pub enum SourcesCommand {
     )]
     Keygen(SourcesKeygenArgs),
     #[command(
-        about = "Run in the private-sources job: make $RUNNER_TEMP/velnor-sources/<job-key> (refused when it exists or is a link) and copy into it the registry/index, registry/cache, registry/src and git/db trees of $CARGO_HOME, regular files and directories only (a link fails), unless --empty creates the stage without copying restored trees, so the job's own token fetch runs into it with CARGO_HOME set to it"
+        about = "Run in the private-sources job: make $RUNNER_TEMP/velnor-sources/<job-key> (refused when it exists or is a link) and copy into it the registry/index, registry/cache and git/db trees of $CARGO_HOME, regular files and directories only (a link fails), unless --empty creates the stage without copying restored trees, so the job's own token fetch runs into it with CARGO_HOME set to it"
     )]
     Stage(SourcesStageArgs),
     #[command(
-        about = "Run in the private-sources job, which runs no repository code: for each recipient of the JSON list in --recipients-env, wait with exponential backoff and jitter (5 seconds doubling to 60) for the job named job_name to show one completed, successful step named velnor-key <public key> in the jobs API of this run attempt, and as each key arrives bundle that job's stage directory (git/db, registry/index, registry/cache and registry/src under $RUNNER_TEMP/velnor-sources/<job_key>; a link fails) and the --asset files it lists, encrypt the bundle to the key (X25519, HKDF-SHA256, AES-256-GCM in 64 KiB STREAM chunks), sign the ciphertext with the Ed25519 key in VELNOR_SOURCES_SIGNING_KEY over the domain tag, job key, run id, run attempt and ciphertext digest, write --into/velnor-sources-<job key>-<run_attempt>/ and upload it with retention-days 1. Two jobs of that name, no key step or two, or an invalid or low-order key fails only that job's copy, as does a job that was skipped, cancelled or completed without a key or whose deadline passed; the command then fails naming those jobs"
+        about = "Run in the private-sources job, which runs no repository code: for each recipient of the JSON list in --recipients-env, wait with exponential backoff and jitter (5 seconds doubling to 60) for the job named job_name to show one completed, successful step named velnor-key <public key> in the jobs API of this run attempt, and as each key arrives bundle that job's stage directory (git/db, registry/index and registry/cache under $RUNNER_TEMP/velnor-sources/<job_key>; a link fails) and the --asset files it lists, encrypt the bundle to the key (X25519, HKDF-SHA256, AES-256-GCM in 64 KiB STREAM chunks), sign the ciphertext with the Ed25519 key in VELNOR_SOURCES_SIGNING_KEY over the domain tag, job key, run id, run attempt and ciphertext digest, write --into/velnor-sources-<job key>-<run_attempt>/ and upload it with retention-days 1. Two jobs of that name, no key step or two, or an invalid or low-order key fails only that job's copy, as does a job that was skipped, cancelled or completed without a key or whose deadline passed; the command then fails naming those jobs"
     )]
     Seal(SourcesSealArgs),
     #[command(
-        about = "Run in a job that compiles, after keygen: wait for at most 15 minutes for this job's sealed copy (and stop early when private-sources ended without one), download it into --from, verify its signature against --public-key and this job's key, run id and attempt before it decrypts anything, decrypt it with the job's private key, check every entry, then replace $CARGO_HOME/git/db, registry/index, registry/cache and registry/src and place each --asset. A wrong key, a changed byte, a truncated file, a link, a device file, an absolute or .. path, an entry outside those trees and assets/<index>/, a declared asset the bundle lacks or a digest mismatch fails and leaves no file at the destinations; an empty bundle succeeds when no asset is declared"
+        about = "Run in a job that compiles, after keygen: wait for at most 15 minutes for this job's sealed copy (and stop early when private-sources ended without one), download it into --from, verify its signature against --public-key and this job's key, run id and attempt before it decrypts anything, decrypt it with the job's private key, check every entry, then replace $CARGO_HOME/git/db, registry/index and registry/cache, refuse a registry or git directory that is a link, remove any restored registry/src and git/checkouts, and place each --asset. It reads VELNOR_CI_TIMEOUT_DIVISOR, which exists for the test harness: a positive integer that divides the per-request, download, connect and per-read stall budgets of the artifact API calls (not the upload budget or the key wait, never below 1 ms) and so only shortens them. A wrong key, a changed byte, a truncated file, a link, a device file, an absolute or .. path, an entry outside those trees and assets/<index>/, a declared asset the bundle lacks or a digest mismatch fails and leaves no file at the destinations; an empty bundle succeeds when no asset is declared"
     )]
     Open(SourcesOpenArgs),
     #[command(
@@ -278,7 +279,7 @@ pub struct SourcesFetchArgs {
 pub struct FetchArgs {
     #[arg(
         long,
-        help = "Run cargo fetch --locked --offline with the guarded git and cargo environment and no token and no revocation, for a job that compiles: registry crates and git dependencies come from $CARGO_HOME, so one that registry/index, registry/cache, registry/src and git/db lack fails closed and nothing is downloaded. Refuses a non-empty VELNOR_PRIVATE_TOKEN"
+        help = "Run cargo fetch --locked --offline with the guarded git and cargo environment and no token and no revocation, for a job that compiles: registry crates and git dependencies come from $CARGO_HOME, so one that registry/index, registry/cache and git/db lack fails closed and nothing is downloaded. Refuses a non-empty VELNOR_PRIVATE_TOKEN"
     )]
     pub anonymous: bool,
     #[arg(
