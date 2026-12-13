@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases;
+mod cask;
 mod harness;
 mod preview;
 mod redaction;

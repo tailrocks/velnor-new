@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{
-    Channel, FormulaConfig, FormulaVersion, HomebrewError, TagForm, Version,
-    compare_formula_versions,
+    Channel, FormulaConfig, FormulaVersion, HomebrewError, HomebrewTarget, SourceRepo, TagForm,
+    Version, compare_formula_versions,
 };
 use crate::PreviewVersion;
 
-const SENTINEL_VERSION: Version = Version {
+pub(super) const SENTINEL_VERSION: Version = Version {
     major: 0,
     minor: 0,
     patch: 0,
@@ -39,13 +39,13 @@ pub enum Decision {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Keyword {
+pub(super) enum Keyword {
     Url,
     Version,
     Disable,
 }
 
-fn directive(line: &str) -> Option<(Keyword, &str)> {
+pub(super) fn directive(line: &str) -> Option<(Keyword, &str)> {
     let line = line.trim_start();
     [
         ("url", Keyword::Url),
@@ -63,7 +63,7 @@ fn directive(line: &str) -> Option<(Keyword, &str)> {
     })
 }
 
-fn literal(text: &str) -> Option<(&str, &str)> {
+pub(super) fn literal(text: &str) -> Option<(&str, &str)> {
     let body = text.trim_start().strip_prefix('"')?;
     let (content, rest) = body.split_once('"')?;
     (!content.contains(['\\', '\n']) && !content.contains("#{")).then_some((content, rest.trim()))
@@ -75,16 +75,23 @@ fn tag_option(rest: &str) -> Option<&str> {
     tail.is_empty().then_some(value)
 }
 
-fn release_tag<'text>(content: &'text str, formula: &FormulaConfig) -> Option<&'text str> {
-    let prefix = format!("https://github.com/{}/releases/download/", formula.source);
+pub(super) fn release_tag_for<'text>(
+    content: &'text str,
+    source: &SourceRepo,
+) -> Option<(&'text str, &'text str)> {
+    let prefix = format!("https://github.com/{source}/releases/download/");
     let (tag, asset) = content.strip_prefix(prefix.as_str())?.split_once('/')?;
-    (!tag.is_empty() && !asset.is_empty() && !asset.contains('/')).then_some(tag)
+    (!tag.is_empty() && !asset.is_empty() && !asset.contains('/')).then_some((tag, asset))
 }
 
-fn no_version(formula: &FormulaConfig) -> HomebrewError {
+fn release_tag<'text>(content: &'text str, formula: &FormulaConfig) -> Option<&'text str> {
+    release_tag_for(content, &formula.source).map(|(tag, _)| tag)
+}
+
+pub(super) fn no_version(name: &str, source: &SourceRepo) -> HomebrewError {
     HomebrewError::NoConsistentVersion {
-        formula: formula.name.to_string(),
-        source: formula.source.to_string(),
+        formula: name.to_owned(),
+        source: source.to_string(),
     }
 }
 
@@ -171,7 +178,8 @@ pub fn parse_release_urls(
     text: &str,
     formula: &FormulaConfig,
 ) -> Result<ReleaseIdentity, HomebrewError> {
-    parse_for_form(text, formula, &formula.tag).ok_or_else(|| no_version(formula))
+    parse_for_form(text, formula, &formula.tag)
+        .ok_or_else(|| no_version(formula.name.as_str(), &formula.source))
 }
 
 fn parse_existing_release_urls(
@@ -209,7 +217,7 @@ fn parse_existing_release_urls(
             }
         }
     }
-    Err(no_version(formula))
+    Err(no_version(formula.name.as_str(), &formula.source))
 }
 
 fn is_sentinel(text: &str, formula: &FormulaConfig) -> bool {
@@ -251,32 +259,32 @@ impl Existing {
     }
 }
 
-pub fn decide(
+pub fn decide<T: HomebrewTarget + ?Sized>(
     existing: &Existing,
     rendered: &str,
-    formula: &FormulaConfig,
+    target: &T,
     version: &FormulaVersion,
 ) -> Result<Decision, HomebrewError> {
     let Existing::Present(existing_identity, text) = existing else {
         return Ok(Decision::Write);
     };
-    if existing_identity.channel != formula.channel {
+    if existing_identity.channel != target.channel() {
         return Err(HomebrewError::ChannelChanged {
-            formula: formula.name.to_string(),
+            formula: target.name().to_string(),
         });
     }
-    let ordering = compare_formula_versions(formula, &existing_identity.identity.version, version)?;
+    let ordering = compare_formula_versions(target, &existing_identity.identity.version, version)?;
     if text == rendered {
         return Ok(Decision::Unchanged);
     }
     match ordering {
         std::cmp::Ordering::Greater => Err(HomebrewError::Downgrade {
-            formula: formula.name.to_string(),
+            formula: target.name().to_string(),
             existing: Box::new(existing_identity.identity.version.clone()),
             requested: Box::new(version.clone()),
         }),
         std::cmp::Ordering::Equal => Err(HomebrewError::SameVersionChanged {
-            formula: formula.name.to_string(),
+            formula: target.name().to_string(),
             version: version.clone(),
         }),
         std::cmp::Ordering::Less => Ok(Decision::Write),

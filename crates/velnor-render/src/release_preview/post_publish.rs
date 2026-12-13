@@ -99,12 +99,13 @@ pub(super) fn notify_tap_job(
         environment: Some(crate::release::ENVIRONMENT.to_owned()),
         permissions: permissions(&[("contents", "read"), ("attestations", "read")]),
         runs_on: plan.runners.hosted().to_owned(),
-        timeout_minutes: notify_timeout_minutes(&preview.tap_formulas),
+        timeout_minutes: notify_timeout_minutes(&preview.tap_formulas, &preview.tap_casks),
         env: isolation_env(),
         steps: notify_steps(
             tap,
             helper,
             &preview.tap_formulas,
+            &preview.tap_casks,
             &tag,
             Some(Preflight {
                 steps: preflight,

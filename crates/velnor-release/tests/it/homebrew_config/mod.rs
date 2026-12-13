@@ -12,6 +12,7 @@ use velnor_release::{
 use crate::fixture::TestResult;
 
 mod accepted;
+mod cask;
 mod conflicts;
 mod expressions;
 mod grammar;

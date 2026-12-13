@@ -23,6 +23,7 @@ pub(crate) struct RawPreview {
 pub struct PreviewPlan {
     pub keep: u8,
     pub tap_formulas: Vec<FormulaName>,
+    pub tap_casks: Vec<FormulaName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +53,7 @@ pub(crate) fn parse_optional_preview(
     Ok(Some(PreviewPlan {
         keep,
         tap_formulas: Vec::new(),
+        tap_casks: Vec::new(),
     }))
 }
 

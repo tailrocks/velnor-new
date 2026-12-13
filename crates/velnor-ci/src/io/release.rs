@@ -78,7 +78,9 @@ pub(super) fn run_family_tag(args: &FamilyTagArgs) -> Result<String, CiError> {
     let version = if args.require_stable_version {
         let parsed = homebrew_version_of(&metadata, &args.packages)?;
         let form = stable_homebrew_tag_form(&args.tag_pattern)?;
-        check_tap_linux_x64_assets(&parsed, &form)?;
+        if !args.tap_casks_only {
+            check_tap_linux_x64_assets(&parsed, &form)?;
+        }
         parsed.to_string()
     } else {
         version_of(&metadata, &args.packages)?

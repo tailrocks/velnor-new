@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HOMEBREW_CHECK_WORKFLOW_PATH, HOMEBREW_CONFIG_PATH, HOMEBREW_WORKFLOW_PATH};
-use velnor_release::homebrew::{Existing, MAX_FORMULA_BYTES};
+use velnor_release::homebrew::{Existing, HomebrewTarget, MAX_FORMULA_BYTES};
 use velnor_release::{HomebrewConfig, parse_config};
 
 use super::super::CONFIG_LIMIT;
 use super::context::{ProposeContext, TempIndex};
 use crate::error::CiError;
 use crate::homebrew_propose::{
-    BotIdentity, CandidateFile, CommitMeta, FormulaBranch, validate_proposal_commit,
+    BotIdentity, CandidateFile, CommitMeta, FormulaBranch, ProposalTarget, validate_proposal_commit,
 };
 
 pub(super) fn tree_entry(
@@ -176,17 +176,17 @@ pub(super) fn validate_remote_branch_commit(
         .map_err(|_| CiError::new("non-UTF-8 rev-list output"))?
         .trim();
     let tokens: Vec<&str> = parents_line.split_whitespace().collect();
+    let kind = candidate.target.kind();
+    let label = kind.label();
+    let name = candidate.target.name();
+    let branch_label = format!("velnor/{label}/{name}");
     if tokens.len() != 2 || tokens[0] != remote_sha {
-        return Err(CiError::new(format!(
-            "velnor/formula/{} must have one parent",
-            candidate.formula.name
-        )));
+        return Err(CiError::new(format!("{branch_label} must have one parent")));
     }
     let parent_sha = tokens[1];
     if !is_ancestor(ctx, parent_sha, tip_sha)? {
         return Err(CiError::new(format!(
-            "velnor/formula/{} parent is not on the default branch",
-            candidate.formula.name
+            "{branch_label} parent is not on the default branch"
         )));
     }
     let diff_raw = ctx.git(
@@ -226,8 +226,8 @@ pub(super) fn validate_remote_branch_commit(
         show_blob_limited(ctx, remote_sha, &candidate.path, MAX_FORMULA_BYTES as u64)?.ok_or_else(
             || {
                 CiError::new(format!(
-                    "velnor/formula/{} does not contain {}",
-                    candidate.formula.name, candidate.path
+                    "{branch_label} does not contain {}",
+                    candidate.path
                 ))
             },
         )?;
@@ -239,7 +239,7 @@ pub(super) fn validate_remote_branch_commit(
         message: meta_parts[4],
     };
     let (existing, _) = validate_proposal_commit(
-        candidate.formula,
+        &candidate.target,
         &diff_raw,
         &commit_meta,
         &formula_bytes,
@@ -286,7 +286,7 @@ fn build_proposal_commit(
         .map_err(|_| CiError::new("non-UTF-8 write-tree output"))?
         .trim()
         .to_owned();
-    let message = bot.commit_message(&candidate.formula.name, &candidate.identity.version);
+    let message = bot.commit_message(candidate.target.name(), &candidate.identity.version);
     let commit_raw = ctx.git(
         &["commit-tree", &tree_sha, "-p", tip_sha],
         Some(bot),
@@ -308,7 +308,11 @@ pub(super) fn push_proposal_branch(
     tip_sha: &str,
     bot: &BotIdentity,
 ) -> Result<String, CiError> {
-    let name = &candidate.formula.name;
+    let branch_label = format!(
+        "velnor/{}/{}",
+        candidate.target.kind().label(),
+        candidate.target.name()
+    );
     let commit_sha = build_proposal_commit(ctx, candidate, tip_sha, bot)?;
     let _ = validate_remote_branch_commit(ctx, candidate, &commit_sha, tip_sha, bot)?;
     let lease_arg = format!(
@@ -336,7 +340,7 @@ pub(super) fn push_proposal_branch(
             || text.contains("failed to push")
         {
             return Err(CiError::new(format!(
-                "velnor/formula/{name} moved while it was proposed"
+                "{branch_label} moved while it was proposed"
             )));
         }
         return Err(error);

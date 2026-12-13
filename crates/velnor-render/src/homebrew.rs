@@ -30,12 +30,13 @@ const UPDATE_TIMEOUT_MINUTES: u16 = 30;
 const PROPOSE_TIMEOUT_MINUTES: u16 = 15;
 const KEEP_ALIVE_TIMEOUT_MINUTES: u16 = 5;
 const SCHEDULE: &str = "17 */6 * * *";
-const GROUP: &str = "${{ inputs.formula && format('update-formula-formula-{0}', inputs.formula) || 'update-formula-batch' }}";
+const GROUP: &str = "${{ inputs.formula && format('update-formula-formula-{0}', inputs.formula) || inputs.cask && format('update-formula-cask-{0}', inputs.cask) || 'update-formula-batch' }}";
 const PROPOSE_GROUP: &str = "update-formula-propose";
 const PROPOSE_ENVIRONMENT: &str = "tap-bot";
 const CANDIDATE_DIR_ENV: &str = "\"$RUNNER_TEMP/velnor-homebrew-candidate\"";
 const CANDIDATE_DIR_WITH: &str = "${{ runner.temp }}/velnor-homebrew-candidate";
-const UPDATE_CHANGED: &str = "steps.update.outputs.any_changed == 'true'";
+const UPDATE_CHANGED: &str =
+    "steps.update.outputs.any_changed == 'true' || steps.update-cask.outputs.any_changed == 'true'";
 
 pub fn render_homebrew(
     config: &HomebrewConfig,
@@ -111,7 +112,11 @@ fn triggers() -> Yaml {
                 Yaml::Map(vec![
                     entry(
                         "formula",
-                        input("The formula to update; empty updates every formula"),
+                        input("The formula to update; empty updates every formula and cask"),
+                    ),
+                    entry(
+                        "cask",
+                        input("The cask to update; empty updates every formula and cask"),
                     ),
                     entry(
                         "tag",
@@ -139,7 +144,8 @@ fn update_job(helper: &HelperRelease) -> RenderedJob {
         outputs: vec![
             (
                 "any_changed".to_owned(),
-                "${{ steps.update.outputs.any_changed }}".to_owned(),
+                "${{ steps.update-cask.outputs.any_changed || steps.update.outputs.any_changed }}"
+                    .to_owned(),
             ),
             (
                 "artifact_id".to_owned(),
@@ -153,7 +159,23 @@ fn update_job(helper: &HelperRelease) -> RenderedJob {
             install_helper(helper),
             install_tool(&format!("gh@{GH_VERSION}")),
             checkout("${{ github.sha }}", 1),
-            update_formulas(),
+            refuse_both_targets(),
+            update_step(
+                "update",
+                "Update the formulas",
+                "inputs.cask == ''",
+                "FORMULA",
+                "${{ inputs.formula }}",
+                "--formula",
+            ),
+            update_step(
+                "update-cask",
+                "Update the casks",
+                "inputs.formula == '' && inputs.cask != ''",
+                "CASK",
+                "${{ inputs.cask }}",
+                "--cask",
+            ),
             upload_formulas(),
             check_artifact_id(),
         ],
@@ -173,10 +195,31 @@ fn check_dispatch_ref() -> RenderedStep {
     }
 }
 
-fn update_formulas() -> RenderedStep {
+fn refuse_both_targets() -> RenderedStep {
     RenderedStep {
-        id: Some("update".to_owned()),
-        name: "Update the formulas".to_owned(),
+        name: "Refuse both formula and cask".to_owned(),
+        condition: Some(expression("inputs.formula != '' && inputs.cask != ''")),
+        env: variables(&[
+            ("FORMULA", "${{ inputs.formula }}"),
+            ("CASK", "${{ inputs.cask }}"),
+        ]),
+        run: Some("velnor-ci homebrew update --formula=\"$FORMULA\" --cask=\"$CASK\"".to_owned()),
+        ..RenderedStep::default()
+    }
+}
+
+fn update_step(
+    id: &str,
+    name: &str,
+    condition: &str,
+    var: &str,
+    expr: &str,
+    flag: &str,
+) -> RenderedStep {
+    RenderedStep {
+        id: Some(id.to_owned()),
+        name: name.to_owned(),
+        condition: Some(expression(condition)),
         env: vec![
             (
                 "GITHUB_TOKEN".to_owned(),
@@ -186,17 +229,14 @@ fn update_formulas() -> RenderedStep {
                 "VELNOR_GH_VERSION".to_owned(),
                 Value::Text(GH_VERSION.to_owned()),
             ),
-            (
-                "FORMULA".to_owned(),
-                Value::Expr("${{ inputs.formula }}".to_owned()),
-            ),
+            (var.to_owned(), Value::Expr(expr.to_owned())),
             (
                 "TAG".to_owned(),
                 Value::Expr("${{ inputs.tag }}".to_owned()),
             ),
         ],
         run: Some(format!(
-            "velnor-ci homebrew update --formula=\"$FORMULA\" --tag=\"$TAG\" --candidate-dir={CANDIDATE_DIR_ENV}"
+            "velnor-ci homebrew update {flag}=\"${var}\" --tag=\"$TAG\" --candidate-dir={CANDIDATE_DIR_ENV}"
         )),
         ..RenderedStep::default()
     }

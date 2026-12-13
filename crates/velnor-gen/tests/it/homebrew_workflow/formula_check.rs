@@ -11,7 +11,7 @@ use super::wiring::eval_bool;
 
 const TAPS_DIR: &str = "/home/linuxbrew/.linuxbrew/Homebrew/Library/Taps";
 const DETECT_WITH: &str = "${{ runner.temp }}/velnor-homebrew-detect.json";
-const VERIFY_CMD: &str = "velnor-ci homebrew verify --gated=\"$GATED\" --stage-taps-under=\"$TAPS\" --detect-record=\"$DETECT_RECORD\"";
+const VERIFY_CMD: &str = "velnor-ci homebrew verify --gated=\"$GATED\" --gated-casks=\"$GATED_CASKS\" --stage-taps-under=\"$TAPS\" --detect-record=\"$DETECT_RECORD\"";
 const DETECT_CMD: &str = "velnor-ci homebrew check-detected-versions --record=\"$DETECT_RECORD\"";
 const APT_SATISFY_CMD: &str =
     "sudo apt-get satisfy --yes --no-install-recommends --no-remove \"$PACKAGES\"";
@@ -154,6 +154,7 @@ fn assert_verify_and_setup(steps: &[Value], gated: &str, expect_apt: bool) -> Te
             "GITHUB_TOKEN": "${{ github.token }}",
             "VELNOR_GH_VERSION": "2.104.0",
             "GATED": gated,
+            "GATED_CASKS": "",
             "TAPS": TAPS_DIR,
             "DETECT_RECORD": DETECT_WITH,
         })

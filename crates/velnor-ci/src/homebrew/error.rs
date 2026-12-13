@@ -40,6 +40,10 @@ pub enum UpdateError {
         formula: String,
         asset: String,
     },
+    InvalidCaskAssetName {
+        cask: String,
+        asset: String,
+    },
     DuplicateExpandedAsset {
         formula: String,
         asset: String,
@@ -165,6 +169,12 @@ impl fmt::Display for UpdateError {
                 write!(
                     f,
                     "formula {formula} has asset {asset:?}, which is not a .tar.gz file name"
+                )
+            }
+            Self::InvalidCaskAssetName { cask, asset } => {
+                write!(
+                    f,
+                    "cask {cask} has asset {asset:?}, which is not a .zip or .dmg file name"
                 )
             }
             Self::DuplicateExpandedAsset { formula, asset } => {

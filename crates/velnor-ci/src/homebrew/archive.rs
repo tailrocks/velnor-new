@@ -33,6 +33,7 @@ pub enum ArchiveError {
     Gzip,
     TrailingStream,
     Malformed,
+    DownloadTooLarge,
     ExpandedTooLarge,
     BinaryTooLarge,
     UnsafePath,
@@ -40,6 +41,8 @@ pub enum ArchiveError {
     Duplicate,
     Collision,
     MissingBinary,
+    MissingInfoPlist,
+    InvalidDmg,
     NotExecutable,
 }
 

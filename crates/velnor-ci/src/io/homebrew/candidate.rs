@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::error::CiError;
 
 const FORMULA_DIRECTORY: &str = "Formula";
+const CASK_DIRECTORY: &str = "Casks";
 
 #[derive(Debug)]
 pub(super) struct Candidate {
@@ -84,22 +85,30 @@ pub(super) fn resolve(requested: Option<&Path>, checkout: &Path) -> Result<Candi
 
 impl Candidate {
     pub(super) fn write(&self, formula: &str, text: &str) -> Result<(), CiError> {
-        let directory = self.root.join(FORMULA_DIRECTORY);
+        self.write_into(FORMULA_DIRECTORY, formula, text)
+    }
+
+    pub(super) fn write_cask(&self, cask: &str, text: &str) -> Result<(), CiError> {
+        self.write_into(CASK_DIRECTORY, cask, text)
+    }
+
+    fn write_into(&self, subdir: &str, name: &str, text: &str) -> Result<(), CiError> {
+        let directory = self.root.join(subdir);
         fs::create_dir_all(&directory).map_err(|e| io_error(&directory, &e))?;
         let meta = fs::symlink_metadata(&directory).map_err(|e| io_error(&directory, &e))?;
         if !meta.is_dir() {
             return Err(refuse(
                 &self.root,
-                "holds a Formula that is not a directory",
+                &format!("holds a {subdir} that is not a directory"),
             ));
         }
-        let destination = directory.join(format!("{formula}.rb"));
+        let destination = directory.join(format!("{name}.rb"));
         match fs::symlink_metadata(&destination) {
             Ok(_) => return Err(refuse(&destination, "already exists")),
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => return Err(io_error(&destination, &e)),
         }
-        let temporary = directory.join(format!(".{formula}.rb.{}.tmp", std::process::id()));
+        let temporary = directory.join(format!(".{name}.rb.{}.tmp", std::process::id()));
         let published = write_exclusive(&temporary, text)
             .and_then(|()| fs::hard_link(&temporary, &destination))
             .map_err(|e| io_error(&destination, &e));

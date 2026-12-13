@@ -46,27 +46,29 @@ fn valid_test_argument(argument: &str) -> bool {
         })
 }
 
+pub(super) fn deployment_target_of(
+    value: Option<String>,
+    assets: &BTreeMap<ReleaseTarget, String>,
+) -> Result<String, PlatformProblem> {
+    let Some(value) = value else {
+        return Ok(DEFAULT_MACOS_DEPLOYMENT_TARGET.to_owned());
+    };
+    match validate_macos_deployment_target(&value, assets.keys().copied()) {
+        Err(MacosDeploymentTargetError::Invalid) => {
+            Err(PlatformProblem::InvalidDeploymentTarget { value })
+        }
+        Err(MacosDeploymentTargetError::BelowMinimum { minimum }) => {
+            Err(PlatformProblem::DeploymentTargetBelowMinimum { value, minimum })
+        }
+        Ok(_) if assets.keys().any(|target| target.is_macos()) => Ok(value),
+        Ok(_) => Err(PlatformProblem::DeploymentTargetNeedsMacos),
+    }
+}
+
 pub(super) fn deployment_target(
     formula: &str,
     value: Option<String>,
     assets: &BTreeMap<ReleaseTarget, String>,
 ) -> Result<String, HomebrewError> {
-    let Some(value) = value else {
-        return Ok(DEFAULT_MACOS_DEPLOYMENT_TARGET.to_owned());
-    };
-    match validate_macos_deployment_target(&value, assets.keys().copied()) {
-        Err(MacosDeploymentTargetError::Invalid) => Err(HomebrewError::platform(
-            formula,
-            PlatformProblem::InvalidDeploymentTarget { value },
-        )),
-        Err(MacosDeploymentTargetError::BelowMinimum { minimum }) => Err(HomebrewError::platform(
-            formula,
-            PlatformProblem::DeploymentTargetBelowMinimum { value, minimum },
-        )),
-        Ok(_) if assets.keys().any(|target| target.is_macos()) => Ok(value),
-        Ok(_) => Err(HomebrewError::platform(
-            formula,
-            PlatformProblem::DeploymentTargetNeedsMacos,
-        )),
-    }
+    deployment_target_of(value, assets).map_err(|problem| HomebrewError::platform(formula, problem))
 }

@@ -41,17 +41,24 @@ fn git_shim_script(
     pre_capture: Option<&Path>,
     before_flag: &Path,
     race_sha: &str,
+    race_ref: &str,
     push_leak: &str,
 ) -> String {
     let capture = pre_capture.map_or_default(|p| p.to_string_lossy().into_owned());
+    let target_ref = if race_ref.is_empty() {
+        "refs/heads/velnor/formula/taskrock"
+    } else {
+        race_ref
+    };
     format!(
-        "#!/bin/sh\nREAL_GIT='{}'\nBARE_REPO='{}'\nGIT_SHIM_LOG='{}'\nGIT_PRE_CAPTURE='{}'\nGIT_BEFORE_FLAG='{}'\nGIT_SIMULATE_RACE_SHA='{}'\nGIT_PUSH_LEAK='{}'\n{{\n  printf 'call\\n'\n  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done\n  printf 'git_config_count:%s\\n' \"${{GIT_CONFIG_COUNT-unset}}\"\n  printf 'git_config_key_0:%s\\n' \"${{GIT_CONFIG_KEY_0-unset}}\"\n  printf 'git_config_value_0:%s\\n' \"${{GIT_CONFIG_VALUE_0-unset}}\"\n  printf 'git_config_key_1:%s\\n' \"${{GIT_CONFIG_KEY_1-unset}}\"\n  printf 'git_config_value_1:%s\\n' \"${{GIT_CONFIG_VALUE_1-unset}}\"\n  printf 'git_terminal_prompt:%s\\n' \"${{GIT_TERMINAL_PROMPT-unset}}\"\n  printf 'github_token:%s\\n' \"${{GITHUB_TOKEN-unset}}\"\n  printf 'gh_token:%s\\n' \"${{GH_TOKEN-unset}}\"\n}} >> \"$GIT_SHIM_LOG\"\nif [ -n \"$GIT_PRE_CAPTURE\" ] && [ -f \"$GIT_PRE_CAPTURE\" ] && [ ! -f \"$GIT_BEFORE_FLAG\" ]; then\n  cp \"$GIT_PRE_CAPTURE\" \"$GIT_BEFORE_FLAG\"\nfi\nis_push=0\nfor argument in \"$@\"; do\n  if [ \"$argument\" = push ]; then is_push=1; fi\ndone\nif [ \"$is_push\" = 1 ] && [ -n \"$GIT_SIMULATE_RACE_SHA\" ]; then\n  \"$REAL_GIT\" --git-dir=\"$BARE_REPO\" update-ref refs/heads/velnor/formula/taskrock \"$GIT_SIMULATE_RACE_SHA\"\nfi\nif [ \"$is_push\" = 1 ] && [ -n \"$GIT_PUSH_LEAK\" ]; then\n  printf 'fatal: remote error header=%s token=%s\\n' \"${{GIT_CONFIG_VALUE_1-}}\" \"$GIT_PUSH_LEAK\" >&2\n  exit 1\nfi\nfirst=1\nfor argument in \"$@\"; do\n  case \"$argument\" in\n    https://github.example.test/*) arg=\"file://$BARE_REPO\" ;;\n    *) arg=\"$argument\" ;;\n  esac\n  if [ \"$first\" = 1 ]; then set --; first=0; fi\n  set -- \"$@\" \"$arg\"\ndone\nexec \"$REAL_GIT\" \"$@\"\n",
+        "#!/bin/sh\nREAL_GIT='{}'\nBARE_REPO='{}'\nGIT_SHIM_LOG='{}'\nGIT_PRE_CAPTURE='{}'\nGIT_BEFORE_FLAG='{}'\nGIT_SIMULATE_RACE_SHA='{}'\nGIT_SIMULATE_RACE_REF='{}'\nGIT_PUSH_LEAK='{}'\n{{\n  printf 'call\\n'\n  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done\n  printf 'git_config_count:%s\\n' \"${{GIT_CONFIG_COUNT-unset}}\"\n  printf 'git_config_key_0:%s\\n' \"${{GIT_CONFIG_KEY_0-unset}}\"\n  printf 'git_config_value_0:%s\\n' \"${{GIT_CONFIG_VALUE_0-unset}}\"\n  printf 'git_config_key_1:%s\\n' \"${{GIT_CONFIG_KEY_1-unset}}\"\n  printf 'git_config_value_1:%s\\n' \"${{GIT_CONFIG_VALUE_1-unset}}\"\n  printf 'git_terminal_prompt:%s\\n' \"${{GIT_TERMINAL_PROMPT-unset}}\"\n  printf 'github_token:%s\\n' \"${{GITHUB_TOKEN-unset}}\"\n  printf 'gh_token:%s\\n' \"${{GH_TOKEN-unset}}\"\n}} >> \"$GIT_SHIM_LOG\"\nif [ -n \"$GIT_PRE_CAPTURE\" ] && [ -f \"$GIT_PRE_CAPTURE\" ] && [ ! -f \"$GIT_BEFORE_FLAG\" ]; then\n  cp \"$GIT_PRE_CAPTURE\" \"$GIT_BEFORE_FLAG\"\nfi\nis_push=0\nfor argument in \"$@\"; do\n  if [ \"$argument\" = push ]; then is_push=1; fi\ndone\nif [ \"$is_push\" = 1 ] && [ -n \"$GIT_SIMULATE_RACE_SHA\" ]; then\n  \"$REAL_GIT\" --git-dir=\"$BARE_REPO\" update-ref \"$GIT_SIMULATE_RACE_REF\" \"$GIT_SIMULATE_RACE_SHA\"\nfi\nif [ \"$is_push\" = 1 ] && [ -n \"$GIT_PUSH_LEAK\" ]; then\n  printf 'fatal: remote error header=%s token=%s\\n' \"${{GIT_CONFIG_VALUE_1-}}\" \"$GIT_PUSH_LEAK\" >&2\n  exit 1\nfi\nfirst=1\nfor argument in \"$@\"; do\n  case \"$argument\" in\n    https://github.example.test/*) arg=\"file://$BARE_REPO\" ;;\n    *) arg=\"$argument\" ;;\n  esac\n  if [ \"$first\" = 1 ]; then set --; first=0; fi\n  set -- \"$@\" \"$arg\"\ndone\nexec \"$REAL_GIT\" \"$@\"\n",
         sh_quote(&real_git().to_string_lossy()),
         sh_quote(&bare_repo.to_string_lossy()),
         sh_quote(&shim_log.to_string_lossy()),
         sh_quote(&capture),
         sh_quote(&before_flag.to_string_lossy()),
         sh_quote(race_sha),
+        sh_quote(target_ref),
         sh_quote(push_leak),
     )
 }
@@ -128,10 +135,13 @@ impl ProposeHarness {
 
     fn write_git_shim(&self, pre_capture: Option<&Path>) {
         let mut race_sha = "";
+        let mut race_ref = "";
         let mut push_leak = "";
         for (key, value) in &self.env_overrides {
             if key == "GIT_SIMULATE_RACE_SHA" {
                 race_sha = value;
+            } else if key == "GIT_SIMULATE_RACE_REF" {
+                race_ref = value;
             } else if key == "GIT_PUSH_LEAK" {
                 push_leak = value;
             }
@@ -145,6 +155,7 @@ impl ProposeHarness {
                 pre_capture,
                 &self.before_git_capture,
                 race_sha,
+                race_ref,
                 push_leak,
             ),
         )
@@ -317,7 +328,10 @@ impl ProposeHarness {
             .env("GITHUB_API_URL", &self.server.api)
             .env("PATH", joined);
         for (key, value) in &self.env_overrides {
-            if key != "GIT_SIMULATE_RACE_SHA" && key != "GIT_PUSH_LEAK" {
+            if key != "GIT_SIMULATE_RACE_SHA"
+                && key != "GIT_SIMULATE_RACE_REF"
+                && key != "GIT_PUSH_LEAK"
+            {
                 command.env(key, value);
             }
         }

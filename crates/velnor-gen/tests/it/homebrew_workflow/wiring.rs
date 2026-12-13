@@ -27,17 +27,21 @@ pub(super) fn eval_bool(
 }
 
 pub(super) fn assert_concurrency_and_expressions(doc: &Value) -> TestResult {
-    let wf_group = "${{ inputs.formula && format('update-formula-formula-{0}', inputs.formula) || 'update-formula-batch' }}";
+    let wf_group = "${{ inputs.formula && format('update-formula-formula-{0}', inputs.formula) || inputs.cask && format('update-formula-cask-{0}', inputs.cask) || 'update-formula-batch' }}";
     assert_eq!(
         doc["concurrency"],
         json!({ "group": wf_group, "cancel-in-progress": false, "queue": "max" })
     );
     assert_eq!(
-        eval_text(wf_group, &[("inputs.formula", "widget")])?,
+        eval_text(wf_group, &[("inputs.formula", "widget"), ("inputs.cask", "")])?,
         ExprValue::Str("update-formula-formula-widget".to_owned())
     );
     assert_eq!(
-        eval_text(wf_group, &[("inputs.formula", "")])?,
+        eval_text(wf_group, &[("inputs.formula", ""), ("inputs.cask", "widget-cask")])?,
+        ExprValue::Str("update-formula-cask-widget-cask".to_owned())
+    );
+    assert_eq!(
+        eval_text(wf_group, &[("inputs.formula", ""), ("inputs.cask", "")])?,
         ExprValue::Str("update-formula-batch".to_owned())
     );
     let update = &doc["jobs"]["update"];
@@ -87,7 +91,7 @@ pub(super) fn assert_artifact_handoff_and_steps(doc: &Value) -> TestResult {
     assert_eq!(
         update["outputs"],
         json!({
-            "any_changed": "${{ steps.update.outputs.any_changed }}",
+            "any_changed": "${{ steps.update-cask.outputs.any_changed || steps.update.outputs.any_changed }}",
             "artifact_id": "${{ steps.upload.outputs.artifact-id }}",
         })
     );
@@ -101,9 +105,17 @@ pub(super) fn assert_artifact_handoff_and_steps(doc: &Value) -> TestResult {
         update_steps[3]["with"],
         json!({ "ref": "${{ github.sha }}", "fetch-depth": 1, "persist-credentials": false })
     );
-    assert_eq!(update_steps[4]["id"], "update");
     assert_eq!(
-        update_steps[4]["env"],
+        update_steps[4]["if"],
+        json!("${{ inputs.formula != '' && inputs.cask != '' }}")
+    );
+    assert_eq!(update_steps[5]["id"], "update");
+    assert_eq!(
+        update_steps[5]["if"],
+        json!("${{ inputs.cask == '' }}")
+    );
+    assert_eq!(
+        update_steps[5]["env"],
         json!({
             "GITHUB_TOKEN": "${{ github.token }}",
             "VELNOR_GH_VERSION": "2.104.0",
@@ -111,24 +123,50 @@ pub(super) fn assert_artifact_handoff_and_steps(doc: &Value) -> TestResult {
             "TAG": "${{ inputs.tag }}",
         })
     );
+    assert_eq!(update_steps[6]["id"], "update-cask");
+    assert_eq!(
+        update_steps[6]["if"],
+        json!("${{ inputs.formula == '' && inputs.cask != '' }}")
+    );
     assert!(
-        update_steps[4]["run"]
+        update_steps[5]["run"]
             .as_str()
             .is_some_and(|r| r.contains(CANDIDATE_DIR_ENV))
     );
-    assert_eq!(update_steps[5]["id"], "upload");
-    let upload_if = update_steps[5]["if"].as_str().ok_or("upload has no if")?;
-    assert_eq!(upload_if, "${{ steps.update.outputs.any_changed == 'true' }}");
+    assert!(
+        update_steps[6]["run"]
+            .as_str()
+            .is_some_and(|r| r.contains(CANDIDATE_DIR_ENV))
+    );
+    assert_eq!(update_steps[7]["id"], "upload");
+    let upload_if = update_steps[7]["if"].as_str().ok_or("upload has no if")?;
+    assert_eq!(
+        upload_if,
+        "${{ steps.update.outputs.any_changed == 'true' || steps.update-cask.outputs.any_changed == 'true' }}"
+    );
     assert!(eval_bool(
         upload_if,
-        &[("steps.update.outputs.any_changed", "true")]
+        &[
+            ("steps.update.outputs.any_changed", "true"),
+            ("steps.update-cask.outputs.any_changed", ""),
+        ]
+    )?);
+    assert!(eval_bool(
+        upload_if,
+        &[
+            ("steps.update.outputs.any_changed", ""),
+            ("steps.update-cask.outputs.any_changed", "true"),
+        ]
     )?);
     assert!(!eval_bool(
         upload_if,
-        &[("steps.update.outputs.any_changed", "false")]
+        &[
+            ("steps.update.outputs.any_changed", "false"),
+            ("steps.update-cask.outputs.any_changed", ""),
+        ]
     )?);
     assert_eq!(
-        update_steps[5]["with"],
+        update_steps[7]["with"],
         json!({
             "name": "formulas",
             "path": CANDIDATE_DIR_WITH,
@@ -136,9 +174,9 @@ pub(super) fn assert_artifact_handoff_and_steps(doc: &Value) -> TestResult {
             "retention-days": 2,
         })
     );
-    assert_eq!(update_steps[6]["if"], upload_if);
+    assert_eq!(update_steps[8]["if"], upload_if);
     assert_eq!(
-        update_steps[6]["env"],
+        update_steps[8]["env"],
         json!({ "ARTIFACT_ID": "${{ steps.upload.outputs.artifact-id }}" })
     );
     assert_propose_steps(doc)

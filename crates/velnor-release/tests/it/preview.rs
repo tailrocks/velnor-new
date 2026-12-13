@@ -42,6 +42,7 @@ fn preview_defaults_and_keep_boundaries() -> TestResult {
             Some(PreviewPlan {
                 keep: expected,
                 tap_formulas: Vec::new(),
+                tap_casks: Vec::new(),
             })
         );
     }
@@ -57,6 +58,7 @@ fn preview_allows_tag_push_trigger() -> TestResult {
         Some(PreviewPlan {
             keep: 5,
             tap_formulas: Vec::new(),
+            tap_casks: Vec::new(),
         })
     );
     Ok(())
@@ -91,6 +93,7 @@ fn preview_accepts_unversioned_asset_name_and_commit_file_and_requires_binaries(
         Some(PreviewPlan {
             keep: 20,
             tap_formulas: Vec::new(),
+            tap_casks: Vec::new(),
         })
     );
 

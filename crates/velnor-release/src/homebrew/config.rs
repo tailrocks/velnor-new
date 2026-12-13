@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
+use super::cask_config::{RawCask, parse_cask};
 use super::config_check::{deployment_target, formula_test};
-use super::conflicts::{check_reciprocity, parse_formula_conflicts};
+use super::conflicts::{check_cask_reciprocity, check_reciprocity, parse_formula_conflicts};
 use super::{
     BotApp, Channel, ContentProblem, FormulaConfig, FormulaName, HomebrewConfig, HomebrewError,
     IdentityProblem, PlatformProblem, SourceRepo, TagForm, VERSION_PLACEHOLDER,
@@ -29,6 +30,8 @@ struct Raw {
     bot_app: String,
     #[serde(default)]
     formula: Vec<RawFormula>,
+    #[serde(default)]
+    cask: Vec<RawCask>,
 }
 
 #[derive(Deserialize)]
@@ -69,15 +72,15 @@ pub fn parse_config(text: &str) -> Result<HomebrewConfig, HomebrewError> {
     }
     no_expression("bot_app", &[&raw.bot_app])?;
     let bot_app = BotApp::parse(&raw.bot_app)?;
-    if raw.formula.is_empty() {
+    if raw.formula.is_empty() && raw.cask.is_empty() {
         return Err(HomebrewError::NoFormulas);
     }
-    let mut seen = BTreeSet::new();
+    let mut seen_formulas = BTreeSet::new();
     let mut formulas = Vec::with_capacity(raw.formula.len());
     for formula in raw.formula {
         no_expression("name", &[&formula.name])?;
         let parsed = formula_config(formula)?;
-        if !seen.insert(parsed.name.clone()) {
+        if !seen_formulas.insert(parsed.name.clone()) {
             return Err(HomebrewError::DuplicateFormula {
                 name: parsed.name.to_string(),
             });
@@ -85,10 +88,27 @@ pub fn parse_config(text: &str) -> Result<HomebrewConfig, HomebrewError> {
         formulas.push(parsed);
     }
     check_reciprocity(&formulas)?;
-    Ok(HomebrewConfig { bot_app, formulas })
+    let mut seen_casks = BTreeSet::new();
+    let mut casks = Vec::with_capacity(raw.cask.len());
+    for cask in raw.cask {
+        no_expression("name", &[&cask.name])?;
+        let parsed = parse_cask(cask)?;
+        if !seen_casks.insert(parsed.name.clone()) {
+            return Err(HomebrewError::DuplicateCask {
+                name: parsed.name.to_string(),
+            });
+        }
+        casks.push(parsed);
+    }
+    check_cask_reciprocity(&casks, &formulas)?;
+    Ok(HomebrewConfig {
+        bot_app,
+        formulas,
+        casks,
+    })
 }
 
-fn no_expression(key: &str, values: &[&str]) -> Result<(), HomebrewError> {
+pub(super) fn no_expression(key: &str, values: &[&str]) -> Result<(), HomebrewError> {
     if let Err(ReleaseError::ExpressionInValue { key, value }) = refuse_expressions(key, values) {
         return Err(HomebrewError::ExpressionInValue { key, value });
     }
@@ -199,7 +219,7 @@ fn refuse_expressions_of(raw: &RawFormula) -> Result<(), HomebrewError> {
     Ok(())
 }
 
-fn valid_signer(value: &str) -> bool {
+pub(super) fn valid_signer(value: &str) -> bool {
     value.strip_prefix(WORKFLOWS_DIRECTORY).is_some_and(|base| {
         let stem = base
             .strip_suffix(".yml")
@@ -211,25 +231,21 @@ fn valid_signer(value: &str) -> bool {
     })
 }
 
-fn tag_form(formula: &str, text: &str, channel: Channel) -> Result<TagForm, HomebrewError> {
-    let tag = TagForm::parse(text).ok_or_else(|| {
-        HomebrewError::identity(
-            formula,
-            IdentityProblem::Tag {
-                value: text.to_owned(),
-            },
-        )
+pub(super) fn parse_tag_form(text: &str, channel: Channel) -> Result<TagForm, IdentityProblem> {
+    let tag = TagForm::parse(text).ok_or_else(|| IdentityProblem::Tag {
+        value: text.to_owned(),
     })?;
     match (&tag, channel) {
-        (TagForm::Preview, Channel::Stable) => Err(HomebrewError::identity(
-            formula,
-            IdentityProblem::PreviewTagNeedsPreviewChannel,
-        )),
-        (TagForm::V | TagForm::Bare | TagForm::Prefixed { .. }, Channel::Preview) => Err(
-            HomebrewError::identity(formula, IdentityProblem::PreviewChannelNeedsPreviewTag),
-        ),
+        (TagForm::Preview, Channel::Stable) => Err(IdentityProblem::PreviewTagNeedsPreviewChannel),
+        (TagForm::V | TagForm::Bare | TagForm::Prefixed { .. }, Channel::Preview) => {
+            Err(IdentityProblem::PreviewChannelNeedsPreviewTag)
+        }
         _ => Ok(tag),
     }
+}
+
+fn tag_form(formula: &str, text: &str, channel: Channel) -> Result<TagForm, HomebrewError> {
+    parse_tag_form(text, channel).map_err(|problem| HomebrewError::identity(formula, problem))
 }
 
 fn assets(
@@ -342,6 +358,6 @@ fn starts_alphanumeric(value: &str) -> bool {
         .is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
 }
 
-fn valid_manifest(path: &str) -> bool {
+pub(super) fn valid_manifest(path: &str) -> bool {
     safe_path(path) && path.rsplit('/').next() == Some("Cargo.toml")
 }

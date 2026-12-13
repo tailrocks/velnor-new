@@ -12,10 +12,12 @@ use std::io::Write as _;
 
 use velnor_release::homebrew::FormulaVersion;
 
+use velnor_release::homebrew::HomebrewTarget;
+
 use crate::cli::ProposeArgs;
 use crate::error::CiError;
 use crate::homebrew_propose::{
-    BotIdentity, CandidateFile, FormulaBranch, mask_lines, pr_body, pr_url,
+    BotIdentity, CandidateFile, FormulaBranch, ProposalTarget, mask_lines, pr_body, pr_url,
     validate_candidate_entries,
 };
 use candidate_dir::read_candidate_directory;
@@ -116,8 +118,9 @@ fn propose_one(
     default_branch: &str,
     bot: &BotIdentity,
 ) -> Result<FormulaOutcome, CiError> {
-    let name = &candidate.formula.name;
-    let verified_ref = FormulaBranch::parse_ref(FormulaBranch::for_formula(name).as_ref_name())?;
+    let name = candidate.target.name();
+    let branch = FormulaBranch::for_target(candidate.target.kind(), name);
+    let verified_ref = FormulaBranch::parse_ref(branch.as_ref_name())?;
     ctx.git(
         &["check-ref-format", verified_ref.as_ref_name()],
         None,
@@ -144,7 +147,7 @@ fn propose_one(
         PullPlan::Propose(plan) => plan,
     };
     let headline = bot.commit_subject(name, &candidate.identity.version);
-    let body_text = pr_body(&candidate.formula.source, &candidate.identity.tag);
+    let body_text = pr_body(candidate.target.source_repo(), &candidate.identity.tag);
     let trailer = bot.trailer();
     if plan.need_push
         && let Some(ref pull) = plan.existing_pr
@@ -219,30 +222,26 @@ pub(super) fn run_propose(args: &ProposeArgs) -> Result<String, CiError> {
     let mut report = String::new();
     let mut failures = Vec::new();
     for candidate in &candidates {
+        let name = candidate.target.name();
         match propose_one(&ctx, candidate, &head_sha, &tip_sha, &default_branch, &bot) {
             Ok(FormulaOutcome::Proposed {
                 version,
                 url,
                 head_sha,
             }) => {
-                let _ = writeln!(
-                    report,
-                    "{}: proposed {version} in {url} at {head_sha}",
-                    candidate.formula.name
-                );
+                let _ = writeln!(report, "{name}: proposed {version} in {url} at {head_sha}");
             }
             Ok(FormulaOutcome::Unchanged) => {
-                let _ = writeln!(report, "{}: unchanged", candidate.formula.name);
+                let _ = writeln!(report, "{name}: unchanged");
             }
             Ok(FormulaOutcome::Skipped { tag, existing }) => {
                 let _ = writeln!(
                     report,
-                    "skip {} {tag}: the tap already serves {existing}",
-                    candidate.formula.name
+                    "skip {name} {tag}: the tap already serves {existing}"
                 );
             }
             Err(error) => {
-                failures.push(format!("{}: {error}", candidate.formula.name));
+                failures.push(format!("{name}: {error}"));
             }
         }
     }

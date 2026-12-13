@@ -9,32 +9,28 @@ mod propose;
 mod snapshot;
 mod source;
 mod stage;
+mod update;
 mod verifier;
+mod verify_publish;
 
 use std::ffi::OsStr;
-use std::fmt::Write;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
 use velnor_model::HOMEBREW_CONFIG_PATH;
-use velnor_release::homebrew::{Existing, MAX_FORMULA_BYTES};
-use velnor_release::{FormulaConfig, HomebrewConfig, TapRepo, parse_config};
+use velnor_release::{HomebrewConfig, TapRepo, parse_config};
 
-use self::candidate::{Candidate, resolve};
-use self::source::GitHubTapSource;
-use self::verifier::GhVerifier;
-use super::http::{DEFAULT_TIMEOUT, HttpGitHub, trusted_api};
-use super::{api_url, append_outputs, current_dir, open_regular, read_limited, token};
-use crate::cli::{HomebrewCommand, UpdateArgs};
+use super::http::trusted_api;
+use super::{api_url, open_regular, read_limited, token};
+use crate::cli::HomebrewCommand;
 use crate::error::CiError;
-use crate::homebrew::{Limits, Outcome, UpdateError, UpdateMode, update_formula};
-use crate::homebrew_verify::check_case_collisions;
 
 const REPOSITORY_VARIABLE: &str = "GITHUB_REPOSITORY";
 const GH_VERSION_VARIABLE: &str = "VELNOR_GH_VERSION";
 const FORMULA_DIRECTORY: &str = "Formula";
+const CASK_DIRECTORY: &str = "Casks";
 const ALIAS_DIRECTORY: &str = "aliases";
 const CONFIG_LIMIT: u64 = 1 << 20;
 
@@ -99,7 +95,7 @@ pub(super) fn scrubbed_git() -> Command {
 
 pub(super) fn run(command: HomebrewCommand) -> Result<String, CiError> {
     match command {
-        HomebrewCommand::Update(args) => update(&args),
+        HomebrewCommand::Update(args) => update::update(&args),
         HomebrewCommand::Verify(args) => homebrew_verify::verify(&args),
         HomebrewCommand::CheckDetectedVersions(args) => check_detected::check(&args),
         HomebrewCommand::Propose(args) => propose::run_propose(&args),
@@ -199,6 +195,7 @@ fn managed_paths(root: &Path) -> Result<Vec<String>, CiError> {
         let file_name = entry.file_name();
         let encoded_name = file_name.as_encoded_bytes();
         if encoded_name.eq_ignore_ascii_case(FORMULA_DIRECTORY.as_bytes())
+            || encoded_name.eq_ignore_ascii_case(CASK_DIRECTORY.as_bytes())
             || encoded_name.eq_ignore_ascii_case(ALIAS_DIRECTORY.as_bytes())
         {
             let name = file_name.into_string().map_err(|_| {
@@ -215,18 +212,6 @@ fn managed_paths(root: &Path) -> Result<Vec<String>, CiError> {
         }
     }
     Ok(paths)
-}
-
-fn existing(checkout: &Path, formula: &FormulaConfig) -> Result<Existing, UpdateError> {
-    let file = format!("{}.rb", formula.name);
-    match read_beneath(
-        checkout,
-        &[FORMULA_DIRECTORY, &file],
-        MAX_FORMULA_BYTES as u64,
-    )? {
-        None => Ok(Existing::Absent),
-        Some(text) => Ok(Existing::classify(&text, formula)?),
-    }
 }
 
 struct Environment {
@@ -263,113 +248,4 @@ fn environment() -> Result<Environment, CiError> {
         api,
         gh_version,
     })
-}
-
-fn select<'a>(
-    config: &'a HomebrewConfig,
-    name: Option<&str>,
-) -> Result<Vec<&'a FormulaConfig>, CiError> {
-    let Some(name) = name else {
-        return Ok(config.formulas.iter().collect());
-    };
-    config
-        .formulas
-        .iter()
-        .find(|formula| formula.name.as_str() == name)
-        .map(|formula| vec![formula])
-        .ok_or_else(|| {
-            CiError::new(format!(
-                "formula {name} is not listed in {HOMEBREW_CONFIG_PATH}"
-            ))
-        })
-}
-
-fn update(args: &UpdateArgs) -> Result<String, CiError> {
-    let name = nonempty(args.formula.as_ref());
-    let tag = nonempty(args.tag.as_ref());
-    if tag.is_some() && name.is_none() {
-        return Err(CiError::new("--tag needs --formula"));
-    }
-    let checkout = current_dir()?;
-    let paths = managed_paths(&checkout)?;
-    check_case_collisions(paths.iter().map(String::as_str))
-        .map_err(|error| CiError::new(error.to_string()))?;
-    let config = read_config(&checkout)?;
-    let formulas = select(&config, name)?;
-    let environment = environment()?;
-    let requested = args
-        .candidate_dir
-        .as_deref()
-        .filter(|path| !path.as_os_str().is_empty());
-    let candidate = resolve(requested, &checkout)?;
-    let source = GitHubTapSource::new(HttpGitHub::new(
-        environment.api.clone(),
-        environment.token.clone(),
-        DEFAULT_TIMEOUT,
-    ));
-    let verifier = GhVerifier::new(environment.gh_version.clone(), environment.token.clone());
-    let mode = tag.map_or(UpdateMode::Schedule, UpdateMode::Dispatch);
-    let mut report = String::new();
-    let mut failures = Vec::new();
-    let mut changed = false;
-    for formula in formulas {
-        let outcome = existing(&checkout, formula).and_then(|existing| {
-            update_formula(
-                formula,
-                &environment.tap,
-                mode,
-                &existing,
-                &source,
-                &verifier,
-                &Limits::RELEASE,
-            )
-        });
-        match outcome.and_then(|done| publish(&candidate, formula, done, &mut report)) {
-            Ok(wrote) => changed |= wrote,
-            Err(error) => failures.push(format!("{}: {error}", formula.name)),
-        }
-    }
-    append_outputs(&format!("any_changed={changed}\n"))?;
-    print!("{report}");
-    if failures.is_empty() {
-        Ok(String::new())
-    } else {
-        Err(CiError::new(failures.join("\n")))
-    }
-}
-
-fn publish(
-    candidate: &Candidate,
-    formula: &FormulaConfig,
-    done: crate::homebrew::UpdateReport,
-    report: &mut String,
-) -> Result<bool, UpdateError> {
-    let name = &formula.name;
-    for skip in &done.skips {
-        let _ = writeln!(report, "{skip}");
-    }
-    match done.outcome {
-        Outcome::Updated(updated) => {
-            candidate.write(name.as_str(), &updated.text)?;
-            let _ = writeln!(report, "{name}: {}", updated.version);
-            Ok(true)
-        }
-        Outcome::Unchanged => {
-            let _ = writeln!(report, "{name}: unchanged");
-            Ok(false)
-        }
-        Outcome::NoMatchingRelease => {
-            let _ = writeln!(
-                report,
-                "{name}: no release of {} matches its tag form",
-                formula.source
-            );
-            Ok(false)
-        }
-        Outcome::SkippedMissingAsset { tag, asset } => {
-            let _ = writeln!(report, "skip {name} {tag}: missing {asset}");
-            Ok(false)
-        }
-        Outcome::Skipped => Ok(false),
-    }
 }

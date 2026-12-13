@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::cli::DispatchArgs;
 use crate::error::CiError;
-use crate::homebrew_dispatch::{Origin, dispatch};
+use crate::homebrew_dispatch::{DispatchTarget, Origin, dispatch};
 use crate::io::{api_url, http, token};
 
 const SERVER_VARIABLE: &str = "GITHUB_SERVER_URL";
@@ -29,12 +29,10 @@ pub(super) fn run_dispatch(args: &DispatchArgs) -> Result<String, CiError> {
         .unwrap_or_else(|| DEFAULT_SERVER.to_owned());
     let server = Origin::parse_https(&server)?;
     let github = http::HttpGitHub::for_workflow_dispatch(api, token.clone(), DISPATCH_TIMEOUT);
-    dispatch(
-        &github,
-        &server,
-        &token,
-        &args.tap,
-        &args.formula,
-        &args.tag,
-    )
+    let target = match (&args.formula, &args.cask) {
+        (Some(name), None) => DispatchTarget::Formula(name),
+        (None, Some(name)) => DispatchTarget::Cask(name),
+        _ => return Err(CiError::new("pass either --formula or --cask")),
+    };
+    dispatch(&github, &server, &token, &args.tap, target, &args.tag)
 }

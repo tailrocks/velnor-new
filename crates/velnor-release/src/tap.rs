@@ -39,6 +39,7 @@ pub struct TapRepo {
 pub(crate) struct TapConfig {
     pub(crate) repo: String,
     pub(crate) formulas: Option<Vec<String>>,
+    pub(crate) casks: Option<Vec<String>>,
     pub(crate) app_id_secret: Option<String>,
     pub(crate) app_key_secret: Option<String>,
 }
@@ -49,6 +50,10 @@ impl TapConfig {
         if let Some(formulas) = &self.formulas {
             let refs: Vec<&str> = formulas.iter().map(String::as_str).collect();
             refuse_expressions("tap.formulas", &refs)?;
+        }
+        if let Some(casks) = &self.casks {
+            let refs: Vec<&str> = casks.iter().map(String::as_str).collect();
+            refuse_expressions("tap.casks", &refs)?;
         }
         if let Some(secret) = &self.app_id_secret {
             refuse_expressions("tap.app_id_secret", &[secret])?;
@@ -64,28 +69,53 @@ impl TapConfig {
 pub struct TapPlan {
     pub repo: TapRepo,
     pub formulas: Vec<FormulaName>,
+    pub casks: Vec<FormulaName>,
     pub app_id_secret: String,
     pub app_key_secret: String,
 }
 
+fn derive_preview_names(
+    names: &[FormulaName],
+    on_invalid: impl Fn(&str) -> TapError,
+    on_collision: impl Fn(&str, &str) -> TapError,
+) -> Result<Vec<FormulaName>, TapError> {
+    let mut previews = Vec::with_capacity(names.len());
+    for entry in names {
+        let candidate = format!("{}{PREVIEW_FORMULA_SUFFIX}", entry.as_str());
+        let preview = FormulaName::parse(&candidate).map_err(|_| on_invalid(entry.as_str()))?;
+        if names.contains(&preview) {
+            return Err(on_collision(entry.as_str(), preview.as_str()));
+        }
+        previews.push(preview);
+    }
+    Ok(previews)
+}
+
 impl TapPlan {
     pub fn preview_formulas(&self) -> Result<Vec<FormulaName>, TapError> {
-        let mut previews = Vec::with_capacity(self.formulas.len());
-        for formula in &self.formulas {
-            let candidate = format!("{}{PREVIEW_FORMULA_SUFFIX}", formula.as_str());
-            let preview =
-                FormulaName::parse(&candidate).map_err(|_| TapError::PreviewFormulaName {
-                    formula: formula.as_str().to_owned(),
-                })?;
-            if self.formulas.contains(&preview) {
-                return Err(TapError::PreviewFormulaCollision {
-                    formula: formula.as_str().to_owned(),
-                    preview: preview.as_str().to_owned(),
-                });
-            }
-            previews.push(preview);
-        }
-        Ok(previews)
+        derive_preview_names(
+            &self.formulas,
+            |formula| TapError::PreviewFormulaName {
+                formula: formula.to_owned(),
+            },
+            |formula, preview| TapError::PreviewFormulaCollision {
+                formula: formula.to_owned(),
+                preview: preview.to_owned(),
+            },
+        )
+    }
+
+    pub fn preview_casks(&self) -> Result<Vec<FormulaName>, TapError> {
+        derive_preview_names(
+            &self.casks,
+            |cask| TapError::PreviewCaskName {
+                cask: cask.to_owned(),
+            },
+            |cask, preview| TapError::PreviewCaskCollision {
+                cask: cask.to_owned(),
+                preview: preview.to_owned(),
+            },
+        )
     }
 }
 
@@ -93,13 +123,19 @@ impl TapPlan {
 pub enum TapError {
     InvalidRepo { value: String },
     EmptyFormulas,
+    EmptyCasks,
     UnknownFormula { value: String },
     AmbiguousFormula { value: String },
     DuplicateFormula { value: String },
+    DuplicateCask { value: String },
     TooManyFormulas { count: usize },
+    TooManyCasks { count: usize },
     InvalidFormulaName { value: String },
+    InvalidCaskName { value: String },
     PreviewFormulaName { formula: String },
     PreviewFormulaCollision { formula: String, preview: String },
+    PreviewCaskName { cask: String },
+    PreviewCaskCollision { cask: String, preview: String },
     NeedsArchiveFormat { value: String },
     NeedsLinuxX64 { value: String },
     InvalidAssetName { value: String, asset: String },
@@ -131,7 +167,15 @@ pub(crate) fn plan_tap(
         value: config.repo.clone(),
     })?;
     let tag_form = family_for_tap(family)?;
-    let formulas = select_formulas(config, binaries, &tag_form)?;
+    let formulas = if config.formulas.is_none() && config.casks.is_some() {
+        Vec::new()
+    } else {
+        select_formulas(config, binaries, &tag_form)?
+    };
+    let casks = match &config.casks {
+        Some(list) => select_casks(list)?,
+        None => Vec::new(),
+    };
     let app_id_secret = secret_name(
         "app_id_secret",
         config.app_id_secret.as_deref(),
@@ -148,9 +192,33 @@ pub(crate) fn plan_tap(
     Ok(Some(TapPlan {
         repo,
         formulas,
+        casks,
         app_id_secret,
         app_key_secret,
     }))
+}
+
+fn select_casks(list: &[String]) -> Result<Vec<FormulaName>, TapError> {
+    if list.is_empty() {
+        return Err(TapError::EmptyCasks);
+    }
+    if list.len() > MAX_FORMULAS {
+        return Err(TapError::TooManyCasks { count: list.len() });
+    }
+    let mut seen = BTreeSet::new();
+    let mut casks = Vec::with_capacity(list.len());
+    for raw_name in list {
+        let cask = FormulaName::parse(raw_name).map_err(|_| TapError::InvalidCaskName {
+            value: raw_name.to_owned(),
+        })?;
+        if !seen.insert(raw_name.as_str()) {
+            return Err(TapError::DuplicateCask {
+                value: raw_name.to_owned(),
+            });
+        }
+        casks.push(cask);
+    }
+    Ok(casks)
 }
 
 fn family_for_tap(family: &FamilyPlan) -> Result<TagForm, TapError> {

@@ -154,7 +154,6 @@ fn cli_a_failed_verification_writes_no_candidate_keeps_the_formula_and_never_pri
 fn cli_a_refused_invocation_makes_no_request_and_creates_nothing() {
     type Tweak = fn(&mut std::process::Command, &Server);
     let table: Vec<(&str, &[&str], Tweak)> = vec![
-        ("a tag without a formula", &["--tag", "v0.4.1"], |_, _| {}),
         (
             "an empty formula with a tag",
             &["--formula", "", "--tag", "v0.4.1"],
@@ -274,7 +273,7 @@ fn cli_a_formula_above_one_mebibyte_leaves_no_candidate() {
 }
 
 #[test]
-fn cli_the_command_lists_update_and_exits_one_for_a_tag_without_a_formula() {
+fn cli_the_command_lists_update_and_exits_two_for_a_tag_without_a_target() {
     let (run, _server, _) = setup("help");
     let help = std::process::Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .args(["homebrew", "--help"])
@@ -289,7 +288,7 @@ fn cli_the_command_lists_update_and_exits_one_for_a_tag_without_a_formula() {
         .current_dir(&run.checkout)
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
-    assert_eq!(bare.status.code(), Some(1));
+    assert_eq!(bare.status.code(), Some(2));
 }
 
 #[test]

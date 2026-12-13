@@ -92,6 +92,7 @@ pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "tap", (0, 1, 132)),
     gate(Release, "tap.app_id_secret", (0, 1, 132)),
     gate(Release, "tap.app_key_secret", (0, 1, 132)),
+    gate(Release, "tap.casks", (0, 1, 132)),
     gate(Release, "tap.formulas", (0, 1, 132)),
     gate(Release, "tap.repo", (0, 1, 132)),
     gate(Release, "zigbuild_tools_task", HELPER_MINIMUM),

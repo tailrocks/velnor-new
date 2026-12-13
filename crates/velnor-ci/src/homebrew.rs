@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub mod archive;
+mod cask;
+pub mod cask_archive;
 mod elf;
 mod error;
 mod manifest;
 mod preview;
 mod preview_select;
+mod target;
 mod verify;
 
 use std::collections::BTreeMap;
@@ -18,9 +21,11 @@ use velnor_release::homebrew::{
 use velnor_release::{Channel, FormulaConfig, SourceRepo, TapRepo};
 
 pub use self::archive::{ArchiveError, Limits};
+pub use self::cask::update_cask;
 pub use self::elf::ElfError;
 pub use self::error::UpdateError;
-use self::verify::Lookup;
+use self::target::{HomebrewSpec, spec_channel, spec_name};
+use self::verify::{Fetched, Lookup};
 use crate::error::CiError;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -106,33 +111,40 @@ pub fn select_release<'a>(
     formula: &FormulaConfig,
     releases: &'a [ApiRelease],
 ) -> Option<&'a ApiRelease> {
+    select_spec_release(formula, releases)
+}
+
+fn select_spec_release<'a, T: HomebrewSpec + ?Sized>(
+    spec: &T,
+    releases: &'a [ApiRelease],
+) -> Option<&'a ApiRelease> {
     releases
         .iter()
-        .filter(|release| is_candidate(formula, release))
-        .filter_map(|release| Some((formula.tag.version_of(&release.tag_name)?, release)))
+        .filter(|release| is_candidate(spec, release))
+        .filter_map(|release| Some((spec.tag_form().version_of(&release.tag_name)?, release)))
         .max_by_key(|(version, _)| *version)
         .map(|(_, release)| release)
 }
 
-fn is_candidate(formula: &FormulaConfig, release: &ApiRelease) -> bool {
+fn is_candidate<T: HomebrewSpec + ?Sized>(spec: &T, release: &ApiRelease) -> bool {
     !release.draft
-        && release.prerelease == (formula.channel == Channel::Preview)
-        && formula.tag.version_of(&release.tag_name).is_some()
+        && release.prerelease == (spec_channel(spec) == Channel::Preview)
+        && spec.tag_form().version_of(&release.tag_name).is_some()
 }
 
-fn requested(
-    formula: &FormulaConfig,
+fn requested<T: HomebrewSpec + ?Sized>(
+    spec: &T,
     source: &dyn TapSource,
     tag: &str,
 ) -> Result<ApiRelease, UpdateError> {
-    let release = source.release(&formula.source, tag)?;
+    let release = source.release(spec.source_repo(), tag)?;
     if release.tag_name != tag {
         return Err(UpdateError::ReleaseTagDiffers {
             requested: tag.to_owned(),
             found: release.tag_name,
         });
     }
-    let repo = formula.source.to_string();
+    let repo = spec.source_repo().to_string();
     if release.draft {
         return Err(UpdateError::ReleaseIsDraft {
             source: repo,
@@ -145,14 +157,103 @@ fn requested(
             tag: tag.to_owned(),
         });
     }
-    if formula.tag.version_of(tag).is_none() {
+    if spec.tag_form().version_of(tag).is_none() {
         return Err(UpdateError::ReleaseTagMismatchesForm {
-            formula: formula.name.to_string(),
+            formula: spec_name(spec).to_string(),
             source: repo,
             tag: tag.to_owned(),
         });
     }
     Ok(release)
+}
+
+struct ReadyStable {
+    commit: String,
+    fetched: Vec<Fetched>,
+    facts: ReleaseFacts,
+}
+
+enum PreparedStable {
+    Report(UpdateReport),
+    Ready(ReadyStable),
+}
+
+fn prepare_stable<T: HomebrewSpec + ?Sized>(
+    spec: &T,
+    mode: UpdateMode<'_>,
+    source: &dyn TapSource,
+    verifier: &dyn AttestationVerifier,
+    limits: &Limits,
+) -> Result<PreparedStable, UpdateError> {
+    let release = match mode {
+        UpdateMode::Schedule => {
+            let releases = source.releases(spec.source_repo())?;
+            match select_spec_release(spec, &releases) {
+                Some(release) => release.clone(),
+                None => {
+                    return Ok(PreparedStable::Report(UpdateReport::of(
+                        Outcome::NoMatchingRelease,
+                    )));
+                }
+            }
+        }
+        UpdateMode::Dispatch(tag) | UpdateMode::Verify(tag) => requested(spec, source, tag)?,
+    };
+    let tag = release.tag_name.as_str();
+    let stable_version =
+        spec.tag_form()
+            .version_of(tag)
+            .ok_or_else(|| UpdateError::ReleaseTagMismatchesForm {
+                formula: spec_name(spec).to_string(),
+                source: spec.source_repo().to_string(),
+                tag: tag.to_owned(),
+            })?;
+    let names = verify::expand(spec, Some(&stable_version))?;
+    let located = match verify::locate(&release, &names)? {
+        Lookup::Found(located) => located,
+        Lookup::Missing(asset) if mode == UpdateMode::Schedule => {
+            return Ok(PreparedStable::Report(UpdateReport::of(
+                Outcome::SkippedMissingAsset {
+                    tag: tag.to_owned(),
+                    asset,
+                },
+            )));
+        }
+        Lookup::Missing(asset) => {
+            return Err(UpdateError::MissingAsset {
+                tag: tag.to_owned(),
+                asset,
+            });
+        }
+    };
+    let commit = source.tag_commit(spec.source_repo(), tag)?;
+    let fetched = verify::fetch(source, spec, &located, limits)?;
+    let source_ref = format!("refs/tags/{tag}");
+    verify::attest(verifier, spec, &fetched, &source_ref, &commit)?;
+    let archives: BTreeMap<_, _> = fetched
+        .iter()
+        .map(|archive| {
+            (
+                archive.target,
+                Archive {
+                    name: archive.name.clone(),
+                    sha256: archive.sha256.clone(),
+                },
+            )
+        })
+        .collect();
+    let version = FormulaVersion::Stable(stable_version);
+    let facts = ReleaseFacts {
+        tag: tag.to_owned(),
+        commit: commit.clone(),
+        version,
+        archives,
+    };
+    Ok(PreparedStable::Ready(ReadyStable {
+        commit,
+        fetched,
+        facts,
+    }))
 }
 
 pub fn update_formula(
@@ -167,79 +268,28 @@ pub fn update_formula(
     if formula.channel == Channel::Preview {
         return preview::update_preview(formula, tap, mode, existing, source, verifier, limits);
     }
-    let release = match mode {
-        UpdateMode::Schedule => {
-            let releases = source.releases(&formula.source)?;
-            match select_release(formula, &releases) {
-                Some(release) => release.clone(),
-                None => return Ok(UpdateReport::of(Outcome::NoMatchingRelease)),
-            }
-        }
-        UpdateMode::Dispatch(tag) | UpdateMode::Verify(tag) => requested(formula, source, tag)?,
+    let prepared = match prepare_stable(formula, mode, source, verifier, limits)? {
+        PreparedStable::Report(report) => return Ok(report),
+        PreparedStable::Ready(ready) => ready,
     };
-    let tag = release.tag_name.as_str();
-    let stable_version =
-        formula
-            .tag
-            .version_of(tag)
-            .ok_or_else(|| UpdateError::ReleaseTagMismatchesForm {
-                formula: formula.name.to_string(),
-                source: formula.source.to_string(),
-                tag: tag.to_owned(),
-            })?;
-    let names = verify::expand(formula, Some(&stable_version))?;
-    let located = match verify::locate(&release, &names)? {
-        Lookup::Found(located) => located,
-        Lookup::Missing(asset) if mode == UpdateMode::Schedule => {
-            return Ok(UpdateReport::of(Outcome::SkippedMissingAsset {
-                tag: tag.to_owned(),
-                asset,
-            }));
-        }
-        Lookup::Missing(asset) => {
-            return Err(UpdateError::MissingAsset {
-                tag: tag.to_owned(),
-                asset,
-            });
-        }
-    };
-    let commit = source.tag_commit(&formula.source, tag)?;
-    let fetched = verify::fetch(source, formula, &located, limits)?;
-    let source_ref = format!("refs/tags/{tag}");
-    verify::attest(verifier, formula, &fetched, &source_ref, &commit)?;
-    verify::inspect(formula, &fetched, limits)?;
-    let metadata = manifest::crate_metadata(source, &formula.source, &formula.manifest, &commit)?;
-    let archives: BTreeMap<_, _> = fetched
-        .into_iter()
-        .map(|archive| {
-            (
-                archive.target,
-                Archive {
-                    name: archive.name,
-                    sha256: archive.sha256,
-                },
-            )
-        })
-        .collect();
-    let version = FormulaVersion::Stable(stable_version);
-    let facts = ReleaseFacts {
-        tag: tag.to_owned(),
-        commit: commit.clone(),
-        version: version.clone(),
-        archives,
-    };
-    let text = render_formula(formula, tap, &facts, &metadata)?;
-    let again = source.tag_commit(&formula.source, tag)?;
-    if again != commit {
+    verify::inspect(formula, &prepared.fetched, limits)?;
+    let metadata =
+        manifest::crate_metadata(source, &formula.source, &formula.manifest, &prepared.commit)?;
+    let text = render_formula(formula, tap, &prepared.facts, &metadata)?;
+    let again = source.tag_commit(&formula.source, &prepared.facts.tag)?;
+    if again != prepared.commit {
         return Err(UpdateError::TagMoved {
-            tag: tag.to_owned(),
-            first: commit,
+            tag: prepared.facts.tag,
+            first: prepared.commit,
             second: again,
         });
     }
     Ok(UpdateReport::of(
-        match decide(existing, &text, formula, &version)? {
-            Decision::Write => Outcome::Updated(Updated { text, version }),
+        match decide(existing, &text, formula, &prepared.facts.version)? {
+            Decision::Write => Outcome::Updated(Updated {
+                text,
+                version: prepared.facts.version,
+            }),
             Decision::Unchanged => Outcome::Unchanged,
         },
     ))

@@ -6,6 +6,7 @@ use std::process::Command;
 use velnor_ci::homebrew_verify::{HomebrewVerifyError, verify_formula};
 use velnor_release::ReleaseTarget;
 
+mod cask;
 mod cli_check_detected;
 mod cli_detect_record;
 mod cli_formula_kinds;

@@ -2,34 +2,34 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write;
 use std::path::Path;
 
 use velnor_model::HOMEBREW_CONFIG_PATH;
 use velnor_release::homebrew::MAX_FORMULA_BYTES;
-use velnor_release::{FormulaConfig, FormulaName, HomebrewConfig, parse_config};
+use velnor_release::{FormulaName, HomebrewConfig, parse_config};
 
 use super::snapshot::{Side, Snapshot};
 use super::source::GitHubTapSource;
-use super::stage::{stage_tap, write_record};
 use super::verifier::GhVerifier;
+use super::verify_publish::publish;
 use super::{CONFIG_LIMIT, Environment, environment};
 use crate::cli::VerifyArgs;
 use crate::error::CiError;
 use crate::homebrew_verify::{
-    Change, ChangeKind, Classification, EntryKind, HomebrewVerifyError, Tree, Verified, admit,
-    check_case_collisions, check_layout, check_proposal, classify, detect_rows, linux_packages,
-    rename_file_paths, rename_keys, same_repository_head, verify_formula,
+    Admitted, Change, ChangeKind, Classification, EntryKind, HomebrewVerifyError, Tree, Verified,
+    VerifiedCask, admit, check_case_collisions, check_cask_layout, check_layout, check_proposal,
+    classify, rename_file_paths, rename_keys, same_repository_head, verify_cask, verify_formula,
 };
 use crate::io::http::{DEFAULT_TIMEOUT, HttpGitHub};
 use crate::io::{append_outputs, current_dir, open_regular, read_limited};
 
 const EVENT_VARIABLE: &str = "GITHUB_EVENT_PATH";
 const EVENT_LIMIT: u64 = 16 << 20;
-const FORMULA_DIRECTORY: &str = "Formula";
+pub(super) const FORMULA_DIRECTORY: &str = "Formula";
+pub(super) const CASK_DIRECTORY: &str = "Casks";
 const NO_CHANGE: &str = "no formula changed\n";
 
-fn failure(error: &HomebrewVerifyError) -> CiError {
+pub(super) fn failure(error: &HomebrewVerifyError) -> CiError {
     CiError::new(error.to_string())
 }
 
@@ -105,20 +105,23 @@ fn check_resolvers(
             );
         }
     }
-    let names: Vec<&FormulaName> = config
+    let formula_names: Vec<&FormulaName> = config
         .formulas
         .iter()
         .map(|formula| &formula.name)
         .collect();
-    check_layout(tree, &names, &keys).map_err(|error| failure(&error))
+    check_layout(tree, &formula_names, &keys).map_err(|error| failure(&error))?;
+    let cask_names: Vec<&FormulaName> = config.casks.iter().map(|cask| &cask.name).collect();
+    check_cask_layout(tree, &cask_names, &keys).map_err(|error| failure(&error))
 }
 
-fn formula_text(
+pub(super) fn read_rb_text(
     snapshot: &Snapshot,
     side: Side,
+    directory: &str,
     name: &FormulaName,
 ) -> Result<Option<String>, CiError> {
-    let path = format!("{FORMULA_DIRECTORY}/{name}.rb");
+    let path = format!("{directory}/{name}.rb");
     snapshot
         .show(side, &path, MAX_FORMULA_BYTES as u64)?
         .map(|bytes| {
@@ -128,15 +131,13 @@ fn formula_text(
         .transpose()
 }
 
-fn verify_all<'a>(
-    snapshot: &Snapshot,
-    classification: &Classification,
-    changed: &[&'a FormulaConfig],
-    environment: &Environment,
-) -> Result<Vec<Verified<'a>>, CiError> {
-    let base_tree = snapshot.tree(Side::Base)?;
-    for (name, kind) in &classification.formulas {
-        let path = format!("{FORMULA_DIRECTORY}/{name}.rb");
+fn check_base_entries(
+    base_tree: &Tree,
+    directory: &str,
+    changes: &BTreeMap<FormulaName, ChangeKind>,
+) -> Result<(), CiError> {
+    for (name, kind) in changes {
+        let path = format!("{directory}/{name}.rb");
         if *kind != ChangeKind::Added
             && *kind != ChangeKind::Deleted
             && !matches!(
@@ -147,21 +148,35 @@ fn verify_all<'a>(
             return Err(failure(&HomebrewVerifyError::NotRegularFile { path }));
         }
     }
+    Ok(())
+}
+
+fn verify_all<'a>(
+    snapshot: &Snapshot,
+    classification: &Classification,
+    admitted: &Admitted<'a>,
+    environment: &Environment,
+) -> Result<(Vec<Verified<'a>>, Vec<VerifiedCask<'a>>), CiError> {
+    let base_tree = snapshot.tree(Side::Base)?;
+    check_base_entries(&base_tree, FORMULA_DIRECTORY, &classification.formulas)?;
+    check_base_entries(&base_tree, CASK_DIRECTORY, &classification.casks)?;
     let source = GitHubTapSource::new(HttpGitHub::new(
         environment.api.clone(),
         environment.token.clone(),
         DEFAULT_TIMEOUT,
     ));
     let attester = GhVerifier::new(environment.gh_version.clone(), environment.token.clone());
-    let mut verified = Vec::new();
+    let mut verified_formulas = Vec::new();
+    let mut verified_casks = Vec::new();
     let mut failures = Vec::new();
-    for formula in changed {
-        let head = formula_text(snapshot, Side::Head, &formula.name)?.unwrap_or_default();
+    for formula in &admitted.formulas {
+        let head = read_rb_text(snapshot, Side::Head, FORMULA_DIRECTORY, &formula.name)?
+            .unwrap_or_default();
         let added = classification.formulas.get(&formula.name) == Some(&ChangeKind::Added);
         let base = if added {
             None
         } else {
-            formula_text(snapshot, Side::Base, &formula.name)?
+            read_rb_text(snapshot, Side::Base, FORMULA_DIRECTORY, &formula.name)?
         };
         match verify_formula(
             formula,
@@ -171,94 +186,46 @@ fn verify_all<'a>(
             &source,
             &attester,
         ) {
-            Ok(item) => verified.push(item),
+            Ok(item) => verified_formulas.push(item),
+            Err(error) => failures.push(error.to_string()),
+        }
+    }
+    for cask in &admitted.casks {
+        let head =
+            read_rb_text(snapshot, Side::Head, CASK_DIRECTORY, &cask.name)?.unwrap_or_default();
+        let added = classification.casks.get(&cask.name) == Some(&ChangeKind::Added);
+        let base = if added {
+            None
+        } else {
+            read_rb_text(snapshot, Side::Base, CASK_DIRECTORY, &cask.name)?
+        };
+        match verify_cask(
+            cask,
+            &environment.tap,
+            base.as_deref(),
+            &head,
+            &source,
+            &attester,
+        ) {
+            Ok(item) => verified_casks.push(item),
             Err(error) => failures.push(error.to_string()),
         }
     }
     if failures.is_empty() {
-        Ok(verified)
+        Ok((verified_formulas, verified_casks))
     } else {
         Err(CiError::new(failures.join("\n")))
     }
 }
 
-fn tap_lines(environment: &Environment) -> String {
+pub(super) fn tap_lines(environment: &Environment) -> String {
     let path = environment.tap.brew_path();
     format!("tap={}\ntap_dir={}\n", path.tap, path.directory)
 }
 
-fn staged_conflict_peers(
-    snapshot: &Snapshot,
-    config: &HomebrewConfig,
-    verified: &[Verified<'_>],
-) -> Result<Vec<(String, String)>, CiError> {
-    let base_tree = snapshot.tree(Side::Base)?;
-    let verified_names: BTreeSet<&FormulaName> =
-        verified.iter().map(|item| &item.formula.name).collect();
-    let mut peers = Vec::new();
-    let mut seen = BTreeSet::new();
-    for item in verified {
-        for peer in config.conflict_component(&item.formula.name) {
-            if verified_names.contains(&peer.name) || !seen.insert(peer.name.clone()) {
-                continue;
-            }
-            let path = format!("{FORMULA_DIRECTORY}/{}.rb", peer.name);
-            let Some(kind) = base_tree.get(&path) else {
-                continue;
-            };
-            if !matches!(kind, EntryKind::File | EntryKind::Executable) {
-                return Err(failure(&HomebrewVerifyError::NotRegularFile { path }));
-            }
-            if let Some(text) = formula_text(snapshot, Side::Base, &peer.name)? {
-                peers.push((peer.name.to_string(), text));
-            }
-        }
-    }
-    Ok(peers)
-}
-
-fn publish(
-    args: &VerifyArgs,
-    environment: &Environment,
-    snapshot: &Snapshot,
-    config: &HomebrewConfig,
-    verified: &[Verified<'_>],
-) -> Result<String, CiError> {
-    if let Some(taps) = &args.stage_taps_under {
-        let peers = staged_conflict_peers(snapshot, config, verified)?;
-        let mut files: Vec<(String, &str)> = verified
-            .iter()
-            .map(|item| (item.formula.name.to_string(), item.text.as_str()))
-            .collect();
-        for (name, text) in &peers {
-            files.push((name.clone(), text.as_str()));
-        }
-        stage_tap(taps, &environment.tap.brew_path().directory, &files)?;
-    }
-    let rows: Vec<_> = verified.iter().flat_map(detect_rows).collect();
-    let mut outputs = String::new();
-    let mut report = String::new();
-    for item in verified {
-        let _ = writeln!(outputs, "formula-{}=changed", item.formula.name);
-        let _ = writeln!(report, "{}: verified {}", item.formula.name, item.version);
-    }
-    outputs.push_str(&tap_lines(environment));
-    let packages = linux_packages(verified);
-    if !packages.is_empty() {
-        let _ = writeln!(outputs, "linux_packages={}", packages.join(","));
-    }
-    if let (Some(path), false) = (&args.detect_record, rows.is_empty()) {
-        let text = serde_json::to_string(&rows)
-            .map_err(|error| CiError::new(format!("cannot encode the record: {error}")))?;
-        write_record(path, &text)?;
-        let _ = writeln!(outputs, "detect_record={}", path.display());
-    }
-    append_outputs(&outputs)?;
-    Ok(report)
-}
-
 pub(super) fn verify(args: &VerifyArgs) -> Result<String, CiError> {
-    let gated = parse_gated(&args.gated)?;
+    let gated_formulas = parse_gated(&args.gated)?;
+    let gated_casks = parse_gated(&args.gated_casks)?;
     let environment = environment()?;
     let event = read_event(&environment.tap.to_string())?;
     let snapshot = Snapshot::open(
@@ -268,18 +235,27 @@ pub(super) fn verify(args: &VerifyArgs) -> Result<String, CiError> {
     let changes = snapshot.changes()?;
     let tree = snapshot.tree(Side::Head)?;
     let classification = guard(&changes, &tree, &event)?;
-    let side = if classification.formulas.is_empty() {
+    let side = if classification.formulas.is_empty() && classification.casks.is_empty() {
         Side::Head
     } else {
         Side::Base
     };
     let config = config_at(&snapshot, side)?;
-    let admitted = admit(&classification, &config, &gated).map_err(|error| failure(&error))?;
+    let admitted = admit(&classification, &config, &gated_formulas, &gated_casks)
+        .map_err(|error| failure(&error))?;
     check_resolvers(&snapshot, &tree, &config)?;
-    if admitted.is_empty() {
+    if admitted.formulas.is_empty() && admitted.casks.is_empty() {
         append_outputs(&tap_lines(&environment))?;
         return Ok(NO_CHANGE.to_owned());
     }
-    let verified = verify_all(&snapshot, &classification, &admitted, &environment)?;
-    publish(args, &environment, &snapshot, &config, &verified)
+    let (verified_formulas, verified_casks) =
+        verify_all(&snapshot, &classification, &admitted, &environment)?;
+    publish(
+        args,
+        &environment,
+        &snapshot,
+        &config,
+        &verified_formulas,
+        &verified_casks,
+    )
 }

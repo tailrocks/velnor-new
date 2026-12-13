@@ -343,6 +343,7 @@ impl ReleasePlan {
         let mut preview = config.preview;
         if let (Some(preview), Some(tap)) = (preview.as_mut(), tap.as_ref()) {
             preview.tap_formulas = tap.preview_formulas()?;
+            preview.tap_casks = tap.preview_casks()?;
         }
         if let Some(metadata) = &files.rust_metadata {
             check_shipped(&config.binaries, &configs, metadata)?;

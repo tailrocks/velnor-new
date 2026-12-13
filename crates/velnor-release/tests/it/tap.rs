@@ -17,6 +17,7 @@ fn tap_plan_resolves_defaults_custom_keys_and_valid_mixed_families() -> TestResu
         Some(TapPlan {
             repo: TapRepo::parse("acme/homebrew-tools").ok_or("bad tap repo")?,
             formulas: names(&["app"])?,
+            casks: Vec::new(),
             app_id_secret: "TAP_DISPATCH_APP_ID".to_owned(),
             app_key_secret: "TAP_DISPATCH_APP_PRIVATE_KEY".to_owned(),
         })
@@ -50,6 +51,7 @@ fn tap_plan_resolves_defaults_custom_keys_and_valid_mixed_families() -> TestResu
         Some(TapPlan {
             repo: TapRepo::parse("acme/homebrew-custom").ok_or("bad tap repo")?,
             formulas: names(&["tablerock"])?,
+            casks: Vec::new(),
             app_id_secret: "CUSTOM_ID".to_owned(),
             app_key_secret: "CUSTOM_KEY".to_owned(),
         })

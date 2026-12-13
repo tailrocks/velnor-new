@@ -97,7 +97,8 @@ fn cli_generates_in_a_real_checkout() -> TestResult {
     assert_eq!(
         workflow["on"]["workflow_dispatch"]["inputs"],
         json!({
-            "formula": input("The formula to update; empty updates every formula"),
+            "formula": input("The formula to update; empty updates every formula and cask"),
+            "cask": input("The cask to update; empty updates every formula and cask"),
             "tag": input("The tag of the release to publish; empty takes the newest release of the tag form"),
         })
     );
@@ -106,7 +107,7 @@ fn cli_generates_in_a_real_checkout() -> TestResult {
     assert_eq!(
         workflow["concurrency"],
         json!({
-            "group": "${{ inputs.formula && format('update-formula-formula-{0}', inputs.formula) || 'update-formula-batch' }}",
+            "group": "${{ inputs.formula && format('update-formula-formula-{0}', inputs.formula) || inputs.cask && format('update-formula-cask-{0}', inputs.cask) || 'update-formula-batch' }}",
             "cancel-in-progress": false,
             "queue": "max",
         })

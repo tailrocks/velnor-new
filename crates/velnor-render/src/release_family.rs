@@ -212,13 +212,17 @@ fn tag_job(
         env.extend(variables(&[("PUSHED_TAG", "${{ github.ref_name }}")]));
         pushed = " --pushed-tag=\"$PUSHED_TAG\"";
     }
-    let mut stable = "";
+    let mut stable = String::new();
     if let Some(tap) = &plan.tap {
-        stable = " --require-stable-version";
-        env.push((
-            "VELNOR_TAP_LINUX_X64_ASSETS".to_owned(),
-            Value::Text(tap_linux_x64_assets(plan, tap)),
-        ));
+        if tap.formulas.is_empty() {
+            stable.push_str(" --require-stable-version --tap-casks-only");
+        } else {
+            stable.push_str(" --require-stable-version");
+            env.push((
+                "VELNOR_TAP_LINUX_X64_ASSETS".to_owned(),
+                Value::Text(tap_linux_x64_assets(plan, tap)),
+            ));
+        }
     }
     let packages: Vec<String> = plan
         .binaries

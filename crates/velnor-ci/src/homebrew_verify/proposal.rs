@@ -5,10 +5,11 @@ use serde::Deserialize;
 use velnor_release::FormulaName;
 
 use super::change::{Change, ChangeKind};
-use super::error::HomebrewVerifyError;
+use super::error::{HomebrewVerifyError, ItemKind};
 use super::tree::{EntryKind, Tree};
 
-const PROPOSAL_PREFIX: &str = "velnor/formula/";
+const FORMULA_PROPOSAL_PREFIX: &str = "velnor/formula/";
+const CASK_PROPOSAL_PREFIX: &str = "velnor/cask/";
 
 #[derive(Deserialize)]
 struct Event {
@@ -90,15 +91,20 @@ pub fn check_proposal(
     changes: &[Change],
     tree: &Tree,
 ) -> Result<(), HomebrewVerifyError> {
-    let Some(suffix) = head_ref.strip_prefix(PROPOSAL_PREFIX) else {
+    let (kind, dir, suffix) = if let Some(suffix) = head_ref.strip_prefix(FORMULA_PROPOSAL_PREFIX) {
+        (ItemKind::Formula, "Formula", suffix)
+    } else if let Some(suffix) = head_ref.strip_prefix(CASK_PROPOSAL_PREFIX) {
+        (ItemKind::Cask, "Casks", suffix)
+    } else {
         return Ok(());
     };
     let scope = || HomebrewVerifyError::ProposalScope {
+        kind,
         head_ref: head_ref.to_owned(),
         name: suffix.to_owned(),
     };
     FormulaName::parse(suffix).map_err(|_| scope())?;
-    let path = format!("Formula/{suffix}.rb");
+    let path = format!("{dir}/{suffix}.rb");
     match changes {
         [only]
             if only.path == path

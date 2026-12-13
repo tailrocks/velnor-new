@@ -7,7 +7,7 @@ use std::fmt;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
-use velnor_release::TapRepo;
+use velnor_release::{PreviewVersion, TapRepo};
 
 use super::{ApiBranchHead, PAGE, PinSource, preview_commit};
 use crate::error::CiError;
@@ -186,13 +186,13 @@ fn collect_tree_pins(
         return Err(tree_err());
     }
     for entry in tree.tree {
-        let is_formula = entry.kind == "blob"
-            && entry.path.starts_with("Formula/")
+        let is_managed = entry.kind == "blob"
+            && (entry.path.starts_with("Formula/") || entry.path.starts_with("Casks/"))
             && std::path::Path::new(&entry.path)
                 .extension()
                 .is_some_and(|ext| ext == "rb")
             && matches!(entry.mode.as_str(), "100644" | "100755");
-        if !is_formula {
+        if !is_managed {
             continue;
         }
         let blob_sha = full_sha("blob", &entry.sha).map_err(|_| tree_err())?;
@@ -228,16 +228,34 @@ fn read_formula_blob(github: &dyn GitHub, tap: &Repo, blob_sha: &str) -> Result<
     String::from_utf8(bytes).map_err(|_| ())
 }
 
+fn preview_version_sha7(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let raw = line.trim_start().strip_prefix("version ")?.trim_start();
+        let inner = raw.strip_prefix('"')?.split_once('"')?.0;
+        let parsed = PreviewVersion::parse(inner).ok()?;
+        Some(parsed.short_commit())
+    })
+}
+
 fn scan_formula_urls(source: &Repo, text: &str) -> Vec<String> {
     let needle = format!("https://github.com/{source}/releases/download/").to_ascii_lowercase();
     let lower = text.to_ascii_lowercase();
+    let sha7 = preview_version_sha7(text);
     let mut tags = Vec::new();
     for (start, _) in lower.match_indices(&needle) {
         let rest = &text[start + needle.len()..];
-        if let Some((tag, _)) = rest.split_once('/')
-            && preview_commit(tag).is_some()
-        {
+        let Some((tag, _)) = rest.split_once('/') else {
+            continue;
+        };
+        if preview_commit(tag).is_some() {
             tags.push(tag.to_owned());
+        } else if let Some(rest33) = tag.strip_prefix("preview-#{version[-7..]}")
+            && let Some(short) = &sha7
+        {
+            let candidate = format!("preview-{short}{rest33}");
+            if preview_commit(&candidate).is_some() {
+                tags.push(candidate);
+            }
         }
     }
     tags

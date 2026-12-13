@@ -4,6 +4,7 @@
 use std::fmt;
 
 use super::FormulaVersion;
+use super::error_cask::CaskProblem;
 use crate::MacosVersion;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +20,9 @@ pub enum HomebrewError {
         value: String,
     },
     DuplicateFormula {
+        name: String,
+    },
+    DuplicateCask {
         name: String,
     },
     InvalidFormulaName {
@@ -43,6 +47,14 @@ pub enum HomebrewError {
     Content {
         formula: String,
         problem: ContentProblem,
+    },
+    CaskIdentity {
+        cask: String,
+        problem: IdentityProblem,
+    },
+    Cask {
+        cask: String,
+        problem: CaskProblem,
     },
     MissingMetadata {
         field: &'static str,
@@ -157,6 +169,20 @@ impl HomebrewError {
             problem,
         }
     }
+
+    pub(crate) fn cask_identity(cask: &str, problem: IdentityProblem) -> Self {
+        Self::CaskIdentity {
+            cask: cask.to_owned(),
+            problem,
+        }
+    }
+
+    pub(crate) fn cask(cask: &str, problem: CaskProblem) -> Self {
+        Self::Cask {
+            cask: cask.to_owned(),
+            problem,
+        }
+    }
 }
 
 const PREFIX: &str = ".velnor/homebrew.toml: ";
@@ -178,6 +204,7 @@ impl fmt::Display for HomebrewError {
                 "bot_app is missing or {value:?} is not an App slug of lower-case letters, digits and '-'"
             ),
             Self::DuplicateFormula { name } => write!(f, "formula {name:?} appears twice"),
+            Self::DuplicateCask { name } => write!(f, "cask {name:?} appears twice"),
             Self::InvalidFormulaName { name } => write!(
                 f,
                 "formula name {name:?} must match [a-z][a-z0-9]*(-[a-z0-9]+)* and be at most 64 characters"
@@ -194,6 +221,8 @@ impl fmt::Display for HomebrewError {
             Self::Identity { formula, problem } => write!(f, "formula {formula} {problem}"),
             Self::Platform { formula, problem } => write!(f, "formula {formula} {problem}"),
             Self::Content { formula, problem } => write!(f, "formula {formula} {problem}"),
+            Self::CaskIdentity { cask, problem } => write!(f, "cask {cask} {problem}"),
+            Self::Cask { cask, problem } => write!(f, "cask {cask} {problem}"),
             Self::MissingMetadata { .. }
             | Self::MalformedManifest { .. }
             | Self::UnsupportedLicense { .. }
