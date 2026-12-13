@@ -1,18 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod bounded;
 mod build;
 mod freshness;
 mod groups;
 mod inventory;
 mod links;
 mod lint_reads;
+mod nested_project;
 mod options;
 mod outside;
 mod read_roots;
 mod record;
 mod selection;
 mod setup;
+mod test_runs;
 mod timing;
 mod tracked;
 mod unhashed;
@@ -46,6 +49,7 @@ use record::modified;
 use selection::{selected, within};
 
 const REBUILD: &str = "velnor-ci inputs build -- cargo clippy --workspace --all-targets, then velnor-ci inputs build -- cargo build --workspace --all-targets";
+
 mod dep_info;
 
 pub(super) use dep_info::{Restored, UnitIdentity};
@@ -63,10 +67,13 @@ pub(super) struct Audit<'a> {
     pub(super) placed: BTreeSet<(usize, String)>,
     pub(super) rooted: BTreeSet<(usize, String)>,
     pub(super) present: BTreeSet<(usize, String, String)>,
+    pub(super) foreign_nested_targets: BTreeSet<PathBuf>,
+    pub(super) nested_credited: BTreeSet<usize>,
     pub(super) scripts: BTreeMap<(usize, String), BTreeMap<RepoPath, SystemTime>>,
     outputs: dep_info::BuildOutputs,
     targets: Vec<RepoPath>,
     roots: Vec<PathBuf>,
+    workspace_manifests: Vec<RepoPath>,
     members: BTreeMap<String, Vec<usize>>,
     found: CompileInputs,
     /// Bytes read from each Cargo root's target directory, bounded per root.
@@ -111,7 +118,7 @@ pub fn audit_inputs_with_lint_reads(
         .as_ref()
         .is_some_and(|helper| helper.version().at_least(INPUTS_IDENTITY_HELPER));
     let reads: usize = audit.found.values().map(BTreeSet::len).sum();
-    let summary = format!("{reads} reads from {} unit files", audit.units);
+    let summary = report_summary(reads, audit.units, &audit.foreign_nested_targets);
     if options.write {
         let lock = checkout.root.join(INPUTS_LOCK.as_str());
         write_lock(&lock, &audit.found, identified)?;
@@ -120,7 +127,8 @@ pub fn audit_inputs_with_lint_reads(
     if options.root.is_some() {
         listed = within(listed, &facts, &chosen);
     }
-    compare(&audit.found, &listed, &summary, identified)
+    let nested = &facts.config.nested_target_dirs;
+    compare(&audit.found, &listed, &summary, identified, nested)
 }
 
 pub(super) fn run_audit(directory: &Path, args: AuditArgs) -> Result<String, CiError> {
@@ -167,7 +175,14 @@ fn observe_inputs<'a>(
         &groups,
         super::restored_units::head(directory).as_deref(),
     )?;
-    let gathered = setup::gathered_files(&workspaces, &shared, &groups, &chosen)?;
+    let gathered = setup::gathered_files(
+        facts,
+        &workspaces,
+        &shared,
+        &groups,
+        &test_runs::target_directories()?,
+        &chosen,
+    )?;
     audit.note_build_outputs(&gathered)?;
     for (unit, file, indices) in gathered {
         audit.record(&indices, &file, unit)?;
@@ -226,6 +241,21 @@ fn failed(error: &dyn std::fmt::Display) -> CiError {
     CiError::new(error.to_string())
 }
 
+fn report_summary(reads: usize, units: usize, foreign_targets: &BTreeSet<PathBuf>) -> String {
+    let summary = format!("{reads} reads from {units} unit files");
+    if foreign_targets.is_empty() {
+        return summary;
+    }
+    format!(
+        "{summary}\nforeign nested Cargo target roots: {}",
+        foreign_targets
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
 fn gated(facts: &RepoFacts) -> bool {
     let platformed = |dependencies: &[MemberDependency]| {
         dependencies
@@ -257,6 +287,7 @@ fn compare(
     listed: &CompileInputs,
     summary: &str,
     identified: bool,
+    nested_target_dirs: &[RepoPath],
 ) -> Result<String, CiError> {
     let missing = unlisted(found, listed);
     let unread = unlisted(listed, found);
@@ -271,8 +302,13 @@ fn compare(
     .filter(|(_, entries)| !entries.is_empty())
     .map(|(heading, entries)| format!("{heading}:\n{}", inputs_lock_text(&entries, identified)))
     .collect();
+    let local = if nested_target_dirs.is_empty() {
+        ""
+    } else {
+        " (nested_target_dirs is declared: set RUNNER_TEMP to an empty directory for every one of these commands, and run the tests with velnor-ci inputs build -- cargo nextest run before the audit)"
+    };
     Err(CiError::new(format!(
-        "{INPUTS_LOCK} is stale; run {REBUILD}, then velnor-ci inputs audit --write and commit it\n{}",
+        "{INPUTS_LOCK} is stale; run {REBUILD}, then velnor-ci inputs audit --write and commit it{local}\n{}",
         sections.concat().trim_end()
     )))
 }

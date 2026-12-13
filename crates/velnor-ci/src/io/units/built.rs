@@ -26,7 +26,14 @@ pub(super) fn refuse_without_units(
     built: bool,
     found: &[(UnitFile, PathBuf)],
 ) -> Result<(), CiError> {
-    let unit = |file: &UnitFile| !matches!(file, UnitFile::Directory { .. });
+    let unit = |file: &UnitFile| {
+        !matches!(
+            file,
+            UnitFile::Directory { .. }
+                | UnitFile::ForeignTargetRoot(_)
+                | UnitFile::NestedDepInfo { .. }
+        )
+    };
     if built && !found.iter().any(|(file, _)| unit(file)) {
         return Err(CiError::new(format!(
             "found no units in {}; unknown cargo layout?",
@@ -151,10 +158,11 @@ fn script_out_dir(out: &Path) -> bool {
             && unit.join("run").is_dir()
 }
 
+pub(super) fn configuration(directory: &Path) -> bool {
+    directory.join(".cargo-lock").is_file() || directory.join(".fingerprint").is_dir()
+}
+
 pub(super) fn places_outputs(directory: &Path, target: &Path) -> bool {
-    let configuration = |directory: &Path| {
-        directory.join(".cargo-lock").is_file() || directory.join(".fingerprint").is_dir()
-    };
     directory == target
         || configuration(directory)
         || matches!(named(Some(directory)), Some("deps" | "examples"))
