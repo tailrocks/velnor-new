@@ -32,7 +32,7 @@ pub(crate) fn isolation_env() -> Vec<(String, Value)> {
         .collect()
 }
 
-fn install_mise_binary() -> RenderedStep {
+pub(crate) fn install_mise_binary() -> RenderedStep {
     let off = |name: &str| (name.to_owned(), Value::Bool(false));
     RenderedStep {
         name: "Install mise".to_owned(),
@@ -72,9 +72,18 @@ fn write(name: &str, variable: &str, content: String, command: String) -> Render
 }
 
 pub(crate) fn tool_steps(tools: &BuildTools, zigbuild: bool, runner: &str) -> Vec<RenderedStep> {
+    let mut steps = vec![install_mise_binary()];
+    steps.extend(tool_steps_after_mise(tools, zigbuild, runner));
+    steps
+}
+
+pub(crate) fn tool_steps_after_mise(
+    tools: &BuildTools,
+    zigbuild: bool,
+    runner: &str,
+) -> Vec<RenderedStep> {
     let files = tools.files(zigbuild, runner);
     vec![
-        install_mise_binary(),
         RenderedStep {
             name: "Make the build tools folder".to_owned(),
             run: Some(format!("mkdir \"{FOLDER}\"")),

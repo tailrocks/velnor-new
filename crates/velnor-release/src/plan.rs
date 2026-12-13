@@ -19,6 +19,7 @@ use crate::hazards::{
 use crate::lock_version::check_versions;
 use crate::members::{check_inventory, check_registries, inherited_packages, settle_publishing};
 use crate::mise;
+use crate::preview::{PreviewPlan, check_preview};
 use crate::reality::check_reality;
 use crate::registry::check_publish_registries_in_text;
 use crate::release_plz::{RootConfig, read, root_of};
@@ -122,6 +123,7 @@ pub struct ReleasePlan {
     pub binaries: Vec<BinaryPlan>,
     pub checks: Vec<CheckPlan>,
     pub family: Option<FamilyPlan>,
+    pub preview: Option<PreviewPlan>,
     pub tap: Option<crate::tap::TapPlan>,
     pub release_plz_version: String,
     pub release_plz_url: String,
@@ -336,6 +338,7 @@ impl ReleasePlan {
             toolchain_path(file, text)?;
         }
         let (family, binaries) = plan_binaries_and_family(&config, &configs, files)?;
+        check_preview(&config, family.as_ref(), &binaries)?;
         let tap = crate::tap::plan_tap(config.tap.as_ref(), family.as_ref(), &binaries)?;
         if let Some(metadata) = &files.rust_metadata {
             check_shipped(&config.binaries, &configs, metadata)?;
@@ -350,6 +353,7 @@ impl ReleasePlan {
             binaries,
             checks,
             family,
+            preview: config.preview,
             tap,
             release_plz_version: release_plz.version,
             release_plz_url: release_plz.url,

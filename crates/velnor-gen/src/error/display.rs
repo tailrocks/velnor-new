@@ -79,6 +79,11 @@ pub(super) fn fmt_version_free(
             f,
             "self_hosted_only = true, but job {job} of {workflow} calls {uses}, a reusable workflow this generator does not write and cannot check for a GitHub-hosted runner: declare the callee in .velnor/workflows.toml and call it by its declared file (see \"Self-hosted only\" in generator/CONFIG.md)"
         ),
+        super::GenerateError::PreviewWorkflowTaken => write!(
+            f,
+            "{} is taken by another generated workflow",
+            velnor_model::PREVIEW_WORKFLOW_PATH
+        ),
         _ => unreachable!(),
     }
 }

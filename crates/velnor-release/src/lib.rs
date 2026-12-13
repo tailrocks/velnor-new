@@ -15,6 +15,7 @@ mod error_binary;
 mod error_cargo;
 mod error_display;
 mod error_family;
+mod error_preview;
 mod error_tap;
 mod family;
 mod family_assets;
@@ -30,6 +31,7 @@ mod members;
 mod mise;
 mod nested;
 mod plan;
+mod preview;
 mod preview_version;
 mod profile_defined;
 mod reality;
@@ -73,6 +75,7 @@ pub use plan::{
     BinaryPlan, ReleaseFiles, ReleasePlan, RootPlan, check_publish_budget,
     check_release_plz_configs, publish_budget_minutes,
 };
+pub use preview::{DEFAULT_PREVIEW_KEEP, PreviewError, PreviewPlan};
 pub use preview_version::{PreviewVersion, PreviewVersionError};
 pub use release_plz::{release_pr_branch_prefix, release_tag_patterns, release_version_groups};
 pub use ruleset::{

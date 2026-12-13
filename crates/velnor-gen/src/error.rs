@@ -123,6 +123,7 @@ pub enum GenerateError {
     JobAuthority(crate::JobAuthorityError),
     Homebrew(HomebrewError),
     HomebrewHelperTooOld(HelperVersion),
+    PreviewWorkflowTaken,
 }
 
 fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {

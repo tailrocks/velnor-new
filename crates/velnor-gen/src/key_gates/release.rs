@@ -5,7 +5,7 @@
 
 use super::{ConfigFile::Release, KeyGate, gate, gate_filled, gate_value};
 use crate::HELPER_MINIMUM;
-use crate::release::MACHO_HELPER;
+use crate::release::{MACHO_HELPER, PREVIEW_HELPER};
 
 pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "after", HELPER_MINIMUM),
@@ -84,6 +84,8 @@ pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "family_trigger", (0, 1, 98)),
     // helper-gate: first in rust-ci-v0.1.82 via 41e7beb8c3
     gate_filled(Release, "pr_only_checks", (0, 1, 82)),
+    gate(Release, "preview", PREVIEW_HELPER),
+    gate(Release, "preview.keep", PREVIEW_HELPER),
     // helper-gate: first in tools-v0.1.125 via a2adf44b42
     gate(Release, "release_app_slug", (0, 1, 125)),
     gate(Release, "roots", HELPER_MINIMUM),

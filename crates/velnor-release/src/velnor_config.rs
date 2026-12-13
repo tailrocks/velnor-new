@@ -14,6 +14,7 @@ use crate::check::RawCheck;
 use crate::error::ReleaseError;
 use crate::error_family::FamilyError;
 use crate::family_options::{FamilyOptions, FamilyTrigger, family_options};
+use crate::preview::{PreviewPlan, parse_preview};
 use crate::release_plz::valid_package_name;
 use crate::ruleset::DEFAULT_RELEASE_APP_SLUG;
 use crate::tap::TapConfig;
@@ -72,6 +73,7 @@ pub(crate) struct VelnorConfig {
     pub(crate) binaries: Vec<Binary>,
     pub(crate) family_tag: Option<String>,
     pub(crate) family: FamilyOptions,
+    pub(crate) preview: Option<PreviewPlan>,
     pub(crate) checks: Vec<RawCheck>,
     pub(crate) zigbuild_tools_task: Option<String>,
     pub(crate) app_slug: String,
@@ -112,6 +114,12 @@ struct RawBinary {
     build_setup: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPreview {
+    keep: Option<i64>,
+}
+
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Raw {
@@ -129,6 +137,7 @@ struct Raw {
     #[serde(default)]
     attest: bool,
     family_required_checks: Option<bool>,
+    preview: Option<RawPreview>,
     #[serde(default)]
     checks: Vec<RawCheck>,
     zigbuild_tools_task: Option<String>,
@@ -224,6 +233,10 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
             .collect::<Vec<_>>(),
     )?;
     let app_slug = app_slug(raw.release_app_slug)?;
+    if raw.preview.is_some() && raw.family_tag.is_none() {
+        return Err(FamilyError::NeedsFamilyTag { key: "preview" }.into());
+    }
+    let preview = raw.preview.map(|raw| parse_preview(raw.keep)).transpose()?;
     if raw.tap.is_some() && raw.family_tag.is_none() {
         return Err(FamilyError::NeedsFamilyTag { key: "tap" }.into());
     }
@@ -263,6 +276,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
         binaries,
         family_tag: raw.family_tag,
         family,
+        preview,
         checks: raw.checks,
         zigbuild_tools_task: raw.zigbuild_tools_task,
         app_slug,
