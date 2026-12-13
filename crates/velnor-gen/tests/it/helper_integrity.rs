@@ -23,8 +23,16 @@ use crate::facts::TestResult;
 pub(crate) const DEFAULT_SHELL: &str = "bash -p {0}";
 
 pub(crate) fn workflow_text(digest: &str, extra: Vec<StepKind>) -> Result<String, Box<dyn Error>> {
+    workflow_text_for_version("1.2.3", digest, extra)
+}
+
+fn workflow_text_for_version(
+    version: &str,
+    digest: &str,
+    extra: Vec<StepKind>,
+) -> Result<String, Box<dyn Error>> {
     let release = HelperRelease::new(
-        HelperVersion::new("1.2.3")?,
+        HelperVersion::new(version)?,
         CommitSha::new("1793cf84b5924e2542a03b0fb2580e7395b2f4cb")?,
         Platform::ALL
             .into_iter()
@@ -74,10 +82,105 @@ pub(crate) fn workflow(digest: &str) -> Result<Value, Box<dyn Error>> {
     )?)?)
 }
 
+fn workflow_for_version(version: &str, digest: &str) -> Result<Value, Box<dyn Error>> {
+    Ok(crate::yaml_tree::document(&workflow_text_for_version(
+        version,
+        digest,
+        Vec::new(),
+    )?)?)
+}
+
 pub(crate) fn steps(workflow: &Value) -> Result<&Vec<Value>, Box<dyn Error>> {
     workflow["jobs"]["format"]["steps"]
         .as_array()
         .ok_or_else(|| "no steps".into())
+}
+
+fn run_launcher_for_version(
+    version: &str,
+    use_custom_ci_bin: bool,
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    use crate::helper_integrity::exec::{BAD, execute_environment};
+
+    let (scratch, digest) = fixture()?;
+    let root = scratch.outside();
+    let shadows = root.join("shadows");
+    let custom_dir = root.join("custom-ci-bin");
+    fs::create_dir_all(&custom_dir)?;
+    let custom_bin = custom_dir.join("velnor-ci");
+    if use_custom_ci_bin {
+        fs::copy(root.join("velnor-ci-bin/velnor-ci"), &custom_bin)?;
+        fs::set_permissions(&custom_bin, fs::Permissions::from_mode(0o700))?;
+        fs::write(root.join("velnor-ci-bin/velnor-ci"), BAD)?;
+    } else {
+        fs::write(&custom_bin, BAD)?;
+        fs::set_permissions(&custom_bin, fs::Permissions::from_mode(0o700))?;
+    }
+    let target_bin = if use_custom_ci_bin {
+        custom_bin
+    } else {
+        root.join("velnor-ci-bin/velnor-ci")
+    };
+    let hash = Command::new("/usr/bin/shasum")
+        .args(["-a", "256"])
+        .arg(&target_bin)
+        .output()?;
+    assert!(hash.status.success());
+    assert_eq!(
+        String::from_utf8(hash.stdout)?.split_whitespace().next(),
+        Some(digest.as_str())
+    );
+    let custom_str = custom_dir.to_str().ok_or("non-UTF8 custom dir")?;
+    let env = [("VELNOR_CI_BIN", custom_str)];
+    let workflow = workflow_for_version(version, &digest)?;
+    let steps = steps(&workflow)?;
+    let use_index = steps
+        .iter()
+        .position(|step| {
+            step["run"]
+                .as_str()
+                .is_some_and(|run| run.ends_with(" plan --explain"))
+        })
+        .ok_or("no plan use")?;
+    for step in &steps[..use_index] {
+        if step["run"].is_string() {
+            let result = execute_environment(step, &root, &shadows, &digest, &env)?;
+            assert!(
+                result.status.success(),
+                "{step:?}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+    }
+    let genuine = execute_environment(&steps[use_index], &root, &shadows, &digest, &env)?;
+    assert!(
+        genuine.status.success(),
+        "{}",
+        String::from_utf8_lossy(&genuine.stderr)
+    );
+    Ok(genuine.stdout)
+}
+
+#[test]
+fn helper_launcher_uses_runner_temp_at_0_1_131() -> TestResult {
+    assert_eq!(
+        run_launcher_for_version("0.1.131", false)?,
+        b"released-helper\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn helper_launcher_uses_velnor_ci_bin_at_0_1_132() -> TestResult {
+    assert_eq!(
+        run_launcher_for_version("0.1.132", true)?,
+        b"released-helper\n"
+    );
+    Ok(())
 }
 
 #[test]

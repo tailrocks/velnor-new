@@ -45,3 +45,4 @@ runs:
         echo "::warning title=setup-velnor::using the local velnor-ci $sum from velnor-local, not the pinned release $VERSION with SHA-256 $SHA256_LINUX_ARM64"
         [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "velnor-ci is the local build with SHA-256 $sum, not the pinned release $VERSION ($SHA256_LINUX_ARM64)" >> "$GITHUB_STEP_SUMMARY"
         echo "$bin" >> "$GITHUB_PATH"
+        echo "VELNOR_CI_BIN=$bin" >> "$GITHUB_ENV"
