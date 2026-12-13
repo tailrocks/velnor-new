@@ -175,7 +175,8 @@ export const NEGATIVE_PREDICATE_NAMES = Object.keys({ ...evalNegativeCreation([]
 export function suiteRejected(cmds: CommandRecord[], listingTag: string, detailTag: string, rulesetId: number, before: string, after: string, unreadable: string[]): boolean {
   const suite = listed(readList(cmds, listingTag), unreadable).find((entry) => entry.ref === TIP_REF && entry.before_sha === before && entry.after_sha === after);
   const detail = obj(J(cmds, detailTag));
-  if (suite === undefined || detail.id !== suite.id || detail.result !== "fail" || detail.ref !== TIP_REF) return false;
+  if (suite === undefined || detail.id !== suite.id || detail.result !== "fail" || detail.ref !== TIP_REF ||
+    detail.before_sha !== before || detail.after_sha !== after) return false;
   return arr(detail.rule_evaluations)
     .map(obj)
     .some((entry) => entry.rule_type === "pull_request" && entry.result === "fail" && obj(entry.rule_source).id === rulesetId);
