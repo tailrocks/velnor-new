@@ -9,7 +9,7 @@ use crate::facts::TestResult;
 use crate::rules::plan;
 use crate::trusted_events::{FORK_RUNNER, NORMAL, TRUSTED, events, runs_on};
 
-const FENCE: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
 fn rendered(job: RenderedJob) -> Result<String, Box<dyn std::error::Error>> {
     let workflow = RenderedWorkflow {

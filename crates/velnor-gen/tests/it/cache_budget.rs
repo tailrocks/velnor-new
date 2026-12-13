@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
-use velnor_model::{BaseScope, SourcesRegistry, CacheKey, CacheRoot, Host, JobId, RepoPath, ToolsAnchor, ToolsTree};
+use velnor_model::{
+    BaseScope, CacheKey, CacheRoot, Host, JobId, RepoPath, SourcesRegistry, ToolsAnchor, ToolsTree,
+};
 use velnor_render::render_key_with_mise;
 use velnor_rust::{CacheEntry, budget_plan};
 
-const DAY: i64 = 86_400;
+pub(crate) const DAY: i64 = 86_400;
 const NOW: i64 = 20 * DAY;
 
 pub(crate) fn entry(id: u64, family: &str, age: i64) -> CacheEntry {
@@ -135,7 +137,7 @@ fn ages_are_inclusive_and_only_pr_merge_scopes_are_delta_candidates() {
     assert_eq!(plan(&[delta(1, 0)], 10), Vec::<u64>::new());
 }
 
-fn anchored_tools(id: u64, age: i64) -> CacheEntry {
+pub(crate) fn anchored_tools(id: u64, age: i64) -> CacheEntry {
     CacheEntry {
         key: format!(
             "velnor-tools-Linux-X64-mise2026.11.10-{}-{id:064x}",

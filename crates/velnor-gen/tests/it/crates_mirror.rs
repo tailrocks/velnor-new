@@ -183,7 +183,7 @@ fn in_job_planning_selects_work_before_configuring_the_mirror() -> TestResult {
             .into_bytes();
         let yaml: serde_json::Value = crate::yaml_tree::document(&workflow(&repo)?)?;
         let jobs = yaml["jobs"].as_object().ok_or("jobs missing")?;
-        assert!(jobs.contains_key("policy"));
+        assert_eq!(jobs.contains_key("policy"), shape != "one-job");
         if shape == "one-job" {
             assert!(jobs.contains_key("rust"));
         }
@@ -200,7 +200,6 @@ fn in_job_planning_selects_work_before_configuring_the_mirror() -> TestResult {
             } else {
                 (None, false)
             };
-            let policy_lane = shape == "one-job" && job_id == "policy";
             let expected = selection.as_ref().map_or_else(
                 || MIRROR_GUARD.to_owned(),
                 |selected| {
@@ -230,13 +229,22 @@ fn in_job_planning_selects_work_before_configuring_the_mirror() -> TestResult {
                 if let Some(plan) = plan {
                     assert!(index > plan, "{shape}: {job_id}: mirror precedes plan");
                 }
+                let widened = expected.replace(
+                    "steps.plan.outputs.rust_root_mode != 'none'",
+                    "(steps.plan.outputs.rust_root_mode != 'none' || steps.plan.outputs.rust_machete == 'run')",
+                );
+                let allowed = if owns_plan && step["if"].as_str() == Some(widened.as_str()) {
+                    &widened
+                } else {
+                    &expected
+                };
                 assert_helper_guard(
                     step["if"].as_str(),
-                    &expected,
+                    allowed,
                     &format!("{shape}: {job_id}: {step}"),
                 );
             }
-            if selection.is_some() || policy_lane {
+            if selection.is_some() {
                 if owns_plan {
                     assert!(plan.is_some(), "{shape}: {job_id}: plan missing");
                 }

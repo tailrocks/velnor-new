@@ -6,6 +6,7 @@ mod freshness;
 mod groups;
 mod inventory;
 mod links;
+mod lint_reads;
 mod options;
 mod outside;
 mod read_roots;
@@ -17,6 +18,8 @@ mod tracked;
 mod unhashed;
 
 pub(crate) use build::build;
+pub use lint_reads::MAX_LINT_READS_BYTES;
+pub use lint_reads::export_lint_reads;
 pub use options::AuditOptions;
 pub(crate) use options::max_entries_from_env;
 
@@ -25,7 +28,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use velnor_gen::io::read_checkout;
+use velnor_gen::io::{Checkout, read_checkout};
 use velnor_model::{CompileInputs, MemberDependency, RepoFacts, RepoPath};
 use velnor_rust::{
     INPUTS_IDENTITY_HELPER, INPUTS_LOCK, Owners, detect, inputs_lock_text, parse_inputs_lock,
@@ -34,6 +37,7 @@ use velnor_rust::{
 
 use super::unit_platforms::platforms;
 use super::units::{apart, outside_tracked};
+use crate::cli::{AuditArgs, InputsReadsExportArgs};
 use crate::coverage::{Built, Fingerprint};
 use crate::error::CiError;
 use crate::platform::Platforms;
@@ -42,7 +46,6 @@ use record::modified;
 use selection::{selected, within};
 
 const REBUILD: &str = "velnor-ci inputs build -- cargo clippy --workspace --all-targets, then velnor-ci inputs build -- cargo build --workspace --all-targets";
-
 mod dep_info;
 
 pub(super) use dep_info::{Restored, UnitIdentity};
@@ -76,27 +79,84 @@ pub(super) struct Audit<'a> {
 }
 
 pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, CiError> {
-    let failed = |e: &dyn std::fmt::Display| CiError::new(e.to_string());
-    let mut checkout = read_checkout(directory).map_err(|e| failed(&e))?;
+    audit_inputs_with_lint_reads(directory, options, None)
+}
+
+pub fn audit_inputs_with_lint_reads(
+    directory: &Path,
+    options: &AuditOptions,
+    lint_reads: Option<&Path>,
+) -> Result<String, CiError> {
+    let manifest = lint_reads
+        .map(|path| self::lint_reads::load(path, options.root.as_deref()))
+        .transpose()?;
+    let mut checkout = read_checkout(directory).map_err(|error| failed(&error))?;
     let mut listed = checkout
         .view
         .files
         .remove(&INPUTS_LOCK)
         .map(|bytes| parse_inputs_lock(&bytes))
         .transpose()
-        .map_err(|e| failed(&e))?
+        .map_err(|error| failed(&error))?
         .unwrap_or_default();
-    let facts = detect(&checkout.view).map_err(|e| failed(&e))?;
-    let inherit = audit_inheriting(&facts, &checkout.root, directory, options)?;
-    let workspaces = workspaces(&facts, &checkout.root, directory, None, &inherit)?;
-    let shared = shared_groups(&facts);
+    let facts = detect(&checkout.view).map_err(|error| failed(&error))?;
+    let (mut audit, chosen) = observe_inputs(&checkout, &facts, directory, options, true)?;
+    if let Some(manifest) = manifest {
+        for (path, owners) in manifest {
+            audit.found.entry(path).or_default().extend(owners);
+        }
+    }
+    let identified = facts
+        .helper
+        .as_ref()
+        .is_some_and(|helper| helper.version().at_least(INPUTS_IDENTITY_HELPER));
+    let reads: usize = audit.found.values().map(BTreeSet::len).sum();
+    let summary = format!("{reads} reads from {} unit files", audit.units);
+    if options.write {
+        let lock = checkout.root.join(INPUTS_LOCK.as_str());
+        write_lock(&lock, &audit.found, identified)?;
+        return Ok(format!("wrote {INPUTS_LOCK}: {summary}\n"));
+    }
+    if options.root.is_some() {
+        listed = within(listed, &facts, &chosen);
+    }
+    compare(&audit.found, &listed, &summary, identified)
+}
+
+pub(super) fn run_audit(directory: &Path, args: AuditArgs) -> Result<String, CiError> {
+    let options = AuditOptions {
+        write: args.write,
+        root: args.root,
+        max_directory_entries: max_entries_from_env()?,
+        ..AuditOptions::default()
+    };
+    audit_inputs_with_lint_reads(directory, &options, args.lint_reads.as_deref())
+}
+
+pub(super) fn run_export(
+    directory: &Path,
+    args: &InputsReadsExportArgs,
+) -> Result<String, CiError> {
+    lint_reads::export_lint_reads(directory, &args.root, &args.out, max_entries_from_env()?)
+}
+
+fn observe_inputs<'a>(
+    checkout: &'a Checkout,
+    facts: &'a RepoFacts,
+    directory: &Path,
+    options: &AuditOptions,
+    complete: bool,
+) -> Result<(Audit<'a>, Vec<bool>), CiError> {
+    let inherit = audit_inheriting(facts, &checkout.root, directory, options)?;
+    let workspaces = workspaces(facts, &checkout.root, directory, None, &inherit)?;
+    let shared = shared_groups(facts);
     apart(&workspaces, &shared)?;
     outside_tracked(&workspaces, &checkout.root, &checkout.view.tracked_paths)?;
-    let chosen = selected(&facts, &shared, options.root.as_deref())?;
-    let groups = group_dirs(&facts, &checkout.root);
+    let chosen = selected(facts, &shared, options.root.as_deref())?;
+    let groups = group_dirs(facts, &checkout.root);
     let mut audit = setup::begin(
-        &checkout,
-        &facts,
+        checkout,
+        facts,
         &workspaces,
         &groups,
         options.max_directory_entries,
@@ -114,7 +174,22 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
     }
     audit.record_unhashed()?;
     audit.orphans();
-    let gated = gated(&facts);
+    if complete {
+        verify_complete(facts, &workspaces, &shared, &groups, &chosen, &audit)?;
+    }
+    audit.check_stale()?;
+    Ok((audit, chosen))
+}
+
+fn verify_complete(
+    facts: &RepoFacts,
+    workspaces: &[crate::io::units::Workspace],
+    shared: &[Vec<usize>],
+    groups: &[PathBuf],
+    chosen: &[bool],
+    audit: &Audit<'_>,
+) -> Result<(), CiError> {
+    let gated = gated(facts);
     let platforms = workspaces
         .iter()
         .zip(&audit.built)
@@ -130,7 +205,7 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
         .map(|index| {
             shared
                 .iter()
-                .zip(&groups)
+                .zip(groups)
                 .find(|(indices, _)| indices.contains(&index))
                 .map_or_else(
                     || workspaces[index].build_directory.clone(),
@@ -144,23 +219,11 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
                 )
         })
         .collect();
-    setup::complete(&facts, &chosen, &effective, &audit.built, &platforms)?;
-    audit.check_stale()?;
-    let identified = facts
-        .helper
-        .as_ref()
-        .is_some_and(|helper| helper.version().at_least(INPUTS_IDENTITY_HELPER));
-    let reads: usize = audit.found.values().map(BTreeSet::len).sum();
-    let summary = format!("{reads} reads from {} unit files", audit.units);
-    if options.write {
-        let lock = checkout.root.join(INPUTS_LOCK.as_str());
-        write_lock(&lock, &audit.found, identified)?;
-        return Ok(format!("wrote {INPUTS_LOCK}: {summary}\n"));
-    }
-    if options.root.is_some() {
-        listed = within(listed, &facts, &chosen);
-    }
-    compare(&audit.found, &listed, &summary, identified)
+    setup::complete(facts, chosen, &effective, &audit.built, &platforms)
+}
+
+fn failed(error: &dyn std::fmt::Display) -> CiError {
+    CiError::new(error.to_string())
 }
 
 fn gated(facts: &RepoFacts) -> bool {

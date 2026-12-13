@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -165,9 +166,13 @@ async fn fetch_pull_request(upstream: &Upstream, number: u64, sha: &str) -> Path
 #[tokio::test]
 async fn earlier_pull_request_refs_do_not_accumulate_in_the_mirror() {
     let upstream = Upstream::new("pullrefs");
+    git(&upstream.work(), &["push", "-q", "origin", "main"]);
     let mut mirror = PathBuf::new();
     for number in 1..=3 {
-        let sha = upstream.commit_blob(&format!("pull-{number}"), number as usize);
+        let sha = upstream.commit_blob(
+            &format!("pull-{number}"),
+            usize::try_from(number).expect("usize"),
+        );
         git(
             &upstream.work(),
             &[
@@ -196,7 +201,7 @@ async fn earlier_pull_request_refs_do_not_accumulate_in_the_mirror() {
 async fn earlier_sha_refs_do_not_accumulate_in_the_mirror() {
     let upstream = Upstream::new("sharefs");
     let first = upstream.commit_blob("reachable-one", 1);
-    let (mirror, _) = fetch(&upstream, "missing-one", &first, EAGER).await;
+    let (_mirror, _) = fetch(&upstream, "missing-one", &first, EAGER).await;
     let second = upstream.commit_blob("reachable-two", 2);
     let (mirror, _) = fetch(&upstream, "missing-two", &second, EAGER).await;
     let refs = git(
@@ -210,6 +215,21 @@ async fn earlier_sha_refs_do_not_accumulate_in_the_mirror() {
         ],
     );
     assert_eq!(refs, format!("refs/velnor/sha/{second}"));
+}
+
+async fn assert_replaced_mirror(mirror: &Path, tip: &str) {
+    let metadata = tokio::fs::symlink_metadata(mirror)
+        .await
+        .expect("mirror metadata");
+    assert!(metadata.is_dir());
+    assert!(!metadata.file_type().is_symlink());
+    assert!(present(mirror, tip));
+    for name in ["config", "objects", "refs"] {
+        assert!(
+            tokio::fs::symlink_metadata(mirror.join(name)).await.is_ok(),
+            "{name}"
+        );
+    }
 }
 
 fn plant(mirror: &Path) -> String {
@@ -237,6 +257,42 @@ const EAGER: Limits = Limits {
     quota_bytes: u64::MAX,
     prune_expiry: "now",
 };
+
+#[tokio::test]
+async fn a_symlinked_mirror_root_is_replaced_and_its_target_is_left_alone() {
+    let upstream = Upstream::new("symlink-root");
+    let tip = upstream.commit_blob("feature", 0);
+    let facts = upstream.facts("feature", &tip);
+    let mirror = mirror_path(&upstream.store(), &facts).expect("mirror path");
+    std::fs::create_dir_all(mirror.parent().expect("mirror parent")).expect("create mirror parent");
+    let target = upstream.root.join("target");
+    std::fs::create_dir(&target).expect("create target");
+    let unrelated = target.join("outside-allowlist");
+    std::fs::write(&unrelated, "keep").expect("write unrelated file");
+    symlink(&target, &mirror).expect("symlink mirror root");
+
+    fetch(&upstream, "feature", &tip, Limits::default()).await;
+
+    assert_eq!(
+        std::fs::read(&unrelated).expect("read target file"),
+        b"keep"
+    );
+    assert_replaced_mirror(&mirror, &tip).await;
+}
+
+#[tokio::test]
+async fn a_mirror_root_that_is_a_regular_file_is_replaced_by_a_directory() {
+    let upstream = Upstream::new("file-root");
+    let tip = upstream.commit_blob("feature", 0);
+    let facts = upstream.facts("feature", &tip);
+    let mirror = mirror_path(&upstream.store(), &facts).expect("mirror path");
+    std::fs::create_dir_all(mirror.parent().expect("mirror parent")).expect("create mirror parent");
+    std::fs::write(&mirror, "not a directory").expect("write mirror file");
+
+    fetch(&upstream, "feature", &tip, Limits::default()).await;
+
+    assert_replaced_mirror(&mirror, &tip).await;
+}
 
 #[tokio::test]
 async fn deleted_branch_objects_are_pruned() {

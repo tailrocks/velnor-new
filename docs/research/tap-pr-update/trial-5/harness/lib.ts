@@ -16,6 +16,7 @@ export const OWNER_EMAIL = "alexey@zhokhov.com";
 export const SETUP_SHA = "5225112d5038a4b896c9d3d20deca59fd3c4fa20";
 export const BASE_BRANCH = "tap-experiment";
 export const EXPERIMENT_WORKFLOW_PREFIX = "Tap experiment";
+export const NEG_BRANCH = "velnor/formula/negative-control";
 export const PLANNED_BRANCHES = [
   "tap-experiment",
   "velnor/formula/fresh",
@@ -23,7 +24,7 @@ export const PLANNED_BRANCHES = [
   "velnor/formula/strict-a",
   "velnor/formula/strict-b",
   "velnor/formula/owned",
-  "velnor/formula/negative-control",
+  NEG_BRANCH,
 ];
 export const RULESET_PAYLOAD: Obj = {
   name: "tap-experiment",
@@ -61,6 +62,11 @@ export const RULESET_PAYLOAD: Obj = {
   ],
 };
 export const OWNER_LOGIN = "donbeave";
+export const PRODUCTION_APP_SLUG = "tailrocks-tap-bot";
+export const WORKFLOW_SCOPE = "workflow";
+export const USER_FIELDS = ["login", "id"] as const;
+export const WORKFLOW_FIX_PULL_REQUEST = 446;
+export const APP_PERMISSIONS: Record<string, string> = { contents: "write", metadata: "read", pull_requests: "write" };
 
 export const WAIT_BOUNDS = {
   queue: { seconds: 21600, applies_to: "a dispatched run completing, required checks completing on a head, a pull request merging after its checks, both strict pull requests reading CLEAN" },
@@ -125,6 +131,10 @@ export const RAW = process.env.T5_RAW ?? "";
 const REPO_ROOT = process.env.T5_ROOT ?? "";
 const SECRET = /(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._~+/-]{20,}|(?:access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*["']?[A-Za-z0-9._~+/-]{16,})/gi;
 
+export function containsSecret(text: string): boolean {
+  return new RegExp(SECRET.source, "i").test(text);
+}
+
 export function requireEnv(): void {
   if (STATE === "" || RAW === "" || REPO_ROOT === "") throw new Error("T5_STATE, T5_RAW and T5_ROOT are required");
   mkdirSync(join(STATE, "cmds"), { recursive: true });
@@ -188,7 +198,7 @@ export function readLog(name: string): CommandRecord[] {
 export async function run(
   tag: string,
   argv: string[],
-  opts: { cwd?: string; stdin?: string; env?: Record<string, string>; timeoutMs?: number; log?: string } = {},
+  opts: { cwd?: string; stdin?: string; env?: Record<string, string>; timeoutMs?: number; log?: string; receipt?: (stdout: string) => string } = {},
 ): Promise<CommandRecord> {
   const at = now();
   const proc = Bun.spawn(argv, {
@@ -201,7 +211,7 @@ export async function run(
     killSignal: "SIGKILL",
   });
   const [stdout, stderr, exit] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  const out = scrub(localize(stdout));
+  const out = scrub(localize(opts.receipt === undefined ? stdout : opts.receipt(stdout)));
   const err = scrub(localize(stderr));
   const record: CommandRecord = {
     tag,
@@ -217,6 +227,30 @@ export async function run(
   return record;
 }
 
+export function oauthScopes(stdout: string): string[] | null {
+  const header = /^x-oauth-scopes:[ \t]*(.*?)\r?$/im.exec(stdout.split(/\r?\n\r?\n/)[0] ?? "");
+  return header === null ? null : header[1]!.split(",").map((scope) => scope.trim()).filter((scope) => scope !== "");
+}
+
+export function scopesReceipt(stdout: string): string {
+  const header = stdout.split(/\r?\n\r?\n/)[0] ?? "";
+  const lines = header.split(/\r?\n/);
+  const kept = [lines[0] ?? "", ...lines.slice(1).filter((line) => /^x-oauth-scopes:/i.test(line))];
+  return `${kept.join("\r\n")}\r\n\r\n`;
+}
+
+export function userReceipt(stdout: string): string {
+  let body: unknown;
+  try {
+    body = JSON.parse(stdout);
+  } catch {
+    return "";
+  }
+  if (typeof body !== "object" || body === null) return "";
+  const record = body as Record<string, unknown>;
+  return JSON.stringify(Object.fromEntries(USER_FIELDS.filter((key) => key in record).map((key) => [key, record[key]])));
+}
+
 export function parse(record: CommandRecord): Json {
   try {
     return JSON.parse(record.stdout) as Json;
@@ -225,14 +259,14 @@ export function parse(record: CommandRecord): Json {
   }
 }
 
-export async function api(tag: string, endpoint: string, extra: string[] = [], opts: { retry?: boolean; log?: string } = {}): Promise<CommandRecord> {
+export async function api(tag: string, endpoint: string, extra: string[] = [], opts: { retry?: boolean; log?: string; receipt?: (stdout: string) => string } = {}): Promise<CommandRecord> {
   const argv = ["gh", "api", endpoint, ...extra, "-H", API_VERSION];
   const method = extra.includes("--method") ? extra[extra.indexOf("--method") + 1] : "GET";
   const attempts = opts.retry === false || method !== "GET" ? 1 : 4;
-  let record = await run(tag, argv, { log: opts.log });
+  let record = await run(tag, argv, { log: opts.log, receipt: opts.receipt });
   for (let attempt = 1; attempt < attempts && record.exit_code !== 0 && !/HTTP 4\d\d/.test(record.stderr); attempt++) {
     await sleep(5_000 * attempt);
-    record = await run(tag, argv, { log: opts.log });
+    record = await run(tag, argv, { log: opts.log, receipt: opts.receipt });
   }
   return record;
 }

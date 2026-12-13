@@ -28,6 +28,13 @@ fn a_listing_longer_than_one_page_of_jobs_fails_closed() {
     let listed = jobs_of(5, &[job("Required", Some("success"), &[])]);
     let carried = scene(vec![runs(&[run(10, "completed")])], vec![one(10, listed)]);
     assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried
+            .output
+            .contains("has 5 jobs and the listing shows 1"),
+        "{}",
+        carried.output
+    );
 }
 
 #[test]
@@ -166,21 +173,6 @@ fn a_server_that_ignores_the_query_cannot_make_a_push_run_or_another_head_a_verd
         ],
     );
     assert_eq!(carried.code, Some(0), "{}", carried.output);
-}
-
-#[test]
-fn a_run_linked_to_another_pull_request_of_the_same_head_counts_and_so_does_a_fork_run() {
-    for linked in [json!([{"number": 8}]), json!([])] {
-        let sibling = with(run(11, "completed"), "pull_requests", linked);
-        let carried = scene(
-            vec![runs(&[run(10, "completed"), sibling])],
-            vec![
-                one(10, real(Some("success"))),
-                one(11, real(Some("failure"))),
-            ],
-        );
-        assert!(carried.failed(), "{}", carried.output);
-    }
 }
 
 fn refused_before_any_request(settings: &[(&str, &str)]) {

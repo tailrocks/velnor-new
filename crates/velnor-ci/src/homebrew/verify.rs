@@ -129,7 +129,7 @@ pub(super) fn fetch(
             target: *target,
             name: name.clone(),
             bytes,
-            sha256,
+            sha256: expected,
         });
     }
     Ok(fetched)

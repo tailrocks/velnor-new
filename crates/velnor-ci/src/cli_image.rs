@@ -295,3 +295,34 @@ pub struct ImageVerifyPinnedArgs {
     #[arg(long)]
     pub out: PathBuf,
 }
+
+#[derive(Debug, Args)]
+pub struct ImagePublishArgs {
+    #[arg(
+        long,
+        default_value = ".",
+        help = "Source checkout; its HEAD must be GITHUB_SHA and its build inputs must hash to the record"
+    )]
+    pub root: PathBuf,
+    #[arg(long, help = "The candidate OCI archive")]
+    pub archive: PathBuf,
+    #[arg(long, help = "The candidate record JSON")]
+    pub record: PathBuf,
+    #[arg(
+        long,
+        help = "Where to write the publication evidence (a new file outside --root)"
+    )]
+    pub result: PathBuf,
+    #[arg(
+        long,
+        default_value = crate::image_publish::gate::DEFAULT_WORKFLOW,
+        help = "The workflow file that may publish, as owner/repo/.github/workflows/<file>; GITHUB_WORKFLOW_REF must be this file at refs/heads/main"
+    )]
+    pub workflow: String,
+    #[arg(
+        long,
+        default_value = crate::image_publish::gate::DEFAULT_EVENT,
+        help = "The event that may publish, workflow_dispatch or push; GITHUB_EVENT_NAME and the attestation trigger must equal it"
+    )]
+    pub event: String,
+}

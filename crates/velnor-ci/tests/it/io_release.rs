@@ -260,7 +260,14 @@ fn release_publish_no_files_un_drafts_an_empty_app_draft_and_conflicts_with_name
     let output = publish_without_files(Path::new(&api), &[]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(fake.is_draft(id));
-    let output = publish_without_files(Path::new(&api), &["--no-files"]);
+    let output = publish_without_files(
+        Path::new(&api),
+        &[
+            "--no-files",
+            "--dir",
+            "missing-release-directory-for-no-files",
+        ],
+    );
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stdout)

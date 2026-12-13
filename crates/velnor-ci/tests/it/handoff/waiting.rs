@@ -89,6 +89,7 @@ fn handoff_open_stops_waiting_when_private_sources_failed() -> TestResult {
         "{}",
         stderr(&output)
     );
+    assert!(!f.a.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&f.a);
     Ok(())
 }

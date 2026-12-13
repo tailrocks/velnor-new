@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_ci::verdict_carry::delays;
+use velnor_model::DRAFT_GUARD_STEP;
 
 use crate::verdict_carry_world::{
     CARRY, OWN, alone, carry, job, jobs, jobs_route, one, real, real_running, run, runs,
@@ -62,22 +63,72 @@ fn a_real_run_that_never_finishes_fails_after_the_poll_cap_without_asking_for_a_
     assert!(!carried.output.contains("ci:run"), "{}", carried.output);
 }
 
-#[test]
-fn a_carry_run_in_progress_is_never_waited_for() {
-    let running_carry = jobs(&[
+fn unfinished_carry() -> String {
+    jobs(&[
         job("rust-plan", Some("skipped"), &[]),
         job(
             "Required",
             None,
-            &[(crate::verdict_carry_world::CARRY, None)],
+            &[
+                (DRAFT_GUARD_STEP, None),
+                (crate::verdict_carry_world::CARRY, None),
+            ],
+        ),
+    ])
+}
+
+#[test]
+fn an_unfinished_run_is_never_the_draft_gate_newer_or_older_than_this_run() {
+    for id in [11, 21] {
+        let carried = scene(
+            vec![runs(&[run(10, "completed"), run(id, "in_progress")])],
+            vec![one(10, real(Some("success"))), one(id, unfinished_carry())],
+        );
+        assert!(carried.failed(), "{id}: {}", carried.output);
+        assert!(
+            carried.output.contains("still running"),
+            "{id}: {}",
+            carried.output
+        );
+        assert!(
+            !carried.output.contains("succeeded"),
+            "{id}: {}",
+            carried.output
+        );
+        assert_eq!(carried.calls(&runs_route()), 4, "{id}");
+        assert_eq!(carried.calls(&jobs_route(id)), 4, "{id}");
+        assert_eq!(carried.calls(&jobs_route(10)), 0, "{id}");
+    }
+}
+
+#[test]
+fn an_older_unfinished_run_that_turns_red_without_the_draft_gate_is_not_carried() {
+    let red = jobs(&[
+        job("rust-plan", Some("skipped"), &[]),
+        job(
+            "Required",
+            Some("failure"),
+            &[
+                (DRAFT_GUARD_STEP, Some("skipped")),
+                (crate::verdict_carry_world::CARRY, Some("skipped")),
+            ],
         ),
     ]);
-    let carried = scene(
-        vec![runs(&[run(10, "completed"), run(11, "in_progress")])],
-        vec![one(10, real(Some("success"))), one(11, running_carry)],
+    let carried = scene_with(
+        vec![
+            runs(&[run(10, "completed"), run(11, "in_progress")]),
+            runs(&[run(10, "completed"), run(11, "completed")]),
+        ],
+        vec![
+            one(10, real(Some("success"))),
+            (11, vec![unfinished_carry(), red]),
+        ],
+        &MORE_POLLS,
     );
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
-    assert_eq!(carried.calls(&runs_route()), 1);
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("is failure"), "{}", carried.output);
+    assert!(!carried.output.contains("succeeded"), "{}", carried.output);
+    assert_eq!(carried.calls(&jobs_route(11)), 2);
 }
 
 #[test]
@@ -284,39 +335,36 @@ fn completed_runs_are_classified_once_across_polls() {
 }
 
 #[test]
-fn carry_runs_still_in_progress_are_read_once_across_polls() {
-    let mut listed = vec![run(10, "in_progress")];
-    let mut bodies = vec![(
-        10,
-        vec![
-            real_running(true),
-            real_running(true),
-            real(Some("success")),
-        ],
-    )];
-    for id in 11..16 {
-        listed.push(run(id, "in_progress"));
-        bodies.push(one(
-            id,
-            jobs(&[
-                job("rust-plan", Some("skipped"), &[]),
-                job("Required", None, &[(CARRY, None)]),
-            ]),
-        ));
-    }
-    let mut done = listed.clone();
-    done[0] = run(10, "completed");
+fn an_older_carry_run_in_progress_is_read_on_every_poll_until_it_completes() {
+    let carry_running = || {
+        jobs(&[
+            job("rust-plan", Some("skipped"), &[]),
+            job("Required", None, &[(CARRY, None)]),
+        ])
+    };
     let carried = scene_with(
-        vec![runs(&listed), runs(&listed), runs(&done)],
-        bodies,
+        vec![
+            runs(&[run(10, "completed"), run(11, "in_progress")]),
+            runs(&[run(10, "completed"), run(11, "in_progress")]),
+            runs(&[run(10, "completed"), run(11, "completed")]),
+        ],
+        vec![
+            one(10, real(Some("success"))),
+            (
+                11,
+                vec![
+                    carry_running(),
+                    carry_running(),
+                    carry(Some("success"), Some("success")),
+                ],
+            ),
+        ],
         &MORE_POLLS,
     );
     assert_eq!(carried.code, Some(0), "{}", carried.output);
     assert_eq!(carried.calls(&runs_route()), 3);
-    assert_eq!(carried.calls(&jobs_route(10)), 3);
-    for id in 11..16 {
-        assert_eq!(carried.calls(&jobs_route(id)), 1, "{id}");
-    }
+    assert_eq!(carried.calls(&jobs_route(11)), 3);
+    assert_eq!(carried.calls(&jobs_route(10)), 1);
 }
 
 #[test]

@@ -35,8 +35,12 @@ pub(super) async fn prune_job_refs(mirror: &Path, facts: &TrustedFacts) -> Resul
             (name.starts_with("refs/pull/") || name.starts_with("refs/velnor/sha/"))
                 && !keep.contains(name)
         })
-        .map(|name| format!("delete {name}\n"))
-        .collect::<String>();
+        .fold(String::new(), |mut out, name| {
+            out.push_str("delete ");
+            out.push_str(&name);
+            out.push('\n');
+            out
+        });
     if deletions.is_empty() {
         return Ok(());
     }

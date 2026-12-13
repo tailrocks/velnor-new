@@ -90,7 +90,7 @@ fn state_of(job: &Job) -> JobState {
 impl RunApi {
     pub(super) fn from_env() -> Result<Self, CiError> {
         Ok(Self {
-            api: ArtifactApi::new(crate::io::api_url(), crate::io::token()?, Bound::DEFAULT),
+            api: ArtifactApi::new(crate::io::api_url(), crate::io::token()?, Bound::SEALED),
             ctx: RunContext::from_env()?,
         })
     }

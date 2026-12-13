@@ -70,7 +70,8 @@ fn planned(
 ) -> Result<Vec<(String, String)>, Box<dyn Error>> {
     let mut repo = repository(roots, config)?;
     pin_helper(&mut repo, pin)?;
-    let rendered = rendered_workflow(&plan(&detect(&repo)?));
+    let rendered = rendered_workflow(&plan(&detect(&repo)?))
+        .map_err(|violations| format!("{violations:?}"))?;
     Ok(rendered
         .jobs
         .iter()

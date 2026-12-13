@@ -13,6 +13,7 @@ pub(crate) const MBX_COMPILING_ONLY_HELPER: (u64, u64, u64) = (0, 1, 112);
 // helper-gate: first in tools-v0.1.111 via 351e1f2a59
 const MBX_REPORTS_HELPER: (u64, u64, u64) = (0, 1, 111);
 const MBX_REPORTS_RELEASE: (u64, u64, u64) = (1, 30, 0);
+const MBX_REMOTE_PRIVATE_STORE_HELPER: (u64, u64, u64) = (0, 1, 130);
 
 pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
     let remote = facts.config.mbx_remote == MbxRemote::GithubActions;
@@ -21,11 +22,16 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
         .as_ref()
         .is_some_and(|helper| helper.version().at_least(MBX_PIN_HELPER));
     let shared = facts.config.mbx_store == MbxStore::Shared;
-    let isolated = facts.config.mbx.routed() && (shared || !remote);
+    let remote_private_store = facts
+        .helper
+        .as_ref()
+        .is_some_and(|helper| helper.version().at_least(MBX_REMOTE_PRIVATE_STORE_HELPER));
+    let isolated = facts.config.mbx.routed() && (shared || !remote || remote_private_store);
     let out_dirs_in_target = facts
         .helper
         .as_ref()
         .is_some_and(|helper| helper.version().at_least(MBX_OUT_DIR_HELPER));
+    let private_store_writes_out_dirs = out_dirs_in_target && isolated && !shared;
     let compiling_only = facts
         .helper
         .as_ref()
@@ -67,16 +73,18 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
                     .helper
                     .as_ref()
                     .is_some_and(|helper| helper.version().at_least(MBX_STORE_OUT_DIR_HELPER));
+            let remote_writes_out_dirs =
+                out_dirs_in_target && !private_store_writes_out_dirs && !store_writes;
             insert(
                 job,
-                &with_out_dirs(remote_steps, out_dirs_in_target && !store_writes),
+                &with_out_dirs(remote_steps, remote_writes_out_dirs),
                 After::Tools,
             );
         }
         if isolated {
             insert(
                 job,
-                &with_out_dirs(vec![StepKind::MbxPrivate], out_dirs_in_target && !shared),
+                &with_out_dirs(vec![StepKind::MbxPrivate], private_store_writes_out_dirs),
                 After::Helper,
             );
         }

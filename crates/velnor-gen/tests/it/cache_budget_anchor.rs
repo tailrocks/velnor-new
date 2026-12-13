@@ -218,3 +218,63 @@ fn only_canonical_anchor_suffixes_are_classified() {
         CacheFamily::Unknown
     );
 }
+
+#[test]
+fn scoped_anchor_generations_are_retained_per_scope_and_malformed_scopes_are_unknown() {
+    let scoped = |id: u64, scope: &str| {
+        anchor(
+            id,
+            MAIN,
+            format!(
+                "velnor-tools-anchor-Linux-X64-mise2026.11.10-scope{scope}-{}-{id}-rust-plan",
+                "a".repeat(64)
+            ),
+        )
+    };
+    let entries = [
+        scoped(1, "aaaaaaaaaaaaaaaa"),
+        scoped(2, "aaaaaaaaaaaaaaaa"),
+        scoped(3, "aaaaaaaaaaaaaaaa"),
+        scoped(4, "bbbbbbbbbbbbbbbb"),
+        scoped(5, "bbbbbbbbbbbbbbbb"),
+        scoped(6, "bbbbbbbbbbbbbbbb"),
+    ];
+    assert_eq!(plan(&entries, u64::MAX), [1, 4]);
+    let malformed_versions = ["", "2026.11.10-rc1", "latest", "2026..11"];
+    let malformed: Vec<_> = malformed_versions
+        .iter()
+        .enumerate()
+        .map(|(index, version)| {
+            anchor(
+                20 + index as u64,
+                MAIN,
+                format!(
+                    "velnor-tools-anchor-Linux-X64-mise{version}-scopeaaaaaaaaaaaaaaaa-{}-1-rust-plan",
+                    "a".repeat(64)
+                ),
+            )
+        })
+        .collect();
+    for entry in &malformed {
+        assert_eq!(cache_family(&entry.key), CacheFamily::Unknown);
+    }
+    assert_eq!(plan(&malformed, u64::MAX), Vec::<u64>::new());
+    for scope in [
+        "aaaaaaaaaaaaaaa",
+        "aaaaaaaaaaaaaaaaa",
+        "AAAAAAAAAAAAAAAA",
+        "aaaaaaaaaaaaaaag",
+        "",
+    ] {
+        let key = format!(
+            "velnor-tools-anchor-Linux-X64-mise2026.11.10-scope{scope}-{}-1-rust-plan",
+            "a".repeat(64)
+        );
+        assert_eq!(cache_family(&key), CacheFamily::Unknown, "{scope}");
+    }
+    let extra_segment = format!(
+        "velnor-tools-anchor-Linux-X64-mise2026.11.10-scopeaaaaaaaaaaaaaaaa-x-{}-1-rust-plan",
+        "a".repeat(64)
+    );
+    assert_eq!(cache_family(&extra_segment), CacheFamily::Unknown);
+}

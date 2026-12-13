@@ -23,8 +23,9 @@ pub(crate) fn repin(view: &mut velnor_model::RepoView, pin: &str) -> TestResult 
     Ok(())
 }
 
+const HAND_OFF_KEYS: &str = "environment = \"private-sources\"\nsigning_public_key = \"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a\"\nrepositories = [";
 const BELOW: [&str; 2] = ["0.1.123", "0.1.124"];
-const AT_OR_ABOVE: [&str; 2] = ["0.1.125", "0.1.200"];
+const AT_OR_ABOVE: [&str; 2] = ["0.1.126", "0.1.200"];
 
 fn hosted(pin: &str) -> String {
     if AT_OR_ABOVE.contains(&pin) {
@@ -39,8 +40,17 @@ fn the_image_jobs_that_take_the_control_runner_follow_the_gate_at_every_pin() ->
     let mut seen = BTreeSet::new();
     for pin in BELOW.into_iter().chain(AT_OR_ABOVE) {
         for sample in SAMPLES {
+            let keys = AT_OR_ABOVE.contains(&pin);
             let mut view = edited(sample, |text| {
-                text.replace("attestations = false\n", "attestations = false\npr_only_checks = [\"DCO\"]\n")
+                let text = text.replace(
+                    "attestations = false\n",
+                    "attestations = false\npr_only_checks = [\"DCO\"]\n",
+                );
+                if keys {
+                    text.replace("repositories = [", HAND_OFF_KEYS)
+                } else {
+                    text
+                }
             })?;
             repin(&mut view, pin)?;
             let workflow = image(&view)?;
