@@ -90,6 +90,7 @@ pub enum StepKind {
     DeltaStage(CacheRoot, Vec<PackageName>),
     CacheBudget(u64),
     CachePurgePrivate,
+    CacheSweep(SweepScope),
     RustComponents(Vec<String>),
     RustTargets(Vec<String>),
     UploadArchive {
@@ -197,10 +198,11 @@ pub enum StepKind {
         unsuppressed: Vec<CacheKey>,
     },
     UploadMetrics,
-    DownloadMetrics,
+    DownloadMetrics(CacheVerdict),
     CheckMetrics {
         needs_max_bytes: usize,
         trusted_api: bool,
+        verdict: CacheVerdict,
     },
     Ansible {
         name: String,
@@ -266,6 +268,7 @@ impl StepKind {
             | Self::DeltaStage(_, _)
             | Self::CacheBudget(_)
             | Self::CachePurgePrivate
+            | Self::CacheSweep(_)
             | Self::RustComponents(_)
             | Self::RustTargets(_)
             | Self::UploadArchive { .. }

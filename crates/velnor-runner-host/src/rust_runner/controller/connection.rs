@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::{Arc, atomic::AtomicBool};
 use std::time::{Duration, Instant};
 
 use velnor_runner_github::QueueSession;
@@ -70,6 +71,7 @@ pub(super) enum Service {
 
 pub(super) struct Live {
     pub(super) service: Service,
+    pub(super) launch_open: Arc<AtomicBool>,
     pub(super) binding: RepositoryConnection,
     pub(super) pat: Zeroizing<String>,
     pub(super) policy: ApprovedJobAuthorityPolicy,
@@ -108,6 +110,7 @@ impl Pending {
         let queue = QueueAccess::of(&session, &admin)?;
         Ok(Live {
             service: Service::Serving,
+            launch_open: Arc::new(AtomicBool::new(true)),
             binding: self.binding,
             pat: self.pat,
             policy: self.policy,

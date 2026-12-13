@@ -159,6 +159,35 @@ fn the_tool_manifests_and_the_task_files_of_a_lint_count_as_its_inputs() -> Test
 }
 
 #[test]
+fn the_explicit_task_file_of_a_lint_counts_as_its_input_like_a_folder_task() -> TestResult {
+    let runs = |task: &str, path: &str| -> Result<bool, Box<dyn std::error::Error>> {
+        let config = format!(
+            "[[lint]]\nkind = 'mise-task'\nid = 'hk'\ntask = '{task}'\ntools = ['jactionlint']\ninputs = ['hk.pkl']\n"
+        );
+        let mut view = repo(&["Cargo.toml"], &config)?;
+        view.tracked_paths.insert(RepoPath::new("scripts/lint.ts")?);
+        view.executables.insert(RepoPath::new("scripts/lint.ts")?);
+        let facts = detect(&view)?;
+        let paths = changed(&[path])?;
+        let runs = lint_runs(
+            &facts,
+            EventKind::PullRequest,
+            Some(&paths),
+            &tracked(),
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+        );
+        Ok(*runs.values().next().ok_or("no decision")?)
+    };
+    assert!(runs("check", "mise-tasks/check")?, "folder control");
+    assert!(runs("./scripts/lint.ts", "scripts/lint.ts")?);
+    assert!(!runs("./scripts/lint.ts", "scripts/other.ts")?);
+    assert!(!runs("./scripts/lint.ts", "src/lib.rs")?);
+    Ok(())
+}
+
+#[test]
 fn the_declared_config_and_probe_of_a_lint_count_as_its_inputs() -> TestResult {
     let config = "[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\nprobe = 'scripts/probe.sh'\ninputs = ['rules/**']\n";
     let facts = detect(&repo(&["Cargo.toml"], config)?)?;
@@ -300,5 +329,43 @@ fn a_file_named_like_the_prefix_of_a_trailing_glob_is_not_a_tracked_input() -> T
 #[test]
 fn an_empty_change_list_on_a_pull_request_runs_the_lint() -> TestResult {
     assert!(hk(EventKind::PullRequest, Some(&[]))?);
+    Ok(())
+}
+
+#[test]
+fn a_change_to_only_the_file_that_provides_the_lint_task_selects_the_lint() -> TestResult {
+    let at = |task: &str, provider: &str, changed_path: &str| -> Result<bool, Box<dyn std::error::Error>> {
+        let config = format!(
+            "[[lint]]\nkind = 'mise-task'\nid = 'hk'\ntask = '{task}'\ninputs = ['hk.pkl']\n"
+        );
+        let mut view = repo(&["Cargo.toml"], &config)?;
+        view.tracked_paths.insert(RepoPath::new(provider)?);
+        view.executables.insert(RepoPath::new(provider)?);
+        let facts = detect(&view)?;
+        let paths = changed(&[changed_path])?;
+        let runs = lint_runs(
+            &facts,
+            EventKind::PullRequest,
+            Some(&paths),
+            &tracked(),
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+        );
+        Ok(*runs.values().next().ok_or("no decision")?)
+    };
+    for (task, provider) in [
+        ("provided", "mise-tasks/provided"),
+        ("provided", ".mise-tasks/provided.ts"),
+        ("provided", "mise/tasks/provided"),
+        ("provided", ".mise/tasks/provided.sh"),
+        ("provided", ".config/mise/tasks/provided"),
+        ("dir:x", "mise-tasks/dir/x"),
+        ("dir:x", ".config/mise/tasks/dir/x.ts"),
+        ("./scripts/lint.ts", "scripts/lint.ts"),
+    ] {
+        assert!(at(task, provider, provider)?, "{task} {provider}");
+        assert!(!at(task, provider, "src/lib.rs")?, "{task} {provider}");
+    }
     Ok(())
 }

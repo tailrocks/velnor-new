@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::cache::CacheKey;
 use crate::steps::{HelperCommand, StepKind};
 
 impl StepKind {
@@ -45,6 +46,7 @@ impl StepKind {
             | Self::DeltaStage(_, _)
             | Self::CacheBudget(_)
             | Self::CachePurgePrivate
+            | Self::CacheSweep(_)
             | Self::RustComponents(_)
             | Self::RustTargets(_)
             | Self::UploadArchive { .. }
@@ -78,7 +80,7 @@ impl StepKind {
             | Self::UploadCargoLog
             | Self::ReportCaches { .. }
             | Self::UploadMetrics
-            | Self::DownloadMetrics
+            | Self::DownloadMetrics(_)
             | Self::CheckMetrics { .. }
             | Self::Ansible { .. }
             | Self::Budget { .. }
@@ -86,5 +88,22 @@ impl StepKind {
             | Self::Reuse(_)
             | Self::MergeQueueCheck => false,
         }
+    }
+
+    #[must_use]
+    pub const fn is_tools_setup(&self) -> bool {
+        matches!(
+            self,
+            Self::InstallTools { .. }
+                | Self::InstallMise
+                | Self::ToolsComponents
+                | Self::RustComponents(_)
+                | Self::RustTargets(_)
+                | Self::ToolsLocal(..)
+                | Self::CratesMirror(_)
+                | Self::CacheRestore(CacheKey::Tools { .. })
+                | Self::CacheLookup(CacheKey::Tools { .. })
+                | Self::CacheSave(CacheKey::Tools { .. })
+        )
     }
 }

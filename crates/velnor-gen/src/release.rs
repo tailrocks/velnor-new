@@ -116,7 +116,7 @@ pub(crate) fn release_workflow(
         &facts.config.default_branch,
         facts.config.private_sources.as_ref(),
         (mise, facts.config.self_hosted_pools()),
-        &tools,
+        tools.as_ref(),
     )
     .map_err(GenerateError::Rules)?;
     Ok((files, Vec::new()))

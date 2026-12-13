@@ -47,7 +47,7 @@ mod zigbuild_tools;
 
 pub use asset_name::{asset_name_uses_version, expand_asset_name};
 pub use build_setup::build_setup_paths;
-pub use build_tools::{BuildFiles, BuildTools};
+pub use build_tools::{BuildFiles, BuildTools, MBX_KEY, RUST_KEYS};
 pub use bundle::ExtraBin;
 pub use check::{CheckArtifact, CheckPlan, CheckProblem, CheckStage};
 pub use error::ReleaseError;

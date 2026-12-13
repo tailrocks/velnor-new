@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CacheKey, HelperRelease, Job, MiseBinary, RepoFacts, RepoPath, RepoView, Route, Routing,
-    RunnerLabel, StepKind, WORKFLOW_PATH, WorkflowPlan,
+    CacheKey, DELTA_SWEEP_HELPER, HelperRelease, Job, MiseBinary, RepoFacts, RepoPath, RepoView,
+    Route, Routing, RunnerLabel, StepKind, WORKFLOW_PATH, WorkflowPlan,
 };
 use velnor_render::{MAX_WORKFLOW_BYTES, Rule, RuleViolation, render_with_mise};
 use velnor_rust::{
@@ -169,7 +169,7 @@ pub(crate) fn cleanup_runner(
         .iter()
         .flat_map(|job| &job.steps)
         .any(|step| matches!(step.kind, StepKind::CacheSave(CacheKey::Delta { .. })));
-    if !saves_deltas {
+    if !saves_deltas || helper.version().at_least(DELTA_SWEEP_HELPER) {
         return Ok(None);
     }
     let gated = helper.version().at_least(crate::CLEANUP_RUNNER_HELPER);

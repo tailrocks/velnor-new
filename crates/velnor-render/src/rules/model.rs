@@ -17,6 +17,7 @@ pub struct RenderedStep {
     pub name_expression: Option<String>,
     pub condition: Option<String>,
     pub continue_on_error: bool,
+    pub continue_on_error_expression: Option<String>,
     pub timeout_minutes: Option<u16>,
     pub uses: Option<String>,
     pub uses_comment: Option<String>,

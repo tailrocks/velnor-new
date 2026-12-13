@@ -8,20 +8,27 @@ use super::{CRASHED, Crash, NEIGHBOR, Prepared, TestResult, bootstrap_seed, db, 
 mod fake;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn draining_completion_unlocks_bootstrap_retirement_without_another_restart() -> TestResult<()>
-{
+async fn draining_completion_unlocks_bootstrap_retirement_after_a_dind_create_crash()
+-> TestResult<()> {
     if fake::isolated(concat!(
         module_path!(),
-        "::draining_completion_unlocks_bootstrap_retirement_without_another_restart"
+        "::draining_completion_unlocks_bootstrap_retirement_after_a_dind_create_crash"
     ))? {
         return Ok(());
     }
-    for crash in [Crash::DindCreate, Crash::NetworkCreate] {
-        Box::pin(recovers_after_drain(crash))
-            .await
-            .map_err(|error| format!("{crash:?}: {error}"))?;
+    Box::pin(recovers_after_drain(Crash::DindCreate)).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn draining_completion_unlocks_bootstrap_retirement_after_a_network_create_crash()
+-> TestResult<()> {
+    if fake::isolated(concat!(
+        module_path!(),
+        "::draining_completion_unlocks_bootstrap_retirement_after_a_network_create_crash"
+    ))? {
+        return Ok(());
     }
-    Ok(())
+    Box::pin(recovers_after_drain(Crash::NetworkCreate)).await
 }
 
 async fn recovers_after_drain(crash: Crash) -> TestResult<()> {

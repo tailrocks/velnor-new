@@ -145,3 +145,24 @@ fn a_build_without_test_targets_does_not_select_a_dev_only_path_dependency() {
         assert_selected(&stderr, &format!("{selection:?}"));
     }
 }
+
+#[test]
+fn every_spelling_of_a_nextest_run_selects_a_dev_only_path_dependency() {
+    for subcommand in ["run", "r", "bench", "b"] {
+        let repo = with_dev_only_path_dependency();
+        unit(
+            &repo,
+            "target/debug/build/tool-f000000000000005/output",
+            "cargo:rerun-if-changed=src/lib.rs\n",
+        );
+        let output = command(env!("CARGO_BIN_EXE_velnor-ci"))
+            .current_dir(repo.root())
+            .args(["inputs", "build", "--", "cargo", "nextest", subcommand])
+            .args(["-p", "other", "--no-such-flag"])
+            .env_remove("GITHUB_RUN_ID")
+            .env_remove("GITHUB_RUN_ATTEMPT")
+            .output()
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_selected(&String::from_utf8_lossy(&output.stderr), subcommand);
+    }
+}

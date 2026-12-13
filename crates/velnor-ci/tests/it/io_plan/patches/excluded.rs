@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
 use super::fixtures::{direct_excluded_patch_repo, transitive_excluded_patch_repo};
 use super::{root_selections, selected, stale_plan_command};
 

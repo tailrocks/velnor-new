@@ -104,6 +104,7 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::Folded
         | When::FoldedVerifiedTools
         | When::FinalizerAfterProducer
+        | When::ForkPullRequestAfterProducer
         | When::SaveBase
         | When::SaveBaseDecided
         | When::SaveSources
@@ -115,9 +116,13 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::BaseExpired
         | When::SavingRun
         | When::Always
+        | When::PublishesCheck
+        | When::PublishesCheckBeforeMerge
+        | When::PreparesCacheVerdict
         | When::Failure
         | When::CacheDebug
         | When::ClearRunLabel
+        | When::ClosedPullRequest
         | When::RestoreToolsUnlessLocal
         | When::SaveToolsUnlessLocal
         | When::LookupToolsOnNodeHit
@@ -175,6 +180,7 @@ pub(crate) fn verdict_job(
     jobs: &[Job],
     single: bool,
     draft_guard: Vec<Step>,
+    publishes_check: bool,
 ) -> Job {
     let on_label = facts.config.pr_ci == PrCi::Label;
     let carries = carries(facts);
@@ -183,11 +189,18 @@ pub(crate) fn verdict_job(
         (false, true) => PrRun::NotCarried,
         (false, false) => PrRun::Always,
     };
+    let install_run = match (carries, publishes_check) {
+        (true, true) => PrRun::CacheVerdictSetup,
+        (false, true) => PrRun::Always,
+        (true, false) => PrRun::RequestedOrIgnored,
+        (false, false) => strict,
+    };
     let install = facts.helper.as_ref().map(|release| Step {
-        pr: match (on_label, carries) {
-            (true, true) => PrRun::RequestedOrIgnored,
-            (false, true) => PrRun::Always,
-            (_, false) => strict,
+        pr: install_run,
+        when: if publishes_check && !draft_guard.is_empty() {
+            When::PreparesCacheVerdict
+        } else {
+            When::Success
         },
         ..step(StepKind::InstallHelper(release.clone()))
     });
@@ -197,8 +210,15 @@ pub(crate) fn verdict_job(
         scopes.insert(PermissionScope::Actions, Access::Read);
     }
     let permissions = Permissions(scopes);
-    let steps: Vec<Step> = install
+    let (before_guard, after_guard) = if publishes_check {
+        (install, None)
+    } else {
+        (None, install)
+    };
+    let steps = before_guard
         .into_iter()
+        .chain(draft_guard)
+        .chain(after_guard)
         .chain([Step {
             pr: strict,
             ..step(StepKind::Verdict {
@@ -231,7 +251,7 @@ pub(crate) fn verdict_job(
         permissions,
         needs: jobs.iter().map(|job| job.id.clone()).collect(),
         when: When::Always,
-        steps: draft_guard.into_iter().chain(steps).collect(),
+        steps,
         ..gate_job(facts, VERDICT_JOB)
     }
 }

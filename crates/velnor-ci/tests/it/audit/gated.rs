@@ -300,7 +300,7 @@ fn a_rustc_that_prints_no_host_triple_fails_the_audit() {
 
 #[test]
 fn rustc_is_queried_from_the_workspace_root_so_its_own_toolchain_answers() {
-    let script = "#!/bin/sh\ncase \"$PWD\" in\n*/rust) ;;\n*) echo 'toolchain not installed here' >&2; exit 1;;\nesac\ncase \"$1\" in\n-vV) echo 'host: x86_64-unknown-linux-gnu';;\n*) printf 'unix\\ntarget_os=\"linux\"\\n';;\nesac\n";
+    let script = "#!/bin/sh\ncase \"$PWD\" in\n*/rust) ;;\n*) echo 'toolchain not installed here' >&2; exit 1;;\nesac\ncase \"$1 $2\" in\n'-vV ') echo 'host: x86_64-unknown-linux-gnu';;\n'--print target-list') printf 'x86_64-unknown-linux-gnu\\naarch64-unknown-linux-gnu\\n';;\n'--print cfg') printf 'unix\\ntarget_os=\"linux\"\\n';;\nesac\n";
     let output = audit_with_rustc(&direct(INACTIVE), script);
     assert!(output.status.success(), "{output:?}");
 }

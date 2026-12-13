@@ -17,21 +17,52 @@ const PAGE_SIZE: usize = 100;
 const PAGE_LIMIT: usize = 50;
 const LISTING_LIMIT: u64 = 16 << 20;
 const ARCHIVE_LIMIT: u64 = 256 << 20;
+const SCALE_VARIABLE: &str = "VELNOR_CI_TIMEOUT_DIVISOR";
 const REUSE_TIMEOUT: Duration = Duration::from_secs(30);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const TRANSFER_TIMEOUT: Duration = Duration::from_mins(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Bound {
     pub(super) timeout: Duration,
+    pub(super) download_timeout: Duration,
+    connect_timeout: Duration,
+    read_timeout: Duration,
     pub(super) attempts: u32,
 }
 
 impl Bound {
+    fn divided(self, divisor: u32) -> Self {
+        let floor = |budget: Duration| (budget / divisor.max(1)).max(Duration::from_millis(1));
+        Self {
+            timeout: floor(self.timeout),
+            download_timeout: floor(self.download_timeout),
+            connect_timeout: floor(self.connect_timeout),
+            read_timeout: floor(self.read_timeout),
+            attempts: self.attempts,
+        }
+    }
+
     pub(super) const DEFAULT: Self = Self {
         timeout: DEFAULT_TIMEOUT,
+        download_timeout: DEFAULT_TIMEOUT,
+        connect_timeout: CONNECT_TIMEOUT,
+        read_timeout: READ_TIMEOUT,
+        attempts: 3,
+    };
+    pub(super) const SEALED: Self = Self {
+        timeout: DEFAULT_TIMEOUT,
+        download_timeout: TRANSFER_TIMEOUT,
+        connect_timeout: CONNECT_TIMEOUT,
+        read_timeout: READ_TIMEOUT,
         attempts: 3,
     };
     pub(super) const REUSE: Self = Self {
         timeout: REUSE_TIMEOUT,
+        download_timeout: REUSE_TIMEOUT,
+        connect_timeout: CONNECT_TIMEOUT,
+        read_timeout: READ_TIMEOUT,
         attempts: 1,
     };
 }
@@ -55,8 +86,15 @@ impl std::fmt::Debug for ArtifactApi {
 
 impl ArtifactApi {
     pub(super) fn new(api: String, token: String, bound: Bound) -> Self {
+        let divisor = std::env::var(SCALE_VARIABLE)
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1);
+        let bound = bound.divided(divisor);
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(bound.timeout))
+            .timeout_connect(Some(bound.connect_timeout))
+            .timeout_per_read(Some(bound.read_timeout))
             .build()
             .into();
         Self {
@@ -67,11 +105,14 @@ impl ArtifactApi {
         }
     }
 
-    fn get(&self, path: &str) -> Result<Response<ureq::Body>, CiError> {
+    fn get(&self, path: &str, timeout: Duration) -> Result<Response<ureq::Body>, CiError> {
         let url = format!("{}{path}", self.api);
         let response: Result<Response<ureq::Body>, ureq::Error> = self
             .agent
             .get(&url)
+            .config()
+            .timeout_global(Some(timeout))
+            .build()
             .header("Authorization", format!("Bearer {}", self.token))
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
@@ -90,13 +131,13 @@ impl ArtifactApi {
     }
 
     fn fetch(&self, path: &str, limit: u64) -> Result<Vec<u8>, CiError> {
-        let mut response = self.get(path)?;
+        let mut response = self.get(path, self.bound.timeout)?;
         super::read_limited(response.body_mut().as_reader(), limit)
             .map_err(|e| e.context(&format!("GET {path}")))
     }
 
     fn fetch_to_file(&self, path: &str, limit: u64, scratch: &Path) -> Result<File, CiError> {
-        let mut response = self.get(path)?;
+        let mut response = self.get(path, self.bound.download_timeout)?;
         let context = |e: &dyn std::fmt::Display| CiError::new(format!("GET {path}: {e}"));
         let mut file = OpenOptions::new()
             .read(true)

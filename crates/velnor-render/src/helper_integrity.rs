@@ -48,10 +48,11 @@ pub(crate) fn secure_with(release: &HelperRelease, steps: Vec<RenderedStep>) -> 
             .as_ref()
             .is_some_and(|action| action.starts_with(&format!("{SETUP_VELNOR_ACTION}@")))
         {
-            let condition = step.condition.clone();
-            secured.push(resolve_tools(condition.as_deref()));
+            let resolve = resolve_tools(&step);
+            let launcher = install_launcher(&step, release);
+            secured.push(resolve);
             secured.push(step);
-            secured.push(install_launcher(condition.as_deref(), release));
+            secured.push(launcher);
             continue;
         }
         if let Some(arguments) = step
@@ -66,10 +67,11 @@ pub(crate) fn secure_with(release: &HelperRelease, steps: Vec<RenderedStep>) -> 
     secured
 }
 
-fn resolve_tools(condition: Option<&str>) -> RenderedStep {
+fn resolve_tools(install: &RenderedStep) -> RenderedStep {
     RenderedStep {
         name: "Resolve released helper tools".to_owned(),
-        condition: condition.map(str::to_owned),
+        condition: install.condition.clone(),
+        continue_on_error_expression: install.continue_on_error_expression.clone(),
         run: Some("eval \"$VELNOR_HELPER_INSTALL_TOOLS\"".to_owned()),
         env: vec![(
             "VELNOR_HELPER_INSTALL_TOOLS".to_owned(),
@@ -79,10 +81,11 @@ fn resolve_tools(condition: Option<&str>) -> RenderedStep {
     }
 }
 
-fn install_launcher(condition: Option<&str>, release: &HelperRelease) -> RenderedStep {
+fn install_launcher(install: &RenderedStep, release: &HelperRelease) -> RenderedStep {
     RenderedStep {
         name: "Install the released helper launcher".to_owned(),
-        condition: condition.map(str::to_owned),
+        condition: install.condition.clone(),
+        continue_on_error_expression: install.continue_on_error_expression.clone(),
         run: Some("eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"".to_owned()),
         env: vec![
             (

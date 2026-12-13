@@ -228,12 +228,20 @@ pub(crate) fn required_jobs(entries: &[(&str, &str)]) -> String {
 }
 
 pub(crate) fn required_jobs_total(entries: &[(&str, &str)], total: usize) -> String {
+    required_jobs_from(1, entries, total)
+}
+
+pub(crate) fn required_jobs_from(
+    first_id: usize,
+    entries: &[(&str, &str)],
+    total: usize,
+) -> String {
     let jobs: Vec<_> = entries
         .iter()
         .enumerate()
         .map(|(index, (name, conclusion))| {
             serde_json::json!({
-                "id": index + 1, "name": name, "conclusion": conclusion,
+                "id": first_id + index, "name": name, "conclusion": conclusion,
                 "created_at": "2026-11-01T00:00:00Z"
             })
         })
