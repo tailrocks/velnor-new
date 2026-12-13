@@ -405,7 +405,7 @@ with `RuntimeKind` in the same journal tables (`probe_record.rs`).
   existing keychain abstraction (`keychain.rs`) or a mounted SA token; no
   Secret is readable by job Pods other than its own. Encrypt Secrets at rest
   in etcd with k3s `secrets-encryption` or kube-apiserver `EncryptionConfiguration`.
-  ChainArgos uses `EncryptionConfiguration` because it runs upstream Kubernetes
+  `example-org` uses `EncryptionConfiguration` because it runs upstream Kubernetes
   with kubeadm. Cache PVCs hold no credentials.
 - **Fork fence**: unchanged in meaning. Fork PRs and untrusted refs run only
   with `pr` trust scope: read-only cache, no write to trusted cache slots,
@@ -471,16 +471,16 @@ Order: 1, 2, 5, 3, 4, 6 (all Docker-only, shippable behind no flag), then 7, 8,
 they should merge only with the existing recovery test suites green and each
 change split per module if it exceeds review size.
 
-## 9. Open questions and ChainArgos decisions
+## 9. Open questions and example-org decisions
 
-The ChainArgos owner's answers apply only to ChainArgos. The questions
+The `example-org` owner's answers apply only to `example-org`. The questions
 remain open for the tailrocks k3s cluster.
 
 1. **dind**: accept privileged dind in a dedicated, tainted node pool for v1,
    or require a sandboxed RuntimeClass (Kata/gVisor/Sysbox) before enabling
    Kubernetes at all? It decides PR 12 timing and node image requirements.
 
-   **ChainArgos** uses privileged `dind` with `runc` in a dedicated, tainted
+   **example-org** uses privileged `dind` with `runc` in a dedicated, tainted
    Helsinki pool for v1. Only an administrator can set the CI taint and label.
    Job Pods get no service account token. Admission allows privileged CI
    containers only in `ci-docker-*` namespaces. Cilium's `egressDeny` blocks
@@ -491,9 +491,9 @@ remain open for the tailrocks k3s cluster.
    running any pull request from a fork. The same move is mandatory if the
    firewall test fails or a Helsinki node suffers a root compromise.
 
-   The ChainArgos `docker` class keeps a warm `/var/lib/docker` slot per
+   The `example-org` `docker` class keeps a warm `/var/lib/docker` slot per
    organisation across jobs. The owner approved this exception to lab D's rule
-   "nothing one request leaves is visible to the next" because ChainArgos CI
+   "nothing one request leaves is visible to the next" because `example-org` CI
    runs only members' code in private repositories. Velnor keeps the rule.
 
 2. **Cache model**: local PVs per node with slots (recommended) vs hostPath
@@ -506,7 +506,7 @@ remain open for the tailrocks k3s cluster.
    with other workloads? Shared means a hard requirement for namespace PSA,
    dedicated nodes and NetworkPolicy from day one.
 
-   **ChainArgos** shares one cluster between CI and production. CI runs on
+   **example-org** shares one cluster between CI and production. CI runs on
    three dedicated, tainted Helsinki workers. The cluster must enforce Pod
    Security, a `ValidatingAdmissionPolicy` and network policy from the first
    CI job.
