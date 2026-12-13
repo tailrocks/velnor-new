@@ -29,6 +29,7 @@ RAW_OPEN = re.compile(r"[ ]{0,3}(?:<((?i:script|pre|style|textarea))(?=[\s>]|$)|
 RAW_END = {"<!--": "-->", "<?": "?>", "<![cdata[": "]]>"}
 SINGLE_QUOTE = re.compile(r" {0,3}>[ \t]?")
 NON_PROSE = re.compile(r"[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|\[\^[^\]\s]+\]:[ \t]*$)")
+TABLE_DELIM = re.compile(r"[ \t]*\|?[ \t]*:?-{1,}:?[ \t]*(?:\|[ \t]*:?-{1,}:?[ \t]*)*\|?[ \t]*$")
 THEMATIC_BREAK = re.compile(r"[ ]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
 EQ_UNDERLINE = re.compile(r" {0,3}=+[ \t]*$")
 FOOTNOTE_DEF = re.compile(r"[ \t]*\[\^[^\]\s]+\]:")
@@ -141,7 +142,7 @@ def line_indent_text(body):
 
 
 def new_doc_state(ident):
-    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "lists": (), "footnote": None, "kind": None, "id": ident}
+    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "lists": (), "footnote": None, "table_head": None, "table": None, "kind": None, "id": ident}
 
 
 def doc_state_for(state, kind, ids):
@@ -175,16 +176,26 @@ def item_indents(frags):
     worlds = []
     for mask in itertools.product((False, True), repeat=len(guards)):
         enabled = {guard for guard, keep in zip(guards, mask) if keep}
-        worlds.append(world_indents([
+        active = [
             (sugared, indent)
             for sugared, indent, scopes in frags
             if all(guard in enabled for guard in scopes)
-        ]))
-    return tuple(map(min, zip(*worlds)))
+        ]
+        if active:
+            worlds.append(world_indents(active))
+    return tuple(map(min, zip(*worlds))) if worlds else (0, 0)
 
 
 def strip_indent(line, count):
     return expand_tabs(line[min(count, lead_ws(line)) :])
+
+
+def strip_line_indent(line, count):
+    if count <= 0 or not line or line[0] not in (" ", "\t"):
+        return expand_tabs(line)
+    rest = line[1:]
+    spaces = len(rest) - len(rest.lstrip(" "))
+    return expand_tabs(rest[min(count - 1, spaces) :])
 
 
 def value_has_fence(value, state, strip):
@@ -291,8 +302,14 @@ def doc_line(body, state, block=False):
         return False
     if state["footnote"] is not None and depth != state["footnote"][0]:
         state["footnote"] = None
+    if state["table"] is not None and depth != state["table"]:
+        state["table"] = None
+    if state["table_head"] is not None and depth != state["table_head"]:
+        state["table_head"] = None
     if not text.strip():
         state["prose"] = None
+        state["table"] = None
+        state["table_head"] = None
         return False
     parents = tuple(mark for mark in state["lists"] if mark[0] < depth)
     current = tuple(mark for mark in state["lists"] if mark[0] == depth)
@@ -308,13 +325,15 @@ def doc_line(body, state, block=False):
     if THEMATIC_BREAK.match(text[list_col:]):
         state["lists"] = parents + within
         state["prose"] = None
+        state["table"] = None
+        state["table_head"] = None
+        if state["footnote"] is not None and indent - state["footnote"][1] < 4:
+            state["footnote"] = None
         return False
     item = LIST_ITEM.match(text) if indent - list_col < 4 else None
     opener = text[item.end() :] if item else text[list_col:]
     prose_depth = state["prose"]
-    continued = prose_depth is not None and depth <= prose_depth and not (
-        current and prose_depth > depth
-    )
+    continued = prose_depth is not None and depth <= prose_depth
     ordered = ORDERED_LEAD.match(text)
     ordered_continuation = continued and depth == prose_depth and ordered is not None and int(ordered.group(1)) != 1
     if ordered_continuation:
@@ -339,6 +358,10 @@ def doc_line(body, state, block=False):
     if match := RAW_OPEN.match(opener):
         end = raw_end(match)
         state["prose"] = None
+        state["table"] = None
+        state["table_head"] = None
+        if state["footnote"] is not None and indent - state["footnote"][1] < 4:
+            state["footnote"] = None
         if end not in opener[match.end() :].lower():
             state["raw"] = end
             state["depth"] = depth
@@ -347,8 +370,23 @@ def doc_line(body, state, block=False):
     if HTML_BLOCK6.match(opener) or (HTML_BLOCK7.match(opener) and (item is not None or state["prose"] is None or (prose_depth is not None and depth > prose_depth))):
         state["html"] = True
         state["prose"] = None
+        state["table"] = None
+        state["table_head"] = None
+        if state["footnote"] is not None and indent - state["footnote"][1] < 4:
+            state["footnote"] = None
         state["depth"] = depth
         state["item"] = item_col
+        return False
+    if state["table"] == depth:
+        if text.lstrip(" ").startswith(">"):
+            state["table"] = None
+            state["table_head"] = None
+        else:
+            return False
+    if state["table_head"] == depth and TABLE_DELIM.match(text):
+        state["table"] = depth
+        state["table_head"] = None
+        state["prose"] = None
         return False
     indented = (
         indent >= 4
@@ -376,10 +414,12 @@ def doc_line(body, state, block=False):
     prose = is_prose(text)
     if setext:
         state["prose"] = None
+        state["table_head"] = None
     elif continued and prose:
-        pass
+        state["table_head"] = depth if "|" in text else None
     else:
         state["prose"] = depth if (continued and indented) or prose else None
+        state["table_head"] = depth if prose and "|" in text else None
     return False
 
 
@@ -475,7 +515,7 @@ def scan_docs(src, frags, margins=None):
                 text = src[i + 3 : end]
                 if counting:
                     frags[doc_state["id"]].append((True, fragment_indent([text]), ()))
-                elif scan_fragment(lambda state: doc_line(" " + strip_indent(text, min(margins[doc_state["id"]][0], 1)), state)):
+                elif scan_fragment(lambda state: doc_line(" " + strip_line_indent(text, margins[doc_state["id"]][0]), state)):
                     yield i
             i = end
         elif src.startswith("/*", i):
