@@ -180,8 +180,8 @@ fn oci_boundary_refuses_raw_repo_scripts_padded_uses_and_images_private_sources(
         "make release",
         "mise exec -- cargo build",
         ". \"$VELNOR_EXEC\" run -- cargo build",
-        "echo ok; ./evil.sh",
-        "echo ok & ./evil.sh",
+        "velnor-ci image seal; ./evil.sh",
+        "velnor-ci image seal & ./evil.sh",
     ] {
         let mut job = clean_advance_job();
         job.steps.push(RenderedStep {
