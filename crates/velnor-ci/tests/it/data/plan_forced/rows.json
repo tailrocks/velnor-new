@@ -1,0 +1,39 @@
+{
+  "forced": ["velnor-ci", "velnor-gen", "velnor-local"],
+  "scenarios": [
+    {
+      "changed": "scripts/archive-guard-build-namespace.sh",
+      "selected": ["velnor-archive-guard", "velnor-runner-cli"]
+    },
+    {
+      "changed": "crates/velnor-runner-attestation/src/main.rs",
+      "selected": ["velnor-archive-guard", "velnor-runner-attestation", "velnor-runner-cli"]
+    }
+  ],
+  "reads": [
+    {"package": "velnor-ci", "changed": "crates/velnor-workflows/src/lib.rs"},
+    {"package": "velnor-gen", "changed": "crates/velnor-runner-attestation/src/main.rs"},
+    {"package": "velnor-local", "changed": "crates/velnor-workflows/src/lib.rs"},
+    {"package": "velnor-ci", "changed": ".mise-version"},
+    {"package": "velnor-ci", "changed": "generator/samples/helper-lock/view/mise.toml"},
+    {"package": "velnor-ci", "changed": "mise.toml"},
+    {"package": "velnor-gen", "changed": ".config/nextest.toml"},
+    {"package": "velnor-gen", "changed": "mise.lock"},
+    {"package": "velnor-gen", "changed": "mise.toml"},
+    {"package": "velnor-local", "changed": "actions/setup-velnor/action.yml"},
+    {"package": "velnor-local", "changed": "generator/samples/helper-lock/expected/.github/workflows/ci.yml"},
+    {"package": "velnor-local", "changed": "images/runner/ubuntu-26.04/Dockerfile"},
+    {"package": "velnor-release", "changed": "crates/velnor-ci/tests/it/data/homebrew/Formula/taskrock.rb"},
+    {"package": "velnor-release", "changed": "mise.lock"},
+    {"package": "velnor-release", "changed": "mise.toml"},
+    {"package": "velnor-runner", "changed": ".config/nextest.toml"},
+    {"package": "velnor-runner", "changed": "actions/setup-velnor/action.yml"},
+    {"package": "velnor-runner", "changed": "crates/velnor-ci/tests/it/data/app_token/TEST-ONLY-not-a-secret-rsa-pkcs1.pem"},
+    {"package": "velnor-runner", "changed": "generator/samples/helper-lock/expected/.github/workflows/ci.yml"},
+    {"package": "velnor-runner", "changed": "mise.lock"},
+    {"package": "velnor-runner", "changed": "mise.toml"},
+    {"package": "velnor-runner-cli", "changed": "generator/samples/helper-lock/expected/.github/workflows/ci.yml"},
+    {"package": "velnor-runner-host", "changed": "crates/velnor-runner/tests/fixtures/trusted/pull_request.json"},
+    {"package": "velnor-runner-host", "changed": "mise.toml"}
+  ]
+}

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::ids::{PackageName, RepoPath, RunnerLabel};
+use crate::os::Os;
 use crate::repo_config::LaneFeatures;
 use crate::test_group::TestNeed;
 
@@ -14,6 +15,7 @@ pub struct TestLane {
     pub doc: bool,
     pub packages: Vec<PackageName>,
     pub job: LaneJob,
+    pub os: Option<Os>,
     /// The `timeout_minutes` key: the time limit of the lane's own job, or of the root's test job
     /// that runs an inline lane. `None` keeps the root's limit.
     pub timeout_minutes: Option<u16>,
@@ -46,6 +48,7 @@ impl LaneScope {
 }
 
 pub const APART_LANE_HELPER: (u64, u64, u64) = (0, 1, 120);
+pub const APART_WASTE_HELPER: (u64, u64, u64) = (0, 1, 123);
 
 impl TestLane {
     #[must_use]
@@ -55,6 +58,19 @@ impl TestLane {
                 .job
                 .parallel()
                 .is_some_and(|parallel| parallel.runner.is_some())
+    }
+
+    #[must_use]
+    pub fn runs_apart_from(&self, root_runner: &RunnerLabel) -> bool {
+        matches!(self.scope, LaneScope::Exclusive(_))
+            && self.job.parallel().is_some_and(|parallel| {
+                parallel.runner.as_ref().is_some_and(|runner| {
+                    !runner
+                        .label
+                        .as_str()
+                        .eq_ignore_ascii_case(root_runner.as_str())
+                })
+            })
     }
 
     #[must_use]

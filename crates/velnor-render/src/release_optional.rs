@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::Platform;
+use velnor_release::ReleaseTarget;
 use velnor_release::{BinaryPlan, ReleasePlan};
 
 use crate::release::GATE_IS_READY;
@@ -12,7 +12,7 @@ use crate::release_source::Source;
 use crate::release_steps::expression;
 use crate::rules::{RenderedJob, RenderedStep};
 
-pub(crate) fn is_optional(binary: &BinaryPlan, platform: Platform) -> bool {
+pub(crate) fn is_optional(binary: &BinaryPlan, platform: ReleaseTarget) -> bool {
     binary.optional_platforms.contains(&platform)
 }
 
@@ -28,9 +28,8 @@ pub(crate) fn exists(name: &str) -> String {
     format!("hashFiles('{DIST}/{name}') != ''")
 }
 
-pub(crate) fn when_present(name: &str, also: Option<&str>) -> String {
-    let present = exists(name);
-    expression(&also.map_or(present.clone(), |first| format!("{first} && {present}")))
+pub(crate) fn when_present(name: &str) -> String {
+    expression(&exists(name))
 }
 
 pub(crate) fn download_optional(name: String) -> RenderedStep {

@@ -4,16 +4,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
-    DependencyKind, MemberDependency, PackageName, RepoPath, RepoView, RustCiConfig, RustMember,
-    RustMetadata, RustPackage, RustRoot,
+    DependencyKind, LocalPatch, LocalPatches, MemberDependency, PackageName, RepoPath, RepoView,
+    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot,
 };
 
-use crate::cargo_flags::flag_tokens;
 use crate::config::excluded;
-use crate::error::{DetectError, Reason};
+use crate::error::DetectError;
 use crate::harness::custom_harnesses;
 use crate::target_dir::target_dir;
 use crate::toml_file::table;
+
+mod patch;
+pub(crate) use patch::{effective_configs, patch_files, resolve, within};
+use patch::{patches, rustdocflags_list};
 
 pub(crate) const CARGO_LOCK: RepoPath = RepoPath::from_static("Cargo.lock");
 const NEXTEST_CONFIG: RepoPath = RepoPath::from_static(".config/nextest.toml");
@@ -21,17 +24,28 @@ const NEXTEST_CONFIG: RepoPath = RepoPath::from_static(".config/nextest.toml");
 type Candidate<'a> = (&'a RepoPath, &'a RustMetadata);
 pub(crate) type Targets = BTreeMap<PackageName, BTreeSet<RepoPath>>;
 
+pub(crate) struct RootDiscovery {
+    pub(crate) roots: Vec<RustRoot>,
+    pub(crate) targets: Targets,
+    pub(crate) local_patches: BTreeMap<RepoPath, LocalPatches>,
+}
+
 pub(crate) fn rust_roots(
     view: &RepoView,
     config: &RustCiConfig,
-) -> Result<(Vec<RustRoot>, Targets), DetectError> {
+    patch_consumers_enabled: bool,
+) -> Result<RootDiscovery, DetectError> {
     let candidates: Vec<Candidate<'_>> = view
         .rust_metadata
         .iter()
         .filter(|(manifest, metadata)| !metadata.members.is_empty() && !excluded(config, manifest))
         .collect();
     if candidates.is_empty() {
-        return Ok((Vec::new(), BTreeMap::new()));
+        return Ok(RootDiscovery {
+            roots: Vec::new(),
+            targets: BTreeMap::new(),
+            local_patches: BTreeMap::new(),
+        });
     }
     let owner: BTreeMap<&RepoPath, &RepoPath> = candidates
         .iter()
@@ -48,17 +62,13 @@ pub(crate) fn rust_roots(
             .insert(package.manifest.clone());
     }
     let mut every = named.clone();
+    let mut local_patches = BTreeMap::new();
     let roots = candidates
         .iter()
         .map(|(manifest, metadata)| {
             let lockfile = manifest.sibling(&CARGO_LOCK);
-            if !view.tracked_paths.contains(&lockfile) {
-                return Err(DetectError::MissingLockfile {
-                    path: lockfile,
-                    manifest: (*manifest).clone(),
-                });
-            }
             let mut targets = named.clone();
+            let mut patch_targets = BTreeMap::new();
             for (file, bytes, base) in patch_files(view, manifest) {
                 if file != *manifest {
                     rustdocflags_list(bytes, file)?;
@@ -68,13 +78,53 @@ pub(crate) fn rust_roots(
                         .entry(name.clone())
                         .or_default()
                         .insert(target.clone());
-                    targets.entry(name).or_default().insert(target);
+                    targets
+                        .entry(name.clone())
+                        .or_default()
+                        .insert(target.clone());
+                    patch_targets.insert(target, name);
                 }
+            }
+            if !view.tracked_paths.contains(&lockfile)
+                && (!patch_consumers_enabled || patch_targets.is_empty())
+            {
+                return Err(DetectError::MissingLockfile {
+                    path: lockfile,
+                    manifest: (*manifest).clone(),
+                });
+            }
+            if patch_consumers_enabled && !patch_targets.is_empty() {
+                let lock = view
+                    .files
+                    .get(&lockfile)
+                    .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                    .and_then(|text| crate::cargo_lock::CargoLock::parse(text).ok());
+                let targets = patch_targets
+                    .into_iter()
+                    .map(|(manifest, name)| {
+                        let target = BTreeMap::from([(manifest.clone(), name.clone())]);
+                        let possible_consumers = lock.as_ref().and_then(|lock| {
+                            crate::cargo_lock::possible_patch_consumers(metadata, &target, lock)
+                        });
+                        (
+                            manifest,
+                            LocalPatch {
+                                name,
+                                possible_consumers,
+                            },
+                        )
+                    })
+                    .collect();
+                local_patches.insert((*manifest).clone(), LocalPatches { targets });
             }
             root(manifest, metadata, &owner, &targets, view)
         })
         .collect::<Result<_, _>>()?;
-    Ok((roots, every))
+    Ok(RootDiscovery {
+        roots,
+        targets: every,
+        local_patches,
+    })
 }
 
 fn root(
@@ -148,176 +198,6 @@ pub(crate) fn is_cargo_config(path: &RepoPath) -> bool {
     })
 }
 
-pub(crate) fn effective_configs(
-    files: &BTreeMap<RepoPath, Vec<u8>>,
-) -> impl Iterator<Item = (&RepoPath, &Vec<u8>)> {
-    files.iter().filter(|(file, _)| {
-        is_cargo_config(file)
-            && !file
-                .as_str()
-                .strip_suffix(".toml")
-                .and_then(|name| RepoPath::new(name).ok())
-                .is_some_and(|name| files.contains_key(&name))
-    })
-}
-
-pub(crate) fn patch_files<'v>(
-    view: &'v RepoView,
-    manifest: &RepoPath,
-) -> Vec<(&'v RepoPath, &'v [u8], Option<RepoPath>)> {
-    let folder = manifest.parent();
-    let effective: BTreeSet<&RepoPath> = effective_configs(&view.files)
-        .map(|(file, _)| file)
-        .collect();
-    view.files
-        .iter()
-        .filter_map(|(file, bytes)| {
-            if file == manifest {
-                return Some((file, bytes.as_slice(), folder.clone()));
-            }
-            if !effective.contains(file) {
-                return None;
-            }
-            let base = file.parent().and_then(|cargo| cargo.parent());
-            let applies = match (&base, &folder) {
-                (None, _) => true,
-                (Some(_), None) => false,
-                (Some(base), Some(folder)) => {
-                    folder == base || folder.as_str().starts_with(&format!("{base}/"))
-                }
-            };
-            applies.then_some((file, bytes.as_slice(), base))
-        })
-        .collect()
-}
-
-fn rustdocflags_list(bytes: &[u8], file: &RepoPath) -> Result<(), DetectError> {
-    let table = table(bytes).map_err(|reason| DetectError::invalid(file, reason))?;
-    let flags = table
-        .get("build")
-        .and_then(|build| build.get("rustdocflags"));
-    let per_target = table
-        .get("target")
-        .and_then(toml::Value::as_table)
-        .is_some_and(|targets| {
-            targets
-                .values()
-                .any(|target| target.get("rustdocflags").is_some())
-        });
-    if flags.is_some_and(toml::Value::is_str) || per_target {
-        return Err(DetectError::invalid(file, Reason::RustdocflagsString));
-    }
-    if table.contains_key("include") {
-        return Err(DetectError::invalid(file, Reason::CargoConfigInclude));
-    }
-    let build = table.get("build").into_iter();
-    let targets = table
-        .get("target")
-        .and_then(toml::Value::as_table)
-        .into_iter()
-        .flat_map(|targets| targets.values());
-    let caps = build
-        .chain(targets)
-        .flat_map(|section| [section.get("rustflags"), section.get("rustdocflags")])
-        .flatten()
-        .any(|flags| {
-            let text = flags.to_string();
-            text.contains("cap-lints")
-                || text.contains("force-warn")
-                || flag_tokens(flags)
-                    .iter()
-                    .any(|token| token.starts_with('@'))
-        });
-    if caps {
-        return Err(DetectError::invalid(file, Reason::CapLints));
-    }
-    let env = table.get("env").and_then(toml::Value::as_table);
-    if let Some(name) = env.into_iter().flatten().find_map(|(name, value)| {
-        let forced = value
-            .get("force")
-            .and_then(toml::Value::as_bool)
-            .unwrap_or(false);
-        let checked = CHECKED_ENV.iter().any(|prefix| name.starts_with(prefix));
-        (forced || checked).then(|| name.clone())
-    }) {
-        return Err(DetectError::invalid(file, Reason::CargoEnv(name)));
-    }
-    Ok(())
-}
-
-const CHECKED_ENV: &[&str] = &["CLIPPY", "RUST", "CARGO"];
-
-fn patches(
-    bytes: &[u8],
-    manifest: &RepoPath,
-    base: Option<&RepoPath>,
-) -> Result<Vec<(PackageName, RepoPath)>, DetectError> {
-    let invalid = |key: String| DetectError::invalid(manifest, Reason::InvalidPatch(key));
-    let table = table(bytes).map_err(|reason| DetectError::invalid(manifest, reason))?;
-    let Some(patch) = table.get("patch") else {
-        return Ok(Vec::new());
-    };
-    let sources = patch
-        .as_table()
-        .ok_or_else(|| invalid("patch".to_owned()))?;
-    let mut found = Vec::new();
-    for (source, entries) in sources {
-        let entries = entries
-            .as_table()
-            .ok_or_else(|| invalid(format!("patch.{source}")))?;
-        for (name, entry) in entries {
-            let key = format!("patch.{source}.{name}");
-            let entry = entry.as_table().ok_or_else(|| invalid(key.clone()))?;
-            let Some(folder) = entry.get("path") else {
-                continue;
-            };
-            let folder = folder.as_str().ok_or_else(|| invalid(key.clone()))?;
-            if rooted(folder) {
-                return Err(invalid(key));
-            }
-            let package = match entry.get("package") {
-                Some(package) => package.as_str().ok_or_else(|| invalid(key.clone()))?,
-                None => name.as_str(),
-            };
-            let name = PackageName::new(package).map_err(|_| invalid(key.clone()))?;
-            if let Some(target) = within(base, folder) {
-                found.push((name, RepoPath::new(target).map_err(|_| invalid(key))?));
-            }
-        }
-    }
-    Ok(found)
-}
-
-fn rooted(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    path.starts_with(['/', '\\'])
-        || matches!(bytes, [drive, b':', ..] if drive.is_ascii_alphabetic())
-}
-
-pub(crate) fn within(base: Option<&RepoPath>, relative: &str) -> Option<String> {
-    let mut segments = resolve(base, relative)?;
-    segments.push("Cargo.toml");
-    Some(segments.join("/"))
-}
-
-pub(crate) fn resolve<'a>(base: Option<&'a RepoPath>, relative: &'a str) -> Option<Vec<&'a str>> {
-    if rooted(relative) {
-        return None;
-    }
-    let mut segments: Vec<&str> =
-        base.map_or_else(Vec::new, |base| base.as_str().split('/').collect());
-    for segment in relative.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                segments.pop()?;
-            }
-            other => segments.push(other),
-        }
-    }
-    Some(segments)
-}
-
 fn member(
     package: &RustPackage,
     targets: &Targets,
@@ -347,6 +227,7 @@ fn member(
             .collect(),
         targets: package.targets.clone(),
         custom_harnesses: custom_harnesses(view, package)?,
+        features: package.features.clone(),
     })
 }
 

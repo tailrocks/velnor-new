@@ -10,4 +10,4 @@ pub(crate) use api::{
     ApiFault, ApiPlan, ContainerEvidence, ContainerRole, DockerApiFixture, ImageFault, ImageRole,
     OuterMutation, Probe, RegistryImage, Snapshot,
 };
-pub(crate) use git::{GitFixture, invoke, invoke_with_timeout, invoke_with_timeout_timed};
+pub(crate) use git::{GitFixture, invoke, invoke_with_timeout};

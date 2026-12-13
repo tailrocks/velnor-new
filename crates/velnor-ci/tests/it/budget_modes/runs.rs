@@ -163,3 +163,31 @@ fn an_unknown_key_in_a_mode_table_or_an_unknown_mode_is_refused() {
         assert!(error.to_string().contains(key), "{error}");
     }
 }
+
+#[test]
+fn only_the_budget_job_family_records_the_selection_of_a_run() {
+    let mut fake = FakeGitHub::default();
+    run_listing(&mut fake, &[1, 2]);
+    finished_with(
+        &mut fake,
+        1,
+        60,
+        stepped("full", budget_job(Some("Speed budget extra"), 58, Some(60))),
+    );
+    finished_with(
+        &mut fake,
+        2,
+        60,
+        stepped(
+            "full",
+            budget_job(Some("Speed budget (other)"), 58, Some(60)),
+        ),
+    );
+    let selection = |id| {
+        velnor_ci::budget_history::sample(&fake, &repo(), id)
+            .unwrap_or_else(|e| unreachable!("{e}"))
+            .selection
+    };
+    assert_eq!(selection(1), None);
+    assert_eq!(selection(2), Some(Selection::Full));
+}

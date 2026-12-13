@@ -90,7 +90,7 @@ fn the_plan_job_neither_restores_nor_saves_the_tools() -> TestResult {
 
 #[test]
 fn the_policy_job_restores_the_tools_and_saves_what_it_installed() -> TestResult {
-    let mut policy = view(&["Cargo.toml"], None)?;
+    let mut policy = view(&["Cargo.toml", "lab/Cargo.toml"], None)?;
     for (path, text) in [("deny.toml", ""), ("mise.toml", DENY_MISE)] {
         let path = RepoPath::new(path)?;
         policy.tracked_paths.insert(path.clone());
@@ -175,7 +175,7 @@ fn a_tool_without_a_prebuilt_binary_for_the_runner_fails_generation_naming_the_t
     assert!(generate(missing_platform, None)?.is_ok());
     let arm = generate(
         missing_platform,
-        Some(b"runner = \"ubuntu-24.04-arm\"\nhosted = true\n"),
+        Some(b"runner = \"ubuntu-26.04-arm\"\nhosted = true\n"),
     )?;
     assert_eq!(
         arm,

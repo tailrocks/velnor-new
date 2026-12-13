@@ -93,6 +93,7 @@ pub fn list(prefix: &str, extra: &[String]) -> Result<Listing, CiError> {
     .collect();
     let mut command = Command::new(&argv[0]);
     command.args(&argv[1..]).stderr(Stdio::inherit());
+    crate::cargo_run::leave_cargo_run(&mut command);
     assign_mbx_report(&mut command, &argv);
     let output = command
         .output()

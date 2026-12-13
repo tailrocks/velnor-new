@@ -27,6 +27,7 @@ const SERVICE: &str = "twirp/github.actions.results.api.v1.ArtifactService";
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 const SOCKET_IDLE: Duration = Duration::from_secs(180);
 const CALL_TIMEOUT_ENV: &str = "VELNOR_ARTIFACT_CALL_TIMEOUT_MS";
+const HEADER_WAIT_ENV: &str = "VELNOR_ARTIFACT_HEADER_WAIT_MS";
 const QUOTA_MESSAGE: &str = "Artifact storage quota has been hit. Unable to upload any new artifacts.\nMore info on storage limits: https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions#calculating-minute-and-storage-spending";
 const NETWORK_HELP: &str = "If you are using self-hosted runners, please make sure your runner has access to all GitHub endpoints: https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/about-self-hosted-runners#communication-between-self-hosted-runners-and-github";
 const CONTENT_TYPE_ZIP: &str = "application/zip";
@@ -83,9 +84,9 @@ fn transport_failure(error: anyhow::Error) -> Failure {
     }
 }
 
-fn timeout_or(default: Duration) -> Duration {
+fn timeout_or(default: Duration, variable: &str) -> Duration {
     if cfg!(feature = "test-support") {
-        std::env::var(CALL_TIMEOUT_ENV)
+        std::env::var(variable)
             .ok()
             .and_then(|text| text.parse::<u64>().ok())
             .map_or(default, Duration::from_millis)
@@ -95,7 +96,11 @@ fn timeout_or(default: Duration) -> Duration {
 }
 
 pub(super) fn call_timeout() -> Duration {
-    timeout_or(CALL_TIMEOUT)
+    timeout_or(CALL_TIMEOUT, CALL_TIMEOUT_ENV)
+}
+
+pub(super) fn header_wait() -> Duration {
+    timeout_or(SOCKET_IDLE, HEADER_WAIT_ENV)
 }
 
 fn network_message(code: &str) -> String {
@@ -130,7 +135,7 @@ impl Client {
             run: scope.run_backend_id.clone(),
             job: scope.job_backend_id.clone(),
             notes: Notes::default(),
-            http: idle_http_client(timeout_or(SOCKET_IDLE))?,
+            http: idle_http_client(timeout_or(SOCKET_IDLE, CALL_TIMEOUT_ENV))?,
         })
     }
 
@@ -291,5 +296,17 @@ impl Client {
         };
         let _: serde_json::Value = self.call("DeleteArtifact", &request).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::header_wait;
+
+    #[test]
+    fn the_header_wait_defaults_to_the_180_second_socket_timeout_of_the_pinned_http_client() {
+        assert_eq!(header_wait(), Duration::from_secs(180));
     }
 }

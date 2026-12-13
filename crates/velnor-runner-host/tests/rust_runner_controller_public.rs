@@ -11,10 +11,28 @@ mod assigned;
 mod checks;
 #[path = "rust_runner_controller_public/child.rs"]
 mod child;
+#[path = "rust_runner_controller_public/claimant.rs"]
+mod claimant;
+#[path = "rust_runner_controller_public/connection_drain.rs"]
+mod connection_drain;
 #[path = "rust_runner_controller_public/credentials.rs"]
 mod credentials;
 #[path = "rust_runner_controller_public/deadline.rs"]
 mod deadline;
+#[path = "rust_runner_controller_public/deferral.rs"]
+mod deferral;
+#[path = "rust_runner_controller_public/detach_scope.rs"]
+mod detach_scope;
+#[path = "rust_runner_controller_public/detach_visibility.rs"]
+mod detach_visibility;
+#[path = "rust_runner_controller_public/disconnect.rs"]
+mod disconnect;
+#[path = "rust_runner_controller_public/disconnect_set.rs"]
+mod disconnect_set;
+#[path = "rust_runner_controller_public/doctor_probe.rs"]
+mod doctor_probe;
+#[path = "rust_runner_controller_public/drain_wait.rs"]
+mod drain_wait;
 #[path = "rust_runner_controller_public/events.rs"]
 mod events;
 #[path = "rust_runner_controller_public/failure.rs"]
@@ -23,22 +41,46 @@ mod failure;
 mod faults;
 #[path = "rust_runner_controller_public/fixtures.rs"]
 mod fixtures;
+#[path = "rust_runner_controller_public/global_drain.rs"]
+mod global_drain;
 #[path = "rust_runner_controller_public/harness.rs"]
 mod harness;
 #[path = "rust_runner_controller_public/heartbeat.rs"]
 mod heartbeat;
+#[path = "rust_runner_controller_public/last_connection.rs"]
+mod last_connection;
+#[path = "rust_runner_controller_public/launch_gate.rs"]
+mod launch_gate;
+#[path = "rust_runner_controller_public/launch_refresh.rs"]
+mod launch_refresh;
+#[path = "rust_runner_controller_public/launch_stop.rs"]
+mod launch_stop;
 #[path = "rust_runner_controller_public/limit.rs"]
 mod limit;
+#[path = "rust_runner_controller_public/lost_create.rs"]
+mod lost_create;
 #[path = "rust_runner_controller_public/once.rs"]
 mod once;
 #[path = "rust_runner_controller_public/organization.rs"]
 mod organization;
+#[path = "rust_runner_controller_public/organization_cases.rs"]
+mod organization_cases;
+#[path = "rust_runner_controller_public/output.rs"]
+mod output;
+#[path = "rust_runner_controller_public/public_repository.rs"]
+mod public_repository;
+#[path = "rust_runner_controller_public/renewal.rs"]
+mod renewal;
+#[path = "rust_runner_controller_public/retire.rs"]
+mod retire;
 #[path = "rust_runner_controller_public/runners.rs"]
 mod runners;
 #[path = "rust_runner_controller_public/scope.rs"]
 mod scope;
 #[path = "rust_runner_controller_public/session_401.rs"]
 mod session_401;
+#[path = "rust_runner_controller_public/session_failing.rs"]
+mod session_failing;
 #[path = "rust_runner_controller_public/shutdown.rs"]
 mod shutdown;
 #[path = "rust_runner_controller_public/signals.rs"]
@@ -47,14 +89,22 @@ mod signals;
 mod slot;
 #[path = "rust_runner_controller_public/source.rs"]
 mod source;
+#[path = "rust_runner_controller_public/started.rs"]
+mod started;
 #[path = "rust_runner_controller_public/startup.rs"]
 mod startup;
 #[path = "rust_runner_controller_public/sweep.rs"]
 mod sweep;
+#[path = "rust_runner_controller_public/swept_clear.rs"]
+mod swept_clear;
 #[path = "rust_runner_controller_public/unavailable.rs"]
 mod unavailable;
 #[path = "rust_runner_controller_public/wedged.rs"]
 mod wedged;
+#[path = "rust_runner_controller_public/world_files.rs"]
+mod world_files;
+#[path = "rust_runner_controller_public/world_heartbeat.rs"]
+mod world_heartbeat;
 
 use fixtures::TestResult;
 
@@ -117,8 +167,16 @@ public_test!(
 );
 public_test!(rust_runner_controller_stops_jobs_on_shutdown, shutdown::run);
 public_test!(
+    rust_runner_controller_stop_gives_up_on_each_stalled_reservation,
+    shutdown::stop_gives_up_on_each_stalled_reservation
+);
+public_test!(
     rust_runner_controller_proves_cleanup_after_a_failed_launch,
     failure::run
+);
+public_test!(
+    rust_runner_controller_proves_cleanup_after_a_launch_without_the_runner_binary,
+    failure::proves_cleanup_after_a_launch_without_the_runner_binary
 );
 public_test!(
     rust_runner_controller_defers_a_check_github_could_not_answer,
@@ -134,7 +192,35 @@ public_test!(
 );
 public_test!(
     rust_runner_controller_degrades_after_three_failed_runner_exits,
-    runners::run
+    runners::counts_failures_not_breaches
+);
+public_test!(
+    rust_runner_controller_stays_open_after_three_runner_failures_that_began_the_job,
+    started::failures_after_the_job_started_leave_admission_open
+);
+public_test!(
+    rust_runner_controller_ends_a_job_that_outlives_the_runtime_cap,
+    started::ends_a_job_that_outlives_the_runtime_cap
+);
+public_test!(
+    rust_runner_controller_keeps_the_output_of_a_job_out_of_the_host_log,
+    output::keeps_the_output_of_a_job_out_of_the_host_log
+);
+public_test!(
+    rust_runner_controller_quotes_and_caps_the_output_of_a_job_cleanup,
+    output::quotes_and_caps_the_output_of_a_cleanup
+);
+public_test!(
+    rust_runner_controller_logs_the_output_of_a_job_cleanup_that_overran_the_capture_bound,
+    output::logs_the_output_of_a_cleanup_that_overran_the_capture_bound
+);
+public_test!(
+    rust_runner_controller_logs_the_output_of_a_job_cleanup_that_outlived_its_deadline,
+    output::logs_the_output_of_a_cleanup_that_outlived_its_deadline
+);
+public_test!(
+    rust_runner_controller_logs_the_output_of_a_job_cleanup_whose_descendant_holds_stderr_past_the_deadline,
+    output::logs_the_output_of_a_cleanup_whose_descendant_holds_stderr_past_the_deadline
 );
 public_test!(
     rust_runner_controller_keeps_the_runner_health_across_a_config_reload,
@@ -158,25 +244,14 @@ fn rust_runner_controller_reports_stale_heartbeats_as_degraded() -> TestResult<(
     heartbeat::run()
 }
 
+#[test]
+fn rust_runner_controller_reports_fresh_held_heartbeat_details() -> TestResult<()> {
+    heartbeat::held_report_and_json_shapes()
+}
+
 public_test!(
-    rust_runner_controller_holds_a_same_named_organization_set_nobody_recorded,
-    organization::holds_a_matching_set_nobody_recorded
-);
-public_test!(
-    rust_runner_controller_adopts_an_organization_set_after_a_recorded_intent,
-    organization::adopts_a_set_after_a_recorded_intent
-);
-public_test!(
-    rust_runner_controller_records_its_intent_before_creating_an_organization_set,
-    organization::records_the_intent_before_it_creates_a_set
-);
-public_test!(
-    rust_runner_controller_refuses_an_organization_set_recorded_for_another_id,
-    organization::refuses_a_set_the_record_assigns_to_another_id
-);
-public_test!(
-    rust_runner_controller_refuses_an_organization_set_with_other_labels,
-    organization::refuses_a_set_with_other_labels
+    rust_runner_controller_reports_a_refused_create_in_its_heartbeat,
+    organization::reports_a_refused_create_in_the_heartbeat
 );
 public_test!(
     rust_runner_controller_leaves_a_held_startup_when_host_toml_changes,
@@ -223,14 +298,6 @@ public_test!(
     failure::refuses_a_jit_for_another_runner
 );
 public_test!(
-    rust_runner_controller_forgets_its_intent_after_a_refused_create,
-    organization::forgets_its_intent_after_a_refused_create
-);
-public_test!(
-    rust_runner_controller_refuses_a_created_set_that_keeps_other_labels,
-    organization::refuses_a_created_set_that_keeps_other_labels
-);
-public_test!(
     rust_runner_controller_waits_while_another_controller_holds_the_store,
     startup::waits_while_the_store_is_held
 );
@@ -250,3 +317,5 @@ public_test!(
     rust_runner_controller_leaves_a_runner_of_another_scale_set,
     scope::leaves_a_runner_of_another_scale_set
 );
+
+include!("rust_runner_controller_public/registry.rs");

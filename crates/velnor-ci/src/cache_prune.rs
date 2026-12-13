@@ -8,6 +8,11 @@ use crate::cargo_artifacts::{CargoArtifact, CargoTarget};
 use crate::cargo_package::PackageIdentity;
 use crate::telemetry::Invocation;
 
+mod category;
+mod dep_info;
+mod file_url;
+pub use category::Category;
+
 const HASH_LENGTH: usize = 16;
 
 /// Whether `text` is a unit hash on its own: the name of a unit directory in the layout of
@@ -122,6 +127,101 @@ fn keep_library(
         && !closure_touches_outside(package.name, compilations, outside)
 }
 
+fn keep_binary_metadata(
+    artifact: &CargoArtifact,
+    invocation: &Invocation,
+    checkout: &velnor_gen::io::Checkout,
+    metadata: &velnor_model::RustMetadata,
+    script_ids: &BTreeSet<&str>,
+) -> bool {
+    let Some(package) = PackageIdentity::parse(&artifact.package_id) else {
+        return false;
+    };
+    let Some(proof) = invocation.provenance.as_ref() else {
+        return false;
+    };
+    let clippy = invocation
+        .argv
+        .first()
+        .and_then(|program| Path::new(program).file_name())
+        .is_some_and(|name| name == "cargo-clippy");
+    let Some(source) = package
+        .source
+        .and_then(|source| source.strip_prefix("path+file://"))
+    else {
+        return false;
+    };
+    let Ok(manifest) = Path::new(&artifact.manifest_path).canonicalize() else {
+        return false;
+    };
+    if artifact.target.kind != ["bin"]
+        || artifact.target.crate_types != ["bin"]
+        || file_url::decoded_path(source)
+            .and_then(|source| source.canonicalize().ok())
+            .is_none_or(|source| manifest.parent() != Some(source.as_path()))
+        || !proof.binary_manifests.iter().any(|path| {
+            checkout
+                .root
+                .join(path)
+                .canonicalize()
+                .is_ok_and(|path| path == manifest)
+        })
+        || !artifact.filenames.iter().any(|name| {
+            Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext == "rmeta")
+                && artifact_hash(name).is_some()
+        })
+        || !artifact.filenames.iter().all(|name| {
+            matches!(
+                Path::new(name).extension().and_then(|ext| ext.to_str()),
+                Some("rmeta" | "d")
+            )
+        })
+        || script_ids.contains(artifact.package_id.as_str())
+        || !dep_info::is_public(artifact, clippy)
+    {
+        return false;
+    }
+    let mut members = metadata.members.iter().filter(|member| {
+        member.name.as_str() == package.name
+            && member.version.as_deref() == Some(package.version)
+            && checkout
+                .root
+                .join(member.manifest.as_str())
+                .canonicalize()
+                .is_ok_and(|path| path == manifest)
+    });
+    let Some(member) = members.next() else {
+        return false;
+    };
+    if members.next().is_some()
+        || member.targets.iter().any(|target| {
+            target
+                .kinds
+                .contains(&velnor_model::TargetKind::BuildScript)
+        })
+    {
+        return false;
+    }
+    let mut targets = member.targets.iter().filter(|target| {
+        target.name.as_str() == artifact.target.name
+            && target.kinds.contains(&velnor_model::TargetKind::Bin)
+            && target.source.as_ref().is_some_and(|source| {
+                checkout
+                    .root
+                    .join(source.as_str())
+                    .canonicalize()
+                    .is_ok_and(|expected| {
+                        Path::new(&artifact.target.src_path)
+                            .canonicalize()
+                            .is_ok_and(|actual| actual == expected)
+                    })
+            })
+    });
+    targets.next().is_some() && targets.next().is_none()
+}
+
 fn keep_build_script(package_id: &str, kept_path_ids: &BTreeSet<&str>) -> bool {
     match PackageIdentity::parse(package_id) {
         None => false,
@@ -176,6 +276,7 @@ impl UsedUnits {
             return None;
         }
         let mut used = Self::default();
+        let checkout = std::sync::OnceLock::new();
         for invocation in invocations {
             let outside = outside_path_names(&invocation.artifacts);
             let kept_path_ids: BTreeSet<&str> = invocation
@@ -184,14 +285,70 @@ impl UsedUnits {
                 .filter(|artifact| keep_library(artifact, &invocation.compilations, &outside))
                 .map(|artifact| artifact.package_id.as_str())
                 .collect();
-            for artifact in invocation.artifacts.iter().filter(|artifact| {
-                !is_path_source(&artifact.package_id)
-                    && PackageIdentity::parse(&artifact.package_id).is_some()
-                    || kept_path_ids.contains(artifact.package_id.as_str())
-                    || (is_path_source(&artifact.package_id)
-                        && is_custom_build(&artifact.target)
-                        && kept_path_ids.contains(artifact.package_id.as_str()))
-            }) {
+            let script_ids: BTreeSet<&str> = invocation
+                .artifacts
+                .iter()
+                .filter(|artifact| is_custom_build(&artifact.target))
+                .map(|artifact| artifact.package_id.as_str())
+                .chain(
+                    invocation
+                        .build_scripts
+                        .iter()
+                        .map(|script| script.package_id.as_str()),
+                )
+                .collect();
+            let binary_artifacts: Vec<&CargoArtifact> = invocation
+                .provenance
+                .as_ref()
+                .and_then(|proof| {
+                    if !invocation.artifacts.iter().any(|artifact| {
+                        is_path_source(&artifact.package_id)
+                            && artifact.target.kind == ["bin"]
+                            && !artifact.profile.test
+                    }) {
+                        return None;
+                    }
+                    let checkout = checkout
+                        .get_or_init(|| {
+                            std::env::current_dir()
+                                .ok()
+                                .and_then(|root| velnor_gen::io::read_recorded_checkout(&root).ok())
+                        })
+                        .as_ref()?;
+                    let metadata = crate::provenance::verified_workspace(
+                        proof,
+                        checkout,
+                        &invocation.argv,
+                        &invocation.execution,
+                        Path::new(&invocation.root),
+                    )?;
+                    Some(
+                        invocation
+                            .artifacts
+                            .iter()
+                            .filter(|artifact| {
+                                keep_binary_metadata(
+                                    artifact,
+                                    invocation,
+                                    checkout,
+                                    metadata,
+                                    &script_ids,
+                                )
+                            })
+                            .collect(),
+                    )
+                })
+                .unwrap_or_default();
+            for artifact in invocation
+                .artifacts
+                .iter()
+                .filter(|artifact| {
+                    (!is_path_source(&artifact.package_id)
+                        && PackageIdentity::parse(&artifact.package_id).is_some())
+                        || kept_path_ids.contains(artifact.package_id.as_str())
+                })
+                .chain(binary_artifacts)
+            {
                 used.insert_all(artifact.filenames.iter().map(String::as_str));
             }
             for script in invocation
@@ -219,30 +376,5 @@ impl UsedUnits {
     #[must_use]
     pub fn unused(&self, name: &str) -> bool {
         unit_hash(name).is_some_and(|hash| !self.hashes.contains(hash))
-    }
-}
-
-/// Bytes a prune removed, by what they were.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Category {
-    Dependencies,
-    Fingerprints,
-    BuildScripts,
-    Executables,
-    Documentation,
-    Scratch,
-}
-
-impl Category {
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Dependencies => "unused or workspace artifacts",
-            Self::Fingerprints => "fingerprints",
-            Self::BuildScripts => "build script outputs",
-            Self::Executables => "executables and workspace outputs",
-            Self::Documentation => "documentation",
-            Self::Scratch => "nextest and temporary files",
-        }
     }
 }

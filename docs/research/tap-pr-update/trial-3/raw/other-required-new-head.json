@@ -1,0 +1,44 @@
+{
+  "status": "pass",
+  "observed": {
+    "note": "Read-only receipt added in the round 1 fix. It supports the statement that Other required on the new head of pull request 424 failed because its 120-second handshake timed out. The excerpt keeps the step header, env and the last two lines of the Wait for requested auto-merge step of run 47488629207; the script text of the step is omitted. GH_TOKEN is the Actions-masked value.",
+    "commands": [
+      {
+        "tag": "other-required-new-head.log",
+        "at": "2026-12-05T07:33:23Z",
+        "argv": [
+          "gh",
+          "run",
+          "view",
+          "47488629207",
+          "--repo",
+          "tailrocks/velnor-lab",
+          "--log"
+        ],
+        "exit_code": 0,
+        "stdout_excerpt": [
+          "Other required\tWait for requested auto-merge\t2026-12-05T06:52:30.4981501Z ##[group]Run set -euo pipefail",
+          "Other required\tWait for requested auto-merge\t2026-12-05T06:52:31.2189638Z shell: /usr/bin/bash -e {0}",
+          "Other required\tWait for requested auto-merge\t2026-12-05T06:52:31.2190101Z env:",
+          "Other required\tWait for requested auto-merge\t2026-12-05T06:52:31.2192318Z   GH_TOKEN: ***",
+          "Other required\tWait for requested auto-merge\t2026-12-05T06:52:31.2192579Z   PR_NUMBER: 424",
+          "Other required\tWait for requested auto-merge\t2026-12-05T06:52:31.2192835Z   HEAD_SHA: ba253cfbfc0005d4a9300bcf53b4912c35342cd3",
+          "Other required\tWait for requested auto-merge\t2026-12-05T06:52:31.2193118Z ##[endgroup]",
+          "Other required\tWait for requested auto-merge\t2026-12-05T06:54:30.4884151Z timed out waiting for the matching auto-merge request",
+          "Other required\tWait for requested auto-merge\t2026-12-05T06:54:30.4901908Z ##[error]Process completed with exit code 1."
+        ],
+        "stderr": ""
+      }
+    ],
+    "run": {
+      "conclusion": "failure",
+      "created_at": "2026-12-05T06:22:55Z",
+      "event": "pull_request",
+      "head_sha": "ba253cfbfc0005d4a9300bcf53b4912c35342cd3",
+      "id": 47488629207,
+      "name": "Tap experiment other",
+      "status": "completed",
+      "updated_at": "2026-12-05T06:54:32Z"
+    }
+  }
+}

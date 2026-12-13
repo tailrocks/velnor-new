@@ -12,7 +12,7 @@ use crate::pipeline::{view, workflow};
 
 #[test]
 fn the_policy_lane_installs_the_helper_it_plans_and_runs_with() -> TestResult {
-    let mut multi = view(&["Cargo.toml"], None)?;
+    let mut multi = view(&["Cargo.toml", "lab/Cargo.toml"], None)?;
     for (path, text) in [("deny.toml", ""), ("mise.toml", DENY_MISE)] {
         let path = RepoPath::new(path)?;
         multi.tracked_paths.insert(path.clone());
@@ -262,7 +262,7 @@ fn a_cargo_root_without_a_config_keeps_the_default_command() -> TestResult {
 
 #[test]
 fn a_deny_config_with_a_quote_is_passed_as_one_checkout_relative_argument() -> TestResult {
-    let mut repo = view(&["lab's/Cargo.toml"], None)?;
+    let mut repo = view(&["lab's/Cargo.toml", "other/Cargo.toml"], None)?;
     repo.tracked_paths
         .insert(RepoPath::new("lab's/.config/deny.toml")?);
     repo.files

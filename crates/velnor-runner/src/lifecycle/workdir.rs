@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs::Permissions;
 use std::io::{Error, ErrorKind};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use super::logs::LogFiles;
@@ -41,8 +39,7 @@ async fn remove_dir(directory: &Path) -> std::io::Result<()> {
 
 async fn fresh_dir(directory: &Path, mode: u32) -> std::io::Result<()> {
     remove_dir(directory).await?;
-    create_dir_with_mode(directory, mode).await?;
-    tokio::fs::set_permissions(directory, Permissions::from_mode(mode)).await
+    create_dir_with_mode(directory, mode).await
 }
 
 async fn ensure_private_directory(directory: &Path) -> std::io::Result<()> {
@@ -102,9 +99,6 @@ impl WorkDirs {
                 .await
                 .map_err(|source| work_dir_error(&self.root, source))?;
             self.created_root = true;
-            tokio::fs::set_permissions(&self.root, Permissions::from_mode(SHARED_DIR_MODE))
-                .await
-                .map_err(|source| work_dir_error(&self.root, source))?;
         }
         let workspace = tokio::select! {
             biased;

@@ -10,7 +10,7 @@ fn job(id: &str, steps: usize) -> RenderedJob {
     RenderedJob {
         id: id.to_owned(),
         name: Some(id.to_owned()),
-        runs_on: "ubuntu-latest".to_owned(),
+        runs_on: "ubuntu-26.04".to_owned(),
         timeout_minutes: 10,
         steps: (0..steps)
             .map(|index| RenderedStep {

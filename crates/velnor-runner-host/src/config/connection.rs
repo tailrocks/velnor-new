@@ -6,22 +6,27 @@ use std::fmt::{Display, Formatter};
 
 use serde::de::Error as DeError;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use velnor_runner_github::workflow_run::{RepositoryTarget, RepositoryVisibility};
 
 use super::{KeychainReference, SourcePolicy};
 use crate::error::HostError;
 
 const VELNOR_LABEL: &str = "velnor";
-const HOSTED_LABELS: &[&str] = &[
-    "ubuntu-22.04",
-    "ubuntu-24.04",
-    "ubuntu-26.04",
-    "ubuntu-22.04-arm",
-    "ubuntu-24.04-arm",
-    "ubuntu-26.04-arm",
-];
+const HOSTED_LABELS: &[&str] = &[velnor_model::RUNNER_X64, velnor_model::RUNNER_ARM64];
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ConnectionId(String);
+
+pub const MAX_CONNECTIONS: usize = 64;
+
+pub(super) fn validate_all(connections: &[RepositoryConnection]) -> Result<(), HostError> {
+    if connections.len() > MAX_CONNECTIONS {
+        return Err(HostError::TooManyConnections {
+            limit: MAX_CONNECTIONS,
+        });
+    }
+    super::validate_connections(connections)
+}
 
 impl ConnectionId {
     pub fn parse(value: &str) -> Result<Self, HostError> {
@@ -151,6 +156,17 @@ pub struct RepositoryConnection {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner_group: Option<String>,
+
+    #[serde(default, skip_serializing_if = "visibility_is_private")]
+    pub repository_visibility: RepositoryVisibility,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if passes a reference"
+)]
+fn visibility_is_private(value: &RepositoryVisibility) -> bool {
+    value.is_private()
 }
 
 impl RepositoryConnection {
@@ -171,14 +187,45 @@ impl RepositoryConnection {
             source_policy,
             organization: None,
             runner_group: None,
+            repository_visibility: RepositoryVisibility::Private,
         };
         connection.canonicalize()?;
         connection.validate()?;
         Ok(connection)
     }
 
+    #[must_use]
+    pub fn with_repository_visibility(mut self, visibility: RepositoryVisibility) -> Self {
+        self.repository_visibility = visibility;
+        self
+    }
+
+    #[must_use]
+    pub fn same_identity(&self, other: &Self) -> bool {
+        self.clone()
+            .with_repository_visibility(RepositoryVisibility::Private)
+            == other
+                .clone()
+                .with_repository_visibility(RepositoryVisibility::Private)
+    }
+
+    pub(crate) fn repository_target(&self) -> Result<RepositoryTarget<'_>, HostError> {
+        let (owner, name) = self
+            .repository
+            .split_once('/')
+            .filter(|(owner, name)| !owner.is_empty() && !name.is_empty() && !name.contains('/'))
+            .ok_or(HostError::Config)?;
+        Ok(RepositoryTarget {
+            id: self.repository_id,
+            owner,
+            name,
+            visibility: self.repository_visibility,
+        })
+    }
+
     pub fn canonical_identity_bytes(&self) -> Result<Vec<u8>, HostError> {
         let mut connection = self.clone();
+        connection.repository_visibility = RepositoryVisibility::Private;
         connection.canonicalize()?;
         connection.validate()?;
         serde_json::to_vec(&connection).map_err(|_| HostError::Config)
@@ -244,9 +291,13 @@ fn valid_label(value: &str) -> bool {
 }
 
 fn is_hosted_label(label: &str) -> bool {
-    HOSTED_LABELS.contains(&label)
+    HOSTED_LABELS.contains(&label) || velnor_model::refused_runner_label(label).is_some()
 }
 
 #[cfg(test)]
 #[path = "connection/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "connection/visibility_tests.rs"]
+mod visibility_tests;

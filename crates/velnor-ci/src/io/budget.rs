@@ -6,9 +6,9 @@ use std::path::Path;
 
 use velnor_model::{BUDGET_SELECTION_VARIABLE, Selection, SpeedBudget};
 
-use super::{api_url, current_dir, http, token};
+use super::{api_url, current_dir, http, required_check, token};
 use crate::budget;
-use crate::budget_history::{Current, current, gather};
+use crate::budget_history::{Current, MAX_LOOKUPS, current, gather};
 use crate::cli::BudgetArgs;
 use crate::error::CiError;
 use crate::github::{ApiRepo, GitHub, Repo, parse, repo_path};
@@ -26,9 +26,27 @@ pub(super) fn run_budget(args: &BudgetArgs) -> Result<String, CiError> {
     let github = http::HttpGitHub::new(api_url(), token, http::DEFAULT_TIMEOUT);
     let default_branch = default_branch(&github, &repo)?;
     let running = running(&github, &repo)?;
-    let histories = gather(&github, &repo, &default_branch, args.last, running.as_ref())?;
-    let evaluation = budget::evaluate(&budget, &histories);
-    let report = budget::report(&budget, &evaluation);
+    let gathered = gather(
+        &github,
+        &repo,
+        &default_branch,
+        args.last,
+        running.as_ref(),
+        &required_check(),
+    )?;
+    let evaluation = budget::evaluate(&budget, &gathered.histories);
+    let mut report = budget::report(&budget, &evaluation);
+    report.extend(gathered.stopped.iter().map(|stopped| {
+        let after = if stopped.passed == 0 {
+            "before any passed run".to_owned()
+        } else {
+            format!("with {} passed runs", stopped.passed)
+        };
+        format!(
+            "note: the {} history stopped at the lookup cap after {MAX_LOOKUPS} lookups {after}\n",
+            stopped.population.name()
+        )
+    }));
     print!("{report}");
     write_summary(&report)?;
     if let Some(running) = &running {

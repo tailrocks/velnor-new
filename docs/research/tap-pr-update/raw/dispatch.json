@@ -1,0 +1,36 @@
+{
+  "status": "fail",
+  "reason": "Measurement 2 failed: the first preregistered dispatch was rejected with HTTP 422 because automerge=yes was not in the workflow input choices.",
+  "observed": {
+    "argv": [
+      "gh",
+      "api",
+      "--include",
+      "--method",
+      "POST",
+      "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/dispatches",
+      "-f",
+      "ref=main",
+      "-f",
+      "inputs[case]=fresh",
+      "-f",
+      "inputs[payload]=one",
+      "-f",
+      "inputs[automerge]=yes",
+      "-F",
+      "return_run_details=true",
+      "-H",
+      "X-GitHub-Api-Version: 2022-11-28"
+    ],
+    "exit_code": 1,
+    "stdout": "HTTP/2.0 422 Unprocessable Entity\n{\"message\":\"Provided value 'yes' for input 'automerge' not in the list of allowed values\",\"documentation_url\":\"https://docs.github.com/rest/actions/workflows#create-a-workflow-dispatch-event\",\"status\":\"422\"}",
+    "stderr": "gh: Provided value 'yes' for input 'automerge' not in the list of allowed values (HTTP 422)",
+    "http_status": 422,
+    "body": {
+      "message": "Provided value 'yes' for input 'automerge' not in the list of allowed values",
+      "documentation_url": "https://docs.github.com/rest/actions/workflows#create-a-workflow-dispatch-event",
+      "status": "422"
+    },
+    "workflow_runs_after": []
+  }
+}

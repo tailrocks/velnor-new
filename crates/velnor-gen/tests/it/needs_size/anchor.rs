@@ -28,7 +28,7 @@ fn check_at(
             )),
         "roots={roots}: no job reads the anchor"
     );
-    let workflow = rendered_workflow(&plan);
+    let workflow = rendered_workflow(&plan).map_err(|violations| format!("{violations:?}"))?;
     let actual = realized_needs(&workflow, "required", &test_packages_of(&facts)?)?;
     let refused = velnor_render::check_rules(&workflow)
         .err()
@@ -94,7 +94,7 @@ fn single_job_sizes(
 ) -> Result<(usize, usize, usize, bool), Box<dyn std::error::Error>> {
     let facts = saving_facts_shaped(1, false, Some(helper), "one-job")?;
     let plan = velnor_rust::plan(&facts);
-    let workflow = rendered_workflow(&plan);
+    let workflow = rendered_workflow(&plan).map_err(|violations| format!("{violations:?}"))?;
     let renders_key = workflow.jobs.iter().any(|job| {
         job.outputs
             .iter()

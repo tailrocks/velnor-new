@@ -6,11 +6,20 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
-use url::Url;
+use url::{Host, Url};
 
 use super::facts::TrustedFacts;
 
 const MAX_SERVER_KEY: usize = 200;
+
+pub(super) fn is_loopback(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+        Some(Host::Ipv4(address)) => address.is_loopback(),
+        Some(Host::Ipv6(address)) => address.is_loopback(),
+        None => false,
+    }
+}
 
 fn escaped(text: &str) -> String {
     let mut key = String::with_capacity(text.len());

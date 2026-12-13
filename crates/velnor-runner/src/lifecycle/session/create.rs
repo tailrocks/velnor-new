@@ -5,9 +5,16 @@ use super::{
     CLOCK_SKEW_ATTEMPTS, SESSION_CONFLICT_ATTEMPTS, Session, api_status, is_retriable, refused,
     session_id,
 };
+use crate::exec::JobCancel;
 use crate::protocol::{
     BrokerErrorCategory, OAuthErrorKind, broker_error_category, oauth_error_kind,
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Established {
+    Created,
+    Shutdown,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Token {
@@ -51,27 +58,44 @@ impl Failures {
 }
 
 impl Session {
-    pub(super) async fn establish(&self, mut token: Token) -> anyhow::Result<()> {
+    pub(super) async fn establish(
+        &self,
+        mut token: Token,
+        shutdown: &JobCancel,
+    ) -> anyhow::Result<Established> {
         let mut failures = Failures::default();
         loop {
             if let Some(signed_in) = token.after_sign_in() {
-                match self.refresh().await {
+                let refreshed = tokio::select! {
+                    biased;
+                    () = shutdown.cancelled() => return Ok(Established::Shutdown),
+                    refreshed = self.refresh() => refreshed,
+                };
+                match refreshed {
                     Ok(()) => token = signed_in,
                     Err(error) => {
-                        self.wait_to_retry(&mut failures, error).await?;
+                        self.wait_to_retry(&mut failures, error, shutdown).await?;
                         continue;
                     }
                 }
             }
+            if shutdown.is_cancelled() {
+                return Ok(Established::Shutdown);
+            }
             let broker = self.auth().broker.clone();
-            let created = broker
-                .create_session(&self.template)
-                .await
-                .and_then(session_id);
+            let abandoned = async {
+                shutdown.cancelled().await;
+                tokio::time::sleep(self.timeouts.create_grace).await;
+            };
+            let created = tokio::select! {
+                biased;
+                created = broker.create_session(&self.template) => created.and_then(session_id),
+                () = abandoned => return Ok(Established::Shutdown),
+            };
             let error = match created {
                 Ok(id) => {
                     self.auth().id = id;
-                    return Ok(());
+                    return Ok(Established::Created);
                 }
                 Err(error) => error,
             };
@@ -83,7 +107,7 @@ impl Session {
                 continue;
             }
             token = Token::Held;
-            self.wait_to_retry(&mut failures, error).await?;
+            self.wait_to_retry(&mut failures, error, shutdown).await?;
         }
     }
 
@@ -91,12 +115,17 @@ impl Session {
         &self,
         failures: &mut Failures,
         error: anyhow::Error,
+        shutdown: &JobCancel,
     ) -> anyhow::Result<()> {
         if !failures.allow_retry(&error) {
             return Err(error);
         }
         eprintln!("warning: creating the broker session failed, retrying: {error:#}");
-        tokio::time::sleep(self.retry_interval).await;
+        tokio::select! {
+            biased;
+            () = shutdown.cancelled() => {}
+            () = tokio::time::sleep(self.retry_interval) => {}
+        }
         Ok(())
     }
 }

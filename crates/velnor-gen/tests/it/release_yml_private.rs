@@ -3,32 +3,72 @@
 
 use std::error::Error;
 
-use velnor_gen::expected_files;
-use velnor_model::RELEASE_WORKFLOW_PATH;
+use std::collections::BTreeMap;
+
+use velnor_gen::{GenerateError, expected_files};
+use velnor_model::{HelperVersion, RELEASE_WORKFLOW_PATH, RepoPath};
+
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
-use crate::private_sources::SECTION;
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::private_sources::section_at;
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
+use crate::release_token_order::builds_take_the_token_before_untrusted_steps;
 use crate::yaml_tree::document;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const BINARY: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
 
-fn release(private: bool) -> Result<serde_json::Value, Box<dyn Error>> {
+fn floor() -> String {
+    APP_MINT_FLOOR.to_owned()
+}
+
+fn release_files(
+    helper: &str,
+    private: bool,
+) -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
     let mut view = release_view(&[APP], Some(BINARY))?;
-    let section = if private { SECTION } else { "" };
+    let section = if private { section_at(helper) } else { "" };
     view.files.insert(
         CONFIG_PATH,
         format!("full_run = \"off\"\n{section}").into_bytes(),
     );
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.88").into_bytes());
-    let mut files = expected_files(&view)?;
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
+    Ok(expected_files(&view)?)
+}
+
+pub(crate) fn release_at(helper: &str, private: bool) -> Result<serde_json::Value, Box<dyn Error>> {
+    let mut files = release_files(helper, private)?;
     let text = files
         .remove(&RELEASE_WORKFLOW_PATH)
         .ok_or("no release.yml")?;
     Ok(document(&text)?)
+}
+
+fn release(private: bool) -> Result<serde_json::Value, Box<dyn Error>> {
+    release_at(&floor(), private)
+}
+
+#[test]
+fn a_release_plz_release_with_private_sources_needs_a_helper_that_mints_the_release_token()
+-> TestResult {
+    let below = HelperVersion::new("0.1.111")?;
+    assert_eq!(
+        release_files("0.1.111", true)
+            .err()
+            .and_then(|error| error.downcast::<GenerateError>().ok())
+            .map(|error| *error),
+        Some(GenerateError::PrivateSourcesHelperTooOld(below))
+    );
+    assert!(release_files(&floor(), true).is_ok());
+    Ok(())
+}
+
+#[test]
+fn a_release_plz_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_floor()
+-> TestResult {
+    builds_take_the_token_before_untrusted_steps(&release_at(&floor(), true)?)
 }
 
 fn steps(tree: &serde_json::Value, job: &str) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
@@ -44,7 +84,7 @@ fn build_index(steps: &[serde_json::Value]) -> Result<usize, Box<dyn Error>> {
         .position(|step| {
             step["run"]
                 .as_str()
-                .is_some_and(|run| run.starts_with("cargo build"))
+                .is_some_and(|run| run.contains("-- cargo "))
         })
         .ok_or_else(|| "no cargo build".into())
 }
@@ -84,6 +124,16 @@ fn a_release_build_fetches_the_private_sources_before_an_offline_build() -> Test
     );
     let command = steps[build]["run"].as_str().ok_or("no command")?;
     assert!(command.contains(" --locked --offline "), "{command}");
+    Ok(())
+}
+
+#[test]
+fn a_private_sources_release_renders_no_app_token_action_for_the_private_token() -> TestResult {
+    let files = release_files("0.1.114", true)?;
+    let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
+    assert!(!text.contains("create-github-app-token"), "{text}");
+    let at_the_floor = release(true)?["jobs"]["build-app-linux-x64"].to_string();
+    assert!(!at_the_floor.contains("create-github-app-token"), "{at_the_floor}");
     Ok(())
 }
 

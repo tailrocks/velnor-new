@@ -26,7 +26,7 @@ fn bundle_builds_every_bin_and_packs_them_flat_with_the_included_files() -> Test
     let commands = build_runs(BUNDLE)?;
     let build = commands
         .iter()
-        .find(|run| run.starts_with("cargo build"))
+        .find(|run| run.contains("-- cargo "))
         .ok_or("no build step")?;
     assert!(
         build.contains("--package app --bin app --bin rg --target"),

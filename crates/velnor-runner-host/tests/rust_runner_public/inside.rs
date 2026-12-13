@@ -25,6 +25,7 @@ fn rust_runner_installs_nftables_and_btrfs_progs_once_and_needs_their_tools() ->
     fixture.launcher().ensure_machine()?;
     assert!(fixture.guest("usr/sbin/nft").exists());
     assert!(fixture.guest("usr/sbin/btrfs").exists());
+    assert!(fixture.guest("usr/sbin/conntrack").exists());
     assert_eq!(fixture.commands("apt-get")?, 1);
     Ok(())
 }
@@ -62,7 +63,7 @@ fn rust_runner_refuses_a_machine_whose_fusermount_stays_setuid() -> Check {
 }
 
 #[test]
-fn rust_runner_refuses_a_machine_without_nft_ip_or_btrfs() -> Check {
+fn rust_runner_refuses_a_machine_without_nft_ip_btrfs_or_conntrack() -> Check {
     let nft = Fixture::ready()?;
     plant(&nft, "FAKE_GUEST_NO_NFT_PACKAGE=1")?;
     nft.ensure_refused(RustRunnerFailure::MachineTools);
@@ -72,6 +73,9 @@ fn rust_runner_refuses_a_machine_without_nft_ip_or_btrfs() -> Check {
     let btrfs = Fixture::ready()?;
     plant(&btrfs, "FAKE_GUEST_NO_BTRFS_PACKAGE=1")?;
     btrfs.ensure_refused(RustRunnerFailure::MachineTools);
+    let conntrack = Fixture::ready()?;
+    plant(&conntrack, "FAKE_GUEST_NO_CONNTRACK_PACKAGE=1")?;
+    conntrack.ensure_refused(RustRunnerFailure::MachineTools);
     Ok(())
 }
 

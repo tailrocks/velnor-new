@@ -5,10 +5,10 @@
 use super::env::ExprEnv;
 use super::error::ExprError;
 use super::eval::evaluate_node;
-use super::memory::{MemoryCounter, Subject};
+use super::memory::{MemoryCounter, Subject, string_bytes};
 use super::node::Node;
 use super::parser::parse;
-use super::render::{Argument, template_expression};
+use super::render::{Argument, template_expression, template_format_units};
 use super::value::Value;
 
 const OPEN: &str = "${{";
@@ -71,6 +71,11 @@ pub fn evaluate_template(source: &str, env: &ExprEnv) -> Result<String, ExprErro
     let single_span = parts.len() == 1;
     let mut rendered = String::with_capacity(source.len());
     let mut memory = MemoryCounter::new(Subject::Template(&parts));
+    let mut evaluation = MemoryCounter::new(Subject::Template(&parts));
+    let depth = usize::from(!single_span);
+    if !single_span {
+        evaluation.add_amount(depth, string_bytes(template_format_units(&parts)), true)?;
+    }
     for part in &parts {
         match part {
             Part::Text(text) => {
@@ -78,7 +83,7 @@ pub fn evaluate_template(source: &str, env: &ExprEnv) -> Result<String, ExprErro
                 rendered.push_str(text);
             }
             Part::Expression { node, .. } => {
-                let value = evaluate_node(node, env)?;
+                let value = evaluate_node(node, env, &mut evaluation, depth)?;
                 if single_span {
                     match value {
                         Value::Array(_) => {

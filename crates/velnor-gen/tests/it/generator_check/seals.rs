@@ -240,6 +240,7 @@ fn an_in_place_edit_of_a_lint_task_file_runs_the_generated_check() -> TestResult
     );
     set_config(&mut view, &config)?;
     put(&mut view, "mise-tasks/lint-notes.md", "task\n")?;
+    view.executables.insert(path("mise-tasks/lint-notes.md")?);
     let facts = detect(&view)?;
     let tracked = &view.tracked_paths;
     assert!(decide_in_place(

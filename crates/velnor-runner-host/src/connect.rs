@@ -43,10 +43,11 @@ pub fn connect_plan(existing: Option<&HostConfig>, request: &HostConfig) -> Conn
     {
         return ConnectPlan::Rejected;
     }
-    let preserved = current
-        .connections()
-        .iter()
-        .all(|stored| request.connection(&stored.connection_id) == Some(stored));
+    let preserved = current.connections().iter().all(|stored| {
+        request
+            .connection(&stored.connection_id)
+            .is_some_and(|candidate| stored.same_identity(candidate))
+    });
     if !preserved {
         return ConnectPlan::Rejected;
     }

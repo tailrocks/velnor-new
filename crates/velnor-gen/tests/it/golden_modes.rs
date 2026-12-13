@@ -32,7 +32,7 @@ impl Drop for Copy {
     }
 }
 
-fn copy(from: &Path, to: &Path) -> TestResult {
+pub(crate) fn copy(from: &Path, to: &Path) -> TestResult {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;

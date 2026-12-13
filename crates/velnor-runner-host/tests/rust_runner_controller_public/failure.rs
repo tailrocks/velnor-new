@@ -64,7 +64,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     failed_jit(&world)?;
     unsafe_binary(&world)?;
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -193,7 +193,7 @@ pub(super) fn retries_a_failed_jit_for_the_acquired_job(test: &str) -> TestResul
     );
     wait_for("the proof of offer A", 40, || removed(&world, 1));
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -223,7 +223,42 @@ pub(super) fn refuses_a_jit_for_another_runner(test: &str) -> TestResult<()> {
     assert_eq!(acquired, ["1", "2", "3"]);
     assert_eq!(world.gh("jit").len(), 3, "a refused identity was retried");
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    assert_clean(&world, "1");
+    Ok(())
+}
+
+pub(super) fn proves_cleanup_after_a_launch_without_the_runner_binary(
+    test: &str,
+) -> TestResult<()> {
+    let mut world = World::new("T8d", 1, true)?;
+    world.spawn_controller(test, &[])?;
+    wait_for("the ready heartbeat", 40, || {
+        world.heartbeat_phase().as_deref() == Some("ready")
+    });
+    world.configure_orb("FAKE_ORB_HANG=list\n")?;
+    wait_for("a machine probe in flight", 40, || probe_in_flight(&world));
+    std::fs::remove_file(world.root.join("host-runner"))?;
+    world.queue_message(81, &[push_offer(1, 8001, "main", WORKFLOW)])?;
+    wait_for("the release of the slot of the refused launch", 40, || {
+        cleaned(&world, 1) && removed(&world, 1)
+    });
+    assert_eq!(world.gh("jit").len(), 1);
+    assert_eq!(
+        runner_starts(&world),
+        0,
+        "a runner was started without the host runner binary"
+    );
+    assert!(
+        world.child_stderr().contains(
+            "rust-runner start failed for reservation 1: velnor-runner is missing from the host runner path"
+        ),
+        "{}",
+        world.child_stderr()
+    );
+    std::fs::write(world.seen.join("unhang"), "")?;
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }

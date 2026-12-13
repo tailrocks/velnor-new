@@ -96,3 +96,35 @@ narrow the filter of the [[test_lane]] in .velnor/rust-ci.toml so it leaves it t
     );
     assert!(text(&output.stderr).ends_with(&expected), "{output:?}");
 }
+
+#[test]
+fn the_default_listing_carries_the_workspace_features() {
+    let lane: &[Case] = &[("tests::shared", false, true)];
+    let universe: &[Case] = &[
+        ("tests::shared", false, true),
+        ("tests::w_only", false, true),
+    ];
+    let repo = fixture("lane-guard-default-workspace-features");
+    lists(
+        &repo,
+        &listing(&[(HOST, "listed", lane)]),
+        &listing(&[(HOST, "listed", universe)]),
+        &listing(&[(HOST, "listed", lane)]),
+    );
+    repo.write_unstaged("o.json", &listing(&[(HOST, "listed", lane)]));
+    repo.write_unstaged("w.json", &listing(&[(HOST, "listed", lane)]));
+    repo.write_unstaged("dw.json", &listing(&[(HOST, "listed", universe)]));
+    let output = guard_with(
+        &repo,
+        &[
+            "--features",
+            "local-mode",
+            "--exclusive",
+            "--workspace-features",
+            "w",
+        ],
+        "test(~tests::shared)",
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}

@@ -10,6 +10,7 @@ mod failure_identity;
 mod freshness;
 mod gated;
 mod generated_commands;
+mod git_metadata;
 mod global_options;
 mod groups;
 mod guards;
@@ -18,6 +19,7 @@ mod inventory;
 mod invocation_roots;
 mod link_targets;
 mod links;
+mod lint_reads;
 mod lock_identity;
 mod managed_target;
 mod migration;
@@ -33,6 +35,7 @@ mod plain_build;
 mod reads;
 mod real_cargo;
 mod real_includes;
+mod registry_reads;
 mod relative_build_dir;
 mod restored;
 mod restored_groups;
@@ -54,6 +57,23 @@ use crate::io::Repo;
 
 use own_units::{OWN_UNITS, own_units, own_units_in};
 pub(super) use path_dependency_fixture::{path_dependency_units, path_dependency_units_in};
+
+pub(super) fn local_cargo_fixture(name: &str) -> Repo {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && std::env::var_os("GITHUB_ACTIONS").is_none()
+    {
+        let parent = crate::support::fresh_dir("velnor-ci-audit-parent", name);
+        fs::create_dir_all(parent.path().join(".cargo")).unwrap_or_else(|e| unreachable!("{e}"));
+        fs::write(
+            parent.path().join(".cargo/config.toml"),
+            "[env]\nMBX_SCHED_DIR = { value = \"\", force = true }\n",
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        Repo::new_under_scratch(parent, name)
+    } else {
+        Repo::new(name)
+    }
+}
 
 pub(super) fn command(program: impl AsRef<OsStr>) -> Command {
     let mut command = crate::run::command_without_nextest_environment(program);
@@ -133,7 +153,11 @@ pub(super) fn workspace_below_the_root() -> Repo {
         "rust/Cargo.toml",
         "[workspace]\nmembers = [\"app\", \"lib\", \"macros\"]\nresolver = \"3\"\n",
     );
-    unit(&repo, "rust/Cargo.lock", "version = 4\n");
+    unit(
+        &repo,
+        "rust/Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"lib\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"macros\"\nversion = \"0.0.0\"\n",
+    );
     for (package, extra) in [
         (
             "app",

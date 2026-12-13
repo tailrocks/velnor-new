@@ -4,12 +4,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
-    GateNeed, JobCondition, JobId, MERGE_GROUP_SKIP_OUTPUT, REUSE_OUTPUT, REUSE_RUN_OUTPUT,
-    REUSED_OUTPUT, RootSlug, VerdictSpec, group_output_name,
+    GateNeed, JobCondition, JobId, MERGE_GROUP_SKIP_OUTPUT, PackageName, REUSE_OUTPUT,
+    REUSE_RUN_OUTPUT, REUSED_OUTPUT, RootSlug, VerdictSpec, group_output_name,
 };
 
 const SCHEDULE: &str = "schedule";
 const PUSH: &str = "push";
+const PULL_REQUEST: &str = "pull_request";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Need {
@@ -84,6 +85,9 @@ impl PlanOutput {
                             }
                         }
                     }
+                    JobCondition::PullRequestPackages(slug, packages) => {
+                        pull_request_packages(outputs, slug, packages, event)?
+                    }
                     JobCondition::Group(slug, name) => {
                         flag(group_output_name(slug, name), "run", "skip")?
                     }
@@ -140,6 +144,32 @@ impl PlanOutput {
                 .collect(),
         })
     }
+}
+
+fn pull_request_packages(
+    outputs: &BTreeMap<String, String>,
+    slug: &RootSlug,
+    packages: &[PackageName],
+    event: Option<&str>,
+) -> Result<bool, String> {
+    let read = |need: GateNeed| -> Result<&str, String> {
+        let key = need.output_name(slug);
+        outputs
+            .get(&key)
+            .map(String::as_str)
+            .ok_or_else(|| format!("the plan output {key} is missing"))
+    };
+    if read(GateNeed::Selected)? == "none" {
+        return Ok(false);
+    }
+    if !event_is(event, &[PULL_REQUEST])? {
+        return Ok(true);
+    }
+    let args = format!(" {} ", read(GateNeed::PackageArgs)?);
+    Ok(args.contains(" --workspace ")
+        || packages
+            .iter()
+            .any(|package| args.contains(&format!(" -p {package} "))))
 }
 
 fn event_is(event: Option<&str>, names: &[&str]) -> Result<bool, String> {

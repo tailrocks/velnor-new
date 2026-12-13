@@ -47,4 +47,78 @@ git_in tag tools-v0.1.112 "$base"
 if gate_check; then got=accepted; else got=rejected; fi
 expect "a gate released between PR CI and the queue is rejected whichever entry added it" rejected "$got"
 
+git_pre() { git -C "$work/pretargeted" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
+mkdir -p "$work/pretargeted/crates/velnor-ci" "$work/pretargeted/crates/velnor-gen/src"
+git init -q "$work/pretargeted"
+printf 'version = "0.1.110"\n' > "$work/pretargeted/crates/velnor-ci/Cargo.toml"
+printf 'pub const BASE: () = ();\n' > "$work/pretargeted/crates/velnor-gen/src/pre.rs"
+git_pre add -A
+git_pre commit -q -m base
+git_pre tag tools-v0.1.110
+printf 'pub const PRE_GATE: (u32, u32, u32) = (0, 1, 112);\n' >> "$work/pretargeted/crates/velnor-gen/src/pre.rs"
+git_pre commit -q -am "pre-target 0.1.112 gate before 0.1.111"
+pre_sha=$(git_pre rev-parse HEAD)
+printf 'pub const UNRELATED: () = ();\n' > "$work/pretargeted/crates/velnor-gen/src/unrelated.rs"
+git_pre add -A
+git_pre commit -q -m "unrelated commit in 0.1.111"
+other_sha=$(git_pre rev-parse HEAD)
+printf 'version = "0.1.111"\n' > "$work/pretargeted/crates/velnor-ci/Cargo.toml"
+git_pre commit -q -am "prepare tools-v0.1.111"
+prev_sha=$(git_pre rev-parse HEAD)
+git_pre tag tools-v0.1.111
+
+check_pre() { (cd "$work/pretargeted" && bash "$repo/scripts/check-helper-gates.sh" "$prev_sha" >/dev/null 2>&1); }
+set_marker() {
+  local sha=$1
+  cat > "$work/pretargeted/crates/velnor-gen/src/pre.rs" <<EOF
+pub const BASE: () = ();
+// helper-gate: first in tools-v0.1.112 via $sha
+pub const PRE_GATE: (u32, u32, u32) = (0, 1, 112);
+EOF
+}
+
+printf 'version = "0.1.112"\n' > "$work/pretargeted/crates/velnor-ci/Cargo.toml"
+set_marker "$pre_sha"
+git_pre commit -q -am "bump 0.1.112 with pre-targeted gate marker"
+if check_pre; then got=accepted; else got=rejected; fi
+expect "pre-targeted 0.1.112 gate added before tools-v0.1.111 passes when 0.1.111 is below 0.1.112" accepted "$got"
+
+set_marker "$other_sha"
+git_pre commit -q --amend -m "marker names commit that did not add 0.1.112"
+if check_pre; then got=accepted; else got=rejected; fi
+expect "commit in previous release that did not introduce the gate version is rejected" rejected "$got"
+
+set_marker "$prev_sha"
+git_pre commit -q --amend -m "marker names previous release tag commit itself"
+if check_pre; then got=accepted; else got=rejected; fi
+expect "marker naming previous release commit itself is rejected" rejected "$got"
+
+git_pre reset --hard -q "$prev_sha"
+git_pre tag -d tools-v0.1.111 >/dev/null
+printf 'version = "0.1.112"\n' > "$work/pretargeted/crates/velnor-ci/Cargo.toml"
+git_pre commit -q --amend -am "previous release already at 0.1.112"
+prev_sha=$(git_pre rev-parse HEAD)
+git_pre tag tools-v0.1.111
+set_marker "$pre_sha"
+git_pre commit -q -am "attempt 0.1.112 gate when previous release manifest is already 0.1.112"
+if check_pre; then got=accepted; else got=rejected; fi
+expect "previous release manifest not below gate version is rejected" rejected "$got"
+
+git_pre reset --hard -q "$prev_sha"
+git_pre tag -d tools-v0.1.111 >/dev/null
+printf 'version = "0.1.111"\n' > "$work/pretargeted/crates/velnor-ci/Cargo.toml"
+printf 'pub const AT_PREV: (u32, u32, u32) = (0, 1, 112);\n' > "$work/pretargeted/crates/velnor-gen/src/at_prev.rs"
+git_pre add -A
+git_pre commit -q --amend -m "tools-v0.1.111 also adds 0.1.112 gate"
+prev_sha=$(git_pre rev-parse HEAD)
+git_pre tag tools-v0.1.111
+printf 'version = "0.1.112"\n' > "$work/pretargeted/crates/velnor-ci/Cargo.toml"
+cat > "$work/pretargeted/crates/velnor-gen/src/at_prev.rs" <<EOF
+// helper-gate: first in tools-v0.1.112 via $prev_sha
+pub const AT_PREV: (u32, u32, u32) = (0, 1, 112);
+EOF
+git_pre commit -q -am "attempt marker pointing at previous tag commit that touched the file"
+if check_pre; then got=accepted; else got=rejected; fi
+expect "marker naming previous release commit itself is rejected even when it introduced the gate" rejected "$got"
+
 [ "$fails" = 0 ]

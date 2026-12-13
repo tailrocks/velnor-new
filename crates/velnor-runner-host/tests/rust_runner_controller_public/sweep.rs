@@ -2,17 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::os::unix::fs::PermissionsExt;
-use std::time::Instant;
+use std::time::Duration;
 
 use serde_json::json;
-use velnor_runner_host::{Readiness, controller_readiness};
+use velnor_runner_host::{
+    ConnectionId, Readiness, controller_readiness, wait_for_rust_runner_connection_drain,
+    wait_for_rust_runner_drain,
+};
 
 use super::checks::{assert_capacity, assert_clean, jit_name, reservation, snapshot};
 use super::events::{Event, wait_for};
 use super::fixtures::{TestResult, WORKFLOW, push_offer};
 use super::harness::World;
+use super::world_files::TOKEN_A;
 
-const STALE_RUNNER: &str = "4242 /var/lib/velnor/bin/velnor-runner run --jit @/dev/stdin --work-dir /srv/velnor/gen/work/99\n4343 sleep 600\n";
+const STALE_RUNNER: &str = concat!(
+    "4242 /var/lib/velnor/bin/velnor-runner sandbox --profile job --reservation 99 --uid 990 --gid 990 --home /home",
+    "/velnor-job --work-dir /srv/velnor/gen/work/99 --disk-limit-gib 64 --max-jobs 1 --stdin-frames -- /var/lib/velnor/bin/velnor-runner run --jit - --work-dir /work\n4343 sleep 600\n"
+);
 
 fn move_logs_aside(world: &World, run: &str) -> TestResult<()> {
     for name in ["requests", "seq"] {
@@ -75,16 +82,32 @@ fn unconfirmed_sweep(world: &mut World, test: &str) -> TestResult<()> {
         );
     }
     assert_eq!(controller_readiness(&world.state), Readiness::Reconciling);
+    world.write_marker("drain", TOKEN_A)?;
+    wait_for("the idle census to carry the drain marker", 30, || {
+        world
+            .census()
+            .is_some_and(|census| census["drain"] == TOKEN_A && census["progress"] == "starting")
+    });
+    assert!(!wait_for_rust_runner_drain(
+        &world.state,
+        Duration::from_secs(2)
+    )?);
+    world.write_marker("connection-drain/lab", TOKEN_A)?;
+    assert!(!wait_for_rust_runner_connection_drain(
+        &world.state,
+        &ConnectionId::parse("lab")?,
+        Duration::from_secs(2)
+    )?);
+    std::fs::remove_file(world.state.join("connection-drain/lab"))?;
+    std::fs::remove_file(world.state.join("drain"))?;
     assert!(
         world
             .events()
             .iter()
             .all(|event| !event.is_orb("kill -9 4343"))
     );
-    let stopped = Instant::now();
     world.stop()?;
-    assert_eq!(world.finish(10)?, "Ok(Shutdown)");
-    assert!(stopped.elapsed().as_secs() < 10);
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert!(world.gh("session.delete").is_empty());
     Ok(())
 }
@@ -161,7 +184,7 @@ fn resumed_startup(world: &mut World, test: &str) -> TestResult<()> {
     );
     assert_capacity(world, "1");
     world.stop()?;
-    assert_eq!(world.finish(10)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -193,10 +216,8 @@ fn shutdown_with_a_stuck_removal(world: &mut World, test: &str) -> TestResult<()
             .iter()
             .any(|event| event.label == "runner.delete" && event.field("name") == "velnor-mac-98")
     });
-    let stopped = Instant::now();
     world.stop()?;
-    assert_eq!(world.finish(10)?, "Ok(Shutdown)");
-    assert!(stopped.elapsed().as_secs() < 10);
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     let events = world.events();
     let refused = events
         .iter()

@@ -149,7 +149,12 @@ fn an_excluded_example_and_a_nested_workspace_are_not_packages_of_the_root() {
         .write("release-plz.toml", PLZ)
         .write(
             "bin/cargo",
-            "#!/bin/sh\nif [ \"${RUSTC_WRAPPER+x}\" = x ]; then touch \"$VELNOR_TEST_WRAPPER_MARKER\"; fi\nPATH=\"$VELNOR_TEST_EXEC_PATH\"\nexport PATH\nexec \"$VELNOR_TEST_REAL_CARGO\" \"$@\"\n",
+            &format!(
+                "#!/bin/sh\nif [ \"${{RUSTC_WRAPPER+x}}\" = x ]; then touch \"{}\"; fi\nPATH=\"{}\"\nexport PATH\nexec \"{}\" \"$@\"\n",
+                marker.display(),
+                exec_path().to_string_lossy(),
+                cargo.display()
+            ),
         );
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755))
         .unwrap_or_else(|e| unreachable!("{e}"));
@@ -163,9 +168,6 @@ fn an_excluded_example_and_a_nested_workspace_are_not_packages_of_the_root() {
         .current_dir(checkout.0.path())
         .env("RUSTUP_TOOLCHAIN", toolchain)
         .env("RUSTC_WRAPPER", "must-be-removed")
-        .env("VELNOR_TEST_WRAPPER_MARKER", &marker)
-        .env("VELNOR_TEST_REAL_CARGO", cargo)
-        .env("VELNOR_TEST_EXEC_PATH", exec_path())
         .env("PATH", path)
         .env_remove("CARGO")
         .env_remove("VELNOR_CARGO_CONFIG")

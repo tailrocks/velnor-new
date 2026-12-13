@@ -1,14 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod prebuilt;
+use prebuilt::check_prebuilt;
+pub use prebuilt::{check_prebuilt_on, selected_pin};
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use toml::Value;
-use velnor_model::{MisePlatform, RepoFacts, RepoPath, ToolPin, ToolPins, ToolRequest};
+use velnor_model::{RepoFacts, RepoPath, ToolPin, ToolPins, ToolRequest};
 
 use crate::error::{DetectError, Reason};
 use crate::harness::uses_nextest;
-use crate::mise_lock::{is_rustup_tool, locked_tools};
+use crate::mise_lock::locked_tools;
 use crate::mise_options::option_value;
 use crate::mise_template::render_versions;
 use crate::toml_file::table;
@@ -61,6 +65,10 @@ pub fn tool_pins(files: &BTreeMap<RepoPath, Vec<u8>>) -> Result<ToolPins, Detect
         None => BTreeMap::new(),
     };
     Ok(ToolPins {
+        lockfile_disabled: present
+            .iter()
+            .filter_map(|(path, bytes)| prebuilt::disabled(path, bytes))
+            .collect(),
         locked_file: files.contains_key(&MISE_LOCK),
         configs: present
             .iter()
@@ -217,38 +225,6 @@ fn check_pinned_tools(
     } else {
         Ok(())
     }
-}
-
-fn check_prebuilt(facts: &RepoFacts, only: Option<&BTreeSet<String>>) -> Result<(), DetectError> {
-    let Some(platform) = MisePlatform::runner(facts.config.runner.as_str()) else {
-        return Ok(());
-    };
-    let key = platform.lock_key();
-    for (name, pin) in &facts.tools.tools {
-        if is_rustup_tool(name) || only.is_some_and(|wanted| !wanted.contains(name)) {
-            continue;
-        }
-        let rows = pin.locked_on(platform).map_err(|value| {
-            DetectError::invalid(
-                &MISE_LOCK,
-                Reason::InvalidValue {
-                    key: "tools",
-                    value: format!("{name}: {value}"),
-                },
-            )
-        })?;
-        let needed = pin
-            .requested
-            .iter()
-            .any(|request| request.applies_on(platform));
-        if needed && (rows.is_empty() || rows.iter().any(|row| !row.prebuilt.contains(&key))) {
-            return Err(DetectError::ToolNotPrebuilt {
-                tool: name.clone(),
-                platform: key,
-            });
-        }
-    }
-    Ok(())
 }
 
 fn toolchain_conflict(facts: &RepoFacts) -> Option<(String, String)> {

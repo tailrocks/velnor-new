@@ -5,25 +5,29 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     Access, BuildRecord, CacheDebug, CacheKey, CargoCommand, Gate, HelperCommand, Host, Job, JobId,
-    LaneFeatures, MbxStore, PackageName, PermissionScope, Permissions, PrCi, PrRun, PrepareLocks,
-    PushAfterMergeGroup, RepoFacts, RootSlug, RunnerLabel, RustRoot, SetupOrder, Step, StepKind,
-    TargetName, Toolchain, When, WorkflowPlan,
+    MbxStore, PackageName, PermissionScope, Permissions, PrCi, PrRun, PrepareLocks, RepoFacts,
+    RootSlug, RunnerLabel, RustRoot, Step, StepKind, TargetName, Toolchain, When, WorkflowPlan,
 };
 
 use crate::audit_job::audit_job;
-use crate::base_cache::{restored, sources_locks};
+use crate::base_cache::sources_locks;
 use crate::detect::HELPER_PACKAGE;
+use crate::fold::Fold;
 use crate::lane::{
     EARLY_POLICY_HELPER, Lane, PLAN_JOB, expose_read_outputs, plan_job, policy_job,
     used_group_outputs, used_outputs,
 };
 use crate::mbx_steps::MBX_OUT_DIR_HELPER;
 use crate::plan_budget::{draft_guard, expose_selection, workflow};
-use crate::plan_tools::{mirror_step_on, tools_save, tools_tree};
+use crate::plan_tools::{mirror_step_on, sources_registry, tools_save, tools_tree};
 use crate::required_job::{expose_in_single, gate_outputs};
 use crate::root_jobs::{lane_jobs, root_jobs};
 use crate::shape::{decisions, helper_root, single_job};
 use crate::units::{Unit, units};
+
+mod builder;
+
+pub(crate) use self::builder::step;
 
 pub(crate) const RUST_JOB: JobId = JobId::from_static("rust");
 pub(crate) const LINT_JOB: JobId = JobId::from_static("rust-lint");
@@ -43,17 +47,17 @@ const IGNORED_COUNT_HELPER: (u64, u64, u64) = (0, 1, 86);
 
 #[must_use]
 pub fn plan(facts: &RepoFacts) -> WorkflowPlan {
-    plan_with(facts, true)
+    plan_with(facts, true, Fold::On)
 }
 
 #[must_use]
 pub fn plan_without_deltas(facts: &RepoFacts) -> WorkflowPlan {
-    plan_with(facts, false)
+    plan_with(facts, false, Fold::On)
 }
 
-fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
+fn plan_with(facts: &RepoFacts, deltas: bool, fold: Fold) -> WorkflowPlan {
     if facts.rust_roots.is_empty() {
-        return workflow(facts, crate::lint_jobs::lint_jobs(facts));
+        return workflow(facts, crate::lint_jobs::lint_jobs(facts, None));
     }
     let units = units(facts);
     let suffixed = units.len() > 1;
@@ -78,9 +82,14 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
             .helper
             .as_ref()
             .is_some_and(|release| release.version().at_least(EARLY_POLICY_HELPER));
-        jobs.push(policy_job(facts, &Lane::policy(single, early, deltas)));
+        let folded = crate::fold::host(&mut jobs, single, fold)
+            .is_some_and(|host| crate::fold::policy(facts, host, deltas));
+        if !folded {
+            jobs.push(policy_job(facts, &Lane::policy(single, early, deltas)));
+        }
     }
-    jobs.extend(crate::lint_jobs::lint_jobs(facts));
+    let lints = crate::lint_jobs::lint_jobs(facts, crate::fold::host(&mut jobs, single, fold));
+    jobs.extend(lints);
     let draft_guard = draft_guard(facts);
     if single {
         expose_in_single(&mut jobs);
@@ -103,24 +112,29 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
     apply_extensions(facts, &mut jobs, single);
     crate::plan_tools::mark_anchor_keys(facts, &mut jobs);
     crate::report::finish(facts, &mut jobs, single, draft_guard);
+    if crate::fold::beside_a_secret(&jobs) {
+        return plan_with(facts, deltas, Fold::Off);
+    }
     workflow(facts, jobs)
 }
 
-fn apply_extensions(facts: &RepoFacts, jobs: &mut [Job], single: bool) {
+fn apply_extensions(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool) {
     if facts.config.cache_debug == CacheDebug::On {
         crate::cargo_log::upload(jobs);
     }
     crate::private_fetch::insert(facts, jobs);
     crate::release_assets::insert(facts, jobs);
+    crate::private_fetch::handoff::insert_producer(facts, jobs);
     crate::lock_scope::apply(facts, jobs);
     crate::mbx_steps::apply(facts, jobs);
-    if facts.config.push_after_merge_group == PushAfterMergeGroup::SkipWhenQueueRunPassed {
+    if crate::merge_group_skip::enabled(facts) {
         crate::merge_group_skip::apply(facts, jobs, single, &|kind| {
             crate::docs_post_merge::runs_after_merge(facts, kind)
         });
     }
     crate::docs_post_merge::apply(facts, jobs);
     crate::verdict_reuse::apply(facts, jobs);
+    crate::plan_tools_key::require_verified_tools(facts, jobs);
 }
 
 fn helper_job(facts: &RepoFacts, root: &RustRoot, deltas: bool) -> Job {
@@ -276,7 +290,7 @@ pub(crate) fn setup_units(
             });
         }
         let cache_root = unit.cache_root(facts);
-        if index == 0 {
+        if let (0, Some(registry)) = (index, sources_registry(facts, runner)) {
             toolchain.push(sources_locks(facts));
             toolchain.push(crate::base_cache::private_only(
                 facts,
@@ -284,6 +298,7 @@ pub(crate) fn setup_units(
                     host: Host,
                     lane: cache_root.clone(),
                     scope: crate::base_cache::base_scope(facts),
+                    registry,
                 })),
             ));
         }
@@ -299,7 +314,7 @@ pub(crate) fn setup_units(
         toolchain.extend(crate::delta_cache::restore(facts, unit, family, lane));
     }
     toolchain.extend(crate::units::restore_file_times(facts, units));
-    toolchain.extend(restored(facts));
+    toolchain.extend(crate::base_cache::restored(facts, units));
     steps.extend(toolchain.into_iter().map(|step| Step {
         gate: lane.steps(),
         ..step
@@ -358,27 +373,15 @@ pub(crate) fn job(facts: &RepoFacts, id: JobId) -> Job {
         anchor_key_output: false,
         mbx_stats: velnor_model::MbxStats::Summary,
         selection_name: None,
+        machine: None,
+        producer: None,
         steps: Vec::new(),
     }
 }
 
-pub(crate) fn step(kind: StepKind) -> Step {
-    Step {
-        kind,
-        directory: None,
-        manifest: None,
-        features: LaneFeatures::default(),
-        target_dir: None,
-        when: When::Success,
-        skip_after_merge_group: None,
-        reuse: None,
-        skip_when_cold: false,
-        private_repo: false,
-        pr: PrRun::Always,
-        gate: None,
-        any_gate: Vec::new(),
-        reads: None,
-        hosted_only: false,
-        setup_order: SetupOrder::Unordered,
+pub(crate) fn gate_job(facts: &RepoFacts, id: JobId) -> Job {
+    Job {
+        runs_on: facts.config.gate_runner.clone(),
+        ..job(facts, id)
     }
 }

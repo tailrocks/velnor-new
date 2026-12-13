@@ -1,16 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
-use velnor_gen::GenerateError;
+use velnor_gen::{GenerateError, expected_files};
+use velnor_model::{HelperVersion, RepoPath};
 use velnor_release::{FamilyError, ReleaseError};
+use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
+use crate::private_sources::section_at;
 use crate::release_family_fixture::{HELPER, generate, refused_releasing, tools_like};
-use crate::release_fixture::{jobs, steps};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, jobs, release_plz, release_view, steps};
 use crate::release_yml_binaries::{job, permissions, runs};
 use crate::yaml_tree::Node;
+
+mod io_release_tag_push_cargo_config;
+mod release_tag_push_cargo_config;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -18,7 +24,18 @@ const TAG_PUSH: &str = "family_trigger = \"tag_push\"\ncommit_file = true\n";
 
 #[test]
 fn a_tag_push_family_starts_on_the_family_tag_glob_and_has_no_release_plz_jobs() -> TestResult {
-    let (text, tree) = generate(HELPER, &tools_like(TAG_PUSH))?;
+    let (_, below_floor) = generate("0.1.125", &tools_like(TAG_PUSH))?;
+    assert_eq!(
+        below_floor
+            .at(&["concurrency", "group"])
+            .and_then(Node::text),
+        Some("release-${{ github.sha }}")
+    );
+    let (text, tree) = generate("0.1.126", &tools_like(TAG_PUSH))?;
+    assert_eq!(
+        tree.at(&["concurrency", "group"]).and_then(Node::text),
+        Some("release-${{ github.ref }}")
+    );
     assert_eq!(
         tree.at(&["on", "push", "tags"]).map(Node::texts),
         Some(vec!["tools-v*"])
@@ -112,7 +129,7 @@ fn tag_push_needs_a_helper_that_checks_the_pushed_tag() -> TestResult {
         )),
         Ok(_) => return Err("an old helper was accepted".into()),
     }
-    assert!(generate("0.1.97", &tools_like("")).is_ok());
+    assert!(generate(APP_MINT_FLOOR, &tools_like("")).is_ok());
     Ok(())
 }
 
@@ -130,4 +147,39 @@ fn tag_push_is_refused_when_release_plz_still_releases_a_package() -> TestResult
         "{error}"
     );
     Ok(())
+}
+
+fn tag_push_with_private_sources(
+    helper: &str,
+    private: bool,
+) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
+    let config = "family_tag = \"family-v{{ version }}\"\nfamily_trigger = \"tag_push\"\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
+    let mut view =
+        release_view(&[APP], Some(config)).map_err(|_| GenerateError::HelperNotPinned)?;
+    view.files.insert(
+        RepoPath::new("release-plz.toml").unwrap_or_else(|e| unreachable!("{e}")),
+        format!("{}release = false\n", release_plz(&APP)).into_bytes(),
+    );
+    let section = if private { section_at(helper) } else { "" };
+    view.files.insert(
+        CONFIG_PATH,
+        format!("full_run = \"off\"\n{section}").into_bytes(),
+    );
+    view.files
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
+    expected_files(&view)
+}
+
+#[test]
+fn tag_push_with_private_sources_needs_a_helper_that_mints_the_release_token() {
+    assert_eq!(
+        tag_push_with_private_sources("0.1.111", true).map(|_| ()),
+        Err(GenerateError::PrivateSourcesHelperTooOld(
+            HelperVersion::new("0.1.111").unwrap_or_else(|e| unreachable!("{e}"))
+        ))
+    );
+    assert_eq!(
+        tag_push_with_private_sources(APP_MINT_FLOOR, true).map(|_| ()),
+        Ok(())
+    );
 }

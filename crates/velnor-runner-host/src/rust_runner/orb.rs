@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process_group};
@@ -12,7 +11,8 @@ use rustix::process::{Pid, Signal, kill_process_group};
 use crate::error::RustRunnerFailure;
 
 const POLL: Duration = Duration::from_millis(10);
-const CAPTURE_LIMIT: u64 = 8 * 1024 * 1024;
+const KEPT: usize = 8 * 1024 * 1024;
+const SALVAGE: Duration = Duration::from_millis(500);
 
 pub(super) struct Finished {
     pub(super) status: ExitStatus,
@@ -20,7 +20,90 @@ pub(super) struct Finished {
     pub(super) stderr: Vec<u8>,
 }
 
-type Captured = Receiver<Option<Vec<u8>>>;
+struct State {
+    bytes: Vec<u8>,
+    ended: bool,
+}
+
+struct Taken {
+    bytes: Vec<u8>,
+    ended: bool,
+}
+
+type Shared = Arc<(Mutex<State>, Condvar)>;
+
+struct Capture(Shared);
+
+pub(super) struct Failed {
+    pub(super) failure: RustRunnerFailure,
+    pub(super) stderr: Vec<u8>,
+}
+
+fn locked(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl Capture {
+    fn of(stream: impl std::io::Read + Send + 'static) -> Self {
+        let shared: Shared = Arc::new((
+            Mutex::new(State {
+                bytes: Vec::new(),
+                ended: false,
+            }),
+            Condvar::new(),
+        ));
+        let sink = Arc::clone(&shared);
+        std::thread::spawn(move || {
+            let mut stream = stream;
+            let mut chunk = vec![0_u8; 8192];
+            while let Ok(read) = stream.read(&mut chunk) {
+                if read == 0 {
+                    break;
+                }
+                let mut state = locked(&sink.0);
+                let room = (KEPT + 1).saturating_sub(state.bytes.len());
+                state.bytes.extend_from_slice(&chunk[..read.min(room)]);
+                if state.bytes.len() > KEPT {
+                    break;
+                }
+            }
+            locked(&sink.0).ended = true;
+            sink.1.notify_all();
+        });
+        Self(shared)
+    }
+
+    fn until(&self, limit: Instant) -> Taken {
+        let mut state = locked(&self.0.0);
+        while !state.ended {
+            let left = limit.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            state = self
+                .0
+                .1
+                .wait_timeout(state, left)
+                .map_or_else(|error| error.into_inner().0, |(state, _)| state);
+        }
+        Taken {
+            bytes: state.bytes.clone(),
+            ended: state.ended,
+        }
+    }
+}
+
+fn settled(capture: Option<&Capture>, limit: Instant) -> Taken {
+    capture.map_or_else(
+        || Taken {
+            bytes: Vec::new(),
+            ended: true,
+        },
+        |capture| capture.until(limit),
+    )
+}
 
 pub(super) fn run(
     command: Command,
@@ -31,11 +114,20 @@ pub(super) fn run(
 }
 
 pub(super) fn run_with_stdin(
-    mut command: Command,
+    command: Command,
     deadline: Duration,
     capture: bool,
     stdin: Stdio,
 ) -> Result<Finished, RustRunnerFailure> {
+    run_keeping_stderr(command, deadline, capture, stdin).map_err(|failed| failed.failure)
+}
+
+pub(super) fn run_keeping_stderr(
+    mut command: Command,
+    deadline: Duration,
+    capture: bool,
+    stdin: Stdio,
+) -> Result<Finished, Failed> {
     command
         .stdin(stdin)
         .stdout(if capture {
@@ -49,28 +141,44 @@ pub(super) fn run_with_stdin(
             Stdio::inherit()
         })
         .process_group(0);
-    let mut child = command
-        .spawn()
-        .map_err(|_| RustRunnerFailure::OrbUnavailable)?;
+    let mut child = command.spawn().map_err(|_| Failed {
+        failure: RustRunnerFailure::OrbUnavailable,
+        stderr: Vec::new(),
+    })?;
     let limit = Instant::now() + deadline;
     let group = i32::try_from(child.id()).ok().and_then(Pid::from_raw);
-    let stdout = child.stdout.take().map(capture_of);
-    let stderr = child.stderr.take().map(capture_of);
-    let status = wait_until(&mut child, group, limit)?;
+    let stdout = child.stdout.take().map(Capture::of);
+    let stderr = child.stderr.take().map(Capture::of);
+    let status = match wait_until(&mut child, group, limit) {
+        Ok(status) => status,
+        Err(failure) => {
+            return Err(Failed {
+                failure,
+                stderr: settled(stderr.as_ref(), Instant::now() + SALVAGE).bytes,
+            });
+        }
+    };
     kill_group(group);
+    let out = settled(stdout.as_ref(), limit);
+    let err = settled(stderr.as_ref(), limit);
+    if !out.ended || !err.ended {
+        kill_group(group);
+        return Err(Failed {
+            failure: RustRunnerFailure::OrbTimeout,
+            stderr: err.bytes,
+        });
+    }
+    if out.bytes.len() > KEPT || err.bytes.len() > KEPT {
+        return Err(Failed {
+            failure: RustRunnerFailure::OrbOutputTooLarge,
+            stderr: err.bytes,
+        });
+    }
     Ok(Finished {
         status,
-        stdout: collected(stdout, group, limit)?,
-        stderr: collected(stderr, group, limit)?,
+        stdout: out.bytes,
+        stderr: err.bytes,
     })
-}
-
-fn capture_of(stream: impl Read + Send + 'static) -> Captured {
-    let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = sender.send(read_bounded(stream));
-    });
-    receiver
 }
 
 fn wait_until(
@@ -96,31 +204,4 @@ fn kill_group(group: Option<Pid>) {
     if let Some(group) = group {
         let _ = kill_process_group(group, Signal::KILL);
     }
-}
-
-fn read_bounded(stdout: impl Read) -> Option<Vec<u8>> {
-    let mut bytes = Vec::new();
-    let mut bounded = stdout.take(CAPTURE_LIMIT + 1);
-    let _ = bounded.read_to_end(&mut bytes);
-    if u64::try_from(bytes.len()).is_ok_and(|read| read <= CAPTURE_LIMIT) {
-        return Some(bytes);
-    }
-    None
-}
-
-fn collected(
-    reader: Option<Captured>,
-    group: Option<Pid>,
-    limit: Instant,
-) -> Result<Vec<u8>, RustRunnerFailure> {
-    let Some(reader) = reader else {
-        return Ok(Vec::new());
-    };
-    let received = reader
-        .recv_timeout(limit.saturating_duration_since(Instant::now()))
-        .map_err(|_| {
-            kill_group(group);
-            RustRunnerFailure::OrbTimeout
-        })?;
-    received.ok_or(RustRunnerFailure::OrbOutputTooLarge)
 }

@@ -48,6 +48,8 @@ pub(crate) use publication_retirement::{
 
 mod recover;
 mod sample;
+#[cfg(test)]
+pub(in crate::launch) use sample::permit_for_test;
 
 pub(in crate::launch) use sample::retained_tmpfs_bytes as retained_tmpfs_memory_bytes;
 

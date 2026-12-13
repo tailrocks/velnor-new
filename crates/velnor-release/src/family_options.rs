@@ -23,6 +23,10 @@ pub(crate) struct FamilyOptions {
     pub(crate) required_checks: bool,
 }
 
+pub(crate) fn runs_release_plz(trigger: Option<FamilyTrigger>) -> bool {
+    trigger != Some(FamilyTrigger::TagPush)
+}
+
 pub(crate) fn family_options(
     has_family_tag: bool,
     trigger: Option<FamilyTrigger>,

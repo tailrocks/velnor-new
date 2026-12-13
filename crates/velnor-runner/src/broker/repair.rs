@@ -2,14 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 
-use super::git::{Output, git, git_args, has_commit, line_per, output};
+use super::facts::TrustedFacts;
+use super::git::{Output, git, git_args, has_commit, line_per, output, require_held_lock, spool};
 use super::proto::Window;
 use super::walk::{Walk, walk};
+
+pub(super) fn tag_ref(facts: &TrustedFacts) -> Option<String> {
+    let reference = facts.git_ref();
+    reference.starts_with("refs/tags/").then_some(reference)
+}
 
 const MAX_ROUNDS: usize = 64;
 
@@ -109,9 +116,21 @@ struct Verified {
     stderr: String,
 }
 
-async fn scope(mirror: &Path, sha: &str, window: Window) -> Result<Scope> {
+async fn scope(mirror: &Path, sha: &str, window: Window, tag_ref: Option<&str>) -> Result<Scope> {
     Ok(match window {
-        Window::Last(count) => Scope::Walked(walk(mirror, sha, count).await?),
+        Window::Last(count) => {
+            let mut walked = walk(mirror, sha, count).await?;
+            if let Some(tag_ref) = tag_ref
+                && let Ok(refs) = refs(mirror).await
+            {
+                walked.tags = refs
+                    .into_iter()
+                    .find_map(|(id, name)| (name == tag_ref).then_some(id))
+                    .into_iter()
+                    .collect();
+            }
+            Scope::Walked(walked)
+        }
         Window::All => Scope::History,
     })
 }
@@ -122,10 +141,13 @@ async fn verify(mirror: &Path, sha: &str, scope: &Scope) -> Result<Verified> {
         Scope::Walked(walk) => {
             words.extend(["--no-walk", "--stdin"]);
             let intact = walk.commits.iter().filter(|id| !walk.damaged.contains(*id));
-            (Some(line_per(intact.map(String::as_str))), Some(walk))
+            let roots = intact
+                .map(String::as_str)
+                .chain(walk.tags.iter().map(String::as_str));
+            (Some(line_per(roots)), Some(walk))
         }
         Scope::History => {
-            words.push(sha);
+            words.extend([sha, "--branches", "--tags"]);
             (None, None)
         }
     };
@@ -147,7 +169,7 @@ fn object_id(word: &str) -> Option<String> {
 
 enum Damage {
     Loose(String),
-    Packed { id: String, pack: String },
+    Packed(String),
 }
 
 fn first_id(text: &str) -> Option<String> {
@@ -185,28 +207,14 @@ fn damage(line: &str) -> Option<Damage> {
     }
     let rest = message.strip_prefix("packed object ")?;
     let id = first_id(rest)?;
-    let stored = rest
-        .split_once("(stored in ")?
+    rest.split_once("(stored in ")?
         .1
         .strip_suffix(") is corrupt")?;
-    let pack = Path::new(stored)
-        .file_name()?
-        .to_string_lossy()
-        .into_owned();
-    Some(Damage::Packed { id, pack })
+    Some(Damage::Packed(id))
 }
 
 fn reported(report: &str) -> Vec<Damage> {
     report.lines().filter_map(damage).collect()
-}
-
-fn packed_error(found: &[Damage]) -> Option<anyhow::Error> {
-    found.iter().find_map(|found| match found {
-        Damage::Packed { id, pack } => Some(anyhow!(
-            "packed object {id} in {pack} is corrupt; the mirror needs an operator rebuild"
-        )),
-        Damage::Loose(_) => None,
-    })
 }
 
 async fn confirmed_loose(mirror: &Path, found: &[Damage]) -> Result<Vec<(String, PathBuf)>> {
@@ -214,7 +222,7 @@ async fn confirmed_loose(mirror: &Path, found: &[Damage]) -> Result<Vec<(String,
         .iter()
         .filter_map(|found| match found {
             Damage::Loose(id) => Some(id.as_str()),
-            Damage::Packed { .. } => None,
+            Damage::Packed(_) => None,
         })
         .collect();
     let mut files = Vec::new();
@@ -271,20 +279,35 @@ async fn was_quarantined(mirror: &Path, id: &str) -> bool {
     false
 }
 
-pub(super) async fn quarantine_corrupt(mirror: &Path, sha: &str, window: Window) -> Result<Scan> {
+pub(super) struct Scanned {
+    pub(super) scan: Scan,
+    pub(super) packed: Vec<String>,
+}
+
+pub(super) async fn quarantine_corrupt(
+    mirror: &Path,
+    sha: &str,
+    window: Window,
+    tag_ref: Option<&str>,
+) -> Result<Scanned> {
     let mut scan = Scan::Sound;
-    let scope = scope(mirror, sha, window).await?;
+    let mut packed = BTreeSet::new();
+    let scope = scope(mirror, sha, window, tag_ref).await?;
     for _ in 0..MAX_ROUNDS {
         let verified = verify(mirror, sha, &scope).await?;
         let found = reported(&verified.stderr);
+        packed.extend(found.iter().filter_map(|found| match found {
+            Damage::Packed(id) => Some(id.clone()),
+            Damage::Loose(_) => None,
+        }));
         if verified.succeeded && found.is_empty() {
-            return Ok(scan);
+            return Ok(Scanned {
+                scan,
+                packed: packed.into_iter().collect(),
+            });
         }
         if scan == Scan::Sound {
             scan = Scan::Unsound;
-        }
-        if let Some(error) = packed_error(&found) {
-            return Err(error);
         }
         let files = confirmed_loose(mirror, &found).await?;
         if files.is_empty() {
@@ -298,5 +321,64 @@ pub(super) async fn quarantine_corrupt(mirror: &Path, sha: &str, window: Window)
     if scan == Scan::Unsound && was_quarantined(mirror, sha).await {
         scan = Scan::Quarantined;
     }
-    Ok(scan)
+    Ok(Scanned {
+        scan,
+        packed: packed.into_iter().collect(),
+    })
+}
+
+pub(super) async fn patch_packed(stage: &Path, mirror: &Path, ids: &[String]) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    require_held_lock()?;
+    let patch = stage.join("patch-objects");
+    tokio::fs::create_dir_all(&patch)
+        .await
+        .with_context(|| format!("create {}", patch.display()))?;
+    let spooled = stage.join("patch-spool");
+    let env = [(
+        OsString::from("GIT_OBJECT_DIRECTORY"),
+        patch.clone().into_os_string(),
+    )];
+    for id in ids {
+        let probe = git_args(Some(stage), &["cat-file", "--batch-check"]);
+        let probed = output(&probe, Some(&format!("{id}\n"))).await?;
+        if !probed.succeeded {
+            bail!("git cat-file --batch-check {id}: {}", probed.stderr);
+        }
+        let Some(kind) = probed.stdout.split_whitespace().nth(1) else {
+            bail!("git cat-file --batch-check {id}: no answer");
+        };
+        if kind == "missing" {
+            continue;
+        }
+        let read = git_args(Some(stage), &["cat-file", kind, id]);
+        spool(&read, &spooled).await?;
+        let spooled_arg = spooled.to_string_lossy();
+        let write = git_args(
+            Some(stage),
+            &[
+                "hash-object",
+                "-w",
+                "-t",
+                kind,
+                "--no-filters",
+                "--",
+                &spooled_arg,
+            ],
+        );
+        git(&write, &env).await?;
+        let (fan_out, rest) = id.split_at(2);
+        let dir = mirror.join("objects").join(fan_out);
+        tokio::fs::create_dir_all(&dir)
+            .await
+            .with_context(|| format!("create {}", dir.display()))?;
+        let target = dir.join(rest);
+        let source = patch.join(fan_out).join(rest);
+        tokio::fs::rename(&source, &target)
+            .await
+            .with_context(|| format!("move {} to {}", source.display(), target.display()))?;
+    }
+    Ok(())
 }

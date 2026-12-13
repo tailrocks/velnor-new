@@ -72,6 +72,7 @@ version = \"0.9.151\"
             ("rust", &{
                 let mut rust = pin(&["1.99.1"], &["1.99.1"]);
                 rust.locked[0].backend = Some("core:rust".to_owned());
+                rust.locked[0].checksummed.insert("linux-x64".to_owned());
                 rust.requested[0]
                     .options
                     .insert("profile".to_owned(), "minimal".to_owned());

@@ -5,7 +5,7 @@ use std::fs::DirBuilder;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use rustix::fs::{AtFlags, FileType, FlockOperation, Mode, OFlags, flock, fstat, openat, unlinkat};
 use rustix::io::Errno;
@@ -15,7 +15,8 @@ use rustix::process::geteuid;
 use self::remove::bounds_on;
 use super::OBSOLETE_DIRECTORIES;
 use super::machine::failure;
-use crate::error::{HostError, RustRunnerFailure};
+use super::orb;
+use crate::error::{ErrorDetail, HostError, RustRunnerFailure};
 
 mod remove;
 
@@ -43,7 +44,8 @@ impl Store {
     pub(super) fn open(path: &Path) -> Result<Self, HostError> {
         let root = rustix::fs::open(path, directory_flags(), Mode::empty())
             .map_err(|_| failure(RustRunnerFailure::HostStore))?;
-        require_directory(&root, others_can_reach(), RustRunnerFailure::StoreUnsafe)?;
+        let refusal = RustRunnerFailure::StoreUnsafe(ErrorDetail::from_path(path));
+        require_directory(&root, others_can_reach(), refusal)?;
         Ok(Self {
             root,
             path: path.to_path_buf(),
@@ -74,8 +76,17 @@ impl Store {
         }
     }
 
-    pub(super) fn require_no_acl(&self) -> Result<(), HostError> {
-        require_no_acl(&self.path, RustRunnerFailure::StoreUnsafe)
+    pub(super) fn require_no_acl(
+        &self,
+        lister: &Path,
+        deadline: Duration,
+    ) -> Result<(), HostError> {
+        require_no_acl(
+            lister,
+            &self.path,
+            RustRunnerFailure::StoreUnsafe(ErrorDetail::from_path(&self.path)),
+            deadline,
+        )
     }
 
     pub(super) fn remove_obsolete(&self) -> Result<(), HostError> {
@@ -124,27 +135,16 @@ fn require_directory(
     Ok(())
 }
 
-pub(super) fn require_no_acl(path: &Path, refusal: RustRunnerFailure) -> Result<(), HostError> {
-    let mut command = Command::new("/bin/ls");
-    command.env_clear().arg(if cfg!(target_os = "macos") {
-        "-lde"
-    } else {
-        "-ld"
-    });
-    let output = command
-        .arg("--")
-        .arg(path)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|_| failure(refusal))?;
+pub(super) fn require_no_acl(
+    lister: &Path,
+    path: &Path,
+    refusal: RustRunnerFailure,
+    deadline: Duration,
+) -> Result<(), HostError> {
+    let command = crate::path_trust::acl::command(lister, path);
+    let output = orb::run(command, deadline, true).map_err(|_| failure(refusal))?;
     let text = String::from_utf8(output.stdout).map_err(|_| failure(refusal))?;
-    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
-    let marker = lines
-        .next()
-        .and_then(|line| line.split_whitespace().next())
-        .and_then(|mode| mode.as_bytes().get(10).copied());
-    if output.status.success() && lines.next().is_none() && marker != Some(b'+') {
+    if output.status.success() && !crate::path_trust::acl::has_any_acl(&text) {
         Ok(())
     } else {
         Err(failure(refusal))

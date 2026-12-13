@@ -48,6 +48,37 @@ held version, owner, blocking issue, technical reason, and expiry no more than
 expires. Renewing it requires a new review and evidence. Security fixes MUST be
 handled on an expedited update path.
 
+Exemptions in `.velnor/version-policy.toml` have one of three classes, and each
+records its tool, version, owner and reason. A `hold` is the temporary
+exception above: it also records the blocking issue, the date it was granted
+and its expiry, at most `max_exception_days` after that date and no earlier
+than the grant, and a test fails once the expiry passes or when the grant lies
+in the future. A `compatibility` exemption keeps an older release
+only for repositories whose velnor-ci helper is older than the release that can
+read the policy pin; it records the condition that ends it, and a test fails
+once the generator accepts no helper that old. A `bootstrap` exemption is the
+one permanent class: it holds the tool and compiler tuple with which the
+owned-tool build bootstraps itself, it is owned by the owned-tool build, and it
+needs no expiry because the tuple changes only when that build is requalified.
+The version scanner allows a bootstrap pin only on the lines that carry it. The
+limits on exemptions live in the test, not in the policy file, so the file cannot
+loosen them: a test fixes the longest hold at 14 days whatever
+`max_exception_days` says, refuses a `below_helper` further above the helper
+floor than a small margin, and binds each named exemption to its owner and
+class. The
+class of `mbx-action-release` is `compatibility` and the class of
+`owned-tool-bootstrap` is `bootstrap`; no other exemption may be a bootstrap, so
+changing a class cannot drop the end condition.
+
+The version scanner reads every tracked text file whatever its extension and
+fails on a form it does not know: a line that names a toolchain keyword (a
+toolchain flag, a `+channel` argument, an environment variable, an action input,
+an image tag or a tool key) must be read completely by a reader, or an allow
+entry must cover it. Backslash continuations are joined before a line is read.
+Every allow entry records the exact literal it allows, so a variable reference
+allows only that reference and a literal that replaces it fails. Documents and
+fixtures are covered by entries that record their literals and an exact count.
+
 The default language channel is stable. V1 MUST NOT use nightly Rust. If a
 later check requires nightly, its exact dated toolchain, purpose, owner, and
 weekly update qualification MUST be recorded; moving `nightly` is forbidden.
@@ -76,7 +107,7 @@ compiled-in Mise release record in generated workflow output.
 | Direct and transitive Rust crates | Workspace manifests, `Cargo.lock` | Newest stable graph; major updates included; all changed versions pass the full locked gate |
 | Velnor workflow bootstrap | Consumer output embeds the exact generating release version, immutable target asset URL, and binary SHA-256; Velnor dogfood validates an optional `.velnor/generator.lock`; when absent, it builds and verifies a same-source pre-seed helper | Latest qualified stable Velnor release for each supported target |
 | GitHub Actions | Compiled-in Velnor action registry; optional exact overrides in `.velnor/config.toml` | Default record is the latest reviewed stable release; workflow uses immutable full commit SHA |
-| Alint | `mise.toml` (`"github:asamarts/alint"`), release-asset digests in `mise.lock`; installed through `jdx/mise-action`, not an action | `v0.23.0` is the current pin. Changing it requires a reviewed `mise.toml` and `mise.lock` update |
+| Alint | `mise.toml` (`"github:tailrocks/alint"`), release-asset digests in `mise.lock`; installed through `jdx/mise-action`, not an action | `v0.23.0` is the current pin. Changing it requires a reviewed `mise.toml` and `mise.lock` update |
 | GitHub-hosted OS image | Generated `runs-on` label and recorded runner metadata | Latest stable supported Ubuntu image family after host qualification; exact versioned label is the pin. GitHub may update its image contents in place, so record `ImageOS` and `ImageVersion` as runtime evidence and cache identity, not as immutable pins |
 | Runner runtime inputs | `.velnor/runner.lock` | Latest qualified Docker Desktop/Engine, official runner, base-image digest, GitHub API version, protocol revision, and runner dependencies including Turso |
 
@@ -131,7 +162,7 @@ Release records: [mise-action v5.2.3](https://github.com/jdx/mise-action/release
 [mr-boxington-action v1.7.3](https://github.com/jdx/mr-boxington-action/releases/tag/v1.7.3),
 [cache v6.1.0](https://github.com/actions/cache/releases/tag/v6.1.0),
 [upload-artifact v7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2),
-[Alint v0.23.0](https://github.com/asamarts/alint/releases/tag/v0.23.0) is installed through Mise, not as an action.
+[Alint v0.23.0](https://github.com/tailrocks/alint/releases/tag/v0.23.0) is installed through Mise, not as an action.
 
 Checkout, Mise setup, cache restore/save, and artifact transfer are emitted
 where required by the workflow graph. The Mr. Boxington action is emitted only
@@ -176,7 +207,7 @@ and its matching stable version. Keys must be exact allowlisted action
 repositories, and the pair must appear in that action's bundled approved-pin
 catalog (latest release plus maintained compatibility pins). Alint
 is not a per-project override: Velnor installs it through Mise from the
-`mise.toml` pin (`"github:asamarts/alint" = "v0.23.0"`, digests in `mise.lock`).
+`mise.toml` pin (`"github:tailrocks/alint" = "v0.23.0"`, digests in `mise.lock`).
 Changing that pin is a Velnor version-policy change,
 not a consumer configuration change. Velnor validates every ordinary pair and
 the action's input/output schema before replacing generated output. Unknown
@@ -195,7 +226,7 @@ list of older labels that GitHub still supports:
 ```toml
 [github_runner_images.linux_x64]
 default = "ubuntu-26.04"
-supported = ["ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+supported = ["ubuntu-26.04"]
 ```
 
 The `default` MUST equal the latest stable supported image family. The
@@ -213,7 +244,7 @@ installed through Mise from the `mise.toml` pin (`v0.23.0`, digests in `mise.loc
 ```yaml
 - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
   with:
-    install_args: 'github:asamarts/alint'
+    install_args: 'github:tailrocks/alint'
 - run: alint --format github --config .alint.yml --fail-on-warning check .
 ```
 
