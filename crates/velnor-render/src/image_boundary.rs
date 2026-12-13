@@ -5,7 +5,11 @@ use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation, Value};
 
 const SECRET_NAMES: &[&str] = &["TOKEN", "PASSWORD", "SECRET", "CREDENTIAL", "AUTH", "KEY"];
 const SECRET_EXPRESSIONS: &[&str] = &["secrets.", "github.token", "vars.", "app-token"];
-const CODE_JOB_SCOPES: &[(&str, &str)] = &[("contents", "read"), ("pull-requests", "read")];
+const CODE_JOB_SCOPES: &[(&str, &str)] = &[
+    ("actions", "read"),
+    ("contents", "read"),
+    ("pull-requests", "read"),
+];
 
 fn runs_repository_code(step: &RenderedStep) -> bool {
     step.run
@@ -91,7 +95,7 @@ pub fn check_image_boundary(jobs: &[RenderedJob]) -> Vec<RuleViolation> {
             found.push(violation(
                 job,
                 first,
-                "a job that runs repository code holds a permission beyond contents: read and pull-requests: read",
+                "a job that runs repository code holds a permission beyond actions: read, contents: read and pull-requests: read",
             ));
         }
         if !job.permissions.iter().any(|(name, _)| name == "contents") {

@@ -23,12 +23,17 @@ pub(crate) fn step(
     scope: &Scope<'_>,
     earlier: &[Step],
 ) -> Result<Step, WorkflowsError> {
-    if let Some(id) = &raw.id
-        && (!is_identifier(id, true) || earlier.iter().any(|seen| seen.id.as_ref() == Some(id)))
-    {
-        return refuse(format!(
-            "job {job} step id {id:?} is not a unique identifier"
-        ));
+    if let Some(id) = &raw.id {
+        if velnor_model::HandoffStep::RESERVED_IDS.contains(&id.as_str()) {
+            return refuse(format!(
+                "job {job} step id {id:?} is reserved for a generated step"
+            ));
+        }
+        if !is_identifier(id, true) || earlier.iter().any(|seen| seen.id.as_ref() == Some(id)) {
+            return refuse(format!(
+                "job {job} step id {id:?} is not a unique identifier"
+            ));
+        }
     }
     let (label, body) = match (raw.run, raw.uses, raw.helper) {
         (Some(run), None, None) => {
@@ -185,18 +190,14 @@ fn known_command(job: &str, command: &str, helper: &HelperVersion) -> Result<(),
     }
     if let Some((_, first)) = HELPER_COMMANDS.iter().find(|(name, _)| *name == command) {
         return refuse(format!(
-            concat!(
-                "job {job} runs velnor-ci {command:?}, which the pinned velnor-ci ",
-                "{helper} does not have; it first appears in {}.{}.{}"
-            ),
+            "job {job} runs velnor-ci {command:?}, which the pinned velnor-ci {helper} does not have; it first appears in {}.{}.{}",
             first.0, first.1, first.2
         ));
     }
     let commands: Vec<&str> = HELPER_COMMANDS.iter().map(|(name, _)| *name).collect();
-    refuse(format!(concat!(
-        "job {job} runs velnor-ci {command:?}, which the pinned velnor-ci does not have; ",
-        "its commands are {commands:?}"
-    )))
+    refuse(format!(
+        "job {job} runs velnor-ci {command:?}, which the pinned velnor-ci does not have; its commands are {commands:?}"
+    ))
 }
 
 fn declared_inputs(

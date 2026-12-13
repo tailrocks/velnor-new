@@ -7,7 +7,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use velnor_gen::io::{Error as IoError, view_of};
+use velnor_gen::io::{Error as IoError, Listing, view_of};
 use velnor_model::RepoPath;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -50,9 +50,10 @@ fn a_tracked_manifest_that_cannot_be_read_fails_the_checkout() -> TestResult {
     fs::write(readable.0.join(manifest.as_str()), "[package]\n")?;
     let view = view_of(
         &readable.0,
-        Checkout::tracked(&manifest)?,
-        BTreeSet::new(),
-        BTreeSet::new(),
+        Listing {
+            paths: Checkout::tracked(&manifest)?,
+            ..Listing::default()
+        },
         false,
         None,
     )?
@@ -66,9 +67,10 @@ fn a_tracked_manifest_that_cannot_be_read_fails_the_checkout() -> TestResult {
     )?;
     let result = view_of(
         &dangling.0,
-        Checkout::tracked(&manifest)?,
-        BTreeSet::new(),
-        BTreeSet::new(),
+        Listing {
+            paths: Checkout::tracked(&manifest)?,
+            ..Listing::default()
+        },
         false,
         None,
     );
@@ -93,9 +95,10 @@ fn an_unreadable_workspace_member_lock_fails_the_checkout() -> TestResult {
     )?;
     let result = view_of(
         &checkout.0,
-        Checkout::tracked(&manifest)?,
-        BTreeSet::new(),
-        BTreeSet::new(),
+        Listing {
+            paths: Checkout::tracked(&manifest)?,
+            ..Listing::default()
+        },
         false,
         None,
     );

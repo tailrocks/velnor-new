@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{LaneRunner, LaneScope, Os, RunnerLabel, RustCiConfig};
+use velnor_model::{LaneRunner, LaneScope, Os, RustCiConfig};
 
 use crate::config::CONFIG_PATH;
 use crate::error::{DetectError, ExclusiveLane, Reason};
@@ -16,8 +16,8 @@ fn declared(raw: Option<&str>, key: &'static str) -> Result<Option<Os>, Reason> 
     .transpose()
 }
 
-pub(crate) fn root(raw: Option<&str>, runner: &RunnerLabel) -> Result<Option<Os>, Reason> {
-    Ok(declared(raw, "os")?.or_else(|| Os::of_label(runner)))
+pub(crate) fn root(raw: Option<&str>) -> Result<Option<Os>, Reason> {
+    declared(raw, "os")
 }
 
 pub(crate) fn lane(raw: Option<&str>, runner: Option<&LaneRunner>) -> Result<Option<Os>, Reason> {
@@ -30,7 +30,10 @@ pub(crate) fn check(config: &RustCiConfig) -> Result<(), DetectError> {
 }
 
 fn refusal(config: &RustCiConfig) -> Result<(), Reason> {
-    let (lanes, root) = (&config.test_lanes, config.os);
+    let (lanes, root) = (
+        &config.test_lanes,
+        config.os.or_else(|| Os::of_label(&config.runner)),
+    );
     for lane in lanes
         .iter()
         .filter(|lane| matches!(lane.scope, LaneScope::Exclusive(_)))

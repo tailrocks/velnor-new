@@ -4,18 +4,20 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    HelperRelease, RepoPath, RepoView, Routing, RunnerLabel, WORKFLOWS_CONFIG_PATH, WorkflowPlan,
+    HelperRelease, PrivateSources, RUNNER_X64, RepoPath, RepoView, Routing, RunnerLabel,
+    RustCiConfig, WORKFLOWS_CONFIG_PATH, WorkflowPlan,
 };
 use velnor_render::render_reusable;
 use velnor_workflows::{WorkflowsError, WorkflowsPlan};
 
-use crate::GenerateError;
 use crate::job_authority;
+use crate::{GenerateError, PrivateSourcesRefusal};
 
 pub(crate) fn reusable_workflows(
     view: &RepoView,
     helper: &HelperRelease,
     rust_ci: &WorkflowPlan,
+    config: &RustCiConfig,
     cleanup_runner: Option<&RunnerLabel>,
     listed: &[RepoPath],
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
@@ -27,9 +29,26 @@ pub(crate) fn reusable_workflows(
     let mut plan = WorkflowsPlan::read_for(
         text,
         crate::release::release_runners(helper),
+        config.fork_fallback(),
         helper.version(),
     )
     .map_err(GenerateError::Workflows)?;
+    if config
+        .private_sources
+        .as_ref()
+        .is_some_and(PrivateSources::requires_hosted_default_runner)
+        && plan
+            .self_hosted_labels()
+            .iter()
+            .any(|label| label.eq_ignore_ascii_case(RUNNER_X64))
+    {
+        return Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::ProducerNotHosted {
+                label: RUNNER_X64.to_owned(),
+                source: "workflows.toml",
+            },
+        ));
+    }
     let runners: Vec<&str> = rust_ci
         .jobs
         .iter()
@@ -43,6 +62,10 @@ pub(crate) fn reusable_workflows(
         .collect();
     plan.reserve_against(&runners, &trusted)
         .map_err(GenerateError::Workflows)?;
+    if config.gate_declared() {
+        plan.reserve_gate(config.gate_runner.as_str())
+            .map_err(GenerateError::Workflows)?;
+    }
     let mut files = render_reusable(&plan, helper).map_err(GenerateError::Rules)?;
     let mut routed = false;
     for (workflow, (path, text)) in plan.workflows.iter_mut().zip(&files) {

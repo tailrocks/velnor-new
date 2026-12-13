@@ -15,7 +15,7 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 use crate::golden::{check_sample, load, samples};
 use crate::golden_modes::copy;
 use crate::pipeline::pin_for_keys;
-use crate::private_sources::SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_family_fixture::family_view;
 use crate::release_fixture::{APP, LOCK, TOOLS, release_view, steps};
 use crate::release_unguarded::expected_release;
@@ -141,20 +141,24 @@ fn a_macos_target_of_the_same_entry_builds_with_zigbuild_and_gets_no_script() ->
 }
 
 #[test]
-fn a_private_source_token_is_dropped_before_the_repository_script_runs() -> TestResult {
+fn a_private_source_fetch_runs_offline_before_the_repository_script_runs() -> TestResult {
     let mut view = tracked(release_view(&[APP], Some(GNU))?, SCRIPT)?;
     view.files.insert(
         CONFIG_PATH,
-        format!("full_run = \"off\"\n{SECTION}").into_bytes(),
+        format!("full_run = \"off\"\n{HANDOFF_SECTION}").into_bytes(),
+    );
+    view.files.insert(
+        LOCK_PATH,
+        LOCK.replace("0.1.81", "0.1.126").into_bytes(),
     );
     pin_for_keys(&mut view)?;
     let tree = workflow(&view)?;
     let build_job = job(&tree, "build-app-linux-x64")?;
-    let fetch = named(build_job, "Fetch the dependencies, then drop the token");
+    let fetch = named(build_job, "Fetch the dependencies offline");
     let setup = named(build_job, SETUP);
     let build = named(build_job, "Build app for linux-x64");
     assert_eq!((fetch.len(), setup.len(), build.len()), (1, 1, 1));
-    assert!(fetch[0].0 < setup[0].0, "the token is alive");
+    assert!(fetch[0].0 < setup[0].0, "the fetch runs after the script");
     assert_eq!(setup[0].0 + 1, build[0].0);
     assert!(run_of(build[0].1).contains(" --locked --offline "));
     Ok(())

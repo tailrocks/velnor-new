@@ -3,12 +3,12 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{MiseBinary, RepoPath, WorkflowPlan, seal};
+use velnor_model::{MiseBinary, RepoPath, StepKind, WorkflowPlan, seal};
 
 use crate::events::{concurrency, triggers};
 use crate::permission_yaml::permissions;
 use crate::routed;
-use crate::rules::RenderedWorkflow;
+use crate::rules::{RenderedWorkflow, Rule};
 use crate::steps::rendered_job;
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
@@ -54,25 +54,60 @@ pub fn render_with_mise(
     plan: &WorkflowPlan,
     mise: Option<&MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    render_workflow(plan, &rendered_workflow_with_mise(plan, mise))
+    render_workflow(plan, &rendered_workflow_with_mise(plan, mise)?)
 }
 
-#[must_use]
-pub fn rendered_workflow(plan: &WorkflowPlan) -> RenderedWorkflow {
+pub fn rendered_workflow(plan: &WorkflowPlan) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
     rendered_workflow_with_mise(plan, None)
 }
 
-fn rendered_workflow_with_mise(plan: &WorkflowPlan, mise: Option<&MiseBinary>) -> RenderedWorkflow {
+fn rendered_workflow_with_mise(
+    plan: &WorkflowPlan,
+    mise: Option<&MiseBinary>,
+) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
+    let invalid_downloads: Vec<_> = plan
+        .jobs
+        .iter()
+        .flat_map(|job| {
+            job.steps
+                .iter()
+                .enumerate()
+                .filter_map(move |(index, step)| {
+                    let StepKind::DownloadInputsReads { directory, .. } = &step.kind else {
+                        return None;
+                    };
+                    let paired = job.steps.iter().any(|candidate| {
+                        matches!(
+                            &candidate.kind,
+                            StepKind::InputsAuditRootWithLintReads {
+                                directory: audit_root,
+                                ..
+                            } if audit_root == directory
+                        )
+                    });
+                    (!paired).then(|| RuleViolation {
+                        job: job.id.to_string(),
+                        step: index,
+                        rule: Rule::LintReadsDownloadWithoutAudit,
+                    })
+                })
+        })
+        .collect();
+    if !invalid_downloads.is_empty() {
+        return Err(invalid_downloads);
+    }
+    let budgets = crate::private_handoff::ci::QueueBudgets::for_jobs(&plan.jobs)
+        .map_err(|violation| vec![violation])?;
     let mut jobs: Vec<_> = plan
         .jobs
         .iter()
         .map(|job| {
             routed::routed(
-                rendered_job(job, plan, mise),
+                rendered_job(job, plan, mise, &budgets),
                 plan.routing.route(job.id.as_str()),
             )
         })
         .collect();
     verdict_steps::fill_reusable(&plan.jobs, &mut jobs);
-    RenderedWorkflow { jobs }
+    Ok(RenderedWorkflow { jobs })
 }

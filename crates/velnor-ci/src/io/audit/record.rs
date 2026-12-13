@@ -101,6 +101,20 @@ impl Audit<'_> {
                     self.directory(*index, name.clone(), root);
                 }
             }
+            UnitFile::ForeignTargetRoot(root) => {
+                let label = root.label();
+                let path = Path::new(&label)
+                    .strip_prefix(self.repository)
+                    .unwrap_or_else(|_| Path::new(&label))
+                    .to_path_buf();
+                self.foreign_nested_targets.insert(path.clone());
+                for index in indices {
+                    self.credit_nested_project(*index, &path)?;
+                }
+            }
+            UnitFile::NestedDepInfo { declared } => {
+                self.refuse_nested_reads(indices[0], &declared, file)?;
+            }
         }
         Ok(())
     }
@@ -129,6 +143,12 @@ impl Audit<'_> {
             }),
         };
         let Some(package) = found else {
+            let unit = file.parent().and_then(Path::parent);
+            if unit.is_some_and(|unit| {
+                crate::io::delta_freshness::invalidated_unit(unit, configuration)
+            }) {
+                return Ok(());
+            }
             return Err(CiError::new(format!(
                 "{} belongs to a unit with no fingerprint, so no build-script run can be matched to it; rebuild every observed target in this checkout through {REBUILD}",
                 file.display()

@@ -26,11 +26,23 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use velnor_rust::{normalize, sha256_hex};
 
-use super::super::units::Workspace;
+use super::super::units::{UnitFile, Workspace};
 use crate::error::CiError;
 
 pub(super) const STORE: &str = ".velnor-input-inventories";
 pub(super) type Entries = BTreeMap<PathBuf, BTreeMap<PathBuf, Kind>>;
+
+pub(super) fn foreign_nested_targets(scanned: &[Vec<(UnitFile, PathBuf)>]) -> Option<Vec<PathBuf>> {
+    let paths: BTreeSet<PathBuf> = scanned
+        .iter()
+        .flatten()
+        .filter_map(|(unit, _)| match unit {
+            UnitFile::ForeignTargetRoot(root) => Some(PathBuf::from(root.label())),
+            _ => None,
+        })
+        .collect();
+    (!paths.is_empty()).then(|| paths.into_iter().collect())
+}
 
 #[derive(Default)]
 pub(super) struct Scan {

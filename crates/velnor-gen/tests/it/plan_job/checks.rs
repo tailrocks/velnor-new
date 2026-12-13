@@ -169,7 +169,7 @@ fn a_cargo_step_runs_only_after_the_last_setup_step_succeeded() -> TestResult {
 }
 
 #[test]
-fn the_single_job_policy_lane_reads_the_rust_jobs_plan_and_checks_out_one_commit() -> TestResult {
+fn the_single_job_workflow_runs_policy_in_the_rust_job_on_the_one_checkout_and_its_plan() -> TestResult {
     let mut files = view(&["Cargo.toml"], None)?;
     let deny = RepoPath::new("deny.toml")?;
     files.tracked_paths.insert(deny.clone());
@@ -180,16 +180,15 @@ fn the_single_job_policy_lane_reads_the_rust_jobs_plan_and_checks_out_one_commit
     );
     let text = workflow(&files)?;
     assert!(!text.contains("rust-plan"), "{text}");
-    assert!(
-        !steps_of(&text, "policy").contains(&"velnor-ci plan"),
-        "{text}"
-    );
-    assert_eq!(checkout_depths(&text, "policy"), ["1"], "{text}");
+    assert!(!text.contains("\n  policy:\n"), "{text}");
+    let rust = steps_of(&text, "rust");
     assert_eq!(
-        job_permissions(&text, "policy"),
-        ["contents: read"],
+        rust.iter().filter(|step| **step == "velnor-ci plan").count(),
+        1,
         "{text}"
     );
+    assert!(rust.contains(&"Dependency policy"), "{text}");
+    assert_eq!(checkout_depths(&text, "rust"), ["2"], "{text}");
     assert_eq!(text.matches("pull-requests").count(), 1, "{text}");
     Ok(())
 }

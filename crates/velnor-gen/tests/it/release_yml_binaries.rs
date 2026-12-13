@@ -8,19 +8,19 @@ use velnor_gen::GenerateError;
 use velnor_release::ReleaseError;
 
 use crate::release_fixture::{
-    APP, Root, TOOLS, TWO_BINARIES, ZIGBUILD_REQUESTS, executed, CONFIG_STEP, EMPTY_STEP, FOLDER_STEP, INSTALL_STEP, LOCK_STEP, jobs, render, steps,
-    two_binaries, two_roots, uses,
+    APP, CONFIG_STEP, EMPTY_STEP, FOLDER_STEP, INSTALL_STEP, LOCK_STEP, Root, TOOLS, TWO_BINARIES,
+    ZIGBUILD_REQUESTS, executed, jobs, render, steps, two_binaries, two_roots, uses,
 };
 use crate::yaml_tree::Node;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
+#[path = "release_build_setup.rs"]
+mod release_build_setup;
 #[path = "release_yml_macos.rs"]
 mod release_yml_macos;
 #[path = "release_yml_macos_raw.rs"]
 mod release_yml_macos_raw;
-#[path = "release_build_setup.rs"]
-mod release_build_setup;
 mod sums;
 mod support;
 
@@ -202,6 +202,18 @@ fn release_yml_build_packs_the_named_bin_and_uploads_exactly_that_file() -> Test
 fn release_yml_builds_a_root_package_from_its_own_manifest_and_target_directory() -> TestResult {
     let (_, tree) = two_binaries()?;
     let build = job(&tree, "build-tools-linux-x64")?;
+    let target = steps(build)
+        .iter()
+        .find(|step| {
+            step.get("run")
+                .and_then(Node::text)
+                .is_some_and(|run| run.contains("-- rustup target add "))
+        })
+        .ok_or("no target installation step")?;
+    assert_eq!(
+        target.at(&["env", "RUSTUP_TOOLCHAIN"]).and_then(Node::text),
+        Some("1.99.1")
+    );
     assert_eq!(
         runs(build),
         [

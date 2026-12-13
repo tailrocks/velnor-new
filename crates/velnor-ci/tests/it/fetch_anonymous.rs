@@ -74,16 +74,80 @@ fn fetch_anonymous_a_git_dependency_and_a_registry_crate_in_the_home_fetch_with_
     ] {
         assert!(environment.contains(wanted), "{wanted}\n{environment}");
     }
-    for forbidden in ["extraheader", "insteadOf", "AUTHORIZATION", "RUSTC="] {
+    for forbidden in ["extraheader", "insteadOf", "AUTHORIZATION"] {
         assert!(
             !environment.contains(forbidden),
             "{forbidden}\n{environment}"
         );
     }
+    for wanted in [
+        "RUSTC=rustc",
+        "CARGO_BUILD_RUSTC=rustc",
+        "RUSTC_WRAPPER=\n",
+        "RUSTC_WORKSPACE_WRAPPER=\n",
+        "CARGO_BUILD_RUSTC_WRAPPER=\n",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER=\n",
+    ] {
+        assert!(environment.contains(wanted), "{wanted}\n{environment}");
+    }
     assert!(
         api.requests.lock().map_err(|e| e.to_string())?.is_empty(),
         "nothing is revoked"
     );
+    Ok(())
+}
+
+#[test]
+fn fetch_anonymous_uses_an_installed_toolchain_when_the_project_toolchain_is_uninstalled()
+-> TestResult {
+    let fixture = Fixture::new("fetch-anonymous-toolchain", 0)?;
+    let root = fixture.repo.root();
+    fixture
+        .repo
+        .write_unstaged("rust-toolchain.toml", "[toolchain]\nchannel = '99.0.0'\n");
+    offline_cargo(&fixture)?;
+    fill(&fixture, true, true)?;
+    let rustup_home = root.join("home/.rustup");
+    let installed_cargo = rustup_home.join("toolchains/stable/bin/cargo");
+    fs::create_dir_all(installed_cargo.parent().ok_or("cargo parent")?)?;
+    fs::create_dir_all(&rustup_home)?;
+    let log = root.join("log");
+    script(
+        &root.join("trusted/bin/rustup"),
+        &format!(
+            "[ \"$RUSTUP_AUTO_INSTALL\" = 0 ] || exit 2\n[ ! -f rust-toolchain.toml ] || exit 3\nprintf '%s %s\\n' \"$1\" \"$2\" >> {}/rustup.args\ncase \"$1 $2\" in\n  'show active-toolchain') echo 'stable (default)' ;;\n  'which cargo') echo \"$RUSTUP_HOME/toolchains/stable/bin/cargo\" ;;\n  *) exit 1 ;;\nesac",
+            log.display()
+        ),
+    )?;
+    script(
+        &installed_cargo,
+        &format!(
+            "env > {}/installed-cargo.env\necho \"$*\" > {}/installed-cargo.args\n[ \"$RUSTUP_TOOLCHAIN\" = stable ] && [ -d \"$CARGO_HOME/git/db/dep-1\" ] && [ -f \"$CARGO_HOME/registry/index/idx/.cache/ab/crate\" ] && [ -f \"$CARGO_HOME/registry/cache/idx/crate-1.crate\" ] && [ -d \"$CARGO_HOME/registry/src/idx/crate-1\" ]",
+            log.display(),
+            log.display()
+        ),
+    )?;
+
+    let (output, api) = run(&fixture, None)?;
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fixture.log("installed-cargo.args").trim(),
+        "fetch --locked --manifest-path Cargo.toml --offline"
+    );
+    assert!(fixture.log("rustup.args").contains("show active-toolchain"));
+    assert!(fixture.log("rustup.args").contains("which cargo"));
+    assert!(
+        fixture
+            .log("installed-cargo.env")
+            .contains("RUSTUP_TOOLCHAIN=stable")
+    );
+    assert!(
+        fixture
+            .log("installed-cargo.env")
+            .contains("RUSTUP_AUTO_INSTALL=0")
+    );
+    assert!(api.requests.lock().map_err(|e| e.to_string())?.is_empty());
     Ok(())
 }
 

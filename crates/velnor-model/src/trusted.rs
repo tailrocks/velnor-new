@@ -25,6 +25,10 @@ impl TrustedRunners {
         self.pairs.iter().map(|(_, trusted)| trusted)
     }
 
+    pub fn pairs(&self) -> impl Iterator<Item = (&RunnerLabel, &RunnerLabel)> {
+        self.pairs.iter().map(|(runner, trusted)| (runner, trusted))
+    }
+
     #[must_use]
     pub fn for_runner(&self, runner: &RunnerLabel) -> Option<&RunnerLabel> {
         self.pairs

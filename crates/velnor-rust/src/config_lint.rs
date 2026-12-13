@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use serde::Deserialize;
 use velnor_model::{
-    JobId, LintJob, LintKind, PathGlob, RepoPath, RepoView, RustCiConfig, ToolPins,
+    JobId, LintJob, LintKind, LintPlacement, PathGlob, RepoPath, RepoView, RustCiConfig, ToolPins,
 };
 
 use crate::config::rule_glob;
@@ -15,6 +15,7 @@ use crate::mise::tool_pins;
 
 const MISE_TASK: &str = "mise-task";
 const GENERATED_CHECK: &str = "generated-check";
+const SECRET_PATTERNS: &str = "secret-patterns";
 const PREFIX: &str = "lint-";
 const DEFAULT_TIMEOUT_MINUTES: u16 = 10;
 const TIMEOUT_RANGE: std::ops::RangeInclusive<u16> = 1..=360;
@@ -33,6 +34,8 @@ pub(crate) struct RawLint {
     inputs: Option<Vec<String>>,
     from_source: Option<bool>,
     gate_on_plan: Option<bool>,
+    job: Option<String>,
+    allow: Option<Vec<String>>,
 }
 
 fn word(value: &str) -> bool {
@@ -131,8 +134,64 @@ fn inputs(raw: Option<Vec<String>>) -> Result<Vec<PathGlob>, Reason> {
         .collect()
 }
 
+fn placement(raw: Option<&str>) -> Result<LintPlacement, Reason> {
+    match raw {
+        None => Ok(LintPlacement::Lane),
+        Some("own") => Ok(LintPlacement::Own),
+        Some(other) => Err(Reason::InvalidValue {
+            key: "lint.job",
+            value: other.to_owned(),
+        }),
+    }
+}
+
+fn allowed(raw: Option<Vec<String>>) -> Result<Vec<RepoPath>, Reason> {
+    let mut paths = Vec::new();
+    for entry in raw.unwrap_or_default() {
+        let invalid = |value: String| Reason::InvalidValue {
+            key: "lint.allow",
+            value,
+        };
+        let text = entry.trim_end_matches('/');
+        if !word(text) || text == "." || text.split('/').any(|part| part.is_empty() || part == "..")
+        {
+            return Err(invalid(entry));
+        }
+        let path = RepoPath::new(text.to_owned()).map_err(|_| invalid(entry.clone()))?;
+        if paths.contains(&path) {
+            return Err(invalid(entry));
+        }
+        paths.push(path);
+    }
+    paths.sort();
+    Ok(paths)
+}
+
+fn secret_patterns(
+    raw: &RawLint,
+    config: Option<&RepoPath>,
+    probe: Option<&RepoPath>,
+) -> Result<(LintKind, String, String), Reason> {
+    let kind = SECRET_PATTERNS;
+    foreign(kind, "inputs", raw.inputs.is_some())?;
+    foreign(kind, "config", config.is_some())?;
+    foreign(kind, "probe", probe.is_some())?;
+    foreign(kind, "task", raw.task.is_some())?;
+    foreign(kind, "tools", raw.tools.is_some())?;
+    Ok((
+        LintKind::SecretPatterns {
+            allow: allowed(raw.allow.clone())?,
+        },
+        SECRET_PATTERNS.to_owned(),
+        "Secret patterns".to_owned(),
+    ))
+}
+
 fn lint(raw: RawLint) -> Result<LintJob, Reason> {
     let kind = raw.kind.as_str();
+    if kind != SECRET_PATTERNS {
+        foreign(kind, "allow", raw.allow.is_some())?;
+    }
     if kind != GENERATED_CHECK {
         foreign(kind, "gate_on_plan", raw.gate_on_plan.is_some())?;
     }
@@ -154,10 +213,14 @@ fn lint(raw: RawLint) -> Result<LintJob, Reason> {
         }
         ALINT => {
             foreign(kind, "task", raw.task.is_some())?;
-            foreign(kind, "tools", raw.tools.is_some())?;
             let config = config.ok_or(Reason::MissingKey("lint.config"))?;
+            let tools = tool_names(raw.tools.clone())?;
             (
-                LintKind::Alint { config, probe },
+                LintKind::Alint {
+                    config,
+                    probe,
+                    tools,
+                },
                 ALINT.to_owned(),
                 "Alint".to_owned(),
             )
@@ -191,6 +254,7 @@ fn lint(raw: RawLint) -> Result<LintJob, Reason> {
                 "Generated workflows".to_owned(),
             )
         }
+        SECRET_PATTERNS => secret_patterns(&raw, config.as_ref(), probe.as_ref())?,
         other => {
             return Err(Reason::InvalidValue {
                 key: "lint.kind",
@@ -213,6 +277,7 @@ fn lint(raw: RawLint) -> Result<LintJob, Reason> {
         timeout_minutes,
         inputs: inputs(raw.inputs)?,
         plan_gated: raw.gate_on_plan.unwrap_or(false),
+        placement: placement(raw.job.as_deref())?,
         kind,
     })
 }

@@ -53,8 +53,13 @@ fn validate_inventory(
     inventory: &JobAuthorityInventory,
     generator_source_sha: &str,
 ) -> Result<(), HostError> {
-    if inventory.schema_version != INVENTORY_SCHEMA
-        || inventory.generator_source_sha != generator_source_sha
+    if inventory.schema_version != INVENTORY_SCHEMA {
+        return Err(HostError::JobAuthorityInventorySchema {
+            found: inventory.schema_version,
+            expected: INVENTORY_SCHEMA,
+        });
+    }
+    if inventory.generator_source_sha != generator_source_sha
         || !valid_hex(generator_source_sha, 40)
         || !valid_hex(&inventory.inventory_sha256, 64)
     {

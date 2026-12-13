@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::evidence::{dep_info_paths, fingerprint_path};
+use super::evidence::{
+    assert_test_check_fresh, dep_info_paths, fingerprint_path, has_extension, leaf_bin_artifacts,
+    reported_metadata, unit_hashes,
+};
 use super::fixture::{binary_fixture, cargo_command, clippy_command};
 use super::*;
 use std::path::Path;
@@ -92,31 +95,6 @@ fn collect_binary_evidence(repo: &Repo) -> BinaryEvidence {
     }
 }
 
-fn leaf_bin_artifacts(record: &str) -> Vec<Value> {
-    record
-        .lines()
-        .flat_map(|line| {
-            let invocation: Value =
-                serde_json::from_str(line).unwrap_or_else(|error| unreachable!("{error}"));
-            invocation["artifacts"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-        })
-        .filter(|artifact| {
-            artifact["package_id"]
-                .as_str()
-                .is_some_and(|id| id.contains("/bin#"))
-                && artifact["manifest_path"]
-                    .as_str()
-                    .is_some_and(|path| path.ends_with("/bin/Cargo.toml"))
-                && artifact["target"]["kind"]
-                    .as_array()
-                    .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"))
-        })
-        .collect()
-}
-
 fn artifact_hashes(artifacts: &[Value]) -> Vec<(String, bool)> {
     artifacts
         .iter()
@@ -135,51 +113,6 @@ fn artifact_hashes(artifacts: &[Value]) -> Vec<(String, bool)> {
                 })
         })
         .collect()
-}
-
-fn has_extension(filename: &str, extension: &str) -> bool {
-    Path::new(filename)
-        .extension()
-        .is_some_and(|actual| actual.eq_ignore_ascii_case(extension))
-}
-
-fn reported_metadata(artifacts: &[Value]) -> Vec<(String, String)> {
-    assert_ne!(artifacts.len(), 0, "Cargo reported no binary artifacts");
-    let mut metadata = Vec::new();
-    for artifact in artifacts {
-        let filenames = artifact["filenames"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>();
-        assert_ne!(filenames.len(), 0, "Cargo artifact has no filenames");
-        assert!(filenames.iter().all(|filename| {
-            Path::new(filename)
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| matches!(extension, "rmeta" | "d"))
-        }));
-        let metadata_names = filenames
-            .iter()
-            .filter(|filename| has_extension(filename, "rmeta"))
-            .collect::<Vec<_>>();
-        assert_ne!(
-            metadata_names.len(),
-            0,
-            "Cargo artifact has no metadata output"
-        );
-        for filename in metadata_names {
-            fs::metadata(filename).unwrap_or_else(|error| unreachable!("{error}"));
-            metadata.push((
-                velnor_ci::cache_prune::artifact_hash(filename)
-                    .unwrap_or_else(|| unreachable!("{filename}"))
-                    .to_owned(),
-                (*filename).to_owned(),
-            ));
-        }
-    }
-    metadata
 }
 
 fn excluded_hashes(repo: &Repo, products: &[String], kept: &[(String, String)]) -> Vec<String> {
@@ -351,30 +284,27 @@ fn clippy_binary_metadata_remains_fresh() {
     let (test_artifacts, ordinary_artifacts): (Vec<_>, Vec<_>) = leaf_bin_artifacts(&initial)
         .into_iter()
         .partition(|artifact| artifact["profile"]["test"] == true);
-    let kept = reported_metadata(&ordinary_artifacts);
+    let mut kept = reported_metadata(&ordinary_artifacts);
     let test_metadata = reported_metadata(&test_artifacts);
-    let excluded: Vec<_> = test_metadata.iter().map(|(hash, _)| hash.clone()).collect();
+    let test_hashes = unit_hashes(&test_metadata);
+    kept.extend(test_metadata);
+    repo.write_unstaged("owned-target/doc/lab/index.html", "stale");
     prune_binary_fixture_for_target(&repo, &initial, Some("owned-target"));
-    verify_pruned_products(&repo, &kept, &excluded);
-    for (_, filename) in test_metadata {
-        assert!(!Path::new(&filename).exists());
-    }
+    verify_pruned_products(&repo, &kept, &[]);
+    assert!(
+        !repo.root().join("owned-target/doc").exists(),
+        "doc output retained after prune"
+    );
     clippy_command(&repo);
     let warm = read_invocations(&repo);
     let warm_invocation: Value =
         serde_json::from_str(warm.trim()).unwrap_or_else(|error| unreachable!("{error}"));
     assert_eq!(warm_invocation["capture_complete"], true);
-    let warm_artifacts = leaf_bin_artifacts(&warm);
     assert!(
-        warm_artifacts
+        leaf_bin_artifacts(&warm)
             .iter()
             .any(|artifact| artifact["profile"]["test"] == false && artifact["fresh"] == true),
         "Cargo did not report the ordinary binary fresh after pruning"
     );
-    assert!(
-        warm_artifacts
-            .iter()
-            .any(|artifact| artifact["profile"]["test"] == true && artifact["fresh"] == false),
-        "Cargo did not rebuild the pruned test unit"
-    );
+    assert_test_check_fresh(&warm, &test_hashes);
 }

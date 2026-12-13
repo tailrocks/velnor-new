@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{HelperVersion, ReleaseRunners, looks_github_hosted};
+use velnor_model::{
+    ForkFallback, HelperVersion, REFUSED_FORK_RUNNER, ReleaseRunners, looks_github_hosted,
+};
 
 use crate::attestation::provenance_job_is_confined;
 use crate::call::call;
@@ -39,10 +41,32 @@ pub(crate) struct Context<'a> {
     pub(crate) helper: &'a HelperVersion,
 }
 
+fn fork_label(
+    file: &str,
+    configured: Option<&str>,
+    (runners, fallback): (ReleaseRunners, ForkFallback),
+) -> Result<String, WorkflowsError> {
+    match (fallback, configured) {
+        (ForkFallback::Refused, None) => Ok(REFUSED_FORK_RUNNER.to_owned()),
+        (ForkFallback::Refused, Some(_)) => refuse(format!(
+            "the workflow {file} writes fork_runner, but self_hosted_only = true in rust-ci.toml refuses a hosted fork fallback"
+        )),
+        (ForkFallback::Hosted, configured) => {
+            let label = runner_label_of(file, configured.unwrap_or(runners.hosted()), runners)?;
+            if !looks_github_hosted(&label) {
+                return refuse(format!(
+                    "the fork_runner {label} of {file} must be a GitHub-hosted runner, because it runs code of pull requests from forks"
+                ));
+            }
+            Ok(label)
+        }
+    }
+}
+
 pub(crate) fn workflow(
     raw: RawWorkflow,
     earlier: &[Workflow],
-    runners: ReleaseRunners,
+    (runners, fallback): (ReleaseRunners, ForkFallback),
     helper: &HelperVersion,
 ) -> Result<Workflow, WorkflowsError> {
     let file = raw.file.clone();
@@ -66,16 +90,7 @@ pub(crate) fn workflow(
     }
     let default = runners.hosted();
     let runner = runner_label_of(&file, raw.runner.as_deref().unwrap_or(default), runners)?;
-    let fork_runner = runner_label_of(
-        &file,
-        raw.fork_runner.as_deref().unwrap_or(default),
-        runners,
-    )?;
-    if !looks_github_hosted(&fork_runner) {
-        return refuse(format!(
-            "the fork_runner {fork_runner} of {file} must be a GitHub-hosted runner, because it runs code of pull requests from forks"
-        ));
-    }
+    let fork_runner = fork_label(&file, raw.fork_runner.as_deref(), (runners, fallback))?;
     let hosted = crate::hosting::resolve(
         &format!("the workflow {file}"),
         &runner,

@@ -20,6 +20,31 @@ fn ran_step_one(ran: &Ran) -> bool {
 }
 
 #[test]
+fn a_differently_cased_checkout_reference_selects_the_native_adapter() -> Result<()> {
+    let rig = Rig::new()?;
+    let job = rig.job_edit(
+        "checkout_depth1",
+        &rig.head,
+        &rig.server_url(),
+        &[
+            (
+                "\"Name\": \"actions/checkout\"",
+                "\"Name\": \"Actions/Checkout\"",
+            ),
+            (
+                "\"Ref\": \"3d3c42e5aac5ba805825da76410c181273ba90b1\"",
+                "\"Ref\": \"v7\"",
+            ),
+        ],
+    )?;
+    let scratch = Scratch::new()?;
+    let ran = finish(rig.start(&job, &scratch)?)?;
+    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+    assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, rig.head);
+    Ok(())
+}
+
+#[test]
 fn the_last_declaration_of_an_input_decides_whatever_its_case() -> Result<()> {
     let rig = Rig::new()?;
     let later_true = format!(

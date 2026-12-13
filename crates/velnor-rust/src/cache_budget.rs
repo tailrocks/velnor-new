@@ -8,6 +8,9 @@ use velnor_model::{
     DIRECT_SOURCES_OWNER, PRIVATE_SOURCES_TAG, PRIVATE_TARGET_TAG, SHARED_SOURCES_OWNER,
 };
 
+#[path = "cache_budget_tools.rs"]
+mod tools;
+
 pub type CacheId = u64;
 pub type Timestamp = i64;
 const DAY: i64 = 86_400;
@@ -45,6 +48,11 @@ fn hex(text: &str, length: usize) -> bool {
 
 fn numeric(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn valid_mise_version(text: &str) -> bool {
+    let components: Vec<_> = text.split('.').collect();
+    components.len() == 3 && components.into_iter().all(numeric)
 }
 
 fn host(text: &str) -> bool {
@@ -94,18 +102,6 @@ fn anchor_run(run: &str) -> bool {
             })
 }
 
-fn anchor_platform(rest: &str) -> Option<&str> {
-    let (platform, rest) = rest.split_once("-mise")?;
-    let (version, rest) = rest.split_once('-')?;
-    let (lock, run) = rest.split_at_checked(64)?;
-    (host(platform)
-        && !version.is_empty()
-        && hex(lock, 64)
-        && !lock.bytes().any(|b| b.is_ascii_uppercase())
-        && anchor_run(run))
-    .then_some(platform)
-}
-
 const OBJECTS_MARK: &str = "-mbx-v1-";
 
 fn toolchain_owner(group: &str) -> Option<&str> {
@@ -137,24 +133,28 @@ fn objects_group(key: &str) -> Option<&str> {
     .then(|| &key[..host.len() + OBJECTS_MARK.len() + body.len()])
 }
 
-fn classify(key: &str) -> Option<(CacheFamily, &str)> {
+fn classify(key: &str) -> Option<(CacheFamily, String)> {
     if let Some(group) = objects_group(key) {
-        return Some((CacheFamily::Objects, group));
+        return Some((CacheFamily::Objects, group.to_owned()));
     }
     if let Some(rest) = key.strip_prefix("velnor-tools-anchor-") {
-        return anchor_platform(rest).map(|platform| (CacheFamily::ToolsAnchor, platform));
+        return tools::anchor_platform(rest).map(|group| (CacheFamily::ToolsAnchor, group));
     }
     if let Some(rest) = key.strip_prefix("velnor-tools-") {
         let (group, lock) = rest.rsplit_once('-')?;
         let (platform, version) = group.split_once("-mise")?;
-        return (hex(lock, 64) && host(platform) && !version.is_empty())
-            .then_some((CacheFamily::Tools, platform));
+        let group = tools::scope_group(platform, version)?;
+        return (hex(lock, 64) && host(platform)).then_some((CacheFamily::Tools, group));
     }
     if let Some((rest, private)) = base_tag(key, "src", PRIVATE_SOURCES_TAG) {
         let (group, lock) = rest.rsplit_once('-')?;
         let (platform, root) = group.rsplit_once('-')?;
-        return (hex(lock, 64) && host(platform) && !root.is_empty())
-            .then_some((CacheFamily::Sources, scoped(key, rest, group, private)));
+        return (hex(lock, 64) && host(platform) && !root.is_empty()).then(|| {
+            (
+                CacheFamily::Sources,
+                scoped(key, rest, group, private).to_owned(),
+            )
+        });
     }
     let (family, whole, private) =
         if let Some((rest, private)) = base_tag(key, "tgt", PRIVATE_TARGET_TAG) {
@@ -190,7 +190,7 @@ fn classify(key: &str) -> Option<(CacheFamily, &str)> {
     let (owner, platform) = prefix.rsplit_once('.')?;
     let (job, root) = owner.rsplit_once('.')?;
     (hex(compat, 16) && host(platform) && !job.is_empty() && !root.is_empty())
-        .then_some((family, scoped(key, whole, group, private)))
+        .then(|| (family, scoped(key, whole, group, private).to_owned()))
 }
 
 fn retired_sources(key: &str) -> bool {
@@ -198,7 +198,7 @@ fn retired_sources(key: &str) -> bool {
         let group = group
             .strip_prefix(PRIVATE_SOURCES_TAG)
             .and_then(|group| group.strip_prefix('-'))
-            .unwrap_or(group);
+            .unwrap_or(group.as_str());
         family == CacheFamily::Sources
             && ![SHARED_SOURCES_OWNER, DIRECT_SOURCES_OWNER]
                 .iter()
@@ -241,8 +241,8 @@ pub fn target_family_prefix(prefix: &str) -> Option<&str> {
         .then(|| &prefix[..=owner.len()])
 }
 
-type Groups<'a> = BTreeMap<(CacheFamily, &'a str, &'a str), Vec<&'a CacheEntry>>;
-type Newest<'a> = BTreeMap<(&'a str, &'a str), ((Timestamp, CacheId), &'a str)>;
+type Groups<'a> = BTreeMap<(CacheFamily, String, &'a str), Vec<&'a CacheEntry>>;
+type Newest<'a> = BTreeMap<(String, &'a str), ((Timestamp, CacheId), String)>;
 
 fn ranked<'a>(entries: &'a [CacheEntry]) -> Groups<'a> {
     let mut groups: Groups<'a> = BTreeMap::new();
@@ -269,9 +269,11 @@ fn newest_generations<'a>(groups: &Groups<'a>) -> Newest<'a> {
             && let (Some(owner), Some(first)) = (owner(*family, group), members.first())
         {
             let stamp = (first.created_at, first.id);
-            let slot = newest.entry((owner, reference)).or_insert((stamp, group));
+            let slot = newest
+                .entry((owner.to_owned(), reference))
+                .or_insert((stamp, group.clone()));
             if stamp > slot.0 {
-                *slot = (stamp, group);
+                *slot = (stamp, group.clone());
             }
         }
     }
@@ -289,9 +291,9 @@ fn tier(
     match classify(&entry.key)? {
         (CacheFamily::Sources, _) if retired_sources(&entry.key) => Some(0),
         (family @ (CacheFamily::Target | CacheFamily::Objects), group)
-            if owner(family, group)
-                .and_then(|owner| newest.get(&(owner, entry.reference.as_str())))
-                .is_some_and(|(_, current)| *current != group) =>
+            if owner(family, &group)
+                .and_then(|owner| newest.get(&(owner.to_owned(), entry.reference.as_str())))
+                .is_some_and(|(_, current)| current != &group) =>
         {
             Some(0)
         }
@@ -315,7 +317,8 @@ fn tier(
             Some(2)
         }
         (CacheFamily::ToolsAnchor, _) if rank >= ANCHOR_GENERATIONS => Some(0),
-        (CacheFamily::Tools, _) if rank > 0 && idle(7) => Some(3),
+        (CacheFamily::Tools, group) if group.contains("-scope") && rank >= 2 && idle(7) => Some(3),
+        (CacheFamily::Tools, group) if !group.contains("-scope") && rank > 0 && idle(7) => Some(3),
         _ => None,
     }
 }

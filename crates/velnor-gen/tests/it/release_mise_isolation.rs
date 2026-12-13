@@ -9,7 +9,7 @@ use velnor_rust::DetectError;
 use crate::facts::TestResult;
 use crate::tool_lock_edit::append_lock_rows;
 use crate::release_fixture::{
-    APP, INSTALL_STEP, ISOLATED, LOCK, TOOLS, jobs, release_view, steps, uses,
+    APP, APP_MINT_FLOOR, INSTALL_STEP, ISOLATED, LOCK, TOOLS, jobs, release_view, steps, uses,
 };
 use crate::release_unguarded::expected_release;
 use crate::release_yml_family::{FAMILY, release_plz};
@@ -128,7 +128,7 @@ fn render(view: &RepoView) -> Result<Node, Box<dyn std::error::Error>> {
 pub(crate) fn family_view() -> Result<RepoView, Box<dyn std::error::Error>> {
     let mut view = release_view(&[APP, TOOLS], Some(FAMILY))?;
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.85").into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", APP_MINT_FLOOR).into_bytes());
     for root in [&APP, &TOOLS] {
         let path = if root.dir == "." {
             "release-plz.toml".to_owned()
