@@ -100,10 +100,11 @@ fn a_declared_directory_accepts_locked_package_and_sysroot_reads_and_dependency_
     record(&repo, "cargo", &["test"], None);
     let registry = format!("{SOMEWHERE}/cargo-home/registry/src/index");
     let sysroot = format!("{SOMEWHERE}/sysroot");
+    let rust_root = absolute(&repo, "rust");
     let cargo = fake_cargo(
         &repo,
         &format!(
-            "echo '{{\"packages\":[{{\"source\":\"{REGISTRY}\",\"manifest_path\":\"{registry}/dep-1.0.0/Cargo.toml\"}}]}}'"
+            "case \" $* \" in\n*\" --no-deps \"*) echo '{{\"packages\":[{{\"name\":\"lib\",\"version\":\"0.1.0\",\"id\":\"lib 0.1.0\",\"dependencies\":[],\"targets\":[],\"features\":{{}},\"source\":null,\"manifest_path\":\"{rust_root}/lib/Cargo.toml\"}}],\"workspace_members\":[\"lib 0.1.0\"],\"target_directory\":\"{rust_root}/target\",\"workspace_root\":\"{rust_root}\",\"version\":1}}';;\n*) echo '{{\"packages\":[{{\"name\":\"dep\",\"version\":\"1.0.0\",\"id\":\"dep 1.0.0\",\"dependencies\":[],\"targets\":[],\"features\":{{}},\"source\":\"{REGISTRY}\",\"manifest_path\":\"{registry}/dep-1.0.0/Cargo.toml\"}}],\"workspace_members\":[],\"target_directory\":\"{rust_root}/target\",\"workspace_root\":\"{rust_root}\",\"version\":1}}';;\nesac"
         ),
     );
     let tools = Repo::empty("audit-nested-compiler");
