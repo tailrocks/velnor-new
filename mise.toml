@@ -181,7 +181,7 @@ python3 scripts/test_mise_binary_digests_entry.py
 
 [tasks."velnor-runner:install"]
 description = "macOS arm64: cross-compile a static Linux arm64 velnor-runner from HEAD and atomically install it at ~/.local/share/velnor/bin/velnor-runner (optional absolute path argument)"
-tools = { zig = "0.17.1", "aqua:rust-cross/cargo-zigbuild" = "0.24.1" }
+tools = { zig = "0.17.1", "aqua:rust-cross/cargo-zigbuild" = "0.25.0" }
 run = "bun run scripts/install-velnor-runner.ts"
 
 [tasks.test-maintenance-helpers]
