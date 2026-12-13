@@ -6,6 +6,8 @@ use velnor_render::{
     check_rules,
 };
 
+mod mise;
+
 fn workflow(step: RenderedStep) -> RenderedWorkflow {
     RenderedWorkflow {
         jobs: vec![RenderedJob {
@@ -83,38 +85,7 @@ fn a_job_with_the_release_app_token_may_not_use_mise_action_or_run_mise_with_the
             [Rule::MiseActionInTokenJob],
             "{token:?}"
         );
-        let isolated_action = RenderedStep {
-            with: vec![
-                ("install".to_owned(), Value::Bool(false)),
-                ("cache".to_owned(), Value::Bool(false)),
-                ("env".to_owned(), Value::Bool(false)),
-                ("export_path".to_owned(), Value::Bool(false)),
-                ("add_shims_to_path".to_owned(), Value::Bool(false)),
-                (
-                    "working_directory".to_owned(),
-                    Value::Expr("${{ runner.temp }}".to_owned()),
-                ),
-            ],
-            ..uses(action)
-        };
-        assert_eq!(
-            rules_of(&job(vec![isolated_action.clone()])),
-            Vec::<Rule>::new(),
-            "{token:?}"
-        );
-        let with_install_args = RenderedStep {
-            with: [
-                isolated_action.with,
-                vec![("install_args".to_owned(), Value::Text("gh@2.104.0".to_owned()))],
-            ]
-            .concat(),
-            ..uses(action)
-        };
-        assert_eq!(
-            rules_of(&job(vec![with_install_args])),
-            [Rule::MiseActionInTokenJob],
-            "{token:?}"
-        );
+        mise::check_isolated_mise_action(action, &token);
         for command in [
             "mise exec aqua:release-plz/release-plz@0.4.3 -- release-plz release",
             "\"$RUNNER_TEMP/mise\" --no-config install aqua:release-plz/release-plz@0.4.3",

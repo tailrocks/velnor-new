@@ -12,6 +12,7 @@ use velnor_model::{
 };
 use velnor_rust::LOCK_PATH;
 
+use crate::golden::{load, samples};
 use crate::release_fixture::{APP, LOCK, Root, release_view};
 use crate::yaml_tree::document;
 
@@ -21,10 +22,19 @@ mod limits;
 pub(super) type TestResult = Result<(), Box<dyn Error>>;
 
 pub(super) const FULL_CONDITION: &str = "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !cancelled() && needs.preview-version.result == 'success' && (needs.preview-version.outputs.state == 'published' || (needs.publish-preview.result == 'success' && (needs.publish-preview.outputs.release_state == 'open' || needs.publish-preview.outputs.release_state == 'published'))) }}";
-const TOOLS_MISE_TOML: &str =
-    include_str!("../../../../generator/samples/release-bin-family-tools/view/mise.toml");
-const TOOLS_MISE_LOCK: &str =
-    include_str!("../../../../generator/samples/release-bin-family-tools/view/mise.lock");
+
+pub(super) fn attach_tools_mise(view: &mut RepoView) -> Result<(), Box<dyn Error>> {
+    let mut tools_view = load(&samples().join("release-bin-family-tools"))?;
+    for name in ["mise.toml", "mise.lock"] {
+        let path = RepoPath::new(name)?;
+        let bytes = tools_view
+            .files
+            .remove(&path)
+            .ok_or_else(|| format!("{name} missing"))?;
+        view.files.insert(path, bytes);
+    }
+    Ok(())
+}
 
 pub(super) fn preview_tap_view(
     roots: &[Root],
@@ -32,14 +42,7 @@ pub(super) fn preview_tap_view(
     helper: &str,
 ) -> Result<RepoView, Box<dyn Error>> {
     let mut view = super::release_preview::view_with(roots, toml)?;
-    view.files.insert(
-        RepoPath::new("mise.toml")?,
-        TOOLS_MISE_TOML.as_bytes().to_vec(),
-    );
-    view.files.insert(
-        RepoPath::new("mise.lock")?,
-        TOOLS_MISE_LOCK.as_bytes().to_vec(),
-    );
+    attach_tools_mise(&mut view)?;
     crate::release_fixture::pin_at_least(&mut view, helper)?;
     Ok(view)
 }
@@ -114,14 +117,7 @@ fn binaries_view(
     }
     release_toml.push_str(extra_toml);
     let mut view = release_view(&[APP], Some(&release_toml))?;
-    view.files.insert(
-        RepoPath::new("mise.toml")?,
-        TOOLS_MISE_TOML.as_bytes().to_vec(),
-    );
-    view.files.insert(
-        RepoPath::new("mise.lock")?,
-        TOOLS_MISE_LOCK.as_bytes().to_vec(),
-    );
+    attach_tools_mise(&mut view)?;
     view.files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
     view.files
@@ -222,6 +218,11 @@ fn tap_without_preview_and_preview_without_tap_emit_only_configured_jobs() -> Te
 #[test]
 fn preview_published_condition_and_failed_job_replay() -> TestResult {
     limits::preview_published_condition_and_failed_job_replay()
+}
+
+#[test]
+fn self_hosted_pools_route_preview_notify_tap_to_credentials_without_environment() -> TestResult {
+    limits::self_hosted_pools_route_preview_notify_tap_to_credentials_without_environment()
 }
 
 #[test]

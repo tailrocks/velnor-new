@@ -275,6 +275,8 @@ impl TapRepo {
         let (owner, name) = text.split_once('/')?;
         let suffix = name.strip_prefix(TAP_PREFIX)?;
         let owner_valid = !owner.is_empty()
+            && !owner.starts_with('-')
+            && !owner.ends_with('-')
             && owner
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');

@@ -8,7 +8,9 @@ use velnor_model::{
 
 use crate::release_attest::{GH_LINUX_X64_SHA256_OF_GH_VERSION, GH_VERSION};
 use crate::release_steps::run_step;
-use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation};
+use crate::rules::{
+    RenderedJob, RenderedStep, Rule, RuleViolation, holds_app_token, reads_any_secret,
+};
 
 const SAME_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
@@ -44,7 +46,11 @@ pub(crate) fn move_default_hosted_jobs(
         {
             continue;
         }
-        let pool = if job.environment.is_some() || writes(job, "contents") {
+        let pool = if job.environment.is_some()
+            || writes(job, "contents")
+            || holds_app_token(job)
+            || reads_any_secret(job)
+        {
             pools.credentials
         } else {
             pools.builds

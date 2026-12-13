@@ -4,12 +4,17 @@
 use std::process::Command;
 
 use serde_json::json;
-use velnor_gen::expected_files;
-use velnor_model::{PREVIEW_WORKFLOW_PATH, RELEASE_WORKFLOW_PATH};
-use velnor_render::MAX_RUN_CHARACTERS;
+use velnor_gen::{GenerateError, expected_files};
+use velnor_model::{
+    CommitSha, HelperRelease, HelperVersion, Os, PREVIEW_WORKFLOW_PATH, Platform,
+    RELEASE_WORKFLOW_PATH, RepoPath, RunnerLabel, SelfHostedPools, Sha256,
+};
+use velnor_release::{ReleaseFiles, ReleasePlan};
+use velnor_render::{MAX_RUN_CHARACTERS, render_release_with_mise};
 use velnor_test_support::gh_expr::{Value as ExprValue, evaluate};
 
 use super::{TestResult, many_formula_view, preview_tap_view, render_pair};
+use crate::job_trust_boundary::{secret_job_violations, violations};
 use crate::release_fixture::APP;
 use crate::yaml_tree::document;
 
@@ -95,7 +100,13 @@ pub(super) fn preview_published_condition_and_failed_job_replay() -> TestResult 
         .find(|s| s["name"] == "Require a published or superseded preview")
         .and_then(|s| s["run"].as_str())
         .ok_or("no guard run")?;
-    for (state, exit_ok) in [("published", true), ("superseded", true), ("open", false)] {
+    for (state, exit_ok) in [
+        ("published", true),
+        ("superseded", true),
+        ("open", false),
+        ("", false),
+        ("unexpected", false),
+    ] {
         let status = Command::new("/bin/bash")
             .args(["-c", guard_run])
             .env("STATE", state)
@@ -188,5 +199,77 @@ pub(super) fn timeouts_and_28_name_64_char_boundary() -> TestResult {
         .ok_or("missing prune run")?;
     assert!(prune_run.contains("--tap=acme/homebrew-tools"));
     assert!(!prune_run.contains("--formula"));
+    Ok(())
+}
+
+fn read_text(view: &velnor_model::RepoView, path: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let bytes = view
+        .files
+        .get(&RepoPath::new(path)?)
+        .ok_or_else(|| format!("missing {path}"))?;
+    Ok(String::from_utf8(bytes.clone())?)
+}
+
+pub(super) fn self_hosted_pools_route_preview_notify_tap_to_credentials_without_environment()
+-> TestResult {
+    let floor = format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2);
+    let toml = "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n[preview]\n[tap]\nrepo = \"acme/homebrew-tools\"\n";
+    let view = preview_tap_view(&[APP], toml, &floor)?;
+    let helper = HelperRelease::new(
+        HelperVersion::new(floor)?,
+        CommitSha::new("a".repeat(40))?,
+        Platform::ALL
+            .into_iter()
+            .map(|p| Ok((p, Sha256::new("a".repeat(64))?)))
+            .collect::<Result<_, Box<dyn std::error::Error>>>()?,
+    )?;
+    let files = ReleaseFiles {
+        runners: velnor_rust::release_runners_for(&helper),
+        release_toml: Some(toml.to_owned()),
+        release_plz_toml: [(".".to_owned(), read_text(&view, "release-plz.toml")?)].into(),
+        mise_tomls: vec![read_text(&view, "mise.toml")?],
+        mise_lock: read_text(&view, "mise.lock")?,
+        ..ReleaseFiles::default()
+    };
+    let plan = ReleasePlan::read(&files)?;
+    let tools = plan.build_tools(&velnor_rust::tool_pins(&view.files)?, &files.mise_lock)?;
+    let builds = RunnerLabel::from_static("velnor-box");
+    let credentials = RunnerLabel::from_static("ubuntu-26.04-scale-set-publish");
+    let pools = SelfHostedPools {
+        builds: &builds,
+        credentials: &credentials,
+        builds_os: Some(Os::Linux),
+    };
+    let rendered = render_release_with_mise(
+        &plan,
+        &helper,
+        "main",
+        None,
+        (None, Some(pools)),
+        tools.as_ref(),
+    )
+    .map_err(GenerateError::Rules)?;
+    let preview = rendered
+        .get(&PREVIEW_WORKFLOW_PATH)
+        .ok_or("no preview.yml")?;
+    let json = document(preview)?;
+    let jobs = json["jobs"].as_object().ok_or("no jobs")?;
+    assert_eq!(jobs["preview-version"]["runs-on"], "velnor-box");
+    assert_eq!(jobs["build-app-linux-x64"]["runs-on"], "velnor-box");
+    assert_eq!(
+        jobs["publish-preview"]["runs-on"],
+        "ubuntu-26.04-scale-set-publish"
+    );
+    assert_eq!(
+        jobs["prune-previews"]["runs-on"],
+        "ubuntu-26.04-scale-set-publish"
+    );
+    assert_eq!(
+        jobs["notify-tap"]["runs-on"],
+        "ubuntu-26.04-scale-set-publish"
+    );
+    assert!(jobs["notify-tap"]["environment"].is_null());
+    assert_eq!(violations(preview)?, Vec::<String>::new());
+    assert_eq!(secret_job_violations(preview)?, Vec::<String>::new());
     Ok(())
 }

@@ -49,7 +49,10 @@ fn check_preflight_order(steps: &[Value], action_name: &str) -> TestResult {
     assert!(guard["if"].is_null());
     assert!(guard["continue-on-error"].is_null());
     assert_eq!(guard["env"]["STATE"], "${{ steps.status.outputs.state }}");
-    assert_eq!(guard["run"], "test \"$STATE\" != open");
+    assert_eq!(
+        guard["run"],
+        "test \"$STATE\" = published -o \"$STATE\" = superseded"
+    );
 
     for step in &steps[guard_at + 1..] {
         if step["run"] == "velnor-ci revoke-token" {
@@ -177,6 +180,7 @@ pub(super) fn permissions_preflight_confinement_and_revoke() -> TestResult {
     }
 
     let prune_steps = jobs["prune-previews"]["steps"].as_array().ok_or("no prune steps")?;
+    assert_notify_isolation(&jobs["prune-previews"], prune_steps)?;
     check_preflight_order(prune_steps, "Prune the old previews")?;
     let prune_cmd = step_named(prune_steps, "Prune the old previews")?;
     assert_eq!(prune_cmd["if"], "${{ steps.status.outputs.state == 'published' }}");

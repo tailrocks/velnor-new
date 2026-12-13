@@ -24,7 +24,7 @@ pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>
                     rules.push(Rule::CombinedCacheNotLastStep);
                 }
                 if holds_token {
-                    token_step_rules(step, &mut rules);
+                    token_step_rules(job, step, &mut rules);
                 }
                 rules.into_iter().map(move |rule| RuleViolation {
                     job: job.id.clone(),
@@ -166,12 +166,14 @@ pub(crate) fn holds_app_token(job: &RenderedJob) -> bool {
     })
 }
 
-fn token_step_rules(step: &RenderedStep, rules: &mut Vec<Rule>) {
+fn token_step_rules(job: &RenderedJob, step: &RenderedStep, rules: &mut Vec<Rule>) {
     if step
         .uses
         .as_deref()
         .is_some_and(|uses| uses.split('@').next() == Some(MISE_ACTION))
-        && !crate::release_isolation::isolated_action(step)
+        && !(crate::release_isolation::isolated_action(step)
+            && crate::release_isolation::sets_isolation(job)
+            && !crate::release_isolation::overrides_isolation(step))
     {
         rules.push(Rule::MiseActionInTokenJob);
     }

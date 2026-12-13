@@ -15,6 +15,16 @@ const OFF: &[&str] = &[
     "export_path",
     "add_shims_to_path",
 ];
+const ALLOWED_ACTION_INPUTS: &[&str] = &[
+    "version",
+    "sha256",
+    "working_directory",
+    "install",
+    "cache",
+    "env",
+    "export_path",
+    "add_shims_to_path",
+];
 
 fn uses(step: &RenderedStep, action: &str) -> bool {
     step.uses
@@ -27,17 +37,44 @@ fn works_on_repository_code(job: &RenderedJob) -> bool {
 }
 
 fn input<'a>(step: &'a RenderedStep, name: &str) -> Option<&'a Value> {
-    step.with
+    let mut matches = step
+        .with
         .iter()
-        .find(|(key, _)| key == name)
-        .map(|(_, value)| value)
+        .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value);
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
 }
 
 pub(crate) fn isolated_action(step: &RenderedStep) -> bool {
-    OFF.iter()
-        .all(|name| input(step, name) == Some(&Value::Bool(false)))
+    let allowed_keys = step.with.iter().all(|(key, _)| {
+        ALLOWED_ACTION_INPUTS
+            .iter()
+            .any(|allowed| key.eq_ignore_ascii_case(allowed))
+    });
+    let no_duplicates = step.with.iter().enumerate().all(|(index, (key, _))| {
+        !step.with[..index]
+            .iter()
+            .any(|(earlier, _)| earlier.eq_ignore_ascii_case(key))
+    });
+    let has_version_and_sha256 = match (input(step, "version"), input(step, "sha256")) {
+        (Some(Value::Text(ver)), Some(Value::Text(digest))) => {
+            !ver.trim().is_empty() && !digest.trim().is_empty()
+        }
+        (Some(Value::Text(ver)), Some(Value::Expr(expr))) => {
+            !ver.trim().is_empty()
+                && crate::mise_digest::mise_sha256_input(ver)
+                    .is_ok_and(|expected| expected == Value::Expr(expr.clone()))
+        }
+        _ => false,
+    };
+    allowed_keys
+        && no_duplicates
+        && has_version_and_sha256
+        && OFF
+            .iter()
+            .all(|name| input(step, name) == Some(&Value::Bool(false)))
         && input(step, "working_directory") == Some(&Value::Expr("${{ runner.temp }}".to_owned()))
-        && input(step, "install_args").is_none()
 }
 
 fn runs_mise(step: &RenderedStep) -> bool {
@@ -47,7 +84,7 @@ fn runs_mise(step: &RenderedStep) -> bool {
     })
 }
 
-fn overrides_isolation(step: &RenderedStep) -> bool {
+pub(crate) fn overrides_isolation(step: &RenderedStep) -> bool {
     if step.run.as_deref() == Some(INSTALL) {
         return false;
     }
@@ -56,7 +93,10 @@ fn overrides_isolation(step: &RenderedStep) -> bool {
 }
 
 fn isolation_variable(name: &str) -> bool {
-    name == AUTO_INSTALL_ENV || ISOLATION_ENV.contains(&name)
+    name.eq_ignore_ascii_case(AUTO_INSTALL_ENV)
+        || ISOLATION_ENV
+            .iter()
+            .any(|var| name.eq_ignore_ascii_case(var))
 }
 
 fn appends_isolation_variable(run: &str) -> bool {
@@ -85,7 +125,7 @@ fn names_mise(step: &RenderedStep) -> bool {
     uses(step, MISE_ACTION) || runs_mise(step)
 }
 
-fn sets_isolation(job: &RenderedJob) -> bool {
+pub(crate) fn sets_isolation(job: &RenderedJob) -> bool {
     let sets = |name: &str, text: &str| {
         job.env
             .iter()

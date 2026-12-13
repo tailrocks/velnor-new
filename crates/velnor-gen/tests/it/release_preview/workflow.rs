@@ -223,7 +223,7 @@ fn private_sources_handoff_isolation_and_build_setup() -> TestResult {
         if id != PRODUCER {
             assert!(!job.to_string().contains("secrets."), "{id} leaks secrets");
         }
-        if id == "preview-version" || id.starts_with("build-") {
+        if id == "preview-version" || id == "prune-previews" || id.starts_with("build-") {
             for (k, v) in ISOLATED_ENV {
                 assert_eq!(job["env"][k], v, "{id} env {k}");
             }

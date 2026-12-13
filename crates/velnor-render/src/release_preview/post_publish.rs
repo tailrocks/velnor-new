@@ -7,10 +7,9 @@ use velnor_release::{PreviewPlan, ReleasePlan, TapPlan};
 use super::jobs::{
     ON_DEFAULT_BRANCH, install_gh_isolated, preview_publish_concurrency, preview_status_step,
 };
-use crate::release_attest::GH_VERSION;
 use crate::release_binaries::PUBLISH_TIMEOUT_MINUTES;
 use crate::release_source::PUSHED_COMMIT;
-use crate::release_steps::{expression, install_tool, permissions, shell_word, variables};
+use crate::release_steps::{expression, permissions, shell_word, variables};
 use crate::release_tap::{Preflight, notify_steps, notify_timeout_minutes};
 use crate::release_tools::isolation_env;
 use crate::rules::{RenderedJob, RenderedStep};
@@ -29,7 +28,7 @@ fn require_settled_preview() -> RenderedStep {
     RenderedStep {
         name: "Require a published or superseded preview".to_owned(),
         env: variables(&[("STATE", "${{ steps.status.outputs.state }}")]),
-        run: Some("test \"$STATE\" != open".to_owned()),
+        run: Some("test \"$STATE\" = published -o \"$STATE\" = superseded".to_owned()),
         ..RenderedStep::default()
     }
 }
@@ -58,6 +57,13 @@ pub(super) fn prune_job(
         )),
         ..RenderedStep::default()
     };
+    let mut steps = vec![install_helper(helper)];
+    steps.extend(install_gh_isolated());
+    steps.extend([
+        preview_status_step("Read the preview release again", archives_csv),
+        require_settled_preview(),
+        prune_step,
+    ]);
     RenderedJob {
         id: "prune-previews".to_owned(),
         needs: vec!["preview-version".to_owned(), "publish-preview".to_owned()],
@@ -66,13 +72,8 @@ pub(super) fn prune_job(
         concurrency: Some(preview_publish_concurrency()),
         runs_on: plan.runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
-        steps: vec![
-            install_helper(helper),
-            install_tool(&format!("gh@{GH_VERSION}")),
-            preview_status_step("Read the preview release again", archives_csv),
-            require_settled_preview(),
-            prune_step,
-        ],
+        env: isolation_env(),
+        steps,
         ..RenderedJob::default()
     }
 }

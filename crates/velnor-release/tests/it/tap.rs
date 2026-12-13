@@ -350,3 +350,16 @@ fn preview_formula_collision_is_refused() -> TestResult {
 fn preview_name_length_boundary() -> TestResult {
     preview_cases::check_preview_name_length_boundary()
 }
+
+#[test]
+fn tap_repo_rejects_leading_or_trailing_dash_on_owner() {
+    for invalid in [
+        "-acme/homebrew-tools",
+        "acme-/homebrew-tools",
+        "-/homebrew-tools",
+        "acme/homebrew-",
+    ] {
+        assert_eq!(TapRepo::parse(invalid), None, "{invalid}");
+    }
+    assert!(TapRepo::parse("acme-1/homebrew-tools").is_some());
+}
