@@ -55,6 +55,7 @@ fn preview_without_family_tag_is_refused_before_family_options() -> TestResult {
     for toml in [
         "[preview]\n",
         "[preview]\nkeep = 0\n",
+        "attest = true\n[preview]\n",
         "family_trigger = \"tag_push\"\ncommit_file = true\n[preview]\n",
     ] {
         let error = refusal(&with_release_toml(toml)?);
@@ -66,6 +67,21 @@ fn preview_without_family_tag_is_refused_before_family_options() -> TestResult {
             "{toml}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn preview_accepts_unversioned_asset_name_and_commit_file_and_requires_binaries() -> TestResult {
+    let ok_toml = "family_tag = \"tools-v{{ version }}\"\nattest = true\ncommit_file = true\n\n[[binaries]]\npackage = \"app\"\nasset_name = \"{{ bin }}-{{ platform }}\"\n\n[preview]\n";
+    let plan = ReleasePlan::read(&with_release_toml(ok_toml)?)?;
+    assert_eq!(plan.preview, Some(PreviewPlan { keep: 20 }));
+
+    let empty_binaries = "family_tag = \"tools-v{{ version }}\"\nattest = true\n[preview]\n";
+    let error = refusal(&with_release_toml(empty_binaries)?);
+    assert_eq!(
+        error,
+        Some(ReleaseError::Family(FamilyError::WithoutBinaries))
+    );
     Ok(())
 }
 

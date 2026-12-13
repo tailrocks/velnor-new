@@ -10,11 +10,13 @@ use velnor_model::{
 use velnor_release::{ReleaseFiles, ReleasePlan};
 use velnor_render::render_release_with_mise;
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
+use velnor_test_support::gh_expr::{Value as ExprValue, evaluate};
 
 use super::{BASE_TOML, TestResult, pin_helper, preview_files, read_text, view_with};
 use crate::job_trust_boundary::{secret_job_violations, violations};
 use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_fixture::APP;
+use crate::step_refs::{Callees, dangling_refs};
 use crate::yaml_tree::{Node, document};
 
 const ISOLATED_ENV: [(&str, &str); 4] = [
@@ -35,20 +37,36 @@ fn with_rust_ci(toml: &str, extra_ci: &str) -> Result<velnor_model::RepoView, Bo
     Ok(view)
 }
 
+fn eval_job_if(cond: &str, git_ref: &str, state: &str) -> bool {
+    let value = evaluate(cond, &|name| match name {
+        "github.ref" => Ok(ExprValue::Str(git_ref.to_owned())),
+        "github.event.repository.default_branch" => Ok(ExprValue::Str("main".to_owned())),
+        "needs.preview-version.outputs.state" => Ok(ExprValue::Str(state.to_owned())),
+        other => Err(format!("unexpected variable {other}")),
+    })
+    .unwrap_or_else(|e| unreachable!("bad if `{cond}`: {e}"));
+    value == ExprValue::Bool(true)
+}
+
 fn assert_job_policies(jobs: &serde_json::Map<String, Value>) {
     for (id, job) in jobs {
         assert!(job["environment"].is_null(), "{id} has environment");
         assert!(!job["permissions"].is_null(), "{id} omits permissions");
         let cond = job["if"].as_str().unwrap_or_default();
-        assert!(
-            cond.contains("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"),
-            "{id}: {cond}"
-        );
-        if id != "preview-version" {
-            assert!(
-                cond.contains("needs.preview-version.outputs.state == 'open'"),
-                "{id}: {cond}"
-            );
+        assert!(!cond.contains("always()") && !cond.contains("failure()"), "{id}: {cond}");
+        if id == "preview-version" {
+            assert!(eval_job_if(cond, "refs/heads/main", ""), "{id}");
+            assert!(!eval_job_if(cond, "refs/heads/other", ""), "{id}");
+        } else {
+            assert!(eval_job_if(cond, "refs/heads/main", "open"), "{id}");
+            for (r, s) in [
+                ("refs/heads/other", "open"),
+                ("refs/heads/main", "published"),
+                ("refs/heads/main", "superseded"),
+                ("refs/heads/main", ""),
+            ] {
+                assert!(!eval_job_if(cond, r, s), "{id} ({r}, {s})");
+            }
         }
         assert_eq!(job["permissions"]["contents"] == "write", id == "publish-preview", "{id}");
         let is_sums = id == "sums-preview";
@@ -113,6 +131,9 @@ fn triggers_permissions_tokens_conditions_and_job_order() -> TestResult {
     );
     let jobs = json["jobs"].as_object().ok_or("no jobs object")?;
     assert_job_policies(jobs);
+    let (checked, dangling) = dangling_refs(&json, &Callees::new());
+    assert!(checked > 0);
+    assert_eq!(dangling, Vec::<String>::new());
     for (job_id, prefix) in [
         ("preview-version", "velnor-ci release preview-status "),
         ("publish-preview", "velnor-ci release preview-tag "),
@@ -183,6 +204,24 @@ fn private_sources_handoff_isolation_and_build_setup() -> TestResult {
             }
         }
     }
+    let producer_steps = &jobs[PRODUCER]["steps"].as_array().ok_or("no producer steps")?;
+    assert_eq!(
+        producer_steps[0]["name"],
+        "Check the attempt (rerun all jobs if this fails)"
+    );
+    assert_eq!(
+        producer_steps[0]["env"]["EXPECTED_ATTEMPT"],
+        "${{ needs.preview-version.outputs.attempt }}"
+    );
+    assert_eq!(
+        producer_steps[0]["run"],
+        "test \"$GITHUB_RUN_ATTEMPT\" = \"$EXPECTED_ATTEMPT\""
+    );
+    assert!(
+        producer_steps[1]["uses"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("actions/checkout@"))
+    );
     let build = &jobs["build-app-linux-x64"]["steps"].as_array().ok_or("no steps")?;
     let open = build
         .iter()

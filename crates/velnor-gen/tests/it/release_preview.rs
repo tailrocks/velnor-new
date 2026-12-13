@@ -3,6 +3,7 @@
 
 use std::error::Error;
 use std::fmt::Write;
+use std::process::Command;
 
 use serde_json::Value;
 use velnor_gen::expected_files;
@@ -117,6 +118,15 @@ fn writer_jobs_queue_max() -> TestResult {
     Ok(())
 }
 
+fn shell_passes(script: &str, envs: &[(&str, &str)]) -> Result<bool, Box<dyn Error>> {
+    let mut cmd = Command::new("/bin/sh");
+    cmd.arg("-c").arg(script).env_clear();
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    Ok(cmd.status()?.success())
+}
+
 #[test]
 fn branch_guard_precedes_checkout() -> TestResult {
     let view = view_with(&[APP], BASE_TOML)?;
@@ -138,11 +148,20 @@ fn branch_guard_precedes_checkout() -> TestResult {
     let steps = job["steps"].as_array().ok_or("missing steps")?;
     let guard = &steps[0];
     assert_eq!(guard["name"], "Check the branch");
-    assert_eq!(guard["run"], "test \"$GITHUB_REF\" = \"$EXPECTED_REF\"");
+    let script = guard["run"].as_str().ok_or("missing branch run")?;
+    assert_eq!(script, "test \"$GITHUB_REF\" = \"$EXPECTED_REF\"");
     assert_eq!(
         guard["env"]["EXPECTED_REF"],
         "${{ format('refs/heads/{0}', github.event.repository.default_branch) }}"
     );
+    assert!(shell_passes(
+        script,
+        &[("GITHUB_REF", "refs/heads/main"), ("EXPECTED_REF", "refs/heads/main")]
+    )?);
+    assert!(!shell_passes(
+        script,
+        &[("GITHUB_REF", "refs/heads/MAIN"), ("EXPECTED_REF", "refs/heads/main")]
+    )?);
     let checkout_at = steps
         .iter()
         .position(|step| {
@@ -195,6 +214,21 @@ fn attempt_guard_is_first_step() -> TestResult {
             "test \"$GITHUB_RUN_ATTEMPT\" = \"$EXPECTED_ATTEMPT\"",
             "{id}"
         );
+        if id == "sums-preview" {
+            let script = first["run"].as_str().ok_or("missing attempt run")?;
+            assert!(shell_passes(
+                script,
+                &[("GITHUB_RUN_ATTEMPT", "1"), ("EXPECTED_ATTEMPT", "1")]
+            )?);
+            assert!(!shell_passes(
+                script,
+                &[("GITHUB_RUN_ATTEMPT", "2"), ("EXPECTED_ATTEMPT", "1")]
+            )?);
+            assert!(!shell_passes(
+                script,
+                &[("GITHUB_RUN_ATTEMPT", "1"), ("EXPECTED_ATTEMPT", "")]
+            )?);
+        }
         for protected in ["actions/checkout@", "actions/download-artifact@", "actions/attest-build-provenance@"] {
             if let Some(at) = steps.iter().position(|step| {
                 step["uses"]

@@ -11,6 +11,7 @@ use velnor_model::{
 use velnor_release::{ReleaseFiles, ReleasePlan};
 use velnor_render::render_release;
 use velnor_rust::LOCK_PATH;
+use velnor_test_support::gh_expr::{Value as ExprValue, evaluate};
 
 use super::{BASE_TOML, TestResult, pin_helper, preview_files, read_text, view_with};
 use crate::job_trust_boundary::{secret_job_violations, violations};
@@ -65,6 +66,7 @@ fn macos_extra_bins_and_runner_modes_follow_build_steps_without_check_tag() -> T
                 assert_eq!(names.iter().filter(|n| **n == wanted).count(), 1, "{id} {wanted}");
             }
             assert!(!names.contains(&"Extract"), "{id}");
+            assert!(!names.contains(&"Install build dependencies"), "{id}");
             for step in steps {
                 let run = step["run"].as_str().unwrap_or_default();
                 assert!(!run.contains("check-tag"), "{id}: {run}");
@@ -76,7 +78,15 @@ fn macos_extra_bins_and_runner_modes_follow_build_steps_without_check_tag() -> T
             });
             if native && platform == "macos-arm64" {
                 let step = version_run.ok_or("missing native --version check")?;
-                assert_eq!(step["if"], "${{ steps.macho.outputs.host_runnable == 'true' }}");
+                let cond = step["if"].as_str().ok_or("missing --version if")?;
+                assert_eq!(cond, "${{ steps.macho.outputs.host_runnable == 'true' }}");
+                for (val, want) in [("true", true), ("false", false)] {
+                    let evaluated = evaluate(cond, &|name| match name {
+                        "steps.macho.outputs.host_runnable" => Ok(ExprValue::Str(val.to_owned())),
+                        other => Err(format!("unexpected variable {other}")),
+                    })?;
+                    assert_eq!(evaluated, ExprValue::Bool(want), "{val}");
+                }
             } else {
                 assert!(version_run.is_none(), "{id}: unexpected --version step");
             }

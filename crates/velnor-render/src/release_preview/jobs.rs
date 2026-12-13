@@ -56,7 +56,7 @@ fn branch_guard() -> RenderedStep {
     }
 }
 
-fn attempt_guard() -> RenderedStep {
+pub(super) fn attempt_guard() -> RenderedStep {
     RenderedStep {
         name: "Check the attempt (rerun all jobs if this fails)".to_owned(),
         env: variables(&[(

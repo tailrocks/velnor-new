@@ -21,7 +21,9 @@ use crate::workflow::{ShellcheckMarks, yaml_concurrency, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 
 mod jobs;
-use jobs::{VERSION_FILE, archive_names, build_job, publish_job, sums_job, version_job};
+use jobs::{
+    VERSION_FILE, archive_names, attempt_guard, build_job, publish_job, sums_job, version_job,
+};
 
 const CONCURRENCY_GROUP: &str = "${{ github.event_name == 'push' && github.run_attempt == '1' && 'preview' || format('preview-run-{0}', github.run_id) }}";
 
@@ -81,6 +83,12 @@ pub(crate) fn render_preview(
             sources,
             (PUSHED_COMMIT, helper),
         );
+        if let Some(producer) = rendered_jobs
+            .iter_mut()
+            .find(|job| job.id == velnor_model::PRIVATE_SOURCES_JOB.to_string())
+        {
+            producer.steps.insert(0, attempt_guard());
+        }
     }
     if let Some(pools) = self_hosted {
         crate::self_hosted::move_default_hosted_jobs(
