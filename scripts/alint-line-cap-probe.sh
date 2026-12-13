@@ -90,14 +90,16 @@ HASHES=scripts/private-names-hashes.txt
 LAUNCHER=scripts/run-private-names-guard.sh
 PATH_RULE_TEST=scripts/test-no-absolute-local-paths-rule.sh
 
+run_candidate_checker=0
 if extract_base "$CHECKER"; then
   run_checker "$TRUSTED_DIR/$CHECKER" || exit 1
-  if differs_from_base "$CHECKER"; then run_checker "$ROOT/$CHECKER" || exit 1; fi
+  if differs_from_base "$CHECKER"; then run_candidate_checker=1; fi
 else
   [ -z "$BASE_SHA" ] || echo "::notice::base predates $CHECKER; running the candidate checker, which derives the pins from the base evidence"
-  run_checker "$ROOT/$CHECKER" || exit 1
+  run_candidate_checker=1
 fi
 
+run_candidate_guard=0
 if [ -z "$BASE_SHA" ]; then
   trusted bash "$ROOT/$LAUNCHER" "$ROOT" || exit 1
 elif extract_base "$LAUNCHER"; then
@@ -106,14 +108,21 @@ else
   echo "::notice::base predates $LAUNCHER; running the trusted base guard, then the candidate guard"
   if extract_base "$GUARD" && extract_base "$HASHES"; then
     run_guard "$TRUSTED_DIR/$GUARD" || exit 1
-    if differs_from_base "$GUARD" || differs_from_base "$HASHES"; then run_guard "$ROOT/$GUARD" || exit 1; fi
+    if differs_from_base "$GUARD" || differs_from_base "$HASHES"; then run_candidate_guard=1; fi
   else
-    run_guard "$ROOT/$GUARD" || exit 1
+    run_candidate_guard=1
   fi
 fi
 
 if extract_base "$PATH_RULE_TEST"; then
   trusted bash "$TRUSTED_DIR/$PATH_RULE_TEST" "$ROOT/.alint.yml" || exit 1
+fi
+
+if [ "$run_candidate_checker" -eq 1 ]; then
+  run_checker "$ROOT/$CHECKER" || exit 1
+fi
+if [ "$run_candidate_guard" -eq 1 ]; then
+  run_guard "$ROOT/$GUARD" || exit 1
 fi
 
 bun test scripts/check-frozen-evidence.test.ts || exit 1
