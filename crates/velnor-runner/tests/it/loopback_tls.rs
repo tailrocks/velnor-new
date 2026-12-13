@@ -22,8 +22,8 @@ impl LoopbackTls {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let port = listener.local_addr()?.port();
         listener.set_nonblocking(true)?;
-        let certified = generate_simple_self_signed(vec!["127.0.0.1".to_owned()])
-            .map_err(io::Error::other)?;
+        let certified =
+            generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).map_err(io::Error::other)?;
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let config = rustls::ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -45,9 +45,8 @@ impl LoopbackTls {
             .name("loopback-tls".to_owned())
             .spawn(move || {
                 runtime.block_on(async move {
-                    let listener = match tokio::net::TcpListener::from_std(listener) {
-                        Ok(listener) => listener,
-                        Err(_) => return,
+                    let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
+                        return;
                     };
                     serve(listener, TlsAcceptor::from(Arc::new(config)), shutdown_rx).await;
                 });
@@ -103,48 +102,43 @@ impl Drop for LoopbackTls {
 }
 
 #[tokio::test]
-async fn a_started_listener_owns_its_port() {
-    let listener = LoopbackTls::start().unwrap();
+async fn a_started_listener_owns_its_port() -> anyhow::Result<()> {
+    let listener = LoopbackTls::start()?;
     assert_eq!(
         listener.url(),
         format!("https://127.0.0.1:{}/", listener.port())
     );
-    let stream = tokio::net::TcpStream::connect(("127.0.0.1", listener.port()))
-        .await
-        .unwrap();
+    let stream = tokio::net::TcpStream::connect(("127.0.0.1", listener.port())).await?;
     let mut roots = rustls::RootCertStore::empty();
-    roots.add(listener.certificate.clone()).unwrap();
+    roots.add(listener.certificate.clone())?;
     let config = rustls::ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
-    let server_name = rustls::pki_types::ServerName::try_from("127.0.0.1").unwrap();
+    let server_name = rustls::pki_types::ServerName::try_from("127.0.0.1")?;
     let handshake = connector.connect(server_name, stream);
-    let tls = tokio::time::timeout(std::time::Duration::from_secs(5), handshake)
-        .await
-        .unwrap()
-        .unwrap();
+    let tls = tokio::time::timeout(std::time::Duration::from_secs(5), handshake).await??;
     drop(tls);
-    assert_eq!(
-        TcpListener::bind(("127.0.0.1", listener.port()))
-            .unwrap_err()
-            .kind(),
-        io::ErrorKind::AddrInUse
-    );
+    let err =
+        TcpListener::bind(("127.0.0.1", listener.port())).expect_err("bound port should be in use");
+    assert_eq!(err.kind(), io::ErrorKind::AddrInUse);
+    Ok(())
 }
 
 #[test]
-fn dropping_the_listener_frees_its_port() {
-    let listener = LoopbackTls::start().unwrap();
+fn dropping_the_listener_frees_its_port() -> anyhow::Result<()> {
+    let listener = LoopbackTls::start()?;
     let port = listener.port();
     drop(listener);
-    let rebound = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let rebound = TcpListener::bind(("127.0.0.1", port))?;
     drop(rebound);
+    Ok(())
 }
 
 #[test]
-fn two_listeners_get_distinct_ports() {
-    let first = LoopbackTls::start().unwrap();
-    let second = LoopbackTls::start().unwrap();
+fn two_listeners_get_distinct_ports() -> anyhow::Result<()> {
+    let first = LoopbackTls::start()?;
+    let second = LoopbackTls::start()?;
     assert_ne!(first.port(), second.port());
+    Ok(())
 }
