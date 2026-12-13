@@ -3,7 +3,7 @@
 
 use crate::helper_steps::{MBX_ACTION_SHA, MBX_REMOTE_ACTION_HELPER};
 use crate::pinned_actions::{MR_BOXINGTON, MR_BOXINGTON_V174, PINNED_ACTIONS};
-use crate::release_steps::{APP_TOKEN_COMMIT, APP_TOKEN_VERSION};
+use crate::release_steps::{APP_TOKEN_COMMIT, APP_TOKEN_VERSION, TOOLCHAIN};
 use crate::rules::APP_TOKEN_ACTION;
 use crate::steps::{CACHE_RESTORE, CACHE_SAVE, CHECKOUT, DOWNLOAD_ARTIFACT, MISE, UPLOAD_ARTIFACT};
 
@@ -62,6 +62,11 @@ pub fn rendered_pins() -> Vec<RenderedPin> {
         },
     ];
     tagged.chain(commit_only).chain(extra).collect()
+}
+
+#[must_use]
+pub fn release_toolchain() -> &'static str {
+    TOOLCHAIN
 }
 
 fn split_uses(uses: &'static str, tag: Option<&'static str>) -> RenderedPin {

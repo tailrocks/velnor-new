@@ -66,9 +66,11 @@ fn read_private(path: &Path) -> Result<Zeroizing<String>, CiError> {
 }
 
 fn decode_private(path: &Path, text: &str) -> Result<StaticSecret, CiError> {
-    decode_hex::<32>(text)
-        .map(StaticSecret::from)
-        .ok_or_else(|| CiError::new(format!("{} does not hold a key", path.display())))
+    let bytes = Zeroizing::new(
+        decode_hex::<32>(text)
+            .ok_or_else(|| CiError::new(format!("{} does not hold a key", path.display())))?,
+    );
+    Ok(StaticSecret::from(*bytes))
 }
 
 fn create_private(temp: &Path) -> Result<StaticSecret, CiError> {

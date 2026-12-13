@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::cell::Cell;
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -8,9 +9,11 @@ use std::time::{Duration, Instant};
 
 use x25519_dalek::StaticSecret;
 
+use super::MAX_ARCHIVE_ENTRIES;
 use super::api::{COPY_LIMIT, RunApi};
 use super::bundle::{extract, sha256_file, sha256_reader, staged_path};
 use super::install::replace_tree;
+use super::zip_index::{IndexBudget, MAX_INDEX_BYTES, check_archive_directory};
 use crate::cli::SourcesOpenArgs;
 use crate::error::CiError;
 use crate::handoff::{
@@ -23,6 +26,8 @@ use crate::io::release_assets_files::Entry;
 const RERUN_MESSAGE: &str =
     "re-run all jobs: private-sources must run again to seal to this job's new key";
 const SIGNATURE_LENGTH: u64 = 64;
+const DISCARDED: &str = ".velnor-discarded-";
+const DERIVED_TREES: [&str; 2] = ["registry/src", "git/checkouts"];
 
 struct Staging(PathBuf);
 
@@ -110,9 +115,30 @@ fn fetch_into(api: &RunApi, id: u64, from: &Path, temp: &Path) -> Result<(), CiE
         drop(fs::remove_file(from.join(name)));
     }
     let scratch = temp.join(super::unique(".velnor-copy"));
-    let archive = api.download(id, &scratch, COPY_LIMIT)?;
-    let mut zip = zip::ZipArchive::new(archive)
-        .map_err(|e| CiError::new(format!("the sealed copy is not a zip archive: {e}")))?;
+    let budget = Cell::new(MAX_INDEX_BYTES);
+    let exceeded = Cell::new(false);
+    let mut archive = IndexBudget {
+        inner: api.download(id, &scratch, COPY_LIMIT)?,
+        left: &budget,
+        exceeded: &exceeded,
+    };
+    check_archive_directory(&mut archive)?;
+    let mut zip = zip::ZipArchive::new(archive).map_err(|e| {
+        if exceeded.get() {
+            CiError::new(format!(
+                "the zip index is larger than {MAX_INDEX_BYTES} bytes"
+            ))
+        } else {
+            CiError::new(format!("the sealed copy is not a zip archive: {e}"))
+        }
+    })?;
+    budget.set(u64::MAX);
+    if zip.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(CiError::new(format!(
+            "the sealed copy zip has {} entries; at most {MAX_ARCHIVE_ENTRIES} are allowed",
+            zip.len()
+        )));
+    }
     for (name, limit) in [
         (SEALED_FILE, COPY_LIMIT),
         (SIGNATURE_FILE, SIGNATURE_LENGTH),
@@ -177,6 +203,8 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
     let root = std::env::current_dir()
         .and_then(fs::canonicalize)
         .map_err(|e| CiError::new(format!("cannot read the workspace directory: {e}")))?;
+    let cargo = super::cargo_home()?;
+    refuse_links(&cargo)?;
     let placements = entries
         .iter()
         .map(|entry| entry.place(&root, true))
@@ -188,10 +216,10 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
                 .map_err(|e| CiError::new(format!("cannot read {}: {e}", staged.display())))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    discard_derived(&cargo)?;
     for ((entry, placement), file) in entries.iter().zip(&placements).zip(files) {
         placement.store(file, |actual| entry.expect_digest(actual))?;
     }
-    let cargo = super::cargo_home()?;
     for tree in CARGO_TREES {
         let staged = staging.join(tree);
         if staged.is_dir() {
@@ -199,4 +227,62 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
         }
     }
     Ok(())
+}
+
+fn refuse_links(cargo: &Path) -> Result<(), CiError> {
+    for parent in ["registry", "git"] {
+        let path = cargo.join(parent);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                return Err(CiError::new(format!(
+                    "{} is a symbolic link or not a directory",
+                    path.display()
+                )));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(CiError::new(format!("cannot read {}: {e}", path.display())));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn discard_derived(cargo: &Path) -> Result<(), CiError> {
+    for derived in DERIVED_TREES {
+        let path = cargo.join(derived);
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            continue;
+        };
+        if let Ok(entries) = fs::read_dir(parent) {
+            for entry in entries.filter_map(Result::ok) {
+                if entry.file_name().to_string_lossy().starts_with(DISCARDED) {
+                    remove_any(&entry.path());
+                }
+            }
+        }
+        match fs::symlink_metadata(&path) {
+            Ok(_) => {
+                let aside = parent.join(super::unique(&format!(
+                    "{DISCARDED}{}",
+                    name.to_string_lossy()
+                )));
+                fs::rename(&path, &aside).map_err(|e| {
+                    CiError::new(format!("cannot move aside {}: {e}", path.display()))
+                })?;
+                remove_any(&aside);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(CiError::new(format!("cannot read {}: {e}", path.display())));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn remove_any(path: &Path) {
+    drop(fs::remove_dir_all(path));
+    drop(fs::remove_file(path));
 }

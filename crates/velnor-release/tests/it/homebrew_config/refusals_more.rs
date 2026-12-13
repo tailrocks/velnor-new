@@ -200,6 +200,21 @@ fn every_refusal_names_its_variant_and_the_offending_value() {
 }
 
 #[test]
+fn linux_package_names_outside_the_allowed_shape_have_the_exact_refusal_message() {
+    for value in ["Libfoo", "-libfoo", "lib foo", "lib;foo"] {
+        let error = parse_config(&keys(&format!("linux_packages = [{value:?}]\n")))
+            .expect_err("invalid package name must be refused");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                ".velnor/homebrew.toml: formula widget has linux_packages entry {value:?}, which is not an Ubuntu package name"
+            ),
+            "{value:?}"
+        );
+    }
+}
+
+#[test]
 fn text_that_is_not_a_schema_one_table_is_invalid_toml() {
     let unknown_test = with_test("args = []\nexpect = \"ok\"\nextra = 1\n");
     let cases = [

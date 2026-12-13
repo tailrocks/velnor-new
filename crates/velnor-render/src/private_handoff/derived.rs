@@ -9,7 +9,6 @@ use crate::rules::{RenderedJob, RenderedStep};
 
 pub(crate) struct Derived<'a> {
     pub(crate) sources: &'a PrivateSources,
-    pub(crate) runner: &'a str,
     pub(crate) head: Vec<RenderedStep>,
     pub(crate) restore: Option<String>,
     pub(crate) checked: bool,
@@ -93,7 +92,7 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
             ("contents".to_owned(), "read".to_owned()),
             ("pull-requests".to_owned(), "read".to_owned()),
         ],
-        runs_on: derived.runner.to_owned(),
+        runs_on: derived.sources.producer_runner().to_string(),
         timeout_minutes: timeout_minutes(&candidates),
         steps: all,
         ..RenderedJob::default()
@@ -104,14 +103,12 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
 pub(crate) fn release(
     jobs: &mut Vec<RenderedJob>,
     sources: &PrivateSources,
-    runner: &str,
     (verified, helper): (&str, &velnor_model::HelperRelease),
 ) {
     insert(
         jobs,
         Derived {
             sources,
-            runner,
             head: vec![
                 crate::release_steps::checkout(verified, 1),
                 crate::steps::install_helper(helper),

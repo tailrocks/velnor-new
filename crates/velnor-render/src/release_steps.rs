@@ -64,9 +64,9 @@ pub(crate) fn install_tool(tool: &str) -> RenderedStep {
     }
 }
 
-pub(crate) const TOOLCHAIN: &str = "1.100.0";
+pub(crate) const TOOLCHAIN: &str = "1.100.1";
 
-fn run_step(name: &str, run: String, env: Vec<(String, Value)>) -> RenderedStep {
+pub(crate) fn run_step(name: &str, run: String, env: Vec<(String, Value)>) -> RenderedStep {
     RenderedStep {
         name: name.to_owned(),
         env,

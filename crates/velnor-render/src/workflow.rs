@@ -6,14 +6,12 @@ use crate::rules::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedStep, RenderedTrusted, Value,
 };
+use crate::self_hosted::fork_fence;
 use crate::yaml::{Yaml, entry, text};
 use velnor_model::{
     Job, MERGE_GROUP_SKIP_OUTPUT, TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT,
     TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, WorkflowPlan,
 };
-
-/// True for every event except a pull request from a fork.
-pub(crate) const SAME_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
 /// Where the generated workflow tells jactionlint that `ShellCheck` cannot follow
 /// the launcher: on each launcher step, or, when that would push the file past
@@ -234,10 +232,6 @@ fn launches_helper(step: &RenderedStep) -> bool {
         .is_some_and(|run| run.starts_with(crate::helper_integrity::INVOCATION_PREFIX))
 }
 
-pub(crate) fn fork_runner(job: &Job, plan: &WorkflowPlan) -> Option<String> {
-    (!plan.hosted_runners.contains(&job.runs_on)).then(|| plan.fork_runner.to_string())
-}
-
 pub(crate) fn trusted_runner(job: &Job, plan: &WorkflowPlan) -> Option<RenderedTrusted> {
     plan.trusted_runners
         .for_runner(&job.runs_on)
@@ -253,7 +247,7 @@ fn runs_on(job: &RenderedJob) -> Yaml {
         None => literal(&job.runs_on),
     };
     let fence = match job.fence {
-        Fence::SameRepository => SAME_REPOSITORY.to_owned(),
+        Fence::SameRepository => fork_fence(),
         Fence::AdmittedEvents => crate::routed::admitted_for(job),
         Fence::HostedLegs => crate::routed::hosted_legs(job),
     };
@@ -312,8 +306,13 @@ fn yaml_step(step: &RenderedStep, marks: ShellcheckMarks) -> Yaml {
             },
         ));
     }
-    if step.continue_on_error {
+    if let Some(expression) = &step.continue_on_error_expression {
+        items.push(entry("continue-on-error", Yaml::Expr(expression.clone())));
+    } else if step.continue_on_error {
         items.push(entry("continue-on-error", Yaml::Bool(true)));
+    }
+    if let Some(minutes) = step.timeout_minutes {
+        items.push(entry("timeout-minutes", Yaml::Int(u64::from(minutes))));
     }
     if let Some(uses) = &step.uses {
         let value = match &step.uses_comment {

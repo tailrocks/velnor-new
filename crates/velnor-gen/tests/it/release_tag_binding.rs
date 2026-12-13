@@ -79,7 +79,7 @@ fn a_helper_that_knows_the_flag_gets_every_pattern_the_live_repository_and_the_t
                 "RUSTC=rustc",
                 "RUSTC_WORKSPACE_WRAPPER=",
                 "RUSTC_WRAPPER=",
-                "RUSTUP_TOOLCHAIN=1.100.0",
+                "RUSTUP_TOOLCHAIN=1.100.1",
             ]
         );
     }

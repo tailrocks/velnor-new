@@ -9,7 +9,7 @@ use velnor_model::{HelperVersion, RepoPath};
 use velnor_release::{FamilyError, ReleaseError};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
-use crate::private_sources::SECTION;
+use crate::private_sources::section_at;
 use crate::release_family_fixture::{HELPER, generate, refused_releasing, tools_like};
 use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, jobs, release_plz, release_view, steps};
 use crate::release_yml_binaries::{job, permissions, runs};
@@ -24,7 +24,18 @@ const TAG_PUSH: &str = "family_trigger = \"tag_push\"\ncommit_file = true\n";
 
 #[test]
 fn a_tag_push_family_starts_on_the_family_tag_glob_and_has_no_release_plz_jobs() -> TestResult {
-    let (text, tree) = generate(HELPER, &tools_like(TAG_PUSH))?;
+    let (_, below_floor) = generate("0.1.125", &tools_like(TAG_PUSH))?;
+    assert_eq!(
+        below_floor
+            .at(&["concurrency", "group"])
+            .and_then(Node::text),
+        Some("release-${{ github.sha }}")
+    );
+    let (text, tree) = generate("0.1.126", &tools_like(TAG_PUSH))?;
+    assert_eq!(
+        tree.at(&["concurrency", "group"]).and_then(Node::text),
+        Some("release-${{ github.ref }}")
+    );
     assert_eq!(
         tree.at(&["on", "push", "tags"]).map(Node::texts),
         Some(vec!["tools-v*"])
@@ -149,7 +160,7 @@ fn tag_push_with_private_sources(
         RepoPath::new("release-plz.toml").unwrap_or_else(|e| unreachable!("{e}")),
         format!("{}release = false\n", release_plz(&APP)).into_bytes(),
     );
-    let section = if private { SECTION } else { "" };
+    let section = if private { section_at(helper) } else { "" };
     view.files.insert(
         CONFIG_PATH,
         format!("full_run = \"off\"\n{section}").into_bytes(),

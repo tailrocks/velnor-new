@@ -10,7 +10,7 @@ use crate::release_steps::shell_word;
 use crate::rules::{RenderedStep, Value};
 use crate::steps::RUN;
 
-pub(crate) const TOKEN_STEP: &str = "private-token";
+pub(crate) const TOKEN_STEP: &str = velnor_model::HandoffStep::PRIVATE_TOKEN_ID;
 pub(crate) const CHECK_STEP: &str = "private-check";
 pub(crate) const PRIVACY_STEP: &str = "private_repo";
 pub(crate) const PRIVATE_REPOSITORY: &str = "steps.private_repo.outputs.private == 'true'";

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use super::secrets::secret_job_violations;
 use super::{
     ALLOWED_ACTIONS, APP_TOKEN_ACTION, FORBIDDEN_SYMBOLS, FORBIDDEN_WORDS, MAX_ENV_CHARACTERS,
     MAX_EXPRESSION_CHARACTERS, MAX_RUN_CHARACTERS, MISE_ACTION, RenderedJob, RenderedStep,
@@ -31,13 +32,8 @@ pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>
                     rule,
                 })
             });
-            let runner = (holds_token && !is_linux_x64(&job.runs_on)).then(|| RuleViolation {
-                job: job.id.clone(),
-                step: 0,
-                rule: Rule::TokenJobRunnerNotX64(job.runs_on.clone()),
-            });
             step_violations
-                .chain(runner)
+                .chain(secret_job_violations(job, holds_token))
                 .chain(shared_names(job))
                 .chain(unparsable_twins(job))
         }))
@@ -168,10 +164,6 @@ pub(crate) fn holds_app_token(job: &RenderedJob) -> bool {
                         })
                 }))
     })
-}
-
-fn is_linux_x64(runner: &str) -> bool {
-    runner.starts_with("ubuntu-") && !runner.contains("arm")
 }
 
 fn token_step_rules(step: &RenderedStep, rules: &mut Vec<Rule>) {

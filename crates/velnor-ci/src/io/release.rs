@@ -239,29 +239,7 @@ pub(super) fn root_of(top: &Path, file: &Path) -> String {
 pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
     let token = super::token()?;
     let repo = Repo::parse(&args.repo)?;
-    let mut files = BTreeMap::new();
-    let read: &[&str] = if args.no_files { &[] } else { &[SUMS] };
-    for name in args
-        .files
-        .iter()
-        .chain(&args.optional_assets)
-        .map(PlainName::as_str)
-        .chain(read.iter().copied())
-    {
-        let path = args.dir.join(name);
-        match fs::read(&path) {
-            Ok(bytes) => {
-                files.insert(name.to_owned(), bytes);
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(CiError::new(format!(
-                    "cannot read {}: {error}",
-                    path.display()
-                )));
-            }
-        }
-    }
+    let files = publish_files(args)?;
     let request = Request {
         tag: args.tag.clone(),
         app: args.app.clone(),
@@ -275,6 +253,41 @@ pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
         &repo,
         &request,
     )
+}
+
+fn publish_files(args: &PublishArgs) -> Result<BTreeMap<String, Vec<u8>>, CiError> {
+    if args.no_files {
+        return Ok(BTreeMap::new());
+    }
+    let directory = fs::canonicalize(&args.dir).map_err(|error| {
+        CiError::new(format!(
+            "cannot resolve release directory {}: {error}",
+            args.dir.display()
+        ))
+    })?;
+    let mut files = BTreeMap::new();
+    for name in args
+        .files
+        .iter()
+        .chain(&args.optional_assets)
+        .map(PlainName::as_str)
+        .chain([SUMS])
+    {
+        let path = directory.join(name);
+        match fs::read(&path) {
+            Ok(bytes) => {
+                files.insert(name.to_owned(), bytes);
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(CiError::new(format!(
+                    "cannot read {}: {error}",
+                    path.display()
+                )));
+            }
+        }
+    }
+    Ok(files)
 }
 
 pub(super) fn run_verify_listed(args: &VerifyListedArgs) -> Result<String, CiError> {

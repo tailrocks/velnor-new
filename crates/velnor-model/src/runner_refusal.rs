@@ -3,6 +3,13 @@
 
 pub const RUNNER_X64: &str = "ubuntu-26.04";
 pub const RUNNER_ARM64: &str = "ubuntu-26.04-arm";
+pub const REFUSED_FORK_RUNNER: &str = "velnor-refused-public-fork";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForkFallback {
+    Hosted,
+    Refused,
+}
 
 const PREFIX: &[u8] = b"ubuntu-";
 const ALIAS: &[u8] = b"latest";

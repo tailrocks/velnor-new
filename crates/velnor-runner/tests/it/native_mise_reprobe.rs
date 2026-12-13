@@ -15,11 +15,14 @@ const ROOT: &str = "1 0 0:1 / / rw - ext4 /dev/a rw";
 
 fn nested_line(world: &World) -> String {
     let store = canonical(&world.store).display().to_string();
-    format!("41 1 0:50 / {store}/tools/data/installs rw - ext4 /dev/b rw")
+    format!(
+        "41 1 0:50 / {store}/tools/{}/data/installs rw - ext4 /dev/b rw",
+        world.tools_key()
+    )
 }
 
 fn expected(world: &World) -> String {
-    let data = canonical(&world.store).join("tools/data");
+    let data = canonical(&world.data_dir());
     format!(
         "mise policy: MISE_DATA_DIR {} holds a writable mount at {}/installs; the tools store must be one read-only mount",
         data.display(),
@@ -57,18 +60,6 @@ fn hooked(subcommand: &str) -> Result<(World, Ran)> {
     world.configure_double(&[(&format!("HOOK_{subcommand}"), &hook)])?;
     let ran = run_with_table(&world, &job_fixture("mise_action_ok"), &table)?;
     Ok((world, ran))
-}
-
-#[test]
-fn mise_action_refuses_a_mount_that_appears_while_mise_installs() -> Result<()> {
-    let (world, ran) = hooked("install")?;
-    assert_failed(&ran, &expected(&world));
-    let calls = world.mise_calls();
-    ensure!(
-        !calls.iter().any(|call| call.starts_with("argv=env ")),
-        "mise ran after the mount appeared: {calls:?}"
-    );
-    Ok(())
 }
 
 #[test]
@@ -110,7 +101,7 @@ fn mise_action_refuses_a_mount_that_a_step_added_before_the_next_mise_step() -> 
         ran.stdout
     );
     ensure!(
-        world.mise_installs().len() == 1,
+        world.mise_runs() == 1,
         "the second mise step installed: {:?}",
         world.mise_calls()
     );

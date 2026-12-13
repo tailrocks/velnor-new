@@ -86,9 +86,11 @@ pub fn check_layout(
     Ok(())
 }
 
-pub fn check_case_collisions(tree: &Tree) -> Result<(), HomebrewVerifyError> {
+pub fn check_case_collisions<'a>(
+    paths: impl IntoIterator<Item = &'a str>,
+) -> Result<(), HomebrewVerifyError> {
     let mut seen: BTreeMap<String, &str> = BTreeMap::new();
-    for (path, _) in tree.entries() {
+    for path in paths {
         let prefixes = path
             .match_indices('/')
             .map(|(index, _)| &path[..index])

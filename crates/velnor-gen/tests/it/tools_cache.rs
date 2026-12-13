@@ -90,7 +90,7 @@ fn the_plan_job_neither_restores_nor_saves_the_tools() -> TestResult {
 
 #[test]
 fn the_policy_job_restores_the_tools_and_saves_what_it_installed() -> TestResult {
-    let mut policy = view(&["Cargo.toml"], None)?;
+    let mut policy = view(&["Cargo.toml", "lab/Cargo.toml"], None)?;
     for (path, text) in [("deny.toml", ""), ("mise.toml", DENY_MISE)] {
         let path = RepoPath::new(path)?;
         policy.tracked_paths.insert(path.clone());

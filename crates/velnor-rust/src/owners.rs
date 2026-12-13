@@ -248,6 +248,8 @@ pub fn add_reads(
         let generated = targets
             .iter()
             .any(|target| read == target || read.as_str().starts_with(&format!("{target}/")));
+        let git_metadata =
+            declared && (read.as_str() == ".git" || read.as_str().starts_with(".git/"));
         let mut below = tracked
             .range(read.clone()..)
             .take_while(|path| path.as_str().starts_with(read.as_str()))
@@ -258,7 +260,7 @@ pub fn add_reads(
             .peekable();
         let outside = match below.peek() {
             Some(_) => !below.all(|path| owner.claims(path)),
-            None => declared && !generated && !owner.claims(read),
+            None => declared && !generated && !git_metadata && !owner.claims(read),
         };
         if outside {
             found
@@ -266,5 +268,61 @@ pub fn add_reads(
                 .or_default()
                 .insert(owner.input());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use velnor_model::{CompileInputs, InputKey, PackageName, RepoPath};
+
+    use super::{Owner, add_reads};
+
+    fn path(text: &str) -> RepoPath {
+        RepoPath::new(text).unwrap_or_else(|error| unreachable!("{error}"))
+    }
+
+    fn name(text: &str) -> PackageName {
+        PackageName::new(text).unwrap_or_else(|error| unreachable!("{error}"))
+    }
+
+    #[test]
+    fn declared_git_metadata_reads_are_ignored_while_dot_siblings_are_kept() {
+        let tracked = BTreeSet::new();
+        let owner = Owner {
+            name: &name("app"),
+            manifest: &path("crates/app/Cargo.toml"),
+            directory: Some(path("crates/app")),
+            whole: true,
+            own: true,
+        };
+        let reads = [
+            Some(path(".git")),
+            Some(path(".git/HEAD")),
+            Some(path(".git/refs/tags")),
+            Some(path(".git/refs/heads/main")),
+            Some(path(".git/packed-refs")),
+            Some(path(".github/config.toml")),
+            Some(path(".gitignore")),
+            Some(path("shared/version.txt")),
+        ];
+        let mut found = CompileInputs::new();
+        add_reads(&mut found, &tracked, &owner, &reads, true, &[]);
+        let keys: Vec<RepoPath> = found
+            .keys()
+            .filter_map(|key| match key {
+                InputKey::Path(p) => Some(p.clone()),
+                InputKey::Everything | InputKey::Unresolved => None,
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                path(".github/config.toml"),
+                path(".gitignore"),
+                path("shared/version.txt"),
+            ]
+        );
     }
 }

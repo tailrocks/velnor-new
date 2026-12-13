@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CacheKey, HelperRelease, Job, MiseBinary, RepoFacts, RepoPath, RepoView, Route, Routing,
-    RunnerLabel, StepKind, WORKFLOW_PATH, WorkflowPlan,
+    CacheKey, DELTA_SWEEP_HELPER, HelperRelease, Job, MiseBinary, RepoFacts, RepoPath, RepoView,
+    Route, Routing, RunnerLabel, StepKind, WORKFLOW_PATH, WorkflowPlan,
 };
 use velnor_render::{MAX_WORKFLOW_BYTES, Rule, RuleViolation, render_with_mise};
 use velnor_rust::{
@@ -161,6 +161,7 @@ pub(crate) fn routed(
 pub(crate) fn cleanup_runner(
     plan: &WorkflowPlan,
     helper: &HelperRelease,
+    default_runner: &RunnerLabel,
     configured: Option<&RunnerLabel>,
 ) -> Result<Option<RunnerLabel>, GenerateError> {
     let saves_deltas = plan
@@ -168,19 +169,19 @@ pub(crate) fn cleanup_runner(
         .iter()
         .flat_map(|job| &job.steps)
         .any(|step| matches!(step.kind, StepKind::CacheSave(CacheKey::Delta { .. })));
-    if !saves_deltas {
+    if !saves_deltas || helper.version().at_least(DELTA_SWEEP_HELPER) {
         return Ok(None);
     }
     let gated = helper.version().at_least(crate::CLEANUP_RUNNER_HELPER);
     let runner = configured.filter(|_| gated).cloned().or_else(|| {
         plan.jobs
             .iter()
-            .find(|job| job.id.as_str() == "rust-trim")
-            .map(|job| match plan.routing.route(job.id.as_str()) {
-                Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => {
+            .any(|job| job.id.as_str() == "rust-trim")
+            .then(|| match plan.routing.route("rust-trim") {
+                Route::Hosted if !plan.hosted_runners.contains(default_runner) => {
                     plan.fork_runner.clone()
                 }
-                _ => job.runs_on.clone(),
+                _ => default_runner.clone(),
             })
     });
     match runner {

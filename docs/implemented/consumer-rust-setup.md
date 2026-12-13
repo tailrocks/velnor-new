@@ -12,7 +12,7 @@
   tests), `tool_catalog_resolve::rust_mirror::tests`,
   `tool_catalog_resolve::rust_source::tests`.
 - Deviations: none
-- Follow-up: none for the pin. Rust 1.100.0 brings Cargo's new build-dir
+- Follow-up: none for the pin. Rust 1.100 brings Cargo's new build-dir
   layout, which MBX could use to collect unused units one at a time and seed
   new worktrees from existing ones; that use is not implemented yet.
 
@@ -27,8 +27,8 @@ newest stable version of each tool when applying it.
 min_version = "2026.10.17"
 
 [tools]
-rust = { version = "1.100.0", profile = "minimal", components = ["clippy", "rustfmt"], targets = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"], mr_boxington = true }
-mr-boxington = "1.26.0"
+rust = { version = "1.100.1", profile = "minimal", components = ["clippy", "rustfmt"], targets = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"], mr_boxington = true }
+mr-boxington = "2.0.1"
 hk = "2.8.0"
 cargo-binstall = "1.26.0"
 
@@ -47,7 +47,7 @@ edited alone):
 
 ```toml
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 profile = "minimal"
 components = ["clippy", "rustfmt"]
 targets = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]

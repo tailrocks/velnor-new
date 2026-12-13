@@ -41,7 +41,7 @@ fn collect_root(
     let root_text = directory.as_ref().map_or(".", RepoPath::as_str);
     let root_path = checkout.join(directory.as_ref().map_or("", RepoPath::as_str));
     let prefix = super::input_scopes::git_prefix(&root_path)?;
-    let scope = crate::scope::Scope::new(&prefix, &facts.compile_inputs, Some(facts));
+    let scope = super::input_scopes::scope_for_root(&prefix, &facts.compile_inputs, Some(facts));
     let (_, current) = super::input_scopes::scoped_files(&root_path, Some(&scope))?;
     let lock = root.manifest.sibling(&RepoPath::from_static("Cargo.lock"));
     let symlink_lock = report.symlink_locks.contains(&lock);

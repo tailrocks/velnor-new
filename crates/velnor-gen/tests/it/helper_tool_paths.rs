@@ -8,14 +8,11 @@ use std::process::Command;
 
 use crate::facts::TestResult;
 use crate::helper_integrity::{execute_environment, steps, workflow};
-use crate::setup_action::{Install, program};
+use crate::setup_action::{INSTALL_TOOLS, Install, program};
 
 fn tools(root: &Path, missing: &str) -> TestResult {
     fs::create_dir(root.join("tools"))?;
-    for tool in [
-        "bash", "mktemp", "cp", "chmod", "mkdir", "env", "shasum", "head", "seq", "sleep", "wc",
-        "tr", "rm", "curl", "mv", "cut", "tar", "gzip",
-    ] {
+    for &tool in INSTALL_TOOLS {
         if tool != missing {
             let path = root.join("tools").join(tool);
             if ["mktemp", "cp", "chmod", "env", "shasum"].contains(&tool) {

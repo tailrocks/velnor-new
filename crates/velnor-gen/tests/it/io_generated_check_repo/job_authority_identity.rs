@@ -7,7 +7,8 @@ use std::fmt::Write as _;
 use std::os::unix::fs::PermissionsExt;
 
 use velnor_gen::{
-    GenerateError, JobAuthorityError, expected_with_notes, generated_with_notes, io::view_of,
+    GenerateError, JobAuthorityError, expected_with_notes, generated_with_notes,
+    io::{Listing, view_of},
     job_authority_identity,
 };
 use velnor_model::{JOB_AUTHORITY_INVENTORY_PATH, JobAuthorityLimit, Platform, RepoPath, RepoView};
@@ -211,9 +212,10 @@ pub(super) fn tree_view(fixture: &Fixture) -> Result<RepoView, Box<dyn Error>> {
     std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755))?;
     let (view, _) = view_of(
         &fixture.repo(),
-        tracked(fixture)?,
-        BTreeSet::new(),
-        BTreeSet::new(),
+        Listing {
+            paths: tracked(fixture)?,
+            ..Listing::default()
+        },
         false,
         Some(&velnor_gen::io::Cargo {
             executable: &cargo.display().to_string(),

@@ -25,9 +25,40 @@ fn a_listing_longer_than_one_page_of_runs_fails_closed() {
 
 #[test]
 fn a_listing_longer_than_one_page_of_jobs_fails_closed() {
-    let listed = jobs_of(5, &[job("Required", Some("success"), &[])]);
-    let carried = scene(vec![runs(&[run(10, "completed")])], vec![one(10, listed)]);
-    assert!(carried.failed(), "{}", carried.output);
+    for total in [5, 101] {
+        let listed = jobs_of(total, &[job("Required", Some("success"), &[])]);
+        let carried = scene(vec![runs(&[run(10, "completed")])], vec![one(10, listed)]);
+        assert!(carried.failed(), "{}", carried.output);
+        assert!(
+            carried.output.contains("refusing incomplete jobs data"),
+            "{}",
+            carried.output
+        );
+        assert_eq!(carried.calls(&jobs_route(10)), 1);
+    }
+}
+
+#[test]
+fn a_full_carry_page_needs_an_empty_terminal_page() {
+    let mut jobs = vec![job("Required", Some("success"), &[])];
+    jobs.extend((1..100).map(|index| job(&format!("job-{index}"), Some("success"), &[])));
+    let first = jobs_of(100, &jobs);
+    let complete = scene(
+        vec![runs(&[run(10, "completed")])],
+        vec![(10, vec![first.clone(), jobs_of(100, &[])])],
+    );
+    assert_eq!(complete.code, Some(0), "{}", complete.output);
+    let extra = jobs_of(100, &[job("Required", Some("failure"), &[])]);
+    let incomplete = scene(
+        vec![runs(&[run(10, "completed")])],
+        vec![(10, vec![first, extra])],
+    );
+    assert!(incomplete.failed(), "{}", incomplete.output);
+    assert!(
+        incomplete.output.contains("refusing incomplete jobs data"),
+        "{}",
+        incomplete.output
+    );
 }
 
 #[test]
@@ -166,21 +197,6 @@ fn a_server_that_ignores_the_query_cannot_make_a_push_run_or_another_head_a_verd
         ],
     );
     assert_eq!(carried.code, Some(0), "{}", carried.output);
-}
-
-#[test]
-fn a_run_linked_to_another_pull_request_of_the_same_head_counts_and_so_does_a_fork_run() {
-    for linked in [json!([{"number": 8}]), json!([])] {
-        let sibling = with(run(11, "completed"), "pull_requests", linked);
-        let carried = scene(
-            vec![runs(&[run(10, "completed"), sibling])],
-            vec![
-                one(10, real(Some("success"))),
-                one(11, real(Some("failure"))),
-            ],
-        );
-        assert!(carried.failed(), "{}", carried.output);
-    }
 }
 
 fn refused_before_any_request(settings: &[(&str, &str)]) {

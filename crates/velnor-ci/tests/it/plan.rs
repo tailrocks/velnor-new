@@ -269,6 +269,7 @@ fn a_warning_annotation_escapes_the_characters_a_workflow_command_reads() {
         file: path("a,b/c:d.toml"),
         setting: "x = \"100%\"\ny".to_owned(),
         effect: "runs it\r".to_owned(),
+        inherited_checked_profile_policy: false,
     };
     assert_eq!(
         warnings(std::slice::from_ref(&weakening)),
@@ -283,6 +284,7 @@ fn a_weakening_printed_by_explain_cannot_forge_a_workflow_command() {
         file: path("a/Cargo.toml"),
         setting: "p\n::warning::FORGED\r::error::FORGED2\n::stop-commands::tok 100%".to_owned(),
         effect: "\n::warning::FORGED3\u{1b}[0m".to_owned(),
+        inherited_checked_profile_policy: false,
     };
     let text = weakened(
         std::slice::from_ref(&hostile),
