@@ -189,11 +189,11 @@ pub(crate) fn verdict_job(
         (false, true) => PrRun::NotCarried,
         (false, false) => PrRun::Always,
     };
-    let install_run = match (carries, publishes_check) {
-        (true, true) => PrRun::CacheVerdictSetup,
-        (false, true) => PrRun::Always,
-        (true, false) => PrRun::RequestedOrIgnored,
-        (false, false) => strict,
+    let install_run = match (on_label, carries, publishes_check) {
+        (true, true, true) => PrRun::CacheVerdictSetup,
+        (true, true, false) => PrRun::RequestedOrIgnored,
+        (true, false, true) | (false, _, _) => PrRun::Always,
+        (true, false, false) => strict,
     };
     let install = facts.helper.as_ref().map(|release| Step {
         pr: install_run,
