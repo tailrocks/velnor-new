@@ -164,6 +164,10 @@ fn renaming_the_workflow_that_another_one_waits_for_is_reported() -> TestResult 
     let repository_ci = fs::read_to_string(&workflows)?;
     assert!(repository_ci.contains("\nname: CI\n"));
     fs::write(&workflows, repository_ci.replacen("\nname: CI\n", "\nname: Renamed CI\n", 1))?;
+    fs::write(
+        repository.join("rust-cache-trim.yml"),
+        "on:\n  workflow_run:\n    workflows:\n      - CI\n",
+    )?;
     fs::write(&view, "name: Qualification\n")?;
     let repository_renamed = child(&scratch, Some(&repository))?;
     let report = String::from_utf8_lossy(&repository_renamed.stdout).into_owned();

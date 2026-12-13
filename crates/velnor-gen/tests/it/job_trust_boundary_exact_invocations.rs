@@ -25,6 +25,7 @@ pub(crate) const EXACT_HELPER_INVOCATIONS: &[&str] = &[
     ". \"$VELNOR_EXEC\" cache decide --target-dir xtask/target",
     ". \"$VELNOR_EXEC\" cache purge-private --if-public",
     ". \"$VELNOR_EXEC\" cache trim --prefix \"$CACHE_PREFIX\"",
+    ". \"$VELNOR_EXEC\" cache trim-deltas --sweep",
     ". \"$VELNOR_EXEC\" cache verify --key \"$CACHE_KEY\"",
     ". \"$VELNOR_EXEC\" check-configurations",
     ". \"$VELNOR_EXEC\" check-metadata",

@@ -107,6 +107,7 @@ ${{ (steps.{id}.outcome == 'success') && (!cancelled()) }}
 ${{ (steps.{id}.outcome == 'success') && (failure()) }}
 ${{ (steps.{id}.outputs.cache-hit != 'true') && (github.event_name != 'push' || github.run_attempt != {n} || (steps.{id}.outputs.ready == 'true')) }}
 ${{ (steps.{id}.outputs.cache-hit != 'true') && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_root_mode != 'none' }}
+${{ always() }}
 ${{ always() && steps.{id}.outputs.token != '' }}
 ${{ failure() }}
 ${{ github.event.pull_request.draft != true && (!((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)) || github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'ci:run') || contains(github.event.pull_request.labels.*.name, 'ci:auto')))) }}
