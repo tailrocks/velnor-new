@@ -1,5 +1,5 @@
 use super::*;
-use crate::support::required_jobs;
+use crate::support::{required_jobs, required_jobs_from};
 use velnor_ci::github::run_jobs_path;
 use velnor_ci::run_verdict::RequiredCheck;
 
@@ -84,11 +84,11 @@ fn a_jobs_total_that_is_too_low_never_hides_the_later_pages() {
     let mut fake = concluded("failure", &[]);
     fake.respond(
         run_jobs_path(&repo(), RUN_ID, 1),
-        &crate::support::required_jobs_total(&entries, 100),
+        &required_jobs_from(1, &entries, 100),
     );
     fake.respond(
         run_jobs_path(&repo(), RUN_ID, 2),
-        &crate::support::required_jobs_total(&[("Required", "failure")], 100),
+        &required_jobs_from(101, &[("Required", "failure")], 100),
     );
     let message = error_text(collect(&fake, &repo(), RUN_ID, false, &required()));
     assert!(message.contains("Required"), "{message}");

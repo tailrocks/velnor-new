@@ -33,19 +33,22 @@ pub(crate) fn family_jobs(
     family: &FamilyPlan,
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
-    tools: &BuildTools,
+    tools: Option<&BuildTools>,
 ) -> Vec<RenderedJob> {
     let source = source_of(plan);
     let mut jobs = vec![
         versions_job(plan, helper, &source, tools),
         tag_job(plan, family, helper, &source),
     ];
-    jobs.extend(plan.binaries.iter().flat_map(|binary| {
-        binary
-            .platforms
-            .iter()
-            .map(|platform| build(binary, *platform, helper, private, &source, plan.mbx, tools))
-    }));
+    if let Some(tools) = tools {
+        for binary in &plan.binaries {
+            for platform in &binary.platforms {
+                jobs.push(build(
+                    binary, *platform, helper, private, &source, plan.mbx, tools,
+                ));
+            }
+        }
+    }
     jobs.push(sums(plan, family, &source));
     if family.attest {
         jobs.push(verify(plan, family, helper, &source));
@@ -90,7 +93,7 @@ fn versions_job(
     plan: &ReleasePlan,
     helper: &HelperRelease,
     source: &Source,
-    tools: &BuildTools,
+    tools: Option<&BuildTools>,
 ) -> RenderedJob {
     let mut steps = vec![checkout(source.verified, 1)];
     if plan.mbx {
@@ -110,8 +113,10 @@ fn versions_job(
             format!("mkdir {VERSIONS_DIR}"),
         ),
     ]);
-    let requests = tools.cargo_requests();
-    if plan.mbx {
+    let requests = tools.map_or_else(Vec::new, BuildTools::cargo_requests);
+    if plan.mbx
+        && let Some(tools) = tools
+    {
         steps.extend(tool_steps(tools, false, source.runners.hosted()));
     }
     steps.extend(

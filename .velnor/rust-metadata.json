@@ -165,6 +165,16 @@
               "requires_features": false
             },
             {
+              "name": "policy_reader_public",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/velnor-archive-guard/tests/policy_reader_public.rs",
+              "requires_features": false
+            },
+            {
               "name": "build-script-build",
               "kinds": [
                 "build-script"
@@ -2710,7 +2720,7 @@
   },
   "manifests": {
     "Cargo.toml": "cce7b04b74d057475fd6fa244161dbf42cd269cc1a38df99481e7e2dbbff49fa",
-    "crates/velnor-archive-guard/Cargo.toml": "d2b908ecde6678ad8d49c6c59aef788bc2f0f735e9c9e7a6e1a996104ca9b9f9",
+    "crates/velnor-archive-guard/Cargo.toml": "3a207ddcfde38abca6c0c74787639b0907fc94eb881ae5bb7b6a456092347439",
     "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
     "crates/velnor-ci/Cargo.toml": "665ca531438d4e835af8b30a18a1a20a9117ffa92ee46f275855d38c5f80f37e",
     "crates/velnor-gen/Cargo.toml": "54b64467ff3945d4f39041c3212f7b88881608ec73a447513910cedd5d0e94f7",
@@ -2731,5 +2741,5 @@
     "crates/velnor-test-support/Cargo.toml": "49ec531d224c06872e3d7b89032ffbcf60a195949b2fd68154bc8338dbb8dabf",
     "crates/velnor-workflows/Cargo.toml": "bc00d8eb2af26ef6bfb8601e325ae837846d2711848cf1854e5b91cceb36b6de"
   },
-  "layout": "4765fb5fd8098fd4ca61618a7a038d90b26aec7b621fc284757e9b741e44326e"
+  "layout": "0b741fe4f88e02bcbbaf3296741a63c64653afd0931843034734f62ca74d0a99"
 }

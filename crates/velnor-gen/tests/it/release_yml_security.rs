@@ -260,7 +260,7 @@ fn release_yml_runs_one_release_plz_command_per_root_and_records_every_output() 
         "printf '%s  %s/release-plz.tar.gz\\n' a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90 \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\"",
         "sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\"",
         "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz",
-        "rustup toolchain install 1.100.0 --profile minimal --no-self-update",
+        "rustup toolchain install 1.100.1 --profile minimal --no-self-update",
         refuse,
     ]
     .map(str::to_owned)

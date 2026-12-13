@@ -33,7 +33,7 @@ pub(super) struct Invocation {
     pub(super) preflight: Option<Vec<String>>,
     pub(super) compiler: bool,
     pub(super) cargo: bool,
-    builds: bool,
+    pub(super) tests: bool,
     refusal: Option<&'static str>,
     globals: Vec<String>,
     chdir: Option<PathBuf>,
@@ -91,14 +91,8 @@ impl Invocation {
         let arguments = start
             .and_then(|start| words.get(start..))
             .unwrap_or_default();
-        let nextest = matches!(
-            (program, arguments),
-            ("cargo" | "cargo-nextest", ["nextest", "run", ..])
-        );
-        let test = matches!(
-            (program, arguments),
-            ("cargo", ["test" | "t" | "bench", ..])
-        );
+        let test = program == "cargo" && cargo_test(arguments);
+        let tests = test || matches!(program, "cargo" | "cargo-nextest") && nextest_run(arguments);
         let doctest = test && words.contains(&"--doc");
         let compilation = matches!(
             (program, arguments),
@@ -113,14 +107,14 @@ impl Invocation {
         );
         let doctests = program == "cargo" && runs_doctests(arguments, command);
         let compiler = compilation && !words.contains(&"--open") && !doctests
-            || (nextest || test && !doctest) && words.contains(&"--no-run");
+            || tests && !doctest && words.contains(&"--no-run");
         let running = matches!((program, arguments), ("cargo", ["run" | "r", ..]));
         let preflight = if running {
             start.map(|start| build_of(command, start))
         } else if compilation && words.contains(&"--open") && !doctests {
             Some(without_open(command))
         } else {
-            ((nextest || test && !doctest) && !compiler).then(|| velnor_model::no_run(command))
+            (tests && !doctest && !compiler).then(|| velnor_model::no_run(command))
         };
         let mut globals = if program == "cargo" {
             start.map_or_else(Vec::new, |start| command[1..=start].to_vec())
@@ -151,8 +145,8 @@ impl Invocation {
             command: command.to_vec(),
             preflight,
             compiler,
-            cargo: compilation || nextest || test || running,
-            builds: compilation || nextest || test || running,
+            cargo: compilation || tests || running,
+            tests,
             refusal,
             globals,
             chdir,
@@ -211,12 +205,12 @@ impl Invocation {
     pub(super) fn step(&self, directory: &Path) -> PathBuf {
         self.chdir
             .as_ref()
-            .filter(|_| self.builds)
+            .filter(|_| self.cargo)
             .map_or_else(|| directory.to_path_buf(), |chdir| directory.join(chdir))
     }
 
     pub(super) fn location(&self, directory: &Path) -> PathBuf {
-        if !self.builds {
+        if !self.cargo {
             return directory.to_path_buf();
         }
         let base = self.step(directory);
@@ -251,7 +245,7 @@ impl Invocation {
         if let Some(refusal) = self.refusal {
             return Err(CiError::new(refusal));
         }
-        if !self.builds {
+        if !self.cargo {
             return Ok(());
         }
         if self
@@ -306,6 +300,14 @@ impl Invocation {
         }
         Ok(())
     }
+}
+
+fn cargo_test(arguments: &[&str]) -> bool {
+    matches!(arguments, ["test" | "t" | "bench", ..])
+}
+
+fn nextest_run(arguments: &[&str]) -> bool {
+    matches!(arguments, ["nextest", "run" | "r" | "bench" | "b", ..])
 }
 
 fn chdir(globals: &[&str]) -> Option<PathBuf> {

@@ -7,6 +7,7 @@ use crate::error::CiError;
 use crate::github::{
     ApiPage, ApiRule, GitHub, Repo, compare_path, encode, parse, rules_path, run_jobs_path,
 };
+use crate::job_pages::{JobPages, list_jobs};
 use crate::merge_group::{commit, workflow_file};
 use crate::private_token::parse_queue_ref;
 use crate::verdict::{
@@ -14,9 +15,8 @@ use crate::verdict::{
 };
 use crate::verdict_carry::{MAX_CARRIED_RUNS, carried_run};
 use crate::verdict_pull::{PullIdentity, Repository};
-use crate::verdict_runs::{PullRun, RunJob, RunJobs, listing_complete, newest_first};
+use crate::verdict_runs::{PullRun, RunJob, newest_first};
 
-const JOB_PAGES: u32 = 5;
 const RULE_PAGES: u32 = 5;
 const NON_FAST_FORWARD: &str = "non_fast_forward";
 
@@ -111,34 +111,14 @@ fn forbids_force_push(github: &dyn GitHub, repo: &Repo, branch: &str) -> Result<
 }
 
 fn jobs_of(github: &dyn GitHub, repo: &Repo, run: u64) -> Result<Vec<JobEvidence>, Refusal> {
-    let mut found = Vec::new();
-    let mut complete = false;
-    let mut total = 0;
-    for page in 1..=JOB_PAGES {
-        let jobs: RunJobs = read(github, &run_jobs_path(repo, run, page), "jobs")?;
-        total = total.max(jobs.total_count);
-        let last = jobs.jobs.len() < 100;
-        found.extend(jobs.jobs.into_iter().map(RunJob::evidence));
-        if last {
-            complete = true;
-            break;
-        }
-    }
-    if complete {
-        listing_complete(run, total, found.len()).map_err(|error| Refusal::Unreadable {
-            what: "jobs",
-            reason: error.to_string(),
-        })?;
-    } else {
-        return Err(Refusal::Unreadable {
-            what: "jobs",
-            reason: format!(
-                "run {run} lists {} jobs or more, so the required job cannot be told apart",
-                JOB_PAGES * 100
-            ),
-        });
-    }
-    Ok(found)
+    let jobs = list_jobs::<RunJob>(github, run, JobPages::Verdict, |page| {
+        run_jobs_path(repo, run, page)
+    })
+    .map_err(|error| Refusal::Unreadable {
+        what: "jobs",
+        reason: error.to_string(),
+    })?;
+    Ok(jobs.into_iter().map(RunJob::evidence).collect())
 }
 
 fn passed_run(
