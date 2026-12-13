@@ -33,7 +33,7 @@ fn pinned_at_helper(
 fn the_action_pin_changes_at_helper_0_1_126() -> TestResult {
     for (helper, pin) in [
         ("0.1.125", "88acf2bb50552c7c508cbac13e5f8c576b95b1de  # v1.7.3"),
-        ("0.1.126", "b3ef673bd77c5426927fe8836c6185cdae04c2dd  # v1.7.4"),
+        ("0.1.132", "b3ef673bd77c5426927fe8836c6185cdae04c2dd  # v1.7.4"),
     ] {
         let text = workflow(&pinned_at_helper(&["Cargo.toml"], Some(ON), helper)?)?;
         assert!(
@@ -60,7 +60,7 @@ fn a_declared_workflow_action_pin_changes_at_helper_0_1_126() -> TestResult {
             "b3ef673bd77c5426927fe8836c6185cdae04c2dd",
         ),
         (
-            "0.1.126",
+            "0.1.132",
             "b3ef673bd77c5426927fe8836c6185cdae04c2dd",
             "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
         ),

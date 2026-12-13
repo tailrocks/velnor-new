@@ -261,7 +261,7 @@ pub(crate) fn mbx_store_step() -> RenderedStep {
 }
 
 pub(crate) const MBX_ACTION_SHA: &str = "88acf2bb50552c7c508cbac13e5f8c576b95b1de";
-pub const MBX_REMOTE_ACTION_HELPER: (u64, u64, u64) = (0, 1, 126);
+pub(crate) const MBX_REMOTE_ACTION_HELPER: (u64, u64, u64) = (0, 1, 132);
 
 pub(crate) fn mbx_private_step() -> RenderedStep {
     RenderedStep {
