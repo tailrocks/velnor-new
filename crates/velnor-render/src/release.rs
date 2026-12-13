@@ -25,7 +25,7 @@ use crate::release_steps::{
     shell_word, variables,
 };
 use crate::rules::{
-    MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow,
+    MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow, Rule,
     RuleViolation, Value, check_rules,
 };
 use crate::steps::install_helper;
@@ -58,9 +58,23 @@ pub fn render_release(
     helper: &HelperRelease,
     branch: &str,
     private: Option<&PrivateSources>,
-    tools: &BuildTools,
+    tools: Option<&BuildTools>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     render_release_with_mise(plan, helper, branch, private, (None, None), tools)
+}
+
+fn tools_resolved(
+    plan: &ReleasePlan,
+    tools: Option<&BuildTools>,
+) -> Result<(), Vec<RuleViolation>> {
+    if tools.is_none() && plan.needs_build_tools() {
+        return Err(vec![RuleViolation {
+            job: String::new(),
+            step: 0,
+            rule: Rule::BuildToolsMissing,
+        }]);
+    }
+    Ok(())
 }
 
 pub fn render_release_with_mise(
@@ -72,7 +86,7 @@ pub fn render_release_with_mise(
         Option<&velnor_model::MiseBinary>,
         Option<velnor_model::SelfHostedPools<'_>>,
     ),
-    tools: &BuildTools,
+    tools: Option<&BuildTools>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let source = source_of(plan);
     let mut collisions = output_collisions(plan, "tag");
@@ -80,6 +94,7 @@ pub fn render_release_with_mise(
     if !collisions.is_empty() {
         return Err(collisions);
     }
+    tools_resolved(plan, tools)?;
     let mut jobs = vec![gate(plan, helper, &source)];
     if !source.tag_push {
         jobs.push(release_pr(plan, helper));
@@ -90,7 +105,7 @@ pub fn render_release_with_mise(
     }
     jobs.extend(match &plan.family {
         Some(family) => family_jobs(plan, family, helper, private, tools),
-        None => binary_jobs(plan, helper, private, tools),
+        None => tools.map_or_else(Vec::new, |tools| binary_jobs(plan, helper, private, tools)),
     });
     if let Some(sources) = private {
         crate::private_handoff::derived::release(&mut jobs, sources, (source.verified, helper));

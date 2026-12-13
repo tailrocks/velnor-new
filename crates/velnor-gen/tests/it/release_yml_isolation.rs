@@ -76,7 +76,7 @@ fn every_release_plz_step_pins_the_rust_toolchain_that_the_job_installed_before_
     let (_, tree) = two_roots()?;
     for (id, all) in token_jobs(&tree)? {
         let installed = position(all, |step| {
-            run(step).starts_with("rustup toolchain install 1.100.0 ")
+            run(step).starts_with("rustup toolchain install 1.100.1 ")
         })?;
         let checkout = position(all, |step| {
             uses(step).is_some_and(|u| u.starts_with("actions/checkout@"))
@@ -90,7 +90,7 @@ fn every_release_plz_step_pins_the_rust_toolchain_that_the_job_installed_before_
         for step in steps {
             assert_eq!(
                 step.at(&["env", "RUSTUP_TOOLCHAIN"]).and_then(Node::text),
-                Some("1.100.0"),
+                Some("1.100.1"),
                 "{id}"
             );
         }

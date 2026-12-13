@@ -66,12 +66,12 @@
         "name": "Restore MBX objects",
         "uses": "jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de",
         "with": {
-          "cache-generation": "velnor-mbx-1.31.0-share-out-dir-disabled-v1",
+          "cache-generation": "velnor-mbx-2.0.1-share-out-dir-disabled-v1",
           "github-cache-mode": "objects",
           "isolate-objects-cache": "true",
           "save-on-workflow-dispatch": "true",
-          "toolchain": "1.100.0",
-          "version": "1.31.0"
+          "toolchain": "1.100.1",
+          "version": "2.0.1"
         }
       },
       {
@@ -103,7 +103,7 @@
   },
   "producers": {},
   "scripts": {
-    "qualification/mbx-cache-roundtrip.sh": "c29871762f955f8c6646c442e2faea060e7251443031a30e92a5bfadfbbc62e0"
+    "qualification/mbx-cache-roundtrip.sh": "0f58478a8555388cede09c2a4642a02ac10457a4f8e9d218f8a892ac2eb3cec4"
   },
   "workflow": {
     "name": "Qualification",

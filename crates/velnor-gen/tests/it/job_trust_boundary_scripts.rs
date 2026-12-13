@@ -44,7 +44,7 @@ const RELEASE_ATTESTATION_PATHS: &[&str] = &[
 ];
 const SAFE_RELEASE_HELPER_SCRIPTS: &[&str] = &[
     "sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\"",
-    "rustup toolchain install 1.100.0 --profile minimal --no-self-update",
+    "rustup toolchain install 1.100.1 --profile minimal --no-self-update",
     "git switch --force-create \"$BRANCH\"",
     r#"gh api "repos/$REPOSITORY/git/ref/heads/$BRANCH" --jq '"newest=\(.object.sha == env.COMMIT)"' >> "$GITHUB_OUTPUT""#,
     r#"gh api "repos/$REPOSITORY/compare/$DEFAULT_BRANCH...$COMMIT" --jq '.status == "behind" or .status == "identical" or error("the tagged commit is not on the default branch")'"#,
