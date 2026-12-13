@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use velnor_model::WORKFLOW_PATH;
 
 #[derive(Deserialize)]
-struct Identity {
-    id: u64,
+pub(crate) struct Identity {
+    pub(crate) id: u64,
 }
 #[derive(Deserialize)]
 struct Pull {
@@ -46,11 +46,11 @@ struct Request {
     head: Side,
 }
 #[derive(Deserialize)]
-struct Entry {
-    id: u64,
-    key: String,
-    r#ref: String,
-    created_at: String,
+pub(crate) struct Entry {
+    pub(crate) id: u64,
+    pub(crate) key: String,
+    pub(crate) r#ref: String,
+    pub(crate) created_at: String,
 }
 #[derive(Deserialize)]
 struct Listing {
@@ -58,7 +58,7 @@ struct Listing {
     actions_caches: Vec<Entry>,
 }
 
-fn decode<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, CiError> {
+pub(crate) fn decode<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, CiError> {
     serde_json::from_str(text)
         .map_err(|e| CiError::new(format!("invalid delta cleanup response: {e}")))
 }
@@ -101,12 +101,35 @@ pub fn trim_deltas(github: &dyn GitHubWrite, repo: &Repo, run_id: u64) -> Result
     }
     let reference = format!("refs/pull/{number}/merge");
     let prefix = format!("velnor-dlt-pr{number}-");
+    let entries = list_caches(
+        github,
+        repo,
+        &format!("key={prefix}&ref=refs%2Fpull%2F{number}%2Fmerge"),
+    )?;
+    if entries.iter().any(|entry| entry.r#ref != reference) {
+        return Err(CiError::new(
+            "delta cleanup cache listing contains another ref",
+        ));
+    }
+    let stale = older_per_lane(&entries, &prefix)?;
+    let deleted = stale.len();
+    for id in stale {
+        github.delete(&format!("/repos/{repo}/actions/caches/{id}"))?;
+    }
+    Ok(format!(
+        "PR {number}: kept one delta per lane, deleted {deleted} older entries\n"
+    ))
+}
+
+fn list_caches(github: &dyn GitHubWrite, repo: &Repo, query: &str) -> Result<Vec<Entry>, CiError> {
     let mut entries = Vec::new();
     let mut seen = BTreeSet::new();
     let mut total = None;
     let mut page = 1;
     loop {
-        let listing: Listing = decode(&github.get(&format!("/repos/{repo}/actions/caches?key={prefix}&ref=refs%2Fpull%2F{number}%2Fmerge&per_page=100&page={page}"))?)?;
+        let listing: Listing = decode(&github.get(&format!(
+            "/repos/{repo}/actions/caches?{query}&per_page=100&page={page}"
+        ))?)?;
         let count = listing.actions_caches.len();
         if total.is_some_and(|total| total != listing.total_count)
             || listing
@@ -128,30 +151,24 @@ pub fn trim_deltas(github: &dyn GitHubWrite, repo: &Repo, run_id: u64) -> Result
         }
         page += 1;
     }
+    Ok(entries)
+}
+
+pub(crate) fn older_per_lane(entries: &[Entry], prefix: &str) -> Result<Vec<u64>, CiError> {
     let mut lanes: BTreeMap<String, Vec<(i64, u64)>> = BTreeMap::new();
     for entry in entries {
-        if entry.r#ref != reference {
-            return Err(CiError::new(
-                "delta cleanup cache listing contains another ref",
-            ));
-        }
-        if let Some(owner) = owner(&entry.key, &prefix) {
+        if let Some(owner) = owner(&entry.key, prefix) {
             let time = crate::time::parse_utc(&entry.created_at)
                 .ok_or_else(|| CiError::new("invalid delta creation time"))?;
             lanes.entry(owner).or_default().push((time, entry.id));
         }
     }
-    let mut deleted = 0;
-    for entries in lanes.values_mut() {
-        entries.sort_unstable_by(|a, b| b.cmp(a));
-        for (_, id) in entries.iter().skip(1) {
-            github.delete(&format!("/repos/{repo}/actions/caches/{id}"))?;
-            deleted += 1;
-        }
+    let mut stale = Vec::new();
+    for lane in lanes.values_mut() {
+        lane.sort_unstable_by(|a, b| b.cmp(a));
+        stale.extend(lane.iter().skip(1).map(|(_, id)| *id));
     }
-    Ok(format!(
-        "PR {number}: kept one delta per lane, deleted {deleted} older entries\n"
-    ))
+    Ok(stale)
 }
 
 // GitHub empties a run's pull_requests once its PR merges or closes while the run is

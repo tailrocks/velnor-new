@@ -47,6 +47,9 @@ pub(crate) fn whole_workflow(rule: &Rule, job: &str) -> Option<String> {
         Rule::DistFileCollision(name) => Some(format!(
             "job {job} downloads two artifacts that both contain {name} into the same dist folder, so one would overwrite the other; give the binaries distinct asset names"
         )),
+        Rule::BuildToolsMissing => Some(
+            "the plan builds binaries or installs mr-boxington, and no build tools were resolved for it; resolve them with ReleasePlan::build_tools and pass the result".to_owned(),
+        ),
         Rule::ReleaseAppKeyHelperTooOld(version) => {
             let (major, minor, patch) = crate::release_steps::RELEASE_APP_HELPER_MINT;
             Some(format!(

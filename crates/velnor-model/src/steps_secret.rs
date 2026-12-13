@@ -33,6 +33,7 @@ impl StepKind {
             | Self::DeltaStage(_, _)
             | Self::CacheBudget(_)
             | Self::CachePurgePrivate
+            | Self::CacheSweep(_)
             | Self::RustComponents(_)
             | Self::RustTargets(_)
             | Self::UploadArchive { .. }

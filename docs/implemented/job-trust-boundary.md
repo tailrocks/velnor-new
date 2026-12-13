@@ -402,7 +402,29 @@ Each job that fetches private sources today keeps the check and loses the token 
 steps and gains no `needs: private-sources`. After the checkout and the helper
 setup, and before every step that runs checkout code, it runs `velnor-ci
 sources keygen` and the step that names its public key, then the
-privacy-gated Sources restore, then `velnor-ci sources open`, then `velnor-ci fetch --anonymous`. The restore is today's
+privacy-gated Sources restore, then `velnor-ci sources open`. When the repository declares a
+Rust toolchain and the helper pin is 0.1.131 or later, the tools install
+(`jdx/mise-action`) and the tools save follow, then
+`rustup toolchain install <toolchain>` and `velnor-ci fetch --anonymous` with
+`RUSTUP_TOOLCHAIN` set to it. They run after the tools install because the
+`rustup` that installs the toolchain is the one the tools install puts on
+`PATH`: a runner image keeps its own Rust off `PATH`. Without a declared
+toolchain, or below 0.1.131, the fetch has no `RUSTUP_TOOLCHAIN` and no install
+step, and it follows `sources open` before the tools install. The fetch holds
+no token and no key, and the copy it reads is plaintext that the job's own
+checkout code can read in any case, so running it after the tools install
+exposes nothing the compile steps do not.
+
+Which cargo the anonymous fetch runs. Without `RUSTUP_TOOLCHAIN`, the sealed
+toolchain of the runner image when it has one, else the runner's rustup
+default. With `RUSTUP_TOOLCHAIN`, the sealed toolchain only if the sealed cargo
+has a sealed rustup and the sealed home holds a toolchain of exactly that name
+or of `<name>-<host triple>`; otherwise the toolchain in the job's own rustup
+home, the home the install step wrote. `Trusted::new` (`fetch.rs`) lists
+`~/.local/share/mise`, `~/.cargo` and `~/.rustup` as tool directories, so
+without a sealed toolchain the fetch can run a cargo that the checkout's mise
+config installed. That adds no secret access, because the fetch holds no token
+and no key; a fetch with a token never leaves the sealed toolchain. The restore is today's
 `actions/cache/restore` step with id `sources_<slug>` (`gate::sources_step`),
 with today's keys and privacy condition; the `actions/cache/save` of the same
 job keeps reading `steps.sources_<slug>.outputs.cache-hit`, and
@@ -711,7 +733,7 @@ until the version check lands it describes the target for that part.
   `.cargo/config.toml` anywhere in the checkout, and a symlinked `.cargo`
   directory at any depth, not only on the ancestors of the release root, because
   release-plz runs `cargo package --list` in each member directory.
-- The release-plz jobs pin the reviewed Rust toolchain, 1.100.0, instead of
+- The release-plz jobs pin the Rust toolchain, 1.100.1, instead of
   `stable`, and
   the step `env` sets `RUSTUP_TOOLCHAIN` to it and clears the compiler wrappers,
   so `rust-toolchain.toml` and a wrapper in the checkout are not read. The jobs
@@ -723,8 +745,9 @@ until the version check lands it describes the target for that part.
 - The key is already an environment secret of `release`: in every generated
   sample, each job that references it names an `environment`.
 
-The claim is about the reviewed tuple: release-plz 0.4.3 with Rust 1.100.0 (cargo
-1.100.0), the versions that were read and run. A version can start
+The claim is about the reviewed tuple: release-plz 0.4.3 with Rust 1.100 (cargo
+1.100), read and run at 1.100.0; the release jobs pin the patch release of that minor
+that `.velnor/version-policy.toml` records. A version can start
 another program, so `velnor-release` refuses a release-plz version outside the
 reviewed list. A version joins the list after every `Command::new` and
 `run_cargo` call of its source, and every in-process path below, is shown to be
@@ -836,7 +859,7 @@ is not met in full.
   `.cargo/config` and `.cargo/config.toml` of the checkout and refuses a
   symbolic link named `.cargo` at any depth, because release-plz runs
   `cargo package --list` in each member directory. The jobs install the Rust
-  toolchain `1.100.0`, not `stable`, and generation refuses a helper below
+  toolchain `1.100.1`, not `stable`, and generation refuses a helper below
   0.1.114 for a workflow that holds the release App key. Cargo credential
   providers and git-cliff changelog postprocessors (`sh -c`) are child
   processes that release-plz would start in its own process, and `check-config`

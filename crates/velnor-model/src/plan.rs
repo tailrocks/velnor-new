@@ -42,6 +42,8 @@ pub const TOOLS_ANCHOR_DIGEST_BYTES: usize = 64;
 pub const CACHE_KEY_MAX_UNITS: usize = 512;
 pub const JSON_UNIT_MAX_BYTES: usize = 6;
 
+pub const DELTA_SWEEP_HELPER: (u64, u64, u64) = (0, 1, 131);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkflowPlan {
     pub name: String,
@@ -73,6 +75,7 @@ pub enum PullRequestType {
     Edited,
     ConvertedToDraft,
     Labeled,
+    Closed,
 }
 
 impl PullRequestType {
@@ -104,6 +107,7 @@ pub struct Permissions(pub BTreeMap<PermissionScope, Access>);
 pub enum PermissionScope {
     PullRequests,
     Actions,
+    Checks,
     Contents,
 }
 
@@ -177,6 +181,7 @@ pub enum PrRun {
     Ready,
     Quick,
     Related,
+    CacheVerdictSetup,
     Ignored,
     RequestedOrIgnored,
     Requested,
@@ -202,7 +207,11 @@ pub enum When {
     Folded,
     FoldedVerifiedTools,
     FinalizerAfterProducer,
+    ForkPullRequestAfterProducer,
     Always,
+    PublishesCheck,
+    PublishesCheckBeforeMerge,
+    PreparesCacheVerdict,
     Scheduled,
     ScheduledOrPush,
     DefaultBranchPush,
@@ -236,6 +245,7 @@ pub enum When {
     BaseExpired,
     SavingRun,
     ClearRunLabel,
+    ClosedPullRequest,
     Failure,
 }
 

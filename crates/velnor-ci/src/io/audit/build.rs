@@ -7,15 +7,16 @@ mod failure;
 mod generated;
 mod invocation;
 mod outputs;
+mod record;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
+use std::process::Command;
 use std::time::SystemTime;
 
 use velnor_model::{RepoFacts, RustRoot};
-use velnor_rust::{detect, sha256_hex};
+use velnor_rust::detect;
 
 use super::super::units::{Roots, Workspace, apart, outside_tracked};
 use super::groups::{
@@ -24,7 +25,7 @@ use super::groups::{
 use super::inventory::{self, Evidence};
 use super::options::max_entries_from_env;
 use super::outside::outside_selection;
-use super::timing;
+use super::{test_runs, timing};
 use crate::cli::InputsBuildArgs;
 use crate::error::CiError;
 use invocation::{Invocation, invoked_root, root_directory};
@@ -126,6 +127,9 @@ impl Builder<'_> {
         if let Some(preflight) = &invocation.preflight {
             self.stabilize(preflight, true, true)?;
         }
+        if invocation.tests {
+            test_runs::record(self.target_directory())?;
+        }
         self.stabilize(
             &invocation.command,
             invocation.compiler,
@@ -179,7 +183,7 @@ impl Builder<'_> {
         invalidate: bool,
     ) -> Result<(), Stop> {
         self.targets.extend(timing::phase("proven", || {
-            generated::proven(&self.workspaces)
+            generated::proven(&self.workspaces, &self.facts.config.nested_target_dirs)
         })?);
         for _ in 0..if replayable { 2 } else { 1 } {
             let declared = timing::phase("declared", || self.declared())?;
@@ -237,6 +241,7 @@ impl Builder<'_> {
             entries: BTreeMap::new(),
             declared: BTreeMap::new(),
             targets: self.targets.clone(),
+            foreign_nested_targets: None,
         };
         for path in &self.declared {
             match inventory::state(path) {
@@ -269,7 +274,7 @@ impl Builder<'_> {
 
     fn identities(&self) -> Result<Identities, CiError> {
         let mut before = BTreeMap::new();
-        let roots = Roots::new(&self.workspaces);
+        let roots = Roots::new(&self.workspaces, &self.facts.config.nested_target_dirs);
         for directory in &self.directories {
             for (unit, path) in roots.unit_files(directory)? {
                 if output(&unit) {
@@ -281,15 +286,12 @@ impl Builder<'_> {
     }
 
     fn target_directory(&self) -> Option<&Path> {
-        self.workspaces
+        let invoked = self.invoked()?;
+        self.facts
+            .rust_roots
             .iter()
-            .filter_map(|workspace| {
-                let root = fs::canonicalize(&workspace.root).ok()?;
-                self.location
-                    .starts_with(&root)
-                    .then_some((root.components().count(), workspace))
-            })
-            .max_by_key(|(depth, _)| *depth)
+            .zip(&self.workspaces)
+            .find(|(root, _)| root.manifest == invoked.manifest)
             .map(|(_, workspace)| workspace.target_directory.as_path())
     }
 
@@ -323,7 +325,8 @@ impl Builder<'_> {
         let status = build
             .status()
             .map_err(|e| CiError::new(format!("cannot run build command: {e}")))?;
-        self.record(
+        record::record(
+            self,
             entries,
             complete,
             before,
@@ -333,67 +336,6 @@ impl Builder<'_> {
         )?;
         if !status.success() {
             return Err(CiError::new(format!("build command failed: {status}")));
-        }
-        Ok(())
-    }
-
-    fn record(
-        &self,
-        entries: &Evidence,
-        complete: bool,
-        before: &Identities,
-        started: &[clock::Clock],
-        status: ExitStatus,
-        compiler: bool,
-    ) -> Result<(), CiError> {
-        let mut evidence = entries.clone();
-        if compiler && status.success() {
-            evidence
-                .targets
-                .extend(generated::targets(&self.workspaces, entries, before)?);
-        }
-        let bytes = serde_json::to_vec(&evidence).map_err(|e| CiError::new(e.to_string()))?;
-        let digest = sha256_hex(&bytes);
-        let roots = Roots::new(&self.workspaces);
-        let scanned = self
-            .directories
-            .iter()
-            .map(|directory| roots.scan(directory, status.success()))
-            .collect::<Result<Vec<_>, _>>()?;
-        for ((directory, started), units) in self.directories.iter().zip(started).zip(scanned) {
-            let store = directory.join(inventory::STORE);
-            let saved = store.join(format!("{digest}.json"));
-            if complete && status.success() {
-                fs::create_dir_all(&store)
-                    .and_then(|()| fs::write(&saved, &bytes))
-                    .map_err(|e| CiError::new(format!("cannot save input inventory: {e}")))?;
-            }
-            for (unit, file) in units {
-                if !output(&unit) {
-                    continue;
-                }
-                let current = identity(&file)?;
-                let previous = before.get(&file);
-                if previous == Some(&current) {
-                    continue;
-                }
-                let receipt = inventory::receipt_path(&file);
-                let newer = current.1 > started.modified
-                    || previous.is_some() && current.1 == started.modified;
-                if complete && status.success() && newer {
-                    let record = inventory::receipt(&file, saved.clone(), digest.clone())
-                        .map_err(|e| CiError::new(e.to_string()))?;
-                    let text =
-                        serde_json::to_vec(&record).map_err(|e| CiError::new(e.to_string()))?;
-                    fs::write(&receipt, text).map_err(|e| {
-                        CiError::new(format!("cannot save {}: {e}", receipt.display()))
-                    })?;
-                } else if receipt.exists() {
-                    fs::remove_file(&receipt).map_err(|e| {
-                        CiError::new(format!("cannot invalidate {}: {e}", receipt.display()))
-                    })?;
-                }
-            }
         }
         Ok(())
     }
