@@ -116,10 +116,18 @@ where
     })
     .context("serialize acquire job request")?;
     retry_until(delays, stop, || async {
-        let token = fresh_token()
-            .await
-            .context("sign in before the acquire")
-            .map_err(Failure::Retry)?;
+        let token = tokio::select! {
+            biased;
+            () = stop.cancelled() => {
+                return Err(Failure::Fatal(
+                    AcquireStopped(anyhow::anyhow!("cancelled while signing in before acquire"))
+                        .into(),
+                ));
+            }
+            token = fresh_token() => token
+                .context("sign in before the acquire")
+                .map_err(Failure::Retry)?,
+        };
         acquire_once(url.as_str(), &body, &token).await
     })
     .await
