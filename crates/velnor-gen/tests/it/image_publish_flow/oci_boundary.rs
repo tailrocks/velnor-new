@@ -2,19 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::PRIVATE_SOURCES_JOB_NAME;
-use velnor_render::{
-    RenderedJob, RenderedStep, Value, check_image_boundary, check_oci_image_boundary,
-};
+use velnor_render::{RenderedJob, RenderedStep, Value, check_image_boundary, check_oci_image_boundary};
 
 use crate::facts::TestResult;
 use crate::image_workflow::{image, rendered, sample, uses_of};
 
-const CHECKOUT_SHA: &str = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+pub(super) const CHECKOUT_SHA: &str = "3d3c42e5aac5ba805825da76410c181273ba90b1";
 const BUILD_PUSH_SHA: &str = "c3c9e263c25d99ce0380d002d59b67737d91b0dc";
 const BUILDX_SHA: &str = "f87e5991a6d7451dcb8d9637bfbc97413f497069";
 const LOGIN_SHA: &str = "8aa5831fb8d48d8f76594c7ddde61ae58019f550";
 
-fn clean_oci_job() -> RenderedJob {
+pub(super) fn clean_oci_job() -> RenderedJob {
     RenderedJob {
         id: "image-x-oci".to_owned(),
         permissions: vec![("contents".to_owned(), "read".to_owned())],
@@ -35,7 +33,7 @@ fn clean_oci_job() -> RenderedJob {
     }
 }
 
-fn clean_advance_job() -> RenderedJob {
+pub(super) fn clean_advance_job() -> RenderedJob {
     RenderedJob {
         id: "image-x-advance".to_owned(),
         environment: Some("images".to_owned()),
@@ -64,7 +62,7 @@ fn clean_advance_job() -> RenderedJob {
     }
 }
 
-fn clean_private_sources_job() -> RenderedJob {
+pub(super) fn clean_private_sources_job() -> RenderedJob {
     RenderedJob {
         id: PRIVATE_SOURCES_JOB_NAME.to_owned(),
         environment: Some("private-sources".to_owned()),

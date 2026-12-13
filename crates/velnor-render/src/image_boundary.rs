@@ -1,10 +1,42 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation, Value};
+mod secrets;
 
-const SECRET_NAMES: &[&str] = &["TOKEN", "PASSWORD", "SECRET", "CREDENTIAL", "AUTH", "KEY"];
-const SECRET_EXPRESSIONS: &[&str] = &["secrets.", "github.token", "vars.", "app-token"];
+use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation};
+
+use secrets::{
+    carries_a_secret, carries_early_oci_secret, is_login_action, job_env_or_container_has_secret,
+};
+
+const METACHARS: &[&str] = &[";", "&&", "||", "|", "$(", "`", "<(", ">(", "\n", "\r"];
+const TRUSTED_HELPER_SUBCOMMANDS: &[&str] = &[
+    "app-token",
+    "crates-mirror",
+    "fetch",
+    "mbx-store",
+    "private-token-allowed",
+    "revoke-token",
+    "sources budget",
+    "sources keygen",
+    "sources open",
+    "sources seal",
+    "sources stage",
+    "image advance",
+    "image authorize",
+    "image changes",
+    "image cpu-flags",
+    "image gate",
+    "image ghcr-preflight",
+    "image preflight",
+    "image promote",
+    "image push-oci",
+    "image seal",
+    "image stage",
+    "image sysroot",
+    "image verify",
+    "image verify-pinned",
+];
 const CODE_JOB_SCOPES: &[(&str, &str)] = &[
     ("actions", "read"),
     ("contents", "read"),
@@ -18,71 +50,79 @@ fn runs_repository_code(step: &RenderedStep) -> bool {
         || step
             .uses
             .as_deref()
-            .is_some_and(|uses| uses.starts_with("./"))
+            .is_some_and(|uses| uses.trim().starts_with("./"))
 }
 
 fn action_name(step: &RenderedStep) -> Option<&str> {
-    step.uses
-        .as_deref()
-        .map(|uses| uses.split('@').next().unwrap_or(uses).trim_end_matches('/'))
+    step.uses.as_deref().map(|uses| {
+        uses.split('@')
+            .next()
+            .unwrap_or(uses)
+            .trim()
+            .trim_end_matches('/')
+            .trim()
+    })
 }
 
 fn is_action(step: &RenderedStep, expected: &str) -> bool {
     action_name(step).is_some_and(|name| name.eq_ignore_ascii_case(expected))
 }
 
-fn runs_oci_repository_code(step: &RenderedStep) -> bool {
-    runs_repository_code(step) || is_action(step, "docker/build-push-action")
+fn is_trusted_guard_or_report(run: &str) -> bool {
+    (run.starts_with("chmod 0755 ") && !run.contains(['$', '>', '<', '\'', '"', '\\']))
+        || (run.starts_with("[[ \"$REF_NAME\" =~ ^") && run.ends_with("$ ]]"))
+        || run.starts_with("echo \"::error title=Image::")
+        || run.starts_with("echo \"::notice title=Image::")
+        || (run.starts_with("echo \"The ")
+            && run.contains(" tag was not moved by this run: the tip of ")
+            && run.ends_with(
+                " has no image in every registry, so only sha-$COMMIT was pushed.\" >> \"$GITHUB_STEP_SUMMARY\"",
+            ))
+        || run == "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\""
+        || (run.starts_with("echo \"version=${REF_NAME#")
+            && run.ends_with("}\" >> \"$GITHUB_OUTPUT\""))
+        || run == "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\""
+        || run == "echo \"MBX_SHARE_OUT_DIR=0\" >> \"$GITHUB_ENV\""
+        || run == "printf '%s@%s source=%s compile-checkout=%s tree=%s image-run=%s artifact=%s\\n' \"$IMAGE\" \"$DIGEST\" \"$SOURCE\" \"$CHECKOUT\" \"$TREE\" \"$RUN\" \"$ARTIFACT\" >> \"$GITHUB_STEP_SUMMARY\""
+        || run.starts_with("curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/gh.tar.gz\" https://github.com/cli/cli/releases/download/")
+        || (run.starts_with("printf '%s  %s/gh.tar.gz\\n' ")
+            && run.ends_with("> \"$RUNNER_TEMP/gh.sha256\""))
+        || run.starts_with("tar --extract --gzip --file \"$RUNNER_TEMP/gh.tar.gz\" --directory \"$RUNNER_TEMP\" ")
 }
 
-fn text(value: &Value) -> &str {
-    match value {
-        Value::Text(text) | Value::Expr(text) | Value::BoundedExpr { text, .. } => text,
-        Value::Int(_) | Value::Bool(_) => "",
+fn trusted_oci_run(raw: &str) -> bool {
+    let run = raw.trim();
+    if METACHARS.iter().any(|bad| run.contains(bad)) {
+        return false;
     }
+    if let Some(rest) = run
+        .strip_prefix(". \"$VELNOR_EXEC\" ")
+        .or_else(|| run.strip_prefix("velnor-ci "))
+    {
+        return TRUSTED_HELPER_SUBCOMMANDS.iter().any(|sub| {
+            rest.strip_prefix(sub)
+                .is_some_and(|tail| tail.is_empty() || tail.starts_with(' '))
+        });
+    }
+    matches!(
+        run,
+        "true"
+            | "false"
+            | "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+            | "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+            | "rustup target add x86_64-unknown-linux-gnu"
+            | "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
+            | "sha256sum --check \"$RUNNER_TEMP/gh.sha256\""
+    ) || is_trusted_guard_or_report(run)
 }
 
-fn has_secret_expression(entries: &[(String, Value)], allow_github_token: bool) -> bool {
-    entries.iter().any(|(_, value)| {
-        let raw = text(value);
-        SECRET_EXPRESSIONS
-            .iter()
-            .filter(|marker| !(allow_github_token && **marker == "github.token"))
-            .any(|marker| raw.contains(marker))
-    })
-}
-
-fn carries_named_secret(entries: &[(String, Value)], allow_github_token: bool) -> bool {
-    entries.iter().any(|(name, value)| {
-        let upper = name.to_ascii_uppercase();
-        let raw = text(value);
-        let secret_expr = SECRET_EXPRESSIONS
-            .iter()
-            .filter(|marker| !(allow_github_token && **marker == "github.token"))
-            .any(|marker| raw.contains(marker));
-        if allow_github_token && upper == "GITHUB_TOKEN" && !raw.contains("secrets.") {
-            return secret_expr;
-        }
-        SECRET_NAMES.iter().any(|marker| upper.contains(marker)) || secret_expr
-    })
-}
-
-fn carries_action_login(step: &RenderedStep) -> bool {
-    step.uses.as_deref().is_some_and(|uses| {
-        uses.contains("login-action") || uses.contains("create-github-app-token")
-    })
-}
-
-fn carries_a_secret(step: &RenderedStep) -> bool {
-    carries_named_secret(&step.env, false)
-        || carries_named_secret(&step.with, false)
-        || carries_action_login(step)
-}
-
-fn carries_early_oci_secret(step: &RenderedStep, allow_github_token: bool) -> bool {
-    carries_named_secret(&step.env, allow_github_token)
-        || has_secret_expression(&step.with, allow_github_token)
-        || carries_action_login(step)
+fn runs_oci_repository_code(step: &RenderedStep) -> bool {
+    step.run.as_deref().is_some_and(|run| !trusted_oci_run(run))
+        || step
+            .uses
+            .as_deref()
+            .is_some_and(|uses| uses.trim().starts_with("./"))
+        || is_action(step, "docker/build-push-action")
 }
 
 fn violation(job: &RenderedJob, step: usize, why: &'static str) -> RuleViolation {
@@ -120,16 +160,19 @@ fn check_job_boundary(job: &RenderedJob, oci: bool, found: &mut Vec<RuleViolatio
     let first_code = job.steps.iter().position(code_step);
     check_environment_boundary(job, oci, first_code, code_step, found);
     if job.environment.is_none()
-        && let Some(at) = job.steps.iter().position(|step| {
-            step.uses
-                .as_deref()
-                .is_some_and(|uses| uses.contains("login-action"))
-        })
+        && let Some(at) = job.steps.iter().position(is_login_action)
     {
         found.push(violation(
             job,
             at,
             "a registry login sits in a job that has no environment",
+        ));
+    }
+    if oci && first_code.is_none() && job_env_or_container_has_secret(job) {
+        found.push(violation(
+            job,
+            0,
+            "a job has a secret in its job environment or container configuration",
         ));
     }
     let Some(first) = first_code else {
@@ -148,7 +191,12 @@ fn check_environment_boundary(
     if job.environment.is_none() {
         return;
     }
-    let allow_checkout = job.id == velnor_model::PRIVATE_SOURCES_JOB_NAME && job.no_deployment;
+    let allow_checkout = job.id == velnor_model::PRIVATE_SOURCES_JOB_NAME
+        && job.no_deployment
+        && !job
+            .environment
+            .as_deref()
+            .is_some_and(|env| env.eq_ignore_ascii_case(crate::image::IMAGE_ENVIRONMENT));
     let env_bad = if oci {
         job.steps.iter().position(|step| {
             code_step(step) || (!allow_checkout && is_action(step, "actions/checkout"))
@@ -190,12 +238,7 @@ fn check_code_job_boundary(
             "a job that runs repository code does not state contents: read",
         ));
     }
-    if job.env.iter().any(|(name, value)| {
-        carries_a_secret(&RenderedStep {
-            env: vec![(name.clone(), value.clone())],
-            ..RenderedStep::default()
-        })
-    }) {
+    if job_env_or_container_has_secret(job) {
         found.push(violation(
             job,
             first,

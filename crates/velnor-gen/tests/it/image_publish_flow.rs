@@ -8,6 +8,7 @@ use crate::image_workflow::{CONFIG, edited, image, jobs, rendered, sample, step_
 use serde_json::Value;
 
 mod oci_boundary;
+mod oci_boundary_hardening;
 mod oci_split;
 mod pinned;
 
