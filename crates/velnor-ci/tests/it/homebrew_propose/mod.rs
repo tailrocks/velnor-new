@@ -3,6 +3,7 @@
 
 mod cases;
 mod harness;
+mod preview;
 mod redaction;
 mod refusals;
 mod server;
@@ -15,7 +16,7 @@ use velnor_ci::homebrew_propose::{
     parse_pull_graphql, pr_body, pr_url, redact_diagnostic, remote_url, require_mutation_field,
     validate_candidate_entries, validate_proposal_commit, validate_server_url,
 };
-use velnor_release::homebrew::{Decision, Existing, Version};
+use velnor_release::homebrew::{Decision, Existing, FormulaVersion, Version};
 use velnor_release::{FormulaConfig, FormulaName, SourceRepo, TapRepo, parse_config};
 
 use crate::homebrew_update::world::{TASKROCK_IDENTITY, World, document, platforms};
@@ -63,7 +64,8 @@ fn formula_branch_ref_validation_accepts_only_velnor_formula_refs() {
 #[test]
 fn bot_identity_formats_login_email_trailer_and_message() {
     let name = FormulaName::parse("taskrock").unwrap_or_else(|e| unreachable!("{e}"));
-    let version = Version::parse("0.4.1").unwrap_or_else(|| unreachable!("version"));
+    let version =
+        FormulaVersion::Stable(Version::parse("0.4.1").unwrap_or_else(|| unreachable!("version")));
     let b = bot();
     assert_eq!(b.login(), "velnor-tap-bot[bot]");
     assert_eq!(
@@ -168,7 +170,8 @@ fn diff_tree_and_proposal_commit_validation_enforce_tree_and_identity() {
     let formula = taskrock_formula();
     let expected = World::taskrock().expected("taskrock");
     let b = bot();
-    let version = Version::parse("0.4.1").unwrap_or_else(|| unreachable!("version"));
+    let version =
+        FormulaVersion::Stable(Version::parse("0.4.1").unwrap_or_else(|| unreachable!("version")));
     let msg = b.commit_message(&formula.name, &version);
     let login = b.login();
     let email = b.email();
@@ -212,11 +215,13 @@ fn candidate_entries_and_graphql_helpers_enforce_contracts() {
     let older = expected.replace("v0.4.1", "v0.4.0");
     let present_newer =
         Existing::classify(&expected, formula).unwrap_or_else(|e| unreachable!("{e}"));
-    let v_older = Version::parse("0.4.0").unwrap_or_else(|| unreachable!("version"));
+    let v_older =
+        FormulaVersion::Stable(Version::parse("0.4.0").unwrap_or_else(|| unreachable!("version")));
     assert!(check_ordering(&present_newer, &older, formula, &v_older).is_err());
 
     let present_older = Existing::classify(&older, formula).unwrap_or_else(|e| unreachable!("{e}"));
-    let v_newer = Version::parse("0.4.1").unwrap_or_else(|| unreachable!("version"));
+    let v_newer =
+        FormulaVersion::Stable(Version::parse("0.4.1").unwrap_or_else(|| unreachable!("version")));
     assert_eq!(
         check_ordering(&present_older, &expected, formula, &v_newer)
             .unwrap_or_else(|e| unreachable!("{e}")),

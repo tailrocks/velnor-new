@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::homebrew::{Decision, Existing, MAX_FORMULA_BYTES, Version, decide};
+use velnor_release::homebrew::{Decision, Existing, FormulaVersion, MAX_FORMULA_BYTES, decide};
 use velnor_release::{FormulaConfig, HomebrewError};
 
 use super::{BotIdentity, FORMULA_DIR};
@@ -62,7 +62,7 @@ pub fn validate_proposal_commit(
     meta: &CommitMeta<'_>,
     formula_bytes: &[u8],
     bot: &BotIdentity,
-) -> Result<(Existing, Version), CiError> {
+) -> Result<(Existing, FormulaVersion), CiError> {
     let name = &formula_config.name;
     let expected_path = format!("{FORMULA_DIR}/{name}.rb");
     let entries = parse_diff_tree_raw(tree_diff_raw)?;
@@ -86,7 +86,7 @@ pub fn validate_proposal_commit(
         .map_err(|_| CiError::new(format!("formula {name} in proposal commit is not UTF-8")))?;
     let existing = Existing::classify(text, formula_config)
         .map_err(|error| CiError::new(format!("velnor/formula/{name}: {error}")))?;
-    let Existing::Present(identity, _) = &existing else {
+    let Existing::Present(existing_identity, _) = &existing else {
         return Err(CiError::new(format!(
             "velnor/formula/{name} has no consistent release version"
         )));
@@ -102,13 +102,13 @@ pub fn validate_proposal_commit(
             "velnor/formula/{name} commit author or committer is not {expected_login}"
         )));
     }
-    let expected_message = bot.commit_message(name, &identity.version);
+    let expected_message = bot.commit_message(name, &existing_identity.identity.version);
     if meta.message.trim_end_matches('\n') != expected_message.trim_end_matches('\n') {
         return Err(CiError::new(format!(
             "velnor/formula/{name} commit message does not match expected subject and trailer"
         )));
     }
-    let version = identity.version;
+    let version = existing_identity.identity.version.clone();
     Ok((existing, version))
 }
 
@@ -116,7 +116,7 @@ pub fn check_ordering(
     existing: &Existing,
     candidate_text: &str,
     formula: &FormulaConfig,
-    version: &Version,
+    version: &FormulaVersion,
 ) -> Result<Decision, CiError> {
     match decide(existing, candidate_text, formula, version) {
         Ok(decision) => Ok(decision),

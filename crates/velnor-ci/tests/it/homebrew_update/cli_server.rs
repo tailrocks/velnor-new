@@ -165,7 +165,12 @@ pub(crate) fn release_json(world: &World) -> Value {
 
 pub(crate) fn add_world(routes: &mut Routes, world: &World) {
     let source = world.formula.source.to_string();
+    let commit = world.commits.first().map_or(COMMIT, String::as_str);
     let release = release_json(world);
+    routes.insert(
+        format!("/repos/{source}"),
+        reply(json!({"id": 1, "default_branch": "main"}).to_string()),
+    );
     routes.insert(
         format!("/repos/{source}/releases?per_page=100&page=1"),
         reply(Value::Array(vec![release.clone()]).to_string()),
@@ -176,7 +181,7 @@ pub(crate) fn add_world(routes: &mut Routes, world: &World) {
     );
     routes.insert(
         format!("/repos/{source}/git/ref/tags/{}", world.tag),
-        reply(json!({"object": {"type": "commit", "sha": COMMIT}}).to_string()),
+        reply(json!({"object": {"type": "commit", "sha": commit}}).to_string()),
     );
     for (id, bytes) in &world.bodies {
         routes.insert(
@@ -186,7 +191,7 @@ pub(crate) fn add_world(routes: &mut Routes, world: &World) {
     }
     for (path, text) in &world.files {
         routes.insert(
-            format!("/repos/{source}/contents/{path}?ref={COMMIT}"),
+            format!("/repos/{source}/contents/{path}?ref={commit}"),
             reply(contents(text)),
         );
     }
@@ -217,31 +222,31 @@ pub(crate) fn add_raw(routes: &mut Routes, target: &str, body: &str, link_next: 
     );
 }
 
-pub(crate) const SHIM: &str = "#!/bin/sh
-{
-  printf 'call\\n'
-  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done
-  printf 'gh_token:%s\\n' \"${GH_TOKEN-unset}\"
-  printf 'github_token:%s\\n' \"${GITHUB_TOKEN-unset}\"
-} >> \"$SHIM_LOG\"
-if [ \"${SHIM_MODE-}\" = leak ]; then
-  printf 'denied for token %s\\n' \"$GH_TOKEN\" >&2
-  exit 1
-fi
-previous=''
-for argument in \"$@\"; do
-  case \"$previous\" in
-    --source-ref)
-      [ \"$argument\" = \"${SHIM_ATTESTED_REF-refs/heads/main}\" ] || exit 1
-      ;;
-    --source-digest | --signer-digest)
-      [ \"$argument\" = \"$SHIM_ATTESTED_DIGEST\" ] || exit 1
-      ;;
-  esac
-  previous=$argument
-done
-exit 0
-";
+pub(crate) const DEFAULT_ATTESTED_REF: &str = "tailrocks/taskrock=refs/tags/v0.4.1 tailrocks/velnor-new=refs/tags/tools-v0.1.118 acme/alpha=refs/tags/v1.0.0 acme/beta=refs/tags/v1.0.0 acme/gamma=refs/tags/v1.0.0 acme/app=refs/tags/v1.0.0 acme/widget=refs/tags/v1.2.3";
+
+fn sh_quote(text: &str) -> String {
+    text.replace('\'', "'\\''")
+}
+
+pub(crate) fn write_mise_shim(
+    dir: &Path,
+    log: &Path,
+    mode: &str,
+    attested_ref: &str,
+    digest: &str,
+) {
+    let script = format!(
+        "#!/bin/sh\nSHIM_LOG='{}'\nSHIM_MODE='{}'\nSHIM_ATTESTED_REF='{}'\nSHIM_ATTESTED_DIGEST='{}'\n{{\n  printf 'call\\n'\n  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done\n  printf 'gh_token:%s\\n' \"${{GH_TOKEN-unset}}\"\n  printf 'github_token:%s\\n' \"${{GITHUB_TOKEN-unset}}\"\n}} >> \"$SHIM_LOG\"\nif [ \"$SHIM_MODE\" = leak ]; then\n  printf 'denied for token %s\\n' \"$GH_TOKEN\" >&2\n  exit 1\nfi\nprevious=''\nrepo=''\nfor argument in \"$@\"; do\n  case \"$previous\" in\n    --repo) repo=$argument ;;\n    --source-ref)\n      [ -n \"$SHIM_ATTESTED_REF\" ] || exit 1\n      matched=0\n      for item in $SHIM_ATTESTED_REF; do\n        if [ \"$argument\" = \"$item\" ] || [ \"$repo=$argument\" = \"$item\" ]; then matched=1; break; fi\n      done\n      [ \"$matched\" = 1 ] || exit 1\n      ;;\n    --source-digest | --signer-digest) [ \"$argument\" = \"$SHIM_ATTESTED_DIGEST\" ] || exit 1 ;;\n  esac\n  previous=$argument\ndone\nexit 0\n",
+        sh_quote(&log.to_string_lossy()),
+        sh_quote(mode),
+        sh_quote(attested_ref),
+        sh_quote(digest),
+    );
+    let shim = dir.join("mise");
+    fs::write(&shim, script).unwrap_or_else(|e| unreachable!("{e}"));
+    fs::set_permissions(&shim, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ShimCall {
@@ -274,18 +279,20 @@ impl Run {
         }
         fs::write(checkout.join(".velnor/homebrew.toml"), config)
             .unwrap_or_else(|e| unreachable!("{e}"));
-        let shim = shim_dir.join("mise");
-        fs::write(&shim, SHIM).unwrap_or_else(|e| unreachable!("{e}"));
-        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755))
-            .unwrap_or_else(|e| unreachable!("{e}"));
+        let shim_log = root.join("shim.log");
+        write_mise_shim(&shim_dir, &shim_log, "", DEFAULT_ATTESTED_REF, COMMIT);
         Self {
             candidate: root.join("candidate"),
             output: root.join("github-output.txt"),
-            shim_log: root.join("shim.log"),
+            shim_log,
             scratch,
             checkout,
             shim_dir,
         }
+    }
+
+    pub(crate) fn configure_shim(&self, mode: &str, attested_ref: &str, digest: &str) {
+        write_mise_shim(&self.shim_dir, &self.shim_log, mode, attested_ref, digest);
     }
 
     pub(crate) fn root(&self) -> PathBuf {
@@ -306,13 +313,13 @@ impl Run {
             .args(args)
             .env_clear()
             .env("PATH", &self.shim_dir)
+            .env("HOME", self.root())
+            .env("TMPDIR", std::env::temp_dir())
             .env("GITHUB_TOKEN", TOKEN)
             .env("GITHUB_REPOSITORY", "tailrocks/homebrew-tap")
             .env("GITHUB_API_URL", &server.api)
             .env("GITHUB_OUTPUT", &self.output)
-            .env("VELNOR_GH_VERSION", GH_VERSION)
-            .env("SHIM_LOG", &self.shim_log)
-            .env("SHIM_ATTESTED_DIGEST", COMMIT);
+            .env("VELNOR_GH_VERSION", GH_VERSION);
         command
     }
 

@@ -5,17 +5,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
+use super::config_check::{deployment_target, formula_test};
+use super::conflicts::{check_reciprocity, parse_formula_conflicts};
 use super::{
-    BotApp, Channel, ContentProblem, FormulaConfig, FormulaName, FormulaTest, HomebrewConfig,
-    HomebrewError, IdentityProblem, PlatformProblem, SourceRepo, TagForm, valid_asset_template,
+    BotApp, Channel, ContentProblem, FormulaConfig, FormulaName, HomebrewConfig, HomebrewError,
+    IdentityProblem, PlatformProblem, SourceRepo, TagForm, VERSION_PLACEHOLDER,
+    valid_asset_template,
 };
+use crate::ReleaseError;
+use crate::ReleaseTarget;
 use crate::bundle::safe_path;
 use crate::release_plz::valid_package_name;
 use crate::velnor_config::refuse_expressions;
-use crate::{
-    DEFAULT_MACOS_DEPLOYMENT_TARGET, MacosDeploymentTargetError, ReleaseError, ReleaseTarget,
-    validate_macos_deployment_target,
-};
 
 const MAX_LINUX_PACKAGES: usize = 32;
 const WORKFLOWS_DIRECTORY: &str = ".github/workflows/";
@@ -42,6 +43,8 @@ struct RawFormula {
     #[serde(default)]
     depends_on: Vec<String>,
     #[serde(default)]
+    conflicts_with: Vec<String>,
+    #[serde(default)]
     linux_packages: Vec<String>,
     macos_deployment_target: Option<String>,
     #[serde(default)]
@@ -52,9 +55,9 @@ struct RawFormula {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawTest {
-    args: Vec<String>,
-    expect: String,
+pub(super) struct RawTest {
+    pub(super) args: Vec<String>,
+    pub(super) expect: String,
 }
 
 pub fn parse_config(text: &str) -> Result<HomebrewConfig, HomebrewError> {
@@ -81,6 +84,7 @@ pub fn parse_config(text: &str) -> Result<HomebrewConfig, HomebrewError> {
         }
         formulas.push(parsed);
     }
+    check_reciprocity(&formulas)?;
     Ok(HomebrewConfig { bot_app, formulas })
 }
 
@@ -110,7 +114,7 @@ fn formula_config(raw: RawFormula) -> Result<FormulaConfig, HomebrewError> {
         ));
     }
     let tag = tag_form(formula, &raw.tag, raw.channel)?;
-    let assets = assets(formula, &raw.platforms)?;
+    let assets = assets(formula, raw.channel, &raw.platforms)?;
     let linux_packages = linux_packages(formula, raw.linux_packages)?;
     let bin = raw.bin.unwrap_or_else(|| raw.name.clone());
     if !valid_package_name(&bin) {
@@ -134,6 +138,7 @@ fn formula_config(raw: RawFormula) -> Result<FormulaConfig, HomebrewError> {
             },
         ));
     }
+    let conflicts_with = parse_formula_conflicts(&name, raw.conflicts_with)?;
     let test = raw
         .test
         .map(|test| formula_test(formula, test))
@@ -147,6 +152,7 @@ fn formula_config(raw: RawFormula) -> Result<FormulaConfig, HomebrewError> {
         bin,
         manifest,
         depends_on: raw.depends_on,
+        conflicts_with,
         linux_packages,
         macos_deployment_target,
         channel: raw.channel,
@@ -165,6 +171,11 @@ fn refuse_expressions_of(raw: &RawFormula) -> Result<(), HomebrewError> {
     .chain(raw.bin.as_ref().map(|value| ("bin", value)))
     .chain(raw.manifest.as_ref().map(|value| ("manifest", value)))
     .chain(raw.depends_on.iter().map(|value| ("depends_on", value)))
+    .chain(
+        raw.conflicts_with
+            .iter()
+            .map(|value| ("conflicts_with", value)),
+    )
     .chain(
         raw.linux_packages
             .iter()
@@ -223,6 +234,7 @@ fn tag_form(formula: &str, text: &str, channel: Channel) -> Result<TagForm, Home
 
 fn assets(
     formula: &str,
+    channel: Channel,
     platforms: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<ReleaseTarget, String>, HomebrewError> {
     if platforms.is_empty() {
@@ -252,6 +264,15 @@ fn assets(
             return Err(HomebrewError::platform(
                 formula,
                 PlatformProblem::InvalidAsset {
+                    platform: target.file_suffix().to_owned(),
+                    asset: asset.clone(),
+                },
+            ));
+        }
+        if channel == Channel::Preview && asset.contains(VERSION_PLACEHOLDER) {
+            return Err(HomebrewError::platform(
+                formula,
+                PlatformProblem::PreviewVersionAsset {
                     platform: target.file_suffix().to_owned(),
                     asset: asset.clone(),
                 },
@@ -323,65 +344,4 @@ fn starts_alphanumeric(value: &str) -> bool {
 
 fn valid_manifest(path: &str) -> bool {
     safe_path(path) && path.rsplit('/').next() == Some("Cargo.toml")
-}
-
-fn formula_test(formula: &str, test: RawTest) -> Result<FormulaTest, HomebrewError> {
-    if let Some(argument) = test
-        .args
-        .iter()
-        .find(|argument| !valid_test_argument(argument))
-    {
-        return Err(HomebrewError::content(
-            formula,
-            ContentProblem::InvalidTestArgument {
-                value: argument.clone(),
-            },
-        ));
-    }
-    if test.expect.is_empty() || test.expect.chars().any(char::is_control) {
-        return Err(HomebrewError::content(
-            formula,
-            ContentProblem::InvalidTestExpectation,
-        ));
-    }
-    Ok(FormulaTest {
-        args: test.args,
-        expect: test.expect,
-    })
-}
-
-fn valid_test_argument(argument: &str) -> bool {
-    !argument.is_empty()
-        && argument.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || matches!(
-                    byte,
-                    b'.' | b'_' | b'=' | b':' | b'/' | b'@' | b'%' | b'+' | b'-'
-                )
-        })
-}
-
-fn deployment_target(
-    formula: &str,
-    value: Option<String>,
-    assets: &BTreeMap<ReleaseTarget, String>,
-) -> Result<String, HomebrewError> {
-    let Some(value) = value else {
-        return Ok(DEFAULT_MACOS_DEPLOYMENT_TARGET.to_owned());
-    };
-    match validate_macos_deployment_target(&value, assets.keys().copied()) {
-        Err(MacosDeploymentTargetError::Invalid) => Err(HomebrewError::platform(
-            formula,
-            PlatformProblem::InvalidDeploymentTarget { value },
-        )),
-        Err(MacosDeploymentTargetError::BelowMinimum { minimum }) => Err(HomebrewError::platform(
-            formula,
-            PlatformProblem::DeploymentTargetBelowMinimum { value, minimum },
-        )),
-        Ok(_) if assets.keys().any(|target| target.is_macos()) => Ok(value),
-        Ok(_) => Err(HomebrewError::platform(
-            formula,
-            PlatformProblem::DeploymentTargetNeedsMacos,
-        )),
-    }
 }

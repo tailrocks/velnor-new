@@ -8,20 +8,55 @@ use crate::homebrew::UpdateError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HomebrewVerifyError {
     Malformed(String),
-    UnexpectedChange { path: String },
-    NotRegularFile { path: String },
-    NotUtf8 { path: String },
-    ListedFormulaDeleted { name: String },
-    NotListed { name: String },
-    NotGated { name: String },
-    CoChange { path: String, name: String },
-    Differs { name: String, tag: String },
-    NothingNew { name: String, tag: String },
-    ResolverChange { path: String },
-    CaseCollision { first: String, second: String },
-    ResolverShadow { path: String, name: String },
-    ProposalScope { head_ref: String, name: String },
-    Update { name: String, error: UpdateError },
+    UnexpectedChange {
+        path: String,
+    },
+    NotRegularFile {
+        path: String,
+    },
+    NotUtf8 {
+        path: String,
+    },
+    ListedFormulaDeleted {
+        name: String,
+    },
+    NotListed {
+        name: String,
+    },
+    NotGated {
+        name: String,
+    },
+    CoChange {
+        path: String,
+        name: String,
+    },
+    Differs {
+        name: String,
+        tag: String,
+    },
+    NothingNew {
+        name: String,
+        tag: String,
+    },
+    ResolverChange {
+        path: String,
+    },
+    CaseCollision {
+        first: String,
+        second: String,
+    },
+    ResolverShadow {
+        path: String,
+        name: String,
+    },
+    ProposalScope {
+        head_ref: String,
+        name: String,
+    },
+    Update {
+        name: String,
+        error: Box<UpdateError>,
+    },
 }
 
 impl fmt::Display for HomebrewVerifyError {

@@ -2,34 +2,42 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
-use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 mod config;
 use super::event::payload as event_payload;
-use crate::homebrew_update::cli_server::{GH_VERSION, SHIM, Server, TOKEN, start};
+use crate::homebrew_update::cli_server::{GH_VERSION, Server, TOKEN, start, write_mise_shim};
 use crate::homebrew_update::world::{
     COMMIT, TASKROCK_IDENTITY, World, config, document, platforms,
 };
 use crate::io::Repo;
 use crate::support::fresh_dir;
-pub(super) use config::{VELNOR_GEN_IDENTITY, two_formula_config, with_packages};
+pub(super) use config::{
+    VELNOR_GEN_IDENTITY, add_blob, gitlink, two_formula_config, with_packages,
+};
 use config::{real_git, routes};
 
 pub(super) const FORMULA: &str = "Formula/taskrock.rb";
 pub(super) const CONFIG_PATH: &str = ".velnor/homebrew.toml";
 pub(super) const WORKFLOW: &str = ".github/workflows/formula-check.yml";
 
-const GIT_SHIM: &str = "#!/bin/sh
-{
-  printf 'call\\n'
-  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done
-  printf 'github_token:%s\\n' \"${GITHUB_TOKEN-unset}\"
-} >> \"$GIT_LOG\"
-exec \"$REAL_GIT\" \"$@\"
-";
+fn sh_quote(text: &str) -> String {
+    text.replace('\'', "'\\''")
+}
+
+fn write_git_shim(dir: &Path, git_log: &Path) {
+    let script = format!(
+        "#!/bin/sh\n{{\n  printf 'call\\n'\n  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done\n  printf 'github_token:%s\\n' \"${{GITHUB_TOKEN-unset}}\"\n}} >> '{}'\nexec '{}' \"$@\"\n",
+        sh_quote(&git_log.to_string_lossy()),
+        sh_quote(&real_git().to_string_lossy()),
+    );
+    let path = dir.join("git");
+    fs::write(&path, script).unwrap_or_else(|e| unreachable!("{e}"));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+}
 
 pub(super) fn taskrock_config() -> String {
     document(TASKROCK_IDENTITY, &platforms("taskrock"))
@@ -88,52 +96,6 @@ pub(super) fn symlink(repo: &Repo, target: &str, path: &str) {
         fs::remove_file(&full).unwrap_or_else(|e| unreachable!("{e}"));
     }
     repo.link(target, path);
-}
-
-pub(super) fn add_blob(repo: &Repo, path: &str, text: &str) {
-    let mut hash = Command::new("git")
-        .arg("-C")
-        .arg(repo.root())
-        .args(["hash-object", "-w", "--stdin"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    hash.stdin
-        .take()
-        .unwrap_or_else(|| unreachable!("stdin"))
-        .write_all(text.as_bytes())
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    let output = hash
-        .wait_with_output()
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    let sha = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    repo.git(&[
-        "update-index",
-        "--add",
-        "--cacheinfo",
-        &format!("100644,{sha},{path}"),
-    ]);
-}
-
-pub(super) fn gitlink(repo: &Repo, path: &str) {
-    let head = Command::new("git")
-        .arg("-C")
-        .arg(repo.root())
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    let sha = if head.status.success() {
-        String::from_utf8_lossy(&head.stdout).trim().to_owned()
-    } else {
-        "0".repeat(40)
-    };
-    repo.git(&[
-        "update-index",
-        "--add",
-        "--cacheinfo",
-        &format!("160000,{sha},{path}"),
-    ]);
 }
 
 pub(super) struct Scene {
@@ -266,9 +228,22 @@ impl Harness {
             repository: "tailrocks/homebrew-tap".to_owned(),
             event: None,
         };
-        harness.install("mise", SHIM);
-        harness.install("git", GIT_SHIM);
+        harness.set_attested(
+            "tailrocks/taskrock=refs/tags/v0.4.1 tailrocks/velnor-new=refs/tags/tools-v0.1.118",
+            COMMIT,
+        );
+        write_git_shim(&harness.shim_dir(), &harness.root().join("git.log"));
         harness
+    }
+
+    pub(super) fn set_attested(&self, attested_ref: &str, digest: &str) {
+        write_mise_shim(
+            &self.shim_dir(),
+            &self.root().join("shim.log"),
+            "",
+            attested_ref,
+            digest,
+        );
     }
 
     pub(super) fn root(&self) -> PathBuf {
@@ -349,16 +324,14 @@ impl Harness {
             .args(args)
             .env_clear()
             .env("PATH", self.shim_dir())
+            .env("HOME", self.root())
+            .env("TMPDIR", std::env::temp_dir())
             .env("GITHUB_TOKEN", TOKEN)
             .env("GITHUB_REPOSITORY", &self.repository)
             .env("GITHUB_API_URL", &self.server.api)
             .env("GITHUB_OUTPUT", self.output_file())
             .env("RUNNER_TEMP", self.runner_temp())
-            .env("VELNOR_GH_VERSION", GH_VERSION)
-            .env("SHIM_LOG", self.root().join("shim.log"))
-            .env("SHIM_ATTESTED_DIGEST", COMMIT)
-            .env("GIT_LOG", self.root().join("git.log"))
-            .env("REAL_GIT", real_git());
+            .env("VELNOR_GH_VERSION", GH_VERSION);
         let event = self.event.clone().unwrap_or_else(|| {
             let path = self.root().join("event.json");
             fs::write(&path, event_payload(scene, "feature", &self.repository))

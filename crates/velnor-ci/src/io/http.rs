@@ -59,6 +59,9 @@ impl HttpGitHub {
                     .root_certs(crate::trusted_roots::configured_roots())
                     .build(),
             );
+        if !api.to_ascii_lowercase().starts_with("http://") {
+            builder = builder.https_only(true);
+        }
         if !follow_redirects {
             builder = builder.max_redirects(0).max_redirects_will_error(false);
         }
@@ -116,14 +119,15 @@ impl HttpGitHub {
 
 fn body(
     what: &str,
+    secrets: &[&str],
     response: Result<Response<ureq::Body>, ureq::Error>,
 ) -> Result<String, CiError> {
-    let mut response = response.map_err(|e| transport_error(what, &e, &[]))?;
+    let mut response = response.map_err(|e| transport_error(what, &e, secrets))?;
     if is_failure(response.status()) {
-        return Err(status_error(what, &mut response, &[]));
+        return Err(status_error(what, &mut response, secrets));
     }
     let bytes = super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
-        .map_err(|e| CiError::new(format!("{what}: {e}")))?;
+        .map_err(|e| CiError::new(redact_and_clean(&format!("{what}: {e}"), secrets)))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -233,10 +237,6 @@ pub(super) fn redact_and_clean(text: &str, secrets: &[&str]) -> String {
     crate::escape::redact_inert(text, secrets, DETAIL_LIMIT)
 }
 
-fn clean(text: &str) -> String {
-    redact_and_clean(text, &[])
-}
-
 fn graphql_error_text(parsed: &serde_json::Value, secrets: &[&str]) -> Option<String> {
     parsed
         .get("errors")
@@ -249,6 +249,7 @@ impl GitHub for HttpGitHub {
         let url = format!("{}{path}", self.api);
         body(
             &format!("GET {path}"),
+            &self.all_secrets(),
             self.signed(self.agent.get(&url)).call(),
         )
     }
@@ -259,7 +260,7 @@ impl HttpGitHub {
         let url = format!("{}{path}", self.api);
         let response = self.signed(self.agent.get(&url)).call();
         let next = response.as_ref().is_ok_and(has_next_page);
-        body(&format!("GET {path}"), response).map(|text| (text, next))
+        body(&format!("GET {path}"), &self.all_secrets(), response).map(|text| (text, next))
     }
 }
 
@@ -277,6 +278,7 @@ impl GitHubPost for HttpGitHub {
         let url = format!("{}{path}", self.api);
         body(
             &format!("POST {path}"),
+            &self.all_secrets(),
             self.signed(self.agent.post(&url))
                 .header("Content-Type", "application/json")
                 .send(json),
@@ -289,8 +291,10 @@ impl GitHubGraphql for HttpGitHub {
         let variables: serde_json::Value = serde_json::from_str(variables)
             .map_err(|e| CiError::new(format!("GraphQL variables are not JSON: {e}")))?;
         let request = serde_json::json!({ "query": query, "variables": variables }).to_string();
+        let secrets = self.all_secrets();
         let answer = body(
             "POST graphql",
+            &secrets,
             self.signed(self.agent.post(&self.graphql))
                 .header("Content-Type", "application/json")
                 .send(request),
@@ -300,7 +304,7 @@ impl GitHubGraphql for HttpGitHub {
         match parsed.get("errors").filter(|errors| !errors.is_null()) {
             Some(errors) => Err(CiError::new(format!(
                 "POST graphql failed: {}",
-                clean(&errors.to_string())
+                redact_and_clean(&errors.to_string(), &secrets)
             ))),
             None => Ok(answer),
         }
@@ -315,6 +319,7 @@ impl GitHubWrite for HttpGitHub {
     fn upload(&self, url: &str, bytes: &[u8]) -> Result<String, CiError> {
         body(
             &format!("POST {url}"),
+            &self.all_secrets(),
             self.signed(self.agent.post(url))
                 .header("Content-Type", "application/octet-stream")
                 .send(bytes),
@@ -325,6 +330,7 @@ impl GitHubWrite for HttpGitHub {
         let url = format!("{}{path}", self.api);
         body(
             &format!("PATCH {path}"),
+            &self.all_secrets(),
             self.signed(self.agent.patch(&url))
                 .header("Content-Type", "application/json")
                 .send(json),
@@ -335,6 +341,7 @@ impl GitHubWrite for HttpGitHub {
         let url = format!("{}{path}", self.api);
         body(
             &format!("DELETE {path}"),
+            &self.all_secrets(),
             self.signed(self.agent.delete(&url)).call(),
         )
         .map(drop)
@@ -358,6 +365,7 @@ impl HttpGitHub {
     fn open_download(&self, path: &str, accept: &str) -> Result<Box<dyn Read + Send>, CiError> {
         let url = format!("{}{path}", self.api);
         let what = format!("GET {path}");
+        let secrets = self.all_secrets();
         let mut response = self
             .agent
             .get(&url)
@@ -369,9 +377,9 @@ impl HttpGitHub {
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "velnor-ci")
             .call()
-            .map_err(|e| CiError::new(format!("{what}: {e}")))?;
-        if is_failure(response.status()) {
-            return Err(status_error(&what, &mut response, &[]));
+            .map_err(|e| transport_error(&what, &e, &secrets))?;
+        if !response.status().is_success() {
+            return Err(status_error(&what, &mut response, &secrets));
         }
         Ok(Box::new(response.into_body().into_reader()))
     }

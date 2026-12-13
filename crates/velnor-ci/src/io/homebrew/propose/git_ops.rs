@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HOMEBREW_CHECK_WORKFLOW_PATH, HOMEBREW_CONFIG_PATH, HOMEBREW_WORKFLOW_PATH};
-use velnor_release::homebrew::{Decision, Existing, MAX_FORMULA_BYTES};
+use velnor_release::homebrew::{Existing, MAX_FORMULA_BYTES};
 use velnor_release::{HomebrewConfig, parse_config};
 
 use super::super::CONFIG_LIMIT;
 use super::context::{ProposeContext, TempIndex};
 use crate::error::CiError;
 use crate::homebrew_propose::{
-    BotIdentity, CandidateFile, CommitMeta, FormulaBranch, check_ordering, validate_proposal_commit,
+    BotIdentity, CandidateFile, CommitMeta, FormulaBranch, validate_proposal_commit,
 };
 
 pub(super) fn tree_entry(
@@ -246,55 +246,6 @@ pub(super) fn validate_remote_branch_commit(
         bot,
     )?;
     Ok((existing, parent_sha.to_owned()))
-}
-
-pub(super) fn check_tip_candidate(
-    ctx: &ProposeContext,
-    candidate: &CandidateFile<'_>,
-    head_sha: &str,
-    tip_sha: &str,
-) -> Result<bool, CiError> {
-    let name = &candidate.formula.name;
-    let blob_raw = ctx.git(
-        &["hash-object", "--stdin"],
-        None,
-        false,
-        Some(&candidate.bytes),
-        None,
-    )?;
-    let blob_sha = std::str::from_utf8(&blob_raw)
-        .map_err(|_| CiError::new("non-UTF-8 hash-object output"))?
-        .trim()
-        .to_owned();
-    let tip_entry = tree_entry(ctx, tip_sha, &candidate.path)?;
-    if tip_entry
-        .as_ref()
-        .is_some_and(|(mode, oid)| mode == "100644" && oid == &blob_sha)
-    {
-        return Ok(false);
-    }
-    if tree_entry(ctx, head_sha, &candidate.path)? != tip_entry {
-        return Err(CiError::new(format!(
-            "tap formula {name} changed since the update; start a new update"
-        )));
-    }
-    let tip_existing =
-        match show_blob_limited(ctx, tip_sha, &candidate.path, MAX_FORMULA_BYTES as u64)? {
-            None => Existing::Absent,
-            Some(bytes) => {
-                let text = String::from_utf8(bytes).map_err(|_| {
-                    CiError::new(format!("{} at {tip_sha} is not UTF-8", candidate.path))
-                })?;
-                Existing::classify(&text, candidate.formula)
-                    .map_err(|error| CiError::new(error.to_string()))?
-            }
-        };
-    Ok(check_ordering(
-        &tip_existing,
-        &candidate.text,
-        candidate.formula,
-        &candidate.identity.version,
-    )? == Decision::Write)
 }
 
 fn build_proposal_commit(

@@ -4,15 +4,18 @@
 use std::collections::BTreeMap;
 
 use velnor_release::homebrew::{
-    Archive, CrateMetadata, ReleaseFacts, ReleaseIdentity, Version, parse_release_urls,
-    render_formula,
+    Archive, CrateMetadata, FormulaVersion, ReleaseFacts, ReleaseIdentity, Version,
+    parse_release_urls, render_formula,
 };
-use velnor_release::{FormulaConfig, HomebrewError, ReleaseTarget, TagForm, TapRepo, parse_config};
+use velnor_release::{
+    FormulaConfig, HomebrewError, PreviewVersion, ReleaseTarget, TagForm, TapRepo, parse_config,
+};
 
 use crate::fixture::TestResult;
 
 mod decide;
 mod identity;
+mod preview;
 mod render;
 
 fn formula_text(name: &str) -> String {
@@ -38,10 +41,21 @@ pub(super) fn version(text: &str) -> Version {
     Version::parse(text).unwrap_or_else(|| unreachable!("a version"))
 }
 
+pub(super) fn preview_version(text: &str) -> PreviewVersion {
+    PreviewVersion::parse(text).unwrap_or_else(|e| unreachable!("a preview version: {e}"))
+}
+
 pub(super) fn identity(tag: &str, text: &str) -> ReleaseIdentity {
     ReleaseIdentity {
         tag: tag.to_owned(),
-        version: version(text),
+        version: FormulaVersion::Stable(version(text)),
+    }
+}
+
+pub(super) fn preview_identity(tag: &str, text: &str) -> ReleaseIdentity {
+    ReleaseIdentity {
+        tag: tag.to_owned(),
+        version: FormulaVersion::Preview(preview_version(text)),
     }
 }
 
@@ -109,7 +123,7 @@ pub(super) fn facts(formula: &FormulaConfig, tag: &str, version: &str) -> Releas
     ReleaseFacts {
         tag: tag.to_owned(),
         commit: "0123456789abcdef0123456789abcdef01234567".to_owned(),
-        version: parsed,
+        version: FormulaVersion::Stable(parsed),
         archives,
     }
 }

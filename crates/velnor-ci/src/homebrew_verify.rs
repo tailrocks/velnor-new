@@ -11,7 +11,7 @@ mod tree;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use velnor_release::homebrew::{Existing, Version, parse_release_urls};
+use velnor_release::homebrew::{Existing, FormulaVersion, parse_release_urls};
 use velnor_release::{FormulaConfig, FormulaName, HomebrewConfig, TapRepo};
 
 pub use self::change::{Change, ChangeKind, parse_changes};
@@ -149,7 +149,7 @@ pub fn admit<'a>(
 pub struct Verified<'a> {
     pub formula: &'a FormulaConfig,
     pub text: String,
-    pub version: Version,
+    pub version: FormulaVersion,
 }
 
 pub fn verify_formula<'a>(
@@ -163,7 +163,7 @@ pub fn verify_formula<'a>(
     let name = formula.name.to_string();
     let wrap = |error: UpdateError| HomebrewVerifyError::Update {
         name: name.clone(),
-        error,
+        error: Box::new(error),
     };
     let identity = parse_release_urls(head, formula).map_err(|error| wrap(error.into()))?;
     let existing = match base {
@@ -173,7 +173,7 @@ pub fn verify_formula<'a>(
     let report = update_formula(
         formula,
         tap,
-        UpdateMode::Dispatch(&identity.tag),
+        UpdateMode::Verify(&identity.tag),
         &existing,
         source,
         verifier,

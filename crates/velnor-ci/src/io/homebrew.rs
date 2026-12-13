@@ -11,10 +11,12 @@ mod source;
 mod stage;
 mod verifier;
 
+use std::ffi::OsStr;
 use std::fmt::Write;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::process::Command;
 
 use velnor_model::HOMEBREW_CONFIG_PATH;
 use velnor_release::homebrew::{Existing, MAX_FORMULA_BYTES};
@@ -35,6 +37,65 @@ const GH_VERSION_VARIABLE: &str = "VELNOR_GH_VERSION";
 const FORMULA_DIRECTORY: &str = "Formula";
 const ALIAS_DIRECTORY: &str = "aliases";
 const CONFIG_LIMIT: u64 = 1 << 20;
+
+const ALLOWED_SUBPROCESS_VARS: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "RUNNER_TEMP",
+    "LANG",
+    "TZ",
+    "TERM",
+    "MISE_DATA_DIR",
+    "MISE_CACHE_DIR",
+    "MISE_STATE_DIR",
+    "MISE_CONFIG_DIR",
+    "MISE_GLOBAL_CONFIG_FILE",
+    "MISE_TRUSTED_CONFIG_PATHS",
+    "__MISE_ACTIVE_WRAPPERS",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "HOMEBREW_NO_AUTO_UPDATE",
+    "HOMEBREW_NO_ANALYTICS",
+];
+
+const ALLOWED_SUBPROCESS_PREFIXES: &[&str] = &["LC_", "XDG_", "SSL_CERT_"];
+
+pub(super) fn scrubbed_command(program: impl AsRef<OsStr>) -> Command {
+    let mut command = Command::new(program);
+    command.env_clear();
+    for (name, value) in std::env::vars_os() {
+        let keep = name.to_str().is_some_and(|key| {
+            ALLOWED_SUBPROCESS_VARS.contains(&key)
+                || ALLOWED_SUBPROCESS_PREFIXES
+                    .iter()
+                    .any(|prefix| key.starts_with(prefix))
+        });
+        if keep {
+            command.env(name, value);
+        }
+    }
+    command
+}
+
+pub(super) fn scrubbed_git() -> Command {
+    let mut command = scrubbed_command("git");
+    command
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    command
+}
 
 pub(super) fn run(command: HomebrewCommand) -> Result<String, CiError> {
     match command {
@@ -284,6 +345,9 @@ fn publish(
     report: &mut String,
 ) -> Result<bool, UpdateError> {
     let name = &formula.name;
+    for skip in &done.skips {
+        let _ = writeln!(report, "{skip}");
+    }
     match done.outcome {
         Outcome::Updated(updated) => {
             candidate.write(name.as_str(), &updated.text)?;
@@ -306,5 +370,6 @@ fn publish(
             let _ = writeln!(report, "skip {name} {tag}: missing {asset}");
             Ok(false)
         }
+        Outcome::Skipped => Ok(false),
     }
 }

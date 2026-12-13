@@ -187,16 +187,52 @@ fn tap_lines(environment: &Environment) -> String {
     format!("tap={}\ntap_dir={}\n", path.tap, path.directory)
 }
 
+fn staged_conflict_peers(
+    snapshot: &Snapshot,
+    config: &HomebrewConfig,
+    verified: &[Verified<'_>],
+) -> Result<Vec<(String, String)>, CiError> {
+    let base_tree = snapshot.tree(Side::Base)?;
+    let verified_names: BTreeSet<&FormulaName> =
+        verified.iter().map(|item| &item.formula.name).collect();
+    let mut peers = Vec::new();
+    let mut seen = BTreeSet::new();
+    for item in verified {
+        for peer in config.conflict_component(&item.formula.name) {
+            if verified_names.contains(&peer.name) || !seen.insert(peer.name.clone()) {
+                continue;
+            }
+            let path = format!("{FORMULA_DIRECTORY}/{}.rb", peer.name);
+            let Some(kind) = base_tree.get(&path) else {
+                continue;
+            };
+            if !matches!(kind, EntryKind::File | EntryKind::Executable) {
+                return Err(failure(&HomebrewVerifyError::NotRegularFile { path }));
+            }
+            if let Some(text) = formula_text(snapshot, Side::Base, &peer.name)? {
+                peers.push((peer.name.to_string(), text));
+            }
+        }
+    }
+    Ok(peers)
+}
+
 fn publish(
     args: &VerifyArgs,
     environment: &Environment,
+    snapshot: &Snapshot,
+    config: &HomebrewConfig,
     verified: &[Verified<'_>],
 ) -> Result<String, CiError> {
     if let Some(taps) = &args.stage_taps_under {
-        let files: Vec<(String, &str)> = verified
+        let peers = staged_conflict_peers(snapshot, config, verified)?;
+        let mut files: Vec<(String, &str)> = verified
             .iter()
             .map(|item| (item.formula.name.to_string(), item.text.as_str()))
             .collect();
+        for (name, text) in &peers {
+            files.push((name.clone(), text.as_str()));
+        }
         stage_tap(taps, &environment.tap.brew_path().directory, &files)?;
     }
     let rows: Vec<_> = verified.iter().flat_map(detect_rows).collect();
@@ -245,5 +281,5 @@ pub(super) fn verify(args: &VerifyArgs) -> Result<String, CiError> {
         return Ok(NO_CHANGE.to_owned());
     }
     let verified = verify_all(&snapshot, &classification, &admitted, &environment)?;
-    publish(args, &environment, &verified)
+    publish(args, &environment, &snapshot, &config, &verified)
 }

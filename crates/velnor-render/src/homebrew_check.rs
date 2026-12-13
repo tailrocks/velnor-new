@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HOMEBREW_CHECK_WORKFLOW_PATH, HelperRelease, MiseBinary};
-use velnor_release::HomebrewConfig;
+use velnor_release::{FormulaConfig, HomebrewConfig};
 
 use super::RUNNER;
 use crate::release_attest::GH_VERSION;
@@ -78,7 +78,7 @@ fn check_job(config: &HomebrewConfig, helper: &HelperRelease) -> RenderedJob {
     steps.push(put_homebrew_on_path());
     steps.push(check_detected_versions());
     for formula in &config.formulas {
-        steps.extend(formula_gates(formula.name.as_str()));
+        steps.extend(formula_gates(config, formula));
     }
     RenderedJob {
         id: "formula-checks".to_owned(),
@@ -184,7 +184,8 @@ fn check_detected_versions() -> RenderedStep {
     }
 }
 
-fn formula_gates(name: &str) -> [RenderedStep; 6] {
+fn formula_gates(config: &HomebrewConfig, formula: &FormulaConfig) -> Vec<RenderedStep> {
+    let name = formula.name.as_str();
     let condition = expression(&format!(
         "steps.verify.outputs['formula-{name}'] == 'changed'"
     ));
@@ -193,28 +194,44 @@ fn formula_gates(name: &str) -> [RenderedStep; 6] {
         "TAP".to_owned(),
         Value::Expr("${{ steps.verify.outputs.tap }}".to_owned()),
     ));
-    let gate = |prefix: &str, command: &str| RenderedStep {
-        name: format!("{prefix} {name}"),
+    let gate = |step_name: String, command: String| RenderedStep {
+        name: step_name,
         condition: Some(condition.clone()),
         env: env.clone(),
-        run: Some(command.to_owned()),
+        run: Some(command),
         ..RenderedStep::default()
     };
-    [
-        gate("Trust", &format!("brew trust --formula \"$TAP/{name}\"")),
-        gate("Style", &format!("brew style --formula \"$TAP/{name}\"")),
+    let mut steps = vec![gate(
+        format!("Trust {name}"),
+        format!("brew trust --formula \"$TAP/{name}\""),
+    )];
+    if !formula.conflicts_with.is_empty() {
+        for peer in config.conflict_component(&formula.name) {
+            let peer_name = peer.name.as_str();
+            steps.push(gate(
+                format!("Trust {peer_name} for {name}"),
+                format!("brew trust --formula \"$TAP/{peer_name}\""),
+            ));
+        }
+    }
+    steps.extend([
         gate(
-            "Audit",
-            &format!("brew audit --strict --formula \"$TAP/{name}\""),
+            format!("Style {name}"),
+            format!("brew style --formula \"$TAP/{name}\""),
         ),
         gate(
-            "Install",
-            &format!("brew install --formula \"$TAP/{name}\""),
+            format!("Audit {name}"),
+            format!("brew audit --strict --formula \"$TAP/{name}\""),
         ),
-        gate("Test", &format!("brew test \"$TAP/{name}\"")),
         gate(
-            "Uninstall",
-            &format!("brew uninstall --formula \"$TAP/{name}\""),
+            format!("Install {name}"),
+            format!("brew install --formula \"$TAP/{name}\""),
         ),
-    ]
+        gate(format!("Test {name}"), format!("brew test \"$TAP/{name}\"")),
+        gate(
+            format!("Uninstall {name}"),
+            format!("brew uninstall --formula \"$TAP/{name}\""),
+        ),
+    ]);
+    steps
 }

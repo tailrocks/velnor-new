@@ -10,6 +10,7 @@ mod cli_check_detected;
 mod cli_detect_record;
 mod cli_formula_kinds;
 mod cli_head_config;
+mod cli_preview;
 mod cli_refusals;
 mod cli_refusals_head;
 mod cli_resolver;
@@ -125,7 +126,8 @@ fn cli_help_lists_the_new_commands_and_flags() {
     for flag in ["--gated", "--stage-taps-under", "--detect-record"] {
         assert!(verify.contains(flag), "{flag}");
     }
-    assert!(verify.contains("deferred"));
+    assert!(!verify.contains("deferred"));
+    assert!(verify.contains("preview"));
     let homebrew = help(&["homebrew", "--help"]);
     for command in ["update", "verify", "check-detected-versions"] {
         assert!(homebrew.contains(command), "{command}");

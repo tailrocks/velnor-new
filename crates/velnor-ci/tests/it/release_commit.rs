@@ -132,6 +132,15 @@ fn a_sha_that_is_not_forty_lowercase_hex_digits_is_refused() {
     let mut fake = FakeGitHub::default();
     lightweight(&mut fake, "app-v1.0.0", "abc\nevil=1");
     assert!(run(&fake, &[("app", "app-v1.0.0")]).is_err());
+    let mut bad_tag_obj = FakeGitHub::default();
+    bad_tag_obj.respond(
+        tag_ref_path(&repo(), "app-v1.0.0"),
+        &reference("tag", "../../evil"),
+    );
+    let err = run(&bad_tag_obj, &[("app", "app-v1.0.0")])
+        .err()
+        .unwrap_or_else(|| unreachable!("expected invalid tag object SHA refusal"));
+    assert!(err.contains("not a full lowercase commit SHA"), "{err}");
     let none = FakeGitHub::default();
     assert!(tagged_commits(&none, &repo(), "main", &tags(&[("app", "app-v1.0.0")])).is_err());
 }

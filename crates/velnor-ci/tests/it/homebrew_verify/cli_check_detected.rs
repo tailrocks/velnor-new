@@ -18,22 +18,18 @@ use velnor_test_support::gh_expr::{Value as ExprValue, evaluate};
 use super::cli_verified::text;
 use crate::support::fresh_dir;
 
-const BREW: &str = "#!/bin/sh
-{
-  printf 'call\\n'
-  printf 'args:%s\\n' \"$*\"
-  printf 'url:%s\\n' \"$HOMEBREW_VELNOR_URL\"
-  printf 'tag:%s\\n' \"${HOMEBREW_VELNOR_TAG-unset}\"
-  printf 'token:%s\\n' \"${GITHUB_TOKEN-unset}\"
-} >> \"$BREW_LOG\"
-if [ \"${BREW_FAIL-}\" = 1 ]; then
-  exit 1
-fi
-case \"$HOMEBREW_VELNOR_URL\" in
-  */v1.2.2026/*) echo 2026-01-02 ;;
-  *) echo 1.2.3 ;;
-esac
-";
+fn sh_quote(text: &str) -> String {
+    text.replace('\'', "'\\''")
+}
+
+fn brew_script(log: &std::path::Path, fail: bool) -> String {
+    let fail_flag = if fail { "1" } else { "0" };
+    format!(
+        "#!/bin/sh\n{{\n  printf 'call\\n'\n  printf 'args:%s\\n' \"$*\"\n  printf 'url:%s\\n' \"$HOMEBREW_VELNOR_URL\"\n  printf 'tag:%s\\n' \"${{HOMEBREW_VELNOR_TAG-unset}}\"\n  printf 'token:%s\\n' \"${{GITHUB_TOKEN-unset}}\"\n}} >> '{}'\nif [ '{}' = 1 ]; then\n  exit 1\nfi\ncase \"$HOMEBREW_VELNOR_URL\" in\n  */v1.2.2026/*) echo 2026-01-02 ;;\n  *) echo 1.2.3 ;;\nesac\n",
+        sh_quote(&log.to_string_lossy()),
+        fail_flag,
+    )
+}
 
 const ORDINARY: &str = "widget-1.2.3-x86_64-unknown-linux-musl.tar.gz";
 const DATED: &str = "widget-1.2.2026-01-02-aarch64-unknown-linux-musl.tar.gz";
@@ -47,11 +43,17 @@ impl Shim {
         let scratch = fresh_dir("velnor-ci-detected", name);
         let directory = scratch.join("bin");
         fs::create_dir_all(&directory).unwrap_or_else(|e| unreachable!("{e}"));
-        let brew = directory.join("brew");
-        fs::write(&brew, BREW).unwrap_or_else(|e| unreachable!("{e}"));
+        let shim = Self { scratch };
+        shim.write_brew(false);
+        shim
+    }
+
+    fn write_brew(&self, fail: bool) {
+        let brew = self.root().join("bin/brew");
+        fs::write(&brew, brew_script(&self.root().join("brew.log"), fail))
+            .unwrap_or_else(|e| unreachable!("{e}"));
         fs::set_permissions(&brew, fs::Permissions::from_mode(0o755))
             .unwrap_or_else(|e| unreachable!("{e}"));
-        Self { scratch }
     }
 
     fn root(&self) -> PathBuf {
@@ -65,17 +67,14 @@ impl Shim {
     fn run(&self, rows: &Value, fail: bool) -> Output {
         let record = self.root().join("record.json");
         fs::write(&record, rows.to_string()).unwrap_or_else(|e| unreachable!("{e}"));
+        self.write_brew(fail);
         let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
         command
             .args(["homebrew", "check-detected-versions", "--record"])
             .arg(&record)
             .env_clear()
             .env("PATH", self.root().join("bin"))
-            .env("GITHUB_TOKEN", "recorded-token")
-            .env("BREW_LOG", self.root().join("brew.log"));
-        if fail {
-            command.env("BREW_FAIL", "1");
-        }
+            .env("GITHUB_TOKEN", "recorded-token");
         command.output().unwrap_or_else(|e| unreachable!("{e}"))
     }
 }
@@ -227,8 +226,7 @@ fn run_rendered_step(shim: &Shim, step: &RenderedDetectStep, rows: &Value) -> Ou
     command
         .args(["-e", "-c", &step.run])
         .env_clear()
-        .env("PATH", &bin)
-        .env("BREW_LOG", shim.root().join("brew.log"));
+        .env("PATH", &bin);
     for (k, v) in &step.env {
         let resolved = if v == "${{ steps.verify.outputs.detect_record }}" {
             record.display().to_string()

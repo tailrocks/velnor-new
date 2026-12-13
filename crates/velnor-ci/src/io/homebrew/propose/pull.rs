@@ -4,16 +4,14 @@
 use std::time::Duration;
 
 use serde::Deserialize;
-use velnor_release::homebrew::Decision;
 
 use super::context::ProposeContext;
-use super::git_ops::{check_tip_candidate, ls_remote_ref, validate_remote_branch_commit};
 use crate::error::CiError;
 use crate::github::{ApiRepo, encode};
 use crate::homebrew_propose::{
-    BotIdentity, CandidateFile, DISABLE_AUTO_MERGE_MUTATION, ENABLE_AUTO_MERGE_MUTATION,
-    FormulaBranch, GraphqlPullState, MERGE_PULL_REQUEST_MUTATION, PULL_GRAPHQL_QUERY,
-    check_ordering, parse_pull_graphql, require_mutation_field,
+    BotIdentity, DISABLE_AUTO_MERGE_MUTATION, ENABLE_AUTO_MERGE_MUTATION, FormulaBranch,
+    GraphqlPullState, MERGE_PULL_REQUEST_MUTATION, PULL_GRAPHQL_QUERY, parse_pull_graphql,
+    require_mutation_field,
 };
 
 const GRAPHQL_SETTLE_DELAYS_MS: &[u64] = &[25, 50, 100, 250, 500, 1000, 2000];
@@ -71,13 +69,6 @@ struct CreatedPullHead {
     sha: String,
 }
 
-pub(super) struct BranchPlan {
-    pub(super) need_push: bool,
-    pub(super) reusable_sha: Option<String>,
-    pub(super) expected_lease: String,
-    pub(super) existing_pr: Option<ApiPull>,
-}
-
 pub(super) fn fetch_bot_identity(ctx: &ProposeContext, slug: &str) -> Result<BotIdentity, CiError> {
     let path = format!("/users/{slug}%5Bbot%5D");
     let bytes = ctx.github.strict_get(&path)?;
@@ -110,7 +101,7 @@ pub(super) fn fetch_default_branch(ctx: &ProposeContext) -> Result<String, CiErr
     Ok(repo.default_branch)
 }
 
-fn lookup_open_pull(
+pub(super) fn lookup_open_pull(
     ctx: &ProposeContext,
     branch: &FormulaBranch,
     expected_sha: Option<&str>,
@@ -252,66 +243,6 @@ fn merge_directly(
         ));
     }
     Ok(())
-}
-
-pub(super) fn plan_branch_and_pull(
-    ctx: &ProposeContext,
-    candidate: &CandidateFile<'_>,
-    verified_ref: &FormulaBranch,
-    head_sha: &str,
-    tip_sha: &str,
-    default_branch: &str,
-    bot: &BotIdentity,
-) -> Result<Option<BranchPlan>, CiError> {
-    if !check_tip_candidate(ctx, candidate, head_sha, tip_sha)? {
-        return Ok(None);
-    }
-    let remote_sha = ls_remote_ref(ctx, verified_ref.as_ref_name())?;
-    let mut need_push = true;
-    let mut reusable_sha = None;
-    let expected_lease = if let Some(sha) = &remote_sha {
-        ctx.git(
-            &[
-                "fetch",
-                "--no-tags",
-                "--quiet",
-                &ctx.remote,
-                verified_ref.as_ref_name(),
-            ],
-            None,
-            true,
-            None,
-            None,
-        )?;
-        let (remote_existing, parent_sha) =
-            validate_remote_branch_commit(ctx, candidate, sha, tip_sha, bot)?;
-        let decision = check_ordering(
-            &remote_existing,
-            &candidate.text,
-            candidate.formula,
-            &candidate.identity.version,
-        )?;
-        if decision == Decision::Unchanged && parent_sha == tip_sha {
-            need_push = false;
-            reusable_sha = Some(sha.clone());
-        }
-        sha.clone()
-    } else {
-        String::new()
-    };
-    let existing_pr = lookup_open_pull(
-        ctx,
-        verified_ref,
-        remote_sha.as_deref(),
-        default_branch,
-        bot,
-    )?;
-    Ok(Some(BranchPlan {
-        need_push,
-        reusable_sha,
-        expected_lease,
-        existing_pr,
-    }))
 }
 
 pub(super) fn reconcile_pull_metadata(

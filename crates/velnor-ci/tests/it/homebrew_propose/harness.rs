@@ -31,51 +31,30 @@ pub(super) fn real_git() -> PathBuf {
     unreachable!("git not found in PATH");
 }
 
-const GIT_SHIM: &str = "#!/bin/sh
-{
-  printf 'call\\n'
-  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done
-  printf 'git_config_count:%s\\n' \"${GIT_CONFIG_COUNT-unset}\"
-  printf 'git_config_key_0:%s\\n' \"${GIT_CONFIG_KEY_0-unset}\"
-  printf 'git_config_value_0:%s\\n' \"${GIT_CONFIG_VALUE_0-unset}\"
-  printf 'git_config_key_1:%s\\n' \"${GIT_CONFIG_KEY_1-unset}\"
-  printf 'git_config_value_1:%s\\n' \"${GIT_CONFIG_VALUE_1-unset}\"
-  printf 'git_terminal_prompt:%s\\n' \"${GIT_TERMINAL_PROMPT-unset}\"
-  printf 'github_token:%s\\n' \"${GITHUB_TOKEN-unset}\"
-  printf 'gh_token:%s\\n' \"${GH_TOKEN-unset}\"
-} >> \"$GIT_SHIM_LOG\"
-if [ -n \"${GIT_PRE_CAPTURE-}\" ] && [ -f \"${GIT_PRE_CAPTURE}\" ] && [ ! -f \"${GIT_BEFORE_FLAG}\" ]; then
-  cp \"${GIT_PRE_CAPTURE}\" \"${GIT_BEFORE_FLAG}\"
-fi
-is_push=0
-for argument in \"$@\"; do
-  if [ \"$argument\" = push ]; then is_push=1; fi
-done
-if [ \"$is_push\" = 1 ] && [ -n \"${GIT_SIMULATE_RACE_SHA-}\" ]; then
-  \"$REAL_GIT\" --git-dir=\"$BARE_REPO\" update-ref refs/heads/velnor/formula/taskrock \"$GIT_SIMULATE_RACE_SHA\"
-fi
-if [ \"$is_push\" = 1 ] && [ -n \"${GIT_PUSH_LEAK-}\" ]; then
-  printf 'fatal: remote error header=%s token=%s\\n' \"${GIT_CONFIG_VALUE_1-}\" \"$GIT_PUSH_LEAK\" >&2
-  exit 1
-fi
-first=1
-for argument in \"$@\"; do
-  case \"$argument\" in
-    https://github.example.test/*)
-      arg=\"file://$BARE_REPO\"
-      ;;
-    *)
-      arg=\"$argument\"
-      ;;
-  esac
-  if [ \"$first\" = 1 ]; then
-    set --
-    first=0
-  fi
-  set -- \"$@\" \"$arg\"
-done
-exec \"$REAL_GIT\" \"$@\"
-";
+fn sh_quote(text: &str) -> String {
+    text.replace('\'', "'\\''")
+}
+
+fn git_shim_script(
+    shim_log: &Path,
+    bare_repo: &Path,
+    pre_capture: Option<&Path>,
+    before_flag: &Path,
+    race_sha: &str,
+    push_leak: &str,
+) -> String {
+    let capture = pre_capture.map_or_default(|p| p.to_string_lossy().into_owned());
+    format!(
+        "#!/bin/sh\nREAL_GIT='{}'\nBARE_REPO='{}'\nGIT_SHIM_LOG='{}'\nGIT_PRE_CAPTURE='{}'\nGIT_BEFORE_FLAG='{}'\nGIT_SIMULATE_RACE_SHA='{}'\nGIT_PUSH_LEAK='{}'\n{{\n  printf 'call\\n'\n  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done\n  printf 'git_config_count:%s\\n' \"${{GIT_CONFIG_COUNT-unset}}\"\n  printf 'git_config_key_0:%s\\n' \"${{GIT_CONFIG_KEY_0-unset}}\"\n  printf 'git_config_value_0:%s\\n' \"${{GIT_CONFIG_VALUE_0-unset}}\"\n  printf 'git_config_key_1:%s\\n' \"${{GIT_CONFIG_KEY_1-unset}}\"\n  printf 'git_config_value_1:%s\\n' \"${{GIT_CONFIG_VALUE_1-unset}}\"\n  printf 'git_terminal_prompt:%s\\n' \"${{GIT_TERMINAL_PROMPT-unset}}\"\n  printf 'github_token:%s\\n' \"${{GITHUB_TOKEN-unset}}\"\n  printf 'gh_token:%s\\n' \"${{GH_TOKEN-unset}}\"\n}} >> \"$GIT_SHIM_LOG\"\nif [ -n \"$GIT_PRE_CAPTURE\" ] && [ -f \"$GIT_PRE_CAPTURE\" ] && [ ! -f \"$GIT_BEFORE_FLAG\" ]; then\n  cp \"$GIT_PRE_CAPTURE\" \"$GIT_BEFORE_FLAG\"\nfi\nis_push=0\nfor argument in \"$@\"; do\n  if [ \"$argument\" = push ]; then is_push=1; fi\ndone\nif [ \"$is_push\" = 1 ] && [ -n \"$GIT_SIMULATE_RACE_SHA\" ]; then\n  \"$REAL_GIT\" --git-dir=\"$BARE_REPO\" update-ref refs/heads/velnor/formula/taskrock \"$GIT_SIMULATE_RACE_SHA\"\nfi\nif [ \"$is_push\" = 1 ] && [ -n \"$GIT_PUSH_LEAK\" ]; then\n  printf 'fatal: remote error header=%s token=%s\\n' \"${{GIT_CONFIG_VALUE_1-}}\" \"$GIT_PUSH_LEAK\" >&2\n  exit 1\nfi\nfirst=1\nfor argument in \"$@\"; do\n  case \"$argument\" in\n    https://github.example.test/*) arg=\"file://$BARE_REPO\" ;;\n    *) arg=\"$argument\" ;;\n  esac\n  if [ \"$first\" = 1 ]; then set --; first=0; fi\n  set -- \"$@\" \"$arg\"\ndone\nexec \"$REAL_GIT\" \"$@\"\n",
+        sh_quote(&real_git().to_string_lossy()),
+        sh_quote(&bare_repo.to_string_lossy()),
+        sh_quote(&shim_log.to_string_lossy()),
+        sh_quote(&capture),
+        sh_quote(&before_flag.to_string_lossy()),
+        sh_quote(race_sha),
+        sh_quote(push_leak),
+    )
+}
 
 pub(super) struct ProposeHarness {
     pub(super) checkout: Repo,
@@ -124,13 +103,12 @@ impl ProposeHarness {
 
         let shim_dir = root.join("shim");
         fs::create_dir_all(&shim_dir).unwrap_or_else(|e| unreachable!("{e}"));
-        let shim_git = shim_dir.join("git");
-        fs::write(&shim_git, GIT_SHIM).unwrap_or_else(|e| unreachable!("{e}"));
-        fs::set_permissions(&shim_git, fs::Permissions::from_mode(0o755))
-            .unwrap_or_else(|e| unreachable!("{e}"));
+        let shim_log = root.join("git-shim.log");
+        let merged_capture = root.join("merged-output.log");
+        let before_git_capture = root.join("before-git.log");
 
         let server = MockServer::start(bare_repo.clone());
-        Self {
+        let harness = Self {
             checkout,
             _scratch: scratch,
             remote_root,
@@ -138,12 +116,41 @@ impl ProposeHarness {
             candidate,
             server,
             shim_dir,
-            shim_log: root.join("git-shim.log"),
-            merged_capture: root.join("merged-output.log"),
-            before_git_capture: root.join("before-git.log"),
+            shim_log,
+            merged_capture,
+            before_git_capture,
             server_url: "https://github.example.test".to_owned(),
             env_overrides: Vec::new(),
+        };
+        harness.write_git_shim(None);
+        harness
+    }
+
+    fn write_git_shim(&self, pre_capture: Option<&Path>) {
+        let mut race_sha = "";
+        let mut push_leak = "";
+        for (key, value) in &self.env_overrides {
+            if key == "GIT_SIMULATE_RACE_SHA" {
+                race_sha = value;
+            } else if key == "GIT_PUSH_LEAK" {
+                push_leak = value;
+            }
         }
+        let shim_git = self.shim_dir.join("git");
+        fs::write(
+            &shim_git,
+            git_shim_script(
+                &self.shim_log,
+                &self.bare_repo,
+                pre_capture,
+                &self.before_git_capture,
+                race_sha,
+                push_leak,
+            ),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        fs::set_permissions(&shim_git, fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|e| unreachable!("{e}"));
     }
 
     pub(super) fn write_candidate(&self, name: &str, content: &str) {
@@ -290,6 +297,7 @@ impl ProposeHarness {
     }
 
     pub(super) fn run_in(&self, cwd: &Path, args: &[&str]) -> Output {
+        self.write_git_shim(None);
         let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
         let mut paths = vec![self.shim_dir.clone()];
         paths.extend(std::env::split_paths(
@@ -307,18 +315,18 @@ impl ProposeHarness {
             .env("GITHUB_REPOSITORY", TAP_REPO)
             .env("GITHUB_SERVER_URL", &self.server_url)
             .env("GITHUB_API_URL", &self.server.api)
-            .env("PATH", joined)
-            .env("REAL_GIT", real_git())
-            .env("BARE_REPO", &self.bare_repo)
-            .env("GIT_SHIM_LOG", &self.shim_log);
+            .env("PATH", joined);
         for (key, value) in &self.env_overrides {
-            command.env(key, value);
+            if key != "GIT_SIMULATE_RACE_SHA" && key != "GIT_PUSH_LEAK" {
+                command.env(key, value);
+            }
         }
         command.output().unwrap_or_else(|e| unreachable!("{e}"))
     }
 
     pub(super) fn run_capturing_merged(&self) -> (std::process::ExitStatus, String, String) {
         let _ = fs::remove_file(&self.before_git_capture);
+        self.write_git_shim(Some(&self.merged_capture));
         let file = File::create(&self.merged_capture).unwrap_or_else(|e| unreachable!("{e}"));
         let err_file = file.try_clone().unwrap_or_else(|e| unreachable!("{e}"));
         let mut paths = vec![self.shim_dir.clone()];
@@ -339,11 +347,6 @@ impl ProposeHarness {
             .env("GITHUB_API_URL", &self.server.api)
             .env("GITHUB_ACTIONS", "true")
             .env("PATH", joined)
-            .env("REAL_GIT", real_git())
-            .env("BARE_REPO", &self.bare_repo)
-            .env("GIT_SHIM_LOG", &self.shim_log)
-            .env("GIT_PRE_CAPTURE", &self.merged_capture)
-            .env("GIT_BEFORE_FLAG", &self.before_git_capture)
             .stdout(Stdio::from(file))
             .stderr(Stdio::from(err_file));
         let status = command.status().unwrap_or_else(|e| unreachable!("{e}"));

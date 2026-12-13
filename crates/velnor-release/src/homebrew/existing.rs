@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{FormulaConfig, HomebrewError, TagForm, Version};
+use super::{
+    Channel, FormulaConfig, FormulaVersion, HomebrewError, TagForm, Version,
+    compare_formula_versions,
+};
+use crate::PreviewVersion;
 
 const SENTINEL_VERSION: Version = Version {
     major: 0,
@@ -12,14 +16,20 @@ const SENTINEL_VERSION: Version = Version {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseIdentity {
     pub tag: String,
-    pub version: Version,
+    pub version: FormulaVersion,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExistingIdentity {
+    pub channel: Channel,
+    pub identity: ReleaseIdentity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Existing {
     Absent,
     Sentinel,
-    Present(ReleaseIdentity, String),
+    Present(ExistingIdentity, String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,42 +88,128 @@ fn no_version(formula: &FormulaConfig) -> HomebrewError {
     }
 }
 
+fn parse_for_form(text: &str, formula: &FormulaConfig, form: &TagForm) -> Option<ReleaseIdentity> {
+    let mut found_tag: Option<&str> = None;
+    let mut found_stable: Option<Version> = None;
+    let mut found_preview: Option<PreviewVersion> = None;
+    for (keyword, rest) in text.lines().filter_map(directive) {
+        match keyword {
+            Keyword::Version => {
+                if !matches!(form, TagForm::Preview) || found_preview.is_some() {
+                    return None;
+                }
+                let (value, tail) = literal(rest)?;
+                if !tail.is_empty() {
+                    return None;
+                }
+                found_preview = Some(PreviewVersion::parse(value).ok()?);
+            }
+            Keyword::Disable => {}
+            Keyword::Url => {
+                let (content, tail) = literal(rest)?;
+                let tag = release_tag(content, formula)?;
+                if found_tag.is_some_and(|known| known != tag) {
+                    return None;
+                }
+                match form {
+                    TagForm::Preview => {
+                        if !tail.is_empty() || form.commit_of(tag).is_none() {
+                            return None;
+                        }
+                    }
+                    TagForm::V | TagForm::Bare | TagForm::Prefixed { .. } => {
+                        let version = form.version_of(tag)?;
+                        let hint_ok = match form {
+                            TagForm::Prefixed { .. } => {
+                                tag_option(tail).is_some_and(|hint| hint == version.to_string())
+                            }
+                            _ => tail.is_empty(),
+                        };
+                        if !hint_ok {
+                            return None;
+                        }
+                        found_stable = Some(version);
+                    }
+                }
+                found_tag = Some(tag);
+            }
+        }
+    }
+    let tag = found_tag?;
+    match form {
+        TagForm::Preview => {
+            let commit = form.commit_of(tag)?;
+            let preview = found_preview?;
+            preview.is_of(commit).then(|| ReleaseIdentity {
+                tag: tag.to_owned(),
+                version: FormulaVersion::Preview(preview),
+            })
+        }
+        TagForm::V | TagForm::Bare | TagForm::Prefixed { .. } => {
+            found_stable.map(|version| ReleaseIdentity {
+                tag: tag.to_owned(),
+                version: FormulaVersion::Stable(version),
+            })
+        }
+    }
+}
+
+fn prefixed_form_from_text(text: &str, formula: &FormulaConfig) -> Option<TagForm> {
+    text.lines().filter_map(directive).find_map(|(kw, rest)| {
+        if kw != Keyword::Url {
+            return None;
+        }
+        let (content, _) = literal(rest)?;
+        let tag = release_tag(content, formula)?;
+        let (prefix, _) = tag.rsplit_once('v')?;
+        let template = format!("{prefix}v{{{{ version }}}}");
+        TagForm::parse(&template).filter(|form| matches!(form, TagForm::Prefixed { .. }))
+    })
+}
+
 pub fn parse_release_urls(
     text: &str,
     formula: &FormulaConfig,
 ) -> Result<ReleaseIdentity, HomebrewError> {
-    let mut found: Option<ReleaseIdentity> = None;
-    for line in text.lines() {
-        let Some((keyword, rest)) = directive(line) else {
-            continue;
-        };
-        match keyword {
-            Keyword::Version => return Err(no_version(formula)),
-            Keyword::Disable => {}
-            Keyword::Url => {
-                let (content, tail) = literal(rest).ok_or_else(|| no_version(formula))?;
-                let tag = release_tag(content, formula).ok_or_else(|| no_version(formula))?;
-                let version = formula
-                    .tag
-                    .version_of(tag)
-                    .ok_or_else(|| no_version(formula))?;
-                let hint_ok = match &formula.tag {
-                    TagForm::Prefixed { .. } => {
-                        tag_option(tail).is_some_and(|hint| hint == version.to_string())
-                    }
-                    TagForm::V | TagForm::Bare | TagForm::Preview => tail.is_empty(),
-                };
-                if !hint_ok || found.as_ref().is_some_and(|known| known.tag != tag) {
-                    return Err(no_version(formula));
-                }
-                found = Some(ReleaseIdentity {
-                    tag: tag.to_owned(),
-                    version,
+    parse_for_form(text, formula, &formula.tag).ok_or_else(|| no_version(formula))
+}
+
+fn parse_existing_release_urls(
+    text: &str,
+    formula: &FormulaConfig,
+) -> Result<ExistingIdentity, HomebrewError> {
+    if let Some(identity) = parse_for_form(text, formula, &formula.tag) {
+        return Ok(ExistingIdentity {
+            channel: formula.channel,
+            identity,
+        });
+    }
+    match formula.channel {
+        Channel::Stable => {
+            if let Some(identity) = parse_for_form(text, formula, &TagForm::Preview) {
+                return Ok(ExistingIdentity {
+                    channel: Channel::Preview,
+                    identity,
                 });
             }
         }
+        Channel::Preview => {
+            let candidates = [
+                Some(TagForm::V),
+                Some(TagForm::Bare),
+                prefixed_form_from_text(text, formula),
+            ];
+            for form in candidates.into_iter().flatten() {
+                if let Some(identity) = parse_for_form(text, formula, &form) {
+                    return Ok(ExistingIdentity {
+                        channel: Channel::Stable,
+                        identity,
+                    });
+                }
+            }
+        }
     }
-    found.ok_or_else(|| no_version(formula))
+    Err(no_version(formula))
 }
 
 fn is_sentinel(text: &str, formula: &FormulaConfig) -> bool {
@@ -150,7 +246,7 @@ impl Existing {
         if is_sentinel(text, formula) {
             return Ok(Self::Sentinel);
         }
-        let identity = parse_release_urls(text, formula)?;
+        let identity = parse_existing_release_urls(text, formula)?;
         Ok(Self::Present(identity, text.to_owned()))
     }
 }
@@ -159,23 +255,29 @@ pub fn decide(
     existing: &Existing,
     rendered: &str,
     formula: &FormulaConfig,
-    version: &Version,
+    version: &FormulaVersion,
 ) -> Result<Decision, HomebrewError> {
-    let Existing::Present(identity, text) = existing else {
+    let Existing::Present(existing_identity, text) = existing else {
         return Ok(Decision::Write);
     };
+    if existing_identity.channel != formula.channel {
+        return Err(HomebrewError::ChannelChanged {
+            formula: formula.name.to_string(),
+        });
+    }
+    let ordering = compare_formula_versions(formula, &existing_identity.identity.version, version)?;
     if text == rendered {
         return Ok(Decision::Unchanged);
     }
-    match identity.version.cmp(version) {
+    match ordering {
         std::cmp::Ordering::Greater => Err(HomebrewError::Downgrade {
             formula: formula.name.to_string(),
-            existing: identity.version,
-            requested: *version,
+            existing: existing_identity.identity.version.clone(),
+            requested: version.clone(),
         }),
         std::cmp::Ordering::Equal => Err(HomebrewError::SameVersionChanged {
             formula: formula.name.to_string(),
-            version: *version,
+            version: version.clone(),
         }),
         std::cmp::Ordering::Less => Ok(Decision::Write),
     }
