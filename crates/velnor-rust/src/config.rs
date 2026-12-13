@@ -23,8 +23,10 @@ use crate::config_trusted::resolve_declared;
 use crate::error::{DetectError, Reason};
 use crate::shape::parse_shape;
 use crate::toml_file::table;
-use values::{checkout_scope, required_check};
+use nested_target_dirs::parse as nested_dirs;
+use values::{checkout_scope, required_check, timeout};
 
+mod nested_target_dirs;
 mod values;
 
 pub const CONFIG_PATH: RepoPath = RepoPath::from_static(".velnor/rust-ci.toml");
@@ -61,6 +63,8 @@ struct RawConfig {
     exclude: Vec<String>,
     #[serde(default)]
     non_inputs: Vec<String>,
+    #[serde(default)]
+    nested_target_dirs: Vec<String>,
     #[serde(default)]
     inputs: Vec<RawInput>,
     default_ignores: Option<bool>,
@@ -219,25 +223,12 @@ pub(crate) fn parse_fields(
             timeout_minutes,
             root_timeouts: crate::config_root_timeouts::parse(raw.root_timeouts)
                 .map_err(invalid)?,
+            nested_target_dirs: nested_dirs(raw.nested_target_dirs).map_err(invalid)?,
             exclude: crate::config_exclude::excludes(raw.exclude).map_err(invalid)?,
         },
         gate_declared,
     )
     .map_err(invalid)
-}
-
-fn timeout(configured: Option<u16>, default: u16) -> Result<u16, Reason> {
-    let minutes = configured.unwrap_or(default);
-    if TIMEOUT_RANGE.contains(&minutes) {
-        Ok(minutes)
-    } else {
-        Err(Reason::OutOfRange {
-            key: "timeout_minutes",
-            value: minutes,
-            min: *TIMEOUT_RANGE.start(),
-            max: *TIMEOUT_RANGE.end(),
-        })
-    }
 }
 
 pub(crate) fn runner(

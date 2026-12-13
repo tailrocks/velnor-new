@@ -72,7 +72,7 @@ pub(super) fn declarations(
                     .insert(base.to_path_buf());
             }
         }
-        for (unit, output) in workspace.build_units(workspaces)? {
+        for (unit, output) in workspace.build_units(workspaces, &facts.config.nested_target_dirs)? {
             let UnitFile::BuildOutput { package, .. } = unit else {
                 continue;
             };
