@@ -31,19 +31,49 @@ impl Readiness {
     }
 }
 
-#[must_use]
-pub fn status_json(readiness: Readiness, version: &str) -> String {
-    serde_json::json!({
-        "state": readiness.as_str(),
-        "version": version,
-    })
-    .to_string()
+fn quoted(text: &str) -> String {
+    serde_json::Value::from(text).to_string()
+}
+
+fn render(
+    state: Readiness,
+    probe: Option<bool>,
+    version: Option<&str>,
+    held: Option<&crate::HeldReport>,
+) -> String {
+    let probe = probe.map_or_else(String::new, |probe| format!(r#","probe":{probe}"#));
+    let version = version.map_or_else(String::new, |version| {
+        format!(r#","version":{}"#, quoted(version))
+    });
+    let held = held.map_or_else(String::new, |held| {
+        let connection = held
+            .connection
+            .as_deref()
+            .map_or_else(|| "null".to_owned(), quoted);
+        format!(
+            r#","held":{{"connection":{connection},"step":{},"reason":{}}}"#,
+            quoted(&held.step),
+            quoted(&held.reason)
+        )
+    });
+    format!(
+        r#"{{"state":{}{probe}{version}{held}}}"#,
+        quoted(state.as_str())
+    )
 }
 
 #[must_use]
-pub fn doctor_json(readiness: Readiness, probe: bool) -> String {
-    let state = readiness.as_str();
-    format!(r#"{{"state":"{state}","probe":{probe}}}"#)
+pub fn status_json(
+    readiness: Readiness,
+    version: &str,
+    held: Option<&crate::HeldReport>,
+) -> String {
+    render(readiness, None, Some(version), held)
+}
+
+#[must_use]
+pub fn doctor_json(readiness: Readiness, probe: bool, held: Option<&crate::HeldReport>) -> String {
+    render(readiness, Some(probe), None, held)
 }
 
 #[must_use]

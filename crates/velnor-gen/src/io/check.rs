@@ -117,6 +117,8 @@ pub(super) fn cargo_metadata(
     let executable = cargo.map_or("cargo", |cargo| cargo.executable);
     match config {
         RepositoryConfig::Trusted => program_trusting(directory, root, executable, &arguments),
-        RepositoryConfig::Ignored => program_ignoring_mise_config(directory, executable, &arguments),
+        RepositoryConfig::Ignored => {
+            program_ignoring_mise_config(directory, executable, &arguments)
+        }
     }
 }

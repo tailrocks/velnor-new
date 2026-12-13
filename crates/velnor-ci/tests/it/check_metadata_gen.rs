@@ -195,7 +195,10 @@ fn a_mise_config_of_the_repository_never_runs_during_the_check() -> TestResult {
 
     let mut control = Command::new("cargo");
     velnor_test_support::trust_mise_dir(&mut control, checkout.path());
-    control.arg("--version").current_dir(checkout.path()).output()?;
+    control
+        .arg("--version")
+        .current_dir(checkout.path())
+        .output()?;
     assert!(
         marker.exists(),
         "control: mise must run the sourced script when it trusts the repository"

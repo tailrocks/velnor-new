@@ -118,6 +118,10 @@ fn handoff_a_valid_zip64_copy_is_opened_and_installed() -> TestResult {
         &f.a.cargo().join("registry/cache/idx/old-1.crate"),
         b"restored crate",
     )?;
+    write(
+        &f.a.cargo().join("registry/src/idx/old-1/lib.rs"),
+        b"restored source",
+    )?;
 
     let output = f.open_a()?;
     assert!(output.status.success(), "{}", stderr(&output));
@@ -142,10 +146,7 @@ fn handoff_a_valid_zip64_copy_is_opened_and_installed() -> TestResult {
         fs::read(cargo.join("registry/cache/idx/dep-1-1.crate"))?,
         b"crate archive"
     );
-    assert_eq!(
-        fs::read(cargo.join("registry/src/idx/dep-1-1/lib.rs"))?,
-        b"pub fn f() {}"
-    );
+    assert!(!cargo.join("registry/src").exists());
     assert_eq!(
         fs::read(f.a.work().join("vendor/tool.bin"))?,
         super::ASSET_BYTES

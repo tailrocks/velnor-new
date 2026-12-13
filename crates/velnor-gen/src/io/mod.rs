@@ -26,6 +26,7 @@ mod ruleset;
 mod sample;
 mod stored;
 mod tracked;
+pub use tracked::{Listing, index_listing};
 mod workflows;
 
 use crate::cli::{Cli, Command, ReleaseCommand};

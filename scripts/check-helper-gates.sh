@@ -18,6 +18,14 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ -n "$base" ]; then
+  case "$base" in
+    -*) echo "invalid base: $base must not start with -" >&2; exit 2 ;;
+  esac
+  requested=$base
+  base=$(git rev-parse --verify --quiet --end-of-options "$base^{commit}") || { echo "invalid base: $requested does not name a commit" >&2; exit 2; }
+fi
+
 manifest_version() {
   sed -n 's/^version = "\(.*\)"/\1/p' | head -n1
 }

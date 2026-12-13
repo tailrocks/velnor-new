@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use super::connection::Service;
@@ -28,6 +29,7 @@ impl Run<'_> {
         }
         for live in &mut self.connections {
             if live.service == Service::Serving && removed.contains(&live.binding.connection_id) {
+                live.launch_open.store(false, Ordering::SeqCst);
                 live.service = Service::Retired;
             }
         }

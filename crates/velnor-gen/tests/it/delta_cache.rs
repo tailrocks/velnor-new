@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod sweep;
+
 use crate::base_save::{jobs, names, pinned, step};
 use crate::facts::TestResult;
 use crate::pipeline::workflow;

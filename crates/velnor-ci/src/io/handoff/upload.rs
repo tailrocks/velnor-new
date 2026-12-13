@@ -11,10 +11,10 @@ use serde_json::{Value, json};
 
 use crate::error::CiError;
 use crate::handoff::{blob_refusal, rfc3339_utc};
+use crate::io::artifact_api::TRANSFER_TIMEOUT;
 
 const SERVICE: &str = "twirp/github.actions.results.api.v1.ArtifactService";
 const SCOPE_PREFIX: &str = "Actions.Results:";
-const TIMEOUT: Duration = Duration::from_mins(30);
 const ATTEMPTS: u32 = 3;
 const RETENTION_SECONDS: i64 = 86_400;
 
@@ -57,7 +57,7 @@ impl Uploader {
         let token = super::required("ACTIONS_RUNTIME_TOKEN")?;
         let (run, job) = backend_ids(&token)?;
         let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(TIMEOUT))
+            .timeout_global(Some(TRANSFER_TIMEOUT))
             .http_status_as_error(false)
             .tls_config(
                 ureq::tls::TlsConfig::builder()

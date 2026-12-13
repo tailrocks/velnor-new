@@ -158,6 +158,8 @@ pub fn load_sample(sample: &Path) -> Result<RepoView, Error> {
         tracked_paths,
         symlinks,
         gitlinks: BTreeSet::default(),
+        executables: BTreeSet::default(),
+        filtered: BTreeSet::default(),
         rust_metadata,
     };
     for manifest in metadata_roots(&view).map_err(Error::Detect)? {
