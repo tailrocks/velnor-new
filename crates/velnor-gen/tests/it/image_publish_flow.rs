@@ -7,6 +7,8 @@ use crate::facts::TestResult;
 use crate::image_workflow::{CONFIG, edited, image, jobs, rendered, sample, step_named, steps};
 use serde_json::Value;
 
+mod oci_boundary;
+mod oci_split;
 mod pinned;
 
 const LEGACY_HOSTED: &str = concat!("ubuntu-", "latest");
@@ -14,8 +16,8 @@ const LEGACY_HOSTED: &str = concat!("ubuntu-", "latest");
 #[test]
 fn the_staged_binaries_get_their_executable_bits_back_before_the_image_is_built() -> TestResult {
     let workflow = rendered("image-workspace")?;
-    let publish = &workflow["jobs"]["image-multi-bin-svc-publish"];
-    let names: Vec<&str> = steps(publish)
+    let oci = &workflow["jobs"]["image-multi-bin-svc-oci"];
+    let names: Vec<&str> = steps(oci)
         .iter()
         .filter_map(|step| step["name"].as_str())
         .collect();
@@ -23,13 +25,13 @@ fn the_staged_binaries_get_their_executable_bits_back_before_the_image_is_built(
         .iter()
         .position(|name| name.starts_with("Restore the executable bits"))
         .ok_or("no restore step")?;
-    let push = names
+    let build = names
         .iter()
-        .position(|name| name.starts_with("Build and push"))
-        .ok_or("no push step")?;
-    assert!(restore < push);
+        .position(|name| name.starts_with("Build the") && name.contains("OCI archive"))
+        .ok_or("no build step")?;
+    assert!(restore < build);
     assert_eq!(
-        step_named(publish, "Restore the executable bits")?["run"],
+        step_named(oci, "Restore the executable bits")?["run"],
         "chmod 0755 dist/legacy-server dist/legacy-migration"
     );
     Ok(())
@@ -80,8 +82,23 @@ fn a_rerun_pushes_again_so_that_a_missing_branch_tag_or_registry_is_repaired() -
             .is_none()
     );
     let single = rendered("image-plain")?;
+    let oci = &single["jobs"]["image-plain-svc-oci"];
     let publish = &single["jobs"]["image-plain-svc-publish"];
-    assert!(step_named(publish, "Build and push")?.get("if").is_none());
+    assert!(
+        step_named(oci, "Build the plain-svc OCI archive")?
+            .get("if")
+            .is_none()
+    );
+    assert!(
+        step_named(publish, "Seal and validate the OCI archive")?
+            .get("if")
+            .is_none()
+    );
+    assert!(
+        step_named(publish, "Push the plain-svc OCI archive")?
+            .get("if")
+            .is_none()
+    );
     assert!(step_named(publish, "Refuse to push")?.get("id").is_some());
     Ok(())
 }
@@ -106,24 +123,23 @@ fn the_image_changes_job_selects_an_image_by_a_declared_input_file_and_the_docke
 
 #[test]
 fn a_commit_that_is_no_longer_the_tip_says_so_and_never_moves_the_branch_tag() -> TestResult {
-    for (name, publish, advance) in [
-        (
-            "image-plain",
-            "image-plain-svc-publish",
-            "image-plain-svc-advance",
-        ),
-        (
-            "image-ghcr",
-            "image-cluster-svc-publish",
-            "image-cluster-svc-advance",
-        ),
+    let ghcr = rendered("image-ghcr")?;
+    let tags = step_named(&ghcr["jobs"]["image-cluster-svc-publish"], "Build and push")?["with"]["tags"]
+        .as_str()
+        .ok_or("no tags")?
+        .to_owned();
+    assert!(!tags.contains(":main"), "image-ghcr: {tags}");
+    let plain = rendered("image-plain")?;
+    let push = step_named(&plain["jobs"]["image-plain-svc-publish"], "Push the")?["run"]
+        .as_str()
+        .ok_or("no run")?
+        .to_owned();
+    assert!(push.contains("--tag \"sha-$COMMIT\"") && !push.contains(":main"), "{push}");
+    for (name, advance) in [
+        ("image-plain", "image-plain-svc-advance"),
+        ("image-ghcr", "image-cluster-svc-advance"),
     ] {
         let workflow = rendered(name)?;
-        let tags = step_named(&workflow["jobs"][publish], "Build and push")?["with"]["tags"]
-            .as_str()
-            .ok_or("no tags")?
-            .to_owned();
-        assert!(!tags.contains(":main"), "{name}: {tags}");
         let advance = &workflow["jobs"][advance];
         assert!(
             step_named(advance, "Say that the default-branch tag was withheld")?["if"]
@@ -281,7 +297,7 @@ fn pr_only_checks_are_verified_by_hosted_jobs_with_the_app_key_and_waited_for_wi
         let job = &plain["jobs"][id];
         assert!(job.get("environment").is_none(), "{id}");
         assert!(!job.to_string().contains("RELEASE_APP"), "{id}");
-        assert_eq!(job["runs-on"], LEGACY_HOSTED, "{id}");
+        assert_eq!(job["runs-on"], "ubuntu-26.04", "{id}");
     }
     Ok(())
 }

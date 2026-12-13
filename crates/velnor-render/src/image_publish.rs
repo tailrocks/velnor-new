@@ -246,7 +246,7 @@ fn guard(when: &str, message: &str, name: &str) -> Vec<RenderedStep> {
     ]
 }
 
-fn report(registry: &ImageRegistry) -> Vec<RenderedStep> {
+pub(crate) fn report(registry: &ImageRegistry) -> Vec<RenderedStep> {
     let reference = format!("{}:sha-${{{{ github.sha }}}}", registry.reference());
     let host = registry.host.name();
     vec![RenderedStep {

@@ -39,8 +39,10 @@ fn separate(change: &str, from: &str, to: &str) -> TestResult {
     for id in [OWN, SHARED] {
         assert_eq!(compiles(&workflow["jobs"][id]), 1, "{change} {id}");
     }
-    let needs = workflow["jobs"]["image-ops-job-publish"]["needs"].to_string();
+    let needs = workflow["jobs"]["image-ops-job-oci"]["needs"].to_string();
     assert!(needs.contains(OWN), "{change}");
+    let publish_needs = workflow["jobs"]["image-ops-job-publish"]["needs"].to_string();
+    assert!(publish_needs.contains("image-ops-job-oci"), "{change}");
     Ok(())
 }
 
@@ -73,14 +75,18 @@ fn images_with_one_compilation_identity_compile_once_and_stage_one_directory_eac
         .filter_map(|step| step["with"]["name"].as_str())
         .collect();
     assert_eq!(artifacts, ["image-multi-bin-svc", "image-ops-job"]);
-    for part in ["publish", "check"] {
+    for part in ["oci", "check"] {
         let needs = workflow["jobs"][format!("image-ops-job-{part}")]["needs"].to_string();
         assert!(needs.contains(SHARED), "{part}: {needs}");
     }
-    let publish = &workflow["jobs"]["image-ops-job-publish"];
-    let download = &uses_of(publish, "actions/download-artifact")[0]["with"];
+    let oci = &workflow["jobs"]["image-ops-job-oci"];
+    let download = &uses_of(oci, "actions/download-artifact")[0]["with"];
     assert_eq!(download["name"], "image-ops-job");
     assert_eq!(download["path"], "dist-ops");
+    let publish = &workflow["jobs"]["image-ops-job-publish"];
+    let oci_download = &uses_of(publish, "actions/download-artifact")[0]["with"];
+    assert_eq!(oci_download["name"], "image-ops-job-oci");
+    assert_eq!(oci_download["path"], "${{ runner.temp }}/oci");
     Ok(())
 }
 

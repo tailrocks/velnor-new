@@ -19,11 +19,22 @@ fn only_the_advance_job_writes_the_branch_tag_by_digest_through_the_helper_witho
                     job["outputs"]["digest"], "${{ steps.push.outputs.digest }}",
                     "{name} {id}"
                 );
-                let push = step_named(job, "Build and push")?;
-                for line in push["with"]["tags"].as_str().unwrap_or_default().lines() {
+                if name == "image-ghcr" {
+                    let push = step_named(job, "Build and push")?;
+                    for line in push["with"]["tags"].as_str().unwrap_or_default().lines() {
+                        assert!(
+                            line.ends_with(":sha-${{ github.sha }}"),
+                            "{name} {id}: {line}"
+                        );
+                    }
+                } else {
+                    let push = step_named(job, "Push the")?;
+                    assert_eq!(push["env"]["COMMIT"], "${{ github.sha }}", "{name} {id}");
                     assert!(
-                        line.ends_with(":sha-${{ github.sha }}"),
-                        "{name} {id}: {line}"
+                        push["run"]
+                            .as_str()
+                            .is_some_and(|run| run.contains("--tag \"sha-$COMMIT\"")),
+                        "{name} {id}"
                     );
                 }
                 assert!(

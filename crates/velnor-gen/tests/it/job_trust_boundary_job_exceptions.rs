@@ -59,13 +59,7 @@ pub(crate) const QUALIFICATION_EXCEPTIONS: &[Exception] = qualification_jobs![
 
 pub(crate) const JOB_EXCEPTIONS: &[Exception] = &[
     job("image-ghcr/image.yml", "image-cluster-svc-publish", Class::Secret, IMAGE_PUBLISH, "image-ghcr-image-image-cluster-svc-publish.json"),
-    job("image-private-handoff/image.yml", "image-cluster-svc-publish", Class::Secret, IMAGE_PUBLISH, "image-private-handoff-image-image-cluster-svc-publish.json"),
-    job("image-plain/image.yml", "image-plain-svc-publish", Class::Secret, IMAGE_PUBLISH, "image-plain-image-image-plain-svc-publish.json"),
-    job("cancel-superseded-push/image.yml", "image-plain-svc-publish", Class::Secret, IMAGE_PUBLISH, "cancel-superseded-push-image-image-plain-svc-publish.json"),
-    job("image-workspace/image.yml", "image-multi-bin-svc-publish", Class::Secret, IMAGE_PUBLISH, "image-workspace-image-image-multi-bin-svc-publish.json"),
-    job("image-workspace/image.yml", "image-ops-job-publish", Class::Secret, IMAGE_PUBLISH, "image-workspace-image-image-ops-job-publish.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-publish", Class::Write, IMAGE_PUBLISH_WRITE, "image-ghcr-image-image-cluster-svc-publish.json"),
-    job("image-private-handoff/image.yml", "image-cluster-svc-publish", Class::Write, IMAGE_PUBLISH_WRITE, "image-private-handoff-image-image-cluster-svc-publish.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "image-ghcr-image-image-cluster-svc-build.json"),
     job("image-private-handoff/image.yml", "image-cluster-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "image-private-handoff-image-image-cluster-svc-build.json"),
     job("image-plain/image.yml", "image-plain-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "image-plain-image-image-plain-svc-build.json"),

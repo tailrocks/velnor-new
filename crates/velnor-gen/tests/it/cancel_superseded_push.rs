@@ -36,7 +36,7 @@ fn image_workflow_on(branch: &str, config: &str) -> Result<Json, Box<dyn std::er
     })?;
     let lock = String::from_utf8(view.files.remove(&LOCK_PATH).ok_or("no lock")?)?;
     view.files
-        .insert(LOCK_PATH, lock.replacen("0.1.116", FIRST, 1).into_bytes());
+        .insert(LOCK_PATH, lock.replacen("0.1.132", FIRST, 1).into_bytes());
     image(&view)
 }
 

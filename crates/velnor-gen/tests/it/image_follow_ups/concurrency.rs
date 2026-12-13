@@ -25,10 +25,20 @@ fn a_job_of_an_older_commit_never_shares_a_concurrency_group_with_the_newest_com
         let mut seen = 0;
         for (id, job) in jobs(&workflow)? {
             let group = job["concurrency"]["group"].as_str().unwrap_or_default();
-            if id.ends_with("-build") || id == "image-gate" || id.ends_with("-publish") {
+            if id.ends_with("-build")
+                || id == "image-gate"
+                || id.ends_with("-oci")
+                || id.ends_with("-publish")
+            {
                 seen += 1;
                 assert!(group.contains("github.sha"), "{name} {id}: {group}");
                 assert!(!group.contains("github.ref"), "{name} {id}: {group}");
+            }
+            if id.ends_with("-oci") {
+                assert_eq!(
+                    job["concurrency"]["cancel-in-progress"], true,
+                    "{name} {id}"
+                );
             }
             if id.ends_with("-publish") {
                 assert_eq!(
@@ -109,9 +119,22 @@ fn a_publish_waits_for_a_build_that_did_not_stand_down() -> TestResult {
     for name in SAMPLES {
         let workflow = rendered(name)?;
         for (id, job) in jobs(&workflow)? {
-            if id.ends_with("-publish") {
+            if id.ends_with("-oci") {
                 let condition = job["if"].as_str().unwrap_or_default();
                 assert!(condition.contains("outputs.live == 'true'"), "{name} {id}");
+            }
+            if id.ends_with("-publish") {
+                if name == "image-ghcr" {
+                    let condition = job["if"].as_str().unwrap_or_default();
+                    assert!(condition.contains("outputs.live == 'true'"), "{name} {id}");
+                } else {
+                    let image = id.strip_suffix("-publish").ok_or("suffix")?;
+                    assert_eq!(
+                        job["needs"],
+                        serde_json::json!([format!("{image}-oci"), "image-gate"]),
+                        "{name} {id}"
+                    );
+                }
             }
             if id.ends_with("-build") {
                 let live = job["outputs"]["live"].as_str().unwrap_or_default();

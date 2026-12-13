@@ -18,21 +18,24 @@ fn every_image_job_that_moves_an_artifact_or_logs_in_refuses_a_github_host_other
                 "image-cluster-svc-publish",
                 "image-cluster-svc-advance",
                 "image-cluster-svc-promote",
-            ],
+            ]
+            .as_slice(),
         ),
         (
             "image-plain",
             [
                 "image-plain-svc-build",
                 "image-plain-svc-check",
+                "image-plain-svc-oci",
                 "image-plain-svc-publish",
                 "image-plain-svc-advance",
                 "image-plain-svc-promote",
-            ],
+            ]
+            .as_slice(),
         ),
     ] {
         let workflow = rendered(name)?;
-        for id in ids {
+        for &id in ids {
             let job = &workflow["jobs"][id];
             let guard = step_named(job, "Refuse a GitHub host other than github.com")?;
             assert!(
@@ -260,7 +263,7 @@ fn the_downloaded_binaries_are_checked_against_the_hashes_that_the_build_job_sta
             "image-plain",
             "image-plain-svc-build",
             "image-plain-svc-check",
-            "image-plain-svc-publish",
+            "image-plain-svc-oci",
         ),
         (
             "image-ghcr",

@@ -112,6 +112,11 @@ fn registry_credentials_reach_only_the_publish_and_promote_jobs() -> TestResult 
             let text = job.to_string();
             let privileged =
                 id.ends_with("-publish") || id.ends_with("-advance") || id.ends_with("-promote");
+            let uses_login = if name == "image-ghcr" {
+                privileged
+            } else {
+                id.ends_with("-advance") || id.ends_with("-promote")
+            };
             assert_eq!(text.contains("DOCKERHUB"), privileged, "{name} {id}");
             assert_eq!(
                 job["environment"] == "images",
@@ -120,7 +125,7 @@ fn registry_credentials_reach_only_the_publish_and_promote_jobs() -> TestResult 
             );
             assert_eq!(
                 text.contains("docker/login-action"),
-                privileged,
+                uses_login,
                 "{name} {id} login"
             );
         }
@@ -208,14 +213,22 @@ fn the_pushed_image_carries_the_commit_tags_the_source_labels_and_the_declared_a
         ("image-workspace", true),
     ] {
         let workflow = rendered(name)?;
-        let publish = &workflow["jobs"][format!("image-{}-publish", name_of(name))];
-        let push = step_named(publish, "Build and push")?;
-        let with = &push["with"];
+        let legacy = name == "image-ghcr";
+        let job_name = format!("image-{}-{}", name_of(name), if legacy { "publish" } else { "oci" });
+        let step_name = if legacy { "Build and push" } else { "OCI archive" };
+        let with = &step_named(&workflow["jobs"][&job_name], step_name)?["with"];
         assert_eq!(with["platforms"], "linux/amd64");
-        assert_eq!(with["push"], true);
-        let tags = with["tags"].as_str().ok_or("no tags")?;
-        for line in tags.lines() {
-            assert!(line.ends_with(":sha-${{ github.sha }}"), "{line}");
+        if legacy {
+            assert_eq!(with["push"], true);
+            for line in with["tags"].as_str().ok_or("no tags")?.lines() {
+                assert!(line.ends_with(":sha-${{ github.sha }}"), "{line}");
+            }
+        } else {
+            assert_eq!(with["push"], false);
+            assert_eq!(with["outputs"], "type=oci,dest=${{ runner.temp }}/oci.tar");
+            let publish = &workflow["jobs"][format!("image-{}-publish", name_of(name))];
+            let run = step_named(publish, "Push the")?["run"].as_str().ok_or("no run")?;
+            assert!(run.contains("--tag \"sha-$COMMIT\"") && run.contains("--attestations") == attested);
         }
         let labels = with["labels"].as_str().ok_or("no labels")?;
         assert!(labels.contains(
@@ -241,7 +254,8 @@ fn a_second_registry_adds_one_login_and_one_sha_tag_while_a_single_one_has_one_l
     let both = rendered("image-ghcr")?;
     let logins =
         |workflow: &Value, id: &str| uses_of(&workflow["jobs"][id], "docker/login-action").len();
-    assert_eq!(logins(&plain, "image-plain-svc-publish"), 1);
+    assert_eq!(logins(&plain, "image-plain-svc-publish"), 0);
+    assert_eq!(logins(&plain, "image-plain-svc-promote"), 1);
     assert_eq!(logins(&both, "image-cluster-svc-publish"), 2);
     let publish = &both["jobs"]["image-cluster-svc-publish"];
     let tags = step_named(publish, "Build and push")?["with"]["tags"]
@@ -304,18 +318,15 @@ fn a_private_docker_hub_repository_is_checked_before_login_and_a_ghcr_only_publi
 -> TestResult {
     let workflow = rendered("image-ghcr")?;
     let publish = &workflow["jobs"]["image-cluster-svc-publish"];
-    let order: Vec<&str> = steps(publish)
-        .iter()
-        .filter_map(|step| step["name"].as_str())
-        .collect();
-    let check = order
-        .iter()
-        .position(|name| name.starts_with("Refuse to push"))
-        .ok_or("no preflight")?;
-    let login = order
-        .iter()
-        .position(|name| name.starts_with("Log in"))
-        .ok_or("no login")?;
+    let step_pos = |job: &serde_json::Value, prefix: &str| {
+        steps(job).iter().position(|step| {
+            step["name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with(prefix))
+        })
+    };
+    let check = step_pos(publish, "Refuse to push").ok_or("no preflight")?;
+    let login = step_pos(publish, "Log in").ok_or("no login")?;
     assert!(check < login);
     let edited = edited("image-plain", |text| {
         text.replace(
@@ -324,13 +335,7 @@ fn a_private_docker_hub_repository_is_checked_before_login_and_a_ghcr_only_publi
         )
     })?;
     let public = image(&edited)?;
-    let publish = &public["jobs"]["image-plain-svc-publish"];
-    assert!(steps(publish).iter().all(|step| {
-        !step["name"]
-            .as_str()
-            .unwrap_or("")
-            .starts_with("Refuse to push")
-    }));
+    assert!(step_pos(&public["jobs"]["image-plain-svc-publish"], "Refuse to push").is_none());
     Ok(())
 }
 
