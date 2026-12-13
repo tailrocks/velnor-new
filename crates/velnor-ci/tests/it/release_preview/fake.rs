@@ -76,6 +76,8 @@ pub(super) struct FakePreviewState {
     pub(super) refuse_ref_create: Option<String>,
     pub(super) next_id: u64,
     pub(super) remove_on_recheck_id: Option<u64>,
+    pub(super) inject_on_release_delete: Option<FakeRelease>,
+    pub(super) inject_on_ref_lookup: Option<FakeRelease>,
 }
 
 impl Default for FakePreviewState {
@@ -96,6 +98,8 @@ impl Default for FakePreviewState {
             refuse_ref_create: None,
             next_id: 100,
             remove_on_recheck_id: None,
+            inject_on_release_delete: None,
+            inject_on_ref_lookup: None,
         }
     }
 }

@@ -82,6 +82,16 @@ impl HttpGitHub {
         )
     }
 
+    pub(in crate::io) fn strict_upload(&self, url: &str, bytes: &[u8]) -> Result<Vec<u8>, CiError> {
+        self.strict_call(
+            &format!("POST {url}"),
+            201,
+            self.signed(self.agent.post(url))
+                .header("Content-Type", "application/octet-stream")
+                .send(bytes),
+        )
+    }
+
     pub(in crate::io) fn strict_patch(&self, path: &str, json: &str) -> Result<Vec<u8>, CiError> {
         let url = format!("{}{path}", self.api);
         self.strict_call(
@@ -213,7 +223,9 @@ impl GitHubWrite for StrictGitHub {
     }
 
     fn upload(&self, url: &str, bytes: &[u8]) -> Result<String, CiError> {
-        self.0.upload(url, bytes)
+        let response = self.0.strict_upload(url, bytes)?;
+        String::from_utf8(response)
+            .map_err(|_| CiError::new(format!("POST {url}: response is not UTF-8")))
     }
 
     fn patch(&self, path: &str, json: &str) -> Result<String, CiError> {

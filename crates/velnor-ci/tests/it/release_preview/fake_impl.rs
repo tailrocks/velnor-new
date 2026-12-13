@@ -37,7 +37,7 @@ impl FakePreviewApi {
             return Ok(get_matching_refs(&st, tag_prefix));
         }
         if let Some(tag) = rest.strip_prefix("/git/ref/tags/") {
-            return get_exact_ref(&st, path, tag);
+            return get_exact_ref(&mut st, path, tag);
         }
         if let Some(sha) = rest.strip_prefix("/git/tags/") {
             return get_tag_object(&st, path, sha);
@@ -106,12 +106,16 @@ fn get_matching_refs(st: &FakePreviewState, tag_prefix: &str) -> String {
     Value::Array(matching).to_string()
 }
 
-fn get_exact_ref(st: &FakePreviewState, path: &str, tag: &str) -> Result<String, CiError> {
+fn get_exact_ref(st: &mut FakePreviewState, path: &str, tag: &str) -> Result<String, CiError> {
     let item = st
         .refs
         .get(tag)
         .ok_or_else(|| CiError::missing(format!("GET {path}: http status: 404")))?;
-    Ok(json!({ "object": { "type": item.kind, "sha": item.sha } }).to_string())
+    let response = json!({ "object": { "type": item.kind, "sha": item.sha } }).to_string();
+    if let Some(rel) = st.inject_on_ref_lookup.take() {
+        st.releases.push(rel);
+    }
+    Ok(response)
 }
 
 fn get_tag_object(st: &FakePreviewState, path: &str, sha: &str) -> Result<String, CiError> {
@@ -202,6 +206,9 @@ impl GitHubWrite for FakePreviewApi {
                 .map_err(|_| CiError::missing(format!("DELETE {path}: http status: 404")))?;
             if let Some(pos) = st.releases.iter().position(|release| release.id == id) {
                 st.releases.remove(pos);
+                if let Some(rel) = st.inject_on_release_delete.take() {
+                    st.releases.push(rel);
+                }
                 return Ok(());
             }
             return Err(CiError::missing(format!("DELETE {path}: http status: 404")));

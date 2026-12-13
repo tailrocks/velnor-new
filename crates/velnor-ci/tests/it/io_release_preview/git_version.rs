@@ -51,12 +51,16 @@ fn write_metadata(
 #[test]
 fn preview_version_counts_commits_and_writes_github_output() {
     let (repo, _, head) = three_commit_repo("pv-ok");
+    repo.git(&["config", "core.fsmonitor", "exit 1"]);
     let meta = write_metadata(repo.root(), "meta.json", &[("widget", "0.7.0")]);
     let meta_arg = meta.to_str().unwrap_or_else(|| unreachable!());
     let run = run_ci(
         repo.root(),
         "/usr/bin:/bin",
-        &[],
+        &[
+            ("GIT_CONFIG_GLOBAL", "/nonexistent/gitconfig"),
+            ("GIT_CONFIG_PARAMETERS", "'core.fsmonitor=exit 1'"),
+        ],
         &[
             "release",
             "preview-version",

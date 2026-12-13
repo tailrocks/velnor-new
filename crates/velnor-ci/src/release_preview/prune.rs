@@ -119,7 +119,8 @@ fn prune_expired_one(
     if resolved.is_none() {
         return Ok(());
     }
-    if let Some(survivor) = fresh_releases
+    let post_delete_releases = list_releases(github, repo)?;
+    if let Some(survivor) = post_delete_releases
         .iter()
         .find(|release| release.id != candidate.id && release.tag_name == *tag)
     {
@@ -157,6 +158,21 @@ fn prune_orphan_one(
     };
     if preview_commit(tag) != Some(found.as_str()) {
         lines.push(format!("skip tag {tag}: it is on {found}"));
+        return Ok(());
+    }
+    let fresh_releases = list_releases(github, repo)?;
+    if let Some(claimer) = fresh_releases
+        .iter()
+        .find(|release| release.tag_name == tag)
+    {
+        lines.push(format!(
+            "skip tag {tag}: release {} still names it",
+            claimer.id
+        ));
+        return Ok(());
+    }
+    if pins.pins()?.contains(tag) {
+        lines.push(format!("skip tag {tag}: the tap references it"));
         return Ok(());
     }
     delete_verified_tag(github, repo, tag)?;

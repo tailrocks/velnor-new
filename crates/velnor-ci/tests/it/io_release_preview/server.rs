@@ -288,13 +288,37 @@ pub(crate) struct ShimCall {
     pub(crate) args: Vec<String>,
     pub(crate) gh_token: String,
     pub(crate) github_token: String,
+    pub(crate) gh_host: String,
+    pub(crate) gh_config_dir: String,
+    pub(crate) gh_enterprise_token: String,
+    pub(crate) mise_config: String,
 }
 
 pub(crate) fn setup_mise_shim(label: &str) -> (ScratchDir, String, PathBuf) {
+    setup_mise_shim_with(label, false, false)
+}
+
+pub(crate) fn setup_mise_shim_with(
+    label: &str,
+    fail: bool,
+    print_token: bool,
+) -> (ScratchDir, String, PathBuf) {
     let dir = fresh_dir("velnor-ci-preview-shim", label);
     let log = dir.join("shim.log");
     let bin = dir.join("mise");
-    let script = "#!/bin/sh\n{\n  printf 'call\\n'\n  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done\n  printf 'gh_token:%s\\n' \"${GH_TOKEN-unset}\"\n  printf 'github_token:%s\\n' \"${GITHUB_TOKEN-unset}\"\n} >> \"$SHIM_LOG\"\nif [ \"${SHIM_MODE-}\" = fail ]; then\n  if [ \"${SHIM_PRINT_TOKEN-}\" = 1 ]; then\n    printf 'denied for token %s\\n' \"$GH_TOKEN\" >&2\n  else\n    printf 'attestation mismatch\\n' >&2\n  fi\n  exit 1\nfi\nexit 0\n";
+    let quoted_log = log.to_string_lossy().replace('\'', "'\\''");
+    let fail_block = if fail {
+        if print_token {
+            "printf 'denied for token %s\\n' \"$GH_TOKEN\" >&2\nexit 1\n"
+        } else {
+            "printf 'attestation mismatch\\n' >&2\nexit 1\n"
+        }
+    } else {
+        "exit 0\n"
+    };
+    let script = format!(
+        "#!/bin/sh\n{{\n  printf 'call\\n'\n  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done\n  printf 'gh_token:%s\\n' \"${{GH_TOKEN-unset}}\"\n  printf 'github_token:%s\\n' \"${{GITHUB_TOKEN-unset}}\"\n  printf 'gh_host:%s\\n' \"${{GH_HOST-unset}}\"\n  printf 'gh_config_dir:%s\\n' \"${{GH_CONFIG_DIR-unset}}\"\n  printf 'gh_enterprise_token:%s\\n' \"${{GH_ENTERPRISE_TOKEN-unset}}\"\n  printf 'mise_config:%s\\n' \"${{MISE_CONFIG_FILE-unset}}\"\n}} >> '{quoted_log}'\n{fail_block}"
+    );
     fs::write(&bin, script).unwrap_or_else(|e| unreachable!("{e}"));
     fs::set_permissions(&bin, fs::Permissions::from_mode(0o755))
         .unwrap_or_else(|e| unreachable!("{e}"));
@@ -315,14 +339,26 @@ pub(crate) fn parse_shim_calls(log: &Path) -> Vec<ShimCall> {
                 args: Vec::new(),
                 gh_token: String::new(),
                 github_token: String::new(),
+                gh_host: String::new(),
+                gh_config_dir: String::new(),
+                gh_enterprise_token: String::new(),
+                mise_config: String::new(),
             });
         } else if let Some(call) = current.as_mut() {
             if let Some(arg) = line.strip_prefix("arg:") {
                 call.args.push(arg.to_owned());
-            } else if let Some(token) = line.strip_prefix("gh_token:") {
-                token.clone_into(&mut call.gh_token);
-            } else if let Some(token) = line.strip_prefix("github_token:") {
-                token.clone_into(&mut call.github_token);
+            } else if let Some(value) = line.strip_prefix("gh_token:") {
+                value.clone_into(&mut call.gh_token);
+            } else if let Some(value) = line.strip_prefix("github_token:") {
+                value.clone_into(&mut call.github_token);
+            } else if let Some(value) = line.strip_prefix("gh_host:") {
+                value.clone_into(&mut call.gh_host);
+            } else if let Some(value) = line.strip_prefix("gh_config_dir:") {
+                value.clone_into(&mut call.gh_config_dir);
+            } else if let Some(value) = line.strip_prefix("gh_enterprise_token:") {
+                value.clone_into(&mut call.gh_enterprise_token);
+            } else if let Some(value) = line.strip_prefix("mise_config:") {
+                value.clone_into(&mut call.mise_config);
             }
         }
     }

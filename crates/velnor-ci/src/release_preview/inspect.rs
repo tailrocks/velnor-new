@@ -12,7 +12,7 @@ use crate::error::CiError;
 use crate::github::{ApiRepo, GitHub, Repo, branch_path, parse, repo_path};
 use crate::publish::{author_text, made_by_author, pages};
 use crate::release::PlainName;
-use crate::release_commit::{full_sha, tagged_commit};
+use crate::release_commit::full_sha;
 
 const GITHUB_ACTIONS_BOT: &str = "github-actions[bot]";
 
@@ -125,7 +125,8 @@ pub fn open_preview(
             .to_string(),
         )?;
     }
-    let found = tagged_commit(github, repo, &inspected.tag)?;
+    let found = lookup_tag_commit(github, repo, &inspected.tag)?
+        .ok_or_else(|| CiError::new(format!("tag {tag_name} disappeared after creation")))?;
     if found != commit {
         return Err(CiError::new(format!(
             "tag {tag_name} is on {found}, not on the commit {commit}"

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::server::{
     COMMIT, GH_VERSION, HEAD_OTHER, MockReply, PreviewServer, TOKEN, parse_shim_calls,
-    release_json, run_ci, setup_mise_shim,
+    release_json, run_ci, setup_mise_shim, setup_mise_shim_with,
 };
 use crate::support::fresh_dir;
 
@@ -205,7 +205,6 @@ fn run_redirect_status(
     work: &std::path::Path,
     path_env: &str,
     api: &PreviewServer,
-    log: &str,
 ) -> super::server::RunOutcome {
     run_ci(
         work,
@@ -214,7 +213,7 @@ fn run_redirect_status(
             ("GITHUB_TOKEN", TOKEN),
             ("GITHUB_API_URL", api.api()),
             ("VELNOR_GH_VERSION", GH_VERSION),
-            ("SHIM_LOG", log),
+            ("GH_HOST", "evil.example"),
         ],
         &[
             "release",
@@ -243,8 +242,7 @@ pub(super) fn run_redirected_version_asset_drops_authorization() {
     let storage_url = format!("{}/blob/VERSION", storage.api());
     published_preview_routes(&api, MockReply::redirect(&storage_url));
 
-    let log_str = log.to_str().unwrap_or_else(|| unreachable!());
-    let run = run_redirect_status(work.path(), &path_env, &api, log_str);
+    let run = run_redirect_status(work.path(), &path_env, &api);
     assert!(run.success, "stderr={}", run.stderr);
     let expected = format!("tag=preview-{COMMIT}\nstate=published\n");
     assert_eq!(run.stdout, expected);
@@ -256,60 +254,83 @@ pub(super) fn run_redirected_version_asset_drops_authorization() {
         storage_reqs[0].accept.as_deref(),
         Some("application/octet-stream")
     );
+    assert_eq!(parse_shim_calls(&log)[0].gh_host, "unset");
 
     storage.push(
         "GET",
         "/blob/VERSION",
         MockReply::redirect("https://example.com/other"),
     );
-    assert!(!run_redirect_status(work.path(), &path_env, &api, log_str).success);
+    assert!(!run_redirect_status(work.path(), &path_env, &api).success);
 
     storage.push(
         "GET",
         "/blob/VERSION",
         MockReply::raw(404, vec![], b"missing".to_vec()),
     );
-    assert!(!run_redirect_status(work.path(), &path_env, &api, log_str).success);
+    assert!(!run_redirect_status(work.path(), &path_env, &api).success);
 }
 
-fn assert_attestation_calls(log: &std::path::Path) {
-    let calls = parse_shim_calls(log);
-    assert_eq!(calls.len(), 2);
-    for call in &calls {
-        assert_eq!(call.gh_token, TOKEN);
-        assert_eq!(call.github_token, "unset");
-        assert_eq!(
-            &call.args[..9],
-            [
-                "--no-config",
-                "--no-env",
-                "--no-hooks",
-                "exec",
-                "gh@2.104.0",
-                "--",
-                "gh",
-                "attestation",
-                "verify",
-            ]
-        );
-        assert!(call.args[9].ends_with("/VERSION"));
-        assert_eq!(
-            &call.args[10..],
-            [
-                "--repo",
-                "acme/widget",
-                "--signer-workflow",
-                "acme/widget/.github/workflows/preview.yml",
-                "--source-ref",
-                "refs/heads/main",
-                "--source-digest",
-                COMMIT,
-                "--signer-digest",
-                COMMIT,
-                "--deny-self-hosted-runners",
-            ]
-        );
-    }
+fn assert_attestation_call(call: &super::server::ShimCall) {
+    assert_eq!(call.gh_token, TOKEN);
+    assert_eq!(call.github_token, "unset");
+    assert_eq!(call.gh_host, "unset");
+    assert_eq!(call.gh_config_dir, "unset");
+    assert_eq!(call.gh_enterprise_token, "unset");
+    assert_eq!(call.mise_config, "unset");
+    assert_eq!(
+        &call.args[..9],
+        [
+            "--no-config",
+            "--no-env",
+            "--no-hooks",
+            "exec",
+            "gh@2.104.0",
+            "--",
+            "gh",
+            "attestation",
+            "verify",
+        ]
+    );
+    assert!(call.args[9].ends_with("/VERSION"));
+    assert_eq!(
+        &call.args[10..],
+        [
+            "--repo",
+            "acme/widget",
+            "--signer-workflow",
+            "acme/widget/.github/workflows/preview.yml",
+            "--source-ref",
+            "refs/heads/main",
+            "--source-digest",
+            COMMIT,
+            "--signer-digest",
+            COMMIT,
+            "--deny-self-hosted-runners",
+        ]
+    );
+}
+
+fn run_attest_command(
+    work: &std::path::Path,
+    path_env: &str,
+    api: &PreviewServer,
+    args: &[&str],
+) -> super::server::RunOutcome {
+    run_ci(
+        work,
+        path_env,
+        &[
+            ("GITHUB_TOKEN", TOKEN),
+            ("GITHUB_API_URL", api.api()),
+            ("VELNOR_GH_VERSION", GH_VERSION),
+            ("GH_HOST", "evil.example"),
+            ("GH_CONFIG_DIR", "/tmp/evil"),
+            ("GH_ENTERPRISE_TOKEN", "enterprise-secret"),
+            ("MISE_CONFIG_FILE", "/tmp/evil.toml"),
+        ],
+        args,
+    )
 }
 
 #[test]
@@ -320,21 +341,12 @@ fn gh_attestation_shim_verifies_args_and_redacts_token() {
         &api,
         MockReply::raw(200, vec![], format!("{version}\n").into_bytes()),
     );
-    let (_shim, path_env, log) = setup_mise_shim("attest");
+    let (_s1, path_status, log_status) = setup_mise_shim_with("attest-status", true, true);
     let work = fresh_dir("velnor-ci-preview-attest", "work");
-    let log_str = log.to_str().unwrap_or_else(|| unreachable!());
-
-    let status = run_ci(
+    let status = run_attest_command(
         work.path(),
-        &path_env,
-        &[
-            ("GITHUB_TOKEN", TOKEN),
-            ("GITHUB_API_URL", api.api()),
-            ("VELNOR_GH_VERSION", GH_VERSION),
-            ("SHIM_LOG", log_str),
-            ("SHIM_MODE", "fail"),
-            ("SHIM_PRINT_TOKEN", "1"),
-        ],
+        &path_status,
+        &api,
         &[
             "release",
             "preview-status",
@@ -356,16 +368,11 @@ fn gh_attestation_shim_verifies_args_and_redacts_token() {
     assert!(status.stderr.contains("***"), "stderr={}", status.stderr);
     assert_eq!(api.mutating_requests().len(), 0);
 
-    let tag = run_ci(
+    let (_s2, path_tag, log_tag) = setup_mise_shim_with("attest-tag", true, false);
+    let tag = run_attest_command(
         work.path(),
-        &path_env,
-        &[
-            ("GITHUB_TOKEN", TOKEN),
-            ("GITHUB_API_URL", api.api()),
-            ("VELNOR_GH_VERSION", GH_VERSION),
-            ("SHIM_LOG", log_str),
-            ("SHIM_MODE", "fail"),
-        ],
+        &path_tag,
+        &api,
         &[
             "release",
             "preview-tag",
@@ -381,5 +388,11 @@ fn gh_attestation_shim_verifies_args_and_redacts_token() {
     );
     assert!(!tag.success);
     assert_eq!(api.mutating_requests().len(), 0);
-    assert_attestation_calls(&log);
+
+    let calls_status = parse_shim_calls(&log_status);
+    let calls_tag = parse_shim_calls(&log_tag);
+    assert_eq!(calls_status.len(), 1);
+    assert_eq!(calls_tag.len(), 1);
+    assert_attestation_call(&calls_status[0]);
+    assert_attestation_call(&calls_tag[0]);
 }

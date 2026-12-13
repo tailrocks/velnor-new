@@ -1,29 +1,27 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod verifier;
+
 use std::collections::BTreeSet;
-use std::fs::{self, DirBuilder};
-use std::os::unix::fs::DirBuilderExt;
-use std::path::{Path, PathBuf};
+use std::fs;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+
+use verifier::GhVersionVerifier;
 
 use crate::cli::{PreviewStatusArgs, PreviewTagArgs, PreviewVersionArgs, PrunePreviewsArgs};
 use crate::error::CiError;
-use crate::escape::inert;
 use crate::github::Repo;
 use crate::release_commit::full_sha;
 use crate::release_preview::{
-    AssetReader, Inspected, NoPins, PreviewState, TapPins, VersionVerifier, inspect_preview, lines,
-    open_preview, preview_attestation_argv, preview_version, prune_previews,
+    AssetReader, Inspected, NoPins, PreviewState, TapPins, inspect_preview, lines, open_preview,
+    preview_version, prune_previews,
 };
 
 use super::http::{DEFAULT_TIMEOUT, HttpGitHub, StrictGitHub, trusted_api};
 
 const GH_VERSION_VARIABLE: &str = "VELNOR_GH_VERSION";
 const VERSION_ASSET_LIMIT: u64 = 128;
-
-static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 struct PreviewEnv {
     token: String,
@@ -45,10 +43,12 @@ fn preview_env(need_gh: bool) -> Result<PreviewEnv, CiError> {
     let gh_version = if need_gh {
         std::env::var(GH_VERSION_VARIABLE)
             .ok()
-            .filter(|version| !version.is_empty())
+            .as_deref()
+            .and_then(velnor_rust::exact_release)
+            .map(str::to_owned)
             .ok_or_else(|| {
                 CiError::new(format!(
-                    "set {GH_VERSION_VARIABLE} to the pinned gh version"
+                    "set {GH_VERSION_VARIABLE} to the pinned gh version (MAJOR.MINOR.PATCH)"
                 ))
             })?
     } else {
@@ -144,87 +144,6 @@ fn is_loopback_http(url: &str) -> bool {
         return false;
     };
     uri.scheme_str() == Some("http") && matches!(uri.host(), Some("127.0.0.1" | "localhost"))
-}
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn create() -> Result<Self, CiError> {
-        let path = std::env::temp_dir().join(format!(
-            "velnor-preview-verify-{}-{}",
-            std::process::id(),
-            SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        DirBuilder::new()
-            .mode(0o700)
-            .create(&path)
-            .map_err(|e| CiError::new(format!("cannot create {}: {e}", path.display())))?;
-        Ok(Self(path))
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-struct GhVersionVerifier {
-    gh_version: String,
-    token: String,
-}
-
-impl GhVersionVerifier {
-    fn redact(&self, text: &str) -> String {
-        let scrubbed = if self.token.is_empty() {
-            text.to_owned()
-        } else {
-            text.replace(&self.token, "***")
-        };
-        inert(&scrubbed)
-    }
-}
-
-impl VersionVerifier for GhVersionVerifier {
-    fn verify(
-        &self,
-        repo: &Repo,
-        bytes: &[u8],
-        default_branch: &str,
-        commit: &str,
-    ) -> Result<(), CiError> {
-        let scratch = Scratch::create()?;
-        let file = scratch.path().join("VERSION");
-        fs::write(&file, bytes)
-            .map_err(|e| CiError::new(format!("cannot write {}: {e}", file.display())))?;
-        let argv = preview_attestation_argv(repo, &file, default_branch, commit);
-        let output = Command::new("mise")
-            .args(["--no-config", "--no-env", "--no-hooks", "exec"])
-            .arg(format!("gh@{}", self.gh_version))
-            .args(["--", "gh"])
-            .args(&argv)
-            .env("GH_TOKEN", &self.token)
-            .env_remove("GITHUB_TOKEN")
-            .output()
-            .map_err(|e| CiError::new(self.redact(&format!("cannot start mise: {e}"))))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        let detail = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        Err(CiError::new(format!(
-            "gh attestation verify VERSION failed with {}: {}",
-            output.status,
-            self.redact(detail.trim())
-        )))
-    }
 }
 
 pub(super) fn run_preview_version(args: &PreviewVersionArgs) -> Result<String, CiError> {
@@ -350,8 +269,25 @@ fn emit_inspected(commit: &str, inspected: &Inspected) -> Result<String, CiError
 }
 
 fn git(args: &[&str]) -> Result<String, CiError> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    command
+        .env_clear()
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ])
         .args(args)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    for name in ["PATH", "TMPDIR"] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    let output = command
         .output()
         .map_err(|error| CiError::new(format!("cannot run git: {error}")))?;
     if output.status.success() {

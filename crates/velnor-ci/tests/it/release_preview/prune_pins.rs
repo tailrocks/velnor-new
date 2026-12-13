@@ -8,7 +8,8 @@ use velnor_ci::release_preview::{NoPins, TapPins, prune_previews};
 use velnor_release::TapRepo;
 
 use super::fake::{
-    COMMIT_A, COMMIT_B, COMMIT_C, COMMIT_D, FakePreviewApi, StateTriggeredPins, repo, tag_of,
+    COMMIT_A, COMMIT_B, COMMIT_C, COMMIT_D, FakePreviewApi, FakeRef, FakeRelease,
+    StateTriggeredPins, repo, tag_of,
 };
 use super::tap_fake::{FakeTapBlob, FakeTapGitHub, FakeTapPull, FakeTapState, FakeTapTree};
 
@@ -98,6 +99,72 @@ fn check_recheck_abort_and_race() {
 pub(super) fn run_prune_rechecks_pins_before_each_delete() {
     check_recheck_tap_skip();
     check_recheck_abort_and_race();
+    check_concurrent_release_blocks_tag_delete();
+}
+
+fn check_concurrent_release_blocks_tag_delete() {
+    let post_api = FakePreviewApi::new("acme/widget", "main", COMMIT_B);
+    post_api.add_published_preview(
+        &tag_of(COMMIT_B),
+        "0.1.0-preview.2+bbbbbbb",
+        NEWEST,
+        Some(NEWEST),
+        COMMIT_B,
+        &["a.tar.gz"],
+    );
+    post_api.add_published_preview(
+        &tag_of(COMMIT_A),
+        "0.1.0-preview.1+aaaaaaa",
+        OLD,
+        Some(OLD),
+        COMMIT_A,
+        &["a.tar.gz"],
+    );
+    post_api.state().inject_on_release_delete = Some(FakeRelease {
+        id: 888,
+        tag_name: tag_of(COMMIT_A),
+        name: Some("0.1.0-preview.1+aaaaaaa".to_owned()),
+        draft: true,
+        prerelease: true,
+        created_at: NEWEST.to_owned(),
+        published_at: None,
+        author_login: None,
+        author_type: None,
+        assets: Vec::new(),
+    });
+    let post_report = prune_previews(&post_api, &repo(), 1, &BTreeSet::new(), &NoPins, NOW)
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(post_report.contains(&format!(
+        "skip tag {}: release 888 still names it",
+        tag_of(COMMIT_A)
+    )));
+    assert!(post_api.state().refs.contains_key(&tag_of(COMMIT_A)));
+
+    let orphan_api = FakePreviewApi::new("acme/widget", "main", COMMIT_A);
+    orphan_api
+        .state()
+        .refs
+        .insert(tag_of(COMMIT_A), FakeRef::commit(COMMIT_A));
+    orphan_api.state().inject_on_ref_lookup = Some(FakeRelease {
+        id: 889,
+        tag_name: tag_of(COMMIT_A),
+        name: Some("0.1.0-preview.1+aaaaaaa".to_owned()),
+        draft: true,
+        prerelease: true,
+        created_at: NEWEST.to_owned(),
+        published_at: None,
+        author_login: None,
+        author_type: None,
+        assets: Vec::new(),
+    });
+    let orphan_report = prune_previews(&orphan_api, &repo(), 1, &BTreeSet::new(), &NoPins, NOW)
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(orphan_report.contains(&format!(
+        "skip tag {}: release 889 still names it",
+        tag_of(COMMIT_A)
+    )));
+    assert_eq!(orphan_api.state().deletes, Vec::<String>::new());
+    assert!(orphan_api.state().refs.contains_key(&tag_of(COMMIT_A)));
 }
 
 fn download_url(tag: &str) -> String {

@@ -189,3 +189,33 @@ fn version_commit_mismatch_fails_before_reading_token() {
     assert!(mismatch.stderr.contains("not of the commit"));
     assert_eq!(server.requests().len(), 0);
 }
+
+#[test]
+fn non_exact_gh_version_pins_fail_before_http() {
+    let server = PreviewServer::new(true);
+    let work = fresh_dir("velnor-ci-preview-bad-gh-pin", "work");
+    for bad_pin in ["latest", "2", "2.104"] {
+        let out = run_ci(
+            work.path(),
+            "/usr/bin:/bin",
+            &[
+                ("GITHUB_TOKEN", TOKEN),
+                ("GITHUB_API_URL", server.api()),
+                ("VELNOR_GH_VERSION", bad_pin),
+            ],
+            &[
+                "release",
+                "preview-status",
+                "--repo",
+                "acme/widget",
+                "--commit",
+                COMMIT,
+                "--archive",
+                "app.tar.gz",
+            ],
+        );
+        assert!(!out.success, "pin={bad_pin}");
+        assert!(out.stderr.contains("VELNOR_GH_VERSION"), "pin={bad_pin}");
+    }
+    assert_eq!(server.requests().len(), 0);
+}
