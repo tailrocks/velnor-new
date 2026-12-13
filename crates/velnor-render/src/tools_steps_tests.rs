@@ -15,12 +15,14 @@ fn an_unrecorded_anchor_saves_by_the_fixed_key_whichever_save_verb_asks() {
             ToolsLocalVerb::AnchorSave,
             &anchor,
             velnor_model::MISE_VERSION,
+            true,
         );
         assert_eq!(
             tools_local_step(
                 ToolsLocalVerb::AnchorSaveAttempt,
                 &anchor,
-                velnor_model::MISE_VERSION
+                velnor_model::MISE_VERSION,
+                true,
             ),
             fixed
         );
@@ -43,11 +45,13 @@ fn a_recorded_anchor_saves_by_the_run_key_or_the_run_attempt_key_as_asked() {
         ToolsLocalVerb::AnchorSave,
         &ToolsAnchor::Recorded,
         velnor_model::MISE_VERSION,
+        true,
     );
     let attempt = tools_local_step(
         ToolsLocalVerb::AnchorSaveAttempt,
         &ToolsAnchor::Recorded,
         velnor_model::MISE_VERSION,
+        true,
     );
     assert!(save_key(&run).ends_with("-${{ github.run_id }}-${{ github.job }}"));
     assert!(

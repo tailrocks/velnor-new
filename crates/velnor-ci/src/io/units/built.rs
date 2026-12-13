@@ -26,7 +26,14 @@ pub(super) fn refuse_without_units(
     built: bool,
     found: &[(UnitFile, PathBuf)],
 ) -> Result<(), CiError> {
-    let unit = |file: &UnitFile| !matches!(file, UnitFile::Directory { .. });
+    let unit = |file: &UnitFile| {
+        !matches!(
+            file,
+            UnitFile::Directory { .. }
+                | UnitFile::ForeignTargetRoot(_)
+                | UnitFile::NestedDepInfo { .. }
+        )
+    };
     if built && !found.iter().any(|(file, _)| unit(file)) {
         return Err(CiError::new(format!(
             "found no units in {}; unknown cargo layout?",
@@ -36,7 +43,7 @@ pub(super) fn refuse_without_units(
     Ok(())
 }
 
-pub(super) fn artifact(name: &OsStr) -> bool {
+pub(in crate::io) fn artifact(name: &OsStr) -> bool {
     Path::new(name)
         .extension()
         .is_some_and(|extension| matches!(extension.to_str(), Some("rlib" | "rmeta" | "d")))
@@ -78,6 +85,12 @@ fn owns(owned: &HashSet<(PathBuf, String)>, artifact: &Path) -> bool {
             .iter()
             .any(|name| owned.contains(&(scope.clone(), name.clone())))
     })
+}
+
+pub(in crate::io) fn owns_dep_info(stem: &str, artifact: &Path, configuration: &Path) -> bool {
+    let name = crate_name(stem);
+    scopes(artifact).contains(&configuration.to_path_buf())
+        && names(artifact).iter().any(|candidate| candidate == &name)
 }
 
 fn names(artifact: &Path) -> Vec<String> {
@@ -145,10 +158,11 @@ fn script_out_dir(out: &Path) -> bool {
             && unit.join("run").is_dir()
 }
 
+pub(super) fn configuration(directory: &Path) -> bool {
+    directory.join(".cargo-lock").is_file() || directory.join(".fingerprint").is_dir()
+}
+
 pub(super) fn places_outputs(directory: &Path, target: &Path) -> bool {
-    let configuration = |directory: &Path| {
-        directory.join(".cargo-lock").is_file() || directory.join(".fingerprint").is_dir()
-    };
     directory == target
         || configuration(directory)
         || matches!(named(Some(directory)), Some("deps" | "examples"))

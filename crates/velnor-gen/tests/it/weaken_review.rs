@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::RepoFacts;
-use velnor_rust::detect;
+use std::collections::{BTreeMap, BTreeSet};
+
+use velnor_model::{ChangeSet, RepoFacts};
+use velnor_rust::{detect, introduced};
 
 use crate::facts::{TestResult, lib, path, repo};
 use crate::weaken_scope::{introduced_files, named};
@@ -57,6 +59,44 @@ fn switching_build_target_to_a_triple_that_has_a_runner_is_new() -> TestResult {
     );
     let unchanged = facts_unchanged(&head)?;
     assert_eq!(unchanged, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn changing_an_inherited_ci_flaky_result_to_pass_is_new() -> TestResult {
+    let base = r#"
+[profile.base]
+retries = 2
+
+[profile.ci]
+inherits = "base"
+flaky-result = "fail"
+"#;
+    let head = r#"
+[profile.base]
+retries = 2
+
+[profile.ci]
+inherits = "base"
+flaky-result = "pass"
+"#;
+    let facts = facts(
+        &[(".config/nextest.toml", head)],
+        &[("foo", "crates/foo/Cargo.toml")],
+    )?;
+    let config = path(".config/nextest.toml")?;
+    let changes = ChangeSet {
+        paths: BTreeSet::from([config.clone()]),
+        base_files: BTreeMap::from([(config, base.to_owned())]),
+        ..ChangeSet::default()
+    };
+
+    let added = introduced(&facts, &changes);
+    assert!(added.iter().any(|finding| {
+        finding.setting.contains("profile.base retries = 2")
+            && finding.setting.contains("profile.ci")
+            && finding.setting.contains("flaky-result = \"pass\"")
+    }));
     Ok(())
 }
 

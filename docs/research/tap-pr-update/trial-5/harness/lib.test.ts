@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { GIT_FLAGS, PR_QUERY, WAIT_BOUNDS, gitAuthEnv, runUntilFailure, waitFor } from "./lib.ts";
+import { GIT_FLAGS, PR_QUERY, WAIT_BOUNDS, gitAuthEnv, oauthScopes, scopesReceipt, userReceipt, runUntilFailure, waitFor } from "./lib.ts";
 import type { CommandRecord, GitStep } from "./lib.ts";
 
 const plan = readFileSync(new URL("../../plan.md", import.meta.url), "utf8");
@@ -220,5 +220,49 @@ describe("timeline query", () => {
     expect(strip(PR_QUERY)).toBe(strip(plan.slice(start, end)));
     expect(PR_QUERY).not.toContain("reviewDecision");
     expect(PR_QUERY).toContain("reviewRequests(first:20)");
+  });
+});
+
+describe("the OAuth scopes of a token", () => {
+  test("are read from the X-OAuth-Scopes header in any case, split on commas and trimmed", () => {
+    expect(oauthScopes("HTTP/2.0 200 OK\r\nX-Oauth-Scopes: admin:org, repo,workflow\r\nX-Accepted-Oauth-Scopes: \r\n\r\n{}")).toEqual(["admin:org", "repo", "workflow"]);
+    expect(oauthScopes("HTTP/2.0 200 OK\nx-oauth-scopes: repo\n\n{}")).toEqual(["repo"]);
+  });
+
+  test("an empty header is a token with no scopes", () => {
+    expect(oauthScopes("HTTP/2.0 200 OK\r\nX-Oauth-Scopes: \r\n\r\n{}")).toEqual([]);
+  });
+
+  test("a response without the header, or with the text only in its body, has no readable scopes", () => {
+    expect(oauthScopes("HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n{}")).toBeNull();
+    expect(oauthScopes("HTTP/2.0 200 OK\r\n\r\nX-Oauth-Scopes: workflow")).toBeNull();
+    expect(oauthScopes("")).toBeNull();
+  });
+});
+
+describe("the receipt of the owner-scopes call", () => {
+  const profile = "HTTP/2.0 200 OK\r\nEtag: W/\"x\"\r\nX-Github-Request-Id: ABCD\r\nX-Oauth-Scopes: admin:org, repo, workflow\r\nX-Accepted-Oauth-Scopes: \r\n\r\n{\"login\":\"someone\",\"email\":\"a@b.c\"}";
+
+  test("keeps only the status line and the X-OAuth-Scopes header", () => {
+    expect(scopesReceipt(profile)).toBe("HTTP/2.0 200 OK\r\nX-Oauth-Scopes: admin:org, repo, workflow\r\n\r\n");
+  });
+
+  test("still yields the same scopes", () => {
+    expect(oauthScopes(scopesReceipt(profile))).toEqual(oauthScopes(profile));
+  });
+
+  test("a response without the header stays unreadable", () => {
+    expect(oauthScopes(scopesReceipt("HTTP/2.0 200 OK\r\nEtag: x\r\n\r\n{}"))).toBeNull();
+  });
+});
+
+describe("the receipt of the user call", () => {
+  test("keeps only login and id", () => {
+    expect(JSON.parse(userReceipt('{"login":"a","id":1,"email":"e","bio":"b","company":"c","blog":"w","location":"l"}'))).toEqual({ login: "a", id: 1 });
+  });
+
+  test("an unparseable body records nothing", () => {
+    expect(userReceipt("gh: Bad credentials")).toBe("");
+    expect(userReceipt("[1]")).toBe("{}");
   });
 });

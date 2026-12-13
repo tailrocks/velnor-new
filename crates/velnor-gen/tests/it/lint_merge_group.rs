@@ -54,48 +54,59 @@ fn planned_lint_jobs_wait_for_the_plan_and_skip_every_step_after_a_queue_run() -
     Ok(())
 }
 
+fn folded(all: &Value) -> Result<Vec<&Value>, Box<dyn std::error::Error>> {
+    Ok(all["rust"]["steps"]
+        .as_array()
+        .ok_or("steps")?
+        .iter()
+        .filter(|step| {
+            step["run"].as_str().is_some_and(|run| {
+                ["jactionlint", "alint", "bash scripts/alint", "mise run"]
+                    .iter()
+                    .any(|tool| run.starts_with(tool))
+            }) || step["with"]["install_args"].is_string()
+        })
+        .collect())
+}
+
 #[test]
-fn a_single_job_lint_job_asks_the_queue_itself_and_skips_every_step_after_a_queue_run() -> TestResult
-{
+fn a_single_job_workflow_folds_its_lints_into_the_rust_job_and_skips_them_after_a_queue_run()
+-> TestResult {
     let all = jobs(&["Cargo.toml"], true)?;
     for id in IDS {
-        let job = &all[id];
-        assert!(job["needs"].is_null(), "{id}: {job}");
-        assert_eq!(job["permissions"]["actions"], "read", "{id}: {job}");
-        let steps = job["steps"].as_array().ok_or("steps")?;
-        let ask = steps
-            .iter()
-            .position(|step| step["name"] == "velnor-ci merge-group-passed")
-            .ok_or("merge-group-passed step")?;
-        let checkout = steps
-            .iter()
-            .position(|step| {
-                step["uses"]
-                    .as_str()
-                    .is_some_and(|uses| uses.starts_with("actions/checkout"))
-            })
-            .ok_or("checkout step")?;
-        assert!(ask < checkout, "{id}: {job}");
-        for step in &steps[ask + 1..] {
-            let when = step["if"].as_str().unwrap_or_default();
-            assert!(when.contains(MERGE_GROUP_SKIP), "{id} {step}");
-        }
+        assert!(all[id].is_null(), "{id}");
+    }
+    let steps = all["rust"]["steps"].as_array().ok_or("steps")?;
+    let ask = steps
+        .iter()
+        .position(|step| step["name"] == "velnor-ci merge-group-passed")
+        .ok_or("no merge-group-passed step")?;
+    let folded = folded(&all)?;
+    assert_eq!(folded.len(), 7, "{folded:?}");
+    let first = steps
+        .iter()
+        .position(|step| step == folded[0])
+        .ok_or("first folded step")?;
+    assert!(ask < first, "ask at {ask}, first folded step at {first}");
+    for step in folded {
+        let when = step["if"].as_str().unwrap_or_default();
+        assert!(when.contains(MERGE_GROUP_SKIP), "{step}");
     }
     Ok(())
 }
 
 #[test]
 fn lint_jobs_are_untouched_without_the_knob() -> TestResult {
-    for (roots, knob) in [
-        (&["Cargo.toml", "lab/Cargo.toml"][..], false),
-        (&["Cargo.toml"][..], false),
-    ] {
-        let all = jobs(roots, knob)?;
-        for id in IDS {
-            let job = &all[id];
-            assert!(!job.to_string().contains("skip_push"), "{id}: {job}");
-            assert!(job["needs"].is_null(), "{id}: {job}");
-        }
+    let all = jobs(&["Cargo.toml", "lab/Cargo.toml"], false)?;
+    for id in IDS {
+        let job = &all[id];
+        assert!(!job.to_string().contains("skip_push"), "{id}: {job}");
+        assert!(job["needs"].is_null(), "{id}: {job}");
+    }
+    let single = jobs(&["Cargo.toml"], false)?;
+    for step in folded(&single)? {
+        let when = step["if"].as_str().unwrap_or_default();
+        assert!(!when.contains(MERGE_GROUP_SKIP), "{step}");
     }
     Ok(())
 }

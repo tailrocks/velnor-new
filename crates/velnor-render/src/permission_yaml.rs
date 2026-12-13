@@ -13,6 +13,7 @@ pub(crate) fn permission_pairs(permissions: &Permissions) -> Vec<(String, String
             let scope = match scope {
                 PermissionScope::PullRequests => "pull-requests",
                 PermissionScope::Actions => "actions",
+                PermissionScope::Checks => "checks",
                 PermissionScope::Contents => "contents",
             };
             let access = match access {

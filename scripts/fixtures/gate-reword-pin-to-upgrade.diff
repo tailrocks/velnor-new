@@ -1,0 +1,6 @@
+diff --git a/crates/velnor-gen/src/error.rs b/crates/velnor-gen/src/error.rs
+--- a/crates/velnor-gen/src/error.rs
++++ b/crates/velnor-gen/src/error.rs
+@@ -1,1 +1,1 @@
+-        "velnor-ci {version} cannot read it; pin velnor-ci 0.1.103 or later"
++        "velnor-ci {version} cannot read it; upgrade velnor-ci to 0.1.103 or later"

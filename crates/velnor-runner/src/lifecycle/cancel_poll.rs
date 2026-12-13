@@ -9,13 +9,26 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use super::BackgroundTask;
-use super::session::{MessageKind, Session, retry_poll};
+use super::session::{MessageKind, Polled, Retried, Session, retry_poll};
 use crate::exec::JobCancel;
 use crate::protocol::{RunnerStatus, TaskAgentMessage};
 
 const KILL_RESERVE: Duration = Duration::from_secs(15);
 
-pub(super) type CancelPollHandle = BackgroundTask;
+#[derive(Debug)]
+pub(super) struct CancelPollHandle {
+    poll: BackgroundTask,
+    stop: JobCancel,
+    forward: BackgroundTask,
+}
+
+impl CancelPollHandle {
+    pub(super) async fn stop(mut self) {
+        drop(self.forward);
+        self.stop.cancel();
+        self.poll.finished().await;
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(super) struct CancelGrace {
@@ -69,11 +82,20 @@ pub(super) fn spawn_cancel_poll(
     grace: CancelGrace,
     error_delay: Duration,
 ) -> CancelPollHandle {
-    BackgroundTask::spawn(async move {
+    let stop = JobCancel::new();
+    let forwarded = stop.clone();
+    let source = cancel.clone();
+    let forward = BackgroundTask::spawn(async move {
+        source.shut_down().await;
+        forwarded.shutdown();
+    });
+    let polling = stop.clone();
+    let poll = BackgroundTask::spawn(async move {
         let mut streak = 0_u32;
         loop {
-            match session.poll(RunnerStatus::Busy).await {
-                Ok(Some(message)) => {
+            match session.poll(RunnerStatus::Busy, &polling).await {
+                Ok(Polled::Stopped) => return,
+                Ok(Polled::Message(Some(message))) => {
                     streak = 0;
                     if MessageKind::of(&message) == MessageKind::HostedRunnerShutdown {
                         cancel.shutdown();
@@ -89,16 +111,25 @@ pub(super) fn spawn_cancel_poll(
                         return;
                     }
                 }
-                Ok(None) => streak = 0,
+                Ok(Polled::Message(None)) => streak = 0,
                 Err(error) => {
                     streak += 1;
-                    if let Err(lost) = retry_poll(error, streak, error_delay).await {
-                        eprintln!("error: {lost}; cancelling the job");
-                        cancel.cancel();
-                        return;
+                    match retry_poll(error, streak, error_delay, &polling).await {
+                        Ok(Retried::Waited) => {}
+                        Ok(Retried::Stopped) => return,
+                        Err(lost) => {
+                            eprintln!("error: {lost}; cancelling the job");
+                            cancel.cancel();
+                            return;
+                        }
                     }
                 }
             }
         }
-    })
+    });
+    CancelPollHandle {
+        poll,
+        stop,
+        forward,
+    }
 }

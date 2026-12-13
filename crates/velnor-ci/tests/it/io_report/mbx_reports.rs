@@ -125,14 +125,14 @@ fn every_cargo_session_in_a_job_keeps_its_own_report() -> ResultTest {
 fn a_report_of_an_unknown_version_is_not_understood() -> ResultTest {
     let repo = fixture("mbx-reports-unknown-version")?;
     cargo(&repo, "build", &report_json(5, 2, 1, 0), "compiled")?;
-    cargo(&repo, "build", &report_json(6, 4, 0, 0), "compiled")?;
+    cargo(&repo, "build", &report_json(7, 4, 0, 0), "compiled")?;
     let metrics = report(&repo)?;
     assert_eq!(metrics.mbx.sessions, [session(2, 1, 0)], "{metrics:?}");
     assert_eq!(metrics.mbx.unparsed, 1);
     assert!(
         metrics.verification_errors.iter().any(|line| line
             .contains("MBX stats report not understood (1 report(s))")
-            && line.contains("version 6")),
+            && line.contains("version 7")),
         "{:?}",
         metrics.verification_errors
     );
@@ -317,7 +317,7 @@ fn a_report_of_an_unknown_version_is_one_unknown_session_not_two() -> ResultTest
     cargo(
         &repo,
         "build",
-        &report_json(6, 4, 0, 0),
+        &report_json(7, 4, 0, 0),
         "mbx[cache]: object cache: 4 hits, 0 misses; 0 B downloaded",
     )?;
     let metrics = report(&repo)?;

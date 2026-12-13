@@ -10,7 +10,7 @@ export type Fs = {
 };
 
 export type Env = {
-  api: (tag: string, endpoint: string, extra?: string[], opts?: { retry?: boolean; log?: string }) => Promise<CommandRecord>;
+  api: (tag: string, endpoint: string, extra?: string[], opts?: { retry?: boolean; log?: string; receipt?: (stdout: string) => string }) => Promise<CommandRecord>;
   list: (tag: string, endpoint: string, opts?: { log?: string }) => Promise<CommandRecord>;
   graphql: (tag: string, pr: number, opts?: { retry?: boolean; log?: string }) => Promise<CommandRecord>;
   run: (tag: string, argv: string[], opts?: { cwd?: string; stdin?: string; env?: Record<string, string>; timeoutMs?: number; log?: string }) => Promise<CommandRecord>;

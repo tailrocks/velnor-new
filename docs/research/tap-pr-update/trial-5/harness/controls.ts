@@ -1,21 +1,39 @@
 import { join } from "node:path";
-import { latest, listOf, listed, pred, readKeyed, requiredGreen } from "./evaluate.ts";
+import { allTrue, latest, listOf, listed, pred, readKeyed, requiredGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
-import { NEG_LABEL, evalDirect, evalNegative, evalNegativeCreation } from "./evaluate-controls.ts";
+import { NEG_LABEL, evalDirect, exitedZero, evalNegative, evalNegativeCreation, evalNegativePush } from "./evaluate-controls.ts";
 import { approvalRequest, approvedPhaseProbe, phaseWindowProbe, refInventory, suiteProbe } from "./decisions.ts";
 import { fail } from "./report.ts";
 import type { MResult } from "./report.ts";
 import { runOwned } from "./owned.ts";
-import { BASE_BRANCH, GIT_FLAGS, OWNER_EMAIL, OWNER_NAME, PHASE_SECONDS, REPO, SAMPLE_INTERVAL_SECONDS, isSha, obj, parse, runUntilFailure, str } from "./lib.ts";
+import { BASE_BRANCH, GIT_FLAGS, NEG_BRANCH, OWNER_EMAIL, OWNER_NAME, PHASE_SECONDS, REPO, SAMPLE_INTERVAL_SECONDS, isSha, obj, parse, runUntilFailure, str } from "./lib.ts";
 import type { CommandRecord, GitStep, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath, waitOn } from "./env.ts";
 import type { Env } from "./env.ts";
 import { d } from "./dispatch.ts";
 import type { Dispatch } from "./dispatch.ts";
 
+export const AFTER_MERGE = ["neg_admin_merged", "neg_merged_by_owner", "neg_base_matches_premerge_tip_after_merge", "lists_readable"];
+
 export const OWNER_ENV = { GIT_AUTHOR_NAME: OWNER_NAME, GIT_AUTHOR_EMAIL: OWNER_EMAIL, GIT_COMMITTER_NAME: OWNER_NAME, GIT_COMMITTER_EMAIL: OWNER_EMAIL };
 
-const NEGATIVE_BRANCH = "velnor/formula/negative-control";
+export const NEGATIVE_WORKFLOW = `name: Tap experiment check
+on:
+  pull_request:
+    branches:
+      - tap-experiment
+permissions: {}
+jobs:
+  formula-checks:
+    name: Formula checks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Negative control verifier ran
+        run: printf '%s\\n' negative-control-verifier-ran
+`;
 
 export function gqlPullOf(rec: CommandRecord): Obj {
   return obj(obj(obj(obj(parse(rec)).data).repository).pullRequest);
@@ -131,7 +149,25 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     const tipRead = await api("neg.tip", refPath(BASE_BRANCH));
     const tipInventory = refInventory(tipRead, BASE_BRANCH);
     const tip = tipInventory.ok ? str(obj(obj(tipInventory.refs[0]).object).sha) : "";
-    record("branches", NEGATIVE_BRANCH);
+    const prepared = await runUntilFailure([...cloneSteps(), gitIn("neg.fetch", ["fetch", "--quiet", "--no-tags", "origin", `refs/heads/${BASE_BRANCH}`]), gitIn("neg.checkout", ["checkout", "--quiet", "-B", "negative-control", "FETCH_HEAD"])], git);
+    if (prepared.failed === null) {
+      mkdirSync(join(CLONE, "Formula"), { recursive: true });
+      writeFileSync(join(CLONE, "Formula", "negative.txt"), "negative\n");
+      writeFileSync(join(CLONE, ".github", "workflows", "tap-experiment-check.yml"), NEGATIVE_WORKFLOW);
+      await runUntilFailure(
+        [
+          gitIn("neg.add", ["add", "Formula/negative.txt", ".github/workflows/tap-experiment-check.yml"]),
+          gitIn("neg.commit", ["commit", "--quiet", "-s", "-m", "experiment negative control"], OWNER_ENV),
+          gitIn("neg.commit-sha", ["rev-parse", "HEAD"]),
+          gitIn("neg.push", ["push", "--quiet", "origin", `HEAD:refs/heads/${NEG_BRANCH}`]),
+        ],
+        git,
+      );
+    }
+    const ownerCommit = str(latest(readLog(log), "neg.commit-sha")?.stdout).trim();
+    if (isSha(ownerCommit)) await dispatch.recordBranchAtHead(NEG_BRANCH, ownerCommit, exitedZero(readLog(log), "neg.push"));
+    const pushed = evalNegativePush(readLog(log));
+    if (!allTrue(pushed)) return { predicates: pushed, complete: false };
     const sent = await proposal(log, NEG_LABEL, "negative-control", "one", "no");
     const pr = sent.rec === null ? NaN : Number(sent.rec.pullRequestNumber);
     if (sent.rec === null || !Number.isInteger(pr)) return { predicates: evalNegativeCreation(readLog(log)), complete: false };
@@ -155,11 +191,16 @@ export function makeControls(env: Env, dispatch: Dispatch) {
       if (latestRun !== undefined) await list(tag, repoPath(`actions/runs/${String(latestRun.id)}/jobs?per_page=100`));
     }
     await api("neg.pr", repoPath(`pulls/${pr}`));
-    const gate = { ...evalNegativeCreation(readLog(log)), ...evalNegative(readLog(log), tip) };
-    const gating = ["neg_dispatch_succeeded", "neg_pull_request_created", "neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_based_on_tip", "neg_head_is_pushed_commit", "neg_author_is_app", "neg_base_is_tap_experiment"];
+    await api("neg.tip-now", refPath(BASE_BRANCH));
+    const gate ={ ...evalNegativeCreation(readLog(log)), ...evalNegative(readLog(log), tip) };
+    const gating = Object.keys(gate).filter((name) => !AFTER_MERGE.includes(name));
     if (gating.every((name) => gate[name]?.value === true)) {
       await run("neg.admin-merge", ["gh", "pr", "merge", String(pr), "--repo", REPO, "--squash", "--admin", "--match-head-commit", pushedCommit]);
+      await api("neg.tip-after-merge", refPath(BASE_BRANCH));
       waits.push(await waitMergedVisible("neg:merged-visible", "seconds until the pull request API reports the negative-control pull request merged after the owner's admin merge; GitHub propagation, not queueing", pr));
+      const mergeResult = await api("neg.merge-result.pr", repoPath(`pulls/${pr}`));
+      const mergeCommit = str(obj(parse(mergeResult)).merge_commit_sha);
+      if (isSha(mergeCommit)) await api("neg.merge-commit", repoPath(`commits/${mergeCommit}`));
       await api("neg.after-merge.pr", repoPath(`pulls/${pr}`));
       return { predicates: { ...evalNegativeCreation(readLog(log)), ...evalNegative(readLog(log), tip) }, complete: true };
     }

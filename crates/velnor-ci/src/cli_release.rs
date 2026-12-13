@@ -350,3 +350,7 @@ fn app(text: &str) -> Result<PlainName, CiError> {
 fn file_name(text: &str) -> Result<PlainName, CiError> {
     PlainName::new("file", text)
 }
+
+#[cfg(test)]
+#[path = "cli_release_tests.rs"]
+mod tests;
