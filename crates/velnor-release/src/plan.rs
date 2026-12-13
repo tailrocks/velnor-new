@@ -340,6 +340,10 @@ impl ReleasePlan {
         let (family, binaries) = plan_binaries_and_family(&config, &configs, files)?;
         check_preview(&config, family.as_ref(), &binaries)?;
         let tap = crate::tap::plan_tap(config.tap.as_ref(), family.as_ref(), &binaries)?;
+        let mut preview = config.preview;
+        if let (Some(preview), Some(tap)) = (preview.as_mut(), tap.as_ref()) {
+            preview.tap_formulas = tap.preview_formulas()?;
+        }
         if let Some(metadata) = &files.rust_metadata {
             check_shipped(&config.binaries, &configs, metadata)?;
         }
@@ -353,7 +357,7 @@ impl ReleasePlan {
             binaries,
             checks,
             family,
-            preview: config.preview,
+            preview,
             tap,
             release_plz_version: release_plz.version,
             release_plz_url: release_plz.url,

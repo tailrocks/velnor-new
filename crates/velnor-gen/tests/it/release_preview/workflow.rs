@@ -56,10 +56,23 @@ fn assert_job_policies(jobs: &serde_json::Map<String, Value>) {
         assert!(job["environment"].is_null(), "{id} has environment");
         assert!(!job["permissions"].is_null(), "{id} omits permissions");
         let cond = job["if"].as_str().unwrap_or_default();
-        assert!(!cond.contains("always()") && !cond.contains("failure()"), "{id}: {cond}");
+        assert!(
+            !cond.contains("always()") && !cond.contains("failure()"),
+            "{id}: {cond}"
+        );
         if id == "preview-version" {
             assert!(eval_job_if(cond, "refs/heads/main", ""), "{id}");
             assert!(!eval_job_if(cond, "refs/heads/other", ""), "{id}");
+        } else if id == "prune-previews" {
+            assert!(
+                !cond.contains("needs.preview-version.outputs.state == 'open'"),
+                "{id}: {cond}"
+            );
+            assert!(cond.contains("!cancelled()"), "{id}: {cond}");
+            assert!(
+                cond.contains("needs.publish-preview.outputs.release_state == 'open'"),
+                "{id}: {cond}"
+            );
         } else {
             assert!(eval_job_if(cond, "refs/heads/main", "open"), "{id}");
             for (r, s) in [
@@ -71,25 +84,29 @@ fn assert_job_policies(jobs: &serde_json::Map<String, Value>) {
                 assert!(!eval_job_if(cond, r, s), "{id} ({r}, {s})");
             }
         }
-        assert_eq!(job["permissions"]["contents"] == "write", id == "publish-preview", "{id}");
+        assert_eq!(
+            job["permissions"]["contents"] == "write",
+            id == "publish-preview" || id == "prune-previews",
+            "{id}"
+        );
         let is_sums = id == "sums-preview";
         assert_eq!(job["permissions"]["id-token"] == "write", is_sums, "{id}");
         assert_eq!(job["permissions"]["attestations"] == "write", is_sums, "{id}");
         assert_eq!(
             job["permissions"]["attestations"] == "read",
-            id == "preview-version" || id == "publish-preview",
+            id == "preview-version" || id == "publish-preview" || id == "prune-previews",
             "{id}"
         );
         for step in job["steps"].as_array().into_iter().flatten() {
             if let Some(run) = step["run"].as_str() {
                 assert!(!run.contains("${{"), "{id}: {run}");
             }
-            if id == "publish-preview" {
+            if id == "publish-preview" || id == "prune-previews" {
                 assert!(
                     !step["uses"]
                         .as_str()
                         .is_some_and(|u| u.starts_with("actions/checkout@")),
-                    "publish-preview must not check out"
+                    "{id} must not check out"
                 );
             }
         }
@@ -115,8 +132,10 @@ fn triggers_permissions_tokens_conditions_and_job_order() -> TestResult {
             "build-app-macos-arm64",
             "sums-preview",
             "publish-preview",
+            "prune-previews",
         ]
     );
+    assert!(!jobs_map_has_notify(&tree));
     assert_eq!(
         tree.at(&["jobs", "sums-preview", "needs"]).ok_or("no sums needs")?.texts(),
         [
@@ -132,6 +151,12 @@ fn triggers_permissions_tokens_conditions_and_job_order() -> TestResult {
             .texts(),
         ["sums-preview", "preview-version"]
     );
+    assert_eq!(
+        tree.at(&["jobs", "prune-previews", "needs"])
+            .ok_or("no prune needs")?
+            .texts(),
+        ["preview-version", "publish-preview"]
+    );
     let jobs = json["jobs"].as_object().ok_or("no jobs object")?;
     assert_job_policies(jobs);
     let (checked, dangling) = dangling_refs(&json, &Callees::new());
@@ -140,6 +165,8 @@ fn triggers_permissions_tokens_conditions_and_job_order() -> TestResult {
     for (job_id, prefix) in [
         ("preview-version", "velnor-ci release preview-status "),
         ("publish-preview", "velnor-ci release preview-tag "),
+        ("prune-previews", "velnor-ci release preview-status "),
+        ("prune-previews", "velnor-ci release prune-previews "),
     ] {
         let steps = jobs[job_id]["steps"].as_array().ok_or("no steps")?;
         let gh_pos = steps
@@ -164,6 +191,8 @@ fn triggers_permissions_tokens_conditions_and_job_order() -> TestResult {
         token_steps,
         [
             ("preview-version", "Read the preview release"),
+            ("prune-previews", "Read the preview release again"),
+            ("prune-previews", "Prune the old previews"),
             ("publish-preview", "Open the preview release"),
             ("publish-preview", "Publish the preview release"),
         ]
@@ -361,5 +390,14 @@ fn self_hosted_pools_move_eligible_preview_jobs_and_refuse_only_mode() -> TestRe
         jobs["publish-preview"]["runs-on"],
         "ubuntu-26.04-scale-set-publish"
     );
+    assert_eq!(
+        jobs["prune-previews"]["runs-on"],
+        "ubuntu-26.04-scale-set-publish"
+    );
     Ok(())
+}
+
+fn jobs_map_has_notify(tree: &Node) -> bool {
+    tree.get("jobs")
+        .is_some_and(|jobs| jobs.keys().contains(&"notify-tap"))
 }

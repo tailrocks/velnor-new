@@ -171,6 +171,7 @@ fn token_step_rules(step: &RenderedStep, rules: &mut Vec<Rule>) {
         .uses
         .as_deref()
         .is_some_and(|uses| uses.split('@').next() == Some(MISE_ACTION))
+        && !crate::release_isolation::isolated_action(step)
     {
         rules.push(Rule::MiseActionInTokenJob);
     }

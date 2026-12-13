@@ -37,7 +37,13 @@ fn preview_defaults_and_keep_boundaries() -> TestResult {
         ("[preview]\nkeep = 100\n", 100),
     ] {
         let plan = ReleasePlan::read(&with_release_toml(&format!("{BASE_FAMILY}\n{extra}"))?)?;
-        assert_eq!(plan.preview, Some(PreviewPlan { keep: expected }));
+        assert_eq!(
+            plan.preview,
+            Some(PreviewPlan {
+                keep: expected,
+                tap_formulas: Vec::new(),
+            })
+        );
     }
     Ok(())
 }
@@ -46,7 +52,13 @@ fn preview_defaults_and_keep_boundaries() -> TestResult {
 fn preview_allows_tag_push_trigger() -> TestResult {
     let toml = format!("family_trigger = \"tag_push\"\n{BASE_FAMILY}\n[preview]\nkeep = 5\n");
     let plan = ReleasePlan::read(&with_release_toml(&toml)?)?;
-    assert_eq!(plan.preview, Some(PreviewPlan { keep: 5 }));
+    assert_eq!(
+        plan.preview,
+        Some(PreviewPlan {
+            keep: 5,
+            tap_formulas: Vec::new(),
+        })
+    );
     Ok(())
 }
 

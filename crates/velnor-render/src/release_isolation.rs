@@ -33,7 +33,7 @@ fn input<'a>(step: &'a RenderedStep, name: &str) -> Option<&'a Value> {
         .map(|(_, value)| value)
 }
 
-fn isolated_action(step: &RenderedStep) -> bool {
+pub(crate) fn isolated_action(step: &RenderedStep) -> bool {
     OFF.iter()
         .all(|name| input(step, name) == Some(&Value::Bool(false)))
         && input(step, "working_directory") == Some(&Value::Expr("${{ runner.temp }}".to_owned()))

@@ -202,18 +202,9 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
     let roots = parse_roots(raw.roots)?;
     refuse_expressions(
         "zigbuild_tools_task",
-        &raw.zigbuild_tools_task
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
+        raw.zigbuild_tools_task.as_deref().as_slice(),
     )?;
-    refuse_expressions(
-        "family_tag",
-        &raw.family_tag
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-    )?;
+    refuse_expressions("family_tag", raw.family_tag.as_deref().as_slice())?;
     let app_slug = app_slug(raw.release_app_slug)?;
     let preview = parse_optional_preview(raw.preview, raw.family_tag.is_some())?;
     if raw.tap.is_some() && raw.family_tag.is_none() {
@@ -233,21 +224,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
     if !family.required_checks && !raw.pr_only_checks.is_empty() {
         return Err(FamilyError::RequiredChecksOffWithPrOnlyChecks.into());
     }
-    let binaries = raw
-        .binaries
-        .into_iter()
-        .map(binary)
-        .collect::<Result<Vec<_>, _>>()?;
-    for (index, entry) in binaries.iter().enumerate() {
-        if binaries[..index]
-            .iter()
-            .any(|earlier| earlier.package == entry.package)
-        {
-            return Err(ReleaseError::DuplicateBinary {
-                package: entry.package.clone(),
-            });
-        }
-    }
+    let binaries = binaries(raw.binaries)?;
     Ok(VelnorConfig {
         roots,
         after,
@@ -310,6 +287,21 @@ fn profile(package: &str, name: Option<String>) -> Result<Option<String>, Releas
         return Err(ReleaseError::InvalidProfile(package.to_owned(), name));
     }
     Ok(Some(name))
+}
+
+fn binaries(raw: Vec<RawBinary>) -> Result<Vec<Binary>, ReleaseError> {
+    let parsed = raw.into_iter().map(binary).collect::<Result<Vec<_>, _>>()?;
+    for (index, entry) in parsed.iter().enumerate() {
+        if parsed[..index]
+            .iter()
+            .any(|earlier| earlier.package == entry.package)
+        {
+            return Err(ReleaseError::DuplicateBinary {
+                package: entry.package.clone(),
+            });
+        }
+    }
+    Ok(parsed)
 }
 
 fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {

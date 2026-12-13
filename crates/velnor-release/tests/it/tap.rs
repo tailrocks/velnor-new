@@ -1,59 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fmt::Write as _;
+mod helpers;
+mod preview_cases;
 
-use velnor_release::{
-    FamilyError, FormulaName, ReleaseError, ReleaseFiles, ReleasePlan, TapError, TapPlan, TapRepo,
-};
+use helpers::{APP_TAP, HEADER, app_refusal, binaries, names, tap_files, tap_refusal};
+use velnor_release::{FamilyError, ReleaseError, ReleasePlan, TapError, TapPlan, TapRepo};
 
-use crate::fixture::{TestResult, files, refusal};
-
-const HEADER: &str =
-    "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n";
-const APP_TAP: &str = "[[binaries]]\npackage = \"app\"\n[tap]\nrepo = \"acme/homebrew-tools\"\n";
-
-fn plz(packages: &[&str]) -> String {
-    let mut text = "[workspace]\ngit_tag_name = \"{{ package }}-v{{ version }}\"\ngit_release_draft = true\nrelease_always = false\nsemver_check = false\npublish_no_verify = true\npublish_timeout = \"5m\"\ngit_only = true\n".to_owned();
-    for package in packages {
-        let _ = writeln!(text, "\n[[package]]\nname = \"{package}\"\nrelease = false");
-    }
-    text
-}
-
-fn tap_files(packages: &[&str], toml: &str) -> ReleaseFiles {
-    let mut input = files();
-    input.release_plz_toml.insert(".".to_owned(), plz(packages));
-    input.release_toml = Some(toml.to_owned());
-    input
-}
-
-fn app_refusal(tap_section: &str) -> Option<ReleaseError> {
-    refusal(&tap_files(
-        &["app"],
-        &format!("{HEADER}[[binaries]]\npackage = \"app\"\n{tap_section}"),
-    ))
-}
-
-fn tap_refusal(extra_tap_lines: &str) -> Option<ReleaseError> {
-    app_refusal(&format!(
-        "[tap]\nrepo = \"acme/homebrew-tools\"\n{extra_tap_lines}"
-    ))
-}
-
-fn binaries(packages: &[&str]) -> String {
-    packages.iter().fold(String::new(), |mut out, package| {
-        let _ = writeln!(out, "[[binaries]]\npackage = \"{package}\"");
-        out
-    })
-}
-
-fn names(items: &[&str]) -> Result<Vec<FormulaName>, Box<dyn std::error::Error>> {
-    items
-        .iter()
-        .map(|item| Ok(FormulaName::parse(item)?))
-        .collect()
-}
+use crate::fixture::{TestResult, refusal};
 
 #[test]
 fn tap_plan_resolves_defaults_custom_keys_and_valid_mixed_families() -> TestResult {
@@ -380,4 +334,19 @@ fn tap_refuses_bad_platforms_and_assets() {
             }))
         );
     }
+}
+
+#[test]
+fn preview_formulas_are_the_stable_names_plus_the_suffix() -> TestResult {
+    preview_cases::check_preview_formulas_suffix_and_order()
+}
+
+#[test]
+fn preview_formula_collision_is_refused() -> TestResult {
+    preview_cases::check_preview_formula_collision()
+}
+
+#[test]
+fn preview_name_length_boundary() -> TestResult {
+    preview_cases::check_preview_name_length_boundary()
 }

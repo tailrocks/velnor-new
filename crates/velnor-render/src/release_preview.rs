@@ -21,6 +21,7 @@ use crate::workflow::{ShellcheckMarks, yaml_concurrency, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 
 mod jobs;
+mod post_publish;
 use jobs::{
     VERSION_FILE, archive_names, attempt_guard, build_job, publish_job, sums_job, version_job,
 };
@@ -36,7 +37,7 @@ pub(crate) fn append_preview(
     pinned: (Option<&MiseBinary>, Option<SelfHostedPools<'_>>),
     tools: Option<&BuildTools>,
 ) -> Result<(), Vec<RuleViolation>> {
-    if let Some(preview) = plan.preview {
+    if let Some(preview) = &plan.preview {
         files.insert(
             PREVIEW_WORKFLOW_PATH,
             render_preview(plan, preview, helper, branch, private, pinned, tools)?,
@@ -47,7 +48,7 @@ pub(crate) fn append_preview(
 
 pub(crate) fn render_preview(
     plan: &ReleasePlan,
-    _preview: PreviewPlan,
+    preview: &PreviewPlan,
     helper: &HelperRelease,
     branch: &str,
     private: Option<&PrivateSources>,
@@ -77,6 +78,21 @@ pub(crate) fn render_preview(
     }
     rendered_jobs.push(sums_job(plan, build_ids));
     rendered_jobs.push(publish_job(plan, helper, &archives_csv, &files_csv));
+    rendered_jobs.push(post_publish::prune_job(
+        plan,
+        preview,
+        helper,
+        &archives_csv,
+    ));
+    if let Some(tap) = &plan.tap {
+        rendered_jobs.push(post_publish::notify_tap_job(
+            plan,
+            tap,
+            preview,
+            helper,
+            &archives_csv,
+        ));
+    }
     if let Some(sources) = private {
         crate::private_handoff::derived::release(
             &mut rendered_jobs,

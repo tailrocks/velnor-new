@@ -7,6 +7,7 @@ use crate::asset_name::asset_name_uses_version;
 use crate::error::ReleaseError;
 use crate::error_family::FamilyError;
 use crate::family::FamilyPlan;
+use crate::homebrew::FormulaName;
 use crate::plan::BinaryPlan;
 use crate::velnor_config::{BinaryFormat, VelnorConfig};
 
@@ -18,9 +19,10 @@ pub(crate) struct RawPreview {
     keep: Option<i64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewPlan {
     pub keep: u8,
+    pub tap_formulas: Vec<FormulaName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,7 +49,10 @@ pub(crate) fn parse_optional_preview(
         .ok()
         .filter(|keep| (1..=100).contains(keep))
         .ok_or(PreviewError::Keep { value })?;
-    Ok(Some(PreviewPlan { keep }))
+    Ok(Some(PreviewPlan {
+        keep,
+        tap_formulas: Vec::new(),
+    }))
 }
 
 pub(crate) fn check_preview(
