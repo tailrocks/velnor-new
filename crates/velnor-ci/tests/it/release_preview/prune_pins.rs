@@ -133,10 +133,44 @@ fn check_recheck_tap_skip_after_release_delete() {
     assert!(post_tap_api.state().refs.contains_key(&tag_of(COMMIT_A)));
 }
 
+fn check_retagged_release_is_skipped() {
+    let api = FakePreviewApi::new("acme/widget", "main", COMMIT_C);
+    api.add_published_preview(
+        &tag_of(COMMIT_C),
+        "0.1.0-preview.3+ccccccc",
+        NEWEST,
+        Some(NEWEST),
+        COMMIT_C,
+        &["a.tar.gz"],
+    );
+    let rel_a_id = api.add_published_preview(
+        &tag_of(COMMIT_A),
+        "0.1.0-preview.1+aaaaaaa",
+        OLD,
+        Some(OLD),
+        COMMIT_A,
+        &["a.tar.gz"],
+    );
+    api.state().retag_on_recheck = Some((rel_a_id, tag_of(COMMIT_B)));
+    let pins = StateTriggeredPins {
+        api: &api,
+        on_recheck: Ok(BTreeSet::from([tag_of(COMMIT_B)])),
+        on_after_release_delete: None,
+    };
+    let report = prune_previews(&api, &repo(), 1, &BTreeSet::new(), &pins, NOW)
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(report.contains(&format!(
+        "skip release {}: it is no longer expired",
+        tag_of(COMMIT_A)
+    )));
+    assert_eq!(api.state().deletes, Vec::<String>::new());
+}
+
 pub(super) fn run_prune_rechecks_pins_before_each_delete() {
     check_recheck_tap_skip();
     check_recheck_tap_skip_after_release_delete();
     check_recheck_abort_and_race();
+    check_retagged_release_is_skipped();
     check_concurrent_release_blocks_tag_delete();
 }
 

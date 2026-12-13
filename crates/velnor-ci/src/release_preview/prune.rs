@@ -96,7 +96,7 @@ fn prune_expired_one(
     let fresh_releases = list_releases(github, repo)?;
     let still_expired = expired_previews(&fresh_releases, keep, keep_tags, now)
         .iter()
-        .any(|item| item.id == candidate.id);
+        .any(|item| item.id == candidate.id && item.tag == *tag);
     if !still_expired {
         lines.push(format!("skip release {tag}: it is no longer expired"));
         return Ok(());

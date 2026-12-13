@@ -70,6 +70,12 @@ fn get_releases(st: &mut FakePreviewState, query: &str) -> Result<String, CiErro
     {
         st.releases.retain(|release| release.id != id);
     }
+    if list_count >= 2
+        && let Some((id, new_tag)) = st.retag_on_recheck.take()
+        && let Some(release) = st.releases.iter_mut().find(|r| r.id == id)
+    {
+        release.tag_name = new_tag;
+    }
     paginate(&st.releases, query, release_json)
 }
 
