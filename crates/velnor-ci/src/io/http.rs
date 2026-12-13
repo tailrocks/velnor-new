@@ -41,14 +41,15 @@ impl std::fmt::Debug for HttpGitHub {
 
 impl HttpGitHub {
     pub(super) fn new(api: String, token: String, timeout: Duration) -> Self {
-        Self::with_redirects(api, token, timeout, true)
+        Self::with_options(api, token, timeout, true, false)
     }
 
-    fn with_redirects(
+    fn with_options(
         api: String,
         token: String,
         timeout: Duration,
         follow_redirects: bool,
+        bypass_proxy: bool,
     ) -> Self {
         let mut builder = ureq::Agent::config_builder()
             .timeout_global(Some(timeout))
@@ -60,6 +61,9 @@ impl HttpGitHub {
             );
         if !follow_redirects {
             builder = builder.max_redirects(0).max_redirects_will_error(false);
+        }
+        if bypass_proxy {
+            builder = builder.proxy(None);
         }
         let graphql = graphql_url::graphql_url(&api);
         Self {
@@ -142,16 +146,15 @@ fn is_failure(status: StatusCode) -> bool {
     status.is_client_error() || status.is_server_error()
 }
 
-fn status_error(what: &str, response: &mut Response<ureq::Body>, secrets: &[&str]) -> CiError {
+fn status_error_details(
+    response: &mut Response<ureq::Body>,
+    secrets: &[&str],
+) -> (u16, Vec<String>) {
     let status = response.status().as_u16();
-    let mut raw = Vec::new();
-    response
-        .body_mut()
-        .as_reader()
-        .take(ERROR_BODY_LIMIT)
-        .read_to_end(&mut raw)
-        .ok();
-    let mut details = describe_body(&raw, secrets);
+    let mut details = match super::read_limited(response.body_mut().as_reader(), ERROR_BODY_LIMIT) {
+        Ok(raw) => describe_body(&raw, secrets),
+        Err(_) => Vec::new(),
+    };
     for name in RESPONSE_HEADERS.iter().copied() {
         if let Some(value) = response
             .headers()
@@ -161,19 +164,32 @@ fn status_error(what: &str, response: &mut Response<ureq::Body>, secrets: &[&str
             details.push(format!("{name}: {}", redact_and_clean(value, secrets)));
         }
     }
-    let suffix = if details.is_empty() {
+    (status, details)
+}
+
+fn format_status_suffix(details: &[String]) -> String {
+    if details.is_empty() {
         String::new()
     } else {
         format!(" ({})", details.join(", "))
-    };
-    let message = format!("{what}: http status: {status}{suffix}");
+    }
+}
+
+fn classify_status_error(status: u16, details: &[String], message: String) -> CiError {
     if matches!(status, 404 | 410) {
         CiError::missing(message)
-    } else if status == 429 || status >= 500 || rate_limited(status, &details) {
+    } else if status == 429 || status >= 500 || rate_limited(status, details) {
         CiError::transient(message)
     } else {
         CiError::new(message)
     }
+}
+
+fn status_error(what: &str, response: &mut Response<ureq::Body>, secrets: &[&str]) -> CiError {
+    let (status, details) = status_error_details(response, secrets);
+    let suffix = format_status_suffix(&details);
+    let message = format!("{what}: http status: {status}{suffix}");
+    classify_status_error(status, &details, message)
 }
 
 fn rate_limited(status: u16, details: &[String]) -> bool {

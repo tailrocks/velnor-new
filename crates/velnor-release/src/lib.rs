@@ -77,7 +77,7 @@ pub use ruleset::{
     ruleset_ref, ruleset_refs,
 };
 pub use shipped::ShippedError;
-pub use tag::{TagPattern, is_tag_name};
+pub use tag::{TagPattern, is_tag_name, is_valid_tag_ref};
 pub use tag_push_cargo::ReleaseCargo;
 pub use tap::{BrewPath, TapRepo};
 pub use target::{BuildPath, DEFAULT_MACOS_DEPLOYMENT_TARGET, MACOS_RUNNER, ReleaseTarget};

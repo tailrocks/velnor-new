@@ -5,10 +5,20 @@ use std::time::Duration;
 
 use super::{BODY_LIMIT, HttpGitHub, graphql_error_text};
 use crate::error::CiError;
+use crate::homebrew_dispatch::DispatchApi;
 
 impl HttpGitHub {
     pub(in crate::io) fn strict(api: String, token: String, timeout: Duration) -> Self {
-        Self::with_redirects(api, token, timeout, false)
+        Self::with_options(api, token, timeout, false, false)
+    }
+
+    pub(in crate::io) fn for_workflow_dispatch(
+        api: String,
+        token: String,
+        timeout: Duration,
+    ) -> Self {
+        let bypass_proxy = api.starts_with("http://");
+        Self::with_options(api, token, timeout, false, bypass_proxy)
     }
 
     pub(in crate::io) fn with_graphql(mut self, graphql: String) -> Self {
@@ -94,6 +104,50 @@ impl HttpGitHub {
             return Err(CiError::new(format!("POST graphql failed: {detail}")));
         }
         Ok(parsed)
+    }
+}
+
+impl DispatchApi for HttpGitHub {
+    fn get_ok(&self, path: &str) -> Result<Vec<u8>, CiError> {
+        self.strict_get(path)
+    }
+
+    fn put_empty(&self, path: &str, context: &str) -> Result<(), CiError> {
+        let url = format!("{}{path}", self.api);
+        let secrets = self.all_secrets();
+        let response = self.signed(self.agent.put(&url)).send_empty();
+        let mut response = response.map_err(|e| super::transport_error(context, &e, &secrets))?;
+        if response.status().as_u16() == 204 {
+            return Ok(());
+        }
+        let (status, details) = super::status_error_details(&mut response, &secrets);
+        let suffix = super::format_status_suffix(&details);
+        let message = format!("{context}: HTTP {status}{suffix}");
+        Err(super::classify_status_error(status, &details, message))
+    }
+
+    fn post_run(&self, path: &str, json: &str) -> Result<Vec<u8>, CiError> {
+        let url = format!("{}{path}", self.api);
+        let what = format!("POST {path}");
+        let secrets = self.all_secrets();
+        let response = self
+            .signed(self.agent.post(&url))
+            .header("Content-Type", "application/json")
+            .send(json);
+        let mut response = response.map_err(|e| super::transport_error(&what, &e, &secrets))?;
+        let status = response.status().as_u16();
+        if status == 200 {
+            return super::super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
+                .map_err(|e| {
+                    CiError::new(super::redact_and_clean(&format!("{what}: {e}"), &secrets))
+                });
+        }
+        if status == 204 {
+            return Err(CiError::new(
+                "GitHub returned no run details; the workflow may already have started",
+            ));
+        }
+        Err(super::status_error(&what, &mut response, &secrets))
     }
 }
 

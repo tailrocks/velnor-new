@@ -107,6 +107,11 @@ pub fn is_tag_name(text: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'+'))
 }
 
+#[must_use]
+pub fn is_valid_tag_ref(tag: &str) -> bool {
+    git_ref::is_valid(&format!("refs/tags/{tag}"))
+}
+
 pub(crate) fn checked(
     template: &str,
     package: &str,
@@ -148,7 +153,40 @@ pub(crate) fn family(template: &str) -> Result<TagPattern, FamilyError> {
 
 #[cfg(test)]
 mod tests {
-    use super::TagPattern;
+    use super::{TagPattern, is_valid_tag_ref};
+
+    #[test]
+    fn is_valid_tag_ref_accepts_safe_tags_and_refuses_bad_refs() {
+        for valid in [
+            "v1.2.3",
+            "1.2.3",
+            "tools-v0.1.0",
+            "preview-0123456789abcdef0123456789abcdef01234567",
+            "v1.2.3+build.1",
+        ] {
+            assert!(is_valid_tag_ref(valid), "{valid}");
+        }
+        for invalid in [
+            "",
+            "v1..2",
+            "v1.2.lock",
+            "v1 2",
+            ".v1",
+            "v1.",
+            "v1/",
+            "v1/@{2}",
+            "v1~2",
+            "v1^2",
+            "v1:2",
+            "v1?2",
+            "v1*2",
+            "v1[2",
+            "v1\\2",
+            "v1//2",
+        ] {
+            assert!(!is_valid_tag_ref(invalid), "{invalid}");
+        }
+    }
 
     #[test]
     fn fixed_tags_collide_only_with_matching_version_like_values() {
