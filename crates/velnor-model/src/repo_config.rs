@@ -12,6 +12,7 @@ use crate::mbx::MbxMode;
 use crate::os::Os;
 use crate::policy_table::PolicyTable;
 pub use crate::public_sources::{GitRepository, PublicSources};
+use crate::runner_refusal::RUNNER_X64;
 use crate::shape::Shape;
 use crate::test_lane::TestLane;
 
@@ -21,6 +22,7 @@ mod labels;
 pub use crate::setup_phase::SetupPhase;
 use crate::test_group::TestGroup;
 use crate::trusted::TrustedRunners;
+pub use labels::SelfHostedPools;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustCiConfig {
@@ -28,6 +30,8 @@ pub struct RustCiConfig {
     pub os: Option<Os>,
     pub fork_runner: RunnerLabel,
     pub cleanup_runner: Option<RunnerLabel>,
+    pub gate_runner: RunnerLabel,
+    pub credential_runner: Option<RunnerLabel>,
     /// Labels declared `hosted = true`; every other runner is self-hosted and fenced.
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,
@@ -63,6 +67,7 @@ pub struct RustCiConfig {
     pub mbx_remote: MbxRemote,
     pub mbx: MbxMode,
     pub push_after_merge_group: PushAfterMergeGroup,
+    pub cancel_superseded_push: crate::CancelSupersededPush,
     pub reuse_pr_verdict: ReusePrVerdict,
     pub job_authority_routing: JobAuthorityRouting,
     pub test_setup: Vec<TestSetup>,
@@ -344,6 +349,10 @@ pub struct CratesMirror {
 }
 
 pub const PRIVATE_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 112);
+// helper-gate: first in tools-v0.1.126 via dccd0bac1f
+pub const PRIVATE_HANDOFF_HELPER: (u64, u64, u64) = (0, 1, 126);
+// helper-gate: first in tools-v0.1.111 via 6f9fabf5e1
+pub const SHARED_RUNS_HELPER: (u64, u64, u64) = (0, 1, 111);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateSources {
@@ -353,6 +362,35 @@ pub struct PrivateSources {
     pub signing_public_key: Option<String>,
     pub owner: String,
     pub repositories: Vec<String>,
+    pub runner: Option<RunnerLabel>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PrivateHandoff<'a> {
+    pub environment: &'a str,
+    pub signing_public_key: &'a str,
+}
+
+impl PrivateSources {
+    #[must_use]
+    pub fn handoff(&self) -> Option<PrivateHandoff<'_>> {
+        Some(PrivateHandoff {
+            environment: self.environment.as_deref()?,
+            signing_public_key: self.signing_public_key.as_deref()?,
+        })
+    }
+
+    #[must_use]
+    pub fn producer_runner(&self) -> RunnerLabel {
+        self.runner
+            .clone()
+            .unwrap_or(RunnerLabel::from_static(RUNNER_X64))
+    }
+
+    #[must_use]
+    pub fn requires_hosted_default_runner(&self) -> bool {
+        self.handoff().is_some() && self.runner.is_none()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -26,6 +26,18 @@ fn the_notes_are_the_changelog_section_of_the_version_and_nothing_else() {
 }
 
 #[test]
+fn release_draft_uses_only_the_requested_version_section() {
+    let changelog = "## 1.3.0\n\n- next\n\n## 1.2.0\n\n- requested\n\n```md\n## 1.1.0\n```\n\n## 1.1.0\n\n- old\n";
+    assert_eq!(
+        draft("[workspace]\n", "1.2.0", changelog),
+        Ok(ReleaseDraft {
+            body: "- requested\n\n```md\n## 1.1.0\n```".to_owned(),
+            prerelease: false,
+        })
+    );
+}
+
+#[test]
 fn a_version_the_changelog_lacks_or_lists_twice_has_no_notes() {
     assert_eq!(
         draft("", "1.2", CHANGELOG),

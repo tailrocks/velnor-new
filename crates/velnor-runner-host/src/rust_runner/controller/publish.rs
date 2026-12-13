@@ -72,7 +72,7 @@ impl Run<'_> {
             && self.connection_open(connection)
     }
 
-    fn connection_open(&self, connection: usize) -> bool {
+    pub(super) fn connection_open(&self, connection: usize) -> bool {
         let Some(live) = self.connections.get(connection) else {
             return false;
         };

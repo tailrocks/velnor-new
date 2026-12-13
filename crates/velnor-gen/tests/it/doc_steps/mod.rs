@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use velnor_model::{InputKey, RustMember, RustRoot, Target, TargetKind, TargetName};
+use velnor_model::{InputKey, RepoView, RustMember, RustRoot, Target, TargetKind, TargetName};
 use velnor_rust::{optional_steps, root_sources};
 
 use crate::select::{facts, member, name, path};
@@ -195,8 +195,9 @@ fn a_root_reads_its_own_sources_its_members_and_what_its_packages_read_but_not_a
         ),
     ]);
     let tracked: BTreeSet<_> = TRACKED.iter().copied().map(path).collect();
+    let view = RepoView { tracked_paths: tracked, ..RepoView::default() };
     let sources = |index: usize| -> Vec<String> {
-        root_sources(&facts, &facts.rust_roots[index], &tracked)
+        root_sources(&facts, &facts.rust_roots[index], &view)
             .unwrap_or_default()
             .iter()
             .map(ToString::to_string)
@@ -246,8 +247,9 @@ fn a_package_that_reads_the_whole_repository_reads_no_file_and_runs_both_steps()
         BTreeSet::from([velnor_model::InputOwner::named(name("a"))]),
     )]);
     let tracked: BTreeSet<_> = ["a/src/lib.rs", "logo.png"].into_iter().map(path).collect();
+    let view = RepoView { tracked_paths: tracked, ..RepoView::default() };
     let root = &facts.rust_roots[0];
-    assert_eq!(root_sources(&facts, root, &tracked), None);
+    assert_eq!(root_sources(&facts, root, &view), None);
     let steps = optional_steps(root, &BTreeMap::new(), true);
     assert_eq!((steps.doctests, steps.docs), (RUN, RUN));
     let binary_root = RustRoot {
@@ -264,12 +266,13 @@ fn a_target_source_the_checkout_cannot_show_reads_no_file_and_runs_both_steps() 
         .into_iter()
         .map(path)
         .collect();
+    let view = RepoView { tracked_paths: tracked, ..RepoView::default() };
     for source in [None, Some(path("generated/lib.rs"))] {
         let mut member = library(true);
         member.targets[0].source = source;
         let facts = facts(vec![("Cargo.toml", vec![member])]);
         let root = &facts.rust_roots[0];
-        assert_eq!(root_sources(&facts, root, &tracked), None);
+        assert_eq!(root_sources(&facts, root, &view), None);
     }
 }
 
@@ -279,6 +282,7 @@ fn a_missing_source_of_a_target_the_documentation_commands_never_select_is_not_a
         .into_iter()
         .map(path)
         .collect();
+    let view = RepoView { tracked_paths: tracked, ..RepoView::default() };
     for kind in [TargetKind::Test, TargetKind::Bench, TargetKind::Example] {
         let mut member = library(true);
         member
@@ -286,6 +290,6 @@ fn a_missing_source_of_a_target_the_documentation_commands_never_select_is_not_a
             .extend(target_of("t", kind, false, "generated/t.rs").targets);
         let facts = facts(vec![("Cargo.toml", vec![member])]);
         let root = &facts.rust_roots[0];
-        assert!(root_sources(&facts, root, &tracked).is_some());
+        assert!(root_sources(&facts, root, &view).is_some());
     }
 }

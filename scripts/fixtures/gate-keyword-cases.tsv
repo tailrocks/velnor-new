@@ -1,0 +1,7 @@
+reject	let note = "velnor-ci ≥ 0.1.50";
+reject	let velnor_ci = "0.1.50";
+reject	let VELNOR_CI = "0.1.50";
+reject	let tag = "tools-v0.1.50";
+reject	let pinned_version = "0.1.50";
+reject	let requires_pinned = "0.1.50";
+accept	let version = "0.1.50";

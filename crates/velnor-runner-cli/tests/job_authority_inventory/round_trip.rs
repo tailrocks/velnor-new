@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use velnor_gen::{generated_with_notes, io::Cargo, io::view_of};
+use velnor_gen::{generated_with_notes, io::Cargo, io::Listing, io::view_of};
 use velnor_model::{JOB_AUTHORITY_INVENTORY_PATH, JobAuthorityLimit as Limit, RepoPath};
 
 use super::{ACCEPTED, REFUSAL, TestResult, connect};
@@ -130,9 +130,10 @@ fn generated(shapes: &[Shape]) -> TestResult<String> {
     std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755))?;
     let (view, _) = view_of(
         &root,
-        tracked,
-        BTreeSet::new(),
-        BTreeSet::new(),
+        Listing {
+            paths: tracked,
+            ..Listing::default()
+        },
         false,
         Some(&Cargo {
             executable: &cargo.display().to_string(),

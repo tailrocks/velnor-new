@@ -153,6 +153,9 @@ pub(crate) const HEAD: &str = "8ccf66903c461cebc87cc16ebff86a5b94c48c73";
 pub(crate) const MERGE: &str = "2222222222222222222222222222222222222222";
 pub(crate) const TOKEN: &str = "fixture-token";
 pub(crate) const OWN: u64 = 20;
+pub(crate) const BASE: &str = "3333333333333333333333333333333333333333";
+pub(crate) const PULL: u64 = 7;
+pub(crate) const REPOSITORY: &str = "owner/repo";
 pub(crate) const CARRY: &str = velnor_model::CARRY_VERDICT_STEP;
 
 pub(crate) fn runs_route() -> String {
@@ -176,8 +179,45 @@ pub(crate) fn run(id: u64, status: &str) -> Value {
         "run_attempt": 1,
         "run_started_at": started_at(id),
         "html_url": format!("https://github.com/owner/repo/actions/runs/{id}"),
-        "pull_requests": [{"number": 7}],
+        "pull_requests": [linked(PULL, BASE)],
+        "head_repository": {"full_name": REPOSITORY},
     })
+}
+
+pub(crate) fn linked(number: u64, base: &str) -> Value {
+    linked_in(number, base, REPOSITORY)
+}
+
+pub(crate) fn linked_in(number: u64, base: &str, repository: &str) -> Value {
+    let (_, name) = repository.split_once('/').unwrap_or_default();
+    json!({"number": number, "base": {"ref": "main", "sha": base, "repo": {
+        "id": 1, "name": name, "url": format!("https://api.github.com/repos/{repository}")}}})
+}
+
+pub(crate) fn event_value(number: u64, head_repository: &str, base: &str) -> Value {
+    json!({
+        "action": "labeled",
+        "pull_request": {
+            "number": number,
+            "head": {"sha": HEAD, "repo": {"full_name": head_repository}},
+            "base": {"sha": base, "repo": {"full_name": REPOSITORY}},
+        },
+    })
+}
+
+pub(crate) fn event(number: u64, head_repository: &str, base: &str) -> String {
+    event_value(number, head_repository, base).to_string()
+}
+
+fn event_file(payload: &str) -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "velnor-carry-event-{}-{}.json",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::write(&path, payload).unwrap_or_else(|e| unreachable!("{e}"));
+    path
 }
 
 pub(crate) fn with(mut value: Value, key: &str, new: Value) -> Value {
@@ -202,6 +242,7 @@ pub(crate) fn job(name: &str, conclusion: Option<&str>, steps: &[(&str, Option<&
         "id": 9,
         "name": name,
         "conclusion": conclusion,
+        "run_attempt": 1,
         "created_at": "2026-12-05T10:00:00Z",
         "steps": steps,
     })
@@ -268,6 +309,15 @@ pub(crate) fn carry_with(
     routes: Vec<(String, Vec<Response>)>,
     settings: &[(&str, &str)],
 ) -> Carried {
+    carry_for(routes, &event(PULL, REPOSITORY, BASE), settings)
+}
+
+pub(crate) fn carry_for(
+    routes: Vec<(String, Vec<Response>)>,
+    payload: &str,
+    settings: &[(&str, &str)],
+) -> Carried {
+    let event = event_file(payload);
     let server = Server::start(routes).unwrap_or_else(|e| unreachable!("{e}"));
     let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .args(["verdict", "carry"])
@@ -281,6 +331,7 @@ pub(crate) fn carry_with(
             "owner/repo/.github/workflows/ci.yml@refs/pull/7/merge",
         )
         .env("GITHUB_RUN_ID", OWN.to_string())
+        .env("GITHUB_EVENT_PATH", &event)
         .env("GITHUB_SHA", MERGE)
         .env("VELNOR_HEAD_SHA", HEAD)
         .env("VELNOR_REQUIRED_CHECK", "Required")
@@ -289,6 +340,7 @@ pub(crate) fn carry_with(
         .envs(settings.iter().copied())
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
+    std::fs::remove_file(&event).ok();
     Carried {
         code: output.status.code(),
         output: format!(

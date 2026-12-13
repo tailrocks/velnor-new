@@ -25,7 +25,8 @@ LINUX_X64 = "be6f46a4cc3d5532acf359f163cf7ce80ceb43e5718d7b9049165a340fb02e2d"
 MINISIGN = shutil.which("minisign")
 
 
-def run(*args, env=None, version=VERSION):
+def run(*args, env=None, version=VERSION, lock_format="4"):
+    args = (*args, "--max-lock-format", lock_format) if lock_format else args
     return subprocess.run(
         ["/bin/sh", str(SCRIPT), version, *args],
         capture_output=True,
@@ -60,6 +61,11 @@ class SignatureGate(unittest.TestCase):
         result = run("--sums", str(self.sums))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(LINUX_X64, result.stdout)
+
+    def test_a_new_version_without_a_lock_format_is_refused(self):
+        result = run("--sums", str(self.sums), lock_format=None)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--max-lock-format", result.stderr)
 
     def test_older_release_replayed_as_newer_is_refused(self):
         older_sums, older_sig = OLDER / "SHASUMS256.txt", OLDER / "SHASUMS256.txt.minisig"

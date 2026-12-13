@@ -3,6 +3,7 @@
 
 use velnor_model::{DenyCheck, LintCommand, RepoPath};
 
+use crate::release_steps::shell_word;
 use crate::rules::{RenderedStep, Value};
 
 pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
@@ -46,6 +47,20 @@ pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
             run: Some(format!("bash {script}")),
             ..RenderedStep::default()
         },
+        LintCommand::SecretScan { allow } => RenderedStep {
+            name: "Scan for committed key patterns".to_owned(),
+            run: Some(
+                std::iter::once("velnor-ci scan-secrets".to_owned())
+                    .chain(
+                        allow
+                            .iter()
+                            .map(|path| format!("--allow {}", shell_word(path.as_str()))),
+                    )
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
+            ..RenderedStep::default()
+        },
         LintCommand::MiseTask(task) => RenderedStep {
             name: format!("Run the mise task {task}"),
             run: Some(format!("mise run --force --skip-tools {task}")),
@@ -84,3 +99,7 @@ pub(crate) fn deny(
         vec![],
     )
 }
+
+#[cfg(test)]
+#[path = "lint_steps_tests.rs"]
+mod tests;

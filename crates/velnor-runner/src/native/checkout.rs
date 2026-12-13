@@ -27,7 +27,7 @@ pub(super) struct Checkout {
 
 impl StepAdapter for Checkout {
     fn handles(&self, reference: &str) -> bool {
-        reference.starts_with("actions/checkout@")
+        super::names_repository(reference, "actions/checkout")
     }
 
     fn problem(&self, _reference: &str, inputs: &DeclaredInputs) -> Option<String> {

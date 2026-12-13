@@ -11,11 +11,12 @@ mod release;
 mod rust_ci;
 
 use velnor_model::{
-    HelperVersion, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath, RepoView,
+    HelperVersion, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath,
+    RepoView,
 };
 use velnor_rust::CONFIG_PATH;
 
-use crate::GenerateError;
+use crate::{FILE_TASK_HELPER, GenerateError};
 
 /// The config file a key lives in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +136,19 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
         let root = toml::Value::Table(table);
         for row in key_gates().filter(|row| row.file == file && !skip(row)) {
             let segments: Vec<&str> = row.key.split('.').collect();
-            if written(&root, &segments, row.value)
+            let present = if row.key == "lint.tools" && row.first == (0, 1, 126) {
+                root.get("lint")
+                    .and_then(toml::Value::as_array)
+                    .is_some_and(|entries| {
+                        entries.iter().any(|entry| {
+                            entry.get("kind").and_then(toml::Value::as_str) == Some("alint")
+                                && entry.get("tools").is_some()
+                        })
+                    })
+            } else {
+                written(&root, &segments, row.value)
+            };
+            if present
                 && (!row.filled || filled(&root, &segments))
                 && newest.is_none_or(|best| row.first > best.first)
             {
@@ -154,12 +167,46 @@ fn writes_private_sources(view: &RepoView) -> bool {
         .is_some_and(|table| table.contains_key("private_sources"))
 }
 
-/// The first `velnor-ci` that parses every key the repository's config writes.
+fn writes_private_handoff(view: &RepoView) -> bool {
+    view.files
+        .get(&ConfigFile::RustCi.path())
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| toml::from_str::<toml::Table>(text).ok())
+        .and_then(|table| {
+            table
+                .get("private_sources")
+                .and_then(toml::Value::as_table)
+                .cloned()
+        })
+        .is_some_and(|sources| {
+            sources.contains_key("environment") && sources.contains_key("signing_public_key")
+        })
+}
+
+fn writes_file_task(view: &RepoView) -> bool {
+    view.files
+        .get(&ConfigFile::RustCi.path())
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| toml::from_str::<toml::Table>(text).ok())
+        .and_then(|table| table.get("lint").and_then(toml::Value::as_array).cloned())
+        .is_some_and(|lints| {
+            lints.iter().any(|lint| {
+                lint.get("kind").and_then(toml::Value::as_str) == Some("mise-task")
+                    && lint
+                        .get("task")
+                        .and_then(toml::Value::as_str)
+                        .is_some_and(|task| task.starts_with("./"))
+            })
+        })
+}
+
 #[must_use]
 pub fn required_helper(view: &RepoView) -> Option<(u64, u64, u64)> {
     newest(view, |_| false)
         .map(|row| row.first)
         .max(writes_private_sources(view).then_some(PRIVATE_SOURCES_HELPER))
+        .max(writes_private_handoff(view).then_some(PRIVATE_HANDOFF_HELPER))
+        .max(writes_file_task(view).then_some(FILE_TASK_HELPER))
 }
 
 /// Refuses a pin older than the newest key the repository's config writes.

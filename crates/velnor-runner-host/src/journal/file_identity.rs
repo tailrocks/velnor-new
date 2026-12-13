@@ -33,7 +33,7 @@ impl JournalFile {
             .build()
             .await
             .map_err(|_| HostError::Journal)?;
-        let connection = database.connect().map_err(|_| HostError::Journal)?;
+        let connection = super::connect(&database)?;
         drop(connection);
         let canonical = fs::canonicalize(&path).map_err(|_| HostError::Path)?;
         if canonical != path {
@@ -59,7 +59,7 @@ impl JournalFile {
     pub(super) async fn connection(&self) -> Result<turso::Connection, HostError> {
         self.verify()?;
         if let Some(database) = self.database.lock().map_err(|_| HostError::Lock)?.as_ref() {
-            let connection = database.connect().map_err(|_| HostError::Journal)?;
+            let connection = super::connect(database)?;
             self.verify()?;
             return Ok(connection);
         }
@@ -70,10 +70,7 @@ impl JournalFile {
             .map_err(|_| HostError::Journal)?;
         let connection = {
             let mut guard = self.database.lock().map_err(|_| HostError::Lock)?;
-            guard
-                .get_or_insert(database)
-                .connect()
-                .map_err(|_| HostError::Journal)?
+            super::connect(guard.get_or_insert(database))?
         };
         self.verify()?;
         Ok(connection)
