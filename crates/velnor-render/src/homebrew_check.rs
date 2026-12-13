@@ -1,0 +1,220 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use velnor_model::{HOMEBREW_CHECK_WORKFLOW_PATH, HelperRelease, MiseBinary};
+use velnor_release::HomebrewConfig;
+
+use super::RUNNER;
+use crate::release_attest::GH_VERSION;
+use crate::release_steps::{checkout, expression, install_tool, permissions, variables};
+use crate::rules::{
+    RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow, RuleViolation, Value,
+    check_rules,
+};
+use crate::steps::install_helper;
+use crate::workflow::{ShellcheckMarks, yaml_concurrency, yaml_job};
+use crate::yaml::{Yaml, entry, text};
+
+const CHECK_TIMEOUT_MINUTES: u16 = 30;
+const CHECK_GROUP: &str = "formula-check-${{ github.event.pull_request.number }}";
+const TAPS_DIR: &str = "/home/linuxbrew/.linuxbrew/Homebrew/Library/Taps";
+const DETECT_RECORD_WITH: &str = "${{ runner.temp }}/velnor-homebrew-detect.json";
+const LINUXBREW_BIN: &str = "/home/linuxbrew/.linuxbrew/bin";
+const LINUX_PACKAGES_CONDITION: &str = "steps.verify.outputs.linux_packages != ''";
+
+pub(super) fn render_check(
+    config: &HomebrewConfig,
+    helper: &HelperRelease,
+    mise: Option<&MiseBinary>,
+) -> Result<String, Vec<RuleViolation>> {
+    let job =
+        crate::mise_digest::pin_to_runner_platform(check_job(config, helper), Some(helper), mise);
+    let rendered = RenderedWorkflow { jobs: vec![job] };
+    check_rules(&rendered)?;
+    let workflow = [
+        entry("name", text("Check formulas")),
+        entry(
+            "on",
+            Yaml::Map(vec![entry("pull_request", Yaml::Map(Vec::new()))]),
+        ),
+        entry("permissions", Yaml::Map(Vec::new())),
+        entry(
+            "concurrency",
+            yaml_concurrency(&RenderedConcurrency {
+                group: CHECK_GROUP.to_owned(),
+                cancel_in_progress: true,
+                queue: None,
+            }),
+        ),
+        entry(
+            "jobs",
+            Yaml::Map(
+                rendered
+                    .jobs
+                    .iter()
+                    .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs)))
+                    .collect(),
+            ),
+        ),
+    ];
+    super::seal_checked(&HOMEBREW_CHECK_WORKFLOW_PATH, &workflow)
+}
+
+fn check_job(config: &HomebrewConfig, helper: &HelperRelease) -> RenderedJob {
+    let mut steps = vec![
+        install_helper(helper),
+        install_tool(&format!("gh@{GH_VERSION}")),
+        checkout("${{ github.sha }}", 2),
+        verify_formulas(config),
+    ];
+    if config
+        .formulas
+        .iter()
+        .any(|formula| !formula.linux_packages.is_empty())
+    {
+        steps.push(update_apt_index());
+        steps.push(install_linux_packages());
+    }
+    steps.push(put_homebrew_on_path());
+    steps.push(check_detected_versions());
+    for formula in &config.formulas {
+        steps.extend(formula_gates(formula.name.as_str()));
+    }
+    RenderedJob {
+        id: "formula-checks".to_owned(),
+        name: Some("Formula checks".to_owned()),
+        permissions: permissions(&[("contents", "read"), ("attestations", "read")]),
+        runs_on: RUNNER.to_owned(),
+        timeout_minutes: CHECK_TIMEOUT_MINUTES,
+        steps,
+        ..RenderedJob::default()
+    }
+}
+
+fn verify_formulas(config: &HomebrewConfig) -> RenderedStep {
+    let gated: String = config
+        .formulas
+        .iter()
+        .map(|formula| formula.name.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    RenderedStep {
+        id: Some("verify".to_owned()),
+        name: "Verify the formulas".to_owned(),
+        env: vec![
+            (
+                "GITHUB_TOKEN".to_owned(),
+                Value::Expr("${{ github.token }}".to_owned()),
+            ),
+            (
+                "VELNOR_GH_VERSION".to_owned(),
+                Value::Text(GH_VERSION.to_owned()),
+            ),
+            ("GATED".to_owned(), Value::Text(gated)),
+            ("TAPS".to_owned(), Value::Text(TAPS_DIR.to_owned())),
+            (
+                "DETECT_RECORD".to_owned(),
+                Value::Expr(DETECT_RECORD_WITH.to_owned()),
+            ),
+        ],
+        run: Some(
+            "velnor-ci homebrew verify --gated=\"$GATED\" --stage-taps-under=\"$TAPS\" --detect-record=\"$DETECT_RECORD\"".to_owned(),
+        ),
+        ..RenderedStep::default()
+    }
+}
+
+fn update_apt_index() -> RenderedStep {
+    RenderedStep {
+        name: "Update the package index".to_owned(),
+        condition: Some(expression(LINUX_PACKAGES_CONDITION)),
+        run: Some("sudo apt-get update".to_owned()),
+        ..RenderedStep::default()
+    }
+}
+
+fn install_linux_packages() -> RenderedStep {
+    RenderedStep {
+        name: "Install the Linux packages".to_owned(),
+        condition: Some(expression(LINUX_PACKAGES_CONDITION)),
+        env: variables(&[("PACKAGES", "${{ steps.verify.outputs.linux_packages }}")]),
+        run: Some(
+            "sudo apt-get satisfy --yes --no-install-recommends --no-remove \"$PACKAGES\""
+                .to_owned(),
+        ),
+        ..RenderedStep::default()
+    }
+}
+
+fn put_homebrew_on_path() -> RenderedStep {
+    RenderedStep {
+        name: "Put Homebrew on the PATH".to_owned(),
+        run: Some(format!("echo \"{LINUXBREW_BIN}\" >> \"$GITHUB_PATH\"")),
+        ..RenderedStep::default()
+    }
+}
+
+fn homebrew_env() -> Vec<(String, Value)> {
+    vec![
+        (
+            "HOMEBREW_NO_AUTO_UPDATE".to_owned(),
+            Value::Text("1".to_owned()),
+        ),
+        (
+            "HOMEBREW_NO_ANALYTICS".to_owned(),
+            Value::Text("1".to_owned()),
+        ),
+    ]
+}
+
+fn check_detected_versions() -> RenderedStep {
+    let mut env = homebrew_env();
+    env.push((
+        "DETECT_RECORD".to_owned(),
+        Value::Expr("${{ steps.verify.outputs.detect_record }}".to_owned()),
+    ));
+    RenderedStep {
+        name: "Check the detected versions".to_owned(),
+        condition: Some(expression("steps.verify.outputs.detect_record != ''")),
+        env,
+        run: Some(
+            "velnor-ci homebrew check-detected-versions --record=\"$DETECT_RECORD\"".to_owned(),
+        ),
+        ..RenderedStep::default()
+    }
+}
+
+fn formula_gates(name: &str) -> [RenderedStep; 6] {
+    let condition = expression(&format!(
+        "steps.verify.outputs['formula-{name}'] == 'changed'"
+    ));
+    let mut env = homebrew_env();
+    env.push((
+        "TAP".to_owned(),
+        Value::Expr("${{ steps.verify.outputs.tap }}".to_owned()),
+    ));
+    let gate = |prefix: &str, command: &str| RenderedStep {
+        name: format!("{prefix} {name}"),
+        condition: Some(condition.clone()),
+        env: env.clone(),
+        run: Some(command.to_owned()),
+        ..RenderedStep::default()
+    };
+    [
+        gate("Trust", &format!("brew trust --formula \"$TAP/{name}\"")),
+        gate("Style", &format!("brew style --formula \"$TAP/{name}\"")),
+        gate(
+            "Audit",
+            &format!("brew audit --strict --formula \"$TAP/{name}\""),
+        ),
+        gate(
+            "Install",
+            &format!("brew install --formula \"$TAP/{name}\""),
+        ),
+        gate("Test", &format!("brew test \"$TAP/{name}\"")),
+        gate(
+            "Uninstall",
+            &format!("brew uninstall --formula \"$TAP/{name}\""),
+        ),
+    ]
+}
