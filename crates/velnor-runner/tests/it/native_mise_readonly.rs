@@ -171,7 +171,10 @@ fn mise_action_runs_the_repository_config_against_a_read_only_store() -> Result<
         real.version,
         ran.stdout
     );
-    let node = data.join("installs/node").join(repo_node_version()?).join("bin");
+    let node = data
+        .join("installs/node")
+        .join(repo_node_version()?)
+        .join("bin");
     ensure!(
         ran.lines().into_iter().any(|line| line
             .strip_prefix("pathentry=")
