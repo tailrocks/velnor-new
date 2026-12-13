@@ -8,7 +8,8 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use velnor_runner::exec::{AdapterRegistry, JobCancel};
 use velnor_runner::lifecycle::{
-    AdapterSource, LifecycleError, LifecycleOutcome, RunJitOptions, SessionTimeouts, run_jit,
+    AdapterSource, LifecycleError, LifecycleOutcome, RunJitOptions, SessionTimeouts, StageHook,
+    run_jit,
 };
 use velnor_runner::protocol::{RetryDelays, RunnerOs, TokenBackoff};
 use velnor_runner::secret::Secret;
@@ -77,6 +78,7 @@ pub(crate) struct Settings {
     pub(crate) budget: Duration,
     pub(crate) shutdown: JobCancel,
     pub(crate) started: Started,
+    pub(crate) stage_hook: StageHook,
 }
 
 impl Settings {
@@ -98,6 +100,7 @@ impl Settings {
             budget: RUN_BUDGET,
             shutdown: JobCancel::new(),
             started: Started::none(),
+            stage_hook: StageHook::default(),
         }
     }
 
@@ -175,6 +178,11 @@ impl Settings {
         self.budget = budget;
         self
     }
+
+    pub(crate) fn at_stage(mut self, hook: StageHook) -> Self {
+        self.stage_hook = hook;
+        self
+    }
 }
 
 pub(crate) async fn run_in(
@@ -205,6 +213,7 @@ pub(crate) async fn run_in(
         os: settings.os,
         adapters: AdapterSource::new(|_| Ok(AdapterRegistry::empty())),
         started: settings.started,
+        stage_hook: settings.stage_hook,
     };
     tokio::time::timeout(budget, run_jit(options))
         .await

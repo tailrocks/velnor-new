@@ -14,7 +14,7 @@ use crate::broker::{BROKER_FD_ENV, Broker, BrokerClient, StoreWriter, TrustedFac
 use crate::context_value::ordinal_ignore_case_eq;
 use crate::exec::{JobCancel, JobResult, RunOptions, StdoutSink, run_job, tool_cache_from_env};
 use crate::job_message::AgentJobRequestMessage;
-use crate::lifecycle::{AdapterSource, RunJitOptions, SessionTimeouts, run_jit};
+use crate::lifecycle::{AdapterSource, RunJitOptions, SessionTimeouts, StageHook, run_jit};
 use crate::native::Umask;
 use crate::protocol::{BLOCK_BUDGET, RetryDelays, RunnerOs};
 use crate::sandbox::{ApplyArgs, CleanupArgs, SandboxArgs};
@@ -285,6 +285,7 @@ async fn run_command(args: &RunArgs, umask: Umask, started: Started) -> Result<E
             ))
         }),
         started,
+        stage_hook: StageHook::default(),
     };
     Ok(match run_jit(options).await {
         Ok(_) => ExitCode::SUCCESS,
