@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::mirror::{Lease, Limits};
-use super::{Broker, FailedStep, Request, Response, TrustedFacts, Window, mirror_path};
+use super::{Broker, Request, Response, TrustedFacts, mirror_path};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -32,7 +32,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-fn present(mirror: &Path, id: &str) -> bool {
+pub(super) fn present(mirror: &Path, id: &str) -> bool {
     Command::new("git")
         .args(["--git-dir"])
         .arg(mirror)
@@ -42,12 +42,12 @@ fn present(mirror: &Path, id: &str) -> bool {
         .success()
 }
 
-struct Upstream {
+pub(super) struct Upstream {
     root: PathBuf,
 }
 
 impl Upstream {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let root = std::env::temp_dir().join(format!("velnor-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let bare = root.join("up/tailrocks/velnor-new.git");
@@ -70,7 +70,7 @@ impl Upstream {
         self.root.join("work")
     }
 
-    fn commit_blob(&self, branch: &str, bytes: usize) -> String {
+    pub(super) fn commit_blob(&self, branch: &str, bytes: usize) -> String {
         let work = self.work();
         git(&work, &["checkout", "-q", "-B", branch, "main"]);
         let blob: Vec<u8> = (0..bytes)
@@ -83,7 +83,7 @@ impl Upstream {
         git(&work, &["rev-parse", "HEAD"])
     }
 
-    fn facts(&self, branch: &str, sha: &str) -> TrustedFacts {
+    pub(super) fn facts(&self, branch: &str, sha: &str) -> TrustedFacts {
         TrustedFacts::parse(
             format!(
                 r#"{{"repository_id": 1, "repository": "tailrocks/velnor-new",
@@ -109,7 +109,7 @@ impl Upstream {
         .expect("facts")
     }
 
-    fn store(&self) -> PathBuf {
+    pub(super) fn store(&self) -> PathBuf {
         self.root.join("store")
     }
 }
@@ -120,7 +120,7 @@ impl Drop for Upstream {
     }
 }
 
-async fn fetch(
+pub(super) async fn fetch(
     upstream: &Upstream,
     branch: &str,
     sha: &str,
@@ -232,7 +232,7 @@ async fn assert_replaced_mirror(mirror: &Path, tip: &str) {
     }
 }
 
-fn plant(mirror: &Path) -> String {
+pub(super) fn plant(mirror: &Path) -> String {
     let planted = Command::new("sh")
         .arg("-c")
         .arg("echo planted | git --git-dir \"$0\" hash-object -w --stdin")
@@ -244,14 +244,14 @@ fn plant(mirror: &Path) -> String {
     planted
 }
 
-const TINY: Limits = Limits {
+pub(super) const TINY: Limits = Limits {
     loose_objects: 6700,
     packs: 50,
     quota_bytes: 1,
     prune_expiry: "1.day.ago",
 };
 
-const EAGER: Limits = Limits {
+pub(super) const EAGER: Limits = Limits {
     loose_objects: 0,
     packs: 0,
     quota_bytes: u64::MAX,
@@ -376,105 +376,4 @@ async fn an_eviction_that_cannot_finish_deleting_leaves_the_live_path_whole() {
     let (mirror, _) = fetch(&upstream, "feature", &tip, Limits::default()).await;
     assert!(present(&mirror, &tip));
     assert_eq!(leftovers(&parent), 0, "the next fetch left the trash");
-}
-
-#[tokio::test]
-async fn a_repair_runs_the_maintenance() {
-    let upstream = Upstream::new("repair");
-    let tip = upstream.commit_blob("feature", 1024);
-    let (mirror, _) = fetch(&upstream, "feature", &tip, Limits::default()).await;
-    let planted = plant(&mirror);
-    let broker =
-        Broker::new(upstream.facts("feature", &tip), upstream.store()).with_mirror_limits(EAGER);
-    let reply = broker
-        .handle(
-            &mut None,
-            Request::RepairMirror {
-                token: None,
-                window: Window::COMMIT,
-                failed: FailedStep::Other,
-                all_refs: false,
-            },
-        )
-        .await;
-    assert!(matches!(
-        reply.response,
-        Response::Sound | Response::Done { .. }
-    ));
-    assert!(!present(&mirror, &planted), "the repair skipped the gc");
-}
-
-fn is_kept_over_quota(notices: &[String]) -> bool {
-    notices.iter().any(|notice| notice.contains("byte quota"))
-}
-
-#[tokio::test]
-async fn a_mirror_still_over_quota_after_a_fresh_fetch_is_kept() {
-    let upstream = Upstream::new("fresh");
-    let tip = upstream.commit_blob("feature", 1024);
-    fetch(&upstream, "feature", &tip, TINY).await;
-    let (_, notices) = fetch(&upstream, "feature", &tip, TINY).await;
-    assert!(is_kept_over_quota(&notices), "wiped again: {notices:?}");
-}
-
-#[tokio::test]
-async fn growth_after_a_fresh_fetch_is_evicted_again() {
-    let upstream = Upstream::new("grown");
-    let first = upstream.commit_blob("feature", 1024);
-    fetch(&upstream, "feature", &first, TINY).await;
-    let second = upstream.commit_blob("other", 4 * 1024 * 1024);
-    let (mirror, notices) = fetch(&upstream, "other", &second, TINY).await;
-    assert!(present(&mirror, &second));
-    assert!(
-        !is_kept_over_quota(&notices),
-        "grown mirror kept: {notices:?}"
-    );
-    assert!(!present(&mirror, &first), "the old contents survived");
-}
-
-#[tokio::test]
-async fn a_running_jobs_objects_survive_garbage_collection() {
-    let upstream = Upstream::new("gclease");
-    let tip = upstream.commit_blob("feature", 1024);
-    let (mirror, _) = fetch(&upstream, "feature", &tip, Limits::default()).await;
-    let planted = plant(&mirror);
-    let lease = Lease::shared(&mirror).await.expect("lease");
-    fetch(&upstream, "feature", &tip, EAGER).await;
-    assert!(present(&mirror, &planted), "gc pruned under a running job");
-    drop(lease);
-    fetch(&upstream, "feature", &tip, EAGER).await;
-    assert!(!present(&mirror, &planted), "gc never pruned afterwards");
-}
-
-#[tokio::test]
-async fn a_mirror_bound_to_a_job_survives_the_jobs_own_quota_fetch_and_its_lease_ends_with_the_broker()
- {
-    let upstream = Upstream::new("bound");
-    let tip = upstream.commit_blob("feature", 1024);
-    let (mirror, _) = fetch(&upstream, "feature", &tip, Limits::default()).await;
-    let planted = plant(&mirror);
-    let facts = upstream.facts("feature", &tip);
-    let broker = Broker::new(facts, upstream.store()).with_mirror_limits(TINY);
-    assert_eq!(
-        broker.read_only_dirs().expect("bind").first(),
-        Some(&mirror)
-    );
-    let reply = broker
-        .handle(
-            &mut None,
-            Request::FetchMirror {
-                token: None,
-                all_refs: false,
-            },
-        )
-        .await;
-    assert!(
-        matches!(reply.response, Response::Done { .. }),
-        "{:?}",
-        reply.response
-    );
-    assert!(present(&mirror, &planted), "evicted under its own job");
-    drop(broker);
-    let (mirror, _) = fetch(&upstream, "feature", &tip, TINY).await;
-    assert!(!present(&mirror, &planted), "never evicted after the job");
 }

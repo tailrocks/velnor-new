@@ -41,6 +41,8 @@ mod tests_gc;
 #[cfg(test)]
 mod tests_growth;
 #[cfg(test)]
+mod tests_growth_leases;
+#[cfg(test)]
 mod tests_live;
 #[cfg(test)]
 mod tests_owner;
