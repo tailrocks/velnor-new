@@ -14,7 +14,7 @@ use crate::release_family::GitHubPost;
 mod graphql_url;
 mod strict;
 
-pub(super) use strict::{same_origin, trusted_api};
+pub(super) use strict::{StrictGitHub, same_origin, trusted_api};
 
 pub(super) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 const BODY_LIMIT: u64 = 512 * 1024 * 1024;

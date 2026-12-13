@@ -29,6 +29,7 @@ mod members;
 mod mise;
 mod nested;
 mod plan;
+mod preview_version;
 mod profile_defined;
 mod reality;
 mod registry;
@@ -71,6 +72,7 @@ pub use plan::{
     BinaryPlan, ReleaseFiles, ReleasePlan, RootPlan, check_publish_budget,
     check_release_plz_configs, publish_budget_minutes,
 };
+pub use preview_version::{PreviewVersion, PreviewVersionError};
 pub use release_plz::{release_pr_branch_prefix, release_tag_patterns, release_version_groups};
 pub use ruleset::{
     DEFAULT_RELEASE_APP_SLUG, RELEASE_APP_ID, RulesetNeedsDefaultApp, ruleset_drift, ruleset_json,

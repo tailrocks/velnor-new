@@ -40,7 +40,7 @@ pub(crate) struct ApiRelease {
 }
 
 #[derive(Debug, Deserialize)]
-struct ApiAuthor {
+pub(crate) struct ApiAuthor {
     login: String,
     #[serde(rename = "type")]
     kind: String,
@@ -206,18 +206,23 @@ fn draft(github: &dyn GitHub, repo: &Repo, request: &Request) -> Result<Found, C
     }
 }
 
-pub(crate) fn made_by(release: &ApiRelease, bot: &str) -> bool {
-    release
-        .author
-        .as_ref()
-        .is_some_and(|author| author.login == bot && author.kind == "Bot")
+pub(crate) fn made_by_author(author: Option<&ApiAuthor>, bot: &str) -> bool {
+    author.is_some_and(|author| author.login == bot && author.kind == "Bot")
 }
 
-pub(crate) fn author(release: &ApiRelease) -> String {
-    release.author.as_ref().map_or_else(
+pub(crate) fn author_text(author: Option<&ApiAuthor>) -> String {
+    author.map_or_else(
         || "nobody".to_owned(),
         |author| format!("{} ({})", author.login, author.kind),
     )
+}
+
+pub(crate) fn made_by(release: &ApiRelease, bot: &str) -> bool {
+    made_by_author(release.author.as_ref(), bot)
+}
+
+pub(crate) fn author(release: &ApiRelease) -> String {
+    author_text(release.author.as_ref())
 }
 
 fn upload_url(repo: &Repo, release: &ApiRelease) -> Result<String, CiError> {

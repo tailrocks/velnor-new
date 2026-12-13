@@ -392,6 +392,7 @@ pub struct CheckTagArgs {
 }
 
 pub use crate::cli_release::{
-    AlignArgs, CheckConfigArgs, CheckMachoArgs, FamilyTagArgs, PreflightArgs, PublishArgs,
-    RecordArgs, ReleaseCommand, ReleaseGateArgs, VerifyListedArgs,
+    AlignArgs, CheckConfigArgs, CheckMachoArgs, FamilyTagArgs, PreflightArgs, PreviewStatusArgs,
+    PreviewTagArgs, PreviewVersionArgs, PrunePreviewsArgs, PublishArgs, RecordArgs, ReleaseCommand,
+    ReleaseGateArgs, VerifyListedArgs,
 };

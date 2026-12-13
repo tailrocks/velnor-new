@@ -88,6 +88,7 @@ mod release_align;
 mod release_assets;
 mod release_assets_files;
 mod release_macho;
+mod release_preview;
 mod release_recovery;
 mod report;
 mod report_check_run;
@@ -145,7 +146,7 @@ pub use self::version::{parse_cli, version_text};
 use crate::artifact_stage;
 use crate::cli::{
     ArtifactsCommand, BenchCommand, CacheCommand, CheckTagArgs, Cli, Command, InputsCommand,
-    InputsReadsCommand, QualificationCommand, ReleaseCommand, ReleaseGateArgs, TestGroupsCommand,
+    InputsReadsCommand, QualificationCommand, ReleaseGateArgs, TestGroupsCommand,
 };
 use crate::error::CiError;
 use crate::escape::stderr_line;
@@ -236,14 +237,7 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Inputs(InputsCommand::Build(args)) => audit::build(&current_dir()?, &args),
         Command::ReleaseGate(args) => run_release_gate(&args),
         Command::CheckTag(CheckTagArgs { tag }) => check_tag(env!("CARGO_PKG_VERSION"), &tag),
-        Command::Release(ReleaseCommand::Record(args)) => release::run_record(&args),
-        Command::Release(ReleaseCommand::Preflight(args)) => release::run_preflight(&args),
-        Command::Release(ReleaseCommand::Publish(args)) => release::run_publish(&args),
-        Command::Release(ReleaseCommand::FamilyTag(args)) => release::run_family_tag(&args),
-        Command::Release(ReleaseCommand::CheckConfig(args)) => release::run_check_config(&args),
-        Command::Release(ReleaseCommand::Align(args)) => release_align::run_align(&args),
-        Command::Release(ReleaseCommand::VerifyListed(args)) => release::run_verify_listed(&args),
-        Command::Release(ReleaseCommand::CheckMacho(args)) => release_macho::run_check_macho(&args),
+        Command::Release(command) => release::run(command),
         Command::Plan(args) => plan::run_plan(&args),
         Command::MergeGroupPassed => Ok(merge_group::run()),
         Command::Verdict(command) => verdict::run(&command),

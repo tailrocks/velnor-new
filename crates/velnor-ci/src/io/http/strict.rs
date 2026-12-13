@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use super::{BODY_LIMIT, HttpGitHub, graphql_error_text};
 use crate::error::CiError;
+use crate::github::{GitHub, GitHubWrite};
 use crate::homebrew_dispatch::DispatchApi;
+use crate::release_family::GitHubPost;
 
 impl HttpGitHub {
     pub(in crate::io) fn strict(api: String, token: String, timeout: Duration) -> Self {
@@ -111,6 +113,117 @@ impl HttpGitHub {
             return Err(CiError::new(format!("POST graphql failed: {detail}")));
         }
         Ok(parsed)
+    }
+
+    pub(in crate::io) fn strict_delete(&self, path: &str) -> Result<(), CiError> {
+        let url = format!("{}{path}", self.api);
+        self.strict_call(
+            &format!("DELETE {path}"),
+            204,
+            self.signed(self.agent.delete(&url)).call(),
+        )
+        .map(drop)
+    }
+
+    pub(in crate::io) fn strict_raw_get(
+        &self,
+        what: &str,
+        url: &str,
+        accept: &str,
+        send_auth: bool,
+    ) -> Result<ureq::http::Response<ureq::Body>, CiError> {
+        let secrets = self.all_secrets();
+        let mut request = self
+            .agent
+            .get(url)
+            .header("Accept", accept)
+            .header("User-Agent", "velnor-ci");
+        if send_auth {
+            request = request
+                .header("Authorization", format!("Bearer {}", self.token))
+                .header("X-GitHub-Api-Version", "2022-11-28");
+        }
+        request
+            .call()
+            .map_err(|e| super::transport_error(what, &e, &secrets))
+    }
+
+    pub(in crate::io) fn strict_status_error(
+        &self,
+        what: &str,
+        response: &mut ureq::http::Response<ureq::Body>,
+    ) -> CiError {
+        let secrets = self.all_secrets();
+        super::status_error(what, response, &secrets)
+    }
+
+    pub(in crate::io) fn strict_read_body(
+        &self,
+        what: &str,
+        response: &mut ureq::http::Response<ureq::Body>,
+        limit: u64,
+    ) -> Result<Vec<u8>, CiError> {
+        let secrets = self.all_secrets();
+        super::super::read_limited(response.body_mut().as_reader(), limit)
+            .map_err(|e| CiError::new(super::redact_and_clean(&format!("{what}: {e}"), &secrets)))
+    }
+
+    pub(in crate::io) fn redact_error(&self, error: CiError) -> CiError {
+        let secrets = self.all_secrets();
+        let original = error.to_string();
+        if !secrets.iter().any(|s| original.contains(s)) {
+            return error;
+        }
+        let mut cleaned = original;
+        for secret in secrets {
+            cleaned = cleaned.replace(secret, "***");
+        }
+        if error.is_missing() {
+            CiError::missing(cleaned)
+        } else if error.is_transient() {
+            CiError::transient(cleaned)
+        } else {
+            CiError::new(cleaned)
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(in crate::io) struct StrictGitHub(pub(in crate::io) HttpGitHub);
+
+impl GitHub for StrictGitHub {
+    fn get(&self, path: &str) -> Result<String, CiError> {
+        let bytes = self.0.strict_get(path)?;
+        String::from_utf8(bytes)
+            .map_err(|_| CiError::new(format!("GET {path}: response is not UTF-8")))
+    }
+}
+
+impl GitHubPost for StrictGitHub {
+    fn post(&self, path: &str, json: &str) -> Result<String, CiError> {
+        let bytes = self.0.strict_post(path, json, 201)?;
+        String::from_utf8(bytes)
+            .map_err(|_| CiError::new(format!("POST {path}: response is not UTF-8")))
+    }
+}
+
+impl GitHubWrite for StrictGitHub {
+    fn wait(&self, duration: Duration) {
+        self.0.wait(duration);
+    }
+
+    fn upload(&self, url: &str, bytes: &[u8]) -> Result<String, CiError> {
+        self.0.upload(url, bytes)
+    }
+
+    fn patch(&self, path: &str, json: &str) -> Result<String, CiError> {
+        let bytes = self.0.strict_patch(path, json)?;
+        String::from_utf8(bytes)
+            .map_err(|_| CiError::new(format!("PATCH {path}: response is not UTF-8")))
+    }
+
+    fn delete(&self, path: &str) -> Result<(), CiError> {
+        self.0.strict_delete(path)
     }
 }
 
