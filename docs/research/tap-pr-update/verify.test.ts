@@ -306,6 +306,32 @@ test("PASS requires the live GitHub bot identity on every strict-b head", () => 
   entry["author.id"] = 42;
 }, /live commit identity in strict-b\.pr .* differs from the recorded/));
 
+const strictBOpenHead = "6aa74f1fa8a71cef3a3c3cdb004e1c5935af53e4";
+
+test("PASS requires strict-b opening check runs to succeed", () => rejectsPass((fixture) => {
+  const check = items(liveAnswer(fixture, `/commits/${strictBOpenHead}/check-runs?per_page=100`)).map(object).find((entry) => entry.name === "Other required");
+  if (check === undefined) throw new Error("Missing strict-b opening check run");
+  check.conclusion = "failure";
+}, /live strict-b opening check run \d+ \(Other required\) is not green before strict-a-merge/));
+
+test("PASS requires strict-b opening check runs to complete before strict-a-merge dispatch", () => rejectsPass((fixture) => {
+  const check = items(liveAnswer(fixture, `/commits/${strictBOpenHead}/check-runs?per_page=100`)).map(object).find((entry) => entry.name === "Formula checks");
+  if (check === undefined) throw new Error("Missing strict-b opening check run");
+  check.completed_at = "2026-12-10T14:40:00Z";
+}, /live strict-b opening check run \d+ \(Formula checks\) is not green before strict-a-merge/));
+
+test("PASS requires strict-b opening workflow runs to succeed", () => rejectsPass((fixture) => {
+  const run = items(liveAnswer(fixture, `/actions/runs?event=pull_request&head_sha=${strictBOpenHead}&per_page=100`, "updated_at")).map(object).find((entry) => entry.id === 48569025504);
+  if (run === undefined) throw new Error("Missing strict-b opening workflow run");
+  run.conclusion = "failure";
+}, /live strict-b opening workflow run 48569025504 .* is not green before strict-a-merge/));
+
+test("PASS requires strict-b opening workflow runs to complete before strict-a-merge dispatch", () => rejectsPass((fixture) => {
+  const run = items(liveAnswer(fixture, `/actions/runs?event=pull_request&head_sha=${strictBOpenHead}&per_page=100`, "updated_at")).map(object).find((entry) => entry.id === 48569025140);
+  if (run === undefined) throw new Error("Missing strict-b opening workflow run");
+  run.updated_at = "2026-12-10T14:40:00Z";
+}, /live strict-b opening workflow run 48569025140 .* is not green before strict-a-merge/));
+
 test("PASS requires strict-a to have no live automatic merge event", () => rejectsPass((fixture) => {
   items(liveAnswer(fixture, "/issues/449/events?per_page=100")).push({ event: "auto_squash_enabled" });
 }, /live strict-a auto-merge events differs from the recorded/));

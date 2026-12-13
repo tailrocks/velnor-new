@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { selectRequiredPair } from "./required-pair.ts";
 import type { Measurement, RequiredPair } from "./required-pair.ts";
-import { APP_LOGIN, evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, gqlPull, J, listed, normPolicy, parseRecord, readKeyed, readList, time } from "./trial-5/harness/evaluate.ts";
+import { APP_LOGIN, evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, gqlPull, J, listed, normPolicy, parseRecord, readKeyed, readList, REQUIRED_CHECKS, time } from "./trial-5/harness/evaluate.ts";
 import type { Predicates } from "./trial-5/harness/evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./trial-5/harness/evaluate-controls.ts";
 import { evalOwned } from "./trial-5/harness/evaluate-owned.ts";
@@ -654,6 +654,37 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
       return [];
     });
   }
+  const strictAMergeRun = obj(arr(files["dispatch.json"]?.observed?.dispatches).map(obj).find((entry) => entry.label === "strict-a-merge")?.run);
+  const strictAMergeAt = time(strictAMergeRun.created_at);
+  if (!Number.isFinite(strictAMergeAt)) problems.push("dispatch.json does not record strict-a-merge created_at");
+  const strictBOpenHead = headOf(commandsOf(files, "strict.json"), "strict-b.clean-rest");
+  if (fullSha(strictBOpenHead) && Number.isFinite(strictAMergeAt)) {
+    const names = REQUIRED_CHECK_NAMES.map((name) => `.name==${JSON.stringify(name)}`).join(" or ");
+    reads.push({
+      what: "strict-b opening check runs",
+      args: ["api", labResource(`commits/${strictBOpenHead}/check-runs?per_page=100`), "--paginate", "--jq", `.check_runs[] | select(${names}) | ${jqProjection(CHECK_FIELDS)}`],
+      expected: [],
+      mode: "run-pulls",
+      refute: (live) => {
+        const failures: string[] = [];
+        const checks = list(live).map(record);
+        for (const check of checks) {
+          const completedAt = time(check.completed_at);
+          if (check.head_sha !== strictBOpenHead || check.status !== "completed" || check.conclusion !== "success" ||
+            !Number.isFinite(completedAt) || completedAt > strictAMergeAt) {
+            failures.push(`live strict-b opening check run ${String(check.id)} (${str(check.name)}) is not green before strict-a-merge`);
+          }
+        }
+        for (const [name, appId] of REQUIRED_CHECKS) {
+          const matched = checks.some((check) => check.name === name && check["app.id"] === appId &&
+            check.head_sha === strictBOpenHead && check.status === "completed" && check.conclusion === "success" &&
+            Number.isFinite(time(check.completed_at)) && time(check.completed_at) <= strictAMergeAt);
+          if (!matched) failures.push(`live strict-b opening head lacks passing ${name} check run before strict-a-merge`);
+        }
+        return failures;
+      },
+    });
+  }
   const branches = new Set(HEAD_READS.map(({ file, pull }) => str(obj(obj(J(commandsOf(files, file), pull)).head).ref)));
   for (const branch of branches) {
     if (!plannedBranches.slice(1).includes(branch)) {
@@ -743,10 +774,12 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
     for (const [branch, heads] of headsByBranch) {
       for (const head of heads) {
         const endpoint = `actions/runs?event=pull_request&head_sha=${head}&per_page=100`;
-        const projection = `.workflow_runs[] | select((${knownPaths}) and .head_branch == ${JSON.stringify(branch)}) | {id,status,event,path,head_sha,head_branch,repository:.repository.full_name,head_repository:.head_repository.full_name}`;
+        const projection = `.workflow_runs[] | select((${knownPaths}) and .head_branch == ${JSON.stringify(branch)}) | {id,status,conclusion,run_started_at,updated_at,event,path,head_sha,head_branch,repository:.repository.full_name,head_repository:.head_repository.full_name}`;
         add(`cleanup run inventory for ${branch} at ${head}`, endpoint, projection, [], "run-pulls", undefined, (live) => {
           const failures: string[] = [];
-          for (const run of list(live).map(record)) {
+          const runs = list(live).map(record);
+          const strictBOpen = branch === "velnor/formula/strict-b" && head === strictBOpenHead;
+          for (const run of runs) {
             const id = num(run.id);
             if (id === undefined || !Number.isSafeInteger(id) || id <= 0 || run.event !== "pull_request" ||
               !EXPERIMENT_WORKFLOWS.some(({ path }) => path === run.path) ||
@@ -759,6 +792,22 @@ function corroborations(files: Files, ids: Record<string, string>): { reads: Cor
             seen.set(id, run);
             enumerated.add(id);
             if (!cleanupRuns.has(id) || run.status !== "completed") failures.push(`live cleanup run ${id} is absent from cleanup or not terminal`);
+            if (strictBOpen) {
+              const startedAt = time(run.run_started_at);
+              const updatedAt = time(run.updated_at);
+              if (run.conclusion !== "success" || !Number.isFinite(startedAt) || !Number.isFinite(updatedAt) ||
+                startedAt > updatedAt || !Number.isFinite(strictAMergeAt) || updatedAt > strictAMergeAt) {
+                failures.push(`live strict-b opening workflow run ${id} (${str(run.path)}) is not green before strict-a-merge`);
+              }
+            }
+          }
+          if (strictBOpen) {
+            for (const { path } of EXPERIMENT_WORKFLOWS) {
+              const matched = runs.some((run) => run.path === path && run.status === "completed" &&
+                run.conclusion === "success" && Number.isFinite(time(run.updated_at)) &&
+                Number.isFinite(strictAMergeAt) && time(run.updated_at) <= strictAMergeAt);
+              if (!matched) failures.push(`live strict-b opening head lacks passing ${path} workflow run before strict-a-merge`);
+            }
           }
           return failures;
         });
