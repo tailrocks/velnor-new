@@ -216,7 +216,6 @@ pub(crate) async fn run_in(
             min: settings.acquire_retry_wait,
             max: settings.acquire_retry_wait,
             token: settings.token_backoff,
-            ..RetryDelays::IMMEDIATE
         },
         tool_cache: settings.tool_cache,
         os: settings.os,
