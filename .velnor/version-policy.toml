@@ -19,8 +19,8 @@ max_exception_days = 14
 
 [tools]
 mise = "2026.11.10"
-rust = "1.100.0"
-mr-boxington = "1.31.0"
+rust = "1.100.1"
+mr-boxington = "2.0.1"
 gh = "2.104.0"
 jactionlint = "2.7.1"
 shellcheck = "0.11.0"
@@ -30,6 +30,28 @@ release-plz = "0.4.3"
 crane = "0.22.1"
 bun = "1.4.4"
 cosign = "3.1.4"
+
+[exemptions.mbx-action-release]
+tool = "mr-boxington"
+version = "1.30.0"
+below_helper = "0.1.109"
+mbx_remote = "github-actions"
+samples = ["mbx-remote-cache"]
+owner = "velnor-gen"
+class = "compatibility"
+ends_when = "the generator drops support for velnor-ci helpers below below_helper"
+reason = "A velnor-ci helper older than below_helper installs only the action-release mr-boxington and cannot read the pin from this policy. The generator keeps that release for a repository whose cache.mbx_remote is github-actions and whose helper lock is older."
+
+[exemptions.owned-tool-bootstrap]
+tool = "mr-boxington"
+version = "1.31.0"
+rust = "1.100.0"
+owner = "owned-tool build"
+class = "bootstrap"
+reason = "scripts/owned_tool_source.py bootstraps from the official mr-boxington 1.31.0 release, with its archive and binary sha256, source commit and source tree, and builds with Rust 1.100.0. Moving either pin re-qualifies the owned-tool build and its evidence."
+
+[rust_channel_manifests]
+"1.100.1" = "5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273"
 
 [github_runner_images.linux_x64]
 default = "ubuntu-26.04"

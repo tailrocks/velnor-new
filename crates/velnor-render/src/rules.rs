@@ -88,6 +88,7 @@ pub enum Rule {
     CacheKeyTooLong(usize),
     OutputNameCollision(String),
     DistFileCollision(String),
+    BuildToolsMissing,
     EnvTooLong(usize),
     ExpressionTooLong(usize),
     ConditionTooLong(usize),
@@ -171,6 +172,7 @@ impl fmt::Display for RuleViolation {
             | Rule::SourceRootsEnvCollision(_)
             | Rule::OutputNameCollision(_)
             | Rule::DistFileCollision(_)
+            | Rule::BuildToolsMissing
             | Rule::SelfHostedPoolNotX64(_)
             | Rule::SecretJobMatrix
             | Rule::AppKeyJobWritesEnvironment

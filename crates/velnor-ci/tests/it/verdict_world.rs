@@ -112,18 +112,28 @@ pub(crate) fn recorded_on(repo: &Repo, plan: &str, attempt: u32) -> String {
 pub(crate) type Job<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
 
 pub(crate) fn jobs_on(entries: &[Job<'_>], attempt: u32) -> Vec<u8> {
+    jobs_from(1, entries, attempt, entries.len())
+}
+
+pub(crate) fn jobs_from(
+    first_id: usize,
+    entries: &[Job<'_>],
+    attempt: u32,
+    total: usize,
+) -> Vec<u8> {
     let jobs: Vec<Value> = entries
         .iter()
-        .map(|(name, conclusion, steps)| {
+        .enumerate()
+        .map(|(index, (name, conclusion, steps))| {
             let steps: Vec<Value> = steps
                 .iter()
                 .map(|(step, outcome)| json!({"name": step, "conclusion": outcome}))
                 .collect();
-            json!({"id": 9, "name": name, "conclusion": conclusion, "run_attempt": attempt,
+            json!({"id": first_id + index, "name": name, "conclusion": conclusion, "run_attempt": attempt,
                 "created_at": "2026-11-20T00:00:00Z", "steps": steps})
         })
         .collect();
-    json_body(&json!({"total_count": jobs.len(), "jobs": jobs}))
+    json_body(&json!({"total_count": total, "jobs": jobs}))
 }
 
 pub(crate) fn jobs(entries: &[Job<'_>]) -> Vec<u8> {

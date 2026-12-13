@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use crate::mise_double::each_row;
 use crate::mise_real::{RealMise, canonical, real_mise};
-use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK};
+use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK, repo_mbx_version};
 use crate::mise_store::{Dir, StoreMode};
 use crate::mise_world::{World, assert_failed, job_fixture};
 
@@ -152,7 +152,7 @@ pub(crate) fn store_tree(world: &World) -> Result<Vec<String>> {
 fn mise_action_runs_the_repository_config_against_a_read_only_store() -> Result<()> {
     let real = real_mise(&World::new()?)?;
     let world = repository_world(&real)?;
-    let mbx = world.plant_pinned_mbx()?;
+    let mbx = world.plant_mbx(&repo_mbx_version()?)?;
     ensure!(
         canonical(&resolved_mbx(&world, &real)?) == canonical(&mbx),
         "mise {} does not resolve mbx to {}",
