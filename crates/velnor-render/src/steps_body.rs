@@ -32,10 +32,8 @@ pub(super) fn step_body(
     lane: CargoLane,
     mise: &str,
     context: (&Job, &WorkflowPlan),
-    tools_save_timeout: bool,
-    target_dir_hoisted: bool,
+    (tools_save_timeout, target_dir_hoisted): (bool, bool),
 ) -> RenderedStep {
-    let (job, plan) = context;
     let kind = &step.kind;
     match kind {
         StepKind::ReportCaches { .. } => crate::report::lane(kind, tests.first_id()),
@@ -126,8 +124,8 @@ pub(super) fn step_body(
             tests,
             lane,
             mise,
-            tools_save_timeout,
-            target_dir_hoisted,
+            context,
+            (tools_save_timeout, target_dir_hoisted),
         ),
     }
 }
@@ -138,9 +136,10 @@ fn step_body_rest(
     tests: &Tests,
     lane: CargoLane,
     mise: &str,
-    tools_save_timeout: bool,
-    target_dir_hoisted: bool,
+    context: (&Job, &WorkflowPlan),
+    (tools_save_timeout, target_dir_hoisted): (bool, bool),
 ) -> RenderedStep {
+    let (job, plan) = context;
     let kind = &step.kind;
     let directory = step.directory.as_ref();
     match kind {

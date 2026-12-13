@@ -252,6 +252,7 @@ fn rendered_steps(
     if let StepKind::DownloadInputsReads { lint_job, .. } = &step.kind {
         rendered.push(crate::artifact_steps::require_lint_reads(lint_job));
     }
+    let hoisted = crate::cargo_target::shared_target_dir(job).is_some();
     let mut body = step_body(
         step,
         audit,
@@ -259,8 +260,7 @@ fn rendered_steps(
         lane,
         around.mise_version,
         (around.job, around.plan),
-        around.tools_save_timeout,
-        crate::cargo_target::shared_target_dir(job).is_some(),
+        (around.tools_save_timeout, hoisted),
     );
     if body.id.is_none() {
         body.id = around.id.map(str::to_owned);
@@ -314,20 +314,7 @@ fn rendered_steps(
             body.id = None;
         }
     }
-    if let (Some(plan), StepKind::Cargo(command)) = (&step.reads, &step.kind) {
-        let source = plan_source(&plan.from);
-        let mains = 1 + usize::from(step.reuse.is_some());
-        for main in rendered.iter_mut().rev().take(mains) {
-            main.env.extend(command.plan_values().iter().map(|need| {
-                let key = output(&plan.slug, *need);
-                let read = plan_read(&source, &key, setup);
-                (
-                    variable(*need).to_owned(),
-                    Value::Expr(format!("${{{{ {read} }}}}")),
-                )
-            }));
-        }
-    }
+    attach_plan_reads(step, setup, &mut rendered);
     if let Some(verify) = rendered
         .first()
         .and_then(|saved| crate::cache_upload::record(&step.kind, saved))
@@ -349,4 +336,22 @@ fn rendered_steps(
         rendered.push(note);
     }
     rendered
+}
+
+fn attach_plan_reads(step: &Step, setup: Setup, rendered: &mut [RenderedStep]) {
+    let (Some(plan), StepKind::Cargo(command)) = (&step.reads, &step.kind) else {
+        return;
+    };
+    let source = plan_source(&plan.from);
+    let mains = 1 + usize::from(step.reuse.is_some());
+    for main in rendered.iter_mut().rev().take(mains) {
+        main.env.extend(command.plan_values().iter().map(|need| {
+            let key = output(&plan.slug, *need);
+            let read = plan_read(&source, &key, setup);
+            (
+                variable(*need).to_owned(),
+                Value::Expr(format!("${{{{ {read} }}}}")),
+            )
+        }));
+    }
 }
