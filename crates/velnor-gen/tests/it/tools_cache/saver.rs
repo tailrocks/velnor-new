@@ -162,7 +162,7 @@ fn only_tool_steps_belong_to_the_tree() {
 fn every_tools_saver_builds_the_same_tree() -> TestResult {
     const ONE_JOB: &[&str] = &["lint-generated-check", "rust"];
     const PLANNED: &[&str] = &["lint-generated-check", "policy", "rust-lint"];
-    const MULTI_ROOT: &[&str] = &["lint-generated-check", "rust", "rust-tools"];
+    const MULTI_ROOT: &[&str] = &["lint-generated-check", "policy", "rust-crates_other", "rust-root"];
     const EXPECTED: [&[&str]; 5] = [ONE_JOB, PLANNED, ONE_JOB, PLANNED, MULTI_ROOT];
     let fixtures = [
         ("one job", "", None, false),
@@ -174,7 +174,7 @@ fn every_tools_saver_builds_the_same_tree() -> TestResult {
             Some(COMPLETE),
             false,
         ),
-        ("different root toolchains", "", None, true),
+        ("multiple roots", "", None, true),
     ];
     for ((label, shape, toolchain, multiple_roots), expected) in fixtures.into_iter().zip(EXPECTED) {
         let config = format!("mbx_shared_store = true\n{shape}{FROM_SOURCE}");
@@ -194,13 +194,7 @@ fn every_tools_saver_builds_the_same_tree() -> TestResult {
         if multiple_roots {
             with_files(
                 &mut repo,
-                &[
-                    ("rust-toolchain.toml", "[toolchain]\nchannel = \"1.99.1\"\n"),
-                    (
-                        "crates/other/rust-toolchain.toml",
-                        "[toolchain]\nchannel = \"1.88.0\"\n",
-                    ),
-                ],
+                &[("rust-toolchain.toml", "[toolchain]\nchannel = \"1.99.1\"\n")],
             )?;
         } else if let Some(toolchain) = toolchain {
             with_files(&mut repo, &[("rust-toolchain.toml", toolchain)])?;

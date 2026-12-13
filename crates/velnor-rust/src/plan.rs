@@ -246,7 +246,6 @@ pub(crate) fn setup_units(
     families: &[JobId],
     runner: &RunnerLabel,
 ) -> Vec<Step> {
-    let root = &units[0].roots[0];
     let plan = lane
         .plan
         .as_ref()
@@ -278,7 +277,7 @@ pub(crate) fn setup_units(
     steps.extend(mbx(facts, lane.steps().as_ref()));
     let mut toolchain: Vec<Step> = mirror_step_on(facts, runner)
         .into_iter()
-        .chain(tools_tree(facts, plan, Some(root), runner))
+        .chain(tools_tree(facts, plan, runner))
         .collect();
     toolchain.extend(tools_save(facts, plan));
     toolchain.push(step(StepKind::Prepare(PrepareLocks::All)));
