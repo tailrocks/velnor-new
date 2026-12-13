@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use velnor_model::{DependencyKind, RepoPath, RepoView, RustMetadata, RustPackage};
 
 use crate::error::{DetectError, Reason};
-use crate::harness::enabled_features;
+use crate::harness::{enabled_features, tested_gated_harness_features};
 use crate::toml_file::table;
 
 pub(crate) fn requested_by_siblings(
@@ -25,8 +25,66 @@ pub(crate) fn requested_by_siblings(
             Some((&member.manifest, parsed))
         })
         .collect();
-    let package_manifest = manifests.get(&package.manifest);
-    let mut requested: BTreeMap<&RepoPath, BTreeSet<String>> = BTreeMap::new();
+    let mut requested = propagate_unconditional(metadata, &manifests, split_build, BTreeMap::new());
+    if let Some(package_manifest) = manifests.get(&package.manifest) {
+        let base_asked: Vec<String> = requested
+            .get(&package.manifest)
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        let unconditional = enabled_features(package_manifest, &base_asked);
+        let unsatisfied: Vec<Vec<String>> =
+            tested_gated_harness_features(package_manifest, package)
+                .into_iter()
+                .filter(|req| {
+                    !req.iter()
+                        .all(|f| f.contains('/') || unconditional.contains(f))
+                })
+                .collect();
+        if !unsatisfied.is_empty() {
+            for (target, dep_name, feat) in
+                conditional_forwards(metadata, &manifests, &requested, split_build)
+            {
+                let mut seed = requested.clone();
+                seed.entry(target).or_default().insert(feat.clone());
+                let sim = propagate_unconditional(metadata, &manifests, split_build, seed);
+                let sim_asked: Vec<String> = sim
+                    .get(&package.manifest)
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .collect();
+                let after = enabled_features(package_manifest, &sim_asked);
+                let changes_harness = unsatisfied.iter().any(|req| {
+                    req.iter()
+                        .any(|f| !unconditional.contains(f) && after.contains(f))
+                });
+                if changes_harness {
+                    return Err(DetectError::invalid(
+                        &package.manifest,
+                        Reason::FeatureForwardedThroughTargetTable {
+                            dependency: dep_name,
+                            feature: feat,
+                        },
+                    ));
+                }
+            }
+        }
+    }
+    Ok(requested
+        .remove(&package.manifest)
+        .unwrap_or_default()
+        .into_iter()
+        .collect())
+}
+
+fn propagate_unconditional<'a>(
+    metadata: &'a RustMetadata,
+    manifests: &BTreeMap<&'a RepoPath, toml::Table>,
+    split_build: bool,
+    mut requested: BTreeMap<&'a RepoPath, BTreeSet<String>>,
+) -> BTreeMap<&'a RepoPath, BTreeSet<String>> {
     loop {
         let mut changed = false;
         for member in &metadata.members {
@@ -53,23 +111,15 @@ pub(crate) fn requested_by_siblings(
                         dependency.kind,
                         dependency.rename.as_deref(),
                     );
-                    if let Some(rename) = &dependency.rename {
-                        if !conditional.contains(rename) {
-                            plain.insert(rename.clone());
-                        }
+                    if let Some(rename) = &dependency.rename
+                        && !conditional.contains(rename)
+                    {
+                        plain.insert(rename.clone());
                     }
                     if plain.is_empty() && conditional.is_empty() {
                         plain.insert(dependency.name.to_string());
                     }
                     wanted.extend(forwarded_features(parsed, enabled, &plain));
-                    validate_conditional_forwards(
-                        parsed,
-                        enabled,
-                        &conditional,
-                        package_manifest,
-                        &package.manifest,
-                        target == &package.manifest,
-                    )?;
                 }
                 let slot = requested.entry(target).or_default();
                 for feature in wanted {
@@ -78,14 +128,49 @@ pub(crate) fn requested_by_siblings(
             }
         }
         if !changed {
-            break;
+            return requested;
         }
     }
-    Ok(requested
-        .remove(&package.manifest)
-        .unwrap_or_default()
-        .into_iter()
-        .collect())
+}
+
+fn conditional_forwards<'a>(
+    metadata: &'a RustMetadata,
+    manifests: &BTreeMap<&'a RepoPath, toml::Table>,
+    requested: &BTreeMap<&'a RepoPath, BTreeSet<String>>,
+    split_build: bool,
+) -> Vec<(&'a RepoPath, String, String)> {
+    let mut forwards = Vec::new();
+    for member in &metadata.members {
+        let own = manifests.get(&member.manifest);
+        let enabled = member_features(own, requested, &member.manifest);
+        let (Some(parsed), Some(enabled)) = (own, &enabled) else {
+            continue;
+        };
+        for dependency in &member.dependencies {
+            let Some(target) = dependency
+                .manifest
+                .as_ref()
+                .filter(|manifest| **manifest != member.manifest)
+                .and_then(|manifest| manifests.get_key_value(manifest))
+                .map(|(manifest, _)| *manifest)
+            else {
+                continue;
+            };
+            if split_build && dependency.kind == DependencyKind::Build {
+                continue;
+            }
+            let (_, conditional) = dependency_keys(
+                parsed,
+                dependency.name.as_str(),
+                dependency.kind,
+                dependency.rename.as_deref(),
+            );
+            for (dep_name, feat) in forwarded_feature_pairs(parsed, enabled, &conditional) {
+                forwards.push((target, dep_name, feat));
+            }
+        }
+    }
+    forwards
 }
 
 fn member_features(
@@ -114,30 +199,6 @@ fn workspace_metadata<'a>(
             .iter()
             .any(|member| member.manifest == package.manifest)
     })
-}
-
-fn validate_conditional_forwards(
-    manifest: &toml::Table,
-    enabled: &BTreeSet<String>,
-    conditional: &BTreeSet<String>,
-    package_manifest: Option<&toml::Table>,
-    package_path: &RepoPath,
-    is_target: bool,
-) -> Result<(), DetectError> {
-    if is_target {
-        for (dependency, feature) in forwarded_feature_pairs(manifest, enabled, conditional) {
-            if gated_harness_requires(package_manifest, &feature) {
-                return Err(DetectError::invalid(
-                    package_path,
-                    Reason::FeatureForwardedThroughTargetTable {
-                        dependency,
-                        feature,
-                    },
-                ));
-            }
-        }
-    }
-    Ok(())
 }
 
 fn resolver_splits_build(view: &RepoView, workspace: &RepoPath) -> bool {
@@ -224,31 +285,6 @@ fn dependency_keys(
         .filter(|key| !plain.contains(key))
         .collect();
     (plain, conditional)
-}
-
-fn gated_harness_requires(manifest: Option<&toml::Table>, feature: &str) -> bool {
-    let Some(manifest) = manifest else {
-        return false;
-    };
-    ["bin", "example", "bench", "test"]
-        .iter()
-        .flat_map(|section| {
-            manifest
-                .get(*section)
-                .and_then(toml::Value::as_array)
-                .into_iter()
-                .flatten()
-        })
-        .chain(manifest.get("lib"))
-        .any(|target| {
-            target.get("harness").and_then(toml::Value::as_bool) == Some(false)
-                && target
-                    .get("required-features")
-                    .and_then(toml::Value::as_array)
-                    .is_some_and(|features| {
-                        features.iter().any(|item| item.as_str() == Some(feature))
-                    })
-        })
 }
 
 fn forwarded_features(

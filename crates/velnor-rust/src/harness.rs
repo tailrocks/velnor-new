@@ -67,6 +67,37 @@ pub(crate) fn custom_harnesses(
     Ok(found)
 }
 
+pub(crate) fn tested_gated_harness_features(
+    manifest: &toml::Table,
+    package: &RustPackage,
+) -> Vec<Vec<String>> {
+    declared_targets(manifest)
+        .filter(|(entry, kind)| {
+            entry.get("harness").and_then(toml::Value::as_bool) == Some(false)
+                && entry
+                    .get("required-features")
+                    .and_then(toml::Value::as_array)
+                    .is_some_and(|features| !features.is_empty())
+                && {
+                    let name = target_name(entry, package.name.as_str());
+                    package.targets.iter().any(|target| {
+                        target.name.as_str() == name && target.tests && has_kind(target, *kind)
+                    })
+                }
+        })
+        .map(|(entry, _)| {
+            entry
+                .get("required-features")
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(toml::Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .collect()
+}
+
 pub(crate) fn gated_harness_target(manifest: &toml::Table, package: &str) -> Option<String> {
     declared_targets(manifest)
         .find(|(entry, _)| {
