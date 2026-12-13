@@ -4,7 +4,7 @@
 use anyhow::Result;
 
 use crate::exec_support::{Ran, Scratch};
-use crate::native_checkout::{Rig, finish};
+use crate::native_checkout::{Rig, finish, git};
 use crate::native_checkout_inputs::MARKER_STEP;
 
 const AFTER_PERSIST: &str = "\"lit\": \"false\"\n            }\n          }";
