@@ -1504,3 +1504,33 @@ optional_platforms = ["macos-arm64"]
 - `velnor-gen pin-helper` already treats the macOS digests of the helper as optional, so a release without the macOS files still pins.
 
 The sample `release-bin-family-tools` renders the tools release of this repository (two binaries, `BINARY-SHA256SUMS`, `COMMIT`, attestation, smoke, tag push).
+
+### Optional Homebrew tap notification
+
+`[tap]` at the top level of `.velnor/release.toml` makes the generated `release.yml` notify a Homebrew tap repository after `publish-family` finishes. Without `[tap]`, `release.yml` is unchanged.
+
+```toml
+family_tag = "tools-v{{ version }}"
+family_trigger = "tag_push"
+attest = true
+
+[[binaries]]
+package = "widget"
+
+[tap]
+repo = "acme/homebrew-tools"
+```
+
+- `repo` is required and must look like `<owner>/homebrew-<name>`. Invalid repository names, extra prefixes (`homebrew-homebrew-` or `linuxbrew-`), and expressions (`${{ ... }}`) are refused.
+- `formulas` is optional and lists the formula names to dispatch, in order. By default it selects the `bin` of every `[[binaries]]` entry in file order. An empty list, duplicates, names that do not match any `[[binaries]]` `bin` or match more than one `[[binaries]]` entry, invalid formula names (`[a-z][a-z0-9]*(-[a-z0-9]+)*` up to 64 characters), and selections of more than 50 formulas are refused.
+- `app_id_secret` defaults to `TAP_DISPATCH_APP_ID`, and `app_key_secret` defaults to `TAP_DISPATCH_APP_PRIVATE_KEY`. Both must start with an upper-case letter or `_`, contain only upper-case letters, digits, and `_`, avoid the `GITHUB_` prefix, and differ after defaults are resolved.
+- `[tap]` requires `family_tag`, `attest = true`, and `family_trigger = "tag_push"`, because the tap verifies asset attestations against the pushed tag. `family_tag` must use one of the stable Homebrew tag forms (`v{{ version }}`, `{{ version }}`, or `<prefix>-v{{ version }}`), and the Cargo package version at release time must be an exact `MAJOR.MINOR.PATCH` version (`velnor-ci release family-tag --require-stable-version`).
+- Every selected binary must use `format = "archive"`, require `linux-x64` (not listed in `optional_platforms`), and have a valid `linux-x64` archive filename template (non-date when `family_tag` uses `v{{ version }}` or `{{ version }}`, enforced both at generation time and after `{{ version }}` expansion during release tagging). Raw or macOS-only binaries are allowed in the family when `formulas` omits them.
+
+When `[tap]` is configured, `release.yml` adds a `notify-tap` job (`needs: [gate, family, publish-family]`, `environment: release`, `permissions: {}`, `runs-on: ubuntu-26.04`, no checkout, skipped when `needs.family.outputs.build != 'true'`, timeout 10 minutes plus 1 minute per formula). It installs `velnor-ci`, mints a repository-scoped GitHub App token (`permissions: actions: write`) on `repo` from `app_id_secret` and `app_key_secret`, runs `velnor-ci homebrew dispatch --tap=<repo> --formula=<name> --tag="$TAG"` once per formula with `!cancelled() && steps.app.outcome == 'success' && steps.app.outputs.token != ''` so one formula failure does not skip the remaining formulas while still failing the job, and revokes the App token under `always()`.
+
+Each dispatch step reads the state of `update-formula.yml` on the tap first and enables it again only when GitHub disabled it for inactivity, so a producer release revives a schedule disabled after 60 days without activity. Dispatch refuses a workflow whose observed state is `disabled_manually`; the enable request is unconditional, so an inactivity recovery or an already-running keep-alive can overwrite a concurrent manual disable because GitHub offers no atomic state check. For a maintenance stop on a tap, prevent new producer notifications, cancel or drain in-flight notification and keep-alive jobs, disable the workflow, and confirm its state is `disabled_manually`.
+
+For each selected formula, configure a stable entry in the tap's `.velnor/homebrew.toml`. Use the public producer repository as `source`, `.github/workflows/release.yml` as `signer`, the same normalized tag form as `family_tag`, and archive filenames that match the producer's release.
+
+**Recovery.** A full rerun of an already published family skips `notify-tap` (`build=false`), so retry a transient `notify-tap` failure after publication with `gh run rerun <run-id> --failed`. When the tap workflow definition itself was defective, start the update manually with `gh workflow run update-formula.yml --repo <tap> -f formula=<name> -f tag=<tag>` or wait for the scheduled reconciliation of the tap. Before running either fallback, if the tap workflow is disabled (GitHub turns off both scheduled and manual triggers of a disabled workflow, and a failure before the enable request can leave it disabled), run `gh workflow enable update-formula.yml --repo <tap>`.

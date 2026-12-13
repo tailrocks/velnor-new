@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::fmt;
+
+use crate::error::ReleaseError;
+use crate::tap::TapError;
+
+impl fmt::Display for TapError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidRepo { value } => write!(
+                f,
+                ".velnor/release.toml: [tap] repo {value:?} must look like owner/homebrew-name"
+            ),
+            Self::EmptyFormulas => write!(
+                f,
+                ".velnor/release.toml: [tap] formulas is empty; leave the key out to notify every binary"
+            ),
+            Self::UnknownFormula { value } => write!(
+                f,
+                ".velnor/release.toml: [tap] formulas names {value:?}, which is not the bin of a [[binaries]] entry"
+            ),
+            Self::AmbiguousFormula { value } => write!(
+                f,
+                ".velnor/release.toml: [tap] formulas names {value:?}, which matches more than one [[binaries]] entry"
+            ),
+            Self::DuplicateFormula { value } => write!(
+                f,
+                ".velnor/release.toml: [tap] formulas lists {value:?} twice"
+            ),
+            Self::TooManyFormulas { count } => write!(
+                f,
+                ".velnor/release.toml: [tap] formulas selects {count} binaries, at most 50 are supported per tap notification"
+            ),
+            Self::InvalidFormulaName { value } => write!(
+                f,
+                ".velnor/release.toml: [tap] formula {value:?} is not a valid formula name"
+            ),
+            Self::NeedsArchiveFormat { value } => write!(
+                f,
+                ".velnor/release.toml: [tap] formula {value:?} needs its [[binaries]] entry to use format = \"archive\""
+            ),
+            Self::NeedsLinuxX64 { value } => write!(
+                f,
+                ".velnor/release.toml: [tap] formula {value:?} needs linux-x64 as a required platform"
+            ),
+            Self::InvalidAssetName { value, asset } => write!(
+                f,
+                ".velnor/release.toml: [tap] formula {value:?} has a linux-x64 archive name {asset:?} that is not valid for its Homebrew tag form"
+            ),
+            Self::InvalidSecretName { key, value } => write!(
+                f,
+                ".velnor/release.toml: [tap] {key} {value:?} must start with an upper-case letter or _ and contain only upper-case letters, digits and _, without the GITHUB_ prefix"
+            ),
+            Self::SecretsMatch => write!(
+                f,
+                ".velnor/release.toml: [tap] app_id_secret and app_key_secret must differ"
+            ),
+            Self::NeedsAttest => write!(
+                f,
+                ".velnor/release.toml: [tap] needs attest = true, because the tap verifies the attestation of every asset"
+            ),
+            Self::NeedsTagPush => write!(
+                f,
+                ".velnor/release.toml: [tap] needs family_trigger = \"tag_push\", because the tap verifies the attestation against the pushed tag"
+            ),
+            Self::InvalidFamilyTag { value } => write!(
+                f,
+                ".velnor/release.toml: [tap] family_tag {value:?} must match a stable Homebrew tag form"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TapError {}
+
+impl From<TapError> for ReleaseError {
+    fn from(error: TapError) -> Self {
+        Self::Tap(error)
+    }
+}

@@ -206,6 +206,7 @@ mod release_check_config;
 mod release_commit;
 mod release_fake;
 mod release_family;
+mod release_family_tag;
 mod release_hyphen_values;
 mod release_manifests;
 mod release_notes;

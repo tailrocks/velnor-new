@@ -97,6 +97,23 @@ pub struct BinaryPlan {
     pub tag_pattern: TagPattern,
 }
 
+impl BinaryPlan {
+    #[must_use]
+    pub fn archive_asset_template(&self, platform: ReleaseTarget) -> String {
+        let stem = match &self.asset_name {
+            None => format!("{}-{}", self.bin, platform.triple(self.libc)),
+            Some(template) => crate::asset_name::expand_asset_name(
+                template,
+                &self.bin,
+                platform.file_suffix(),
+                platform.triple(self.libc),
+                crate::tag::VERSION,
+            ),
+        };
+        format!("{stem}.tar.gz")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleasePlan {
     pub roots: Vec<RootPlan>,
@@ -105,6 +122,7 @@ pub struct ReleasePlan {
     pub binaries: Vec<BinaryPlan>,
     pub checks: Vec<CheckPlan>,
     pub family: Option<FamilyPlan>,
+    pub tap: Option<crate::tap::TapPlan>,
     pub release_plz_version: String,
     pub release_plz_url: String,
     pub release_plz_sha256: String,
@@ -318,6 +336,7 @@ impl ReleasePlan {
             toolchain_path(file, text)?;
         }
         let (family, binaries) = plan_binaries_and_family(&config, &configs, files)?;
+        let tap = crate::tap::plan_tap(config.tap.as_ref(), family.as_ref(), &binaries)?;
         if let Some(metadata) = &files.rust_metadata {
             check_shipped(&config.binaries, &configs, metadata)?;
         }
@@ -331,6 +350,7 @@ impl ReleasePlan {
             binaries,
             checks,
             family,
+            tap,
             release_plz_version: release_plz.version,
             release_plz_url: release_plz.url,
             release_plz_sha256: release_plz.sha256,

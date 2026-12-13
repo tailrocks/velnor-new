@@ -139,6 +139,11 @@ pub struct FamilyTagArgs {
     )]
     pub pushed_tag: Option<String>,
     #[arg(
+        long,
+        help = "Require a MAJOR.MINOR.PATCH version, a stable Homebrew tag form, and non-date Linux x64 archive names"
+    )]
+    pub require_stable_version: bool,
+    #[arg(
         long = "package",
         required = true,
         help = "A package of the family; repeat"

@@ -77,6 +77,7 @@ mod release_sample_names;
 mod release_symlink;
 mod release_tag_binding;
 mod release_tagged_commit;
+mod release_tap;
 mod release_unguarded;
 mod release_token_order;
 mod release_workflow;

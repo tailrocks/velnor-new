@@ -3,17 +3,18 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{MiseBinary, RepoPath, StepKind, WorkflowPlan, seal};
+use velnor_model::{MiseBinary, RepoPath, StepKind, WORKFLOW_PATH, WorkflowPlan, seal};
 
 use crate::events::{concurrency, triggers};
 use crate::permission_yaml::permissions;
 use crate::routed;
-use crate::rules::{RenderedWorkflow, Rule};
+use crate::rules::{MAX_WORKFLOW_BYTES, RenderedWorkflow, Rule, check_rules};
 use crate::steps::rendered_job;
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 use crate::{
-    GENERATED_HEADER, RuleViolation, env, helper_integrity, render_workflow, verdict_steps,
+    GENERATED_HEADER, RuleViolation, env, helper_integrity, rule_messages, source_roots,
+    verdict_steps,
 };
 
 pub(crate) fn document(
@@ -44,6 +45,25 @@ pub(crate) fn document(
     .flatten()
     .collect();
     seal(GENERATED_HEADER, &emit(&workflow))
+}
+
+pub fn render_workflow(
+    plan: &WorkflowPlan,
+    rendered: &RenderedWorkflow,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    check_rules(rendered)?;
+    let roots = source_roots::workflow_roots(plan)?;
+    let mut file = document(plan, rendered, &roots, ShellcheckMarks::Steps);
+    if file.len() > MAX_WORKFLOW_BYTES {
+        file = document(plan, rendered, &roots, ShellcheckMarks::Jobs);
+    }
+    if file.len() > MAX_WORKFLOW_BYTES {
+        return Err(vec![rule_messages::size_report::too_large(
+            WORKFLOW_PATH.as_str(),
+            &file,
+        )]);
+    }
+    Ok(BTreeMap::from([(WORKFLOW_PATH, file)]))
 }
 
 pub fn render(plan: &WorkflowPlan) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {

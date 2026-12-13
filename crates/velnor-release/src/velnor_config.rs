@@ -16,6 +16,7 @@ use crate::error_family::FamilyError;
 use crate::family_options::{FamilyOptions, FamilyTrigger, family_options};
 use crate::release_plz::valid_package_name;
 use crate::ruleset::DEFAULT_RELEASE_APP_SLUG;
+use crate::tap::TapConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -74,6 +75,7 @@ pub(crate) struct VelnorConfig {
     pub(crate) checks: Vec<RawCheck>,
     pub(crate) zigbuild_tools_task: Option<String>,
     pub(crate) app_slug: String,
+    pub(crate) tap: Option<TapConfig>,
 }
 
 #[derive(Deserialize)]
@@ -131,6 +133,7 @@ struct Raw {
     checks: Vec<RawCheck>,
     zigbuild_tools_task: Option<String>,
     release_app_slug: Option<String>,
+    tap: Option<TapConfig>,
 }
 
 const MAX_APP_SLUG_LENGTH: usize = 64;
@@ -221,6 +224,12 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
             .collect::<Vec<_>>(),
     )?;
     let app_slug = app_slug(raw.release_app_slug)?;
+    if raw.tap.is_some() && raw.family_tag.is_none() {
+        return Err(FamilyError::NeedsFamilyTag { key: "tap" }.into());
+    }
+    if let Some(tap) = &raw.tap {
+        tap.refuse_expressions()?;
+    }
     let family = family_options(
         raw.family_tag.is_some(),
         raw.family_trigger,
@@ -257,6 +266,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
         checks: raw.checks,
         zigbuild_tools_task: raw.zigbuild_tools_task,
         app_slug,
+        tap: raw.tap,
     })
 }
 
