@@ -299,6 +299,9 @@ impl ProposeHarness {
         command
             .current_dir(cwd)
             .args(args)
+            .env_clear()
+            .env("HOME", std::env::temp_dir())
+            .env("TMPDIR", std::env::temp_dir())
             .env("GITHUB_TOKEN", TOKEN)
             .env("GH_TOKEN", "ghp_should_be_cleared_before_git")
             .env("GITHUB_REPOSITORY", TAP_REPO)
@@ -327,6 +330,9 @@ impl ProposeHarness {
         command
             .current_dir(self.checkout.root())
             .args(["homebrew", "propose", "--candidate-dir", "candidate"])
+            .env_clear()
+            .env("HOME", std::env::temp_dir())
+            .env("TMPDIR", std::env::temp_dir())
             .env("GITHUB_TOKEN", TOKEN)
             .env("GITHUB_REPOSITORY", TAP_REPO)
             .env("GITHUB_SERVER_URL", &self.server_url)
