@@ -9,7 +9,7 @@ use secrets::{
     carries_a_secret, carries_early_oci_secret, is_login_action, job_env_or_container_has_secret,
 };
 
-const METACHARS: &[&str] = &[";", "&&", "||", "|", "$(", "`", "<(", ">(", "\n", "\r"];
+const METACHARS: &[&str] = &[";", "&", "|", "$(", "`", "<(", ">(", "\n", "\r"];
 const TRUSTED_HELPER_SUBCOMMANDS: &[&str] = &[
     "app-token",
     "crates-mirror",

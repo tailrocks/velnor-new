@@ -28,9 +28,9 @@ const OCI_DOWNLOAD_ARCHIVE: &str = "\"$RUNNER_TEMP/oci/oci.tar\"";
 
 pub(crate) fn oci_artifact(image: &ImageConfig, pinned: bool) -> String {
     if pinned {
-        format!("pinned-{}-oci", image.name)
+        format!("oci-pinned-{}", image.name)
     } else {
-        format!("image-{}-oci", image.name)
+        format!("oci-image-{}", image.name)
     }
 }
 

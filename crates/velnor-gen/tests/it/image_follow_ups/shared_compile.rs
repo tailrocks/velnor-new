@@ -85,7 +85,7 @@ fn images_with_one_compilation_identity_compile_once_and_stage_one_directory_eac
     assert_eq!(download["path"], "dist-ops");
     let publish = &workflow["jobs"]["image-ops-job-publish"];
     let oci_download = &uses_of(publish, "actions/download-artifact")[0]["with"];
-    assert_eq!(oci_download["name"], "image-ops-job-oci");
+    assert_eq!(oci_download["name"], "oci-image-ops-job");
     assert_eq!(oci_download["path"], "${{ runner.temp }}/oci");
     Ok(())
 }

@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeSet;
+
 use velnor_rust::LOCK_PATH;
 
 use crate::facts::TestResult;
-use crate::image_workflow::{edited, image, rendered, sample, step_named, steps, uses_of};
+use crate::image_workflow::{edited, image, jobs, rendered, sample, step_named, steps, uses_of};
 
 const POOL: &str = "ubuntu-26.04-scale-set";
 const PUBLISH_POOL: &str = "ubuntu-26.04-scale-set-publish";
@@ -56,7 +58,7 @@ fn helper_floor_splits_publish_at_0_1_132_and_preserves_legacy_at_0_1_131() -> T
             "type=oci,dest=${{ runner.temp }}/oci.tar"
         );
         let upload = &uses_of(oci, "actions/upload-artifact")[0]["with"];
-        assert_eq!(upload["name"], format!("{prefix}-oci"));
+        assert_eq!(upload["name"], format!("oci-{prefix}"));
         assert_eq!(upload["path"], "${{ runner.temp }}/oci.tar");
         assert_eq!(upload["retention-days"], 7);
 
@@ -78,7 +80,14 @@ fn helper_floor_splits_publish_at_0_1_132_and_preserves_legacy_at_0_1_131() -> T
             publish["needs"],
             serde_json::json!([format!("{prefix}-oci"), "image-gate"])
         );
-        assert_eq!(publish["outputs"]["digest"], "${{ steps.push.outputs.digest }}");
+        assert_eq!(
+            uses_of(publish, "actions/download-artifact")[0]["with"]["name"],
+            format!("oci-{prefix}")
+        );
+        assert_eq!(
+            publish["outputs"]["digest"],
+            "${{ steps.push.outputs.digest }}"
+        );
     }
     Ok(())
 }
@@ -120,7 +129,7 @@ fn split_pipeline_isolates_runners_concurrency_conditions_and_step_secrets() -> 
         };
         assert_eq!(publish["permissions"], expected_perms, "{name}");
         let download = &uses_of(publish, "actions/download-artifact")[0];
-        assert_eq!(download["with"]["name"], format!("{prefix}-oci"));
+        assert_eq!(download["with"]["name"], format!("oci-{prefix}"));
         assert_eq!(download["with"]["path"], "${{ runner.temp }}/oci");
         assert!(download.get("env").is_none());
         let seal = step_named(publish, "Seal and validate")?;
@@ -162,7 +171,7 @@ fn shared_compile_uses_distinct_uncredentialed_oci_artifacts_before_publish() ->
         assert_eq!(oci["needs"], serde_json::json!(["image-multi-bin-svc-build"]));
         assert_eq!(
             uses_of(oci, "actions/upload-artifact")[0]["with"]["name"],
-            format!("image-{image}-oci")
+            format!("oci-image-{image}")
         );
         let publish = &ws["jobs"][format!("image-{image}-publish")];
         assert_eq!(
@@ -171,7 +180,7 @@ fn shared_compile_uses_distinct_uncredentialed_oci_artifacts_before_publish() ->
         );
         assert_eq!(
             uses_of(publish, "actions/download-artifact")[0]["with"]["name"],
-            format!("image-{image}-oci")
+            format!("oci-image-{image}")
         );
     }
     Ok(())
@@ -216,7 +225,10 @@ fn pinned_flow_at_0_1_132_builds_uncredentialed_oci_before_publish() -> TestResu
     assert_eq!(build["with"]["sbom"], true);
     let labels = build["with"]["labels"].as_str().unwrap_or_default();
     assert!(labels.contains(source) && labels.contains(checkout) && labels.contains(tree));
-    assert_eq!(uses_of(pinned_oci, "actions/upload-artifact")[0]["with"]["name"], "pinned-plain-svc-oci");
+    assert_eq!(
+        uses_of(pinned_oci, "actions/upload-artifact")[0]["with"]["name"],
+        "oci-pinned-plain-svc"
+    );
     let pinned_publish = &workflow["jobs"]["image-plain-svc-pinned-publish"];
     assert_eq!(pinned_publish["needs"], serde_json::json!(["image-plain-svc-pinned-oci", "image-gate"]));
     assert_eq!(pinned_publish["environment"], "images");
@@ -229,7 +241,10 @@ fn pinned_flow_at_0_1_132_builds_uncredentialed_oci_before_publish() -> TestResu
         uses_of(pinned_publish, "docker/build-push-action"),
         [] as [&serde_json::Value; 0]
     );
-    assert_eq!(uses_of(pinned_publish, "actions/download-artifact")[0]["with"]["name"], "pinned-plain-svc-oci");
+    assert_eq!(
+        uses_of(pinned_publish, "actions/download-artifact")[0]["with"]["name"],
+        "oci-pinned-plain-svc"
+    );
     let seal = step_named(pinned_publish, "Seal and validate")?;
     assert_eq!(seal["env"]["COMMIT"], source);
     assert!(seal["run"].as_str().is_some_and(|run| run.contains("--attestations")));
@@ -241,5 +256,60 @@ fn pinned_flow_at_0_1_132_builds_uncredentialed_oci_before_publish() -> TestResu
     assert_eq!(report["env"]["SOURCE"], source);
     assert_eq!(report["env"]["CHECKOUT"], checkout);
     assert_eq!(report["env"]["TREE"], tree);
+    Ok(())
+}
+
+#[test]
+fn oci_artifact_names_stay_disjoint_for_svc_and_svc_oci_images() -> TestResult {
+    let pin = format!(
+        "[image.pinned]\nsource_sha = \"{0}\"\ncheckout_sha = \"{1}\"\ntree_sha = \"{2}\"\npull_request = 192\nimage_run = 123\nci_run = 124\nartifact_id = 125\nartifact_sha256 = \"{3}\"\nbinary_sha256 = \"{4}\"\n\n[[image.registry]]",
+        "1".repeat(40),
+        "2".repeat(40),
+        "3".repeat(40),
+        "a".repeat(64),
+        "b".repeat(64)
+    );
+    let view = edited("image-workspace", |text| {
+        text.replace("multi-bin-svc", "svc")
+            .replace("ops-job", "svc-oci")
+            .replace(
+                "bins = [\"legacy-server\", \"legacy-migration\"]",
+                "bins = [\"legacy-server\"]",
+            )
+            .replace("[[image.registry]]", &pin)
+    })?;
+    let workflow = image(&view)?;
+    let mut uploads = Vec::new();
+    for (_, job) in jobs(&workflow)? {
+        uploads.extend(
+            uses_of(job, "actions/upload-artifact")
+                .into_iter()
+                .filter_map(|step| step["with"]["name"].as_str().map(str::to_owned)),
+        );
+    }
+    let unique: BTreeSet<String> = uploads.iter().cloned().collect();
+    assert_eq!(unique.len(), uploads.len(), "{uploads:?}");
+    for expected in [
+        "image-svc",
+        "image-svc-oci",
+        "oci-image-svc",
+        "oci-image-svc-oci",
+        "pinned-svc",
+        "pinned-svc-oci",
+        "oci-pinned-svc",
+        "oci-pinned-svc-oci",
+    ] {
+        assert!(unique.contains(expected), "{expected} missing in {unique:?}");
+    }
+    for name in ["svc", "svc-oci"] {
+        assert_eq!(
+            uses_of(&workflow["jobs"][format!("image-{name}-publish")], "actions/download-artifact")[0]["with"]["name"],
+            format!("oci-image-{name}")
+        );
+        assert_eq!(
+            uses_of(&workflow["jobs"][format!("image-{name}-pinned-publish")], "actions/download-artifact")[0]["with"]["name"],
+            format!("oci-pinned-{name}")
+        );
+    }
     Ok(())
 }
