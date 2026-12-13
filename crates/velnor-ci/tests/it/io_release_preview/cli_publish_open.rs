@@ -293,3 +293,46 @@ fn publish_comma_files_matches_space_separated() {
     assert!(comma_pub.success, "stderr={}", comma_pub.stderr);
     assert_eq!(comma_pub.stdout, space_pub.stdout);
 }
+
+#[test]
+fn publish_comma_files_rejects_bad_names_and_conflicts_with_no_files() {
+    let api = PreviewServer::new(true);
+    let work = fresh_dir("velnor-ci-publish-bad-comma", "work");
+    let bad_name = run_ci(
+        work.path(),
+        "/usr/bin:/bin",
+        &[("GITHUB_TOKEN", TOKEN), ("GITHUB_API_URL", api.api())],
+        &[
+            "release",
+            "publish",
+            "--repo",
+            "acme/widget",
+            "--tag",
+            "v0.7.0",
+            "--app",
+            "acme-bot",
+            "a.tar.gz,../x",
+        ],
+    );
+    assert_eq!(bad_name.code, Some(2));
+
+    let conflict = run_ci(
+        work.path(),
+        "/usr/bin:/bin",
+        &[("GITHUB_TOKEN", TOKEN), ("GITHUB_API_URL", api.api())],
+        &[
+            "release",
+            "publish",
+            "--repo",
+            "acme/widget",
+            "--tag",
+            "v0.7.0",
+            "--app",
+            "acme-bot",
+            "--no-files",
+            "a.tar.gz,b.tar.gz",
+        ],
+    );
+    assert_eq!(conflict.code, Some(2));
+    assert_eq!(api.requests().len(), 0);
+}

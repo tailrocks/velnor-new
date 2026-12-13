@@ -96,8 +96,46 @@ fn check_recheck_abort_and_race() {
     assert_eq!(race_api.state().deletes, Vec::<String>::new());
 }
 
+fn check_recheck_tap_skip_after_release_delete() {
+    let post_tap_api = FakePreviewApi::new("acme/widget", "main", COMMIT_B);
+    post_tap_api.add_published_preview(
+        &tag_of(COMMIT_B),
+        "0.1.0-preview.2+bbbbbbb",
+        NEWEST,
+        Some(NEWEST),
+        COMMIT_B,
+        &["a.tar.gz"],
+    );
+    let rel_a_id = post_tap_api.add_published_preview(
+        &tag_of(COMMIT_A),
+        "0.1.0-preview.1+aaaaaaa",
+        OLD,
+        Some(OLD),
+        COMMIT_A,
+        &["a.tar.gz"],
+    );
+    let pins = StateTriggeredPins {
+        api: &post_tap_api,
+        on_recheck: Ok(BTreeSet::new()),
+        on_after_release_delete: Some(Ok(BTreeSet::from([tag_of(COMMIT_A)]))),
+    };
+    let report = prune_previews(&post_tap_api, &repo(), 1, &BTreeSet::new(), &pins, NOW)
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(report.contains(&format!("deleted release {}", tag_of(COMMIT_A))));
+    assert!(report.contains(&format!(
+        "skip tag {}: the tap references it",
+        tag_of(COMMIT_A)
+    )));
+    assert_eq!(
+        post_tap_api.state().deletes,
+        vec![format!("/repos/acme/widget/releases/{rel_a_id}")]
+    );
+    assert!(post_tap_api.state().refs.contains_key(&tag_of(COMMIT_A)));
+}
+
 pub(super) fn run_prune_rechecks_pins_before_each_delete() {
     check_recheck_tap_skip();
+    check_recheck_tap_skip_after_release_delete();
     check_recheck_abort_and_race();
     check_concurrent_release_blocks_tag_delete();
 }

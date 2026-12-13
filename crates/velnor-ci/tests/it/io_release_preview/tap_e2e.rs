@@ -21,7 +21,7 @@ fn b64_wrapped(text: &str) -> String {
     out
 }
 
-fn setup_prune_tap_server() -> (PreviewServer, String, String, String) {
+fn setup_prune_tap_server() -> (PreviewServer, String, String, String, String) {
     let server = PreviewServer::new(true);
     let kept_tag = format!("preview-{COMMIT}");
     let pinned_tag = format!("preview-{OLD_COMMIT}");
@@ -98,16 +98,36 @@ fn setup_prune_tap_server() -> (PreviewServer, String, String, String) {
         &format!("/repos/acme/widget/git/refs/tags/{unpinned_tag}"),
         MockReply::raw(204, vec![], vec![]),
     );
-    configure_tap_routes(&server, &pinned_tag, &orphan_pinned_tag);
-    (server, kept_tag, pinned_tag, unpinned_tag)
+    server.sticky(
+        "GET",
+        &format!("/repos/acme/widget/git/ref/tags/{orphan_pinned_tag}"),
+        MockReply::json(
+            200,
+            &json!({"object": {"type": "commit", "sha": HEAD_OTHER}}),
+        ),
+    );
+    configure_tap_routes(&server, &pinned_tag, &orphan_pinned_tag, &kept_tag);
+    (
+        server,
+        kept_tag,
+        pinned_tag,
+        unpinned_tag,
+        orphan_pinned_tag,
+    )
 }
 
-fn configure_tap_routes(server: &PreviewServer, pinned_tag: &str, orphan_pinned_tag: &str) {
+fn configure_tap_routes(
+    server: &PreviewServer,
+    pinned_tag: &str,
+    orphan_pinned_tag: &str,
+    kept_tag: &str,
+) {
     let default_branch = "release/#&x";
     let main_commit = "1111111111111111111111111111111111111111";
     let pr_commit = "2222222222222222222222222222222222222222";
     let main_blob = "3333333333333333333333333333333333333333";
     let pr_blob = "4444444444444444444444444444444444444444";
+    let pr_alpha_blob = "5555555555555555555555555555555555555555";
 
     server.sticky(
         "GET",
@@ -145,12 +165,18 @@ fn configure_tap_routes(server: &PreviewServer, pinned_tag: &str, orphan_pinned_
             200,
             &json!({
                 "truncated": false,
-                "tree": [{"path": "Formula/beta-preview.rb", "mode": "100644", "type": "blob", "sha": pr_blob}]
+                "tree": [
+                    {"path": "Formula/alpha-preview.rb", "mode": "100644", "type": "blob", "sha": pr_alpha_blob},
+                    {"path": "Formula/beta-preview.rb", "mode": "100644", "type": "blob", "sha": pr_blob}
+                ]
             }),
         ),
     );
     let main_rb = format!(
         "class Widget < Formula\n  url \"https://GITHUB.COM/ACME/WIDGET/releases/download/{pinned_tag}/widget.tar.gz\"\nend\n"
+    );
+    let pr_alpha_rb = format!(
+        "class AlphaPreview < Formula\n  url \"https://github.com/acme/widget/releases/download/{kept_tag}/widget.tar.gz\"\nend\n"
     );
     let pr_rb = format!(
         "class BetaPreview < Formula\n  url \"https://github.com/acme/widget/releases/download/{orphan_pinned_tag}/widget.tar.gz\"\nend\n"
@@ -165,6 +191,14 @@ fn configure_tap_routes(server: &PreviewServer, pinned_tag: &str, orphan_pinned_
     );
     server.sticky(
         "GET",
+        &format!("/repos/acme/homebrew-tap/git/blobs/{pr_alpha_blob}"),
+        MockReply::json(
+            200,
+            &json!({"encoding": "base64", "size": pr_alpha_rb.len(), "content": b64_wrapped(&pr_alpha_rb)}),
+        ),
+    );
+    server.sticky(
+        "GET",
         &format!("/repos/acme/homebrew-tap/git/blobs/{pr_blob}"),
         MockReply::json(
             200,
@@ -174,7 +208,7 @@ fn configure_tap_routes(server: &PreviewServer, pinned_tag: &str, orphan_pinned_
 }
 
 pub(super) fn run_prune_preserves_tap_pins() {
-    let (server, kept_tag, pinned_tag, unpinned_tag) = setup_prune_tap_server();
+    let (server, kept_tag, pinned_tag, unpinned_tag, orphan_pinned_tag) = setup_prune_tap_server();
     let (_shim, path_env, _) = setup_mise_shim("tap-e2e");
     let work = fresh_dir("velnor-ci-preview-tap", "work");
     let run = run_ci(
@@ -206,6 +240,9 @@ pub(super) fn run_prune_preserves_tap_pins() {
         run.stdout
             .contains(&format!("skip tag {pinned_tag}: the tap references it"))
     );
+    assert!(run.stdout.contains(&format!(
+        "skip tag {orphan_pinned_tag}: the tap references it"
+    )));
     let deletes: Vec<String> = server
         .mutating_requests()
         .into_iter()
@@ -222,6 +259,9 @@ pub(super) fn run_prune_preserves_tap_pins() {
         !server
             .requests()
             .iter()
-            .any(|req| req.target.contains(&kept_tag) && req.method == "DELETE")
+            .any(
+                |req| (req.target.contains(&kept_tag) || req.target.contains(&orphan_pinned_tag))
+                    && req.method == "DELETE"
+            )
     );
 }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::server::{COMMIT, GH_VERSION, PreviewServer, TOKEN, run_ci, setup_mise_shim};
+use super::server::{COMMIT, GH_VERSION, MockReply, PreviewServer, TOKEN, run_ci, setup_mise_shim};
 use crate::support::fresh_dir;
 
 #[test]
@@ -218,4 +218,41 @@ fn non_exact_gh_version_pins_fail_before_http() {
         assert!(out.stderr.contains("VELNOR_GH_VERSION"), "pin={bad_pin}");
     }
     assert_eq!(server.requests().len(), 0);
+}
+
+#[test]
+fn large_error_body_is_redacted_and_capped() {
+    let server = PreviewServer::new(true);
+    let work = fresh_dir("velnor-ci-preview-errbody", "work");
+    let mut error_body = format!("EARLY_BODY {TOKEN} ");
+    error_body.push_str(&"a".repeat(70_000));
+    error_body.push_str("HIDDEN_PAST_64K");
+    server.push(
+        "GET",
+        "/repos/acme/widget/releases?per_page=100&page=1",
+        MockReply::raw(500, vec![], error_body.into_bytes()),
+    );
+    let err_run = run_ci(
+        work.path(),
+        "/usr/bin:/bin",
+        &[
+            ("GITHUB_TOKEN", TOKEN),
+            ("GITHUB_API_URL", server.api()),
+            ("VELNOR_GH_VERSION", GH_VERSION),
+        ],
+        &[
+            "release",
+            "preview-status",
+            "--repo",
+            "acme/widget",
+            "--commit",
+            COMMIT,
+            "--archive",
+            "app.tar.gz",
+        ],
+    );
+    assert!(!err_run.success);
+    assert!(err_run.stderr.contains("EARLY_BODY ***"));
+    assert!(!err_run.stderr.contains(TOKEN));
+    assert!(!err_run.stderr.contains("HIDDEN_PAST_64K"));
 }

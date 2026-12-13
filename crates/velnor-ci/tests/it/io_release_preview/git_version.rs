@@ -58,6 +58,7 @@ fn preview_version_counts_commits_and_writes_github_output() {
         repo.root(),
         "/usr/bin:/bin",
         &[
+            ("GIT_DIR", "/nonexistent"),
             ("GIT_CONFIG_GLOBAL", "/nonexistent/gitconfig"),
             ("GIT_CONFIG_PARAMETERS", "'core.fsmonitor=exit 1'"),
         ],

@@ -164,43 +164,6 @@ pub(super) fn run_large_release_page_is_read() {
     assert_eq!(prune.stdout, "nothing to prune\n");
 }
 
-#[test]
-fn large_error_body_is_redacted_and_capped() {
-    let server = PreviewServer::new(true);
-    let work = fresh_dir("velnor-ci-preview-errbody", "work");
-    let mut error_body = format!("EARLY_BODY {TOKEN} ");
-    error_body.push_str(&"a".repeat(70_000));
-    error_body.push_str("HIDDEN_PAST_64K");
-    server.push(
-        "GET",
-        "/repos/acme/widget/releases?per_page=100&page=1",
-        MockReply::raw(500, vec![], error_body.into_bytes()),
-    );
-    let err_run = run_ci(
-        work.path(),
-        "/usr/bin:/bin",
-        &[
-            ("GITHUB_TOKEN", TOKEN),
-            ("GITHUB_API_URL", server.api()),
-            ("VELNOR_GH_VERSION", GH_VERSION),
-        ],
-        &[
-            "release",
-            "preview-status",
-            "--repo",
-            "acme/widget",
-            "--commit",
-            COMMIT,
-            "--archive",
-            "app.tar.gz",
-        ],
-    );
-    assert!(!err_run.success);
-    assert!(err_run.stderr.contains("EARLY_BODY ***"));
-    assert!(!err_run.stderr.contains(TOKEN));
-    assert!(!err_run.stderr.contains("HIDDEN_PAST_64K"));
-}
-
 fn run_redirect_status(
     work: &std::path::Path,
     path_env: &str,
@@ -267,6 +230,20 @@ pub(super) fn run_redirected_version_asset_drops_authorization() {
         "GET",
         "/blob/VERSION",
         MockReply::raw(404, vec![], b"missing".to_vec()),
+    );
+    assert!(!run_redirect_status(work.path(), &path_env, &api).success);
+
+    api.push(
+        "GET",
+        "/repos/acme/widget/releases/assets/4",
+        MockReply::redirect("http://example.com/VERSION"),
+    );
+    assert!(!run_redirect_status(work.path(), &path_env, &api).success);
+
+    storage.push(
+        "GET",
+        "/blob/VERSION",
+        MockReply::raw(200, vec![], vec![b'x'; 129]),
     );
     assert!(!run_redirect_status(work.path(), &path_env, &api).success);
 }
