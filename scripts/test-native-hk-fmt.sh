@@ -6,13 +6,14 @@
 set -euo pipefail
 
 project_root=$(cd "$(dirname "$0")/.." && pwd -P)
+hk_version=$(sed -n 's/^hk = "\([0-9.]*\)"$/\1/p' "$project_root/mise.toml")
 if [[ -z "${HK_BIN:-}" || "$HK_BIN" != /* || ! -x "$HK_BIN" ]]; then
-  printf '%s\n' 'Set HK_BIN to an installed absolute hk 2.14.0 executable.' >&2
+  printf 'Set HK_BIN to an installed absolute hk %s executable.\n' "$hk_version" >&2
   exit 1
 fi
 hk_bin=$HK_BIN
-if [[ "$("$hk_bin" --version)" != 'hk 2.14.0' ]]; then
-  printf '%s\n' 'This test requires hk 2.14.0.' >&2
+if [[ "$("$hk_bin" --version)" != "hk $hk_version" ]]; then
+  printf 'This test requires hk %s.\n' "$hk_version" >&2
   exit 1
 fi
 export CARGO_NET_OFFLINE=true MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false

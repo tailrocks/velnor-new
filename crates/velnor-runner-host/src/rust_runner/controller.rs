@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 
 use std::time::{Duration, Instant};
 
@@ -17,7 +19,7 @@ use crate::daemon_lock::DaemonLock;
 use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
 use crate::listen::PollPathResult;
-use crate::rust_runner::{GuestUser, ReservationId, RustRunnerLauncher};
+use crate::rust_runner::{GuestUser, ReservationId, RunningJob, RustRunnerLauncher};
 
 mod admission;
 mod batch;
@@ -45,7 +47,7 @@ pub(in crate::rust_runner) use connection::ADMIN_RENEWAL;
 use connection::{Live, Service};
 use context::Context;
 use github::Acquisition;
-use readiness::{HeldReport, Phase};
+use readiness::Phase;
 use runner::RunnerHealth;
 use source::{LaunchGrant, Refusal};
 use startup::Started;
@@ -59,7 +61,7 @@ pub use stop::CONTROLLER_STOP_BUDGET;
 
 const TICK: Duration = Duration::from_secs(2);
 const POLL_WAKE: Duration = Duration::from_millis(500);
-const MACHINE_PROBE: Duration = Duration::from_secs(10);
+pub(super) const MACHINE_PROBE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RustRunnerExit {
@@ -110,6 +112,10 @@ enum Event {
         message_id: i64,
         result: Result<github::Acked, ListenFault>,
     },
+    Started {
+        reservation: ReservationId,
+        result: Result<Option<RunningJob>, ListenFault>,
+    },
     Ended {
         reservation: ReservationId,
         exit: JobExit,
@@ -154,6 +160,8 @@ struct Run<'a> {
     tasks: JoinSet<Event>,
     guest: GuestUser,
     machine_ok: bool,
+    launch_open: Arc<AtomicBool>,
+    launches: u32,
     machine_checking: bool,
     machine_probed: Instant,
     runner: &'a mut RunnerHealth,
@@ -234,6 +242,8 @@ async fn run_with_health(
         tasks: JoinSet::new(),
         guest,
         machine_ok: true,
+        launch_open: Arc::new(AtomicBool::new(true)),
+        launches: 0,
         machine_checking: false,
         machine_probed: Instant::now(),
         runner: health,
@@ -249,6 +259,13 @@ async fn run_with_health(
         eprintln!("rust-runner cleanup after a controller error held: {error}");
     }
     result
+}
+
+impl Drop for Run<'_> {
+    fn drop(&mut self) {
+        self.launch_open
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl Run<'_> {
@@ -308,6 +325,10 @@ impl Run<'_> {
                 message_id,
                 result,
             } => self.on_acked(connection, message_id, result),
+            Event::Started {
+                reservation,
+                result,
+            } => self.on_started(reservation, result),
             Event::Ended {
                 reservation,
                 exit,
@@ -322,27 +343,12 @@ impl Run<'_> {
             } => self.on_proved(reservation, result),
             Event::RunnerBinary(result) => {
                 if self.runner.checked(result.ok()) {
+                    self.sync_launch_gate();
                     eprintln!("rust-runner runner binary changed; admission reopens");
                 }
             }
             Event::Closed { connection, result } => self.on_closed(connection, result),
-            Event::Machine(result) => {
-                self.machine_checking = false;
-                self.machine_probed = Instant::now();
-                match result {
-                    Ok(guest) => {
-                        self.cx.release();
-                        self.guest = guest;
-                        self.machine_ok = true;
-                    }
-                    Err(error) => {
-                        eprintln!("rust-runner machine check held: {error}");
-                        self.cx
-                            .hold(HeldReport::new("machine_check", None, &error.to_string()));
-                        self.machine_ok = false;
-                    }
-                }
-            }
+            Event::Machine(result) => self.on_machine(result),
         }
         Ok(())
     }
@@ -367,6 +373,7 @@ impl Run<'_> {
         } else {
             Phase::Ready
         });
+        self.sync_launch_gate();
         self.publish_census();
         self.spawn_due_proofs();
         self.spawn_due_renewals();

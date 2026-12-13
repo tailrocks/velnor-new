@@ -42,6 +42,14 @@ fn an_optional_file_the_sums_do_not_list_is_skipped_whether_or_not_it_is_on_disk
 #[test]
 fn sums_that_cannot_be_read_are_an_error() {
     assert!(listing(b"not a sums file", "app-macos", true).is_err());
+
+    let wrong_length = format!("{}  app-macos\n", "a".repeat(63));
+    let non_hex = format!("{}g  app-macos\n", "a".repeat(63));
+    let invalid_name = format!("{DIGEST}  ../app-macos\n");
+
+    for sums in [wrong_length, non_hex, invalid_name] {
+        assert!(listing(sums.as_bytes(), "app-macos", true).is_err());
+    }
 }
 
 fn verify_listed(dir: &std::path::Path, file: &str, command: &str) -> std::process::Output {
