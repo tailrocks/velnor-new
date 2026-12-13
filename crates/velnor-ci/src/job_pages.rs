@@ -10,7 +10,7 @@ use crate::github::{ApiJob, ApiPage, ApiRunJob, GitHub, parse};
 
 const JOBS_PER_PAGE: usize = 100;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum JobPages {
     Carry,
     Verdict,
