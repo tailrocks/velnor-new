@@ -13,7 +13,7 @@ use crate::rules::{RenderedStep, Value};
 #[path = "gate_pr.rs"]
 mod pr;
 use pr::has_label;
-pub(crate) use pr::{optional_cache_verdict_setup, pr_parts};
+pub(crate) use pr::{event_test, optional_cache_verdict_setup, pr_parts};
 
 pub(crate) const SETUP_DONE: &str = "steps.restored.outcome == 'success'";
 pub(crate) const PLAN_STEP: &str = "plan";
