@@ -388,7 +388,10 @@ pub(crate) fn image_paths(build: &ImageBuild<'_>) -> Vec<String> {
 }
 
 fn cancel_in_progress(workflow: &ImageWorkflow<'_>) -> String {
-    let pull_request = format!("github.event_name == 'pull_request' && !({})", unrelated_event());
+    let pull_request = format!(
+        "github.event_name == 'pull_request' && !({})",
+        unrelated_event()
+    );
     match workflow.cancel_superseded_push {
         CancelSupersededPush::Off => format!("${{{{ {pull_request} }}}}"),
         CancelSupersededPush::On => format!(
