@@ -13,6 +13,7 @@ pub(crate) mod build_inputs;
 mod cache;
 pub mod cache_api;
 mod cache_credentials;
+pub mod cache_delete_entry;
 mod cache_limits;
 mod cache_paths;
 mod cache_prune;
@@ -69,9 +70,9 @@ mod inputs_batch;
 mod inputs_git;
 mod manifests;
 mod mbx_reports;
-pub(crate) use mbx_reports::assign as assign_mbx_report;
 mod merge_group;
 mod merge_queue;
+mod metrics;
 mod plan;
 mod plan_request;
 mod private_check;
@@ -94,6 +95,7 @@ mod report_checkout;
 mod report_inputs;
 mod report_sparse;
 mod report_waste;
+pub(crate) use self::mbx_reports::assign as assign_mbx_report;
 mod required;
 mod resolve_qualification;
 mod restored;
@@ -116,7 +118,7 @@ mod verdict;
 mod version;
 mod write_request;
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::{path::Path, process::ExitCode};
@@ -134,6 +136,7 @@ pub use self::image_candidate::publish::{
 pub use self::input_target::{CaseSensitivity, check_input_target_with};
 pub use self::inputs::{restore_inputs, save_inputs};
 pub use self::inputs_batch::restore_inputs_batch_with;
+pub use self::metrics::{read_metrics, write_metrics};
 pub use self::release_macho::{HostFacts, check_macho_with};
 pub use self::restored::{break_time_ties, break_time_ties_with};
 pub use self::scope_cache::ScopeCacheIo;
@@ -148,7 +151,6 @@ use crate::error::CiError;
 use crate::escape::stderr_line;
 use crate::gate::{check_tag, release_gate};
 use crate::github::Repo;
-use crate::metrics::{METRICS_SCHEMA_VERSION, RunMetrics};
 use crate::run_verdict::RequiredCheck;
 use crate::{lane_guard, test_groups};
 
@@ -278,6 +280,7 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Cache(CacheCommand::TrimDeltas(args)) => delta_trim::run(args.run_id, args.pr),
         Command::Cache(CacheCommand::Budget(args)) => cache_api::run_budget(&args),
         Command::Cache(CacheCommand::PurgePrivate(args)) => cache_purge::run(&args),
+        Command::Cache(CacheCommand::DeleteEntry(args)) => cache_delete_entry::run(&args),
         Command::Restored(args) => small::run_restored(&args),
         Command::ValidateArtifactId => small::run_validate_artifact_id(),
         Command::Run(_) | Command::Sources(_) => {
@@ -375,26 +378,4 @@ pub fn read_limited(reader: impl Read, limit: u64) -> Result<Vec<u8>, CiError> {
         )));
     }
     Ok(bytes)
-}
-
-pub fn write_metrics(path: &Path, metrics: &RunMetrics) -> Result<(), CiError> {
-    let json = serde_json::to_string_pretty(metrics)
-        .map_err(|e| CiError::new(format!("cannot encode metrics: {e}")))?;
-    fs::write(path, json + "\n")
-        .map_err(|e| CiError::new(format!("cannot write {}: {e}", path.display())))
-}
-
-pub fn read_metrics(path: &Path) -> Result<RunMetrics, CiError> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?;
-    let metrics: RunMetrics = serde_json::from_str(&text)
-        .map_err(|e| CiError::new(format!("{} is not a metrics file: {e}", path.display())))?;
-    if metrics.schema_version != METRICS_SCHEMA_VERSION {
-        return Err(CiError::new(format!(
-            "{} uses unsupported metrics schema version {}; expected {METRICS_SCHEMA_VERSION}",
-            path.display(),
-            metrics.schema_version
-        )));
-    }
-    Ok(metrics)
 }
