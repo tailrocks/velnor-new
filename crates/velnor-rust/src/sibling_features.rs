@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod cfg_sets;
+
 use std::collections::{BTreeMap, BTreeSet};
+
+use cfg_sets::consistent_cfg_sets;
 
 use velnor_model::{DependencyKind, RepoPath, RepoView, RustMetadata, RustPackage};
 
@@ -43,30 +47,34 @@ pub(crate) fn requested_by_siblings(
                 })
                 .collect();
         if !unsatisfied.is_empty() {
-            for (target, dep_name, feat) in
-                conditional_forwards(metadata, &manifests, &requested, split_build)
-            {
-                let mut seed = requested.clone();
-                seed.entry(target).or_default().insert(feat.clone());
-                let sim = propagate_all(metadata, &manifests, split_build, seed);
-                let sim_asked: Vec<String> = sim
-                    .get(&package.manifest)
-                    .into_iter()
-                    .flatten()
-                    .cloned()
-                    .collect();
-                let after = enabled_features(package_manifest, &sim_asked);
-                let changes_harness = unsatisfied
-                    .iter()
-                    .any(|req| req.iter().all(|f| f.contains('/') || after.contains(f)));
-                if changes_harness {
-                    return Err(DetectError::invalid(
-                        &package.manifest,
-                        Reason::FeatureForwardedThroughTargetTable {
-                            dependency: dep_name,
-                            feature: feat,
-                        },
-                    ));
+            let forwards = conditional_forwards(metadata, &manifests, &requested, split_build);
+            let all_cfgs: BTreeSet<String> =
+                forwards.iter().map(|(_, cfg, _, _)| cfg.clone()).collect();
+            let all_cfgs_vec: Vec<String> = all_cfgs.into_iter().collect();
+            for (target, cfg_expr, dep_name, feat) in forwards {
+                for active_cfgs in consistent_cfg_sets(&cfg_expr, &all_cfgs_vec) {
+                    let mut seed = requested.clone();
+                    seed.entry(target).or_default().insert(feat.clone());
+                    let sim = propagate_all(metadata, &manifests, split_build, &active_cfgs, seed);
+                    let sim_asked: Vec<String> = sim
+                        .get(&package.manifest)
+                        .into_iter()
+                        .flatten()
+                        .cloned()
+                        .collect();
+                    let after = enabled_features(package_manifest, &sim_asked);
+                    let changes_harness = unsatisfied
+                        .iter()
+                        .any(|req| req.iter().all(|f| f.contains('/') || after.contains(f)));
+                    if changes_harness {
+                        return Err(DetectError::invalid(
+                            &package.manifest,
+                            Reason::FeatureForwardedThroughTargetTable {
+                                dependency: dep_name,
+                                feature: feat,
+                            },
+                        ));
+                    }
                 }
             }
         }
@@ -112,7 +120,7 @@ fn propagate_unconditional<'a>(
                         split_build,
                     );
                     if let Some(rename) = &dependency.rename
-                        && !conditional.contains(rename)
+                        && !conditional.iter().any(|(_, keys)| keys.contains(rename))
                     {
                         plain.insert(rename.clone());
                     }
@@ -137,14 +145,18 @@ fn propagate_all<'a>(
     metadata: &'a RustMetadata,
     manifests: &BTreeMap<&'a RepoPath, toml::Table>,
     split_build: bool,
+    active_cfgs: &BTreeSet<String>,
     mut requested: BTreeMap<&'a RepoPath, BTreeSet<String>>,
 ) -> BTreeMap<&'a RepoPath, BTreeSet<String>> {
     loop {
         requested = propagate_unconditional(metadata, manifests, split_build, requested);
         let mut changed = false;
-        for (target, _, feat) in conditional_forwards(metadata, manifests, &requested, split_build)
+        for (target, cfg_expr, _, feat) in
+            conditional_forwards(metadata, manifests, &requested, split_build)
         {
-            changed |= requested.entry(target).or_default().insert(feat);
+            if active_cfgs.contains(&cfg_expr) {
+                changed |= requested.entry(target).or_default().insert(feat);
+            }
         }
         if !changed {
             return requested;
@@ -157,7 +169,7 @@ fn conditional_forwards<'a>(
     manifests: &BTreeMap<&'a RepoPath, toml::Table>,
     requested: &BTreeMap<&'a RepoPath, BTreeSet<String>>,
     split_build: bool,
-) -> Vec<(&'a RepoPath, String, String)> {
+) -> Vec<(&'a RepoPath, String, String, String)> {
     let mut forwards = Vec::new();
     for member in &metadata.members {
         let own = manifests.get(&member.manifest);
@@ -185,8 +197,10 @@ fn conditional_forwards<'a>(
                 dependency.rename.as_deref(),
                 split_build,
             );
-            for (dep_name, feat) in forwarded_feature_pairs(parsed, enabled, &conditional) {
-                forwards.push((target, dep_name, feat));
+            for (cfg_expr, keys) in conditional {
+                for (dep_name, feat) in forwarded_feature_pairs(parsed, enabled, &keys) {
+                    forwards.push((target, cfg_expr.clone(), dep_name, feat));
+                }
             }
         }
     }
@@ -271,7 +285,7 @@ fn dependency_keys(
     kind: DependencyKind,
     rename: Option<&str>,
     split_targets: bool,
-) -> (BTreeSet<String>, BTreeSet<String>) {
+) -> (BTreeSet<String>, Vec<(String, BTreeSet<String>)>) {
     let section = match kind {
         DependencyKind::Normal => "dependencies",
         DependencyKind::Dev => "dev-dependencies",
@@ -281,8 +295,8 @@ fn dependency_keys(
         .get("target")
         .and_then(toml::Value::as_table)
         .into_iter()
-        .flat_map(toml::Table::values)
-        .filter_map(toml::Value::as_table);
+        .flat_map(toml::Table::iter)
+        .filter_map(|(cfg, value)| value.as_table().map(|table| (cfg, table)));
     let matching = |scope: &toml::Table| {
         scope
             .get(section)
@@ -301,16 +315,21 @@ fn dependency_keys(
             .collect::<BTreeSet<_>>()
     };
     let mut plain = matching(manifest);
-    let target_keys: BTreeSet<String> = targets.flat_map(matching).collect();
-    let conditional = if split_targets {
-        target_keys
-            .into_iter()
-            .filter(|key| !plain.contains(key))
-            .collect()
-    } else {
-        plain.extend(target_keys);
-        BTreeSet::new()
-    };
+    let mut conditional = Vec::new();
+    for (cfg, scope) in targets {
+        let keys = matching(scope);
+        if split_targets {
+            let filtered: BTreeSet<String> = keys
+                .into_iter()
+                .filter(|key| !plain.contains(key))
+                .collect();
+            if !filtered.is_empty() {
+                conditional.push((cfg.clone(), filtered));
+            }
+        } else {
+            plain.extend(keys);
+        }
+    }
     (plain, conditional)
 }
 
