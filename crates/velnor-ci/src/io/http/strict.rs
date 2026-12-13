@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::time::Duration;
+
+use super::{BODY_LIMIT, HttpGitHub, graphql_error_text};
+use crate::error::CiError;
+
+impl HttpGitHub {
+    pub(in crate::io) fn strict(api: String, token: String, timeout: Duration) -> Self {
+        Self::with_redirects(api, token, timeout, false)
+    }
+
+    pub(in crate::io) fn with_graphql(mut self, graphql: String) -> Self {
+        self.graphql = graphql;
+        self
+    }
+
+    pub(in crate::io) fn with_redactions(mut self, redactions: Vec<String>) -> Self {
+        self.redactions = redactions;
+        self
+    }
+
+    pub(in crate::io) fn strict_call(
+        &self,
+        what: &str,
+        expected_status: u16,
+        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<Vec<u8>, CiError> {
+        let secrets = self.all_secrets();
+        let (_, bytes) = Self::exchange_with_secrets(
+            what,
+            |status| status.as_u16() == expected_status,
+            BODY_LIMIT,
+            &secrets,
+            response,
+        )?;
+        Ok(bytes)
+    }
+
+    pub(in crate::io) fn strict_get(&self, path: &str) -> Result<Vec<u8>, CiError> {
+        let url = format!("{}{path}", self.api);
+        self.strict_call(
+            &format!("GET {path}"),
+            200,
+            self.signed(self.agent.get(&url)).call(),
+        )
+    }
+
+    pub(in crate::io) fn strict_post(
+        &self,
+        path: &str,
+        json: &str,
+        expected_status: u16,
+    ) -> Result<Vec<u8>, CiError> {
+        let url = format!("{}{path}", self.api);
+        self.strict_call(
+            &format!("POST {path}"),
+            expected_status,
+            self.signed(self.agent.post(&url))
+                .header("Content-Type", "application/json")
+                .send(json),
+        )
+    }
+
+    pub(in crate::io) fn strict_patch(&self, path: &str, json: &str) -> Result<Vec<u8>, CiError> {
+        let url = format!("{}{path}", self.api);
+        self.strict_call(
+            &format!("PATCH {path}"),
+            200,
+            self.signed(self.agent.patch(&url))
+                .header("Content-Type", "application/json")
+                .send(json),
+        )
+    }
+
+    pub(in crate::io) fn strict_graphql(
+        &self,
+        query: &str,
+        variables: &serde_json::Value,
+    ) -> Result<serde_json::Value, CiError> {
+        let secrets = self.all_secrets();
+        let request = serde_json::json!({ "query": query, "variables": variables }).to_string();
+        let bytes = self.strict_call(
+            "POST graphql",
+            200,
+            self.signed(self.agent.post(&self.graphql))
+                .header("Content-Type", "application/json")
+                .send(request),
+        )?;
+        let parsed: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|_| CiError::new("POST graphql is not readable"))?;
+        if let Some(detail) = graphql_error_text(&parsed, &secrets) {
+            return Err(CiError::new(format!("POST graphql failed: {detail}")));
+        }
+        Ok(parsed)
+    }
+}
+
+pub(in crate::io) fn trusted_api(api: &str) -> bool {
+    if api.is_empty()
+        || api
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '@' | '?' | '#'))
+    {
+        return false;
+    }
+    let Ok(uri) = api.parse::<ureq::http::Uri>() else {
+        return false;
+    };
+    if uri
+        .authority()
+        .is_some_and(|auth| auth.as_str().contains('@'))
+    {
+        return false;
+    }
+    match uri.scheme_str() {
+        Some("https") => uri.host().is_some(),
+        Some("http") => matches!(uri.host(), Some("127.0.0.1" | "localhost")),
+        _ => false,
+    }
+}
+
+pub(in crate::io) fn same_origin(left: &str, right: &str) -> bool {
+    if !trusted_api(left) || !trusted_api(right) {
+        return false;
+    }
+    let (Ok(a), Ok(b)) = (
+        left.parse::<ureq::http::Uri>(),
+        right.parse::<ureq::http::Uri>(),
+    ) else {
+        return false;
+    };
+    let port = |uri: &ureq::http::Uri| -> Option<u16> {
+        uri.port_u16().or_else(|| match uri.scheme_str() {
+            Some("https") => Some(443),
+            Some("http") => Some(80),
+            _ => None,
+        })
+    };
+    a.scheme_str() == b.scheme_str()
+        && a.host()
+            .zip(b.host())
+            .is_some_and(|(x, y)| x.eq_ignore_ascii_case(y))
+        && port(&a).is_some()
+        && port(&a) == port(&b)
+}

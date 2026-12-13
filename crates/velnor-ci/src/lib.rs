@@ -39,6 +39,7 @@ pub mod handoff;
 pub mod handoff_crypto;
 pub mod handoff_recipients;
 pub mod homebrew;
+pub mod homebrew_propose;
 pub mod homebrew_verify;
 pub mod image_candidate;
 pub mod image_deploy;

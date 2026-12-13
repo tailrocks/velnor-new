@@ -19,6 +19,20 @@ pub enum HomebrewCommand {
         about = "Run the version detection of Homebrew over the urls in a record that verify wrote, with brew ruby, and exit 1 when a detected version differs from the expected one"
     )]
     CheckDetectedVersions(CheckDetectedArgs),
+    #[command(
+        about = "Open or update one auto-merging pull request per changed Formula/<name>.rb in a candidate directory as the tap bot App. Reads GITHUB_TOKEN (the tap bot installation token), GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_API_URL and GITHUB_GRAPHQL_URL. Exit 1 when any formula fails"
+    )]
+    Propose(ProposeArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ProposeArgs {
+    #[arg(
+        long = "candidate-dir",
+        value_name = "DIR",
+        help = "The directory holding Formula/<name>.rb files produced by update; the default is candidate under the system temporary directory"
+    )]
+    pub candidate_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]

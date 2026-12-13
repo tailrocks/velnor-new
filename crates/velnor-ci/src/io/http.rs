@@ -12,6 +12,9 @@ use crate::github::{GitHub, GitHubGraphql, GitHubWrite};
 use crate::release_family::GitHubPost;
 
 mod graphql_url;
+mod strict;
+
+pub(super) use strict::{same_origin, trusted_api};
 
 pub(super) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 const BODY_LIMIT: u64 = 512 * 1024 * 1024;
@@ -24,6 +27,7 @@ pub(super) struct HttpGitHub {
     api: String,
     graphql: String,
     token: String,
+    redactions: Vec<String>,
 }
 
 impl std::fmt::Debug for HttpGitHub {
@@ -37,23 +41,47 @@ impl std::fmt::Debug for HttpGitHub {
 
 impl HttpGitHub {
     pub(super) fn new(api: String, token: String, timeout: Duration) -> Self {
-        let agent = ureq::Agent::config_builder()
+        Self::with_redirects(api, token, timeout, true)
+    }
+
+    fn with_redirects(
+        api: String,
+        token: String,
+        timeout: Duration,
+        follow_redirects: bool,
+    ) -> Self {
+        let mut builder = ureq::Agent::config_builder()
             .timeout_global(Some(timeout))
             .http_status_as_error(false)
             .tls_config(
                 ureq::tls::TlsConfig::builder()
                     .root_certs(crate::trusted_roots::configured_roots())
                     .build(),
-            )
-            .build()
-            .into();
+            );
+        if !follow_redirects {
+            builder = builder.max_redirects(0).max_redirects_will_error(false);
+        }
         let graphql = graphql_url::graphql_url(&api);
         Self {
-            agent,
+            agent: builder.build().into(),
             api,
             graphql,
             token,
+            redactions: Vec::new(),
         }
+    }
+
+    fn all_secrets(&self) -> Vec<&str> {
+        let mut secrets = Vec::with_capacity(1 + self.redactions.len());
+        if !self.token.is_empty() {
+            secrets.push(self.token.as_str());
+        }
+        for item in &self.redactions {
+            if !item.is_empty() {
+                secrets.push(item.as_str());
+            }
+        }
+        secrets
     }
 
     fn signed<B>(&self, request: RequestBuilder<B>) -> RequestBuilder<B> {
@@ -63,23 +91,40 @@ impl HttpGitHub {
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "velnor-ci")
     }
+
+    pub(super) fn exchange_with_secrets(
+        what: &str,
+        accepted: impl FnOnce(StatusCode) -> bool,
+        ok_limit: u64,
+        secrets: &[&str],
+        response: Result<Response<ureq::Body>, ureq::Error>,
+    ) -> Result<(u16, Vec<u8>), CiError> {
+        let mut response = response.map_err(|e| transport_error(what, &e, secrets))?;
+        let status = response.status();
+        if accepted(status) {
+            let bytes = super::read_limited(response.body_mut().as_reader(), ok_limit)
+                .map_err(|e| CiError::new(redact_and_clean(&format!("{what}: {e}"), secrets)))?;
+            return Ok((status.as_u16(), bytes));
+        }
+        Err(status_error(what, &mut response, secrets))
+    }
 }
 
 fn body(
     what: &str,
     response: Result<Response<ureq::Body>, ureq::Error>,
 ) -> Result<String, CiError> {
-    let mut response = response.map_err(|e| transport_error(what, &e))?;
+    let mut response = response.map_err(|e| transport_error(what, &e, &[]))?;
     if is_failure(response.status()) {
-        return Err(status_error(what, &mut response));
+        return Err(status_error(what, &mut response, &[]));
     }
     let bytes = super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
         .map_err(|e| CiError::new(format!("{what}: {e}")))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-fn transport_error(what: &str, error: &ureq::Error) -> CiError {
-    let message = format!("{what}: {error}");
+fn transport_error(what: &str, error: &ureq::Error, secrets: &[&str]) -> CiError {
+    let message = redact_and_clean(&format!("{what}: {error}"), secrets);
     if matches!(
         error,
         ureq::Error::Io(_)
@@ -97,7 +142,7 @@ fn is_failure(status: StatusCode) -> bool {
     status.is_client_error() || status.is_server_error()
 }
 
-fn status_error(what: &str, response: &mut Response<ureq::Body>) -> CiError {
+fn status_error(what: &str, response: &mut Response<ureq::Body>, secrets: &[&str]) -> CiError {
     let status = response.status().as_u16();
     let mut raw = Vec::new();
     response
@@ -106,14 +151,14 @@ fn status_error(what: &str, response: &mut Response<ureq::Body>) -> CiError {
         .take(ERROR_BODY_LIMIT)
         .read_to_end(&mut raw)
         .ok();
-    let mut details = describe_body(&raw);
+    let mut details = describe_body(&raw, secrets);
     for name in RESPONSE_HEADERS.iter().copied() {
         if let Some(value) = response
             .headers()
             .get(name)
             .and_then(|value| value.to_str().ok())
         {
-            details.push(format!("{name}: {}", clean(value)));
+            details.push(format!("{name}: {}", redact_and_clean(value, secrets)));
         }
     }
     let suffix = if details.is_empty() {
@@ -141,7 +186,7 @@ fn rate_limited(status: u16, details: &[String]) -> bool {
         })
 }
 
-fn describe_body(raw: &[u8]) -> Vec<String> {
+fn describe_body(raw: &[u8], secrets: &[&str]) -> Vec<String> {
     if let Ok(serde_json::Value::Object(fields)) = serde_json::from_slice(raw) {
         let details: Vec<String> = ["message", "documentation_url"]
             .into_iter()
@@ -149,14 +194,14 @@ fn describe_body(raw: &[u8]) -> Vec<String> {
                 fields
                     .get(key)
                     .and_then(serde_json::Value::as_str)
-                    .map(|text| format!("{key}: {}", clean(text)))
+                    .map(|text| format!("{key}: {}", redact_and_clean(text, secrets)))
             })
             .collect();
         if !details.is_empty() {
             return details;
         }
     }
-    let text = clean(&String::from_utf8_lossy(raw));
+    let text = redact_and_clean(&String::from_utf8_lossy(raw), secrets);
     if text.is_empty() {
         Vec::new()
     } else {
@@ -164,17 +209,19 @@ fn describe_body(raw: &[u8]) -> Vec<String> {
     }
 }
 
-fn clean(text: &str) -> String {
-    let printable: String = text.chars().filter(|c| !c.is_control()).collect();
-    crate::escape::inert(clip(&printable))
+pub(super) fn redact_and_clean(text: &str, secrets: &[&str]) -> String {
+    crate::escape::redact_inert(text, secrets, DETAIL_LIMIT)
 }
 
-fn clip(text: &str) -> &str {
-    let mut end = text.len().min(DETAIL_LIMIT);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
+fn clean(text: &str) -> String {
+    redact_and_clean(text, &[])
+}
+
+fn graphql_error_text(parsed: &serde_json::Value, secrets: &[&str]) -> Option<String> {
+    parsed
+        .get("errors")
+        .filter(|errors| !errors.is_null() && errors.as_array().is_none_or(|a| !a.is_empty()))
+        .map(|errors| redact_and_clean(&errors.to_string(), secrets))
 }
 
 impl GitHub for HttpGitHub {
@@ -304,7 +351,7 @@ impl HttpGitHub {
             .call()
             .map_err(|e| CiError::new(format!("{what}: {e}")))?;
         if is_failure(response.status()) {
-            return Err(status_error(&what, &mut response));
+            return Err(status_error(&what, &mut response, &[]));
         }
         Ok(Box::new(response.into_body().into_reader()))
     }
@@ -317,17 +364,6 @@ impl HttpGitHub {
             return None;
         }
         super::read_limited(response.body_mut().as_reader(), limit).ok()
-    }
-}
-
-pub(super) fn trusted_api(api: &str) -> bool {
-    let Ok(uri) = api.parse::<ureq::http::Uri>() else {
-        return false;
-    };
-    match uri.scheme_str() {
-        Some("https") => uri.host().is_some(),
-        Some("http") => matches!(uri.host(), Some("127.0.0.1" | "localhost")),
-        _ => false,
     }
 }
 
