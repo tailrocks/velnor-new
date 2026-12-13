@@ -247,19 +247,22 @@ fn a_redirected_dispatch_is_not_followed() {
 fn loopback_dispatch_bypasses_the_proxy() {
     let (proxy_url, proxy_hits) = trap_listener(Reply::json(502, "{}"));
     let server = MockServer::start();
-    let output = run_dispatch(
-        &server.api,
-        &default_args(),
-        &[
-            ("ALL_PROXY", &proxy_url),
-            ("HTTP_PROXY", &proxy_url),
-            ("HTTPS_PROXY", &proxy_url),
-        ],
-        &[],
-    );
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let upper_api = server.api.replacen("http://", "HTTP://", 1);
+    for api in [server.api.as_str(), upper_api.as_str()] {
+        let output = run_dispatch(
+            api,
+            &default_args(),
+            &[
+                ("ALL_PROXY", &proxy_url),
+                ("HTTP_PROXY", &proxy_url),
+                ("HTTPS_PROXY", &proxy_url),
+            ],
+            &[],
+        );
+        assert_eq!(output.status.code(), Some(0), "{api}: {output:?}");
+    }
     assert_eq!(proxy_hits.load(Ordering::SeqCst), 0);
-    assert_eq!(server.requests().len(), 3);
+    assert_eq!(server.requests().len(), 6);
 }
 
 #[test]

@@ -21,38 +21,72 @@ pub struct Origin {
     port: u16,
 }
 
+struct ValidatedHttpsUri {
+    authority: String,
+    host: String,
+    port: u16,
+    path: String,
+}
+
+fn validated_https_port(authority: &str, host: &str, uri_port: Option<u16>) -> Option<u16> {
+    let suffix = authority.strip_prefix(host)?;
+    if suffix.is_empty() {
+        return Some(443);
+    }
+    let digits = suffix.strip_prefix(':')?;
+    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let port = digits.parse::<u16>().ok()?;
+    (uri_port == Some(port)).then_some(port)
+}
+
+fn parse_validated_https_uri(text: &str, err: &str) -> Result<ValidatedHttpsUri, CiError> {
+    if text.is_empty()
+        || text.chars().any(|c| c.is_whitespace() || c.is_control())
+        || text.contains('@')
+        || text.contains('?')
+        || text.contains('#')
+    {
+        return Err(CiError::new(err));
+    }
+    let uri = text
+        .parse::<ureq::http::Uri>()
+        .map_err(|_| CiError::new(err))?;
+    let Some(authority) = uri.authority().filter(|auth| !auth.as_str().contains('@')) else {
+        return Err(CiError::new(err));
+    };
+    let Some(host) = uri.host().filter(|host| !host.is_empty()) else {
+        return Err(CiError::new(err));
+    };
+    if uri.scheme_str() != Some("https") || uri.query().is_some() {
+        return Err(CiError::new(err));
+    }
+    let port = validated_https_port(authority.as_str(), host, uri.port_u16())
+        .ok_or_else(|| CiError::new(err))?;
+    Ok(ValidatedHttpsUri {
+        authority: authority.as_str().to_owned(),
+        host: host.to_owned(),
+        port,
+        path: uri.path().to_owned(),
+    })
+}
+
 impl Origin {
     pub fn parse_https(text: &str) -> Result<Self, CiError> {
-        if text.is_empty()
-            || text.chars().any(|c| c.is_whitespace() || c.is_control())
-            || text.contains('@')
-            || text.contains('?')
-            || text.contains('#')
-        {
-            return Err(CiError::new(
-                "GITHUB_SERVER_URL must be an HTTPS origin without userinfo, query or fragment",
-            ));
-        }
-        let uri = text
-            .parse::<ureq::http::Uri>()
-            .map_err(|_| CiError::new("GITHUB_SERVER_URL must be a valid HTTPS origin"))?;
-        let Some(authority) = uri.authority().filter(|auth| !auth.as_str().contains('@')) else {
-            return Err(CiError::new(
-                "GITHUB_SERVER_URL must be an HTTPS origin without userinfo",
-            ));
-        };
-        let Some(host) = uri.host().filter(|host| !host.is_empty()) else {
-            return Err(CiError::new("GITHUB_SERVER_URL must include a host"));
-        };
-        if uri.scheme_str() != Some("https") || uri.path() != "/" || uri.query().is_some() {
+        let parsed = parse_validated_https_uri(
+            text,
+            "GITHUB_SERVER_URL must be an HTTPS origin without userinfo, query or fragment",
+        )?;
+        if parsed.path != "/" {
             return Err(CiError::new(
                 "GITHUB_SERVER_URL must use HTTPS with an empty or '/' path and no query or fragment",
             ));
         }
         Ok(Self {
-            base: format!("https://{authority}"),
-            host: host.to_owned(),
-            port: uri.port_u16().unwrap_or(443),
+            base: format!("https://{}", parsed.authority),
+            host: parsed.host,
+            port: parsed.port,
         })
     }
 
@@ -199,46 +233,21 @@ fn validate_run_html_url(
     tap: &TapRepo,
     run_id: u64,
 ) -> Result<(), CiError> {
-    if html_url.is_empty()
-        || html_url
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control())
-        || html_url.contains('@')
-        || html_url.contains('?')
-        || html_url.contains('#')
-        || (!token.is_empty() && html_url.contains(token))
-    {
+    if !token.is_empty() && html_url.contains(token) {
         return Err(CiError::new(
             "GitHub returned an unsafe workflow run html_url",
         ));
     }
-    let uri = html_url
-        .parse::<ureq::http::Uri>()
-        .map_err(|_| CiError::new("GitHub returned an invalid workflow run html_url"))?;
-    if uri.scheme_str() != Some("https")
-        || uri
-            .authority()
-            .is_none_or(|auth| auth.as_str().contains('@'))
-        || uri.query().is_some()
-    {
-        return Err(CiError::new(
-            "GitHub returned an unsafe workflow run html_url",
-        ));
-    }
-    let Some(host) = uri.host().filter(|host| !host.is_empty()) else {
-        return Err(CiError::new(
-            "GitHub returned an invalid workflow run html_url",
-        ));
-    };
-    let port = uri.port_u16().unwrap_or(443);
-    if !host.eq_ignore_ascii_case(&server.host) || port != server.port {
+    let parsed =
+        parse_validated_https_uri(html_url, "GitHub returned an unsafe workflow run html_url")?;
+    if !parsed.host.eq_ignore_ascii_case(&server.host) || parsed.port != server.port {
         return Err(CiError::new(
             "GitHub returned a workflow run html_url with an unexpected origin",
         ));
     }
     let suffix = format!("/actions/runs/{run_id}");
-    let repo = uri
-        .path()
+    let repo = parsed
+        .path
         .strip_prefix('/')
         .and_then(|rest| rest.strip_suffix(&suffix));
     if !repo.is_some_and(|repo| repo.eq_ignore_ascii_case(&tap.to_string())) {

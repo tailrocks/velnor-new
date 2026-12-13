@@ -66,9 +66,56 @@ fn origin_parse_https_accepts_only_clean_https_origins() {
         "https://github.com?x=1",
         "https://github.com#frag",
         "https://github.com ",
+        "https://github.com:notaport",
+        "https://github.com:99999",
+        "https://github.com:+443",
+        "https://github.com:0",
+        "https://github.com:0443",
+        "https://github.com:",
+        "https://[::1]:bad",
     ] {
         assert!(Origin::parse_https(bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn dispatch_rejects_invalid_ports_in_run_html_url() {
+    let origin = Origin::parse_https("https://github.com").unwrap_or_else(|e| unreachable!("{e}"));
+    let tap = TapRepo::parse("acme/homebrew-tools").unwrap_or_else(|| unreachable!("tap"));
+    let formula = FormulaName::parse("widget").unwrap_or_else(|e| unreachable!("{e}"));
+    let tag = PlainName::tag("v1.2.3").unwrap_or_else(|e| unreachable!("{e}"));
+    let active = br#"{"state":"active"}"#.to_vec();
+    for bad_port in [":notaport", ":99999", ":+443", ":0", ":0443", ":"] {
+        let html_url = format!("https://github.com{bad_port}/acme/homebrew-tools/actions/runs/99");
+        let post = serde_json::json!({
+            "workflow_run_id": 99_u64,
+            "run_url": "https://api.github.com/repos/acme/homebrew-tools/actions/runs/99",
+            "html_url": html_url,
+        })
+        .to_string()
+        .into_bytes();
+        let api = StubApi {
+            repo: Ok(br#"{"id":1,"default_branch":"main"}"#.to_vec()),
+            workflow: Ok(active.clone()),
+            enable: Ok(()),
+            post: Ok(post),
+            calls: RefCell::new(Vec::new()),
+        };
+        let err = dispatch(&api, &origin, "tok", &tap, &formula, &tag)
+            .expect_err("invalid port html_url must fail");
+        assert!(err.to_string().contains("html_url"), "{bad_port}: {err}");
+    }
+}
+
+#[test]
+fn redact_inert_masks_secret_split_by_control_chars() {
+    let masked = velnor_ci::escape::redact_inert(
+        "state `ghs_split\u{0007}_token` invalid",
+        &["ghs_split_token"],
+        500,
+    );
+    assert!(!masked.contains("ghs_split_token"), "{masked}");
+    assert!(masked.contains("***"), "{masked}");
 }
 
 #[test]

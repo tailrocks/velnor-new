@@ -17,7 +17,14 @@ impl HttpGitHub {
         token: String,
         timeout: Duration,
     ) -> Self {
-        let bypass_proxy = api.starts_with("http://");
+        let bypass_proxy = api
+            .parse::<ureq::http::Uri>()
+            .ok()
+            .and_then(|uri| {
+                uri.scheme_str()
+                    .map(|scheme| scheme.eq_ignore_ascii_case("http"))
+            })
+            .unwrap_or(false);
         Self::with_options(api, token, timeout, false, bypass_proxy)
     }
 
@@ -151,6 +158,26 @@ impl DispatchApi for HttpGitHub {
     }
 }
 
+fn validated_port(uri: &ureq::http::Uri) -> Option<u16> {
+    let default = match uri.scheme_str() {
+        Some("https") => 443,
+        Some("http") => 80,
+        _ => return None,
+    };
+    let authority = uri.authority()?.as_str();
+    let host = uri.host().filter(|h| !h.is_empty())?;
+    let suffix = authority.strip_prefix(host)?;
+    if suffix.is_empty() {
+        return Some(default);
+    }
+    let digits = suffix.strip_prefix(':')?;
+    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let port = digits.parse::<u16>().ok()?;
+    (uri.port_u16() == Some(port)).then_some(port)
+}
+
 pub(in crate::io) fn trusted_api(api: &str) -> bool {
     if api.is_empty()
         || api
@@ -165,6 +192,7 @@ pub(in crate::io) fn trusted_api(api: &str) -> bool {
     if uri
         .authority()
         .is_some_and(|auth| auth.as_str().contains('@'))
+        || validated_port(&uri).is_none()
     {
         return false;
     }
@@ -185,17 +213,10 @@ pub(in crate::io) fn same_origin(left: &str, right: &str) -> bool {
     ) else {
         return false;
     };
-    let port = |uri: &ureq::http::Uri| -> Option<u16> {
-        uri.port_u16().or_else(|| match uri.scheme_str() {
-            Some("https") => Some(443),
-            Some("http") => Some(80),
-            _ => None,
-        })
-    };
     a.scheme_str() == b.scheme_str()
         && a.host()
             .zip(b.host())
             .is_some_and(|(x, y)| x.eq_ignore_ascii_case(y))
-        && port(&a).is_some()
-        && port(&a) == port(&b)
+        && validated_port(&a).is_some()
+        && validated_port(&a) == validated_port(&b)
 }
