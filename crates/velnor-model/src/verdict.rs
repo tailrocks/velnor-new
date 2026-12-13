@@ -6,6 +6,9 @@ use std::fmt;
 
 use crate::ids::{JobId, PackageName, RootSlug};
 
+pub const DRAFT_GUARD_STEP: &str =
+    "Fail: CI is not requested on a draft pull request, so its jobs were skipped";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobCondition {
     Lane(RootSlug),

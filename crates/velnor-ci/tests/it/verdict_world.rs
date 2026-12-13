@@ -15,8 +15,9 @@ use crate::io::Repo;
 use crate::resolve_wire::zip_of;
 
 pub(crate) const REPOSITORY: &str = "tailrocks/velnor-new";
-pub(crate) const HEAD: &str = "1111111111111111111111111111111111111111";
+pub(crate) const HEAD: &str = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
 pub(crate) const BASE: &str = "2222222222222222222222222222222222222222";
+pub(crate) const PULL_BASE: &str = "4444444444444444444444444444444444444444";
 pub(crate) const PLAN: &str = r#"{"rust_root_mode":"some","rust_root_tests":"run"}"#;
 const RUN: u64 = 100;
 const ARTIFACT: u64 = 5000;
@@ -53,6 +54,25 @@ pub(crate) fn json_body(value: &Value) -> Vec<u8> {
     value.to_string().into_bytes()
 }
 
+pub(crate) fn pull_of(head: &str, head_repository: Option<&str>) -> Vec<u8> {
+    json_body(&json!({
+        "head": {"sha": head, "repo": head_repository.map(|name| json!({"full_name": name}))},
+        "base": {"sha": PULL_BASE, "repo": {"full_name": REPOSITORY}},
+    }))
+}
+
+pub(crate) fn linked(number: u64) -> Value {
+    json!({"number": number, "base": {"ref": "main", "sha": PULL_BASE, "repo": {
+        "id": 1, "name": "velnor-new", "url": format!("https://api.github.com/repos/{REPOSITORY}")}}})
+}
+
+pub(crate) fn listed(id: u64, attempt: u32, pulls: &Value) -> Value {
+    json!({"id": id, "event": "pull_request", "status": "completed",
+        "head_sha": HEAD, "run_attempt": attempt,
+        "run_started_at": format!("2026-12-05T{:02}:{:02}:00Z", 10 + id / 60, id % 60),
+        "pull_requests": pulls, "head_repository": {"full_name": REPOSITORY}})
+}
+
 pub(crate) fn checkout(content: &str) -> Repo {
     let repo = Repo::new("verdict-checkout");
     repo.write("src.txt", content);
@@ -71,13 +91,17 @@ pub(crate) fn tree(repo: &Repo) -> String {
 }
 
 pub(crate) fn recorded(repo: &Repo, plan: &str) -> String {
+    recorded_on(repo, plan, 1)
+}
+
+pub(crate) fn recorded_on(repo: &Repo, plan: &str, attempt: u32) -> String {
     let temp = repo.root().join("runner-temp");
     let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .current_dir(repo.root())
         .args(["verdict", "record"])
         .env("PLAN_JSON", plan)
         .env("RUNNER_TEMP", &temp)
-        .env("GITHUB_RUN_ATTEMPT", "1")
+        .env("GITHUB_RUN_ATTEMPT", attempt.to_string())
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
@@ -85,7 +109,7 @@ pub(crate) fn recorded(repo: &Repo, plan: &str) -> String {
         .unwrap_or_else(|e| unreachable!("{e}"))
 }
 
-type Job<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+pub(crate) type Job<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
 
 pub(crate) fn jobs_on(entries: &[Job<'_>], attempt: u32) -> Vec<u8> {
     let jobs: Vec<Value> = entries
@@ -123,10 +147,7 @@ impl World {
     pub(crate) fn serve_green_pull_request(&mut self) {
         let tree = tree(&self.checkout);
         let routes = [
-            (
-                path("/pulls/7"),
-                json_body(&json!({"head": {"sha": HEAD, "repo": {"full_name": REPOSITORY}}})),
-            ),
+            (path("/pulls/7"), pull_of(HEAD, Some(REPOSITORY))),
             (
                 path(&format!("/compare/{BASE}...{HEAD}?per_page=1")),
                 json_body(&json!({"behind_by": 0})),
@@ -143,9 +164,8 @@ impl World {
                 path(&format!(
                     "/actions/workflows/ci.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
                 )),
-                json_body(&json!({"total_count": 1, "workflow_runs": [{
-                    "id": RUN, "event": "pull_request", "status": "completed",
-                    "head_sha": HEAD, "pull_requests": [{"number": 7}]}]})),
+                json_body(&json!({"total_count": 1, "workflow_runs": [
+                    listed(RUN, 1, &json!([linked(7)]))]})),
             ),
             (
                 path(&format!(

@@ -1,8 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::cache_layout::{DIRECT_SOURCES_OWNER, SHARED_SOURCES_OWNER};
 use crate::ids::{JobId, RepoPath, RootSlug};
+
+mod layout;
+mod outputs;
+
+pub use layout::{
+    CACHE_COMPAT_LENGTH, CacheKeyLayout, CacheKeySegment, DIRECT_SOURCES_OWNER, LOCK_OUTPUT_PREFIX,
+    PRIVATE_SOURCES_TAG, PRIVATE_TARGET_TAG, RUNNER_ARCH_MAX_LENGTH, RUNNER_OS_MAX_LENGTH,
+    SHARED_SOURCES_OWNER, TOOLS_ANCHOR_LENGTH, json_char_bytes, json_string_bytes,
+};
+pub use outputs::{
+    BASE_PREFIX_OUTPUT, BASE_SAVE_OUTPUT, CacheLaneOutput, PUBLIC_SOURCES_STEP,
+    PUBLIC_VERDICTS_OUTPUT, SOURCES_PREFIX_OUTPUT, SOURCES_SAVED_OUTPUT, cache_lane_outputs,
+};
 
 const CARGO_LOCK: RepoPath = RepoPath::from_static("Cargo.lock");
 

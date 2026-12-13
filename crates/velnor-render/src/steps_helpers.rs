@@ -41,8 +41,14 @@ pub(super) fn saved_unless_hit(kind: &StepKind) -> Vec<String> {
             sources_step(lane)
         )],
         StepKind::CacheTrim { lane, family } => vec![trimmed_lane(lane, *family)],
-        StepKind::PrivateToken { cached, .. } | StepKind::PrivateFetch { cached, .. } => {
-            crate::private_steps::unless_hit(cached)
+        StepKind::PrivateToken { cached, .. }
+        | StepKind::PrivateFetch {
+            cached,
+            anonymous: false,
+            ..
+        } => crate::private_steps::unless_hit(cached),
+        StepKind::Handoff(_) => {
+            vec![crate::private_handoff::trusted_run()]
         }
         _ => Vec::new(),
     }
@@ -57,6 +63,7 @@ pub(super) fn trailing_steps(kind: &StepKind, lane: CargoLane) -> Vec<RenderedSt
             filled,
             filled_private,
             listed,
+            anonymous: false,
             ..
         } => crate::private_steps::filled_fetch(filled, *filled_private, *listed),
         _ => Vec::new(),
@@ -148,6 +155,11 @@ pub(super) fn extra_conditions(
 
 pub(super) fn leading_steps(step: &Step, audit: bool, lane: CargoLane) -> Vec<RenderedStep> {
     match &step.kind {
+        StepKind::PrivateFetch {
+            anonymous: true,
+            rust_toolchain: Some(toolchain),
+            ..
+        } => vec![crate::private_steps::install_rust_toolchain(toolchain)],
         StepKind::Cargo(CargoCommand::Doctest) if audit => vec![cargo_step(
             &CargoCommand::BuildAll,
             step.manifest.as_ref(),

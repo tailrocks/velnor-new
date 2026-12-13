@@ -66,6 +66,7 @@ tokio-tungstenite = { version = "=0.30.0", features = ["rustls-tls-native-roots"
 rustls = { version = "=0.23.46", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 rustls-platform-verifier = { version = "=0.7.1" }
 rustls-native-certs = { version = "=0.8.5" }
+security-framework = { version = "=3.7.0" }
 openssl-probe = { version = "=0.2.1" }
 rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "aws_lc_rs", "pem"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }

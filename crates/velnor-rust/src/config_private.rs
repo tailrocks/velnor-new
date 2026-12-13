@@ -13,6 +13,7 @@ pub(crate) struct RawPrivateSources {
     environment: Option<String>,
     signing_public_key: Option<String>,
     repositories: Vec<String>,
+    runner: Option<String>,
 }
 
 pub(crate) fn optional(raw: Option<RawPrivateSources>) -> Result<Option<PrivateSources>, Reason> {
@@ -52,6 +53,11 @@ pub(crate) fn private_sources(raw: &RawPrivateSources) -> Result<PrivateSources,
             return Err(invalid(key, String::new()));
         }
     }
+    let runner = raw
+        .runner
+        .clone()
+        .map(|text| crate::config_runner::label("private_sources.runner", text))
+        .transpose()?;
     let mut owner = None;
     let mut repositories = Vec::new();
     for entry in &raw.repositories {
@@ -74,6 +80,7 @@ pub(crate) fn private_sources(raw: &RawPrivateSources) -> Result<PrivateSources,
         signing_public_key,
         owner,
         repositories: repositories.into_iter().map(str::to_owned).collect(),
+        runner,
     })
 }
 

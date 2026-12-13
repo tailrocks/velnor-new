@@ -234,7 +234,7 @@ fn a_signal_stops_the_list_with_the_run() {
                 &format!("{RUN_START}exec sleep 300"),
                 &[(GRACE_VARIABLE, PATIENT), (TERMINAL_VARIABLE, terminal)],
             );
-            wait_for(&run.temp.join("list-pid"));
+            wait_for_pid(&run.temp.join("list-pid"));
             kill(pid_of(&run.child), signal).ok();
             let (exited, stderr, _) = finish(&mut run, Duration::from_secs(10));
             assert!(
@@ -253,6 +253,13 @@ pub(crate) fn wait_for(path: &Path) {
     }
 }
 
+fn wait_for_pid(path: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while list_pid_at(path).is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn a_signal_after_the_run_ended_still_stops_the_list() {
     let mut run = launch(
@@ -261,7 +268,7 @@ fn a_signal_after_the_run_ended_still_stops_the_list() {
         &format!("{RUN_START}{WAIT_FOR_LIST_PID}{RUN_END}{RECORD_RUN_PID}"),
         &[(GRACE_VARIABLE, PATIENT)],
     );
-    wait_for(&run.temp.join("run-pid"));
+    wait_for_pid(&run.temp.join("run-pid"));
     let run_pid = list_pid_at(&run.temp.join("run-pid")).unwrap_or_else(|| unreachable!("no run"));
     let deadline = Instant::now() + Duration::from_secs(5);
     while !gone(run_pid) && Instant::now() < deadline {

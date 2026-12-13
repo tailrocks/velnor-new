@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use super::super::names_repository;
 use crate::broker::cache::{MAX_KEY_LENGTH, key_units};
 use crate::exec::{DeclaredInputs, ExecError, InputValue, Inputs};
 
@@ -17,13 +18,12 @@ pub(super) enum CacheKind {
 
 impl CacheKind {
     pub(super) fn of(reference: &str) -> Option<Self> {
-        match reference
-            .split_once('@')
-            .map_or(reference, |(name, _)| name)
-        {
-            "actions/cache/restore" => Some(Self::Restore),
-            "actions/cache/save" => Some(Self::Save),
-            _ => None,
+        if names_repository(reference, "actions/cache/restore") {
+            Some(Self::Restore)
+        } else if names_repository(reference, "actions/cache/save") {
+            Some(Self::Save)
+        } else {
+            None
         }
     }
 

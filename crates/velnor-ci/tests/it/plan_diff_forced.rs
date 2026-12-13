@@ -9,6 +9,9 @@ use crate::plan_diff_forced_repo::{Package, Planned, commit, planned, request};
 use crate::plan_diff_repo::git;
 use crate::support::fresh_dir;
 
+#[path = "plan_diff_forced/external_path.rs"]
+mod external_path;
+
 const BENIGN_BUILD: &str = "fn main() {}\n";
 const UNBOUNDED_READ: &str = "use std::path::Path;\nfn read() -> Option<String> {\n    let root = Path::new(env!(\"CARGO_MANIFEST_DIR\")).parent()?;\n    std::fs::read_to_string(root.join(\"notes\")).ok()\n}\n";
 const JOINED_READ: &str = "use std::path::Path;\nfn read() -> String {\n    let path = Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"../other/data.txt\");\n    std::fs::read_to_string(path).unwrap_or_default()\n}\n";
@@ -133,9 +136,19 @@ walks = ["."]
 globs = ["crates/compared/**"]
 packages = ["compared"]
 complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/path-owner/**", "crates/path-payload/src/bridge.rs"]
+packages = ["path-owner"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/path-payload/**"]
+packages = ["path-payload"]
+complete = true
 "#;
 
-const NAMES: [&str; 25] = [
+const NAMES: [&str; 27] = [
     "leaf",
     "other",
     "sealed",
@@ -161,6 +174,8 @@ const NAMES: [&str; 25] = [
     "slash-base",
     "dir-named",
     "dir-tree",
+    "path-owner",
+    "path-payload",
 ];
 
 fn files() -> BTreeMap<String, String> {
@@ -239,6 +254,18 @@ fn files() -> BTreeMap<String, String> {
     ] {
         files.insert(format!("crates/{name}/tests/t.rs"), text.to_owned());
     }
+    files.insert(
+        "crates/path-owner/src/lib.rs".to_owned(),
+        "#[path = \"../../path-payload/src/bridge.rs\"]\nmod bridge;\n".to_owned(),
+    );
+    files.insert(
+        "crates/path-payload/src/bridge.rs".to_owned(),
+        "pub const VALUE: &str = include_str!(\"payload.txt\");\n".to_owned(),
+    );
+    files.insert(
+        "crates/path-payload/src/payload.txt".to_owned(),
+        "initial payload\n".to_owned(),
+    );
     files
 }
 

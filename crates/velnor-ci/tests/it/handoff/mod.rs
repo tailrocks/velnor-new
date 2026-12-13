@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod derived;
 mod isolation;
 mod keys;
 mod refusals;
@@ -8,6 +9,8 @@ mod roundtrip;
 mod server;
 mod waiting;
 mod world;
+mod zip64_refusals;
+mod zip_refusals;
 
 use std::fs;
 use std::path::Path;

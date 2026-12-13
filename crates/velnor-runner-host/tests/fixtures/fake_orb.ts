@@ -32,6 +32,7 @@ function setting(name: string): string {
   return settings.get(name) ?? "";
 }
 
+const GUEST_HOLD_CAP_MS = 60_000;
 const seen = setting("FAKE_ORB_SEEN");
 const table = setting("FAKE_ORB_PS");
 const exits: Array<() => void> = [];
@@ -332,9 +333,15 @@ switch (args[0]) {
   case "version":
     writeSync(1, `Version: ${setting("FAKE_ORB_VERSION") || "2.2.5 (2020500)"}\nCommit: fake\n`);
     finish(0);
-  case "-m":
+  case "-m": {
     if (Number(setting("FAKE_ORB_SLOW_GUEST_MS")) > 0) Bun.sleepSync(Number(setting("FAKE_ORB_SLOW_GUEST_MS")));
+    const hold = setting("FAKE_ORB_GUEST_HOLD");
+    if (hold !== "" && args.join(" ").includes(setting("FAKE_ORB_GUEST_HOLD_CALL"))) {
+      writeFileSync(`${hold}.reached`, "");
+      for (let waited = 0; existsSync(hold) && waited < GUEST_HOLD_CAP_MS; waited += 10) Bun.sleepSync(10);
+    }
     inGuest(args);
+  }
   default:
     finish(64);
 }

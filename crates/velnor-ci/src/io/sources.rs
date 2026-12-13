@@ -18,7 +18,7 @@ pub(super) fn run(command: &SourcesCommand) -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("velnor-ci: {}", stderr_line(&error.to_string()));
+                eprintln!("{}", stderr_line(&error.to_string()));
                 ExitCode::FAILURE
             }
         },
@@ -29,7 +29,7 @@ fn fetch(args: &SourcesFetchArgs) -> ExitCode {
     match fetch_roots(&args.roots) {
         Ok(()) => ExitCode::SUCCESS,
         Err((code, message)) => {
-            eprintln!("velnor-ci: {}", stderr_line(&message));
+            eprintln!("{}", stderr_line(&message));
             ExitCode::from(code)
         }
     }

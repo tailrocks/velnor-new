@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::PathBuf;
+
 use anyhow::Result;
 
 use crate::exec_support::{Ran, Scratch};
 use crate::native_checkout::{Rig, finish, git};
 use crate::native_checkout_env::wrapper_env;
+use crate::native_checkout_packed::{corrupt_packed, damage_packed, loose_of};
 
 fn said(ran: &Ran, text: &str) -> bool {
     ran.stdout.contains(text) || ran.stderr.contains(text)
@@ -121,6 +124,107 @@ fn a_commit_only_an_annotated_tag_reaches_is_repaired_by_a_refetch() -> Result<(
     assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, first);
     git(&mirror, &["cat-file", "-e", &id])?;
+    Ok(())
+}
+
+#[test]
+fn a_corrupt_annotated_tag_object_is_repaired_by_a_refetch() -> Result<()> {
+    let rig = Rig::new()?;
+    let work = rig.root.join("work");
+    let first = git(&work, &["rev-parse", &format!("{}~1", rig.head)])?;
+    git(&work, &["tag", "-a", "-m", "v1", "v1", &first])?;
+    let upstream = rig.root.join("up/tailrocks/velnor-new.git");
+    git(&work, &["push", "-q", &upstream.to_string_lossy(), "v1"])?;
+    let edits = [("\"s\": \"refs/heads/main\"", "\"s\": \"refs/tags/v1\"")];
+    let job = rig.job_edit("checkout_depth1", &first, &rig.server_url(), &edits)?;
+    let warm = finish(rig.start(&job, &Scratch::new()?)?)?;
+    assert_eq!(warm.code, Some(0), "{}\n{}", warm.stdout, warm.stderr);
+    let mirror = rig.mirror();
+    let tag = git(&mirror, &["rev-parse", "refs/tags/v1"])?;
+    corrupt_packed(&mirror, &tag, 3)?;
+    damage_packed(&mirror, &format!("{first}:first"), 3)?;
+    let scratch = Scratch::new()?;
+    let ran = finish(rig.start(&job, &scratch)?)?;
+    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+    assert!(loose_of(&mirror, &tag).is_file());
+    let resolved = git(&mirror, &["rev-parse", "refs/tags/v1^{commit}"])?;
+    assert_eq!(resolved, first);
+    Ok(())
+}
+
+struct Recreated {
+    job: PathBuf,
+    first: String,
+    stale: String,
+    fresh: String,
+}
+
+fn damaged_behind_a_recreated_tag(rig: &Rig) -> Result<Recreated> {
+    let work = rig.root.join("work");
+    let first = git(&work, &["rev-parse", &format!("{}~1", rig.head)])?;
+    git(&work, &["tag", "-a", "-m", "v1", "v1", &first])?;
+    let upstream = rig.root.join("up/tailrocks/velnor-new.git");
+    git(&work, &["push", "-q", &upstream.to_string_lossy(), "v1"])?;
+    let edits = [("\"s\": \"refs/heads/main\"", "\"s\": \"refs/tags/v1\"")];
+    let job = rig.job_edit("checkout_depth1", &first, &rig.server_url(), &edits)?;
+    let warm = finish(rig.start(&job, &Scratch::new()?)?)?;
+    assert_eq!(warm.code, Some(0), "{}\n{}", warm.stdout, warm.stderr);
+    let mirror = rig.mirror();
+    let stale = git(&mirror, &["rev-parse", "refs/tags/v1"])?;
+    git(&work, &["tag", "-a", "-f", "-m", "v1 again", "v1", &first])?;
+    git(
+        &work,
+        &["push", "-q", "-f", &upstream.to_string_lossy(), "v1"],
+    )?;
+    let fresh = git(&work, &["rev-parse", "refs/tags/v1"])?;
+    assert_ne!(stale, fresh);
+    corrupt_packed(&mirror, &stale, 3)?;
+    damage_packed(&mirror, &format!("{first}:first"), 3)?;
+    Ok(Recreated {
+        job,
+        first,
+        stale,
+        fresh,
+    })
+}
+
+#[test]
+fn a_tag_recreated_at_the_same_commit_does_not_block_a_packed_repair() -> Result<()> {
+    let rig = Rig::new()?;
+    let tag = damaged_behind_a_recreated_tag(&rig)?;
+    let scratch = Scratch::new()?;
+    let ran = finish(rig.start(&tag.job, &scratch)?)?;
+    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+    assert_eq!(
+        git(&scratch.workspace(), &["rev-parse", "HEAD"])?,
+        tag.first
+    );
+    assert_eq!(
+        git(&rig.mirror(), &["rev-parse", "refs/tags/v1"])?,
+        tag.fresh
+    );
+    Ok(())
+}
+
+#[test]
+fn a_superseded_packed_object_that_stays_corrupt_after_the_repair_fails_the_job() -> Result<()> {
+    let rig = Rig::new()?;
+    let tag = damaged_behind_a_recreated_tag(&rig)?;
+    wrapper_env(
+        &rig.root,
+        "case \" $* \" in *\" update-ref --stdin \"*) cat >/dev/null; exit 0;; esac\n",
+    )?;
+    let ran = finish(rig.start(&tag.job, &Scratch::new()?)?)?;
+    let log = format!("{}\n{}", ran.stdout, ran.stderr);
+    assert_ne!(ran.code, Some(0), "{log}");
+    assert!(
+        log.contains(&format!(
+            "packed object {} is still corrupt after its repair",
+            tag.stale
+        )),
+        "{log}"
+    );
+    assert_eq!(rig.refetches(), 1, "{log}");
     Ok(())
 }
 

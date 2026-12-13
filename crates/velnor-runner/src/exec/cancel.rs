@@ -119,7 +119,7 @@ impl JobCancel {
         self.reached(|state| state != Cancel::None).await;
     }
 
-    pub(super) async fn shut_down(&self) {
+    pub(crate) async fn shut_down(&self) {
         self.reached(Cancel::is_shutdown).await;
     }
 

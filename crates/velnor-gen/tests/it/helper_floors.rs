@@ -29,6 +29,63 @@ fn refusal(config: &str, version: &str) -> Result<String, Box<dyn Error>> {
     })
 }
 
+fn nextest_refusal(config: &str, version: &str) -> Result<String, Box<dyn Error>> {
+    let mut repo = view(&["Cargo.toml"], None)?;
+    pin_helper(&mut repo, version)?;
+    let path = path(".config/nextest.toml")?;
+    repo.tracked_paths.insert(path.clone());
+    repo.files.insert(path, config.as_bytes().to_vec());
+    Ok(match workflow(&repo) {
+        Ok(_) => String::new(),
+        Err(error) => format!("{error:?}"),
+    })
+}
+
+#[test]
+fn inherited_nextest_weakenings_require_the_first_helper_that_reports_them()
+-> Result<(), Box<dyn Error>> {
+    let config = "[profile.base]\nretries = 2\n\n[profile.ci]\ninherits = \"base\"\n";
+    let refused = nextest_refusal(config, "0.1.125")?;
+    assert!(
+        refused.contains("NextestWeakeningHelperTooOld"),
+        "{refused}"
+    );
+    assert_eq!(nextest_refusal(config, "0.1.126")?, "");
+    assert_eq!(nextest_refusal("[profile.ci]\nretries = 2\n", "0.1.125")?, "");
+    Ok(())
+}
+
+#[test]
+fn dotted_custom_profiles_keep_the_inherited_nextest_helper_floor()
+-> Result<(), Box<dyn Error>> {
+    let configs = [
+        "[profile.\"ci.base\"]\nretries = 2\n\n[profile.ci]\ninherits = \"ci.base\"\n",
+        "[profile.\"default.custom\"]\nretries = 2\n\n[profile.ci]\ninherits = \"default.custom\"\n",
+    ];
+    for config in configs {
+        let refused = nextest_refusal(config, "0.1.125")?;
+        assert!(
+            refused.contains("NextestWeakeningHelperTooOld"),
+            "{config}: {refused}"
+        );
+        assert_eq!(nextest_refusal(config, "0.1.126")?, "");
+    }
+    Ok(())
+}
+
+#[test]
+fn platform_default_filter_overrides_need_the_new_helper_floor()
+-> Result<(), Box<dyn Error>> {
+    let config = "[[profile.default.overrides]]\nplatform = \"cfg(windows)\"\ndefault-filter = \"not test(slow)\"\n";
+    let refused = nextest_refusal(config, "0.1.125")?;
+    assert!(
+        refused.contains("NextestWeakeningHelperTooOld"),
+        "{refused}"
+    );
+    assert_eq!(nextest_refusal(config, "0.1.126")?, "");
+    Ok(())
+}
+
 #[test]
 fn post_merge_docs_are_refused_before_the_helper_defers_them() -> Result<(), Box<dyn Error>> {
     let refused = refusal(DOCS, "0.1.96")?;

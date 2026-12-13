@@ -3,7 +3,7 @@ import type { Predicates } from "./evaluate.ts";
 import { checksProbe, dispatchProbe, logProbe, mergedProbe, mergeProbe, refInventory } from "./decisions.ts";
 import { finish, measurementOfDispatch, stripWait } from "./report.ts";
 import type { MResult } from "./report.ts";
-import { API_VERSION, REPO, arr, isSha, now, obj, parse, str } from "./lib.ts";
+import { API_VERSION, NEG_BRANCH, REPO, arr, isSha, now, obj, parse, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath, waitOn } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -22,7 +22,8 @@ export const MEASUREMENT_OF_LOG: Record<string, number> = { fresh: 3, rerun: 4, 
 
 export const mergeWindowOf = (prefix: string): "merge_observation" | "queue" => (prefix === "fresh" ? "merge_observation" : "queue");
 
-export const BRANCH_OF_CASE: Record<string, string> = { fresh: "velnor/formula/fresh", rerun: "velnor/formula/rerun", "strict-a": "velnor/formula/strict-a", "strict-b": "velnor/formula/strict-b", owned: "velnor/formula/owned", "negative-control": "velnor/formula/negative-control" };
+export const BRANCH_OF_CASE: Record<string, string> = { fresh: "velnor/formula/fresh", rerun: "velnor/formula/rerun", "strict-a": "velnor/formula/strict-a", "strict-b": "velnor/formula/strict-b", owned: "velnor/formula/owned", "negative-control": NEG_BRANCH };
+export const BRANCH_OF_DISPATCH_LABEL: Record<string, string> = { fresh: BRANCH_OF_CASE.fresh, "rerun-a": BRANCH_OF_CASE.rerun, "rerun-b": BRANCH_OF_CASE.rerun, "rerun-c": BRANCH_OF_CASE.rerun, "strict-a-open": BRANCH_OF_CASE["strict-a"], "strict-a-merge": BRANCH_OF_CASE["strict-a"], "strict-b-open": BRANCH_OF_CASE["strict-b"], "strict-b-merge": BRANCH_OF_CASE["strict-b"], "owned-1": BRANCH_OF_CASE.owned, "owned-2": BRANCH_OF_CASE.owned, "owned-3": BRANCH_OF_CASE.owned, "owned-neg": BRANCH_OF_CASE["negative-control"] };
 
 export const BRANCH_MEASUREMENT: Record<string, number> = { "velnor/formula/fresh": 3, "velnor/formula/rerun": 4, "velnor/formula/strict-a": 5, "velnor/formula/strict-b": 5, "velnor/formula/owned": 6, "velnor/formula/negative-control": 6 };
 
@@ -116,7 +117,7 @@ export function makeDispatch(env: Env) {
     const done = await dispatchDone(log, label, post);
     const rec = done.record === null ? null : obj(done.record);
     const branch = BRANCH_OF_CASE[c];
-    if (branch !== undefined && rec !== null) await recordBranchAtHead(branch, str(rec.resultingHead));
+    if (branch !== undefined && branch !== NEG_BRANCH && rec !== null) await recordBranchAtHead(branch, str(rec.resultingHead));
     return { post, done, rec };
   }
 
@@ -175,14 +176,21 @@ export function makeDispatch(env: Env) {
     save();
   }
 
-  async function recordBranchAtHead(branch: string, head: string): Promise<Enrollment> {
+  async function recordBranchAtHead(branch: string, head: string, pushExitedZero = false): Promise<Enrollment> {
     if (!isSha(head)) return "not_ours";
     const found = refInventory(await api(`branch.read.${branch}`, refPath(branch)), branch);
     if (!found.ok) {
       markUnconfirmed(branch, head);
       return "unreadable";
     }
+    if (pushExitedZero && found.refs.length === 0) {
+      markUnconfirmed(branch, head);
+      return "unreadable";
+    }
     if (found.refs.length !== 1 || obj(found.refs[0]!.object).sha !== head) return "not_ours";
+    const pushed = obj(L.intents.pushed_heads);
+    L.intents.pushed_heads = { ...pushed, [branch]: [...new Set([...arr(pushed[branch]), head])] };
+    save();
     record("branches", branch);
     return "recorded";
   }

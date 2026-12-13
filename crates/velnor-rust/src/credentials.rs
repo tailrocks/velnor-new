@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use toml::Value;
-use velnor_model::{RepoPath, RepoView};
+use velnor_model::{RepoPath, RepoView, standard_wrapper};
 
 use crate::error::{DetectError, Reason};
-use crate::mbx_layout::standard_wrapper;
 use crate::mise::MISE_CONFIGS;
 use crate::roots::patch_files;
 use crate::toml_file::table;

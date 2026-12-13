@@ -42,7 +42,7 @@ fn fixture(config: &str) -> Result<RepoView, Box<dyn Error>> {
         RepoPath::new(".velnor/rust-ci.toml")?,
         b"full_run = \"off\"\n[cache]\nmbx = false\n".to_vec(),
     );
-    crate::pipeline::pin_helper(&mut view, "0.1.109")?;
+    crate::pipeline::pin_helper(&mut view, crate::release_fixture::APP_MINT_FLOOR)?;
     Ok(view)
 }
 

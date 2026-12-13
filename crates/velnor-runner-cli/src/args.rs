@@ -7,7 +7,7 @@ use clap::{Args, Parser, Subcommand};
 
 /// macOS scale-set controller.
 #[derive(Debug, Parser)]
-#[command(name = "velnor-host", version, about)]
+#[command(name = "velnor-host", about)]
 pub struct Cli {
     /// Controller state directory. Defaults to Application Support.
     #[arg(long, global = true)]
@@ -31,7 +31,7 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Read-only checks.
+    /// Read-only checks. Exits 1 unless the host is ready; with --probe, exits 0 on a good probe.
     Doctor {
         /// Allow a short-lived owned probe.
         #[arg(long)]
