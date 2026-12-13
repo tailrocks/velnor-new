@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CratesMirror, HelperRelease, ImageConfig, ImagePrBuild, PrivateSources, RepoPath, RunnerLabel,
-    Step,
+    CancelSupersededPush, CratesMirror, HelperRelease, ImageConfig, ImagePrBuild, PrivateSources,
+    RepoPath, RunnerLabel, Step,
 };
 
 use velnor_release::ReleaseRunners;
@@ -22,7 +22,7 @@ mod pinned;
 
 use crate::image_publish::publish_job;
 use crate::image_release::{authority_job, promote_job};
-use crate::release_steps::revoke_app_token;
+use crate::release_steps::{require_app_token_helper, revoke_app_token};
 use crate::rules::{RenderedJob, RuleViolation, check_rules};
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
@@ -60,11 +60,13 @@ pub struct ImageWorkflow<'a> {
     pub required_check: &'a str,
     pub runner: &'a RunnerLabel,
     pub control_runner: Option<&'a RunnerLabel>,
+    pub self_hosted: Option<velnor_model::SelfHostedPools<'a>>,
     pub private: Option<&'a PrivateSources>,
     pub mirror: Option<&'a CratesMirror>,
     pub sources: Vec<Step>,
     pub mbx: ImageMbx,
     pub skip_draft_pull_requests: bool,
+    pub cancel_superseded_push: CancelSupersededPush,
     pub runners: ReleaseRunners,
 }
 
@@ -183,6 +185,18 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
             jobs.push(promote_job(workflow, build));
         }
     }
+    if let Some(sources) = workflow.private {
+        let (head, restore) = crate::image_build::producer_head(workflow);
+        crate::private_handoff::derived::insert(
+            &mut jobs,
+            crate::private_handoff::derived::Derived {
+                sources,
+                head,
+                restore,
+                checked: true,
+            },
+        );
+    }
     jobs.into_iter()
         .map(|job| {
             let job = match admin_position(&job) {
@@ -210,6 +224,9 @@ pub fn render_image_with_mise(
     mise: Option<&velnor_model::MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let mut jobs = image_jobs(workflow);
+    if let Some(pools) = workflow.self_hosted {
+        crate::self_hosted::move_default_hosted_jobs(&mut jobs, workflow.runners.hosted(), pools)?;
+    }
     if let Some(binary) = mise {
         for job in &mut jobs {
             crate::mise_digest::select_for_job(job, binary);
@@ -221,6 +238,7 @@ pub fn render_image_with_mise(
     }
     let rendered = RenderedWorkflow { jobs };
     check_rules(&rendered)?;
+    require_app_token_helper(&rendered.jobs, workflow.helper)?;
     let document = [
         Some(entry("name", text("Image"))),
         Some(entry("on", triggers(workflow))),
@@ -231,16 +249,13 @@ pub fn render_image_with_mise(
                 entry(
                     "group",
                     Yaml::Expr(
-                        "image-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
+                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
                             .to_owned(),
                     ),
                 ),
                 entry(
                     "cancel-in-progress",
-                    Yaml::Expr(
-                        "${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null) }}"
-                            .to_owned(),
-                    ),
+                    Yaml::Expr(cancel_in_progress(workflow)),
                 ),
             ]),
         )),
@@ -360,4 +375,14 @@ pub(crate) fn image_paths(build: &ImageBuild<'_>) -> Vec<String> {
         paths.push(IMAGE_SYSROOT_LOCK.to_owned());
     }
     paths
+}
+
+fn cancel_in_progress(workflow: &ImageWorkflow<'_>) -> String {
+    let pull_request = "github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null)";
+    match workflow.cancel_superseded_push {
+        CancelSupersededPush::Off => format!("${{{{ {pull_request} }}}}"),
+        CancelSupersededPush::On => format!(
+            "${{{{ {pull_request} || github.event_name == 'push' && github.run_attempt == 1 && github.ref == format('refs/heads/{{0}}', github.event.repository.default_branch) }}}}"
+        ),
+    }
 }

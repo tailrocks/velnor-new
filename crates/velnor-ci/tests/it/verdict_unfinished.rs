@@ -1,0 +1,91 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use serde_json::json;
+use velnor_model::DRAFT_GUARD_STEP;
+
+use crate::verdict_carry_world::{
+    CARRY, job, jobs, jobs_route, one, real, run, runs, runs_route, scene, scene_with,
+};
+
+const MORE_POLLS: [(&str, &str); 1] = [("VELNOR_CARRY_MAX_POLLS", "5")];
+
+fn carry_step_running() -> String {
+    let mut required = job("Required", None, &[(DRAFT_GUARD_STEP, None), (CARRY, None)]);
+    required["steps"][1]["status"] = json!("in_progress");
+    jobs(&[job("rust-plan", Some("skipped"), &[]), required])
+}
+
+fn unfinished() -> String {
+    jobs(&[
+        job("rust-plan", Some("skipped"), &[]),
+        job("Required", None, &[(DRAFT_GUARD_STEP, None), (CARRY, None)]),
+    ])
+}
+
+fn draft_gate() -> String {
+    jobs(&[
+        job("rust-plan", Some("skipped"), &[]),
+        job(
+            "Required",
+            Some("failure"),
+            &[
+                (DRAFT_GUARD_STEP, Some("failure")),
+                (CARRY, Some("skipped")),
+            ],
+        ),
+    ])
+}
+
+#[test]
+fn a_run_whose_carry_step_is_running_is_a_carry_run_that_is_skipped_not_waited_for() {
+    for id in [11, 21] {
+        let carried = scene(
+            vec![runs(&[run(10, "completed"), run(id, "in_progress")])],
+            vec![
+                one(10, real(Some("success"))),
+                one(id, carry_step_running()),
+            ],
+        );
+        assert_eq!(carried.code, Some(0), "{id}: {}", carried.output);
+        assert!(
+            carried.output.contains("runs/10"),
+            "{id}: {}",
+            carried.output
+        );
+        assert_eq!(carried.calls(&runs_route()), 1, "{id}");
+    }
+}
+
+#[test]
+fn a_run_with_a_carry_step_that_has_not_started_is_waited_for() {
+    let carried = scene(
+        vec![runs(&[run(10, "completed"), run(21, "in_progress")])],
+        vec![one(10, real(Some("success"))), one(21, unfinished())],
+    );
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried.output.contains("still running"),
+        "{}",
+        carried.output
+    );
+}
+
+#[test]
+fn an_unfinished_run_is_read_on_every_poll_and_skipped_only_once_it_is_the_draft_gate() {
+    let carried = scene_with(
+        vec![
+            runs(&[run(10, "completed"), run(21, "in_progress")]),
+            runs(&[run(10, "completed"), run(21, "completed")]),
+        ],
+        vec![
+            one(10, real(Some("success"))),
+            (21, vec![unfinished(), draft_gate()]),
+        ],
+        &MORE_POLLS,
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.output.contains("runs/10"), "{}", carried.output);
+    assert_eq!(carried.calls(&jobs_route(21)), 2);
+    assert_eq!(carried.calls(&jobs_route(10)), 1);
+}

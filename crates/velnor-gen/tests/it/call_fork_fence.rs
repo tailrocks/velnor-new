@@ -4,7 +4,7 @@
 use crate::declared_fixture::{TestResult, job, rendered_file};
 use crate::yaml_tree::Node;
 
-pub(crate) const FENCE: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+pub(crate) const FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
 const LOCAL: &str = "./.github/workflows/hand-written.yml";
 const PINNED: &str =
@@ -20,6 +20,8 @@ fn fence_allows(event_name: &str, head_repository: &str, repository: &str) -> bo
     let is_pull_request = event_name.starts_with("pull_request");
     let same = head_repository == repository;
     let substituted = FENCE
+        .split_once(" && ")
+        .map_or(FENCE, |(_, pull_request)| pull_request)
         .replace(
             "startsWith(github.event_name, 'pull_request')",
             &is_pull_request.to_string(),

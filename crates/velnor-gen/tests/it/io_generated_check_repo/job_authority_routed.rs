@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use velnor_model::{JOB_AUTHORITY_CONFIG_PATH, RepoPath, RepoView};
 
 use super::job_authority_inventory::{CI, enabled_at};
-use crate::private_sources::SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::trusted_events::{Event, FORK, REPOSITORY, runs_on};
 use crate::yaml_tree::document;
 
@@ -18,7 +18,7 @@ pub(super) const MAC: &str = "velnor-mac";
 pub(super) const HOSTED: &str = "ubuntu-26.04";
 pub(super) const CONFIG: &str =
     "runner = 'velnor-mac'\nhosted = false\npr_ci = 'label'\ncleanup_runner = 'ubuntu-26.04'\n";
-pub(super) const HELPER: &str = "0.1.125";
+pub(super) const HELPER: &str = "0.1.126";
 
 const EVERY_EVENT: &str = "[workflow.on]\nschedule = [\"23 4 * * 1\"]\nmerge_group = true\n\n[workflow.on.push]\nbranches = [\"main\"]\n\n[workflow.on.pull_request]\ntypes = [\"opened\", \"synchronize\"]\n\n[workflow.on.workflow_dispatch]\n";
 const ADMITTED_ONLY: &str = "[workflow.on]\nmerge_group = true\n\n[workflow.on.push]\nbranches = [\"main\"]\n\n[workflow.on.pull_request]\ntypes = [\"opened\", \"synchronize\"]\n";
@@ -77,7 +77,7 @@ pub(super) fn rust_ci(top: &str, opt_in: bool) -> String {
     } else {
         ""
     };
-    format!("{CONFIG}{top}\n{SECTION}{key}")
+    format!("{CONFIG}{top}\n{HANDOFF_SECTION}{key}")
 }
 
 pub(super) fn public_view() -> Result<RepoView, Box<dyn Error>> {
@@ -123,6 +123,7 @@ fn event(name: &'static str, head: Option<&'static str>) -> Event {
         head_repository: head,
         default_branch: Some("main"),
         ref_protected: true,
+        fork_run: false,
     }
 }
 
@@ -153,6 +154,14 @@ pub(super) fn cells() -> Vec<(&'static str, Event, &'static str)> {
             HOSTED,
         ),
         ("workflow_run", event("workflow_run", None), HOSTED),
+        (
+            "fork workflow_run",
+            Event {
+                fork_run: true,
+                ..event("workflow_run", None)
+            },
+            HOSTED,
+        ),
         ("release", event("release", None), HOSTED),
     ]
 }

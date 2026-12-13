@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     Access, BUDGET_JOB_NAME, BUDGET_MODES_HELPER, BUDGET_STEP_HELPER, Concurrency, FullRun,
-    GateNeed, Job, JobId, PermissionScope, Permissions, PlanFrom, PrCi, PullRequestType,
-    PushAfterMergeGroup, RepoFacts, RootSlug, SelectionName, Step, StepKind, Triggers,
-    WORKFLOW_NAME, When, WorkflowPlan,
+    GateNeed, Job, JobId, PermissionScope, Permissions, PlanFrom, PrCi, PullRequestCancel,
+    PullRequestType, PushAfterMergeGroup, RepoFacts, RootSlug, SelectionName, Step, StepKind,
+    Triggers, WORKFLOW_NAME, When, WorkflowPlan,
 };
 
 use crate::lane::PLAN_JOB;
@@ -15,6 +15,7 @@ use crate::plan::{BUDGET_JOB, CHECKOUT_DEPTH, RUST_JOB, job, step};
 use crate::schedule::schedule;
 use crate::units::Unit;
 
+// helper-gate: first in tools-v0.1.125 via 5fe4cb2316
 const BUDGET_REQUIRED_CHECK_HELPER: (u64, u64, u64) = (0, 1, 125);
 const BUDGET_RUNS: usize = 10;
 const BUDGET_TIMEOUT_MINUTES: u16 = 10;
@@ -137,7 +138,7 @@ pub(crate) fn budget_job(
     })
 }
 
-pub(crate) fn triggers(facts: &RepoFacts) -> Triggers {
+pub(crate) fn triggers(facts: &RepoFacts, jobs: &[Job]) -> Triggers {
     Triggers {
         pull_request: PullRequestType::ALL
             .into_iter()
@@ -146,6 +147,11 @@ pub(crate) fn triggers(facts: &RepoFacts) -> Triggers {
                     .then_some(PullRequestType::ConvertedToDraft),
             )
             .chain((facts.config.pr_ci == PrCi::Label).then_some(PullRequestType::Labeled))
+            .chain(
+                jobs.iter()
+                    .any(|job| job.when == When::ClosedPullRequest)
+                    .then_some(PullRequestType::Closed),
+            )
             .collect(),
         push_branch: Some(facts.config.default_branch.clone()),
         merge_group: true,
@@ -157,10 +163,13 @@ pub(crate) fn triggers(facts: &RepoFacts) -> Triggers {
 pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
     WorkflowPlan {
         name: WORKFLOW_NAME.to_owned(),
-        triggers: triggers(facts),
-        concurrency: match facts.config.pr_ci {
-            PrCi::Always => Concurrency::CancelOlderPullRequestRuns,
-            PrCi::Label => Concurrency::CancelOlderPullRequestRunsExceptUnrelatedLabels,
+        triggers: triggers(facts, &jobs),
+        concurrency: Concurrency {
+            pull_requests: match facts.config.pr_ci {
+                PrCi::Always => PullRequestCancel::OlderRuns,
+                PrCi::Label => PullRequestCancel::OlderRunsExceptUnrelatedLabels,
+            },
+            push: facts.config.cancel_superseded_push,
         },
         permissions: Permissions(BTreeMap::from([(PermissionScope::Contents, Access::Read)])),
         fork_runner: facts.config.fork_runner.clone(),

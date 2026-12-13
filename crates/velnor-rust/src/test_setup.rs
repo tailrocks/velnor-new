@@ -49,6 +49,7 @@ pub(crate) fn before_builds(facts: &RepoFacts, root: &RustRoot, mut steps: Vec<S
     for candidate in setups.map(|setup| Step {
         gate: gate.clone(),
         setup_order: SetupOrder::AfterSetup,
+        timeout_minutes: None,
         ..setup_step(setup, when, pr, false)
     }) {
         match steps.iter().position(|step| same_setup(step, &candidate)) {
@@ -116,6 +117,7 @@ pub(crate) fn before_tests(
         .map(|setup| Step {
             gate: lane.steps(),
             setup_order: SetupOrder::AfterSetup,
+            timeout_minutes: None,
             ..setup_step(setup, when, pr, false)
         })
         .collect();
@@ -226,6 +228,7 @@ fn checked(
             gate: lane.steps(),
             target_dir: target.clone(),
             setup_order: SetupOrder::AfterSetup,
+            timeout_minutes: None,
             ..check
         })
         .collect();

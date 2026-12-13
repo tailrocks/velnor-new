@@ -33,6 +33,7 @@ fn job(id: JobId, kinds: Vec<StepKind>) -> Job {
         mbx_stats: velnor_model::MbxStats::Summary,
         selection_name: None,
         machine: None,
+        producer: None,
         steps: kinds.into_iter().map(step).collect(),
     }
 }

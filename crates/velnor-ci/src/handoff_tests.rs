@@ -75,6 +75,7 @@ fn only_git_db_and_declared_assets_are_entries() {
         b"git/x",
         b"registry/other/x",
         b"registry/src",
+        b"registry/src/idx/dep-1/lib.rs",
         b"assets/1/tool.tar",
         b"assets/0/other",
         b"etc/passwd",
