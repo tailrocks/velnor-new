@@ -6,4 +6,5 @@ mod job_id;
 mod mbx_declaration;
 mod mise_binary;
 mod no_run;
+mod runner_keys;
 mod runner_label_refusal;

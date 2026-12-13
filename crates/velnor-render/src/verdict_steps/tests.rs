@@ -158,6 +158,7 @@ fn test_step() -> Result<Step, Box<dyn std::error::Error>> {
         gate: None,
         reads: None,
         setup_order: SetupOrder::Unordered,
+        timeout_minutes: None,
         skip_after_merge_group: None,
         reuse: Some(Reuse {
             id: "root.test-1".to_owned(),

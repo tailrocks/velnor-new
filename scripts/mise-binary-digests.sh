@@ -21,7 +21,7 @@ platforms = {
     "macos-x64": "macOS-X64",
 }
 
-mode, version, sums, sig = "print", None, None, None
+mode, version, sums, sig, lock_format = "print", None, None, None, None
 it = iter(args)
 for arg in it:
     if arg in ("--check", "--write"):
@@ -30,6 +30,9 @@ for arg in it:
         sums = next(it, None) or sys.exit("--sums needs a file")
     elif arg == "--sig":
         sig = next(it, None) or sys.exit("--sig needs a file")
+    elif arg == "--max-lock-format":
+        value = next(it, None) or sys.exit("--max-lock-format needs a number")
+        lock_format = int(value) if re.fullmatch(r"\d{1,9}", value) else sys.exit(f"{value} is not a lockfile format")
     elif arg.startswith("-"):
         sys.exit(f"unknown option {arg}")
     else:
@@ -115,11 +118,6 @@ missing = sorted(set(platforms.values()) - set(digests))
 if missing:
     sys.exit(f"SHASUMS256.txt of mise {version} has no raw executable for: {', '.join(missing)}")
 
-rows = "".join(
-    f'            (\n                "{key}",\n                "{digests[key]}",\n            ),\n'
-    for key in sorted(digests)
-)
-row = f'    MiseBinary {{\n        version: "{version}",\n        sha256: [\n{rows}        ],\n    }},\n'
 current = open(table).read()
 block = re.search(r"pub const MISE_BINARIES: &\[MiseBinary\] = &\[\n(.*?)\n\];\n", current, re.S)
 if block is None:
@@ -129,6 +127,16 @@ entry = re.search(
     block.group(1) + "\n",
     re.M | re.S,
 )
+if lock_format is None and entry is not None:
+    kept = re.search(r"^        max_lock_format: (\d+),$", entry.group(0), re.M)
+    lock_format = int(kept.group(1)) if kept else None
+if lock_format is None and mode != "check":
+    sys.exit(f"mise {version} has no row yet: pass --max-lock-format N, the CURRENT_LOCKFILE_VERSION of src/lockfile.rs in jdx/mise at tag v{version}")
+rows = "".join(
+    f'            (\n                "{key}",\n                "{digests[key]}",\n            ),\n'
+    for key in sorted(digests)
+)
+row = f'    MiseBinary {{\n        version: "{version}",\n        max_lock_format: {lock_format},\n        sha256: [\n{rows}        ],\n    }},\n'
 if mode == "print":
     sys.stdout.write(row)
 elif mode == "check":

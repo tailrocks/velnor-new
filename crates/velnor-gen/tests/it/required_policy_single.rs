@@ -67,36 +67,30 @@ fn spec(text: &str) -> Result<VerdictSpec, String> {
     VerdictSpec::parse(&plan, &after("--job"), &after("--tests"))
 }
 
-fn verdict(
-    text: &str,
-    policy: &str,
-    value: impl Fn(&str) -> Option<&'static str>,
-) -> Result<(bool, String), Box<dyn std::error::Error>> {
+fn verdict(text: &str, rust: &str) -> Result<(bool, String), Box<dyn std::error::Error>> {
     let spec = spec(text)?;
     let outputs: BTreeMap<String, String> = exported(text, "rust")?
         .into_iter()
-        .filter_map(|key| value(&key).map(|value| (key, value.to_owned())))
+        .filter_map(|key| {
+            let value = if key.ends_with("_tests") {
+                "run"
+            } else {
+                return None;
+            };
+            Some((key, value.to_owned()))
+        })
+        .chain([
+            ("tests_run".to_owned(), "3".to_owned()),
+            ("tests_listed".to_owned(), "3".to_owned()),
+            ("tests_by_package".to_owned(), "pkg=3/3".to_owned()),
+        ])
         .collect();
     let mut needs = BTreeMap::new();
     needs.insert(
         JobId::new("rust")?,
         Need {
-            result: Some("success".to_owned()),
-            outputs: outputs
-                .into_iter()
-                .chain([
-                    ("tests_run".to_owned(), "3".to_owned()),
-                    ("tests_listed".to_owned(), "3".to_owned()),
-                    ("tests_by_package".to_owned(), "pkg=3/3".to_owned()),
-                ])
-                .collect(),
-        },
-    );
-    needs.insert(
-        JobId::new("policy")?,
-        Need {
-            result: Some(policy.to_owned()),
-            outputs: BTreeMap::new(),
+            result: Some(rust.to_owned()),
+            outputs,
         },
     );
     let verdict = decide(&spec, &needs, Some("pull_request"));
@@ -104,53 +98,26 @@ fn verdict(
 }
 
 #[test]
-fn one_job_with_policy_enabled_exports_what_the_policy_gate_reads() -> TestResult {
+fn one_job_with_policy_enabled_runs_the_policy_in_the_rust_job_and_the_gate_waits_for_it_alone()
+-> TestResult {
     let text = rendered()?;
+    assert!(!text.contains("\n  policy:\n"), "{text}");
     assert!(
         spec(&text)?
             .jobs
             .iter()
-            .any(|job| job.id.to_string() == "policy")
+            .all(|job| job.id.to_string() == "rust")
     );
-    let (green, table) = verdict(&text, "success", |_| Some("run"))?;
+    let required = crate::yaml_tree::document(&text)?["jobs"]["required"]["needs"].clone();
+    assert_eq!(required, serde_json::json!(["rust"]), "{text}");
+    let rust = job(&text, "rust")?;
+    assert!(rust.contains("cargo-deny"), "{rust}");
+    assert!(rust.contains("cargo machete"), "{rust}");
+    let (green, table) = verdict(&text, "success")?;
     assert!(green, "{table}");
-    let (green, table) = verdict(&text, "failure", |_| Some("run"))?;
-    assert!(!green, "{table}");
-    assert!(table.contains("policy"), "{table}");
-    Ok(())
-}
-
-#[test]
-fn a_policy_job_that_did_not_succeed_fails_the_gate() -> TestResult {
-    let text = rendered()?;
-    for result in ["skipped", "cancelled"] {
-        let (green, table) = verdict(&text, result, |_| Some("run"))?;
-        assert!(!green, "{table}");
+    for result in ["failure", "skipped", "cancelled"] {
+        let (green, table) = verdict(&text, result)?;
+        assert!(!green, "{result}: {table}");
     }
-    Ok(())
-}
-
-#[test]
-fn the_rust_job_exports_the_policy_outputs_the_gate_reads() -> TestResult {
-    let text = rendered()?;
-    let exported = exported(&text, "rust")?;
-    for output in ["rust_deny", "rust_machete", "rust_root_tests"] {
-        assert!(exported.contains(&output.to_owned()), "{exported:?}");
-    }
-    Ok(())
-}
-
-#[test]
-fn a_run_that_skips_both_policy_tools_leaves_the_gate_green_with_a_skipped_policy_job() -> TestResult
-{
-    let text = rendered()?;
-    let (green, table) = verdict(&text, "skipped", |key| {
-        Some(if key.ends_with("_tests") {
-            "run"
-        } else {
-            "skip"
-        })
-    })?;
-    assert!(green, "{table}");
     Ok(())
 }

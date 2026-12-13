@@ -8,7 +8,7 @@ use velnor_render::{ALLOWED_ACTIONS, RenderedJob, RenderedStep, RenderedWorkflow
 use velnor_rust::{Need, decide};
 
 use crate::facts::TestResult;
-use crate::lint_lane::{IDS, LINT, install_args, rendered, repo, runs};
+use crate::lint_lane::{IDS, LINT_OWN, all_install_args, commands, install_step, rendered, repo, steps_mentioning};
 use crate::pipeline::{pin_helper, workflow};
 
 pub(crate) fn spec(text: &str) -> Result<VerdictSpec, String> {
@@ -76,7 +76,7 @@ pub(crate) fn verdict(
 
 #[test]
 fn the_one_required_job_needs_every_lint_job_next_to_the_rust_lanes() -> TestResult {
-    let text = rendered(LINT)?;
+    let text = rendered(LINT_OWN)?;
     let needs = needs_of(&text)?;
     assert!(needs.contains(&"rust".to_owned()), "{needs:?}");
     for id in IDS {
@@ -104,7 +104,7 @@ fn the_one_required_job_needs_every_lint_job_next_to_the_rust_lanes() -> TestRes
 
 #[test]
 fn the_gate_passes_only_when_every_lint_job_succeeded() -> TestResult {
-    let text = rendered(LINT)?;
+    let text = rendered(LINT_OWN)?;
     let (green, table) = verdict(&text, |_| Some("success"))?;
     assert!(green, "{table}");
     for broken in IDS.iter().copied() {
@@ -123,7 +123,7 @@ fn the_gate_passes_only_when_every_lint_job_succeeded() -> TestResult {
 
 #[test]
 fn the_gate_refuses_a_lint_job_it_was_not_generated_with() -> TestResult {
-    let with = rendered(LINT)?;
+    let with = rendered(LINT_OWN)?;
     let without = rendered("")?;
     let spec = spec(&without)?;
     let mut needs = BTreeMap::new();
@@ -143,7 +143,7 @@ fn the_gate_refuses_a_lint_job_it_was_not_generated_with() -> TestResult {
 
 #[test]
 fn a_lint_workflow_obeys_rule_nine_and_adds_no_action_to_the_fixed_list() -> TestResult {
-    rendered(LINT)?;
+    rendered(LINT_OWN)?;
     assert!(!ALLOWED_ACTIONS.contains(&"asamarts/alint"));
     let job = |steps| RenderedWorkflow {
         jobs: vec![RenderedJob {
@@ -256,8 +256,8 @@ fn alint_tools_render_at_their_helper_floor() -> TestResult {
     let text = workflow(&repo)?;
     let jobs = crate::yaml_tree::document(&text)?["jobs"].clone();
     assert_eq!(
-        install_args(&jobs["lint-alint"]),
-        Some("github:asamarts/alint jactionlint")
+        all_install_args(&jobs["rust"]),
+        ["github:asamarts/alint jactionlint"]
     );
     Ok(())
 }
@@ -269,7 +269,7 @@ fn mise_task_tools_keep_their_existing_helper_floor() -> TestResult {
     pin_helper(&mut repo, "0.1.89")?;
     let text = workflow(&repo)?;
     let jobs = crate::yaml_tree::document(&text)?["jobs"].clone();
-    assert_eq!(install_args(&jobs["lint-check"]), Some("jactionlint"));
+    assert_eq!(all_install_args(&jobs["rust"]), ["jactionlint"]);
     Ok(())
 }
 
@@ -280,9 +280,12 @@ fn alint_without_tools_renders_identically_at_the_older_helper_pin() -> TestResu
     pin_helper(&mut old, "0.1.125")?;
     let mut current = repo(config)?;
     pin_helper(&mut current, "0.1.126")?;
-    let old = crate::yaml_tree::document(&workflow(&old)?)?["jobs"]["lint-alint"].clone();
-    let current =
-        crate::yaml_tree::document(&workflow(&current)?)?["jobs"]["lint-alint"].clone();
+    let old = steps_mentioning(&crate::yaml_tree::document(&workflow(&old)?)?["jobs"]["rust"], "alint");
+    let current = steps_mentioning(
+        &crate::yaml_tree::document(&workflow(&current)?)?["jobs"]["rust"],
+        "alint",
+    );
+    assert_ne!(old, Vec::<serde_json::Value>::new());
     assert_eq!(old, current);
     Ok(())
 }
@@ -302,7 +305,7 @@ fn an_unpinned_jactionlint_is_refused_instead_of_installed_unpinned() -> TestRes
 
 #[test]
 fn jactionlint_without_a_pinned_shellcheck_turns_shellcheck_off() -> TestResult {
-    let mut repo = repo("[[lint]]\nkind = 'jactionlint'\n")?;
+    let mut repo = repo("[[lint]]\njob = 'own'\nkind = 'jactionlint'\n")?;
     repo.files.insert(
         RepoPath::new("mise.toml")?,
         b"[wrappers.cargo]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n\n[tools]\nrust = { version = \"1.99.1\", mr_boxington = true }\nmr-boxington = \"v1.30.0\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\njactionlint = \"2.4.0\"\n"
@@ -310,9 +313,9 @@ fn jactionlint_without_a_pinned_shellcheck_turns_shellcheck_off() -> TestResult 
     );
     let text = workflow(&repo)?;
     let jobs = crate::yaml_tree::document(&text)?["jobs"].clone();
-    assert!(runs(&jobs["lint-jactionlint"])[0].ends_with("--shellcheck="));
+    assert!(commands(&jobs["lint-jactionlint"])[0].ends_with("--shellcheck="));
     assert_eq!(
-        jobs["lint-jactionlint"]["steps"][1]["with"]["install_args"],
+        install_step(&jobs["lint-jactionlint"])["with"]["install_args"],
         "jactionlint"
     );
     Ok(())

@@ -2,18 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
 use crate::mise_double::each_row;
 use crate::mise_real::{RealMise, canonical, real_mise};
-use crate::mise_repo::{REPO_MISE_LOCK, repo_config_without_wrappers};
+use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK};
 use crate::mise_store::{Dir, StoreMode};
 use crate::mise_world::{World, assert_failed, job_fixture};
 
-const SCRIPT: &str = "echo \"$PATH\" | tr ':' '\\n' | sed 's/^/pathentry=/'";
+pub(crate) const CARGO_SCRIPT: &str =
+    "echo \"$PATH\" | tr ':' '\\n' | sed 's/^/pathentry=/'\ncargo --version";
+pub(crate) const PINNED_OUTPUT: &str = "PINNED-MBX shim=1 args=--version";
 const READ_ONLY: &str = "is not on a read-only mount; the tools store must be mounted read-only";
 
 #[derive(Deserialize)]
@@ -21,11 +23,13 @@ struct Installed {
     install_path: String,
 }
 
-fn preinstall(world: &World, real: &RealMise) -> Result<()> {
-    let data = world.data_dir();
+pub(crate) fn store_env(world: &World) -> Vec<(String, String)> {
     let tools = world.tools_dir();
-    let env = vec![
-        ("MISE_DATA_DIR".to_owned(), data.display().to_string()),
+    vec![
+        (
+            "MISE_DATA_DIR".to_owned(),
+            world.data_dir().display().to_string(),
+        ),
         (
             "MISE_CARGO_HOME".to_owned(),
             tools.join("cargo").display().to_string(),
@@ -34,7 +38,12 @@ fn preinstall(world: &World, real: &RealMise) -> Result<()> {
             "MISE_RUSTUP_HOME".to_owned(),
             tools.join("rustup").display().to_string(),
         ),
-    ];
+    ]
+}
+
+fn preinstall(world: &World, real: &RealMise) -> Result<()> {
+    let tools = world.tools_dir();
+    let env = store_env(world);
     let listing = world
         .control(real, &world.workspace(), &env)
         .args(["ls", "--json"])
@@ -74,15 +83,36 @@ fn preinstall(world: &World, real: &RealMise) -> Result<()> {
     Ok(())
 }
 
-fn repository_world(real: &RealMise) -> Result<World> {
+pub(crate) fn repository_world(real: &RealMise) -> Result<World> {
+    repository_world_with(real, REPO_MISE_CONFIG)
+}
+
+pub(crate) fn repository_world_with(real: &RealMise, config: &str) -> Result<World> {
     let world = World::new()?;
     world.install_real_mise(real)?;
-    world.init_workspace_with_lock(&repo_config_without_wrappers()?, REPO_MISE_LOCK)?;
+    world.init_workspace_with_lock(config, REPO_MISE_LOCK)?;
     world.install_store_homes()?;
     std::fs::remove_dir_all(world.data_dir().join("installs/rust"))
         .context("remove the fixture rust installs")?;
     preinstall(&world, real)?;
     Ok(world)
+}
+
+pub(crate) fn resolved_mbx(world: &World, real: &RealMise) -> Result<PathBuf> {
+    let output = world
+        .control(real, &world.workspace(), &store_env(world))
+        .args(["which", "mbx"])
+        .output()
+        .context("resolve mbx")?;
+    ensure!(
+        output.status.success(),
+        "mise which mbx failed ({}): {}",
+        real.version,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(PathBuf::from(
+        String::from_utf8_lossy(&output.stdout).trim(),
+    ))
 }
 
 fn snapshot(root: &Path, directory: &Path, found: &mut Vec<String>) -> Result<()> {
@@ -91,7 +121,12 @@ fn snapshot(root: &Path, directory: &Path, found: &mut Vec<String>) -> Result<()
         let meta = std::fs::symlink_metadata(&path)?;
         let target = std::fs::read_link(&path).map_or_default(|link| link.display().to_string());
         let name = path.strip_prefix(root)?.display();
-        found.push(format!("{name} {} {target}", meta.len()));
+        let modified = meta.modified()?.duration_since(std::time::UNIX_EPOCH)?;
+        found.push(format!(
+            "{name} {} {target} {}",
+            meta.len(),
+            modified.as_nanos()
+        ));
         if meta.is_dir() {
             snapshot(root, &path, found)?;
         }
@@ -100,7 +135,7 @@ fn snapshot(root: &Path, directory: &Path, found: &mut Vec<String>) -> Result<()
     Ok(())
 }
 
-fn store_tree(world: &World) -> Result<Vec<String>> {
+pub(crate) fn store_tree(world: &World) -> Result<Vec<String>> {
     let mut found = Vec::new();
     for directory in [
         world.data_dir(),
@@ -117,9 +152,17 @@ fn store_tree(world: &World) -> Result<Vec<String>> {
 fn mise_action_runs_the_repository_config_against_a_read_only_store() -> Result<()> {
     let real = real_mise(&World::new()?)?;
     let world = repository_world(&real)?;
-    let job = world.with_final_script(&job_fixture("mise_action_ok"), SCRIPT)?;
+    let mbx = world.plant_pinned_mbx()?;
+    ensure!(
+        canonical(&resolved_mbx(&world, &real)?) == canonical(&mbx),
+        "mise {} does not resolve mbx to {}",
+        real.version,
+        mbx.display()
+    );
+    let job = world.with_final_script(&job_fixture("mise_action_ok"), CARGO_SCRIPT)?;
+    let job = world.with_second_mise(&job)?;
     let data = world.data_dir();
-    world.seal_store()?;
+    world.seal_read_only()?;
     let before = store_tree(&world)?;
     let ran = World::finish(world.start_clean(&job, &[])?)?;
     ensure!(
@@ -136,6 +179,13 @@ fn mise_action_runs_the_repository_config_against_a_read_only_store() -> Result<
         "the node install is not on the later PATH:\n{}",
         ran.stdout
     );
+    ensure!(
+        ran.has_line(PINNED_OUTPUT),
+        "cargo did not run the pinned mbx:\n{}",
+        ran.stdout
+    );
+    let shim = world.temp().join("command-wrappers/bin/cargo");
+    ensure!(shim.is_file(), "no cargo shim at {}", shim.display());
     let mode = std::fs::metadata(&data)?.permissions().mode();
     ensure!(
         mode & 0o222 == 0,

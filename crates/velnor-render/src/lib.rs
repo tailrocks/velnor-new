@@ -82,6 +82,7 @@ mod rules;
 mod save_condition;
 mod save_gate;
 mod selection_name;
+mod self_hosted;
 mod shared_runs;
 mod source_roots;
 mod steps;

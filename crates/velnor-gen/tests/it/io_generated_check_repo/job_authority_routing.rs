@@ -15,7 +15,7 @@ use super::job_authority_routed::{
 };
 use crate::facts::TestResult;
 use crate::private_sources_handoff::HANDOFF_SECTION;
-use crate::trusted_events::{Event, REPOSITORY};
+use crate::trusted_events::{Event, REPOSITORY, REPOSITORY_ID};
 
 fn hosted_view() -> Result<RepoView, Box<dyn Error>> {
     enabled_at(
@@ -78,6 +78,8 @@ fn resolve(event: &Event, name: &str) -> Result<Expr, String> {
         "github.event_name" => text(event.name),
         "github.ref" => text(event.git_ref),
         "github.repository" => text(REPOSITORY),
+        "github.event.repository.id" => text(REPOSITORY_ID),
+        "github.event.workflow_run.head_repository.id" => text(event.run_head_repository_id()),
         "github.event.repository.default_branch" => text("main"),
         "github.event.pull_request.head.repo.full_name" => Ok(event
             .head_repository

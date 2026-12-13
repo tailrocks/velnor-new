@@ -46,7 +46,7 @@ impl World {
             temp,
             store_mode: StoreMode::Sealed,
             committed: Mutex::new(Committed {
-                lock: LOCK.as_bytes().to_vec(),
+                lock: Some(LOCK.as_bytes().to_vec()),
                 toolchain: None,
             }),
         })
@@ -146,13 +146,10 @@ impl World {
         git(&workspace, &["init", "--quiet"])?;
         std::fs::write(workspace.join("mise.toml"), config).context("write mise.toml")?;
         std::fs::write(workspace.join("mise.lock"), lock).context("write mise.lock")?;
-        lock.clone_into(
-            &mut self
-                .committed
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .lock,
-        );
+        self.committed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .lock = commit_lock.then(|| lock.to_vec());
         let tracked: &[&str] = if commit_lock {
             &["mise.toml", "mise.lock"]
         } else {

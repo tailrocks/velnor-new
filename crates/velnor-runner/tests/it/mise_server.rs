@@ -11,7 +11,14 @@ use anyhow::{Context, Result};
 
 pub(crate) enum Reply {
     Body(Vec<u8>),
-    Stall { announced: usize, partial: Vec<u8> },
+    Hooked {
+        before: Box<dyn Fn() + Send + Sync>,
+        body: Vec<u8>,
+    },
+    Stall {
+        announced: usize,
+        partial: Vec<u8>,
+    },
     Status(u16),
 }
 
@@ -36,8 +43,11 @@ fn request_line(stream: &mut TcpStream) -> Option<String> {
 }
 
 fn answer(mut stream: TcpStream, reply: &Reply) {
+    if let Reply::Hooked { before, .. } = reply {
+        before();
+    }
     let _ = match reply {
-        Reply::Body(body) => {
+        Reply::Body(body) | Reply::Hooked { body, .. } => {
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()

@@ -8,6 +8,7 @@ const PROFILES: [&str; 2] = ["default", "ci"];
 const EFFECTIVE_PROFILES: [&str; 3] = ["default", "ci", "slow"];
 const APPROVED_DEFAULT_TIMEOUTS: &str = r"
 package(=velnor-ci) and test(/^(plan_generator_check|plan_diff_forced_real_tree)::/)	-	120s	3	-
+package(=velnor-ci) and test(=image_candidate::oci_copy::limits::an_archive_whose_blobs_total_over_four_gibibytes_is_refused_before_any_request)	-	120s	3	-
 package(=velnor-ci) and (test(io_restore_cargo::) | test(io_restore_cargo_dirs::) | test(io_restore_cold_cargo::) | test(io_raw_paths::) | test(io_cold_targets::) | test(io_shared_targets::) | test(io_foreign_targets::) | test(io_restored_targets::) | test(io_nested_targets::) | test(io_snapshot_storage::) | test(io_inputs_scope::) | test(io_inputs_batch::) | test(io_inputs_spec::) | test(io_scope_cache::) | test(io_scope_cache_races::) | test(io_scope_cache_paths::)) and not (test(=io_scope_cache::changed_checkout_inputs_or_identity_refuse_scope_reuse) | test(=io_scope_cache::malformed_or_missing_scope_caches_refuse_save_and_remove_the_old_snapshot))	-	60s	1	-
 package(=velnor-ci) and (test(=audit::migration::targets::a_cross_target_created_by_cargo_at_the_source_root_does_not_hide_source_changes) | test(=audit::migration::nextest_discovery_compiles_first_and_executes_the_tests_once) | test(=audit::stale_run::an_input_changed_after_its_run_names_the_input_and_the_stale_unit))	-	60s	1	-
 package(=velnor-ci) and test(audit::build_script_source::)	-	60s	4	-
@@ -34,6 +35,7 @@ package(=velnor-ci) or package(=velnor-gen) or package(=velnor-model) or package
 ";
 const APPROVED_CI_TIMEOUTS: &str = r"
 package(=velnor-ci) and test(/^(plan_generator_check|plan_diff_forced_real_tree)::/)	-	120s	3	-
+package(=velnor-ci) and test(=image_candidate::oci_copy::limits::an_archive_whose_blobs_total_over_four_gibibytes_is_refused_before_any_request)	-	120s	3	-
 package(=velnor-ci) and (test(=audit::migration::targets::a_cross_target_created_by_cargo_at_the_source_root_does_not_hide_source_changes) | test(=audit::migration::nextest_discovery_compiles_first_and_executes_the_tests_once) | test(=audit::stale_run::an_input_changed_after_its_run_names_the_input_and_the_stale_unit))	-	60s	1	-
 package(=velnor-ci) and test(audit::build_script_source::)	-	60s	4	-
 package(=velnor-ci) and test(crates_mirror)	-	60s	4	priority,success-output,threads-required

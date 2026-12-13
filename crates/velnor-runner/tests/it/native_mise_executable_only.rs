@@ -71,7 +71,7 @@ fn mise_action_takes_the_runner_temp_directory_as_an_expression() -> Result<()> 
 }
 
 #[test]
-fn mise_action_executable_only_mode_keeps_the_store_rust_homes_and_a_writable_shims_dir()
+fn mise_action_executable_only_mode_keeps_the_store_rust_homes_and_exports_no_shims_dir()
 -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
@@ -83,14 +83,14 @@ fn mise_action_executable_only_mode_keeps_the_store_rust_homes_and_a_writable_sh
     job = world.with_input(&job, "working_directory", &world.temp().to_string_lossy())?;
     let job = world.with_final_script(
         &job,
-        "echo \"cargo=$MISE_CARGO_HOME\"; echo \"rustup=$MISE_RUSTUP_HOME\"; echo \"shims=$MISE_SHIMS_DIR\"",
+        "echo \"cargo=$MISE_CARGO_HOME\"; echo \"rustup=$MISE_RUSTUP_HOME\"; echo \"shims=${MISE_SHIMS_DIR-}\"",
     )?;
     let ran = world.run(&job, &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
     for want in [
         format!("cargo={}", world.cargo_dir().display()),
         format!("rustup={}", world.rustup_dir().display()),
-        format!("shims={}/mise-shims", world.temp().display()),
+        "shims=".to_owned(),
     ] {
         assert!(ran.has_line(&want), "{want}\n{}", ran.stdout);
     }

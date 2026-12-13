@@ -10,7 +10,8 @@ use velnor_model::{
     RustRoot, ToolPins, WORKFLOWS_CONFIG_PATH,
 };
 
-use crate::config::{CONFIG_PATH, excluded, parse};
+use crate::config::{CONFIG_PATH, excluded};
+use crate::config_ci::parse;
 use crate::detect_checks::{check_build_targets, check_nextest_harnesses, check_setup_files};
 use crate::embedded::{add_embedded_inputs, is_rust_source, locked_inputs};
 use crate::error::{DetectError, Reason};
@@ -27,6 +28,7 @@ use crate::weaken::{is_nextest_config, weakenings};
 
 pub(crate) const HELPER_PACKAGE: &str = "velnor-ci";
 pub(crate) const GENERATOR_PACKAGE: &str = "velnor-gen";
+// helper-gate: first in tools-v0.1.128 via 1ad4169a74
 const PATCH_CONSUMERS_HELPER: (u64, u64, u64) = (0, 1, 128);
 const CARGO_MANIFEST: &str = "Cargo.toml";
 

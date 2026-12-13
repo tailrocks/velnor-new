@@ -3,12 +3,13 @@
 
 use std::io::{self, Read};
 
-use super::registry::{MANIFEST_TYPE, Registry, fail};
+use super::registry::{MANIFEST_ACCEPT, Registry, fail};
 use super::transport::Body;
 use crate::error::CiError;
 use crate::image_candidate::hashing::sha256_hex;
 use crate::image_publish::digest::Digest;
 use crate::image_publish::location::{self, Kind};
+use crate::image_publish::media::Manifest;
 
 pub type OpenBlob<'s> = dyn Fn() -> io::Result<Box<dyn Read + Send + 's>> + Sync + 's;
 
@@ -22,12 +23,13 @@ impl Registry<'_> {
         if self.exists(Kind::Blobs, digest, size)? {
             return Ok(());
         }
-        let started = self.request("POST", location::uploads(), Vec::new(), Body::Bytes(&[]))?;
+        let uploads = location::uploads(&self.target);
+        let started = self.request("POST", uploads, Vec::new(), Body::Bytes(&[]))?;
         let target = started.header("location").map(str::to_owned);
         let Some(target) = target.filter(|_| started.status == 202) else {
             return fail("Registry upload session could not start.");
         };
-        let url = location::with_digest(&location::upload(&target)?, digest)?;
+        let url = location::with_digest(&location::upload(&self.target, &target)?, digest)?;
         let reader = open().map_err(|_| CiError::new("Cannot read OCI blob from archive."))?;
         let sent = self.request(
             "PUT",
@@ -55,26 +57,30 @@ impl Registry<'_> {
         Ok(())
     }
 
-    pub fn push_manifest(&self, reference: &str, manifest: &[u8]) -> Result<(), CiError> {
-        let digest = Digest::parse(reference)?;
+    pub fn push_manifest(
+        &self,
+        digest: &Digest,
+        media: Manifest,
+        manifest: &[u8],
+    ) -> Result<(), CiError> {
         if sha256_hex(manifest) != digest.hex() {
             return fail("OCI manifest bytes are not the bytes identified by its digest.");
         }
         let size = manifest.len() as u64;
-        if self.exists(Kind::Manifests, &digest, size)? {
-            return self.verify(Kind::Manifests, &digest, size);
+        if self.exists(Kind::Manifests, digest, size)? {
+            return self.verify_manifest(digest, media, size);
         }
         let sent = self.request(
             "PUT",
-            location::object(Kind::Manifests, &digest),
-            vec![("Content-Type", MANIFEST_TYPE.to_owned())],
+            location::object(&self.target, Kind::Manifests, digest),
+            vec![("Content-Type", media.media_type().to_owned())],
             Body::Bytes(manifest),
         );
         let response = match sent {
             Ok(response) => response,
-            Err(error) if self.exists(Kind::Manifests, &digest, size)? => {
+            Err(error) if self.exists(Kind::Manifests, digest, size)? => {
                 drop(error);
-                return self.verify(Kind::Manifests, &digest, size);
+                return self.verify_manifest(digest, media, size);
             }
             Err(error) => return Err(error),
         };
@@ -89,9 +95,19 @@ impl Registry<'_> {
                 "Registry response has a manifest digest that is different from the requested digest.",
             );
         }
-        if !self.exists(Kind::Manifests, &digest, size)? {
+        if !self.exists(Kind::Manifests, digest, size)? {
             return fail("Registry manifest is absent after upload.");
         }
-        self.verify(Kind::Manifests, &digest, size)
+        self.verify_manifest(digest, media, size)
+    }
+
+    pub fn verify_manifest(
+        &self,
+        digest: &Digest,
+        media: Manifest,
+        size: u64,
+    ) -> Result<(), CiError> {
+        let url = location::object(&self.target, Kind::Manifests, digest);
+        self.read(url, digest, size, MANIFEST_ACCEPT, Some(media))
     }
 }

@@ -15,7 +15,7 @@ use crate::mise_real::canonical;
 use crate::mise_world::{VERSION, World};
 
 pub(crate) struct Committed {
-    pub(crate) lock: Vec<u8>,
+    pub(crate) lock: Option<Vec<u8>>,
     pub(crate) toolchain: Option<Vec<u8>>,
 }
 
@@ -89,6 +89,21 @@ fn walk(root: &Path, mode: u32) -> Result<()> {
     Ok(())
 }
 
+fn field(context: &mut Sha256, bytes: &[u8]) {
+    context.update(u64::try_from(bytes.len()).unwrap_or(u64::MAX).to_be_bytes());
+    context.update(bytes);
+}
+
+fn optional(context: &mut Sha256, bytes: Option<&[u8]>) {
+    match bytes {
+        None => context.update([0]),
+        Some(bytes) => {
+            context.update([1]);
+            field(context, bytes);
+        }
+    }
+}
+
 impl World {
     pub(crate) fn tools_key(&self) -> String {
         let committed = self
@@ -98,21 +113,14 @@ impl World {
         let platform = MisePlatform::new(std::env::consts::OS, std::env::consts::ARCH).lock_key();
         let mut context = Sha256::new();
         for part in [
-            b"velnor-tools-v1".as_slice(),
+            b"velnor-tools-v2".as_slice(),
             platform.as_bytes(),
             VERSION.as_bytes(),
-            &committed.lock,
         ] {
-            context.update(part);
-            context.update([0]);
+            field(&mut context, part);
         }
-        match &committed.toolchain {
-            None => context.update(b"absent"),
-            Some(bytes) => {
-                context.update(b"present\0");
-                context.update(bytes);
-            }
-        }
+        optional(&mut context, committed.lock.as_deref());
+        optional(&mut context, committed.toolchain.as_deref());
         hex(&context.finalize())[..16].to_owned()
     }
 

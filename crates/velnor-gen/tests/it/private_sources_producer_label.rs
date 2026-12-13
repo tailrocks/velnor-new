@@ -78,3 +78,21 @@ fn workflows_toml_runner_is_checked_with_a_handoff_and_no_private_producer() -> 
     assert_source(&error, "workflows.toml");
     Ok(())
 }
+
+#[test]
+fn the_runner_key_accepts_a_label_declared_self_hosted() -> TestResult {
+    let section = HANDOFF_SECTION.replace(
+        "[private_sources]\n",
+        "[private_sources]\nrunner = 'ubuntu-26.04'\n",
+    );
+    let config = format!("runner = 'ubuntu-26.04'\nhosted = false\n{section}");
+    let workflows = format!(
+        "{HEAD}{DISPATCH}\n[[workflow.job]]\nid = \"a\"\nrunner = \"ubuntu-26.04\"\nhosted = false\n{JOB}"
+    );
+    let mut repo = private_repo(&["Cargo.toml"], &config, "0.1.129")?;
+    repo.tracked_paths.insert(WORKFLOWS_CONFIG_PATH);
+    repo.files
+        .insert(WORKFLOWS_CONFIG_PATH, workflows.into_bytes());
+    expected_files(&repo)?;
+    Ok(())
+}

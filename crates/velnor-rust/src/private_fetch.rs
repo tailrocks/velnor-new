@@ -13,6 +13,16 @@ pub(crate) mod handoff;
 // helper-gate: first in tools-v0.1.116 via 18440c1489
 const LISTED_MANIFESTS_HELPER: (u64, u64, u64) = (0, 1, 116);
 
+// helper-gate: first in tools-v0.1.131 via bf230dce86
+const PINNED_FETCH_HELPER: (u64, u64, u64) = (0, 1, 131);
+
+fn pins_fetch_toolchain(facts: &RepoFacts) -> bool {
+    facts
+        .helper
+        .as_ref()
+        .is_some_and(|helper| helper.version().at_least(PINNED_FETCH_HELPER))
+}
+
 pub(crate) fn lists_manifests(facts: &RepoFacts) -> bool {
     facts
         .helper
@@ -60,11 +70,12 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             }),
         );
         let anonymous = sources.handoff().is_some();
-        let rust_toolchain = if anonymous {
+        let rust_toolchain = if anonymous && pins_fetch_toolchain(facts) {
             rustup_toolchain(facts)
         } else {
             None
         };
+        let after_tools = rust_toolchain.is_some();
         let fetch = StepKind::PrivateFetch {
             manifests,
             cached: cached.clone(),
@@ -83,14 +94,11 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             kinds.push(StepKind::PrivateCheck);
         }
         kinds.extend(match sources.handoff() {
-            Some(handoff) => handoff::consumer_kinds(&job.id, handoff, fetch),
-            None => vec![
-                StepKind::PrivateToken {
-                    sources: sources.clone(),
-                    cached,
-                },
-                fetch,
-            ],
+            Some(handoff) => handoff::consumer_kinds(&job.id, handoff),
+            None => vec![StepKind::PrivateToken {
+                sources: sources.clone(),
+                cached,
+            }],
         });
         let at = after_trusted_setup(&job.steps[..first]);
         let gate = job.steps.get(at).and_then(|step| step.gate.clone());
@@ -102,9 +110,21 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
                 ..step(kind)
             })
             .collect();
-        let token = phase.len() - 2;
+        let token = phase.len() - 1;
         phase.splice(token..token, restores);
-        job.steps.splice(at..at, phase);
+        let fetch = Step {
+            gate: gate.clone(),
+            ..step(fetch)
+        };
+        if after_tools {
+            let opened = at + phase.len();
+            job.steps.splice(at..at, phase);
+            let fetched = after_tools_setup(&job.steps, opened);
+            job.steps.insert(fetched, fetch);
+        } else {
+            phase.push(fetch);
+            job.steps.splice(at..at, phase);
+        }
         job.permissions
             .0
             .insert(PermissionScope::PullRequests, Access::Read);
@@ -114,6 +134,27 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
                 .insert(PermissionScope::Actions, Access::Read);
         }
     }
+}
+
+fn after_tools_setup(steps: &[Step], from: usize) -> usize {
+    let bound = steps[from..]
+        .iter()
+        .position(runs_repository_code)
+        .map_or(steps.len(), |code| from + code);
+    let Some(install) = steps[from..bound].iter().position(|step| {
+        matches!(
+            step.kind,
+            StepKind::InstallTools { .. } | StepKind::InstallMise
+        )
+    }) else {
+        return from;
+    };
+    let installed = from + install;
+    installed
+        + steps[installed..bound]
+            .iter()
+            .take_while(|step| step.kind.is_tools_setup())
+            .count()
 }
 
 fn rustup_toolchain(facts: &RepoFacts) -> Option<String> {

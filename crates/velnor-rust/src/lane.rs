@@ -199,6 +199,7 @@ impl Lane {
             pr: PrRun::Always,
             hosted_only: false,
             setup_order: SetupOrder::Unordered,
+            timeout_minutes: None,
             any_gate: Vec::new(),
         }
     }

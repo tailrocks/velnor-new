@@ -8,7 +8,12 @@ use super::super::tools::{Trust, open_tools_with};
 use super::*;
 
 pub(super) fn key() -> ToolsKey {
-    ToolsKey::of("linux-arm64", "2026.11.10", b"lockfile_version = 3\n", None)
+    ToolsKey::of(
+        "linux-arm64",
+        "2026.11.10",
+        Some(b"lockfile_version = 3\n"),
+        None,
+    )
 }
 
 pub(super) fn open(root: &Path) -> Option<Tools> {

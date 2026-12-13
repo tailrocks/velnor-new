@@ -6,6 +6,26 @@ use crate::rules::{MAX_WORKFLOW_BYTES, Rule};
 #[path = "size_report.rs"]
 pub(crate) mod size_report;
 
+pub(crate) fn secret_job(rule: &Rule) -> Option<String> {
+    match rule {
+        Rule::SelfHostedPoolNotX64(runner) => Some(format!(
+            "self_hosted_only moves this linux x64 job to {runner:?}, and nothing shows that pool is linux x64: rename the pool to name {}, or declare `os = \"linux\"` in rust-ci.toml (`runner` only; `credential_runner` has no `os` key, so rename it); `os` never lifts an arm or other-OS word",
+            velnor_model::LINUX_X64_NAMING
+        )),
+        Rule::SecretJobMatrix => Some(
+            "a job that holds the App private key or a registry secret takes no matrix, because a leg can land on a runner that does not name linux x64; split it into one job per runner".to_owned(),
+        ),
+        Rule::AppKeyJobWritesEnvironment => Some(
+            "a step of a job that reads the App private key writes GITHUB_ENV or GITHUB_OUTPUT, which would relay the key to later steps; remove the write".to_owned(),
+        ),
+        Rule::TokenJobRunnerNotX64(runner) => Some(format!(
+            "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner (for the private-sources job, [private_sources] runner) to ubuntu-26.04, or rename the pool to name {}; `os` never lifts this rule",
+            velnor_model::LINUX_X64_NAMING
+        )),
+        _ => None,
+    }
+}
+
 pub(crate) fn whole_workflow(rule: &Rule, job: &str) -> Option<String> {
     match rule {
         Rule::WorkflowTooLarge(bytes) => {

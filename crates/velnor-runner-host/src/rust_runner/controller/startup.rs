@@ -39,6 +39,18 @@ enum Step {
 }
 
 impl Step {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Hold => "hold",
+            Self::Machine => "machine",
+            Self::Sweep => "sweep",
+            Self::Set(_) => "set",
+            Self::Renew(_) => "renew",
+            Self::Session(_) => "session",
+            Self::Clear(_) => "clear",
+        }
+    }
+
     const fn held_renewal(self) -> Option<usize> {
         match self {
             Self::Session(index) | Self::Clear(index) => Some(index),
@@ -60,6 +72,9 @@ enum Done {
     Session(usize, QueueSession),
     Cleared(usize),
 }
+
+mod apply;
+use apply::{apply, held_of};
 
 #[cfg(test)]
 mod tests;
@@ -116,27 +131,13 @@ pub(super) async fn start(
         let outcome = guarded(cx, shutdown, Phase::Startup, blocking(work), finish).await;
         let mut held = false;
         match outcome.value {
-            Some(Ok(done)) => match done {
-                Done::Held(acquired) => store_lock = Some(acquired),
-                Done::Machine(user) => guest = Some(user),
-                Done::Swept(wedged) => swept = Some(wedged),
-                Done::Set(index, admin, id) => {
-                    pending[index].set_held = false;
-                    pending[index].set = Some((admin, id));
-                    pending[index].admin_at = Instant::now();
-                }
-                Done::Renewed(index, admin) => {
-                    if let Some((current, _)) = pending[index].set.as_mut() {
-                        *current = admin;
-                    }
-                    pending[index].admin_at = Instant::now();
-                    pending[index].renew = false;
-                }
-                Done::Session(index, session) => pending[index].session = Some(session),
-                Done::Cleared(index) => pending[index].cleared = true,
-            },
+            Some(Ok(done)) => {
+                cx.release();
+                apply(done, &mut pending, &mut store_lock, &mut guest, &mut swept);
+            }
             Some(Err(error)) => {
                 eprintln!("rust-runner startup held: {error}");
+                cx.hold(held_of(step, &pending, &error));
                 held = true;
                 if let Step::Set(index) = step {
                     pending[index].set_held = definitively_held(&error);

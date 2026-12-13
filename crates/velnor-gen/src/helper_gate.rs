@@ -14,8 +14,8 @@ use velnor_rust::{
 };
 
 use crate::{
-    COMPATIBLE_HELPER_SERIES, GenerateError, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER,
-    PrivateSourcesRefusal,
+    COMPATIBLE_HELPER_SERIES, FILE_TASK_HELPER, GenerateError, HELPER_MINIMUM,
+    NEXTEST_WEAKENINGS_HELPER, PrivateSourcesRefusal,
 };
 
 const MERGE_GROUP_HELPER: (u64, u64, u64) = (0, 1, 103);
@@ -35,6 +35,13 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
         && !release.version().at_least(NEXTEST_WEAKENINGS_HELPER)
     {
         return Err(GenerateError::NextestWeakeningHelperTooOld(
+            release.version().clone(),
+        ));
+    }
+    if facts.config.lint.iter().any(names_a_file_task)
+        && !release.version().at_least(FILE_TASK_HELPER)
+    {
+        return Err(GenerateError::FileTaskHelperTooOld(
             release.version().clone(),
         ));
     }
@@ -112,6 +119,10 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
     Ok(release)
 }
 
+fn names_a_file_task(lint: &velnor_model::LintJob) -> bool {
+    matches!(&lint.kind, LintKind::MiseTask { task, .. } if task.starts_with("./"))
+}
+
 fn nextest_weakening_needs_helper(facts: &RepoFacts) -> bool {
     facts.weakenings.iter().any(|weakening| {
         let file = weakening.file.as_str();
@@ -148,7 +159,9 @@ fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(
             release.version().clone(),
         ));
     }
-    if sources.handoff().is_some() && facts.config.hosted_runners.declares_self_hosted(RUNNER_X64) {
+    if sources.requires_hosted_default_runner()
+        && facts.config.hosted_runners.declares_self_hosted(RUNNER_X64)
+    {
         return Err(GenerateError::PrivateSources(
             PrivateSourcesRefusal::ProducerNotHosted {
                 label: RUNNER_X64.to_owned(),
@@ -279,11 +292,12 @@ fn needs_pinned_helper(view: &RepoView, facts: &RepoFacts) -> bool {
     view.files.contains_key(&WORKFLOWS_CONFIG_PATH)
         || view.files.contains_key(&RELEASE_CONFIG_PATH)
         || view.files.contains_key(&HOMEBREW_CONFIG_PATH)
-        || facts
-            .config
-            .lint
-            .iter()
-            .any(|lint| matches!(lint.kind, LintKind::GeneratedCheck { .. }) || lint.planned())
+        || facts.config.lint.iter().any(|lint| {
+            matches!(
+                lint.kind,
+                LintKind::GeneratedCheck { .. } | LintKind::SecretPatterns { .. }
+            ) || lint.planned()
+        })
 }
 
 fn needs_lint_tools(facts: &RepoFacts) -> bool {

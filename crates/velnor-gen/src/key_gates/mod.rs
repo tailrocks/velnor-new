@@ -16,7 +16,7 @@ use velnor_model::{
 };
 use velnor_rust::CONFIG_PATH;
 
-use crate::GenerateError;
+use crate::{FILE_TASK_HELPER, GenerateError};
 
 /// The config file a key lives in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,12 +183,30 @@ fn writes_private_handoff(view: &RepoView) -> bool {
         })
 }
 
+fn writes_file_task(view: &RepoView) -> bool {
+    view.files
+        .get(&ConfigFile::RustCi.path())
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| toml::from_str::<toml::Table>(text).ok())
+        .and_then(|table| table.get("lint").and_then(toml::Value::as_array).cloned())
+        .is_some_and(|lints| {
+            lints.iter().any(|lint| {
+                lint.get("kind").and_then(toml::Value::as_str) == Some("mise-task")
+                    && lint
+                        .get("task")
+                        .and_then(toml::Value::as_str)
+                        .is_some_and(|task| task.starts_with("./"))
+            })
+        })
+}
+
 #[must_use]
 pub fn required_helper(view: &RepoView) -> Option<(u64, u64, u64)> {
     newest(view, |_| false)
         .map(|row| row.first)
         .max(writes_private_sources(view).then_some(PRIVATE_SOURCES_HELPER))
         .max(writes_private_handoff(view).then_some(PRIVATE_HANDOFF_HELPER))
+        .max(writes_file_task(view).then_some(FILE_TASK_HELPER))
 }
 
 /// Refuses a pin older than the newest key the repository's config writes.

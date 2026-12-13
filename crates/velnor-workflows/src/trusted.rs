@@ -117,6 +117,20 @@ impl WorkflowsPlan {
         }
         Ok(())
     }
+
+    pub fn reserve_gate(&self, gate: &str) -> Result<(), WorkflowsError> {
+        match self
+            .workflows
+            .iter()
+            .find(|workflow| runs_on(workflow, gate))
+        {
+            Some(workflow) => refuse(format!(
+                "the workflow {} runs a job on {gate}, the gate_runner of rust-ci.toml, which would run its own jobs beside the Required and Cache maintenance jobs",
+                workflow.file
+            )),
+            None => Ok(()),
+        }
+    }
 }
 
 fn builds_docker(step: &RawStep) -> bool {

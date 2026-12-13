@@ -5,7 +5,7 @@ use std::error::Error;
 
 use serde_json::Value;
 use velnor_gen::{GenerateError, PrivateSourcesRefusal, expected_files};
-use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
+use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::facts::TestResult;
@@ -17,7 +17,10 @@ use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
 mod fetch_only;
+mod runner;
+mod seal;
 mod staging;
+mod toolchain_order;
 
 pub(crate) const HANDOFF_SECTION: &str = "[private_sources]\napp_id = 'vars.DEPS_APP_ID'\nprivate_key = 'secrets.DEPS_APP_PRIVATE_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/shared-lib', 'acme/other-lib']\n";
 const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
@@ -34,7 +37,7 @@ fn ci(roots: &[&str], config: &str) -> Result<Value, Box<dyn Error>> {
     Ok(document(&workflow(&repo)?)?)
 }
 
-fn release(config: &str) -> Result<Value, Box<dyn Error>> {
+fn release_repo(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = release_view(&[APP], Some(BINARY))?;
     view.files.insert(
         CONFIG_PATH,
@@ -42,7 +45,11 @@ fn release(config: &str) -> Result<Value, Box<dyn Error>> {
     );
     view.files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.126").into_bytes());
-    let mut files = expected_files(&view)?;
+    Ok(view)
+}
+
+fn release(config: &str) -> Result<Value, Box<dyn Error>> {
+    let mut files = expected_files(&release_repo(config)?)?;
     let text = files
         .remove(&RELEASE_WORKFLOW_PATH)
         .ok_or("no release.yml")?;
@@ -202,7 +209,7 @@ fn a_fork_or_bot_pull_request_run_waits_for_no_copy() -> TestResult {
 #[test]
 fn a_compiling_job_opens_its_copy_before_any_checkout_code_and_holds_no_token() -> TestResult {
     for channel in [Some("1.99.1"), None] {
-        let mut repo = private_repo(&["Cargo.toml"], HANDOFF_SECTION, "0.1.126")?;
+        let mut repo = private_repo(&["Cargo.toml"], HANDOFF_SECTION, "0.1.131")?;
         if let Some(channel) = channel {
             let toolchain = RepoPath::new("rust-toolchain.toml")?;
             repo.tracked_paths.insert(toolchain.clone());
@@ -226,7 +233,7 @@ fn a_compiling_job_opens_its_copy_before_any_checkout_code_and_holds_no_token() 
                 .position(|step| step["name"].as_str().is_some_and(|name| name.starts_with("velnor-key")))
                 .ok_or("no velnor-key step")?;
             assert!(
-                keygen < key && key < open && open < install && install < fetch && fetch < mise,
+                keygen < key && key < open && open < mise && mise < install && install < fetch,
                 "{id} {channel:?}"
             );
             assert_eq!(

@@ -89,6 +89,7 @@ mod release_assets_files;
 mod release_macho;
 mod release_recovery;
 mod report;
+mod report_check_run;
 mod report_checkout;
 mod report_inputs;
 mod report_sparse;
@@ -105,6 +106,7 @@ mod run_signals;
 mod runner_drift;
 mod saved_git_config;
 mod scope_cache;
+mod secret_scan;
 mod setup;
 mod small;
 mod sources;
@@ -126,8 +128,9 @@ pub use self::audit::{
 };
 pub use self::cache::{Decision, Expiry, decide, expire_old_bases};
 pub use self::cold::{cold_on_failure, every_root_target};
+pub use self::image_candidate::copy::{CopyRun, push_oci_with, seal_with};
 pub use self::image_candidate::publish::{
-    Body, Https, OpenBlob, Registry, Request, Response, Run, Transport, publish_with,
+    Body, Credential, Https, OpenBlob, Registry, Request, Response, Run, Transport, publish_with,
 };
 pub use self::input_target::{CaseSensitivity, check_input_target_with};
 pub use self::inputs::{restore_inputs, save_inputs};
@@ -266,13 +269,14 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Prepare(args) => setup::prepare(&args),
         Command::CheckMetadata => setup::check_metadata(),
         Command::CheckConfigurations(args) => configurations::check(&args),
+        Command::ScanSecrets(args) => secret_scan::run(&args),
         Command::Cache(CacheCommand::Decide(args)) => cache::run_decide(&args),
         Command::Cache(CacheCommand::PrivateRepo) => private_repo::run(),
         Command::Cache(CacheCommand::PublicSources(args)) => public_sources::run(&args),
         Command::Cache(CacheCommand::Verify(args)) => cache_upload::verify(&args.key),
         Command::Cache(CacheCommand::Check(args)) => cache_upload::check(&args.success),
         Command::Cache(CacheCommand::Trim(args)) => cache::run_trim(&args.prefix, args.keep),
-        Command::Cache(CacheCommand::TrimDeltas(args)) => delta_trim::run(args.run_id),
+        Command::Cache(CacheCommand::TrimDeltas(args)) => delta_trim::run(args.run_id, args.pr),
         Command::Cache(CacheCommand::Budget(args)) => cache_api::run_budget(&args),
         Command::Cache(CacheCommand::PurgePrivate(args)) => cache_purge::run(&args),
         Command::Cache(CacheCommand::DeleteEntry(args)) => cache_delete_entry::run(&args),

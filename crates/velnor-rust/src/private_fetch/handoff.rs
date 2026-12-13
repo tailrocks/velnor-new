@@ -5,18 +5,13 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     Access, CacheKey, HandoffStep, Job, JobId, PRIVATE_SOURCES_JOB, PermissionScope, Permissions,
-    PrivateHandoff, PrivateProducer, RUNNER_X64, RepoFacts, RunnerLabel, SetupOrder, Step,
-    StepKind, When,
+    PrivateHandoff, PrivateProducer, RepoFacts, SetupOrder, Step, StepKind, When,
 };
 
 use crate::lane::PLAN_JOB;
 use crate::plan::{CHECKOUT_DEPTH, head, job, step};
 
-pub(crate) fn consumer_kinds(
-    job: &JobId,
-    handoff: PrivateHandoff<'_>,
-    fetch: StepKind,
-) -> Vec<StepKind> {
+pub(crate) fn consumer_kinds(job: &JobId, handoff: PrivateHandoff<'_>) -> Vec<StepKind> {
     vec![
         StepKind::Handoff(HandoffStep::Keygen),
         StepKind::Handoff(HandoffStep::Key),
@@ -25,7 +20,6 @@ pub(crate) fn consumer_kinds(
             signing_public_key: handoff.signing_public_key.to_owned(),
             assets: Vec::new(),
         }),
-        fetch,
     ]
 }
 
@@ -59,7 +53,7 @@ pub(crate) fn insert_producer(facts: &RepoFacts, jobs: &mut Vec<Job>) {
     steps.extend(restores);
     let producer = Job {
         needs: vec![PLAN_JOB],
-        runs_on: RunnerLabel::from_static(RUNNER_X64),
+        runs_on: sources.producer_runner(),
         permissions: Permissions(BTreeMap::from([
             (PermissionScope::Contents, Access::Read),
             (PermissionScope::PullRequests, Access::Read),
@@ -111,6 +105,7 @@ fn sources_restores(jobs: &[Job], recipients: &[JobId]) -> Vec<Step> {
             reads: None,
             hosted_only: false,
             setup_order: SetupOrder::Unordered,
+            timeout_minutes: None,
             ..restore.clone()
         })
         .collect()

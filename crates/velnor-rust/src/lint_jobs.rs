@@ -14,12 +14,18 @@ use crate::mbx_pin::MBX_TOOL;
 use crate::plan::{CHECKOUT_DEPTH, job, mbx, quick, step};
 use crate::plan_tools::{mirror_step, tools_save, tools_tree};
 
-pub(crate) fn lint_jobs(facts: &RepoFacts) -> Vec<Job> {
+pub(crate) fn lint_jobs(facts: &RepoFacts, mut host: Option<&mut Job>) -> Vec<Job> {
     facts
         .config
         .lint
         .iter()
-        .map(|lint| lint_job(facts, lint))
+        .filter_map(|lint| {
+            let job = lint_job(facts, lint);
+            let folded = host
+                .as_deref_mut()
+                .is_some_and(|host| crate::fold::lint(facts, host, lint, &job));
+            (!folded).then_some(job)
+        })
         .collect()
 }
 
@@ -59,6 +65,7 @@ pub(crate) fn tool_install(facts: &RepoFacts, lint: &LintJob) -> ToolInstall {
             ToolInstall::These(tools.iter().map(|tool| resolved(facts, tool)).collect())
         }
         LintKind::GeneratedCheck { .. } => ToolInstall::These(generated_check_tools(facts)),
+        LintKind::SecretPatterns { .. } => ToolInstall::These(Vec::new()),
     }
 }
 
@@ -110,6 +117,9 @@ fn commands(facts: &RepoFacts, lint: &LintJob) -> Vec<LintCommand> {
         .collect(),
         LintKind::MiseTask { task, .. } => vec![LintCommand::MiseTask(task.clone())],
         LintKind::GeneratedCheck { .. } => Vec::new(),
+        LintKind::SecretPatterns { allow } => vec![LintCommand::SecretScan {
+            allow: allow.clone(),
+        }],
     }
 }
 
@@ -182,9 +192,37 @@ fn generated_check_job(facts: &RepoFacts, lint: &LintJob, from_source: bool) -> 
     }
 }
 
+fn secret_patterns_job(facts: &RepoFacts, lint: &LintJob) -> Job {
+    let mut steps = vec![step(StepKind::Checkout {
+        depth: CHECKOUT_DEPTH,
+        sparse: None,
+    })];
+    steps.extend(
+        facts
+            .helper
+            .iter()
+            .map(|release| step(StepKind::InstallHelper(release.clone()))),
+    );
+    steps.extend(
+        commands(facts, lint)
+            .into_iter()
+            .map(|command| step(StepKind::Lint(command))),
+    );
+    Job {
+        name: Some(lint.name.clone()),
+        timeout_minutes: lint.timeout_minutes,
+        pr: PrRun::Always,
+        steps,
+        ..job(facts, lint.id.clone())
+    }
+}
+
 fn lint_job(facts: &RepoFacts, lint: &LintJob) -> Job {
     if let LintKind::GeneratedCheck { from_source } = lint.kind {
         return generated_check_job(facts, lint, from_source);
+    }
+    if matches!(lint.kind, LintKind::SecretPatterns { .. }) {
+        return secret_patterns_job(facts, lint);
     }
     let planned = lint.planned();
     let mut steps = vec![step(StepKind::Checkout {

@@ -34,17 +34,13 @@ fn mise_action_on_a_ready_store_runs_no_install_and_exports_no_cargo_home() -> R
 }
 
 #[test]
-fn mise_action_exports_a_cargo_home_that_differs_from_the_stores() -> Result<()> {
+fn mise_action_exports_no_cargo_home_that_differs_from_the_stores() -> Result<()> {
     let world = prepared()?;
     world.configure_double(&[("CARGO_HOME_OTHER", "/elsewhere/cargo")])?;
     let job = world.with_final_script(&job_fixture("mise_action_ok"), CARGO_HOME_SCRIPT)?;
     let ran = world.run(&job, &[])?;
     ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    ensure!(
-        ran.has_line("cargo_home=/elsewhere/cargo"),
-        "{}",
-        ran.stdout
-    );
+    ensure!(ran.has_line("cargo_home=unset"), "{}", ran.stdout);
     Ok(())
 }
 

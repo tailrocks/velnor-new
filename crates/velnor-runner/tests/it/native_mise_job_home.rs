@@ -135,6 +135,32 @@ fn mise_action_refuses_a_sha256_input_that_differs_from_the_pinned_digest() -> R
     );
     ensure!(server.requests().is_empty(), "{:?}", server.requests());
     ensure!(!world.job_binary().exists(), "the binary was installed");
+    for home in [".cargo", ".rustup", ".local/share/mise"] {
+        ensure!(
+            !world.home().join(home).exists(),
+            "{home} was created before the refusal"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn mise_action_keeps_what_an_existing_home_already_holds() -> Result<()> {
+    let world = unfilled()?;
+    world.configure_job_double(&[])?;
+    let markers = [".cargo/registry/marker", ".rustup/marker"];
+    for marker in markers {
+        let path = world.home().join(marker);
+        std::fs::create_dir_all(path.parent().context("a marker needs a parent")?)?;
+        std::fs::write(&path, "kept")?;
+    }
+    let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
+    let ran = world.run_downloading(&job, &double_server()?)?;
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    for marker in markers {
+        let kept = std::fs::read_to_string(world.home().join(marker));
+        ensure!(kept.as_deref().ok() == Some("kept"), "{marker}: {kept:?}");
+    }
     Ok(())
 }
 
@@ -186,7 +212,7 @@ fn mise_action_refuses_a_home_that_is_not_an_absolute_directory() -> Result<()> 
 }
 
 #[test]
-fn mise_action_cancelled_during_the_download_leaves_nothing() -> Result<()> {
+fn mise_action_cancelled_during_the_download_installs_nothing() -> Result<()> {
     let world = unfilled()?;
     world.configure_job_double(&[])?;
     let server = Server::serve(Reply::Stall {
@@ -230,10 +256,7 @@ fn mise_action_cancelled_during_the_download_leaves_nothing() -> Result<()> {
         world.job_home_leftovers()
     );
     ensure!(world.calls().is_empty(), "{:?}", world.mise_calls());
-    ensure!(
-        !world.home().join(".cargo").exists(),
-        "the step went on after the cancellation"
-    );
+    ensure!(!world.job_binary().exists(), "the binary was installed");
     Ok(())
 }
 

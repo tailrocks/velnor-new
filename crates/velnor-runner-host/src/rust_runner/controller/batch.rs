@@ -309,11 +309,7 @@ impl Run<'_> {
                 self.defer(connection);
                 self.begin_proof(reservation, JobExit::AcquireFailed);
             }
-            Ok(Acquisition::Acquired { jit }) if self.stopping => {
-                drop(jit);
-                self.begin_proof(reservation, JobExit::Stopped);
-            }
-            Ok(Acquisition::Acquired { jit }) => self.launch(reservation, &jit),
+            Ok(Acquisition::Acquired { jit }) => self.launch(connection, reservation, jit),
             Ok(Acquisition::NotAcquired) => self.slots.abandon_launch(reservation),
             Err(error) => {
                 eprintln!("rust-runner acquire failed for reservation {reservation}: {error}");

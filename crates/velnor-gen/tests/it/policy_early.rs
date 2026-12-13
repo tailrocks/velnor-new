@@ -56,60 +56,39 @@ fn plans(job: &serde_json::Value) -> bool {
 }
 
 #[test]
-fn the_one_job_policy_lane_does_not_wait_for_the_rust_job_on_the_first_release_that_plans_alone()
--> TestResult {
-    let text = workflow(&repo(&["Cargo.toml"], "0.1.110", None)?)?;
-    let policy = job(&text, "policy")?;
-    assert!(needs(&policy).is_empty(), "{policy}");
-    assert!(plans(&policy), "{policy}");
-    let steps = conditions(&policy);
-    assert!(
-        steps.contains("steps.plan.outputs.rust_deny == 'run'"),
-        "{steps}"
-    );
-    assert!(!steps.contains("needs.rust"), "{steps}");
-    assert!(
-        !policy["if"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("needs.rust"),
-        "{policy}"
-    );
-    let required = job(&text, "required")?;
-    let required = needs(&required);
-    assert!(
-        required.contains(&"rust") && required.contains(&"policy"),
-        "{required:?}"
-    );
-    Ok(())
-}
-
-#[test]
-fn an_older_pin_still_renders_the_policy_lane_after_the_rust_job() -> TestResult {
-    for helper in ["0.1.81", "0.1.109"] {
+fn the_one_job_workflow_runs_policy_in_the_rust_job_at_every_pin() -> TestResult {
+    for helper in ["0.1.81", "0.1.109", "0.1.110"] {
         let text = workflow(&repo(&["Cargo.toml"], helper, None)?)?;
-        let policy = job(&text, "policy")?;
-        assert_eq!(needs(&policy), ["rust"], "{helper}: {policy}");
-        assert!(!plans(&policy), "{helper}: {policy}");
+        assert!(!text.contains("\n  policy:\n"), "{helper}: {text}");
+        let rust = job(&text, "rust")?;
+        assert!(plans(&rust), "{helper}: {rust}");
+        let steps = conditions(&rust);
         assert!(
-            conditions(&policy).contains("needs.rust.outputs.rust_deny == 'run'"),
-            "{helper}: {policy}"
+            steps.contains("steps.plan.outputs.rust_deny"),
+            "{helper}: {steps}"
         );
+        assert!(!steps.contains("needs.rust"), "{helper}: {steps}");
+        let required = job(&text, "required")?;
+        assert_eq!(needs(&required), ["rust"], "{helper}: {required}");
     }
     Ok(())
 }
 
 #[test]
-fn the_early_policy_lane_still_skips_a_push_the_queue_run_already_passed() -> TestResult {
+fn the_folded_policy_still_skips_a_push_the_queue_run_already_passed() -> TestResult {
     let text = workflow(&repo(&["Cargo.toml"], "0.1.110", Some(SKIP_PUSH))?)?;
-    let policy = job(&text, "policy")?;
-    assert!(needs(&policy).is_empty(), "{policy}");
-    let steps = conditions(&policy);
+    let rust = job(&text, "rust")?;
+    let deny = rust["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|step| step["name"] == "Dependency policy")
+        .ok_or("no Dependency policy step")?;
+    let condition = deny["if"].as_str().unwrap_or_default();
     assert!(
-        steps.contains("steps.merge_group.outputs.skip != 'true'"),
-        "{steps}"
+        condition.contains("steps.merge_group.outputs.skip != 'true'"),
+        "{condition}"
     );
-    assert!(!steps.contains("needs.rust.outputs.skip_push"), "{steps}");
     Ok(())
 }
 
@@ -141,7 +120,7 @@ fn a_project_with_no_policy_tool_gets_no_policy_job_and_required_does_not_wait_f
 
 #[test]
 fn the_policy_job_saves_the_tools_it_restored() -> TestResult {
-    let text = crate::tools_cache::saver::rendered(DENY_MISE)?;
+    let text = crate::tools_cache::saver::rendered_as("shape = \"lint-test\"\n", None, DENY_MISE)?;
     let steps = crate::tools_cache::saver::steps_of(&text, "policy")?;
     let at = |matches: &dyn Fn(&serde_json::Value) -> bool| steps.iter().position(matches);
     let restore = at(&|step| step["id"] == "toolslocal" || step["id"] == "tools")
