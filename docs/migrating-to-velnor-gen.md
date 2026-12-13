@@ -64,7 +64,7 @@ The generator reads `.velnor/rust-ci.toml`, `.velnor/release.toml` and `.velnor/
 1. Write `.velnor/rust-ci.toml`. A minimal file for a GitHub-hosted runner:
 
    ```toml
-   runner = "ubuntu-24.04"
+   runner = "ubuntu-26.04"
    hosted = true
    ```
 

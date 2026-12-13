@@ -33,7 +33,12 @@ impl std::fmt::Display for ConnectError {
 impl ConnectError {
     pub(super) const fn from_config(error: HostError) -> Self {
         match error {
-            HostError::JobAuthorityPolicySchema { .. } => Self::Policy(error),
+            HostError::JobAuthorityPolicySchema { .. }
+            | HostError::JobAuthorityInventorySchema { .. }
+            | HostError::JobAuthorityRotation { .. }
+            | HostError::JobAuthorityChangeover
+            | HostError::JobAuthorityRotationHeld
+            | HostError::PublicRepositoryNotAdmitted => Self::Policy(error),
             _ => Self::Config,
         }
     }

@@ -5,15 +5,31 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::cli::{RunArgs, SourcesFetchArgs};
+use crate::cli::{RunArgs, SourcesCommand, SourcesFetchArgs};
 use crate::error::CiError;
 use crate::escape::stderr_line;
 
-pub(super) fn fetch(args: &SourcesFetchArgs) -> ExitCode {
+pub(super) fn run(command: &SourcesCommand) -> ExitCode {
+    match command {
+        SourcesCommand::Fetch(args) => fetch(args),
+        other => match super::handoff::run(other) {
+            Ok(output) => {
+                print!("{output}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{}", stderr_line(&error.to_string()));
+                ExitCode::FAILURE
+            }
+        },
+    }
+}
+
+fn fetch(args: &SourcesFetchArgs) -> ExitCode {
     match fetch_roots(&args.roots) {
         Ok(()) => ExitCode::SUCCESS,
         Err((code, message)) => {
-            eprintln!("velnor-ci: {}", stderr_line(&message));
+            eprintln!("{}", stderr_line(&message));
             ExitCode::from(code)
         }
     }

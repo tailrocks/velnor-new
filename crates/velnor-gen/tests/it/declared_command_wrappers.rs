@@ -82,8 +82,22 @@ const WRAPPERS: &[&str] = &[
     "nohup env -i nice -n 5 timeout 10m stdbuf -oL time -p sh -c \"exec {}\"",
 ];
 
-/// The table is checked in two halves, so that each test stays within the 2 s test budget.
-const HALF: usize = WRAPPERS.len() / 2;
+fn table_part<'a>(table: &'a [&'a str], part: usize, parts: usize) -> &'a [&'a str] {
+    let start = table.len() * part / parts;
+    let end = table.len() * (part + 1) / parts;
+    &table[start..end]
+}
+
+macro_rules! table_tests {
+    ($table:ident, $check:ident, $parts:literal; $(($name:ident, $part:literal)),+ $(,)?) => {
+        $(
+            #[test]
+            fn $name() -> TestResult {
+                $check(table_part($table, $part, $parts))
+            }
+        )+
+    };
+}
 
 fn helper_call_behind(wrappers: &[&str]) -> TestResult {
     for wrapper in wrappers {
@@ -102,15 +116,12 @@ fn helper_call_behind(wrappers: &[&str]) -> TestResult {
     Ok(())
 }
 
-#[test]
-fn wrappers_cannot_hide_a_helper_call() -> TestResult {
-    helper_call_behind(&WRAPPERS[..HALF])
-}
-
-#[test]
-fn more_wrappers_cannot_hide_a_helper_call() -> TestResult {
-    helper_call_behind(&WRAPPERS[HALF..])
-}
+table_tests!(WRAPPERS, helper_call_behind, 4;
+    (wrappers_cannot_hide_a_helper_call_part_1, 0),
+    (wrappers_cannot_hide_a_helper_call_part_2, 1),
+    (wrappers_cannot_hide_a_helper_call_part_3, 2),
+    (wrappers_cannot_hide_a_helper_call_part_4, 3),
+);
 
 #[test]
 fn a_command_sequence_is_refused_when_it_calls_the_helper() -> TestResult {
@@ -139,15 +150,12 @@ fn repository_script_behind(wrappers: &[&str]) -> TestResult {
     Ok(())
 }
 
-#[test]
-fn wrappers_cannot_hide_a_repository_script_from_the_write_token_rule() -> TestResult {
-    repository_script_behind(&WRAPPERS[..HALF])
-}
-
-#[test]
-fn more_wrappers_cannot_hide_a_repository_script_from_the_write_token_rule() -> TestResult {
-    repository_script_behind(&WRAPPERS[HALF..])
-}
+table_tests!(WRAPPERS, repository_script_behind, 4;
+    (wrappers_cannot_hide_a_repository_script_from_the_write_token_rule_part_1, 0),
+    (wrappers_cannot_hide_a_repository_script_from_the_write_token_rule_part_2, 1),
+    (wrappers_cannot_hide_a_repository_script_from_the_write_token_rule_part_3, 2),
+    (wrappers_cannot_hide_a_repository_script_from_the_write_token_rule_part_4, 3),
+);
 
 #[test]
 fn a_command_sequence_is_refused_when_it_runs_a_repository_script() -> TestResult {
@@ -220,37 +228,43 @@ fn a_plain_shell_script_is_parsed_like_a_run_value() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn benign_wrapper_uses_are_not_refused() -> TestResult {
-    for command in [
-        "timeout 5 echo ok",
-        "timeout -s KILL 5 gh release create v1",
-        "command -v jq",
-        "command -V jq",
-        "command -pv jq",
-        "command -v velnor-ci",
-        "nohup gh release create v1",
-        "exec gh release create v1",
-        "nice gh release create v1",
-        "nice -n 5 gh release create v1",
-        "ionice -c 3 gh release create v1",
-        "stdbuf -oL gh release create v1",
-        "time gh release create v1",
-        "time -p echo ok",
-        "xargs echo velnor-ci",
-        "xargs -n 1 -I{} echo {}",
-        "xargs -0 -r gh release create v1",
-        "nohup nice -n 5 timeout 5 stdbuf -oL gh release create v1",
-        "env -C dist timeout 5 gh release create v1",
-        "echo velnor-ci check",
-        "timeout 5 echo velnor-ci check",
-    ] {
+const BENIGN_WRAPPERS: &[&str] = &[
+    "timeout 5 echo ok",
+    "timeout -s KILL 5 gh release create v1",
+    "command -v jq",
+    "command -V jq",
+    "command -pv jq",
+    "command -v velnor-ci",
+    "nohup gh release create v1",
+    "exec gh release create v1",
+    "nice gh release create v1",
+    "nice -n 5 gh release create v1",
+    "ionice -c 3 gh release create v1",
+    "stdbuf -oL gh release create v1",
+    "time gh release create v1",
+    "time -p echo ok",
+    "xargs echo velnor-ci",
+    "xargs -n 1 -I{} echo {}",
+    "xargs -0 -r gh release create v1",
+    "nohup nice -n 5 timeout 5 stdbuf -oL gh release create v1",
+    "env -C dist timeout 5 gh release create v1",
+    "echo velnor-ci check",
+    "timeout 5 echo velnor-ci check",
+];
+
+fn benign_wrapper_uses(commands: &[&str]) -> TestResult {
+    for &command in commands {
         rendered(&job_running(WRITE, command, TOKEN))
             .map_err(|error| format!("{command:?}: {error}"))?;
         rendered(&job_running("", command, "")).map_err(|error| format!("{command:?}: {error}"))?;
     }
     Ok(())
 }
+
+table_tests!(BENIGN_WRAPPERS, benign_wrapper_uses, 2;
+    (benign_wrapper_uses_are_not_refused_part_1, 0),
+    (benign_wrapper_uses_are_not_refused_part_2, 1),
+);
 
 #[test]
 fn a_repository_binary_named_velnor_ci_is_not_the_helper_behind_a_wrapper() -> TestResult {

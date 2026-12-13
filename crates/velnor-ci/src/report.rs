@@ -68,6 +68,8 @@ pub struct LaneMetrics {
     pub lane: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
     pub caches: Vec<Cache>,
     pub invocations: Vec<Invocation>,
     pub downloaded: u64,

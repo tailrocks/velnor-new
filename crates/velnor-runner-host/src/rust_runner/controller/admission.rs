@@ -6,9 +6,10 @@ use std::process::ExitStatus;
 
 use tokio::sync::oneshot;
 
+use super::Run;
 use super::cleanup::CleanupProof;
 use super::source::LaunchGrant;
-use crate::rust_runner::ReservationId;
+use crate::rust_runner::{JobBreach, ReservationId, TrustedFacts, census};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Closed {
@@ -27,16 +28,42 @@ pub(super) enum Admission {
 
 pub(super) enum JobExit {
     Exited(ExitStatus),
+    RanAndFailed(ExitStatus),
+    Breached(JobBreach),
     Stopped,
+    TimedOut,
     SpawnFailed,
     AcquireFailed,
+}
+
+impl Run<'_> {
+    pub(super) fn admission(&self) -> Admission {
+        if self.stopping {
+            Admission::Closed(Closed::Stopping)
+        } else if !self.machine_ok {
+            Admission::Closed(Closed::MachineUnavailable)
+        } else if self.runner.is_failing() {
+            Admission::Closed(Closed::RunnerFailing)
+        } else if !census::marker_absent(&self.cx.state.join("drain")) {
+            Admission::Closed(Closed::Draining)
+        } else if self.config_changed() {
+            Admission::Closed(Closed::ConfigChanged)
+        } else {
+            Admission::Open {
+                free: self.slots.free(),
+            }
+        }
+    }
 }
 
 impl JobExit {
     pub(super) fn describe(&self) -> String {
         match self {
             Self::Exited(status) => format!("exited({status})"),
+            Self::RanAndFailed(status) => format!("failed_after_start({status})"),
+            Self::Breached(breach) => format!("breached({breach:?})"),
             Self::Stopped => "stopped".to_owned(),
+            Self::TimedOut => "timed_out".to_owned(),
             Self::SpawnFailed => "spawn_failed".to_owned(),
             Self::AcquireFailed => "acquire_failed".to_owned(),
         }
@@ -84,6 +111,19 @@ impl Slots {
             .saturating_sub(u32::try_from(self.entries.len()).unwrap_or(u32::MAX))
     }
 
+    pub(super) fn held_by(&self, connection: usize) -> u32 {
+        let held = self
+            .entries
+            .values()
+            .filter(|slot| slot.connection == connection)
+            .count();
+        u32::try_from(held).unwrap_or(u32::MAX)
+    }
+
+    pub(super) fn occupied(&self) -> u32 {
+        u32::try_from(self.entries.len()).unwrap_or(u32::MAX)
+    }
+
     pub(super) fn only_quarantined(&self) -> bool {
         self.entries
             .values()
@@ -121,6 +161,13 @@ impl Slots {
             },
         );
         true
+    }
+
+    pub(super) fn launching_facts(&self, reservation: ReservationId) -> Option<TrustedFacts> {
+        match &self.entries.get(&reservation)?.phase {
+            Phase::Launching { grant } => grant.trusted_facts(),
+            Phase::Running { .. } | Phase::Proving { .. } | Phase::Quarantined => None,
+        }
     }
 
     pub(super) fn quarantine_at_startup(&mut self, reservation: ReservationId) {

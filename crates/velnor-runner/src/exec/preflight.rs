@@ -3,10 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use super::adapter::{AdapterRegistry, DeclaredInputs};
+use super::adapter::AdapterRegistry;
 use super::context::JobContext;
+use super::declared::DeclaredInputs;
 use super::shell;
 use super::token;
+use crate::expr::{ParseErrorKind, check_expression};
+use crate::job_message::template_token::token_literal;
 use crate::job_message::{ActionReferenceType, ActionStep, ActionStepKind, AgentJobRequestMessage};
 
 pub(super) fn reference(step: &ActionStep) -> Option<String> {
@@ -42,7 +45,29 @@ fn shell_problem(step: &ActionStep, context: &JobContext) -> Option<String> {
     (!shell::is_supported(&spec)).then(|| format!("shell {spec}"))
 }
 
+fn condition_problem(step: &ActionStep, context: &JobContext) -> Option<String> {
+    let condition = step
+        .condition
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())?;
+    let env = context.admission_env(step).ok()?;
+    let error = check_expression(condition, &env).err()?;
+    matches!(
+        error.kind,
+        ParseErrorKind::UnsupportedFunction | ParseErrorKind::UnsupportedContext
+    )
+    .then(|| format!("step if {error}"))
+}
+
 fn step_problem(
+    step: &ActionStep,
+    adapters: &AdapterRegistry,
+    context: &JobContext,
+) -> Option<String> {
+    definition_problem(step, adapters, context).or_else(|| condition_problem(step, context))
+}
+
+fn definition_problem(
     step: &ActionStep,
     adapters: &AdapterRegistry,
     context: &JobContext,
@@ -64,21 +89,20 @@ fn step_problem(
             },
             None => DeclaredInputs::Known(BTreeMap::new()),
         };
-        let env = context
-            .admission_env(step)
-            .unwrap_or_else(|_| context.base_env());
-        let effective = match step.inputs.as_ref().map_or_else(
-            || Ok(Vec::new()),
-            |inputs| token::effective_inputs(inputs, &env),
-        ) {
-            Ok(effective) => effective,
-            Err(error) => return Some(format!("{reference} {error}")),
-        };
         if let Some(problem) = adapter.problem(&reference, &inputs) {
             return Some(problem);
         }
-        return effective.into_iter().find_map(|(name, value)| {
-            adapter.unsupported_input(&reference, &name, value.as_deref())
+        let env = context.admission_env(step).ok();
+        return step.inputs.as_ref().and_then(|inputs| {
+            token::pairs(inputs)
+                .ok()?
+                .into_iter()
+                .find_map(|(key, value)| {
+                    let value = env
+                        .as_ref()
+                        .and_then(|env| token::scalar_before_steps(value, env).ok().flatten());
+                    adapter.unsupported_input(&reference, token_literal(key)?, value.as_deref())
+                })
         });
     }
     shell_problem(step, context)

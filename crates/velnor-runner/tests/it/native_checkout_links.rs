@@ -1,18 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::os::unix::fs::{OpenOptionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::Path;
-use std::process::Child;
-use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
-use rustix::fs::OFlags;
+use anyhow::{Context, Result};
 
-use crate::exec_support::{Ran, Scratch};
-use crate::native_checkout::{Rig, finish, git};
+use crate::exec_support::Scratch;
+use crate::native_checkout::{Rig, git};
 
-const DEADLINE: Duration = Duration::from_secs(30);
 const JUNK_DEPTH: usize = 40;
 
 fn warm_mirror_then_advance(rig: &Rig) -> Result<String> {
@@ -35,19 +31,6 @@ fn replace_with_link(path: &Path, target: &Path) -> Result<()> {
         std::fs::remove_file(path)?;
     }
     symlink(target, path).with_context(|| format!("link {}", path.display()))
-}
-
-fn finish_within(mut child: Child, limit: Duration) -> Result<Ran> {
-    let started = Instant::now();
-    while child.try_wait()?.is_none() {
-        if started.elapsed() > limit {
-            child.kill()?;
-            child.wait()?;
-            bail!("velnor-runner exec did not exit within {limit:?}");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    finish(child)
 }
 
 #[test]
@@ -77,15 +60,37 @@ fn refs_link_is_replaced_and_its_target_locks_survive() -> Result<()> {
 }
 
 #[test]
-fn lock_file_link_fails_the_fetch_without_touching_the_target() -> Result<()> {
+fn lock_file_link_is_replaced_and_its_target_is_not_created() -> Result<()> {
     let rig = Rig::new()?;
     let next = warm_mirror_then_advance(&rig)?;
     let target = rig.root.join("lock-target");
     replace_with_link(&lock_path(&rig), &target)?;
     let scratch = Scratch::new()?;
     let ran = rig.run("checkout_depth1", &next, &scratch)?;
-    assert_ne!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     assert!(!target.exists(), "the lock open followed the link");
+    assert!(
+        lock_path(&rig).symlink_metadata()?.is_file(),
+        "the lock link was not replaced"
+    );
+    Ok(())
+}
+
+#[test]
+fn lock_directory_is_replaced_and_the_checkout_succeeds() -> Result<()> {
+    let rig = Rig::new()?;
+    let next = warm_mirror_then_advance(&rig)?;
+    let lock = lock_path(&rig);
+    std::fs::remove_file(&lock)?;
+    std::fs::create_dir(&lock)?;
+    std::fs::write(lock.join("entry"), "data")?;
+    let scratch = Scratch::new()?;
+    let ran = rig.run("checkout_depth1", &next, &scratch)?;
+    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+    assert!(
+        lock.symlink_metadata()?.is_file(),
+        "the lock directory was not replaced"
+    );
     Ok(())
 }
 
@@ -126,7 +131,7 @@ fn dangling_config_link_is_removed_and_its_target_is_not_created() -> Result<()>
 }
 
 #[test]
-fn lock_fifo_fails_the_fetch_naming_the_path_without_hanging() -> Result<()> {
+fn lock_fifo_is_replaced_and_the_checkout_succeeds() -> Result<()> {
     let rig = Rig::new()?;
     let next = warm_mirror_then_advance(&rig)?;
     let lock = lock_path(&rig);
@@ -136,27 +141,12 @@ fn lock_fifo_fails_the_fetch_naming_the_path_without_hanging() -> Result<()> {
         .status()
         .context("run mkfifo")?;
     assert!(made.success(), "mkfifo failed");
-    let job = rig.job("checkout_depth1", &next, &rig.server_url())?;
-    let named = lock.display().to_string();
     let scratch = Scratch::new()?;
-    let without_reader = finish_within(rig.start(&job, &scratch)?, DEADLINE)?;
-    assert_eq!(without_reader.code, Some(1), "{}", without_reader.stdout);
+    let ran = rig.run("checkout_depth1", &next, &scratch)?;
+    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     assert!(
-        without_reader.stdout.contains(&named),
-        "{}",
-        without_reader.stdout
-    );
-    let _reader = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(OFlags::NONBLOCK.bits().cast_signed())
-        .open(&lock)?;
-    let scratch = Scratch::new()?;
-    let with_reader = finish_within(rig.start(&job, &scratch)?, DEADLINE)?;
-    assert_eq!(with_reader.code, Some(1), "{}", with_reader.stdout);
-    assert!(
-        with_reader.stdout.contains("is not a regular file") && with_reader.stdout.contains(&named),
-        "{}",
-        with_reader.stdout
+        lock.symlink_metadata()?.is_file(),
+        "the lock fifo was not replaced"
     );
     Ok(())
 }

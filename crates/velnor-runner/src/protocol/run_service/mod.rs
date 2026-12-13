@@ -65,7 +65,20 @@ enum Failure {
     Retry(anyhow::Error),
 }
 
-async fn retry<T, F, Fut>(delays: RetryDelays, mut once: F) -> Result<T>
+enum RetryEnd {
+    Fatal(anyhow::Error),
+    Exhausted(anyhow::Error),
+}
+
+impl RetryEnd {
+    fn into_error(self) -> anyhow::Error {
+        match self {
+            Self::Fatal(error) | Self::Exhausted(error) => error,
+        }
+    }
+}
+
+async fn retry<T, F, Fut>(delays: RetryDelays, mut once: F) -> Result<T, RetryEnd>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T, Failure>>,
@@ -74,8 +87,10 @@ where
     loop {
         match once().await {
             Ok(value) => return Ok(value),
-            Err(Failure::Fatal(error)) => return Err(error),
-            Err(Failure::Retry(error)) if attempt >= MAX_ATTEMPTS => return Err(error),
+            Err(Failure::Fatal(error)) => return Err(RetryEnd::Fatal(error)),
+            Err(Failure::Retry(error)) if attempt >= MAX_ATTEMPTS => {
+                return Err(RetryEnd::Exhausted(error));
+            }
             Err(Failure::Retry(_)) => {}
         }
         tokio::time::sleep(delays.delay()).await;
@@ -108,7 +123,7 @@ impl RunServiceClient {
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<T, Failure>>,
     {
-        retry(self.delays, once).await
+        retry(self.delays, once).await.map_err(RetryEnd::into_error)
     }
 
     fn job_url(run_service_url: &str, action: &str) -> Result<Url> {

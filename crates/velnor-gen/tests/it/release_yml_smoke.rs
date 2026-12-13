@@ -6,7 +6,7 @@ use std::error::Error;
 use velnor_gen::GenerateError;
 use velnor_release::ReleaseError;
 
-use crate::release_fixture::{APP, jobs, render, render_pinned, steps};
+use crate::release_fixture::{APP, jobs, macho_pin, render, render_pinned, steps};
 use crate::release_tagged_commit::render_with;
 use crate::release_yml_binaries::{job, runs};
 use crate::yaml_tree::Node;
@@ -38,7 +38,16 @@ fn refused(config: &str) -> Option<ReleaseError> {
 #[test]
 fn smoke_adds_run_and_check_tag_steps_after_packing_each_raw_asset() -> TestResult {
     let (_, tree) = render(&[APP], Some(SMOKE))?;
-    for platform in ["linux-x64", "linux-arm64", "macos-arm64"] {
+    let mac = runs(job(&tree, "build-app-macos-arm64")?);
+    let provenance = mac
+        .iter()
+        .position(|run| run.ends_with("> rg-macos-arm64.provenance.json"))
+        .ok_or("no provenance step")?;
+    assert_eq!(
+        &mac[provenance + 1..],
+        ["velnor-ci release check-macho ./rg-macos-arm64 --arch=arm64 --deployment-target=11.0"]
+    );
+    for platform in ["linux-x64", "linux-arm64"] {
         let build = job(&tree, &format!("build-app-{platform}"))?;
         let commands = runs(build);
         let provenance = commands
@@ -156,27 +165,28 @@ fn musl_raw_builds_the_musl_triple_and_installs_musl_tools() -> TestResult {
     }
     let linux = job(&tree, "build-app-linux-x64")?;
     let commands = runs(linux);
-    assert!(commands.contains(&"sudo apt-get install --yes musl-tools"));
-    assert!(commands.contains(&"rustup target add x86_64-unknown-linux-musl"));
+    assert!(commands.iter().any(|run| run.contains("-- cargo zigbuild ")));
+    assert!(commands.iter().any(|run| run.ends_with("-- rustup target add x86_64-unknown-linux-musl")));
     assert!(commands.contains(&"cp target/x86_64-unknown-linux-musl/release/rg rg-linux-x64"));
     let build_step = steps(linux)
         .iter()
         .find(|step| {
             step.get("run")
                 .and_then(Node::text)
-                .is_some_and(|run| run.starts_with("cargo build"))
+                .is_some_and(|run| run.contains("-- cargo "))
         })
         .ok_or("no build step")?;
     assert_eq!(
         build_step.at(&["env", "TARGET_CC"]).and_then(Node::text),
-        Some("musl-gcc")
+        None
     );
     assert!(
         runs(job(&tree, "build-app-linux-arm64")?)
-            .contains(&"rustup target add aarch64-unknown-linux-musl")
+            .iter()
+            .any(|run| run.ends_with("-- rustup target add aarch64-unknown-linux-musl"))
     );
     let mac = runs(job(&tree, "build-app-macos-arm64")?);
-    assert!(mac.contains(&"rustup target add aarch64-apple-darwin"));
+    assert!(mac.iter().any(|run| run.ends_with("-- rustup target add aarch64-apple-darwin")));
     assert!(!mac.iter().any(|run| run.contains("musl")));
     Ok(())
 }
@@ -196,7 +206,7 @@ fn musl_needs_a_linux_platform() {
 
 #[test]
 fn commit_file_publishes_the_tag_commit_as_an_asset_listed_in_the_checksums() -> TestResult {
-    let tree = render_with("0.1.92", &[APP], COMMIT)?;
+    let tree = render_with(&macho_pin(), &[APP], COMMIT)?;
     let sums = job(&tree, "sums-app")?;
     let record = steps(sums)
         .iter()
@@ -246,22 +256,22 @@ fn commit_file_records_the_commit_the_tag_job_recorded() -> TestResult {
 
 #[test]
 fn without_the_keys_the_workflow_is_byte_identical() -> TestResult {
-    let (plain, _) = render_pinned(&[APP], Some(RAW), "0.1.92")?;
+    let (plain, _) = render_pinned(&[APP], Some(RAW), &macho_pin())?;
     let (explicit, _) = render_pinned(
         &[APP],
         Some(&RAW.replace(
             "format = \"raw\"\n",
             "format = \"raw\"\ntarget = \"gnu\"\nsmoke = false\ncommit_file = false\n",
         )),
-        "0.1.92",
+        &macho_pin(),
     )?;
     assert_eq!(plain, explicit);
     let archive = "[[binaries]]\npackage = \"app\"\n";
-    let (plain, _) = render_pinned(&[APP], Some(archive), "0.1.92")?;
+    let (plain, _) = render_pinned(&[APP], Some(archive), &macho_pin())?;
     let (explicit, _) = render_pinned(
         &[APP],
         Some(&format!("{archive}smoke = false\ncommit_file = false\n")),
-        "0.1.92",
+        &macho_pin(),
     )?;
     assert_eq!(plain, explicit);
     Ok(())

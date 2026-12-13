@@ -44,11 +44,9 @@ pub(super) fn validate_binding<'a>(
     Ok(RepositoryParts {
         owner,
         name,
-        target: RepositoryTarget {
-            id: binding.repository_id,
-            owner,
-            name,
-        },
+        target: binding
+            .repository_target()
+            .map_err(|_| EnsureError::Rejected)?,
     })
 }
 
@@ -81,6 +79,7 @@ pub(super) fn map_repository_error(error: WorkflowRunError) -> EnsureError {
         WorkflowRunError::InvalidRequest | WorkflowRunError::RepositoryMismatch => {
             EnsureError::Rejected
         }
+        WorkflowRunError::VisibilityMismatch => EnsureError::VisibilityChanged,
         WorkflowRunError::Uncertain => EnsureError::Uncertain,
         WorkflowRunError::HttpStatus(403) => EnsureError::Forbidden,
         WorkflowRunError::Malformed | WorkflowRunError::ResponseTooLarge => EnsureError::Malformed,

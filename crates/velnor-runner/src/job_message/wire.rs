@@ -12,13 +12,14 @@ use super::ordered_context::OrderedContextData;
 use super::plan::{TaskOrchestrationPlanReference, TimelineReference};
 use super::resources::{JobResources, ServiceEndpoint};
 use super::step::ActionStep;
-use super::variables::{MaskHint, VariableValue};
+use super::variables::{MaskHint, Variables};
 use crate::context_value::{ContextValue, ordinal_ignore_case_eq};
 use crate::secret::Secret;
 
 pub const PIPELINE_AGENT_JOB_REQUEST: &str = "PipelineAgentJobRequest";
 
 const SYSTEM_CONNECTION: &str = "SystemVssConnection";
+pub(crate) const NIL_GUID: &str = "00000000-0000-0000-0000-000000000000";
 
 pub(super) fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
@@ -29,7 +30,7 @@ where
 }
 
 pub(super) fn empty_guid() -> String {
-    "00000000-0000-0000-0000-000000000000".to_owned()
+    NIL_GUID.to_owned()
 }
 
 pub(super) fn deserialize_guid<'de, D>(deserializer: D) -> Result<String, D::Error>
@@ -66,7 +67,7 @@ pub struct AgentJobRequestMessage {
     #[serde(alias = "LockedUntil")]
     pub locked_until: Option<String>,
     #[serde(deserialize_with = "deserialize_null_default", alias = "Variables")]
-    pub variables: BTreeMap<String, VariableValue>,
+    pub variables: Variables,
     #[serde(deserialize_with = "deserialize_null_default", alias = "Mask")]
     pub mask: Vec<MaskHint>,
     #[serde(deserialize_with = "deserialize_null_default", alias = "Resources")]

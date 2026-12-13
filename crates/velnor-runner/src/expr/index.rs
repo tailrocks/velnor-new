@@ -5,7 +5,7 @@
 use super::env::ExprEnv;
 use super::error::ExprError;
 use super::eval::evaluate_node;
-use super::memory::{MemoryCounter, Subject};
+use super::memory::{MIN_OBJECT_BYTES, MemoryCounter, Origin, Subject};
 use super::node::Node;
 use super::value::{ArrayValue, ObjectValue, Value};
 
@@ -19,27 +19,30 @@ pub(crate) fn evaluate_index(
     target: &Node,
     index: &Node,
     env: &ExprEnv,
-) -> Result<Value, ExprError> {
-    let left = evaluate_node(target, env)?;
+    evaluation: &mut MemoryCounter<'_>,
+    depth: usize,
+) -> Result<(Value, Origin), ExprError> {
+    let child = depth + 1;
+    let left = evaluate_node(target, env, evaluation, child)?;
     let is_wildcard = matches!(index, Node::Wildcard);
 
     let collection = match left {
         Value::Array(array) => Collection::Array(array),
         Value::Object(object) => Collection::Object(object),
         _ => {
-            return Ok(if is_wildcard {
-                Value::Array(ArrayValue::filtered(Vec::new()))
-            } else {
-                Value::Null
-            });
+            return Ok((
+                if is_wildcard {
+                    Value::Array(ArrayValue::filtered(Vec::new()))
+                } else {
+                    Value::Null
+                },
+                Origin::Computed,
+            ));
         }
     };
 
-    let key = if is_wildcard {
-        None
-    } else {
-        Some(evaluate_node(index, env)?)
-    };
+    let key = evaluate_node(index, env, evaluation, child)?;
+    let key = (!is_wildcard).then_some(key);
 
     match collection {
         Collection::Array(array) if array.is_filtered() => {
@@ -51,7 +54,6 @@ pub(crate) fn evaluate_index(
 }
 
 const POINTER_BYTES: usize = 8;
-const MIN_OBJECT_BYTES: usize = 24;
 
 fn projection(node: &Node) -> Result<MemoryCounter<'_>, ExprError> {
     let mut memory = MemoryCounter::new(Subject::Node(node));
@@ -78,7 +80,7 @@ fn filtered_index(
     node: &Node,
     array: &ArrayValue,
     key: Option<&Value>,
-) -> Result<Value, ExprError> {
+) -> Result<(Value, Origin), ExprError> {
     let mut memory = MemoryCounter::new(Subject::Node(node));
     let mut result = Vec::new();
     for item in array.items() {
@@ -105,14 +107,18 @@ fn filtered_index(
             _ => {}
         }
     }
-    Ok(Value::Array(ArrayValue::filtered(result)))
+    let bytes = POINTER_BYTES * result.len();
+    Ok((
+        Value::Array(ArrayValue::filtered(result)),
+        Origin::Projection(bytes),
+    ))
 }
 
 fn object_index(
     node: &Node,
     object: &ObjectValue,
     key: Option<&Value>,
-) -> Result<Value, ExprError> {
+) -> Result<(Value, Origin), ExprError> {
     let Some(key) = key else {
         let mut memory = projection(node)?;
         let mut values = Vec::new();
@@ -121,23 +127,41 @@ fn object_index(
             &mut memory,
             &mut values,
         )?;
-        return Ok(Value::Array(ArrayValue::filtered(values)));
+        return Ok(projected(values));
     };
-    Ok(string_index(key)
-        .and_then(|key| object.get(&key).cloned())
-        .unwrap_or(Value::Null))
+    Ok((
+        string_index(key)
+            .and_then(|key| object.get(&key).cloned())
+            .unwrap_or(Value::Null),
+        Origin::Context,
+    ))
 }
 
-fn array_index(node: &Node, array: &ArrayValue, key: Option<&Value>) -> Result<Value, ExprError> {
+fn array_index(
+    node: &Node,
+    array: &ArrayValue,
+    key: Option<&Value>,
+) -> Result<(Value, Origin), ExprError> {
     let Some(key) = key else {
         let mut memory = projection(node)?;
         let mut values = Vec::new();
         project(array.items(), &mut memory, &mut values)?;
-        return Ok(Value::Array(ArrayValue::filtered(values)));
+        return Ok(projected(values));
     };
-    Ok(integer_index(key)
-        .and_then(|index| array.items().get(index).cloned())
-        .unwrap_or(Value::Null))
+    Ok((
+        integer_index(key)
+            .and_then(|index| array.items().get(index).cloned())
+            .unwrap_or(Value::Null),
+        Origin::Context,
+    ))
+}
+
+fn projected(values: Vec<Value>) -> (Value, Origin) {
+    let bytes = MIN_OBJECT_BYTES + POINTER_BYTES * values.len();
+    (
+        Value::Array(ArrayValue::filtered(values)),
+        Origin::Projection(bytes),
+    )
 }
 
 fn string_index(value: &Value) -> Option<String> {

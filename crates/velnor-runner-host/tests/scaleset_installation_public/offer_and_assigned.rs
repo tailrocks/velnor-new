@@ -182,6 +182,14 @@ impl Transport for RecordingOfferTransport {
                 }))
                 .map_err(|_| TransportFail::Http(500))?,
             }),
+            (Method::Get, "/repos/owner/repo/actions/workflows/1") => Ok(Exchange {
+                status: 200,
+                body: serde_json::to_vec(&json!({
+                    "id": 1,
+                    "path": ".github/workflows/ci.yml"
+                }))
+                .map_err(|_| TransportFail::Http(500))?,
+            }),
             (Method::Post, "_apis/runtime/runnerscalesets/7/acquirejobs") => {
                 self.acquire_calls += 1;
                 let value: Vec<i64> =

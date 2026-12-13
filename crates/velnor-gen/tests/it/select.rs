@@ -24,6 +24,7 @@ pub(crate) fn name(text: &str) -> PackageName {
 
 pub(crate) fn member(package: &str, directory: &str, dependencies: &[(&str, &str)]) -> RustMember {
     RustMember {
+        features: Vec::new(),
         version: None,
         name: name(package),
         manifest: path(&format!("{directory}/Cargo.toml")),
@@ -74,6 +75,7 @@ pub(crate) fn facts(roots: Vec<(&str, Vec<RustMember>)>) -> RepoFacts {
         rust_roots,
         toolchain: None,
         tools: ToolPins {
+            lockfile_disabled: Vec::new(),
             configs: Vec::new(),
             locked_file: true,
             tools: BTreeMap::new(),
@@ -88,6 +90,7 @@ pub(crate) fn facts(roots: Vec<(&str, Vec<RustMember>)>) -> RepoFacts {
         private_sources: None,
         private_base_caches: false,
         private_suggestion: None,
+        local_patches: BTreeMap::new(),
         unowned,
         policy: PolicyTools {
             deny: false,

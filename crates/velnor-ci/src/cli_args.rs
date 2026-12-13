@@ -5,8 +5,10 @@ use std::path::PathBuf;
 
 use crate::cli_image::{
     ImageAdvanceArgs, ImageAuthorizeArgs, ImageChangesArgs, ImageGateArgs, ImageGhcrArgs,
-    ImagePreflightArgs, ImagePromoteArgs, ImageStageArgs, ImageSysrootArgs, ImageVerifyArgs,
+    ImagePreflightArgs, ImagePromoteArgs, ImagePublishArgs, ImageStageArgs, ImageSysrootArgs,
+    ImageVerifyArgs, ImageVerifyPinnedArgs,
 };
+use crate::cli_image_oci::{ImagePushOciArgs, ImageSealArgs};
 use clap::{Args, Subcommand, ValueEnum};
 use velnor_model::{InvalidId, RepoPath};
 
@@ -126,7 +128,7 @@ pub enum BenchCommand {
     #[command(about = "Print a markdown table comparing two metrics files")]
     Compare(CompareArgs),
     #[command(
-        about = "Compare the speed budget of .velnor/rust-ci.toml with the last successful runs of the generated workflow: read the budget, collect the last --last successful attempt-1 runs of each event, compare their medians and their latest run with the budget, print the three jobs whose duration is furthest above their median, and exit 1 on a breach or on a measurement the budget needs but the runs do not have. Reads GITHUB_TOKEN, which needs actions: read; run in the checkout"
+        about = "Compare the speed budget of .velnor/rust-ci.toml with the last passed runs of the generated workflow: read the budget, collect the last --last passed attempt-1 runs of each event (a run passed when it concluded success or failure and every job named by VELNOR_REQUIRED_CHECK, default Required, succeeded; cancelled and timed-out runs are never measured), compare their medians and their latest run with the budget, print the three jobs whose duration is furthest above their median, and exit 1 on a breach or on a measurement the budget needs but the runs do not have. Reads GITHUB_TOKEN, which needs actions: read; run in the checkout"
     )]
     Budget(BudgetArgs),
 }
@@ -136,7 +138,7 @@ pub struct BudgetArgs {
     #[arg(
         long,
         default_value_t = 10,
-        help = "How many successful runs of each event to measure"
+        help = "How many passed runs of each event to measure"
     )]
     pub last: usize,
     #[arg(long, help = "Repository as owner/name")]
@@ -199,6 +201,10 @@ pub struct ToolsVerifyArgs {
 #[derive(Debug, Subcommand)]
 pub enum ImageCommand {
     #[command(
+        about = "Verify a pinned, merged PR artifact and its successful CI evidence, then stage its single verified binary in a new directory"
+    )]
+    VerifyPinned(ImageVerifyPinnedArgs),
+    #[command(
         about = "Check a job image candidate: exit 1 unless the OCI archive is a bounded linux/amd64 image whose blobs, layer DiffIDs and graph match the candidate record, the record's archive hash and size match the archive bytes, the build inputs under --root hash to the recorded values, and the record's source commit, ref and workflow identity equal the current GITHUB_* environment and its Buildx version equals buildx_version in .velnor/runner.lock. Prints PASS on success"
     )]
     VerifyCandidate(VerifyCandidateArgs),
@@ -210,6 +216,14 @@ pub enum ImageCommand {
         about = "Publish the job image candidate to ghcr.io/tailrocks/velnor-job by digest. It runs only for the publishing workflow on refs/heads/main and exits 1 before any registry request unless: GITHUB_* names this repository, ref, event, workflow and one commit; the checkout is at GITHUB_SHA, which is the tip of main; the candidate record and archive verify against --root; the run has one unexpired candidate artifact; the latest canonical ci.yml push run of the commit succeeded; and `gh attestation verify` passes for the archive and the record with the repository, workflow, ref and commit pinned. It then uploads each blob and the platform manifest, checks every object again by digest, and writes velnor.job-image-publication.v1 evidence as a new file. Needs GH_TOKEN, GITHUB_ACTOR and VELNOR_CANDIDATE_ARTIFACT_ID. Prints PASS on success"
     )]
     Publish(ImagePublishArgs),
+    #[command(
+        about = "Check an OCI archive that the build job wrote and write archive-sha256=<hex> and digest=<root digest> to $GITHUB_OUTPUT. It never opens a connection. Exit 1 unless the archive is a bounded OCI layout whose runtime image is linux/amd64 and carries --revision, whose blobs are exactly the referenced ones with the right digests, and whose BuildKit provenance and SBOM attestations are present exactly when --attestations is set, each in-toto statement is well formed and names no other image, each attestation subject names the runtime manifest with its whole size, each provenance statement records --revision as its build revision label, and each SBOM rides in an attestation manifest whose provenance passes. The revision check binds provenance to the commit, not to this image: a statement copied from another build of the same commit passes, and that same-commit substitution is accepted until signatures land. The checks cannot prove who built the archive: provenance is only as trusted as the producer of the archive, and binding it to a signature is a follow-up"
+    )]
+    Seal(ImageSealArgs),
+    #[command(
+        about = "Copy a sealed OCI archive to every --image without changing a byte: the root manifest, each child manifest (runtime and attestations) and every blob keep their digests, and only --tag is written, last. Exit 1 before any request unless the archive has the sha256 given by --archive-sha256 and passes the seal checks. On ghcr.io every blob is read back and hashed before any manifest or the tag is written; Docker Hub blobs are checked by HEAD only, because its blob reads redirect to a CDN host that cannot be pinned. Consumers should pin the digest that digest= reports, not the mutable sha-<revision> tag, which a rerun with another archive moves. Reads GITHUB_TOKEN and GITHUB_ACTOR for ghcr.io, and VELNOR_HUB_USERNAME and VELNOR_HUB_TOKEN for Docker Hub. Writes digest=<root digest> to $GITHUB_OUTPUT after every registry names that digest for the tag"
+    )]
+    PushOci(ImagePushOciArgs),
     #[command(
         about = "Copy the compiled binaries out of the Cargo target directory, which may be a link, into a real directory, and refuse to stage any that is not an x86-64 dynamic binary whose newest GLIBC_ symbol version is within --glibc, that carries a library search path outside $ORIGIN, or whose libssl and libcrypto dependency does not match --openssl. Stages nothing when any binary is refused"
     )]
@@ -254,37 +268,6 @@ pub enum ImageCommand {
         about = "Download the Debian packages named in the sysroot lock, check each sha256, unpack them with dpkg-deb into --out, keep only the shared OpenSSL libraries and the merged headers, and append X86_64_UNKNOWN_LINUX_GNU_OPENSSL_LIB_DIR and X86_64_UNKNOWN_LINUX_GNU_OPENSSL_INCLUDE_DIR to $GITHUB_ENV"
     )]
     Sysroot(ImageSysrootArgs),
-}
-
-#[derive(Debug, Args)]
-pub struct ImagePublishArgs {
-    #[arg(
-        long,
-        default_value = ".",
-        help = "Source checkout; its HEAD must be GITHUB_SHA and its build inputs must hash to the record"
-    )]
-    pub root: PathBuf,
-    #[arg(long, help = "The candidate OCI archive")]
-    pub archive: PathBuf,
-    #[arg(long, help = "The candidate record JSON")]
-    pub record: PathBuf,
-    #[arg(
-        long,
-        help = "Where to write the publication evidence (a new file outside --root)"
-    )]
-    pub result: PathBuf,
-    #[arg(
-        long,
-        default_value = crate::image_publish::gate::DEFAULT_WORKFLOW,
-        help = "The workflow file that may publish, as owner/repo/.github/workflows/<file>; GITHUB_WORKFLOW_REF must be this file at refs/heads/main"
-    )]
-    pub workflow: String,
-    #[arg(
-        long,
-        default_value = crate::image_publish::gate::DEFAULT_EVENT,
-        help = "The event that may publish, workflow_dispatch or push; GITHUB_EVENT_NAME and the attestation trigger must equal it"
-    )]
-    pub event: String,
 }
 
 #[derive(Debug, Args)]

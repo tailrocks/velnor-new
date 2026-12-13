@@ -51,6 +51,7 @@ impl Record {
             size_bytes: self.size_bytes,
             created: Timestamp(self.created),
             last_access: Timestamp(self.last_access),
+            sequence: self.id,
         }
     }
 

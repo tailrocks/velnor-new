@@ -15,6 +15,8 @@ use crate::github::Repo;
 use crate::verdict::{ARTIFACT_NAME, FILE_NAME, Reusable, VerdictMatch};
 use crate::verdict_gather::{Artifacts, Context, evaluate};
 
+mod carry;
+
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(30);
 const MEMBER_LIMIT: u64 = 1 << 20;
 const DIRECTORY: &str = "velnor-verdict";
@@ -55,6 +57,7 @@ pub(super) fn run(command: &VerdictCommand) -> Result<String, CiError> {
     match command {
         VerdictCommand::Record => record(),
         VerdictCommand::Reuse => Ok(reuse()),
+        VerdictCommand::Carry => carry::run(),
     }
 }
 

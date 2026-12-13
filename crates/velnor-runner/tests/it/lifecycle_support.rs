@@ -7,9 +7,12 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use velnor_runner::exec::{AdapterRegistry, JobCancel};
-use velnor_runner::lifecycle::{LifecycleError, LifecycleOutcome, RunJitOptions, run_jit};
+use velnor_runner::lifecycle::{
+    AdapterSource, LifecycleError, LifecycleOutcome, RunJitOptions, SessionTimeouts, run_jit,
+};
 use velnor_runner::protocol::{RetryDelays, RunnerOs, TokenBackoff};
 use velnor_runner::secret::Secret;
+use velnor_runner::started::Started;
 
 use super::exec_support::{Scratch, fixture_path};
 use super::run_cli::until;
@@ -63,7 +66,7 @@ pub(crate) struct Settings {
     pub(crate) cancel_timeout_floor: Duration,
     pub(crate) upload_block_budget: Duration,
     pub(crate) session_retry_interval: Duration,
-    pub(crate) session_close_timeout: Duration,
+    pub(crate) session_timeouts: SessionTimeouts,
     pub(crate) tool_cache: Option<PathBuf>,
     pub(crate) poll_error_delay: Duration,
     pub(crate) report_budget: Duration,
@@ -73,6 +76,7 @@ pub(crate) struct Settings {
     pub(crate) os: RunnerOs,
     pub(crate) budget: Duration,
     pub(crate) shutdown: JobCancel,
+    pub(crate) started: Started,
 }
 
 impl Settings {
@@ -83,7 +87,7 @@ impl Settings {
             cancel_timeout_floor: Duration::from_secs(60),
             upload_block_budget: Duration::from_secs(60),
             session_retry_interval: Duration::from_millis(50),
-            session_close_timeout: Duration::from_secs(30),
+            session_timeouts: SessionTimeouts::PRODUCTION,
             tool_cache: None,
             poll_error_delay: Duration::from_millis(50),
             report_budget: Duration::from_secs(10),
@@ -93,6 +97,7 @@ impl Settings {
             os: RunnerOs::Linux,
             budget: RUN_BUDGET,
             shutdown: JobCancel::new(),
+            started: Started::none(),
         }
     }
 
@@ -117,7 +122,7 @@ impl Settings {
     }
 
     pub(crate) fn closing_the_session_within(mut self, timeout: Duration) -> Self {
-        self.session_close_timeout = timeout;
+        self.session_timeouts.close = timeout;
         self
     }
 
@@ -161,6 +166,11 @@ impl Settings {
         self
     }
 
+    pub(crate) fn announcing_the_start_to(mut self, started: Started) -> Self {
+        self.started = started;
+        self
+    }
+
     pub(crate) fn within(mut self, budget: Duration) -> Self {
         self.budget = budget;
         self
@@ -183,7 +193,7 @@ pub(crate) async fn run_in(
         upload_block_budget: settings.upload_block_budget,
         cancel_poll_error_delay: settings.poll_error_delay,
         session_retry_interval: settings.session_retry_interval,
-        session_close_timeout: settings.session_close_timeout,
+        session_timeouts: settings.session_timeouts,
         report_budget: settings.report_budget,
         upload_drain_budget: settings.upload_drain_budget,
         feed_flush_interval: settings.feed_flush_interval,
@@ -193,7 +203,8 @@ pub(crate) async fn run_in(
         },
         tool_cache: settings.tool_cache,
         os: settings.os,
-        adapters: AdapterRegistry::empty(),
+        adapters: AdapterSource::new(|_| Ok(AdapterRegistry::empty())),
+        started: settings.started,
     };
     tokio::time::timeout(budget, run_jit(options))
         .await

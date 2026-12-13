@@ -9,7 +9,6 @@ use crate::facts::TestResult;
 use crate::generated_check::CHECK;
 use crate::generated_check_source::{FIRST, FROM_SOURCE, locked};
 
-pub(crate) const SAVERS: [&str; 3] = ["rust", "policy", "lint-generated-check"];
 const RECORD: &str = "Record anchor";
 
 fn with_files(
@@ -28,7 +27,7 @@ pub(crate) fn rendered(mise: &str) -> Result<String, Box<dyn std::error::Error>>
     rendered_as("", None, mise)
 }
 
-fn rendered_as(
+pub(crate) fn rendered_as(
     shape: &str,
     toolchain: Option<&str>,
     mise: &str,
@@ -161,6 +160,9 @@ fn only_tool_steps_belong_to_the_tree() {
 
 #[test]
 fn every_tools_saver_builds_the_same_tree() -> TestResult {
+    const ONE_JOB: &[&str] = &["lint-generated-check", "rust"];
+    const PLANNED: &[&str] = &["lint-generated-check", "policy", "rust-lint"];
+    const EXPECTED: [&[&str]; 4] = [ONE_JOB, PLANNED, ONE_JOB, PLANNED];
     let fixtures = [
         ("one job", "", None),
         ("plan shape", "shape = \"lint-test\"\n", None),
@@ -171,7 +173,7 @@ fn every_tools_saver_builds_the_same_tree() -> TestResult {
             Some(COMPLETE),
         ),
     ];
-    for (label, shape, toolchain) in fixtures {
+    for ((label, shape, toolchain), expected) in fixtures.into_iter().zip(EXPECTED) {
         let text = rendered_as(shape, toolchain, DENY_MISE)?;
         let mut trees = Vec::new();
         for (id, steps) in savers(&text)? {
@@ -190,7 +192,8 @@ fn every_tools_saver_builds_the_same_tree() -> TestResult {
             };
             trees.push((id, tree.iter().map(normal).collect::<Vec<_>>()));
         }
-        assert!(trees.len() >= SAVERS.len(), "{label}: {trees:?}");
+        let ids: Vec<&str> = trees.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, expected, "{label}");
         let (first, expected) = &trees[0];
         for (id, tree) in &trees[1..] {
             assert_eq!(tree, expected, "{label}: {id} differs from {first}");

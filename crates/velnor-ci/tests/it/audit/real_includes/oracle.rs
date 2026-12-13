@@ -6,7 +6,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use velnor_rust::{Located, dep_info_paths, locate, rerun_if_changed};
+use velnor_rust::{Located, locate};
+
+mod parse;
+
+use parse::{dep_info_files, rerun_files};
 
 use super::super::{audit, velnor_ci};
 use crate::io::Repo;
@@ -109,13 +113,13 @@ pub(super) fn named_reads(repo: &Repo) -> BTreeSet<String> {
             continue;
         };
         let listed: Vec<(String, PathBuf)> = if file.extension().is_some_and(|e| e == "d") {
-            dep_info_paths(&text)
+            dep_info_files(&text)
                 .into_iter()
                 .map(|path| (path, root.clone()))
                 .collect()
         } else if name == "output" || file.ends_with("run/stdout") {
             let base = root.join("crates").join(owner_of(&file));
-            rerun_if_changed(&text)
+            rerun_files(&text)
                 .into_iter()
                 .map(|path| (path, base.clone()))
                 .collect()

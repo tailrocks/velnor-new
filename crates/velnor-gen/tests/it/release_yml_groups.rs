@@ -7,7 +7,7 @@ use velnor_gen::GenerateError;
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
 use velnor_rust::LOCK_PATH;
 
-use crate::release_fixture::{LOCK, Root, release_view};
+use crate::release_fixture::{APP_MINT_FLOOR, LOCK, Root, release_view};
 use crate::release_unguarded::expected_release;
 use crate::release_yml_binaries::{job, runs};
 use crate::yaml_tree::{Node, parse};
@@ -58,7 +58,7 @@ fn record(tree: &Node) -> Result<String, Box<dyn Error>> {
 
 #[test]
 fn a_version_group_gives_the_record_step_the_release_plz_config_to_read_it_from() -> TestResult {
-    let tree = render(GROUPED, "0.1.97")??;
+    let tree = render(GROUPED, APP_MINT_FLOOR)??;
     assert!(record(&tree)?.contains("--version-groups=release-plz.toml"));
     Ok(())
 }
@@ -79,9 +79,7 @@ fn a_helper_before_0_1_97_cannot_record_a_version_group() -> TestResult {
 
 #[test]
 fn without_a_version_group_the_record_step_and_the_old_helpers_stay_as_they_were() -> TestResult {
-    for helper in ["0.1.96", "0.1.97"] {
-        let tree = render(PLAIN, helper)??;
-        assert!(!record(&tree)?.contains("--version-groups"), "{helper}");
-    }
+    let tree = render(PLAIN, APP_MINT_FLOOR)??;
+    assert!(!record(&tree)?.contains("--version-groups"));
     Ok(())
 }

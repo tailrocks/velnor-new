@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::Deserialize;
-use velnor_model::{ImageConfig, ImageOpenssl, ImagePrBuild};
+use velnor_model::{ImageConfig, ImageOpenssl, ImagePrBuild, PinnedImage};
 
 use crate::config::TIMEOUT_RANGE;
 use crate::config_image_registry::{RawRegistry, registries};
@@ -43,6 +43,54 @@ pub(crate) struct RawImage {
     publish_runner: Option<String>,
     #[serde(default)]
     registry: Vec<RawRegistry>,
+    pinned: Option<RawPinned>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPinned {
+    source_sha: String,
+    checkout_sha: String,
+    tree_sha: String,
+    pull_request: u64,
+    image_run: u64,
+    ci_run: u64,
+    artifact_id: u64,
+    artifact_sha256: String,
+    binary_sha256: String,
+}
+
+fn pinned(raw: Option<RawPinned>) -> Result<Option<PinnedImage>, Reason> {
+    let Some(raw) = raw else { return Ok(None) };
+    for (name, value, len) in [
+        ("image.pinned.source_sha", &raw.source_sha, 40),
+        ("image.pinned.checkout_sha", &raw.checkout_sha, 40),
+        ("image.pinned.tree_sha", &raw.tree_sha, 40),
+        ("image.pinned.artifact_sha256", &raw.artifact_sha256, 64),
+        ("image.pinned.binary_sha256", &raw.binary_sha256, 64),
+    ] {
+        if value.len() != len
+            || !value
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(invalid(name, value));
+        }
+    }
+    if raw.pull_request == 0 || raw.image_run == 0 || raw.ci_run == 0 || raw.artifact_id == 0 {
+        return Err(invalid("image.pinned", "IDs must be positive"));
+    }
+    Ok(Some(PinnedImage {
+        source_sha: raw.source_sha,
+        checkout_sha: raw.checkout_sha,
+        tree_sha: raw.tree_sha,
+        pull_request: raw.pull_request,
+        image_run: raw.image_run,
+        ci_run: raw.ci_run,
+        artifact_id: raw.artifact_id,
+        artifact_sha256: raw.artifact_sha256,
+        binary_sha256: raw.binary_sha256,
+    }))
 }
 
 pub(crate) fn invalid(key: &'static str, value: &str) -> Reason {
@@ -70,6 +118,12 @@ pub(crate) fn parse(raw: Vec<RawImage>) -> Result<Vec<ImageConfig>, Reason> {
 fn image(raw: RawImage) -> Result<ImageConfig, Reason> {
     if !name(&raw.name) {
         return Err(invalid("image.name", &raw.name));
+    }
+    if raw.pinned.is_some() && (raw.bins.len() != 1 || raw.attestations == Some(false)) {
+        return Err(invalid(
+            "image.pinned",
+            "requires exactly one binary and attestations",
+        ));
     }
     let context = path(raw.context.as_deref().unwrap_or("."), true, "image.context")?;
     let stage = path(raw.stage.as_deref().unwrap_or("dist"), false, "image.stage")?;
@@ -102,6 +156,7 @@ fn image(raw: RawImage) -> Result<ImageConfig, Reason> {
         control_runner: label(raw.control_runner, "image.control_runner")?,
         publish_runner: label(raw.publish_runner, "image.publish_runner")?,
         registries: registries(raw.registry)?,
+        pinned: pinned(raw.pinned)?,
         name: raw.name,
         context,
         stage,

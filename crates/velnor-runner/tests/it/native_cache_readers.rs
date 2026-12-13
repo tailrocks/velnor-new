@@ -13,19 +13,15 @@ use crate::native_cache_support::{Store, overwrite_entry, run, run_bounded, save
 const MISS: &str = "hit=[] matched=[] primary=[k-1]";
 
 #[test]
-fn a_fifo_data_tar_fails_the_restore_and_does_not_hang() -> Result<()> {
+fn a_fifo_data_tar_hides_the_entry_and_does_not_hang() -> Result<()> {
     let store = Store::new()?;
     saved(&store, "k-1", "hello")?;
     let data = unlock_entry(&store)?.join("data.tar");
     fs::remove_file(&data)?;
     ensure!(Command::new("mkfifo").arg(&data).status()?.success());
     let restored = run_bounded("cache-restore-exact", &store, &[], Duration::from_secs(30))?;
-    assert_eq!(restored.ran.code, Some(1), "{}", restored.ran.stdout);
-    assert!(
-        restored.ran.stdout.contains("not a regular file"),
-        "{}",
-        restored.ran.stdout
-    );
+    assert_eq!(restored.ran.code, Some(0), "{}", restored.ran.stdout);
+    assert!(restored.ran.has_line(MISS), "{}", restored.ran.stdout);
     assert!(!restored.workspace_file("data").exists());
     Ok(())
 }
@@ -62,11 +58,8 @@ fn a_symlinked_data_tar_is_never_read() -> Result<()> {
     fs::remove_file(&data)?;
     symlink(&copy, &data)?;
     let restored = run("cache-restore-exact", &store, &[])?;
-    assert!(
-        restored.ran.code == Some(1) || restored.ran.has_line(MISS),
-        "{}",
-        restored.ran.stdout
-    );
+    assert_eq!(restored.ran.code, Some(0), "{}", restored.ran.stdout);
+    assert!(restored.ran.has_line(MISS), "{}", restored.ran.stdout);
     assert!(!restored.workspace_file("data").exists());
     Ok(())
 }

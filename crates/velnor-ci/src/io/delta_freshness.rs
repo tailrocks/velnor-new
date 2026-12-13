@@ -1,14 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
-use std::fs;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::delta::{failure, safe_path};
 use super::delta_source::SourceSnapshot;
 use crate::cache_prune::is_hash;
 use crate::error::CiError;
+use velnor_model::RepoPath;
+
+mod receipt;
+
+pub(super) use receipt::{invalidated_unit, remove_invalidation_receipt};
 
 pub(super) fn invalidate(target: &Path, saved: &SourceSnapshot) -> Result<usize, CiError> {
     let directory = target
@@ -31,32 +38,111 @@ pub(super) fn invalidate(target: &Path, saved: &SourceSnapshot) -> Result<usize,
         identity: super::delta_source::identity_of(&tracked)?,
         tracked,
     };
-    if before == current.records()? {
+    let after = current.records()?;
+    if before == after {
+        write_invalidation_receipt(target, &BTreeSet::new())?;
         return Ok(0);
     }
-    let external = external_packages(&root);
-    let fingerprints = fingerprints(target, &external)?;
+    let differing = before
+        .keys()
+        .chain(after.keys())
+        .filter(|path| before.get(*path) != after.get(*path))
+        .map(RepoPath::as_str);
+    let kept = kept_packages(&root, affected_packages(&root, target, differing).as_ref());
+    let fingerprints = fingerprints(target, &kept)?;
     let removed = fingerprints.len();
-    for path in fingerprints {
-        safe_path(&path)?;
-        super::delta_tree::remove_node(&path)?;
-    }
+    let units: BTreeSet<String> = fingerprints
+        .iter()
+        .filter_map(|path| path.parent()?.strip_prefix(target).ok())
+        .filter(|path| cargo_unit_path(path))
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    record_then_remove(target, &units, &fingerprints)?;
     Ok(removed)
 }
 
-/// Names of the locked packages that come from a registry or git source and have no path
-/// package of the same name. Their sources are immutable for the locked version, so a change to
-/// the tracked sources cannot make their fingerprints stale; cargo still rebuilds one whose
-/// dependency was rebuilt. A missing or unreadable lockfile yields no names, which keeps every
-/// fingerprint invalidated.
-fn external_packages(root: &Path) -> BTreeSet<String> {
+fn record_then_remove(
+    target: &Path,
+    units: &BTreeSet<String>,
+    paths: &[PathBuf],
+) -> Result<(), CiError> {
+    write_invalidation_receipt(target, units)?;
+    for path in paths {
+        safe_path(path)?;
+        super::delta_tree::remove_node(path)?;
+    }
+    Ok(())
+}
+
+pub(super) fn cargo_unit_path(path: &Path) -> bool {
+    let parts: Vec<_> = path.components().collect();
+    let normal = parts
+        .iter()
+        .all(|part| matches!(part, std::path::Component::Normal(_)));
+    normal
+        && match parts.as_slice() {
+            [_, build, _, hash] => {
+                build.as_os_str() == "build"
+                    && is_hash(hash.as_os_str().to_str().unwrap_or_default())
+            }
+            [triple, _, build, _, hash] => {
+                target_triple(triple.as_os_str())
+                    && build.as_os_str() == "build"
+                    && is_hash(hash.as_os_str().to_str().unwrap_or_default())
+            }
+            _ => false,
+        }
+}
+
+fn target_triple(value: &std::ffi::OsStr) -> bool {
+    value.to_str().is_some_and(|triple| {
+        triple.contains('-')
+            && triple
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    })
+}
+
+fn write_invalidation_receipt(target: &Path, units: &BTreeSet<String>) -> Result<(), CiError> {
+    let path = target.join(".velnor-invalidated-units");
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let temporary = target.join(format!(
+        ".velnor-invalidated-units-{}-{nonce}",
+        std::process::id()
+    ));
+    let contents = units.iter().fold(String::new(), |mut contents, unit| {
+        contents.push_str(unit);
+        contents.push('\n');
+        contents
+    });
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|e| failure(&temporary, &e))?;
+    let result = file
+        .write_all(contents.as_bytes())
+        .map(|()| drop(file))
+        .and_then(|()| fs::rename(&temporary, &path));
+    if let Err(error) = result {
+        drop(fs::remove_file(&temporary));
+        return Err(failure(&temporary, &error));
+    }
+    Ok(())
+}
+
+type PackageId = (String, String, Option<String>);
+
+fn kept_packages(root: &Path, impact: Option<&Impact>) -> BTreeSet<String> {
     let Ok(text) = fs::read_to_string(root.join("Cargo.lock")) else {
         return BTreeSet::new();
     };
     let Ok(lock) = text.parse::<toml::Table>() else {
         return BTreeSet::new();
     };
-    let (mut external, mut local) = (BTreeSet::new(), BTreeSet::new());
+    let mut names: BTreeMap<String, bool> = BTreeMap::new();
     for package in lock
         .get("package")
         .and_then(toml::Value::as_array)
@@ -66,20 +152,68 @@ fn external_packages(root: &Path) -> BTreeSet<String> {
         let Some(name) = package.get("name").and_then(toml::Value::as_str) else {
             return BTreeSet::new();
         };
-        match package.get("source").and_then(toml::Value::as_str) {
-            Some(source)
+        let text = |key| package.get(key).and_then(toml::Value::as_str);
+        let source = text("source");
+        let id: PackageId = (
+            name.to_owned(),
+            text("version").unwrap_or_default().to_owned(),
+            source.map(ToOwned::to_owned),
+        );
+        let keep = match (impact, source) {
+            (_, Some(source))
                 if ["registry+", "sparse+", "git+"]
                     .iter()
                     .any(|kind| source.starts_with(kind)) =>
             {
-                external.insert(name.to_owned());
+                true
             }
-            _ => {
-                local.insert(name.to_owned());
-            }
-        }
+            (Some(Impact::Nothing), _) => true,
+            (Some(Impact::Unaffected(members)), _) => members.contains(&id),
+            (None, _) => false,
+        };
+        *names.entry(id.0).or_insert(true) &= keep;
     }
-    &external - &local
+    names
+        .into_iter()
+        .filter_map(|(name, keep)| keep.then_some(name))
+        .collect()
+}
+
+enum Impact {
+    Nothing,
+    Unaffected(BTreeSet<PackageId>),
+}
+
+fn affected_packages<'a>(
+    root: &Path,
+    target: &Path,
+    differing: impl IntoIterator<Item = &'a str>,
+) -> Option<Impact> {
+    let checkout = super::report_checkout::read(root).ok()?;
+    let facts = velnor_rust::detect(&checkout.checkout.view).ok()?;
+    let target = fs::canonicalize(target).ok()?;
+    let owner = facts.rust_roots.iter().find(|candidate| {
+        fs::canonicalize(checkout.checkout.root.join(candidate.target_dir.as_str()))
+            .is_ok_and(|directory| directory == target)
+    })?;
+    let affected = super::inputs::changed_packages::changed_packages(&facts, owner, differing)?;
+    if affected.is_empty() {
+        return Some(Impact::Nothing);
+    }
+    Some(Impact::Unaffected(
+        owner
+            .members
+            .iter()
+            .filter(|member| !affected.contains(member.name.as_str()))
+            .map(|member| {
+                (
+                    member.name.to_string(),
+                    member.version.clone().unwrap_or_default(),
+                    None,
+                )
+            })
+            .collect(),
+    ))
 }
 
 /// The package that owns a fingerprint directory of Cargo 1.100, `build/<package>/<hash>/fingerprint`.
@@ -135,76 +269,5 @@ fn fingerprints(target: &Path, external: &BTreeSet<String>) -> Result<Vec<PathBu
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn tree(name: &str, files: &[&str]) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("velnor-fresh-{name}-{}", std::process::id()));
-        for file in files {
-            let path = root.join(file);
-            fs::create_dir_all(path.parent().unwrap_or_else(|| unreachable!()))
-                .and_then(|()| fs::write(path, "x"))
-                .unwrap_or_else(|e| unreachable!("{e}"));
-        }
-        fs::canonicalize(root).unwrap_or_else(|e| unreachable!("{e}"))
-    }
-
-    fn found(root: &Path, external: &[&str]) -> Vec<String> {
-        let external = external.iter().map(|name| (*name).to_owned()).collect();
-        let mut found: Vec<String> = fingerprints(root, &external)
-            .unwrap_or_else(|e| unreachable!("{e}"))
-            .iter()
-            .map(|path| {
-                path.strip_prefix(root)
-                    .unwrap_or_else(|_| unreachable!())
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect();
-        found.sort();
-        found
-    }
-
-    #[test]
-    fn the_fingerprint_folders_of_cargo_1100_are_invalidated_and_external_packages_kept() {
-        let root = tree(
-            "new",
-            &[
-                "debug/build/app/3374f0e803714d87/fingerprint/lib-app",
-                "debug/build/app/3374f0e803714d87/out/libapp.rlib",
-                "debug/build/dep/5c64b2dee9af80ce/fingerprint/lib-dep",
-                "debug/build/dep/33cec232bab789d1/fingerprint/run-build-script-build-script-build",
-                "debug/build/dep/33cec232bab789d1/run/stdout",
-            ],
-        );
-        let all = found(&root, &[]);
-        let kept = found(&root, &["dep"]);
-        fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
-        assert_eq!(
-            all,
-            [
-                "debug/build/app/3374f0e803714d87/fingerprint",
-                "debug/build/dep/33cec232bab789d1/fingerprint",
-                "debug/build/dep/5c64b2dee9af80ce/fingerprint",
-            ]
-        );
-        assert_eq!(kept, ["debug/build/app/3374f0e803714d87/fingerprint"]);
-    }
-
-    #[test]
-    fn the_fingerprint_folders_of_older_cargo_are_still_invalidated() {
-        let root = tree(
-            "old",
-            &[
-                "debug/.fingerprint/app-3374f0e803714d87/lib-app",
-                "debug/.fingerprint/dep-5c64b2dee9af80ce/lib-dep",
-                "debug/deps/libapp-3374f0e803714d87.rlib",
-            ],
-        );
-        let all = found(&root, &[]);
-        let kept = found(&root, &["dep"]);
-        fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
-        assert_eq!(all.len(), 2, "{all:?}");
-        assert_eq!(kept, ["debug/.fingerprint/app-3374f0e803714d87"]);
-    }
-}
+#[path = "delta_freshness/tests.rs"]
+mod tests;

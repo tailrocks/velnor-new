@@ -53,11 +53,7 @@ async fn job_log_over_one_block_is_appended_in_blocks_without_losing_a_line() ->
         assert_eq!(block.query("seal"), None);
         assert_eq!(block.header("x-ms-blob-sealed"), Some("False"));
         let size = block.text().len();
-        assert!(
-            (2 * 1024 * 1024..2 * 1024 * 1024 + 128).contains(&size),
-            "{size}"
-        );
-        assert!(block.text().ends_with('\n'));
+        assert_eq!(size, 2 * 1024 * 1024);
     }
     assert_eq!(last.query("comp"), Some("appendblock"));
     assert_eq!(last.query("seal"), Some("true"));
@@ -108,16 +104,14 @@ async fn job_log_over_one_block_of_other_storage_is_appended_in_blocks_without_a
     for put in &puts {
         assert_eq!(put.header("x-ms-blob-type"), None);
         assert_eq!(put.header("x-ms-blob-sealed"), None);
-        assert!(
-            put.text().len() < 2 * 1024 * 1024 + 128,
-            "{}",
-            put.text().len()
-        );
+        assert!(put.text().len() <= 2 * 1024 * 1024, "{}", put.text().len());
     }
     let (last, blocks) = puts[1..].split_last().context("the blocks")?;
     for block in blocks {
         assert_eq!(block.query("comp"), Some("appendblock"));
         assert_eq!(block.query("seal"), None);
+        let size = block.text().len();
+        assert_eq!(size, 2 * 1024 * 1024);
     }
     assert_eq!(last.query("comp"), Some("appendblock"));
     assert_eq!(last.query("seal"), Some("true"));

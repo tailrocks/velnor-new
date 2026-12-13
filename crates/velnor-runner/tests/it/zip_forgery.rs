@@ -64,3 +64,9 @@ pub(crate) fn forged_zip(entries: u64) -> Vec<u8> {
     bytes.extend_from_slice(&0_u16.to_le_bytes());
     bytes
 }
+
+pub(crate) fn zip_with_directory(name: &str) -> Result<Vec<u8>> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    writer.add_directory(name, SimpleFileOptions::default())?;
+    Ok(writer.finish()?.into_inner())
+}

@@ -14,7 +14,7 @@ use super::artifact_support::{
 };
 use super::exec_support::Scratch;
 use super::fake_results::FakeResults;
-use super::zip_forgery::forged_zip;
+use super::zip_forgery::{forged_zip, zip_with_directory};
 
 fn names(zip: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
     entries_of(zip)
@@ -295,5 +295,56 @@ async fn upload_records_each_file_mtime_in_utc_as_the_pinned_archiver_does() -> 
             "{name}"
         );
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extraction_refuses_a_file_where_the_archive_declares_a_directory() -> Result<()> {
+    let fake = FakeResults::start().await?;
+    fake.seed(
+        "ci-metrics-dir",
+        JOB_RUN,
+        OLD_JOB,
+        zip_with_directory("out/")?,
+    )?;
+    let scratch = Scratch::new()?;
+    std::fs::create_dir_all(scratch.workspace().join("restored"))?;
+    let planted = scratch.workspace().join("restored/out");
+    std::fs::write(&planted, b"keep")?;
+    let ran = run_job(&scratch, "artifact_download", &fake.url(), &[])?;
+    assert_eq!(ran.code, Some(1), "{}", ran.stdout);
+    assert!(
+        ran.stdout.contains("is declared as a directory but"),
+        "{}",
+        ran.stdout
+    );
+    assert_eq!(read_file(planted)?, b"keep");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extraction_refuses_a_link_to_a_file_where_the_archive_declares_a_directory() -> Result<()>
+{
+    let fake = FakeResults::start().await?;
+    fake.seed(
+        "ci-metrics-dir",
+        JOB_RUN,
+        OLD_JOB,
+        zip_with_directory("out/")?,
+    )?;
+    let scratch = Scratch::new()?;
+    let restored = scratch.workspace().join("restored");
+    std::fs::create_dir_all(&restored)?;
+    std::fs::write(restored.join("real.txt"), b"keep")?;
+    symlink("real.txt", restored.join("out"))?;
+    let ran = run_job(&scratch, "artifact_download", &fake.url(), &[])?;
+    assert_eq!(ran.code, Some(1), "{}", ran.stdout);
+    assert!(
+        ran.stdout.contains("is declared as a directory but"),
+        "{}",
+        ran.stdout
+    );
+    assert!(std::fs::symlink_metadata(restored.join("out"))?.is_symlink());
+    assert_eq!(read_file(restored.join("real.txt"))?, b"keep");
     Ok(())
 }

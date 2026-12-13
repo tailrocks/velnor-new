@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
-use velnor_model::RepoPath;
+use velnor_model::{JobAuthorityRouting, RepoPath};
 use velnor_workflows::reads_secret_in_value;
 
 use super::{JobAuthorityError, inventory::Job, limits, triggers};
@@ -14,6 +14,7 @@ pub(super) fn inventory_jobs(
     path: &RepoPath,
     text: &str,
     default_branch: &str,
+    routing: JobAuthorityRouting,
 ) -> Result<(Vec<Job>, Vec<String>), JobAuthorityError> {
     let fail = |reason: String| JobAuthorityError::Workflow(path.clone(), reason);
     let document = parse_workflow(text).ok_or_else(|| fail("is not readable YAML".to_owned()))?;
@@ -42,9 +43,15 @@ pub(super) fn inventory_jobs(
         limits::job(path, key, &needs)?;
         let permissions = permissions_of(job.get("permissions").or(workflow_permissions))
             .map_err(|reason| fail(format!("job {key}: {reason}")))?;
-        if workflow_reads_secret || needs_publication_authority(job, &permissions) {
+        if needs_publication_authority(job, &permissions, workflow_reads_secret) {
             omitted.push(format!(
                 "job-authority: {path} job {key} is left out of the inventory: it writes, uses secrets or names an environment, which the verification role refuses"
+            ));
+            continue;
+        }
+        if routing == JobAuthorityRouting::On && plain_label(job) {
+            omitted.push(format!(
+                "job-authority: {path} job {key} is left out of the inventory: it runs on a GitHub-hosted label, which the host is never offered"
             ));
             continue;
         }
@@ -74,8 +81,13 @@ fn permissions_of(value: Option<&Value>) -> Result<BTreeMap<String, String>, Str
         .collect()
 }
 
-fn needs_publication_authority(job: &Value, permissions: &BTreeMap<String, String>) -> bool {
-    permissions.values().any(|level| level == "write")
+fn needs_publication_authority(
+    job: &Value,
+    permissions: &BTreeMap<String, String>,
+    workflow_reads_secret: bool,
+) -> bool {
+    workflow_reads_secret
+        || permissions.values().any(|level| level == "write")
         || job.get("environment").is_some()
         || reads_secret_in_value(job)
 }
@@ -92,4 +104,31 @@ fn needs_of(job: &Value) -> Vec<String> {
     needs.sort();
     needs.dedup();
     needs
+}
+
+fn plain_label(job: &Value) -> bool {
+    job.get("runs-on")
+        .and_then(Value::as_str)
+        .is_some_and(|label| !label.contains("${{"))
+}
+
+pub(super) fn hosted_keys(text: &str) -> Option<BTreeSet<String>> {
+    let document = parse_workflow(text)?;
+    if triggers::uncovered(document.get("on")?).is_empty() {
+        return None;
+    }
+    let workflow_permissions = document.get("permissions");
+    let workflow_reads_secret = document.get("env").is_some_and(reads_secret_in_value);
+    let hosted = jobs_of(&document)
+        .ok()?
+        .into_iter()
+        .filter(|(_, job)| {
+            let permissions =
+                permissions_of(job.get("permissions").or(workflow_permissions)).unwrap_or_default();
+            needs_publication_authority(job, &permissions, workflow_reads_secret)
+                || plain_label(job)
+        })
+        .map(|(key, _)| key.to_owned())
+        .collect();
+    Some(hosted)
 }

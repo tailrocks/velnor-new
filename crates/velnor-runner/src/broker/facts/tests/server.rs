@@ -1,0 +1,63 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use super::super::{FactsError, TrustedFacts};
+use super::{github, job, parse, string};
+
+fn facts_with_server(server_url: &str) -> Result<TrustedFacts, FactsError> {
+    let mut job = job().expect("job");
+    for entry in github(&mut job).expect("github context").iter_mut() {
+        if entry["k"].as_str() == Some("server_url") {
+            entry["v"] = string(server_url);
+        }
+    }
+    parse(&job)
+}
+
+#[test]
+fn over_long_server_key_is_refused_at_admission_by_the_facts() {
+    let long = format!("https://{}", "a".repeat(250));
+    match facts_with_server(&long) {
+        Err(FactsError::MirrorKey(message)) => {
+            assert!(
+                message.contains("is too long for a mirror directory"),
+                "{message}"
+            );
+        }
+        other => panic!("an over-long server identity was admitted: {other:?}"),
+    }
+    let fits = format!("https://{}", "a".repeat(150));
+    facts_with_server(&fits).expect("a 150-byte host parses");
+}
+
+#[test]
+fn an_http_server_that_is_not_loopback_is_refused_at_admission() {
+    for server in [
+        "http://localhost.example.com",
+        "http://10.0.0.5:8080",
+        "http://[2001:db8::1]",
+    ] {
+        let error = facts_with_server(server).expect_err(server);
+        assert!(
+            matches!(
+                error,
+                FactsError::Invalid {
+                    field: "server_url",
+                    ..
+                }
+            ),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_loopback_http_server_is_admitted() {
+    for server in [
+        "http://localhost",
+        "http://LOCALHOST:3000/base",
+        "http://[::1]:1",
+    ] {
+        facts_with_server(server).expect(server);
+    }
+}

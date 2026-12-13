@@ -52,16 +52,16 @@ pub(crate) fn generate(
 
 #[test]
 fn generator_policy_tools_follow_mise_os_and_architecture_filters() -> TestResult {
-    let unix = generate("unix", "ubuntu-latest", true, true);
+    let unix = generate("unix", "ubuntu-26.04", true, true);
     assert!(
         unix.as_ref()
             .is_ok_and(|text| text.contains("cargo-deny --config")),
         "{unix:?}"
     );
-    let wrong_arch = generate("linux/arm64", "ubuntu-latest", true, true);
+    let wrong_arch = generate("linux/arm64", "ubuntu-26.04", true, true);
     assert!(wrong_arch.is_err_and(|error| error.contains("cargo-deny is not pinned")));
     assert!(
-        generate("linux/arm64", "ubuntu-24.04-arm", true, true)?.contains("cargo-deny --config")
+        generate("linux/arm64", "ubuntu-26.04-arm", true, true)?.contains("cargo-deny --config")
     );
     Ok(())
 }
@@ -81,8 +81,8 @@ fn self_hosted_labels_preserve_os_filter_matching() -> TestResult {
 #[test]
 fn an_applicable_mise_filter_cannot_skip_the_missing_prebuilt_error() {
     let cases = [
-        ("linux/x64", "ubuntu-latest"),
-        ("unix", "ubuntu-latest"),
+        ("linux/x64", "ubuntu-26.04"),
+        ("unix", "ubuntu-26.04"),
         ("darwin", "macos-latest"),
     ];
     let mismatches: Vec<_> = cases
@@ -96,7 +96,7 @@ fn an_applicable_mise_filter_cannot_skip_the_missing_prebuilt_error() {
         mismatches.is_empty(),
         "skipped prebuilt checks: {mismatches:?}"
     );
-    assert!(generate("linux/arm64", "ubuntu-latest", false, false).is_ok());
+    assert!(generate("linux/arm64", "ubuntu-26.04", false, false).is_ok());
 }
 
 #[test]

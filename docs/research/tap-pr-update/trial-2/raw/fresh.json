@@ -1,0 +1,156 @@
+{
+  "status": "fail",
+  "reason": "Fresh proposal reconciliation terminated with merge state UNKNOWN; expected path=enabled, observed path=none and no auto-merge request.",
+  "observed": {
+    "diagnostic": "pull request merge status is not yet determinate",
+    "pull_request": {
+      "number": 420,
+      "state": "open",
+      "head_sha": "2f8d70aa859386152553c8f40402f32b4992cb05",
+      "mergeable_state": "blocked",
+      "auto_merge": null,
+      "merged_at": null
+    },
+    "record": {
+      "pullRequestNumber": 420,
+      "previousHead": "",
+      "leaseSha": "",
+      "attemptedSha": "2f8d70aa859386152553c8f40402f32b4992cb05",
+      "resultingHead": "2f8d70aa859386152553c8f40402f32b4992cb05",
+      "path": "none",
+      "mergeMethod": null,
+      "commitHeadline": "",
+      "commitBody": "",
+      "expectedHeadOid": null,
+      "enabledBy": null,
+      "events": [
+        {
+          "type": "observe_ref"
+        },
+        {
+          "type": "list_pull_requests"
+        },
+        {
+          "type": "disable_auto_merge",
+          "outcome": "skipped",
+          "reason": "pull request not created yet"
+        },
+        {
+          "type": "push",
+          "exitCode": 0
+        },
+        {
+          "type": "read_after_push"
+        },
+        {
+          "type": "create_response"
+        },
+        {
+          "type": "create_pull_request"
+        },
+        {
+          "type": "guard_pr_read"
+        },
+        {
+          "type": "guard_pr_read"
+        }
+      ]
+    },
+    "workflow_runs": [
+      {
+        "id": 46373743743,
+        "name": "Tap experiment other",
+        "event": "pull_request",
+        "status": "in_progress",
+        "conclusion": null,
+        "head_sha": "2f8d70aa859386152553c8f40402f32b4992cb05"
+      },
+      {
+        "id": 46373743709,
+        "name": "Tap experiment check",
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": "2f8d70aa859386152553c8f40402f32b4992cb05"
+      },
+      {
+        "id": 46373743697,
+        "name": "Rust CI",
+        "event": "pull_request",
+        "status": "in_progress",
+        "conclusion": null,
+        "head_sha": "2f8d70aa859386152553c8f40402f32b4992cb05"
+      }
+    ],
+    "check_runs": [
+      {
+        "name": "SonarCloud Code Analysis",
+        "status": "completed",
+        "conclusion": "success",
+        "app_id": 12526
+      },
+      {
+        "name": "rust-root",
+        "status": "in_progress",
+        "conclusion": null,
+        "app_id": 15368
+      },
+      {
+        "name": "rust-lab",
+        "status": "in_progress",
+        "conclusion": null,
+        "app_id": 15368
+      },
+      {
+        "name": "rust-plan",
+        "status": "completed",
+        "conclusion": "success",
+        "app_id": 15368
+      },
+      {
+        "name": "Other required",
+        "status": "in_progress",
+        "conclusion": null,
+        "app_id": 15368
+      },
+      {
+        "name": "Formula checks",
+        "status": "completed",
+        "conclusion": "success",
+        "app_id": 15368
+      },
+      {
+        "name": "DCO",
+        "status": "completed",
+        "conclusion": "success",
+        "app_id": 974774
+      }
+    ],
+    "guard_reads": [
+      {
+        "id": "PR_kwDOVr4dZc8AAAABS3UMhA",
+        "number": 420,
+        "title": "experiment fresh one",
+        "body": "automerge: yes",
+        "state": "OPEN",
+        "baseRefName": "tap-experiment",
+        "headRefName": "velnor/formula/fresh",
+        "headRefOid": "2f8d70aa859386152553c8f40402f32b4992cb05",
+        "mergeStateStatus": "UNKNOWN",
+        "autoMergeRequest": null
+      },
+      {
+        "id": "PR_kwDOVr4dZc8AAAABS3UMhA",
+        "number": 420,
+        "title": "experiment fresh one",
+        "body": "automerge: yes",
+        "state": "OPEN",
+        "baseRefName": "tap-experiment",
+        "headRefName": "velnor/formula/fresh",
+        "headRefOid": "2f8d70aa859386152553c8f40402f32b4992cb05",
+        "mergeStateStatus": "UNKNOWN",
+        "autoMergeRequest": null
+      }
+    ]
+  }
+}

@@ -19,6 +19,7 @@ fn util(directory: &str) -> RustRoot {
         target_dir: path(&format!("{directory}/target")),
         nextest_ci_profile: false,
         members: vec![RustMember {
+            features: Vec::new(),
             version: None,
             name: PackageName::new("util").unwrap_or_else(|e| unreachable!("{e}")),
             manifest: path(&format!("{directory}/util/Cargo.toml")),
@@ -38,6 +39,7 @@ fn facts() -> RepoFacts {
         rust_roots: vec![util("a"), util("b")],
         toolchain: None,
         tools: ToolPins {
+            lockfile_disabled: Vec::new(),
             configs: Vec::new(),
             locked_file: true,
             tools: BTreeMap::new(),
@@ -52,6 +54,7 @@ fn facts() -> RepoFacts {
         private_sources: None,
         private_base_caches: false,
         private_suggestion: None,
+        local_patches: BTreeMap::new(),
         unowned: BTreeMap::new(),
         policy: PolicyTools {
             deny: false,

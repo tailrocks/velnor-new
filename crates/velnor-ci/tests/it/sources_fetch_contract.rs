@@ -34,9 +34,12 @@ pub(crate) fn plan(
             schedule: None,
             workflow_dispatch: false,
         },
-        concurrency: Concurrency::CancelOlderPullRequestRuns,
+        concurrency: Concurrency {
+            pull_requests: velnor_model::PullRequestCancel::OlderRuns,
+            push: velnor_model::CancelSupersededPush::Off,
+        },
         permissions: Permissions::default(),
-        fork_runner: RunnerLabel::new("ubuntu-latest").unwrap_or_else(|e| unreachable!("{e}")),
+        fork_runner: RunnerLabel::new("ubuntu-26.04").unwrap_or_else(|e| unreachable!("{e}")),
         hosted_runners: velnor_model::HostedRunners::new(
             hosted
                 .iter()
@@ -44,6 +47,7 @@ pub(crate) fn plan(
                 .collect(),
         ),
         trusted_runners,
+        routing: velnor_model::Routing::default(),
         jobs: vec![Job {
             id: JobId::new("rust").unwrap_or_else(|e| unreachable!("{e}")),
             name: None,
@@ -60,6 +64,8 @@ pub(crate) fn plan(
             chained_saves: false,
             mbx_stats: velnor_model::MbxStats::Summary,
             selection_name: None,
+            machine: None,
+            producer: None,
             gate: None,
             skip_after_merge_group: None,
             reuse: None,
@@ -85,6 +91,7 @@ pub(crate) fn plan(
                 gate: None,
                 reads: None,
                 setup_order: SetupOrder::Unordered,
+                timeout_minutes: None,
             }],
         }],
     }
@@ -93,8 +100,8 @@ pub(crate) fn plan(
 fn rendered_run(manifests: &[&str]) -> String {
     let plan = plan(
         manifests,
-        "ubuntu-latest",
-        &["ubuntu-latest"],
+        "ubuntu-26.04",
+        &["ubuntu-26.04"],
         velnor_model::TrustedRunners::default(),
     );
     let files = render(&plan).unwrap_or_else(|e| unreachable!("{e:?}"));

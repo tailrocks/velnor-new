@@ -8,7 +8,7 @@ use velnor_ci::github::{Repo, event_runs_path, jobs_path, run_jobs_path, run_pat
 use velnor_model::{ModeBudget, Selection, SpeedBudget, WORKFLOW_PATH};
 
 use crate::budget::{budget, history, history_of, sample};
-use crate::support::FakeGitHub;
+use crate::support::{FakeGitHub, required};
 
 fn repo() -> Repo {
     Repo::parse("owner/repo").unwrap_or_else(|e| unreachable!("{e}"))
@@ -65,6 +65,9 @@ fn run_listing(fake: &mut FakeGitHub, ids: &[u64]) {
         .next()
         .unwrap_or_default()
         .to_owned();
+    for id in ids {
+        fake.required_success(&repo(), *id);
+    }
     let listed: Vec<Value> = ids
         .iter()
         .map(|id| {
@@ -160,8 +163,9 @@ fn executing_with(fake: &mut FakeGitHub, id: u64, wall: u64, budget: Value) -> C
 }
 
 fn judged(fake: &FakeGitHub, running: &Current, limits: &SpeedBudget) -> (Vec<u64>, Evaluation) {
-    let histories =
-        gather(fake, &repo(), "main", 10, Some(running)).unwrap_or_else(|e| unreachable!("{e}"));
+    let histories = gather(fake, &repo(), "main", 10, Some(running), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .histories;
     let ids = histories[0].samples.iter().map(|s| s.run_id).collect();
     (ids, evaluate(limits, &histories))
 }

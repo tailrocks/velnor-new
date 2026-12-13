@@ -35,13 +35,21 @@ impl Reason {
                 f,
                 "the exclusive test_lane takes every test of the test_groups entry {group}, which has the same filter; drop the entry or narrow the lane's filter"
             ),
+            Self::ExclusiveLane(ExclusiveLane::OsMismatch { lane, lane_os, root_os }) => write!(
+                f,
+                "the exclusive test_lane {lane} has test_lane.os = {lane_os} but its root's os is {root_os}; the lane guard lists tests only on the lane's platform, so a test that exists only on the root's platform would run in no job; run the lane on {root_os}, or drop exclusive"
+            ),
+            Self::ExclusiveLane(ExclusiveLane::OsUndetermined { key, lane }) => write!(
+                f,
+                "the exclusive test_lane {lane} needs a known operating system on both sides, and {key} is not known: set {key} to \"linux\", \"macos\" or \"windows\", because the runner label does not name one"
+            ),
             Self::UnknownWorkspaceFeature { root, feature } => write!(
                 f,
                 "workspace_features names {feature}, which is not a key of the [features] table of any package of the root {root}, so cargo could refuse the workspace-wide commands of that root; a name must be a plain feature name that a package of every root defines under [features] (an optional dependency counts only once a [features] entry names it)"
             ),
             Self::TestLaneDuplicatesWorkspaceFeatures { features } => write!(
                 f,
-                "a test_lane builds with {features}, which workspace_features already turns on for the whole workspace, so the lane would compile the workspace a second time and run tests the main Test already runs; delete the lane"
+                "a test_lane builds with {features}, which workspace_features already turns on for the whole workspace, so the lane would compile the workspace a second time on the root runner; delete the lane, or make it exclusive = true with job = \"parallel\" and a runner different from the root runner so it compiles on another machine"
             ),
             Self::GatedHarnessWithWorkspaceFeatures { package, target } => write!(
                 f,

@@ -3,17 +3,18 @@
 
 use serde_json::Value;
 
+use crate::legacy_label::legacy;
 use crate::facts::TestResult;
 use crate::feature_lanes::lane_view;
 use crate::pipeline::workflow;
 use crate::test_group_partitions::{group, rendered_with};
 
-pub(super) const HELPER: &str = "0.1.119";
+pub(super) const HELPER: &str = "0.1.123";
 pub(super) const LANE_ID: &str = "rust-lane-local-mode-root";
 pub(super) const SCOPED: &str =
     "(test(~local::) or binary(local_host_public)) and (package(=package-0))";
 pub(super) const BASE: &str = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['package-0']\nfilter = 'test(~local::) or binary(local_host_public)'\njob = 'parallel'\n";
-pub(super) const HOSTED: &str = "runner = 'ubuntu-24.04'\nhosted = true\nneeds = ['docker']\n";
+pub(super) const HOSTED: &str = "runner = 'ubuntu-slim'\nhosted = true\nneeds = ['docker']\n";
 pub(super) const EXCLUSIVE: &str = "exclusive = true\n";
 
 pub(super) fn jobs_of(config: &str) -> Result<Value, Box<dyn std::error::Error>> {
@@ -52,8 +53,8 @@ pub(super) fn default_test_runs(jobs: &Value, id: &str) -> Vec<String> {
 fn a_hosted_docker_lane_runs_on_its_runner_after_a_docker_check() -> TestResult {
     let jobs = jobs_of(&format!("{BASE}{HOSTED}"))?;
     let lane = &jobs[LANE_ID];
-    assert_eq!(lane["runs-on"], "ubuntu-24.04", "{lane}");
-    assert_eq!(jobs["rust-root"]["runs-on"], "ubuntu-latest");
+    assert_eq!(lane["runs-on"], "ubuntu-slim", "{lane}");
+    assert_eq!(jobs["rust-root"]["runs-on"], legacy("ubuntu-26.04"));
     let steps = names(lane);
     let check = steps
         .iter()
@@ -157,7 +158,7 @@ fn a_lane_that_cannot_hold_its_keys_is_refused_naming_the_key() -> TestResult {
     let inline = BASE.replace("job = 'parallel'\n", "");
     for (config, key) in [
         (
-            format!("{inline}runner = 'ubuntu-24.04'\nhosted = true\n"),
+            format!("{inline}runner = 'ubuntu-26.04'\nhosted = true\n"),
             "test_lane.runner",
         ),
         (format!("{inline}needs = ['docker']\n"), "test_lane.needs"),
@@ -177,7 +178,7 @@ fn a_lane_that_cannot_hold_its_keys_is_refused_naming_the_key() -> TestResult {
             "test_lane.needs",
         ),
         (format!("{BASE}hosted = true\n"), "test_lane.hosted"),
-        (format!("{BASE}runner = 'ubuntu-24.04'\n"), "ubuntu-24.04"),
+        (format!("{BASE}runner = 'ubuntu-slim'\n"), "ubuntu-slim"),
     ] {
         let repo = lane_view(HELPER, &config)?;
         let error = workflow(&repo)

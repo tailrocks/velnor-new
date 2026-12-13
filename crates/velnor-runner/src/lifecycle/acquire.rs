@@ -8,7 +8,6 @@ use anyhow::{Context, anyhow};
 
 use super::LifecycleError;
 use super::session::Session;
-use crate::context_value::ordinal_ignore_case_eq;
 use crate::job_message::AgentJobRequestMessage;
 use crate::protocol::{
     Acknowledgement, AcquireJobOutcome, FeedStreamClient, RetryDelays, RunServiceClient,
@@ -79,9 +78,8 @@ pub(super) async fn acquire(
 fn variable<'a>(message: &'a AgentJobRequestMessage, name: &str) -> Option<&'a str> {
     message
         .variables
-        .iter()
-        .find(|(known, _)| ordinal_ignore_case_eq(known, name))
-        .and_then(|(_, variable)| variable.value.as_ref())
+        .get(name)
+        .and_then(|variable| variable.value.as_ref())
         .map(|value| value.expose().as_str())
         .filter(|value| !value.is_empty())
 }

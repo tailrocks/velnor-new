@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::input_scopes::{git_prefix, scoped_files};
 pub(super) use super::inputs_git::{git, modified_ns, set_modified_ns};
+pub(super) mod changed_packages;
 mod sources;
 use crate::error::CiError;
 use crate::inputs::{
@@ -18,7 +19,7 @@ use crate::inputs::{
 use crate::restored_units::RestoredUnits;
 use crate::scope::Scope;
 pub(super) use sources::{
-    TrackedPaths, capture_inputs, gitlinks, source_files, top_level_files, tracked_paths,
+    TrackedPaths, capture_inputs, source_files, top_level_files, toplevel, tracked_paths,
 };
 
 static NEXT_SNAPSHOT: AtomicU64 = AtomicU64::new(0);

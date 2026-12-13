@@ -40,6 +40,20 @@ fn restored_runs(text: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> 
     Ok(runs)
 }
 
+fn long_root_target(text: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let tree = parse(text)?;
+    let jobs = tree.get("jobs").ok_or("no jobs")?;
+    jobs.keys()
+        .into_iter()
+        .find_map(|job| {
+            jobs.at(&[job, "env", "CARGO_TARGET_DIR"])
+                .and_then(Node::text)
+                .filter(|target| target.ends_with("/target/velnor-roots/crate_with_a_long_directory_name_19"))
+                .map(str::to_owned)
+        })
+        .ok_or_else(|| "no target for the long root".into())
+}
+
 #[test]
 fn a_command_repeated_in_every_root_job_is_written_once_for_the_newest_helper() -> TestResult {
     let text = twenty_roots(&newest_helper()?)?;
@@ -50,7 +64,14 @@ fn a_command_repeated_in_every_root_job_is_written_once_for_the_newest_helper() 
         runs.iter().all(|run| run == &runs[0]),
         "every job reads the same command"
     );
-    assert!(runs[0].contains("/crate_with_a_long_directory_name_19"));
+    assert_eq!(
+        runs[0],
+        ". \"$VELNOR_EXEC\" restored --target-dir \"$CARGO_TARGET_DIR\""
+    );
+    assert_eq!(
+        long_root_target(&text)?,
+        "${{ github.workspace }}/target/velnor-roots/crate_with_a_long_directory_name_19"
+    );
     Ok(())
 }
 
@@ -61,5 +82,9 @@ fn an_older_helper_writes_the_command_in_every_root_job() -> TestResult {
     assert_eq!(text.matches(RESTORED).count(), runs.len());
     assert!(runs.len() >= 20, "{} jobs", runs.len());
     assert!(!text.contains("run: *velnor_"), "no run is shared");
+    assert!(
+        runs.iter().all(|run| !run.contains("$CARGO_TARGET_DIR")),
+        "older helper keeps literal target arguments"
+    );
     Ok(())
 }

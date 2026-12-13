@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::context_value::ContextValue;
+use crate::ref_name::qualified_ref;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JobFacts {
@@ -32,7 +33,7 @@ fn pull_request_of(git_ref: &str) -> Option<u64> {
 impl JobFacts {
     pub(super) fn new(github: &ContextValue, cache_mode: Option<&str>) -> Self {
         let top = |name: &str| text(github, &[name]).unwrap_or_default();
-        let git_ref = top("ref");
+        let git_ref = qualified_ref(&top("ref")).into_owned();
         Self {
             event_name: top("event_name"),
             base_ref: top("base_ref"),

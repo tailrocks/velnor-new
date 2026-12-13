@@ -38,6 +38,7 @@ pub(crate) struct RawTestLane {
     job: Option<String>,
     runner: Option<String>,
     hosted: Option<bool>,
+    os: Option<String>,
     #[serde(default)]
     needs: Vec<String>,
     timeout_minutes: Option<u16>,
@@ -107,6 +108,10 @@ fn lane(raw: RawTestLane) -> Result<TestLane, Reason> {
         hosted: raw.hosted,
         needs: &raw.needs,
     })?;
+    let os = crate::config_os::lane(
+        raw.os.as_deref(),
+        job.parallel().and_then(|p| p.runner.as_ref()),
+    )?;
     let scope = scope(raw.filter.clone(), raw.exclusive)?;
     if matches!(scope, LaneScope::Exclusive(_)) && job.parallel().is_none() {
         return Err(Reason::ExclusiveLane(ExclusiveLane::InlineJob));
@@ -123,6 +128,7 @@ fn lane(raw: RawTestLane) -> Result<TestLane, Reason> {
         doc: raw.doc,
         packages,
         job,
+        os,
         written,
         timeout_minutes,
     })
@@ -221,6 +227,8 @@ pub(crate) struct LaneJobPlan {
     pub(crate) features: LaneFeatures,
     pub(crate) timeout_minutes: Option<u16>,
     pub(crate) job: velnor_model::ParallelLane,
+    pub(crate) apart: bool,
+    pub(crate) packages: Vec<PackageName>,
     pub(crate) commands: Vec<CargoCommand>,
 }
 
@@ -235,6 +243,8 @@ pub(crate) fn parallel(
                 features: lane.features.clone(),
                 timeout_minutes: lane.timeout_minutes,
                 job: lane.job.parallel()?.clone(),
+                apart: lane.runs_apart(),
+                packages: lane.packages.clone(),
                 commands: lane_commands(
                     lane,
                     root,

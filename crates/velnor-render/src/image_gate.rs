@@ -6,7 +6,7 @@ use std::fmt::Write;
 use crate::image::{Events, ImageWorkflow};
 use crate::image_build::{only_live, sha_scope, stands_down};
 use crate::install_steps::install_helper;
-use crate::release::{ENVIRONMENT as RELEASE_ENVIRONMENT, HOSTED_RUNNER};
+use crate::release::ENVIRONMENT as RELEASE_ENVIRONMENT;
 use crate::release_binaries::command;
 use crate::release_steps::{
     APP_TOKEN_OUTPUT, app_token, expression, permissions, shell_word, variables,
@@ -96,8 +96,7 @@ pub(crate) fn admin_token(
         ("statuses", "read"),
         ("administration", "write"),
     ];
-    job.steps
-        .insert(position, app_token(workflow.helper, &scopes));
+    job.steps.insert(position, app_token(&scopes));
     for step in &mut job.steps {
         if matches!(step.id.as_deref(), Some(GATE_STEP | EXEMPTIONS_STEP)) {
             step.env.retain(|(name, _)| name != "GITHUB_TOKEN");
@@ -110,7 +109,7 @@ pub(crate) fn admin_token(
             );
         }
     }
-    HOSTED_RUNNER.clone_into(&mut job.runs_on);
+    workflow.runners.hosted().clone_into(&mut job.runs_on);
     job.environment = Some(RELEASE_ENVIRONMENT.to_owned());
     job
 }
@@ -125,7 +124,6 @@ pub(crate) fn exemptions_job(workflow: &ImageWorkflow<'_>, events: &Events<'_>) 
         id: EXEMPTIONS_JOB.to_owned(),
         condition: Some(expression(&events.branch_push())),
         permissions: gate_scopes(&pr_only),
-        runs_on: HOSTED_RUNNER.to_owned(),
         timeout_minutes: EXEMPTIONS_TIMEOUT_MINUTES,
         steps: vec![
             install_helper(workflow.helper),
@@ -163,6 +161,7 @@ pub(crate) fn gate_job(workflow: &ImageWorkflow<'_>, events: &Events<'_>) -> Ren
         concurrency: Some(RenderedConcurrency {
             group: format!("{GATE_JOB}-{}", sha_scope()),
             cancel_in_progress: true,
+            queue: None,
         }),
         id: GATE_JOB.to_owned(),
         condition: Some(expression(&events.branch_push())),

@@ -6,9 +6,11 @@ use std::collections::BTreeMap;
 use crate::lane::{PLAN_JOB, present_plan_job, used_outputs};
 use crate::plan::{HELPER_JOB, job, step};
 use crate::plan_tools::TOOLS_SAVED_KEY_HELPER;
+use crate::required_size::needs_max_bytes;
 use velnor_model::{
-    Access, CI_RUN_LABEL, CacheKey, HelperVersion, Job, JobId, PermissionScope, Permissions, PrCi,
-    PrRun, PushAfterMergeGroup, RepoFacts, Step, StepKind, ToolsLocalVerb, ToolsTelemetry, When,
+    Access, CACHE_CHECK, CI_RUN_LABEL, CacheKey, CacheVerdict, HelperVersion, Job, JobId,
+    MisePlatform, PermissionScope, Permissions, PrCi, PrRun, PushAfterMergeGroup, RepoFacts, Step,
+    StepKind, ToolsLocalVerb, ToolsTelemetry, When, names_known_github_runner,
 };
 
 // helper-gate: first in tools-v0.1.111 via 2c70d48ddc
@@ -17,6 +19,34 @@ const NOT_GENERATED_HELPER: (u64, u64, u64) = (0, 1, 111);
 const CACHE_AFTER_PRODUCER_HELPER: (u64, u64, u64) = (0, 1, 112);
 // helper-gate: first in tools-v0.1.112 via 9ae30da2fc
 const REPORT_FIELDS_HELPER: (u64, u64, u64) = (0, 1, 112);
+// helper-gate: first in tools-v0.1.131 via 654fbaa0f5
+const CHECK_RUN_HELPER: (u64, u64, u64) = (0, 1, 131);
+
+fn publishes_check(facts: &RepoFacts) -> bool {
+    !facts.config.cache_check_blocks
+        && helper_at_least(facts, CHECK_RUN_HELPER)
+        && isolated_writer(facts)
+}
+
+fn isolated_writer(facts: &RepoFacts) -> bool {
+    let config = &facts.config;
+    if config.gate_declared() {
+        return true;
+    }
+    let runner = &config.gate_runner;
+    names_known_github_runner(runner.as_str())
+        && config.hosted_runners.contains(runner)
+        && !config.hosted_runners.declares_self_hosted(runner.as_str())
+        && config.trusted_runners.for_runner(runner).is_none()
+        && MisePlatform::runner(runner.as_str()).is_some_and(|platform| {
+            facts.helper.as_ref().is_some_and(|release| {
+                let key = platform.lock_key();
+                release.digests().keys().any(|pinned| {
+                    pinned.file_suffix() == key && release.launcher_digests().contains_key(pinned)
+                })
+            })
+        })
+}
 
 fn helper_at_least(facts: &RepoFacts, gate: (u64, u64, u64)) -> bool {
     facts
@@ -32,7 +62,7 @@ fn not_generated(facts: &RepoFacts) -> Option<&'static str> {
     refused.then_some("private dependencies")
 }
 
-fn attach(facts: &RepoFacts, jobs: &mut [Job], maintenance: Option<&Job>) -> Job {
+fn instrument(facts: &RepoFacts, jobs: &mut [Job]) -> Vec<JobId> {
     let nextest_artifacts = crate::mise::nextest_tool(&facts.tools)
         .and_then(|name| facts.tools.tools.get(name))
         .is_some_and(|pin| {
@@ -64,35 +94,57 @@ fn attach(facts: &RepoFacts, jobs: &mut [Job], maintenance: Option<&Job>) -> Job
             not_generated,
             optional_saves,
         );
-        producers.push(&*job);
+        producers.push(job.id.clone());
     }
-    producers.extend(maintenance);
+    producers
+}
+
+fn cache_job(
+    facts: &RepoFacts,
+    jobs: &[Job],
+    producers: &[JobId],
+    maintenance: Option<&Job>,
+    publishes: bool,
+) -> Job {
+    let producers: Vec<&Job> = jobs
+        .iter()
+        .filter(|job| producers.contains(&job.id))
+        .chain(maintenance)
+        .collect();
     let needs: Vec<JobId> = producers.iter().map(|job| job.id.clone()).collect();
     let after_producer =
         !facts.config.cache_check_blocks && helper_at_least(facts, CACHE_AFTER_PRODUCER_HELPER);
-    let when = if after_producer {
+    let advisory_fallback =
+        !publishes && !facts.config.cache_check_blocks && helper_at_least(facts, CHECK_RUN_HELPER);
+    let when = if publishes {
+        When::ForkPullRequestAfterProducer
+    } else if after_producer && !advisory_fallback {
         When::FinalizerAfterProducer
     } else {
         When::Finalizer
     };
-    let needs_max_bytes = crate::required_size::needs_max_bytes(facts, producers);
+    let needs_max_bytes = needs_max_bytes(facts, producers);
     let mut steps: Vec<_> = facts
         .helper
         .iter()
         .map(|release| step(StepKind::InstallHelper(release.clone())))
         .collect();
     steps.extend([
-        step(StepKind::DownloadMetrics),
+        step(StepKind::DownloadMetrics(CacheVerdict::FailsStep)),
         step(StepKind::CheckMetrics {
             needs_max_bytes,
             trusted_api: true,
+            verdict: CacheVerdict::FailsStep,
         }),
     ]);
     let mut cache = Job {
-        name: Some("Cache".to_owned()),
+        name: Some(CACHE_CHECK.to_owned()),
         needs,
         when,
-        pr: crate::plan::quick(facts),
+        pr: match (advisory_fallback, facts.config.pr_ci) {
+            (true, PrCi::Label) => PrRun::Related,
+            _ => crate::plan::quick(facts),
+        },
         steps,
         ..job(facts, JobId::from_static("cache"))
     };
@@ -101,6 +153,66 @@ fn attach(facts: &RepoFacts, jobs: &mut [Job], maintenance: Option<&Job>) -> Job
         .0
         .insert(PermissionScope::Actions, Access::Read);
     cache
+}
+
+fn publish_check(
+    facts: &RepoFacts,
+    jobs: &[Job],
+    producers: &[JobId],
+    maintenance: Option<&mut Job>,
+    required: &mut Job,
+) {
+    let verdict = |own_status| CacheVerdict::PublishesCheck {
+        producers: producers.to_vec(),
+        own_status,
+    };
+    let steps = |verdict: CacheVerdict, when, pr, needs_max_bytes| {
+        [
+            StepKind::DownloadMetrics(verdict.clone()),
+            StepKind::CheckMetrics {
+                needs_max_bytes,
+                trusted_api: true,
+                verdict,
+            },
+        ]
+        .map(|kind| Step {
+            when,
+            pr,
+            ..step(kind)
+        })
+    };
+    let before_merge = if maintenance.is_some() {
+        When::PublishesCheckBeforeMerge
+    } else {
+        When::PublishesCheck
+    };
+    required.permissions.0.extend([
+        (PermissionScope::Actions, Access::Read),
+        (PermissionScope::Checks, Access::Write),
+    ]);
+    required.steps.extend(steps(
+        verdict(false),
+        before_merge,
+        match facts.config.pr_ci {
+            PrCi::Always => PrRun::Always,
+            PrCi::Label => PrRun::Related,
+        },
+        needs_max_bytes(facts, jobs.iter()),
+    ));
+    if let Some(maintenance) = maintenance {
+        maintenance.needs = producers.to_vec();
+        maintenance
+            .permissions
+            .0
+            .insert(PermissionScope::Checks, Access::Write);
+        let lanes = jobs.iter().filter(|job| producers.contains(&job.id));
+        maintenance.steps.extend(steps(
+            verdict(true),
+            When::Finalizer,
+            PrRun::Always,
+            needs_max_bytes(facts, lanes),
+        ));
+    }
 }
 
 fn attach_metrics(
@@ -189,17 +301,25 @@ pub(crate) fn finish(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool, draft
         crate::merge_group_skip::ask(facts, jobs, single);
     }
     crate::merge_queue_check::ask(facts, jobs, single);
-    let trim = crate::base_cache_trim::trim_job(facts, jobs);
-    let cache = attach(facts, jobs, trim.as_ref());
+    let mut trim = crate::base_cache_trim::trim_job(facts, jobs);
+    let producers = instrument(facts, jobs);
+    let publishes = publishes_check(facts);
+    let cache = cache_job(facts, jobs, &producers, trim.as_ref(), publishes);
     if facts.config.cache_check_blocks {
         jobs.push(cache.clone());
     }
-    let required = crate::required_job::verdict_job(facts, jobs, single, draft_guard);
+    let mut required =
+        crate::required_job::verdict_job(facts, jobs, single, draft_guard, publishes);
+    if publishes {
+        publish_check(facts, jobs, &producers, trim.as_mut(), &mut required);
+    }
     let budget = crate::plan_budget::budget_job(facts, jobs, single, &required.id);
     jobs.extend(trim);
     jobs.push(required);
     jobs.extend(budget);
     jobs.extend(label_reset(facts));
+    let closed = crate::base_cache_trim::closed_job(facts, jobs);
+    jobs.extend(closed);
     if !facts.config.cache_check_blocks {
         jobs.push(cache);
     }
@@ -228,6 +348,7 @@ pub fn finish_present(facts: &RepoFacts, jobs: &mut Vec<Job>) {
         jobs,
         false,
         crate::plan_budget::draft_guard(facts),
+        false,
     );
     jobs.extend(trim);
     jobs.push(verdict);

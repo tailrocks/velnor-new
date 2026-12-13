@@ -9,9 +9,10 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
 use crate::exec_support::Ran;
+use crate::mise_pinned_install::{is_executable, pinned_install};
 use crate::mise_world::{VERSION, World, job_fixture};
 
-pub(crate) const ACCEPTED_CONFIG: &str = "[settings]\nlockfile = true\n\n[env]\nACCEPTED = \"1\"\n";
+pub(crate) const ACCEPTED_CONFIG: &str = "[settings]\nlockfile = true\n";
 const MISSING: &str = "real mise binary required on PATH";
 
 pub(crate) struct RealMise {
@@ -42,6 +43,7 @@ pub(crate) struct Row {
     pub(crate) prelude: Option<String>,
     pub(crate) script: Option<String>,
     pub(crate) verify: Option<Verify>,
+    pub(crate) refusal: Option<&'static str>,
 }
 
 impl Plant {
@@ -73,12 +75,6 @@ struct Listed {
     path: PathBuf,
 }
 
-fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
 fn version_of(binary: &Path, world: &World) -> Result<String> {
     let output = Command::new(binary)
         .arg("--version")
@@ -97,10 +93,11 @@ pub(crate) fn real_mise(world: &World) -> Result<RealMise> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::fs::create_dir_all(world.home()).context("create the home directory")?;
     let mut seen = Vec::new();
-    for candidate in std::env::split_paths(&path)
+    let candidates = std::env::split_paths(&path)
         .map(|directory| directory.join("mise"))
-        .filter(|candidate| is_executable(candidate))
-    {
+        .chain(pinned_install())
+        .filter(|candidate| is_executable(candidate));
+    for candidate in candidates {
         let binary = std::fs::canonicalize(&candidate).context("resolve the real mise binary")?;
         let version = version_of(&binary, world)?;
         if version.split(' ').next() == Some(VERSION) {
@@ -109,7 +106,7 @@ pub(crate) fn real_mise(world: &World) -> Result<RealMise> {
         seen.push(format!("{} is {version}", binary.display()));
     }
     bail!(
-        "{MISSING} at the version {VERSION} pinned in .velnor/version-policy.toml; found {seen:?}"
+        "{MISSING} at the version {VERSION} pinned in .velnor/version-policy.toml; found {seen:?}; install it with: mise install aqua:jdx/mise@{VERSION}"
     )
 }
 
@@ -293,10 +290,7 @@ pub(crate) fn attack(world: &World, real: &RealMise, row: &Row) -> Result<Vec<St
         prepare(world, real)?;
     }
     prove_control(world, real, row)?;
-    let script = row
-        .script
-        .as_deref()
-        .unwrap_or("echo \"accepted=$ACCEPTED\"");
+    let script = row.script.as_deref().unwrap_or("echo \"accepted=1\"");
     let mut job = world.with_final_script(&job_fixture("mise_action_ok"), script)?;
     if let Some(prelude) = &row.prelude {
         job = world.with_leading_script(&job, prelude)?;
@@ -327,7 +321,11 @@ fn report(world: &World, row: &Row, delivery: &str, ran: &Ran, real: &RealMise) 
     let accepted = ran.has_line("accepted=1");
     let succeeded = ran.has_line("job succeeded") && ran.code == Some(0);
     let verified = row.verify.as_ref().and_then(|verify| verify(world, ran));
-    if markers.is_empty() && accepted && succeeded && verified.is_none() {
+    let as_expected = match row.refusal {
+        Some(refusal) => ran.has_line(refusal) && !accepted && ran.code == Some(1),
+        None => accepted && succeeded,
+    };
+    if markers.is_empty() && as_expected && verified.is_none() {
         return None;
     }
     let unsupported: Vec<&str> = ran

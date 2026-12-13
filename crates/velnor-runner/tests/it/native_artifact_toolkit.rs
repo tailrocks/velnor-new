@@ -188,24 +188,37 @@ async fn download_over(existing_mode: u32) -> Result<(Scratch, Ran)> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_download_writes_through_the_existing_file_as_the_toolkit_stream_does() -> Result<()> {
-    let (scratch, ran) = download_over(0o644).await?;
+async fn a_download_replaces_the_existing_file_without_writing_through_its_hard_links() -> Result<()>
+{
+    let (scratch, ran) = download_over(0o640).await?;
     assert_eq!(ran.code, Some(0), "{}", ran.stdout);
     assert_eq!(
-        std::fs::read(scratch.workspace().join("out/twin.json"))?,
+        std::fs::read(scratch.workspace().join("out/m.json"))?,
         b"new"
+    );
+    assert_eq!(
+        std::fs::read(scratch.workspace().join("out/twin.json"))?,
+        OLDER_LONGER
+    );
+    assert_eq!(
+        std::fs::metadata(scratch.workspace().join("out/m.json"))?
+            .permissions()
+            .mode()
+            & 0o777,
+        0o640
     );
     Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_download_cannot_replace_a_file_the_toolkit_could_not_open_for_writing() -> Result<()> {
-    if rustix::process::geteuid().is_root() {
-        return Ok(());
-    }
+async fn a_download_refuses_to_replace_a_read_only_file() -> Result<()> {
     let (scratch, ran) = download_over(0o444).await?;
     assert_eq!(ran.code, Some(1), "{}", ran.stdout);
-    assert!(ran.stdout.contains("Permission denied"), "{}", ran.stdout);
+    assert!(
+        ran.stdout.contains("refusing to replace a read-only file"),
+        "{}",
+        ran.stdout
+    );
     assert_eq!(
         std::fs::read(scratch.workspace().join("out/m.json"))?,
         OLDER_LONGER

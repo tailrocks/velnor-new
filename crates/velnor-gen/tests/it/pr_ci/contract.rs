@@ -111,7 +111,11 @@ fn only_the_label_removal_job_can_write_pull_requests_and_it_runs_no_pull_reques
     assert!(steps[0].get("uses").is_none());
     let run = steps[0].get("run").and_then(Json::as_str).ok_or("no run")?;
     assert!(run.starts_with("curl "), "{run}");
-    assert!(run.ends_with("/labels/ci%3Arun\""), "{run}");
+    assert!(run.contains("/labels/ci%3Arun\""), "{run}");
+    assert!(
+        run.ends_with("<<<\"Authorization: Bearer $GH_TOKEN\""),
+        "{run}"
+    );
     Ok(())
 }
 

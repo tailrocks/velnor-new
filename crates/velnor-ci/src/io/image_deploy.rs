@@ -28,6 +28,7 @@ use crate::image_deploy::promote::{Promotion, live_tag_commit, promote};
 use crate::image_deploy::stage::{Glibc, Openssl, check};
 
 pub mod checks;
+pub mod pinned;
 mod registry;
 mod stage_dir;
 pub mod sysroot;
@@ -38,9 +39,12 @@ const MAX_BINARY_BYTES: u64 = 1 << 30;
 
 pub fn run(command: ImageCommand) -> Result<String, CiError> {
     match command {
+        ImageCommand::VerifyPinned(args) => pinned::verify(&args),
         ImageCommand::VerifyCandidate(args) => image_candidate::verify_candidate(&args),
         ImageCommand::Build(args) => image_candidate::build(&args),
         ImageCommand::Publish(args) => image_candidate::publish::publish(&args),
+        ImageCommand::Seal(args) => image_candidate::copy::seal(&args),
+        ImageCommand::PushOci(args) => image_candidate::copy::push_oci(&args),
         ImageCommand::Stage(args) => stage_command(&args),
         ImageCommand::Verify(args) => checks::verify(&args),
         ImageCommand::CpuFlags => checks::cpu_flags(),

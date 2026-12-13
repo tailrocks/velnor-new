@@ -6,7 +6,6 @@ use velnor_release::BinaryPlan;
 use crate::release_assets::{asset, word};
 use crate::release_binaries::{DIST, command};
 use crate::release_optional::{is_optional, when_present};
-use crate::release_steps::expression;
 use crate::rules::RenderedStep;
 
 pub(crate) const BINARY_SUMS_FILE: &str = "BINARY-SHA256SUMS";
@@ -59,7 +58,7 @@ pub(crate) fn digests(binaries: &[&BinaryPlan], file: &str, of: &str) -> Vec<Ren
         for archive in archives(binary) {
             let directory = word(binary, &format!("{UNPACKED}/{archive}"));
             steps.push(RenderedStep {
-                condition: optional(binary, &archive).then(|| when_present(&archive, None)),
+                condition: optional(binary, &archive).then(|| when_present(&archive)),
                 ..command(
                     format!("Unpack {archive}"),
                     format!(
@@ -86,19 +85,14 @@ pub(crate) fn digests(binaries: &[&BinaryPlan], file: &str, of: &str) -> Vec<Ren
             })
             .collect::<Vec<_>>()
     };
-    let tools = [("sha256sum", false), ("shasum -a 256", true)];
     let required = listed(false).join(" ");
-    steps.extend(tools.map(|(tool, on_macos)| {
-        let comparison = if on_macos { "==" } else { "!=" };
-        RenderedStep {
-            working_directory: Some(UNPACKED.to_owned()),
-            condition: Some(expression(&format!("runner.os {comparison} 'macOS'"))),
-            ..command(
-                format!("Write {file}"),
-                format!("{tool} {required} > ../{DIST}/{file}"),
-            )
-        }
-    }));
+    steps.push(RenderedStep {
+        working_directory: Some(UNPACKED.to_owned()),
+        ..command(
+            format!("Write {file}"),
+            format!("sha256sum {required} > ../{DIST}/{file}"),
+        )
+    });
     for binary in binaries {
         for archive in archives(binary).into_iter().filter(|a| optional(binary, a)) {
             let names = members(binary)
@@ -106,20 +100,14 @@ pub(crate) fn digests(binaries: &[&BinaryPlan], file: &str, of: &str) -> Vec<Ren
                 .map(|member| word(binary, &format!("{archive}/{member}")))
                 .collect::<Vec<_>>()
                 .join(" ");
-            for (tool, on_macos) in tools {
-                let comparison = if on_macos { "==" } else { "!=" };
-                steps.push(RenderedStep {
-                    working_directory: Some(UNPACKED.to_owned()),
-                    condition: Some(when_present(
-                        &archive,
-                        Some(&format!("runner.os {comparison} 'macOS'")),
-                    )),
-                    ..command(
-                        format!("Add {archive} to {file}"),
-                        format!("{tool} {names} >> ../{DIST}/{file}"),
-                    )
-                });
-            }
+            steps.push(RenderedStep {
+                working_directory: Some(UNPACKED.to_owned()),
+                condition: Some(when_present(&archive)),
+                ..command(
+                    format!("Add {archive} to {file}"),
+                    format!("sha256sum {names} >> ../{DIST}/{file}"),
+                )
+            });
         }
     }
     steps

@@ -6,14 +6,24 @@ use velnor_runner_github::workflow_run::{
     ComparedHookSourceFacts, HookSourceError, RepositoryTarget, UntrustedHookSourceInput,
     compare_hook_source,
 };
+use velnor_runner_github::{Exchange, TransportFail};
 
 use super::common::{Script, exchange};
 
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const DEPLOY_SHA: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+pub(super) const DEPLOY_SHA: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const DEPLOY: &str = "owner/repo/.github/workflows/deploy.yml@refs/heads/main";
 
-fn input_bytes(event_name: &str, event_ref: &str) -> Vec<u8> {
+pub(super) fn input_bytes(event_name: &str, event_ref: &str) -> Vec<u8> {
+    input_for(event_name, event_ref, "ci.yml", DEPLOY)
+}
+
+pub(super) fn input_for(
+    event_name: &str,
+    event_ref: &str,
+    file: &str,
+    job_workflow_ref: &str,
+) -> Vec<u8> {
     json!({
         "repository_id": 7_i64,
         "repository": "owner/repo",
@@ -21,13 +31,17 @@ fn input_bytes(event_name: &str, event_ref: &str) -> Vec<u8> {
         "run_attempt": 1_i64,
         "event_name": event_name,
         "event_ref": event_ref,
-        "workflow_ref": format!("owner/repo/.github/workflows/ci.yml@{event_ref}"),
+        "workflow_ref": format!("owner/repo/.github/workflows/{file}@{event_ref}"),
         "workflow_sha": SHA,
         "tested_sha": SHA,
-        "job_workflow_ref": DEPLOY
+        "job_workflow_ref": job_workflow_ref
     })
     .to_string()
     .into_bytes()
+}
+
+fn workflow_body(path: &str) -> String {
+    json!({"id": 77, "node_id": "node", "name": "ci", "path": path, "state": "active"}).to_string()
 }
 
 fn compare(
@@ -35,20 +49,70 @@ fn compare(
     event_ref: &str,
     head_branch: Option<&str>,
 ) -> Result<ComparedHookSourceFacts, HookSourceError> {
-    let input = UntrustedHookSourceInput::decode(&input_bytes(event_name, event_ref))?;
+    compare_with(
+        &input_bytes(event_name, event_ref),
+        event_name,
+        (".github/workflows/ci.yml", ".github/workflows/ci.yml"),
+        "owner/repo/.github/workflows/deploy.yml@main",
+        head_branch,
+    )
+}
+
+pub(super) fn compare_with(
+    bytes: &[u8],
+    event_name: &str,
+    run_and_api_path: (&str, &str),
+    referenced_path: &str,
+    head_branch: Option<&str>,
+) -> Result<ComparedHookSourceFacts, HookSourceError> {
+    compare_referencing(
+        bytes,
+        event_name,
+        run_and_api_path,
+        (referenced_path, "refs/heads/main"),
+        head_branch,
+    )
+}
+
+pub(super) fn compare_referencing(
+    bytes: &[u8],
+    event_name: &str,
+    (run_path, api_path): (&str, &str),
+    referenced: (&str, &str),
+    head_branch: Option<&str>,
+) -> Result<ComparedHookSourceFacts, HookSourceError> {
+    compare_replying(
+        bytes,
+        event_name,
+        run_path,
+        referenced,
+        head_branch,
+        Ok(exchange(200, &workflow_body(api_path))),
+    )
+}
+
+pub(super) fn compare_replying(
+    bytes: &[u8],
+    event_name: &str,
+    run_path: &str,
+    (referenced_path, referenced_ref): (&str, &str),
+    head_branch: Option<&str>,
+    workflow: Result<Exchange, TransportFail>,
+) -> Result<ComparedHookSourceFacts, HookSourceError> {
+    let input = UntrustedHookSourceInput::decode(bytes)?;
     let run_body = json!({
         "id": 9001,
         "event": event_name,
-        "path": ".github/workflows/ci.yml",
+        "path": run_path,
         "head_branch": head_branch,
         "head_sha": SHA,
         "workflow_id": 77,
         "run_attempt": 1,
         "referenced_workflows": [
             {
-                "path": "owner/repo/.github/workflows/deploy.yml",
+                "path": referenced_path,
                 "sha": DEPLOY_SHA,
-                "ref": "refs/heads/main"
+                "ref": referenced_ref
             }
         ],
         "repository": {
@@ -67,11 +131,13 @@ fn compare(
         Ok(exchange(200, &run_body)),
         Ok(exchange(200, &commit_body)),
         Ok(exchange(200, &commit_body)),
-    ]);
+    ])
+    .with_route("/actions/workflows/77", workflow);
     let target = RepositoryTarget {
         id: 7,
         owner: "owner",
         name: "repo",
+        visibility: velnor_runner_github::workflow_run::RepositoryVisibility::Private,
     };
     compare_hook_source(&mut script, &input, target, "token-1")
 }
@@ -128,4 +194,92 @@ fn pull_ref_on_a_non_pull_request_event_never_reaches_the_comparison() {
             "{event_name}"
         );
     }
+}
+
+#[test]
+fn a_root_workflow_file_name_with_an_at_sign_is_accepted_when_the_job_is_the_root() {
+    let job = "owner/repo/.github/workflows/ci@2.yml@refs/heads/main";
+    let bytes = input_for("push", "refs/heads/main", "ci@2.yml", job);
+    let facts = compare_with(
+        &bytes,
+        "push",
+        (
+            ".github/workflows/ci@2.yml@refs/heads/main",
+            ".github/workflows/ci@2.yml",
+        ),
+        "owner/repo/.github/workflows/deploy.yml@main",
+        Some("main"),
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(facts.event_source(), ("push", "refs/heads/main", SHA));
+}
+
+#[test]
+fn a_job_workflow_file_name_with_an_at_sign_is_matched_to_the_run() {
+    let job = "owner/repo/.github/workflows/deploy@2.yml@refs/heads/main";
+    let bytes = input_for("push", "refs/heads/main", "ci.yml", job);
+    let facts = compare_with(
+        &bytes,
+        "push",
+        (".github/workflows/ci.yml", ".github/workflows/ci.yml"),
+        "owner/repo/.github/workflows/deploy@2.yml@refs/heads/main",
+        Some("main"),
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(facts.job_workflow().0, job);
+}
+
+const RELEASE_ROOT: &str = "owner/repo/.github/workflows/ci.yml@refs/heads/release@2";
+const RELEASE_DEPLOY: &str = "owner/repo/.github/workflows/deploy.yml@refs/heads/release@2";
+pub(super) const CI: &str = ".github/workflows/ci.yml";
+
+#[test]
+fn a_root_job_on_a_branch_whose_name_contains_an_at_sign_is_matched_to_the_unqualified_run_path() {
+    let bytes = input_for("push", "refs/heads/release@2", "ci.yml", RELEASE_ROOT);
+    let deploy = "owner/repo/.github/workflows/deploy.yml@release@2";
+    let facts = compare_with(
+        &bytes,
+        "push",
+        (".github/workflows/ci.yml@release@2", CI),
+        deploy,
+        Some("release@2"),
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(facts.job_workflow(), (RELEASE_ROOT, None));
+    let other_revision = compare_with(
+        &bytes,
+        "push",
+        (".github/workflows/ci.yml@release@3", CI),
+        deploy,
+        Some("release@2"),
+    );
+    assert_eq!(other_revision, Err(HookSourceError::Mismatch));
+}
+
+#[test]
+fn a_reusable_workflow_on_a_branch_whose_name_contains_an_at_sign_is_matched_to_the_run() {
+    let bytes = input_for("push", "refs/heads/release@2", "ci.yml", RELEASE_DEPLOY);
+    let facts = compare_referencing(
+        &bytes,
+        "push",
+        (".github/workflows/ci.yml@refs/heads/release@2", CI),
+        (
+            "owner/repo/.github/workflows/deploy.yml@release@2",
+            "refs/heads/release@2",
+        ),
+        Some("release@2"),
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(facts.job_workflow(), (RELEASE_DEPLOY, Some(DEPLOY_SHA)));
+    let other_revision = compare_referencing(
+        &bytes,
+        "push",
+        (".github/workflows/ci.yml@refs/heads/release@2", CI),
+        (
+            "owner/repo/.github/workflows/deploy.yml@release@3",
+            "refs/heads/release@3",
+        ),
+        Some("release@2"),
+    );
+    assert_eq!(other_revision, Err(HookSourceError::Mismatch));
 }

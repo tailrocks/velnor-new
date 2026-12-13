@@ -1,0 +1,247 @@
+{
+  "status": "pass",
+  "id": 28329625,
+  "payload": {
+    "name": "tap-experiment",
+    "target": "branch",
+    "enforcement": "active",
+    "bypass_actors": [
+      {
+        "actor_id": 5,
+        "actor_type": "RepositoryRole",
+        "bypass_mode": "pull_request"
+      }
+    ],
+    "conditions": {
+      "ref_name": {
+        "include": [
+          "refs/heads/tap-experiment"
+        ],
+        "exclude": []
+      }
+    },
+    "rules": [
+      {
+        "type": "deletion"
+      },
+      {
+        "type": "non_fast_forward"
+      },
+      {
+        "type": "required_linear_history"
+      },
+      {
+        "type": "pull_request",
+        "parameters": {
+          "required_approving_review_count": 0,
+          "dismiss_stale_reviews_on_push": true,
+          "require_code_owner_review": true,
+          "require_last_push_approval": false,
+          "required_review_thread_resolution": false,
+          "allowed_merge_methods": [
+            "squash"
+          ]
+        }
+      },
+      {
+        "type": "required_status_checks",
+        "parameters": {
+          "strict_required_status_checks_policy": true,
+          "do_not_enforce_on_create": false,
+          "required_status_checks": [
+            {
+              "context": "Formula checks",
+              "integration_id": 15368
+            },
+            {
+              "context": "Other required",
+              "integration_id": 15368
+            },
+            {
+              "context": "DCO",
+              "integration_id": 974774
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "created": {
+    "id": 28329625,
+    "name": "tap-experiment",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "tailrocks/velnor-lab",
+    "enforcement": "active",
+    "conditions": {
+      "ref_name": {
+        "exclude": [],
+        "include": [
+          "refs/heads/tap-experiment"
+        ]
+      }
+    },
+    "rules": [
+      {
+        "type": "deletion"
+      },
+      {
+        "type": "non_fast_forward"
+      },
+      {
+        "type": "required_linear_history"
+      },
+      {
+        "type": "pull_request",
+        "parameters": {
+          "required_approving_review_count": 0,
+          "dismiss_stale_reviews_on_push": true,
+          "required_reviewers": [],
+          "require_code_owner_review": true,
+          "dismissal_restriction": {
+            "enabled": false,
+            "allowed_actors": []
+          },
+          "require_last_push_approval": false,
+          "required_review_thread_resolution": false,
+          "require_extra_approval_for_unattributed_changes": true,
+          "allowed_merge_methods": [
+            "squash"
+          ]
+        }
+      },
+      {
+        "type": "required_status_checks",
+        "parameters": {
+          "strict_required_status_checks_policy": true,
+          "do_not_enforce_on_create": false,
+          "required_status_checks": [
+            {
+              "context": "Formula checks",
+              "integration_id": 15368
+            },
+            {
+              "context": "Other required",
+              "integration_id": 15368
+            },
+            {
+              "context": "DCO",
+              "integration_id": 974774
+            }
+          ]
+        }
+      }
+    ],
+    "node_id": "RRS_lACqUmVwb3NpdG9yec5Wvh1lzgGwRpk",
+    "created_at": "2026-11-29T15:36:55.816+07:00",
+    "updated_at": "2026-11-29T15:36:55.998+07:00",
+    "bypass_actors": [
+      {
+        "actor_id": 5,
+        "actor_type": "RepositoryRole",
+        "bypass_mode": "pull_request"
+      }
+    ],
+    "current_user_can_bypass": "pull_requests_only",
+    "_links": {
+      "self": {
+        "href": "https://api.github.com/repos/tailrocks/velnor-lab/rulesets/28329625"
+      },
+      "html": {
+        "href": "https://github.com/tailrocks/velnor-lab/rules/28329625"
+      }
+    }
+  },
+  "readback": {
+    "id": 28329625,
+    "name": "tap-experiment",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "tailrocks/velnor-lab",
+    "enforcement": "active",
+    "conditions": {
+      "ref_name": {
+        "exclude": [],
+        "include": [
+          "refs/heads/tap-experiment"
+        ]
+      }
+    },
+    "rules": [
+      {
+        "type": "deletion"
+      },
+      {
+        "type": "non_fast_forward"
+      },
+      {
+        "type": "required_linear_history"
+      },
+      {
+        "type": "pull_request",
+        "parameters": {
+          "required_approving_review_count": 0,
+          "dismiss_stale_reviews_on_push": true,
+          "required_reviewers": [],
+          "require_code_owner_review": true,
+          "dismissal_restriction": {
+            "enabled": false,
+            "allowed_actors": []
+          },
+          "require_last_push_approval": false,
+          "required_review_thread_resolution": false,
+          "require_extra_approval_for_unattributed_changes": true,
+          "allowed_merge_methods": [
+            "squash"
+          ]
+        }
+      },
+      {
+        "type": "required_status_checks",
+        "parameters": {
+          "strict_required_status_checks_policy": true,
+          "do_not_enforce_on_create": false,
+          "required_status_checks": [
+            {
+              "context": "Formula checks",
+              "integration_id": 15368
+            },
+            {
+              "context": "Other required",
+              "integration_id": 15368
+            },
+            {
+              "context": "DCO",
+              "integration_id": 974774
+            }
+          ]
+        }
+      }
+    ],
+    "node_id": "RRS_lACqUmVwb3NpdG9yec5Wvh1lzgGwRpk",
+    "created_at": "2026-11-29T15:36:55.816+07:00",
+    "updated_at": "2026-11-29T15:36:55.998+07:00",
+    "bypass_actors": [
+      {
+        "actor_id": 5,
+        "actor_type": "RepositoryRole",
+        "bypass_mode": "pull_request"
+      }
+    ],
+    "current_user_can_bypass": "pull_requests_only",
+    "_links": {
+      "self": {
+        "href": "https://api.github.com/repos/tailrocks/velnor-lab/rulesets/28329625"
+      },
+      "html": {
+        "href": "https://github.com/tailrocks/velnor-lab/rules/28329625"
+      }
+    }
+  },
+  "normalized_equal": true,
+  "observed": {
+    "comparison": "o29 NORM",
+    "required_reviewers_empty": true,
+    "dismissal_restriction_disabled": true
+  }
+}

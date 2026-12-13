@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use url::Url;
 
+use super::token_backoff::is_retryable;
 use crate::secret::Secret;
 
 pub const RUNNER_USER_AGENT: &str = concat!(
@@ -67,14 +68,20 @@ pub struct GithubHttpResponse {
     pub headers: Secret<HeaderMap>,
 }
 
+fn client_builder() -> Result<reqwest::ClientBuilder> {
+    let tls = crate::tls::client_config()?;
+    Ok(Client::builder()
+        .tls_backend_preconfigured((*tls).clone())
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent(RUNNER_USER_AGENT))
+}
+
 pub(crate) fn http_client() -> Result<Client> {
     static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
     match CLIENT.get_or_init(|| {
-        Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent(RUNNER_USER_AGENT)
-            .build()
-            .map_err(|error| format!("build GitHub HTTP client: {error}"))
+        client_builder()
+            .and_then(|builder| Ok(builder.build()?))
+            .map_err(|error| format!("build GitHub HTTP client: {error:#}"))
     }) {
         Ok(client) => Ok(client.clone()),
         Err(message) => bail!("{message}"),
@@ -82,9 +89,7 @@ pub(crate) fn http_client() -> Result<Client> {
 }
 
 pub(crate) fn idle_http_client(idle: Duration) -> Result<Client> {
-    Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .user_agent(RUNNER_USER_AGENT)
+    client_builder()?
         .connect_timeout(idle)
         .read_timeout(idle)
         .build()
@@ -188,9 +193,10 @@ pub(crate) async fn oauth_form_request(
     url: &str,
     form_body: &str,
     timeout: Duration,
+    max_body_bytes: usize,
 ) -> Result<OAuthResponse> {
     validate_authenticated_url(url)?;
-    let response = http_client()?
+    let mut response = http_client()?
         .post(url)
         .header(USER_AGENT, RUNNER_USER_AGENT)
         .header(ACCEPT, "application/json")
@@ -211,19 +217,46 @@ pub(crate) async fn oauth_form_request(
         .get(RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
+    if is_retryable(status) {
+        discard_body(&mut response, max_body_bytes).await;
+        return Ok(OAuthResponse {
+            status,
+            json: false,
+            body: String::new(),
+            retry_after,
+        });
+    }
     let headers = response.headers().clone();
-    let body = response.text().await.map_err(|error| {
+    let mut buffer = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| {
         anyhow::anyhow!(
             "read OAuth token response: {}",
             redacted_reqwest_error(&error)
         )
-    })?;
+    })? {
+        if buffer.len() + chunk.len() > max_body_bytes {
+            bail!("OAuth token response exceeded {max_body_bytes} bytes");
+        }
+        buffer.extend_from_slice(&chunk);
+    }
+    let body = String::from_utf8(buffer)
+        .map_err(|_| anyhow::anyhow!("read OAuth token response: not valid UTF-8"))?;
     Ok(OAuthResponse {
         status,
         json: is_json_content(&headers, &body),
         body,
         retry_after,
     })
+}
+
+async fn discard_body(response: &mut reqwest::Response, max_body_bytes: usize) {
+    let mut seen = 0;
+    while let Ok(Some(chunk)) = response.chunk().await {
+        seen += chunk.len();
+        if seen > max_body_bytes {
+            break;
+        }
+    }
 }
 
 pub(crate) fn validate_authenticated_url(raw: &str) -> Result<Url> {

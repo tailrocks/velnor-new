@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    BUILD_TESTS_STEP, CargoCommand, FilterRef, Job, LINT_STEP, RepoPath, StepKind, TEST_STEP,
-    TargetKind, TargetName,
+    BUILD_TESTS_STEP, CargoCommand, FilterRef, Job, LINT_STEP, LaneFeatures, RepoPath, StepKind,
+    TEST_STEP, TargetKind, TargetName, WorkflowPlan,
 };
 
 use crate::cargo_features::NO_TESTS_PASS;
@@ -23,6 +23,7 @@ pub(crate) struct CargoLane {
     pub(crate) artifacts: ArtifactFormat,
     pub(crate) cache_debug: bool,
     pub(crate) offline: bool,
+    pub(crate) literal_roots: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -40,6 +41,14 @@ impl ArtifactFormat {
         }
     }
 
+    fn flags(self, workspace: &LaneFeatures) -> (String, String) {
+        let flags = lane_flags(workspace);
+        (
+            format!("{}{flags}", self.cargo()),
+            format!("{}{flags}", self.nextest()),
+        )
+    }
+
     const fn nextest(self) -> &'static str {
         match self {
             Self::Disabled | Self::CargoOnly => "",
@@ -48,7 +57,7 @@ impl ArtifactFormat {
     }
 }
 
-pub(crate) fn cargo_lane(job: &Job) -> CargoLane {
+pub(crate) fn cargo_lane(job: &Job, plan: &WorkflowPlan) -> CargoLane {
     let artifacts = job
         .steps
         .iter()
@@ -73,17 +82,19 @@ pub(crate) fn cargo_lane(job: &Job) -> CargoLane {
             .steps
             .iter()
             .any(|step| matches!(step.kind, StepKind::PrivateFetch { .. })),
+        literal_roots: crate::source_roots::literal_roots(job, plan),
     }
 }
 
 pub(crate) fn cargo_step(
     command: &CargoCommand,
     manifest: Option<&RepoPath>,
+    workspace: &LaneFeatures,
     audit: bool,
     lane: CargoLane,
     test_id: Option<String>,
 ) -> RenderedStep {
-    let (name, run, env) = cargo_command(command, lane.artifacts, manifest);
+    let (name, run, env) = cargo_command(command, lane.artifacts, manifest, workspace);
     let run = if lane.offline {
         run.replacen(" --locked", " --locked --offline", 1)
     } else {
@@ -114,9 +125,10 @@ fn cargo_command(
     command: &CargoCommand,
     artifacts: ArtifactFormat,
     manifest: Option<&RepoPath>,
+    workspace: &LaneFeatures,
 ) -> (String, String, Vec<(String, Value)>) {
-    let cargo = artifacts.cargo();
-    let nextest = artifacts.nextest();
+    let (cargo, nextest) = artifacts.flags(workspace);
+    let (cargo, nextest) = (cargo.as_str(), nextest.as_str());
     let path = manifest_flag(manifest);
     match command {
         CargoCommand::FmtCheck => (
@@ -145,23 +157,29 @@ fn cargo_command(
         CargoCommand::LaneGuard {
             features,
             filter,
+            exclusive,
             except,
             ..
-        } => crate::cargo_features::lane_guard(features, filter, except),
+        } => crate::cargo_features::lane_guard(features, filter, *exclusive, except, workspace),
         CargoCommand::NextestRunArchive {
             file,
             filter,
             threads,
+            partition,
             ci_profile,
+            no_tests,
         } => nextest_run(
             &format!(
-                "--archive-file '{}' --extract-to . --extract-overwrite --workspace-remap .{}",
+                "--archive-file '{}' --extract-to . --extract-overwrite --workspace-remap .{}{}",
                 file.as_str().replace('\'', "'\\''"),
-                threads.map_or_else(String::new, |count| format!(" --test-threads {count}"))
+                threads.map_or_else(String::new, |count| format!(" --test-threads {count}")),
+                partition.map_or_else(String::new, |(index, count)| format!(
+                    " --partition hash:{index}/{count}"
+                ))
             ),
             filter,
             *ci_profile,
-            NO_TESTS_PASS,
+            no_tests.flag(),
             &path,
         ),
         CargoCommand::NextestArchive { file } => nextest_archive(nextest, file, &path),
@@ -201,7 +219,11 @@ fn cargo_command(
             format!("cargo build{path} --workspace --all-targets --locked{cargo}"),
             vec![],
         ),
-        CargoCommand::Deny { manifest, config } => deny(manifest, config.as_ref()),
+        CargoCommand::Deny {
+            manifest,
+            config,
+            checks,
+        } => crate::lint_steps::deny(manifest, config.as_ref(), checks.as_deref()),
         CargoCommand::Machete => ("Unused dependencies".into(), "cargo machete".into(), vec![]),
     }
 }
@@ -255,7 +277,7 @@ pub(crate) fn cargo_fetch(lane: CargoLane) -> RenderedStep {
     }
 }
 
-fn offline_env() -> (String, Value) {
+pub(crate) fn offline_env() -> (String, Value) {
     (
         "CARGO_NET_OFFLINE".to_owned(),
         Value::Text("true".to_owned()),
@@ -304,6 +326,11 @@ fn nextest_filter(filter: &FilterRef) -> String {
         FilterRef::All => "$TEST_FILTER".to_owned(),
         FilterRef::AllExcept(binaries) => without_binaries("($TEST_FILTER)".to_owned(), binaries),
         FilterRef::Expr { expr, except } => crate::cargo_features::expr(expr, except),
+        FilterRef::Excluding { base, lanes } => {
+            lanes.iter().fold(nextest_filter(base), |text, lane| {
+                format!("({text}) and not ({lane})")
+            })
+        }
         FilterRef::Group {
             include,
             exclude,
@@ -328,6 +355,16 @@ pub(crate) fn without_binaries(base: String, binaries: &[String]) -> String {
         .fold(base, |text, id| format!("{text} - binary_id(={id})"))
 }
 
+pub(crate) fn lane_flags(features: &LaneFeatures) -> String {
+    let all = if features.all { " --all-features" } else { "" };
+    let no_default = if features.no_default {
+        " --no-default-features"
+    } else {
+        ""
+    };
+    format!("{all}{no_default}{}", feature_flag(&features.names))
+}
+
 pub(crate) fn feature_flag(features: &[String]) -> String {
     if features.is_empty() {
         String::new()
@@ -349,31 +386,6 @@ pub(crate) fn test_selector(kind: TargetKind, target: &TargetName) -> String {
     }
 }
 
-fn deny(manifest: &RepoPath, config: Option<&RepoPath>) -> (String, String, Vec<(String, Value)>) {
-    let directory = manifest.parent();
-    let name = directory.as_ref().map_or_else(
-        || "Dependency policy".to_owned(),
-        |directory| format!("Dependency policy ({directory})"),
-    );
-    let manifest_arg = directory.map_or_else(String::new, |_| {
-        format!(
-            " --manifest-path '{}'",
-            manifest.as_str().replace('\'', "'\\''")
-        )
-    });
-    let config_arg = config.map_or_else(String::new, |path| {
-        format!(" --config '{}'", path.as_str().replace('\'', "'\\''"))
-    });
-    (
-        name,
-        format!("cargo-deny{manifest_arg}{config_arg} --locked check"),
-        vec![],
-    )
-}
-
 pub(crate) fn reports_tests(command: &CargoCommand) -> bool {
-    matches!(
-        command,
-        CargoCommand::NextestRun { .. } | CargoCommand::NextestRunArchive { .. }
-    )
+    command.reports_tests()
 }

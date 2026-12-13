@@ -5,18 +5,15 @@ use std::error::Error;
 
 use velnor_gen::{GenerateError, expected_files, release_ruleset};
 use velnor_release::ReleaseError;
-use velnor_rust::LOCK_PATH;
 
-use crate::release_fixture::{APP, LOCK, Root, TOOLS, release_view};
+use crate::release_fixture::{APP, Root, TOOLS, release_view};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const TWO_ROOTS: &str = "roots = [\".\", \"tools\"]\n";
 
 fn view(roots: &[Root], release_toml: &str) -> Result<velnor_model::RepoView, Box<dyn Error>> {
-    let mut view = release_view(roots, Some(release_toml))?;
-    view.files.insert(LOCK_PATH, LOCK.as_bytes().to_vec());
-    Ok(view)
+    release_view(roots, Some(release_toml))
 }
 
 fn names_the_root(error: &GenerateError, root: &str) -> bool {

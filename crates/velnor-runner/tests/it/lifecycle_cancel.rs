@@ -28,43 +28,52 @@ pub(crate) fn cancelled_with_cleanup(complete: &serde_json::Value) -> Result<()>
 }
 
 #[tokio::test]
-async fn lifecycle_cancel_message_cancels_running_step() -> Result<()> {
+async fn a_job_cancellation_message_still_completes_the_job_as_canceled() -> Result<()> {
+    let scratch = Scratch::new()?;
     let behavior = Behavior {
-        cancel: Cancel::After(Duration::from_millis(300)),
+        cancel: Cancel::OnceStarted(step_started_file(&scratch)),
         ..Behavior::default()
     };
-    let mock = MockGithub::start(fixture_job("cancel", None)?, behavior).await?;
+    let mock = MockGithub::start(starting_job(&scratch)?, behavior).await?;
 
-    let outcome = run_with(
+    let outcome = run_in(
         &mock,
+        &scratch,
         Settings::new()
             .renewing_every(Duration::from_secs(60))
             .within(CANCEL_BUDGET),
     )
-    .await?;
+    .await??;
 
     assert_eq!(outcome, LifecycleOutcome::Completed(JobResult::Cancelled));
     cancelled_with_cleanup(&mock.complete_request()?)
 }
 
 #[tokio::test]
-async fn lifecycle_hosted_runner_shutdown_cancels_the_running_job() -> Result<()> {
+async fn a_hosted_runner_shutdown_message_completes_the_job_as_failed() -> Result<()> {
+    let scratch = Scratch::new()?;
     let behavior = Behavior {
-        cancel: Cancel::HostedShutdownAfter(Duration::from_millis(300)),
+        cancel: Cancel::HostedShutdownOnceStarted(step_started_file(&scratch)),
         ..Behavior::default()
     };
-    let mock = MockGithub::start(fixture_job("cancel", None)?, behavior).await?;
+    let mock = MockGithub::start(starting_job(&scratch)?, behavior).await?;
 
-    let outcome = run_with(
+    let outcome = run_in(
         &mock,
+        &scratch,
         Settings::new()
             .renewing_every(Duration::from_secs(60))
             .within(CANCEL_BUDGET),
     )
-    .await?;
+    .await??;
 
-    assert_eq!(outcome, LifecycleOutcome::Completed(JobResult::Cancelled));
-    cancelled_with_cleanup(&mock.complete_request()?)
+    assert_eq!(outcome, LifecycleOutcome::Completed(JobResult::Failed));
+    let complete = mock.complete_request()?;
+    assert_eq!(complete["conclusion"], "failed");
+    let steps = complete["stepResults"].as_array().context("step results")?;
+    let conclusions: Vec<_> = steps.iter().map(|step| &step["conclusion"]).collect();
+    assert_eq!(conclusions, ["canceled", "skipped"]);
+    Ok(())
 }
 
 #[tokio::test]
@@ -175,6 +184,21 @@ pub(crate) fn step_started_file(scratch: &Scratch) -> std::path::PathBuf {
     scratch.work_dir().with_file_name("step.started")
 }
 
+fn marking_the_start(job: &mut serde_json::Value, scratch: &Scratch) -> Result<()> {
+    let running = format!("touch {}; sleep 60", step_started_file(scratch).display());
+    anyhow::ensure!(
+        replace_literal(job, "sleep 60", &running),
+        "the fixture has a running step"
+    );
+    Ok(())
+}
+
+pub(crate) fn starting_job(scratch: &Scratch) -> Result<serde_json::Value> {
+    let mut job = fixture_job("cancel", None)?;
+    marking_the_start(&mut job, scratch)?;
+    Ok(job)
+}
+
 pub(crate) fn hanging_cleanup(scratch: &Scratch) -> Result<serde_json::Value> {
     let pid_file = scratch.work_dir().with_file_name("cleanup.pid");
     let script = format!(
@@ -182,11 +206,7 @@ pub(crate) fn hanging_cleanup(scratch: &Scratch) -> Result<serde_json::Value> {
         pid_file.display()
     );
     let mut job = job_replacing("cancel", Some(("echo cleanup", &script)))?;
-    let running = format!("touch {}; sleep 60", step_started_file(scratch).display());
-    anyhow::ensure!(
-        replace_literal(&mut job, "sleep 60", &running),
-        "the fixture has a running step"
-    );
+    marking_the_start(&mut job, scratch)?;
     Ok(job)
 }
 
@@ -316,7 +336,7 @@ async fn lifecycle_stops_clearing_a_leftover_workspace_when_shutdown_arrives() -
         while std::fs::read_dir(&watched).is_ok_and(|entries| entries.count() == 200) {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
-        signal.cancel();
+        signal.shutdown();
     });
     let mut settings = Settings::new().within(CANCEL_BUDGET);
     settings.shutdown = shutdown;
@@ -359,7 +379,7 @@ async fn lifecycle_stops_clearing_the_workspace_after_the_job_when_shutdown_arri
         while std::fs::read_dir(&watched).is_ok_and(|entries| entries.count() == DIRECTORIES) {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
-        signal.cancel();
+        signal.shutdown();
     });
     let mut settings = Settings::new().within(RUN_BUDGET);
     settings.shutdown = shutdown;

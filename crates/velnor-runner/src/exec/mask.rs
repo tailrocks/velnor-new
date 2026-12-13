@@ -139,7 +139,7 @@ pub(super) fn load(masker: &mut Masker, message: &AgentJobRequestMessage) -> Res
             masker.add(value);
         }
     }
-    for (name, variable) in &message.variables {
+    for (name, variable) in message.variables.iter() {
         if SECRET_WHITELIST
             .iter()
             .any(|known| known.eq_ignore_ascii_case(name))

@@ -58,16 +58,17 @@ pub(super) struct Reporter {
     flush_interval: Duration,
     status: Option<StatusQueue>,
     upload_slots: Arc<Semaphore>,
-    uploads: JoinSet<()>,
+    uploads: JoinSet<bool>,
 }
 
-async fn warn_on_error<F>(label: &str, future: F)
+async fn log_upload_failed<F>(label: &str, future: F) -> bool
 where
     F: Future<Output = anyhow::Result<()>>,
 {
-    if let Err(error) = future.await {
-        eprintln!("warning: {label}: {error:#}");
-    }
+    future
+        .await
+        .map_err(|error| eprintln!("warning: {label}: {error:#}"))
+        .is_err()
 }
 
 impl Reporter {
@@ -227,12 +228,13 @@ impl Reporter {
     fn spawn_upload(
         &mut self,
         label: &'static str,
+        counts_as_log: bool,
         upload: impl Future<Output = anyhow::Result<()>> + Send + 'static,
     ) {
         let slots = Arc::clone(&self.upload_slots);
         self.uploads.spawn(async move {
             let _slot = slots.acquire_owned().await;
-            warn_on_error(label, upload).await;
+            log_upload_failed(label, upload).await && counts_as_log
         });
     }
 
@@ -260,7 +262,7 @@ impl Reporter {
         let plan_id = self.plan_id.clone();
         let job_id = self.job_id.clone();
         let step_id = self.step_id(number);
-        self.spawn_upload("upload step log", async move {
+        self.spawn_upload("upload step log", true, async move {
             results
                 .upload_step_log(&plan_id, &job_id, &step_id, &state.path)
                 .await
@@ -348,19 +350,22 @@ impl Reporter {
         let plan_id = self.plan_id.clone();
         let job_id = self.job_id.clone();
         let step_id = self.step_id(number);
-        self.spawn_upload("upload step summary", async move {
+        self.spawn_upload("upload step summary", false, async move {
             results
                 .upload_step_summary(&plan_id, &job_id, &step_id, &path)
                 .await
         });
     }
 
-    async fn drain_uploads(&mut self) {
-        while self.uploads.join_next().await.is_some() {}
+    async fn drain_uploads(&mut self) -> bool {
+        let mut failed = false;
+        while let Some(joined) = self.uploads.join_next().await {
+            failed |= joined.unwrap_or(true);
+        }
         if let Some(results) = self.results.clone() {
             let (plan_id, job_id) = (self.plan_id.clone(), self.job_id.clone());
             let path = self.files.job_path();
-            warn_on_error("upload job log", async move {
+            failed |= log_upload_failed("upload job log", async move {
                 let size = tokio::fs::metadata(&path)
                     .await
                     .with_context(|| format!("stat {}", path.display()))?
@@ -372,13 +377,12 @@ impl Reporter {
             })
             .await;
         }
+        failed
     }
 
     async fn close(mut self) -> ReportSummary {
-        let logs_dropped = timeout(self.drain_budget, self.drain_uploads())
-            .await
-            .is_err();
-        if logs_dropped {
+        let drained = timeout(self.drain_budget, self.drain_uploads()).await;
+        if drained.is_err() {
             eprintln!("warning: log uploads were not finished in time and are dropped");
             self.uploads.abort_all();
         }
@@ -390,7 +394,7 @@ impl Reporter {
         }
         ReportSummary {
             times: self.times,
-            logs_dropped,
+            logs_dropped: drained.unwrap_or(true),
         }
     }
 }

@@ -6,6 +6,7 @@ use std::os::unix::fs::symlink;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
+use crate::broker::safe_fs::open_path;
 
 #[test]
 fn pack_stops_at_the_first_member_once_the_job_is_cancelled() -> Result<()> {
@@ -337,5 +338,21 @@ fn a_nested_root_below_real_directories_inside_another_root_packs() -> Result<()
     );
     fs::remove_dir_all(&dir)?;
     assert!(packed.is_ok(), "{packed:?}");
+    Ok(())
+}
+
+#[test]
+fn cancelled_pack_stops_listing_directory() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("velnor-pack-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir)?;
+    for index in 0..10_000 {
+        File::create(dir.join(index.to_string()))?;
+    }
+    let cancel = JobCancel::new();
+    cancel.cancel();
+    let mut packer = Packer::new(Builder::new(std::io::sink()), Some(&cancel));
+    let listed = packer.directory(&open_path(&dir)?, Vec::new(), PathBuf::from("0"));
+    fs::remove_dir_all(&dir)?;
+    assert!(listed.is_err_and(|error| error.is::<Cancelled>()));
     Ok(())
 }
