@@ -20,34 +20,38 @@ pub(super) enum Transfer {
 
 pub(super) async fn prune_job_refs(mirror: &Path, facts: &TrustedFacts) -> Result<()> {
     let mut keep = vec![facts.git_ref()];
+    let mut commands = String::new();
     if let Some((_, destination)) = facts
         .sha_refspec()
         .as_deref()
         .and_then(|spec| spec.rsplit_once(':'))
     {
         keep.push(destination.to_owned());
+        let sha = facts.sha.as_str();
+        if has_tree(mirror, sha).await {
+            commands.push_str("update ");
+            commands.push_str(destination);
+            commands.push(' ');
+            commands.push_str(sha);
+            commands.push('\n');
+        }
     }
-    let deletions = refs(mirror)
-        .await?
-        .into_iter()
-        .map(|(_, name)| name)
-        .filter(|name| {
-            (name.starts_with("refs/pull/") || name.starts_with("refs/velnor/sha/"))
-                && !keep.contains(name)
-        })
-        .fold(String::new(), |mut out, name| {
-            out.push_str("delete ");
-            out.push_str(&name);
-            out.push('\n');
-            out
-        });
-    if deletions.is_empty() {
+    for (_, name) in refs(mirror).await? {
+        if (name.starts_with("refs/pull/") || name.starts_with("refs/velnor/sha/"))
+            && !keep.contains(&name)
+        {
+            commands.push_str("delete ");
+            commands.push_str(&name);
+            commands.push('\n');
+        }
+    }
+    if commands.is_empty() {
         return Ok(());
     }
-    let args = git_args(Some(mirror), &["update-ref", "--stdin"]);
-    let deleted = update(&args, &deletions).await?;
-    if !deleted.succeeded {
-        bail!("git update-ref: {}", deleted.stderr);
+    let args = git_args(Some(mirror), &["update-ref", "--stdin", "--no-deref"]);
+    let updated = update(&args, &commands).await?;
+    if !updated.succeeded {
+        bail!("git update-ref: {}", updated.stderr);
     }
     Ok(())
 }
