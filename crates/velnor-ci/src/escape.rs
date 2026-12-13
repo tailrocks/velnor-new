@@ -9,6 +9,22 @@ pub fn inert(text: &str) -> String {
 }
 
 #[must_use]
+pub fn redact_inert(text: &str, secrets: &[&str], limit: usize) -> String {
+    let mut ordered: Vec<&str> = secrets.iter().copied().filter(|s| !s.is_empty()).collect();
+    ordered.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    let mut redacted = text.to_owned();
+    for secret in ordered {
+        redacted = redacted.replace(secret, "***");
+    }
+    let printable: String = redacted.chars().filter(|c| !c.is_control()).collect();
+    let mut end = printable.len().min(limit);
+    while !printable.is_char_boundary(end) {
+        end -= 1;
+    }
+    inert(&printable[..end])
+}
+
+#[must_use]
 pub fn escape(text: &str, property: bool) -> String {
     text.chars()
         .map(|c| match c {

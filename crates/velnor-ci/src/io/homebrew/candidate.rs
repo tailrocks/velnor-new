@@ -24,12 +24,16 @@ fn io_error(path: &Path, error: &std::io::Error) -> CiError {
     CiError::new(format!("cannot use {}: {error}", path.display()))
 }
 
+pub(super) fn default_candidate_dir() -> Result<PathBuf, CiError> {
+    Ok(fs::canonicalize(std::env::temp_dir())
+        .map_err(|e| CiError::new(format!("cannot resolve the temporary directory: {e}")))?
+        .join("candidate"))
+}
+
 pub(super) fn resolve(requested: Option<&Path>, checkout: &Path) -> Result<Candidate, CiError> {
     let wanted = match requested {
         Some(path) => path.to_path_buf(),
-        None => fs::canonicalize(std::env::temp_dir())
-            .map_err(|e| CiError::new(format!("cannot resolve the temporary directory: {e}")))?
-            .join("candidate"),
+        None => default_candidate_dir()?,
     };
     let absolute = if wanted.is_absolute() {
         wanted.clone()

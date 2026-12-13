@@ -4,6 +4,7 @@
 mod candidate;
 mod check_detected;
 mod homebrew_verify;
+mod propose;
 mod snapshot;
 mod source;
 mod stage;
@@ -39,6 +40,7 @@ pub(super) fn run(command: HomebrewCommand) -> Result<String, CiError> {
         HomebrewCommand::Update(args) => update(&args),
         HomebrewCommand::Verify(args) => homebrew_verify::verify(&args),
         HomebrewCommand::CheckDetectedVersions(args) => check_detected::check(&args),
+        HomebrewCommand::Propose(args) => propose::run_propose(&args),
     }
 }
 
