@@ -30,7 +30,7 @@ Run from the repository root.
 STAGES="$(mktemp -d)"
 lock() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" .velnor/runner.lock; }
 docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" -v velnor-arm64-target:/target -v "$STAGES:/out" \
-  -e CARGO_TARGET_DIR=/target -e VELNOR_SOURCE_SHA="$(git rev-parse HEAD)" rust:1.100.0-trixie@sha256:223cc32ddca8f3ee90c436dbc94b6b5f052ea7f9653c5201e9612f08ad7d21b8 \
+  -e CARGO_TARGET_DIR=/target -e VELNOR_SOURCE_SHA="$(git rev-parse HEAD)" rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 \
   sh -c 'rustup target add aarch64-unknown-linux-musl \
     && cargo build --locked --release --manifest-path /src/Cargo.toml --target aarch64-unknown-linux-musl \
       -p velnor-resource-probe --bin velnor-resource-probe --bin velnor-storage-init --bin velnor-job-start-hook \

@@ -20,3 +20,11 @@ pub(crate) fn repo_rust_targets() -> Result<Vec<String>> {
         })
         .collect()
 }
+
+pub(crate) fn repo_mbx_version() -> Result<String> {
+    let lock: toml::Table = REPO_MISE_LOCK.parse().context("parse mise.lock")?;
+    lock["tools"]["mr-boxington"][0]["version"]
+        .as_str()
+        .map(str::to_owned)
+        .context("the lock pins mr-boxington")
+}

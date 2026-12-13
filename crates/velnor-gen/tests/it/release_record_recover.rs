@@ -76,7 +76,7 @@ fn the_record_step_reads_with_the_job_token_and_the_pinned_toolchain_never_the_a
     );
     assert_eq!(
         step.at(&["env", "RUSTUP_TOOLCHAIN"]).and_then(Node::text),
-        Some("1.100.0")
+        Some("1.100.1")
     );
     let env = step.get("env").ok_or("no env")?;
     for key in env.keys() {
