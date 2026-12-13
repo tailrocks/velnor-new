@@ -19,11 +19,6 @@ use crate::release_family_fixture::{TOOLS_LIKE, family_view, generate};
 use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
-const TOOLS_MISE_TOML: &str =
-    include_str!("../../../../generator/samples/release-bin-family-tools/view/mise.toml");
-const TOOLS_MISE_LOCK: &str =
-    include_str!("../../../../generator/samples/release-bin-family-tools/view/mise.lock");
-
 fn sample_release(name: &str) -> Result<(String, Value), Box<dyn Error>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../generator/samples")
@@ -250,13 +245,15 @@ fn fifty_formula_view(helper_version: &str) -> Result<RepoView, Box<dyn Error>> 
     }
     release_toml.push_str("[tap]\nrepo = \"acme/homebrew-tools\"\n");
     let mut view = release_view(&[APP], Some(&release_toml))?;
+    let tools_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../generator/samples/release-bin-family-tools/view");
     view.files.insert(
         RepoPath::new("mise.toml")?,
-        TOOLS_MISE_TOML.as_bytes().to_vec(),
+        fs::read(tools_dir.join("mise.toml"))?,
     );
     view.files.insert(
         RepoPath::new("mise.lock")?,
-        TOOLS_MISE_LOCK.as_bytes().to_vec(),
+        fs::read(tools_dir.join("mise.lock"))?,
     );
     view.files.insert(
         LOCK_PATH,

@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 use velnor_runner::expr::{ExprEnv, ExprError, evaluate_condition, evaluate_template};
 
 const MATRIX: &str = "unsupported expression context matrix";
+const JOB: &str = "unsupported expression context job";
 
-const OUT_OF_SCOPE: [(&str, &str); 3] = [
+const OUT_OF_SCOPE: [(&str, &str); 5] = [
     (
         "generator/samples/declared-workflows/expected/.github/workflows/build-assets.yml",
         MATRIX,
@@ -22,6 +23,14 @@ const OUT_OF_SCOPE: [(&str, &str); 3] = [
     (
         "generator/samples/reusable-workflows/expected/.github/workflows/native-checks.yml",
         MATRIX,
+    ),
+    (
+        "generator/samples/release-bin-family-tap/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-family-tap-custom/expected/.github/workflows/ci.yml",
+        JOB,
     ),
 ];
 
