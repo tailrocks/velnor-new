@@ -3,8 +3,6 @@
 
 use std::error::Error;
 use std::fmt::Write as _;
-use std::fs;
-use std::path::Path;
 
 use serde_json::{Value, json};
 use velnor_gen::{GenerateError, expected_files};
@@ -15,16 +13,16 @@ use velnor_model::{
 use velnor_rust::LOCK_PATH;
 
 use crate::facts::TestResult;
+use crate::golden::{load, samples};
 use crate::release_family_fixture::{TOOLS_LIKE, family_view, generate};
 use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
 fn sample_release(name: &str) -> Result<(String, Value), Box<dyn Error>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../generator/samples")
-        .join(name)
-        .join("expected/.github/workflows/release.yml");
-    let text = fs::read_to_string(path)?;
+    let view = load(&samples().join(name))?;
+    let text = expected_files(&view)?
+        .remove(&RELEASE_WORKFLOW_PATH)
+        .ok_or("release.yml missing")?;
     let doc = document(&text)?;
     Ok((text, doc))
 }
@@ -245,15 +243,22 @@ fn fifty_formula_view(helper_version: &str) -> Result<RepoView, Box<dyn Error>> 
     }
     release_toml.push_str("[tap]\nrepo = \"acme/homebrew-tools\"\n");
     let mut view = release_view(&[APP], Some(&release_toml))?;
-    let tools_dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../generator/samples/release-bin-family-tools/view");
+    let mut tools_view = load(&samples().join("release-bin-family-tools"))?;
+    let mise_toml = RepoPath::new("mise.toml")?;
+    let mise_lock = RepoPath::new("mise.lock")?;
     view.files.insert(
-        RepoPath::new("mise.toml")?,
-        fs::read(tools_dir.join("mise.toml"))?,
+        mise_toml.clone(),
+        tools_view
+            .files
+            .remove(&mise_toml)
+            .ok_or("mise.toml missing")?,
     );
     view.files.insert(
-        RepoPath::new("mise.lock")?,
-        fs::read(tools_dir.join("mise.lock"))?,
+        mise_lock.clone(),
+        tools_view
+            .files
+            .remove(&mise_lock)
+            .ok_or("mise.lock missing")?,
     );
     view.files.insert(
         LOCK_PATH,
