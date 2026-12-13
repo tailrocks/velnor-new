@@ -163,6 +163,9 @@ mod tests {
             "tools-v0.1.0",
             "preview-0123456789abcdef0123456789abcdef01234567",
             "v1.2.3+build.1",
+            "pkg/v1.2.3",
+            "-v1.2.3",
+            "@",
         ] {
             assert!(is_valid_tag_ref(valid), "{valid}");
         }
@@ -174,7 +177,9 @@ mod tests {
             ".v1",
             "v1.",
             "v1/",
+            "@{foo}",
             "v1/@{2}",
+            "v1\u{0007}2",
             "v1~2",
             "v1^2",
             "v1:2",

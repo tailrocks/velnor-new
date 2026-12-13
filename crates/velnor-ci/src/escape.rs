@@ -89,4 +89,15 @@ mod tests {
         assert!(file_value("x\nowner=evil").is_err());
         assert!(file_value("x\rowner=evil").is_err());
     }
+
+    #[test]
+    fn redact_inert_masks_secret_split_by_control_chars() {
+        let masked = super::redact_inert(
+            "state `ghs_split\u{0007}_token` invalid",
+            &["ghs_split_token"],
+            500,
+        );
+        assert!(!masked.contains("ghs_split_token"), "{masked}");
+        assert!(masked.contains("***"), "{masked}");
+    }
 }

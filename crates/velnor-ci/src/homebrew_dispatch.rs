@@ -267,3 +267,50 @@ fn map_missing(error: CiError, tap: &TapRepo) -> CiError {
         error
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Origin;
+
+    #[test]
+    fn origin_parse_https_accepts_only_clean_https_origins() {
+        for good in [
+            "https://github.com",
+            "https://github.com/",
+            "https://ghe.example.com:8443",
+            "https://ghe.example.com:8443/",
+            "https://[::1]:8443",
+        ] {
+            assert!(Origin::parse_https(good).is_ok(), "{good}");
+        }
+        assert_eq!(
+            Origin::parse_https("https://github.com/")
+                .unwrap_or_else(|e| unreachable!("{e}"))
+                .as_str(),
+            "https://github.com"
+        );
+        let with_user = ["https://", "u", "@github.com"].concat();
+        for bad in [
+            "",
+            "http://github.com",
+            "http://127.0.0.1:8080",
+            "https://",
+            "https://:443",
+            with_user.as_str(),
+            "https://github.com/path",
+            "https://github.com//",
+            "https://github.com?x=1",
+            "https://github.com#frag",
+            "https://github.com ",
+            "https://github.com:notaport",
+            "https://github.com:99999",
+            "https://github.com:+443",
+            "https://github.com:0",
+            "https://github.com:0443",
+            "https://github.com:",
+            "https://[::1]:bad",
+        ] {
+            assert!(Origin::parse_https(bad).is_err(), "{bad}");
+        }
+    }
+}

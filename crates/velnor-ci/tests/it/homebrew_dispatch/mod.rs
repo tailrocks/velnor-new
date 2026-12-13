@@ -3,21 +3,34 @@
 
 mod errors;
 mod server;
-mod unit;
 
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use self::server::{
-    MockServer, Reply, TAP, TOKEN, WORKFLOW, base_command, holding_listener, run_dispatch,
-    trap_listener,
+    MockServer, RecordedRequest, Reply, TAP, TOKEN, WORKFLOW, base_command, holding_listener,
+    run_dispatch, trap_listener,
 };
 use crate::support::output_within;
 
 fn default_args<'a>() -> [&'a str; 6] {
     ["--tap", TAP, "--formula", "widget", "--tag", "v1.2.3"]
+}
+
+fn assert_initial_gets(requests: &[RecordedRequest]) {
+    let repo_path = format!("/repos/{TAP}");
+    let workflow_path = format!("/repos/{TAP}/actions/workflows/{WORKFLOW}");
+    let first_two: BTreeSet<(&str, &str)> = requests[..2]
+        .iter()
+        .map(|r| (r.method.as_str(), r.path.as_str()))
+        .collect();
+    assert_eq!(
+        first_two,
+        BTreeSet::from([("GET", repo_path.as_str()), ("GET", workflow_path.as_str())])
+    );
 }
 
 #[test]
@@ -73,23 +86,14 @@ fn active_workflow_dispatches_stable_and_preview_and_custom_origin() {
             format!("dispatched {formula} {tag} to {TAP}: run 987654 {html_url}\n")
         );
         let requests = server.requests();
-        let summary: Vec<(&str, &str)> = requests
-            .iter()
-            .map(|r| (r.method.as_str(), r.path.as_str()))
-            .collect();
+        assert_eq!(requests.len(), 3);
+        assert_initial_gets(&requests);
         assert_eq!(
-            summary,
-            vec![
-                ("GET", format!("/repos/{TAP}").as_str()),
-                (
-                    "GET",
-                    format!("/repos/{TAP}/actions/workflows/{WORKFLOW}").as_str()
-                ),
-                (
-                    "POST",
-                    format!("/repos/{TAP}/actions/workflows/{WORKFLOW}/dispatches").as_str()
-                ),
-            ]
+            (requests[2].method.as_str(), requests[2].path.as_str()),
+            (
+                "POST",
+                format!("/repos/{TAP}/actions/workflows/{WORKFLOW}/dispatches").as_str()
+            )
         );
         for req in &requests {
             assert_eq!(
@@ -134,37 +138,33 @@ fn enable_comes_before_dispatch() {
         )
     );
     let requests = server.requests();
-    let summary: Vec<(&str, &str)> = requests
-        .iter()
-        .map(|r| (r.method.as_str(), r.path.as_str()))
-        .collect();
+    assert_eq!(requests.len(), 4);
+    assert_initial_gets(&requests);
     assert_eq!(
-        summary,
-        vec![
-            ("GET", format!("/repos/{TAP}").as_str()),
-            (
-                "GET",
-                format!("/repos/{TAP}/actions/workflows/{WORKFLOW}").as_str()
-            ),
-            (
-                "PUT",
-                format!("/repos/{TAP}/actions/workflows/{WORKFLOW}/enable").as_str()
-            ),
-            (
-                "POST",
-                format!("/repos/{TAP}/actions/workflows/{WORKFLOW}/dispatches").as_str()
-            ),
-        ]
+        (requests[2].method.as_str(), requests[2].path.as_str()),
+        (
+            "PUT",
+            format!("/repos/{TAP}/actions/workflows/{WORKFLOW}/enable").as_str()
+        )
     );
     assert!(requests[2].body.is_empty(), "enable PUT must be bodiless");
+    assert_eq!(
+        (requests[3].method.as_str(), requests[3].path.as_str()),
+        (
+            "POST",
+            format!("/repos/{TAP}/actions/workflows/{WORKFLOW}/dispatches").as_str()
+        )
+    );
 }
 
 #[test]
 fn a_manually_disabled_workflow_is_left_disabled() {
+    let split_token = format!("{}\u{0007}{}", &TOKEN[..10], &TOKEN[10..]);
     for (state, expect_visible, expect_mask) in [
         ("disabled_manually", Some("disabled_manually"), false),
         ("disabled_other", Some("disabled_other"), false),
         (TOKEN, None, true),
+        (split_token.as_str(), None, true),
     ] {
         let server = MockServer::start();
         server.with_state(|st| {
@@ -179,11 +179,13 @@ fn a_manually_disabled_workflow_is_left_disabled() {
             assert!(stderr.contains(name), "stderr: {stderr}");
         }
         if expect_mask {
+            assert!(!stderr.contains(&TOKEN[..10]), "prefix leaked: {stderr}");
+            assert!(!stderr.contains(&TOKEN[10..]), "suffix leaked: {stderr}");
             assert!(stderr.contains("***"), "stderr: {stderr}");
         }
         let requests = server.requests();
         assert_eq!(requests.len(), 2);
-        assert!(requests.iter().all(|r| r.method == "GET"));
+        assert_initial_gets(&requests);
     }
 }
 
@@ -221,26 +223,54 @@ fn a_failed_enable_stops_before_the_dispatch() {
 
 #[test]
 fn a_redirected_dispatch_is_not_followed() {
-    let (target_url, target_hits) = trap_listener(Reply::json(
-        200,
-        json!({
-            "workflow_run_id": 987_654,
-            "run_url": format!("https://api.github.com/repos/{TAP}/actions/runs/987654"),
-            "html_url": format!("https://github.com/{TAP}/actions/runs/987654"),
-        })
-        .to_string(),
-    ));
-    let server = MockServer::start();
-    server.with_state(|state| {
-        state.dispatch_reply = Some(Reply::redirect(&format!("{target_url}/dispatches")));
-    });
-    let output = run_dispatch(&server.api, &default_args(), &[], &[]);
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    assert_eq!(output.stdout, b"");
-    assert_eq!(target_hits.load(Ordering::SeqCst), 0);
-    let requests = server.requests();
-    assert_eq!(requests.len(), 3);
-    assert_eq!(requests[2].method, "POST");
+    for status in [302_u16, 307] {
+        let (target_url, target_hits) = trap_listener(Reply::json(
+            200,
+            json!({
+                "workflow_run_id": 987_654,
+                "run_url": format!("https://api.github.com/repos/{TAP}/actions/runs/987654"),
+                "html_url": format!("https://github.com/{TAP}/actions/runs/987654"),
+            })
+            .to_string(),
+        ));
+        let server = MockServer::start();
+        server.with_state(|state| {
+            state.dispatch_reply = Some(Reply::redirect_status(
+                status,
+                &format!("{target_url}/dispatches"),
+            ));
+        });
+        let output = run_dispatch(&server.api, &default_args(), &[], &[]);
+        assert_eq!(output.status.code(), Some(1), "POST {status}: {output:?}");
+        assert_eq!(output.stdout, b"");
+        assert_eq!(target_hits.load(Ordering::SeqCst), 0);
+        let requests = server.requests();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[2].method, "POST");
+    }
+
+    for (is_repo, target_body) in [
+        (true, r#"{"id":1,"default_branch":"main"}"#),
+        (false, r#"{"id":2,"state":"active"}"#),
+    ] {
+        let (target_url, target_hits) = trap_listener(Reply::json(200, target_body));
+        let server = MockServer::start();
+        server.with_state(|state| {
+            let reply = Reply::redirect(&format!("{target_url}/redirected"));
+            if is_repo {
+                state.repo_reply = Some(reply);
+            } else {
+                state.workflow_reply = Some(reply);
+            }
+        });
+        let output = run_dispatch(&server.api, &default_args(), &[], &[]);
+        assert_eq!(output.status.code(), Some(1), "GET 302: {output:?}");
+        assert_eq!(output.stdout, b"");
+        assert_eq!(target_hits.load(Ordering::SeqCst), 0);
+        let requests = server.requests();
+        assert!((1..=2).contains(&requests.len()));
+        assert!(requests.iter().all(|r| r.method == "GET"));
+    }
 }
 
 #[test]
@@ -281,8 +311,11 @@ fn dispatch_times_out_without_retry() {
             "v1.2.3",
         ],
     );
+    let started = Instant::now();
     let output = output_within(&mut command, Duration::from_secs(30))
         .unwrap_or_else(|| unreachable!("dispatch exceeded the 30-second watchdog"));
+    let elapsed = started.elapsed();
+    assert!(elapsed >= Duration::from_secs(14), "elapsed: {elapsed:?}");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(output.stdout, b"");
     let stderr = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();

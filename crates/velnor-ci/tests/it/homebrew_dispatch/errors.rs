@@ -164,63 +164,36 @@ fn api_422_body_and_headers_scrub_token_across_boundaries() {
 #[test]
 fn unsafe_dispatch_responses_fail_closed() {
     let numeric_token = "44556677";
-    let bad_dispatch_bodies = [
-        (
-            TOKEN,
-            run_json_reply(
-                &json!(1),
-                format!("https://github.com/{TAP}/actions/runs/1\n::error::forged"),
-            ),
-        ),
-        (
-            TOKEN,
-            run_json_reply(
-                &json!(1),
-                format!("https://github.com/{TAP}/actions/runs/1/{TOKEN}"),
-            ),
-        ),
-        (
-            TOKEN,
-            run_json_reply(
-                &json!(1),
-                format!("https://evil.example/{TAP}/actions/runs/1"),
-            ),
-        ),
-        (
-            TOKEN,
-            run_json_reply(
-                &json!(1),
-                "https://github.com/other/homebrew-tools/actions/runs/1",
-            ),
-        ),
-        (
-            TOKEN,
-            run_json_reply(
-                &json!(1),
-                format!("https://user@github.com/{TAP}/actions/runs/1"),
-            ),
-        ),
-        (
-            TOKEN,
-            run_json_reply(
-                &json!(1),
-                format!("https://github.com/{TAP}/actions/runs/1?x=1"),
-            ),
-        ),
-        (
-            TOKEN,
-            run_json_reply(
-                &json!(1),
-                format!("https://github.com/{TAP}/actions/runs/1#frag"),
-            ),
-        ),
-        (
-            TOKEN,
-            run_json_reply(
-                &json!(TOKEN),
-                format!("https://github.com/{TAP}/actions/runs/1"),
-            ),
-        ),
+    let bad_authorities = [
+        "evil.example",
+        "user@github.com",
+        "github.com:notaport",
+        "github.com:99999",
+        "github.com:+443",
+        "github.com:0",
+        "github.com:0443",
+        "github.com:",
+        "github.com:8443",
+    ];
+    let bad_suffixes = ["\n::error::forged", &format!("/{TOKEN}"), "?x=1", "#frag"];
+    let mut bad_bodies: Vec<(&str, String)> = bad_authorities
+        .into_iter()
+        .map(|auth| {
+            (
+                TOKEN,
+                run_json_reply(&json!(1), format!("https://{auth}/{TAP}/actions/runs/1")),
+            )
+        })
+        .chain(bad_suffixes.into_iter().map(|tail| {
+            let url = format!("https://github.com/{TAP}/actions/runs/1{tail}");
+            (TOKEN, run_json_reply(&json!(1), url))
+        }))
+        .collect();
+    let other = "https://github.com/other/homebrew-tools/actions/runs/1";
+    let ok_url = format!("https://github.com/{TAP}/actions/runs/1");
+    bad_bodies.extend([
+        (TOKEN, run_json_reply(&json!(1), other)),
+        (TOKEN, run_json_reply(&json!(TOKEN), &ok_url)),
         (
             numeric_token,
             run_json_reply(
@@ -235,8 +208,12 @@ fn unsafe_dispatch_responses_fail_closed() {
                 format!("https://github.com/{TAP}/actions/runs/0"),
             ),
         ),
-    ];
-    for (tok, body) in bad_dispatch_bodies {
+    ]);
+    assert_bad_bodies(&bad_bodies);
+}
+
+fn assert_bad_bodies(cases: &[(&str, String)]) {
+    for (tok, body) in cases {
         let server = MockServer::start();
         server.with_state(|state| {
             state.dispatch_reply = Some(Reply::json(200, body.clone()));
@@ -298,14 +275,30 @@ fn malformed_dispatch_and_workflow_json_give_endpoint_diagnostics() {
 #[test]
 fn invalid_environment_and_cli_arguments_make_zero_requests() {
     let server = MockServer::start();
+    assert_bad_api_and_token(&server);
+    assert_bad_server_urls(&server);
+    assert_bad_cli_args(&server);
+    assert_eq!(server.requests().len(), 0);
+}
 
-    let bad_api = run_dispatch("http://example.com", &default_args(), &[], &[]);
-    assert_eq!(bad_api.status.code(), Some(1));
-    assert!(
-        String::from_utf8_lossy(&bad_api.stderr)
-            .contains("GITHUB_API_URL must use HTTPS or loopback HTTP")
-    );
-
+fn assert_bad_api_and_token(server: &MockServer) {
+    let alt_loopback = server.api.replace("127.0.0.1", "127.0.0.2");
+    for bad_api in [
+        "http://example.com",
+        alt_loopback.as_str(),
+        "",
+        "http://[::1",
+        "not a url",
+    ] {
+        let out = run_dispatch(bad_api, &default_args(), &[], &[]);
+        assert_eq!(out.status.code(), Some(1), "{bad_api}");
+        assert_eq!(out.stdout, b"");
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains("GITHUB_API_URL must use HTTPS or loopback HTTP"),
+            "{bad_api}"
+        );
+    }
     for (overrides, removals) in [
         (vec![], vec!["GITHUB_TOKEN"]),
         (vec![("GITHUB_TOKEN", "")], vec![]),
@@ -316,12 +309,24 @@ fn invalid_environment_and_cli_arguments_make_zero_requests() {
             String::from_utf8_lossy(&out.stderr).contains("set GITHUB_TOKEN to a GitHub token")
         );
     }
+}
 
+fn assert_bad_server_urls(server: &MockServer) {
     for bad_server in [
         "http://github.com",
         "https://user@github.com",
         "https://github.com/sub",
+        "https://github.com//",
         "https://github.com?x=1",
+        "https://github.com#frag",
+        "https://github.com ",
+        "https://github.com:notaport",
+        "https://github.com:99999",
+        "https://github.com:+443",
+        "https://github.com:0",
+        "https://github.com:0443",
+        "https://github.com:",
+        "https://[::1]:bad",
     ] {
         let out = run_dispatch(
             &server.api,
@@ -332,7 +337,9 @@ fn invalid_environment_and_cli_arguments_make_zero_requests() {
         assert_eq!(out.status.code(), Some(1), "{bad_server}");
         assert_eq!(out.stdout, b"");
     }
+}
 
+fn assert_bad_cli_args(server: &MockServer) {
     let cli_cases = [
         (
             [
@@ -368,5 +375,4 @@ fn invalid_environment_and_cli_arguments_make_zero_requests() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(stderr.contains(expected), "{args:?}: {stderr}");
     }
-    assert_eq!(server.requests().len(), 0);
 }

@@ -41,8 +41,12 @@ impl Reply {
     }
 
     pub(super) fn redirect(location: &str) -> Self {
+        Self::redirect_status(302, location)
+    }
+
+    pub(super) fn redirect_status(status: u16, location: &str) -> Self {
         Self {
-            status: 302,
+            status,
             headers: vec![
                 ("location".to_owned(), location.to_owned()),
                 ("content-type".to_owned(), "application/json".to_owned()),
@@ -182,6 +186,7 @@ fn send_reply(mut stream: TcpStream, reply: &Reply) {
         201 => "Created",
         204 => "No Content",
         302 => "Found",
+        307 => "Temporary Redirect",
         403 => "Forbidden",
         404 => "Not Found",
         410 => "Gone",
