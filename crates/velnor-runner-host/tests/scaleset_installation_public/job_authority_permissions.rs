@@ -90,9 +90,10 @@ fn authority_policy_accepts_workflow_filenames_containing_at_signs() -> TestResu
     let connection = sample_connection(vec![WorkflowEvent::Push], Vec::new())?;
     build_job_authority_policy_json(&connection, &inventory, SOURCE_SHA, &"d".repeat(64), 1)?;
 
-    workflows[0].path = ".github/workflows/../release.yml".to_owned();
-    workflows[0].jobs[0].root_path.clone_from(&workflows[0].path);
-    workflows[0].jobs[0].workflow_path.clone_from(&workflows[0].path);
+    let invalid_path = ".github/workflows/../release.yml".to_owned();
+    workflows[0].path.clone_from(&invalid_path);
+    workflows[0].jobs[0].root_path.clone_from(&invalid_path);
+    workflows[0].jobs[0].workflow_path.clone_from(&invalid_path);
     let invalid_inventory = inventory_json_from(&workflows)?;
     assert!(matches!(
         build_job_authority_policy_json(
