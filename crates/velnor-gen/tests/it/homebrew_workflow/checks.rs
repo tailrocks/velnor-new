@@ -71,7 +71,7 @@ pub(super) fn assert_exact_steps(doc: &Value) -> TestResult {
                     None,
                     Some("test \"$GITHUB_REF\" = \"refs/heads/$DEFAULT_BRANCH\""),
                 ),
-                ("Install velnor-ci 0.1.125", Some(SETUP_VELNOR), None),
+                ("Install velnor-ci 0.1.132", Some(SETUP_VELNOR), None),
                 ("Install gh@2.104.0", Some(MISE), None),
                 ("Check out", Some(CHECKOUT), None),
                 ("Update the formulas", None, Some(UPDATE_CMD)),
@@ -86,7 +86,7 @@ pub(super) fn assert_exact_steps(doc: &Value) -> TestResult {
         (
             "propose",
             &[
-                ("Install velnor-ci 0.1.125", Some(SETUP_VELNOR), None),
+                ("Install velnor-ci 0.1.132", Some(SETUP_VELNOR), None),
                 ("Check out", Some(CHECKOUT), None),
                 ("Download the formulas", Some(DOWNLOAD_ARTIFACT), None),
                 ("Create the tap bot token", None, Some(MINT_CMD)),
