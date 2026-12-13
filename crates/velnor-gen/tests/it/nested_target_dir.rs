@@ -180,6 +180,7 @@ fn cache_paths(job: &Value) -> BTreeSet<String> {
 }
 
 fn helper_arguments(job: &Value, flag: &str) -> BTreeSet<String> {
+    let targets = env_targets(job);
     let steps = job["steps"].as_array().map_or(&[][..], Vec::as_slice);
     steps
         .iter()
@@ -189,7 +190,14 @@ fn helper_arguments(job: &Value, flag: &str) -> BTreeSet<String> {
             words
                 .windows(2)
                 .filter(|pair| pair[0] == flag)
-                .map(|pair| pair[1].trim_matches('\'').to_owned())
+                .flat_map(|pair| {
+                    let argument = pair[1].trim_matches('\'');
+                    if argument == "$CARGO_TARGET_DIR" {
+                        targets.iter().map(|target| from_workspace(target)).collect()
+                    } else {
+                        vec![argument.to_owned()]
+                    }
+                })
                 .collect::<Vec<_>>()
         })
         .collect()

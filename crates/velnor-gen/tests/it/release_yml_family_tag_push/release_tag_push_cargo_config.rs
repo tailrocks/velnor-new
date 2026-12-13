@@ -70,6 +70,16 @@ pub(super) fn holders_without_release_plz(
     ))
 }
 
+pub(super) fn handoff_tag_push_holds_the_key_and_token_only_in_the_producer(
+    helper: &str,
+) -> Result<(), Box<dyn Error>> {
+    let files = tag_push_with_private_sources(helper, true)?;
+    let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
+    crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job(
+        &document(text)?,
+    )
+}
+
 pub(super) fn token_comes_before_untrusted_steps(helper: &str) -> Result<(), Box<dyn Error>> {
     let files = tag_push_with_private_sources(helper, true)?;
     let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;

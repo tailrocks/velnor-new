@@ -15,7 +15,7 @@ use super::job_authority_routed::{
 use crate::facts::TestResult;
 use crate::trusted_events::REPOSITORY;
 
-const OLD_FENCE: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+const OLD_FENCE: &str = "(github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
 fn old_fence(runner: &str) -> String {
     format!("${{{{ {OLD_FENCE} && '{runner}' || 'ubuntu-26.04' }}}}")
@@ -130,11 +130,12 @@ fn byte_identical_without_a_job_authority_file() -> TestResult {
     let ci = jobs_of(&files, CI)?;
     assert!(ci.contains_key("rust-trim"));
     for (id, job) in &ci {
-        assert_eq!(
-            job["runs-on"].as_str(),
-            Some(old_fence(MAC).as_str()),
-            "{id}"
-        );
+        let want = if id == "private-sources" {
+            HOSTED.to_owned()
+        } else {
+            old_fence(MAC)
+        };
+        assert_eq!(job["runs-on"].as_str(), Some(want.as_str()), "{id}");
     }
     let cleanup = files
         .get(&DELTA_CLEANUP_PATH)
@@ -221,11 +222,12 @@ fn byte_identical_unless_the_repository_opts_in_to_routing() -> TestResult {
     let (without, _) = generated(&without_authority(&view))?;
     assert_eq!(without_inventory(with.clone()), without);
     for (id, job) in jobs_of(&with, CI)? {
-        assert_eq!(
-            job["runs-on"].as_str(),
-            Some(old_fence(MAC).as_str()),
-            "{id}"
-        );
+        let want = if id == "private-sources" {
+            HOSTED.to_owned()
+        } else {
+            old_fence(MAC)
+        };
+        assert_eq!(job["runs-on"].as_str(), Some(want.as_str()), "{id}");
     }
     let inventory = inventory(&with)?;
     let kept: BTreeSet<&str> = job_keys(&inventory, ROUTED).into_iter().collect();

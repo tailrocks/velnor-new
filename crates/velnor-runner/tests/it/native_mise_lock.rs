@@ -95,7 +95,7 @@ fn mise_action_accepts_several_download_entries_of_one_tool() -> Result<()> {
         world.init_workspace_with_lock(CONFIG, lock)?;
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
         assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-        assert_eq!(world.mise_installs().len(), 1);
+        assert_eq!(world.mise_runs(), 1);
         Ok(())
     })
 }

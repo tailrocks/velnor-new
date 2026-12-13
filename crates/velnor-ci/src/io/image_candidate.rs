@@ -20,6 +20,7 @@ use crate::image_candidate::record::{INPUT_PATHS, validate};
 
 mod build;
 mod client;
+pub(in crate::io) mod copy;
 mod descendants;
 mod docker;
 mod output;

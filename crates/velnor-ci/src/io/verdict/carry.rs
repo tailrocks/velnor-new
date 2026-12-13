@@ -7,8 +7,9 @@ use std::time::Duration;
 use super::{api_url, http, required, variable};
 use crate::error::CiError;
 use crate::github::Repo;
-use crate::merge_group::workflow_file;
+use crate::merge_group::{commit, workflow_file};
 use crate::verdict_carry::{Carrier, Carry, delays};
+use crate::verdict_pull::PullIdentity;
 
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_POLL_SECONDS: u64 = 15;
@@ -25,11 +26,18 @@ fn number(name: &str, default: u64) -> Result<u64, CiError> {
 
 fn head_sha() -> Result<String, CiError> {
     let sha = required("VELNOR_HEAD_SHA")?;
-    if sha.len() >= 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        Ok(sha)
+    if commit(&sha) {
+        Ok(sha.to_ascii_lowercase())
     } else {
         Err(CiError::new("VELNOR_HEAD_SHA is not a commit sha"))
     }
+}
+
+fn pull(head: &str) -> Result<PullIdentity, CiError> {
+    let path = required("GITHUB_EVENT_PATH")?;
+    let payload = std::fs::read(&path)
+        .map_err(|error| CiError::new(format!("cannot read GITHUB_EVENT_PATH {path}: {error}")))?;
+    PullIdentity::from_event(&payload, head)
 }
 
 pub(super) fn run() -> Result<String, CiError> {
@@ -46,10 +54,11 @@ pub(super) fn run() -> Result<String, CiError> {
         .parse()
         .map_err(|e| CiError::new(format!("GITHUB_RUN_ID is not a number: {e}")))?;
     let head = head_sha()?;
+    let pull = pull(&head)?;
     let initial = number("VELNOR_CARRY_POLL_SECONDS", DEFAULT_POLL_SECONDS)?;
     let max_polls = number("VELNOR_CARRY_MAX_POLLS", DEFAULT_MAX_POLLS)?;
     let github = http::HttpGitHub::new(api_url(), required("GITHUB_TOKEN")?, LOOKUP_TIMEOUT);
-    let mut carrier = Carrier::new(&github, repo, file, head, check.clone(), own);
+    let mut carrier = Carrier::new(&github, repo, file, head, pull, check.clone(), own);
     let mut waits = delays(initial);
     let mut polls = 0;
     loop {

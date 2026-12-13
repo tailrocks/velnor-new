@@ -61,6 +61,19 @@ impl TestLane {
     }
 
     #[must_use]
+    pub fn runs_apart_from(&self, root_runner: &RunnerLabel) -> bool {
+        matches!(self.scope, LaneScope::Exclusive(_))
+            && self.job.parallel().is_some_and(|parallel| {
+                parallel.runner.as_ref().is_some_and(|runner| {
+                    !runner
+                        .label
+                        .as_str()
+                        .eq_ignore_ascii_case(root_runner.as_str())
+                })
+            })
+    }
+
+    #[must_use]
     pub fn builds_only(&self, workspace: &LaneFeatures) -> bool {
         let features = &self.features;
         !features.names.is_empty()

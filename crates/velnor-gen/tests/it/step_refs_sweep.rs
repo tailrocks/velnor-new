@@ -15,8 +15,8 @@ use velnor_model::{RepoPath, RepoView, WORKFLOWS_CONFIG_PATH};
 use crate::facts::{TestResult, lock_pinned_tools};
 use crate::lint_lane::{LINT as LINT_LANE, MISE};
 use crate::pipeline::{pin_helper, view};
-use crate::private_sources::SECTION;
-use crate::release_fixture::{APP, Root, TOOLS, TWO_BINARIES, release_view};
+use crate::private_sources_handoff::HANDOFF_SECTION;
+use crate::release_fixture::{APP, Root, TOOLS, TWO_BINARIES, below_app_mint, release_view};
 use crate::release_unguarded::expected_release;
 use crate::step_refs::{Callees, Scan, dangling_refs, scan_workflow};
 use crate::test_groups::{DATABASE, SHELL};
@@ -276,7 +276,7 @@ fn every_steps_reference_in_a_lint_test_setup_or_private_sources_job_names_a_ste
     rust_ci_sweep(&[
         (Some(LINT_LANE), Some(MISE)),
         (Some(SETUP), None),
-        (Some(SECTION), None),
+        (Some(HANDOFF_SECTION), None),
     ])
 }
 
@@ -299,6 +299,7 @@ fn every_steps_reference_in_the_release_workflow_names_a_step_of_its_own_job() -
             if rendered.insert((release_toml, effective)) {
                 let files = match expected_release(&repo) {
                     Err(GenerateError::MachoHelperTooOld(_)) => continue,
+                    Err(error) if below_app_mint(&error) => continue,
                     other => other?,
                 };
                 sweep.add(&format!("0.1.{effective}, {release_toml:?}"), &files)?;

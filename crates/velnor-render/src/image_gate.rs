@@ -96,8 +96,7 @@ pub(crate) fn admin_token(
         ("statuses", "read"),
         ("administration", "write"),
     ];
-    job.steps
-        .insert(position, app_token(workflow.helper, &scopes));
+    job.steps.insert(position, app_token(&scopes));
     for step in &mut job.steps {
         if matches!(step.id.as_deref(), Some(GATE_STEP | EXEMPTIONS_STEP)) {
             step.env.retain(|(name, _)| name != "GITHUB_TOKEN");

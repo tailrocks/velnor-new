@@ -199,8 +199,13 @@ fn five_hundred_jobs(required_on_first_page: &str) -> Vec<String> {
             if page == 0 {
                 entries[0] = ("Required", required_on_first_page);
             }
-            crate::support::required_jobs_total(&entries, 500)
+            crate::support::required_jobs_from(page * 100 + 1, &entries, 500)
         })
+        .chain(std::iter::once(crate::support::required_jobs_from(
+            501,
+            &[],
+            500,
+        )))
         .collect()
 }
 
@@ -221,7 +226,7 @@ fn the_collect_command_accepts_a_run_with_exactly_five_hundred_jobs() {
         .iter()
         .filter(|path| path.contains("jobs?filter=latest"))
         .count();
-    assert_eq!(pages, 5, "{seen:?}");
+    assert_eq!(pages, 6, "{seen:?}");
 }
 
 #[test]

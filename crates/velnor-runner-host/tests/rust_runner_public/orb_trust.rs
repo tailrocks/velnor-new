@@ -13,6 +13,9 @@ type Check = Result<(), Box<dyn Error>>;
 
 const CHILD: &str = "VELNOR_ORB_TRUST_CHILD";
 
+#[cfg(target_os = "linux")]
+const UNPRIVILEGED: u32 = 65534;
+
 fn install_orb(directory: &Path, mode: u32) -> Result<PathBuf, Box<dyn Error>> {
     install_orb_with_mode(directory, mode, 0o755)
 }
@@ -127,6 +130,14 @@ fn an_unset_orb_resolves_to_a_concrete_trusted_path() -> Check {
 fn an_orb_this_user_cannot_execute_is_skipped_for_the_next_path_entry() -> Check {
     let name = "orb_trust::an_orb_this_user_cannot_execute_is_skipped_for_the_next_path_entry";
     if std::env::var_os(CHILD).is_some() {
+        #[cfg(target_os = "linux")]
+        if rustix::process::geteuid().as_raw() == 0 {
+            rustix::thread::set_thread_res_uid(
+                rustix::process::Uid::ROOT,
+                rustix::process::Uid::from_raw(UNPRIVILEGED),
+                rustix::process::Uid::ROOT,
+            )?;
+        }
         let outcome = ensure_machine_with_unset_orb()?;
         assert_ne!(
             outcome,
@@ -134,6 +145,7 @@ fn an_orb_this_user_cannot_execute_is_skipped_for_the_next_path_entry() -> Check
         );
         return Ok(());
     }
+    #[cfg(not(target_os = "linux"))]
     if rustix::process::geteuid().as_raw() == 0 {
         eprintln!(
             "skipped: root can execute a mode 0o001 file, so this row needs an unprivileged user"
@@ -144,6 +156,17 @@ fn an_orb_this_user_cannot_execute_is_skipped_for_the_next_path_entry() -> Check
     let (first, second) = (first.path().canonicalize()?, second.path().canonicalize()?);
     let skipped = install_orb_with_mode(&first, 0o755, 0o001)?;
     let used = install_orb(&second, 0o755)?;
+    #[cfg(target_os = "linux")]
+    if rustix::process::geteuid().as_raw() == 0 {
+        for path in [
+            &first,
+            &second,
+            &skipped.with_file_name("orb"),
+            &used.with_file_name("orb"),
+        ] {
+            std::os::unix::fs::chown(path, Some(UNPRIVILEGED), Some(UNPRIVILEGED))?;
+        }
+    }
     let search = std::env::join_paths([&first, &second])?;
     in_child(name, &search)?;
     assert!(!skipped.exists(), "the orb this user cannot execute ran");
