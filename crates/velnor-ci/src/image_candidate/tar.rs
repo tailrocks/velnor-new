@@ -21,6 +21,7 @@ pub struct Entry {
     pub kind: Kind,
     pub size: u64,
     pub offset: u64,
+    pub mode: u64,
 }
 
 #[derive(Debug)]
@@ -159,6 +160,9 @@ impl<R: Read> TarReader<R> {
             let size = member_size(&block)?;
             check_sum(&block)?;
             check_numeric_fields(&block)?;
+            if is_gnu(&block) && block[345..369].iter().any(|byte| *byte != 0) {
+                return Err(TarError::Format("gnu header with times"));
+            }
             let kind = block[156];
             match kind {
                 b'x' | b'L' => {
@@ -197,7 +201,11 @@ impl<R: Read> TarReader<R> {
 
 fn entry(block: &[u8; BLOCK], kind: u8, size: u64, name: Option<Vec<u8>>, offset: u64) -> Entry {
     let mut base = cstr(&block[0..100]).to_vec();
-    let prefix = cstr(&block[345..500]);
+    let prefix = if is_posix_ustar(block) {
+        cstr(&block[345..500])
+    } else {
+        &[]
+    };
     if !prefix.is_empty() {
         let mut joined = prefix.to_vec();
         joined.push(b'/');
@@ -221,7 +229,16 @@ fn entry(block: &[u8; BLOCK], kind: u8, size: u64, name: Option<Vec<u8>>, offset
         kind,
         size,
         offset,
+        mode: parse_octal(&block[100..108]).unwrap_or(0),
     }
+}
+
+fn is_posix_ustar(block: &[u8; BLOCK]) -> bool {
+    block[257..263] == *b"ustar\0" && block[263..265] == *b"00"
+}
+
+fn is_gnu(block: &[u8; BLOCK]) -> bool {
+    block[257..265] == *b"ustar  \0"
 }
 
 fn cstr(field: &[u8]) -> &[u8] {

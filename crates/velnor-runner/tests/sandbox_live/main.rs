@@ -4,6 +4,7 @@
 #![cfg(target_os = "linux")]
 
 mod announce;
+mod broker;
 mod cleanup;
 mod conntrack;
 mod descriptors;

@@ -62,7 +62,10 @@ pub fn check_release_source(
             "commits of the pull request",
         )?;
         let Some(chosen) = commits.last() else {
-            continue;
+            return Err(CiError::new(format!(
+                "release pull request #{} has no commits, so cannot tell which commit release-plz would tag",
+                pull.number
+            )));
         };
         if chosen.sha == verified {
             continue;
@@ -71,11 +74,20 @@ pub fn check_release_source(
             &github.get(&compare_path(repo, &chosen.sha, verified))?,
             "comparison",
         )?;
-        if compare.status == "ahead" {
-            return Err(CiError::new(format!(
-                "release pull request #{} has its last commit {} inside the verified commit {verified}, so release-plz would tag that commit and not the verified one; release PRs must be squash-merged (or merged through a merge queue with squash) so the tag names the verified commit",
-                pull.number, chosen.sha
-            )));
+        match compare.status.as_str() {
+            "ahead" => {
+                return Err(CiError::new(format!(
+                    "release pull request #{} has its last commit {} inside the verified commit {verified}, so release-plz would tag that commit and not the verified one; release PRs must be squash-merged (or merged through a merge queue with squash) so the tag names the verified commit",
+                    pull.number, chosen.sha
+                )));
+            }
+            "behind" | "diverged" | "identical" => {}
+            status => {
+                return Err(CiError::new(format!(
+                    "release pull request #{} has an unknown comparison status {status}",
+                    pull.number
+                )));
+            }
         }
     }
     Ok(())

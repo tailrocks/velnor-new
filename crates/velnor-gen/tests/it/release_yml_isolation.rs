@@ -3,7 +3,7 @@
 
 use std::error::Error;
 
-use crate::release_fixture::{APP_TOKEN, app, steps, two_roots, uses};
+use crate::release_fixture::{app, is_app_token, steps, two_roots, uses};
 use crate::yaml_tree::Node;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -44,9 +44,7 @@ fn release_plz_is_downloaded_from_the_locked_url_and_verified_against_the_locked
         let checkout = position(all, |step| {
             uses(step).is_some_and(|u| u.starts_with("actions/checkout@"))
         })?;
-        let token = position(all, |step| {
-            uses(step).is_some_and(|u| u.starts_with(APP_TOKEN))
-        })?;
+        let token = position(all, is_app_token)?;
         assert!(
             download < digest && digest < verify && verify < unpack && unpack < checkout,
             "{id}"
@@ -78,7 +76,7 @@ fn every_release_plz_step_pins_the_rust_toolchain_that_the_job_installed_before_
     let (_, tree) = two_roots()?;
     for (id, all) in token_jobs(&tree)? {
         let installed = position(all, |step| {
-            run(step).starts_with("rustup toolchain install stable ")
+            run(step).starts_with("rustup toolchain install 1.100.0 ")
         })?;
         let checkout = position(all, |step| {
             uses(step).is_some_and(|u| u.starts_with("actions/checkout@"))
@@ -92,7 +90,7 @@ fn every_release_plz_step_pins_the_rust_toolchain_that_the_job_installed_before_
         for step in steps {
             assert_eq!(
                 step.at(&["env", "RUSTUP_TOOLCHAIN"]).and_then(Node::text),
-                Some("stable"),
+                Some("1.100.0"),
                 "{id}"
             );
         }

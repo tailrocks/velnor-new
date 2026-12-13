@@ -3,11 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use std::io::Read;
-
 use velnor_runner_host::{
     ConnectionId, DaemonLock, HostConfig, HostError, KeychainReference, MAX_HOST_TOML_BYTES,
-    RepositoryConnection, read_secret,
+    NormalizedSecret, RepositoryConnection,
 };
 
 use super::connect::ConnectError;
@@ -38,20 +36,18 @@ pub(super) fn read_host(state: &Path) -> Result<Option<HostConfig>, ConnectError
         .map_err(ConnectError::from_config)
 }
 
-pub(super) fn store_token<R, F>(
-    input: &mut R,
+pub(super) fn store_token<F>(
+    secret: &NormalizedSecret,
     credential_ref: &KeychainReference,
     store: F,
 ) -> Result<(), ConnectError>
 where
-    R: Read,
-    F: FnOnce(&str, &str, &velnor_runner_host::NormalizedSecret) -> Result<(), HostError>,
+    F: FnOnce(&str, &str, &NormalizedSecret) -> Result<(), HostError>,
 {
     let Some((service, account)) = credential_ref.keychain_parts() else {
         return Err(ConnectError::Config);
     };
-    let secret = read_secret(input).map_err(ConnectError::Secret)?;
-    store(service, account, &secret).map_err(ConnectError::Secret)
+    store(service, account, secret).map_err(ConnectError::Secret)
 }
 
 pub(super) fn persist_host(state: &Path, text: &str) -> Result<(), ConnectError> {

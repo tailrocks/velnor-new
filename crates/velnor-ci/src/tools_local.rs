@@ -12,11 +12,12 @@ use crate::mbx_store::{SEED_DIR_ENV, SHARED_DIR_ENV, trusted_event};
 mod clear;
 mod lease;
 mod store;
+use crate::tools_home::clear_stage;
 use clear::clear_home;
 use store::{restore, save};
 
 pub const TOOLS_DIR: &str = "tools";
-pub const HOME_PATHS: &[&str] = &[".local/share/mise", ".rustup"];
+pub const HOME_PATHS: &[&str] = &[".local/share/mise", ".rustup", ".cargo/bin"];
 pub const KEEP_KEYS: usize = 2;
 const UNREADABLE_HOME: &str = "HOME cannot be read";
 
@@ -38,6 +39,7 @@ pub struct Inputs<'a> {
     pub shared_dir: Option<&'a str>,
     pub seed_dir: Option<&'a str>,
     pub home: &'a Path,
+    pub runner_temp: Option<&'a Path>,
     pub replace: bool,
 }
 
@@ -101,9 +103,13 @@ pub fn run(inputs: &Inputs<'_>) -> Outcome {
         Verb::Save => home_owner(inputs.home).map_or(Outcome::Failed(UNREADABLE_HOME), |owner| {
             save(inputs, owner)
         }),
-        Verb::Clear => {
-            clear_home(inputs.home).map_or_else(Outcome::Rejected, |()| Outcome::Cleared)
-        }
+        Verb::Clear => clear_home(inputs.home)
+            .and_then(|()| {
+                inputs.runner_temp.map_or(Ok(()), |temp| {
+                    clear_stage(temp).map_err(|refusal| refusal.reason())
+                })
+            })
+            .map_or_else(Outcome::Rejected, |()| Outcome::Cleared),
     }
 }
 
@@ -237,6 +243,7 @@ pub fn setup(verb: Verb, key: Option<&str>) -> Result<String, CiError> {
         shared_dir: shared.as_deref(),
         seed_dir: seed.as_deref(),
         home: &home,
+        runner_temp: runner_temp.as_deref(),
         replace: verb == Verb::Save
             && runner_temp
                 .as_deref()

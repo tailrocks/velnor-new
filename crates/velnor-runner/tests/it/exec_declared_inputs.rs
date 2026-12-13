@@ -38,10 +38,14 @@ fn probe_step(inputs: Value) -> Value {
 }
 
 async fn run_probe(inputs: Value) -> Result<(JobResult, Vec<String>)> {
+    run_probe_step(probe_step(inputs)).await
+}
+
+async fn run_probe_step(step: Value) -> Result<(JobResult, Vec<String>)> {
     let mut adapters = AdapterRegistry::empty();
     adapters.register(Box::new(Probe));
     let (run, lines) = execute(
-        &job(vec![probe_step(inputs)]),
+        &job(vec![step]),
         &Scratch::new()?,
         &adapters,
         JobCancel::new(),
@@ -54,6 +58,39 @@ fn saw_name(lines: &[String], name: &str) -> bool {
     lines
         .iter()
         .any(|line| line == &format!("probe-saw name={name}"))
+}
+
+fn malformed_values() -> [(Value, &'static str); 4] {
+    [
+        (json!({"type": 1, "seq": []}), "type 1"),
+        (json!({"type": 2, "map": []}), "type 2"),
+        (json!(["a"]), "array"),
+        (json!({"type": 99}), "type 99"),
+    ]
+}
+
+async fn assert_malformed_values_refused(condition: Option<&str>) -> Result<()> {
+    for (value, what) in malformed_values() {
+        let step =
+            probe_step(json!({"type": 2, "map": [{"key": literal("name"), "value": value}]}));
+        let step = if let Some(condition) = condition {
+            with(step, "Condition", json!(condition))
+        } else {
+            step
+        };
+        let (result, lines) = run_probe_step(step).await?;
+        assert_eq!(result, JobResult::Failed, "{lines:?}");
+        assert!(
+            lines.iter().any(|line| line
+                == &format!("unsupported: actions/foo@v1 unsupported template token {what}")),
+            "{lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|line| line.starts_with("probe-saw")),
+            "{lines:?}"
+        );
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -71,6 +108,28 @@ async fn an_expression_input_name_runs_the_step_with_the_evaluated_name() -> Res
     assert_eq!(result, JobResult::Succeeded, "{lines:?}");
     assert!(saw_name(&lines, "b"), "{lines:?}");
     Ok(())
+}
+
+#[tokio::test]
+async fn a_template_string_input_name_runs_the_step_with_the_evaluated_name() -> Result<()> {
+    let inputs = json!({"type": 2, "map": [{
+        "key": literal("${{ 'na' }}me"),
+        "value": literal("b")
+    }]});
+    let (result, lines) = run_probe(inputs).await?;
+    assert_eq!(result, JobResult::Succeeded, "{lines:?}");
+    assert!(saw_name(&lines, "b"), "{lines:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_malformed_with_value_refuses_the_job_before_the_first_step() -> Result<()> {
+    assert_malformed_values_refused(None).await
+}
+
+#[tokio::test]
+async fn a_malformed_with_value_refuses_even_when_the_step_condition_is_false() -> Result<()> {
+    assert_malformed_values_refused(Some("false")).await
 }
 
 #[tokio::test]

@@ -4,12 +4,12 @@
 use velnor_model::{HelperRelease, RELEASE_PLZ_FILE};
 use velnor_release::{ReleasePlan, RootPlan};
 
-use crate::rules::{APP_TOKEN_ACTION, RenderedJob, RenderedStep, Value};
-use crate::steps::{CHECKOUT, MISE, MISE_VERSION};
+use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation, Value};
+use crate::steps::{CHECKOUT, MISE};
 
 pub(crate) const RECORD_RECOVERY_HELPER: (u64, u64, u64) = (0, 1, 93);
 pub(crate) const RECORD_GROUPS_HELPER: (u64, u64, u64) = (0, 1, 97);
-const RELEASE_APP_HELPER_MINT: (u64, u64, u64) = (0, 1, 114);
+pub(crate) const RELEASE_APP_HELPER_MINT: (u64, u64, u64) = (0, 1, 114);
 const APP_STEP: &str = "app";
 pub(crate) const COMMIT_OUTPUT_SUFFIX: &str = "_commit";
 pub(crate) const APP_TOKEN_COMMIT: &str = "64ab729a6294000f5aa4a4bc0b73d1f32bc45510";
@@ -52,7 +52,10 @@ pub(crate) fn install_tool(tool: &str) -> RenderedStep {
         name: format!("Install {tool}"),
         uses: Some(MISE.to_owned()),
         with: vec![
-            ("version".to_owned(), Value::Text(MISE_VERSION.to_owned())),
+            (
+                "version".to_owned(),
+                Value::Text(velnor_model::MISE_VERSION.to_owned()),
+            ),
             ("sha256".to_owned(), crate::mise_digest::pinned_sha256()),
             ("install_args".to_owned(), Value::Text(tool.to_owned())),
             ("cache".to_owned(), Value::Bool(false)),
@@ -61,9 +64,9 @@ pub(crate) fn install_tool(tool: &str) -> RenderedStep {
     }
 }
 
-pub(crate) const TOOLCHAIN: &str = "stable";
+pub(crate) const TOOLCHAIN: &str = "1.100.0";
 
-fn run_step(name: &str, run: String, env: Vec<(String, Value)>) -> RenderedStep {
+pub(crate) fn run_step(name: &str, run: String, env: Vec<(String, Value)>) -> RenderedStep {
     RenderedStep {
         name: name.to_owned(),
         env,
@@ -122,60 +125,55 @@ const NO_PROGRAM_VARIABLES: &[(&str, &str)] = &[
     ("RUSTC", "rustc"),
 ];
 
-pub(crate) fn app_token(helper: &HelperRelease, scopes: &[(&str, &str)]) -> RenderedStep {
-    let step = RenderedStep {
+pub(crate) fn app_token(scopes: &[(&str, &str)]) -> RenderedStep {
+    let permissions: Vec<String> = scopes
+        .iter()
+        .map(|(scope, access)| format!("--permission={}:{access}", scope.replace('-', "_")))
+        .collect();
+    RenderedStep {
         id: Some(APP_STEP.to_owned()),
         name: "Create the release App token".to_owned(),
+        env: variables(&[
+            ("VELNOR_APP_CLIENT_ID", "${{ secrets.RELEASE_APP_ID }}"),
+            (
+                "VELNOR_APP_PRIVATE_KEY",
+                "${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
+            ),
+            ("VELNOR_API_URL", "${{ github.api_url }}"),
+            ("OWNER", "${{ github.repository_owner }}"),
+            ("REPOSITORY", "${{ github.event.repository.name }}"),
+        ]),
+        run: Some(format!(
+            "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" {}",
+            permissions.join(" ")
+        )),
         ..RenderedStep::default()
-    };
-    if helper.version().at_least(RELEASE_APP_HELPER_MINT) {
-        let permissions: Vec<String> = scopes
-            .iter()
-            .map(|(scope, access)| format!("--permission={}:{access}", scope.replace('-', "_")))
-            .collect();
-        return RenderedStep {
-            env: variables(&[
-                ("VELNOR_APP_CLIENT_ID", "${{ secrets.RELEASE_APP_ID }}"),
-                (
-                    "VELNOR_APP_PRIVATE_KEY",
-                    "${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
-                ),
-                ("VELNOR_API_URL", "${{ github.api_url }}"),
-                ("OWNER", "${{ github.repository_owner }}"),
-                ("REPOSITORY", "${{ github.event.repository.name }}"),
-            ]),
-            run: Some(format!(
-                "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" {}",
-                permissions.join(" ")
-            )),
-            ..step
-        };
     }
-    let mut with = variables(&[
-        ("client-id", "${{ secrets.RELEASE_APP_ID }}"),
-        ("private-key", "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"),
-        ("owner", "${{ github.repository_owner }}"),
-        ("repositories", "${{ github.event.repository.name }}"),
-    ]);
-    with.extend(scopes.iter().map(|(scope, access)| {
-        (
-            format!("permission-{scope}"),
-            Value::Text((*access).to_owned()),
-        )
-    }));
-    RenderedStep {
-        uses: Some(format!("{APP_TOKEN_ACTION}@{APP_TOKEN_COMMIT}")),
-        uses_comment: Some(APP_TOKEN_VERSION.to_owned()),
-        with,
-        ..step
+}
+
+pub(crate) fn require_app_token_helper(
+    jobs: &[RenderedJob],
+    helper: &HelperRelease,
+) -> Result<(), Vec<RuleViolation>> {
+    let holds_key = jobs
+        .iter()
+        .flat_map(|job| &job.steps)
+        .any(|step| step.id.as_deref() == Some(APP_STEP));
+    if holds_key && !helper.version().at_least(RELEASE_APP_HELPER_MINT) {
+        return Err(vec![RuleViolation {
+            job: String::new(),
+            step: 0,
+            rule: Rule::ReleaseAppKeyHelperTooOld(helper.version().to_string()),
+        }]);
     }
+    Ok(())
 }
 
 pub(crate) fn revoke_app_token(mut job: RenderedJob) -> RenderedJob {
     if job
         .steps
         .iter()
-        .any(|step| step.id.as_deref() == Some(APP_STEP) && step.uses.is_none())
+        .any(|step| step.id.as_deref() == Some(APP_STEP))
     {
         job.steps.push(RenderedStep {
             name: "Revoke the release App token".to_owned(),
@@ -263,7 +261,10 @@ pub(crate) fn refuse_commands(roots: &[RootPlan], tag_job: bool) -> RenderedStep
 }
 
 pub(crate) fn release_plz_step(name: String, run: &str) -> RenderedStep {
-    let mut env = variables(&[("GITHUB_TOKEN", APP_TOKEN_OUTPUT)]);
+    let mut env = variables(&[
+        ("GITHUB_TOKEN", APP_TOKEN_OUTPUT),
+        ("GIT_TOKEN", APP_TOKEN_OUTPUT),
+    ]);
     env.push((
         "RUSTUP_TOOLCHAIN".to_owned(),
         Value::Text(TOOLCHAIN.to_owned()),
@@ -286,7 +287,7 @@ pub(crate) fn release_plz_step(name: String, run: &str) -> RenderedStep {
 
 pub(crate) fn release_plz_arguments(root: &RootPlan) -> String {
     format!(
-        "--forge github --git-token \"$GITHUB_TOKEN\" --manifest-path {} --config {}",
+        "--forge github --manifest-path {} --config {}",
         shell_word(&join(&root.root, "Cargo.toml")),
         shell_word(&join(&root.root, RELEASE_PLZ_FILE))
     )

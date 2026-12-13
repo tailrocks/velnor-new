@@ -15,20 +15,20 @@ use crate::native_checkout_walk::{checks_out, warm};
 
 const SETTINGS: [&str; 2] = ["http.lowSpeedLimit=1", "http.lowSpeedTime=600"];
 
-fn lock_of(rig: &Rig) -> PathBuf {
+pub(crate) fn lock_of(rig: &Rig) -> PathBuf {
     let mut path = rig.mirror().into_os_string();
     path.push(".lock");
     PathBuf::from(path)
 }
 
-fn is_locked(path: &Path) -> Result<bool> {
+pub(crate) fn is_locked(path: &Path) -> Result<bool> {
     Ok(matches!(
         File::open(path)?.try_lock(),
         Err(TryLockError::WouldBlock)
     ))
 }
 
-fn wait_for(path: &Path) {
+pub(crate) fn wait_for(path: &Path) {
     let deadline = Instant::now() + Duration::from_secs(60);
     while !path.exists() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(25));

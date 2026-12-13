@@ -20,11 +20,13 @@ clap = { workspace = true }
 tokio = { workspace = true }
 serde_json = { workspace = true }
 rustix = { workspace = true }
+velnor-model = { workspace = true }
 velnor-runner-core = { version = "=0.1.0", path = "../velnor-runner-core" }
 velnor-runner-host = { version = "=0.1.0", path = "../velnor-runner-host" }
 
 [dev-dependencies]
 tempfile = { version = "=3.27.0" }
+velnor-gen = { version = "=0.1.124", path = "../velnor-gen" }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 security-framework = { version = "=3.7.0" }
@@ -35,12 +37,32 @@ name = "velnor_runner_cli"
 path = "src/lib.rs"
 
 [[test]]
+name = "daemon_environment_public"
+path = "tests/daemon_environment_public.rs"
+
+[[test]]
 name = "daemon_lock_process"
 path = "tests/daemon_lock_process.rs"
 
 [[test]]
+name = "launch_mode_public"
+path = "tests/launch_mode_public.rs"
+
+[[test]]
+name = "service_environment_public"
+path = "tests/service_environment_public.rs"
+
+[[test]]
 name = "home_resolution_public"
 path = "tests/home_resolution_public.rs"
+
+[[test]]
+name = "outdated_policy_public"
+path = "tests/outdated_policy_public.rs"
+
+[[test]]
+name = "job_authority_inventory"
+path = "tests/job_authority_inventory.rs"
 
 [[bin]]
 name = "velnor-host"

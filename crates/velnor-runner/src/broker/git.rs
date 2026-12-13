@@ -86,17 +86,26 @@ pub(crate) fn git_args(git_dir: Option<&Path>, args: &[&str]) -> Vec<String> {
     all
 }
 
+fn allowed_protocols(url: &Url) -> &'static str {
+    match url.scheme() {
+        "http" => "https:http",
+        "file" => "https:file",
+        _ => "https",
+    }
+}
+
 pub(super) fn fetch_env(url: &Url, token: Option<&str>) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = NETWORK_ENV
         .iter()
         .filter_map(|name| Some((OsString::from(name), std::env::var_os(name)?)))
         .collect();
+    env.push(("GIT_ALLOW_PROTOCOL".into(), allowed_protocols(url).into()));
     if let Some(token) = token.filter(|token| !token.is_empty())
         && url.scheme() == "https"
     {
         let credential = STANDARD.encode(format!("x-access-token:{token}"));
         env.extend([
-            ("GIT_CONFIG_COUNT".into(), "1".into()),
+            ("GIT_CONFIG_COUNT".into(), "2".into()),
             (
                 "GIT_CONFIG_KEY_0".into(),
                 format!("http.{}/.extraheader", url.origin().ascii_serialization()).into(),
@@ -105,9 +114,25 @@ pub(super) fn fetch_env(url: &Url, token: Option<&str>) -> Vec<(OsString, OsStri
                 "GIT_CONFIG_VALUE_0".into(),
                 format!("AUTHORIZATION: basic {credential}").into(),
             ),
+            ("GIT_CONFIG_KEY_1".into(), "http.followRedirects".into()),
+            ("GIT_CONFIG_VALUE_1".into(), "false".into()),
         ]);
     }
     env
+}
+
+fn held_lock() -> Stdio {
+    HELD_LOCK
+        .try_with(|lock| lock.try_clone())
+        .ok()
+        .and_then(Result::ok)
+        .map_or_else(Stdio::null, Stdio::from)
+}
+
+pub(super) fn require_held_lock() -> Result<()> {
+    HELD_LOCK
+        .try_with(|_| ())
+        .context("the mirror lock is not held by this task")
 }
 
 struct Leader {
@@ -141,17 +166,22 @@ fn wait_for_exit(leader: Pid) -> Result<Option<i32>, Errno> {
 
 impl Leader {
     fn spawn(args: &[String], env: &[(OsString, OsString)], pipes: Pipes) -> Result<Self> {
-        let held = HELD_LOCK
-            .try_with(|lock| lock.try_clone())
-            .ok()
-            .and_then(Result::ok)
-            .map_or_else(Stdio::null, Stdio::from);
+        let held = held_lock();
         let (stdin, stdout) = match pipes {
             Pipes::Discard => (held, Stdio::null()),
             Pipes::Capture { feed: false } => (held, Stdio::piped()),
             Pipes::Capture { feed: true } => (Stdio::piped(), Stdio::piped()),
             Pipes::Update => (Stdio::piped(), held),
         };
+        Self::launch(args, env, stdin, stdout)
+    }
+
+    fn launch(
+        args: &[String],
+        env: &[(OsString, OsString)],
+        stdin: Stdio,
+        stdout: Stdio,
+    ) -> Result<Self> {
         let mut command = Command::new("git");
         let child = isolate(&mut command)
             .args(args)
@@ -244,6 +274,16 @@ pub(super) async fn git(args: &[String], env: &[(OsString, OsString)]) -> Result
     let out = leader.finish("").await?;
     if !out.succeeded {
         bail!("git {}: {}", args.join(" "), out.stderr);
+    }
+    Ok(())
+}
+
+pub(super) async fn spool(from: &[String], to: &Path) -> Result<()> {
+    let file = File::create(to).with_context(|| format!("create {}", to.display()))?;
+    let mut source = Leader::launch(from, &[], held_lock(), Stdio::from(file))?;
+    let out = source.finish("").await?;
+    if !out.succeeded {
+        bail!("git {}: {}", from.join(" "), out.stderr);
     }
     Ok(())
 }

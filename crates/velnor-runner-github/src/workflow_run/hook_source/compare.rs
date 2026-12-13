@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::super::{
-    RepositoryTarget, WorkflowRun, get_git_commit, get_pull_request, get_workflow_run_attempt,
-    verify_pull_request_run_association, verify_workflow_source,
+    RepositoryTarget, RootWorkflowPath, WorkflowRun, get_git_commit, get_pull_request,
+    get_workflow, get_workflow_run_attempt, verify_pull_request_run_association,
+    verify_workflow_source,
 };
 use super::{ComparedHookSourceFacts, HookSourceError, UntrustedHookSourceInput, compare_pull};
 use crate::{CompleteSourceMetadata, Transport};
+use velnor_resource_probe::workflow_ref::split_qualified;
 
 pub fn compare_hook_source<T>(
     transport: &mut T,
@@ -28,10 +30,15 @@ where
         token,
     )?;
     verify_run(input, &run, expected)?;
-    verify_root_ref(input, &run, expected)?;
+    let workflow = get_workflow(transport, expected, run.workflow_id, token)?;
+    let (_, reference) =
+        split_qualified(&input.workflow_ref).ok_or(HookSourceError::InvalidInput)?;
+    let root = RootWorkflowPath::from_run(workflow, &run, expected, &[reference])
+        .ok_or(HookSourceError::Mismatch)?;
+    verify_root_ref(input, &root, expected)?;
     verify_commits(transport, input, expected, token)?;
     let pull = verify_pull(transport, input, &run, expected, token)?;
-    let job_workflow_sha = verify_job_workflow(input, &run, expected)?;
+    let job_workflow_sha = verify_job_workflow(input, &run, &root, expected)?;
     Ok(ComparedHookSourceFacts {
         repository_id: input.repository_id,
         repository: input.repository.clone(),
@@ -86,35 +93,25 @@ fn event_ref_is_run_branch(input: &UntrustedHookSourceInput, run: &WorkflowRun) 
 
 fn verify_root_ref(
     input: &UntrustedHookSourceInput,
-    run: &WorkflowRun,
+    root: &RootWorkflowPath,
     expected: RepositoryTarget<'_>,
 ) -> Result<(), HookSourceError> {
-    let (path, reference) = input
-        .workflow_ref
-        .split_once('@')
-        .ok_or(HookSourceError::InvalidInput)?;
+    let (path, reference) =
+        split_qualified(&input.workflow_ref).ok_or(HookSourceError::InvalidInput)?;
     let prefix = format!("{}/{}", expected.owner, expected.name);
     let workflow_path = path
         .strip_prefix(&format!("{prefix}/"))
         .ok_or(HookSourceError::Mismatch)?;
-    let (api_path, api_reference) = run
-        .path
-        .split_once('@')
-        .map_or((run.path.as_str(), None), |(path, reference)| {
-            (path, Some(reference))
-        });
-    let run_path = api_path.strip_prefix("./").unwrap_or(api_path);
-    let run_path = run_path
-        .strip_prefix(&format!("{prefix}/"))
-        .unwrap_or(run_path);
     let expected_workflow_ref = if input.event_name == "merge_group" {
         reference.starts_with("refs/heads/") || reference.starts_with("refs/merge-queue/")
     } else {
         reference == input.event_ref
     };
     if !expected_workflow_ref
-        || api_reference.is_some_and(|value| !api_reference_matches(reference, value))
-        || workflow_path != run_path
+        || workflow_path != root.as_str()
+        || !root
+            .appended_revision()
+            .is_none_or(|revision| appended_revision_matches(reference, revision))
         || !workflow_path.starts_with(".github/workflows/")
     {
         return Err(HookSourceError::Mismatch);
@@ -122,13 +119,11 @@ fn verify_root_ref(
     Ok(())
 }
 
-fn api_reference_matches(workflow_reference: &str, api_reference: &str) -> bool {
-    if api_reference.starts_with("refs/") {
-        return workflow_reference == api_reference;
-    }
-    workflow_reference
-        .strip_prefix("refs/heads/")
-        .is_some_and(|name| name == api_reference)
+fn appended_revision_matches(workflow_reference: &str, revision: &str) -> bool {
+    revision == workflow_reference
+        || workflow_reference
+            .strip_prefix("refs/heads/")
+            .is_some_and(|name| name == revision)
 }
 
 fn verify_commits<T>(
@@ -192,6 +187,7 @@ where
 fn verify_job_workflow(
     input: &UntrustedHookSourceInput,
     run: &WorkflowRun,
+    root: &RootWorkflowPath,
     expected: RepositoryTarget<'_>,
 ) -> Result<Option<String>, HookSourceError> {
     let verified = verify_workflow_source(
@@ -203,6 +199,7 @@ fn verify_job_workflow(
             event_name: &input.event_name,
         },
         run,
+        root,
         expected,
     )
     .map_err(|_| HookSourceError::Mismatch)?;
@@ -217,10 +214,10 @@ fn verify_job_workflow(
 }
 
 fn same_workflow_source(root: &str, job: &str) -> bool {
-    let Some((root_path, root_reference)) = root.split_once('@') else {
+    let Some((root_path, root_reference)) = split_qualified(root) else {
         return false;
     };
-    let Some((job_path, job_reference)) = job.split_once('@') else {
+    let Some((job_path, job_reference)) = split_qualified(job) else {
         return false;
     };
     let Some((root_owner, root_repository, root_file)) = workflow_identity(root_path) else {

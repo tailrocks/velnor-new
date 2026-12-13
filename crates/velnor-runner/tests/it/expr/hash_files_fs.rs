@@ -185,6 +185,10 @@ fn expr_hash_files_errors_on_a_dangling_symlink_it_would_hash() -> Result<()> {
             "{message}"
         );
         assert!(message.contains("dangling.txt"), "{message}");
+        assert!(
+            message.contains("dangling.txt: canonicalize: "),
+            "{message}"
+        );
     }
     assert_eq!(text("hashFiles('a.txt')", &env)?, expected_digest(&[b"a"]));
     Ok(())

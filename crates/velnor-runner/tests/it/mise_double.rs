@@ -106,6 +106,13 @@ impl World {
             .collect()
     }
 
+    pub(crate) fn mise_runs(&self) -> usize {
+        self.calls()
+            .iter()
+            .filter(|call| call.argv == "config ls --json")
+            .count()
+    }
+
     pub(crate) fn mise_installs(&self) -> Vec<String> {
         let mut calls = self.mise_calls();
         calls.retain(|call| call.starts_with("argv=install "));

@@ -13,17 +13,19 @@ use crate::pinned_actions::{
 };
 use crate::release_steps::APP_TOKEN_COMMIT;
 use crate::reusable_on::on;
+use crate::routed::Fence;
 use crate::rules::APP_TOKEN_ACTION;
 use crate::rules::{
     MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix,
     RenderedMatrixSource, RenderedStep, RenderedTrusted, RenderedWorkflow, RuleViolation, Value,
     check_rules,
 };
+use crate::self_hosted::fork_fence;
 use crate::steps::{
     ATTEST_BUILD_PROVENANCE, CACHE_RESTORE, CACHE_SAVE, CHECKOUT, DOWNLOAD_ARTIFACT, MISE,
     UPLOAD_ARTIFACT, install_helper,
 };
-use crate::workflow::{SAME_REPOSITORY, ShellcheckMarks, yaml_concurrency, yaml_job};
+use crate::workflow::{ShellcheckMarks, yaml_concurrency, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 
 const SELF_REPOSITORY_IGNORE: &str = "zizmor: ignore[self-repository]";
@@ -49,7 +51,12 @@ fn render_one(
         jobs: workflow
             .jobs
             .iter()
-            .map(|job| rendered_job(workflow, job, helper))
+            .map(|job| {
+                crate::routed::routed(
+                    rendered_job(workflow, job, helper),
+                    workflow.routing.route(&job.id),
+                )
+            })
             .collect(),
     };
     check_rules(&rendered)?;
@@ -92,6 +99,7 @@ fn rendered_concurrency(concurrency: &Concurrency) -> RenderedConcurrency {
     RenderedConcurrency {
         group: concurrency.group.clone(),
         cancel_in_progress: concurrency.cancel_in_progress,
+        queue: None,
     }
 }
 
@@ -135,7 +143,15 @@ fn rendered_job(workflow: &Workflow, job: &Job, helper: &HelperRelease) -> Rende
             .collect(),
         runs_on_axis: job.matrix_runner.as_ref().map(|runner| runner.axis.clone()),
         fork_runner: (!job.hosted).then(|| workflow.fork_runner.clone()),
+        self_hosted_legs: job
+            .matrix_runner
+            .iter()
+            .flat_map(|runner| &runner.labels)
+            .filter(|(_, hosted)| !hosted)
+            .map(|(label, _)| label.clone())
+            .collect(),
         trusted_runner: trusted_runner(workflow, job),
+        fence: Fence::SameRepository,
         permissions: job.permissions.clone(),
         no_permissions: job.permissions.is_empty(),
         outputs: job
@@ -233,7 +249,7 @@ fn call_fence(job: &Job, condition: Option<String>) -> Option<String> {
     if job.call.is_none() {
         return condition;
     }
-    all_conditions(Some(format!("${{{{ {SAME_REPOSITORY} }}}}")), condition)
+    all_conditions(Some(format!("${{{{ {} }}}}", fork_fence())), condition)
 }
 
 fn call_path(target: &CallTarget) -> String {

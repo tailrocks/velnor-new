@@ -15,7 +15,7 @@ use tokio::time::Instant;
 use super::blob::{Fetched, raw_name};
 use super::redirect::{MAX_REDIRECTS, target};
 use super::retry::{Failure, Mode, attempts, blob};
-use super::twirp::call_timeout;
+use super::twirp::{call_timeout, header_wait};
 use super::zip::hex;
 use crate::protocol::http::{http_client, redacted_reqwest_error, validate_authenticated_url};
 
@@ -193,7 +193,7 @@ async fn get(url: &str) -> Result<reqwest::Response, Failure> {
     let send = |target: String| async move {
         within_idle(
             http_client().map_err(Failure::fatal)?.get(target).send(),
-            call_timeout(),
+            header_wait(),
         )
         .await
     };

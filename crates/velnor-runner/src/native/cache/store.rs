@@ -15,7 +15,7 @@ use velnor_cache_rules::{Access, Entry, Scope, Timestamp, lookup};
 
 use super::archive::checkpoint;
 use crate::broker::cache::{
-    CacheOwner, DATA, KEY, MARKER, VERSION, entry_dir, is_whole, scope_dir,
+    CacheOwner, DATA, KEY, MARKER, VERSION, entry_dir, is_whole, scope_dir, sequence_of,
 };
 use crate::broker::safe_fs::{open_path, open_regular};
 use crate::exec::JobCancel;
@@ -76,10 +76,10 @@ fn read_entry(dir: &Path, scope: &Scope, now: u64) -> Result<Option<Entry>> {
     };
     let completed = marker.metadata()?.modified()?;
     let nanos = u64::try_from(completed.duration_since(UNIX_EPOCH)?.as_nanos())?;
-    let Some(accessed) = open_path(dir)
-        .ok()
-        .and_then(|entry| is_whole(entry.as_fd(), now))
-    else {
+    let Ok(held) = open_path(dir) else {
+        return Ok(None);
+    };
+    let Some(accessed) = is_whole(held.as_fd(), now) else {
         return Ok(None);
     };
     let (Some(key), Some(version)) = (read_text(dir, KEY)?, read_text(dir, VERSION)?) else {
@@ -95,6 +95,7 @@ fn read_entry(dir: &Path, scope: &Scope, now: u64) -> Result<Option<Entry>> {
         size_bytes: data.len(),
         created: Timestamp(nanos),
         last_access: Timestamp(accessed),
+        sequence: sequence_of(held.as_fd()),
     }))
 }
 

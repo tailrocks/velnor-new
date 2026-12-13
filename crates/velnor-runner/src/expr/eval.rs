@@ -3,7 +3,7 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/expression/eval.rs
 
 use super::env::{ExprEnv, Function, JobStatus};
-use super::error::ExprError;
+use super::error::{ExprError, ParseError};
 use super::format::{evaluate_format, to_json};
 use super::from_json::parse_from_json;
 use super::hash_files::hash_files;
@@ -29,6 +29,10 @@ pub fn evaluate_expression(source: &str, env: &ExprEnv) -> Result<Value, ExprErr
 
 pub fn expression_reads_step_state(source: &str, env: &ExprEnv) -> Result<bool, ExprError> {
     Ok(parse(source, env)?.is_some_and(|node| node.reads_step_state()))
+}
+
+pub fn check_expression(source: &str, env: &ExprEnv) -> Result<(), ParseError> {
+    parse(source, env).map(|_| ())
 }
 
 pub fn evaluate_condition(source: &str, env: &ExprEnv) -> Result<bool, ExprError> {

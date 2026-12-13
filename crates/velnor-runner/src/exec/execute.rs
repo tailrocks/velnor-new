@@ -47,9 +47,8 @@ impl Job<'_> {
             ))
         };
         let watcher = stop_unless_surviving(self.cancel.clone(), halt.clone(), survival.as_ref());
-        let signal = survival.is_some().then_some(&halt);
         tokio::select! {
-            executed = self.execute(step, step_env, env, (signal, survival.as_ref()), out) => executed,
+            executed = self.execute(step, step_env, env, (Some(&halt), survival.as_ref()), out) => executed,
             never = watcher => match never {},
         }
     }

@@ -99,7 +99,7 @@ async fn run_cli_clears_the_temp_directory_on_shutdown_though_it_skips_the_works
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(mock.complete_request()?["conclusion"], "canceled");
+    assert_eq!(mock.complete_request()?["conclusion"], "failed");
     assert!(
         !work_dir.join("temp").exists(),
         "the temp directory holds the file commands of the job"

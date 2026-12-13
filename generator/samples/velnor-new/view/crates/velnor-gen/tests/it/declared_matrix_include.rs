@@ -56,7 +56,7 @@ fn an_include_only_matrix_lists_paired_values() -> TestResult {
 #[test]
 fn include_entries_add_to_axes_with_declared_or_new_keys() -> TestResult {
     let config = matrix_job(
-        "axes = { os = [\"ubuntu-24.04\", \"macos-14\"] }\ninclude = [{ os = \"ubuntu-24.04\", flavor = \"musl\" }, { os = \"windows-2022\", flavor = \"msvc\" }]\n",
+        "axes = { os = [\"ubuntu-26.04\", \"macos-14\"] }\ninclude = [{ os = \"ubuntu-26.04\", flavor = \"musl\" }, { os = \"windows-2022\", flavor = \"msvc\" }]\n",
         "F = \"${{ matrix.flavor }}\", O = \"${{ matrix.os }}\"",
     );
     let tree = rendered(&config)?;

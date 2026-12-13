@@ -20,11 +20,12 @@ RELEASE_URL = f"{RELEASES}/tools-v0.1.79/velnor-ci-x86_64-unknown-linux-musl.tar
 LEGACY_RELEASE_URL = f"{RELEASES}/rust-ci-v0.1.79/velnor-ci-x86_64-unknown-linux-musl.tar.gz"
 PAYLOAD = b"the released velnor-ci binary\n"
 DIGEST_TOOLS = ("sha256sum", "shasum")
-SCRIPT_TOOLS = ("bash", "cut", "tr", "mktemp", "rm", "cp", "mkdir", "chmod", "mv", "wc", "gzip", "head", "sleep", "seq", "env", "sync", "find", "uname", "sort", "stat", "touch", "date", "tail")
+SCRIPT_TOOLS = ("bash", "cat", "cut", "tr", "mktemp", "rm", "cp", "mkdir", "chmod", "mv", "wc", "gzip", "head", "sleep", "seq", "env", "sync", "find", "uname", "sort", "stat", "touch", "date", "tail", "tee", "mkfifo")
 ARCHIVE = "velnor-ci-x86_64-unknown-linux-musl.tar.gz"
 PLATFORMS = (
     ("Linux", "X64", "x86_64-unknown-linux-musl", "SHA256_LINUX_X64"),
     ("Linux", "ARM64", "aarch64-unknown-linux-musl", "SHA256_LINUX_ARM64"),
+    ("macOS", "ARM64", "aarch64-apple-darwin", "SHA256_MACOS_ARM64"),
 )
 
 STUB_CURL = """#!/bin/sh
@@ -174,6 +175,13 @@ printf '%s\\t%s\\n' "$pipe" "$*" >> "$STUB_TAR_LOG"
 exec "$REAL_TAR" "$@"
 """
 
+STUB_TEE = """#!/bin/sh
+if [ -n "$STUB_TAMPER_ARCHIVE" ]; then
+  cat "$STUB_TAMPER_ARCHIVE" | exec "$REAL_TEE" "$@"
+fi
+exec "$REAL_TEE" "$@"
+"""
+
 STUB_DIGEST = """#!/bin/sh
 printf '%s\\n' "$*" >> "$STUB_DIGEST_LOG"
 if [ -n "$REAL_SHA256SUM" ]; then exec "$REAL_SHA256SUM" "$@"; fi
@@ -275,6 +283,7 @@ exec "{real}" "$@"
 """
 
 MV_COMPAT = """#!/bin/sh
+if [ "$#" = 1 ] && [ "$1" = -T ]; then echo "mv: missing file operand" >&2; exit 1; fi
 case "$1 $2" in
   "-f -T" | "-n -T")
     mode=$1
@@ -501,7 +510,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.tar_log.unlink(missing_ok=True)
         self.github_path.write_text("")
 
-    def install(self, expected_digest, path=None, extra_env=None, runner=("Linux", "X64")):
+    def install(self, expected_digest, path=None, extra_env=None, runner=("Linux", "X64"), timeout=120):
         digest_variable = next(
             (variable for os_name, arch, _, variable in PLATFORMS if (os_name, arch) == runner),
             "SHA256_LINUX_X64",
@@ -512,6 +521,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
             "VERSION": "0.1.79",
             "SHA256_LINUX_X64": "",
             "SHA256_LINUX_ARM64": "",
+            "SHA256_MACOS_ARM64": "",
             digest_variable: expected_digest,
             "RELEASES": "https://github.com/tailrocks/velnor-new/releases/download",
             "RUNNER_OS": runner[0],
@@ -523,6 +533,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
             "STUB_LOG": str(self.stub_log),
             "STUB_TAR_LOG": str(self.tar_log),
             "REAL_TAR": shutil.which("tar"),
+            "REAL_TEE": shutil.which("tee"),
             "REAL_HEAD": shutil.which("head"),
             "REAL_WC": shutil.which("wc"),
             "REAL_FIND": shutil.which("find"),
@@ -533,7 +544,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=timeout,
         )
         result.output = result.stdout + result.stderr
         return result
@@ -591,6 +602,15 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertNotIn("000", error)
         self.assertTrue(all("--retry-connrefused" in call for call in self.curl_calls()), self.curl_calls())
 
+    def test_a_macos_arm64_archive_whose_sha256_differs_from_the_pinned_one_is_refused(self):
+        result = self.install(sha256(b"some other archive"), runner=("macOS", "ARM64"))
+        self.assertEqual(result.returncode, 1, result.output)
+        self.assertIn("SHA-256 mismatch for velnor-ci 0.1.79 macos-arm64", result.output)
+        self.assertIn("velnor-ci was not installed", result.output)
+        self.assertEqual(self.tar_calls(), [])
+        self.assertEqual(installed_files(self.tool_cache), [], result.output)
+        self.assertEqual(self.github_path.read_text(), "")
+
     def test_a_runner_without_a_build_downloads_nothing(self):
         result = self.install(sha256(self.archive), runner=("Windows", "X64"))
         self.assertEqual(result.returncode, 1, result.output)
@@ -619,6 +639,61 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.output)
         self.assertIn("SHA-256 mismatch", result.output)
         self.assertEqual(self.tar_calls(), [])
+        self.assertEqual(self.github_path.read_text(), "")
+
+    def test_an_archive_that_differs_during_extraction_is_never_published(self):
+        tampered = self.root / "tampered-archive"
+        tampered.write_bytes(archive_bytes([("velnor-ci", b"tampered binary\\n", 0o755)]))
+        digest_tool = "sha256sum" if shutil.which("sha256sum") else "shasum"
+        path = Path(self.path_with(digest_tool))
+        tee = path / "tee"
+        tee.unlink()
+        tee.write_text(STUB_TEE)
+        tee.chmod(0o755)
+        result = self.install(
+            sha256(self.archive),
+            str(path),
+            extra_env={"STUB_TAMPER_ARCHIVE": str(tampered)},
+        )
+        self.assertEqual(result.returncode, 1, result.output)
+        self.assertIn("SHA-256 mismatch", result.output)
+        self.assertTrue(self.extract_calls(), "tar did not extract into the private staging directory")
+        self.assertEqual(self.github_path.read_text(), "")
+        self.assertEqual(installed_files(self.tool_cache), [])
+
+    def write_stub(self, name, body):
+        stub = self.stub_bin / name
+        stub.write_text("#!/bin/bash\n" + body)
+        stub.chmod(0o755)
+
+    def test_a_binary_swapped_during_the_tool_cache_publish_never_reaches_github_path(self):
+        self.write_stub(
+            "cp",
+            'for last; do :; done\n'
+            'case "$last" in */.velnor-ci.*) printf "swapped binary\\n" > "$RUNNER_TEMP/velnor-ci-bin/velnor-ci" ;; esac\n'
+            f'exec {shutil.which("cp")} "$@"\n',
+        )
+        result = self.install(sha256(self.archive))
+        self.assertEqual(result.returncode, 1, result.output)
+        self.assertIn("velnor-ci was not installed", result.output)
+        self.assertEqual(self.github_path.read_text(), "")
+
+    def test_a_staged_archive_changed_before_the_tool_cache_copy_is_never_published(self):
+        self.write_stub(
+            "cp",
+            'for last; do :; done\n'
+            'case "$last" in */.velnor-ci.*) printf "CHANGED ARCHIVE\\n" > "$1" ;; esac\n'
+            f'exec {shutil.which("cp")} "$@"\n',
+        )
+        result = self.install(sha256(self.archive))
+        self.assertEqual(installed_files(self.tool_cache), [], result.output)
+
+    def test_a_failed_extraction_leaves_no_fifo_reader_holding_the_step_open(self):
+        self.write_stub("tee", "exit 1\n")
+        started = time.monotonic()
+        result = self.install(sha256(self.archive), timeout=30)
+        self.assertLess(time.monotonic() - started, 20, result.output)
+        self.assertEqual(result.returncode, 1, result.output)
         self.assertEqual(self.github_path.read_text(), "")
 
     def test_a_cached_archive_whose_sha256_differs_is_not_used(self):
@@ -653,18 +728,17 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertEqual(self.curl_calls(), [])
         self.assertEqual(self.installed_binary().read_bytes(), PAYLOAD)
 
-    def test_the_archive_is_extracted_by_one_tar_command_that_reads_a_file_not_a_pipe(self):
+    def test_the_extraction_tar_reads_from_the_hashed_stream(self):
         result = self.install(sha256(self.archive))
         self.assertEqual(result.returncode, 0, result.output)
         calls = self.extract_calls()
         self.assertEqual(len(calls), 1, calls)
         pipe, arguments = calls[0].split("\t", 1)
-        self.assertEqual(pipe, "none", "tar read its archive from a pipe")
+        self.assertEqual(pipe, "pipe", "tar did not read its archive from the hashed stream")
         words = arguments.split()
         self.assertIn("--extract", words)
         self.assertIn("--file", words)
-        self.assertEqual(words[-1], "velnor-ci")
-        self.assertIn(ARCHIVE, words[words.index("--file") + 1])
+        self.assertEqual(words[words.index("--file") + 1], "-")
 
     def test_the_archive_is_extracted_with_no_recursion(self):
         result = self.install(sha256(self.archive))
@@ -1657,6 +1731,33 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertTrue(cached.is_file() and not cached.is_symlink(), "the symlink at the store entry path was not replaced")
         self.assertEqual(cached.read_bytes(), self.archive)
         self.assertEqual(self.installed_binary().read_bytes(), PAYLOAD)
+
+    def bsd_host_shim(self, host_mv_body):
+        host_mv = self.root / "bsd-host-mv"
+        host_mv.write_text(host_mv_body)
+        host_mv.chmod(0o755)
+        shim = self.root / "bsd-host-shim"
+        shim.write_text(MV_COMPAT.replace("{real}", str(host_mv)).replace("{rm}", shutil.which("rm")))
+        shim.chmod(0o755)
+        return shim
+
+    def test_the_mv_shim_answers_the_gnu_probe_on_a_bsd_host(self):
+        shim = self.bsd_host_shim("#!/bin/sh\necho 'mv: illegal option -- T' >&2\nexit 64\n")
+        result = subprocess.run([str(shim), "-T"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("missing file operand", result.stderr)
+        self.assertNotIn("illegal option", result.stderr)
+
+    def test_the_mv_shim_passes_no_target_directory_moves_through_to_the_host_mv(self):
+        shim = self.bsd_host_shim(f"#!/bin/sh\nif [ \"$1\" = -T ]; then shift; fi\nexec '{shutil.which('mv')}' \"$@\"\n")
+        for index, flags in enumerate((["-T"], ["-f", "-T"])):
+            source, target = self.root / f"source-{index}", self.root / f"target-{index}"
+            source.write_text("moved\n")
+            result = subprocess.run([str(shim), *flags, str(source), str(target)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("missing file operand", result.stderr)
+            self.assertFalse(source.exists(), "the source was not moved")
+            self.assertEqual(target.read_text(), "moved\n")
 
 
 if __name__ == "__main__":

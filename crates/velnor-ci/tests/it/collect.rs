@@ -8,11 +8,12 @@ use velnor_ci::github::{Repo, job_log_path, jobs_path, run_path};
 
 use crate::support::{
     CLI_ID, CLI_LOG, CORE_ID, CORE_LOG, FakeGitHub, JOBS, RUN, RUN_ID, error_text,
-    recorded_metrics, repo,
+    recorded_metrics, repo, required,
 };
 
 mod jobs;
 mod runs;
+mod verdict;
 
 fn job_with(steps: &[(&str, &str, &str)]) -> velnor_ci::github::ApiJob {
     let steps: Vec<String> = steps
@@ -51,5 +52,5 @@ fn collected_with_times(
     let mut fake = FakeGitHub::recorded();
     fake.respond(run_path(&repo(), RUN_ID), &run.to_string());
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), &jobs.to_string());
-    collect(&fake, &repo(), RUN_ID, false).unwrap_or_else(|e| unreachable!("{e}"))
+    collect(&fake, &repo(), RUN_ID, false, &required()).unwrap_or_else(|e| unreachable!("{e}"))
 }

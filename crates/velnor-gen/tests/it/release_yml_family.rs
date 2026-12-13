@@ -145,7 +145,7 @@ fn family_builds_stamp_the_verified_commit_into_the_binaries() -> TestResult {
             .find(|step| {
                 step.get("run")
                     .and_then(Node::text)
-                    .is_some_and(|run| run.starts_with("cargo build"))
+                    .is_some_and(|run| run.contains("-- cargo "))
             })
             .ok_or("no cargo build step")?;
         assert_eq!(
@@ -298,7 +298,8 @@ fn a_family_binary_may_bundle_bins_files_and_name_its_assets() -> TestResult {
     )?;
     let commands = runs(job(&tree, "build-app-linux-x64")?);
     assert!(commands.iter().any(|run| {
-        run.starts_with("cargo build") && run.contains("--package app --bin app --bin rg --target")
+        run.contains("-- cargo zigbuild ")
+            && run.contains("--package app --bin app --bin rg --target")
     }));
     assert!(commands.iter().any(|run| run.starts_with(
         "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf app_linux-x64.tar.gz -C target/x86_64-unknown-linux-musl/release app rg -C \"$GITHUB_WORKSPACE\" LICENSE"

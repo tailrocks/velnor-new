@@ -22,11 +22,12 @@ const PROVISION = [
   "chmod 700 /var/lib/velnor/locks",
   "touch /var/lib/velnor/tools/key/.ready",
   "command -v ip >/dev/null && command -v nsenter >/dev/null || { echo 'iproute2 and nsenter are required' >&2; exit 1; }",
-  "command -v nft >/dev/null && command -v btrfs >/dev/null && command -v conntrack >/dev/null && command -v cc >/dev/null && command -v pkg-config >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends nftables btrfs-progs conntrack gcc libc6-dev libssl-dev pkg-config ca-certificates",
+  "command -v nft >/dev/null && command -v btrfs >/dev/null && command -v conntrack >/dev/null && command -v cc >/dev/null && command -v pkg-config >/dev/null && command -v git >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends nftables btrfs-progs conntrack gcc libc6-dev libssl-dev pkg-config ca-certificates git",
   "command -v btrfs >/dev/null || { echo 'btrfs-progs is required' >&2; exit 1; }",
   "command -v nft >/dev/null || { echo 'nftables is required' >&2; exit 1; }",
   "command -v conntrack >/dev/null || { echo 'conntrack is required' >&2; exit 1; }",
   "command -v cc >/dev/null || { echo 'a C linker is required' >&2; exit 1; }",
+  "command -v git >/dev/null || { echo 'git is required' >&2; exit 1; }",
 ].join("\n");
 const TOOLCHAIN = [
   "set -eu",

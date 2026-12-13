@@ -16,7 +16,9 @@ use oracle::{Layout, Share, audit_written, build, named_reads, planned, tracked}
 
 const PRECISE: [&str; 7] = ["kept", "gen", "pm", "puser", "root", "nested", "outenv"];
 
-const ROWS: [(&str, &str); 18] = [
+const ROWS: [(&str, &str); 20] = [
+    ("docs/kept.md", "kept"),
+    ("docs/kept2.md", "kept"),
     ("docs/macro.md", "user"),
     ("crates/docs/near.md", "user"),
     ("docs/pm.md", "puser"),
@@ -50,13 +52,15 @@ fn oracle(share: Share, layout: Layout) {
         .into_iter()
         .filter(|path| tracked.contains(path))
         .collect();
-    let silent: Vec<&String> = named
+    let unselected: Vec<String> = named
         .iter()
-        .filter(|path| planned(&repo, path).is_empty())
+        .flat_map(|path| ROWS.iter().filter(move |(file, _)| file == path))
+        .filter(|(file, reader)| !planned(&repo, file).iter().any(|(name, _)| name == reader))
+        .map(|(file, reader)| format!("{file} must select {reader}"))
         .collect();
     assert!(
-        silent.is_empty(),
-        "a change to these files selects nothing, yet a build reads them: {silent:?}\n{}",
+        unselected.is_empty(),
+        "a build reads these files, yet the expected package is not selected: {unselected:?}\n{}",
         lock_of(&repo)
     );
     let missed: Vec<String> = ROWS
@@ -77,13 +81,6 @@ fn oracle(share: Share, layout: Layout) {
     assert!(
         wrongly.is_empty(),
         "docs/other.md selects {wrongly:?}\n{}",
-        lock_of(&repo)
-    );
-    assert!(
-        planned(&repo, "docs/kept.md")
-            .iter()
-            .any(|(name, _)| name == "kept"),
-        "{}",
         lock_of(&repo)
     );
 }

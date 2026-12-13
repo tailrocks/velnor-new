@@ -7,11 +7,7 @@ use anyhow::{Result, ensure};
 use clap::Args;
 
 use super::layout::work_dir_of;
-use super::{
-    DEFAULT_DISK_LIMIT_GIB, DEFAULT_MACHINE_FLOOR_GIB, DEFAULT_MAX_JOBS, Profile, STORE_ROOT,
-};
-
-const STORE_SCOPES: [&str; 2] = ["cache", "git"];
+use super::{DEFAULT_DISK_LIMIT_GIB, DEFAULT_MACHINE_FLOOR_GIB, DEFAULT_MAX_JOBS, Profile};
 
 #[derive(Debug, Args)]
 pub struct SandboxArgs {
@@ -68,12 +64,6 @@ pub struct SandboxArgs {
         help = "Kill the job when the free space of the generations filesystem drops below this"
     )]
     pub machine_floor_gib: u64,
-    #[arg(
-        long = "store-read-only",
-        value_name = "DIR",
-        help = "A directory under the cache or git store that the job may read; repeatable"
-    )]
-    pub store_read_only: Vec<PathBuf>,
     #[cfg(feature = "test-support")]
     #[arg(
         long,
@@ -118,14 +108,6 @@ pub(super) fn normalized(path: &Path) -> bool {
         && path.components().collect::<PathBuf>().as_os_str() == path.as_os_str()
 }
 
-fn is_store_scope(path: &Path) -> bool {
-    normalized(path)
-        && STORE_SCOPES.iter().any(|scope| {
-            path.strip_prefix(Path::new(STORE_ROOT).join(scope))
-                .is_ok_and(|rest| rest.components().next().is_some())
-        })
-}
-
 impl SandboxArgs {
     pub(super) fn validate(&self) -> Result<()> {
         ensure!(self.reservation != 0, "the reservation must not be 0");
@@ -146,13 +128,6 @@ impl SandboxArgs {
             self.work_dir.display(),
             work_dir_of(self.reservation).display()
         );
-        for path in &self.store_read_only {
-            ensure!(
-                is_store_scope(path),
-                "--store-read-only {} is not a directory under the cache or git store",
-                path.display()
-            );
-        }
         ensure!(
             self.command
                 .first()

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    Access, CargoCommand, HelperCommand, Job, PermissionScope, PlanFrom, RepoFacts, RepoPath,
-    RustRoot, Step, StepKind,
+    Access, CargoCommand, HelperCommand, Job, PermissionScope, PlanFrom, PushAfterMergeGroup,
+    RepoFacts, RepoPath, RustRoot, Step, StepKind,
 };
 
 use crate::lane::{PLAN_JOB, POLICY_JOB};
@@ -12,6 +12,10 @@ use crate::test_setup;
 
 // helper-gate: first in tools-v0.1.112 via b465708228
 const PER_ROOT_SETUP_HELPER: (u64, u64, u64) = (0, 1, 112);
+
+pub(crate) fn enabled(facts: &RepoFacts) -> bool {
+    facts.config.push_after_merge_group == PushAfterMergeGroup::SkipWhenQueueRunPassed
+}
 
 pub(crate) fn apply(
     facts: &RepoFacts,
@@ -136,6 +140,7 @@ fn is_lint_job(job: &Job) -> bool {
     job.steps
         .iter()
         .any(|step| matches!(step.kind, StepKind::Lint(_)))
+        && !job.steps.iter().any(|step| step.kind.runs_cargo())
 }
 
 fn skip_lint_job(job: &mut Job, from: &PlanFrom, single: bool) {

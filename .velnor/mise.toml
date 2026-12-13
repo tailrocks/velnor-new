@@ -5,7 +5,7 @@ min_version = "2026.10.18"
 
 [tools]
 "mr-boxington" = "v1.31.0"
-"github:jdx/jactionlint" = "2.6.0"
+"github:jdx/jactionlint" = "2.7.1"
 shellcheck = "0.11.0"
 
 [settings]

@@ -67,7 +67,7 @@ fn comment(out: &mut String, note: &str, indent: usize) {
     for line in note.lines() {
         out.push_str(&" ".repeat(indent));
         out.push_str("# ");
-        out.push_str(line);
+        out.push_str(&comment_text(line));
         out.push('\n');
     }
 }
@@ -122,11 +122,18 @@ fn nested(out: &mut String, value: &Yaml, indent: usize, shared: &mut Anchors) {
             }
             out.push('\n');
         }
-        Yaml::Block(text) => block(out, &text.replace("${{", "${{ '${{' }}"), indent),
-        Yaml::Str(text) if text.contains('\n') => {
+        Yaml::Block(text) if is_plain(text) => {
             block(out, &text.replace("${{", "${{ '${{' }}"), indent);
         }
-        Yaml::Expr(text) if text.contains('\n') => block(out, text, indent),
+        Yaml::Block(text) => {
+            out.push(' ');
+            out.push_str(&scalar(&text.replace("${{", "${{ '${{' }}")));
+            out.push('\n');
+        }
+        Yaml::Str(text) if text.contains('\n') && is_plain(text) => {
+            block(out, &text.replace("${{", "${{ '${{' }}"), indent);
+        }
+        Yaml::Expr(text) if text.contains('\n') && is_plain(text) => block(out, text, indent),
         _ => {
             out.push(' ');
             out.push_str(&inline(value));
@@ -144,8 +151,14 @@ fn inline(value: &Yaml) -> String {
         Yaml::Seq(_) => "[]".to_owned(),
         Yaml::Map(_) => "{}".to_owned(),
         Yaml::Noted(_, inner) | Yaml::Shared(inner) => inline(inner),
-        Yaml::Trailed(note, inner) => format!("{}  # {note}", inline(inner)),
+        Yaml::Trailed(note, inner) => format!("{}  # {}", inline(inner), comment_text(note)),
     }
+}
+
+fn comment_text(note: &str) -> String {
+    note.chars()
+        .map(|c| if printable(c) { c } else { ' ' })
+        .collect()
 }
 
 fn key_text(key: &str) -> String {
@@ -190,8 +203,12 @@ fn plain(text: &str) -> bool {
         && !RESERVED.contains(&text.to_ascii_lowercase().as_str())
 }
 
+fn is_plain(text: &str) -> bool {
+    text.chars().all(printable)
+}
+
 fn printable(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\r' | ' '..='~' | '\u{85}' | '\u{a0}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..)
+    matches!(c, '\t' | '\n' | ' '..='~' | '\u{a0}'..='\u{2027}' | '\u{202a}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..)
 }
 
 fn double_quoted(text: &str) -> String {

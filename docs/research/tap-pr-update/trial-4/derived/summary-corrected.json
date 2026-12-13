@@ -1,0 +1,107 @@
+{
+  "purpose": "Corrects the reporting of raw/summary.json, which is unchanged. The raw summary names one expired-wait reason for measurement 6, lists only measurements 1, 3, 4, 5 and 6, and sets failed_measurement to 6 although measurement 5 failed first. Those are harness defects tracked in velnor-new issue 3486. This file is derived from the raw per-measurement files.",
+  "derived_from": [
+    "raw/ruleset.json",
+    "raw/dispatch.json",
+    "raw/fresh.json",
+    "raw/rerun.json",
+    "raw/strict.json",
+    "raw/owned.json",
+    "raw/direct.json",
+    "raw/cleanup.json",
+    "raw/lab-after.json",
+    "raw/summary.json"
+  ],
+  "verdict": "FAIL",
+  "first_failed_measurement": 5,
+  "failed_measurements": [
+    5,
+    6
+  ],
+  "measurements": {
+    "1": {
+      "name": "lab state and ruleset",
+      "status": "pass"
+    },
+    "2": {
+      "name": "dispatch contract",
+      "status": "pass",
+      "accepted_dispatches": 11
+    },
+    "3": {
+      "name": "fresh proposal",
+      "status": "pass",
+      "total": 11,
+      "true": 11,
+      "failed": []
+    },
+    "4": {
+      "name": "re-proposal",
+      "status": "pass",
+      "total": 20,
+      "true": 20,
+      "failed": []
+    },
+    "5": {
+      "name": "strict queue",
+      "status": "fail",
+      "raw_reason": "strict queue predicate failed: same_base, both_clean",
+      "total": 12,
+      "true": 10,
+      "failed": [
+        "same_base",
+        "both_clean"
+      ]
+    },
+    "6": {
+      "name": "code-owner controls",
+      "status": "fail",
+      "raw_reason": "wait owned:approval-visible expired its not-preregistered bound of 900 seconds",
+      "expired_waits": [
+        {
+          "name": "owned:approval-visible",
+          "waited_seconds": 902,
+          "bound_seconds": 900
+        },
+        {
+          "name": "owned:dismissal-visible",
+          "waited_seconds": 910,
+          "bound_seconds": 900
+        }
+      ],
+      "total": 7,
+      "true": 3,
+      "failed": [
+        "owned_blocked_for_window",
+        "owned_approved",
+        "owned_stale_dismissed",
+        "neg_pull_request_created"
+      ]
+    },
+    "7": {
+      "name": "direct-push controls",
+      "status": "not_run",
+      "reason": "Measurement 6 failed (code-owner controls); this measurement was not run."
+    },
+    "8": {
+      "name": "cleanup",
+      "status": "pass",
+      "lab_after_status": "pass",
+      "projections_equal": true
+    }
+  },
+  "raw_summary_reported": {
+    "failed_measurement": 6,
+    "measurement_failures": [
+      5,
+      6
+    ],
+    "measurements_listed": [
+      "1",
+      "3",
+      "4",
+      "5",
+      "6"
+    ]
+  }
+}

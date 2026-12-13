@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use serde_json::json;
 use velnor_runner_github::workflow_run::{
-    ComparedHookSourceFacts, RepositoryTarget, UntrustedHookSourceInput, WorkflowRun,
-    compare_hook_source, get_workflow_run_attempt,
+    ComparedHookSourceFacts, UntrustedHookSourceInput, WorkflowRun, compare_hook_source,
+    get_workflow_run_attempt,
 };
 
 use crate::config::{ApprovedJobAuthorityPolicy, RepositoryConnection};
@@ -63,11 +63,7 @@ pub(crate) fn verify_source_claim(
     }
     policy.validate_for(connection)?;
     let (owner, repository) = split_repository(&connection.repository)?;
-    let target = RepositoryTarget {
-        id: connection.repository_id,
-        owner,
-        name: repository,
-    };
+    let target = connection.repository_target()?;
     let mut transport = HttpsTransport::with_deadline(GITHUB_API, deadline)?;
     let run = get_workflow_run_attempt(
         &mut transport,

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -116,12 +117,33 @@ async fn fetch(
     let mirror = mirror_path(&upstream.store(), &facts).expect("mirror path");
     let broker = Broker::new(facts, upstream.store()).with_mirror_limits(limits);
     let reply = broker
-        .handle(&mut None, Request::FetchMirror { token: None })
+        .handle(
+            &mut None,
+            Request::FetchMirror {
+                token: None,
+                all_refs: false,
+            },
+        )
         .await;
     let Response::Done { notices } = reply.response else {
         panic!("{:?}", reply.response);
     };
     (mirror, notices)
+}
+
+async fn assert_replaced_mirror(mirror: &Path, tip: &str) {
+    let metadata = tokio::fs::symlink_metadata(mirror)
+        .await
+        .expect("mirror metadata");
+    assert!(metadata.is_dir());
+    assert!(!metadata.file_type().is_symlink());
+    assert!(present(mirror, tip));
+    for name in ["config", "objects", "refs"] {
+        assert!(
+            tokio::fs::symlink_metadata(mirror.join(name)).await.is_ok(),
+            "{name}"
+        );
+    }
 }
 
 fn plant(mirror: &Path) -> String {
@@ -149,6 +171,42 @@ const EAGER: Limits = Limits {
     quota_bytes: u64::MAX,
     prune_expiry: "now",
 };
+
+#[tokio::test]
+async fn a_symlinked_mirror_root_is_replaced_and_its_target_is_left_alone() {
+    let upstream = Upstream::new("symlink-root");
+    let tip = upstream.commit_blob("feature", 0);
+    let facts = upstream.facts("feature", &tip);
+    let mirror = mirror_path(&upstream.store(), &facts).expect("mirror path");
+    std::fs::create_dir_all(mirror.parent().expect("mirror parent")).expect("create mirror parent");
+    let target = upstream.root.join("target");
+    std::fs::create_dir(&target).expect("create target");
+    let unrelated = target.join("outside-allowlist");
+    std::fs::write(&unrelated, "keep").expect("write unrelated file");
+    symlink(&target, &mirror).expect("symlink mirror root");
+
+    fetch(&upstream, "feature", &tip, Limits::default()).await;
+
+    assert_eq!(
+        std::fs::read(&unrelated).expect("read target file"),
+        b"keep"
+    );
+    assert_replaced_mirror(&mirror, &tip).await;
+}
+
+#[tokio::test]
+async fn a_mirror_root_that_is_a_regular_file_is_replaced_by_a_directory() {
+    let upstream = Upstream::new("file-root");
+    let tip = upstream.commit_blob("feature", 0);
+    let facts = upstream.facts("feature", &tip);
+    let mirror = mirror_path(&upstream.store(), &facts).expect("mirror path");
+    std::fs::create_dir_all(mirror.parent().expect("mirror parent")).expect("create mirror parent");
+    std::fs::write(&mirror, "not a directory").expect("write mirror file");
+
+    fetch(&upstream, "feature", &tip, Limits::default()).await;
+
+    assert_replaced_mirror(&mirror, &tip).await;
+}
 
 #[tokio::test]
 async fn deleted_branch_objects_are_pruned() {
@@ -249,6 +307,7 @@ async fn a_repair_runs_the_maintenance() {
                 token: None,
                 window: Window::COMMIT,
                 failed: FailedStep::Other,
+                all_refs: false,
             },
         )
         .await;
@@ -299,4 +358,37 @@ async fn a_running_jobs_objects_survive_garbage_collection() {
     drop(lease);
     fetch(&upstream, "feature", &tip, EAGER).await;
     assert!(!present(&mirror, &planted), "gc never pruned afterwards");
+}
+
+#[tokio::test]
+async fn a_mirror_bound_to_a_job_survives_the_jobs_own_quota_fetch_and_its_lease_ends_with_the_broker()
+ {
+    let upstream = Upstream::new("bound");
+    let tip = upstream.commit_blob("feature", 1024);
+    let (mirror, _) = fetch(&upstream, "feature", &tip, Limits::default()).await;
+    let planted = plant(&mirror);
+    let facts = upstream.facts("feature", &tip);
+    let broker = Broker::new(facts, upstream.store()).with_mirror_limits(TINY);
+    assert_eq!(
+        broker.read_only_dirs().expect("bind").first(),
+        Some(&mirror)
+    );
+    let reply = broker
+        .handle(
+            &mut None,
+            Request::FetchMirror {
+                token: None,
+                all_refs: false,
+            },
+        )
+        .await;
+    assert!(
+        matches!(reply.response, Response::Done { .. }),
+        "{:?}",
+        reply.response
+    );
+    assert!(present(&mirror, &planted), "evicted under its own job");
+    drop(broker);
+    let (mirror, _) = fetch(&upstream, "feature", &tip, TINY).await;
+    assert!(!present(&mirror, &planted), "never evicted after the job");
 }

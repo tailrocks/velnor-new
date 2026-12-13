@@ -2,27 +2,36 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    CI_AUTO_LABEL, CI_RUN_LABEL, Gate, GateNeed, JobId, MERGE_GROUP_SKIP_OUTPUT, MERGE_GROUP_STEP,
-    PlanFrom, PrRun, RootSlug, VerdictSpec, When, group_output_name,
+    CI_RUN_LABEL, Gate, GateNeed, JobId, MERGE_GROUP_SKIP_OUTPUT, MERGE_GROUP_STEP, PlanFrom,
+    PrRun, RootSlug, VerdictSpec, When, group_output_name,
 };
 
 use crate::event_gate::event_gate;
+use crate::gate_packages::selects_packages;
 use crate::rules::{RenderedStep, Value};
 
-const SETUP_DONE: &str = "steps.restored.outcome == 'success'";
+#[path = "gate_pr.rs"]
+mod pr;
+use pr::has_label;
+pub(crate) use pr::{optional_cache_verdict_setup, pr_parts};
+
+pub(crate) const SETUP_DONE: &str = "steps.restored.outcome == 'success'";
 pub(crate) const PLAN_STEP: &str = "plan";
 pub(crate) const CACHE_DEBUG_ON: &str = "vars.VELNOR_CACHE_DEBUG == '1'";
-const NOT_CANCELLED: &str = "!cancelled()";
+pub(crate) const NOT_CANCELLED: &str = "!cancelled()";
 const ALWAYS: &str = "always()";
 const NOT_DRAFT: &str = "github.event.pull_request.draft != true";
-const IS_PULL_REQUEST_NOT: &str = "github.event_name != 'pull_request'";
-const IS_PULL_REQUEST: &str = "github.event_name == 'pull_request'";
+pub(crate) const IS_PULL_REQUEST_NOT: &str = "github.event_name != 'pull_request'";
+const FORK_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name != github.repository";
+pub(crate) const IS_PULL_REQUEST: &str = "github.event_name == 'pull_request'";
 const PULL_REQUEST_LABELS: &str = "github.event.pull_request.labels.*.name";
-const RELATED_EVENT: &str = "(github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)";
-const SAME_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name == github.repository";
-const POST_MERGE_EVENTS: &str = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')";
+pub(crate) const RELATED_EVENT: &str = "(github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)";
+pub(crate) const SAME_REPOSITORY: &str =
+    "github.event.pull_request.head.repo.full_name == github.repository";
+pub(crate) const POST_MERGE_EVENTS: &str = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')";
 pub(crate) const NOT_SELF_HOSTED: &str = "runner.environment != 'self-hosted'";
 pub(crate) const TOOLS_STEP: &str = "tools";
+pub(crate) const TOOLS_VERIFY_STEP: &str = "toolsverify";
 pub(crate) const TOOLS_LOCAL_STEP: &str = "toolslocal";
 pub(crate) const TOOLS_LOCAL_SAVE_STEP: &str = "toolslocalsave";
 pub(crate) const TOOLS_LOOKUP_STEP: &str = "toolslookup";
@@ -109,21 +118,6 @@ pub(crate) fn plan_source(from: &PlanFrom) -> String {
     }
 }
 
-fn delta_conditions(when: When, setup: Setup, parts: &mut Vec<String>) {
-    parts.push("github.event_name == 'pull_request'".to_owned());
-    if when != When::PullRequest {
-        parts.push(NOT_CANCELLED.to_owned());
-        parts.push("github.event.pull_request.head.repo.full_name == github.repository".to_owned());
-        parts.push(SETUP_DONE.to_owned());
-        if setup == Setup::Replanned {
-            parts.push(format!("steps.{REPLAN_STEP}.outcome != 'failure'"));
-        }
-    }
-    if when == When::SaveDeltaDecided {
-        parts.push("steps.delta.outputs.save == 'true'".to_owned());
-    }
-}
-
 pub(crate) const MERGE_GROUP_ASKED_ON: &str = "github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
 
 pub(crate) fn merge_group_skipped(from: &PlanFrom, setup: Setup) -> String {
@@ -150,18 +144,27 @@ pub(crate) fn condition(
 ) -> Option<String> {
     let mut parts = Vec::new();
     match when {
-        When::Success => {}
+        When::Success | When::ClosedPullRequest => {}
         When::Finalizer | When::FinalizerAfterProducer => parts.push(NOT_CANCELLED.to_owned()),
+        When::Folded | When::FoldedVerifiedTools => {
+            parts.extend(crate::not_cancelled_gate::folded(when));
+        }
+        When::ForkPullRequestAfterProducer => parts.extend([
+            NOT_CANCELLED.to_owned(),
+            IS_PULL_REQUEST.to_owned(),
+            FORK_REPOSITORY.to_owned(),
+        ]),
         When::Always => parts.push(ALWAYS.to_owned()),
+        When::PublishesCheck | When::PublishesCheckBeforeMerge => {
+            crate::not_cancelled_gate::publishes(when, &mut parts);
+        }
+        When::PreparesCacheVerdict => parts.push(format!("({NOT_DRAFT} || {SAME_REPOSITORY})")),
         When::Failure => parts.push("failure()".to_owned()),
-        When::NotCancelled | When::NotCancelledPostMerge => {
-            parts.push(NOT_CANCELLED.to_owned());
-            if setup != Setup::Before {
-                parts.push(SETUP_DONE.to_owned());
-            }
-            parts.extend(
-                (when == When::NotCancelledPostMerge).then(|| POST_MERGE_EVENTS.to_owned()),
-            );
+        When::NotCancelled
+        | When::NotCancelledPostMerge
+        | When::NotCancelledVerifiedTools
+        | When::NotCancelledPostMergeVerifiedTools => {
+            crate::not_cancelled_gate::parts(when, setup != Setup::Before, &mut parts);
         }
         When::CacheDebug => {
             parts.push(NOT_CANCELLED.to_owned());
@@ -194,11 +197,12 @@ pub(crate) fn condition(
                 parts.push(format!("steps.{BASE_STEP}.outputs.save == 'true'"));
             }
         }
-        When::FetchSources => {
+        When::FetchSources | When::FetchSourcesVerifiedTools => {
             parts.push(NOT_CANCELLED.to_owned());
             if setup != Setup::Before {
                 parts.push(SETUP_DONE.to_owned());
             }
+            parts.extend(crate::not_cancelled_gate::verified_term(when));
             // The base decision only exists once the compile steps passed, so a fetch
             // that follows it needs no compile step of its own (one fetch per root).
             parts.extend(saved_after.is_empty().then(|| "success()".to_owned()));
@@ -221,7 +225,7 @@ pub(crate) fn condition(
             parts.push(has_label(CI_RUN_LABEL));
         }
         When::PullRequest | When::SaveDelta | When::SaveDeltaDecided => {
-            delta_conditions(when, setup, &mut parts);
+            crate::delta_steps::delta_conditions(when, setup, &mut parts);
         }
         When::SaveToolsOnDefaultBranch
         | When::SaveToolsUnlessLocal
@@ -239,45 +243,6 @@ pub(crate) fn condition(
         None
     } else {
         Some(format!("${{{{ {} }}}}", parts.join(" && ")))
-    }
-}
-
-fn has_label(label: &str) -> String {
-    format!("contains({PULL_REQUEST_LABELS}, '{label}')")
-}
-
-fn requested_here() -> String {
-    format!(
-        "({SAME_REPOSITORY} && ({} || {}))",
-        has_label(CI_RUN_LABEL),
-        has_label(CI_AUTO_LABEL)
-    )
-}
-
-pub(crate) fn check_name(name: Option<&String>, pr: PrRun) -> Option<String> {
-    let name = name.filter(|_| pr == PrRun::Related)?;
-    let quoted = name.replace('\'', "''");
-    Some(format!(
-        "${{{{ {RELATED_EVENT} && '{quoted}' || '{quoted} (ignored event)' }}}}"
-    ))
-}
-
-pub(crate) fn pr_parts(pr: PrRun) -> Vec<String> {
-    match pr {
-        PrRun::Always => Vec::new(),
-        PrRun::Ready => vec![NOT_DRAFT.to_owned()],
-        PrRun::Quick => vec![NOT_DRAFT.to_owned(), RELATED_EVENT.to_owned()],
-        PrRun::Related => vec![RELATED_EVENT.to_owned()],
-        PrRun::Requested => vec![
-            NOT_DRAFT.to_owned(),
-            RELATED_EVENT.to_owned(),
-            format!("({IS_PULL_REQUEST_NOT} || {})", requested_here()),
-        ],
-        PrRun::Unrequested => vec![
-            IS_PULL_REQUEST.to_owned(),
-            NOT_DRAFT.to_owned(),
-            format!("!{}", requested_here()),
-        ],
     }
 }
 
@@ -365,15 +330,15 @@ pub(crate) fn gate_parts(gate: &Gate, replanned: bool) -> Vec<String> {
             runs(GateNeed::Deny),
             runs(GateNeed::Machete)
         )),
+        GateNeed::PullRequestPackages => {
+            parts.push(format!("{} != 'none'", read(GateNeed::Selected)));
+            parts.push(format!(
+                "(github.event_name != 'pull_request' || ({}))",
+                selects_packages(gate, &read(GateNeed::PackageArgs))
+            ));
+        }
         GateNeed::PackageArgs if !gate.packages.is_empty() => {
-            let args = format!("format(' {{0}} ', {})", read(GateNeed::PackageArgs));
-            let selected = gate
-                .packages
-                .iter()
-                .map(|package| format!("contains({args}, ' -p {package} ')"))
-                .chain([format!("contains({args}, ' --workspace ')")])
-                .collect::<Vec<_>>()
-                .join(" || ");
+            let selected = selects_packages(gate, &read(GateNeed::PackageArgs));
             if gate.unselected {
                 parts.push(format!("{} != 'none'", read(GateNeed::Selected)));
                 parts.push(format!("!({selected})"));

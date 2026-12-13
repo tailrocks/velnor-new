@@ -32,7 +32,6 @@ pub(crate) fn expected_notes(facts: &RepoFacts) -> Vec<String> {
         .into_iter()
         .chain(velnor_rust::unverified_tools_note(facts))
         .chain(velnor_rust::base_cache_note(facts))
-        .chain(crate::helper_gate::mint_note(facts))
         .chain(facts.timings_notes.iter().cloned())
         .collect()
 }

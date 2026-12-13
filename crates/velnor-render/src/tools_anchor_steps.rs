@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{CacheKey, ToolsAnchor};
+use velnor_model::{CacheKey, ToolsAnchor, ToolsTree};
 
 use crate::rules::{RenderedStep, Value};
 
@@ -16,6 +16,7 @@ fn anchor_prefix(mise_version: &str) -> String {
         &CacheKey::Tools {
             host: velnor_model::Host,
             anchor: ToolsAnchor::Unanchored,
+            tree: ToolsTree::Standard,
         },
         mise_version,
     )

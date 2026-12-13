@@ -25,7 +25,7 @@ fn the_combined_cache_action_is_refused_before_a_later_step() {
     let job = |steps: Vec<RenderedStep>| RenderedWorkflow {
         jobs: vec![RenderedJob {
             id: "produce".to_owned(),
-            runs_on: "ubuntu-latest".to_owned(),
+            runs_on: "ubuntu-26.04".to_owned(),
             timeout_minutes: 10,
             steps,
             ..RenderedJob::default()

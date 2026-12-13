@@ -22,6 +22,12 @@ packages = ["velnor-runner-host"]
 complete = true
 
 [[stacks.rust.inputs]]
+globs = ["crates/velnor-runner/tests/fixtures/trusted/pull_request.json", "mise.toml"]
+packages = ["velnor-runner-host"]
+complete = true
+walks = ["."]
+
+[[stacks.rust.inputs]]
 globs = [
   "crates/velnor-runner-cli/**",
   "Cargo.toml",
@@ -31,12 +37,27 @@ packages = ["velnor-runner-cli"]
 complete = true
 
 [[stacks.rust.inputs]]
+globs = ["generator/samples/**"]
+packages = ["velnor-runner-cli"]
+complete = true
+
+[[stacks.rust.inputs]]
 globs = ["crates/velnor-local/**", "crates/velnor-cache-rules/**"]
 packages = ["velnor-cache-rules", "velnor-local"]
 complete = true
 
 [[stacks.rust.inputs]]
+globs = [".velnor/runner.lock", ".github/**", "actions/setup-velnor/action.yml", "generator/samples/**", "images/runner/ubuntu-26.04/Dockerfile"]
+packages = ["velnor-local"]
+complete = true
+
+[[stacks.rust.inputs]]
 globs = ["crates/velnor-ci/**", "ci-helper/**"]
+packages = ["velnor-ci"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = [".mise-version", ".velnor/rust-ci.lock", ".velnor/rust-inputs.lock", ".velnor/rust-toolchain.toml", "generator/samples/**", "mise.toml", "scripts/archive-guard-inputs.txt"]
 packages = ["velnor-ci"]
 complete = true
 
@@ -51,9 +72,26 @@ packages = ["velnor-runner"]
 complete = true
 
 [[stacks.rust.inputs]]
+globs = [".velnor/version-policy.toml", "actions/setup-velnor/action.yml", "crates/velnor-ci/tests/it/data/app_token/TEST-ONLY-not-a-secret-rsa-pkcs1.pem", "generator/samples/**", "mise.lock", "mise.toml"]
+packages = ["velnor-runner"]
+complete = true
+walks = ["."]
+
+[[stacks.rust.inputs]]
 globs = [".mise-version"]
 packages = ["velnor-gen"]
 complete = true
+
+[[stacks.rust.inputs]]
+globs = [".github/workflows/**", ".velnor/config.toml", ".velnor/rust-ci.lock", ".velnor/rust-ci.toml", ".velnor/version-policy.toml", "crates/**", "mise.lock", "mise.toml"]
+packages = ["velnor-gen"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = [".velnor/rust-metadata.json", "crates/velnor-ci/tests/it/data/homebrew/Formula/**", "mise.lock", "mise.toml"]
+packages = ["velnor-release"]
+complete = true
+walks = ["."]
 
 [[stacks.rust.inputs]]
 globs = ["actions/setup-velnor/action.yml"]
@@ -101,3 +139,4 @@ globs = [
 ]
 packages = ["velnor-archive-guard"]
 complete = true
+walks = ["."]

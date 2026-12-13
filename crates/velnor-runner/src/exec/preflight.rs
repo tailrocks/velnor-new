@@ -3,10 +3,12 @@
 
 use std::collections::BTreeMap;
 
-use super::adapter::{AdapterRegistry, DeclaredInputs};
+use super::adapter::AdapterRegistry;
 use super::context::JobContext;
+use super::declared::DeclaredInputs;
 use super::shell;
 use super::token;
+use crate::expr::{ParseErrorKind, check_expression};
 use crate::job_message::template_token::token_literal;
 use crate::job_message::{ActionReferenceType, ActionStep, ActionStepKind, AgentJobRequestMessage};
 
@@ -43,7 +45,29 @@ fn shell_problem(step: &ActionStep, context: &JobContext) -> Option<String> {
     (!shell::is_supported(&spec)).then(|| format!("shell {spec}"))
 }
 
+fn condition_problem(step: &ActionStep, context: &JobContext) -> Option<String> {
+    let condition = step
+        .condition
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())?;
+    let env = context.admission_env(step).ok()?;
+    let error = check_expression(condition, &env).err()?;
+    matches!(
+        error.kind,
+        ParseErrorKind::UnsupportedFunction | ParseErrorKind::UnsupportedContext
+    )
+    .then(|| format!("step if {error}"))
+}
+
 fn step_problem(
+    step: &ActionStep,
+    adapters: &AdapterRegistry,
+    context: &JobContext,
+) -> Option<String> {
+    definition_problem(step, adapters, context).or_else(|| condition_problem(step, context))
+}
+
+fn definition_problem(
     step: &ActionStep,
     adapters: &AdapterRegistry,
     context: &JobContext,

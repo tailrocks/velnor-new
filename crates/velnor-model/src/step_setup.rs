@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::cache::CacheKey;
 use crate::steps::{HelperCommand, StepKind};
 
 impl StepKind {
@@ -11,7 +12,8 @@ impl StepKind {
             | Self::InstallHelper(_)
             | Self::PublicSources { .. }
             | Self::RepositoryPrivacy
-            | Self::PrivateCheck { .. }
+            | Self::PrivateCheck
+            | Self::Handoff(_)
             | Self::ReleaseAssets { .. }
             | Self::MbxRemote { .. }
             | Self::MbxPin
@@ -44,15 +46,20 @@ impl StepKind {
             | Self::DeltaStage(_, _)
             | Self::CacheBudget(_)
             | Self::CachePurgePrivate
+            | Self::CacheSweep(_)
             | Self::RustComponents(_)
             | Self::RustTargets(_)
             | Self::UploadArchive { .. }
             | Self::UploadGroupArtifact(_)
+            | Self::InputsReadsExport { .. }
+            | Self::UploadInputsReads { .. }
+            | Self::DownloadInputsReads { .. }
             | Self::DownloadArchive { .. }
             | Self::Cargo(_)
             | Self::Prepare(_)
             | Self::ToolsComponents
             | Self::InputsAuditRoot(_)
+            | Self::InputsAuditRootWithLintReads { .. }
             | Self::InputsSave { .. }
             | Self::InputsRestore { .. }
             | Self::TestGroupsCheck(_)
@@ -68,11 +75,12 @@ impl StepKind {
             | Self::SayDraftFailed
             | Self::FailOnDraftRun
             | Self::ClearRunLabel
+            | Self::CarryRequiredVerdict(_)
             | Self::Verdict { .. }
             | Self::UploadCargoLog
             | Self::ReportCaches { .. }
             | Self::UploadMetrics
-            | Self::DownloadMetrics
+            | Self::DownloadMetrics(_)
             | Self::CheckMetrics { .. }
             | Self::Ansible { .. }
             | Self::Budget { .. }
@@ -80,5 +88,22 @@ impl StepKind {
             | Self::Reuse(_)
             | Self::MergeQueueCheck => false,
         }
+    }
+
+    #[must_use]
+    pub const fn is_tools_setup(&self) -> bool {
+        matches!(
+            self,
+            Self::InstallTools { .. }
+                | Self::InstallMise
+                | Self::ToolsComponents
+                | Self::RustComponents(_)
+                | Self::RustTargets(_)
+                | Self::ToolsLocal(..)
+                | Self::CratesMirror(_)
+                | Self::CacheRestore(CacheKey::Tools { .. })
+                | Self::CacheLookup(CacheKey::Tools { .. })
+                | Self::CacheSave(CacheKey::Tools { .. })
+        )
     }
 }

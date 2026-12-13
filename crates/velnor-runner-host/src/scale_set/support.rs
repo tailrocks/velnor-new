@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::Instant;
+
 use super::{EnsureError, EnsuredSet, GITHUB_API, ensured_from_record, observed_scale_set};
 use crate::{
-    config::{RepositoryConnection, ScaleSetSelector},
+    config::{RepositoryConnection, ScaleSetSelector, VerifiedRepository},
     error::HostError,
     https::HttpsTransport,
     journal::{
@@ -23,14 +25,16 @@ use velnor_runner_github::{
 
 pub(super) fn open_admin(
     pat: &str,
-    scope: &VerifiedRepositoryScope,
+    scope: &impl VerifiedRepository,
     binding: &RepositoryConnection,
+    deadline: Option<Instant>,
 ) -> Result<(Recording, velnor_runner_github::AdminConnection), EnsureError> {
     let target = binding.registration_target().map_err(map_host)?;
     if !binding.matches_scope(scope) {
         return Err(EnsureError::Rejected);
     }
-    let mut transport = Recording::new(HttpsTransport::new(GITHUB_API).map_err(map_host)?);
+    let mut transport =
+        Recording::new(HttpsTransport::until(GITHUB_API, deadline).map_err(map_host)?);
     let registration = registration_token(
         &mut transport,
         &RegistrationTokenCall {
@@ -66,6 +70,7 @@ pub(super) fn revalidate_repository_scope(
             id: expected.id(),
             owner: expected.owner(),
             name: expected.name(),
+            visibility: expected.visibility(),
         },
         pat,
     )
@@ -82,6 +87,7 @@ pub(super) fn map_repository(error: WorkflowRunError) -> EnsureError {
         WorkflowRunError::InvalidRequest | WorkflowRunError::RepositoryMismatch => {
             EnsureError::Rejected
         }
+        WorkflowRunError::VisibilityMismatch => EnsureError::VisibilityChanged,
         WorkflowRunError::Uncertain => EnsureError::Uncertain,
         WorkflowRunError::HttpStatus(403) => EnsureError::Forbidden,
         WorkflowRunError::Malformed | WorkflowRunError::ResponseTooLarge => EnsureError::Malformed,
@@ -363,9 +369,9 @@ pub(super) fn selector_valid(selector: &ScaleSetSelector) -> bool {
         && labels.len() >= 2
         && labels.first().is_some_and(|label| label == "velnor")
         && labels.get(1).is_some_and(|label| label == selector.name())
-        && !labels.iter().any(|label| {
-            label.is_empty() || label == "ubuntu-26.04" || label.chars().any(char::is_control)
-        })
+        && !labels
+            .iter()
+            .any(|label| label.is_empty() || label.chars().any(char::is_control))
         && labels
             .iter()
             .enumerate()

@@ -105,7 +105,7 @@ fn classify(entries: &HashMap<String, Entry>) -> Layout {
 }
 
 impl RustRunnerLauncher {
-    pub(super) fn provision(&self, runner_digest: &str) -> Result<GuestUser, HostError> {
+    pub(super) fn provision(&self) -> Result<GuestUser, HostError> {
         self.require_no_mounts()?;
         self.ensure_layout()?;
         self.require_btrfs()?;
@@ -115,14 +115,14 @@ impl RustRunnerLauncher {
         self.check_inside()?;
         let user = self.job_user()?;
         self.ensure_cap()?;
-        self.refresh_runner(runner_digest)?;
+        self.refresh_guest_runner()?;
         Ok(user)
     }
 
     fn read(&self, args: &[&str]) -> Result<Output, HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.args(args);
-        let finished = orb::run(command, self.deadline, true).map_err(failure)?;
+        let finished = orb::run(command, self.budget(), true).map_err(failure)?;
         Ok(Output {
             code: finished.status.code(),
             text: String::from_utf8_lossy(&finished.stdout).into_owned(),
@@ -131,9 +131,9 @@ impl RustRunnerLauncher {
     }
 
     fn apply(&self, args: &[&str]) -> Result<(), HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.args(args);
-        succeeds(command, self.deadline, RustRunnerFailure::MachineProvision)
+        succeeds(command, self.budget(), RustRunnerFailure::MachineProvision)
     }
 
     fn stat(&self, paths: &[&str]) -> Result<HashMap<String, Entry>, HostError> {

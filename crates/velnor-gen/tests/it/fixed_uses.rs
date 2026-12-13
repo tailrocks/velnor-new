@@ -23,7 +23,7 @@ fn workflow(step: RenderedStep) -> RenderedWorkflow {
     RenderedWorkflow {
         jobs: vec![RenderedJob {
             id: "publish".to_owned(),
-            runs_on: "ubuntu-latest".to_owned(),
+            runs_on: "ubuntu-26.04".to_owned(),
             timeout_minutes: 10,
             steps: vec![step],
             ..RenderedJob::default()

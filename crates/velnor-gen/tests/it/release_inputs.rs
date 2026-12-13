@@ -35,9 +35,11 @@ fn release_pr_stays_on_a_branch_and_rechecks_the_live_default_branch_tip() -> Te
         .ok_or("no branch switch")?;
     assert!(tip < switch);
     for step in &all[tip + 1..] {
-        assert_eq!(
-            step.get("if").and_then(Node::text),
-            Some("${{ steps.newest.outputs.newest == 'true' }}")
+        let condition = step.get("if").and_then(Node::text);
+        assert!(
+            condition == Some("${{ steps.newest.outputs.newest == 'true' }}")
+                || condition == Some("${{ always() && steps.app.outputs.token != '' }}"),
+            "{condition:?}"
         );
     }
     Ok(())
@@ -61,7 +63,7 @@ fn privileged_release_jobs_run_on_a_github_hosted_runner_whatever_the_ci_runner_
         }
         assert_eq!(
             job.get("runs-on").and_then(Node::text),
-            Some("ubuntu-latest"),
+            Some("ubuntu-26.04"),
             "{id}"
         );
     }

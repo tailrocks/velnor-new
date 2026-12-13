@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::CI_RUN_LABEL;
+use velnor_model::{CI_RUN_LABEL, DRAFT_GUARD_STEP};
 
 use crate::rules::{RenderedStep, Value};
 
@@ -31,7 +31,7 @@ pub(crate) fn clear_run_label() -> RenderedStep {
             ),
         ],
         run: Some(format!(
-            "curl --fail --silent --show-error --request DELETE --header \"Authorization: Bearer $GH_TOKEN\" --header \"Accept: application/vnd.github+json\" \"$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/{}\"",
+            "curl --fail --silent --show-error --request DELETE --header @- --header \"Accept: application/vnd.github+json\" \"$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/{}\" <<<\"Authorization: Bearer $GH_TOKEN\"",
             CI_RUN_LABEL.replace(':', "%3A")
         )),
         ..RenderedStep::default()
@@ -40,8 +40,7 @@ pub(crate) fn clear_run_label() -> RenderedStep {
 
 pub(crate) fn fail_on_draft() -> RenderedStep {
     RenderedStep {
-        name: "Fail: CI is not requested on a draft pull request, so its jobs were skipped"
-            .to_owned(),
+        name: DRAFT_GUARD_STEP.to_owned(),
         condition: Some(IS_DRAFT.to_owned()),
         run: Some("exit 1".to_owned()),
         ..RenderedStep::default()

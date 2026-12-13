@@ -15,11 +15,12 @@ use crate::exec::env_files::reject_malformed;
 use crate::exec::private::write_replacing;
 use crate::exec::{
     DeclaredInputs, ExecError, InputValue, StepAdapter, StepContext, StepFuture, StepResult,
+    UnknownInputs,
 };
 use crate::expr::{ExprEnv, ExprError, ParseErrorKind, RootContext, evaluate_template};
 use crate::store::store_root;
 
-const PREFIX: &str = "tailrocks/velnor-new/actions/setup-velnor@";
+const PREFIX: &str = "tailrocks/velnor-new/actions/setup-velnor";
 const ACTION_PATH: &str = "actions/setup-velnor/action.yml";
 const OWNER_REPOSITORY: &str = "tailrocks/velnor-new";
 const INPUTS: [&str; 4] = [
@@ -311,7 +312,7 @@ impl SetupVelnor {
                 facts.repository.as_str()
             )));
         }
-        let sha = reference.strip_prefix(PREFIX).unwrap_or(reference);
+        let sha = reference.split_once('@').map_or(reference, |(_, sha)| sha);
         let pin = require_commit_sha(sha)?;
         require_inputs(inputs)?;
         Ok((facts, pin))
@@ -320,7 +321,7 @@ impl SetupVelnor {
 
 impl StepAdapter for SetupVelnor {
     fn handles(&self, reference: &str) -> bool {
-        reference.starts_with(PREFIX)
+        super::names_repository(reference, PREFIX)
     }
 
     fn problem(&self, reference: &str, inputs: &DeclaredInputs) -> Option<String> {
@@ -328,8 +329,12 @@ impl StepAdapter for SetupVelnor {
             DeclaredInputs::Known(inputs) => {
                 self.accepted(reference, inputs).err().map(super::reason)
             }
-            DeclaredInputs::Unknown => Some(
+            DeclaredInputs::Unknown(UnknownInputs::Whole) => Some(
                 "setup-velnor cannot validate an expression-valued 'with:' in velnor-runner"
+                    .to_owned(),
+            ),
+            DeclaredInputs::Unknown(UnknownInputs::Name) => Some(
+                "setup-velnor cannot validate an expression-valued input name in 'with:' in velnor-runner"
                     .to_owned(),
             ),
         }

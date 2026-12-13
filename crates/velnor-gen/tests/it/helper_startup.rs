@@ -129,7 +129,7 @@ fn steps_never_set_a_shell_and_the_workflow_default_is_the_hardened_one() -> Tes
     let result = check_rules(&RenderedWorkflow {
         jobs: vec![RenderedJob {
             id: "trusted".to_owned(),
-            runs_on: "ubuntu-latest".to_owned(),
+            runs_on: "ubuntu-26.04".to_owned(),
             timeout_minutes: 10,
             steps: vec![RenderedStep {
                 name: "trusted".to_owned(),

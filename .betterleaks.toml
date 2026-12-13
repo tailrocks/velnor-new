@@ -5,6 +5,14 @@
 useDefault = true
 
 [[allowlists]]
+description = "local-gate environment test: only the known fake password in this one file, so a real credential added later is still reported"
+targetRules = ["generic-password"]
+condition = "AND"
+paths = ['''^scripts/gate/translate\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^sentinel-password$''']
+
+[[allowlists]]
 description = "matrix_key task-digest ids (m-<16 hex>), not credentials"
 regexes = ['''^m-[0-9a-f]{16}$''']
 
@@ -49,6 +57,7 @@ paths = [
   '''^crates/velnor-ci/tests/it/cache_credential_scrub_hardening\.rs$''',
   '''^crates/velnor-ci/tests/it/cache_credential_scrub_ancestry\.rs$''',
   '''^crates/velnor-ci/tests/it/sources_fetch\.rs$''',
+  "^generator/samples/velnor-new/view/crates/velnor-ci/tests/it/cache_credential_scrub\\.rs$",
 ]
 regexTarget = "secret"
 regexes = [

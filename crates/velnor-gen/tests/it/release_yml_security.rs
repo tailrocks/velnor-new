@@ -6,11 +6,24 @@ use std::error::Error;
 use velnor_render::ALLOWED_ACTIONS;
 
 use crate::release_fixture::{
-    APP, APP_TOKEN, Root, app, app_steps, jobs, render, steps, two_roots, uses,
+    APP, Root, app, app_steps, is_app_token, jobs, render, steps, two_roots, uses,
 };
 use crate::yaml_tree::Node;
 
 type TestResult = Result<(), Box<dyn Error>>;
+
+const TOKEN: &str = "${{ steps.app.outputs.token }}";
+
+fn runs_release_plz(step: &Node) -> bool {
+    step.get("run")
+        .and_then(Node::text)
+        .is_some_and(|run| run.starts_with("\"$RUNNER_TEMP/release-plz\" release"))
+}
+
+fn env_text<'a>(step: &'a Node, key: &str) -> Option<&'a str> {
+    step.at(&["env", key]).and_then(Node::text)
+}
+
 #[test]
 fn release_yml_has_empty_workflow_permissions_and_exact_job_permissions() -> TestResult {
     let (_, tree) = app()?;
@@ -66,36 +79,24 @@ fn release_yml_app_token_permissions_are_exact_and_scoped_to_this_repository() -
     let expected = [
         (
             "release-pr",
-            ["permission-contents", "permission-pull-requests"],
-            ["write", "write"],
+            "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write --permission=pull_requests:write",
         ),
         (
             "tag",
-            ["permission-contents", "permission-pull-requests"],
-            ["write", "read"],
+            "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write --permission=pull_requests:read",
         ),
     ];
-    for (id, keys, access) in expected {
+    for (id, run) in expected {
         let job = tree.at(&["jobs", id]).ok_or("no job")?;
         let tokens = app_steps(job);
         assert_eq!(tokens.len(), 1, "{id}");
-        let with = tokens[0].get("with").ok_or("no with")?;
-        let mut want: Vec<&str> = vec!["client-id", "private-key", "owner", "repositories"];
-        want.extend(keys);
-        assert_eq!(with.keys(), want, "{id}");
-        for (key, level) in keys.iter().zip(access) {
-            assert_eq!(
-                with.get(key).and_then(Node::text),
-                Some(level),
-                "{id} {key}"
-            );
-        }
+        assert_eq!(tokens[0].get("run").and_then(Node::text), Some(run), "{id}");
         assert_eq!(
-            with.get("repositories").and_then(Node::text),
+            tokens[0].at(&["env", "REPOSITORY"]).and_then(Node::text),
             Some("${{ github.event.repository.name }}")
         );
         assert_eq!(
-            with.get("owner").and_then(Node::text),
+            tokens[0].at(&["env", "OWNER"]).and_then(Node::text),
             Some("${{ github.repository_owner }}")
         );
     }
@@ -148,7 +149,7 @@ fn release_yml_hands_the_app_token_only_to_release_plz_after_everything_is_insta
         let all = steps(tree.at(&["jobs", id]).ok_or("no job")?);
         let created = all
             .iter()
-            .position(|step| uses(step).is_some_and(|u| u.starts_with(APP_TOKEN)))
+            .position(is_app_token)
             .ok_or("no token step")?;
         for step in &all[..created] {
             let env_is = |expected: &[(&str, &str)]| {
@@ -181,17 +182,53 @@ fn release_yml_hands_the_app_token_only_to_release_plz_after_everything_is_insta
         }
         for step in &all[created + 1..] {
             let token = step.at(&["env", "GITHUB_TOKEN"]).and_then(Node::text);
-            let runs_release_plz = step
-                .get("run")
-                .and_then(Node::text)
-                .is_some_and(|run| run.starts_with("\"$RUNNER_TEMP/release-plz\" release"));
-            assert_eq!(
-                token == Some("${{ steps.app.outputs.token }}"),
-                runs_release_plz,
-                "{id}"
-            );
+            assert_eq!(token == Some(TOKEN), runs_release_plz(step), "{id}");
             assert!(uses(step).is_none(), "{id}");
         }
+    }
+    for (id, job) in jobs(&tree)? {
+        for step in steps(job) {
+            assert_eq!(
+                env_text(step, "GIT_TOKEN"),
+                runs_release_plz(step).then_some(TOKEN),
+                "{id}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn release_yml_run_texts_never_carry_the_app_token_and_release_plz_gets_it_as_git_token()
+-> TestResult {
+    for (tree, release_plz_steps) in [(app()?.1, 2), (two_roots()?.1, 4)] {
+        let mut found = 0;
+        for (id, job) in jobs(&tree)? {
+            for step in steps(job) {
+                let run = step.get("run").and_then(Node::text);
+                for needle in [
+                    "$GITHUB_TOKEN",
+                    "${GITHUB_TOKEN}",
+                    "$GIT_TOKEN",
+                    "${GIT_TOKEN}",
+                    "steps.app.outputs.token",
+                ] {
+                    assert!(!run.is_some_and(|run| run.contains(needle)), "{id}: {run:?}");
+                }
+                let holders = step.get("env").map_or_default(|env| {
+                    env.keys()
+                        .into_iter()
+                        .filter(|key| env.get(key).and_then(Node::text) == Some(TOKEN))
+                        .collect::<Vec<_>>()
+                });
+                if runs_release_plz(step) {
+                    found += 1;
+                    assert_eq!(holders, ["GITHUB_TOKEN", "GIT_TOKEN"], "{id}");
+                    assert_eq!(env_text(step, "GIT_TOKEN"), Some(TOKEN), "{id}");
+                }
+            }
+        }
+        assert_eq!(found, release_plz_steps);
     }
     Ok(())
 }
@@ -203,10 +240,15 @@ fn release_yml_runs_one_release_plz_command_per_root_and_records_every_output() 
         Ok(steps(tree.at(&["jobs", id]).ok_or("no job")?)
             .iter()
             .filter_map(|step| step.get("run").and_then(Node::text))
-            .filter(|run| !run.starts_with("gh ") && !run.starts_with("git "))
+            .filter(|run| {
+                !run.starts_with("gh ")
+                    && !run.starts_with("git ")
+                    && !run.starts_with("velnor-ci app-token ")
+                    && *run != "velnor-ci revoke-token"
+            })
             .collect())
     };
-    let base = "--forge github --git-token \"$GITHUB_TOKEN\"";
+    let base = "--forge github";
     let exec = "\"$RUNNER_TEMP/release-plz\"";
     let refuse = "velnor-ci release check-config release-plz.toml tools/release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --tag-pattern tools/release-plz.toml 'tools-v{{ version }}' --tag-pattern tools/release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests";
     let tag_refuse = format!(
@@ -218,7 +260,7 @@ fn release_yml_runs_one_release_plz_command_per_root_and_records_every_output() 
         "printf '%s  %s/release-plz.tar.gz\\n' a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90 \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\"",
         "sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\"",
         "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz",
-        "rustup toolchain install stable --profile minimal --no-self-update",
+        "rustup toolchain install 1.100.0 --profile minimal --no-self-update",
         refuse,
     ]
     .map(str::to_owned)
@@ -239,7 +281,7 @@ fn release_yml_runs_one_release_plz_command_per_root_and_records_every_output() 
     prepared.extend([
             format!("{exec} release {base} --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""),
             format!("{exec} release {base} --manifest-path tools/Cargo.toml --config tools/release-plz.toml -o json > \"$RUNNER_TEMP/release-1.json\""),
-            "velnor-ci release record --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" \"$RUNNER_TEMP/release-0.json\" \"$RUNNER_TEMP/release-1.json\"".to_owned(),
+            "velnor-ci release record --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --config=release-plz.toml --config=tools/release-plz.toml \"$RUNNER_TEMP/release-0.json\" \"$RUNNER_TEMP/release-1.json\"".to_owned(),
     ]);
     assert_eq!(runs("tag")?, prepared);
     for id in ["gate", "release-pr", "tag"] {
@@ -264,11 +306,14 @@ fn release_yml_tag_rechecks_the_live_tip_before_the_app_token_and_skips_when_it_
         .ok_or("no newest step")?;
     let created = all
         .iter()
-        .position(|step| uses(step).is_some_and(|u| u.starts_with(APP_TOKEN)))
+        .position(is_app_token)
         .ok_or("no token step")?;
     assert!(newest < created);
     assert!(all[newest].get("if").is_none());
-    for step in &all[newest + 1..] {
+    for step in all[newest + 1..]
+        .iter()
+        .filter(|step| step.get("run").and_then(Node::text) != Some("velnor-ci revoke-token"))
+    {
         assert_eq!(
             step.get("if").and_then(Node::text),
             Some("${{ steps.newest.outputs.newest == 'true' }}")

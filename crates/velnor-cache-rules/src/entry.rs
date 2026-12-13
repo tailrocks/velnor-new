@@ -32,6 +32,7 @@ pub struct Entry {
     pub size_bytes: u64,
     pub created: Timestamp,
     pub last_access: Timestamp,
+    pub sequence: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

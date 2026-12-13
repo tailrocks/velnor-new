@@ -25,11 +25,19 @@ pub(super) async fn step_name(step: &ActionStep, env: &ExprEnv) -> String {
     };
     evaluated
         .filter(|name| !name.is_empty())
-        .or_else(|| {
-            step.script_text()
-                .and_then(|script| script.lines().next())
-                .map(|line| format!("Run {line}"))
-        })
+        .unwrap_or_else(|| fallback_name(step))
+}
+
+pub(super) fn skipped_name(step: &ActionStep) -> String {
+    step.display_name_template()
+        .filter(|template| !template.contains("${{"))
+        .unwrap_or_else(|| fallback_name(step))
+}
+
+fn fallback_name(step: &ActionStep) -> String {
+    step.script_text()
+        .and_then(|script| script.lines().next())
+        .map(|line| format!("Run {line}"))
         .or_else(|| reference(step))
         .or_else(|| step.name.clone())
         .unwrap_or_else(|| "step".to_owned())

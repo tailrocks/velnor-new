@@ -5,6 +5,7 @@
 //! The spelling of a label decides nothing, so a self-hosted runner registered under a
 //! GitHub-hosted name is still fenced.
 
+use crate::legacy_label::legacy;
 use crate::declared_fixture::{JOB, job, refusal, rendered, workflow as declared};
 use crate::facts::TestResult;
 use crate::pipeline::{view, workflow};
@@ -73,7 +74,7 @@ fn an_undeclared_scale_set_label_is_fenced_and_never_matches_by_prefix() -> Test
 
 #[test]
 fn an_undeclared_github_label_is_a_generate_error() -> TestResult {
-    for label in ["ubuntu-26.04", "ubuntu-latest", "macos-15", "Ubuntu-24.04"] {
+    for label in ["ubuntu-26.04", "UBUNTU-26.04", "macos-15"] {
         let message = refused(&format!("runner = '{label}'\n"))?;
         assert!(
             message.contains(label)
@@ -88,7 +89,7 @@ fn an_undeclared_github_label_is_a_generate_error() -> TestResult {
 
 #[test]
 fn the_default_runner_is_hosted_unless_declared_otherwise() -> TestResult {
-    assert!(runs_on("")?.iter().all(|label| label == "ubuntu-latest"));
+    assert!(runs_on("")?.iter().all(|label| *label == legacy("ubuntu-26.04")));
     let jobs = runs_on("hosted = false\n")?;
     assert!(jobs.iter().all(|label| is_fenced(label)), "{jobs:?}");
     Ok(())
@@ -102,8 +103,8 @@ fn one_label_cannot_be_both_hosted_and_self_hosted() -> TestResult {
         message.contains("my-box") && message.contains("both hosted"),
         "{message}"
     );
-    let group = "[[test_groups]]\nname = 'slow'\nfilter = 'test(~slow)'\nrunner = 'ubuntu-24.04'\nhosted = true\n";
-    let message = refused(&format!("runner = 'ubuntu-24.04'\nhosted = false\n{group}"))?;
+    let group = "[[test_groups]]\nname = 'slow'\nfilter = 'test(~slow)'\nrunner = 'ubuntu-26.04'\nhosted = true\n";
+    let message = refused(&format!("runner = 'ubuntu-26.04'\nhosted = false\n{group}"))?;
     assert!(message.contains("both hosted"), "{message}");
     let alone = "[[test_groups]]\nname = 'slow'\nfilter = 'test(~slow)'\nhosted = true\n";
     assert!(refused(alone)?.contains("without `runner`"));

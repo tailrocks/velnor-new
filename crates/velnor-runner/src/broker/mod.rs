@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod access;
+mod adopt;
 mod budget;
 pub(crate) mod cache;
 pub(crate) mod facts;
@@ -11,10 +12,16 @@ mod layout;
 mod live;
 mod location;
 mod mirror;
+mod mismatch;
 pub(crate) mod proto;
 mod publish;
+mod readable;
+mod remote;
 mod repair;
 pub(crate) mod safe_fs;
+mod serve;
+#[cfg(feature = "test-support")]
+pub mod testing;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -36,9 +43,15 @@ mod tests_growth;
 #[cfg(test)]
 mod tests_live;
 #[cfg(test)]
+mod tests_owner;
+#[cfg(test)]
 mod tests_purge;
 #[cfg(test)]
+mod tests_remote;
+#[cfg(test)]
 mod tests_repair;
+#[cfg(test)]
+mod tests_serve;
 #[cfg(test)]
 mod tests_swap;
 #[cfg(test)]
@@ -47,6 +60,7 @@ mod transfer;
 mod trusted;
 mod upload;
 mod walk;
+mod writer;
 
 use std::future::Future;
 use std::io::PipeWriter;
@@ -56,14 +70,21 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 
 pub(crate) use mirror::Lease;
-use mirror::Repair;
+use mirror::{Repair, RepairPlan};
 
+pub(crate) use adopt::BROKER_FD_ENV;
+#[cfg(target_os = "linux")]
+pub(crate) use adopt::inherited_descriptor;
 pub(crate) use facts::TrustedFacts;
 pub(crate) use git::{TREE_PROBE, git_args, isolate};
 use layout::Layout;
 pub(crate) use location::mirror_path;
 pub(crate) use proto::{FailedStep, Request, Response, Token, Window};
+pub(crate) use remote::{BrokerClient, RemoteError};
+pub(crate) use serve::serve;
 use upload::Session;
+use writer::Via;
+pub(crate) use writer::{CacheUpload, StoreWriter};
 
 const REPAIR_CAP: Duration = Duration::from_mins(10);
 const FETCH_CAP: Duration = Duration::from_mins(30);
@@ -109,6 +130,7 @@ pub(crate) struct Broker {
     repair_cap: Duration,
     fetch_cap: Duration,
     mirror_limits: mirror::Limits,
+    leased: std::sync::Mutex<Option<Lease>>,
 }
 
 impl Broker {
@@ -119,6 +141,7 @@ impl Broker {
             repair_cap: REPAIR_CAP,
             fetch_cap: FETCH_CAP,
             mirror_limits: mirror::Limits::default(),
+            leased: std::sync::Mutex::new(None),
         }
     }
 
@@ -179,20 +202,23 @@ impl Broker {
                 response: Response::Ready,
                 pipe: Some(writer),
             } => Ok(CacheUpload {
-                broker: self,
-                slot,
+                via: Via::InProcess {
+                    broker: self,
+                    slot: Box::new(slot),
+                },
                 writer: Some(writer),
             }),
             Reply { response, .. } => Err(response),
         }
     }
 
-    async fn fetch_mirror(&self, token: Option<&str>) -> Reply {
+    async fn fetch_mirror(&self, token: Option<&str>, all_refs: bool) -> Reply {
         let fetched = mirror::fetch(
             &self.layout.root,
             &self.facts,
             token,
             self.fetch_cap,
+            all_refs,
             self.mirror_limits,
         )
         .await;
@@ -204,13 +230,17 @@ impl Broker {
         token: Option<&str>,
         window: Window,
         failed: FailedStep,
+        all_refs: bool,
     ) -> Reply {
         let repaired = mirror::repair(
             &self.layout.root,
             &self.facts,
             token,
-            window,
-            failed,
+            RepairPlan {
+                window,
+                failed,
+                all_refs,
+            },
             self.repair_cap,
             self.mirror_limits,
         )
@@ -223,8 +253,9 @@ impl Broker {
 
     pub(crate) async fn handle(&self, slot: &mut Option<Session>, request: Request) -> Reply {
         match request {
-            Request::FetchMirror { token } => {
-                self.fetch_mirror(token.as_ref().map(Token::expose)).await
+            Request::FetchMirror { token, all_refs } => {
+                self.fetch_mirror(token.as_ref().map(Token::expose), all_refs)
+                    .await
             }
             Request::VerifyPin { token, pin, path } => {
                 let token = token.as_ref().map(Token::expose);
@@ -245,8 +276,9 @@ impl Broker {
                 token,
                 window,
                 failed,
+                all_refs,
             } => {
-                self.repair_mirror(token.as_ref().map(Token::expose), window, failed)
+                self.repair_mirror(token.as_ref().map(Token::expose), window, failed, all_refs)
                     .await
             }
             Request::BeginCache { key, version } => {
@@ -293,67 +325,5 @@ impl Broker {
 impl Drop for Broker {
     fn drop(&mut self) {
         self.layout.remove_all();
-    }
-}
-
-pub(crate) struct CacheUpload<'a> {
-    broker: &'a Broker,
-    slot: Option<Session>,
-    writer: Option<PipeWriter>,
-}
-
-impl CacheUpload<'_> {
-    pub(crate) fn take_writer(&mut self) -> Option<PipeWriter> {
-        self.writer.take()
-    }
-
-    pub(crate) async fn seal(mut self, bytes: u64) -> Response {
-        self.broker
-            .handle(&mut self.slot, Request::SealCache { bytes })
-            .await
-            .response
-    }
-
-    pub(crate) async fn abort(mut self) -> Response {
-        self.broker
-            .handle(&mut self.slot, Request::AbortCache)
-            .await
-            .response
-    }
-}
-
-pub(crate) enum StoreWriter {
-    InProcess(Broker),
-    Unavailable(String),
-}
-
-impl StoreWriter {
-    pub(crate) fn facts(&self) -> Result<&TrustedFacts, String> {
-        match self {
-            Self::InProcess(broker) => Ok(&broker.facts),
-            Self::Unavailable(reason) => Err(reason.clone()),
-        }
-    }
-
-    pub(crate) async fn request(&self, request: Request) -> Response {
-        match self {
-            Self::InProcess(broker) => broker.handle(&mut None, request).await.response,
-            Self::Unavailable(reason) => Response::Failed {
-                message: reason.clone(),
-            },
-        }
-    }
-
-    pub(crate) async fn begin_cache(
-        &self,
-        key: &str,
-        version: &str,
-    ) -> Result<CacheUpload<'_>, Response> {
-        match self {
-            Self::InProcess(broker) => broker.begin_cache(key, version).await,
-            Self::Unavailable(reason) => Err(Response::Failed {
-                message: reason.clone(),
-            }),
-        }
     }
 }

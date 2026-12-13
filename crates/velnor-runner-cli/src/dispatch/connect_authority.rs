@@ -46,7 +46,7 @@ pub(super) fn apply(
                 artifact_sha256,
                 generation,
             )
-            .map_err(|_| ConnectError::Config)?;
+            .map_err(ConnectError::from_config)?;
     } else if request.job_authority_generator_source_sha.is_some()
         || request.job_authority_generator_artifact_sha256.is_some()
         || request.job_authority_generation.is_some()

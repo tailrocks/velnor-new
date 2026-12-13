@@ -372,7 +372,7 @@ RENAMED_DISPLAY = "Unit Job Build"
 RENAMED_ID = 201
 CONTROL_TASK = f"task-{RUN_KEY}-m-cccccccccccccccc-dddddddddddddddd"
 WF_PATH = "workflows/unit.yml"
-WF_TEXT = "name: hosted-measurement\non: push\njobs:\n  unit-job:\n    name: unit-job\n    runs-on: ubuntu-latest\n"
+WF_TEXT = "name: hosted-measurement\non: push\njobs:\n  unit-job:\n    name: unit-job\n    runs-on: ubuntu-26.04\n"
 
 
 def _verified_graph(nodes):

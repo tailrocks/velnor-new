@@ -12,7 +12,7 @@ fn an_empty_env_key_is_emitted_quoted() -> Result<(), Box<dyn Error>> {
     let rendered = RenderedWorkflow {
         jobs: vec![RenderedJob {
             id: "format".to_owned(),
-            runs_on: "ubuntu-latest".to_owned(),
+            runs_on: "ubuntu-26.04".to_owned(),
             timeout_minutes: 10,
             steps: vec![RenderedStep {
                 name: "step".to_owned(),

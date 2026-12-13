@@ -12,7 +12,9 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::{AUTHORIZATION, USER_AGENT};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use tokio_tungstenite::{
+    Connector, MaybeTlsStream, WebSocketStream, connect_async_tls_with_config,
+};
 use url::Url;
 
 use super::http::{RUNNER_USER_AGENT, validate_known_service_url};
@@ -73,10 +75,14 @@ impl FeedStreamClient {
                 .context("encode feed stream authorization")?,
         );
         headers.insert(USER_AGENT, HeaderValue::from_static(RUNNER_USER_AGENT));
-        let (socket, _) = tokio::time::timeout(CONNECT_TIMEOUT, connect_async(request))
-            .await
-            .context("connect to feed stream WebSocket timed out")?
-            .context("connect to feed stream WebSocket")?;
+        let connector = Connector::Rustls(crate::tls::client_config()?);
+        let (socket, _) = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            connect_async_tls_with_config(request, None, false, Some(connector)),
+        )
+        .await
+        .context("connect to feed stream WebSocket timed out")?
+        .context("connect to feed stream WebSocket")?;
         Ok(socket)
     }
 
