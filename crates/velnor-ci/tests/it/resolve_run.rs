@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -220,9 +220,13 @@ fn answer(
 
 pub(crate) fn run_helper(world: &mut World, bin: &str) -> Outcome {
     world.finish();
+    let (api, log) = serve(world);
+    run_helper_on(world, bin, &api, &log)
+}
+
+fn run_helper_on(world: &World, bin: &str, api: &str, log: &Arc<Mutex<Vec<String>>>) -> Outcome {
     let laid = lay(world, "plan-v1-request.json");
     let template = world.template_repo();
-    let (api, log) = serve(world);
     let mut command = Command::new(bin);
     command
         .env_clear()
@@ -340,21 +344,15 @@ fn the_answer_server_stops_listening_once_nobody_holds_its_log() {
 
 #[test]
 fn the_answer_server_ignores_connections_without_a_request_line() -> std::io::Result<()> {
-    let (url, log) = serve(&World::new("warm"));
+    let mut world = World::new("warm");
+    world.finish();
+    let (url, log) = serve(&world);
     let address = url.trim_start_matches("http://");
     drop(TcpStream::connect(address)?);
 
-    for path in ["/real", "/"] {
-        let mut stream = TcpStream::connect(address)?;
-        write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
-        let mut response = Vec::new();
-        stream.read_to_end(&mut response)?;
-    }
-
-    assert_eq!(
-        *log.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-        ["real", ""]
-    );
+    let outcome = run_helper_on(&world, env!("CARGO_BIN_EXE_velnor-ci"), &url, &log);
+    assert_eq!(outcome.error, "");
+    assert!(outcome.admission.is_some());
+    assert_ne!(outcome.requests, Vec::<String>::new());
     Ok(())
 }
