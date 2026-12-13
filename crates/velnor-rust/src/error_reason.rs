@@ -5,6 +5,9 @@ use std::fmt;
 
 use crate::error::Reason;
 
+const REUSE_WITHOUT_PLAN_JOB: &str = "ci.reuse_pr_verdict needs a workflow with a plan job (more than one job): the queue run reads the verdict in the plan job";
+const CANCEL_PUSH_WITHOUT_COVERAGE: &str = "ci.cancel_superseded_push needs on_main = \"everything\": with on_main = \"affected\" a push run judges only its own commits, so a cancelled run would leave its changes, and the checks only a push runs, unchecked on the default branch; a merge queue does not cover a direct push that bypasses it";
+
 impl Reason {
     fn fmt_build_target(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -157,6 +160,14 @@ impl Reason {
     }
 }
 
+fn invalid_value(f: &mut fmt::Formatter<'_>, key: &str, value: &str) -> fmt::Result {
+    write!(f, "invalid value {value:?} for {key}")?;
+    match velnor_model::refused_runner_label(value) {
+        Some(refusal) => write!(f, ": {refusal}"),
+        None => Ok(()),
+    }
+}
+
 impl fmt::Display for Reason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -165,10 +176,9 @@ impl fmt::Display for Reason {
             Self::UnknownKey(key) => write!(f, "unknown key {key}"),
             Self::MissingTable(table) => write!(f, "missing table [{table}]"),
             Self::MissingKey(key) => write!(f, "missing key {key}"),
-            Self::InvalidValue { key, value } => write!(f, "invalid value {value:?} for {key}"),
-            Self::ReuseWithoutPlanJob => f.write_str(
-                "ci.reuse_pr_verdict needs a workflow with a plan job (more than one job): the queue run reads the verdict in the plan job",
-            ),
+            Self::InvalidValue { key, value } => invalid_value(f, key, value),
+            Self::ReuseWithoutPlanJob => f.write_str(REUSE_WITHOUT_PLAN_JOB),
+            Self::CancelPushWithoutCoverage => f.write_str(CANCEL_PUSH_WITHOUT_COVERAGE),
             Self::UnsupportedGlob { key, value } => write!(
                 f,
                 "{key} entry {value:?} uses ?, [ or ]; only * and ** are supported in a glob"

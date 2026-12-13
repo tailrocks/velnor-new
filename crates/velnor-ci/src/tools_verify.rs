@@ -8,8 +8,12 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::error::CiError;
+use crate::tools_home::{CARGO_BIN, locate_stage, roots};
 use crate::tools_local::HOME_PATHS;
 use crate::tree_removal::remove_tree;
+
+mod stage;
+use stage::{discard, promote_stage, refresh_stage, refuse_unsupported};
 
 const FORMAT: &str = "velnor-tools-anchor-v2";
 pub const MALFORMED_ANCHOR: &str = "malformed";
@@ -95,14 +99,25 @@ fn sorted_lines(file: fs::File, content: &mut blake3::Hasher) -> std::io::Result
     Ok(read)
 }
 
+struct Walk<'a> {
+    base: &'a Path,
+    logical: &'a Path,
+}
+
 fn entry(
     hasher: &mut blake3::Hasher,
-    root: &Path,
+    walk: &Walk<'_>,
     path: &Path,
     limits: &Limits,
     spent: &mut u64,
 ) -> Result<(), String> {
-    let relative = path.strip_prefix(root).unwrap_or(path);
+    let tail = path.strip_prefix(walk.base).unwrap_or(path);
+    let relative_path = if tail.as_os_str().is_empty() {
+        walk.logical.to_path_buf()
+    } else {
+        walk.logical.join(tail)
+    };
+    let relative = relative_path.as_path();
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| format!("cannot stat {}: {error}", relative.display()))?;
     let kind = metadata.file_type();
@@ -158,7 +173,7 @@ fn entry(
             .map_err(|error| format!("cannot list {}: {error}", relative.display()))?;
         children.sort_by(|a, b| a.as_os_str().as_bytes().cmp(b.as_os_str().as_bytes()));
         for child in children {
-            entry(hasher, root, &child, limits, spent)?;
+            entry(hasher, walk, &child, limits, spent)?;
         }
     } else {
         return Err(format!(
@@ -174,15 +189,43 @@ pub fn digest(home: &Path) -> Result<String, String> {
 }
 
 pub fn digest_within(home: &Path, limits: &Limits) -> Result<String, String> {
+    digest_with(home, None, limits)
+}
+
+pub fn digest_staged(home: &Path, runner_temp: &Path) -> Result<String, String> {
+    digest_with(home, Some(runner_temp), &Limits::default())
+}
+
+fn digest_with(home: &Path, staged: Option<&Path>, limits: &Limits) -> Result<String, String> {
     let mut spent = 0;
     let mut hasher = blake3::Hasher::new();
-    for path in HOME_PATHS {
-        let root = home.join(path);
+    let found = roots(home).map_err(|refusal| refusal.to_string())?;
+    for (path, located) in &found.found {
         field(&mut hasher, path.as_bytes());
-        if fs::symlink_metadata(&root).is_err() {
-            field(&mut hasher, b"absent");
+        let staged_here = staged.filter(|_| *path == CARGO_BIN);
+        let (base, logical, root) = if let Some(temp) = staged_here {
+            let stage = locate_stage(temp).map_err(|refusal| refusal.to_string())?;
+            (
+                stage.clone().unwrap_or_default(),
+                Path::new(CARGO_BIN),
+                stage,
+            )
         } else {
-            entry(&mut hasher, home, &root, limits, &mut spent)?;
+            let root = located.clone().map_err(|refusal| refusal.to_string())?;
+            (found.home.clone(), Path::new(""), root)
+        };
+        match root {
+            None => field(&mut hasher, b"absent"),
+            Some(root) => entry(
+                &mut hasher,
+                &Walk {
+                    base: &base,
+                    logical,
+                },
+                &root,
+                limits,
+                &mut spent,
+            )?,
         }
     }
     Ok(hasher.finalize().to_hex().to_string())
@@ -195,6 +238,7 @@ pub struct Anchor<'a>(pub &'a str);
 pub struct Recording<'a> {
     pub anchor: Anchor<'a>,
     pub file: &'a Path,
+    pub runner_temp: Option<&'a Path>,
     pub trusted: bool,
     pub verified: bool,
 }
@@ -237,27 +281,14 @@ fn malformed_anchor(file: &Path) -> bool {
     matches!(read(file, true), Verdict::Unanchored(Discard::BadAnchor))
 }
 
-fn compare(home: &Path, anchor: &Anchor<'_>) -> Result<(), Discard> {
+fn compare(home: &Path, temp: &Path, anchor: &Anchor<'_>) -> Result<(), Discard> {
     let expected = expected(anchor)?;
-    let actual = digest(home).map_err(Discard::Unreadable)?;
+    let actual = digest_staged(home, temp).map_err(Discard::Unreadable)?;
     if actual == expected {
         Ok(())
     } else {
         Err(Discard::Mismatch)
     }
-}
-
-fn discard(home: &Path) -> Result<(), CiError> {
-    for path in HOME_PATHS {
-        let root = home.join(path);
-        remove_tree(&root).map_err(|error| {
-            CiError::new(format!(
-                "cannot discard the restored {}: {error}",
-                root.display()
-            ))
-        })?;
-    }
-    Ok(())
 }
 
 fn anchor_unusable(anchor: &Anchor<'_>, file: &Path) -> bool {
@@ -268,12 +299,20 @@ fn anchor_unusable(anchor: &Anchor<'_>, file: &Path) -> bool {
     }
 }
 
-pub fn check(home: &Path, anchor: &Anchor<'_>, file: &Path) -> Result<Verdict, CiError> {
+pub fn check(
+    home: &Path,
+    runner_temp: &Path,
+    anchor: &Anchor<'_>,
+    file: &Path,
+) -> Result<Verdict, CiError> {
+    refuse_unsupported(home, runner_temp)?;
     let unusable = anchor_unusable(anchor, file);
-    if HOME_PATHS
+    let present = HOME_PATHS
         .iter()
-        .all(|path| fs::symlink_metadata(home.join(path)).is_err())
-    {
+        .filter(|path| **path != CARGO_BIN)
+        .any(|path| fs::symlink_metadata(home.join(path)).is_ok())
+        || !matches!(locate_stage(runner_temp), Ok(None));
+    if !present {
         return Ok(if unusable {
             Verdict::Discarded(Discard::BadAnchor)
         } else {
@@ -283,12 +322,15 @@ pub fn check(home: &Path, anchor: &Anchor<'_>, file: &Path) -> Result<Verdict, C
     let outcome = if unusable {
         Err(Discard::BadAnchor)
     } else {
-        compare(home, anchor)
+        compare(home, runner_temp, anchor)
     };
     match outcome {
-        Ok(()) => Ok(Verdict::Verified),
+        Ok(()) => {
+            promote_stage(home, runner_temp)?;
+            Ok(Verdict::Verified)
+        }
         Err(reason) => {
-            discard(home)?;
+            discard(home, runner_temp)?;
             Ok(Verdict::Discarded(reason))
         }
     }
@@ -302,11 +344,17 @@ pub fn record(home: &Path, recording: &Recording<'_>) -> Result<Verdict, CiError
         Ok(actual) => actual,
         Err(reason) => return Ok(Verdict::Differs(Discard::Unreadable(reason))),
     };
-    if expected(&recording.anchor).is_ok_and(|anchor| anchor == actual) {
-        return Ok(Verdict::Matches(actual));
-    }
-    if recording.verified {
+    let matches = expected(&recording.anchor).is_ok_and(|anchor| anchor == actual);
+    if !matches && recording.verified {
         return Ok(Verdict::Differs(Discard::Mismatch));
+    }
+    if let Some(temp) = recording.runner_temp
+        && let Err(reason) = refresh_stage(home, temp)
+    {
+        return Ok(Verdict::Differs(Discard::Unreadable(reason)));
+    }
+    if matches {
+        return Ok(Verdict::Matches(actual));
     }
     write_anchor(recording.file, &actual)?;
     Ok(Verdict::Recorded(actual))

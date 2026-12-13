@@ -79,6 +79,8 @@ struct Member {
     manifest: String,
     dependencies: Vec<Edge>,
     targets: Vec<Goal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    features: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -151,6 +153,8 @@ fn dependency_name(kind: DependencyKind) -> &'static str {
 const TARGET_DIR_HELPER: (u64, u64, u64) = (0, 1, 85);
 // helper-gate: first in tools-v0.1.116 via 3e88438447
 const REQUIRED_FEATURES_HELPER: (u64, u64, u64) = (0, 1, 116);
+// helper-gate: first in tools-v0.1.126 via 951a585bd7
+const PACKAGE_FEATURES_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 pub(crate) fn pin_at_least(view: &RepoView, minimum: (u64, u64, u64)) -> bool {
     view.files
@@ -162,6 +166,7 @@ pub(crate) fn pin_at_least(view: &RepoView, minimum: (u64, u64, u64)) -> bool {
 pub fn metadata_file(view: &RepoView) -> Result<String, MetadataFileError> {
     let records_target_dir = pin_at_least(view, TARGET_DIR_HELPER);
     let records_required = pin_at_least(view, REQUIRED_FEATURES_HELPER);
+    let records_features = pin_at_least(view, PACKAGE_FEATURES_HELPER);
     let mut manifests = BTreeMap::new();
     let mut roots = BTreeMap::new();
     for (workspace, metadata) in &view.rust_metadata {
@@ -186,7 +191,7 @@ pub fn metadata_file(view: &RepoView) -> Result<String, MetadataFileError> {
                 members: metadata
                     .members
                     .iter()
-                    .map(|package| member(package, records_required))
+                    .map(|package| member(package, records_required, records_features))
                     .collect(),
             },
         );
@@ -201,8 +206,13 @@ pub fn metadata_file(view: &RepoView) -> Result<String, MetadataFileError> {
     Ok(text)
 }
 
-fn member(package: &RustPackage, records_required: bool) -> Member {
+fn member(package: &RustPackage, records_required: bool, records_features: bool) -> Member {
     Member {
+        features: if records_features {
+            package.features.clone()
+        } else {
+            Vec::new()
+        },
         name: package.name.to_string(),
         version: package.version.clone(),
         manifest: package.manifest.to_string(),
@@ -353,6 +363,7 @@ fn package(member: Member) -> Result<RustPackage, MetadataFileError> {
                 })
             })
             .collect::<Result<_, MetadataFileError>>()?,
+        features: member.features,
     })
 }
 

@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use velnor_model::ReleaseRunners;
+
 use crate::check::runner_label_of;
 use crate::error::{WorkflowsError, refuse};
 use crate::expression::{bare, is_identifier};
@@ -17,13 +19,14 @@ pub(crate) fn cases(
     scale_set: Option<&str>,
     raw: Vec<RawCase>,
     triggers: &Triggers,
+    runners: ReleaseRunners,
 ) -> Result<Vec<RawJob>, WorkflowsError> {
     if raw.is_empty() {
         return Ok(Vec::new());
     }
     let options = mode_options(file, triggers)?;
-    let hosted = pair_runner(file, "hosted_runner", hosted)?;
-    let scale_set = pair_runner(file, "scale_set_runner", scale_set)?;
+    let hosted = pair_runner(file, "hosted_runner", hosted, runners)?;
+    let scale_set = pair_runner(file, "scale_set_runner", scale_set, runners)?;
     if hosted.eq_ignore_ascii_case(&scale_set) {
         return refuse(format!(
             "the hosted_runner and the scale_set_runner of {file} are both {hosted}, but one label is either hosted or self-hosted"
@@ -55,11 +58,16 @@ fn mode_options<'a>(file: &str, triggers: &'a Triggers) -> Result<&'a [String], 
     }
 }
 
-fn pair_runner(file: &str, key: &str, label: Option<&str>) -> Result<String, WorkflowsError> {
+fn pair_runner(
+    file: &str,
+    key: &str,
+    label: Option<&str>,
+    runners: ReleaseRunners,
+) -> Result<String, WorkflowsError> {
     let Some(label) = label else {
         return refuse(format!("the cases of {file} need {key}"));
     };
-    runner_label_of(file, label)
+    runner_label_of(file, label, runners)
 }
 
 fn pair(

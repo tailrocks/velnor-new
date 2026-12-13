@@ -68,6 +68,35 @@ pub enum ReleaseError {
     MuslNeedsLinux {
         package: String,
     },
+    InvalidDeploymentTarget {
+        package: String,
+        value: String,
+    },
+    DeploymentTargetBelowMinimum {
+        package: String,
+        value: String,
+        minimum: crate::MacosVersion,
+    },
+    DeploymentTargetNeedsMacos {
+        package: String,
+    },
+    InvalidBuildSetup {
+        package: String,
+        value: String,
+    },
+    BuildSetupNotTracked {
+        package: String,
+        value: String,
+    },
+    BuildSetupNeedsGnu {
+        package: String,
+    },
+    BuildSetupNeedsLinux {
+        package: String,
+    },
+    MacosRunnerNeedsMacos {
+        package: String,
+    },
     InvalidCheck(String, crate::check::CheckProblem),
     InvalidBundle {
         package: String,
@@ -117,6 +146,10 @@ pub enum ReleaseError {
         root: String,
         key: &'static str,
     },
+    UnlistedConfigKey {
+        root: String,
+        key: String,
+    },
     ReleasePlzToolOverride {
         tool: String,
         field: String,
@@ -124,6 +157,22 @@ pub enum ReleaseError {
     MiseRedirectsInstall {
         file: String,
         key: String,
+    },
+    BuildToolNotPinned {
+        tool: String,
+    },
+    BuildToolNotExact {
+        tool: String,
+        version: String,
+    },
+    BuildToolNotLocked {
+        tool: String,
+        runner: String,
+    },
+    BuildToolOrigin {
+        tool: String,
+        field: String,
+        value: String,
     },
     ReleasePlzArtifactElsewhere {
         tool: String,
@@ -156,6 +205,14 @@ pub enum ReleaseError {
         file: String,
         key: String,
     },
+    CargoEnvControl {
+        file: String,
+        name: String,
+    },
+    CargoAliasNotAllowed {
+        file: String,
+        alias: String,
+    },
     SymlinkOnCargoConfigPath {
         root: String,
         path: String,
@@ -177,6 +234,9 @@ pub enum ReleaseError {
     },
     ExpressionInValue {
         key: String,
+        value: String,
+    },
+    InvalidAppSlug {
         value: String,
     },
     InvalidPrBranchPrefix {
@@ -205,9 +265,9 @@ pub enum ReleaseError {
         minutes: u64,
         limit: u64,
     },
-    ReleasePlzVersionTooOld {
+    ReleasePlzVersionNotReviewed {
         version: String,
-        minimum: String,
+        reviewed: Vec<String>,
     },
     PackageNotInRoot {
         root: String,
@@ -225,6 +285,7 @@ pub enum ReleaseError {
     },
     Family(crate::error_family::FamilyError),
     Group(crate::groups::GroupError),
+    Zigbuild(crate::zigbuild_tools::ZigbuildToolsError),
     UnknownWorkflow {
         name: String,
     },

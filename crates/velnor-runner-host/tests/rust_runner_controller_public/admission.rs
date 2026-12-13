@@ -5,6 +5,9 @@ use std::os::unix::fs::PermissionsExt;
 
 use velnor_runner_host::{Readiness, controller_readiness};
 
+#[path = "launch_admission.rs"]
+mod launch_admission;
+
 use super::checks::{
     acquire_ids, assert_clean, deleted_messages, jit_name, reservation, runner_name,
 };

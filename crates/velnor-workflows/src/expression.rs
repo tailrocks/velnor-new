@@ -188,7 +188,18 @@ pub(crate) fn check_env(value: &str, scope: &Scope<'_>) -> Result<(), WorkflowsE
     check_in(value, scope, true)
 }
 
+fn refuse_breaks(value: &str) -> Result<(), WorkflowsError> {
+    let bad = |c: char| (c.is_control() && c != '\n') || matches!(c, '\u{2028}' | '\u{2029}');
+    if value.contains(bad) {
+        return refuse(format!(
+            "the value {value:?} holds a control character or a line break other than a line feed"
+        ));
+    }
+    Ok(())
+}
+
 fn check_in(value: &str, scope: &Scope<'_>, in_env: bool) -> Result<(), WorkflowsError> {
+    refuse_breaks(value)?;
     let Some(inner) = whole_expression(value) else {
         return refuse(format!(
             "the value {value:?} embeds an expression; a value is either plain text or exactly one expression"
@@ -240,6 +251,7 @@ pub(crate) fn check_interpolated(
     value: &str,
     allowed: &[&str],
 ) -> Result<(), WorkflowsError> {
+    refuse_breaks(value)?;
     let names = allowed.join(", ");
     let mut rest = value;
     while let Some((_, after)) = rest.split_once("${{") {

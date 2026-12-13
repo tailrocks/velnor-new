@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::ReleaseRunners;
+
 use crate::check::runner_label_of;
 use crate::error::{WorkflowsError, refuse};
 use crate::plan::{Matrix, MatrixSource};
@@ -22,6 +24,7 @@ pub(crate) fn matrix_runner(
     expression: &str,
     raw: &RawJob,
     matrix: Option<&Matrix>,
+    runners: ReleaseRunners,
 ) -> Result<MatrixRunner, WorkflowsError> {
     let Some(axis) = axis_of(expression) else {
         return refuse(format!(
@@ -55,7 +58,10 @@ pub(crate) fn matrix_runner(
                 "job {id} runs on matrix.{axis} = {value:?}, which is not declared in runner_labels; declare it `true` (GitHub-hosted) or `false` (self-hosted)"
             ));
         };
-        labels.push((runner_label_of(&format!("job {id}"), value)?, hosted));
+        labels.push((
+            runner_label_of(&format!("job {id}"), value, runners)?,
+            hosted,
+        ));
     }
     if let Some(unused) = raw
         .runner_labels

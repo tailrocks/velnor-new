@@ -9,7 +9,7 @@ use crate::test_groups::{DATABASE, view_with};
 #[test]
 fn test_groups_with_private_sources_are_refused_naming_both_keys() -> TestResult {
     let config = format!("{DATABASE}\n{SECTION}");
-    let error = workflow(&view_with(&["Cargo.toml"], &config, "0.1.90")?)
+    let error = workflow(&view_with(&["Cargo.toml"], &config, "0.1.112")?)
         .err()
         .ok_or("the groups were accepted and then dropped from the workflow")?;
     let text = error.to_string();
@@ -38,7 +38,7 @@ fn with_private_lock(
 fn test_groups_are_refused_with_private_sources_at_every_helper_that_keys_the_private_base()
 -> TestResult {
     let config = format!("{DATABASE}\n{SECTION}");
-    for helper in ["0.1.111", "0.1.112"] {
+    for helper in ["0.1.112", "0.1.116"] {
         let error = workflow(&with_private_lock(&config, helper)?)
             .err()
             .ok_or_else(|| format!("{helper}: groups and private sources were both rendered"))?;

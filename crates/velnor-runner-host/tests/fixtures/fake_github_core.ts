@@ -29,6 +29,13 @@ export interface Config {
   organization?: string;
   state?: string;
   existing_labels?: string[];
+  extra?: Connection[];
+}
+export interface Connection {
+  repo: string;
+  repository_id: number;
+  scale_set: string;
+  labels: string[];
 }
 interface Message {
   id: number;
@@ -40,7 +47,7 @@ interface Runner {
   runnerScaleSetId: number;
 }
 export interface State {
-  scale_set_id: number | null;
+  scale_sets: Record<string, number>;
   sessions: string[];
   runners: Runner[];
   deleted: number[];
@@ -48,6 +55,10 @@ export interface State {
   next_runner_id: number;
   next_session: number;
   pending_jit?: number[];
+  hidden_from_listing?: boolean;
+  admin_issued?: number;
+  admin_expired_through?: number;
+  queue_tokens?: Record<string, number>;
 }
 interface Refusal {
   statuses: number[];
@@ -58,6 +69,7 @@ export interface Reply {
   status?: number;
   patch?: Record<string, unknown>;
   headers?: Record<string, string>;
+  raw?: string;
 }
 
 const configured = process.env.VELNOR_FAKE_DIR;
@@ -67,6 +79,10 @@ export const github = `${root}/github`;
 export const seen = `${root}/seen`;
 export const config = JSON.parse(readFileSync(`${github}/config.json`, "utf8")) as Config;
 export const repository = `${config.owner}/${config.repo}`;
+export const connections: Connection[] = [
+  { repo: config.repo, repository_id: config.repository_id, scale_set: config.scale_set, labels: config.labels },
+  ...(config.extra ?? []),
+];
 const input = await Bun.stdin.text();
 const fields = new Map<string, string>();
 export const headers = new Map<string, string>();
@@ -132,15 +148,37 @@ export function failed(error: unknown): never {
   process.exit(4);
 }
 
-export function offers(): Offer[] {
-  return messages().flatMap((message) => message.offers);
+export function setId(connection: Connection): number {
+  return 7 + connections.indexOf(connection);
 }
 
-export function messages(): Message[] {
-  return readdirSync(`${github}/messages`)
+export function connectionNamed(repo: string | undefined): Connection | undefined {
+  return connections.find((connection) => connection.repo === repo);
+}
+
+export function connectionOfSet(id: number): Connection | undefined {
+  return connections.find((connection) => setId(connection) === id);
+}
+
+export function configOf(connection: Connection): Config {
+  return { ...config, repo: connection.repo, repository_id: connection.repository_id, scale_set: connection.scale_set, labels: connection.labels };
+}
+
+function messagesIn(repo: string): Message[] {
+  const directory = repo === config.repo ? `${github}/messages` : `${github}/messages-${repo}`;
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory)
     .filter((name) => name.endsWith(".json"))
-    .map((name) => JSON.parse(readFileSync(`${github}/messages/${name}`, "utf8")) as Message)
+    .map((name) => JSON.parse(readFileSync(`${directory}/${name}`, "utf8")) as Message)
     .sort((left, right) => left.id - right.id);
+}
+
+export function messages(connection: Connection): Message[] {
+  return messagesIn(connection.repo);
+}
+
+export function offers(): Offer[] {
+  return connections.flatMap((connection) => messagesIn(connection.repo).flatMap((message) => message.offers));
 }
 
 export function readState(): State {
@@ -155,6 +193,19 @@ export function mutate<T>(work: (state: State) => T): T {
     renameSync(`${github}/state.json.tmp`, `${github}/state.json`);
     return result;
   });
+}
+
+export function queueToken(session: string, generation: number): string {
+  return `queue-token-${session}-${generation}`;
+}
+
+export function bearer(): string {
+  return (headers.get("authorization") ?? "").replace(/^Bearer /i, "");
+}
+
+export function queueAuthorized(): boolean {
+  const token = bearer();
+  return Object.entries(readState().queue_tokens ?? {}).some(([session, generation]) => token === queueToken(session, generation));
 }
 
 export function phase(): string {
@@ -190,8 +241,10 @@ export function scriptedReply(base: string): Reply | undefined {
 }
 
 export function held(marker: string): void {
-  for (let waited = 0; existsSync(`${seen}/hold-${marker}`) && !existsSync(`${seen}/release-${marker}`) && existsSync(root); waited += 1) {
+  if (!existsSync(`${seen}/hold-${marker}`)) return;
+  for (let waited = 0; !existsSync(`${seen}/release-${marker}`) && existsSync(root); waited += 1) {
     if (waited > 2400) break;
     Bun.sleepSync(50);
   }
+  record(`released.${marker}`, {});
 }

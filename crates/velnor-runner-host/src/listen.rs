@@ -117,14 +117,10 @@ impl Link {
     ) -> Result<(), HostError> {
         let target = binding.registration_target()?;
         let mut transport = HttpsTransport::new(GITHUB_API)?;
-        if let Some((owner, name)) = binding.repository.split_once('/') {
+        if let Ok(expected) = binding.repository_target() {
             let live = velnor_runner_github::workflow_run::get_repository_scope(
                 &mut transport,
-                velnor_runner_github::workflow_run::RepositoryTarget {
-                    id: binding.repository_id,
-                    owner,
-                    name,
-                },
+                expected,
                 pat,
             )
             .map_err(|_| HostError::Endpoint)?;

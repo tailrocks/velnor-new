@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{MisePlatform, looks_github_hosted};
+use velnor_model::{MisePlatform, ReleaseRunners, looks_github_hosted};
 
 use crate::check::runner_label_of;
 use crate::error::{WorkflowsError, refuse};
@@ -116,6 +116,20 @@ impl WorkflowsPlan {
             }
         }
         Ok(())
+    }
+
+    pub fn reserve_gate(&self, gate: &str) -> Result<(), WorkflowsError> {
+        match self
+            .workflows
+            .iter()
+            .find(|workflow| runs_on(workflow, gate))
+        {
+            Some(workflow) => refuse(format!(
+                "the workflow {} runs a job on {gate}, the gate_runner of rust-ci.toml, which would run its own jobs beside the Required and Cache maintenance jobs",
+                workflow.file
+            )),
+            None => Ok(()),
+        }
     }
 }
 
@@ -256,11 +270,13 @@ pub(crate) fn pool(
     fork_runner: &str,
     hosted: bool,
     raw: &RawWorkflow,
+    runners: ReleaseRunners,
 ) -> Result<Option<TrustedPool>, WorkflowsError> {
     let Some(label) = raw.trusted_runner.as_deref() else {
         return Ok(None);
     };
-    let label = runner_label_of(file, label).or_else(|_| {
+    crate::check::not_refused(file, label, runners)?;
+    let label = runner_label_of(file, label, runners).or_else(|_| {
         refuse(format!(
             "the trusted_runner {label:?} of {file} must be a label of letters, digits, dashes, underscores and dots"
         ))

@@ -248,7 +248,7 @@ uses = "leaf"
 #[test]
 fn a_call_job_refuses_the_keys_of_a_step_job() -> TestResult {
     for (extra, needle) in [
-        ("runner = \"ubuntu-latest\"", "runner"),
+        ("runner = \"ubuntu-26.04\"", "runner"),
         ("environment = \"prod\"", "environment"),
         ("timeout_minutes = 5", "timeout_minutes"),
         ("helper = true", "helper"),

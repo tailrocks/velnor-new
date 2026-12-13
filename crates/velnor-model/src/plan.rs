@@ -42,6 +42,8 @@ pub const TOOLS_ANCHOR_DIGEST_BYTES: usize = 64;
 pub const CACHE_KEY_MAX_UNITS: usize = 512;
 pub const JSON_UNIT_MAX_BYTES: usize = 6;
 
+pub const DELTA_SWEEP_HELPER: (u64, u64, u64) = (0, 1, 131);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkflowPlan {
     pub name: String,
@@ -51,6 +53,7 @@ pub struct WorkflowPlan {
     pub fork_runner: RunnerLabel,
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,
+    pub routing: crate::Routing,
     pub jobs: Vec<Job>,
 }
 
@@ -72,6 +75,7 @@ pub enum PullRequestType {
     Edited,
     ConvertedToDraft,
     Labeled,
+    Closed,
 }
 
 impl PullRequestType {
@@ -85,9 +89,15 @@ impl PullRequestType {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Concurrency {
-    CancelOlderPullRequestRuns,
-    CancelOlderPullRequestRunsExceptUnrelatedLabels,
+pub struct Concurrency {
+    pub pull_requests: PullRequestCancel,
+    pub push: crate::CancelSupersededPush,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullRequestCancel {
+    OlderRuns,
+    OlderRunsExceptUnrelatedLabels,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -97,10 +107,11 @@ pub struct Permissions(pub BTreeMap<PermissionScope, Access>);
 pub enum PermissionScope {
     PullRequests,
     Actions,
+    Checks,
     Contents,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Access {
     None,
     Read,
@@ -131,6 +142,7 @@ pub struct Job {
     /// Titles the job with the selection of the run, read from the plan outputs.
     pub selection_name: Option<SelectionName>,
     pub machine: Option<RunnerLabel>,
+    pub producer: Option<crate::PrivateProducer>,
     pub steps: Vec<Step>,
 }
 
@@ -155,10 +167,12 @@ pub struct Step {
     /// Set on the `[[test_setup]]` steps and on the steps after them: they are skipped
     /// when a setup step before them failed or was cancelled.
     pub setup_order: SetupOrder,
+    pub timeout_minutes: Option<u16>,
 }
 
 pub const CI_RUN_LABEL: &str = "ci:run";
 pub const CI_AUTO_LABEL: &str = "ci:auto";
+pub const CARRY_VERDICT_STEP: &str = "Carry the verdict of the last finished Required run";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PrRun {
@@ -167,6 +181,9 @@ pub enum PrRun {
     Ready,
     Quick,
     Related,
+    CacheVerdictSetup,
+    Ignored,
+    RequestedOrIgnored,
     Requested,
     Unrequested,
 }
@@ -183,9 +200,18 @@ pub enum When {
     Success,
     NotCancelled,
     NotCancelledPostMerge,
+    NotCancelledVerifiedTools,
+    NotCancelledPostMergeVerifiedTools,
+    FetchSourcesVerifiedTools,
     Finalizer,
+    Folded,
+    FoldedVerifiedTools,
     FinalizerAfterProducer,
+    ForkPullRequestAfterProducer,
     Always,
+    PublishesCheck,
+    PublishesCheckBeforeMerge,
+    PreparesCacheVerdict,
     Scheduled,
     ScheduledOrPush,
     DefaultBranchPush,
@@ -219,7 +245,21 @@ pub enum When {
     BaseExpired,
     SavingRun,
     ClearRunLabel,
+    ClosedPullRequest,
     Failure,
+}
+
+impl When {
+    #[must_use]
+    pub const fn after_verified_tools(self) -> Self {
+        match self {
+            Self::NotCancelled => Self::NotCancelledVerifiedTools,
+            Self::NotCancelledPostMerge => Self::NotCancelledPostMergeVerifiedTools,
+            Self::FetchSources => Self::FetchSourcesVerifiedTools,
+            Self::Folded => Self::FoldedVerifiedTools,
+            other => other,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -45,7 +45,7 @@ fn cache_bound(plan: &WorkflowPlan) -> Result<usize, &'static str> {
 fn cache_context_is_bounded_from_its_producers_without_unrelated_plan_outputs() -> TestResult {
     for (roots, rejected) in [(2, false), (28, false), (38, true)] {
         let plan = saving_plan(roots, false)?;
-        let workflow = rendered_workflow(&plan);
+        let workflow = rendered_workflow(&plan).expect("planned workflow needs are acyclic");
         let actual = realized_needs(&workflow, "cache", &test_packages(roots, false)?)?;
         let bound = cache_bound(&plan)?;
         assert!(
@@ -97,11 +97,11 @@ fn blocking_cache_adds_its_outputless_context_to_required_without_changing_the_c
     let advisory = saving_plan(2, false)?;
     let blocking = saving_plan(2, true)?;
     let payload_growth = realized_needs(
-        &rendered_workflow(&blocking),
+        &rendered_workflow(&blocking).expect("planned workflow needs are acyclic"),
         "required",
         &test_packages(2, true)?,
     )? - realized_needs(
-        &rendered_workflow(&advisory),
+        &rendered_workflow(&advisory).expect("planned workflow needs are acyclic"),
         "required",
         &test_packages(2, false)?,
     )?;
@@ -145,12 +145,12 @@ fn the_skip_push_output_of_the_plan_job_is_inside_the_required_bound() -> TestRe
     facts.config.push_after_merge_group = PushAfterMergeGroup::SkipWhenQueueRunPassed;
     let with = velnor_rust::plan(&facts);
     let before = realized_needs(
-        &rendered_workflow(&without),
+        &rendered_workflow(&without).expect("planned workflow needs are acyclic"),
         "required",
         &test_packages(2, false)?,
     )?;
     let after = realized_needs(
-        &rendered_workflow(&with),
+        &rendered_workflow(&with).expect("planned workflow needs are acyclic"),
         "required",
         &test_packages(2, false)?,
     )?;
@@ -168,7 +168,7 @@ fn production_job_lowering_preserves_planned_jobs_and_matches_yaml_dependencies_
 -> TestResult {
     for blocks in [false, true] {
         let plan = saving_plan(2, blocks)?;
-        let lowered = rendered_workflow(&plan);
+        let lowered = rendered_workflow(&plan).expect("planned workflow needs are acyclic");
         let jobs = workflow_jobs(&lowered);
         let mut plan_ids = BTreeSet::new();
         for job in &plan.jobs {
@@ -221,7 +221,7 @@ fn saving_lane_outputs_fit_the_required_context_bound_and_reject_an_oversized_co
 {
     for roots in [22, 25, 26, 28] {
         let plan = saving_plan(roots, false)?;
-        let workflow = rendered_workflow(&plan);
+        let workflow = rendered_workflow(&plan).expect("planned workflow needs are acyclic");
         let actual = realized_needs(&workflow, "required", &test_packages(roots, false)?)?;
         let bound = required_bound(&plan)?;
         assert!(

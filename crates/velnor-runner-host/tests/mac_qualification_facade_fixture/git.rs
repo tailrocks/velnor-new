@@ -301,19 +301,6 @@ pub(crate) fn invoke_with_timeout(
     socket: &Path,
     limit: Duration,
 ) -> Result<Output, Box<dyn Error>> {
-    invoke_with_timeout_timed(root, source_sha, runner_id, dind_id, socket, limit)
-        .map(|(output, _)| output)
-}
-
-pub(crate) fn invoke_with_timeout_timed(
-    root: &Path,
-    source_sha: &str,
-    runner_id: &str,
-    dind_id: &str,
-    socket: &Path,
-    limit: Duration,
-) -> Result<(Output, Duration), Box<dyn Error>> {
-    let started = Instant::now();
     let child = Command::new(env!("CARGO_BIN_EXE_velnor-resource-probe-release"))
         .env_remove("GIT_NO_REPLACE_OBJECTS")
         .args([
@@ -327,8 +314,7 @@ pub(crate) fn invoke_with_timeout_timed(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let output = wait_child(child, limit)?;
-    Ok((output, started.elapsed()))
+    wait_child(child, limit)
 }
 
 fn wait_child(mut child: Child, limit: Duration) -> Result<Output, Box<dyn Error>> {

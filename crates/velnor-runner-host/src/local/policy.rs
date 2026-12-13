@@ -76,7 +76,7 @@ impl Policy {
         let Some(source) = self.0.workflow_sources().find(|source| {
             source.repository_id() == repository_id
                 && source.path() == root
-                && source.content_sha256() == content
+                && source.content_sha256().admits(content)
                 && source.calls().next().is_none()
         }) else {
             return false;

@@ -3,29 +3,33 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/runner.rs
 
 mod create;
+mod credentials;
+mod poll;
+mod timeouts;
 
 use std::future::Future;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use anyhow::{Context, anyhow};
+use anyhow::anyhow;
 
 use super::LifecycleError;
 use crate::context_value::ordinal_ignore_case_eq;
 use crate::exec::JobCancel;
 use crate::protocol::{
     Acknowledgement, BrokerClient, BrokerErrorCategory, DecodedJitConfig, GitHubApiError,
-    OAuthClient, OAuthErrorKind, OAuthJwtCredentials, RUNNER_JOB_REQUEST, RunnerJobRequestRef,
-    RunnerOs, RunnerStatus, SessionRecovery, TaskAgentMessage, TaskAgentSession, TokenBackoff,
-    broker_error_category, oauth_error_kind,
+    OAuthClient, OAuthErrorKind, OAuthJwtCredentials, RUNNER_JOB_REQUEST, RunnerOs, RunnerStatus,
+    SessionRecovery, TaskAgentMessage, TaskAgentSession, TokenBackoff, broker_error_category,
+    oauth_error_kind,
 };
 use crate::secret::Secret;
-use create::Token;
+use create::{Established, Token};
+use credentials::oauth_credentials;
+pub(super) use poll::{Assignment, Polled, Retried, retry_poll};
+pub use timeouts::SessionTimeouts;
 
 const SESSION_CONFLICT_ATTEMPTS: u32 = 8;
 const CLOCK_SKEW_ATTEMPTS: u32 = 60;
-const MAX_CONSECUTIVE_POLL_ERRORS: u32 = 10;
-const MAX_POLL_ERROR_DELAY: Duration = Duration::from_secs(60);
 const JOB_CANCELLATION: &str = "JobCancellation";
 const HOSTED_RUNNER_SHUTDOWN: &str = "HostedRunnerShutdown";
 const FORCE_TOKEN_REFRESH: &str = "ForceTokenRefresh";
@@ -75,45 +79,16 @@ pub(super) struct Session {
     os: RunnerOs,
     template: TaskAgentSession,
     retry_interval: Duration,
+    timeouts: SessionTimeouts,
+    shutdown: JobCancel,
     recovery: SessionRecovery,
     auth: Mutex<Auth>,
 }
 
 #[derive(Debug)]
-pub(super) enum Assignment {
-    Job(RunnerJobRequestRef),
+pub(super) enum Opened {
+    Session(Box<Session>),
     Shutdown,
-}
-
-fn credential<'a>(config: &'a DecodedJitConfig, name: &str) -> Option<&'a str> {
-    config
-        .credentials
-        .data
-        .iter()
-        .find(|(key, _)| key.eq_ignore_ascii_case(name))
-        .map(|(_, value)| value.as_str())
-        .filter(|value| !value.is_empty())
-}
-
-fn oauth_credentials(config: &DecodedJitConfig) -> anyhow::Result<OAuthJwtCredentials> {
-    if !config.credentials.scheme.eq_ignore_ascii_case("OAuth") {
-        return Err(anyhow!(
-            "unsupported JIT credential scheme {}",
-            config.credentials.scheme
-        ));
-    }
-    let authorization_url = credential(config, "authorizationUrl")
-        .context("JIT credentials have no authorizationUrl")?;
-    Ok(OAuthJwtCredentials {
-        client_id: credential(config, "clientId")
-            .context("JIT credentials have no clientId")?
-            .to_owned(),
-        authorization_url: authorization_url.to_owned(),
-        token_url: credential(config, "oauthEndpointUrl")
-            .unwrap_or(authorization_url)
-            .to_owned(),
-        private_key_pem: config.private_key_pem.clone(),
-    })
 }
 
 fn api_status(error: &anyhow::Error) -> Option<u16> {
@@ -157,22 +132,15 @@ fn session_id(created: TaskAgentSession) -> anyhow::Result<String> {
         .ok_or_else(|| anyhow!("broker session has no sessionId"))
 }
 
-fn backoff(base: Duration, streak: u32) -> Duration {
-    base.saturating_mul(
-        1_u32
-            .checked_shl(streak.saturating_sub(1))
-            .unwrap_or(u32::MAX),
-    )
-    .min(MAX_POLL_ERROR_DELAY)
-}
-
 impl Session {
     pub(super) async fn open(
         config: &DecodedJitConfig,
         os: RunnerOs,
         retry_interval: Duration,
         token_backoff: TokenBackoff,
-    ) -> Result<Self, LifecycleError> {
+        shutdown: &JobCancel,
+        timeouts: SessionTimeouts,
+    ) -> Result<Opened, LifecycleError> {
         let credentials = oauth_credentials(config).map_err(LifecycleError::Config)?;
         let base_url = config
             .settings
@@ -197,6 +165,8 @@ impl Session {
             os,
             template,
             retry_interval,
+            timeouts,
+            shutdown: shutdown.clone(),
             recovery: config.settings.session_recovery,
             auth: Mutex::new(Auth {
                 token: Secret::new(String::new()),
@@ -205,13 +175,21 @@ impl Session {
                 id: String::new(),
             }),
         };
-        session.establish(Token::Missing).await.map_err(|error| {
-            match oauth_error_kind(&error) {
+        let established = session
+            .establish(Token::Missing, shutdown)
+            .await
+            .map_err(|error| match oauth_error_kind(&error) {
                 Some(_) => LifecycleError::SignIn(error),
                 None => LifecycleError::Session(error),
+            })?;
+        match established {
+            Established::Shutdown => Ok(Opened::Shutdown),
+            Established::Created if shutdown.is_cancelled() => {
+                session.close().await;
+                Ok(Opened::Shutdown)
             }
-        })?;
-        Ok(session)
+            Established::Created => Ok(Opened::Session(Box::new(session))),
+        }
     }
 
     fn auth(&self) -> MutexGuard<'_, Auth> {
@@ -262,47 +240,6 @@ impl Session {
         }
     }
 
-    pub(super) async fn poll(
-        &self,
-        status: RunnerStatus,
-    ) -> anyhow::Result<Option<TaskAgentMessage>> {
-        loop {
-            let id = self.auth().id.clone();
-            let id = &id;
-            let polled = self
-                .with_fresh_token(|broker| async move {
-                    broker.get_runner_message(id, status, true).await
-                })
-                .await;
-            match polled {
-                Err(error)
-                    if self.recovery == SessionRecovery::Recreate && is_session_expired(&error) =>
-                {
-                    if let Err(failure) = self.establish(Token::Held).await {
-                        return Err(error
-                            .context(format!("recreate the expired broker session: {failure:#}")));
-                    }
-                    eprintln!("warning: the broker session expired, recreated it");
-                }
-                other => return self.settle(other?.message).await,
-            }
-        }
-    }
-
-    async fn settle(
-        &self,
-        message: Option<TaskAgentMessage>,
-    ) -> anyhow::Result<Option<TaskAgentMessage>> {
-        match message {
-            Some(message) if MessageKind::of(&message) == MessageKind::ForceTokenRefresh => {
-                self.refresh().await.map(|()| None).inspect_err(|_| {
-                    self.auth().freshness = Freshness::Stale;
-                })
-            }
-            message => Ok(message),
-        }
-    }
-
     pub(super) async fn acknowledge(
         &self,
         runner_request_id: &str,
@@ -317,73 +254,29 @@ impl Session {
         .await
     }
 
-    pub(super) async fn wait_for_job(
-        &self,
-        error_delay: Duration,
-        shutdown: &JobCancel,
-    ) -> Result<Assignment, LifecycleError> {
-        tokio::select! {
-            biased;
-            () = shutdown.cancelled() => Ok(Assignment::Shutdown),
-            assignment = self.next_assignment(error_delay) => assignment,
-        }
-    }
-
-    async fn next_assignment(&self, error_delay: Duration) -> Result<Assignment, LifecycleError> {
-        let mut streak = 0_u32;
-        loop {
-            let message = match self.poll(RunnerStatus::Online).await {
-                Ok(message) => message,
-                Err(error) => {
-                    streak += 1;
-                    retry_poll(error, streak, error_delay).await?;
-                    continue;
-                }
-            };
-            streak = 0;
-            let Some(message) = message else {
-                continue;
-            };
-            match MessageKind::of(&message) {
-                MessageKind::JobRequest => {
-                    let request = serde_json::from_str(&message.body)
-                        .context("parse RunnerJobRequest body")
-                        .map_err(LifecycleError::Poll)?;
-                    return Ok(Assignment::Job(request));
-                }
-                MessageKind::HostedRunnerShutdown => return Ok(Assignment::Shutdown),
-                MessageKind::JobCancellation
-                | MessageKind::ForceTokenRefresh
-                | MessageKind::Other => {}
-            }
-        }
-    }
-
-    pub(super) async fn close(&self, timeout: Duration) {
+    pub(super) async fn close(&self) {
         let id = self.auth().id.clone();
         let id = &id;
-        let deleted = tokio::time::timeout(
-            timeout,
-            self.with_fresh_token(|broker| async move { broker.delete_session(id).await }),
-        )
-        .await;
+        let deleted = tokio::select! {
+            biased;
+            deleted = self.with_fresh_token(|broker| async move { broker.delete_session(id).await }) => Some(deleted),
+            () = self.close_deadline() => None,
+        };
         match deleted {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => eprintln!("warning: delete broker session: {error:#}"),
-            Err(_) => eprintln!("warning: delete broker session: no answer within {timeout:?}"),
+            Some(Ok(())) => {}
+            Some(Err(error)) => eprintln!("warning: delete broker session: {error:#}"),
+            None => eprintln!("warning: delete broker session: no answer in time"),
         }
     }
-}
 
-pub(super) async fn retry_poll(
-    error: anyhow::Error,
-    streak: u32,
-    error_delay: Duration,
-) -> Result<(), LifecycleError> {
-    if !is_retriable(&error) || streak >= MAX_CONSECUTIVE_POLL_ERRORS {
-        return Err(LifecycleError::Poll(error));
+    async fn close_deadline(&self) {
+        let after_shutdown = async {
+            self.shutdown.cancelled().await;
+            tokio::time::sleep(self.timeouts.shutdown_close).await;
+        };
+        tokio::select! {
+            () = tokio::time::sleep(self.timeouts.close) => {}
+            () = after_shutdown => {}
+        }
     }
-    eprintln!("warning: polling the broker failed, retrying: {error:#}");
-    tokio::time::sleep(backoff(error_delay, streak)).await;
-    Ok(())
 }

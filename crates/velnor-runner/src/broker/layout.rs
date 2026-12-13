@@ -16,9 +16,11 @@ use rustix::fs::{
 };
 use rustix::io::Errno;
 use rustix::process::geteuid;
-use velnor_cache_rules::DEFAULT_CACHE_BUDGET_BYTES;
+use velnor_cache_rules::{DEFAULT_CACHE_BUDGET_BYTES, Scope};
 
-use super::cache::{CacheOwner, DATA, MAX_DATA_BYTES, owner_parts, scope_hash, scope_parts};
+use super::cache::{
+    CacheOwner, DATA, MAX_DATA_BYTES, owner_hash, owner_parts, scope_hash, scope_parts,
+};
 use super::incoming::Upload;
 use super::live::{LIVE, claim, reclaim};
 use super::publish::{Target, sync_fd};
@@ -60,7 +62,10 @@ pub(super) fn ensure_private(directory: &OwnedFd, what: &str) -> Result<()> {
     Ok(())
 }
 const LOCK_POLL: Duration = Duration::from_millis(10);
-const STORE_LOCK: &str = "store";
+
+pub(super) fn owner_lock_name(owner: &CacheOwner) -> String {
+    format!("owner-{}", owner_hash(owner))
+}
 
 fn still_named(locks: &OwnedFd, name: &str, file: &OwnedFd) -> bool {
     match (statat(locks, name, AtFlags::SYMLINK_NOFOLLOW), fstat(file)) {
@@ -193,7 +198,11 @@ impl Layout {
     }
 
     pub(super) fn open_scope(&self, target: &Target) -> Result<OwnedFd> {
-        self.open_chain(&scope_parts(&target.owner, &target.scope), SHARED)
+        self.open_scope_of(&target.owner, &target.scope)
+    }
+
+    pub(super) fn open_scope_of(&self, owner: &CacheOwner, scope: &Scope) -> Result<OwnedFd> {
+        self.open_chain(&scope_parts(owner, scope), SHARED)
     }
 
     fn open_chain(&self, parts: &[String], last: RawMode) -> Result<OwnedFd> {
@@ -259,8 +268,8 @@ impl Layout {
         )
     }
 
-    pub(super) fn lock_store(&self, abandoned: &AtomicBool) -> Result<OwnedFd> {
-        self.lock_named(STORE_LOCK, "store", abandoned)
+    pub(super) fn lock_owner(&self, owner: &CacheOwner, abandoned: &AtomicBool) -> Result<OwnedFd> {
+        self.lock_named(&owner_lock_name(owner), "owner", abandoned)
     }
 
     fn lock_file(&self, name: &str, what: &str) -> Result<(OwnedFd, OwnedFd)> {
@@ -271,6 +280,7 @@ impl Layout {
                 .0,
         );
         let locks = open_path(&self.root.join("locks")).context("open the lock directory")?;
+        let _ = unlinkat(&locks, "store", AtFlags::empty());
         let file = openat(
             CWD,
             self.root.join("locks").join(name),

@@ -34,7 +34,7 @@ fn lookup_in_scope<'a>(
         candidates().find(|entry| entry.key == prefix).or_else(|| {
             candidates()
                 .filter(|entry| entry.key.starts_with(prefix))
-                .max_by_key(|entry| entry.created)
+                .max_by_key(|entry| (entry.created, entry.sequence, entry.id()))
         })
     };
     best(key).or_else(|| restore_keys.iter().find_map(|prefix| best(prefix)))

@@ -6,7 +6,7 @@ use std::{path::Path, sync::Arc};
 use bollard::Docker;
 
 use crate::{
-    config::{HostConfig, LaunchMode, RepositoryConnection},
+    config::{ConnectionId, HostConfig, LaunchMode, RepositoryConnection},
     controller_ipc::ControlState,
     error::HostError,
     journal::Journal,
@@ -84,6 +84,61 @@ pub(super) async fn apply_config(
             eprintln!("host controller config transition held: {error}");
             false
         }
+    }
+}
+
+pub(super) const HANDOVER_RETIREMENT_ATTEMPTS: u32 = 20;
+
+pub(super) struct HandoverDrain {
+    retained: Vec<ConnectionId>,
+    held_iterations: u32,
+}
+
+pub(super) async fn begin_handover(
+    current: &mut HostConfig,
+    destination: &HostConfig,
+    pending_retirements: &mut Vec<RepositoryConnection>,
+    effects: &mut JournalEffects<'_>,
+) -> Option<HandoverDrain> {
+    let retained = destination
+        .connections()
+        .iter()
+        .map(|binding| binding.connection_id.clone())
+        .collect();
+    let drained = current.without_connections();
+    apply_config(current, pending_retirements, drained, effects)
+        .await
+        .then_some(HandoverDrain {
+            retained,
+            held_iterations: 0,
+        })
+}
+
+impl HandoverDrain {
+    pub(super) async fn settle<E: TransitionEffects>(
+        &mut self,
+        sessions_empty: bool,
+        pending: &mut Vec<RepositoryConnection>,
+        effects: &mut E,
+    ) -> bool {
+        if let Err(error) = retire_pending(pending, effects).await {
+            eprintln!("host controller handover retirement held: {error}");
+        }
+        if !sessions_empty {
+            return false;
+        }
+        pending.retain(|binding| !self.retained.contains(&binding.connection_id));
+        if pending.is_empty() {
+            return true;
+        }
+        self.held_iterations += 1;
+        for binding in pending.iter() {
+            eprintln!(
+                "host controller handover: connection {} is not retired yet",
+                binding.connection_id
+            );
+        }
+        self.held_iterations >= HANDOVER_RETIREMENT_ATTEMPTS
     }
 }
 

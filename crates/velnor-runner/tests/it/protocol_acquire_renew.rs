@@ -4,6 +4,8 @@
 use anyhow::{Context, Result, bail};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use velnor_runner::protocol::{
     AcquireJobOutcome, AcquireJobSkipReason, BrokerErrorCategory, GitHubApiError, RetryDelays,
     acquire_job, is_transient_acquire_error, renew_failure_is_job_gone,
@@ -31,7 +33,7 @@ pub(super) async fn acquire(server: &TestServer, os: &str) -> Result<AcquireJobO
 }
 
 pub(super) fn acquired_job() -> Value {
-    json!({"planId": PLAN_ID, "jobId": JOB_ID, "jobName": "test"})
+    json!({"planId": PLAN_ID, "jobId": JOB_ID, "jobName": "test", "steps": [{"type": "action"}]})
 }
 
 #[tokio::test]
@@ -80,6 +82,18 @@ async fn acquire_job_gives_up_as_transient_after_five_attempts() -> Result<()> {
         (
             "a 200 JSON object that fails the typed parse",
             vec![Scripted::Json(200, json!({"steps": "not-a-list"}))],
+        ),
+        (
+            "a 200 empty JSON object",
+            vec![Scripted::Json(200, json!({}))],
+        ),
+        (
+            "a 200 job message without a job id",
+            vec![Scripted::Json(200, json!({"steps": [{"type": "action"}]}))],
+        ),
+        (
+            "a 200 job message without steps",
+            vec![Scripted::Json(200, json!({"jobId": JOB_ID, "steps": []}))],
         ),
     ] {
         server.reset()?;
@@ -239,7 +253,10 @@ async fn renew_job_posts_the_plan_and_job_to_renewjob() -> Result<()> {
         .renew_job(&run_service_url(&server), PLAN_ID, JOB_ID)
         .await?;
 
-    assert_eq!(renewed.locked_until, "2026-11-27T12:00:00Z");
+    assert_eq!(
+        renewed.locked_until,
+        OffsetDateTime::parse("2026-11-27T12:00:00Z", &Rfc3339)?
+    );
     let request = server.only_request("POST", RENEW_PATH)?;
     assert_bearer(&request);
     assert_eq!(request.json()?, json!({"planId": PLAN_ID, "jobId": JOB_ID}));
@@ -336,7 +353,10 @@ async fn renew_job_retries_a_transient_failure_and_then_renews() -> Result<()> {
         .renew_job(&run_service_url(&server), PLAN_ID, JOB_ID)
         .await?;
 
-    assert_eq!(renewed.locked_until, "2026-11-27T12:00:00Z");
+    assert_eq!(
+        renewed.locked_until,
+        OffsetDateTime::parse("2026-11-27T12:00:00Z", &Rfc3339)?
+    );
     assert_eq!(server.requests_to("POST", RENEW_PATH)?.len(), 2);
     Ok(())
 }

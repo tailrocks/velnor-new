@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, ExitCode};
 use std::time::Duration;
 
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches};
 use velnor_runner_host::{
-    HostError, LaunchMode, READINESS_BUDGET, Readiness, RustRunnerFailure, doctor_json, status_json,
+    HeldReport, LaunchMode, READINESS_BUDGET, Readiness, controller_held, doctor_json, status_json,
 };
 
 use crate::args::{Cli, Command, CredentialAction, DaemonAction, JournalAction};
@@ -17,6 +17,7 @@ use crate::state_directory::user_home;
 mod connect;
 mod connect_authority;
 mod connect_config;
+mod connect_connection;
 mod connect_error;
 #[cfg(test)]
 mod connect_tests;
@@ -26,6 +27,9 @@ mod disconnect;
 mod drain;
 mod journal_show;
 mod marker;
+mod rust_mode;
+#[cfg(test)]
+mod rust_reconnect_tests;
 
 use connect::{ConnectRequest, connect};
 use disconnect::disconnect;
@@ -35,7 +39,20 @@ pub fn run() -> ExitCode {
     if let Some(code) = crate::readiness_probe::run_internal() {
         return code;
     }
-    match Cli::try_parse() {
+    let matches = match Cli::command()
+        .version(crate::build_identity::version_text())
+        .try_get_matches()
+    {
+        Ok(matches) => matches,
+        Err(error) => {
+            let code = error.exit_code();
+            if error.print().is_err() {
+                return ExitCode::from(2);
+            }
+            return u8::try_from(code).map_or(ExitCode::from(2), ExitCode::from);
+        }
+    };
+    match Cli::from_arg_matches(&matches) {
         Ok(cli) => dispatch(&cli),
         Err(error) => {
             let code = error.exit_code();
@@ -56,10 +73,10 @@ fn dispatch(cli: &Cli) -> ExitCode {
     };
     match &cli.command {
         Command::Status { json } => print_status(&state, *json),
-        Command::Doctor { probe: true } if in_rust_runner_mode(&state) => command_unavailable(),
+        Command::Doctor { probe: true } if in_rust_runner_mode(&state) => rust_mode::doctor(&state),
         Command::Doctor { probe } => print_doctor(&state, *probe),
         Command::Logs { follow } => logs(*follow),
-        Command::Drain { wait: true } if in_rust_runner_mode(&state) => command_unavailable(),
+        Command::Drain { wait: true } if in_rust_runner_mode(&state) => rust_mode::drain(&state),
         Command::Drain { wait } => drain(&state, *wait),
         Command::Resume => remove_flag(&state, "drain"),
         Command::Credential { action } => match action {
@@ -111,7 +128,10 @@ fn dispatch(cli: &Cli) -> ExitCode {
         Command::Service { action } => crate::service::service(action, &state),
         Command::Daemon { action } => daemon(&state, *action),
         Command::Compare { .. } => ExitCode::from(1),
-        Command::Disconnect { .. } if in_rust_runner_mode(&state) => command_unavailable(),
+        Command::Disconnect {
+            connection_id,
+            wait,
+        } if in_rust_runner_mode(&state) => rust_mode::disconnect(&state, connection_id, *wait),
         Command::Disconnect {
             connection_id,
             wait,
@@ -127,14 +147,6 @@ fn in_rust_runner_mode(state: &Path) -> bool {
         Ok(Some(config)) => config.host.launch_mode == LaunchMode::RustRunner,
         Err(_) => true,
     }
-}
-
-fn command_unavailable() -> ExitCode {
-    eprintln!(
-        "{}",
-        HostError::RustRunner(RustRunnerFailure::CommandUnavailable)
-    );
-    ExitCode::from(1)
 }
 
 #[cfg(feature = "local-mode")]
@@ -164,12 +176,34 @@ pub(crate) fn home_unresolved() -> ExitCode {
     ExitCode::from(1)
 }
 
+fn held_for(state: &Path, readiness: Readiness) -> Option<HeldReport> {
+    matches!(readiness, Readiness::Reconciling | Readiness::Degraded)
+        .then(|| controller_held(state))
+        .flatten()
+}
+
 fn print_status(state: &Path, json: bool) -> ExitCode {
     let readiness = observe(state);
+    let held = held_for(state, readiness);
     if json {
-        println!("{}", status_json(readiness));
+        println!(
+            "{}",
+            status_json(
+                readiness,
+                &crate::build_identity::version_text(),
+                held.as_ref()
+            )
+        );
     } else {
         println!("{}", readiness.as_str());
+        if let Some(held) = held {
+            println!(
+                "held: {} {} {}",
+                held.step,
+                held.connection.as_deref().unwrap_or("-"),
+                held.reason
+            );
+        }
     }
     ExitCode::SUCCESS
 }
@@ -187,8 +221,14 @@ fn print_doctor(state: &Path, probe: bool) -> ExitCode {
             }
         };
     }
-    println!("{}", doctor_json(observe(state), false));
-    ExitCode::SUCCESS
+    let readiness = observe(state);
+    let held = held_for(state, readiness);
+    println!("{}", doctor_json(readiness, false, held.as_ref()));
+    if readiness == Readiness::Ready {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
 }
 
 fn observe(state: &Path) -> Readiness {

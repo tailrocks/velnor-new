@@ -42,10 +42,7 @@ fn release_yml_sums_has_no_permissions_and_hashes_exactly_the_builds_of_its_pack
             .collect();
         assert_eq!(
             runs(sums),
-            [
-                format!("sha256sum {} > SHA256SUMS", files.join(" ")),
-                format!("shasum -a 256 {} > SHA256SUMS", files.join(" ")),
-            ],
+            [format!("sha256sum {} > SHA256SUMS", files.join(" "))],
             "{package}"
         );
         let downloaded: Vec<&str> = steps(sums)

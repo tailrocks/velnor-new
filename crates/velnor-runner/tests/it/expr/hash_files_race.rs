@@ -3,6 +3,7 @@
 
 use crate::expr_support::{TempDir, error_text, expected_digest, text};
 use anyhow::Result;
+use rustix::io::Errno;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -132,6 +133,33 @@ fn expr_hash_files_fails_on_a_directory_swapped_for_an_outside_link_before_it_op
 }
 
 #[test]
+fn a_directory_replaced_during_the_walk_fails_with_the_named_error() -> Result<()> {
+    let dir = TempDir::new()?;
+    dir.write("ws/a.txt", "a")?;
+    dir.write("ws/outer/nested/b.txt", "b")?;
+    dir.write("outside/secret.txt", "secret")?;
+    let swapped = dir.workspace()?.join("outer/nested");
+    let outside = dir.path().join("outside");
+    let mut env = dir.env();
+    let (trap, hook) = Trap::armed(swapped.clone(), move || {
+        replace_with_symlink(&swapped, &outside)
+    });
+    env.set_walk_seam(hook);
+
+    let message = error_text("hashFiles('**/*.txt')", &env)?;
+
+    assert!(
+        message.ends_with("outer/nested: replaced during the walk"),
+        "{message}"
+    );
+    assert!(!message.contains("Invalid argument"), "{message}");
+    assert!(!message.contains("os error 22"), "{message}");
+    assert!(!message.contains("secret"), "{message}");
+    trap.assert_swapped();
+    Ok(())
+}
+
+#[test]
 fn expr_hash_files_fails_on_a_link_target_swapped_for_an_outside_link_before_it_opens() -> Result<()>
 {
     let dir = TempDir::new()?;
@@ -173,5 +201,58 @@ fn expr_hash_files_reports_a_file_swapped_for_a_pipe_before_it_opens_without_blo
         "{message}"
     );
     trap.assert_swapped();
+    Ok(())
+}
+
+#[test]
+fn a_link_that_canonicalizes_to_einval_fails_as_replaced_during_the_walk() -> Result<()> {
+    let dir = TempDir::new()?;
+    dir.write("ws/a.txt", "a")?;
+    dir.symlink("ws/link.txt", &dir.workspace()?.join("a.txt"))?;
+    let mut env = dir.env();
+    env.set_walk_canonicalize_seam(|path, result| {
+        if path.ends_with("link.txt") {
+            Err(Errno::INVAL.into())
+        } else {
+            result
+        }
+    });
+
+    let message = error_text("hashFiles('*.txt')", &env)?;
+
+    assert!(
+        message.ends_with("link.txt: replaced during the walk"),
+        "{message}"
+    );
+    assert!(!message.contains("Invalid argument"), "{message}");
+    Ok(())
+}
+
+#[test]
+fn a_directory_swapped_between_canonicalizing_and_opening_a_link_fails_as_replaced() -> Result<()> {
+    let dir = TempDir::new()?;
+    dir.write("ws/a.txt", "a")?;
+    dir.write("ws/real/x.txt", "x")?;
+    dir.write("outside/x.txt", "secret")?;
+    let workspace = dir.workspace()?;
+    dir.symlink("ws/link.txt", &workspace.join("real/x.txt"))?;
+    let swapped = workspace.join("real");
+    let outside = dir.path().join("outside");
+    let fired = AtomicBool::new(false);
+    let mut env = dir.env();
+    env.set_walk_canonicalize_seam(move |path, result| {
+        if path.ends_with("link.txt") && !fired.swap(true, Ordering::SeqCst) {
+            replace_with_symlink(&swapped, &outside)?;
+        }
+        result
+    });
+
+    let message = error_text("hashFiles('*.txt')", &env)?;
+
+    assert!(
+        message.ends_with("real: replaced during the walk"),
+        "{message}"
+    );
+    assert!(!message.contains("secret"), "{message}");
     Ok(())
 }

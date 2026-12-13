@@ -8,12 +8,19 @@ use velnor_gen::GenerateError;
 use velnor_release::ReleaseError;
 
 use crate::release_fixture::{
-    APP, Root, TOOLS, TWO_BINARIES, jobs, render, steps, two_binaries, two_roots, uses,
+    APP, Root, TOOLS, TWO_BINARIES, ZIGBUILD_REQUESTS, executed, CONFIG_STEP, EMPTY_STEP, FOLDER_STEP, INSTALL_STEP, LOCK_STEP, jobs, render, steps,
+    two_binaries, two_roots, uses,
 };
 use crate::yaml_tree::Node;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
+#[path = "release_yml_macos.rs"]
+mod release_yml_macos;
+#[path = "release_yml_macos_raw.rs"]
+mod release_yml_macos_raw;
+#[path = "release_build_setup.rs"]
+mod release_build_setup;
 mod sums;
 mod support;
 
@@ -48,9 +55,9 @@ fn release_yml_has_one_build_job_per_binary_and_platform_then_sums_and_publish()
             .ok_or("no runs-on")?
             .to_owned())
     };
-    assert_eq!(runner("build-app-linux-x64")?, "ubuntu-24.04");
-    assert_eq!(runner("build-app-linux-arm64")?, "ubuntu-24.04-arm");
-    assert_eq!(runner("build-app-macos-arm64")?, "macos-15");
+    assert_eq!(runner("build-app-linux-x64")?, "ubuntu-26.04");
+    assert_eq!(runner("build-app-linux-arm64")?, "ubuntu-26.04-arm");
+    assert_eq!(runner("build-app-macos-arm64")?, "ubuntu-26.04");
     let (_, without) = two_roots()?;
     assert!(
         jobs(&without)?
@@ -96,15 +103,21 @@ fn release_yml_build_holds_contents_read_only_and_builds_locked_without_secrets_
             .filter_map(uses)
             .filter_map(|action| action.split_once('@').map(|(name, _)| name))
             .collect();
-        assert_eq!(
-            actions,
-            [
+        let expected: &[&str] = if id.ends_with("macos-arm64") {
+            &[
                 "actions/checkout",
                 "jdx/mise-action",
-                "actions/upload-artifact"
-            ],
-            "{id}"
-        );
+                "tailrocks/velnor-new/actions/setup-velnor",
+                "actions/upload-artifact",
+            ]
+        } else {
+            &[
+                "actions/checkout",
+                "jdx/mise-action",
+                "actions/upload-artifact",
+            ]
+        };
+        assert_eq!(actions, expected, "{id}");
         let checkout = &steps(build)[0];
         assert_eq!(
             checkout.at(&["with", "ref"]).and_then(Node::text),
@@ -120,7 +133,7 @@ fn release_yml_build_holds_contents_read_only_and_builds_locked_without_secrets_
         );
         let cargo: Vec<&str> = runs(build)
             .into_iter()
-            .filter(|run| run.starts_with("cargo "))
+            .filter(|run| run.contains("-- cargo "))
             .collect();
         assert_eq!(cargo.len(), 1, "{id}");
         for flag in [
@@ -155,9 +168,13 @@ fn release_yml_build_packs_the_named_bin_and_uploads_exactly_that_file() -> Test
         [
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-linux-arm64\" >> \"$GITHUB_ENV\"",
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
-            "sudo apt-get install --yes musl-tools",
-            "rustup target add aarch64-unknown-linux-musl",
-            "cargo build --release --locked --manifest-path Cargo.toml --package app --bin rg --target aarch64-unknown-linux-musl --target-dir target",
+            FOLDER_STEP,
+            EMPTY_STEP,
+            CONFIG_STEP,
+            LOCK_STEP,
+            INSTALL_STEP,
+            executed(ZIGBUILD_REQUESTS, "rustup target add aarch64-unknown-linux-musl").as_str(),
+            executed(ZIGBUILD_REQUESTS, "cargo zigbuild --release --locked --manifest-path Cargo.toml --package app --bin rg --target aarch64-unknown-linux-musl --target-dir target").as_str(),
             "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf rg-aarch64-unknown-linux-musl.tar.gz -C target/aarch64-unknown-linux-musl/release rg",
         ]
     );
@@ -185,14 +202,30 @@ fn release_yml_build_packs_the_named_bin_and_uploads_exactly_that_file() -> Test
 fn release_yml_builds_a_root_package_from_its_own_manifest_and_target_directory() -> TestResult {
     let (_, tree) = two_binaries()?;
     let build = job(&tree, "build-tools-linux-x64")?;
+    let target = steps(build)
+        .iter()
+        .find(|step| {
+            step.get("run")
+                .and_then(Node::text)
+                .is_some_and(|run| run.contains("-- rustup target add "))
+        })
+        .ok_or("no target installation step")?;
+    assert_eq!(
+        target.at(&["env", "RUSTUP_TOOLCHAIN"]).and_then(Node::text),
+        Some("stable")
+    );
     assert_eq!(
         runs(build),
         [
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-linux-x64\" >> \"$GITHUB_ENV\"",
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
-            "sudo apt-get install --yes musl-tools",
-            "rustup target add x86_64-unknown-linux-musl",
-            "cargo build --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target",
+            FOLDER_STEP,
+            EMPTY_STEP,
+            CONFIG_STEP,
+            LOCK_STEP,
+            INSTALL_STEP,
+            executed(ZIGBUILD_REQUESTS, "rustup target add x86_64-unknown-linux-musl").as_str(),
+            executed(ZIGBUILD_REQUESTS, "cargo zigbuild --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target").as_str(),
             "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf tools-x86_64-unknown-linux-musl.tar.gz -C tools/target/x86_64-unknown-linux-musl/release tools",
         ]
     );

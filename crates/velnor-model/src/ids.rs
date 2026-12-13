@@ -4,6 +4,13 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use crate::release_runners::{ReleaseRunners, RunnerArch};
+use crate::runner_refusal::{refused, refused_runner_label};
+
+mod github_labels;
+
+pub use github_labels::{looks_github_hosted, names_known_github_runner};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidId {
     pub kind: &'static str,
@@ -12,7 +19,13 @@ pub struct InvalidId {
 
 impl fmt::Display for InvalidId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid {}: {:?}", self.kind, self.value)
+        write!(f, "invalid {}: {:?}", self.kind, self.value)?;
+        if self.kind == "RunnerLabel"
+            && let Some(refusal) = refused_runner_label(&self.value)
+        {
+            write!(f, ": {refusal}")?;
+        }
+        Ok(())
     }
 }
 
@@ -60,52 +73,18 @@ id!(RepoPath, repo_path);
 id!(PathGlob, repo_path);
 id!(PackageName, text);
 id!(TargetName, text);
-id!(RunnerLabel, text);
+id!(RunnerLabel, runner_label);
 id!(JobId, identifier);
 id!(RootSlug, slug);
 id!(HelperVersion, version);
 id!(CommitSha, commit_sha);
 id!(Sha256, sha256);
 
-const GITHUB_HOSTED: &[&str] = &[
-    "ubuntu-latest",
-    "ubuntu-24.04",
-    "ubuntu-24.04-arm",
-    "ubuntu-22.04",
-    "ubuntu-22.04-arm",
-    "ubuntu-26.04",
-    "ubuntu-26.04-arm",
-    "ubuntu-slim",
-    "macos-latest",
-    "macos-latest-large",
-    "macos-26",
-    "macos-26-xlarge",
-    "macos-26-intel",
-    "macos-26-large",
-    "macos-15",
-    "macos-15-xlarge",
-    "macos-15-intel",
-    "macos-15-large",
-    "macos-14",
-    "windows-latest",
-    "windows-2025",
-    "windows-2025-vs2026",
-    "windows-2022",
-    "windows-11-arm",
-    "windows-11-vs2026-arm",
-];
-
-/// True when `label` is spelled exactly like a GitHub-hosted runner label.
-///
-/// The spelling is never proof that a runner is hosted: a self-hosted runner can be
-/// registered under any name. A runner is open to fork pull requests only when
-/// `hosted = true` is declared for it. This function serves two other purposes: the
-/// generator refuses an undeclared runner whose label looks GitHub-hosted, so that a
-/// repository must say which it is, and it checks that `fork_runner` names a GitHub
-/// label. See "Fork pull requests" in `generator/CONFIG.md`.
-#[must_use]
-pub fn looks_github_hosted(label: &str) -> bool {
-    GITHUB_HOSTED.contains(&label.to_ascii_lowercase().as_str())
+impl RunnerLabel {
+    #[must_use]
+    pub const fn fallback(runners: ReleaseRunners, arch: RunnerArch) -> Self {
+        Self(Cow::Borrowed(runners.fallback(arch)))
+    }
 }
 
 impl RepoPath {
@@ -262,6 +241,10 @@ const fn text(value: &[u8]) -> bool {
         index += 1;
     }
     !value.is_empty()
+}
+
+const fn runner_label(value: &[u8]) -> bool {
+    text(value) && !refused(value)
 }
 
 const fn identifier(value: &[u8]) -> bool {

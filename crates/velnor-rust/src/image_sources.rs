@@ -12,12 +12,16 @@ pub fn image_sources_restore(facts: &RepoFacts) -> Vec<Step> {
     let Some(unit) = units(facts).into_iter().next() else {
         return Vec::new();
     };
+    let Some(registry) = crate::plan_tools::sources_registry(facts, &facts.config.runner) else {
+        return Vec::new();
+    };
     vec![
         sources_locks(facts),
         step(StepKind::CacheRestore(CacheKey::Sources {
             host: Host,
             lane: unit.cache_root(facts),
             scope: BaseScope::Shared,
+            registry,
         })),
     ]
 }

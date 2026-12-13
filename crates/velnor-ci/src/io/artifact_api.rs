@@ -17,26 +17,57 @@ const PAGE_SIZE: usize = 100;
 const PAGE_LIMIT: usize = 50;
 const LISTING_LIMIT: u64 = 16 << 20;
 const ARCHIVE_LIMIT: u64 = 256 << 20;
+const SCALE_VARIABLE: &str = "VELNOR_CI_TIMEOUT_DIVISOR";
 const REUSE_TIMEOUT: Duration = Duration::from_secs(30);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const TRANSFER_TIMEOUT: Duration = Duration::from_mins(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Bound {
     pub(super) timeout: Duration,
+    pub(super) download_timeout: Duration,
+    connect_timeout: Duration,
+    read_timeout: Duration,
     pub(super) attempts: u32,
 }
 
 impl Bound {
+    fn divided(self, divisor: u32) -> Self {
+        let floor = |budget: Duration| (budget / divisor.max(1)).max(Duration::from_millis(1));
+        Self {
+            timeout: floor(self.timeout),
+            download_timeout: floor(self.download_timeout),
+            connect_timeout: floor(self.connect_timeout),
+            read_timeout: floor(self.read_timeout),
+            attempts: self.attempts,
+        }
+    }
+
     pub(super) const DEFAULT: Self = Self {
         timeout: DEFAULT_TIMEOUT,
+        download_timeout: DEFAULT_TIMEOUT,
+        connect_timeout: CONNECT_TIMEOUT,
+        read_timeout: READ_TIMEOUT,
+        attempts: 3,
+    };
+    pub(super) const SEALED: Self = Self {
+        timeout: DEFAULT_TIMEOUT,
+        download_timeout: TRANSFER_TIMEOUT,
+        connect_timeout: CONNECT_TIMEOUT,
+        read_timeout: READ_TIMEOUT,
         attempts: 3,
     };
     pub(super) const REUSE: Self = Self {
         timeout: REUSE_TIMEOUT,
+        download_timeout: REUSE_TIMEOUT,
+        connect_timeout: CONNECT_TIMEOUT,
+        read_timeout: READ_TIMEOUT,
         attempts: 1,
     };
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(super) struct ArtifactApi {
     agent: ureq::Agent,
     api: String,
@@ -44,10 +75,26 @@ pub(super) struct ArtifactApi {
     bound: Bound,
 }
 
+impl std::fmt::Debug for ArtifactApi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArtifactApi")
+            .field("api", &self.api)
+            .field("bound", &self.bound)
+            .finish_non_exhaustive()
+    }
+}
+
 impl ArtifactApi {
     pub(super) fn new(api: String, token: String, bound: Bound) -> Self {
+        let divisor = std::env::var(SCALE_VARIABLE)
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1);
+        let bound = bound.divided(divisor);
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(bound.timeout))
+            .timeout_connect(Some(bound.connect_timeout))
+            .timeout_per_read(Some(bound.read_timeout))
             .build()
             .into();
         Self {
@@ -58,11 +105,14 @@ impl ArtifactApi {
         }
     }
 
-    fn get(&self, path: &str) -> Result<Response<ureq::Body>, CiError> {
+    fn get(&self, path: &str, timeout: Duration) -> Result<Response<ureq::Body>, CiError> {
         let url = format!("{}{path}", self.api);
         let response: Result<Response<ureq::Body>, ureq::Error> = self
             .agent
             .get(&url)
+            .config()
+            .timeout_global(Some(timeout))
+            .build()
             .header("Authorization", format!("Bearer {}", self.token))
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
@@ -81,13 +131,13 @@ impl ArtifactApi {
     }
 
     fn fetch(&self, path: &str, limit: u64) -> Result<Vec<u8>, CiError> {
-        let mut response = self.get(path)?;
+        let mut response = self.get(path, self.bound.timeout)?;
         super::read_limited(response.body_mut().as_reader(), limit)
             .map_err(|e| e.context(&format!("GET {path}")))
     }
 
     fn fetch_to_file(&self, path: &str, limit: u64, scratch: &Path) -> Result<File, CiError> {
-        let mut response = self.get(path)?;
+        let mut response = self.get(path, self.bound.download_timeout)?;
         let context = |e: &dyn std::fmt::Display| CiError::new(format!("GET {path}: {e}"));
         let mut file = OpenOptions::new()
             .read(true)
@@ -130,10 +180,24 @@ impl ArtifactApi {
     }
 
     pub(super) fn list(&self, repo: &Repo, run_id: u64) -> Result<Vec<Listed>, CiError> {
+        self.list_named(repo, run_id, None)
+    }
+
+    pub(super) fn json(&self, path: &str) -> Result<Vec<u8>, CiError> {
+        self.fetch_retrying(path, LISTING_LIMIT)
+    }
+
+    pub(super) fn list_named(
+        &self,
+        repo: &Repo,
+        run_id: u64,
+        name: Option<&str>,
+    ) -> Result<Vec<Listed>, CiError> {
+        let filter = name.map_or_default(|name| format!("&name={name}"));
         let mut listed = Vec::new();
         for page in 1..=PAGE_LIMIT {
             let path = format!(
-                "/repos/{repo}/actions/runs/{run_id}/artifacts?per_page={PAGE_SIZE}&page={page}"
+                "/repos/{repo}/actions/runs/{run_id}/artifacts?per_page={PAGE_SIZE}&page={page}{filter}"
             );
             let bytes = self.fetch_retrying(&path, LISTING_LIMIT)?;
             let parsed: ListedPage = serde_json::from_slice(&bytes)
@@ -152,10 +216,18 @@ impl ArtifactApi {
 
     /// Streams the archive into `scratch`, an unlinked file, so no archive is held in memory.
     pub(super) fn download(&self, repo: &Repo, id: u64, scratch: &Path) -> Result<File, CiError> {
+        self.download_limited(repo, id, scratch, ARCHIVE_LIMIT)
+    }
+
+    pub(super) fn download_limited(
+        &self,
+        repo: &Repo,
+        id: u64,
+        scratch: &Path,
+        limit: u64,
+    ) -> Result<File, CiError> {
         let path = format!("/repos/{repo}/actions/artifacts/{id}/zip");
-        Self::retrying(self.bound, || {
-            self.fetch_to_file(&path, ARCHIVE_LIMIT, scratch)
-        })
+        Self::retrying(self.bound, || self.fetch_to_file(&path, limit, scratch))
     }
 }
 

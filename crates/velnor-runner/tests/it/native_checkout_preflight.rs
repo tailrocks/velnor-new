@@ -20,6 +20,31 @@ fn ran_step_one(ran: &Ran) -> bool {
 }
 
 #[test]
+fn a_differently_cased_checkout_reference_selects_the_native_adapter() -> Result<()> {
+    let rig = Rig::new()?;
+    let job = rig.job_edit(
+        "checkout_depth1",
+        &rig.head,
+        &rig.server_url(),
+        &[
+            (
+                "\"Name\": \"actions/checkout\"",
+                "\"Name\": \"Actions/Checkout\"",
+            ),
+            (
+                "\"Ref\": \"3d3c42e5aac5ba805825da76410c181273ba90b1\"",
+                "\"Ref\": \"v7\"",
+            ),
+        ],
+    )?;
+    let scratch = Scratch::new()?;
+    let ran = finish(rig.start(&job, &scratch)?)?;
+    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+    assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, rig.head);
+    Ok(())
+}
+
+#[test]
 fn the_last_declaration_of_an_input_decides_whatever_its_case() -> Result<()> {
     let rig = Rig::new()?;
     let later_true = format!(
@@ -85,6 +110,35 @@ fn a_job_whose_facts_cannot_be_built_is_refused_before_its_first_step() -> Resul
     assert_eq!(ran.code, Some(1), "{}\n{}", ran.stdout, ran.stderr);
     assert!(
         ran.has_line("unsupported: trusted facts: repository_id is missing"),
+        "{}\n{}",
+        ran.stdout,
+        ran.stderr
+    );
+    assert!(!ran_step_one(&ran), "step 1 ran");
+    assert!(!rig.trace().exists(), "git ran");
+    Ok(())
+}
+
+#[test]
+fn an_http_server_that_is_not_loopback_is_refused_before_its_first_step() -> Result<()> {
+    let rig = Rig::new()?;
+    let job = rig.job_edit(
+        "checkout_depth1",
+        &rig.head,
+        "http://velnor-admission.invalid/base",
+        &[("\"Steps\": [", MARKER_STEP)],
+    )?;
+    let scratch = Scratch::new()?;
+    let ran = finish(rig.start(&job, &scratch)?)?;
+    assert_eq!(ran.code, Some(1), "{}\n{}", ran.stdout, ran.stderr);
+    let refusal = ran
+        .stdout
+        .lines()
+        .chain(ran.stderr.lines())
+        .find(|line| line.contains("http://velnor-admission.invalid"))
+        .unwrap_or_default();
+    assert!(
+        !refusal.is_empty() && !refusal.contains("/base"),
         "{}\n{}",
         ran.stdout,
         ran.stderr

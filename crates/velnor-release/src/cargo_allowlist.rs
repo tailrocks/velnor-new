@@ -8,6 +8,7 @@ enum Node {
     Open,
     Table(&'static [(&'static str, Node)]),
     Named(&'static Node),
+    Relaxed(&'static Node),
 }
 
 const PROFILE_SETTINGS: Node = Node::Table(&[
@@ -43,8 +44,11 @@ const PROFILE: Node = Node::Table(&[
     ("build-override", PROFILE_SETTINGS),
 ]);
 
-const REGISTRY_ENTRY: Node =
-    Node::Table(&[("index", Node::Leaf), ("credential-provider", Node::Leaf)]);
+const REGISTRY_ENTRY: Node = Node::Table(&[
+    ("index", Node::Leaf),
+    ("credential-provider", Node::Leaf),
+    ("protocol", Node::Relaxed(&Node::Leaf)),
+]);
 
 const SOURCE_ENTRY: Node = Node::Table(&[
     ("replace-with", Node::Leaf),
@@ -65,8 +69,11 @@ const ROOT: Node = Node::Table(&[
             ("jobs", Node::Leaf),
             ("target", Node::Leaf),
             ("incremental", Node::Leaf),
+            ("dep-info-basedir", Node::Relaxed(&Node::Leaf)),
         ]),
     ),
+    ("alias", Node::Relaxed(&Node::Open)),
+    ("env", Node::Relaxed(&Node::Open)),
     (
         "net",
         Node::Table(&[("retry", Node::Leaf), ("offline", Node::Leaf)]),
@@ -120,21 +127,23 @@ const ROOT: Node = Node::Table(&[
     ),
 ]);
 
-fn walk(node: &Node, value: &Value, path: &mut Vec<String>) -> Option<String> {
+fn walk(node: &Node, value: &Value, path: &mut Vec<String>, strict: bool) -> Option<String> {
     match node {
         Node::Leaf | Node::Open => None,
-        Node::Table(keys) => table(value, path, |key| {
+        Node::Table(keys) => table(value, path, strict, |key| {
             keys.iter()
                 .find(|(name, _)| name == &key)
                 .map(|(_, inner)| inner)
         }),
-        Node::Named(inner) => table(value, path, |_| Some(inner)),
+        Node::Named(inner) => table(value, path, strict, |_| Some(inner)),
+        Node::Relaxed(inner) => walk(inner, value, path, strict),
     }
 }
 
 fn table<'a>(
     value: &Value,
     path: &mut Vec<String>,
+    strict: bool,
     lookup: impl Fn(&str) -> Option<&'a Node>,
 ) -> Option<String> {
     let Value::Table(entries) = value else {
@@ -142,10 +151,11 @@ fn table<'a>(
     };
     for (key, inner) in entries {
         path.push(key.clone());
-        let Some(node) = lookup(key) else {
+        let Some(node) = lookup(key).filter(|node| !(strict && matches!(node, Node::Relaxed(_))))
+        else {
             return Some(path.join("."));
         };
-        if let Some(found) = walk(node, inner, path) {
+        if let Some(found) = walk(node, inner, path, strict) {
             return Some(found);
         }
         path.pop();
@@ -153,6 +163,6 @@ fn table<'a>(
     None
 }
 
-pub(crate) fn unknown_key(document: &Value) -> Option<String> {
-    walk(&ROOT, document, &mut Vec::new())
+pub(crate) fn unknown_key(document: &Value, release_plz_token: bool) -> Option<String> {
+    walk(&ROOT, document, &mut Vec::new(), release_plz_token)
 }

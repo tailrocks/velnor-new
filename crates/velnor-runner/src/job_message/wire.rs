@@ -19,6 +19,7 @@ use crate::secret::Secret;
 pub const PIPELINE_AGENT_JOB_REQUEST: &str = "PipelineAgentJobRequest";
 
 const SYSTEM_CONNECTION: &str = "SystemVssConnection";
+pub(crate) const NIL_GUID: &str = "00000000-0000-0000-0000-000000000000";
 
 pub(super) fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
@@ -29,7 +30,7 @@ where
 }
 
 pub(super) fn empty_guid() -> String {
-    "00000000-0000-0000-0000-000000000000".to_owned()
+    NIL_GUID.to_owned()
 }
 
 pub(super) fn deserialize_guid<'de, D>(deserializer: D) -> Result<String, D::Error>

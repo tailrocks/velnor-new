@@ -3,7 +3,7 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/executor.rs
 
 use super::anchor::Anchor;
-use super::pattern::GlobError;
+use super::pattern::{GlobError, operation};
 use rustix::fs::{FileType, fstat};
 use std::ffi::OsString;
 use std::fs::File;
@@ -57,18 +57,22 @@ pub(super) struct Child {
     pub(super) hint: Hint,
 }
 
-pub(super) fn skip_missing<T>(result: io::Result<T>, path: &Path) -> Result<Option<T>, GlobError> {
+pub(super) fn skip_missing<T>(
+    operation: &'static str,
+    result: io::Result<T>,
+    path: &Path,
+) -> Result<Option<T>, GlobError> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(GlobError::io(path, error)),
+        Err(error) => Err(GlobError::io(operation, path, error)),
     }
 }
 
 pub(super) fn kind_of(fd: &OwnedFd, path: &Path) -> Result<FileType, GlobError> {
     fstat(fd)
         .map(|stat| FileType::from_raw_mode(stat.st_mode))
-        .map_err(|error| GlobError::io(path, error.into()))
+        .map_err(|error| GlobError::io(operation::FSTAT, path, error.into()))
 }
 
 pub(super) fn not_regular(path: &Path) -> GlobError {

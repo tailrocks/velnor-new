@@ -9,8 +9,7 @@ use bollard::{
 };
 use velnor_runner_github::{
     AdminConnectionCall, RegistrationTokenCall, Transport, admin_connection, get_runner_by_name,
-    registration_token,
-    workflow_run::{RepositoryTarget, get_repository_scope},
+    registration_token, workflow_run::get_repository_scope,
 };
 
 use crate::{
@@ -95,16 +94,8 @@ fn audit_remote_runner_with_transport<T: ReadinessTransport>(
         .repository
         .split_once('/')
         .ok_or(HostError::Config)?;
-    let repository_scope = get_repository_scope(
-        transport,
-        RepositoryTarget {
-            id: binding.repository_id,
-            owner,
-            name: repository,
-        },
-        pat,
-    )
-    .map_err(|_| HostError::Endpoint)?;
+    let repository_scope = get_repository_scope(transport, binding.repository_target()?, pat)
+        .map_err(|_| HostError::Endpoint)?;
     if repository_scope.id() != binding.repository_id
         || repository_scope.owner() != owner
         || repository_scope.name() != repository

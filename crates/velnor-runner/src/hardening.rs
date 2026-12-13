@@ -9,11 +9,11 @@ pub(crate) fn make_non_dumpable() -> Result<()> {
     set_dumpable_behavior(DumpableBehavior::NotDumpable).context("clear PR_SET_DUMPABLE")
 }
 
-pub(crate) fn close_inherited_files(keep: Option<i32>) -> Result<()> {
+pub(crate) fn close_inherited_files(keep: &[i32]) -> Result<()> {
     let open: Vec<i32> = std::fs::read_dir("/proc/self/fd")
         .context("list the open descriptors")?
         .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
-        .filter(|descriptor| *descriptor > 2 && Some(*descriptor) != keep)
+        .filter(|descriptor| *descriptor > 2 && !keep.contains(descriptor))
         .collect();
     for descriptor in open {
         let _ = nix::unistd::close(descriptor);

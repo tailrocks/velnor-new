@@ -36,16 +36,35 @@ pub(crate) enum GlobError {
     HomeNotRooted(String),
     #[error("the walk ran past its deadline")]
     TimedOut,
-    #[error("{path}: {source}")]
-    Io { path: String, source: io::Error },
+    #[error("{path}: {operation}: {source}")]
+    Io {
+        path: String,
+        operation: &'static str,
+        source: io::Error,
+    },
+    #[error("{0}: replaced during the walk")]
+    ReplacedDuringWalk(String),
+}
+
+pub(super) mod operation {
+    pub(crate) const OPENAT: &str = "openat";
+    pub(crate) const READDIR: &str = "readdir";
+    pub(crate) const FSTAT: &str = "fstat";
+    pub(crate) const CANONICALIZE: &str = "canonicalize";
+    pub(crate) const LSTAT: &str = "lstat";
 }
 
 impl GlobError {
-    pub(crate) fn io(path: &Path, source: io::Error) -> Self {
+    pub(crate) fn io(operation: &'static str, path: &Path, source: io::Error) -> Self {
         Self::Io {
             path: path.display().to_string(),
+            operation,
             source,
         }
+    }
+
+    pub(crate) fn replaced(path: &Path) -> Self {
+        Self::ReplacedDuringWalk(path.display().to_string())
     }
 }
 

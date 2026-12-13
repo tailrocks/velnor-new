@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::path::PathBuf;
+
+use clap::Args;
+
+use crate::handoff::{JobKey, PublicKeyBytes};
+
+#[derive(Debug, Args)]
+pub struct SourcesKeygenArgs {}
+
+#[derive(Debug, Args)]
+pub struct SourcesStageArgs {
+    #[arg(
+        long,
+        value_name = "JOB-KEY",
+        value_parser = JobKey::parse,
+        help = "The job id plus matrix key of the job whose stage directory is made under $RUNNER_TEMP/velnor-sources"
+    )]
+    pub job_key: JobKey,
+    #[arg(
+        long,
+        help = "Create an empty stage without copying restored Cargo trees"
+    )]
+    pub empty: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct SourcesSealArgs {
+    #[arg(
+        long,
+        value_name = "DIR",
+        help = "Directory that receives velnor-sources-<job key>-<run_attempt>/sources.sealed and sources.sig for each job"
+    )]
+    pub into: PathBuf,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "The environment variable that holds the recipients, a JSON list of {job_key, job_name, timeout_minutes, assets} for the jobs the plan selects"
+    )]
+    pub recipients_env: String,
+    #[arg(
+        long,
+        help = "owner/name,tag,asset,sha256,dest of one fetched release asset, as velnor-ci fetch-assets takes it; repeat for each asset; a recipient lists the indices of the ones it declares"
+    )]
+    pub asset: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct SourcesOpenArgs {
+    #[arg(
+        long,
+        value_name = "DIR",
+        help = "Directory that receives the downloaded sources.sealed and sources.sig"
+    )]
+    pub from: PathBuf,
+    #[arg(
+        long,
+        value_name = "HEX",
+        value_parser = PublicKeyBytes::parse,
+        help = "The 64 hexadecimal characters of [private_sources].signing_public_key"
+    )]
+    pub public_key: PublicKeyBytes,
+    #[arg(
+        long,
+        value_name = "JOB-KEY",
+        value_parser = JobKey::parse,
+        help = "This job's key: its job id plus its matrix key"
+    )]
+    pub job_key: JobKey,
+    #[arg(
+        long,
+        help = "owner/name,tag,asset,sha256,dest of one release asset in the bundle, as velnor-ci fetch-assets takes it; repeat for each asset, in the order seal got them"
+    )]
+    pub asset: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct SourcesBudgetArgs {
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "The environment variable that holds the recipients, as seal reads them"
+    )]
+    pub recipients_env: String,
+}

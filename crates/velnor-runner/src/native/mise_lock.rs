@@ -8,14 +8,22 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::git;
+use super::mise_committed::{AcceptedConfig, CONFIG, read_committed};
+use super::mise_mbx::{require_standard_wrappers, route};
 use super::mise_policy::require_supported_values;
 use crate::broker::{TrustedFacts, mirror_path};
 use crate::exec::{ExecError, StepContext};
 use crate::store::store_root;
 
-const CONFIG: &str = "mise.toml";
-const LOCK: &str = "mise.lock";
-const TOP_LEVEL_KEYS: [&str; 6] = ["env", "min_version", "settings", "tasks", "tools", "vars"];
+const TOP_LEVEL_KEYS: [&str; 7] = [
+    "env",
+    "min_version",
+    "settings",
+    "tasks",
+    "tools",
+    "vars",
+    "wrappers",
+];
 const SETTINGS: [&str; 8] = [
     "cargo.binstall",
     "http_retries",
@@ -81,11 +89,6 @@ fn validate_install_args(install_args: &str, lock_toml: &str) -> Result<(), Exec
     Ok(())
 }
 
-pub(super) struct AcceptedConfig {
-    pub(super) config: String,
-    pub(super) lock: String,
-}
-
 #[derive(Deserialize)]
 struct LoadedConfig {
     path: PathBuf,
@@ -106,38 +109,6 @@ pub(super) fn require_sole_config(expected: &Path, config_listing: &str) -> Resu
         listed.join(", "),
         expected.display()
     )))
-}
-
-fn require_regular_file(listing: &str, name: &str) -> Result<(), ExecError> {
-    let regular = listing.lines().any(|line| {
-        line.split_once('\t').is_some_and(|(meta, path)| {
-            let fields: Vec<&str> = meta.split_whitespace().collect();
-            path == name && matches!(fields.as_slice(), ["100644" | "100755", "blob", _])
-        })
-    });
-    if regular {
-        return Ok(());
-    }
-    Err(invalid(format!(
-        "mise policy: {name} is missing from the trusted commit or is not a regular file"
-    )))
-}
-
-async fn read_committed(
-    ctx: &mut StepContext<'_>,
-    facts: &TrustedFacts,
-) -> Result<AcceptedConfig, ExecError> {
-    let mirror =
-        mirror_path(&store_root(), facts).map_err(|error| invalid(format!("{error:#}")))?;
-    let sha = facts.sha.as_str();
-    let args = ["ls-tree", sha, "--", CONFIG, LOCK];
-    let listing = git::capture(ctx, Some(&mirror), &args).await?;
-    require_regular_file(&listing, CONFIG)?;
-    require_regular_file(&listing, LOCK)?;
-    Ok(AcceptedConfig {
-        config: git::read_blob(ctx, &mirror, sha, CONFIG).await?,
-        lock: git::read_blob(ctx, &mirror, sha, LOCK).await?,
-    })
 }
 
 pub(super) fn refuse(what: &str) -> ExecError {
@@ -169,7 +140,7 @@ fn require_supported_keys(config: &toml::Table) -> Result<(), ExecError> {
     }
     match names.iter().find(|name| !SETTINGS.contains(&name.as_str())) {
         Some(name) => Err(refuse(&format!("[settings] key '{name}'"))),
-        None => Ok(()),
+        None => require_standard_wrappers(config),
     }
 }
 
@@ -185,10 +156,9 @@ fn require_supported_directives(config: &toml::Table) -> Result<(), ExecError> {
         for table in tables {
             let unsupported = match table.get("_") {
                 None => None,
-                Some(toml::Value::Table(directives)) => directives
-                    .keys()
-                    .find(|name| *name != "path")
-                    .map(|name| format!("_.{name}")),
+                Some(toml::Value::Table(directives)) => {
+                    directives.keys().next().map(|name| format!("_.{name}"))
+                }
                 Some(_) => Some("_".to_owned()),
             };
             if let Some(name) = unsupported {
@@ -197,6 +167,131 @@ fn require_supported_directives(config: &toml::Table) -> Result<(), ExecError> {
         }
     }
     Ok(())
+}
+
+fn is_toml(name: &str) -> bool {
+    Path::new(name).extension().is_some_and(|ext| ext == "toml")
+}
+
+fn is_toml_named(name: &str, stem: &str) -> bool {
+    name.starts_with(stem) && is_toml(name)
+}
+
+fn is_other_mise_config(relative: &str) -> bool {
+    if relative == CONFIG {
+        return false;
+    }
+    let lower = relative.to_ascii_lowercase();
+    let parts: Vec<&str> = lower.split('/').collect();
+    match parts.as_slice() {
+        [name] => {
+            matches!(
+                *name,
+                ".tool-versions" | ".miserc.toml" | ".miserc.local.toml" | "miserc.toml"
+            ) || is_toml_named(name, "mise.")
+                || is_toml_named(name, ".mise.")
+        }
+        [".config", name] => is_toml_named(name, "mise."),
+        [".config", "mise", name] => is_toml_named(name, "config.") || is_toml_named(name, "mise."),
+        ["mise" | ".mise", name] => is_toml_named(name, "config."),
+        ["mise" | ".mise", "conf.d", name] | [".config", "mise", "conf.d", name] => is_toml(name),
+        ["mise" | ".mise", "conf.d", _, name] | [".config", "mise", "conf.d", _, name] => {
+            is_toml_named(name, "mise.")
+        }
+        _ => false,
+    }
+}
+
+fn is_config_directory(relative: &str) -> bool {
+    let lower = relative.to_ascii_lowercase();
+    let parts: Vec<&str> = lower.split('/').collect();
+    matches!(
+        parts.as_slice(),
+        [".mise" | "mise" | ".config"]
+            | [".config", "mise"]
+            | ["mise" | ".mise", "conf.d"]
+            | [".config", "mise", "conf.d"]
+            | ["mise" | ".mise", "conf.d", _]
+            | [".config", "mise", "conf.d", _]
+    )
+}
+
+async fn committed_other_configs(
+    ctx: &mut StepContext<'_>,
+    mirror: &Path,
+    sha: &str,
+    found: &mut BTreeSet<String>,
+) -> Result<(), ExecError> {
+    let root = git::capture(ctx, Some(mirror), &["ls-tree", "-z", sha]).await?;
+    let below = git::capture(
+        ctx,
+        Some(mirror),
+        &["ls-tree", "-r", "-z", sha, "--", ".mise", "mise", ".config"],
+    )
+    .await?;
+    for record in root.split('\0').chain(below.split('\0')) {
+        if let Some((meta, path)) = record.split_once('\t') {
+            let symlink = meta.starts_with("120000");
+            if is_other_mise_config(path) || (symlink && is_config_directory(path)) {
+                found.insert(path.to_owned());
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn work_tree_other_configs(
+    workspace: &Path,
+    found: &mut BTreeSet<String>,
+) -> Result<(), ExecError> {
+    let mut pending = vec![String::new()];
+    while let Some(relative) = pending.pop() {
+        let directory = workspace.join(&relative);
+        let mut entries = match tokio::fs::read_dir(&directory).await {
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => continue,
+            listed => listed
+                .map_err(|source| ExecError::io(format!("read {}", directory.display()), source))?,
+        };
+        while let Some(entry) = entries
+            .next_entry()
+            .await
+            .map_err(|source| ExecError::io(format!("read {}", directory.display()), source))?
+        {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = if relative.is_empty() {
+                name
+            } else {
+                format!("{relative}/{name}")
+            };
+            let kind = tokio::fs::symlink_metadata(entry.path())
+                .await
+                .map_err(|source| {
+                    ExecError::io(format!("stat {}", entry.path().display()), source)
+                })?
+                .file_type();
+            if is_other_mise_config(&path) || (is_config_directory(&path) && kind.is_symlink()) {
+                found.insert(path);
+            } else if is_config_directory(&path) && kind.is_dir() {
+                pending.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn require_no_other_config(
+    ctx: &mut StepContext<'_>,
+    facts: &TrustedFacts,
+) -> Result<(), ExecError> {
+    let mirror =
+        mirror_path(&store_root(), facts).map_err(|error| invalid(format!("{error:#}")))?;
+    let mut found = BTreeSet::new();
+    committed_other_configs(ctx, &mirror, facts.sha.as_str(), &mut found).await?;
+    work_tree_other_configs(ctx.workspace, &mut found).await?;
+    match found.first() {
+        Some(name) => Err(refuse(&format!("workspace config file '{name}'"))),
+        None => Ok(()),
+    }
 }
 
 async fn resolve_locked_mise_config(
@@ -226,7 +321,13 @@ async fn resolve_locked_mise_config(
         .parse()
         .map_err(|error| invalid(format!("mise.lock is not valid TOML: {error}")))?;
     require_supported_values(&config, &lock)?;
-    Ok(accepted)
+    require_no_other_config(ctx, facts).await?;
+    let (route, stripped) = route(&accepted.config, &config, &lock)?;
+    Ok(AcceptedConfig {
+        config: stripped.unwrap_or(accepted.config),
+        route,
+        ..accepted
+    })
 }
 
 pub(super) async fn enforce_locked_mise_policy(

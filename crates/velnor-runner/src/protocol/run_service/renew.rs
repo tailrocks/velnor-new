@@ -5,6 +5,7 @@
 use anyhow::{Context, Result};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 use super::super::error::{
     ServiceErrorKind, github_api_error, github_api_error_with, service_error_kind,
@@ -23,8 +24,12 @@ struct RenewJobRequest<'a> {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RenewJobResponse {
-    #[serde(rename = "lockedUntil", alias = "LockedUntil")]
-    pub locked_until: String,
+    #[serde(
+        rename = "lockedUntil",
+        alias = "LockedUntil",
+        with = "time::serde::rfc3339"
+    )]
+    pub locked_until: OffsetDateTime,
 }
 
 #[must_use]

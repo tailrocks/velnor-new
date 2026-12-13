@@ -13,6 +13,7 @@ use rustix::thread::{CapabilitySet, capabilities, capability_is_in_bounding_set}
 use rustix::thread::{remove_capability_from_bounding_set, set_capabilities};
 
 use super::{JOB_WORK, Layout, seccomp};
+use crate::broker::{BROKER_FD_ENV, inherited_descriptor};
 use crate::started::FD_ENV;
 
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
@@ -96,7 +97,16 @@ fn start(layout: &Layout, command: &[String]) -> Result<Child> {
     if let Some(descriptor) = std::env::var_os(FD_ENV) {
         command.env(FD_ENV, descriptor);
     }
-    command.spawn().with_context(|| format!("start {program}"))
+    if let Some(descriptor) = std::env::var_os(BROKER_FD_ENV) {
+        command.env(BROKER_FD_ENV, descriptor);
+    }
+    let child = command
+        .spawn()
+        .with_context(|| format!("start {program}"))?;
+    if let Some(descriptor) = inherited_descriptor() {
+        nix::unistd::close(descriptor).context("close the store broker socket of the init")?;
+    }
+    Ok(child)
 }
 
 fn reap(main: Pid) -> Result<i32> {

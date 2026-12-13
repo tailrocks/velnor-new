@@ -12,7 +12,7 @@ use std::path::Path;
 pub const SWITCH: &str = "VELNOR_MBX_REPORTS";
 pub const DIRECTORY: &str = "velnor-mbx-reports";
 pub const VARIABLE: &str = "MBX_STATS_REPORT";
-pub const KNOWN_VERSIONS: &[u64] = &[5];
+pub const KNOWN_VERSIONS: &[u64] = &[5, 6];
 const ROUTINE_PROBES: &[&str] = &[
     "compiler-query",
     "standard-input",
