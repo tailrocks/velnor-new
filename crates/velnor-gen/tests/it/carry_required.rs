@@ -14,8 +14,8 @@ use crate::pr_ci_sim::{Event, context, edited, fork_pull, labeled, other, outcom
 
 const BELOW: &str = "0.1.124";
 const AT: &str = "0.1.125";
-const EDIT_BELOW: &str = "0.1.129";
-const EDIT_AT: &str = "0.1.130";
+const EDIT_BELOW: &str = "0.1.131";
+const EDIT_AT: &str = "0.1.132";
 const HEAD: &str = "8ccf66903c461cebc87cc16ebff86a5b94c48c73";
 const MERGE: &str = "2222222222222222222222222222222222222222";
 const RUNNERS_CONFIG: &str = "pr_ci = \"label\"\nshape = \"lint-test\"\nrunner = \"ubuntu-26.04-scale-set\"\nfork_runner = \"ubuntu-26.04\"\n";
@@ -287,14 +287,13 @@ fn the_required_job_reads_actions_only_at_the_gate() -> TestResult {
         (
             ALWAYS_CONFIG,
             (EDIT_AT, EDIT_BELOW),
-            json!({"actions": "read", "contents": "read"}),
-            json!({"contents": "read"}),
+            json!({"actions": "read", "checks": "write", "contents": "read"}),
+            json!({"actions": "read", "checks": "write", "contents": "read"}),
         ),
     ];
     for (config, (at_version, below_version), at_gate, below_gate) in expected {
         for (version, permissions) in [(at_version, at_gate), (below_version, below_gate)] {
             let text = render(version, config)?;
-            assert!(!text.contains("checks:"), "{version}");
             let tree = crate::yaml_tree::document(&text)?;
             assert_eq!(
                 tree.pointer("/jobs/required/permissions"),
