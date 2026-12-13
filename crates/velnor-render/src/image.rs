@@ -20,6 +20,7 @@ use crate::image_gate::{EXEMPTIONS_JOB, admin_token, exemptions_job, gate_job};
 use crate::image_group::compile_groups;
 mod pinned;
 
+pub(crate) use crate::image_paths::image_paths;
 use crate::image_publish::publish_job;
 use crate::image_release::{authority_job, promote_job};
 use crate::release_steps::{require_app_token_helper, revoke_app_token};
@@ -92,6 +93,14 @@ impl ImageWorkflow<'_> {
     }
 }
 
+pub(crate) const IMAGE_CHECK_LABEL: &str = "image-check";
+
+pub(crate) fn unrelated_event() -> String {
+    format!(
+        "(github.event.action == 'edited' && github.event.changes.base == null) || (github.event.action == 'labeled' && github.event.label.name != '{IMAGE_CHECK_LABEL}')"
+    )
+}
+
 pub(crate) struct Events<'a> {
     pub(crate) repository: &'a str,
     pub(crate) branch: &'a str,
@@ -125,8 +134,9 @@ impl Events<'_> {
         } else {
             " && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]')"
         };
+        let unrelated = unrelated_event();
         format!(
-            "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository{bots} && (github.event.action != 'edited' || github.event.changes.base != null){draft}"
+            "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository{bots} && contains(github.event.pull_request.labels.*.name, '{IMAGE_CHECK_LABEL}') && !({unrelated}){draft}"
         )
     }
 
@@ -249,8 +259,8 @@ pub fn render_image_with_mise(
                 entry(
                     "group",
                     Yaml::Expr(
-                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
-                            .to_owned(),
+                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ (%U%) && format('-unrelated-{0}', github.run_id) || '' }}"
+                            .replace("%U%", &unrelated_event()),
                     ),
                 ),
                 entry(
@@ -312,6 +322,7 @@ fn triggers(workflow: &ImageWorkflow<'_>) -> Yaml {
                     "reopened",
                     "ready_for_review",
                     "edited",
+                    "labeled",
                 ]
                 .map(str::to_owned),
             ),
@@ -344,41 +355,11 @@ fn triggers(workflow: &ImageWorkflow<'_>) -> Yaml {
     Yaml::Map(events)
 }
 
-pub(crate) fn image_paths(build: &ImageBuild<'_>) -> Vec<String> {
-    let image = build.image;
-    let mut paths = vec![
-        IMAGE_WORKFLOW_PATH.to_string(),
-        "mise.toml".to_owned(),
-        "mise.lock".to_owned(),
-        ".velnor/rust-ci.toml".to_owned(),
-        ".velnor/rust-ci.lock".to_owned(),
-        "**/Cargo.toml".to_owned(),
-        "**/Cargo.lock".to_owned(),
-        "**/.cargo/**".to_owned(),
-        "**/rust-toolchain*".to_owned(),
-        ".dockerignore".to_owned(),
-        image.dockerfile.clone(),
-        format!("{}.dockerignore", image.dockerfile),
-        if build.root == "." {
-            "**".to_owned()
-        } else {
-            format!("{}/**", build.root)
-        },
-    ];
-    if image.context != "." {
-        paths.push(format!("{}/.dockerignore", image.context));
-    }
-    for input in &image.inputs {
-        paths.extend([input.clone(), format!("{input}/**")]);
-    }
-    if image.openssl == velnor_model::ImageOpenssl::Sysroot {
-        paths.push(IMAGE_SYSROOT_LOCK.to_owned());
-    }
-    paths
-}
-
 fn cancel_in_progress(workflow: &ImageWorkflow<'_>) -> String {
-    let pull_request = "github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null)";
+    let pull_request = format!(
+        "github.event_name == 'pull_request' && !({})",
+        unrelated_event()
+    );
     match workflow.cancel_superseded_push {
         CancelSupersededPush::Off => format!("${{{{ {pull_request} }}}}"),
         CancelSupersededPush::On => format!(

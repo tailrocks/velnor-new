@@ -43,6 +43,7 @@ impl Fixture {
             entries: BTreeMap::new(),
             declared: BTreeMap::new(),
             targets,
+            foreign_nested_targets: None,
         })
         .unwrap_or_else(|e| unreachable!("{e}"));
         let digest = sha256_hex(&bytes);
@@ -88,7 +89,7 @@ impl Drop for Fixture {
 fn units_sharing_one_inventory_parse_it_once() {
     let fixture = Fixture::new("shared");
     let before = timing::parses();
-    let found = proven(&fixture.workspaces).unwrap_or_else(|e| unreachable!("{e}"));
+    let found = proven(&fixture.workspaces, &[]).unwrap_or_else(|e| unreachable!("{e}"));
     let mut expected =
         inventory::exclusions(&fixture.workspaces).unwrap_or_else(|e| unreachable!("{e}"));
     expected.insert(fixture.root.join("generated"));

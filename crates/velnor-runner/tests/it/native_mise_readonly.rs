@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use crate::mise_double::each_row;
 use crate::mise_real::{RealMise, canonical, real_mise};
-use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK, repo_mbx_version};
+use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK, repo_mbx_version, repo_node_version};
 use crate::mise_store::{Dir, StoreMode};
 use crate::mise_world::{World, assert_failed, job_fixture};
 
@@ -171,7 +171,10 @@ fn mise_action_runs_the_repository_config_against_a_read_only_store() -> Result<
         real.version,
         ran.stdout
     );
-    let node = data.join("installs/node/26.13.1/bin");
+    let node = data
+        .join("installs/node")
+        .join(repo_node_version()?)
+        .join("bin");
     ensure!(
         ran.lines().into_iter().any(|line| line
             .strip_prefix("pathentry=")

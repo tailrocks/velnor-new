@@ -23,3 +23,17 @@ pub(super) fn required_check(
         }),
     }
 }
+
+pub(super) fn timeout(configured: Option<u16>, default: u16) -> Result<u16, Reason> {
+    let minutes = configured.unwrap_or(default);
+    if super::TIMEOUT_RANGE.contains(&minutes) {
+        Ok(minutes)
+    } else {
+        Err(Reason::OutOfRange {
+            key: "timeout_minutes",
+            value: minutes,
+            min: *super::TIMEOUT_RANGE.start(),
+            max: *super::TIMEOUT_RANGE.end(),
+        })
+    }
+}

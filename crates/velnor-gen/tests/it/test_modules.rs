@@ -130,6 +130,7 @@ mod helper_tool_paths;
 mod helper_workflow_size;
 mod homebrew_workflow;
 mod hosted_key;
+mod image_check_label;
 mod image_config;
 mod image_config_checks;
 mod image_follow_ups;

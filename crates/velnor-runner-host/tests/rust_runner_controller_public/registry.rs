@@ -8,6 +8,9 @@ macro_rules! public_tests {
 }
 
 public_tests! {
+    rust_runner_startup_shutdown_waits_for_the_machine_step => startup::shutdown_waits_for_machine,
+    rust_runner_startup_shutdown_waits_for_the_sweep_step => startup::shutdown_waits_for_sweep,
+    rust_runner_startup_shutdown_waits_for_the_clear_step => startup::shutdown_waits_for_clear,
     rust_runner_retired_connection_renews_its_bearer => renewal::run,
     rust_runner_restart_closes_a_session_whose_bearer_expired => renewal::serving_close,
     rust_runner_detach_of_a_replaced_connection_does_not_wait_for_the_held_replacement
