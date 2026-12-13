@@ -76,12 +76,7 @@ fn authority_policy_accepts_workflow_filenames_containing_at_signs() -> TestResu
         tag_filters: Vec::new(),
         pull_request_base_branches: Vec::new(),
     };
-    let mut workflows = workflows_of(
-        &[context],
-        &BTreeMap::from([("contents", "read")]),
-        1,
-        1,
-    );
+    let mut workflows = workflows_of(&[context], &BTreeMap::from([("contents", "read")]), 1, 1);
     let path = ".github/workflows/release@nightly.yml".to_owned();
     workflows[0].path.clone_from(&path);
     workflows[0].jobs[0].root_path.clone_from(&path);

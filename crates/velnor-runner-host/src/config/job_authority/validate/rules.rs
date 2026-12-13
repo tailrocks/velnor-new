@@ -93,13 +93,11 @@ pub(super) fn valid_workflow_path(value: &str) -> bool {
             !part.is_empty()
                 && part != "."
                 && part != ".."
-                && part
-                    .bytes()
-                    .all(|byte| {
-                        byte.is_ascii_alphanumeric()
-                            || matches!(byte, b'_' | b'-' | b'.')
-                            || (index == final_component && byte == b'@')
-                    })
+                && part.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric()
+                        || matches!(byte, b'_' | b'-' | b'.')
+                        || (index == final_component && byte == b'@')
+                })
         })
         && !value.contains('\\')
 }
