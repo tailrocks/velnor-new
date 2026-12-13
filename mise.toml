@@ -27,7 +27,7 @@ cargo-binstall = "1.30.0"
 # and hk's check-only jactionlint step runs the same binaries locally.
 jactionlint = "2.7.1"
 shellcheck = "0.12.0"
-minisign = { version = "0.12", os = ["linux", "windows", "macos/arm64"] }
+minisign = { version = "2.0.1", os = ["linux", "windows", "macos/arm64"] }
 # Repository policy (.alint.yml): the generated Alint job installs this pin.
 "github:tailrocks/alint" = "v0.23.0"
 # jactionlint checks the script of every actions/github-script step with node on PATH.
