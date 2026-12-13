@@ -224,3 +224,35 @@ fn chained_conditional_forwards_to_gated_harness_are_rejected() -> TestResult {
     assert!(workflow(&v).is_err());
     Ok(())
 }
+
+#[test]
+fn mutually_exclusive_target_forwards_to_two_feature_harness_are_allowed() -> TestResult {
+    let workspace = "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\nresolver = \"2\"\n";
+    let manifest_a = "[package]\nname = \"a\"\n[features]\nx = []\ny = []\n[[test]]\nname = \"gated\"\nharness = false\nrequired-features = [\"x\", \"y\"]\n";
+    let manifest_b = "[package]\nname = \"b\"\n[features]\ndefault = [\"a/x\"]\n[target.'cfg(unix)'.dependencies]\na = { path = \"../a\" }\n";
+    let manifest_c = "[package]\nname = \"c\"\n[features]\ndefault = [\"a/y\"]\n[target.'cfg(not(unix))'.dependencies]\na = { path = \"../a\" }\n";
+    let a = package("a", "a/Cargo.toml", &[], &[("gated", TargetKind::Test, true)])?;
+    let b = package(
+        "b",
+        "b/Cargo.toml",
+        &[("a", DependencyKind::Normal, "a/Cargo.toml")],
+        &[("b", TargetKind::Lib, true)],
+    )?;
+    let c = package(
+        "c",
+        "c/Cargo.toml",
+        &[("a", DependencyKind::Normal, "a/Cargo.toml")],
+        &[("c", TargetKind::Lib, true)],
+    )?;
+    let v = view(
+        &[
+            ("Cargo.toml", workspace),
+            ("a/Cargo.toml", manifest_a),
+            ("b/Cargo.toml", manifest_b),
+            ("c/Cargo.toml", manifest_c),
+        ],
+        vec![a, b, c],
+    )?;
+    assert!(!workflow(&v)?.contains("--test=gated"));
+    Ok(())
+}
