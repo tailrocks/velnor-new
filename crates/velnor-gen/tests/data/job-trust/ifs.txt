@@ -172,6 +172,7 @@ ${{ steps.{id}.outcome == 'success' && (steps.{id}.outputs.rust_root_mode != 'no
 ${{ steps.{id}.outcome == 'success' && (steps.{id}.outputs.rust_root_mode != 'none' || steps.{id}.outputs.rust_tools_gen_mode != 'none') }}
 ${{ steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_backend_rust_mode != 'none' }}
 ${{ steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_root_mode != 'none' }}
+${{ steps.{id}.outputs.any_changed == 'true' }}
 ${{ steps.{id}.outputs.expired == 'true' && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_backend_rust_mode != 'none' }}
 ${{ steps.{id}.outputs.expired == 'true' && steps.{id}.outcome == 'success' && steps.{id}.outputs.rust_root_mode != 'none' }}
 ${{ steps.{id}.outputs.expired == 'true' }}
@@ -180,3 +181,5 @@ ${{ steps.{id}.outputs.hit != 'true' && runner.environment != 'self-hosted' && s
 ${{ steps.{id}.outputs.hit != 'true' && runner.environment != 'self-hosted' }}
 ${{ steps.{id}.outputs.moved != 'true' }}
 ${{ steps.{id}.outputs.newest == 'true' }}
+${{ steps.{id}.outputs.state == 'active' || steps.{id}.outputs.state == 'disabled_inactivity' }}
+${{ steps.{id}.outputs.token != '' }}

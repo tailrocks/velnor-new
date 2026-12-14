@@ -11,6 +11,7 @@ use crate::job_trust_boundary_helpers::single_shell_invocation;
 pub(crate) const INSTALL_TOOLS: &str = "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\"";
 
 pub(crate) const INSTALL_LAUNCHER: &str = "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"";
+const INSTALL_LAUNCHER_UNIQUE: &str = "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$VELNOR_CI_BIN/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"";
 const LAUNCHER: &str = "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"";
 
 const INSTALL_TOOLS_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_TOOLS\"";
@@ -69,6 +70,9 @@ const SAFE_RENDERER_SCRIPTS: &[&str] = &[
     "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
     "test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\"",
     "test -n \"$G3_CANARY\"",
+    "test -n \"$ARTIFACT_ID\"",
+    r#"gh api "repos/$GITHUB_REPOSITORY/actions/workflows/update-formula.yml" --jq '"state=\(.state)"' >> "$GITHUB_OUTPUT""#,
+    "gh api --method PUT \"repos/$GITHUB_REPOSITORY/actions/workflows/update-formula.yml/enable\"",
     "sleep 180",
     "chmod 0755 dist/plain-svc",
     "chmod 0755 dist/cluster-svc",
@@ -86,7 +90,9 @@ pub(crate) fn safe_generated_invocation(step: &Value) -> bool {
     let run = step["run"].as_str().unwrap_or_default();
     if (run == INSTALL_TOOLS_RUN && step["env"]["VELNOR_HELPER_INSTALL_TOOLS"] == INSTALL_TOOLS)
         || (run == INSTALL_LAUNCHER_RUN
-            && step["env"]["VELNOR_HELPER_INSTALL_LAUNCHER"] == INSTALL_LAUNCHER
+            && step["env"]["VELNOR_HELPER_INSTALL_LAUNCHER"]
+                .as_str()
+                .is_some_and(|script| [INSTALL_LAUNCHER, INSTALL_LAUNCHER_UNIQUE].contains(&script))
             && step["env"]["VELNOR_HELPER_LAUNCHER"] == LAUNCHER
             && step["env"]["VELNOR_HELPER_SHA256"]
                 .as_str()
@@ -111,6 +117,7 @@ pub(crate) fn safe_release_helper_script(run: &str) -> bool {
 
 pub(crate) fn safe_renderer_script(run: &str) -> bool {
     SAFE_RENDERER_SCRIPTS.contains(&run)
+        || safe_dispatch_ref_check(run)
         || safe_run_label_removal(run)
         || (EXACT_DYNAMIC_SCRIPTS.contains(&run)
             && (safe_release_context_mbx_store(run)
@@ -314,6 +321,10 @@ fn safe_release_plz_digest_write(run: &str) -> bool {
 
 pub(crate) fn safe_echo(run: &str) -> bool {
     run == "echo"
+}
+
+pub(crate) fn safe_dispatch_ref_check(run: &str) -> bool {
+    run == "test \"$GITHUB_REF\" = \"refs/heads/$DEFAULT_BRANCH\""
 }
 
 pub(crate) fn safe_checksum_generation(run: &str) -> bool {

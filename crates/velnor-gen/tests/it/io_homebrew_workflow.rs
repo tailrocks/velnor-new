@@ -95,10 +95,15 @@ fn cli_generates_in_a_real_checkout() -> TestResult {
             "queue": "max",
         })
     );
-    assert_eq!(workflow["jobs"].as_object().map(serde_json::Map::len), Some(1));
+    assert_eq!(workflow["jobs"].as_object().map(serde_json::Map::len), Some(3));
+    assert!(workflow["jobs"]["propose"].is_object());
+    assert!(workflow["jobs"]["keep-alive"].is_object());
     let job = &workflow["jobs"]["update"];
     assert!(job.get("concurrency").is_none());
-    assert_eq!(job["permissions"], json!({ "contents": "read" }));
+    assert_eq!(
+        job["permissions"],
+        json!({ "contents": "read", "attestations": "read" })
+    );
     assert_eq!(job["runs-on"], "ubuntu-26.04");
     assert_eq!(job["timeout-minutes"], 30);
     assert_eq!(

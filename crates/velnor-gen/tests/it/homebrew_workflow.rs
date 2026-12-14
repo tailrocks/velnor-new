@@ -12,11 +12,25 @@ use velnor_release::HomebrewError;
 use velnor_rust::LOCK_PATH;
 
 use crate::golden::{load, samples};
+use crate::step_refs::{Callees, dangling_refs};
+use crate::yaml_tree::document;
+
+mod checks;
+mod wiring;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
+const SAMPLES: [&str; 2] = ["homebrew-tap", "homebrew-tap-multi"];
+
 fn tap() -> Result<RepoView, Box<dyn Error>> {
     load(&samples().join("homebrew-tap"))
+}
+
+fn render_sample(name: &str) -> Result<(String, serde_json::Value), Box<dyn Error>> {
+    let view = load(&samples().join(name))?;
+    let text = update_workflow(&view)?;
+    let doc = document(&text)?;
+    Ok((text, doc))
 }
 
 fn relock(view: &mut RepoView, patch: u64) -> TestResult {
@@ -164,6 +178,39 @@ fn a_hand_written_or_badly_sealed_workflow_is_left_to_the_drift_guard() -> TestR
             drifts.contains(&Drift::Foreign(HOMEBREW_WORKFLOW_PATH)),
             "{committed}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn only_propose_holds_the_write_token() -> TestResult {
+    for sample in SAMPLES {
+        let (text, doc) = render_sample(sample)?;
+        assert!(!text.contains("tailrocks/homebrew"), "{sample}");
+        checks::assert_permissions_and_environments(&doc)?;
+        checks::assert_exact_steps(&doc)?;
+        checks::assert_token_and_secret_placement(&doc)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn update_and_propose_wire_the_candidate_artifact_under_queue_concurrency() -> TestResult {
+    for sample in SAMPLES {
+        let (_, doc) = render_sample(sample)?;
+        let (refs, dangling) = dangling_refs(&doc, &Callees::new());
+        assert!(refs > 0 && dangling.is_empty(), "{sample}: {dangling:#?}");
+        wiring::assert_concurrency_and_expressions(&doc)?;
+        wiring::assert_artifact_handoff_and_steps(&doc)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn keep_alive_runs_only_on_schedule_and_skips_manually_disabled_workflows() -> TestResult {
+    for sample in SAMPLES {
+        let (_, doc) = render_sample(sample)?;
+        wiring::assert_keep_alive(&doc)?;
     }
     Ok(())
 }

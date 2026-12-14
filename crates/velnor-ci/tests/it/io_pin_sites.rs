@@ -27,7 +27,7 @@ use verdict::{Content, Expected, Rules, verdict};
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-const SAMPLES_WITHOUT_MISE: &[&str] = &["homebrew-tap"];
+const SAMPLES_WITHOUT_MISE: &[&str] = &["homebrew-tap", "homebrew-tap-multi"];
 
 const FORMS: &[&str] = &[
     "RUSTUP_TOOLCHAIN",
