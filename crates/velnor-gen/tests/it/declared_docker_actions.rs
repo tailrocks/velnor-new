@@ -8,7 +8,7 @@ const READ: &str = "permissions = { contents = \"read\" }";
 
 const LOGIN: &str = "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550";
 const BUILD_PUSH: &str = "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc";
-const APP_TOKEN: &str = "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510";
+const APP_TOKEN: &str = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc";
 
 /// A push workflow with one job that runs one step using `uses` and `with`.
 fn steps_of(uses: &str, with: &str) -> String {
@@ -57,8 +57,8 @@ fn a_declared_docker_or_app_token_step_takes_no_tag_and_no_other_commit() -> Tes
         "docker/login-action@8aa5831",
         "docker/login-action@0000000000000000000000000000000000000000",
         "docker/build-push-action@v7.4.0",
-        "actions/create-github-app-token@v3.3.0",
-        "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",
+        "actions/create-github-app-token@v3.4.0",
+        "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510",
     ] {
         let message = refusal(&steps_of(uses, ""))?;
         assert!(message.contains("pinned actions"), "{uses}: {message}");
