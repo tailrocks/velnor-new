@@ -3,6 +3,7 @@
 
 mod environment;
 mod filesystem;
+mod launchd;
 mod plist;
 mod quarantine;
 mod staging;
@@ -10,6 +11,8 @@ mod staging;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+
+use launchd::{enable_argv, launchd_loaded};
 
 use crate::args::ServiceAction;
 use crate::dispatch::home_unresolved;
@@ -61,7 +64,7 @@ fn location() -> Option<Location> {
 
 fn start(state: &Path, logs: &Path) -> ExitCode {
     match location() {
-        Some(location) => start_with(&location, state, logs, spawn),
+        Some(location) => start_with(&location, state, logs, launchd_loaded, spawn_status_code),
         None => different(),
     }
 }
@@ -77,7 +80,8 @@ fn start_with(
     location: &Location,
     state: &Path,
     logs: &Path,
-    launch: impl FnOnce(&[String]) -> ExitCode,
+    loaded: impl FnOnce(u32) -> bool,
+    mut launch: impl FnMut(&[String]) -> Option<i32>,
 ) -> ExitCode {
     if create_private_dir_all(logs).is_err() {
         eprintln!("Service configuration is different.");
@@ -86,9 +90,26 @@ fn start_with(
     let Some(installed) = verified_plist(location, state, logs) else {
         return different();
     };
-    let result = launch(&bootstrap_argv(installed.uid, &installed.path));
+    if loaded(installed.uid) {
+        eprintln!(
+            "{LABEL} is already loaded in launchd. Run `velnor-host service stop`, then `velnor-host service start`."
+        );
+        return ExitCode::from(1);
+    }
+    if launch(&enable_argv(installed.uid)) != Some(0) {
+        eprintln!(
+            "launchctl could not enable {LABEL} in gui/{}.",
+            installed.uid
+        );
+        return ExitCode::from(1);
+    }
+    let started = launch(&bootstrap_argv(installed.uid, &installed.path));
     drop(installed);
-    result
+    if started == Some(0) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
 }
 
 fn stop_with(
