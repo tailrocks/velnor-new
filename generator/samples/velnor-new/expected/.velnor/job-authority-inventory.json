@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "generator_source_sha": "467bbaead682ccd497d82e5dc60e53ef50b70f03",
-  "inventory_sha256": "20b14dec575823644591a437d708d1bdf3677abbc50b492435e4b4ae862355a4",
+  "generator_source_sha": "4652dfef59d5f2a3e2a8e963067e4df98aa0bafd",
+  "inventory_sha256": "53ab7679444d4ea4b43f6a4a45343b0a33fe9ef0ae9bb475ef8bd300740193c5",
   "workflows": [
     {
       "path": ".github/workflows/ci.yml",
-      "content_sha256": "c3165c1ce1c5b83af0f9f0d3e07d25923b7dabfa2b37d5cb34830bdfbea8e8ea",
+      "content_sha256": "5ad98a2a48353084f8cfa6d015794cc028e3f75e8991667ccaa1342374b7e00d",
       "calls": [],
       "jobs": [
         {
@@ -50,7 +50,6 @@
             "lint-generated-check",
             "policy",
             "rust",
-            "rust-lane-local-mode",
             "rust-trim"
           ]
         },
@@ -303,47 +302,6 @@
         {
           "root_path": ".github/workflows/ci.yml",
           "workflow_path": ".github/workflows/ci.yml",
-          "job_key": "lint-test-clean-tree",
-          "role": "verification",
-          "contexts": [
-            {
-              "event": "pull_request",
-              "branch_filters": [],
-              "tag_filters": [],
-              "pull_request_base_branches": []
-            },
-            {
-              "event": "push",
-              "branch_filters": [
-                "main"
-              ],
-              "tag_filters": [],
-              "pull_request_base_branches": []
-            },
-            {
-              "event": "merge_group",
-              "branch_filters": [
-                "main"
-              ],
-              "tag_filters": [],
-              "pull_request_base_branches": []
-            }
-          ],
-          "permissions_declared": true,
-          "permissions": {
-            "contents": "read"
-          },
-          "secrets": [],
-          "environments": [],
-          "condition_sha256": null,
-          "concurrency": null,
-          "needs": [
-            "rust-plan"
-          ]
-        },
-        {
-          "root_path": ".github/workflows/ci.yml",
-          "workflow_path": ".github/workflows/ci.yml",
           "job_key": "lint-validate-hk",
           "role": "verification",
           "contexts": [
@@ -454,7 +412,6 @@
           ],
           "permissions_declared": true,
           "permissions": {
-            "actions": "read",
             "contents": "read"
           },
           "secrets": [],
@@ -468,12 +425,9 @@
             "lint-hosted-phase-measurement",
             "lint-jactionlint",
             "lint-mise-binary-digests",
-            "lint-test-clean-tree",
             "lint-validate-hk",
             "policy",
             "rust",
-            "rust-lane-local-mode",
-            "rust-merge-group",
             "rust-plan"
           ]
         },
@@ -508,6 +462,7 @@
           ],
           "permissions_declared": true,
           "permissions": {
+            "actions": "read",
             "contents": "read"
           },
           "secrets": [],
@@ -564,48 +519,7 @@
         {
           "root_path": ".github/workflows/ci.yml",
           "workflow_path": ".github/workflows/ci.yml",
-          "job_key": "rust-lane-local-mode",
-          "role": "verification",
-          "contexts": [
-            {
-              "event": "pull_request",
-              "branch_filters": [],
-              "tag_filters": [],
-              "pull_request_base_branches": []
-            },
-            {
-              "event": "push",
-              "branch_filters": [
-                "main"
-              ],
-              "tag_filters": [],
-              "pull_request_base_branches": []
-            },
-            {
-              "event": "merge_group",
-              "branch_filters": [
-                "main"
-              ],
-              "tag_filters": [],
-              "pull_request_base_branches": []
-            }
-          ],
-          "permissions_declared": true,
-          "permissions": {
-            "contents": "read"
-          },
-          "secrets": [],
-          "environments": [],
-          "condition_sha256": null,
-          "concurrency": null,
-          "needs": [
-            "rust-plan"
-          ]
-        },
-        {
-          "root_path": ".github/workflows/ci.yml",
-          "workflow_path": ".github/workflows/ci.yml",
-          "job_key": "rust-merge-group",
+          "job_key": "rust-plan",
           "role": "verification",
           "contexts": [
             {
@@ -641,47 +555,6 @@
           "condition_sha256": null,
           "concurrency": null,
           "needs": []
-        },
-        {
-          "root_path": ".github/workflows/ci.yml",
-          "workflow_path": ".github/workflows/ci.yml",
-          "job_key": "rust-plan",
-          "role": "verification",
-          "contexts": [
-            {
-              "event": "pull_request",
-              "branch_filters": [],
-              "tag_filters": [],
-              "pull_request_base_branches": []
-            },
-            {
-              "event": "push",
-              "branch_filters": [
-                "main"
-              ],
-              "tag_filters": [],
-              "pull_request_base_branches": []
-            },
-            {
-              "event": "merge_group",
-              "branch_filters": [
-                "main"
-              ],
-              "tag_filters": [],
-              "pull_request_base_branches": []
-            }
-          ],
-          "permissions_declared": true,
-          "permissions": {
-            "contents": "read"
-          },
-          "secrets": [],
-          "environments": [],
-          "condition_sha256": null,
-          "concurrency": null,
-          "needs": [
-            "rust-merge-group"
-          ]
         }
       ]
     }
