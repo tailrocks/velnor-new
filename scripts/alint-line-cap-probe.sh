@@ -151,11 +151,7 @@ trusted() {
 }
 
 run_checker() {
-  if [ -n "$HEAD_SHA" ]; then
-    trusted "$BUN" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file run "$1" --head "$HEAD_SHA" "$ROOT"
-  else
-    trusted "$BUN" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file run "$1" "$ROOT"
-  fi
+  trusted "$BUN" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file run "$1" "$ROOT"
 }
 
 run_guard() {
