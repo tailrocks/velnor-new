@@ -18,6 +18,10 @@ const SECOND: &str = "a_root_in_the_second_directory_of_ssl_cert_dir_is_trusted"
 #[cfg(target_os = "linux")]
 const SYSTEM_AND_FILE: &str = "a_system_bundle_and_ssl_cert_file_are_both_trusted";
 const TRUSTED: &str = "https_and_wss_both_complete_a_handshake_with_a_root_from_ssl_cert_file";
+const UNTERMINATED: &str =
+    "an_unterminated_certificate_before_the_root_in_ssl_cert_file_leaves_it_trusted";
+const REJECTED_ROOTS: &str =
+    "an_ssl_cert_file_of_rejected_blocks_reports_that_the_roots_were_rejected";
 #[cfg(target_os = "macos")]
 const BAD_DIR_BLOCK: &str = "a_der_invalid_block_in_ssl_cert_dir_leaves_the_good_root_trusted";
 #[cfg(target_os = "macos")]
@@ -177,7 +181,6 @@ async fn a_root_in_the_second_directory_of_ssl_cert_dir_is_trusted() -> Result<(
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
 async fn assert_trusted(
     name: &str,
     pki: &harness::Pki,
@@ -234,4 +237,37 @@ async fn a_der_invalid_block_before_the_root_in_ssl_cert_file_leaves_it_trusted(
     )?;
     let env = [("SSL_CERT_FILE", file.as_os_str())];
     assert_trusted(BAD_CERT_FILE, &pki, &env).await
+}
+
+#[tokio::test]
+async fn an_unterminated_certificate_before_the_root_in_ssl_cert_file_leaves_it_trusted()
+-> Result<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return client_report().await;
+    }
+    let (pki, dir) = (pki()?, Scratch::new()?);
+    let file = write_pem(
+        dir.path(),
+        "ca.pem",
+        &format!("-----BEGIN CERTIFICATE-----\nAAAA\n{}", pki.ca_pem),
+    )?;
+    let env = [("SSL_CERT_FILE", file.as_os_str())];
+    assert_trusted(UNTERMINATED, &pki, &env).await
+}
+
+#[tokio::test]
+async fn an_ssl_cert_file_of_rejected_blocks_reports_that_the_roots_were_rejected() -> Result<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return client_report().await;
+    }
+    let (pki, dir) = (pki()?, Scratch::new()?);
+    let rejected = "-----BEGIN CERTIFICATE-----\n!!notbase64!!\n-----END CERTIFICATE-----\n";
+    let file = write_pem(dir.path(), "ca.pem", &format!("{rejected}{rejected}"))?;
+    let (report, _) =
+        run_scenario(REJECTED_ROOTS, &pki, &[("SSL_CERT_FILE", file.as_os_str())]).await?;
+    assert!(report.contains("https=err"), "{report}");
+    assert!(report.contains("wss=err"), "{report}");
+    assert!(report.contains("roots were rejected"), "{report}");
+    assert!(!report.contains("holds no certificate"), "{report}");
+    Ok(())
 }

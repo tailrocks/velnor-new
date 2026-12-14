@@ -5,12 +5,14 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, Result, anyhow, bail};
 use rustls::ClientConfig;
+#[cfg(not(target_os = "macos"))]
+use rustls::RootCertStore;
+#[cfg(target_os = "linux")]
+use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::ServerCertVerifier;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::{self, PemObject};
-#[cfg(target_os = "linux")]
-use rustls::{RootCertStore, client::WebPkiServerVerifier};
 use std::path::Path;
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
@@ -71,9 +73,13 @@ fn verifier(
 ) -> Result<Arc<dyn ServerCertVerifier>> {
     let mut roots = RootCertStore::empty();
     for certificate in extra {
-        roots
-            .add(certificate)
-            .with_context(|| format!("add a root from {SSL_CERT_FILE}"))?;
+        if let Err(error) = roots.add(certificate) {
+            let path = std::env::var_os(SSL_CERT_FILE).unwrap_or_else(|| SSL_CERT_FILE.into());
+            eprintln!(
+                "warning: loading a CA certificate: {}: skipped a certificate: {error}",
+                Path::new(&path).display()
+            );
+        }
     }
     let mut directories = Vec::new();
     if let Some(value) = std::env::var_os(SSL_CERT_DIR) {
@@ -131,41 +137,149 @@ fn extra_roots() -> Result<Vec<CertificateDer<'static>>> {
     let Some(path) = std::env::var_os(SSL_CERT_FILE).filter(|path| !path.is_empty()) else {
         return Ok(Vec::new());
     };
-    let roots = read_pem_roots(Path::new(&path))
+    let loaded = read_pem_roots(Path::new(&path))
         .map_err(|error| anyhow!("{SSL_CERT_FILE} names {}: {error}", path.to_string_lossy()))?;
-    if roots.is_empty() {
+    if loaded.certificates.is_empty() {
+        if loaded.rejected {
+            bail!(
+                "{SSL_CERT_FILE} names {}, whose roots were rejected",
+                path.to_string_lossy()
+            );
+        }
         bail!(
             "{SSL_CERT_FILE} names {}, which holds no certificate",
             path.to_string_lossy()
         );
     }
-    Ok(roots)
+    Ok(loaded.certificates)
 }
 
-#[cfg(target_os = "linux")]
-fn read_pem_roots(path: &Path) -> Result<Vec<CertificateDer<'static>>, pem::Error> {
-    CertificateDer::pem_file_iter(path).and_then(Iterator::collect::<Result<Vec<_>, _>>)
+struct PemRoots {
+    certificates: Vec<CertificateDer<'static>>,
+    rejected: bool,
 }
 
-#[cfg(not(target_os = "linux"))]
-fn read_pem_roots(path: &Path) -> Result<Vec<CertificateDer<'static>>, pem::Error> {
-    let mut roots = Vec::new();
-    for item in CertificateDer::pem_file_iter(path)? {
-        match item {
-            Ok(certificate) => match platform_accepts(&certificate) {
-                Ok(()) => roots.push(certificate),
-                Err(reason) => eprintln!(
-                    "warning: loading a CA certificate: {}: skipped a certificate: {reason}",
-                    path.display()
-                ),
-            },
-            Err(error) => eprintln!(
-                "warning: loading a CA certificate: {}: skipped a block: {error}",
+fn read_pem_roots(path: &Path) -> Result<PemRoots, pem::Error> {
+    let bytes = std::fs::read(path).map_err(pem::Error::Io)?;
+    Ok(certificates_in(path, &bytes))
+}
+
+fn certificates_in(path: &Path, bytes: &[u8]) -> PemRoots {
+    let spans = line_spans(bytes);
+    let mut loaded = PemRoots {
+        certificates: Vec::new(),
+        rejected: false,
+    };
+    let mut index = 0;
+    while index < spans.len() {
+        let (start, end) = spans[index];
+        let Some(label) = begin_label(&bytes[start..end]) else {
+            index += 1;
+            continue;
+        };
+        let certificate = label == b"CERTIFICATE";
+        if let Some(end_index) = closing_line(&spans[index + 1..], bytes, label) {
+            let segment_end = spans[index + 1 + end_index].1;
+            if certificate {
+                take_certificate(path, &mut loaded, &bytes[start..segment_end]);
+            }
+            index += end_index + 2;
+            continue;
+        }
+        if certificate {
+            loaded.rejected = true;
+            eprintln!(
+                "warning: loading a CA certificate: {}: skipped a block: missing section end",
                 path.display()
-            ),
+            );
+        }
+        index = next_begin(&spans, bytes, index + 1).unwrap_or(spans.len());
+    }
+    loaded
+}
+
+fn line_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        let start = index;
+        while index < bytes.len() && bytes[index] != b'\n' && bytes[index] != b'\r' {
+            index += 1;
+        }
+        spans.push((start, index));
+        if index < bytes.len() && bytes[index] == b'\r' {
+            index += 1;
+        }
+        if index < bytes.len() && bytes[index] == b'\n' {
+            index += 1;
         }
     }
-    Ok(roots)
+    spans
+}
+
+fn begin_label(line: &[u8]) -> Option<&[u8]> {
+    let line = line.strip_prefix(b"-----BEGIN ")?;
+    let mut trailer = 0;
+    let mut pos = line.len();
+    for (index, &byte) in line.iter().enumerate().rev() {
+        if byte == b'-' {
+            trailer += 1;
+            pos = index;
+        } else if !matches!(byte, b'\n' | b'\r' | b' ') {
+            break;
+        }
+    }
+    (trailer == 5).then_some(&line[..pos])
+}
+
+fn closing_line(spans: &[(usize, usize)], bytes: &[u8], label: &[u8]) -> Option<usize> {
+    for (offset, &(start, end)) in spans.iter().enumerate() {
+        let line = &bytes[start..end];
+        if line.starts_with(b"-----BEGIN ") {
+            return None;
+        }
+        if is_end_line(line, label) {
+            return Some(offset);
+        }
+    }
+    None
+}
+
+fn is_end_line(line: &[u8], label: &[u8]) -> bool {
+    line.strip_prefix(b"-----END ")
+        .and_then(|rest| rest.strip_prefix(label))
+        .is_some_and(|rest| rest.starts_with(b"-----"))
+}
+
+fn next_begin(spans: &[(usize, usize)], bytes: &[u8], from: usize) -> Option<usize> {
+    (from..spans.len()).find(|&index| {
+        let (start, end) = spans[index];
+        bytes[start..end].starts_with(b"-----BEGIN ")
+    })
+}
+
+fn take_certificate(path: &Path, loaded: &mut PemRoots, segment: &[u8]) {
+    let certificate = match CertificateDer::from_pem_slice(segment) {
+        Ok(certificate) => certificate,
+        Err(error) => {
+            loaded.rejected = true;
+            eprintln!(
+                "warning: loading a CA certificate: {}: skipped a block: {error}",
+                path.display()
+            );
+            return;
+        }
+    };
+    match platform_accepts(&certificate) {
+        Ok(()) => loaded.certificates.push(certificate),
+        Err(reason) => {
+            loaded.rejected = true;
+            eprintln!(
+                "warning: loading a CA certificate: {}: skipped a certificate: {reason}",
+                path.display()
+            );
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -175,9 +289,11 @@ fn platform_accepts(certificate: &CertificateDer<'_>) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-#[cfg(all(not(target_os = "linux"), not(target_os = "macos")))]
-fn platform_accepts(_: &CertificateDer<'_>) -> Result<(), String> {
-    Ok(())
+#[cfg(not(target_os = "macos"))]
+fn platform_accepts(certificate: &CertificateDer<'_>) -> Result<(), String> {
+    RootCertStore::empty()
+        .add(certificate.clone())
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -213,7 +329,7 @@ fn ssl_cert_dir_roots() -> Vec<CertificateDer<'static>> {
                 continue;
             }
             match read_pem_roots(&path) {
-                Ok(certificates) => roots.extend(certificates),
+                Ok(loaded) => roots.extend(loaded.certificates),
                 Err(error) => eprintln!(
                     "warning: loading a CA certificate: {}: {error}",
                     path.display()
