@@ -164,19 +164,28 @@ class StreamingTests(unittest.TestCase):
             self.assertEqual(found, [])
             self.assertLess(peak, 16_000_000)
 
-    def test_small_streamed_blobs_are_batched_above_the_parallel_learning_threshold(self):
-        records = (
-            guard.prepare_blob(Path("."), (False, str(number)), f"token{number} ".encode() + b"x" * 17_490, [])
-            for number in range(120)
-        )
-        batches = list(guard.blob_batches(records))
-        self.assertGreater(len(batches), 1)
-        token_bytes = [
-            sum(len(chunk) for record in batch for chunk in set(guard.CHUNK.findall(record[2])))
-            for batch in batches
-        ]
-        self.assertGreater(max(token_bytes), guard.PARALLEL_FROM)
-        self.assertTrue(all(sum(len(record[2]) + len(record[3]) for record in batch) <= guard.BLOB_BATCH_BYTES for batch in batches))
+    def test_scanning_many_small_files_holds_a_batch_without_holding_every_blob(self):
+        files = {f"f/{n:04d}.txt": f"{n:04d}" + "a" * (5000 - 4) for n in range(240)}
+        files["hit.txt"] = "zzplanted\n"
+        tmp, root = repository(files)
+        with tmp:
+            tracemalloc.start()
+            try:
+                found = guard.scan(root, planted("zzplanted"))
+                many_peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+        self.assertEqual(found, ["hit.txt:1"])
+        one, one_root = repository({"hit.txt": "zzplanted\n"})
+        with one:
+            tracemalloc.start()
+            try:
+                guard.scan(one_root, planted("zzplanted"))
+                one_peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+        self.assertGreaterEqual((many_peak - 1_200_000) - one_peak, 500_000)
+        self.assertLess(many_peak, 16_000_000)
 
 
 class LfsTests(unittest.TestCase):
