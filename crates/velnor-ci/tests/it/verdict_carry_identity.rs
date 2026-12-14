@@ -122,7 +122,7 @@ fn a_run_of_the_same_number_and_base_sha_in_another_base_repository_is_not_carri
 }
 
 #[test]
-fn a_tie_between_the_start_times_of_two_runs_of_this_pull_request_is_refused() {
+fn a_same_second_tie_between_two_runs_of_this_pull_request_is_refused_by_the_carry() {
     let same = |id: u64| {
         with(
             run(id, "completed"),
