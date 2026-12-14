@@ -9,6 +9,8 @@ use crate::plan_diff_forced_repo::{Package, Planned, commit, planned, request};
 use crate::plan_diff_repo::git;
 use crate::support::fresh_dir;
 
+#[path = "plan_diff_forced/concat.rs"]
+mod concat;
 #[path = "plan_diff_forced/external_path.rs"]
 mod external_path;
 

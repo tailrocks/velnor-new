@@ -11,10 +11,29 @@ pub enum Include<'t> {
     Unresolved,
 }
 
+const MANIFEST_DIR: &str = "CARGO_MANIFEST_DIR";
+
 #[must_use]
 pub fn include_form<'t>(argument: &[Token<'t>]) -> Include<'t> {
+    if let [Token::Str(literal), ..] = argument {
+        return Include::Literal(literal);
+    }
+    match env_concat(argument).map(|(variable, rest)| (variable, literals(rest))) {
+        Some((MANIFEST_DIR, Some(joined))) => Include::ManifestDir(joined),
+        Some(("OUT_DIR", Some(joined))) if !joined.split('/').any(|part| part == "..") => {
+            Include::Output
+        }
+        _ => Include::Unresolved,
+    }
+}
+
+#[must_use]
+pub fn manifest_anchored(argument: &[Token<'_>]) -> bool {
+    env_concat(argument).is_some_and(|(variable, _)| variable == MANIFEST_DIR)
+}
+
+fn env_concat<'a, 't>(argument: &'a [Token<'t>]) -> Option<(&'t str, &'a [Token<'t>])> {
     match argument {
-        [Token::Str(literal), ..] => Include::Literal(literal),
         [
             Token::Ident("concat"),
             Token::Punct('!'),
@@ -25,14 +44,8 @@ pub fn include_form<'t>(argument: &[Token<'t>]) -> Include<'t> {
             Token::Str(variable),
             Token::Punct(')'),
             rest @ ..,
-        ] => match (*variable, literals(rest)) {
-            ("CARGO_MANIFEST_DIR", Some(joined)) => Include::ManifestDir(joined),
-            ("OUT_DIR", Some(joined)) if !joined.split('/').any(|part| part == "..") => {
-                Include::Output
-            }
-            _ => Include::Unresolved,
-        },
-        _ => Include::Unresolved,
+        ] => Some((variable, rest)),
+        _ => None,
     }
 }
 

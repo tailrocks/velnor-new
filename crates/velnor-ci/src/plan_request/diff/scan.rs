@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_rust::{Include, Token, include_form, tokens};
+use velnor_rust::{Include, Token, include_form, manifest_anchored, tokens};
 
 const PARENT_WINDOW: usize = 12;
 
@@ -75,12 +75,6 @@ pub(super) fn scan_source(file: &str, package_dir: &str, text: &str) -> FileRead
     }
 }
 
-enum Concat {
-    Read(ReadTarget),
-    BuildOutput,
-    Unanchored,
-}
-
 struct Scan<'a> {
     tokens: &'a [Token<'a>],
     file_dir: &'a str,
@@ -109,7 +103,7 @@ impl Scan<'_> {
                 }
                 Token::Ident(word) if *word == "concat" && self.is_macro(at) => {
                     let (args, next) = group(self.tokens, at + 2);
-                    if let Concat::Read(target) = self.concat_target(args) {
+                    if let Some(target) = self.concat_target(args) {
                         self.anchored = true;
                         self.targets.push((target, false));
                         at = next;
@@ -211,15 +205,16 @@ impl Scan<'_> {
         }
     }
 
-    fn concat_target(&self, args: &[Token<'_>]) -> Concat {
+    fn concat_target(&self, args: &[Token<'_>]) -> Option<ReadTarget> {
         let mut argument = vec![Token::Ident("concat"), Token::Punct('!'), Token::Punct('(')];
         argument.extend_from_slice(args);
         argument.push(Token::Punct(')'));
         match include_form(&argument) {
-            Include::ManifestDir(tail) => Concat::Read(resolve(self.package_dir, &tail)),
-            Include::Output => Concat::BuildOutput,
-            Include::Unresolved => Concat::Read(ReadTarget::Unbounded("include_argument")),
-            Include::Literal(_) => Concat::Unanchored,
+            Include::ManifestDir(tail) => Some(resolve(self.package_dir, &tail)),
+            Include::Unresolved if manifest_anchored(&argument) => {
+                Some(ReadTarget::Unbounded("include_argument"))
+            }
+            Include::Output | Include::Unresolved | Include::Literal(_) => None,
         }
     }
 

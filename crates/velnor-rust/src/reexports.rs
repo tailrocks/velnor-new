@@ -30,7 +30,7 @@ pub use crate::external_config::external_config_profile;
 pub use crate::generator_lock::externals_drift;
 pub use crate::group_runs::{GroupPlan, GroupRun, group_runs, plan_groups};
 pub use crate::image_sources::image_sources_restore;
-pub use crate::include_scan::{Include, include_form};
+pub use crate::include_scan::{Include, include_form, manifest_anchored};
 pub use crate::lint_error::LintFault;
 pub use crate::lint_inputs::{lint_runs, task_files, unmatched_entries, unmatched_inputs};
 pub use crate::lint_tasks::headers::load_task_files;
