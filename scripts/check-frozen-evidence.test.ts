@@ -94,7 +94,7 @@ function git(directory: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd: directory, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" } }).trim();
 }
 
-function pullRequest(withManifest: boolean, body: (directory: string) => void): { status: number | null; stdout: string } {
+function pullRequest(withManifest: boolean, body: (directory: string) => string | void): { status: number | null; stdout: string } {
   const directory = mkdtempSync(join(tmpdir(), "frozen-evidence-pr-"));
   try {
     mkdirSync(join(directory, "docs"));
@@ -105,9 +105,11 @@ function pullRequest(withManifest: boolean, body: (directory: string) => void): 
     if (withManifest) write(directory, join(directory, ".alint.yml"), join(directory, "scripts/frozen-evidence.sha256"));
     git(directory, "add", "-A");
     git(directory, "commit", "-q", "-m", "base");
-    const event = join(directory, "..", "event-" + git(directory, "rev-parse", "HEAD") + ".json");
-    writeFileSync(event, JSON.stringify({ pull_request: { base: { sha: git(directory, "rev-parse", "HEAD") } } }));
-    body(directory);
+    const base = git(directory, "rev-parse", "HEAD");
+    const named = body(directory);
+    const head = named ?? git(directory, "rev-parse", "HEAD");
+    const event = join(directory, "..", "event-" + base + ".json");
+    writeFileSync(event, JSON.stringify({ pull_request: { base: { sha: base }, head: { sha: head } } }));
     const result = spawnSync("bun", ["run", checker], { cwd: directory, encoding: "utf8", env: { ...process.env, GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: event } });
     rmSync(event, { force: true });
     return { status: result.status, stdout: result.stdout };
@@ -139,6 +141,28 @@ test("a base with the manifest rejects an edit with a regenerated manifest and a
   expect(edited.status).toBe(1);
   expect(edited.stdout).toContain("changed: docs/a.json");
   expect(pullRequest(true, () => {}).status).toBe(0);
+});
+
+test("pinned evidence follows the event head sha when checkout HEAD has moved", () => {
+  const hidden = pullRequest(true, (directory) => {
+    writeFileSync(join(directory, "docs/a.json"), '{"path": "edited"}');
+    git(directory, "add", "-A");
+    git(directory, "commit", "-q", "-m", "head");
+    const head = git(directory, "rev-parse", "HEAD");
+    git(directory, "checkout", "-q", "--detach", "HEAD~1");
+    return head;
+  });
+  expect(hidden.status).toBe(1);
+  expect(hidden.stdout).toContain("docs/a.json");
+  const accepted = pullRequest(true, (directory) => {
+    const head = git(directory, "rev-parse", "HEAD");
+    writeFileSync(join(directory, "docs/a.json"), '{"path": "edited"}');
+    git(directory, "add", "-A");
+    git(directory, "commit", "-q", "-m", "other");
+    git(directory, "checkout", "-q", "HEAD~1", "--", "docs/a.json");
+    return head;
+  });
+  expect(accepted.status).toBe(0);
 });
 
 test("committed edited evidence is rejected when the worktree is restored to the pinned bytes", () => {
