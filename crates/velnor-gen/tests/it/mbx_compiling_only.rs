@@ -8,6 +8,7 @@ use crate::pipeline::workflow;
 use crate::yaml_tree::document;
 use serde_json::Value;
 use velnor_gen::{GenerateError, expected_files};
+use velnor_model::helper_gates::MBX_COMPILING_ONLY_HELPER;
 use velnor_model::{HelperVersion, RepoPath, RepoView, Target, TargetKind, TargetName};
 
 const SHARED: &[u8] = b"shape = 'groups'\nmbx_shared_store = true\n";
@@ -237,7 +238,7 @@ fn every_sample_job_that_installs_tools_sets_the_mbx_cache_dir_at_0_1_112() -> T
             .nth(1)
             .ok_or("invalid helper version lock")?;
         let pinned = HelperVersion::new(pinned)?;
-        let version = if pinned.at_least((0, 1, 112)) {
+        let version = if pinned.at_least(MBX_COMPILING_ONLY_HELPER) {
             pinned.as_str()
         } else {
             "0.1.112"

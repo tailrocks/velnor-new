@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use velnor_model::helper_gates::SPARSE_HINT_HELPER;
 
 use velnor_model::{CheckoutScope, FullRun, OnMain, RepoFacts, RepoPath, RepoView};
 use velnor_rust::{
@@ -9,7 +10,7 @@ use velnor_rust::{
     suggest_groups as suggested_groups,
 };
 
-use crate::{GenerateError, SPARSE_HINT_HELPER};
+use crate::GenerateError;
 
 pub const NO_FULL_RUN_NOTE: &str = "on_main is \"affected\" and full_run is \"off\", so no run ever selects everything and a gap in selection would go unnoticed";
 
@@ -52,9 +53,9 @@ pub fn sparse_note(
             format!(
                 "{} MiB of tracked files lie outside the paths Rust jobs read; set sparse_checkout = true in .velnor/rust-ci.toml so each job checks out only what it reads (needs velnor-ci {}.{}.{} or newer to name the [[inputs]] line a test that reads an unlisted file needs; see CONFIG.md)",
                 bytes / (1024 * 1024),
-                SPARSE_HINT_HELPER.0,
-                SPARSE_HINT_HELPER.1,
-                SPARSE_HINT_HELPER.2
+                SPARSE_HINT_HELPER.first().0,
+                SPARSE_HINT_HELPER.first().1,
+                SPARSE_HINT_HELPER.first().2
             )
         }))
 }

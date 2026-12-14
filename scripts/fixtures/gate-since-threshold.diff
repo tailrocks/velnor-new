@@ -1,6 +1,0 @@
-diff --git a/crates/velnor-gen/src/threshold.rs b/crates/velnor-gen/src/threshold.rs
---- a/crates/velnor-gen/src/threshold.rs
-+++ b/crates/velnor-gen/src/threshold.rs
-@@ -1,1 +1,1 @@
--const WORKER_SINCE: (u64, u64, u64) = (0, 1, 100);
-+const WORKER_SINCE: (u64, u64, u64) = (0, 1, 101);

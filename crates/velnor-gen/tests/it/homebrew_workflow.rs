@@ -1,14 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{TAP_HELPER};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::Write as _;
 
-use velnor_gen::{Drift, GenerateError, TAP_HELPER, expected_files, expected_over, plan_generate};
+use velnor_gen::{Drift, GenerateError, expected_files, expected_over, plan_generate};
 use velnor_model::{
-    HOMEBREW_CHECK_WORKFLOW_PATH, HOMEBREW_CONFIG_PATH, HOMEBREW_WORKFLOW_PATH, Owner, RepoPath,
-    RepoView, owner_of, seal,
+    HOMEBREW_CHECK_WORKFLOW_PATH,
+    HOMEBREW_CONFIG_PATH,
+    HOMEBREW_WORKFLOW_PATH,
+    Owner,
+    RepoPath,
+    RepoView,
+    owner_of,
+    seal,
 };
 use velnor_release::{HomebrewError, parse_config};
 use velnor_rust::LOCK_PATH;
@@ -121,7 +128,7 @@ fn a_tap_without_a_helper_pin_is_refused() -> TestResult {
 #[test]
 fn a_helper_one_release_below_the_floor_is_refused() -> TestResult {
     let mut view = tap()?;
-    relock(&mut view, TAP_HELPER.2 - 1)?;
+    relock(&mut view, TAP_HELPER.patch() - 1)?;
     assert!(matches!(
         expected_files(&view),
         Err(GenerateError::HomebrewHelperTooOld(_))
@@ -132,7 +139,7 @@ fn a_helper_one_release_below_the_floor_is_refused() -> TestResult {
 #[test]
 fn a_helper_at_the_floor_renders_the_update_workflow() -> TestResult {
     let mut view = tap()?;
-    relock(&mut view, TAP_HELPER.2)?;
+    relock(&mut view, TAP_HELPER.patch())?;
     let files = expected_files(&view)?;
     for path in WORKFLOW_PATHS {
         assert!(files.contains_key(&path), "{path}");
