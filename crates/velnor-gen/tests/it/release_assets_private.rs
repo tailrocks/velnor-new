@@ -45,7 +45,7 @@ fn condition(step: &Value) -> &str {
 
 #[test]
 fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
-    for (helper, git_lock) in [("0.1.129", false), ("0.1.129", true)] {
+    for (helper, git_lock) in [("0.1.133", false), ("0.1.133", true)] {
         let asset_jobs = asset_jobs(helper, git_lock)?;
         assert_eq!(asset_jobs.len(), 1, "{helper}: {} jobs", asset_jobs.len());
         for job in &asset_jobs {
@@ -144,7 +144,7 @@ fn a_hand_off_pinned_below_the_private_save_floor_is_refused() -> TestResult {
     let error = workflow(&repo)
         .err()
         .ok_or("the hand-off with release assets was accepted at 0.1.128")?;
-    assert!(error.to_string().contains("0.1.129"), "{error}");
+    assert!(error.to_string().contains("0.1.133"), "{error}");
     Ok(())
 }
 

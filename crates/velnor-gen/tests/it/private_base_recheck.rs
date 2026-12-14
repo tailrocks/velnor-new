@@ -15,7 +15,7 @@ fn private_consumer(helper: &str) -> Result<velnor_model::RepoView, Box<dyn std:
 
 #[test]
 fn each_private_cache_save_has_a_fresh_anonymous_visibility_check() -> TestResult {
-    let text = workflow(&private_consumer("0.1.129")?)?;
+    let text = workflow(&private_consumer("0.1.133")?)?;
     let mut saves = 0;
     for job in jobs(&text)? {
         let steps = job["steps"].as_array().ok_or("steps missing")?;
@@ -67,7 +67,7 @@ fn each_private_cache_save_has_a_fresh_anonymous_visibility_check() -> TestResul
 
 #[test]
 fn a_helper_below_the_recheck_floor_renders_no_private_base_save() -> TestResult {
-    for helper in ["0.1.125", "0.1.128"] {
+    for helper in ["0.1.125", "0.1.128", "0.1.132"] {
         let text = workflow(&private_consumer(helper)?)?;
         assert!(!text.contains("velnor-private-"), "{helper}: {text}");
         assert!(!text.contains("private-recheck"), "{helper}");

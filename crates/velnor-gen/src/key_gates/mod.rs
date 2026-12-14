@@ -11,8 +11,8 @@ mod release;
 mod rust_ci;
 
 use velnor_model::{
-    HelperVersion, PRIVATE_CACHE_RECHECK_HELPER, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH,
-    RepoPath, RepoView,
+    HelperVersion, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath,
+    RepoView,
 };
 use velnor_rust::CONFIG_PATH;
 
@@ -205,7 +205,7 @@ pub fn required_helper(view: &RepoView) -> Option<(u64, u64, u64)> {
     newest(view, |_| false)
         .map(|row| row.first)
         .max(writes_private_sources(view).then_some(PRIVATE_SOURCES_HELPER))
-        .max(writes_private_handoff(view).then_some(PRIVATE_CACHE_RECHECK_HELPER))
+        .max(writes_private_handoff(view).then_some(PRIVATE_HANDOFF_HELPER))
         .max(writes_file_task(view).then_some(FILE_TASK_HELPER))
 }
 

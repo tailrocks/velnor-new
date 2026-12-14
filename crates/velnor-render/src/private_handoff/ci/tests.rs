@@ -165,6 +165,7 @@ fn rendered_asset_producer(version: &str) -> String {
         reads: None,
         hosted_only: false,
         setup_order: velnor_model::SetupOrder::Unordered,
+        timeout_minutes: None,
     });
     let mut plan = workflow_with_producer(vec![recipient]);
     plan.jobs
@@ -190,7 +191,7 @@ fn rendered_asset_producer(version: &str) -> String {
 
 #[test]
 fn rendered_producer_asset_recheck_fails_when_visibility_is_unavailable() {
-    let yaml = rendered_asset_producer("0.1.129");
+    let yaml = rendered_asset_producer("0.1.133");
 
     assert!(yaml.contains("private_asset_producer_recheck_0"), "{yaml}");
     assert!(
