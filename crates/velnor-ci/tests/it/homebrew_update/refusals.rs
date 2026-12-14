@@ -293,8 +293,8 @@ fn a_release_never_moves_a_formula_backwards_or_changes_it_in_place() {
         failure.error,
         UpdateError::Homebrew(HomebrewError::Downgrade {
             formula: "taskrock".to_owned(),
-            existing: version("0.5.0"),
-            requested: version("0.4.1"),
+            existing: Box::new(version("0.5.0")),
+            requested: Box::new(version("0.4.1")),
         })
     );
     let edited = format!("{text}# hand edit\n");

@@ -67,8 +67,8 @@ pub enum HomebrewError {
     },
     Downgrade {
         formula: String,
-        existing: FormulaVersion,
-        requested: FormulaVersion,
+        existing: Box<FormulaVersion>,
+        requested: Box<FormulaVersion>,
     },
     SameVersionChanged {
         formula: String,

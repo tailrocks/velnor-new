@@ -272,8 +272,8 @@ pub fn decide(
     match ordering {
         std::cmp::Ordering::Greater => Err(HomebrewError::Downgrade {
             formula: formula.name.to_string(),
-            existing: existing_identity.identity.version.clone(),
-            requested: version.clone(),
+            existing: Box::new(existing_identity.identity.version.clone()),
+            requested: Box::new(version.clone()),
         }),
         std::cmp::Ordering::Equal => Err(HomebrewError::SameVersionChanged {
             formula: formula.name.to_string(),

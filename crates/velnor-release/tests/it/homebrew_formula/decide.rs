@@ -206,8 +206,8 @@ fn a_new_release_is_written_over_nothing_a_placeholder_or_an_older_release_only(
             "other bytes",
             Err(HomebrewError::Downgrade {
                 formula: "taskrock".to_owned(),
-                existing: FormulaVersion::Stable(version("0.5.0")),
-                requested: newer.clone(),
+                existing: Box::new(FormulaVersion::Stable(version("0.5.0"))),
+                requested: Box::new(newer.clone()),
             }),
         ),
     ];

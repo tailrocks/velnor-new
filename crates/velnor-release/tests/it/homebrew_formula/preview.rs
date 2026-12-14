@@ -326,16 +326,16 @@ fn decide_orders_preview_versions_and_refuses_downgrades() {
         decide(&present_v10, "v9 bytes", &preview, &v9),
         Err(HomebrewError::Downgrade {
             formula: "widget-preview".to_owned(),
-            existing: v10,
-            requested: v9,
+            existing: Box::new(v10),
+            requested: Box::new(v9),
         })
     );
     assert_eq!(
         decide(&present_next, "v99 bytes", &preview, &v99),
         Err(HomebrewError::Downgrade {
             formula: "widget-preview".to_owned(),
-            existing: v_next_base,
-            requested: v99,
+            existing: Box::new(v_next_base),
+            requested: Box::new(v99),
         })
     );
 }
