@@ -321,7 +321,7 @@ fn pinned_rust_version(files: &BTreeMap<RepoPath, Vec<u8>>) -> Option<String> {
         let Some(bytes) = files.get(path) else {
             continue;
         };
-        for tool in ["rust", "core:rust"] {
+        for tool in velnor_release::RUST_KEYS {
             if let Ok(Some(requests)) = tool_requests(bytes, tool)
                 && requests.len() == 1
                 && requests[0].os.is_none()
