@@ -4743,6 +4743,7 @@ dependencies = [
  "flate2",
  "libc",
  "nix",
+ "rcgen",
  "ring",
  "rustix 1.1.6",
  "rustls",
