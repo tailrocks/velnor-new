@@ -141,6 +141,18 @@ test("a base with the manifest rejects an edit with a regenerated manifest and a
   expect(pullRequest(true, () => {}).status).toBe(0);
 });
 
+test("committed edited evidence is rejected when the worktree is restored to the pinned bytes", () => {
+  const restored = pullRequest(true, (directory) => {
+    writeFileSync(join(directory, "docs/a.json"), '{"path": "edited"}');
+    git(directory, "add", "-A");
+    git(directory, "commit", "-q", "-m", "head");
+    writeFileSync(join(directory, "docs/a.json"), "{}");
+  });
+  expect(restored.status).toBe(1);
+  expect(restored.stdout).toContain("changed in HEAD: docs/a.json");
+  expect(restored.stdout).not.toContain("changed: docs/a.json");
+});
+
 test("duplicate keys, merge keys, aliases and unsupported layouts in a protected rule fail closed", () => {
   const rule = (paths: string) => "rules:\n" +
     "  - id: no-absolute-local-paths\n" +

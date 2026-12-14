@@ -304,6 +304,22 @@ export function check(directory: string, config: string, manifest: string, trust
   return problems;
 }
 
+function committed(root: string, trustedConfig: string, trustedManifest: string): string[] {
+  const pinned = load(trustedManifest);
+  const environment = { ...gitEnvironment, GIT_LITERAL_PATHSPECS: "1" };
+  const problems: string[] = [];
+  for (const path of [...exemptPaths(trustedConfig)].filter((item) => pinned.has(item)).sort()) {
+    const entry = execFileSync("git", ["ls-tree", "-z", "HEAD", "--", path], { cwd: root, env: environment, encoding: "utf8" });
+    const found = /^(\d{6}) blob ([0-9a-f]+)\t(.*)\0$/s.exec(entry);
+    if (found === null || found[3] !== path) problems.push("missing from HEAD: " + path);
+    else if (found[1] === "120000") problems.push("symlink in HEAD: " + path);
+    else if (createHash("sha256").update(execFileSync("git", ["cat-file", "blob", found[2]], { cwd: root, env: environment, maxBuffer: 1 << 30 })).digest("hex") !== pinned.get(path)) {
+      problems.push("changed in HEAD: " + path);
+    }
+  }
+  return problems;
+}
+
 function render(config: string, read: (path: string) => Buffer): string {
   const lines = [...exemptPaths(config)].sort().map((path) => createHash("sha256").update(read(path)).digest("hex") + "  " + path);
   return lines.join("\n") + "\n";
@@ -345,7 +361,7 @@ export function main(args: readonly string[]): number {
   }
   try {
     const base = trustedBase(root, manifestPath);
-    const problems = check(root, config, manifestPath, base.config, base.manifest);
+    const problems = [...check(root, config, manifestPath, base.config, base.manifest), ...committed(root, base.config, base.manifest)];
     for (const problem of problems) process.stdout.write(problem + "\n");
     if (problems.length > 0) {
       process.stdout.write(problems.length + " frozen evidence problem(s): exempt evidence must match the base revision's frozen manifest and lint policy\n");
