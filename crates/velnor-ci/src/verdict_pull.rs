@@ -11,6 +11,7 @@ pub struct PullIdentity {
     number: u64,
     base_repository: String,
     base_sha: String,
+    base_ref: String,
     head_repository: String,
 }
 
@@ -30,6 +31,8 @@ struct EventPull {
 struct EventSide {
     sha: String,
     repo: Option<Repository>,
+    #[serde(rename = "ref", default)]
+    reference: Option<String>,
 }
 
 pub fn null_as_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
@@ -95,6 +98,7 @@ impl PullIdentity {
             number,
             base_repository: base_repository.to_owned(),
             base_sha: base_sha.to_ascii_lowercase(),
+            base_ref: String::new(),
             head_repository: head_repository.to_owned(),
         }
     }
@@ -106,8 +110,18 @@ impl PullIdentity {
             ))
         })?;
         let pull = event.pull_request;
+        let base_ref = pull
+            .base
+            .reference
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
         let (head_repository, event_head) = named(pull.head, "head")?;
         let (base_repository, base_sha) = named(pull.base, "base")?;
+        let base_ref = base_ref.ok_or_else(|| {
+            CiError::new("the pull request event has no base.ref, so no verdict is carried")
+        })?;
         if event_head != head_sha.to_ascii_lowercase() {
             return Err(CiError::new(format!(
                 "the pull request event head.sha {event_head} is not VELNOR_HEAD_SHA {head_sha}, so no verdict is carried"
@@ -118,12 +132,22 @@ impl PullIdentity {
                 "this pull request comes from the fork {head_repository}, and a verdict is never carried into a fork pull request; the Required check needs a real run of this commit"
             )));
         }
-        Ok(Self::new(
-            pull.number,
-            &base_repository,
-            &base_sha,
-            &head_repository,
-        ))
+        Ok(Self {
+            base_ref,
+            ..Self::new(pull.number, &base_repository, &base_sha, &head_repository)
+        })
+    }
+
+    pub(crate) fn base_ref(&self) -> &str {
+        &self.base_ref
+    }
+
+    #[must_use]
+    pub(crate) fn on_base(&self, base_sha: &str) -> Self {
+        Self {
+            base_sha: base_sha.to_ascii_lowercase(),
+            ..self.clone()
+        }
     }
 
     pub(crate) fn owns(&self, linked: &[Linked], head_repository: Option<&Repository>) -> bool {

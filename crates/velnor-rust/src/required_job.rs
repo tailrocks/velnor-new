@@ -16,6 +16,7 @@ use crate::required_size::needs_max_bytes;
 pub(crate) const VERDICT_JOB: JobId = JobId::from_static("required");
 // helper-gate: first in tools-v0.1.125 via 7a932db6aa
 const CARRY_VERDICT_HELPER: (u64, u64, u64) = (0, 1, 125);
+const EDIT_CARRY_HELPER: (u64, u64, u64) = (0, 1, 133);
 
 fn tests_lane(job: &Job) -> Vec<RootSlug> {
     job.steps
@@ -163,6 +164,17 @@ pub(crate) fn expose_in_single(jobs: &mut [Job]) {
     }
 }
 
+pub(crate) fn carries(facts: &RepoFacts) -> bool {
+    let gate = match facts.config.pr_ci {
+        PrCi::Label => CARRY_VERDICT_HELPER,
+        PrCi::Always => EDIT_CARRY_HELPER,
+    };
+    facts
+        .helper
+        .as_ref()
+        .is_some_and(|release| release.version().at_least(gate))
+}
+
 pub(crate) fn verdict_job(
     facts: &RepoFacts,
     jobs: &[Job],
@@ -171,21 +183,17 @@ pub(crate) fn verdict_job(
     publishes_check: bool,
 ) -> Job {
     let on_label = facts.config.pr_ci == PrCi::Label;
-    let carries = on_label
-        && facts
-            .helper
-            .as_ref()
-            .is_some_and(|release| release.version().at_least(CARRY_VERDICT_HELPER));
-    let strict = if on_label {
-        PrRun::Requested
-    } else {
-        PrRun::Always
+    let carries = carries(facts);
+    let strict = match (on_label, carries) {
+        (true, _) => PrRun::Requested,
+        (false, true) => PrRun::NotCarried,
+        (false, false) => PrRun::Always,
     };
-    let install_run = match (carries, publishes_check) {
-        (true, true) => PrRun::CacheVerdictSetup,
-        (false, true) => PrRun::Always,
-        (true, false) => PrRun::RequestedOrIgnored,
-        (false, false) => strict,
+    let install_run = match (on_label, carries, publishes_check) {
+        (true, true, true) => PrRun::CacheVerdictSetup,
+        (true, true, false) => PrRun::RequestedOrIgnored,
+        (true, false, true) | (false, _, _) => PrRun::Always,
+        (true, false, false) => strict,
     };
     let install = facts.helper.as_ref().map(|release| Step {
         pr: install_run,
@@ -223,7 +231,11 @@ pub(crate) fn verdict_job(
             ..step(StepKind::FailWhenANeedFailed)
         }))
         .chain(carries.then(|| Step {
-            pr: PrRun::Ignored,
+            pr: if on_label {
+                PrRun::Ignored
+            } else {
+                PrRun::Carried
+            },
             ..step(StepKind::CarryRequiredVerdict(
                 facts.config.required_check.clone(),
             ))

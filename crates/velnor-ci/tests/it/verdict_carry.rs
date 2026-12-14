@@ -3,9 +3,10 @@
 
 use serde_json::json;
 
+use crate::verdict_carry_rerun::after_a_re_run;
 use crate::verdict_carry_world::{
-    BASE, CARRY, HEAD, PULL, TOKEN, alone, carry, job, jobs, linked, one, real, run, runs,
-    runs_route, scene, started_at, with,
+    BASE, CARRY, HEAD, PULL, TOKEN, alone, base_route, carry, job, jobs, linked, one, real, run,
+    runs, runs_route, scene, started_at, with,
 };
 use crate::verdict_carry_world::{Carried, carry_with, status};
 
@@ -24,7 +25,7 @@ fn carried_over_success(carry_jobs: String) -> Carried {
 fn a_real_success_below_our_run_is_carried_by_authenticated_gets_of_the_head() {
     let carried = scene(vec![runs(&[run(10, "completed")])], vec![success_below()]);
     assert_eq!(carried.code, Some(0), "{}", carried.output);
-    assert_eq!(carried.requests.len(), 2);
+    assert_eq!(carried.requests.len(), 3);
     let first = &carried.requests[0];
     assert_eq!(first.method, "GET");
     let (path, query) = first.target.split_once('?').unwrap_or_default();
@@ -41,7 +42,12 @@ fn a_real_success_below_our_run_is_carried_by_authenticated_gets_of_the_head() {
         first.authorization.as_deref(),
         Some(format!("Bearer {TOKEN}").as_str())
     );
-    assert!(carried.requests[1].target.contains("filter=latest"));
+    assert_eq!(carried.requests[1].target, base_route());
+    assert_eq!(
+        carried.requests[1].authorization.as_deref(),
+        Some(format!("Bearer {TOKEN}").as_str())
+    );
+    assert!(carried.requests[2].target.contains("filter=latest"));
 }
 
 #[test]
@@ -186,11 +192,12 @@ fn a_later_re_run_of_an_older_real_run_wins() {
             started(30, 3),
         ])],
         vec![
-            one(10, real(Some("failure"))),
+            one(10, after_a_re_run("failure")),
             one(30, real(Some("success"))),
         ],
     );
     assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("re-run"), "{}", carried.output);
 }
 
 #[test]

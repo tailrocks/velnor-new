@@ -6,7 +6,7 @@ use velnor_model::{
 };
 
 use crate::event_gate::event_gate;
-use crate::gate::{ACTIVE_EVENT, RELATED_EVENT, Setup, merge_group_skipped, pr_parts};
+use crate::gate::{ACTIVE_EVENT, Setup, event_test, merge_group_skipped, pr_parts};
 
 /// The expression for the title of a job, when it needs one: the title of the
 /// job that records the selection of its run, or the title of a job whose check
@@ -19,10 +19,11 @@ pub(crate) fn title(job: &Job) -> Option<String> {
 }
 
 fn check_name(name: Option<&String>, pr: PrRun) -> Option<String> {
-    let name = name.filter(|_| pr == PrRun::Related)?;
+    let name = name?;
+    let event = event_test(pr)?;
     let quoted = name.replace('\'', "''");
     Some(format!(
-        "${{{{ {RELATED_EVENT} && '{quoted}' || '{quoted} (ignored event)' }}}}"
+        "${{{{ {event} && '{quoted}' || '{quoted} (ignored event)' }}}}"
     ))
 }
 

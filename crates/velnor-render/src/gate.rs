@@ -13,7 +13,7 @@ use crate::rules::{RenderedStep, Value};
 #[path = "gate_pr.rs"]
 mod pr;
 use pr::has_label;
-pub(crate) use pr::{optional_cache_verdict_setup, pr_parts};
+pub(crate) use pr::{event_test, optional_cache_verdict_setup, pr_parts};
 
 pub(crate) const SETUP_DONE: &str = "steps.restored.outcome == 'success'";
 pub(crate) const PLAN_STEP: &str = "plan";
@@ -26,6 +26,7 @@ const FORK_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name != 
 pub(crate) const IS_PULL_REQUEST: &str = "github.event_name == 'pull_request'";
 const PULL_REQUEST_LABELS: &str = "github.event.pull_request.labels.*.name";
 pub(crate) const RELATED_EVENT: &str = "(github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)";
+pub(crate) const NOT_CARRIED_EVENT: &str = "(github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository)";
 pub(crate) const SAME_REPOSITORY: &str =
     "github.event.pull_request.head.repo.full_name == github.repository";
 pub(crate) const POST_MERGE_EVENTS: &str = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')";
