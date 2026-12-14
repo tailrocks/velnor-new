@@ -212,7 +212,8 @@ impl fmt::Display for ImageError {
             ),
             Self::NotLinuxRunner { runner } => write!(
                 f,
-                "the runner `{runner}` is not a Linux x64 runner; the image jobs build linux/amd64 images with Docker Buildx and install no emulation, so they need an x64 Linux runner with Docker"
+                "the runner `{runner}` is not a Linux x64 runner; the image jobs build linux/amd64 images with Docker Buildx and install no emulation, so they need an x64 Linux runner with Docker; `control_runner` and `publish_runner` name another pool than `runner`, so the top-level `os` does not describe them and their label must name Linux x64 itself: {naming}",
+                naming = velnor_model::LINUX_X64_NAMING
             ),
             Self::SysrootLockMissing { image } => write!(
                 f,

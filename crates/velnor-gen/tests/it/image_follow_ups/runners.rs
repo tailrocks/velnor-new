@@ -151,17 +151,29 @@ fn an_explicit_control_runner_hosts_the_changes_job() -> TestResult {
 }
 
 #[test]
-fn a_control_runner_that_names_no_linux_x64_pool_is_refused() -> TestResult {
-    let view = edited("image-plain", |text| {
-        text.replace(
-            "attestations = false\n",
-            "attestations = false\ncontrol_runner = \"build-pool\"\n",
-        )
-    })?;
-    assert!(matches!(
-        expected_files(&view),
-        Err(GenerateError::Image(ImageError::NotLinuxRunner { .. }))
-    ));
+fn a_control_or_publish_runner_must_name_linux_x64_even_when_os_is_declared() -> TestResult {
+    for (os, key, label, refused) in [
+        ("", "control_runner", "build-pool", true),
+        ("os = \"linux\"\n", "control_runner", "build-pool", true),
+        ("os = \"linux\"\n", "control_runner", "ubuntu-ampere-pool", true),
+        ("os = \"linux\"\n", "publish_runner", "build-pool", true),
+        ("os = \"linux\"\n", "control_runner", "ubuntu-x64-control-pool", false),
+    ] {
+        let view = edited("image-plain", |text| {
+            let text = text.replace("hosted = false\n", &format!("hosted = false\n{os}"));
+            if key == "publish_runner" {
+                text.replace("publish_runner = \"ubuntu-26.04-scale-set-publish\"", &format!("publish_runner = \"{label}\""))
+            } else {
+                text.replace("attestations = false\n", &format!("attestations = false\n{key} = \"{label}\"\n"))
+            }
+        })?;
+        let result = expected_files(&view);
+        let not_linux = matches!(result, Err(GenerateError::Image(ImageError::NotLinuxRunner { .. })));
+        assert_eq!(not_linux, refused, "{os}{key} = {label}: {:?}", result.err());
+        if !refused {
+            assert!(result.is_ok(), "{key} = {label}: {:?}", result.err());
+        }
+    }
     Ok(())
 }
 
