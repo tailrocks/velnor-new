@@ -4,9 +4,8 @@
 use crate::lane::Lane;
 use crate::plan::step;
 use crate::units::Unit;
+use velnor_model::helper_gates::DELTA_HELPER;
 use velnor_model::{CacheKey, CacheRoot, Host, JobId, RepoFacts, RustRoot, Step, StepKind, When};
-
-const DELTA_HELPER: (u64, u64, u64) = (0, 1, 95);
 
 pub(crate) fn restore(facts: &RepoFacts, unit: &Unit, job: &JobId, lane: &Lane) -> Vec<Step> {
     let root = &unit.roots[0];

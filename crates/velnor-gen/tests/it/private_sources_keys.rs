@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{PRIVATE_HANDOFF_HELPER};
 use velnor_gen::check_config_keys;
 use velnor_model::HelperVersion;
 
@@ -34,7 +35,7 @@ fn private_sources_handoff_requires_the_first_helper_that_implements_it() -> Tes
     assert!(workflow(&repo).is_ok());
     assert!(check_config_keys(&repo, &HelperVersion::new("0.1.125")?).is_ok());
     assert!(check_config_keys(&repo, &HelperVersion::new("0.1.124")?).is_err());
-    let below_handoff = format!("0.1.{}", velnor_model::PRIVATE_HANDOFF_HELPER.2 - 1);
+    let below_handoff = format!("0.1.{}", PRIVATE_HANDOFF_HELPER.patch() - 1);
     refused(&both, &below_handoff, "requires velnor-ci 0.1.126")?;
     Ok(())
 }

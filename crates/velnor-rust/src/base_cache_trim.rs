@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use velnor_model::helper_gates::{DELTA_SWEEP_HELPER, PRIVATE_PURGE_HELPER};
 
 use velnor_model::{
-    Access, CacheKey, DELTA_SWEEP_HELPER, HelperRelease, Job, JobId, MisePlatform, PermissionScope,
-    Permissions, PrRun, RepoFacts, RunnerLabel, RustCiConfig, Step, StepKind, SweepScope,
-    TrimFamily, When, names_known_github_runner,
+    Access, CacheKey, HelperRelease, Job, JobId, MisePlatform, PermissionScope, Permissions, PrRun,
+    RepoFacts, RunnerLabel, RustCiConfig, Step, StepKind, SweepScope, TrimFamily, When,
+    names_known_github_runner,
 };
 
 use crate::base_cache::has_saving_helper;
@@ -15,9 +16,6 @@ use crate::plan::{gate_job, job, step};
 const TRIM_JOB: JobId = JobId::from_static("rust-trim");
 const CLOSED_JOB: JobId = JobId::from_static("rust-trim-closed");
 const CLOSED_TIMEOUT_MINUTES: u16 = 5;
-
-// helper-gate: first in tools-v0.1.112 via 81eb49accb
-const PRIVATE_PURGE_HELPER: (u64, u64, u64) = (0, 1, 112);
 
 pub(crate) fn standalone_job(facts: &RepoFacts) -> Option<Job> {
     facts

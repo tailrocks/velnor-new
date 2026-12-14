@@ -150,7 +150,7 @@ fn every_key_the_rust_ci_parser_accepts_has_a_helper_gate_row() {
         .collect();
     assert!(
         missing.is_empty(),
-        "add a row to crates/velnor-gen/src/key_gates/rust_ci.rs for {missing:?}"
+        "add a row to crates/velnor-gen/helper-gates.tsv, then run mise run generate-helper-gates, for {missing:?}"
     );
 }
 
@@ -162,7 +162,7 @@ fn every_key_the_release_parser_accepts_has_a_helper_gate_row() -> Result<(), Bo
         .collect();
     assert!(
         missing.is_empty(),
-        "add a row to crates/velnor-gen/src/key_gates/release.rs for {missing:?}"
+        "add a row to crates/velnor-gen/helper-gates.tsv, then run mise run generate-helper-gates, for {missing:?}"
     );
     Ok(())
 }

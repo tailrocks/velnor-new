@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_gen::{
-    ConfigFile, GenerateError, PREVIEW_HELPER, check_config_keys, expected_files, key_gates,
+    ConfigFile, GenerateError, check_config_keys, expected_files, key_gates,
 };
+use velnor_model::helper_gates::PREVIEW_HELPER;
 use velnor_model::{
     CommitSha, HelperRelease, HelperVersion, PREVIEW_WORKFLOW_PATH, Platform,
     RELEASE_WORKFLOW_PATH, RepoPath, Sha256, Target, TargetKind, TargetName, WORKFLOWS_CONFIG_PATH,
@@ -114,7 +115,7 @@ fn multi_root_family_renders_multiple_metadata_steps() -> TestResult {
     let toml = "roots = [\".\", \"tools\"]\nfamily_tag = \"tools-v{{ version }}\"\nattest = true\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n[[binaries]]\npackage = \"tools\"\nplatforms = [\"linux-x64\"]\n[preview]\n";
     let repo = view_with(&[APP, TOOLS], toml)?;
     let helper = HelperRelease::new(
-        HelperVersion::new(format!("0.1.{}", PREVIEW_HELPER.2))?,
+        HelperVersion::new(format!("0.1.{}", PREVIEW_HELPER.patch()))?,
         CommitSha::new("a".repeat(40))?,
         Platform::ALL
             .into_iter()
@@ -177,20 +178,20 @@ fn preview_key_gates_occupied_path_and_absent_table() -> TestResult {
             .filter(|row| row.file == ConfigFile::Release && row.key == key)
             .collect();
         assert_eq!(rows.len(), 1, "{key}");
-        assert_eq!(rows[0].first, PREVIEW_HELPER, "{key}");
+        assert_eq!(rows[0].gate, PREVIEW_HELPER, "{key}");
     }
-    let below = format!("0.1.{}", PREVIEW_HELPER.2 - 1);
-    let at = format!("0.1.{}", PREVIEW_HELPER.2);
+    let below = format!("0.1.{}", PREVIEW_HELPER.patch() - 1);
+    let at = format!("0.1.{}", PREVIEW_HELPER.patch());
     for body in [BASE_TOML.to_owned(), format!("{BASE_TOML}keep = 5\n")] {
         let mut repo = view_with(&[APP], &body)?;
         pin_helper(&mut repo, &below);
         assert!(matches!(
             check_config_keys(&repo, &HelperVersion::new(&below)?),
-            Err(GenerateError::ConfigKeyHelperTooOld { key: "preview", first, .. }) if first == PREVIEW_HELPER
+            Err(GenerateError::ConfigKeyHelperTooOld { key: "preview", first, .. }) if first == PREVIEW_HELPER.first()
         ));
         assert!(matches!(
             expected_files(&repo),
-            Err(GenerateError::ConfigKeyHelperTooOld { key: "preview", first, .. }) if first == PREVIEW_HELPER
+            Err(GenerateError::ConfigKeyHelperTooOld { key: "preview", first, .. }) if first == PREVIEW_HELPER.first()
         ));
         repo.files.remove(&LOCK_PATH);
         assert!(matches!(

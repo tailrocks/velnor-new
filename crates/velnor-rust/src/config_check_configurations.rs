@@ -2,15 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::Deserialize;
+use velnor_model::helper_gates::CHECKS_HELPER;
 use velnor_model::{
     CheckConfigurations, HelperRelease, RepoPath, RepoView, RustCiConfig, RustRoot,
 };
 
 use crate::config::{CONFIG_PATH, rule_matches};
 use crate::error::{DetectError, Reason};
-
-// helper-gate: first in tools-v0.1.112 via a60bd44dc6
-pub(crate) const CHECKS_HELPER: (u64, u64, u64) = (0, 1, 112);
 
 pub(crate) fn current(helper: Option<&HelperRelease>) -> bool {
     helper.is_some_and(|helper| helper.version().at_least(CHECKS_HELPER))

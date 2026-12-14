@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{ANSIBLE_PIP_WHEEL_HELPER, ANSIBLE_SELECT_HELPER};
 use velnor_model::{
     Gate, GateNeed, Job, JobCondition, JobId, PlanFrom, RepoFacts, RepoPath, RepoView, RootSlug,
     StepKind, VerdictJob, WorkflowPlan,
@@ -31,10 +32,6 @@ const PREFIX: &str = "PYTHONPATH=\"$RUNNER_TEMP/ansible-clean:$RUNNER_TEMP/ansib
 const RUN_LIMIT: usize = 2000;
 
 pub const ANSIBLE_SLUG: RootSlug = RootSlug::from_static("ansible");
-// helper-gate: first in tools-v0.1.113 via 3a4114ea3d
-pub(crate) const ANSIBLE_SELECT_HELPER: (u64, u64, u64) = (0, 1, 113);
-// helper-gate: first in tools-v0.1.128 via d65de7e246
-pub(crate) const ANSIBLE_PIP_WHEEL_HELPER: (u64, u64, u64) = (0, 1, 128);
 
 fn yaml_name(name: &str) -> bool {
     std::path::Path::new(name)

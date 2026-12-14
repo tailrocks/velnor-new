@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::MBX_REMOTE_ACTION_HELPER;
+
 use super::steps_helpers::rustup_add;
 use super::{CACHE_RESTORE, CACHE_SAVE, CargoLane, RenderedStep, Step, StepKind, Tests};
 use crate::artifact_steps::{download_step, upload_cargo_log, upload_step};
@@ -341,7 +343,7 @@ fn step_body_tail(
 fn mbx_remote_for(from_pin: bool, job: &Job, plan: &WorkflowPlan) -> RenderedStep {
     crate::helper_steps::mbx_remote_step(
         from_pin,
-        crate::job_helper::at_least(job, plan, crate::helper_steps::MBX_REMOTE_ACTION_HELPER),
+        crate::job_helper::at_least(job, plan, MBX_REMOTE_ACTION_HELPER),
     )
 }
 

@@ -3,13 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::error::Error;
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use velnor_gen::GenerateError;
+use velnor_model::helper_gates::{ALL, HELPER_MINIMUM};
 use velnor_model::{RepoPath, RepoView, WORKFLOWS_CONFIG_PATH};
 
 use crate::facts::{TestResult, lock_pinned_tools};
@@ -27,50 +26,20 @@ const CACHE_DEBUG_ON: &str = "cache_debug = true\n";
 const LANE: &str = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['package-0']\nfilter = 'test(~local::) or binary(local_host_public)'\n";
 const SETUP: &str = "[[test_setup]]\nroot = '.'\nname = 'Prepare the fixture'\nrun = 'bash scripts/prepare-fixture.sh'\n";
 
-fn rust_sources(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            rust_sources(&path, out)?;
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            out.push(path);
-        }
-    }
-    Ok(())
-}
-
-fn patches_in(text: &str) -> Vec<u64> {
-    text.split("(0, 1, ")
-        .skip(1)
-        .filter_map(|rest| rest.split_once(')')?.0.parse().ok())
+pub(crate) fn gate_patches() -> BTreeSet<u64> {
+    ALL
+        .iter()
+        .copied()
+        .chain(velnor_gen::key_gates().map(|row| row.gate))
+        .map(|gate| gate.patch())
+        .filter(|patch| *patch >= HELPER_MINIMUM.patch())
         .collect()
-}
-
-pub(crate) fn gate_patches() -> Result<BTreeSet<u64>, Box<dyn Error>> {
-    let mut files = Vec::new();
-    for krate in ["velnor-gen", "velnor-rust", "velnor-render", "velnor-model"] {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join(krate)
-            .join("src");
-        rust_sources(&src, &mut files)?;
-    }
-    let mut patches = BTreeSet::new();
-    for file in files {
-        let text = fs::read_to_string(file)?;
-        patches.extend(
-            patches_in(&text)
-                .into_iter()
-                .filter(|patch| *patch >= velnor_gen::HELPER_MINIMUM.2),
-        );
-    }
-    Ok(patches)
 }
 
 pub(crate) fn gate_patch(key: &str) -> Result<u64, Box<dyn Error>> {
     velnor_gen::key_gates()
         .find(|gate| gate.key == key && gate.value.is_none())
-        .map(|gate| gate.first.2)
+        .map(|gate| gate.gate.patch())
         .ok_or_else(|| format!("the {key} gate is missing").into())
 }
 
@@ -137,11 +106,11 @@ pub(crate) fn generated(repo: &mut RepoView) -> Result<BTreeMap<RepoPath, String
 
 #[test]
 fn every_steps_reference_names_a_step_of_its_own_job() -> TestResult {
-    let patches = gate_patches()?;
+    let patches = gate_patches();
     let shared_store = gate_patch("mbx_shared_store")?;
     let cache_debug = gate_patch("cache_debug")?;
     assert!(
-        patches.contains(&velnor_gen::HELPER_MINIMUM.2)
+        patches.contains(&HELPER_MINIMUM.patch())
             && patches.contains(&shared_store)
             && patches.contains(&cache_debug),
         "gate scan found {patches:?}, which misses the minimum, shared-store or cache_debug gate"
@@ -243,7 +212,7 @@ impl Sweep {
 fn rust_ci_sweep(cases: &[(Option<&str>, Option<&str>)]) -> TestResult {
     let mut sweep = Sweep::default();
     let mut rendered = BTreeSet::new();
-    for patch in gate_patches()? {
+    for patch in gate_patches() {
         for (config, tools) in cases {
             let mut repo = view(ROOTS, config.map(str::as_bytes))?;
             if let Some(tools) = tools {
@@ -292,7 +261,7 @@ fn every_steps_reference_in_the_release_workflow_names_a_step_of_its_own_job() -
     ];
     let mut sweep = Sweep::default();
     let mut rendered = BTreeSet::new();
-    for patch in gate_patches()? {
+    for patch in gate_patches() {
         for (roots, release_toml) in cases {
             let mut repo = release_view(roots, Some(release_toml))?;
             let effective = pinned(&mut repo, patch)?;
@@ -369,7 +338,7 @@ if = "steps.fetch.outcome == 'success'"
 
 #[test]
 fn every_steps_reference_in_a_reusable_workflow_names_a_step_of_its_own_job() -> TestResult {
-    let pin = gate_patches()?
+    let pin = gate_patches()
         .into_iter()
         .next_back()
         .ok_or("no helper gate patch")?;

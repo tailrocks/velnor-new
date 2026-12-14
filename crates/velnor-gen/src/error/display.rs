@@ -20,7 +20,6 @@ pub(super) fn fmt_homebrew_floor(
 ) -> fmt::Result {
     write!(
         f,
-        // helper-gate: first in tools-v0.1.132 via 2ba384d716dfb775b80d33d360f42dc73fa436a4
         "update-formula.yml and formula-check.yml require velnor-ci 0.1.132 or newer, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
     )
 }

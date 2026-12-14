@@ -313,7 +313,7 @@ fn family_28_view(with_preview: bool) -> Result<(RepoView, Vec<String>), Box<dyn
     crate::pipeline::pin_for_keys(&mut view)?;
     crate::release_fixture::pin_at_least(
         &mut view,
-        &format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2),
+        &format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch()),
     )?;
     Ok((view, expected_archives))
 }
