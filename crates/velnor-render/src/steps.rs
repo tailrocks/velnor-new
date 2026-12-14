@@ -78,6 +78,7 @@ pub(crate) fn rendered_job(
     env.extend(crate::cargo_target::mbx_reports_env(job));
     env.extend(SaveGate::of(job).mode_env());
     crate::shared_runs::mark(job, &mut steps);
+    let after_lookup = plan.follows_merge_group_lookup(job);
     let rendered = RenderedJob {
         id: job.id.to_string(),
         name: job.name.clone(),
@@ -93,6 +94,7 @@ pub(crate) fn rendered_job(
                     job.pr,
                     &job.needs,
                     job.skip_after_merge_group.as_ref(),
+                    after_lookup,
                 ),
                 job,
             ),
