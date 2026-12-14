@@ -373,9 +373,10 @@ rules:
         - "generator/samples/check-configurations/expected/.github/workflows/rust-cache-trim.yml"
         - "generator/samples/check-configurations/expected/.github/workflows/ci.yml"
         - "generator/samples/pr-ci-label/expected/.github/workflows/ci.yml"
+        - "crates/velnor-gen/tests/data/job-trust/shapes/**"
     pattern: '(?i)ubuntu-(?:18|20|22|24)\.04|ubuntu-latest'
     level: error
-    message: "GitHub Actions runs on ubuntu-26.04 or ubuntu-26.04-arm, never an older Ubuntu image and never ubuntu-latest (it resolves to 24.04): replace the label with ubuntu-26.04 (ubuntu-26.04-arm for arm64) in the source, then run `velnor-gen generate` to refresh the generated workflows. A repository whose .velnor/rust-ci.lock pins a helper below 0.1.125 gets the retired label only from a code-driven default: set the label in .velnor/*.toml (runner, fork_runner, hosted_runner) instead of leaving the default. The excluded files hold the retired labels by design: refusal tests, the refusal list, the labels velnor-local registers, and the goldens of samples pinned below 0.1.125"
+    message: "GitHub Actions runs on ubuntu-26.04 or ubuntu-26.04-arm, never an older Ubuntu image and never ubuntu-latest (it resolves to 24.04): replace the label with ubuntu-26.04 (ubuntu-26.04-arm for arm64) in the source, then run `velnor-gen generate` to refresh the generated workflows. A repository whose .velnor/rust-ci.lock pins a helper below 0.1.125 gets the retired label only from a code-driven default: set the label in .velnor/*.toml (runner, fork_runner, hosted_runner) instead of leaving the default. The excluded files hold the retired labels by design: refusal tests, the refusal list, the labels velnor-local registers, the goldens of samples pinned below 0.1.125, and the job-trust shape files that copy those goldens and this repository's workflows verbatim"
 
   - id: ci-gen-release-profile
     kind: file_content_forbidden

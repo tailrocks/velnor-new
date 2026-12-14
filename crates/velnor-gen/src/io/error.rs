@@ -16,6 +16,7 @@ pub enum Error {
     Foreign(RepoPath),
     Program(String, String),
     Repository(String),
+    ToolchainPath(PathBuf),
     UntrackedConfig(RepoPath),
     StoredBytes(RepoPath),
     Metadata(MetadataError),
@@ -36,6 +37,11 @@ impl fmt::Display for Error {
             Self::Foreign(path) => Drift::Foreign(path.clone()).fmt(f),
             Self::Program(program, stderr) => write!(f, "{program} failed: {}", stderr.trim()),
             Self::Repository(message) => f.write_str(message),
+            Self::ToolchainPath(file) => write!(
+                f,
+                "{} names a toolchain path, so rustup would run a cargo from the repository; name a channel instead",
+                file.display()
+            ),
             Self::UntrackedConfig(path) => write!(
                 f,
                 "{path} exists but git does not track it, so velnor-gen would ignore it and generate defaults; run `git add {path}` to track it (a git-ignored file needs `git add -f`), or remove the file"

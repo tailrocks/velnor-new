@@ -252,6 +252,7 @@ case "${1:?phase}" in
   install-rust) mise install rust@"${VELNOR_TOOL_RUST}" ;;
   verify-rust) rerun_sanitized verify-rust-sanitized ;;
   verify-rust-sanitized) verify_rust_body ;;
+  cargo-home) : "${RUNNER_TEMP:?missing RUNNER_TEMP}"; printf 'CARGO_HOME=%s\nMISE_CARGO_HOME=%s\n' "$RUNNER_TEMP/velnor-mbx-cache-qualification/cargo" "$RUNNER_TEMP/velnor-mbx-cache-qualification/cargo" >> "$GITHUB_ENV" ;;
   rust-path) printf '%s/bin\n' "$(mise exec rust@"${VELNOR_TOOL_RUST}" -- rustc --print sysroot)" >> "$GITHUB_PATH" ;;
   identity-write) test "$MBX_VERSION" = "${VELNOR_TOOL_MR_BOXINGTON}" && test "$CACHE_SAVE_ELIGIBLE" = 'true' && test "$CACHE_SAVE_REASON" = 'workflow_dispatch' ;;
   identity-read) test "$MBX_VERSION" = "${VELNOR_TOOL_MR_BOXINGTON}" && test "$CACHE_SAVE_ELIGIBLE" = 'false' && test "$CACHE_SAVE_REASON" = 'workflow_dispatch; save-on-workflow-dispatch is off' && test "$CACHE_HIT" = 'false' ;;
