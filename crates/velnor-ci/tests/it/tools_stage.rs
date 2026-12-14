@@ -6,7 +6,8 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use crate::tools_verify::{Job, job, recorded_digest, step_output};
+use crate::tools_verify::{Job, job};
+use crate::tools_verify_record::{recorded_digest, step_output};
 
 const STAGE: &str = velnor_model::TOOLS_STAGE_DIR;
 const KEY: &str = "velnor-tools-Linux-X64-mise2026.11.10-abc123";

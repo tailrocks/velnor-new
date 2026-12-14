@@ -5,6 +5,7 @@ use crate::facts::TestResult;
 use crate::mbx_default::STORE;
 use crate::pipeline::{view, workflow};
 use crate::yaml_tree::document;
+use velnor_gen::expected_files;
 use velnor_model::RepoPath;
 
 const ON: &[u8] = b"[cache]\nmbx_remote = \"github-actions\"\n";
@@ -15,9 +16,69 @@ fn pinned(
     roots: &[&str],
     config: Option<&[u8]>,
 ) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
+    pinned_at_helper(roots, config, "0.1.88")
+}
+
+fn pinned_at_helper(
+    roots: &[&str],
+    config: Option<&[u8]>,
+    helper: &str,
+) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
     let mut repo = view(roots, config)?;
-    crate::pipeline::pin_helper(&mut repo, "0.1.88")?;
+    crate::pipeline::pin_helper(&mut repo, helper)?;
     Ok(repo)
+}
+
+#[test]
+fn the_action_pin_changes_at_helper_0_1_126() -> TestResult {
+    for (helper, pin) in [
+        ("0.1.125", "88acf2bb50552c7c508cbac13e5f8c576b95b1de  # v1.7.3"),
+        ("0.1.132", "b3ef673bd77c5426927fe8836c6185cdae04c2dd  # v1.7.4"),
+    ] {
+        let text = workflow(&pinned_at_helper(&["Cargo.toml"], Some(ON), helper)?)?;
+        assert!(
+            text.contains(&format!("uses: {ACTION}{pin}")),
+            "helper {helper}: expected {pin} in workflow\n{text}"
+        );
+        let absent = if helper == "0.1.125" {
+            "b3ef673bd77c5426927fe8836c6185cdae04c2dd"
+        } else {
+            "88acf2bb50552c7c508cbac13e5f8c576b95b1de"
+        };
+        assert!(!text.contains(absent), "helper {helper}: {text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_declared_workflow_action_pin_changes_at_helper_0_1_126() -> TestResult {
+    let config = b"[[workflow]]\nfile = \"mr-boxington\"\nname = \"Remote action\"\n\n[workflow.on.push]\nbranches = [\"main\"]\n\n[[workflow.job]]\nid = \"check\"\n\n[[workflow.job.step]]\nuses = \"mr-boxington\"\n";
+    for (helper, pin, absent) in [
+        (
+            "0.1.125",
+            "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
+            "b3ef673bd77c5426927fe8836c6185cdae04c2dd",
+        ),
+        (
+            "0.1.132",
+            "b3ef673bd77c5426927fe8836c6185cdae04c2dd",
+            "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
+        ),
+    ] {
+        let mut repo = pinned_at_helper(&["Cargo.toml"], None, helper)?;
+        repo.files
+            .insert(RepoPath::new(".velnor/workflows.toml")?, config.to_vec());
+        let files = expected_files(&repo)?;
+        let text = files
+            .get(&RepoPath::new(".github/workflows/mr-boxington.yml")?)
+            .ok_or("declared workflow was not rendered")?;
+        assert!(
+            text.contains(&format!("uses: {ACTION}{pin}")),
+            "helper {helper}: expected pin {pin} in declared workflow\n{text}"
+        );
+        assert!(!text.contains(absent), "helper {helper}: {text}");
+    }
+    Ok(())
 }
 
 fn lanes(config: &[u8]) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
@@ -38,7 +99,7 @@ fn the_remote_cache_is_off_unless_opted_in_and_off_output_is_unchanged() -> Test
 #[test]
 fn a_remote_cache_restores_into_a_private_store_from_the_helper_that_isolates_it() -> TestResult {
     let mut repo = view(&["Cargo.toml"], Some(ON))?;
-    crate::pipeline::pin_helper(&mut repo, "0.1.130")?;
+    crate::pipeline::pin_helper(&mut repo, "0.1.132")?;
     let yaml = document(&workflow(&repo)?)?;
     let mut configured = 0;
     for (id, job) in yaml["jobs"].as_object().ok_or("no jobs")? {

@@ -48,7 +48,7 @@ fn pinned_publication_uses_only_reviewed_source_and_main_authority() -> TestResu
     let original = String::from_utf8(view.files.remove(&lock).ok_or("no lock")?)?;
     view.files.insert(
         lock,
-        original.replacen("0.1.116", "0.1.121", 1).into_bytes(),
+        original.replacen("0.1.132", "0.1.121", 1).into_bytes(),
     );
     let workflow = image(&view)?;
     assert!(

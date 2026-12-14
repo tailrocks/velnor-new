@@ -20,7 +20,8 @@ pub(super) fn fmt_homebrew_floor(
 ) -> fmt::Result {
     write!(
         f,
-        "update-formula.yml runs velnor-ci homebrew update, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
+        // helper-gate: first in tools-v0.1.132 via 2ba384d716dfb775b80d33d360f42dc73fa436a4
+        "update-formula.yml and formula-check.yml require velnor-ci 0.1.132 or newer, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
     )
 }
 
@@ -78,6 +79,11 @@ pub(super) fn fmt_version_free(
         } => write!(
             f,
             "self_hosted_only = true, but job {job} of {workflow} calls {uses}, a reusable workflow this generator does not write and cannot check for a GitHub-hosted runner: declare the callee in .velnor/workflows.toml and call it by its declared file (see \"Self-hosted only\" in generator/CONFIG.md)"
+        ),
+        super::GenerateError::PreviewWorkflowTaken => write!(
+            f,
+            "{} is taken by another generated workflow",
+            velnor_model::PREVIEW_WORKFLOW_PATH
         ),
         _ => unreachable!(),
     }

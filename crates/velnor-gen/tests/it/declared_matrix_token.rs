@@ -6,7 +6,7 @@ use velnor_model::RepoPath;
 use velnor_render::Rule;
 
 use crate::declared_fixture::{TestResult, workflow};
-use crate::release_fixture::release_view;
+use crate::release_fixture::{pin_at_least, release_view};
 
 const ON_PUSH: &str = "[workflow.on.push]\nbranches = [\"main\"]\n";
 const MINT: &str = "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write";
@@ -27,6 +27,7 @@ fn violations(config: &str) -> Result<Option<Vec<Rule>>, Box<dyn std::error::Err
         RepoPath::new(".velnor/workflows.toml")?,
         config.as_bytes().to_vec(),
     );
+    pin_at_least(&mut view, "0.1.112")?;
     match expected_files(&view) {
         Ok(_) => Ok(None),
         Err(GenerateError::Rules(violations)) => {

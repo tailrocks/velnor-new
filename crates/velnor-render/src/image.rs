@@ -12,7 +12,7 @@ use velnor_release::ReleaseRunners;
 
 use crate::helper_integrity::{defaults, secure_with};
 use crate::image_advance::advance_job;
-use crate::image_boundary::check_image_boundary;
+use crate::image_boundary::{check_image_boundary, check_oci_image_boundary};
 use crate::image_build::build_job;
 use crate::image_changes::changes_job;
 use crate::image_check::check_job;
@@ -20,6 +20,8 @@ use crate::image_gate::{EXEMPTIONS_JOB, admin_token, exemptions_job, gate_job};
 use crate::image_group::compile_groups;
 mod pinned;
 
+use crate::image_oci::{oci_job, oci_publish_job};
+pub(crate) use crate::image_paths::image_paths;
 use crate::image_publish::publish_job;
 use crate::image_release::{authority_job, promote_job};
 use crate::release_steps::{require_app_token_helper, revoke_app_token};
@@ -27,8 +29,10 @@ use crate::rules::{RenderedJob, RuleViolation, check_rules};
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 use crate::{GENERATED_HEADER, MAX_WORKFLOW_BYTES, RenderedWorkflow, seal};
-use pinned::{pinned_publish_job, pinned_verify_job};
+use pinned::pinned_jobs;
 
+// helper-gate: first in tools-v0.1.132 via a7c328a553
+pub const IMAGE_OCI_HELPER: (u64, u64, u64) = (0, 1, 132);
 pub const IMAGE_WORKFLOW_PATH: RepoPath = RepoPath::from_static(".github/workflows/image.yml");
 pub const IMAGE_ENVIRONMENT: &str = "images";
 pub const IMAGE_BUILDKIT: &str =
@@ -92,6 +96,14 @@ impl ImageWorkflow<'_> {
     }
 }
 
+pub(crate) const IMAGE_CHECK_LABEL: &str = "image-check";
+
+pub(crate) fn unrelated_event() -> String {
+    format!(
+        "(github.event.action == 'edited' && github.event.changes.base == null) || (github.event.action == 'labeled' && github.event.label.name != '{IMAGE_CHECK_LABEL}')"
+    )
+}
+
 pub(crate) struct Events<'a> {
     pub(crate) repository: &'a str,
     pub(crate) branch: &'a str,
@@ -125,8 +137,9 @@ impl Events<'_> {
         } else {
             " && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]')"
         };
+        let unrelated = unrelated_event();
         format!(
-            "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository{bots} && (github.event.action != 'edited' || github.event.changes.base != null){draft}"
+            "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository{bots} && contains(github.event.pull_request.labels.*.name, '{IMAGE_CHECK_LABEL}') && !({unrelated}){draft}"
         )
     }
 
@@ -165,21 +178,24 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
     }
     jobs.push(gate_job(workflow, &events));
     jobs.extend(changes_job(workflow, &events));
+    let split_oci = workflow.helper.version().at_least(IMAGE_OCI_HELPER);
     for group in compile_groups(&workflow.images) {
         jobs.push(build_job(workflow, &group, &events));
         for build in &group.members {
             jobs.extend(check_job(workflow, build, &group.id(), &events));
-            jobs.push(publish_job(workflow, build, &group.id(), &events));
-            if let Some(pin) = &build.image.pinned {
-                jobs.push(pinned_verify_job(
-                    workflow,
-                    build,
-                    pin,
-                    &group.id(),
-                    &events,
-                ));
-                jobs.push(pinned_publish_job(workflow, build, pin, &events));
+            if split_oci {
+                jobs.push(oci_job(workflow, build, &group.id(), &events));
+                jobs.push(oci_publish_job(workflow, build, &events));
+            } else {
+                jobs.push(publish_job(workflow, build, &group.id(), &events));
             }
+            jobs.extend(pinned_jobs(
+                workflow,
+                build,
+                &group.id(),
+                &events,
+                split_oci,
+            ));
             jobs.push(advance_job(workflow, build));
             jobs.push(authority_job(workflow, build, &events));
             jobs.push(promote_job(workflow, build));
@@ -232,7 +248,11 @@ pub fn render_image_with_mise(
             crate::mise_digest::select_for_job(job, binary);
         }
     }
-    let boundary = check_image_boundary(&jobs);
+    let boundary = if workflow.helper.version().at_least(IMAGE_OCI_HELPER) {
+        check_oci_image_boundary(&jobs)
+    } else {
+        check_image_boundary(&jobs)
+    };
     if !boundary.is_empty() {
         return Err(boundary);
     }
@@ -249,8 +269,8 @@ pub fn render_image_with_mise(
                 entry(
                     "group",
                     Yaml::Expr(
-                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
-                            .to_owned(),
+                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ (%U%) && format('-unrelated-{0}', github.run_id) || '' }}"
+                            .replace("%U%", &unrelated_event()),
                     ),
                 ),
                 entry(
@@ -312,6 +332,7 @@ fn triggers(workflow: &ImageWorkflow<'_>) -> Yaml {
                     "reopened",
                     "ready_for_review",
                     "edited",
+                    "labeled",
                 ]
                 .map(str::to_owned),
             ),
@@ -344,41 +365,11 @@ fn triggers(workflow: &ImageWorkflow<'_>) -> Yaml {
     Yaml::Map(events)
 }
 
-pub(crate) fn image_paths(build: &ImageBuild<'_>) -> Vec<String> {
-    let image = build.image;
-    let mut paths = vec![
-        IMAGE_WORKFLOW_PATH.to_string(),
-        "mise.toml".to_owned(),
-        "mise.lock".to_owned(),
-        ".velnor/rust-ci.toml".to_owned(),
-        ".velnor/rust-ci.lock".to_owned(),
-        "**/Cargo.toml".to_owned(),
-        "**/Cargo.lock".to_owned(),
-        "**/.cargo/**".to_owned(),
-        "**/rust-toolchain*".to_owned(),
-        ".dockerignore".to_owned(),
-        image.dockerfile.clone(),
-        format!("{}.dockerignore", image.dockerfile),
-        if build.root == "." {
-            "**".to_owned()
-        } else {
-            format!("{}/**", build.root)
-        },
-    ];
-    if image.context != "." {
-        paths.push(format!("{}/.dockerignore", image.context));
-    }
-    for input in &image.inputs {
-        paths.extend([input.clone(), format!("{input}/**")]);
-    }
-    if image.openssl == velnor_model::ImageOpenssl::Sysroot {
-        paths.push(IMAGE_SYSROOT_LOCK.to_owned());
-    }
-    paths
-}
-
 fn cancel_in_progress(workflow: &ImageWorkflow<'_>) -> String {
-    let pull_request = "github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null)";
+    let pull_request = format!(
+        "github.event_name == 'pull_request' && !({})",
+        unrelated_event()
+    );
     match workflow.cancel_superseded_push {
         CancelSupersededPush::Off => format!("${{{{ {pull_request} }}}}"),
         CancelSupersededPush::On => format!(

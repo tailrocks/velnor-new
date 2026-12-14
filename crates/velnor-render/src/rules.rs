@@ -13,6 +13,7 @@ use crate::pinned_actions::{
 mod check;
 mod model;
 mod secrets;
+mod uniqueness;
 
 pub use check::check_rules;
 pub(crate) use check::holds_app_token;
@@ -20,6 +21,7 @@ pub use model::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Value,
 };
+pub(crate) use secrets::reads_any_secret;
 
 pub const SETUP_VELNOR_ACTION: &str = "tailrocks/velnor-new/actions/setup-velnor";
 
@@ -99,6 +101,8 @@ pub enum Rule {
     PrivateSourcesCycle(Vec<String>),
     NeedsCycle(String),
     LintReadsDownloadWithoutAudit,
+    DuplicateJobId(String),
+    DuplicateArtifactName(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,19 +118,12 @@ impl fmt::Display for RuleViolation {
             return f.write_str(&message);
         }
         write!(f, "job {} step {}: ", self.job, self.step + 1)?;
-        if let Some(message) = crate::rule_messages::secret_job(&self.rule) {
+        if let Some(message) = crate::rule_messages::secret_job(&self.rule)
+            .or_else(|| crate::rule_messages::step_detail(&self.rule))
+        {
             return f.write_str(&message);
         }
         match &self.rule {
-            Rule::PrivateSourcesCycle(jobs) => write!(
-                f,
-                "the private-sources job would wait on recipient jobs in its dependency chain: {}",
-                jobs.join(" -> ")
-            ),
-            Rule::NeedsCycle(job) => write!(f, "the needs graph contains a cycle involving {job}"),
-            Rule::LintReadsDownloadWithoutAudit => {
-                f.write_str("a lint-reads download has no audit for its root")
-            }
             Rule::MultiLineRun => f.write_str("a run value has more than one line"),
             Rule::ForbiddenSyntax(token) => write!(f, "a run value contains `{token}`"),
             Rule::RunTooLong => write!(
@@ -176,7 +173,12 @@ impl fmt::Display for RuleViolation {
             | Rule::SelfHostedPoolNotX64(_)
             | Rule::SecretJobMatrix
             | Rule::AppKeyJobWritesEnvironment
-            | Rule::TokenJobRunnerNotX64(_) => Ok(()),
+            | Rule::TokenJobRunnerNotX64(_)
+            | Rule::DuplicateJobId(_)
+            | Rule::DuplicateArtifactName(_)
+            | Rule::PrivateSourcesCycle(_)
+            | Rule::NeedsCycle(_)
+            | Rule::LintReadsDownloadWithoutAudit => Ok(()),
             Rule::CacheKeyTooLong(length) => write!(
                 f,
                 "a cache key can be {length} UTF-16 code units long at run time, and actions/cache allows at most {CACHE_KEY_MAX_UNITS}; shorten the job id or the root directory name"

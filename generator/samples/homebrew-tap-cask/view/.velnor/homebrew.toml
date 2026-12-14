@@ -1,0 +1,29 @@
+schema = 1
+bot_app = "acme-tap-bot"
+
+[[cask]]
+name = "widget"
+source = "acme/widget"
+signer = ".github/workflows/release.yml"
+tag = "v{{ version }}"
+app = "Widget.app"
+display_name = "Widget"
+macos_deployment_target = "13.0"
+conflicts_with = ["widget-preview"]
+caveats = "Open Widget from Applications."
+
+[cask.platforms]
+macos-arm64 = "widget-{{ version }}-arm64.zip"
+macos-x64 = "widget-{{ version }}-x86_64.dmg"
+
+[[cask]]
+name = "widget-preview"
+source = "acme/widget"
+signer = ".github/workflows/preview.yml"
+tag = "preview-{{ commit }}"
+channel = "preview"
+app = "WidgetPreview.app"
+conflicts_with = ["widget"]
+
+[cask.platforms]
+macos-arm64 = "widget-arm64.zip"

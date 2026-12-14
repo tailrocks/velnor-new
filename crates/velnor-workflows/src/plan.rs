@@ -300,11 +300,12 @@ pub enum Env {
 }
 
 impl WorkflowsPlan {
-    pub fn read(text: &str) -> Result<Self, WorkflowsError> {
+    pub fn read(text: &str, helper: &velnor_model::HelperVersion) -> Result<Self, WorkflowsError> {
         Self::read_for(
             text,
             velnor_model::ReleaseRunners::Ubuntu2604,
             velnor_model::ForkFallback::Hosted,
+            helper,
         )
     }
 
@@ -312,6 +313,7 @@ impl WorkflowsPlan {
         text: &str,
         runners: velnor_model::ReleaseRunners,
         fallback: velnor_model::ForkFallback,
+        helper: &velnor_model::HelperVersion,
     ) -> Result<Self, WorkflowsError> {
         let raw: RawFile =
             toml::from_str(text).map_err(|error| WorkflowsError(error.to_string()))?;
@@ -320,7 +322,7 @@ impl WorkflowsPlan {
         }
         let mut workflows: Vec<Workflow> = Vec::new();
         for flow in raw.workflow {
-            let checked = workflow(flow, &workflows, (runners, fallback))?;
+            let checked = workflow(flow, &workflows, (runners, fallback), helper)?;
             if fallback == velnor_model::ForkFallback::Refused {
                 crate::hosting::require_no_hosted_runner(&checked)?;
             }

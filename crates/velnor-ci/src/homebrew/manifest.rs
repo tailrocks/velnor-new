@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::SourceRepo;
-use velnor_release::homebrew::{CrateMetadata, inspect_manifest};
+use velnor_release::homebrew::{CaskMetadata, CrateMetadata, inspect_manifest};
+use velnor_release::{CaskMetadataSource, SourceRepo};
 
 use super::{TapSource, UpdateError};
 
@@ -48,12 +48,12 @@ fn enclosing_manifests(manifest: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn crate_metadata(
+fn fetch_manifests(
     source: &dyn TapSource,
     repo: &SourceRepo,
     manifest: &str,
     commit: &str,
-) -> Result<CrateMetadata, UpdateError> {
+) -> Result<(String, Option<(String, String)>), UpdateError> {
     let text =
         source
             .file_at(repo, manifest, commit)?
@@ -62,7 +62,7 @@ pub(super) fn crate_metadata(
             })?;
     let shape = inspect_manifest(manifest, &text)?;
     if !shape.inherits {
-        return Ok(CrateMetadata::from_manifests(manifest, &text, None)?);
+        return Ok((text, None));
     }
     let (path, workspace) = match &shape.workspace {
         Some(relative) => {
@@ -82,11 +82,41 @@ pub(super) fn crate_metadata(
         None if shape.has_workspace_table => (manifest.to_owned(), text.clone()),
         None => nearest_workspace(source, repo, manifest, commit)?,
     };
-    Ok(CrateMetadata::from_manifests(
-        manifest,
-        &text,
-        Some((&path, &workspace)),
-    )?)
+    Ok((text, Some((path, workspace))))
+}
+
+pub(super) fn crate_metadata(
+    source: &dyn TapSource,
+    repo: &SourceRepo,
+    manifest: &str,
+    commit: &str,
+) -> Result<CrateMetadata, UpdateError> {
+    let (text, workspace) = fetch_manifests(source, repo, manifest, commit)?;
+    let borrowed = workspace
+        .as_ref()
+        .map(|(path, content)| (path.as_str(), content.as_str()));
+    Ok(CrateMetadata::from_manifests(manifest, &text, borrowed)?)
+}
+
+pub(super) fn cask_metadata(
+    source: &dyn TapSource,
+    repo: &SourceRepo,
+    spec: &CaskMetadataSource,
+    commit: &str,
+) -> Result<CaskMetadata, UpdateError> {
+    match spec {
+        CaskMetadataSource::Explicit { desc, homepage } => Ok(CaskMetadata {
+            description: desc.clone(),
+            homepage: homepage.clone(),
+        }),
+        CaskMetadataSource::Manifest(manifest) => {
+            let (text, workspace) = fetch_manifests(source, repo, manifest, commit)?;
+            let borrowed = workspace
+                .as_ref()
+                .map(|(path, content)| (path.as_str(), content.as_str()));
+            Ok(CaskMetadata::from_manifests(manifest, &text, borrowed)?)
+        }
+    }
 }
 
 fn nearest_workspace(

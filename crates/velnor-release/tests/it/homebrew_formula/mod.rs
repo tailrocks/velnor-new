@@ -4,15 +4,19 @@
 use std::collections::BTreeMap;
 
 use velnor_release::homebrew::{
-    Archive, CrateMetadata, ReleaseFacts, ReleaseIdentity, Version, parse_release_urls,
-    render_formula,
+    Archive, CrateMetadata, FormulaVersion, ReleaseFacts, ReleaseIdentity, Version,
+    parse_release_urls, render_formula,
 };
-use velnor_release::{FormulaConfig, HomebrewError, ReleaseTarget, TagForm, TapRepo, parse_config};
+use velnor_release::{
+    FormulaConfig, HomebrewError, HomebrewKind, PreviewVersion, ReleaseTarget, TagForm, TapRepo,
+    parse_config,
+};
 
 use crate::fixture::TestResult;
 
 mod decide;
 mod identity;
+mod preview;
 mod render;
 
 fn formula_text(name: &str) -> String {
@@ -38,15 +42,27 @@ pub(super) fn version(text: &str) -> Version {
     Version::parse(text).unwrap_or_else(|| unreachable!("a version"))
 }
 
+pub(super) fn preview_version(text: &str) -> PreviewVersion {
+    PreviewVersion::parse(text).unwrap_or_else(|e| unreachable!("a preview version: {e}"))
+}
+
 pub(super) fn identity(tag: &str, text: &str) -> ReleaseIdentity {
     ReleaseIdentity {
         tag: tag.to_owned(),
-        version: version(text),
+        version: FormulaVersion::Stable(version(text)),
+    }
+}
+
+pub(super) fn preview_identity(tag: &str, text: &str) -> ReleaseIdentity {
+    ReleaseIdentity {
+        tag: tag.to_owned(),
+        version: FormulaVersion::Preview(preview_version(text)),
     }
 }
 
 pub(super) fn no_version(formula: &FormulaConfig) -> HomebrewError {
     HomebrewError::NoConsistentVersion {
+        kind: HomebrewKind::Formula,
         formula: formula.name.to_string(),
         source: formula.source.to_string(),
     }
@@ -109,7 +125,7 @@ pub(super) fn facts(formula: &FormulaConfig, tag: &str, version: &str) -> Releas
     ReleaseFacts {
         tag: tag.to_owned(),
         commit: "0123456789abcdef0123456789abcdef01234567".to_owned(),
-        version: parsed,
+        version: FormulaVersion::Stable(parsed),
         archives,
     }
 }
@@ -210,6 +226,8 @@ fn url_version_accepts_only_supported_stable_tags() {
         "release-v1.2.3",
     ];
     for (name, formula) in &forms {
+        let msg = no_version(formula).to_string();
+        assert!(msg.contains("formula ") && !msg.contains("cask "), "{msg}");
         for (form, tag) in accepted {
             let outcome = parse_release_urls(&url(formula, tag), formula);
             if form == *name {

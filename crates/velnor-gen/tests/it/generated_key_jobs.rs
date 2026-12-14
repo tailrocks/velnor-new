@@ -63,6 +63,7 @@ fn declared_key_job(label: &str) -> Result<Result<(), GenerateError>, Box<dyn st
         velnor_model::RepoPath::new(".velnor/workflows.toml")?,
         config.into_bytes(),
     );
+    crate::release_fixture::pin_at_least(&mut view, "0.1.112")?;
     Ok(expected_files(&view).map(drop))
 }
 

@@ -3,7 +3,8 @@
 
 use std::fmt;
 
-use super::Version;
+use super::error_cask::CaskProblem;
+use super::{FormulaVersion, HomebrewKind};
 use crate::MacosVersion;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +20,9 @@ pub enum HomebrewError {
         value: String,
     },
     DuplicateFormula {
+        name: String,
+    },
+    DuplicateCask {
         name: String,
     },
     InvalidFormulaName {
@@ -44,6 +48,14 @@ pub enum HomebrewError {
         formula: String,
         problem: ContentProblem,
     },
+    CaskIdentity {
+        cask: String,
+        problem: IdentityProblem,
+    },
+    Cask {
+        cask: String,
+        problem: CaskProblem,
+    },
     MissingMetadata {
         field: &'static str,
         manifest: String,
@@ -59,25 +71,31 @@ pub enum HomebrewError {
     },
     ControlCharacter,
     FormulaTooLarge {
+        kind: HomebrewKind,
         formula: String,
     },
     NoConsistentVersion {
+        kind: HomebrewKind,
         formula: String,
         source: String,
     },
     Downgrade {
+        kind: HomebrewKind,
         formula: String,
-        existing: Version,
-        requested: Version,
+        existing: Box<FormulaVersion>,
+        requested: Box<FormulaVersion>,
     },
     SameVersionChanged {
+        kind: HomebrewKind,
         formula: String,
-        version: Version,
+        version: FormulaVersion,
     },
-    ChannelNotSupported {
+    ChannelChanged {
+        kind: HomebrewKind,
         formula: String,
     },
     HeaderTooLong {
+        kind: HomebrewKind,
         formula: String,
         columns: usize,
     },
@@ -103,6 +121,10 @@ pub enum PlatformProblem {
         platform: String,
         asset: String,
     },
+    PreviewVersionAsset {
+        platform: String,
+        asset: String,
+    },
     DuplicateAsset {
         asset: String,
     },
@@ -124,6 +146,10 @@ pub enum ContentProblem {
     InvalidBin { bin: String },
     InvalidManifest { path: String },
     InvalidDependency { dependency: String },
+    SelfConflict,
+    DuplicateConflict { other: String },
+    UnknownConflict { other: String },
+    MissingConflict { missing: String },
     InvalidTestArgument { value: String },
     InvalidTestExpectation,
 }
@@ -149,6 +175,20 @@ impl HomebrewError {
             problem,
         }
     }
+
+    pub(crate) fn cask_identity(cask: &str, problem: IdentityProblem) -> Self {
+        Self::CaskIdentity {
+            cask: cask.to_owned(),
+            problem,
+        }
+    }
+
+    pub(crate) fn cask(cask: &str, problem: CaskProblem) -> Self {
+        Self::Cask {
+            cask: cask.to_owned(),
+            problem,
+        }
+    }
 }
 
 const PREFIX: &str = ".velnor/homebrew.toml: ";
@@ -164,12 +204,13 @@ impl fmt::Display for HomebrewError {
         match self {
             Self::InvalidToml { message } => write!(f, "invalid TOML ({message})"),
             Self::WrongSchema { found } => write!(f, "schema must be 1, found {found}"),
-            Self::NoFormulas => f.write_str("lists no [[formula]]"),
+            Self::NoFormulas => f.write_str("lists neither [[formula]] nor [[cask]]"),
             Self::InvalidBotApp { value } => write!(
                 f,
                 "bot_app is missing or {value:?} is not an App slug of lower-case letters, digits and '-'"
             ),
             Self::DuplicateFormula { name } => write!(f, "formula {name:?} appears twice"),
+            Self::DuplicateCask { name } => write!(f, "cask {name:?} appears twice"),
             Self::InvalidFormulaName { name } => write!(
                 f,
                 "formula name {name:?} must match [a-z][a-z0-9]*(-[a-z0-9]+)* and be at most 64 characters"
@@ -186,6 +227,8 @@ impl fmt::Display for HomebrewError {
             Self::Identity { formula, problem } => write!(f, "formula {formula} {problem}"),
             Self::Platform { formula, problem } => write!(f, "formula {formula} {problem}"),
             Self::Content { formula, problem } => write!(f, "formula {formula} {problem}"),
+            Self::CaskIdentity { cask, problem } => write!(f, "cask {cask} {problem}"),
+            Self::Cask { cask, problem } => write!(f, "cask {cask} {problem}"),
             Self::MissingMetadata { .. }
             | Self::MalformedManifest { .. }
             | Self::UnsupportedLicense { .. }
@@ -195,7 +238,7 @@ impl fmt::Display for HomebrewError {
             | Self::NoConsistentVersion { .. }
             | Self::Downgrade { .. }
             | Self::SameVersionChanged { .. }
-            | Self::ChannelNotSupported { .. }
+            | Self::ChannelChanged { .. }
             | Self::HeaderTooLong { .. } => Ok(()),
         }
     }
@@ -237,6 +280,10 @@ impl fmt::Display for PlatformProblem {
                 f,
                 "has asset {asset:?} for {platform}, which must be a .tar.gz file name of letters, digits, '.', '_', '-' and {{{{ version }}}}"
             ),
+            Self::PreviewVersionAsset { platform, asset } => write!(
+                f,
+                "has asset {asset:?} for {platform}, which cannot hold {{{{ version }}}} on the preview channel"
+            ),
             Self::DuplicateAsset { asset } => {
                 write!(f, "gives two platforms the asset template {asset:?}")
             }
@@ -277,6 +324,17 @@ impl fmt::Display for ContentProblem {
                 f,
                 "depends on {dependency:?}, which is not a valid Homebrew formula name"
             ),
+            Self::SelfConflict => f.write_str("conflicts with itself"),
+            Self::DuplicateConflict { other } => {
+                write!(f, "lists {other:?} in conflicts_with twice")
+            }
+            Self::UnknownConflict { other } => write!(
+                f,
+                "conflicts with {other:?}, which is not another [[formula]] of this file"
+            ),
+            Self::MissingConflict { missing } => {
+                write!(f, "must list {missing:?} in conflicts_with")
+            }
             Self::InvalidTestArgument { value } => write!(
                 f,
                 "has test argument {value:?}, which must match [A-Za-z0-9._=:/@%+-]+"

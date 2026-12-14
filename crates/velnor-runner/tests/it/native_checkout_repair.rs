@@ -42,8 +42,8 @@ fn repairs_after_losing(rig: &Rig, spec: &str, fetches: usize) -> Result<()> {
         std::fs::read_to_string(scratch.workspace().join("second"))?,
         "second"
     );
-    assert_eq!(rig.fetches(), fetches);
     git(&mirror, &["cat-file", "-e", &id])?;
+    assert_eq!(rig.fetches(), fetches);
     assert_workspace_intact(&live)
 }
 
@@ -51,21 +51,21 @@ fn repairs_after_losing(rig: &Rig, spec: &str, fetches: usize) -> Result<()> {
 fn a_mirror_missing_a_blob_is_repaired_in_place() -> Result<()> {
     let rig = Rig::new()?;
     let spec = format!("{}:second", rig.head);
-    repairs_after_losing(&rig, &spec, 4)
+    repairs_after_losing(&rig, &spec, 2)
 }
 
 #[test]
 fn a_mirror_missing_a_tree_is_repaired_in_place() -> Result<()> {
     let rig = Rig::new()?;
     let spec = format!("{}^{{tree}}", rig.head);
-    repairs_after_losing(&rig, &spec, 4)
+    repairs_after_losing(&rig, &spec, 2)
 }
 
 #[test]
 fn a_mirror_missing_the_commit_is_repaired_in_place() -> Result<()> {
     let rig = Rig::new()?;
     let head = rig.head.clone();
-    repairs_after_losing(&rig, &head, 4)
+    repairs_after_losing(&rig, &head, 2)
 }
 
 #[test]

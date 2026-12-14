@@ -1,0 +1,128 @@
+{
+  "job": {
+    "cache-mode": "write",
+    "env": {
+      "MISE_NO_CONFIG": "1",
+      "MISE_NO_ENV": "1"
+    },
+    "if": "${{ (inputs.mode == 'empty-cache') && (github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) }}",
+    "name": "Empty cache / GitHub hosted",
+    "permissions": {
+      "actions": "write",
+      "contents": "read"
+    },
+    "runs-on": "ubuntu-26.04",
+    "steps": [
+      {
+        "id": "empty",
+        "name": "Restore absent cache",
+        "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+        "with": {
+          "fail-on-cache-miss": "false",
+          "key": "g4-empty-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+          "path": "g4-cache.txt"
+        }
+      },
+      {
+        "env": {
+          "HIT": "${{ steps.empty.outputs.cache-hit }}"
+        },
+        "name": "Require cache miss",
+        "run": "test \"$HIT\" != true"
+      },
+      {
+        "name": "Create spaced directory",
+        "run": "mkdir -p \"g4 cache\""
+      },
+      {
+        "name": "Write spaced path",
+        "run": "printf '%s\\n' cache-ok > \"g4 cache/note.txt\""
+      },
+      {
+        "name": "Save spaced path",
+        "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+        "with": {
+          "key": "g4-space-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+          "path": "g4 cache/note.txt"
+        }
+      },
+      {
+        "name": "Remove spaced path",
+        "run": "rm -f \"g4 cache/note.txt\""
+      },
+      {
+        "id": "space",
+        "name": "Restore spaced path",
+        "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+        "with": {
+          "fail-on-cache-miss": "true",
+          "key": "g4-space-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+          "path": "g4 cache/note.txt"
+        }
+      },
+      {
+        "env": {
+          "HIT": "${{ steps.space.outputs.cache-hit }}"
+        },
+        "name": "Require spaced content",
+        "run": "grep -qx cache-ok \"g4 cache/note.txt\""
+      },
+      {
+        "env": {
+          "HIT": "${{ steps.space.outputs.cache-hit }}"
+        },
+        "name": "Require spaced hit",
+        "run": "test \"$HIT\" = true"
+      }
+    ],
+    "timeout-minutes": 5
+  },
+  "producers": {},
+  "scripts": {},
+  "workflow": {
+    "name": "Qualification",
+    "on": {
+      "workflow_dispatch": {
+        "inputs": {
+          "mode": {
+            "default": "both",
+            "options": [
+              "both",
+              "features",
+              "js",
+              "artifacts",
+              "buildx",
+              "negative",
+              "composite",
+              "docker-action",
+              "post-fail",
+              "oidc",
+              "cancel",
+              "compose",
+              "bind",
+              "testcontainers",
+              "submodule",
+              "pressure",
+              "mask",
+              "outputs",
+              "js-pin",
+              "services",
+              "container",
+              "cancel-service",
+              "ports",
+              "secret",
+              "mise-pin",
+              "stable-sources",
+              "cache",
+              "empty-cache",
+              "mbx-cache-roundtrip"
+            ],
+            "required": false,
+            "type": "choice"
+          }
+        }
+      }
+    },
+    "permissions": {}
+  }
+}

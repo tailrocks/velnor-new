@@ -218,6 +218,7 @@ impl Job {
             .env("RUNNER_TEMP", &temp)
             .env("RUNNER_TOOL_CACHE", self.dir.join("tool-cache"))
             .env("GITHUB_PATH", self.dir.join("github-path"))
+            .env("GITHUB_ENV", self.dir.join("github-env"))
             .env("GITHUB_STEP_SUMMARY", self.dir.join("summary"))
             .env("VERSION", version)
             .env("SHA256_LINUX_X64", "")
@@ -272,6 +273,13 @@ fn the_variant_installs_the_mounted_binary_loudly_with_no_download_and_no_tool_c
     assert_eq!(
         job.read("github-path").trim(),
         job.dir.join("temp/velnor-ci-bin").display().to_string()
+    );
+    assert_eq!(
+        job.read("github-env").trim(),
+        format!(
+            "VELNOR_CI_BIN={}",
+            job.dir.join("temp/velnor-ci-bin").display()
+        )
     );
     let local = sha256(LOCAL_BYTES);
     assert!(stdout.contains("::warning"), "{stdout}");

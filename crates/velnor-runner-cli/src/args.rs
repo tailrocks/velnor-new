@@ -233,7 +233,7 @@ pub enum ServiceAction {
         #[arg(long)]
         runner_binary: Option<PathBuf>,
     },
-    /// Start is launchd's job. This process does not double-fork.
+    /// Enable the label and start the agent in launchd.
     Start,
     /// Stop the agent.
     Stop,

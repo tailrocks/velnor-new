@@ -265,7 +265,7 @@ fn a_recorded_setup_script_keeps_its_path_without_its_content_and_replays_to_the
     copy(&sample.join("expected"), &replay.join("expected"))?;
     let listed = fs::read_to_string(replay.join("manifests.txt"))?;
     let copied = replay.join("view").join(SCRIPT).exists();
-    let mismatches = check_sample(&replay, false)?;
+    let mismatches = check_sample(&replay)?;
     fs::remove_dir_all(&root)?;
     assert!(listed.lines().any(|line| line == SCRIPT), "{listed}");
     assert!(!copied);

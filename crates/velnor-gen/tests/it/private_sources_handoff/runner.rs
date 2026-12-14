@@ -29,8 +29,12 @@ fn with_runner(mut view: RepoView, label: &str) -> Result<RepoView, Box<dyn Erro
 
 fn pinned(mut view: RepoView, version: &str) -> Result<RepoView, Box<dyn Error>> {
     let lock = String::from_utf8(view.files.remove(&LOCK_PATH).ok_or("no lock")?)?;
-    view.files
-        .insert(LOCK_PATH, lock.replace("0.1.126", version).into_bytes());
+    view.files.insert(
+        LOCK_PATH,
+        lock.replace("0.1.126", version)
+            .replace("0.1.132", version)
+            .into_bytes(),
+    );
     Ok(view)
 }
 

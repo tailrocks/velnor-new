@@ -34,7 +34,7 @@ fn api_answering_with(status: u16, body: &'static str) -> HttpGitHub {
                     .ok();
         }
     });
-    HttpGitHub::new(api, "t".to_owned(), Duration::from_secs(5))
+    HttpGitHub::new(api, "test-token".to_owned(), Duration::from_secs(5))
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn a_dropped_connection_is_transient() {
     thread::spawn(move || listener.incoming().for_each(drop));
     let api = HttpGitHub::new(
         format!("http://{address}"),
-        "t".to_owned(),
+        "test-token".to_owned(),
         Duration::from_secs(5),
     );
     let error = api.get("/x").expect_err("failure");
@@ -198,4 +198,72 @@ fn release_record_clients_do_not_print_their_token_in_debug_output() {
     ] {
         assert!(!shown.contains("ghs_canary"), "{shown}");
     }
+}
+
+#[test]
+fn open_download_requires_success_and_redacts_all_secrets() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
+    let address = listener
+        .local_addr()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let body_text = "denied ghs_secret_tok and encoded_secret";
+    let server = thread::spawn(move || {
+        for status in ["302 Found", "500 Error", "500 Error"] {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let _ = request_headers(&stream);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nRetry-After: ghs_secret_tok\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body_text}",
+                    body_text.len()
+                );
+            }
+        }
+    });
+    let client = HttpGitHub::new(
+        format!("http://{address}"),
+        "ghs_secret_tok".to_owned(),
+        Duration::from_secs(5),
+    )
+    .with_redactions(vec!["encoded_secret".to_owned()]);
+    let redirect_err = client
+        .open_asset("/releases/assets/1")
+        .err()
+        .unwrap_or_else(|| unreachable!("302 without Location must fail"));
+    let asset_err = client
+        .open_asset("/releases/assets/2")
+        .err()
+        .unwrap_or_else(|| unreachable!("500 must fail"));
+    let body_err = client
+        .get("/x")
+        .err()
+        .unwrap_or_else(|| unreachable!("500 must fail"));
+    for err in [redirect_err, asset_err, body_err] {
+        let rendered = err.to_string();
+        assert!(!rendered.contains("ghs_secret_tok"), "{rendered}");
+        assert!(!rendered.contains("encoded_secret"), "{rendered}");
+    }
+    server.join().unwrap_or_else(|_| unreachable!("server"));
+}
+
+#[test]
+fn https_api_configures_https_only_while_loopback_http_allows_http() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
+    let address = listener
+        .local_addr()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let https = HttpGitHub::new(
+        "https://github.example.test".to_owned(),
+        "t".to_owned(),
+        Duration::from_secs(5),
+    );
+    let refused = https
+        .agent
+        .get(&format!("http://{address}/redirect"))
+        .call()
+        .err()
+        .unwrap_or_else(|| unreachable!("https_only agent must refuse plain http"));
+    assert!(
+        matches!(refused, ureq::Error::RequireHttpsOnly(_)),
+        "{refused:?}"
+    );
 }

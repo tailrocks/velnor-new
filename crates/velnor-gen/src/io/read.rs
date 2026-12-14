@@ -12,7 +12,7 @@ use velnor_rust::{
     metadata_roots, reduce_metadata, wanted_files,
 };
 
-use super::check::{Cargo, cargo_metadata};
+use super::check::{Cargo, RepositoryConfig, cargo_metadata};
 use super::error::Error;
 use super::identity;
 use super::tracked::{Listing, build_setup_of, index_blob, tracked, uncommitted};
@@ -67,7 +67,7 @@ pub fn view_of(
         if known {
             continue;
         }
-        let output = cargo_metadata(root, &manifest, cargo)?;
+        let output = cargo_metadata(root, &manifest, cargo, RepositoryConfig::Trusted)?;
         let (workspace, metadata) = reduce_metadata(root, &output).map_err(Error::Metadata)?;
         if keep_metadata {
             recorded.insert(workspace.clone(), output);

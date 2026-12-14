@@ -241,16 +241,19 @@ fn branches_named_x_and_x_slash_y_both_fetch_their_commit_by_sha() -> Result<()>
             "{branch}"
         );
     }
+    let mirror = rig.mirror_of(8);
+    for sha in &forced {
+        git(&mirror, &["cat-file", "-e", sha])?;
+    }
     let refs = git(
-        &rig.mirror_of(8),
+        &mirror,
         &["for-each-ref", "--format=%(refname)", "refs/velnor"],
     )?;
-    let mut expected: Vec<String> = forced
-        .iter()
-        .map(|sha| format!("refs/velnor/sha/{sha}"))
-        .collect();
-    expected.sort();
-    assert_eq!(refs.lines().collect::<Vec<_>>(), expected);
+    let latest = &forced[1];
+    assert_eq!(
+        refs.lines().collect::<Vec<_>>(),
+        vec![format!("refs/velnor/sha/{latest}")]
+    );
     Ok(())
 }
 

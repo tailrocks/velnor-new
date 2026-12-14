@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "generator_source_sha": "467bbaead682ccd497d82e5dc60e53ef50b70f03",
-  "inventory_sha256": "ef7ab34c4fc030fa1a358cb6d9a219c160c54503e7d6c411e867368aed1cd131",
+  "inventory_sha256": "c21eb25dfcaff894f30c3b9d2eb26e29ca3e384244c55632abc0455904a14d9b",
   "workflows": [
     {
       "path": ".github/workflows/ci.yml",
-      "content_sha256": "92aec3c937ca7baa15f5297671d151697fbc0b9410e3b9b518313e7f60966366",
+      "content_sha256": "fb0098ec6dac95bb9334ae7bf81201d351436b111cf78dc49ddad7bebb242595",
       "calls": [],
       "jobs": [
         {
@@ -303,6 +303,47 @@
         {
           "root_path": ".github/workflows/ci.yml",
           "workflow_path": ".github/workflows/ci.yml",
+          "job_key": "lint-test-clean-tree",
+          "role": "verification",
+          "contexts": [
+            {
+              "event": "pull_request",
+              "branch_filters": [],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "push",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "merge_group",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            }
+          ],
+          "permissions_declared": true,
+          "permissions": {
+            "contents": "read"
+          },
+          "secrets": [],
+          "environments": [],
+          "condition_sha256": null,
+          "concurrency": null,
+          "needs": [
+            "rust-plan"
+          ]
+        },
+        {
+          "root_path": ".github/workflows/ci.yml",
+          "workflow_path": ".github/workflows/ci.yml",
           "job_key": "lint-validate-hk",
           "role": "verification",
           "contexts": [
@@ -427,6 +468,7 @@
             "lint-hosted-phase-measurement",
             "lint-jactionlint",
             "lint-mise-binary-digests",
+            "lint-test-clean-tree",
             "lint-validate-hk",
             "policy",
             "rust",
