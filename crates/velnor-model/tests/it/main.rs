@@ -6,5 +6,6 @@ mod job_id;
 mod mbx_declaration;
 mod mise_binary;
 mod no_run;
+mod private_floors;
 mod runner_keys;
 mod runner_label_refusal;
