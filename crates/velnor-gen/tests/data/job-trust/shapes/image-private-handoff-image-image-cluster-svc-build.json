@@ -237,7 +237,7 @@
         "contents": "read",
         "pull-requests": "read"
       },
-      "runs-on": "ubuntu-26.04",
+      "runs-on": "ubuntu-slim",
       "steps": [
         {
           "env": {
