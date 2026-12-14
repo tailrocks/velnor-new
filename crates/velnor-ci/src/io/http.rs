@@ -14,7 +14,7 @@ use crate::release_family::GitHubPost;
 mod graphql_url;
 mod strict;
 
-pub(super) use strict::{same_origin, trusted_api};
+pub(super) use strict::{StrictGitHub, same_origin, trusted_api};
 
 pub(super) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 const BODY_LIMIT: u64 = 512 * 1024 * 1024;
@@ -151,10 +151,14 @@ fn status_error_details(
     secrets: &[&str],
 ) -> (u16, Vec<String>) {
     let status = response.status().as_u16();
-    let mut details = match super::read_limited(response.body_mut().as_reader(), ERROR_BODY_LIMIT) {
-        Ok(raw) => describe_body(&raw, secrets),
-        Err(_) => Vec::new(),
-    };
+    let mut raw = Vec::new();
+    response
+        .body_mut()
+        .as_reader()
+        .take(ERROR_BODY_LIMIT)
+        .read_to_end(&mut raw)
+        .ok();
+    let mut details = describe_body(&raw, secrets);
     for name in RESPONSE_HEADERS.iter().copied() {
         if let Some(value) = response
             .headers()

@@ -11,7 +11,8 @@ use super::http::{DEFAULT_TIMEOUT, HttpGitHub};
 use super::registry::CratesIo;
 use super::release_recovery::{expected, recovery_token};
 use crate::cli::{
-    CheckConfigArgs, FamilyTagArgs, PreflightArgs, PublishArgs, RecordArgs, VerifyListedArgs,
+    CheckConfigArgs, FamilyTagArgs, PreflightArgs, PublishArgs, RecordArgs, ReleaseCommand,
+    VerifyListedArgs,
 };
 use crate::error::CiError;
 use crate::github::Repo;
@@ -28,6 +29,23 @@ use crate::release_published::check_published_tagged;
 use crate::release_recover::Recovery;
 use crate::rulesets::check_tag_rulesets;
 use velnor_release::expected_releases;
+
+pub(super) fn run(command: ReleaseCommand) -> Result<String, CiError> {
+    match command {
+        ReleaseCommand::Record(args) => run_record(&args),
+        ReleaseCommand::Preflight(args) => run_preflight(&args),
+        ReleaseCommand::Publish(args) => run_publish(&args),
+        ReleaseCommand::FamilyTag(args) => run_family_tag(&args),
+        ReleaseCommand::CheckConfig(args) => run_check_config(&args),
+        ReleaseCommand::Align(args) => super::release_align::run_align(&args),
+        ReleaseCommand::VerifyListed(args) => run_verify_listed(&args),
+        ReleaseCommand::CheckMacho(args) => super::release_macho::run_check_macho(&args),
+        ReleaseCommand::PreviewVersion(args) => super::release_preview::run_preview_version(&args),
+        ReleaseCommand::PreviewStatus(args) => super::release_preview::run_preview_status(&args),
+        ReleaseCommand::PreviewTag(args) => super::release_preview::run_preview_tag(&args),
+        ReleaseCommand::PrunePreviews(args) => super::release_preview::run_prune_previews(&args),
+    }
+}
 
 pub(super) fn run_preflight(args: &PreflightArgs) -> Result<String, CiError> {
     let github = HttpGitHub::new(super::api_url(), super::token()?, DEFAULT_TIMEOUT);
@@ -237,6 +255,7 @@ pub(super) fn root_of(top: &Path, file: &Path) -> String {
 }
 
 pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
+    crate::publish::check_publish_app(&args.tag, &args.app)?;
     let token = super::token()?;
     let repo = Repo::parse(&args.repo)?;
     let files = publish_files(args)?;
