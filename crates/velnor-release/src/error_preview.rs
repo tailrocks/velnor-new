@@ -20,6 +20,7 @@ impl fmt::Display for PreviewError {
                 write!(f, "cannot be combined with {what} on binary {package}")
             }
             Self::ChecksumsFile => f.write_str("cannot be combined with checksums_file"),
+            Self::Checks => f.write_str("cannot be combined with [[checks]]"),
         }
     }
 }

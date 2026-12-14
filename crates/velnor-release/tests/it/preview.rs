@@ -156,6 +156,29 @@ fn preview_refuses_checksums_file() -> TestResult {
 }
 
 #[test]
+fn preview_refuses_checks() -> TestResult {
+    let checks = [
+        "[[checks]]\nname = \"smoke-gate\"\nbefore = \"tag\"\nrun = \"exit 1\"\n",
+        "[[checks]]\nname = \"smoke-gate\"\nbefore = \"publish\"\nartifacts = [\"app-linux-x64\"]\nrun = \"exit 1\"\n",
+    ];
+    for check in checks {
+        let without_preview = format!("{BASE_FAMILY}\n{check}");
+        assert_eq!(
+            refusal(&with_release_toml(&without_preview)?),
+            None,
+            "{check}"
+        );
+        let with_preview = format!("{BASE_FAMILY}\n[preview]\n\n{check}");
+        assert_eq!(
+            refusal(&with_release_toml(&with_preview)?),
+            Some(ReleaseError::Preview(PreviewError::Checks)),
+            "{check}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn preview_refuses_unknown_key_and_wrong_type() -> TestResult {
     for bad in [
         "[preview]\nunknown = 1\n",
@@ -197,4 +220,5 @@ fn preview_error_messages_name_release_toml_and_cause() {
             .to_string()
             .contains("checksums_file")
     );
+    assert!(PreviewError::Checks.to_string().contains("[[checks]]"));
 }

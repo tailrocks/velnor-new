@@ -21,6 +21,7 @@ pub enum PreviewError {
     Keep { value: i64 },
     BinaryKey { package: String, what: &'static str },
     ChecksumsFile,
+    Checks,
 }
 
 pub(crate) fn parse_preview(keep: Option<i64>) -> Result<PreviewPlan, ReleaseError> {
@@ -48,6 +49,9 @@ pub(crate) fn check_preview(
     }
     if family.checksums_file.is_some() {
         return Err(PreviewError::ChecksumsFile.into());
+    }
+    if !config.checks.is_empty() {
+        return Err(PreviewError::Checks.into());
     }
     for binary in binaries {
         let what = if binary.format == BinaryFormat::Raw {
