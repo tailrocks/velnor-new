@@ -178,6 +178,7 @@ pub(crate) const EXACT_HELPER_INVOCATIONS: &[&str] = &[
     "velnor-ci cache trim-deltas --run-id \"$RUN_ID\"",
     "velnor-ci homebrew propose --candidate-dir=\"$RUNNER_TEMP/velnor-homebrew-candidate\"",
     "velnor-ci homebrew update --formula=\"$FORMULA\" --tag=\"$TAG\" --candidate-dir=\"$RUNNER_TEMP/velnor-homebrew-candidate\"",
+    "velnor-ci homebrew verify --gated=\"$GATED\" --stage-taps-under=\"$TAPS\" --detect-record=\"$DETECT_RECORD\"",
     "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml 'tools-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests --released-versions",
     "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml 'tools-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests",
     "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests --released-versions",
