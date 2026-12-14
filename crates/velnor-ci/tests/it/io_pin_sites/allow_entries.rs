@@ -320,7 +320,7 @@ pub(super) const ENTRIES: &[Entry] = &[
             "stable",
             "x",
         ],
-        71,
+        103,
         SOURCE,
     ),
     recorded("crates/velnor-local/tests/", &["<unclassified>"], 3, SOURCE),
