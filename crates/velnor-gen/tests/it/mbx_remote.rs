@@ -99,7 +99,7 @@ fn the_remote_cache_is_off_unless_opted_in_and_off_output_is_unchanged() -> Test
 #[test]
 fn a_remote_cache_restores_into_a_private_store_from_the_helper_that_isolates_it() -> TestResult {
     let mut repo = view(&["Cargo.toml"], Some(ON))?;
-    crate::pipeline::pin_helper(&mut repo, "0.1.130")?;
+    crate::pipeline::pin_helper(&mut repo, "0.1.132")?;
     let yaml = document(&workflow(&repo)?)?;
     let mut configured = 0;
     for (id, job) in yaml["jobs"].as_object().ok_or("no jobs")? {
