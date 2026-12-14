@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::error::Error;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -68,10 +68,15 @@ impl MiseShimEnv {
         })
     }
 
-    pub(crate) fn run_check_metadata(
-        &self,
-        checkout_path: &Path,
-    ) -> Result<Output, Box<dyn Error>> {
+    pub(crate) fn base(&self) -> &Path {
+        self.root.path()
+    }
+
+    pub(crate) fn path(&self) -> &OsStr {
+        &self.path
+    }
+
+    pub(crate) fn command(&self, checkout_path: &Path) -> Command {
         let base = self.root.path();
         let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
         command
@@ -81,33 +86,48 @@ impl MiseShimEnv {
             .env("PATH", &self.path)
             .env("CARGO_HOME", base.join("cargo-home"))
             .env("RUSTUP_HOME", base.join("rustup-home"))
-            .env("RUSTUP_AUTO_INSTALL", "0")
             .env("MISE_DATA_DIR", base.join("mise-data"))
             .env("MISE_CONFIG_DIR", base.join("mise-config"))
             .env("MISE_CACHE_DIR", base.join("mise-cache"))
             .env("MISE_STATE_DIR", base.join("mise-state"))
             .env("MISE_SHIMS_DIR", base.join("mise-shims"))
             .env("MISE_GLOBAL_CONFIG_FILE", base.join("empty.toml"))
-            .env("MISE_SYSTEM_CONFIG_FILE", base.join("empty.toml"))
-            .env("MISE_AUTO_INSTALL", "false")
-            .env("MISE_EXEC_AUTO_INSTALL", "false")
-            .env("MISE_OFFLINE", "true");
+            .env("MISE_SYSTEM_CONFIG_FILE", base.join("empty.toml"));
         if self.use_cargo_home {
             command.env_remove("MISE_CARGO_HOME");
         } else {
             command.env("MISE_CARGO_HOME", base.join("mise-cargo-home"));
         }
         for key in [
+            "RUSTUP_AUTO_INSTALL",
+            "MISE_AUTO_INSTALL",
+            "MISE_EXEC_AUTO_INSTALL",
+            "MISE_OFFLINE",
             "RUSTUP_TOOLCHAIN",
             "MISE_RUST_VERSION",
             "MISE_TRUSTED_CONFIG_PATHS",
+            "MISE_RUSTUP_HOME",
             "CARGO",
             "VELNOR_CARGO_REAL",
             "VELNOR_CARGO_SHIM_MODE",
+            "MBX_CARGO_SHIM_MODE",
+            "__MISE_ACTIVE_WRAPPERS",
+            "VELNOR_CARGO_CONFIG",
+            "VELNOR_CARGO_WRAPPER",
+            "VELNOR_CARGO_MBX",
+            "RUSTC",
+            "RUSTC_WRAPPER",
         ] {
             command.env_remove(key);
         }
-        Ok(command.output()?)
+        command
+    }
+
+    pub(crate) fn run_check_metadata(
+        &self,
+        checkout_path: &Path,
+    ) -> Result<Output, Box<dyn Error>> {
+        Ok(self.command(checkout_path).output()?)
     }
 }
 
@@ -212,10 +232,39 @@ pub(crate) fn write_wrapper(
     marker: &Path,
 ) -> Result<PathBuf, Box<dyn Error>> {
     let script = checkout_path.join("wrapper.sh");
+    write_trap_script(&script, marker)?;
+    Ok(script)
+}
+
+pub(crate) fn write_trap_script(script: &Path, marker: &Path) -> Result<(), Box<dyn Error>> {
+    if let Some(parent) = script.parent() {
+        fs::create_dir_all(parent)?;
+    }
     fs::write(
-        &script,
+        script,
         format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
     )?;
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
-    Ok(script)
+    fs::set_permissions(script, fs::Permissions::from_mode(0o755))?;
+    Ok(())
+}
+
+pub(crate) fn write_env_recorder(script: &Path, env_log: &Path) -> Result<(), Box<dyn Error>> {
+    if let Some(parent) = script.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(
+        script,
+        format!(
+            "#!/bin/sh\nenv > '{}'\nprintf 'recorded\\n' >&2\nexit 1\n",
+            env_log.display()
+        ),
+    )?;
+    fs::set_permissions(script, fs::Permissions::from_mode(0o755))?;
+    Ok(())
+}
+
+pub(crate) fn symlink_cargo(bin_dir: &Path, target: &Path) -> Result<(), Box<dyn Error>> {
+    fs::create_dir_all(bin_dir)?;
+    symlink(target, bin_dir.join("cargo"))?;
+    Ok(())
 }

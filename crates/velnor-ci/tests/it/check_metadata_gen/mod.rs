@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod hardening;
+mod wrappers;
+
 use std::error::Error;
 use std::fs;
 use std::path::Path;
@@ -16,12 +19,12 @@ type TestResult = Result<(), Box<dyn Error>>;
 const RECORDED: &str = ".velnor/rust-metadata.json";
 const LOCK: &str = ".velnor/rust-ci.lock";
 const SAMPLE_LOCK: &str =
-    include_str!("../../../../generator/samples/helper-lock/view/.velnor/rust-ci.lock");
+    include_str!("../../../../../generator/samples/helper-lock/view/.velnor/rust-ci.lock");
 
-struct Checkout(velnor_test_support::ScratchDir);
+pub(crate) struct Checkout(velnor_test_support::ScratchDir);
 
 impl Checkout {
-    fn new(name: &str) -> Result<Self, Box<dyn Error>> {
+    pub(crate) fn new(name: &str) -> Result<Self, Box<dyn Error>> {
         Self::pinned(name, None)
     }
 
@@ -44,7 +47,7 @@ impl Checkout {
         Ok(checkout)
     }
 
-    fn git(&self, arguments: &[&str]) -> TestResult {
+    pub(crate) fn git(&self, arguments: &[&str]) -> TestResult {
         let status = Command::new("git")
             .args(arguments)
             .current_dir(self.0.path())
@@ -52,14 +55,14 @@ impl Checkout {
         status.success().then_some(()).ok_or("git failed".into())
     }
 
-    fn write(&self, path: &str, text: &str) -> TestResult {
+    pub(crate) fn write(&self, path: &str, text: &str) -> TestResult {
         let file = self.0.join(path);
         fs::create_dir_all(file.parent().ok_or("no parent")?)?;
         fs::write(file, text)?;
         Ok(())
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -171,7 +174,7 @@ fn a_toolchain_path_in_the_repository_is_refused_and_its_cargo_never_runs() -> T
 #[test]
 fn a_toolchain_channel_in_the_repository_is_not_refused() -> TestResult {
     let checkout = Checkout::new("toolchain-channel")?;
-    let own: toml::Value = toml::from_str(include_str!("../../../../rust-toolchain.toml"))?;
+    let own: toml::Value = toml::from_str(include_str!("../../../../../rust-toolchain.toml"))?;
     let channel = own["toolchain"]["channel"]
         .as_str()
         .ok_or("the repository pins no channel")?;
@@ -199,6 +202,9 @@ fn a_mise_config_of_the_repository_never_runs_during_the_check() -> TestResult {
     let mut control = Command::new(&mise);
     control
         .args(["exec", "--", "true"])
+        .env_remove("MISE_NO_CONFIG")
+        .env_remove("MISE_NO_ENV")
+        .env_remove("MISE_NO_HOOKS")
         .env("MISE_TRUSTED_CONFIG_PATHS", checkout.path())
         .current_dir(checkout.path())
         .output()?;
@@ -239,47 +245,6 @@ fn check_metadata_succeeds_under_mise_shim_path_and_ignores_repo_mise() -> TestR
         );
         assert!(!source_marker.exists(), "{name}: sourced repo script ran");
         assert!(!wrapper_marker.exists(), "{name}: repo cargo wrapper ran");
-    }
-    Ok(())
-}
-
-#[test]
-fn check_metadata_under_mise_shim_supports_toolchain_channel_and_fails_on_drift_or_bad_pin()
--> TestResult {
-    let channel = own_channel()?;
-    let env = MiseShimEnv::new("channel", &channel, false)?;
-
-    let tc_repo = Checkout::new("tc-only")?;
-    tc_repo.write(
-        "rust-toolchain.toml",
-        &format!("[toolchain]\nchannel = \"{channel}\"\n"),
-    )?;
-    tc_repo.git(&["add", "."])?;
-    let output = env.run_check_metadata(tc_repo.path())?;
-    assert!(
-        output.status.success(),
-        "rust-toolchain.toml fallback failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    tc_repo.write("tests/x.rs", "fn main() {}\n")?;
-    tc_repo.git(&["add", "."])?;
-    let drift = env.run_check_metadata(tc_repo.path())?;
-    assert!(!drift.status.success(), "drift passed under mise-shim PATH");
-
-    for (label, mise_toml) in [
-        ("unpinned", ""),
-        ("unsafe-flag", "[tools]\nrust = \"--bad\"\n"),
-        ("unsafe-path", "[tools]\nrust = \"/tmp/evil\"\n"),
-    ] {
-        let bad = Checkout::new(label)?;
-        bad.write("mise.toml", mise_toml)?;
-        bad.git(&["add", "."])?;
-        let out = env.run_check_metadata(bad.path())?;
-        assert!(
-            !out.status.success(),
-            "{label} succeeded without a safe pin"
-        );
     }
     Ok(())
 }

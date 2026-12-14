@@ -3,9 +3,10 @@
 
 use std::collections::BTreeMap;
 use std::env;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::ErrorKind;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
@@ -20,6 +21,19 @@ use super::{
 };
 
 const MANIFEST: &str = "Cargo.toml";
+const MIRROR_MARKER: &str = "# velnor-ci crates-mirror owns this file";
+const FRONT_DIRECTORIES: &[&str] = &["shims", "command-wrappers"];
+
+fn missing_file_or_read(
+    file: &Path,
+    bytes_result: Result<Vec<u8>, std::io::Error>,
+) -> Result<Option<Vec<u8>>, Error> {
+    match bytes_result {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Error::File(file.into(), error)),
+    }
+}
 
 pub fn check_metadata(directory: &Path) -> Result<(), Error> {
     let root = toplevel(directory)?;
@@ -72,10 +86,8 @@ fn refuse_toolchain_paths(root: &Path, directory: &Path) -> Result<(), Error> {
     {
         for name in [TOOLCHAIN_PLAIN, TOOLCHAIN_TOML] {
             let file = folder.join(name.as_str());
-            let bytes = match fs::read(&file) {
-                Ok(bytes) => bytes,
-                Err(error) if error.kind() == ErrorKind::NotFound => continue,
-                Err(error) => return Err(Error::File(file, error)),
+            let Some(bytes) = missing_file_or_read(&file, fs::read(&file))? else {
+                continue;
             };
             let named = toolchain(&BTreeMap::from([(name, bytes)])).map_err(Error::Detect)?;
             if named.is_some_and(|named| named.path.is_some()) {
@@ -138,23 +150,45 @@ fn isolated_cargo(
     arguments: &[&OsStr],
     rust_version: Option<&str>,
 ) -> Result<Vec<u8>, Error> {
-    let direct = (executable == "cargo").then(non_mise_cargo).flatten();
+    let search_path = sanitized_path();
+    let direct = (executable == "cargo")
+        .then(|| non_mise_cargo(&search_path))
+        .flatten();
+    let fallback = (executable == "cargo" && direct.is_none())
+        .then(|| fallback_mise_cargo(&search_path))
+        .flatten();
     let program = direct
         .as_deref()
+        .or(fallback.as_deref())
         .map_or(OsStr::new(executable), Path::as_os_str);
     let mut command = Process::new(program);
     command
         .args(arguments)
         .current_dir(directory)
+        .env("PATH", child_path(&search_path))
         .env("MISE_NO_CONFIG", "1")
         .env("MISE_NO_ENV", "1")
-        .env("MISE_NO_HOOKS", "1");
+        .env("MISE_NO_HOOKS", "1")
+        .env("MISE_AUTO_INSTALL", "false")
+        .env("MISE_EXEC_AUTO_INSTALL", "false")
+        .env("RUSTUP_AUTO_INSTALL", "0");
+    for key in ["HOME", "CARGO_HOME", "MISE_CARGO_HOME", "RUSTUP_HOME"] {
+        if env::var_os(key).is_some_and(|value| !Path::new(&value).is_absolute()) {
+            command.env_remove(key);
+        }
+    }
+    if let Some(mise_rustup_home) = non_empty_abs_env("MISE_RUSTUP_HOME")
+        && (env_is_empty("RUSTUP_HOME")
+            || (!has_toolchains(Path::new(&env::var_os("RUSTUP_HOME").unwrap_or_default()))
+                && has_toolchains(&mise_rustup_home)))
+    {
+        command.env("RUSTUP_HOME", mise_rustup_home);
+    }
     if let Some(version) = rust_version {
-        if direct.is_some() {
-            if env_is_empty("RUSTUP_TOOLCHAIN") {
-                command.env("RUSTUP_TOOLCHAIN", version);
-            }
-        } else if env_is_empty("MISE_RUST_VERSION") {
+        if env_is_empty("RUSTUP_TOOLCHAIN") {
+            command.env("RUSTUP_TOOLCHAIN", version);
+        }
+        if env_is_empty("MISE_RUST_VERSION") {
             command.env("MISE_RUST_VERSION", version);
         }
     }
@@ -165,34 +199,119 @@ fn env_is_empty(name: &str) -> bool {
     env::var_os(name).is_none_or(|value| value.is_empty())
 }
 
-fn non_mise_cargo() -> Option<PathBuf> {
-    let on_path = env::var_os("PATH").into_iter().flat_map(|path| {
-        env::split_paths(&path)
-            .map(|dir| dir.join("cargo"))
-            .collect::<Vec<_>>()
-    });
-    let cargo_home = env::var_os("CARGO_HOME")
+fn non_empty_abs_env(name: &str) -> Option<PathBuf> {
+    env::var_os(name)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .or_else(|| {
-            env::var_os("HOME")
-                .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join(".cargo"))
-        })
-        .into_iter()
-        .map(|home| home.join("bin/cargo"));
-    on_path
-        .chain(cargo_home)
-        .find(|candidate| candidate.is_file() && !is_mise_binary(candidate))
+        .filter(|path| path.is_absolute())
 }
 
-fn is_mise_binary(path: &Path) -> bool {
-    fs::canonicalize(path).is_ok_and(|target| {
-        target
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name == "mise" || name == "mise.exe")
+fn has_toolchains(rustup_home: &Path) -> bool {
+    rustup_home.is_absolute() && rustup_home.join("toolchains").is_dir()
+}
+
+fn sanitized_path() -> OsString {
+    let raw = env::var_os("PATH").unwrap_or_default();
+    env::join_paths(env::split_paths(&raw).filter(|dir| dir.is_absolute())).unwrap_or_default()
+}
+
+fn child_path(search_path: &OsStr) -> OsString {
+    env::join_paths(env::split_paths(search_path).filter(|dir| {
+        let candidate = dir.join("cargo");
+        !(is_mirror_wrapper(&candidate) || is_mbx_shim(&candidate))
+    }))
+    .unwrap_or_default()
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(metadata) = fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn non_mise_cargo(search_path: &OsStr) -> Option<PathBuf> {
+    let on_path = env::split_paths(search_path).map(|dir| dir.join("cargo"));
+    let home_candidates = ["CARGO_HOME", "MISE_CARGO_HOME"]
+        .into_iter()
+        .filter_map(non_empty_abs_env)
+        .chain(non_empty_abs_env("HOME").map(|home| home.join(".cargo")))
+        .map(|home| home.join("bin/cargo"));
+    on_path
+        .chain(home_candidates)
+        .find(|candidate| is_executable_file(candidate) && !is_wrapper_cargo(candidate))
+}
+
+fn fallback_mise_cargo(search_path: &OsStr) -> Option<PathBuf> {
+    env::split_paths(search_path)
+        .map(|dir| dir.join("cargo"))
+        .find(|candidate| is_executable_file(candidate) && is_mise_front(candidate))
+}
+
+fn is_wrapper_cargo(candidate: &Path) -> bool {
+    is_mise_front(candidate) || is_mirror_wrapper(candidate) || is_mbx_shim(candidate)
+}
+
+fn is_mise_front(candidate: &Path) -> bool {
+    let in_front = |path: &Path| {
+        path.components().any(|part| {
+            FRONT_DIRECTORIES
+                .iter()
+                .any(|front| part.as_os_str() == *front)
+        })
+    };
+    if in_front(candidate) {
+        return true;
+    }
+    fs::canonicalize(candidate).is_ok_and(|target| {
+        in_front(&target)
+            || target
+                .file_name()
+                .and_then(OsStr::to_str)
+                .is_some_and(|name| {
+                    name == "mise"
+                        || name.eq_ignore_ascii_case("mise.exe")
+                        || name.starts_with("mise-")
+                })
     })
+}
+
+fn is_mirror_wrapper(candidate: &Path) -> bool {
+    candidate
+        .parent()
+        .into_iter()
+        .flat_map(|dir| [Some(dir), dir.parent()])
+        .flatten()
+        .any(|dir| {
+            fs::read_to_string(dir.join("config.toml"))
+                .is_ok_and(|text| text.starts_with(MIRROR_MARKER))
+        })
+}
+
+fn is_mbx_shim(candidate: &Path) -> bool {
+    candidate
+        .parent()
+        .is_some_and(|dir| dir.join("mbx-target").is_file())
+        || fs::canonicalize(candidate).is_ok_and(|target| {
+            target
+                .file_name()
+                .and_then(OsStr::to_str)
+                .is_some_and(|name| {
+                    name == "mbx"
+                        || name.eq_ignore_ascii_case("mbx.exe")
+                        || name.starts_with("mbx-")
+                })
+        })
 }
 
 fn pinned_rust_version(files: &BTreeMap<RepoPath, Vec<u8>>) -> Option<String> {
@@ -226,8 +345,9 @@ fn pinned_rust_version(files: &BTreeMap<RepoPath, Vec<u8>>) -> Option<String> {
 }
 
 fn is_safe_toolchain(version: &str) -> bool {
-    !version.is_empty()
-        && !version.starts_with('-')
+    version.starts_with(|first: char| first.is_ascii_alphanumeric())
+        && !matches!(version, "system" | "latest")
+        && !version.contains("..")
         && version
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
