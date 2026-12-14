@@ -40,8 +40,8 @@ fn a_rendered_docker_or_app_token_step_is_accepted_only_at_its_pinned_commit() {
             "docker/build-push-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550",
         ),
         (
-            "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510",
             "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",
+            "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510",
         ),
     ] {
         assert_eq!(rules_of(pinned), Vec::<Rule>::new(), "{pinned}");
