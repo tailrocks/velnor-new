@@ -14,7 +14,7 @@ use crate::check::RawCheck;
 use crate::error::ReleaseError;
 use crate::error_family::FamilyError;
 use crate::family_options::{FamilyOptions, FamilyTrigger, family_options};
-use crate::preview::{PreviewPlan, parse_preview};
+use crate::preview::{PreviewPlan, RawPreview, parse_optional_preview};
 use crate::release_plz::valid_package_name;
 use crate::ruleset::DEFAULT_RELEASE_APP_SLUG;
 use crate::tap::TapConfig;
@@ -114,12 +114,6 @@ struct RawBinary {
     build_setup: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawPreview {
-    keep: Option<i64>,
-}
-
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Raw {
@@ -205,19 +199,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
     if after.is_empty() || after.iter().any(|name| name.trim().is_empty()) {
         return Err(ReleaseError::EmptyAfter);
     }
-    let roots = raw.roots.unwrap_or_else(|| vec![".".to_owned()]);
-    if roots.is_empty() {
-        return Err(ReleaseError::EmptyRoots);
-    }
-    refuse_expressions("roots", &text_refs(&roots))?;
-    if let Some(root) = roots.iter().find(|root| {
-        root.as_str() != "."
-            && (root.is_empty()
-                || root.starts_with(['/', '-'])
-                || root.split('/').any(|part| matches!(part, "" | "." | "..")))
-    }) {
-        return Err(ReleaseError::UnsafeRoot { root: root.clone() });
-    }
+    let roots = parse_roots(raw.roots)?;
     refuse_expressions(
         "zigbuild_tools_task",
         &raw.zigbuild_tools_task
@@ -233,10 +215,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
             .collect::<Vec<_>>(),
     )?;
     let app_slug = app_slug(raw.release_app_slug)?;
-    if raw.preview.is_some() && raw.family_tag.is_none() {
-        return Err(FamilyError::NeedsFamilyTag { key: "preview" }.into());
-    }
-    let preview = raw.preview.map(|raw| parse_preview(raw.keep)).transpose()?;
+    let preview = parse_optional_preview(raw.preview, raw.family_tag.is_some())?;
     if raw.tap.is_some() && raw.family_tag.is_none() {
         return Err(FamilyError::NeedsFamilyTag { key: "tap" }.into());
     }
@@ -282,6 +261,23 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
         app_slug,
         tap: raw.tap,
     })
+}
+
+fn parse_roots(raw: Option<Vec<String>>) -> Result<Vec<String>, ReleaseError> {
+    let roots = raw.unwrap_or_else(|| vec![".".to_owned()]);
+    if roots.is_empty() {
+        return Err(ReleaseError::EmptyRoots);
+    }
+    refuse_expressions("roots", &text_refs(&roots))?;
+    if let Some(root) = roots.iter().find(|root| {
+        root.as_str() != "."
+            && (root.is_empty()
+                || root.starts_with(['/', '-'])
+                || root.split('/').any(|part| matches!(part, "" | "." | "..")))
+    }) {
+        return Err(ReleaseError::UnsafeRoot { root: root.clone() });
+    }
+    Ok(roots)
 }
 
 fn text_refs(values: &[String]) -> Vec<&str> {

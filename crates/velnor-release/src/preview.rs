@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use serde::Deserialize;
+
 use crate::asset_name::asset_name_uses_version;
 use crate::error::ReleaseError;
 use crate::error_family::FamilyError;
@@ -9,6 +11,12 @@ use crate::plan::BinaryPlan;
 use crate::velnor_config::{BinaryFormat, VelnorConfig};
 
 pub const DEFAULT_PREVIEW_KEEP: u8 = 20;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawPreview {
+    keep: Option<i64>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PreviewPlan {
@@ -24,13 +32,22 @@ pub enum PreviewError {
     Checks,
 }
 
-pub(crate) fn parse_preview(keep: Option<i64>) -> Result<PreviewPlan, ReleaseError> {
-    let value = keep.unwrap_or(i64::from(DEFAULT_PREVIEW_KEEP));
+pub(crate) fn parse_optional_preview(
+    raw: Option<RawPreview>,
+    has_family_tag: bool,
+) -> Result<Option<PreviewPlan>, ReleaseError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    if !has_family_tag {
+        return Err(FamilyError::NeedsFamilyTag { key: "preview" }.into());
+    }
+    let value = raw.keep.unwrap_or(i64::from(DEFAULT_PREVIEW_KEEP));
     let keep = u8::try_from(value)
         .ok()
         .filter(|keep| (1..=100).contains(keep))
         .ok_or(PreviewError::Keep { value })?;
-    Ok(PreviewPlan { keep })
+    Ok(Some(PreviewPlan { keep }))
 }
 
 pub(crate) fn check_preview(
