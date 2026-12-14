@@ -212,7 +212,8 @@ impl fmt::Display for ImageError {
             ),
             Self::NotLinuxRunner { runner } => write!(
                 f,
-                "the runner `{runner}` is not a Linux x64 runner; the image jobs build linux/amd64 images with Docker Buildx and install no emulation, so they need an x64 Linux runner with Docker"
+                "the runner `{runner}` is not a Linux x64 runner; the image jobs build linux/amd64 images with Docker Buildx and install no emulation, so they need an x64 Linux runner with Docker; `control_runner` and `publish_runner` name another pool than `runner`, so the top-level `os` does not describe them and their label must name Linux x64 itself: {naming}",
+                naming = velnor_model::LINUX_X64_NAMING
             ),
             Self::SysrootLockMissing { image } => write!(
                 f,
@@ -282,7 +283,7 @@ impl ImageError {
             ),
             Self::PublishPoolShared { image, runner } => write!(
                 f,
-                "image {image}: `{runner}` is a self-hosted runner shared with the pull request build, so code of a pull request could persist on it and reach the registry credentials of the publish job; set publish_runner to a separate or ephemeral pool (the same label only for a pool whose runners are ephemeral)"
+                "image {image}: `{runner}` is a self-hosted runner shared with the pull request build, so code of a pull request could persist on it and reach the registry credentials of the publish job; set publish_runner to a separate pool that no pull request reaches (the same label as the runner is accepted, but the publish job then runs on a pool that pull request builds reach and exposes the registry credentials to it)"
             ),
             Self::ControlRunnerDiffers { first, second } => write!(
                 f,

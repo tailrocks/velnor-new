@@ -77,7 +77,7 @@ pub(crate) fn changes_job(
         ))),
         permissions: permissions(&[("contents", "read"), ("pull-requests", "read")]),
         outputs,
-        runs_on: workflow.runners.hosted().to_owned(),
+        runs_on: workflow.control_runner(),
         timeout_minutes: CHANGES_TIMEOUT_MINUTES,
         steps: vec![
             install_helper(workflow.helper),

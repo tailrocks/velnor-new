@@ -135,6 +135,54 @@ fn images_cannot_disagree_on_the_one_gate_and_every_runner_must_be_linux_x64() -
 }
 
 #[test]
+fn an_explicit_control_runner_hosts_the_changes_job() -> TestResult {
+    let view = edited("image-workspace", |text| {
+        text.replace(
+            "pr_build = \"inputs\"\n",
+            "pr_build = \"inputs\"\ncontrol_runner = \"ubuntu-26.04-scale-set-control\"\n",
+        )
+    })?;
+    let workflow = image(&view)?;
+    assert_eq!(
+        workflow["jobs"]["image-changes"]["runs-on"],
+        "ubuntu-26.04-scale-set-control"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_control_or_publish_runner_must_name_linux_x64_even_when_os_is_declared() -> TestResult {
+    for (os, key, label, refused) in [
+        ("", "control_runner", "build-pool", true),
+        ("os = \"linux\"\n", "control_runner", "build-pool", true),
+        ("os = \"linux\"\n", "control_runner", "ubuntu-ampere-pool", true),
+        ("os = \"linux\"\n", "publish_runner", "build-pool", true),
+        ("os = \"linux\"\n", "control_runner", "ubuntu-x64-control-pool", false),
+        ("", "control_runner", "linux-pool", true),
+        ("os = \"linux\"\n", "control_runner", "linux-pool", true),
+        ("", "control_runner", "ubuntu-m1-pool", true),
+        ("", "publish_runner", "linux-pool", true),
+        ("", "publish_runner", "ubuntu-m1-pool", true),
+    ] {
+        let view = edited("image-plain", |text| {
+            let text = text.replace("hosted = false\n", &format!("hosted = false\n{os}"));
+            if key == "publish_runner" {
+                text.replace("publish_runner = \"ubuntu-26.04-scale-set-publish\"", &format!("publish_runner = \"{label}\""))
+            } else {
+                text.replace("attestations = false\n", &format!("attestations = false\n{key} = \"{label}\"\n"))
+            }
+        })?;
+        let result = expected_files(&view);
+        let not_linux = matches!(result, Err(GenerateError::Image(ImageError::NotLinuxRunner { .. })));
+        assert_eq!(not_linux, refused, "{os}{key} = {label}: {:?}", result.err());
+        if !refused {
+            assert!(result.is_ok(), "{key} = {label}: {:?}", result.err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_control_or_publish_runner_that_names_another_os_or_arch_is_refused() -> TestResult {
     for (key, labels) in [
         (

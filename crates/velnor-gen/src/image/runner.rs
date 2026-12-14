@@ -19,7 +19,7 @@ pub(super) fn linux_x64(label: &RunnerLabel) -> Result<(), ImageError> {
     }
 }
 
-fn publish_runner(label: &RunnerLabel) -> Result<(), ImageError> {
+fn x64_pool(label: &RunnerLabel) -> Result<(), ImageError> {
     if MisePlatform::is_linux_x64_pool(label.as_str(), None) {
         Ok(())
     } else {
@@ -34,9 +34,9 @@ pub(crate) fn check_runners(facts: &RepoFacts, images: &[ImageConfig]) -> Result
     let mut control: Option<(&str, Option<&RunnerLabel>)> = None;
     for image in images {
         if let Some(label) = &image.control_runner {
-            linux_x64(label)?;
+            x64_pool(label)?;
         }
-        publish_runner(image.publish_runner.as_ref().unwrap_or(runner))?;
+        x64_pool(image.publish_runner.as_ref().unwrap_or(runner))?;
         if !facts.config.hosted_runners.contains(runner) && image.publish_runner.is_none() {
             return Err(ImageError::PublishPoolShared {
                 image: image.name.clone(),

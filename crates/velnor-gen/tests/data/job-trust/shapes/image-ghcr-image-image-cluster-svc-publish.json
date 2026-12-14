@@ -172,7 +172,7 @@
         "contents": "read",
         "pull-requests": "read"
       },
-      "runs-on": "ubuntu-latest",
+      "runs-on": "ubuntu-slim",
       "steps": [
         {
           "env": {
