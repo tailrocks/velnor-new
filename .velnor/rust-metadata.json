@@ -2723,7 +2723,7 @@
     "crates/velnor-archive-guard/Cargo.toml": "3a207ddcfde38abca6c0c74787639b0907fc94eb881ae5bb7b6a456092347439",
     "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
     "crates/velnor-ci/Cargo.toml": "23effe20491b69292857a67aad132e3da82576cb2d3683cfe8306323bb433d56",
-    "crates/velnor-gen/Cargo.toml": "6370d5a16c2cc68ca56e59ad7a79f8089a45601eeffa59b8e94c22f14cd7ab82",
+    "crates/velnor-gen/Cargo.toml": "3fcd69dec032ad7afff158889057e7b8ec4bb709d84996e4ded2cdfe5ec1eaf3",
     "crates/velnor-local/Cargo.toml": "f4f381eb2ab2deab5358e1c50e04721ecbe26d568681c7ac84130a2f82e5768f",
     "crates/velnor-model/Cargo.toml": "8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8",
     "crates/velnor-release/Cargo.toml": "dca29d0f14443af5811f5454770fce6193056a6e8e3c0c72ae1729399b176459",
