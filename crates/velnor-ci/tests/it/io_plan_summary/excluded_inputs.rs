@@ -2,9 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{
-    BTreeSet, InputKey, InputOwner, PackageName, Repo, RepoPath, assert_input_key_owned_by_app,
-    input_path, module_repo, plan_command,
+    BTreeSet, InputKey, InputOwner, PackageName, Repo, RepoPath, assert_conditional_module_inputs,
+    assert_input_key_owned_by_app, input_path, module_repo, plan_command, unresolved,
 };
+
+#[test]
+fn an_escaped_conditional_module_path_keeps_the_fallback_input_and_unresolved_owner() {
+    assert_conditional_module_inputs(r"alternate\u{2e}rs", &unresolved("src/interop/mod.rs"));
+}
 
 #[test]
 fn a_macro_emitting_an_excluded_file_module_keeps_rust_selected() {
@@ -26,7 +31,10 @@ fn a_macro_emitting_an_excluded_file_module_keeps_rust_selected() {
     for changed in ["README.md", "vendor/module.rs"] {
         assert_plan_output(&plan_outputs(&repo, changed), "rust_root_mode=all");
     }
-    assert_input_key_owned_by_app(&repo, &InputKey::Unresolved);
+    assert_input_key_owned_by_app(
+        &repo,
+        &InputKey::Unresolved(RepoPath::from_static("src/lib.rs")),
+    );
 }
 
 #[test]

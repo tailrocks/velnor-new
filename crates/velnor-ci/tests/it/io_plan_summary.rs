@@ -242,9 +242,8 @@ fn conditional_module_paths_keep_inputs_from_both_excluded_alternatives() {
     assert_conditional_module_inputs("alternate.rs", &input_path("README.md"));
 }
 
-#[test]
-fn an_escaped_conditional_module_path_keeps_the_fallback_input_and_unresolved_owner() {
-    assert_conditional_module_inputs(r"alternate\u{2e}rs", &InputKey::Unresolved);
+fn unresolved(path: &'static str) -> InputKey {
+    InputKey::Unresolved(RepoPath::from_static(path))
 }
 
 fn assert_conditional_module_inputs(alternate: &str, expected: &InputKey) {
@@ -313,7 +312,7 @@ fn many_conditional_inline_paths_keep_an_unresolved_workspace_input() {
         (&format!("{alternate}/leaf.rs"), ""),
     ]);
     let outputs = root_plan_outputs(&repo);
-    assert_input_key_owned_by_app(&repo, &InputKey::Unresolved);
+    assert_input_key_owned_by_app(&repo, &unresolved("src/lib.rs"));
     for line in [
         "rust_root_doctests=run",
         "rust_root_docs=run",

@@ -199,7 +199,7 @@ pub struct UnownedPackage {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum InputKey {
     Everything,
-    Unresolved,
+    Unresolved(RepoPath),
     Path(RepoPath),
 }
 
@@ -213,7 +213,7 @@ impl InputKey {
     pub fn path(&self) -> Option<&RepoPath> {
         match self {
             Self::Path(path) => Some(path),
-            Self::Everything | Self::Unresolved => None,
+            Self::Everything | Self::Unresolved(_) => None,
         }
     }
 }

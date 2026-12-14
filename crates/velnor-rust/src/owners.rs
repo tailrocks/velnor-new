@@ -341,7 +341,7 @@ mod tests {
             .keys()
             .filter_map(|key| match key {
                 InputKey::Path(p) => Some(p.clone()),
-                InputKey::Everything | InputKey::Unresolved => None,
+                InputKey::Everything | InputKey::Unresolved(_) => None,
             })
             .collect();
         assert_eq!(

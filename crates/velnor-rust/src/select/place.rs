@@ -31,12 +31,11 @@ impl<'a> Graph<'a> {
         let listed: Vec<&InputOwner> = locked.iter().copied().chain(everywhere).collect();
         let input = SelectionReason::Input(path.clone());
         self.seed_owners(&listed.iter().copied(), &input, walk);
-        if let Some(unresolved) = self.inputs.get(&InputKey::Unresolved) {
-            self.seed_owners(
-                &unresolved.iter(),
-                &SelectionReason::UnresolvedInclude,
-                walk,
-            );
+        for (key, owners) in self.inputs {
+            if let InputKey::Unresolved(source) = key {
+                let reason = SelectionReason::UnresolvedInclude(source.clone());
+                self.seed_owners(&owners.iter(), &reason, walk);
+            }
         }
         let patch_target = self.place_patch(path, walk);
         if self.place_lock(path, walk) {

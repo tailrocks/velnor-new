@@ -15,6 +15,7 @@ use crate::doc_steps::modules::{
 };
 use crate::doc_steps::tokens::{Token, tokens};
 use crate::error::DetectError;
+use crate::include_scan::{Include, include_form};
 use crate::lock::{LOCK_PATH, parse_lock};
 use crate::reads::{INPUTS_LOCK, parse_inputs_lock};
 use crate::select::relative;
@@ -91,7 +92,7 @@ fn dependency_inputs(view: &RepoView, manifest: &RepoPath) -> BTreeSet<InputKey>
         }
     }
     if unresolved {
-        scan.reads.insert(InputKey::Unresolved);
+        scan.reads.insert(InputKey::Unresolved(manifest.clone()));
     }
     scan.run()
 }
@@ -110,13 +111,6 @@ impl IncludeEvidence {
             Self::SourceOnly
         }
     }
-}
-
-enum Embedded<'t> {
-    Literal(&'t str),
-    ManifestDir(String),
-    Output,
-    Unresolved,
 }
 
 struct Scan<'a> {
@@ -189,7 +183,7 @@ impl<'a> Scan<'a> {
             match self.view.files.get(&file.path) {
                 Some(bytes) => self.scan(&file, &String::from_utf8_lossy(bytes)),
                 None if self.view.symlinks.contains(&file.path) || !is_rust_source(&file.path) => {
-                    self.reads.insert(InputKey::Unresolved);
+                    self.reads.insert(InputKey::Unresolved(file.path.clone()));
                 }
                 None => {}
             }
@@ -204,7 +198,7 @@ impl<'a> Scan<'a> {
             resolve_tracked(self.view, base, path, || unresolved = true)
         });
         if unresolved || children.unresolved {
-            self.reads.insert(InputKey::Unresolved);
+            self.reads.insert(InputKey::Unresolved(file.path.clone()));
         }
         for (child, _) in children.files {
             if !self.inferred.contains(&child.path) {
@@ -226,24 +220,24 @@ impl<'a> Scan<'a> {
                 continue;
             };
             let audited = self.evidence == IncludeEvidence::Audited;
-            let resolved = match embedded(argument) {
-                Embedded::Literal(literal) => literal_path(literal).and_then(|path| {
+            let resolved = match include_form(argument) {
+                Include::Literal(literal) => literal_path(literal).and_then(|path| {
                     resolve_tracked(self.view, &directory_of(&file.path), path, || {})
                 }),
-                Embedded::ManifestDir(joined) if audited => {
+                Include::ManifestDir(joined) if audited => {
                     joined.strip_prefix('/').and_then(|path| {
                         resolve_tracked(self.view, &self.directory_parts(), path, || {})
                     })
                 }
-                Embedded::Output if audited => continue,
-                Embedded::ManifestDir(_) | Embedded::Output | Embedded::Unresolved => None,
+                Include::Output if audited => continue,
+                Include::ManifestDir(_) | Include::Output | Include::Unresolved => None,
             };
             let Some(resolved) = resolved else {
-                self.reads.insert(InputKey::Unresolved);
+                self.reads.insert(InputKey::Unresolved(file.path.clone()));
                 continue;
             };
             if *name == "include" {
-                self.follow(&resolved);
+                self.follow(&file.path, &resolved);
             }
             self.reads.insert(InputKey::Path(resolved));
         }
@@ -255,53 +249,12 @@ impl<'a> Scan<'a> {
         })
     }
 
-    fn follow(&mut self, included: &RepoPath) {
+    fn follow(&mut self, file: &RepoPath, included: &RepoPath) {
         if self.view.files.contains_key(included) || is_rust_source(included) {
             self.walk
                 .extend([(ModuleFile::inferred(included, true), ())]);
         } else {
-            self.reads.insert(InputKey::Unresolved);
-        }
-    }
-}
-
-fn embedded<'t>(argument: &[Token<'t>]) -> Embedded<'t> {
-    match argument {
-        [Token::Str(literal), ..] => Embedded::Literal(literal),
-        [
-            Token::Ident("concat"),
-            Token::Punct('!'),
-            Token::Punct('('),
-            Token::Ident("env"),
-            Token::Punct('!'),
-            Token::Punct('('),
-            Token::Str(variable),
-            Token::Punct(')'),
-            rest @ ..,
-        ] => match (*variable, literals(rest)) {
-            ("CARGO_MANIFEST_DIR", Some(joined)) => Embedded::ManifestDir(joined),
-            ("OUT_DIR", Some(joined)) if !joined.split('/').any(|part| part == "..") => {
-                Embedded::Output
-            }
-            _ => Embedded::Unresolved,
-        },
-        _ => Embedded::Unresolved,
-    }
-}
-
-fn literals(rest: &[Token<'_>]) -> Option<String> {
-    let mut joined = String::new();
-    let mut rest = rest;
-    loop {
-        match rest {
-            [Token::Punct(','), Token::Str(literal), tail @ ..] => {
-                joined.push_str(literal_path(literal)?);
-                rest = tail;
-            }
-            [Token::Punct(')'), ..] | [Token::Punct(','), Token::Punct(')'), ..] => {
-                return Some(joined);
-            }
-            _ => return None,
+            self.reads.insert(InputKey::Unresolved(file.clone()));
         }
     }
 }
