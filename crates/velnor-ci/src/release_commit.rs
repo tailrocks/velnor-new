@@ -71,6 +71,7 @@ pub(crate) fn tagged_commit(
     match kind.as_str() {
         "commit" => full_sha(&format!("the commit of tag {tag}"), &sha),
         "tag" => {
+            let sha = full_sha(&format!("the tag object of tag {tag}"), &sha)?;
             let inner: ApiTarget = parse(&github.get(&tag_object_path(repo, &sha))?, "tag object")?;
             match inner.object.kind.as_str() {
                 "commit" => full_sha(&format!("the commit of tag {tag}"), &inner.object.sha),

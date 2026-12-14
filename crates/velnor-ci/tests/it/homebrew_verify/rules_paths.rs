@@ -55,7 +55,9 @@ fn only_allowlisted_paths_classify_and_case_variants_are_refused() {
         "widget.rb",
         "Widget.RB",
         "cmd/x.rb",
-        "Casks/x.rb",
+        "Casks/sub/x.rb",
+        "casks/x.rb",
+        "Casks/Bad.rb",
         "docs/a.rb",
         "docs/a.RB",
         "src/Aliases/x",
@@ -72,6 +74,7 @@ fn only_allowlisted_paths_classify_and_case_variants_are_refused() {
         "LICENSE",
         ".gitignore",
         "Formula/widget.rb",
+        "Casks/widget.rb",
         ".velnor/homebrew.toml",
         ".github/workflows/ci.yml",
         "docs/a.md",
@@ -91,6 +94,7 @@ fn only_allowlisted_paths_classify_and_case_variants_are_refused() {
 fn classification(kind: ChangeKind, formula: &str, guarded: &[&str]) -> Classification {
     Classification {
         formulas: BTreeMap::from([(name(formula), kind)]),
+        casks: BTreeMap::new(),
         guarded: guarded.iter().map(|path| (*path).to_owned()).collect(),
     }
 }
@@ -101,7 +105,8 @@ fn admission_follows_the_base_config_the_gates_and_the_co_change_rule() {
     let gated = BTreeSet::from([name("taskrock")]);
     let nothing = BTreeSet::new();
     let admitted = |class: &Classification, gates: &BTreeSet<FormulaName>| {
-        admit(class, &config, gates).map(|changed| changed.len())
+        admit(class, &config, gates, &nothing)
+            .map(|changed| changed.formulas.len() + changed.casks.len())
     };
     assert_eq!(
         admitted(

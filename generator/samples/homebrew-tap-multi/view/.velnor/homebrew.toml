@@ -1,0 +1,43 @@
+schema = 1
+bot_app = "acme-tap-bot"
+
+[[formula]]
+name = "widget"
+source = "acme/widget"
+signer = ".github/workflows/release.yml"
+tag = "v{{ version }}"
+bin = "widget"
+depends_on = ["gh"]
+
+[formula.platforms]
+linux-x64 = "widget-x86_64-unknown-linux-musl.tar.gz"
+linux-arm64 = "widget-aarch64-unknown-linux-musl.tar.gz"
+macos-arm64 = "widget-aarch64-apple-darwin.tar.gz"
+macos-x64 = "widget-x86_64-apple-darwin.tar.gz"
+
+[formula.test]
+args = ["help"]
+expect = "Usage:"
+
+[[formula]]
+name = "gadget"
+source = "acme/gadget"
+signer = ".github/workflows/release.yml"
+tag = "{{ version }}"
+manifest = "crates/gadget/Cargo.toml"
+bin = "gdg"
+linux_packages = ["libsecret-1-0"]
+
+[formula.platforms]
+linux-x64 = "gdg-x86_64-unknown-linux-musl.tar.gz"
+macos-arm64 = "gdg-aarch64-apple-darwin.tar.gz"
+
+[[formula]]
+name = "widget-2"
+source = "acme/widget"
+signer = ".github/workflows/release.yml"
+tag = "v{{ version }}"
+bin = "widget"
+
+[formula.platforms]
+linux-x64 = "widget-x86_64-unknown-linux-musl.tar.gz"

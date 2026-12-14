@@ -1,0 +1,13 @@
+family_tag = "tools-v{{ version }}"
+family_trigger = "tag_push"
+attest = true
+
+[[binaries]]
+package = "app"
+
+[preview]
+keep = 5
+
+[tap]
+repo = "tailrocks/homebrew-tap"
+casks = ["app-cask"]

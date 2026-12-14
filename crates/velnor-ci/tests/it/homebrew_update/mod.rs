@@ -6,14 +6,19 @@ use velnor_release::homebrew::Existing;
 
 mod archives;
 mod archives_headers;
+mod cask;
 mod cli_candidate;
 mod cli_case;
 mod cli_listing;
+mod cli_preview;
 mod cli_run;
 pub(crate) mod cli_server;
 mod cli_workspace;
 pub(crate) mod fakes;
 mod limits;
+mod preview_missing;
+mod preview_refusals;
+pub(crate) mod preview_selection;
 mod refusals;
 mod refusals_assets;
 pub(crate) mod world;
@@ -174,6 +179,7 @@ fn every_archive_is_attested_in_render_order_against_the_one_resolved_commit() {
     for seen in verifier.seen.borrow().iter() {
         assert_eq!(seen.source, "tailrocks/taskrock");
         assert_eq!(seen.signer, ".github/workflows/release.yml");
+        assert_eq!(seen.source_ref, "refs/tags/v0.4.1");
         assert_eq!(seen.commit, COMMIT);
     }
     let tags: Vec<Call> = source

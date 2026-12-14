@@ -23,11 +23,13 @@ pub use crate::cli_args::{
     PrepareArgs, QualificationCommand, QualificationCompareArgs, RunnerDriftArgs, ToolsLocalArgs,
     ToolsVerifyArgs, VerifyCandidateArgs,
 };
-pub use crate::cli_cache::{CacheCommand, DecideArgs, TrimArgs};
+pub use crate::cli_cache::{CacheCommand, DecideArgs, DeleteEntryArgs, TrimArgs};
 pub use crate::cli_handoff::{
     SourcesBudgetArgs, SourcesKeygenArgs, SourcesOpenArgs, SourcesSealArgs, SourcesStageArgs,
 };
-pub use crate::cli_homebrew::{CheckDetectedArgs, HomebrewCommand, UpdateArgs, VerifyArgs};
+pub use crate::cli_homebrew::{
+    CheckDetectedArgs, DispatchArgs, HomebrewCommand, ProposeArgs, UpdateArgs, VerifyArgs,
+};
 pub use crate::cli_image::{ImagePublishArgs, ImageStageArgs, ImageSysrootArgs, OpensslMode};
 pub use crate::cli_image_oci::{ImagePushOciArgs, ImageSealArgs};
 pub use crate::cli_secrets::ScanSecretsArgs;
@@ -390,6 +392,7 @@ pub struct CheckTagArgs {
 }
 
 pub use crate::cli_release::{
-    AlignArgs, CheckConfigArgs, CheckMachoArgs, FamilyTagArgs, PreflightArgs, PublishArgs,
-    RecordArgs, ReleaseCommand, ReleaseGateArgs, VerifyListedArgs,
+    AlignArgs, CheckConfigArgs, CheckMachoArgs, FamilyTagArgs, PreflightArgs, PreviewStatusArgs,
+    PreviewTagArgs, PreviewVersionArgs, PrunePreviewsArgs, PublishArgs, RecordArgs, ReleaseCommand,
+    ReleaseGateArgs, VerifyListedArgs,
 };

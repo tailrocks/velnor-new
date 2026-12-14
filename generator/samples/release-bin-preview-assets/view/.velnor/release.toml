@@ -1,0 +1,26 @@
+family_tag = "tools-v{{ version }}"
+family_trigger = "tag_push"
+attest = true
+commit_file = true
+
+[[binaries]]
+package = "app"
+
+[[assets]]
+name = "macos-app"
+file = "dist/app-macos.zip"
+runs_on = "macos-26"
+tools = ["bun"]
+run = [
+  "bun --no-env-file --config=/dev/null package.ts",
+  "bun --no-env-file --config=/dev/null verify.ts",
+]
+
+[assets.env]
+DEVELOPER_DIR = "/Applications/Xcode_26.1.app/Contents/Developer"
+
+[preview]
+keep = 5
+
+[tap]
+repo = "tailrocks/homebrew-tap"

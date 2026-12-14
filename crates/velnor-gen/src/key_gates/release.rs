@@ -5,10 +5,18 @@
 
 use super::{ConfigFile::Release, KeyGate, gate, gate_filled, gate_value};
 use crate::HELPER_MINIMUM;
-use crate::release::MACHO_HELPER;
+use crate::release::{MACHO_HELPER, PREVIEW_HELPER};
 
 pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "after", HELPER_MINIMUM),
+    gate(Release, "assets", (0, 1, 132)),
+    gate(Release, "assets.env", (0, 1, 132)),
+    gate(Release, "assets.file", (0, 1, 132)),
+    gate(Release, "assets.name", (0, 1, 132)),
+    gate(Release, "assets.run", (0, 1, 132)),
+    gate(Release, "assets.runs_on", (0, 1, 132)),
+    gate(Release, "assets.timeout_minutes", (0, 1, 132)),
+    gate(Release, "assets.tools", (0, 1, 132)),
     // helper-gate: first in tools-v0.1.98 via 29d96c9839
     gate(Release, "attest", (0, 1, 98)),
     gate(Release, "binaries", HELPER_MINIMUM),
@@ -84,8 +92,16 @@ pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "family_trigger", (0, 1, 98)),
     // helper-gate: first in rust-ci-v0.1.82 via 41e7beb8c3
     gate_filled(Release, "pr_only_checks", (0, 1, 82)),
+    gate(Release, "preview", PREVIEW_HELPER),
+    gate(Release, "preview.keep", PREVIEW_HELPER),
     // helper-gate: first in tools-v0.1.125 via a2adf44b42
     gate(Release, "release_app_slug", (0, 1, 125)),
     gate(Release, "roots", HELPER_MINIMUM),
+    gate(Release, "tap", (0, 1, 132)),
+    gate(Release, "tap.app_id_secret", (0, 1, 132)),
+    gate(Release, "tap.app_key_secret", (0, 1, 132)),
+    gate(Release, "tap.casks", (0, 1, 132)),
+    gate(Release, "tap.formulas", (0, 1, 132)),
+    gate(Release, "tap.repo", (0, 1, 132)),
     gate(Release, "zigbuild_tools_task", HELPER_MINIMUM),
 ];

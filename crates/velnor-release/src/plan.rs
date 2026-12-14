@@ -7,6 +7,7 @@ use crate::target::MACOS_RUNNER;
 use crate::{BuildPath, ReleaseRunners, ReleaseTarget};
 use velnor_model::{RepoPath, RustMetadata};
 
+use crate::asset::{AssetPlan, plan_assets};
 use crate::bundle::ExtraBin;
 use crate::check::{CheckPlan, plan_checks};
 use crate::error::ReleaseError;
@@ -19,6 +20,7 @@ use crate::hazards::{
 use crate::lock_version::check_versions;
 use crate::members::{check_inventory, check_registries, inherited_packages, settle_publishing};
 use crate::mise;
+use crate::preview::{PreviewPlan, check_preview};
 use crate::reality::check_reality;
 use crate::registry::check_publish_registries_in_text;
 use crate::release_plz::{RootConfig, read, root_of};
@@ -97,14 +99,34 @@ pub struct BinaryPlan {
     pub tag_pattern: TagPattern,
 }
 
+impl BinaryPlan {
+    #[must_use]
+    pub fn archive_asset_template(&self, platform: ReleaseTarget) -> String {
+        let stem = match &self.asset_name {
+            None => format!("{}-{}", self.bin, platform.triple(self.libc)),
+            Some(template) => crate::asset_name::expand_asset_name(
+                template,
+                &self.bin,
+                platform.file_suffix(),
+                platform.triple(self.libc),
+                crate::tag::VERSION,
+            ),
+        };
+        format!("{stem}.tar.gz")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleasePlan {
     pub roots: Vec<RootPlan>,
     pub after: Vec<String>,
     pub pr_only_checks: Vec<String>,
     pub binaries: Vec<BinaryPlan>,
+    pub assets: Vec<AssetPlan>,
     pub checks: Vec<CheckPlan>,
     pub family: Option<FamilyPlan>,
+    pub preview: Option<PreviewPlan>,
+    pub tap: Option<crate::tap::TapPlan>,
     pub release_plz_version: String,
     pub release_plz_url: String,
     pub release_plz_sha256: String,
@@ -318,10 +340,18 @@ impl ReleasePlan {
             toolchain_path(file, text)?;
         }
         let (family, binaries) = plan_binaries_and_family(&config, &configs, files)?;
+        check_preview(&config, family.as_ref(), &binaries)?;
+        let tap = crate::tap::plan_tap(config.tap.as_ref(), family.as_ref(), &binaries)?;
+        let mut preview = config.preview;
+        if let (Some(preview), Some(tap)) = (preview.as_mut(), tap.as_ref()) {
+            preview.tap_formulas = tap.preview_formulas()?;
+            preview.tap_casks = tap.preview_casks()?;
+        }
         if let Some(metadata) = &files.rust_metadata {
             check_shipped(&config.binaries, &configs, metadata)?;
         }
         let checks = plan_checks(config.checks, &binaries, files.runners)?;
+        let assets = plan_assets(config.assets, files.runners, family.as_ref(), &binaries)?;
         let roots = plan_roots(configs, files.rust_metadata.as_ref());
         check_trigger(family.as_ref(), &roots)?;
         Ok(ReleasePlan {
@@ -329,8 +359,11 @@ impl ReleasePlan {
             after: config.after,
             pr_only_checks: config.pr_only_checks,
             binaries,
+            assets,
             checks,
             family,
+            preview,
+            tap,
             release_plz_version: release_plz.version,
             release_plz_url: release_plz.url,
             release_plz_sha256: release_plz.sha256,

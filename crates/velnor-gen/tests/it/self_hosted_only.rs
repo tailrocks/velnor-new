@@ -40,7 +40,7 @@ fn edit(view: &mut RepoView, path: &RepoPath, from: &str, to: &str) -> Result<()
 
 fn image_repo() -> Result<RepoView, Box<dyn Error>> {
     let mut view = sample("image-private-handoff")?;
-    edit(&mut view, &LOCK_PATH, "0.1.126", "0.1.129")?;
+    edit(&mut view, &LOCK_PATH, "0.1.132", "0.1.129")?;
     Ok(view)
 }
 

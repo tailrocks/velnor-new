@@ -9,6 +9,30 @@ pub fn inert(text: &str) -> String {
 }
 
 #[must_use]
+pub fn redact_inert(text: &str, secrets: &[&str], limit: usize) -> String {
+    let mut ordered: Vec<&str> = secrets.iter().copied().filter(|s| !s.is_empty()).collect();
+    ordered.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    let mut redacted = text.to_owned();
+    for &secret in &ordered {
+        redacted = redacted.replace(secret, "***");
+    }
+    let mut printable: String = redacted.chars().filter(|c| !c.is_control()).collect();
+    for &secret in &ordered {
+        printable = printable.replace(secret, "***");
+    }
+    let mut end = printable.len().min(limit);
+    while !printable.is_char_boundary(end) {
+        end -= 1;
+    }
+    inert(&printable[..end])
+}
+
+#[must_use]
+pub fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+#[must_use]
 pub fn escape(text: &str, property: bool) -> String {
     text.chars()
         .map(|c| match c {
@@ -64,5 +88,16 @@ mod tests {
         assert_eq!(file_value("/runner/temp").ok(), Some("/runner/temp"));
         assert!(file_value("x\nowner=evil").is_err());
         assert!(file_value("x\rowner=evil").is_err());
+    }
+
+    #[test]
+    fn redact_inert_masks_secret_split_by_control_chars() {
+        let masked = super::redact_inert(
+            "state `ghs_split\u{0007}_token` invalid",
+            &["ghs_split_token"],
+            500,
+        );
+        assert!(!masked.contains("ghs_split_token"), "{masked}");
+        assert!(masked.contains("***"), "{masked}");
     }
 }

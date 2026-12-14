@@ -6,6 +6,7 @@ use crate::macos_keys::macos_deployment_target;
 use serde::Deserialize;
 use velnor_model::WORKFLOW_NAME;
 
+use crate::asset::RawAsset;
 use crate::asset_name;
 use crate::binary_platforms::{optional_platforms, platforms};
 use crate::build_setup::build_setup;
@@ -14,8 +15,10 @@ use crate::check::RawCheck;
 use crate::error::ReleaseError;
 use crate::error_family::FamilyError;
 use crate::family_options::{FamilyOptions, FamilyTrigger, family_options};
+use crate::preview::{PreviewPlan, RawPreview, parse_optional_preview};
 use crate::release_plz::valid_package_name;
 use crate::ruleset::DEFAULT_RELEASE_APP_SLUG;
+use crate::tap::TapConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -69,11 +72,14 @@ pub(crate) struct VelnorConfig {
     pub(crate) after: Vec<String>,
     pub(crate) pr_only_checks: Vec<String>,
     pub(crate) binaries: Vec<Binary>,
+    pub(crate) assets: Vec<RawAsset>,
     pub(crate) family_tag: Option<String>,
     pub(crate) family: FamilyOptions,
+    pub(crate) preview: Option<PreviewPlan>,
     pub(crate) checks: Vec<RawCheck>,
     pub(crate) zigbuild_tools_task: Option<String>,
     pub(crate) app_slug: String,
+    pub(crate) tap: Option<TapConfig>,
 }
 
 #[derive(Deserialize)]
@@ -119,6 +125,8 @@ struct Raw {
     pr_only_checks: Vec<String>,
     #[serde(default)]
     binaries: Vec<RawBinary>,
+    #[serde(default)]
+    assets: Vec<RawAsset>,
     family_tag: Option<String>,
     family_trigger: Option<FamilyTrigger>,
     checksums_file: Option<String>,
@@ -127,10 +135,12 @@ struct Raw {
     #[serde(default)]
     attest: bool,
     family_required_checks: Option<bool>,
+    preview: Option<RawPreview>,
     #[serde(default)]
     checks: Vec<RawCheck>,
     zigbuild_tools_task: Option<String>,
     release_app_slug: Option<String>,
+    tap: Option<TapConfig>,
 }
 
 const MAX_APP_SLUG_LENGTH: usize = 64;
@@ -193,7 +203,53 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
     if after.is_empty() || after.iter().any(|name| name.trim().is_empty()) {
         return Err(ReleaseError::EmptyAfter);
     }
-    let roots = raw.roots.unwrap_or_else(|| vec![".".to_owned()]);
+    let roots = parse_roots(raw.roots)?;
+    refuse_expressions(
+        "zigbuild_tools_task",
+        raw.zigbuild_tools_task.as_deref().as_slice(),
+    )?;
+    refuse_expressions("family_tag", raw.family_tag.as_deref().as_slice())?;
+    let app_slug = app_slug(raw.release_app_slug)?;
+    let preview = parse_optional_preview(raw.preview, raw.family_tag.is_some())?;
+    if raw.tap.is_some() && raw.family_tag.is_none() {
+        return Err(FamilyError::NeedsFamilyTag { key: "tap" }.into());
+    }
+    if !raw.assets.is_empty() && raw.family_tag.is_none() {
+        return Err(FamilyError::NeedsFamilyTag { key: "assets" }.into());
+    }
+    if let Some(tap) = &raw.tap {
+        tap.refuse_expressions()?;
+    }
+    let family = family_options(
+        raw.family_tag.is_some(),
+        raw.family_trigger,
+        raw.checksums_file,
+        raw.commit_file,
+        raw.attest,
+        raw.family_required_checks,
+    )?;
+    if !family.required_checks && !raw.pr_only_checks.is_empty() {
+        return Err(FamilyError::RequiredChecksOffWithPrOnlyChecks.into());
+    }
+    let binaries = binaries(raw.binaries)?;
+    Ok(VelnorConfig {
+        roots,
+        after,
+        pr_only_checks: raw.pr_only_checks,
+        binaries,
+        assets: raw.assets,
+        family_tag: raw.family_tag,
+        family,
+        preview,
+        checks: raw.checks,
+        zigbuild_tools_task: raw.zigbuild_tools_task,
+        app_slug,
+        tap: raw.tap,
+    })
+}
+
+fn parse_roots(raw: Option<Vec<String>>) -> Result<Vec<String>, ReleaseError> {
+    let roots = raw.unwrap_or_else(|| vec![".".to_owned()]);
     if roots.is_empty() {
         return Err(ReleaseError::EmptyRoots);
     }
@@ -206,58 +262,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
     }) {
         return Err(ReleaseError::UnsafeRoot { root: root.clone() });
     }
-    refuse_expressions(
-        "zigbuild_tools_task",
-        &raw.zigbuild_tools_task
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-    )?;
-    refuse_expressions(
-        "family_tag",
-        &raw.family_tag
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-    )?;
-    let app_slug = app_slug(raw.release_app_slug)?;
-    let family = family_options(
-        raw.family_tag.is_some(),
-        raw.family_trigger,
-        raw.checksums_file,
-        raw.commit_file,
-        raw.attest,
-        raw.family_required_checks,
-    )?;
-    if !family.required_checks && !raw.pr_only_checks.is_empty() {
-        return Err(FamilyError::RequiredChecksOffWithPrOnlyChecks.into());
-    }
-    let binaries = raw
-        .binaries
-        .into_iter()
-        .map(binary)
-        .collect::<Result<Vec<_>, _>>()?;
-    for (index, entry) in binaries.iter().enumerate() {
-        if binaries[..index]
-            .iter()
-            .any(|earlier| earlier.package == entry.package)
-        {
-            return Err(ReleaseError::DuplicateBinary {
-                package: entry.package.clone(),
-            });
-        }
-    }
-    Ok(VelnorConfig {
-        roots,
-        after,
-        pr_only_checks: raw.pr_only_checks,
-        binaries,
-        family_tag: raw.family_tag,
-        family,
-        checks: raw.checks,
-        zigbuild_tools_task: raw.zigbuild_tools_task,
-        app_slug,
-    })
+    Ok(roots)
 }
 
 fn text_refs(values: &[String]) -> Vec<&str> {
@@ -290,6 +295,21 @@ fn profile(package: &str, name: Option<String>) -> Result<Option<String>, Releas
         return Err(ReleaseError::InvalidProfile(package.to_owned(), name));
     }
     Ok(Some(name))
+}
+
+fn binaries(raw: Vec<RawBinary>) -> Result<Vec<Binary>, ReleaseError> {
+    let parsed = raw.into_iter().map(binary).collect::<Result<Vec<_>, _>>()?;
+    for (index, entry) in parsed.iter().enumerate() {
+        if parsed[..index]
+            .iter()
+            .any(|earlier| earlier.package == entry.package)
+        {
+            return Err(ReleaseError::DuplicateBinary {
+                package: entry.package.clone(),
+            });
+        }
+    }
+    Ok(parsed)
 }
 
 fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {

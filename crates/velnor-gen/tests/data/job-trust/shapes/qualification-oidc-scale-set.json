@@ -1,0 +1,67 @@
+{
+  "job": {
+    "cache-mode": "read",
+    "if": "${{ inputs.mode == 'oidc' }}",
+    "name": "OIDC / Velnor Scale Set",
+    "permissions": {
+      "contents": "read",
+      "id-token": "write"
+    },
+    "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+    "steps": [
+      {
+        "name": "Require OIDC request URL",
+        "run": "test -n \"$ACTIONS_ID_TOKEN_REQUEST_URL\""
+      }
+    ],
+    "timeout-minutes": 5
+  },
+  "producers": {},
+  "scripts": {},
+  "workflow": {
+    "name": "Qualification",
+    "on": {
+      "workflow_dispatch": {
+        "inputs": {
+          "mode": {
+            "default": "both",
+            "options": [
+              "both",
+              "features",
+              "js",
+              "artifacts",
+              "buildx",
+              "negative",
+              "composite",
+              "docker-action",
+              "post-fail",
+              "oidc",
+              "cancel",
+              "compose",
+              "bind",
+              "testcontainers",
+              "submodule",
+              "pressure",
+              "mask",
+              "outputs",
+              "js-pin",
+              "services",
+              "container",
+              "cancel-service",
+              "ports",
+              "secret",
+              "mise-pin",
+              "stable-sources",
+              "cache",
+              "empty-cache",
+              "mbx-cache-roundtrip"
+            ],
+            "required": false,
+            "type": "choice"
+          }
+        }
+      }
+    },
+    "permissions": {}
+  }
+}

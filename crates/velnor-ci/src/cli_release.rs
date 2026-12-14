@@ -6,6 +6,9 @@ use std::path::PathBuf;
 use clap::{Args, Subcommand};
 use velnor_release::SHARED_BOT_SLUGS;
 
+pub use crate::cli_release_preview::{
+    PreviewStatusArgs, PreviewTagArgs, PreviewVersionArgs, PrunePreviewsArgs,
+};
 use crate::error::CiError;
 use crate::macho::{MachoArch, Minos, parse_minos};
 use crate::release::PlainName;
@@ -58,6 +61,22 @@ pub enum ReleaseCommand {
         about = "Read a thin Mach-O executable without running it and exit 1 unless it is a macOS executable of --arch with an entry point inside its executable __TEXT segment, declares a minimum macOS version at most --deployment-target, and, for arm64 always and for x86_64 when present, carries a well formed ad-hoc CodeDirectory signature that ends the file and whose page and special-slot SHA-256 hashes match it. The check is integrity against the file, not provenance. With --report-host-runnable, also write host_runnable=true or false to $GITHUB_OUTPUT: true only when this macOS host natively runs the architecture and its macOS version is at least the declared minimum"
     )]
     CheckMacho(CheckMachoArgs),
+    #[command(
+        about = "Print and write to $GITHUB_OUTPUT version=<cargo version>-preview.<n>+<sha7> for the commit. Read the version of every named package from the cargo metadata files, exit 1 unless they are all one MAJOR.MINOR.PATCH version, and count the commits of --commit with git rev-list --count. Exit 1 unless the checkout is not shallow and HEAD is --commit"
+    )]
+    PreviewVersion(PreviewVersionArgs),
+    #[command(
+        about = "Read whether the preview of --commit is published, open or superseded and print and write to $GITHUB_OUTPUT tag and state. State is published for one valid published pre-release preview-<sha> whose tag is on --commit, that holds every --archive, SHA256SUMS, COMMIT and VERSION, and whose VERSION asset is attested by .github/workflows/preview.yml on the default branch at --commit (gh attestation verify through the pinned gh, VELNOR_GH_VERSION; a failed verification exits 1); superseded when no such release exists and --commit is no longer the tip of the default branch; open otherwise. Writes nothing. Reads GITHUB_TOKEN, which needs contents: read and attestations: read"
+    )]
+    PreviewStatus(PreviewStatusArgs),
+    #[command(
+        about = "Bind the preview tag preview-<sha> to the commit and open its draft pre-release, after the checks of preview-status. Print and write to $GITHUB_OUTPUT tag and state. Create the tag on --commit when it does not exist, exit 1 unless the tag is on --commit itself, and create the one draft pre-release named --version when no release has the tag. State published (verified like preview-status) or superseded changes nothing. Reads GITHUB_TOKEN, which needs contents: write and attestations: read"
+    )]
+    PreviewTag(PreviewTagArgs),
+    #[command(
+        about = "Delete the preview releases beyond the newest --keep, then their tags. A preview is a published pre-release whose tag is preview- and 40 lower-case hex characters. Never touches another release or tag, a tag named by --keep-tag, a preview published in the last 24 hours, or, with --tap, a tag that any file under Formula/ of the tap default branch or of the head of any open pull request of the tap references, or a release that is among the newest --keep or younger than 24 hours; every condition is checked again immediately before each delete. Reads GITHUB_TOKEN, which needs contents: write on --repo and read access to --tap"
+    )]
+    PrunePreviews(PrunePreviewsArgs),
 }
 
 #[derive(Debug, Args)]
@@ -119,6 +138,17 @@ pub struct FamilyTagArgs {
         help = "The tag that started the run; exit 1 before any request unless it is the tag the package versions name"
     )]
     pub pushed_tag: Option<String>,
+    #[arg(
+        long,
+        help = "Require a MAJOR.MINOR.PATCH version, a stable Homebrew tag form, and non-date Linux x64 archive names"
+    )]
+    pub require_stable_version: bool,
+    #[arg(
+        long,
+        requires = "require_stable_version",
+        help = "The [tap] config dispatches only casks and has no formulas requiring Linux x64 archives"
+    )]
+    pub tap_casks_only: bool,
     #[arg(
         long = "package",
         required = true,
@@ -301,7 +331,7 @@ pub struct PublishArgs {
     #[arg(
         allow_hyphen_values = true,
         long,
-        value_parser = app,
+        value_parser = publish_app,
         help = "Slug of the GitHub App whose bot, <slug>[bot], created the draft release"
     )]
     pub app: PlainName,
@@ -328,8 +358,9 @@ pub struct PublishArgs {
     pub optional_assets: Vec<PlainName>,
     #[arg(
         required_unless_present = "no_files",
+        value_delimiter = ',',
         value_parser = file_name,
-        help = "Exact names of the files to publish besides SHA256SUMS; each must be in the directory"
+        help = "Exact names of the files to publish besides SHA256SUMS, separated by commas or repeated; each must be in the directory"
     )]
     pub files: Vec<PlainName>,
 }
@@ -340,6 +371,15 @@ fn tag(text: &str) -> Result<PlainName, CiError> {
 
 fn app(text: &str) -> Result<PlainName, CiError> {
     if SHARED_BOT_SLUGS.contains(&text) {
+        return Err(CiError::new(format!(
+            "App slug {text:?} is a shared bot that any repository can act as; name the release App of the repository"
+        )));
+    }
+    PlainName::new("App slug", text)
+}
+
+fn publish_app(text: &str) -> Result<PlainName, CiError> {
+    if text != "github-actions" && SHARED_BOT_SLUGS.contains(&text) {
         return Err(CiError::new(format!(
             "App slug {text:?} is a shared bot that any repository can act as; name the release App of the repository"
         )));

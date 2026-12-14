@@ -137,6 +137,38 @@ fn release_publish_refuses_a_draft_that_the_app_did_not_create() {
 }
 
 #[test]
+fn release_publish_restricts_shared_bot_app_to_preview_tags() {
+    let commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let preview_tag = format!("preview-{commit}");
+
+    let mut preview_req = request(&all_files());
+    preview_req.tag = name(&preview_tag);
+    preview_req.app = name("github-actions");
+    let fake = FakeReleases::new();
+    let id = fake.release(&preview_tag, true, "github-actions[bot]", "Bot");
+    assert!(publish(&fake, &repo(), &preview_req).is_ok());
+    assert!(!fake.is_draft(id));
+    assert_eq!(fake.assets(id), published_digests());
+
+    for (tag, app) in [
+        (TAG, "github-actions"),
+        ("preview-abc", "github-actions"),
+        (preview_tag.as_str(), "dependabot"),
+    ] {
+        let mut req = request(&all_files());
+        req.tag = name(tag);
+        req.app = name(app);
+        let fake = FakeReleases::new();
+        let draft_id = fake.release(tag, true, &format!("{app}[bot]"), "Bot");
+        let err = publish(&fake, &repo(), &req)
+            .err()
+            .unwrap_or_else(|| unreachable!("expected refusal for {tag}/{app}"));
+        assert!(err.to_string().contains("shared bot"), "{tag}/{app}: {err}");
+        untouched(&fake, draft_id);
+    }
+}
+
+#[test]
 fn release_publish_refuses_a_tag_whose_release_is_already_published() {
     let fake = FakeReleases::new();
     let published = fake.release(TAG, false, BOT, "Bot");

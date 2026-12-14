@@ -27,18 +27,20 @@ const BRANCH_RESTRICTED: [&str; 12] = [
     "*:42:main:42:feature",
 ];
 
-fn data(name: &str) -> PathBuf {
+const ARTIFACT_SHA256: &str = "8a7852af13610acee22317e764266301a83884595823a9b006a525d395cfa543";
+
+fn inventory_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/job-authority")
-        .join(name)
+        .join("../../generator/samples/velnor-new/expected/.velnor/job-authority-inventory.json")
 }
 
 fn identity() -> TestResult<(String, String)> {
-    let text = std::fs::read_to_string(data("identity.txt"))?;
-    let mut lines = text.lines();
-    let source = lines.next().ok_or("no generator source sha")?;
-    let artifact = lines.next().ok_or("no artifact sha256")?;
-    Ok((source.to_owned(), artifact.to_owned()))
+    let inventory: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(inventory_path())?)?;
+    let source = inventory["generator_source_sha"]
+        .as_str()
+        .ok_or("no generator source sha")?;
+    Ok((source.to_owned(), ARTIFACT_SHA256.to_owned()))
 }
 
 fn connect(
@@ -107,7 +109,7 @@ fn connect_reports_unsupported_job_authority_inventory_schema() -> TestResult {
 fn connect_accepts_generated_inventory() -> TestResult {
     let scratch = tempfile::tempdir()?;
     let state = scratch.path().canonicalize()?;
-    let generated = std::fs::read_to_string(data("inventory.json"))?;
+    let generated = std::fs::read_to_string(inventory_path())?;
     let (source_sha, artifact) = identity()?;
 
     let accepted = state.join("accepted.json");

@@ -58,6 +58,8 @@ fn private_sources_refuse_a_bad_environment_or_signing_key_naming_the_key() -> T
     for (environment, signing, key) in [
         ("environment = 'a b'\n", SIGNING, "private_sources.environment"),
         ("environment = ''\n", SIGNING, "private_sources.environment"),
+        ("environment = 'images'\n", SIGNING, "private_sources.environment"),
+        ("environment = 'Images'\n", SIGNING, "private_sources.environment"),
         (
             ENVIRONMENT,
             "signing_public_key = 'zz'\n",

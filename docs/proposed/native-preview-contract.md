@@ -1,5 +1,7 @@
 # Native release channels and Homebrew contract
 
+Superseded for downstream releases by the section "Homebrew for downstream stable CLI releases" of docs/release-publication-decisions.md and by generator/CONFIG.md; this text describes the deleted velnor-actions engine.
+
 **Status:** immutable per-source preview and manual-stable channels. This is the
 implementation contract, not evidence that either channel has passed runtime
 qualification.

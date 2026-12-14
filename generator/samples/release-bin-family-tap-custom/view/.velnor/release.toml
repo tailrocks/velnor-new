@@ -1,0 +1,15 @@
+family_tag = "tools-v{{ version }}"
+family_trigger = "tag_push"
+attest = true
+
+[[binaries]]
+package = "tablerock"
+
+[[binaries]]
+package = "tablerock-admin"
+
+[tap]
+repo = "tailrocks/homebrew-tablerock"
+formulas = ["tablerock"]
+app_id_secret = "TABLEROCK_TAP_APP_ID"
+app_key_secret = "TABLEROCK_TAP_APP_KEY"

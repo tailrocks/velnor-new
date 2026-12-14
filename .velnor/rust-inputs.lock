@@ -77,6 +77,7 @@ generator/samples/lab/view/mise.toml	velnor-ci	crates/velnor-ci/Cargo.toml
 mise.lock	velnor-runner	crates/velnor-runner/Cargo.toml
 mise.toml	velnor-runner	crates/velnor-runner/Cargo.toml
 rust-toolchain.toml	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
+rust-toolchain.toml	velnor-ci	crates/velnor-ci/Cargo.toml
 scripts/archive-guard-build-namespace.sh	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
 scripts/archive-guard-inputs.txt	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
 scripts/build-owned-archive-guard.sh	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml

@@ -6,21 +6,86 @@ pub fn parse_utc(text: &str) -> Option<i64> {
     let (text, offset) = split_offset(text)?;
     let (date, time) = text.split_once('T')?;
     let mut date = date.split('-');
-    let year: i64 = date.next()?.parse().ok()?;
-    let month: i64 = date.next()?.parse().ok()?;
-    let day: i64 = date.next()?.parse().ok()?;
-    if date.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    let year_text = date.next()?;
+    let month_text = date.next()?;
+    let day_text = date.next()?;
+    if year_text.len() != 4
+        || month_text.len() != 2
+        || day_text.len() != 2
+        || [year_text, month_text, day_text]
+            .iter()
+            .any(|part| !part.bytes().all(|byte| byte.is_ascii_digit()))
+    {
         return None;
     }
-    let time = time.split('.').next()?;
+    let year: i64 = year_text.parse().ok()?;
+    let month: i64 = month_text.parse().ok()?;
+    let day: i64 = day_text.parse().ok()?;
+    if date.next().is_some() || !(1..=9_999).contains(&year) || !(1..=12).contains(&month) {
+        return None;
+    }
+    let month_days = match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if !(1..=month_days).contains(&day) {
+        return None;
+    }
+    let (time, fraction) = time
+        .split_once('.')
+        .map_or((time, None), |(whole, fraction)| (whole, Some(fraction)));
+    if fraction.is_some_and(|fraction| {
+        fraction.is_empty() || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+    }) {
+        return None;
+    }
     let mut time = time.split(':');
-    let hour: i64 = time.next()?.parse().ok()?;
-    let minute: i64 = time.next()?.parse().ok()?;
-    let second: i64 = time.next()?.parse().ok()?;
-    if time.next().is_some() || hour > 23 || minute > 59 || second > 60 {
+    let hour_text = time.next()?;
+    let minute_text = time.next()?;
+    let second_text = time.next()?;
+    if hour_text.len() != 2
+        || minute_text.len() != 2
+        || second_text.len() != 2
+        || [hour_text, minute_text, second_text]
+            .iter()
+            .any(|part| !part.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return None;
+    }
+    let hour: i64 = hour_text.parse().ok()?;
+    let minute: i64 = minute_text.parse().ok()?;
+    let second: i64 = second_text.parse().ok()?;
+    if time.next().is_some()
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=60).contains(&second)
+    {
         return None;
     }
     Some(days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second - offset)
+}
+
+#[must_use]
+pub fn utc_text(unix_seconds: i64) -> String {
+    let seconds = unix_seconds.rem_euclid(86_400);
+    let date = date_text(unix_seconds);
+    format!(
+        "{date}T{:02}:{:02}:{:02}Z",
+        seconds / 3_600,
+        seconds % 3_600 / 60,
+        seconds % 60
+    )
+}
+
+#[must_use]
+pub fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
+        .unwrap_or(0)
 }
 
 fn split_offset(text: &str) -> Option<(&str, i64)> {
@@ -35,9 +100,16 @@ fn split_offset(text: &str) -> Option<(&str, i64)> {
         _ => return None,
     };
     let (hours, minutes) = tail[1..].split_once(':')?;
+    if hours.len() != 2
+        || minutes.len() != 2
+        || !hours.bytes().all(|byte| byte.is_ascii_digit())
+        || !minutes.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
     let hours: i64 = hours.parse().ok()?;
     let minutes: i64 = minutes.parse().ok()?;
-    if hours > 23 || minutes > 59 {
+    if !(0..=23).contains(&hours) || !(0..=59).contains(&minutes) {
         return None;
     }
     Some((head, sign * (hours * 3_600 + minutes * 60)))
