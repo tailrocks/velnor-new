@@ -168,8 +168,12 @@ echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-linux-x64" >>	run
 echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-macos-arm64" >>	run
 echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-ci-linux-arm64" >>	run
 echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-ci-linux-x64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-ci-macos-arm64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-ci-macos-x64" >>	run
 echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-gen-linux-arm64" >>	run
 echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-gen-linux-x64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-gen-macos-arm64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-gen-macos-x64" >>	run
 echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-family-versions" >>	run
 echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-preview-version" >>	if,run
 echo "MBX_SHARE_OUT_DIR=0" >>	if,run
@@ -269,9 +273,13 @@ tar -xzf dist/host-aarch64-unknown-linux-musl.tar.gz	run
 tar -xzf dist/host-x86_64-unknown-linux-musl.tar.gz	run
 tar -xzf dist/tools-aarch64-unknown-linux-musl.tar.gz	run
 tar -xzf dist/tools-x86_64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/velnor-ci-aarch64-apple-darwin.tar.gz	run
 tar -xzf dist/velnor-ci-aarch64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/velnor-ci-x86_64-apple-darwin.tar.gz	run
 tar -xzf dist/velnor-ci-x86_64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/velnor-gen-aarch64-apple-darwin.tar.gz	run
 tar -xzf dist/velnor-gen-aarch64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/velnor-gen-x86_64-apple-darwin.tar.gz	run
 tar -xzf dist/velnor-gen-x86_64-unknown-linux-musl.tar.gz	run
 test "$GITHUB_REF" =	env:DEFAULT_BRANCH,run
 test "$GITHUB_REF" =	env:EXPECTED_REF,run

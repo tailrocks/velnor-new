@@ -5,6 +5,7 @@
 //! declared in `runner_labels`, and the job is open to fork pull requests only when every
 //! one of them is declared `hosted = true`.
 
+use crate::legacy_label::legacy;
 use crate::declared_fixture::{TestResult, job, refusal, rendered, workflow};
 use crate::yaml_tree::Node;
 
@@ -59,7 +60,7 @@ fn a_matrix_runner_with_a_self_hosted_label_gets_the_fork_fence() -> TestResult 
     assert!(
         runs_on.contains(FENCE)
             && runs_on.contains("&& matrix.runner ||")
-            && runs_on.contains("'ubuntu-26.04'"),
+            && runs_on.contains(&legacy("'ubuntu-26.04'")),
         "{runs_on}"
     );
     Ok(())

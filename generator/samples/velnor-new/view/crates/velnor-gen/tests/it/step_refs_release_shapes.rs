@@ -4,13 +4,14 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 
+use velnor_gen::GenerateError;
 use velnor_model::RepoPath;
 use velnor_rust::CONFIG_PATH;
 
 use crate::facts::TestResult;
-use crate::private_sources::SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_family_fixture::{generate, tools_like};
-use crate::release_fixture::{APP, Root, TOOLS, release_view};
+use crate::release_fixture::{APP, Root, TOOLS, below_app_mint, release_view};
 use crate::release_unguarded::expected_release;
 use crate::step_refs_shapes::{Keys, Rendered, Shape, sweep_shapes};
 use crate::step_refs_sweep::pinned;
@@ -48,14 +49,14 @@ fn release_shapes() -> Vec<Release> {
         &["private_sources"],
         "[[binaries]]\npackage = \"app\"\n",
     );
-    private.rust_ci = Some(format!("full_run = \"off\"\n{SECTION}"));
+    private.rust_ci = Some(format!("full_run = \"off\"\n{HANDOFF_SECTION}"));
     let mut two_roots = release(
         "after ordering",
         &["after", "roots"],
         "roots = [\".\", \"tools\"]\nafter = [\"CI\", \"Lint\"]\n",
     );
     two_roots.roots = &[APP, TOOLS];
-    vec![
+    let mut shapes = vec![
         release(
             "pr-only checks",
             &["pr_only_checks"],
@@ -131,6 +132,28 @@ fn release_shapes() -> Vec<Release> {
         ),
         private,
         two_roots,
+    ];
+    shapes.extend(tap_cask_shapes());
+    shapes
+}
+
+fn tap_cask_shapes() -> Vec<Release> {
+    vec![
+        release(
+            "cask tap",
+            &["tap", "tap.casks"],
+            "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[tap]\nrepo = \"acme/homebrew-tools\"\ncasks = [\"app-cask\"]\n",
+        ),
+        release(
+            "preview cask tap",
+            &["tap", "tap.casks", "preview"],
+            "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[preview]\nkeep = 5\n[tap]\nrepo = \"acme/homebrew-tools\"\ncasks = [\"app-cask\"]\n",
+        ),
+        release(
+            "mixed formula and cask tap",
+            &["tap", "tap.formulas", "tap.casks", "preview"],
+            "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[preview]\nkeep = 5\n[tap]\nrepo = \"acme/homebrew-tools\"\nformulas = [\"app\"]\ncasks = [\"app-cask\"]\n",
+        ),
     ]
 }
 
@@ -145,11 +168,27 @@ impl Shape for Release {
 
     fn render(&self, patch: u64) -> Result<Option<Rendered>, Box<dyn Error>> {
         let mut repo = release_view(self.roots, Some(&self.toml))?;
+        if self.toml.contains("family_tag") {
+            let plz_path = RepoPath::new("release-plz.toml")?;
+            let text = String::from_utf8(repo.files.get(&plz_path).cloned().unwrap_or_default())?;
+            repo.files.insert(
+                plz_path,
+                text.replacen("name = \"app\"\n", "name = \"app\"\nrelease = false\n", 1)
+                    .into_bytes(),
+            );
+        }
         if let Some(config) = &self.rust_ci {
             repo.files.insert(CONFIG_PATH, config.as_bytes().to_vec());
         }
         let effective = pinned(&mut repo, patch)?;
-        Ok(Some((effective, expected_release(&repo)?)))
+        match expected_release(&repo) {
+            Err(
+                GenerateError::MachoHelperTooOld(_)
+                | GenerateError::PrivateSourcesHelperTooOld(_),
+            ) => Ok(None),
+            Err(error) if below_app_mint(&error) => Ok(None),
+            other => Ok(Some((effective, other?))),
+        }
     }
 }
 
@@ -235,7 +274,16 @@ impl Shape for Family {
     }
 
     fn render(&self, patch: u64) -> Result<Option<Rendered>, Box<dyn Error>> {
-        let (text, _) = generate(&format!("0.1.{patch}"), &self.config)?;
+        let (text, _) = match generate(&format!("0.1.{patch}"), &self.config) {
+            Err(error)
+                if error
+                    .downcast_ref::<GenerateError>()
+                    .is_some_and(below_app_mint) =>
+            {
+                return Ok(None);
+            }
+            other => other?,
+        };
         let files = BTreeMap::from([(RepoPath::new(".github/workflows/family.yml")?, text)]);
         Ok(Some((patch, files)))
     }

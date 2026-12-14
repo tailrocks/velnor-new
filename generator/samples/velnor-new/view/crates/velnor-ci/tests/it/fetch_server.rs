@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use super::fetch::{Fixture, TOKEN, TestResult, script, serve};
+use super::fetch::{Fixture, TOKEN, TestResult, authenticated, script, serve, untouched};
 
 #[test]
 fn a_credential_provider_a_checkout_config_declares_is_never_run_and_never_sees_the_token()
@@ -87,15 +87,15 @@ fn a_github_enterprise_server_gets_its_own_urls_authenticated_and_github_com_is_
         &[("VELNOR_SERVER_URL", "https://github.corp")],
     );
     assert!(output.status.success(), "{output:?}");
-    let authenticated = format!("https://x-access-token:{TOKEN}@github.corp/acme/private.git");
+    let private = authenticated("https://github.corp/acme/private.git");
     assert_eq!(
         fixture.log("cargo.urls").lines().collect::<Vec<_>>(),
         [
-            authenticated.as_str(),
-            authenticated.as_str(),
-            authenticated.as_str(),
-            authenticated.as_str(),
-            "https://github.com/acme/other.git"
+            private.as_str(),
+            private.as_str(),
+            private.as_str(),
+            private.as_str(),
+            untouched("https://github.com/acme/other.git").as_str()
         ]
     );
     Ok(())
@@ -277,15 +277,15 @@ fn a_server_with_a_web_port_still_has_its_ssh_forms_authenticated_to_that_port()
         &[("VELNOR_SERVER_URL", "https://github.corp:8443")],
     );
     assert!(output.status.success(), "{output:?}");
-    let authenticated = format!("https://x-access-token:{TOKEN}@github.corp:8443/acme/private.git");
+    let private = authenticated("https://github.corp:8443/acme/private.git");
     assert_eq!(
         fixture.log("cargo.urls").lines().collect::<Vec<_>>(),
         [
-            authenticated.as_str(),
-            authenticated.as_str(),
-            authenticated.as_str(),
-            authenticated.as_str(),
-            "https://github.corp/acme/other.git"
+            private.as_str(),
+            private.as_str(),
+            private.as_str(),
+            private.as_str(),
+            untouched("https://github.corp/acme/other.git").as_str()
         ]
     );
     Ok(())

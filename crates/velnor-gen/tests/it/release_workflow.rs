@@ -16,8 +16,12 @@ const WRITER: &str = "publish-family";
 const BUILDS: &[&str] = &[
     "build-velnor-ci-linux-x64",
     "build-velnor-ci-linux-arm64",
+    "build-velnor-ci-macos-arm64",
+    "build-velnor-ci-macos-x64",
     "build-velnor-gen-linux-x64",
     "build-velnor-gen-linux-arm64",
+    "build-velnor-gen-macos-arm64",
+    "build-velnor-gen-macos-x64",
 ];
 const TAG_PUSH: &str = "${{ github.ref_type == 'tag' }}";
 
@@ -128,6 +132,54 @@ fn the_release_dag_gates_the_tag_on_default_branch_ancestry_before_anything_else
     Ok(())
 }
 
+fn verify_build_job(job: &Value, build: &str) -> TestResult {
+    let build_runs = runs(job);
+    let compiled = build_runs
+        .iter()
+        .position(|run| run.contains("cargo zigbuild --profile release-tools "))
+        .ok_or("no zigbuild compile")?;
+    let packed = build_runs
+        .iter()
+        .position(|run| run.starts_with("tar ") && run.contains(" -czf "))
+        .ok_or("no pack step")?;
+    if let Some(bin) = build.strip_prefix("build-")
+        && let Some((package, target_id)) = bin.rsplit_once("-macos-")
+    {
+        let (triple, arch) = match target_id {
+            "arm64" => ("aarch64-apple-darwin", "arm64"),
+            "x64" => ("x86_64-apple-darwin", "x86_64"),
+            _ => return Err(format!("unexpected macOS target {build}").into()),
+        };
+        let expected_macho = format!(
+            "velnor-ci release check-macho target/{triple}/release-tools/{package} --arch={arch} --deployment-target=11.0"
+        );
+        let macho = build_runs
+            .iter()
+            .position(|run| *run == expected_macho)
+            .ok_or_else(|| format!("no check-macho step for {build}"))?;
+        assert!(compiled < macho && macho < packed, "{build}");
+        assert!(
+            !build_runs
+                .iter()
+                .any(|run| run.ends_with(" check-tag \"$TAG\"") || run.contains("--version")),
+            "{build} must not run Linux smoke or --version check"
+        );
+        return Ok(());
+    }
+    let smoke = build_runs
+        .iter()
+        .position(|run| run.ends_with(" check-tag \"$TAG\""))
+        .ok_or("no tag check")?;
+    assert!(compiled < smoke && smoke < packed, "{build}");
+    assert!(
+        !build_runs
+            .iter()
+            .any(|run| run.starts_with("velnor-ci release check-macho ")),
+        "{build} must not run check-macho"
+    );
+    Ok(())
+}
+
 #[test]
 fn only_the_publish_job_can_write_contents_and_verification_precedes_it() -> TestResult {
     let workflow = committed(WORKFLOW)?;
@@ -161,20 +213,7 @@ fn only_the_publish_job_can_write_contents_and_verification_precedes_it() -> Tes
         );
     }
     for build in BUILDS.iter().copied() {
-        let build_runs = runs(&jobs[build]);
-        let built = build_runs
-            .iter()
-            .position(|run| run.contains("cargo zigbuild --profile release-tools "))
-            .ok_or("no zigbuild compile")?;
-        let smoke = build_runs
-            .iter()
-            .position(|run| run.ends_with(" check-tag \"$TAG\""))
-            .ok_or("no tag check")?;
-        let packed = build_runs
-            .iter()
-            .position(|run| run.starts_with("tar ") && run.contains(" -czf "))
-            .ok_or("no pack step")?;
-        assert!(built < smoke && smoke < packed, "{build}");
+        verify_build_job(&jobs[build], build)?;
     }
     let sums = runs(&jobs["sums-family"]);
     let record = position(&sums, "echo \"$COMMIT\" > COMMIT")?;

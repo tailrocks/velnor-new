@@ -12,12 +12,16 @@ use crate::pinned_actions::{
 
 mod check;
 mod model;
+mod secrets;
+mod uniqueness;
 
 pub use check::check_rules;
+pub(crate) use check::holds_app_token;
 pub use model::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Value,
 };
+pub(crate) use secrets::reads_any_secret;
 
 pub const SETUP_VELNOR_ACTION: &str = "tailrocks/velnor-new/actions/setup-velnor";
 
@@ -73,14 +77,20 @@ pub enum Rule {
     },
     MiseActionInTokenJob,
     MiseReadsRepositoryConfig,
+    MiseLoadsRepositoryConfigInBuildJob,
     UnreadableCommandInTokenJob,
     CombinedCacheNotLastStep,
     TokenJobRunnerNotX64(String),
+    SecretJobMatrix,
+    AppKeyJobWritesEnvironment,
+    SelfHostedPoolNotX64(String),
+    ReleaseAppKeyHelperTooOld(String),
     WorkflowTooLarge(usize),
     SourceRootsEnvCollision(String),
     CacheKeyTooLong(usize),
     OutputNameCollision(String),
     DistFileCollision(String),
+    BuildToolsMissing,
     EnvTooLong(usize),
     ExpressionTooLong(usize),
     ConditionTooLong(usize),
@@ -88,6 +98,11 @@ pub enum Rule {
     ReusableStepNameShared(String),
     JobNameShared(String),
     BuildOnlyTwinUnparsable(String),
+    PrivateSourcesCycle(Vec<String>),
+    NeedsCycle(String),
+    LintReadsDownloadWithoutAudit,
+    DuplicateJobId(String),
+    DuplicateArtifactName(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,6 +118,11 @@ impl fmt::Display for RuleViolation {
             return f.write_str(&message);
         }
         write!(f, "job {} step {}: ", self.job, self.step + 1)?;
+        if let Some(message) = crate::rule_messages::secret_job(&self.rule)
+            .or_else(|| crate::rule_messages::step_detail(&self.rule))
+        {
+            return f.write_str(&message);
+        }
         match &self.rule {
             Rule::MultiLineRun => f.write_str("a run value has more than one line"),
             Rule::ForbiddenSyntax(token) => write!(f, "a run value contains `{token}`"),
@@ -137,14 +157,28 @@ impl fmt::Display for RuleViolation {
             Rule::MiseReadsRepositoryConfig => f.write_str(
                 "a job that holds the release App token runs mise without --no-config --no-env --no-hooks",
             ),
+            Rule::MiseLoadsRepositoryConfigInBuildJob => f.write_str(
+                "a job that checks out the repository or holds the release App token runs mise without --no-config --no-env --no-hooks, sets up jdx/mise-action in a way that reads the repository's mise config, lacks MISE_NO_CONFIG, MISE_NO_ENV and MISE_NO_HOOKS set to 1 or MISE_AUTO_INSTALL set to 0 in its env, or overrides MISE_NO_CONFIG, MISE_NO_ENV or MISE_NO_HOOKS in a step other than the install step",
+            ),
             Rule::UnreadableCommandInTokenJob => f.write_str(
                 "a job that holds the release App token runs a command that cannot be read, which may run mise with the repository config",
             ),
             Rule::CombinedCacheNotLastStep => f.write_str(crate::combined_cache::MESSAGE),
-            Rule::WorkflowTooLarge(_)
+            Rule::ReleaseAppKeyHelperTooOld(_)
+            | Rule::WorkflowTooLarge(_)
             | Rule::SourceRootsEnvCollision(_)
             | Rule::OutputNameCollision(_)
-            | Rule::DistFileCollision(_) => Ok(()),
+            | Rule::DistFileCollision(_)
+            | Rule::BuildToolsMissing
+            | Rule::SelfHostedPoolNotX64(_)
+            | Rule::SecretJobMatrix
+            | Rule::AppKeyJobWritesEnvironment
+            | Rule::TokenJobRunnerNotX64(_)
+            | Rule::DuplicateJobId(_)
+            | Rule::DuplicateArtifactName(_)
+            | Rule::PrivateSourcesCycle(_)
+            | Rule::NeedsCycle(_)
+            | Rule::LintReadsDownloadWithoutAudit => Ok(()),
             Rule::CacheKeyTooLong(length) => write!(
                 f,
                 "a cache key can be {length} UTF-16 code units long at run time, and actions/cache allows at most {CACHE_KEY_MAX_UNITS}; shorten the job id or the root directory name"
@@ -173,10 +207,6 @@ impl fmt::Display for RuleViolation {
             Rule::BuildOnlyTwinUnparsable(name) => write!(
                 f,
                 "the step {name:?} has a command the build-only twin cannot be derived from, because it holds a command substitution, ANSI-C quoting, a backtick or an unbalanced quote; simplify the filter"
-            ),
-            Rule::TokenJobRunnerNotX64(runner) => write!(
-                f,
-                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner to ubuntu-26.04 or another ubuntu x64 label for releases"
             ),
         }
     }

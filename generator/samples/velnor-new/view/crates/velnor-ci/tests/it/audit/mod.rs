@@ -10,6 +10,7 @@ mod failure_identity;
 mod freshness;
 mod gated;
 mod generated_commands;
+mod git_metadata;
 mod global_options;
 mod groups;
 mod guards;
@@ -18,10 +19,12 @@ mod inventory;
 mod invocation_roots;
 mod link_targets;
 mod links;
+mod lint_reads;
 mod lock_identity;
 mod managed_target;
 mod migration;
 mod nested_roots;
+mod nested_target;
 mod new_layout;
 mod optional;
 mod outside_reads;
@@ -33,6 +36,7 @@ mod plain_build;
 mod reads;
 mod real_cargo;
 mod real_includes;
+mod registry_reads;
 mod relative_build_dir;
 mod restored;
 mod restored_groups;
@@ -77,6 +81,7 @@ pub(super) fn command(program: impl AsRef<OsStr>) -> Command {
     command
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("CARGO_BUILD_TARGET_DIR")
+        .env_remove("CARGO_BUILD_TARGET")
         .env("MBX_BUILD_SCRIPT_EXECUTION", "0")
         .env("MBX_SHARE_OUT_DIR", "0")
         .env_remove("VELNOR_AUDIT_MAX_ENTRIES");
@@ -90,6 +95,7 @@ pub(super) fn velnor_ci() -> Command {
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("CARGO_BUILD_TARGET_DIR")
         .env_remove("CARGO_BUILD_BUILD_DIR")
+        .env_remove("CARGO_BUILD_TARGET")
         .env_remove("VELNOR_AUDIT_MAX_ENTRIES");
     command
 }
@@ -150,7 +156,11 @@ pub(super) fn workspace_below_the_root() -> Repo {
         "rust/Cargo.toml",
         "[workspace]\nmembers = [\"app\", \"lib\", \"macros\"]\nresolver = \"3\"\n",
     );
-    unit(&repo, "rust/Cargo.lock", "version = 4\n");
+    unit(
+        &repo,
+        "rust/Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"lib\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"macros\"\nversion = \"0.0.0\"\n",
+    );
     for (package, extra) in [
         (
             "app",

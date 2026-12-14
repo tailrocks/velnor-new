@@ -67,6 +67,10 @@ impl ReleaseError {
                 f,
                 ".velnor/release.toml: {key} {value:?} contains \"${{{{\", which GitHub Actions would evaluate as an expression"
             ),
+            Self::InvalidAppSlug { value } => write!(
+                f,
+                ".velnor/release.toml: release_app_slug {value:?} must be the slug of a GitHub App of the repository: lowercase letters, digits and single hyphens, at most 64 characters, and not the shared bot github-actions or dependabot"
+            ),
             Self::InvalidPrBranchPrefix { root, prefix } => write!(
                 f,
                 "{root}/release-plz.toml: pr_branch_prefix {prefix:?} cannot start a Git branch name"
@@ -110,6 +114,14 @@ impl ReleaseError {
                 f,
                 "{file}: cargo config key {key} is not on the list known to be harmless while release-plz holds the release App token"
             ),
+            Self::CargoEnvControl { file, name } => write!(
+                f,
+                "{file}: [env] {name} controls the loader, the toolchain or cargo itself, so it can make the build run a program"
+            ),
+            Self::CargoAliasNotAllowed { file, alias } => write!(
+                f,
+                "{file}: alias {alias} shadows a cargo subcommand the release workflow runs or sets --config, -Z or --target-dir, so it can bring back a refused setting"
+            ),
             Self::InvalidPublishTimeout { root, value } => write!(
                 f,
                 "{root}/release-plz.toml: publish_timeout {value:?} is not a duration such as \"10m\" or \"1h 30m\""
@@ -152,11 +164,16 @@ impl ReleaseError {
                 ".velnor/release.toml: binary {package} builds with profile {profile:?}, which {manifest} and the tracked .cargo/config files do not define; add [profile.{profile}] with inherits = \"release\" to {manifest}"
             ),
             Self::Family(error) => write!(f, "{error}"),
+            Self::Preview(error) => write!(f, "{error}"),
+            Self::Tap(error) => write!(f, "{error}"),
             Self::Group(error) => write!(f, "{error}"),
             Self::Zigbuild(error) => write!(f, "{error}"),
             Self::Shipped(error) => write!(f, "{error}"),
             Self::InvalidCheck(check, problem) => {
                 write!(f, ".velnor/release.toml: check {check:?} {problem}")
+            }
+            Self::InvalidAsset(asset, problem) => {
+                write!(f, ".velnor/release.toml: asset {asset:?} {problem}")
             }
             _ => self.fmt_binary(f),
         }

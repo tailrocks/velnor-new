@@ -45,9 +45,13 @@ const RELEASE_ATTESTATION_PATHS: &[&str] = &[
     "dist/tablerock-x86_64-unknown-linux-musl.tar.gz",
     "dist/tools-aarch64-unknown-linux-musl.tar.gz",
     "dist/tools-x86_64-unknown-linux-musl.tar.gz",
+    "dist/velnor-ci-aarch64-apple-darwin.tar.gz",
     "dist/velnor-ci-aarch64-unknown-linux-musl.tar.gz",
+    "dist/velnor-ci-x86_64-apple-darwin.tar.gz",
     "dist/velnor-ci-x86_64-unknown-linux-musl.tar.gz",
+    "dist/velnor-gen-aarch64-apple-darwin.tar.gz",
     "dist/velnor-gen-aarch64-unknown-linux-musl.tar.gz",
+    "dist/velnor-gen-x86_64-apple-darwin.tar.gz",
     "dist/velnor-gen-x86_64-unknown-linux-musl.tar.gz",
 ];
 const SAFE_RELEASE_HELPER_SCRIPTS: &[&str] = &[
