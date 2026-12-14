@@ -41,6 +41,13 @@ pub(super) async fn recover(connection: &turso::Connection) -> Result<(), HostEr
         .map_err(|_| HostError::Journal)?;
     connection
         .execute(
+            "UPDATE connection_execution_decisions SET delivery_state = 'abandoned' WHERE delivery_state = 'uncertain' AND decision_file_inode IS NULL AND NOT EXISTS (SELECT 1 FROM execution_publication_operations AS publication JOIN resource_probe_operations AS operation ON operation.operation_id = publication.operation_id WHERE publication.parent_kind = 'decision' AND publication.parent_operation_id = connection_execution_decisions.intent_id AND publication.reservation_id = connection_execution_decisions.reservation_id AND publication.connection_id = connection_execution_decisions.connection_id AND publication.claim_digest = connection_execution_decisions.decision_digest AND operation.phase IN ('started', 'wait_requested', 'waited', 'logs_requested', 'output_observed', 'stop_requested', 'remove_requested', 'removed', 'quarantined'))",
+            (),
+        )
+        .await
+        .map_err(|_| HostError::Journal)?;
+    connection
+        .execute(
             "UPDATE connection_execution_decisions SET delivery_state = 'uncertain' WHERE delivery_state = 'requested'",
             (),
         )

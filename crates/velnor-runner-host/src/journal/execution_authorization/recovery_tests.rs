@@ -1,0 +1,156 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+#[path = "recovery_rows.rs"]
+mod rows;
+
+use rows::{Decision, INODE};
+
+use crate::config::{ConnectionId, HostConfig, build_job_authority_policy_json};
+use crate::error::HostError;
+use crate::journal::Journal;
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+const SOURCE_SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const INVENTORY: &str = r#"{"schema_version":1,"generator_source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","inventory_sha256":"874cb3ddb3852071a5d20fa24e750e88cd21050a0206fbd9b30dd35fad143b32","workflows":[{"path":".github/workflows/ci.yml","content_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","calls":[],"jobs":[{"root_path":".github/workflows/ci.yml","workflow_path":".github/workflows/ci.yml","job_key":"build","role":"verification","contexts":[{"event":"push","branch_filters":["main"],"tag_filters":[],"pull_request_base_branches":[]}],"permissions_declared":true,"permissions":{"contents":"read"},"secrets":[],"environments":[],"condition_sha256":null,"concurrency":null,"needs":[]}]}]}"#;
+const HOST: &str = "launch_mode = \"official-runner\"\nmax_jobs = 1\n[host.resources]\nrunner_cpu_millicores = 2000\nrunner_memory_bytes = 4294967296\ndind_cpu_millicores = 1000\ndind_memory_bytes = 2147483648\noperational_memory_reserve_bytes = 1073741824\n[docker]\ncontext = \"orbstack\"\nplatform = \"linux/amd64\"\nendpoint = \"unix:///docker.sock\"\n";
+const POLICY: &str = "mode = \"branch_restricted\"\nbranches = [\"main\"]\ntag_prefixes = []\nevents = [\"push\"]\npull_request_rules = []";
+
+const BEFORE_SEND: [Option<&str>; 6] = [
+    None,
+    Some("prepared"),
+    Some("create_requested"),
+    Some("container_created"),
+    Some("start_requested"),
+    Some("aborted"),
+];
+
+const AFTER_SEND: [&str; 9] = [
+    "started",
+    "wait_requested",
+    "waited",
+    "logs_requested",
+    "output_observed",
+    "stop_requested",
+    "remove_requested",
+    "removed",
+    "quarantined",
+];
+
+fn draft() -> String {
+    format!(
+        "schema = 2\n[[connections]]\nconnection_id = \"conn-test-1\"\nrepository_id = 42\nrepository = \"owner/repo\"\ncredential_ref = \"keychain:velnor.test/conn-test-1\"\n[connections.scale_set]\nname = \"ubuntu-26.04-scale-set\"\nlabels = [\"velnor\", \"ubuntu-26.04-scale-set\"]\n[connections.source_policy]\n{POLICY}\n[host]\n{HOST}"
+    )
+}
+
+fn policies() -> TestResult<(HostConfig, HostConfig, ConnectionId)> {
+    let id = ConnectionId::parse("conn-test-1")?;
+    let base = HostConfig::parse_draft(&draft())?;
+    let artifact = "b".repeat(64);
+    let first_json = {
+        let connection = base.connection(&id).ok_or("connection missing")?;
+        build_job_authority_policy_json(connection, INVENTORY, SOURCE_SHA, &artifact, 1)?
+    };
+    let first = base.with_job_authority_policy_json(&id, &first_json)?;
+    let second_json = {
+        let connection = first.connection(&id).ok_or("connection missing")?;
+        build_job_authority_policy_json(connection, INVENTORY, SOURCE_SHA, &artifact, 2)?
+    };
+    let second = first.with_job_authority_policy_json(&id, &second_json)?;
+    Ok((first, second, id))
+}
+
+fn run(rows: &[Decision]) -> TestResult<(Vec<(String, Option<i64>)>, Result<(), HostError>)> {
+    let state = tempfile::tempdir()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let seen = runtime.block_on(observe(&state, rows))?;
+    drop(runtime);
+    let (first, second, id) = policies()?;
+    let rotation = first.ensure_job_authority_rotation_settled(&second, state.path(), &id);
+    Ok((seen, rotation))
+}
+
+async fn observe(
+    state: &tempfile::TempDir,
+    rows: &[Decision],
+) -> TestResult<Vec<(String, Option<i64>)>> {
+    let journal = Journal::open(&state.path().join("launch.db")).await?;
+    let connection = journal.connection().await?;
+    rows::seed(&connection, rows).await?;
+    journal.recover_after_restart_without_authority().await?;
+    let mut seen = Vec::with_capacity(rows.len());
+    for row in rows {
+        seen.push(delivery(&connection, row.intent_id).await?);
+    }
+    Ok(seen)
+}
+
+async fn delivery(
+    connection: &turso::Connection,
+    intent_id: i64,
+) -> TestResult<(String, Option<i64>)> {
+    let mut rows = connection
+        .query(
+            "SELECT delivery_state, decision_file_inode FROM connection_execution_decisions WHERE intent_id = ?1",
+            [intent_id],
+        )
+        .await?;
+    let row = rows.next().await?.ok_or("missing decision")?;
+    Ok((row.get::<String>(0)?, row.get::<Option<i64>>(1)?))
+}
+
+#[test]
+fn recovery_leaves_a_delivered_execution_decision_delivered() -> TestResult {
+    let (seen, rotation) = run(&[Decision {
+        intent_id: 1,
+        state: "delivered",
+        phase: None,
+    }])?;
+    assert_eq!(seen, vec![("delivered".to_owned(), Some(INODE))]);
+    assert_eq!(rotation, Ok(()));
+    Ok(())
+}
+
+#[test]
+fn recovery_abandons_an_uncertain_execution_decision_before_launch_send() -> TestResult {
+    for phase in BEFORE_SEND {
+        let mut seeded = vec![Decision {
+            intent_id: 1,
+            state: "uncertain",
+            phase,
+        }];
+        if phase.is_none() {
+            seeded.push(Decision {
+                intent_id: 2,
+                state: "requested",
+                phase: None,
+            });
+        }
+        let (seen, rotation) = run(&seeded)?;
+        assert_eq!(seen[0], ("abandoned".to_owned(), None));
+        if phase.is_none() {
+            assert_eq!(seen[1], ("uncertain".to_owned(), None));
+            assert_eq!(rotation, Err(HostError::JobAuthorityRotationHeld));
+        } else {
+            assert_eq!(rotation, Ok(()));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn recovery_keeps_an_uncertain_execution_decision_after_launch_send() -> TestResult {
+    for phase in AFTER_SEND {
+        let (seen, rotation) = run(&[Decision {
+            intent_id: 1,
+            state: "uncertain",
+            phase: Some(phase),
+        }])?;
+        assert_eq!(seen, vec![("uncertain".to_owned(), None)]);
+        assert_eq!(rotation, Err(HostError::JobAuthorityRotationHeld));
+    }
+    Ok(())
+}

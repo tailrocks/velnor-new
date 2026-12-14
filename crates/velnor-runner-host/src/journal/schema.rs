@@ -80,7 +80,7 @@ mod tamper_tests;
 mod validation;
 mod worker_health;
 
-pub(super) const JOURNAL_VERSION: i64 = 61;
+pub(super) const JOURNAL_VERSION: i64 = 62;
 use current_columns::CURRENT_COLUMNS;
 pub(super) use validation::validate_persisted_schema_v35;
 
@@ -203,7 +203,9 @@ async fn validate_persisted_schema_v41(conn: &turso::Connection) -> Result<(), H
     worker_health::validate(conn).await
 }
 
-async fn journal_version(conn: &turso::Connection) -> Result<i64, HostError> {
+pub(in crate::journal::schema) async fn journal_version(
+    conn: &turso::Connection,
+) -> Result<i64, HostError> {
     let mut rows = conn
         .query("PRAGMA user_version", ())
         .await

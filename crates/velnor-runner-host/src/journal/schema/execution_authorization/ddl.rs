@@ -234,6 +234,7 @@ pub(super) async fn validate_objects(connection: &turso::Connection) -> Result<(
             guards::PROOF_TRANSITION_GUARDS.to_vec(),
             guards::v52_proof_transition_guards(),
         ],
+        true,
     )
     .await
 }
@@ -246,6 +247,7 @@ pub(super) async fn validate_current_objects(
         PROOF_TABLE,
         DECISION_TABLE,
         &[guards::PROOF_TRANSITION_GUARDS.to_vec()],
+        false,
     )
     .await
 }
@@ -256,6 +258,7 @@ pub(super) async fn validate_v27_objects(connection: &turso::Connection) -> Resu
         legacy_v27::PROOF_TABLE,
         legacy_v27::DECISION_TABLE,
         &[guards::PROOF_TRANSITION_GUARDS.to_vec()],
+        true,
     )
     .await
 }
@@ -274,6 +277,7 @@ async fn validate_objects_with_tables(
     proof_table: &str,
     decision_table: &str,
     proof_transition_guard_sets: &[Vec<(&str, &str)>],
+    previous_state_guard: bool,
 ) -> Result<(), HostError> {
     for (kind, name, expected) in TABLE_OBJECTS.iter().chain(guards::OBJECTS.iter()) {
         let expected = match *name {
@@ -304,7 +308,7 @@ async fn validate_objects_with_tables(
     }
     for (name, expected) in guards::DECISION_TRANSITION_GUARDS {
         let actual = object_sql(connection, "trigger", name).await?;
-        if normalize(&actual) != normalize(expected) {
+        if !guards::state_guard_matches(name, &actual, expected, previous_state_guard) {
             return Err(HostError::Journal);
         }
     }

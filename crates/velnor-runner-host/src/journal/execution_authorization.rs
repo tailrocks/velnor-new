@@ -8,6 +8,8 @@ mod policy;
 mod proof;
 mod records;
 mod recovery;
+#[cfg(test)]
+mod recovery_tests;
 mod timeout;
 
 pub(crate) use records::{
