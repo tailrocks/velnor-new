@@ -37,7 +37,13 @@ fn preview_defaults_and_keep_boundaries() -> TestResult {
         ("[preview]\nkeep = 100\n", 100),
     ] {
         let plan = ReleasePlan::read(&with_release_toml(&format!("{BASE_FAMILY}\n{extra}"))?)?;
-        assert_eq!(plan.preview, Some(PreviewPlan { keep: expected }));
+        assert_eq!(
+            plan.preview,
+            Some(PreviewPlan {
+                keep: expected,
+                tap_formulas: Vec::new(),
+            })
+        );
     }
     Ok(())
 }
@@ -46,7 +52,13 @@ fn preview_defaults_and_keep_boundaries() -> TestResult {
 fn preview_allows_tag_push_trigger() -> TestResult {
     let toml = format!("family_trigger = \"tag_push\"\n{BASE_FAMILY}\n[preview]\nkeep = 5\n");
     let plan = ReleasePlan::read(&with_release_toml(&toml)?)?;
-    assert_eq!(plan.preview, Some(PreviewPlan { keep: 5 }));
+    assert_eq!(
+        plan.preview,
+        Some(PreviewPlan {
+            keep: 5,
+            tap_formulas: Vec::new(),
+        })
+    );
     Ok(())
 }
 
@@ -74,7 +86,13 @@ fn preview_without_family_tag_is_refused_before_family_options() -> TestResult {
 fn preview_accepts_unversioned_asset_name_and_commit_file_and_requires_binaries() -> TestResult {
     let ok_toml = "family_tag = \"tools-v{{ version }}\"\nattest = true\ncommit_file = true\n\n[[binaries]]\npackage = \"app\"\nasset_name = \"{{ bin }}-{{ platform }}\"\n\n[preview]\n";
     let plan = ReleasePlan::read(&with_release_toml(ok_toml)?)?;
-    assert_eq!(plan.preview, Some(PreviewPlan { keep: 20 }));
+    assert_eq!(
+        plan.preview,
+        Some(PreviewPlan {
+            keep: 20,
+            tap_formulas: Vec::new(),
+        })
+    );
 
     let empty_binaries = "family_tag = \"tools-v{{ version }}\"\nattest = true\n[preview]\n";
     let error = refusal(&with_release_toml(empty_binaries)?);

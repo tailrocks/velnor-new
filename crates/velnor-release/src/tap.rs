@@ -18,6 +18,7 @@ use crate::velnor_config::{BinaryFormat, refuse_expressions};
 const TAP_PREFIX: &str = "homebrew-";
 const FOREIGN_PREFIXES: [&str; 2] = ["homebrew-", "linuxbrew-"];
 const MAX_FORMULAS: usize = 50;
+const PREVIEW_FORMULA_SUFFIX: &str = "-preview";
 const DEFAULT_APP_ID_SECRET: &str = "TAP_DISPATCH_APP_ID";
 const DEFAULT_APP_KEY_SECRET: &str = "TAP_DISPATCH_APP_PRIVATE_KEY";
 
@@ -67,6 +68,27 @@ pub struct TapPlan {
     pub app_key_secret: String,
 }
 
+impl TapPlan {
+    pub fn preview_formulas(&self) -> Result<Vec<FormulaName>, TapError> {
+        let mut previews = Vec::with_capacity(self.formulas.len());
+        for formula in &self.formulas {
+            let candidate = format!("{}{PREVIEW_FORMULA_SUFFIX}", formula.as_str());
+            let preview =
+                FormulaName::parse(&candidate).map_err(|_| TapError::PreviewFormulaName {
+                    formula: formula.as_str().to_owned(),
+                })?;
+            if self.formulas.contains(&preview) {
+                return Err(TapError::PreviewFormulaCollision {
+                    formula: formula.as_str().to_owned(),
+                    preview: preview.as_str().to_owned(),
+                });
+            }
+            previews.push(preview);
+        }
+        Ok(previews)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TapError {
     InvalidRepo { value: String },
@@ -76,6 +98,8 @@ pub enum TapError {
     DuplicateFormula { value: String },
     TooManyFormulas { count: usize },
     InvalidFormulaName { value: String },
+    PreviewFormulaName { formula: String },
+    PreviewFormulaCollision { formula: String, preview: String },
     NeedsArchiveFormat { value: String },
     NeedsLinuxX64 { value: String },
     InvalidAssetName { value: String, asset: String },
@@ -251,6 +275,8 @@ impl TapRepo {
         let (owner, name) = text.split_once('/')?;
         let suffix = name.strip_prefix(TAP_PREFIX)?;
         let owner_valid = !owner.is_empty()
+            && !owner.starts_with('-')
+            && !owner.ends_with('-')
             && owner
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');

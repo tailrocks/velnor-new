@@ -276,6 +276,7 @@ tar -xzf dist/velnor-gen-x86_64-unknown-linux-musl.tar.gz	run
 test "$GITHUB_REF" =	env:DEFAULT_BRANCH,run
 test "$GITHUB_REF" =	env:EXPECTED_REF,run
 test "$GITHUB_RUN_ATTEMPT" =	env:EXPECTED_ATTEMPT,run
+test "$STATE" =	env:STATE,run
 test -n "$ARTIFACT_ID"	env:ARTIFACT_ID,if,run
 test -n "$COMMIT"	env:CHECKED_OUT,env:COMMIT,run
 test -n "$G3_CANARY"	env:G3_CANARY,run
@@ -285,6 +286,8 @@ true	run
 velnor-ci app-token --owner="$OWNER"	env:OWNER,env:REPO,env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,run
 velnor-ci app-token --owner="$OWNER"	env:OWNER,env:REPOSITORY,env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,if,run
 velnor-ci app-token --owner="$OWNER"	env:OWNER,env:REPOSITORY,env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,run
+velnor-ci app-token --owner=acme	env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,if,run
+velnor-ci app-token --owner=acme	env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,run
 velnor-ci app-token --owner=tailrocks	env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,run
 velnor-ci cache trim-deltas	env:GITHUB_TOKEN,env:RUN_ID,run
 velnor-ci homebrew dispatch	env:GITHUB_TOKEN,env:TAG,if,run
@@ -300,6 +303,7 @@ velnor-ci release preflight	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,if,run
 velnor-ci release preview-status	env:COMMIT,env:GITHUB_TOKEN,env:PREVIEW_ARCHIVES,env:REPOSITORY,env:VELNOR_GH_VERSION,run
 velnor-ci release preview-tag	env:COMMIT,env:GITHUB_TOKEN,env:PREVIEW_ARCHIVES,env:REPOSITORY,env:VELNOR_GH_VERSION,env:VERSION,run
 velnor-ci release preview-version	env:COMMIT,if,run
+velnor-ci release prune-previews	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,if,run
 velnor-ci release publish	continue-on-error,env:GITHUB_TOKEN,env:REPOSITORY,env:TAG,if,run
 velnor-ci release publish	env:GITHUB_TOKEN,env:PREVIEW_FILES,env:REPOSITORY,env:TAG,if,run
 velnor-ci release publish	env:GITHUB_TOKEN,env:REPOSITORY,env:TAG,env:VERSION,run

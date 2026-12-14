@@ -134,6 +134,7 @@ SOURCES_LOCKS=${{ hashFiles('Cargo.lock', 'tools/gen/Cargo.lock') }}
 SOURCES_LOCKS=${{ hashFiles('Cargo.lock', 'xtask/Cargo.lock') }}
 SOURCES_LOCKS=${{ hashFiles('backend-rust/Cargo.lock') }}
 STAGED=${{ steps.{id}.outputs.dir }}
+STATE=${{ steps.{id}.outputs.state }}
 SUMS=${{ needs.{id}.outputs.sums-cluster-svc }}
 SUMS=${{ needs.{id}.outputs.sums-multi-bin-svc }}
 SUMS=${{ needs.{id}.outputs.sums-ops-job }}

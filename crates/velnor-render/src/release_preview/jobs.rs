@@ -23,7 +23,7 @@ use crate::steps::install_helper;
 
 pub(super) const VERSION_FILE: &str = "VERSION";
 const PREVIEW_SUMS_ARTIFACT: &str = "preview-sums";
-const ON_DEFAULT_BRANCH: &str =
+pub(super) const ON_DEFAULT_BRANCH: &str =
     "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
 const STATE_IS_OPEN: &str = "needs.preview-version.outputs.state == 'open'";
 const STATUS_IS_OPEN: &str = "${{ steps.status.outputs.state == 'open' }}";
@@ -68,6 +68,50 @@ pub(super) fn attempt_guard() -> RenderedStep {
     }
 }
 
+pub(super) fn install_gh_isolated() -> [RenderedStep; 2] {
+    [
+        install_mise_binary(),
+        command(
+            format!("Install gh@{GH_VERSION}"),
+            format!("mise {ISOLATION} install gh@{GH_VERSION}"),
+        ),
+    ]
+}
+
+pub(super) fn preview_status_step(name: &str, archives_csv: &str) -> RenderedStep {
+    let mut env = variables(&[
+        ("GITHUB_TOKEN", "${{ github.token }}"),
+        ("REPOSITORY", "${{ github.repository }}"),
+        ("COMMIT", PUSHED_COMMIT),
+    ]);
+    env.push((
+        "VELNOR_GH_VERSION".to_owned(),
+        Value::Text(GH_VERSION.to_owned()),
+    ));
+    env.push((
+        "PREVIEW_ARCHIVES".to_owned(),
+        Value::Text(archives_csv.to_owned()),
+    ));
+    RenderedStep {
+        id: Some("status".to_owned()),
+        name: name.to_owned(),
+        env,
+        run: Some(
+            "velnor-ci release preview-status --repo=\"$REPOSITORY\" --commit=\"$COMMIT\" --archive=\"$PREVIEW_ARCHIVES\""
+                .to_owned(),
+        ),
+        ..RenderedStep::default()
+    }
+}
+
+pub(super) fn preview_publish_concurrency() -> RenderedConcurrency {
+    RenderedConcurrency {
+        group: "preview-publish".to_owned(),
+        cancel_in_progress: false,
+        queue: Some("max".to_owned()),
+    }
+}
+
 pub(super) fn version_job(
     plan: &ReleasePlan,
     helper: &HelperRelease,
@@ -78,39 +122,12 @@ pub(super) fn version_job(
         condition: Some(STATUS_IS_OPEN.to_owned()),
         ..step
     };
-    let mut status_env = variables(&[
-        ("GITHUB_TOKEN", "${{ github.token }}"),
-        ("REPOSITORY", "${{ github.repository }}"),
-        ("COMMIT", PUSHED_COMMIT),
-    ]);
-    status_env.push((
-        "VELNOR_GH_VERSION".to_owned(),
-        Value::Text(GH_VERSION.to_owned()),
-    ));
-    status_env.push((
-        "PREVIEW_ARCHIVES".to_owned(),
-        Value::Text(archives_csv.to_owned()),
-    ));
-    let mut steps = vec![
-        branch_guard(),
-        install_helper(helper),
-        install_mise_binary(),
-        command(
-            format!("Install gh@{GH_VERSION}"),
-            format!("mise {ISOLATION} install gh@{GH_VERSION}"),
-        ),
-        RenderedStep {
-            id: Some("status".to_owned()),
-            name: "Read the preview release".to_owned(),
-            env: status_env,
-            run: Some(
-                "velnor-ci release preview-status --repo=\"$REPOSITORY\" --commit=\"$COMMIT\" --archive=\"$PREVIEW_ARCHIVES\""
-                    .to_owned(),
-            ),
-            ..RenderedStep::default()
-        },
+    let mut steps = vec![branch_guard(), install_helper(helper)];
+    steps.extend(install_gh_isolated());
+    steps.extend([
+        preview_status_step("Read the preview release", archives_csv),
         open(checkout(PUSHED_COMMIT, 0)),
-    ];
+    ]);
     if plan.mbx {
         steps.push(open(private_mbx_store("preview-version")));
     }
@@ -316,11 +333,11 @@ pub(super) fn publish_job(
         needs: vec!["sums-preview".to_owned(), "preview-version".to_owned()],
         condition: Some(after_version()),
         permissions: permissions(&[("contents", "write"), ("attestations", "read")]),
-        concurrency: Some(RenderedConcurrency {
-            group: "preview-publish".to_owned(),
-            cancel_in_progress: false,
-            queue: Some("max".to_owned()),
-        }),
+        concurrency: Some(preview_publish_concurrency()),
+        outputs: vec![(
+            "release_state".to_owned(),
+            "${{ steps.preview.outputs.state }}".to_owned(),
+        )],
         runs_on: plan.runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,

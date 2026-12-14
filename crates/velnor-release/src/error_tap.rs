@@ -37,6 +37,14 @@ impl fmt::Display for TapError {
                 f,
                 ".velnor/release.toml: [tap] formula {value:?} is not a valid formula name"
             ),
+            Self::PreviewFormulaName { formula } => write!(
+                f,
+                ".velnor/release.toml: [tap] formula {formula:?} plus -preview is not a valid formula name (at most 64 characters)"
+            ),
+            Self::PreviewFormulaCollision { formula, preview } => write!(
+                f,
+                ".velnor/release.toml: [tap] preview formula {preview:?} derived from {formula:?} collides with a stable tap formula"
+            ),
             Self::NeedsArchiveFormat { value } => write!(
                 f,
                 ".velnor/release.toml: [tap] formula {value:?} needs its [[binaries]] entry to use format = \"archive\""

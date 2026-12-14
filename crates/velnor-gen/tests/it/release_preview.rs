@@ -111,10 +111,12 @@ fn workflow_concurrency_group_expression() -> TestResult {
 fn writer_jobs_queue_max() -> TestResult {
     let view = view_with(&[APP], BASE_TOML)?;
     let (_, json, _) = preview_files(&view)?;
-    let concurrency = &json["jobs"]["publish-preview"]["concurrency"];
-    assert_eq!(concurrency["group"], "preview-publish");
-    assert_eq!(concurrency["cancel-in-progress"], Value::Bool(false));
-    assert_eq!(concurrency["queue"], "max");
+    for id in ["publish-preview", "prune-previews"] {
+        let concurrency = &json["jobs"][id]["concurrency"];
+        assert_eq!(concurrency["group"], "preview-publish", "{id}");
+        assert_eq!(concurrency["cancel-in-progress"], Value::Bool(false), "{id}");
+        assert_eq!(concurrency["queue"], "max", "{id}");
+    }
     Ok(())
 }
 
@@ -190,14 +192,34 @@ fn attempt_guard_is_first_step() -> TestResult {
     let (_, json, _) = preview_files(&view)?;
     let jobs = json["jobs"].as_object().ok_or("missing jobs")?;
     assert_eq!(
-        jobs["preview-version"]["outputs"]["attempt"],
-        "${{ github.run_attempt }}"
+        jobs["preview-version"]["outputs"],
+        serde_json::json!({
+            "version": "${{ steps.version.outputs.version }}",
+            "state": "${{ steps.status.outputs.state }}",
+            "attempt": "${{ github.run_attempt }}",
+        })
     );
+    assert_eq!(
+        jobs["publish-preview"]["outputs"],
+        serde_json::json!({
+            "release_state": "${{ steps.preview.outputs.state }}",
+        })
+    );
+    let mut guarded = 0usize;
     for (id, job) in jobs {
-        if id == "preview-version" {
+        let steps = job["steps"].as_array().ok_or("missing steps")?;
+        if id == "preview-version" || id == "prune-previews" {
+            assert!(
+                !steps.iter().any(|step| {
+                    step["name"]
+                        .as_str()
+                        .is_some_and(|name| name.starts_with("Check the attempt"))
+                }),
+                "{id} must not carry an attempt guard"
+            );
             continue;
         }
-        let steps = job["steps"].as_array().ok_or("missing steps")?;
+        guarded += 1;
         let first = &steps[0];
         assert_eq!(
             first["name"],
@@ -239,6 +261,7 @@ fn attempt_guard_is_first_step() -> TestResult {
             }
         }
     }
+    assert_ne!(guarded, 0);
     Ok(())
 }
 

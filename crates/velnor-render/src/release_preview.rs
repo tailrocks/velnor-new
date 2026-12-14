@@ -14,13 +14,12 @@ use crate::release_binaries::build_id;
 use crate::release_checks::dist_collisions;
 use crate::release_source::PUSHED_COMMIT;
 use crate::release_steps::{require_app_token_helper, revoke_app_token};
-use crate::rules::{
-    MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedWorkflow, RuleViolation, check_rules,
-};
-use crate::workflow::{ShellcheckMarks, yaml_concurrency, yaml_job};
+use crate::rules::{MAX_WORKFLOW_BYTES, RenderedWorkflow, RuleViolation, check_rules};
+use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 
 mod jobs;
+mod post_publish;
 use jobs::{
     VERSION_FILE, archive_names, attempt_guard, build_job, publish_job, sums_job, version_job,
 };
@@ -36,7 +35,7 @@ pub(crate) fn append_preview(
     pinned: (Option<&MiseBinary>, Option<SelfHostedPools<'_>>),
     tools: Option<&BuildTools>,
 ) -> Result<(), Vec<RuleViolation>> {
-    if let Some(preview) = plan.preview {
+    if let Some(preview) = &plan.preview {
         files.insert(
             PREVIEW_WORKFLOW_PATH,
             render_preview(plan, preview, helper, branch, private, pinned, tools)?,
@@ -47,7 +46,7 @@ pub(crate) fn append_preview(
 
 pub(crate) fn render_preview(
     plan: &ReleasePlan,
-    _preview: PreviewPlan,
+    preview: &PreviewPlan,
     helper: &HelperRelease,
     branch: &str,
     private: Option<&PrivateSources>,
@@ -77,6 +76,21 @@ pub(crate) fn render_preview(
     }
     rendered_jobs.push(sums_job(plan, build_ids));
     rendered_jobs.push(publish_job(plan, helper, &archives_csv, &files_csv));
+    rendered_jobs.push(post_publish::prune_job(
+        plan,
+        preview,
+        helper,
+        &archives_csv,
+    ));
+    if let Some(tap) = &plan.tap {
+        rendered_jobs.push(post_publish::notify_tap_job(
+            plan,
+            tap,
+            preview,
+            helper,
+            &archives_csv,
+        ));
+    }
     if let Some(sources) = private {
         crate::private_handoff::derived::release(
             &mut rendered_jobs,
@@ -110,22 +124,19 @@ pub(crate) fn render_preview(
     if !isolation.is_empty() {
         return Err(isolation);
     }
-    emit_preview(branch, &rendered)
+    emit_preview(branch, plan.tap.is_some(), &rendered)
 }
 
-fn emit_preview(branch: &str, rendered: &RenderedWorkflow) -> Result<String, Vec<RuleViolation>> {
+fn emit_preview(
+    branch: &str,
+    has_tap: bool,
+    rendered: &RenderedWorkflow,
+) -> Result<String, Vec<RuleViolation>> {
     let workflow = [
         entry("name", text("Preview")),
         entry("on", preview_trigger(branch)),
         entry("permissions", Yaml::Map(Vec::new())),
-        entry(
-            "concurrency",
-            yaml_concurrency(&RenderedConcurrency {
-                group: CONCURRENCY_GROUP.to_owned(),
-                cancel_in_progress: true,
-                queue: None,
-            }),
-        ),
+        entry("concurrency", preview_concurrency(has_tap)),
         entry(
             "jobs",
             Yaml::Map(
@@ -145,6 +156,22 @@ fn emit_preview(branch: &str, rendered: &RenderedWorkflow) -> Result<String, Vec
         )]);
     }
     Ok(file)
+}
+
+fn preview_concurrency(has_tap: bool) -> Yaml {
+    let cancel = Yaml::Bool(true);
+    let cancel = if has_tap {
+        Yaml::Noted(
+            "jactionlint ignore=concurrency-cancels-release".to_owned(),
+            Box::new(cancel),
+        )
+    } else {
+        cancel
+    };
+    Yaml::Map(vec![
+        entry("group", Yaml::Expr(CONCURRENCY_GROUP.to_owned())),
+        entry("cancel-in-progress", cancel),
+    ])
 }
 
 fn preview_trigger(branch: &str) -> Yaml {

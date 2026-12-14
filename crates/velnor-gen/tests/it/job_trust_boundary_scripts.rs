@@ -59,6 +59,7 @@ const SAFE_RELEASE_HELPER_SCRIPTS: &[&str] = &[
 const SAFE_READ_ONLY_TESTS: &[&str] = &[
     "test \"$GITHUB_REF\" = \"$EXPECTED_REF\"",
     "test \"$GITHUB_RUN_ATTEMPT\" = \"$EXPECTED_ATTEMPT\"",
+    "test \"$STATE\" = published -o \"$STATE\" = superseded",
 ];
 const SAFE_RENDERER_SCRIPTS: &[&str] = &[
     "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\"",
