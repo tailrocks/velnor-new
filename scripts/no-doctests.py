@@ -554,7 +554,7 @@ def doc_line(body, state, block=False):
             return False
         nested = new_doc_state(state["id"])
         found = doc_line(continuation, nested, block=True)
-        if quote and nested["prose"] is not None:
+        if nested["prose"] is not None:
             state["prose"] = depth + nested["prose"]
         return found
     lazy = continued and item is None

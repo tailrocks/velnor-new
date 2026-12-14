@@ -320,6 +320,7 @@ check html_long_s_script_fence fail '/// <ſcript>\n/// ```\n/// assert!(true);\
 check html_script_upper_fence pass '/// <SCRIPT>\n/// ```\n/// assert!(true);\n/// ```\nfn f() {}\n'
 check html_nbsp_pre_fence fail '/// <pre\302\240>\n/// ```\n/// assert!(true);\n/// ```\nfn f() {}\n'
 check footnote_quote_span_fence fail '/// [^x]: note\n///     > prose\n/// <span>\n/// ```\n/// assert!(true);\n/// ```\nfn f() {}\n'
+check footnote_list_span_fence fail '/// [^x]: note\n///     - prose\n/// <span>\n/// ```\n/// assert!(true);\n/// ```\nfn f() {}\n'
 
 missing="$work/scanner_missing"
 mkdir -p "$missing/crates/fx/src"
