@@ -298,6 +298,18 @@ check unindent_attr_wide_line pass '#[doc = "    code"]\n///   prose\npub fn f()
 check unindent_attr_space_attr pass '#[doc = "    code"]\n#[doc = " prose"]\npub fn f(){}\n'
 check unindent_attr_alone  pass '#[doc = "    code"]\npub fn f(){}\n'
 check unindent_line_then_attr pass '/// prose\n#[doc = "    code"]\npub fn f(){}\n'
+check table_fence_ends     fail '/// | A |\n/// |---|\n/// ```\n/// assert!(true);\n/// ```\npub fn f() {}\n'
+check table_heading_ends   fail '/// | A |\n/// |---|\n/// # h\n///     assert!(true);\npub fn f() {}\n'
+check table_dash_setext    fail '/// | A |\n/// -\n///     assert!(true);\npub fn f() {}\n'
+check table_cell_mismatch  pass '/// | `a|b` |\n/// |---|\n///     > assert!(true);\npub fn f() {}\n'
+check empty_item_html      fail '/// -\n///   <!--\n/// ```\n/// assert!(true);\n/// ```\npub fn f() {}\n'
+check raw_literal_quote    fail '/// <pre>\n/// >\n/// </pre>\n/// ```\n/// assert!(true);\n/// ```\npub fn f() {}\n'
+check raw_item_quote_content pass '/// - <div>\n///   > x\n///   ```\n///   assert!(true);\n///   ```\npub fn f() {}\n'
+check item_quote_code      fail '/// prose\n/// - >     assert!(true);\npub fn f() {}\n'
+check list_interrupts_ordered fail '/// - x\n/// 2.     assert!(true);\npub fn f() {}\n'
+check ordered_cont_fence   pass '/// prose\n/// 2. ```\npub fn f() {}\n'
+check task_code            fail '/// - [ ]    assert!(true);\npub fn f() {}\n'
+check block_item_relative  pass '/**\n * - x\n *\n *      y\n */\npub fn f() {}\n'
 
 missing="$work/scanner_missing"
 mkdir -p "$missing/crates/fx/src"

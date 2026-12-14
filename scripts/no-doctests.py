@@ -30,13 +30,17 @@ RAW_END = {"<!--": "-->", "<?": "?>", "<![cdata[": "]]>"}
 SINGLE_QUOTE = re.compile(r" {0,3}>[ \t]?")
 NON_PROSE = re.compile(r"[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|\[\^[^\]\s]+\]:[ \t]*$)")
 TABLE_DELIM = re.compile(r"[ \t]*\|?[ \t]*:?-{1,}:?[ \t]*(?:\|[ \t]*:?-{1,}:?[ \t]*)*\|?[ \t]*$")
+TABLE_PIPE = re.compile(r"(?<!\\)\|")
+TABLE_BREAK = re.compile(r"[ \t]*(?:>|#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|\[\^[^\]\s]+\]:)")
+SETEXT_DASH = re.compile(r" {0,3}-+[ \t]*$")
 THEMATIC_BREAK = re.compile(r"[ ]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
 EQ_UNDERLINE = re.compile(r" {0,3}=+[ \t]*$")
 FOOTNOTE_DEF = re.compile(r"[ \t]*\[\^[^\]\s]+\]:")
 LIST_MARK = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)[ \t]*(?:\[[ xX]\][ \t]+)?")
-LIST_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+")
+LIST_ITEM = re.compile(r"([ \t]*(?:[-*+]|\d{1,9}[.)]))(?:[ \t]+|$)")
 LIST_CODE = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]{5,}\S")
 NESTED_LIST_CODE = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:[-*+]|\d{1,9}[.)])[ \t]{5,}\S")
+TASK_CODE = re.compile(r"[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+\[[ xX]\] {4,}\S")
 ORDERED_LEAD = re.compile(r"[ \t]*(?:>[ \t]*)*(\d{1,9})[.)](?=[ \t])")
 BLOCK_MARGIN = re.compile(r"^[ \t]*\*")
 BLOCK_DECORATION = re.compile(r"^[ \t]*\*(?=[ *]|$)")
@@ -142,7 +146,7 @@ def line_indent_text(body):
 
 
 def new_doc_state(ident):
-    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "lists": (), "footnote": None, "table_head": None, "table": None, "kind": None, "id": ident}
+    return {"html": False, "prose": None, "raw": None, "depth": 0, "item": None, "lists": (), "footnote": None, "table_head": None, "table": None, "empty": None, "kind": None, "id": ident}
 
 
 def doc_state_for(state, kind, ids):
@@ -251,15 +255,58 @@ def raw_end(opener):
     return RAW_END.get(opener.group().lstrip(" ").lower(), ">")
 
 
-def split_quote(rel, lists):
+def table_cells(row):
+    row = row.strip()
+    pipes = TABLE_PIPE.findall(row)
+    if not pipes:
+        return None
+    edges = row.startswith("|") + (len(row) > 1 and TABLE_PIPE.match(row, len(row) - 1) is not None)
+    return len(pipes) + 1 - edges
+
+
+def table_head(depth, text):
+    cells = table_cells(text)
+    return None if cells is None else (depth, cells)
+
+
+def table_breaks(text):
+    rest = text.lstrip(" \t")
+    return bool(TABLE_BREAK.match(rest) or THEMATIC_BREAK.match(rest) or RAW_OPEN.match(rest) or HTML_BLOCK6.match(rest))
+
+
+def item_column(item, text):
+    if item.end() == len(text) or lead_ws(text[item.end(1) :]) > 4:
+        return item.end(1) + 1
+    return item.end()
+
+
+def item_quote(rel, pos, marks, prose):
+    sub = rel[pos:]
+    item = LIST_ITEM.match(sub)
+    if item is None or item.end() == len(sub) or lead_ws(sub) - (marks[-1][1] if marks else 0) >= 4:
+        return None
+    ordered = ORDERED_LEAD.match(sub)
+    if prose and ordered is not None and int(ordered.group(1)) != 1:
+        return None
+    column = item_column(item, sub)
+    quote = SINGLE_QUOTE.match(rel, pos + column)
+    return None if quote is None else (quote, column)
+
+
+def split_quote(rel, lists, limit=None, prose=None):
     depth = 0
     pos = 0
     nested = False
     parents = ()
+    fresh = None
     while True:
         present = tuple(mark for mark in lists if mark[0] == depth)
+        if depth == limit:
+            return depth, pos, nested, parents + present, fresh
         indent = lead_ws(rel[pos:])
         marks = tuple(mark for mark in present if mark[1] <= indent)
+        if limit is not None and len(marks) < len(present):
+            return depth, pos, nested, parents + present, fresh
         quote = next(
             (match for _, column in reversed(marks)
              if (match := SINGLE_QUOTE.match(rel, pos + column))),
@@ -268,49 +315,79 @@ def split_quote(rel, lists):
         if quote is not None:
             parents += marks
             nested = True
+        elif limit is None and (opened := item_quote(rel, pos, marks, prose == depth)):
+            quote, column = opened
+            parents += (*marks, (depth, column))
+            nested = True
+            fresh = depth if fresh is None else fresh
         else:
             quote = SINGLE_QUOTE.match(rel, pos)
             if quote is None:
-                return depth, pos, nested, parents + present
+                return depth, pos, nested, parents + present, fresh
+            if len(marks) < len(present) and fresh is None:
+                fresh = depth
         pos = quote.end()
         depth += 1
 
 
-def doc_line(body, state, block=False):
-    rel = body if block else doc_content(body)
-    depth, pos, nested, lists = split_quote(rel, state["lists"])
-    state["lists"] = lists
+def close_blocks(state, level):
+    for key in ("prose", "table"):
+        if state[key] is not None and state[key] >= level:
+            state[key] = None
+    for key in ("footnote", "table_head"):
+        if state[key] is not None and state[key][0] >= level:
+            state[key] = None
+
+
+def html_block_line(rel, state):
+    depth, pos, _, lists, _ = split_quote(rel, state["lists"], state["depth"])
     text = rel[pos:]
-    indent = len(text) - len(text.lstrip(" "))
-    container_changed = depth != state["depth"]
-    raw_container_changed = container_changed and (state["raw"] is not None or (state["html"] and state["item"] is not None))
-    if raw_container_changed or depth < state["depth"] or (state["item"] is not None and text.strip() and indent < state["item"]):
+    if depth != state["depth"] or (state["item"] is not None and text.strip() and lead_ws(text) < state["item"]):
         state["html"] = False
         state["raw"] = None
         state["item"] = None
-        if raw_container_changed:
-            state["lists"] = tuple(mark for mark in lists if mark[0] < depth)
+        return False
+    state["lists"] = lists
     if state["html"]:
         state["html"] = bool(text.strip())
-        if not state["html"]:
-            state["item"] = None
+    elif state["raw"] in text.lower():
+        state["raw"] = None
+    if not state["html"] and state["raw"] is None:
+        state["item"] = None
+    return True
+
+
+def doc_line(body, state, block=False):
+    rel = body if block else doc_content(body)
+    closed_lists = state["raw"] is not None or (state["html"] and state["item"] is not None)
+    if (state["html"] or state["raw"] is not None) and html_block_line(rel, state):
         return False
-    if state["raw"] is not None:
-        if state["raw"] in text.lower():
-            state["raw"] = None
-            state["item"] = None
-        return False
+    depth, pos, nested, lists, fresh = split_quote(rel, state["lists"], prose=state["prose"])
+    state["lists"] = lists
+    text = rel[pos:]
+    indent = len(text) - len(text.lstrip(" "))
+    if fresh is not None:
+        close_blocks(state, fresh)
+    if closed_lists and depth > state["depth"]:
+        state["lists"] = tuple(mark for mark in lists if mark[0] < depth)
     if state["footnote"] is not None and depth != state["footnote"][0]:
         state["footnote"] = None
     if state["table"] is not None and depth != state["table"]:
         state["table"] = None
-    if state["table_head"] is not None and depth != state["table_head"]:
+    if state["table_head"] is not None and depth != state["table_head"][0]:
         state["table_head"] = None
     if not text.strip():
         state["prose"] = None
         state["table"] = None
         state["table_head"] = None
+        state["lists"] = tuple(mark for mark in state["lists"] if mark != state["empty"])
+        state["empty"] = None
         return False
+    state["empty"] = None
+    if state["table"] == depth:
+        if not table_breaks(text):
+            return False
+        state["table"] = None
     parents = tuple(mark for mark in state["lists"] if mark[0] < depth)
     current = tuple(mark for mark in state["lists"] if mark[0] == depth)
     within = tuple(mark for mark in current if mark[1] <= indent)
@@ -322,6 +399,7 @@ def doc_line(body, state, block=False):
         or (indent - state["footnote"][1] < 4 and not (state["prose"] is not None and is_prose(text)))
     ):
         state["footnote"] = None
+        state["prose"] = None
     if THEMATIC_BREAK.match(text[list_col:]):
         state["lists"] = parents + within
         state["prose"] = None
@@ -330,17 +408,34 @@ def doc_line(body, state, block=False):
         if state["footnote"] is not None and indent - state["footnote"][1] < 4:
             state["footnote"] = None
         return False
-    item = LIST_ITEM.match(text) if indent - list_col < 4 else None
-    opener = text[item.end() :] if item else text[list_col:]
     prose_depth = state["prose"]
     continued = prose_depth is not None and depth <= prose_depth
+    paragraph = continued and depth == prose_depth and len(within) == len(current)
+    if paragraph and SETEXT_DASH.match(text[list_col:]):
+        state["lists"] = parents + within
+        state["prose"] = None
+        state["table_head"] = None
+        return False
     ordered = ORDERED_LEAD.match(text)
-    ordered_continuation = continued and depth == prose_depth and ordered is not None and int(ordered.group(1)) != 1
+    ordered_continuation = paragraph and ordered is not None and int(ordered.group(1)) != 1
+    item = LIST_ITEM.match(text) if indent - list_col < 4 else None
+    if item and item.end() == len(text):
+        if paragraph or ordered_continuation:
+            item = None
+        else:
+            state["empty"] = (depth, item_column(item, text))
+            state["lists"] = (*parents, *within, state["empty"])
+            state["prose"] = None
+            state["table_head"] = None
+            return False
+    item_end = item_column(item, text) if item else None
+    opener = text[item_end:] if item else text[list_col:]
     if ordered_continuation:
         item = None
+        item_end = None
         opener = text
     if item and not ordered_continuation:
-        state["lists"] = (*parents, *within, (depth, item.end()))
+        state["lists"] = (*parents, *within, (depth, item_end))
         state["prose"] = depth
     elif len(within) < len(current) and (
         not continued
@@ -350,9 +445,8 @@ def doc_line(body, state, block=False):
         or (HTML_BLOCK7.match(opener) and (item is not None or state["prose"] is None or (prose_depth is not None and depth > prose_depth)))
     ):
         state["lists"] = parents + within
-    item_col = item.end() if item else list_col or None
-    list_code = (LIST_CODE.match(text) is not None or NESTED_LIST_CODE.match(text) is not None) and not ordered_continuation
-    if list_code:
+    item_col = item_end if item else list_col or None
+    if item and any(code.match(text) for code in (LIST_CODE, NESTED_LIST_CODE, TASK_CODE)):
         state["prose"] = None
         return True
     if match := RAW_OPEN.match(opener):
@@ -377,23 +471,20 @@ def doc_line(body, state, block=False):
         state["depth"] = depth
         state["item"] = item_col
         return False
-    if state["table"] == depth:
-        if text.lstrip(" ").startswith(">"):
-            state["table"] = None
-            state["table_head"] = None
-        else:
-            return False
-    if state["table_head"] == depth and TABLE_DELIM.match(text):
+    head = state["table_head"]
+    if item is None and head is not None and head[0] == depth and TABLE_DELIM.match(opener) and table_cells(opener) == head[1]:
         state["table"] = depth
         state["table_head"] = None
         state["prose"] = None
         return False
-    indented = (
-        indent >= 4
-        if nested
-        else (ATTR_INDENT.match(body) if block else LINE_INDENT.match(line_indent_text(body))) is not None
-        and (item is not None or item_col is None or indent - item_col + block >= 4)
-    )
+    if nested:
+        indented = indent >= 4
+    elif item is not None:
+        indented = LINE_INDENT.match(text[list_col:]) is not None
+    else:
+        indented = (ATTR_INDENT.match(body) if block else LINE_INDENT.match(line_indent_text(body))) is not None and (
+            item_col is None or indent - item_col >= 4
+        )
     footnote = state["footnote"]
     footnote_prose = footnote is not None and footnote[0] == depth and 4 <= indent - footnote[1] < 8
     if footnote_prose:
@@ -407,7 +498,8 @@ def doc_line(body, state, block=False):
         return bool(has_container) and doc_line(
             continuation, new_doc_state(state["id"]), block=True
         )
-    if (block and FENCE_START.match(text)) or (indented and not continued) or (LINE_FENCE.match(body) and not (continued and indented)):
+    lazy = continued and item is None
+    if (block and FENCE_START.match(text)) or (indented and not lazy) or (LINE_FENCE.match(body) and not ordered_continuation and not (lazy and indented)):
         state["prose"] = None
         return True
     setext = state["prose"] == depth and EQ_UNDERLINE.match(text) is not None
@@ -416,10 +508,10 @@ def doc_line(body, state, block=False):
         state["prose"] = None
         state["table_head"] = None
     elif continued and prose:
-        state["table_head"] = depth if "|" in text else None
+        state["table_head"] = table_head(depth, opener)
     else:
         state["prose"] = depth if (continued and indented) or prose else None
-        state["table_head"] = depth if prose and "|" in text else None
+        state["table_head"] = table_head(depth, opener) if prose else None
     return False
 
 
