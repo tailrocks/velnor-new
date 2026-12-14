@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{ForkFallback, REFUSED_FORK_RUNNER, ReleaseRunners, looks_github_hosted};
+use velnor_model::{
+    ForkFallback, HelperVersion, REFUSED_FORK_RUNNER, ReleaseRunners, looks_github_hosted,
+};
 
 use crate::attestation::provenance_job_is_confined;
 use crate::call::call;
@@ -36,6 +38,7 @@ pub(crate) struct Context<'a> {
     pub(crate) runner: &'a str,
     pub(crate) hosted: bool,
     pub(crate) runners: ReleaseRunners,
+    pub(crate) helper: &'a HelperVersion,
 }
 
 fn fork_label(
@@ -64,6 +67,7 @@ pub(crate) fn workflow(
     raw: RawWorkflow,
     earlier: &[Workflow],
     (runners, fallback): (ReleaseRunners, ForkFallback),
+    helper: &HelperVersion,
 ) -> Result<Workflow, WorkflowsError> {
     let file = raw.file.clone();
     let valid_file = !file.is_empty()
@@ -116,6 +120,7 @@ pub(crate) fn workflow(
         runner: &runner,
         hosted,
         runners,
+        helper,
     };
     let mut raw_jobs = cases(
         &file,
@@ -285,7 +290,7 @@ fn job(mut raw: RawJob, ctx: &Context<'_>, earlier: &[Job]) -> Result<Job, Workf
         ));
     }
     scope.level = Level::Step;
-    fill_steps(&mut job, raw.step, raw.outputs, &mut scope)?;
+    fill_steps(&mut job, raw.step, raw.outputs, &mut scope, ctx.helper)?;
     Ok(job)
 }
 
@@ -294,10 +299,11 @@ fn fill_steps(
     raw_steps: Vec<RawStep>,
     outputs: BTreeMap<String, String>,
     scope: &mut Scope<'_>,
+    helper: &HelperVersion,
 ) -> Result<(), WorkflowsError> {
     let mut steps: Vec<Step> = Vec::new();
     for raw_step in raw_steps {
-        let checked = step(&job.id, job.helper, raw_step, scope, &steps)?;
+        let checked = step(&job.id, job.helper, helper, raw_step, scope, &steps)?;
         scope.steps.extend(checked.id.clone());
         steps.push(checked);
     }

@@ -30,6 +30,7 @@ pub(crate) fn reusable_workflows(
         text,
         crate::release::release_runners(helper),
         config.fork_fallback(),
+        helper.version(),
     )
     .map_err(GenerateError::Workflows)?;
     if config

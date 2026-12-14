@@ -6,7 +6,7 @@ use std::error::Error;
 use velnor_gen::expected_files;
 use velnor_model::RepoPath;
 
-use crate::release_fixture::{jobs, release_view, steps};
+use crate::release_fixture::{jobs, pin_at_least, release_view, steps};
 use crate::yaml_tree::{Node, parse};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -59,6 +59,7 @@ fn rendered(config: &str) -> Result<Node, Box<dyn Error>> {
         RepoPath::new(".velnor/workflows.toml")?,
         config.as_bytes().to_vec(),
     );
+    pin_at_least(&mut view, "0.1.89")?;
     let mut files = expected_files(&view)?;
     let text = files.remove(&RepoPath::new(FILE)?).ok_or("not rendered")?;
     Ok(parse(&text)?)
@@ -70,6 +71,7 @@ fn refusal(config: &str) -> Result<String, Box<dyn Error>> {
         RepoPath::new(".velnor/workflows.toml")?,
         config.as_bytes().to_vec(),
     );
+    pin_at_least(&mut view, "0.1.89")?;
     match expected_files(&view) {
         Err(error) => Ok(error.to_string()),
         Ok(_) => Err("expected a refusal".into()),

@@ -12,7 +12,7 @@ fn the_commands_a_declared_workflow_may_run_are_exactly_the_cli_subcommands() {
         .collect();
     let mut declared: Vec<String> = velnor_gen::HELPER_COMMANDS
         .iter()
-        .map(|name| (*name).to_owned())
+        .map(|(name, _)| (*name).to_owned())
         .collect();
     cli.sort();
     declared.sort();

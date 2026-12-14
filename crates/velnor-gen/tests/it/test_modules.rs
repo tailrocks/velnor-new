@@ -245,4 +245,5 @@ mod node_store_cache;
 mod patch;
 mod per_root_audit;
 mod pipeline;
+mod pinned_helper_commands;
 mod plan_gated;
