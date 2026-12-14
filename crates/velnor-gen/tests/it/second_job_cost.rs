@@ -22,7 +22,7 @@ fn repo(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut repo = view(&["Cargo.toml"], Some(config.as_bytes()))?;
     repo.tracked_paths.insert(TIMINGS_PATH);
     repo.files.insert(TIMINGS_PATH, TIMED.as_bytes().to_vec());
-    pin_helper(&mut repo, "0.1.132")?;
+    pin_helper(&mut repo, "0.1.133")?;
     Ok(repo)
 }
 
@@ -113,16 +113,16 @@ fn a_zero_second_job_cost_is_refused_by_name() -> TestResult {
 fn runner_cost_is_refused_under_a_helper_pin_below_the_release_that_reads_it() -> TestResult {
     let config = format!("{SELF_HOSTED}\n[runner_cost]\nsecond_job_seconds = 30\n");
     let mut old = repo(&config)?;
-    pin_helper(&mut old, "0.1.131")?;
+    pin_helper(&mut old, "0.1.132")?;
     let error = workflow(&old)
         .err()
-        .ok_or("a 0.1.131 pin rendered the runner cost")?;
+        .ok_or("a 0.1.132 pin rendered the runner cost")?;
     assert!(
         matches!(
             error.downcast_ref::<GenerateError>(),
             Some(GenerateError::ConfigKeyHelperTooOld {
                 key: "runner_cost",
-                first: (0, 1, 132),
+                first: (0, 1, 133),
                 ..
             })
         ),
@@ -134,7 +134,7 @@ fn runner_cost_is_refused_under_a_helper_pin_below_the_release_that_reads_it() -
 #[test]
 fn a_pin_below_the_runner_cost_release_keeps_the_one_job_reason_it_had() -> TestResult {
     let mut old = repo(SELF_HOSTED)?;
-    pin_helper(&mut old, "0.1.131")?;
+    pin_helper(&mut old, "0.1.132")?;
     old.files
         .insert(TIMINGS_PATH, FAST_TIMED.as_bytes().to_vec());
     let text = workflow(&old)?;
