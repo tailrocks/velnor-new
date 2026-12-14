@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::{BuildTools, ReleaseCargo};
+use velnor_release::{BuildFiles, BuildTools, ReleaseCargo};
 
 use crate::mise_digest::pinned_sha256;
 use crate::release_steps::shell_word;
@@ -72,8 +72,12 @@ fn write(name: &str, variable: &str, content: String, command: String) -> Render
 }
 
 pub(crate) fn tool_steps(tools: &BuildTools, zigbuild: bool, runner: &str) -> Vec<RenderedStep> {
+    tool_steps_for_files(&tools.files(zigbuild, runner))
+}
+
+pub(crate) fn tool_steps_for_files(files: &BuildFiles) -> Vec<RenderedStep> {
     let mut steps = vec![install_mise_binary()];
-    steps.extend(tool_steps_after_mise(tools, zigbuild, runner));
+    steps.extend(tool_steps_for_files_after_mise(files));
     steps
 }
 
@@ -82,7 +86,10 @@ pub(crate) fn tool_steps_after_mise(
     zigbuild: bool,
     runner: &str,
 ) -> Vec<RenderedStep> {
-    let files = tools.files(zigbuild, runner);
+    tool_steps_for_files_after_mise(&tools.files(zigbuild, runner))
+}
+
+pub(crate) fn tool_steps_for_files_after_mise(files: &BuildFiles) -> Vec<RenderedStep> {
     vec![
         RenderedStep {
             name: "Make the build tools folder".to_owned(),
@@ -97,13 +104,13 @@ pub(crate) fn tool_steps_after_mise(
         write(
             "Write the build tools config",
             "VELNOR_MISE_CONFIG",
-            files.config,
+            files.config.clone(),
             format!("printf '%s\\n' \"$VELNOR_MISE_CONFIG\" > \"{FOLDER}/mise.toml\""),
         ),
         write(
             "Write the build tools lock",
             "VELNOR_MISE_LOCK",
-            files.lock,
+            files.lock.clone(),
             format!(
                 "printf 'lockfile_version = 3\\n%s\\n' \"$VELNOR_MISE_LOCK\" > \"{FOLDER}/mise.lock\""
             ),

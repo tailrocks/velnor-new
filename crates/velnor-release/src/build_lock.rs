@@ -42,7 +42,7 @@ impl Role {
     }
 }
 
-fn plain(text: &str) -> bool {
+pub(crate) fn plain(text: &str) -> bool {
     !text.is_empty()
         && text != "."
         && text != ".."
@@ -51,11 +51,11 @@ fn plain(text: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-'))
 }
 
-fn digits(text: &str) -> bool {
+pub(crate) fn digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-fn sha256(text: &str) -> Option<&str> {
+pub(crate) fn sha256(text: &str) -> Option<&str> {
     let hex = text.strip_prefix("sha256:")?;
     (hex.len() == 64
         && hex
@@ -93,7 +93,12 @@ fn text<'a>(table: &'a Table, field: &str, role: Role) -> Result<&'a str, Releas
         .ok_or_else(|| origin(role, field, ""))
 }
 
-fn row<'a>(lock: &'a Table, key: &str, version: &str, platform: &str) -> Option<&'a Table> {
+pub(crate) fn row<'a>(
+    lock: &'a Table,
+    key: &str,
+    version: &str,
+    platform: &str,
+) -> Option<&'a Table> {
     let bare = version.strip_prefix('v').unwrap_or(version);
     let tool = lock.get("tools")?.as_table()?.get(key)?;
     let rows: Vec<&Table> = match tool {

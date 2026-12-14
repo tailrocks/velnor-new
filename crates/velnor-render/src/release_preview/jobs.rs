@@ -37,10 +37,11 @@ pub(super) fn archive_names(plan: &ReleasePlan) -> Vec<String> {
                 .iter()
                 .flat_map(|platform| published_files(binary, *platform))
         })
+        .chain(plan.assets.iter().map(|asset| asset.file_name().to_owned()))
         .collect()
 }
 
-fn after_version() -> String {
+pub(super) fn after_version() -> String {
     expression(&format!("{ON_DEFAULT_BRANCH} && {STATE_IS_OPEN}"))
 }
 
@@ -228,6 +229,21 @@ pub(super) fn sums_job(plan: &ReleasePlan, mut build_ids: Vec<String>) -> Render
     build_ids.push("preview-version".to_owned());
     let mut steps = vec![attempt_guard()];
     steps.extend(artifact_downloads(plan));
+    let extra: Vec<String> = plan
+        .assets
+        .iter()
+        .map(velnor_release::AssetPlan::file_name)
+        .filter(|name| !name.ends_with(".tar.gz"))
+        .map(shell_word)
+        .collect();
+    let sums_command = if extra.is_empty() {
+        format!("sha256sum -- *.tar.gz {COMMIT_FILE} {VERSION_FILE} > {SUMS_FILE}")
+    } else {
+        format!(
+            "sha256sum -- *.tar.gz {} {COMMIT_FILE} {VERSION_FILE} > {SUMS_FILE}",
+            extra.join(" ")
+        )
+    };
     steps.extend([
         RenderedStep {
             working_directory: Some(DIST.to_owned()),
@@ -247,10 +263,7 @@ pub(super) fn sums_job(plan: &ReleasePlan, mut build_ids: Vec<String>) -> Render
         },
         RenderedStep {
             working_directory: Some(DIST.to_owned()),
-            ..command(
-                "Write SHA256SUMS".to_owned(),
-                format!("sha256sum -- *.tar.gz {COMMIT_FILE} {VERSION_FILE} > {SUMS_FILE}"),
-            )
+            ..command("Write SHA256SUMS".to_owned(), sums_command)
         },
         provenance("Attest the build provenance of the preview".to_owned()),
         upload(

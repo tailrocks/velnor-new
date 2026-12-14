@@ -172,6 +172,9 @@ impl ReleaseError {
             Self::InvalidCheck(check, problem) => {
                 write!(f, ".velnor/release.toml: check {check:?} {problem}")
             }
+            Self::InvalidAsset(asset, problem) => {
+                write!(f, ".velnor/release.toml: asset {asset:?} {problem}")
+            }
             _ => self.fmt_binary(f),
         }
     }

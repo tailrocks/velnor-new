@@ -110,7 +110,12 @@ pub(crate) fn release_workflow(
         crate::self_hosted::require_no_written_label(
             plan.checks
                 .iter()
-                .filter_map(|check| Some(("checks.runs_on", check.runs_on.as_deref()?))),
+                .filter_map(|check| Some(("checks.runs_on", check.runs_on.as_deref()?)))
+                .chain(
+                    plan.assets
+                        .iter()
+                        .map(|asset| ("assets.runs_on", asset.runs_on.as_str())),
+                ),
         )?;
     }
     require_gate_free(facts, &plan)?;
@@ -132,6 +137,7 @@ fn require_gate_free(facts: &RepoFacts, plan: &ReleasePlan) -> Result<(), Genera
         .checks
         .iter()
         .filter_map(|check| check.runs_on.as_deref())
+        .chain(plan.assets.iter().map(|asset| asset.runs_on.as_str()))
         .find(|label| facts.config.gate_declared() && label.eq_ignore_ascii_case(gate));
     match on_gate {
         Some(label) => Err(GenerateError::GateRunnerRunsReleaseCheck(label.to_owned())),

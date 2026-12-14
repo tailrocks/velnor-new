@@ -212,6 +212,7 @@ actions/download-artifact.name=app-linux-x{n}
 actions/download-artifact.name=app-macos-arm{n}
 actions/download-artifact.name=app-macos-x{n}
 actions/download-artifact.name=app-sums
+actions/download-artifact.name=asset-macos-app
 actions/download-artifact.name=assets
 actions/download-artifact.name=family-sums
 actions/download-artifact.name=family-versions

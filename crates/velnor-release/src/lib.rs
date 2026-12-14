@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod asset;
+mod asset_lock;
 mod asset_name;
 mod binary_platforms;
 mod build_lock;
@@ -11,6 +13,7 @@ mod cargo_allowlist;
 mod check;
 mod collisions;
 mod error;
+mod error_asset;
 mod error_binary;
 mod error_cargo;
 mod error_display;
@@ -49,12 +52,14 @@ mod velnor_config;
 mod versions;
 mod zigbuild_tools;
 
+pub use asset::AssetPlan;
 pub use asset_name::{asset_name_uses_version, expand_asset_name};
 pub use build_setup::build_setup_paths;
 pub use build_tools::{BuildFiles, BuildTools, MBX_KEY, RUST_KEYS};
 pub use bundle::ExtraBin;
 pub use check::{CheckArtifact, CheckPlan, CheckProblem, CheckStage};
 pub use error::ReleaseError;
+pub use error_asset::AssetProblem;
 pub use error_family::FamilyError;
 pub use family::FamilyPlan;
 pub use family_options::FamilyTrigger;

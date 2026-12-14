@@ -55,6 +55,7 @@ mod release_assets_private;
 mod release_assets_setup_action;
 mod release_branch_prefix;
 mod release_checks;
+mod release_custom_assets;
 mod release_declared_after;
 mod release_family_fixture;
 mod release_fixture;

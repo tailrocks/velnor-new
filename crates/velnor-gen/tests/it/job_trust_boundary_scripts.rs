@@ -29,6 +29,7 @@ const RELEASE_ATTESTATION_PATHS: &[&str] = &[
     "dist/SHA256SUMS",
     "dist/app-aarch64-apple-darwin.tar.gz",
     "dist/app-aarch64-unknown-linux-musl.tar.gz",
+    "dist/app-macos.zip",
     "dist/app-x86_64-unknown-linux-musl.tar.gz",
     "dist/host-aarch64-apple-darwin.tar.gz",
     "dist/host-aarch64-apple-darwin.tar.gz.sha256",

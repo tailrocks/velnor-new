@@ -72,7 +72,7 @@ impl fmt::Display for CaskProblem {
         match self {
             Self::InvalidApp { value } => write!(
                 f,
-                "has app {value:?}, which must be a clean *.app bundle name without paths, whitespace, quotes or interpolations"
+                "has app {value:?}, which must be a clean *.app bundle name without paths, leading, trailing, repeated or non-space whitespace, quotes or interpolations"
             ),
             Self::InvalidDisplayName => {
                 f.write_str("has an empty display_name or one with a control character")
