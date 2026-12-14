@@ -184,7 +184,7 @@ fn is_log_line(script: &str) -> bool {
 
 fn known_command(job: &str, command: &str, helper: &HelperVersion) -> Result<(), WorkflowsError> {
     if let Some((_, first)) = HELPER_COMMANDS.iter().find(|(name, _)| *name == command)
-        && helper.at_least(*first)
+        && helper.at_least_version(*first)
     {
         return Ok(());
     }
