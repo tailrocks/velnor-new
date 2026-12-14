@@ -61,6 +61,8 @@ the 2026-10-20 rolling-preview exception; manual stable version/tag authority,
 image publication and permanent release bundles retain their contracts. See the
 [native channel contract](proposed/native-preview-contract.md).
 
+Superseded for downstream releases by the section "Homebrew for downstream stable CLI releases" of docs/release-publication-decisions.md and by generator/CONFIG.md; this text describes the deleted velnor-actions engine.
+
 **Preview source/workflow separation (2026-10-22).** Let A be the successful
 source CI commit, B the current preview workflow definition SHA, and H the
 current protected `main` tip. Admission requires authenticated ancestry
@@ -74,6 +76,8 @@ the current ancestry. Homebrew promotion is eligible only when A is the current
 protected `main` tip; otherwise the native result is a typed clean skip. Stable
 publication is unchanged. This supersedes the earlier same-SHA and newer-tip
 revocation wording in the native preview design.
+
+Superseded for downstream releases by the section "Homebrew for downstream stable CLI releases" of docs/release-publication-decisions.md and by generator/CONFIG.md; this text describes the deleted velnor-actions engine.
 
 **Manual stable version and tag authority (2026-10-20).** The owner requires
 existing release-plz version management and a permanent stable version tag before
@@ -112,6 +116,8 @@ keeps authenticated archive custody through installation. Disabled stable policy
 has a canonical non-installable sentinel; it never produces a fabricated
 successful stable installation.
 
+Superseded for downstream releases by the section "Homebrew for downstream stable CLI releases" of docs/release-publication-decisions.md and by generator/CONFIG.md; this text describes the deleted velnor-actions engine.
+
 **Protected tap transition authoring (2026-10-24).** Adoption first replaces one
 exact cataloged legacy base with a small authenticated SDK callee. The published
 SDK source, external manifest digest, and Linux runner binary digest are separate
@@ -132,6 +138,8 @@ group absence. An uncertain cleanup result cannot authorize restoration. The
 qualification job must prove the historical binary upgrade and both archived
 recipe tests before SDK release publication.
 
+Superseded for downstream releases by the section "Homebrew for downstream stable CLI releases" of docs/release-publication-decisions.md and by generator/CONFIG.md; this text describes the deleted velnor-actions engine.
+
 **Native image maintenance during SDK publication (2026-10-24).** Automatic
 job-image candidate builds and the resource-probe producer use source-built Rust
 operations. The job candidate keeps its existing v1 wire format and declared
@@ -149,3 +157,42 @@ invoke generation, and generation does not write outside its managed `.github`
 tree. Adopters may retain their source-qualified updater route without a native
 formula spec, or select the native route by using the typed formula spec and
 omitting the updater; the two routes cannot be combined.
+
+Superseded for downstream releases by the section "Homebrew for downstream stable CLI releases" of docs/release-publication-decisions.md and by generator/CONFIG.md; this text describes the deleted velnor-actions engine.
+
+## Homebrew for downstream stable CLI releases
+
+**Opt-in tap distribution and channels (2026-11-28).** The owner approved
+`velnor-gen` offering Homebrew taps as an opt-in feature for downstream CLI
+releases, supporting both formulas (`[[formula]]`) and casks (`[[cask]]`) across
+a `stable` channel and a `preview` channel.
+
+**Tap-only bot App pull requests (2026-11-29).** The tap is updated through
+pull requests (`velnor/formula/<name>` and `velnor/cask/<name>`), never by a
+direct push. Pull requests are opened by a tap-only GitHub App
+(`tailrocks-tap-bot` for `tailrocks/homebrew-tap`) using secrets scoped to the
+default-branch `tap-bot` environment. `pull_request` runs for `opened`,
+`synchronize`, and `reopened` events on pull requests opened with `GITHUB_TOKEN`
+require workflow approval, and checks triggered through `workflow_dispatch`
+cannot satisfy branch ruleset pull-request checks, whereas pull requests opened
+by the tap-only App start `pull_request` checks automatically.
+
+**Auto-merge and CODEOWNERS protection (2026-11-29).** Pull requests enable
+auto-merge with squash merges and linear history after the required
+`Formula checks` and `DCO` checks pass (alongside `Required` where the tap runs
+Velnor Rust CI). `CODEOWNERS` assigns owner review
+(`required_approving_review_count: 0`) to `/.github/`, `/.velnor/`,
+`/CODEOWNERS`, `/scripts/`, `/mise.toml`, `/mise.lock`, and `/lib/` where
+present, while leaving `/Formula/` and `/Casks/` unowned so formula-only and
+cask-only updates merge unattended while changes to the verifier or tap
+configuration require the owner.
+
+**Cross-built targets, runner opt-in, and tools release.** Downstream release
+builds use `cargo-zigbuild` on Linux for musl targets and cross-compiled macOS
+targets (`macos-arm64`, and opt-in `macos-x64`). A binary that links Apple
+frameworks opts in to native `macos-15` runners with `macos_runner = true`, and
+the earlier removal of Apple runners in
+[PR #1529](https://github.com/tailrocks/velnor-new/pull/1529) stays true by
+default. A repository may name its own release App with `release_app_slug`.
+Generic examples in `generator/CONFIG.md` use `acme/widget` and
+`acme/homebrew-tools`. As owner decision 4, velnor-new's own tools release builds macos-arm64 and macos-x64 on Linux and ships velnor-gen and velnor-ci through the tap (`tailrocks/homebrew-tap`), replacing the earlier statement that velnor-new's own release stays unchanged.
