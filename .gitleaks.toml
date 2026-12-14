@@ -101,7 +101,7 @@ regexes = [
 ]
 
 [[allowlists]]
-description = "historical test-only TLS leaf key TEST-ONLY-not-a-secret-leaf-key.pem, removed from the tree; a throwaway key for a local test server, not a secret"
+description = "historical blob from 65c2696 (TEST-ONLY-not-a-secret-leaf-key.pem), no longer in the tree; a throwaway test key, not a secret"
 targetRules = ["private-key"]
 condition = "AND"
 regexTarget = "secret"
