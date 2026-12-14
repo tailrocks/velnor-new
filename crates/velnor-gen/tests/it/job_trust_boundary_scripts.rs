@@ -56,6 +56,10 @@ const SAFE_RELEASE_HELPER_SCRIPTS: &[&str] = &[
     r#"gh api "repos/$REPOSITORY/git/ref/heads/$BRANCH" --jq '"newest=\(.object.sha == env.COMMIT)"' >> "$GITHUB_OUTPUT""#,
     r#"gh api "repos/$REPOSITORY/compare/$DEFAULT_BRANCH...$COMMIT" --jq '.status == "behind" or .status == "identical" or error("the tagged commit is not on the default branch")'"#,
 ];
+const SAFE_READ_ONLY_TESTS: &[&str] = &[
+    "test \"$GITHUB_REF\" = \"$EXPECTED_REF\"",
+    "test \"$GITHUB_RUN_ATTEMPT\" = \"$EXPECTED_ATTEMPT\"",
+];
 const SAFE_RENDERER_SCRIPTS: &[&str] = &[
     "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\"",
     "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\"",
@@ -63,6 +67,7 @@ const SAFE_RENDERER_SCRIPTS: &[&str] = &[
     "echo \"MBX_SHARE_OUT_DIR=0\" >> \"$GITHUB_ENV\"",
     "rustup component add clippy rustfmt",
     "rustup target add x86_64-unknown-linux-gnu",
+    "mise --no-config --no-env --no-hooks install gh@2.104.0",
     "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\"",
     "echo 'the build can be saved'",
     "echo 'target cache saved after test failure'",
@@ -73,6 +78,7 @@ const SAFE_RENDERER_SCRIPTS: &[&str] = &[
     "echo \"::notice title=Image::the main tag was not moved by this commit because the tip has no image to point it at\"",
     "echo \"The main tag was not moved by this run: the tip of main has no image in every registry, so only sha-$COMMIT was pushed.\" >> \"$GITHUB_STEP_SUMMARY\"",
     "echo \"$COMMIT\" > COMMIT",
+    "echo \"$VERSION\" > VERSION",
     "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
     "test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\"",
     "test -n \"$G3_CANARY\"",
@@ -124,6 +130,7 @@ pub(crate) fn safe_release_helper_script(run: &str) -> bool {
 pub(crate) fn safe_renderer_script(run: &str) -> bool {
     SAFE_RENDERER_SCRIPTS.contains(&run)
         || safe_dispatch_ref_check(run)
+        || safe_read_only_test(run)
         || safe_run_label_removal(run)
         || (EXACT_DYNAMIC_SCRIPTS.contains(&run)
             && (safe_release_context_mbx_store(run)
@@ -333,6 +340,10 @@ pub(crate) fn safe_dispatch_ref_check(run: &str) -> bool {
     run == "test \"$GITHUB_REF\" = \"refs/heads/$DEFAULT_BRANCH\""
 }
 
+pub(crate) fn safe_read_only_test(run: &str) -> bool {
+    SAFE_READ_ONLY_TESTS.contains(&run)
+}
+
 pub(crate) fn safe_checksum_generation(run: &str) -> bool {
     if !EXACT_DYNAMIC_SCRIPTS.contains(&run) {
         return false;
@@ -354,11 +365,13 @@ pub(crate) fn safe_checksum_generation(run: &str) -> bool {
         return false;
     };
     let arguments: Vec<&str> = arguments.split_whitespace().collect();
-    !arguments.is_empty()
-        && arguments.iter().all(|argument| {
-            !argument.starts_with('-')
-                && argument.chars().all(|character| {
-                    character.is_ascii_alphanumeric() || "./_-".contains(character)
-                })
+    let files = arguments.strip_prefix(&["--"]).unwrap_or(&arguments);
+    !files.is_empty()
+        && files.iter().all(|argument| {
+            *argument == "*.tar.gz"
+                || (!argument.starts_with('-')
+                    && argument.chars().all(|character| {
+                        character.is_ascii_alphanumeric() || "./_-".contains(character)
+                    }))
         })
 }

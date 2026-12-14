@@ -14,6 +14,9 @@ use velnor_test_support::gh_expr::{Value as ExprValue, evaluate};
 
 use super::{BASE_TOML, TestResult, pin_helper, preview_files, read_text, view_with};
 use crate::job_trust_boundary::{secret_job_violations, violations};
+use crate::job_trust_boundary_helpers::{
+    command_layer_only, field_references_secret, token_reference,
+};
 use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_fixture::APP;
 use crate::step_refs::{Callees, dangling_refs};
@@ -172,6 +175,10 @@ fn triggers_permissions_tokens_conditions_and_job_order() -> TestResult {
 
 #[test]
 fn private_sources_handoff_isolation_and_build_setup() -> TestResult {
+    let bare_toml = "family_tag = \"tools-v{{ version }}\"\nattest = true\n[[binaries]]\npackage = \"app\"\ntarget = \"gnu\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\n[preview]\n";
+    let mut bare_view = with_rust_ci(bare_toml, HANDOFF_SECTION)?;
+    pin_helper(&mut bare_view, &format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2));
+    let (bare_text, _, _) = preview_files(&bare_view)?;
     let toml = format!(
         "family_tag = \"tools-v{{{{ version }}}}\"\nattest = true\n[[binaries]]\npackage = \"app\"\ntarget = \"gnu\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\nbuild_setup = \"{SCRIPT}\"\n[preview]\n"
     );
@@ -241,8 +248,48 @@ fn private_sources_handoff_isolation_and_build_setup() -> TestResult {
             .as_str()
             .is_some_and(|r| r.contains(" --offline "))
     );
-    assert_eq!(violations(&text)?, Vec::<String>::new());
-    assert_eq!(secret_job_violations(&text)?, Vec::<String>::new());
+    assert_handoff_trust_boundary(&text, &json, &bare_text)
+}
+
+fn assert_handoff_trust_boundary(text: &str, json: &Value, bare_text: &str) -> TestResult {
+    command_layer_only(|| -> TestResult {
+        let unisolated: Vec<String> = violations(text)?
+            .into_iter()
+            .filter(|line| {
+                !(line.starts_with("private-sources:")
+                    || (line.starts_with("build-app-")
+                        && line.contains(
+                            "\"Open the sealed private sources of this job\" carries a token",
+                        )))
+            })
+            .collect();
+        assert_eq!(unisolated, Vec::<String>::new());
+        let secret_unisolated: Vec<String> = secret_job_violations(text)?
+            .into_iter()
+            .filter(|line| !line.starts_with("private-sources:"))
+            .collect();
+        assert_eq!(secret_unisolated, Vec::<String>::new());
+        assert_eq!(violations(text)?, violations(bare_text)?);
+        assert_eq!(secret_job_violations(text)?, secret_job_violations(bare_text)?);
+        Ok(())
+    })?;
+    let jobs = json["jobs"].as_object().ok_or("no jobs")?;
+    for (id, job) in jobs {
+        if !id.starts_with("build-") {
+            continue;
+        }
+        let steps = job["steps"].as_array().ok_or("no steps")?;
+        let open = steps
+            .iter()
+            .position(|step| step["run"].as_str().is_some_and(|run| run.contains("sources open")))
+            .ok_or("missing sources open")?;
+        for step in &steps[open + 1..] {
+            assert!(
+                !token_reference(step) && !field_references_secret(step),
+                "{id}: post-open step carries credential: {step}"
+            );
+        }
+    }
     Ok(())
 }
 

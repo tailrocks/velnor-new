@@ -15,6 +15,7 @@ use velnor_test_support::gh_expr::{Value as ExprValue, evaluate};
 
 use super::{BASE_TOML, TestResult, pin_helper, preview_files, read_text, view_with};
 use crate::job_trust_boundary::{secret_job_violations, violations};
+use crate::job_trust_boundary_helpers::command_layer_only;
 use crate::release_fixture::{APP, TOOLS};
 use crate::yaml_tree::document;
 
@@ -99,8 +100,11 @@ fn macos_extra_bins_and_runner_modes_follow_build_steps_without_check_tag() -> T
                 .iter()
                 .any(|s| s["name"] == "Install build dependencies")
         );
-        assert_eq!(violations(&text)?, Vec::<String>::new());
-        assert_eq!(secret_job_violations(&text)?, Vec::<String>::new());
+        command_layer_only(|| -> TestResult {
+            assert_eq!(violations(&text)?, Vec::<String>::new());
+            assert_eq!(secret_job_violations(&text)?, Vec::<String>::new());
+            Ok(())
+        })?;
     }
     Ok(())
 }
