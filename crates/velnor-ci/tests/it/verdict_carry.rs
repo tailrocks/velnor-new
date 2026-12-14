@@ -175,7 +175,7 @@ fn a_later_start_wins_whatever_the_ids() {
 }
 
 #[test]
-fn equal_starts_are_refused_whatever_the_run_ids() {
+fn a_same_second_tie_is_refused_whatever_the_run_ids() {
     assert!(pair((10, 4, "success"), (11, 4, "failure")).failed());
     assert!(pair((10, 4, "failure"), (11, 4, "success")).failed());
 }

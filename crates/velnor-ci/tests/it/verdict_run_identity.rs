@@ -64,7 +64,7 @@ fn a_run_without_a_start_time_is_refused() {
 }
 
 #[test]
-fn a_tie_between_the_start_times_of_two_runs_of_this_pull_request_is_refused() {
+fn a_same_second_tie_between_two_runs_of_this_pull_request_is_refused_by_the_reuse() {
     let mut world = World::new();
     let same = |id: u64| {
         let mut run = listed(id, 1, &json!([linked(7)]));
