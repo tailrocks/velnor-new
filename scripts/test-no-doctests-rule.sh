@@ -310,6 +310,12 @@ check list_interrupts_ordered fail '/// - x\n/// 2.     assert!(true);\npub fn f
 check ordered_cont_fence   pass '/// prose\n/// 2. ```\npub fn f() {}\n'
 check task_code            fail '/// - [ ]    assert!(true);\npub fn f() {}\n'
 check block_item_relative  pass '/**\n * - x\n *\n *      y\n */\npub fn f() {}\n'
+check footnote_heading_code fail '/// [^x]: # heading\n///         assert!(true);\nfn f() {}\n'
+check footnote_break_code fail '/// [^x]: ---\n///         assert!(true);\nfn f() {}\n'
+check footnote_note_code pass '/// [^x]: note\n///         assert!(true);\nfn f() {}\n'
+check html_dotless_div_fence fail '/// <dıv>\n/// ```\n/// assert!(true);\n/// ```\nfn f() {}\n'
+check html_long_s_script_fence fail '/// <ſcript>\n/// ```\n/// assert!(true);\n/// ```\nfn f() {}\n'
+check html_script_upper_fence pass '/// <SCRIPT>\n/// ```\n/// assert!(true);\n/// ```\nfn f() {}\n'
 
 missing="$work/scanner_missing"
 mkdir -p "$missing/crates/fx/src"

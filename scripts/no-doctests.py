@@ -21,11 +21,18 @@ HTML6_TAGS = (
     "|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr"
     "|track|ul"
 )
-HTML_BLOCK6 = re.compile(r"[ ]{0,3}</?(?:" + HTML6_TAGS + r")(?=[ \t>]|/>|$)", re.I)
+RAW_TAGS = "script|pre|style|textarea"
+
+
+def ascii_ci(text):
+    return "".join(f"[{char}{char.upper()}]" if "a" <= char <= "z" else char for char in text)
+
+
+HTML_BLOCK6 = re.compile(r"[ ]{0,3}</?(?:" + ascii_ci(HTML6_TAGS) + r")(?=[ \t>]|/>|$)")
 TAG_OPEN = r"<[A-Za-z][A-Za-z0-9-]*(?:[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t\"'=<>`]+|'[^']*'|\"[^\"]*\"))?)*[ \t]*/?>"
 TAG_CLOSE = r"</[A-Za-z][A-Za-z0-9-]*[ \t]*>"
 HTML_BLOCK7 = re.compile(r"[ ]{0,3}(?:" + TAG_OPEN + "|" + TAG_CLOSE + r")[ \t]*$")
-RAW_OPEN = re.compile(r"[ ]{0,3}(?:<((?i:script|pre|style|textarea))(?=[\s>]|$)|<!--|<\?|<!\[CDATA\[|<![A-Za-z])")
+RAW_OPEN = re.compile(r"[ ]{0,3}(?:<(" + ascii_ci(RAW_TAGS) + r")(?=[\s>]|$)|<!--|<\?|<!\[CDATA\[|<![A-Za-z])")
 RAW_END = {"<!--": "-->", "<?": "?>", "<![cdata[": "]]>"}
 SINGLE_QUOTE = re.compile(r" {0,3}>[ \t]?")
 NON_PROSE = re.compile(r"[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|\[\^[^\]\s]+\]:[ \t]*$)")
@@ -238,6 +245,8 @@ def doc_content(body):
 
 
 def is_prose(content):
+    if footnote := FOOTNOTE_DEF.match(content):
+        content = content[footnote.end() :]
     if THEMATIC_BREAK.match(content):
         return False
     while marker := LIST_MARK.match(content):
