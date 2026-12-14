@@ -9,6 +9,8 @@ use std::process::Command;
 use velnor_gen::io::{Error as IoError, check_metadata, write_metadata};
 use velnor_rust::MetadataFileError;
 
+use crate::check_metadata_mise::{MiseShimEnv, mise_binary, own_channel, write_wrapper};
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 const RECORDED: &str = ".velnor/rust-metadata.json";
@@ -193,10 +195,11 @@ fn a_mise_config_of_the_repository_never_runs_during_the_check() -> TestResult {
     )?;
     checkout.git(&["add", "."])?;
 
-    let mut control = Command::new("cargo");
-    velnor_test_support::trust_mise_dir(&mut control, checkout.path());
+    let mise = mise_binary()?;
+    let mut control = Command::new(&mise);
     control
-        .arg("--version")
+        .args(["exec", "--", "true"])
+        .env("MISE_TRUSTED_CONFIG_PATHS", checkout.path())
         .current_dir(checkout.path())
         .output()?;
     assert!(
@@ -207,5 +210,76 @@ fn a_mise_config_of_the_repository_never_runs_during_the_check() -> TestResult {
 
     check_metadata(checkout.path())?;
     assert!(!marker.exists(), "the repository's mise config ran");
+    Ok(())
+}
+
+#[test]
+fn check_metadata_succeeds_under_mise_shim_path_and_ignores_repo_mise() -> TestResult {
+    let channel = own_channel()?;
+    for (name, use_cargo_home) in [("cargo-home", true), ("shim-only", false)] {
+        let env = MiseShimEnv::new(name, &channel, use_cargo_home)?;
+        let checkout = Checkout::new(name)?;
+        let source_marker = checkout.path().join("source-ran");
+        let wrapper_marker = checkout.path().join("wrapper-ran");
+        checkout.write("src.sh", &format!("touch '{}'\n", source_marker.display()))?;
+        let wrapper = write_wrapper(checkout.path(), &wrapper_marker)?;
+        checkout.write(
+            "mise.toml",
+            &format!(
+                "[tools]\nrust = \"{channel}\"\n[env]\n_.source = \"src.sh\"\n[wrappers.cargo]\ncommand = \"{}\"\n",
+                wrapper.display()
+            ),
+        )?;
+        checkout.git(&["add", "."])?;
+        let output = env.run_check_metadata(checkout.path())?;
+        assert!(
+            output.status.success(),
+            "{name}: stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!source_marker.exists(), "{name}: sourced repo script ran");
+        assert!(!wrapper_marker.exists(), "{name}: repo cargo wrapper ran");
+    }
+    Ok(())
+}
+
+#[test]
+fn check_metadata_under_mise_shim_supports_toolchain_channel_and_fails_on_drift_or_bad_pin()
+-> TestResult {
+    let channel = own_channel()?;
+    let env = MiseShimEnv::new("channel", &channel, false)?;
+
+    let tc_repo = Checkout::new("tc-only")?;
+    tc_repo.write(
+        "rust-toolchain.toml",
+        &format!("[toolchain]\nchannel = \"{channel}\"\n"),
+    )?;
+    tc_repo.git(&["add", "."])?;
+    let output = env.run_check_metadata(tc_repo.path())?;
+    assert!(
+        output.status.success(),
+        "rust-toolchain.toml fallback failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    tc_repo.write("tests/x.rs", "fn main() {}\n")?;
+    tc_repo.git(&["add", "."])?;
+    let drift = env.run_check_metadata(tc_repo.path())?;
+    assert!(!drift.status.success(), "drift passed under mise-shim PATH");
+
+    for (label, mise_toml) in [
+        ("unpinned", ""),
+        ("unsafe-flag", "[tools]\nrust = \"--bad\"\n"),
+        ("unsafe-path", "[tools]\nrust = \"/tmp/evil\"\n"),
+    ] {
+        let bad = Checkout::new(label)?;
+        bad.write("mise.toml", mise_toml)?;
+        bad.git(&["add", "."])?;
+        let out = env.run_check_metadata(bad.path())?;
+        assert!(
+            !out.status.success(),
+            "{label} succeeded without a safe pin"
+        );
+    }
     Ok(())
 }
