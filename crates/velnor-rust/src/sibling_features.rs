@@ -48,8 +48,10 @@ pub(crate) fn requested_by_siblings(
                 .collect();
         if !unsatisfied.is_empty() {
             let forwards = conditional_forwards(metadata, &manifests, &requested, split_build);
-            let all_cfgs: BTreeSet<String> =
-                forwards.iter().map(|(_, cfg, _, _)| cfg.clone()).collect();
+            let mut all_cfgs = manifest_target_cfgs(&manifests);
+            for (_, cfg, _, _) in &forwards {
+                all_cfgs.insert(cfg.clone());
+            }
             let all_cfgs_vec: Vec<String> = all_cfgs.into_iter().collect();
             for (target, cfg_expr, dep_name, feat) in forwards {
                 for active_cfgs in consistent_cfg_sets(&cfg_expr, &all_cfgs_vec) {
@@ -162,6 +164,15 @@ fn propagate_all<'a>(
             return requested;
         }
     }
+}
+
+fn manifest_target_cfgs(manifests: &BTreeMap<&RepoPath, toml::Table>) -> BTreeSet<String> {
+    manifests
+        .values()
+        .filter_map(|table| table.get("target").and_then(toml::Value::as_table))
+        .flat_map(toml::Table::keys)
+        .cloned()
+        .collect()
 }
 
 fn conditional_forwards<'a>(
