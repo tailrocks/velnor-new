@@ -229,7 +229,12 @@ impl HelperVersion {
 
     #[must_use]
     pub fn at_least(&self, gate: HelperGate) -> bool {
-        self.triple().is_some_and(|version| version >= gate.first())
+        self.at_least_version(gate.first())
+    }
+
+    #[must_use]
+    pub fn at_least_version(&self, version: (u64, u64, u64)) -> bool {
+        self.triple().is_some_and(|current| current >= version)
     }
 }
 
