@@ -350,7 +350,9 @@ pub struct CratesMirror {
 }
 
 pub const PRIVATE_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 112);
-pub const PRIVATE_CACHE_RECHECK_HELPER: (u64, u64, u64) = (0, 1, 129);
+// helper-gate: first in tools-v0.1.126 via dccd0bac1f
+pub const PRIVATE_HANDOFF_HELPER: (u64, u64, u64) = (0, 1, 126);
+pub const PRIVATE_CACHE_RECHECK_HELPER: (u64, u64, u64) = (0, 1, 133);
 
 #[must_use]
 pub fn private_saves_allowed(helper: Option<&crate::HelperRelease>) -> bool {
