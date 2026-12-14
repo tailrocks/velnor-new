@@ -76,7 +76,9 @@ fn literals(rest: &[Token<'_>]) -> Option<String> {
                 joined.push_str(literal_path(literal)?);
                 rest = tail;
             }
-            [Token::Punct(')'), ..] | [Token::Punct(','), Token::Punct(')'), ..] => {
+            [Token::Punct(')'), tail @ ..] | [Token::Punct(','), Token::Punct(')'), tail @ ..]
+                if tail.is_empty() || tail == [Token::Punct(',')] =>
+            {
                 return Some(joined);
             }
             _ => return None,

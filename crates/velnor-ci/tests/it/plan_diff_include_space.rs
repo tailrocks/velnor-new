@@ -53,9 +53,33 @@ fn a_trailing_comma_records_the_included_file_and_a_later_argument_stays_unresol
     );
 }
 
+#[test]
+fn a_concat_trailing_comma_records_the_included_file_and_a_later_argument_stays_unresolved() {
+    let lock = super::plan_generator_check::helper_lock("0.1.117");
+    let comma = explain_locked(
+        "const DATA: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/src/b/data.txt\"),);\n",
+        "a/src/b/data.txt",
+        Some(&lock),
+    );
+    let extra = explain_locked(
+        "const DATA: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/src/b/data.txt\"), \"../../b/data.txt\");\n",
+        "b/src/lib.rs",
+        Some(&lock),
+    );
+    assert_eq!(line_after(&comma, "a input:"), Some("a/src/b/data.txt"));
+    assert_eq!(
+        line_after(&extra, "a "),
+        Some("unresolved-include a/src/lib.rs")
+    );
+}
+
 fn explain(source: &str, changed: &str) -> String {
+    explain_locked(source, changed, None)
+}
+
+fn explain_locked(source: &str, changed: &str, lock: Option<&str>) -> String {
     let repo = Repo::new("include-tail");
-    repo.write_all(&[
+    let mut files = vec![
         ("mise.toml", "[tools]\nrust = \"1.99.1\"\n"),
         (
             "Cargo.toml",
@@ -70,7 +94,11 @@ fn explain(source: &str, changed: &str) -> String {
         ("b/src/lib.rs", "pub fn f() {}\n"),
         ("leaf/Cargo.toml", package("leaf")),
         ("leaf/src/lib.rs", "pub fn f() {}\n"),
-    ]);
+    ];
+    if let Some(lock) = lock {
+        files.push((".velnor/rust-ci.lock", lock));
+    }
+    repo.write_all(&files);
     repo.commit();
     let output = plan_command(&repo)
         .args(["plan", "--explain", "--changed", changed])
