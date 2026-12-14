@@ -15,7 +15,8 @@ const MANIFEST_DIR: &str = "CARGO_MANIFEST_DIR";
 
 #[must_use]
 pub fn include_form<'t>(argument: &[Token<'t>]) -> Include<'t> {
-    if let [Token::Str(literal), ..] = argument {
+    let argument = arguments(argument);
+    if let [Token::Str(literal)] | [Token::Str(literal), Token::Punct(',')] = argument {
         return Include::Literal(literal);
     }
     match env_concat(argument).map(|(variable, rest)| (variable, literals(rest))) {
@@ -30,6 +31,23 @@ pub fn include_form<'t>(argument: &[Token<'t>]) -> Include<'t> {
 #[must_use]
 pub fn manifest_anchored(argument: &[Token<'_>]) -> bool {
     env_concat(argument).is_some_and(|(variable, _)| variable == MANIFEST_DIR)
+}
+
+fn arguments<'a, 't>(tokens: &'a [Token<'t>]) -> &'a [Token<'t>] {
+    let mut depth = 1usize;
+    for (index, token) in tokens.iter().enumerate() {
+        match token {
+            Token::Punct('(' | '[' | '{') => depth += 1,
+            Token::Punct(')' | ']' | '}') => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return &tokens[..index];
+                }
+            }
+            _ => {}
+        }
+    }
+    tokens
 }
 
 fn env_concat<'a, 't>(argument: &'a [Token<'t>]) -> Option<(&'t str, &'a [Token<'t>])> {

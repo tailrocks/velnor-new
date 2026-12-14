@@ -36,6 +36,57 @@ impl Recorded {
     }
 }
 
+#[test]
+fn a_trailing_comma_records_the_included_file_and_a_later_argument_stays_unresolved() {
+    let comma = explain(
+        "const DATA: &str = include_str!(\"b/data.txt\",);\n",
+        "a/src/b/data.txt",
+    );
+    let extra = explain(
+        "const DATA: &str = include_str!(\"b/data.txt\", other);\n",
+        "b/src/lib.rs",
+    );
+    assert_eq!(line_after(&comma, "a input:"), Some("a/src/b/data.txt"));
+    assert_eq!(
+        line_after(&extra, "a "),
+        Some("unresolved-include a/src/lib.rs")
+    );
+}
+
+fn explain(source: &str, changed: &str) -> String {
+    let repo = Repo::new("include-tail");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.99.1\"\n"),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\", \"leaf\"]\nresolver = \"3\"\n",
+        ),
+        ("Cargo.lock", "version = 4\n"),
+        (".velnor/config.toml", CONFIG),
+        ("a/Cargo.toml", package("a")),
+        ("a/src/lib.rs", source),
+        ("a/src/b/data.txt", "data\n"),
+        ("b/Cargo.toml", package("b")),
+        ("b/src/lib.rs", "pub fn f() {}\n"),
+        ("leaf/Cargo.toml", package("leaf")),
+        ("leaf/src/lib.rs", "pub fn f() {}\n"),
+    ]);
+    repo.commit();
+    let output = plan_command(&repo)
+        .args(["plan", "--explain", "--changed", changed])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let report = selected(&output);
+    assert!(output.status.success(), "{report} {output:?}");
+    report
+}
+
+fn line_after<'a>(report: &'a str, prefix: &str) -> Option<&'a str> {
+    report
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(prefix))
+}
+
 fn read_of(path: &str) -> Recorded {
     Recorded {
         selection: Some(path.to_owned()),
