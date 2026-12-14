@@ -22,6 +22,23 @@ const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 const DETAIL_LIMIT: usize = 500;
 const RESPONSE_HEADERS: &[&str] = &["retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"];
 
+pub(super) fn agent(timeout: Duration, no_redirects: bool) -> ureq::Agent {
+    let mut config = ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false);
+    if no_redirects {
+        config = config.max_redirects(0).max_redirects_will_error(false);
+    }
+    config
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .root_certs(crate::trusted_roots::configured_roots())
+                .build(),
+        )
+        .build()
+        .into()
+}
+
 pub(super) struct HttpGitHub {
     agent: ureq::Agent,
     api: String,
