@@ -42,7 +42,7 @@
 2026-11-20T09:11:49.1375309Z ##[endgroup]
 2026-11-20T09:11:50.4859487Z ##[group]Run printf 'cache-primary-key=%s\ncache-matched-key=%s\ncache-hit=%s\n' "$CACHE_KE
 2026-11-20T09:11:50.4873518Z ##[endgroup]
-2026-11-20T09:11:50.5060015Z ##[group]Run jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+2026-11-20T09:11:50.5060015Z ##[group]Run jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
 2026-11-20T09:11:50.5071538Z ##[endgroup]
 2026-11-20T09:11:50.8173536Z ##[group]Setting env vars
 2026-11-20T09:11:50.8177451Z ##[group]Running mise --version

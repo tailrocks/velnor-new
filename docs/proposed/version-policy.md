@@ -147,7 +147,7 @@ completed local update-set checks. Required pull-request and protected-main
 hosted checks remain separate publication gates:
 
 ```yaml
-uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
 uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
 uses: jdx/mr-boxington-action@b3ef673bd77c5426927fe8836c6185cdae04c2dd # v1.7.4
@@ -246,7 +246,7 @@ Alint runs as a separate job only in Velnor's `velnor-repository-v1` profile,
 installed through Mise from the `mise.toml` pin (`v0.23.0`, digests in `mise.lock`):
 
 ```yaml
-- uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+- uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
   with:
     install_args: 'github:tailrocks/alint'
 - run: alint --format github --config .alint.yml --fail-on-warning check .
