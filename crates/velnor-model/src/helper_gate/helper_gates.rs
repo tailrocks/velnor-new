@@ -31,6 +31,7 @@ pub const DELTA_SWEEP_HELPER: HelperGate = HelperGate::named("DELTA_SWEEP_HELPER
 pub const DIRECT_SOURCES_HELPER: HelperGate = HelperGate::named("DIRECT_SOURCES_HELPER", 125).via("c1103d9f84");
 pub const DOCS_POST_MERGE_HELPER: HelperGate = HelperGate::named("DOCS_POST_MERGE_HELPER", 97).via("e25d599090");
 pub const EARLY_POLICY_HELPER: HelperGate = HelperGate::named("EARLY_POLICY_HELPER", 110).via("9c258dd24a");
+pub const EDIT_CARRY_HELPER: HelperGate = HelperGate::named("EDIT_CARRY_HELPER", 133);
 pub const FAMILY_TAG_PUSH_CONCURRENCY_HELPER: HelperGate = HelperGate::named("FAMILY_TAG_PUSH_CONCURRENCY_HELPER", 126).via("da50100ff5");
 pub const FILE_TASK_HELPER: HelperGate = HelperGate::named("FILE_TASK_HELPER", 130);
 pub const FIRST_ARCHIVE_RELEASE: HelperGate = HelperGate::named("FIRST_ARCHIVE_RELEASE", 94);
@@ -139,6 +140,7 @@ pub const ALL: &[HelperGate] = &[
     DIRECT_SOURCES_HELPER,
     DOCS_POST_MERGE_HELPER,
     EARLY_POLICY_HELPER,
+    EDIT_CARRY_HELPER,
     FAMILY_TAG_PUSH_CONCURRENCY_HELPER,
     FILE_TASK_HELPER,
     FIRST_ARCHIVE_RELEASE,
