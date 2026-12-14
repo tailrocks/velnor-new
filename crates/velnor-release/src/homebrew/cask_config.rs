@@ -24,11 +24,16 @@ impl AppBundle {
     pub fn parse(text: &str) -> Option<Self> {
         let stem = text.strip_suffix(".app")?;
         let valid = !stem.is_empty()
+            && !stem.starts_with(' ')
+            && !stem.ends_with(' ')
+            && !stem.contains("  ")
             && !text.starts_with(['-', '.'])
             && !text.contains("..")
             && !text.contains("#{")
             && !text.chars().any(|ch| {
-                ch.is_control() || ch.is_whitespace() || matches!(ch, '/' | '\\' | '"' | '\'')
+                ch.is_control()
+                    || (ch.is_whitespace() && ch != ' ')
+                    || matches!(ch, '/' | '\\' | '"' | '\'')
             });
         valid.then(|| Self(text.to_owned()))
     }

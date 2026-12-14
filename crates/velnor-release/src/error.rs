@@ -287,6 +287,7 @@ pub enum ReleaseError {
     Preview(crate::preview::PreviewError),
     Tap(crate::tap::TapError),
     Group(crate::groups::GroupError),
+    InvalidAsset(String, crate::error_asset::AssetProblem),
     Zigbuild(crate::zigbuild_tools::ZigbuildToolsError),
     UnknownWorkflow {
         name: String,

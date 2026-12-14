@@ -12,6 +12,7 @@ use crate::release::{RELEASE_HEADER, escape_filter, tools_resolved};
 use crate::release_assets::COMMIT_FILE;
 use crate::release_binaries::build_id;
 use crate::release_checks::dist_collisions;
+use crate::release_custom_assets::{asset_build_id, preview_asset_build_job};
 use crate::release_source::PUSHED_COMMIT;
 use crate::release_steps::{require_app_token_helper, revoke_app_token};
 use crate::rules::{MAX_WORKFLOW_BYTES, RenderedWorkflow, RuleViolation, check_rules};
@@ -21,7 +22,8 @@ use crate::yaml::{Yaml, emit, entry, text};
 mod jobs;
 mod post_publish;
 use jobs::{
-    VERSION_FILE, archive_names, attempt_guard, build_job, publish_job, sums_job, version_job,
+    VERSION_FILE, after_version, archive_names, attempt_guard, build_job, publish_job, sums_job,
+    version_job,
 };
 
 const CONCURRENCY_GROUP: &str = "${{ github.event_name == 'push' && github.run_attempt == '1' && 'preview' || format('preview-run-{0}', github.run_id) }}";
@@ -73,6 +75,15 @@ pub(crate) fn render_preview(
                 rendered_jobs.push(build_job(binary, *platform, plan, helper, private, tools));
             }
         }
+    }
+    for asset in &plan.assets {
+        build_ids.push(asset_build_id(&asset.name));
+        rendered_jobs.push(preview_asset_build_job(
+            asset,
+            tools,
+            attempt_guard(),
+            after_version(),
+        ));
     }
     rendered_jobs.push(sums_job(plan, build_ids));
     rendered_jobs.push(publish_job(plan, helper, &archives_csv, &files_csv));

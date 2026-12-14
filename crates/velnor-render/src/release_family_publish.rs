@@ -39,6 +39,7 @@ pub(crate) fn artifact_downloads(plan: &ReleasePlan) -> Vec<RenderedStep> {
                 artifact_download(artifact(binary, *platform), is_optional(binary, *platform))
             })
         })
+        .chain(crate::release_custom_assets::asset_downloads(plan))
         .collect()
 }
 
@@ -57,11 +58,15 @@ fn files(
             .flat_map(|platform| published_files(binary, *platform))
             .map(|name| (name.clone(), word(binary, &path(&name))))
     });
+    let custom = plan.assets.iter().filter(|_| !optional).map(|asset| {
+        let name = asset.file_name();
+        (name.to_owned(), shell_word(&path(name)))
+    });
     let extra = extras(family)
         .into_iter()
         .filter(|_| !optional)
         .map(|name| (name.clone(), shell_word(&path(&name))));
-    published.chain(extra).collect()
+    published.chain(custom).chain(extra).collect()
 }
 
 fn words(
@@ -92,6 +97,11 @@ fn builds(plan: &ReleasePlan) -> Vec<String> {
                 .iter()
                 .map(|platform| build_id(&binary.package, *platform))
         })
+        .chain(
+            plan.assets
+                .iter()
+                .map(|asset| crate::release_custom_assets::asset_build_id(&asset.name)),
+        )
         .collect()
 }
 

@@ -47,6 +47,13 @@ fn cask_only_and_shared_name_with_formula_parse_with_defaults() -> TestResult {
         cask.assets,
         BTreeMap::from([(ReleaseTarget::MacosArm64, "widget-arm64.dmg".to_owned())])
     );
+    for app in ["My App.app", "Jackin Usage.app", "Jackin Usage Monitor.app"] {
+        let with_space = format!(
+            "{HEADER}\n[[cask]]\nname = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{{{ version }}}}\"\napp = \"{app}\"\n\n[cask.platforms]\n{CASK_ARM}"
+        );
+        let cfg = parse_config(&with_space)?;
+        assert_eq!(cfg.casks[0].app.as_str(), app);
+    }
 
     let shared = format!(
         "{HEADER}\n[[formula]]\nname = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{{{ version }}}}\"\n\n[formula.platforms]\nlinux-x64 = \"widget-linux.tar.gz\"\n\n{}",
@@ -86,6 +93,13 @@ fn cask_rejects_bad_app_bundles_and_unknown_fields() {
         "",
         "Widget",
         ".app",
+        " .app",
+        " Jackin.app",
+        "Jackin .app",
+        "Jackin  Usage.app",
+        "Jackin\tUsage.app",
+        "Jackin\nUsage.app",
+        "Jackin\u{00A0}Usage.app",
         "dir/Widget.app",
         "..app",
         "Wid..get.app",
@@ -93,7 +107,6 @@ fn cask_rejects_bad_app_bundles_and_unknown_fields() {
         "Wid'get.app",
         "Wid\\get.app",
         "Wid#{x}.app",
-        "My App.app",
         "-Widget.app",
         ".Widget.app",
         "Widget\u{0007}.app",

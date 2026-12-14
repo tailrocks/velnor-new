@@ -61,6 +61,7 @@ mod release_binaries;
 mod release_binary_sums;
 mod release_checks;
 mod release_context;
+mod release_custom_assets;
 mod release_family;
 mod release_family_publish;
 mod release_finalize;

@@ -115,7 +115,9 @@ NEEDS_JSON=${{ toJSON(needs) }}
 NODE_HIT=${{ steps.{id}.outputs.hit == 'true' && 'true' || '' }}
 OWNER=${{ github.repository_owner }}
 PREVIEW_ARCHIVES=app-x{n}_{n}-unknown-linux-musl.tar.gz,app-aarch{n}-unknown-linux-musl.tar.gz,app-aarch{n}-apple-darwin.tar.gz
+PREVIEW_ARCHIVES=app-x{n}_{n}-unknown-linux-musl.tar.gz,app-aarch{n}-unknown-linux-musl.tar.gz,app-aarch{n}-apple-darwin.tar.gz,app-macos.zip
 PREVIEW_FILES=app-x{n}_{n}-unknown-linux-musl.tar.gz,app-aarch{n}-unknown-linux-musl.tar.gz,app-aarch{n}-apple-darwin.tar.gz,COMMIT,VERSION
+PREVIEW_FILES=app-x{n}_{n}-unknown-linux-musl.tar.gz,app-aarch{n}-unknown-linux-musl.tar.gz,app-aarch{n}-apple-darwin.tar.gz,app-macos.zip,COMMIT,VERSION
 PR_NUMBER=${{ github.event.pull_request.number }}
 PULL_REQUEST=${{ github.event.pull_request.number }}
 PUSHED_TAG=${{ github.ref_name }}

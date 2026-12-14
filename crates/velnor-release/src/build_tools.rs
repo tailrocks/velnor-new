@@ -48,6 +48,7 @@ pub struct BuildFiles {
 pub struct BuildTools {
     rust: Request,
     rest: Vec<Request>,
+    asset_tools: BTreeMap<String, Vec<String>>,
 }
 
 impl BuildTools {
@@ -66,6 +67,11 @@ impl BuildTools {
     #[must_use]
     pub fn rust_version(&self) -> &str {
         &self.rust.version
+    }
+
+    #[must_use]
+    pub fn asset_tools(&self, name: &str) -> &[String] {
+        self.asset_tools.get(name).map_or(&[], Vec::as_slice)
     }
 
     #[must_use]
@@ -257,7 +263,7 @@ impl Source<'_> {
 impl ReleasePlan {
     #[must_use]
     pub fn needs_build_tools(&self) -> bool {
-        !self.binaries.is_empty() || (self.family.is_some() && self.mbx)
+        !self.binaries.is_empty() || !self.assets.is_empty() || (self.family.is_some() && self.mbx)
     }
 
     pub fn build_tools(
@@ -311,9 +317,20 @@ impl ReleasePlan {
             (None, false) => requests.extend(source.zigbuild(pins)?),
             (None, true) => {}
         }
+        let mut asset_tools = BTreeMap::new();
+        for asset in &self.assets {
+            let mut resolved = Vec::with_capacity(asset.tools.len());
+            for tool_key in &asset.tools {
+                let (key, request) = single(pins, &[tool_key.as_str()], tool_key)?;
+                let version = exact(request, tool_key)?;
+                resolved.push(format!("{key}@{version}"));
+            }
+            asset_tools.insert(asset.name.clone(), resolved);
+        }
         Ok(Some(BuildTools {
             rust,
             rest: requests,
+            asset_tools,
         }))
     }
 }

@@ -7,6 +7,7 @@ use crate::target::MACOS_RUNNER;
 use crate::{BuildPath, ReleaseRunners, ReleaseTarget};
 use velnor_model::{RepoPath, RustMetadata};
 
+use crate::asset::{AssetPlan, plan_assets};
 use crate::bundle::ExtraBin;
 use crate::check::{CheckPlan, plan_checks};
 use crate::error::ReleaseError;
@@ -121,6 +122,7 @@ pub struct ReleasePlan {
     pub after: Vec<String>,
     pub pr_only_checks: Vec<String>,
     pub binaries: Vec<BinaryPlan>,
+    pub assets: Vec<AssetPlan>,
     pub checks: Vec<CheckPlan>,
     pub family: Option<FamilyPlan>,
     pub preview: Option<PreviewPlan>,
@@ -349,6 +351,7 @@ impl ReleasePlan {
             check_shipped(&config.binaries, &configs, metadata)?;
         }
         let checks = plan_checks(config.checks, &binaries, files.runners)?;
+        let assets = plan_assets(config.assets, files.runners, family.as_ref(), &binaries)?;
         let roots = plan_roots(configs, files.rust_metadata.as_ref());
         check_trigger(family.as_ref(), &roots)?;
         Ok(ReleasePlan {
@@ -356,6 +359,7 @@ impl ReleasePlan {
             after: config.after,
             pr_only_checks: config.pr_only_checks,
             binaries,
+            assets,
             checks,
             family,
             preview,

@@ -15,6 +15,7 @@ use super::world::{COMMIT, TASKROCK_IDENTITY, World, document, platforms};
 
 mod archives;
 mod plist_and_dmg;
+mod spaces;
 mod world;
 mod zip_hardening;
 mod zip_permissions;

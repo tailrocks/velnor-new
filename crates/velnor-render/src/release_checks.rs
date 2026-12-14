@@ -69,10 +69,16 @@ pub(crate) fn dist_collisions(plan: &ReleasePlan) -> Vec<RuleViolation> {
             .into_iter()
             .chain([SUMS_FILE.to_owned()])
             .collect::<Vec<_>>();
+        let extra = plan
+            .assets
+            .iter()
+            .map(|asset| asset.file_name().to_owned())
+            .collect::<Vec<_>>();
         (
             "sums-family".to_owned(),
             every.collect::<Vec<_>>(),
             reserved,
+            extra,
         )
     });
     let checks = plan
@@ -85,12 +91,12 @@ pub(crate) fn dist_collisions(plan: &ReleasePlan) -> Vec<RuleViolation> {
                 .iter()
                 .map(|artifact| (artifact.package.as_str(), artifact.platform))
                 .collect::<Vec<_>>();
-            (check.id.clone(), artifacts, Vec::new())
+            (check.id.clone(), artifacts, Vec::new(), Vec::new())
         });
     family
         .into_iter()
         .chain(checks)
-        .filter_map(|(job, artifacts, reserved)| {
+        .filter_map(|(job, artifacts, reserved, extra)| {
             let mut seen: BTreeSet<String> = reserved.into_iter().collect();
             artifacts
                 .into_iter()
@@ -99,6 +105,7 @@ pub(crate) fn dist_collisions(plan: &ReleasePlan) -> Vec<RuleViolation> {
                         .into_iter()
                         .collect::<BTreeSet<_>>()
                 })
+                .chain(extra)
                 .find(|file| !seen.insert(file.clone()))
                 .map(|file| RuleViolation {
                     job,

@@ -282,3 +282,34 @@ fn render_cask_normalizes_homepage_before_query_or_fragment() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn render_cask_emits_spaced_app_bundle() -> TestResult {
+    let toml = "schema = 1\nbot_app = \"acme-tap-bot\"\n\n[[cask]]\nname = \"jackin-usage\"\nsource = \"acme/jackin\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\napp = \"Jackin Usage.app\"\n\n[cask.platforms]\nmacos-arm64 = \"jackin-{{ version }}-arm64.dmg\"\n";
+    let cask = parse_config(toml)?.casks.swap_remove(0);
+    let rendered = render_cask(
+        &cask,
+        &tap(),
+        &ReleaseFacts {
+            tag: "v0.4.1".to_owned(),
+            commit: "a".repeat(40),
+            version: FormulaVersion::Stable(version("0.4.1")),
+            archives: BTreeMap::from([(
+                ReleaseTarget::MacosArm64,
+                Archive {
+                    name: "jackin-0.4.1-arm64.dmg".to_owned(),
+                    sha256: sha('a'),
+                },
+            )]),
+        },
+        &CaskMetadata {
+            description: "Usage monitor.".to_owned(),
+            homepage: "https://acme.example".to_owned(),
+        },
+    )?;
+    assert!(
+        rendered.contains("  app \"Jackin Usage.app\"\n"),
+        "{rendered}"
+    );
+    Ok(())
+}

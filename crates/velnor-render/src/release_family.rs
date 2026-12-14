@@ -11,6 +11,7 @@ use crate::release::{GATE_IS_READY, after_the_gate_with, newest_check, only_whil
 use crate::release_binaries::{BUILD_TIMEOUT_MINUTES, build_steps, command, download_to, upload};
 use crate::release_checks::tag_needs;
 use crate::release_context::{BuildContext, Private, private_mbx_store};
+use crate::release_custom_assets::family_asset_build_job;
 use crate::release_family_publish::{publish, sums, verify};
 use crate::release_optional::is_optional;
 use crate::release_source::{Source, source_of};
@@ -50,6 +51,9 @@ pub(crate) fn family_jobs(
                 ));
             }
         }
+    }
+    for asset in &plan.assets {
+        jobs.push(family_asset_build_job(asset, &source, tools));
     }
     jobs.push(sums(plan, family, &source));
     if family.attest {

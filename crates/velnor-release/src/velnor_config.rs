@@ -6,6 +6,7 @@ use crate::macos_keys::macos_deployment_target;
 use serde::Deserialize;
 use velnor_model::WORKFLOW_NAME;
 
+use crate::asset::RawAsset;
 use crate::asset_name;
 use crate::binary_platforms::{optional_platforms, platforms};
 use crate::build_setup::build_setup;
@@ -71,6 +72,7 @@ pub(crate) struct VelnorConfig {
     pub(crate) after: Vec<String>,
     pub(crate) pr_only_checks: Vec<String>,
     pub(crate) binaries: Vec<Binary>,
+    pub(crate) assets: Vec<RawAsset>,
     pub(crate) family_tag: Option<String>,
     pub(crate) family: FamilyOptions,
     pub(crate) preview: Option<PreviewPlan>,
@@ -123,6 +125,8 @@ struct Raw {
     pr_only_checks: Vec<String>,
     #[serde(default)]
     binaries: Vec<RawBinary>,
+    #[serde(default)]
+    assets: Vec<RawAsset>,
     family_tag: Option<String>,
     family_trigger: Option<FamilyTrigger>,
     checksums_file: Option<String>,
@@ -210,6 +214,9 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
     if raw.tap.is_some() && raw.family_tag.is_none() {
         return Err(FamilyError::NeedsFamilyTag { key: "tap" }.into());
     }
+    if !raw.assets.is_empty() && raw.family_tag.is_none() {
+        return Err(FamilyError::NeedsFamilyTag { key: "assets" }.into());
+    }
     if let Some(tap) = &raw.tap {
         tap.refuse_expressions()?;
     }
@@ -230,6 +237,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
         after,
         pr_only_checks: raw.pr_only_checks,
         binaries,
+        assets: raw.assets,
         family_tag: raw.family_tag,
         family,
         preview,

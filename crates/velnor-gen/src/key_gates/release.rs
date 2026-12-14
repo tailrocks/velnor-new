@@ -9,6 +9,14 @@ use crate::release::{MACHO_HELPER, PREVIEW_HELPER};
 
 pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "after", HELPER_MINIMUM),
+    gate(Release, "assets", (0, 1, 132)),
+    gate(Release, "assets.env", (0, 1, 132)),
+    gate(Release, "assets.file", (0, 1, 132)),
+    gate(Release, "assets.name", (0, 1, 132)),
+    gate(Release, "assets.run", (0, 1, 132)),
+    gate(Release, "assets.runs_on", (0, 1, 132)),
+    gate(Release, "assets.timeout_minutes", (0, 1, 132)),
+    gate(Release, "assets.tools", (0, 1, 132)),
     // helper-gate: first in tools-v0.1.98 via 29d96c9839
     gate(Release, "attest", (0, 1, 98)),
     gate(Release, "binaries", HELPER_MINIMUM),
