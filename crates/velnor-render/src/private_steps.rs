@@ -86,7 +86,11 @@ pub(crate) fn repository_conditions(step: &Step) -> Vec<String> {
     conditions
 }
 
-pub(crate) fn guard_private_cache_save(steps: &mut Vec<RenderedStep>, id: String) {
+pub(crate) fn guard_private_cache_save(
+    steps: &mut Vec<RenderedStep>,
+    id: String,
+    fail_unavailable: bool,
+) {
     let Some(index) = steps
         .iter()
         .position(|step| step.uses.as_deref() == Some(crate::steps::CACHE_SAVE))
@@ -110,6 +114,7 @@ pub(crate) fn guard_private_cache_save(steps: &mut Vec<RenderedStep>, id: String
     {
         record.condition = save_condition;
     }
+    let suffix = if fail_unavailable { " --fail-unavailable" } else { "" };
     steps.insert(
         index,
         RenderedStep {
@@ -121,7 +126,7 @@ pub(crate) fn guard_private_cache_save(steps: &mut Vec<RenderedStep>, id: String
                 "VELNOR_API_URL".to_owned(),
                 Value::Expr("${{ github.api_url }}".to_owned()),
             )],
-            run: Some("velnor-ci cache private-recheck".to_owned()),
+            run: Some(format!("velnor-ci cache private-recheck{suffix}")),
             ..RenderedStep::default()
         },
     );
@@ -379,7 +384,7 @@ mod tests {
             },
         ];
 
-        guard_private_cache_save(&mut steps, "private_recheck".to_owned());
+        guard_private_cache_save(&mut steps, "private_recheck".to_owned(), false);
 
         let expected = Some(
             "${{ (github.ref == 'refs/heads/main') && (steps.private_recheck.outputs.not_public == 'true') }}"
