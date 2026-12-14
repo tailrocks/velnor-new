@@ -43,7 +43,7 @@ fn run_recheck_api(
 
 fn assert_anonymous(api: &Api) -> TestResult {
     let requests = api.requests.lock().map_err(|error| error.to_string())?;
-    assert_eq!(requests, ["get /repos/acme/app http/1.1 | "]);
+    assert_eq!(requests.as_slice(), ["get /repos/acme/app http/1.1 | "]);
     Ok(())
 }
 
