@@ -195,8 +195,8 @@ fn a_publish_step_with_the_same_name_and_another_body_is_not_excepted() -> TestR
     let samples = samples_copy(&scratch, &[])?;
     let control = scan(SECRET_SCAN, Some(&samples), None)?;
     assert!(control.status.success(), "the unchanged copy must pass first:\n{}", text(&control));
-    let entry = entries().find(|entry| entry.workflow == "image-plain/image.yml" && entry.job.ends_with("-publish") && entry.class == Class::Secret).ok_or("entry")?;
-    let file = samples.join("image-plain/expected/.github/workflows/image.yml");
+    let entry = entries().find(|entry| entry.workflow == "image-ghcr/image.yml" && entry.job.ends_with("-publish") && entry.class == Class::Secret).ok_or("entry")?;
+    let file = samples.join("image-ghcr/expected/.github/workflows/image.yml");
     let mut workflow: Value = crate::yaml_tree::document(&fs::read_to_string(&file)?)?;
     let at = workflow["jobs"][entry.job]["steps"].as_array().and_then(|steps| steps.iter().position(|step| step["uses"].as_str().is_some_and(|uses| uses.starts_with("docker/build-push-action@")))).ok_or("publish step")?;
     workflow["jobs"][entry.job]["steps"][at] = json!({"name": "Build and push", "run": "cargo build"});

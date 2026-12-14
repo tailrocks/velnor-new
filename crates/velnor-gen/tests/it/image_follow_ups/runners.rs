@@ -22,10 +22,10 @@ fn the_polling_gate_and_the_authority_job_never_hold_a_payload_runner() -> TestR
         }
     }
     let plain = rendered("image-plain")?;
-    assert_eq!(plain["jobs"]["image-gate"]["runs-on"], LEGACY_HOSTED);
+    assert_eq!(plain["jobs"]["image-gate"]["runs-on"], "ubuntu-26.04");
     assert_eq!(
         plain["jobs"]["image-plain-svc-authority"]["runs-on"],
-        LEGACY_HOSTED
+        "ubuntu-26.04"
     );
     let ghcr = rendered("image-ghcr")?;
     assert_eq!(ghcr["jobs"]["image-gate"]["runs-on"], "ubuntu-slim");
@@ -59,7 +59,7 @@ fn registry_jobs_run_on_the_publish_pool_and_pull_request_code_on_the_payload_po
         let workflow = rendered(name)?;
         for (id, job) in jobs(&workflow)? {
             let registry = id.ends_with("-publish") || id.ends_with("-promote");
-            let payload = id.ends_with("-build") || id.ends_with("-check");
+            let payload = id.ends_with("-build") || id.ends_with("-check") || id.ends_with("-oci");
             if registry {
                 assert_eq!(job["runs-on"], PUBLISH_POOL, "{name} {id}");
             }
@@ -96,7 +96,7 @@ fn a_self_hosted_pool_must_name_its_publish_pool_while_a_hosted_runner_needs_non
         .replace("publish_runner = \"ubuntu-26.04-scale-set-publish\"\n", "")
     })?;
     let workflow = image(&hosted)?;
-    for part in ["build", "publish"] {
+    for part in ["build", "oci", "publish"] {
         assert_eq!(
             workflow["jobs"][format!("image-{}-{part}", name_of("image-plain"))]["runs-on"],
             "ubuntu-26.04"

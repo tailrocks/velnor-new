@@ -266,12 +266,14 @@ former `LEGACY_PER_JOB_TOKEN` are now the whole-job `secret` exceptions of Class
 The classifier accepts only the listed sample, workflow and job, for the listed class, while the whole job
 equals its reviewed shape. A listed violation that disappears is stale and fails the test.
 
-- Class 1: image publish is accepted as a guarded exception pending the
-  build/push split tracked in [#3722](https://github.com/tailrocks/velnor-new/issues/3722).
-  The five accepted steps are `image-cluster-svc-publish` in the
-  `image-ghcr` and `image-private-handoff` samples, `image-plain-svc-publish`
-  in `image-plain`, and `image-multi-bin-svc-publish` and
-  `image-ops-job-publish` in `image-workspace`. The exception holds only when
+- Class 1: legacy single-job image publish (`velnor-ci` `< 0.1.132`, before the
+  split `-oci` + `-publish` pipeline tracked in
+  [#3722](https://github.com/tailrocks/velnor-new/issues/3722)) is accepted only
+  for `image-cluster-svc-publish` in `image-ghcr/image.yml` (`0.1.116`). The four
+  `0.1.132` image samples (`image-plain`, `image-private-handoff`,
+  `image-workspace`, and `cancel-superseded-push`) build OCI archives in an
+  uncredentialed `-oci` job and push from a checkout-free `-publish` job, so
+  they carry 0 `IMAGE_PUBLISH` exceptions. The exception holds only when
   the publish job, every job it reaches through `needs` (transitively) and the
   workflow's top-level keys equal, as YAML values, the reviewed shape file of that exception
   (`crates/velnor-gen/tests/data/job-trust/shapes/`). Key order and YAML style do
@@ -312,9 +314,11 @@ equals its reviewed shape. A listed violation that disappears is stale and fails
   `. "$VELNOR_EXEC" cache check --success "$CACHE_OK"`, with `CACHE_OK` set
   to the generated expression that checks the local and remote save outcomes.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737).
-- Class 6: the `write` exceptions of the generated image publish jobs `image-cluster-svc-publish` in the
-  `image-ghcr` and `image-private-handoff` samples, which hold `packages: write` to push the image and run
-  the pinned build-push step; the same shapes as Class 1.
+- Class 6: the `write` exception of the legacy image publish job
+  `image-cluster-svc-publish` in `image-ghcr/image.yml` (`0.1.116`), which holds
+  `packages: write` to push the image and runs the pinned build-push step; the
+  same shape as Class 1. The four `0.1.132` image samples carry 0
+  `IMAGE_PUBLISH_WRITE` exceptions.
 - Class 7: two whole-job `secret` exceptions, `image-ghcr/ci.yml` job `rust` and `image-ghcr/image.yml` job
   `image-cluster-svc-build`. Their `Install tools` step (`jdx/mise-action`, unisolated) must read the repository
   `mise.toml`, so it cannot be isolated and is repository code. The exception is accepted only because the

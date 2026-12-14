@@ -356,6 +356,14 @@ pub(crate) fn command(name: String, run: String) -> RenderedStep {
     }
 }
 
+fn path_value(path: String) -> Value {
+    if path.contains("${{") {
+        Value::Expr(path)
+    } else {
+        Value::Text(path)
+    }
+}
+
 pub(crate) fn upload(name: String, path: String) -> RenderedStep {
     RenderedStep {
         name: format!("Upload {name}"),
@@ -363,14 +371,7 @@ pub(crate) fn upload(name: String, path: String) -> RenderedStep {
         uses_comment: Some(UPLOAD_VERSION.to_owned()),
         with: vec![
             ("name".to_owned(), Value::Text(name)),
-            (
-                "path".to_owned(),
-                if path.contains("${{") {
-                    Value::Expr(path)
-                } else {
-                    Value::Text(path)
-                },
-            ),
+            ("path".to_owned(), path_value(path)),
             (
                 "if-no-files-found".to_owned(),
                 Value::Text("error".to_owned()),
@@ -392,7 +393,7 @@ pub(crate) fn download_to(name: String, path: &str) -> RenderedStep {
         uses_comment: Some(DOWNLOAD_VERSION.to_owned()),
         with: vec![
             ("name".to_owned(), Value::Text(name)),
-            ("path".to_owned(), Value::Text(path.to_owned())),
+            ("path".to_owned(), path_value(path.to_owned())),
         ],
         ..RenderedStep::default()
     }

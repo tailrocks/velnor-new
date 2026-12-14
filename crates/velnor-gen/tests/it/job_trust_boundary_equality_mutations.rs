@@ -155,7 +155,3 @@ macro_rules! every_single_field_change {
 }
 
 every_single_field_change!(any_single_field_change_to_the_ghcr_publish_job_refuses_the_exception, "image-ghcr/image.yml", "image-cluster-svc-publish");
-every_single_field_change!(any_single_field_change_to_the_handoff_publish_job_refuses_the_exception, "image-private-handoff/image.yml", "image-cluster-svc-publish");
-every_single_field_change!(any_single_field_change_to_the_plain_publish_job_refuses_the_exception, "image-plain/image.yml", "image-plain-svc-publish");
-every_single_field_change!(any_single_field_change_to_the_multi_bin_publish_job_refuses_the_exception, "image-workspace/image.yml", "image-multi-bin-svc-publish");
-every_single_field_change!(any_single_field_change_to_the_ops_job_publish_job_refuses_the_exception, "image-workspace/image.yml", "image-ops-job-publish");

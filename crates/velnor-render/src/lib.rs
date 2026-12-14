@@ -36,6 +36,7 @@ mod image_changes;
 mod image_check;
 mod image_gate;
 mod image_group;
+mod image_oci;
 mod image_paths;
 mod image_publish;
 mod image_release;
@@ -100,10 +101,10 @@ pub use crate::delta_cleanup::{DELTA_CLEANUP_HELPER, DELTA_CLEANUP_PATH, delta_c
 pub use crate::document::{render, render_with_mise, render_workflow, rendered_workflow};
 pub use crate::homebrew::{HOMEBREW_HEADER, render_homebrew};
 pub use crate::image::{
-    IMAGE_BUILDKIT, IMAGE_ENVIRONMENT, IMAGE_SYSROOT_LOCK, IMAGE_TARGET, IMAGE_WORKFLOW_PATH,
-    ImageBuild, ImageMbx, ImageWorkflow, render_image, render_image_with_mise,
+    IMAGE_BUILDKIT, IMAGE_ENVIRONMENT, IMAGE_OCI_HELPER, IMAGE_SYSROOT_LOCK, IMAGE_TARGET,
+    IMAGE_WORKFLOW_PATH, ImageBuild, ImageMbx, ImageWorkflow, render_image, render_image_with_mise,
 };
-pub use crate::image_boundary::check_image_boundary;
+pub use crate::image_boundary::{check_image_boundary, check_oci_image_boundary};
 pub use crate::mise_digest::mise_sha256_input;
 pub(crate) use crate::permission_yaml::permission_pairs;
 pub use crate::pinned_actions::{
