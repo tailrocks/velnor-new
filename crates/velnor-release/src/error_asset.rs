@@ -17,6 +17,7 @@ pub enum AssetProblem {
     EmptyRunner,
     RunnerCharacters(String),
     RunnerRefused(String),
+    UnsupportedRunnerOs(String),
     EmptyRunList,
     EmptyCommand,
     RunTooLong,
@@ -65,6 +66,10 @@ impl fmt::Display for AssetProblem {
                 "uses runs_on {runner:?}, which may only contain ASCII letters, digits, '-', '_' and '.'"
             ),
             Self::RunnerRefused(reason) => write!(f, "{reason}"),
+            Self::UnsupportedRunnerOs(runner) => write!(
+                f,
+                "uses Windows runner {runner:?}, which [[assets]] does not support; use a Linux or macOS runner"
+            ),
             Self::EmptyRunList => write!(f, "must list at least one command in run"),
             Self::EmptyCommand => write!(f, "contains an empty command in run"),
             Self::RunTooLong => write!(

@@ -102,6 +102,18 @@ fn binary_published_files(binaries: &[BinaryPlan]) -> BTreeSet<String> {
         .collect()
 }
 
+fn is_windows_runner(runs_on: &str) -> bool {
+    let lower = runs_on.to_ascii_lowercase();
+    velnor_model::MisePlatform::runner(&lower).is_some_and(|platform| platform.matches("windows"))
+        || lower.split(['-', '_', '.']).any(|word| {
+            word == "win"
+                || word.starts_with("windows")
+                || word.strip_prefix("win").is_some_and(|rest| {
+                    !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())
+                })
+        })
+}
+
 fn validate_runner(runs_on: &str, runners: ReleaseRunners) -> Result<(), AssetProblem> {
     if runs_on.trim().is_empty() {
         return Err(AssetProblem::EmptyRunner);
@@ -116,6 +128,9 @@ fn validate_runner(runs_on: &str, runners: ReleaseRunners) -> Result<(), AssetPr
         && let Some(refusal) = velnor_model::refused_runner_label(runs_on)
     {
         return Err(AssetProblem::RunnerRefused(refusal));
+    }
+    if is_windows_runner(runs_on) {
+        return Err(AssetProblem::UnsupportedRunnerOs(runs_on.to_owned()));
     }
     Ok(())
 }
@@ -197,6 +212,36 @@ fn validate_env(env: &BTreeMap<String, String>) -> Result<(), AssetProblem> {
     Ok(())
 }
 
+fn matches_version_parts(parts: &[&str], text: &str) -> bool {
+    match parts {
+        [] => true,
+        [only] => text == *only,
+        [first, rest @ ..] => {
+            let Some(after_first) = text.strip_prefix(first) else {
+                return false;
+            };
+            match rest {
+                [last] => after_first
+                    .strip_suffix(last)
+                    .is_some_and(|mid| !mid.is_empty()),
+                _ => (1..after_first.len()).any(|idx| {
+                    after_first.is_char_boundary(idx)
+                        && matches_version_parts(rest, &after_first[idx..])
+                }),
+            }
+        }
+    }
+}
+
+fn matches_binary_file(pattern: &str, candidate: &str) -> bool {
+    let version = crate::family_assets::VERSION;
+    if !pattern.contains(version) {
+        return pattern == candidate;
+    }
+    let parts: Vec<&str> = pattern.split(version).collect();
+    matches_version_parts(&parts, candidate)
+}
+
 fn validate_asset_file(
     raw_file: &str,
     family: Option<&FamilyPlan>,
@@ -220,7 +265,10 @@ fn validate_asset_file(
     if !seen_files.insert(basename.to_owned()) {
         return Err(AssetProblem::DuplicateFile(basename.to_owned()));
     }
-    if binary_files.contains(basename) {
+    if binary_files
+        .iter()
+        .any(|pattern| matches_binary_file(pattern, basename))
+    {
         return Err(AssetProblem::CollidesWithBinary(basename.to_owned()));
     }
     Ok(())

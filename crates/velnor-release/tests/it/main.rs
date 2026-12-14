@@ -3,6 +3,7 @@
 
 mod assets;
 mod assets_tools;
+mod assets_validation;
 mod budget_sum;
 mod bundle_hazards;
 mod cargo_features;

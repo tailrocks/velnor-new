@@ -11,7 +11,7 @@ use velnor_runner::expr::{ExprEnv, ExprError, evaluate_condition, evaluate_templ
 const MATRIX: &str = "unsupported expression context matrix";
 const JOB: &str = "unsupported expression context job";
 
-const OUT_OF_SCOPE: [(&str, &str); 8] = [
+const OUT_OF_SCOPE: [(&str, &str); 9] = [
     (
         "generator/samples/declared-workflows/expected/.github/workflows/build-assets.yml",
         MATRIX,
@@ -34,6 +34,10 @@ const OUT_OF_SCOPE: [(&str, &str); 8] = [
     ),
     (
         "generator/samples/release-bin-preview/expected/.github/workflows/ci.yml",
+        JOB,
+    ),
+    (
+        "generator/samples/release-bin-preview-assets/expected/.github/workflows/ci.yml",
         JOB,
     ),
     (

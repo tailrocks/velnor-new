@@ -11,7 +11,7 @@ use crate::error_family::FamilyError;
 use crate::plan::BinaryPlan;
 use crate::velnor_config::BinaryFormat;
 
-const VERSION: &str = "{{ version }}";
+pub(crate) const VERSION: &str = "{{ version }}";
 
 fn stem(binary: &BinaryPlan, bin: &str, platform: ReleaseTarget) -> String {
     let target = platform.triple(binary.libc);
