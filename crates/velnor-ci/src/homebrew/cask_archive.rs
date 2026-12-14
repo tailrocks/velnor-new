@@ -17,6 +17,7 @@ use crate::macho::{
 };
 
 const MAX_CASK_ZIP_MEMBERS: usize = 10_000;
+const OWNER_EXECUTE: u32 = 0o100;
 const S_IFMT: u32 = 0o17_0000;
 const S_IFDIR: u32 = 0o04_0000;
 const S_IFREG: u32 = 0o10_0000;
@@ -91,6 +92,12 @@ fn validate_entry_path(raw_bytes: &[u8], name: &str, is_dir: bool) -> Result<Str
     Ok(normalized.to_owned())
 }
 
+struct ZipBinary {
+    path: String,
+    data: Vec<u8>,
+    executable: bool,
+}
+
 struct ZipScanState<'a> {
     info_path: String,
     macos_prefix: String,
@@ -98,7 +105,7 @@ struct ZipScanState<'a> {
     paths: Paths,
     budget: Budget,
     info_plist: Option<Vec<u8>>,
-    binaries: Vec<(String, Vec<u8>)>,
+    binaries: Vec<ZipBinary>,
 }
 
 impl ZipScanState<'_> {
@@ -136,13 +143,20 @@ impl ZipScanState<'_> {
             if entry.size() > self.limits.binary {
                 return Err(ArchiveError::BinaryTooLarge);
             }
+            let executable = entry
+                .unix_mode()
+                .is_some_and(|mode| mode & OWNER_EXECUTE != 0);
             let data =
                 self.budget
                     .read_capped(entry, self.limits.binary, ArchiveError::BinaryTooLarge)?;
             if data.is_empty() {
                 return Err(ArchiveError::Malformed);
             }
-            self.binaries.push((path, data));
+            self.binaries.push(ZipBinary {
+                path,
+                data,
+                executable,
+            });
         } else if path == self.info_path {
             let data =
                 self.budget
@@ -163,7 +177,7 @@ fn validate_plist_and_executable(
     app: &AppBundle,
     info_path: &str,
     max_minos: crate::macho::Minos,
-    binaries: &[(String, Vec<u8>)],
+    binaries: &[ZipBinary],
 ) -> Result<(), UpdateError> {
     let wrap = |failure: ArchiveError| UpdateError::Archive {
         archive: app.to_string(),
@@ -191,8 +205,11 @@ fn validate_plist_and_executable(
         }
     }
     let expected_exec = format!("{app}/Contents/MacOS/{exe}");
-    if binaries.is_empty() || !binaries.iter().any(|(path, _)| *path == expected_exec) {
+    let Some(entry) = binaries.iter().find(|entry| entry.path == expected_exec) else {
         return Err(wrap(ArchiveError::MissingBinary));
+    };
+    if !entry.executable {
+        return Err(wrap(ArchiveError::NotExecutable));
     }
     Ok(())
 }
@@ -256,10 +273,10 @@ pub fn check_zip(
             return Err(wrap(ArchiveError::UnsupportedMember));
         }
     };
-    for (entry_name, data) in scan.binaries {
-        check_macho(&data, &Expectation { arch, max_minos }).map_err(|failure| {
+    for entry in scan.binaries {
+        check_macho(&entry.data, &Expectation { arch, max_minos }).map_err(|failure| {
             UpdateError::Macho {
-                archive: entry_name,
+                archive: entry.path,
                 failure,
             }
         })?;

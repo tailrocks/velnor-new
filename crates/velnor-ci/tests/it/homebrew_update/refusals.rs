@@ -4,7 +4,7 @@
 use velnor_ci::homebrew::{ArchiveError, UpdateError, UpdateMode};
 use velnor_ci::macho::MachoError;
 use velnor_release::homebrew::{Existing, FormulaVersion, Version};
-use velnor_release::{HomebrewError, ReleaseTarget};
+use velnor_release::{HomebrewError, HomebrewKind, ReleaseTarget};
 
 use super::fakes::{FakeSource, FakeVerifier, none};
 use super::world::{COMMIT, SUMS_ID, World, archive_of, config};
@@ -135,10 +135,16 @@ fn a_tag_that_moves_while_the_formula_is_rendered_leaves_nothing_to_write() {
     assert_eq!(
         failure.error,
         UpdateError::TagMoved {
+            kind: HomebrewKind::Formula,
             tag: world.tag.clone(),
             first: COMMIT.to_owned(),
             second: moved,
         }
+    );
+    let msg = failure.error.to_string();
+    assert!(
+        msg.contains("while the formula was rendered") && !msg.contains("cask"),
+        "{msg}"
     );
 }
 
@@ -292,10 +298,16 @@ fn a_release_never_moves_a_formula_backwards_or_changes_it_in_place() {
     assert_eq!(
         failure.error,
         UpdateError::Homebrew(HomebrewError::Downgrade {
+            kind: HomebrewKind::Formula,
             formula: "taskrock".to_owned(),
             existing: Box::new(version("0.5.0")),
             requested: Box::new(version("0.4.1")),
         })
+    );
+    let down_msg = failure.error.to_string();
+    assert!(
+        down_msg.contains("formula ") && !down_msg.contains("cask "),
+        "{down_msg}"
     );
     let edited = format!("{text}# hand edit\n");
     let existing =
@@ -304,9 +316,15 @@ fn a_release_never_moves_a_formula_backwards_or_changes_it_in_place() {
     assert_eq!(
         failure.error,
         UpdateError::Homebrew(HomebrewError::SameVersionChanged {
+            kind: HomebrewKind::Formula,
             formula: "taskrock".to_owned(),
             version: version("0.4.1"),
         })
+    );
+    let same_msg = failure.error.to_string();
+    assert!(
+        same_msg.contains("formula ") && !same_msg.contains("cask "),
+        "{same_msg}"
     );
 }
 
@@ -329,13 +347,21 @@ fn asset_names_that_homebrew_would_misread_or_that_collide_are_refused_before_an
         match case {
             "date" => assert!(matches!(
                 failure.error,
-                UpdateError::DateVersionAsset { .. }
+                UpdateError::DateVersionAsset {
+                    kind: HomebrewKind::Formula,
+                    ..
+                }
             )),
             _ => assert!(matches!(
                 failure.error,
-                UpdateError::DuplicateExpandedAsset { .. }
+                UpdateError::DuplicateExpandedAsset {
+                    kind: HomebrewKind::Formula,
+                    ..
+                }
             )),
         }
+        let msg = failure.error.to_string();
+        assert!(msg.contains("formula ") && !msg.contains("cask "), "{msg}");
         without_calls(&failure);
     }
 }

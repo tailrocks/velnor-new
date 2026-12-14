@@ -23,30 +23,43 @@ impl HomebrewError {
                 "description of {formula} must be 1 to 80 characters after the trailing full stop is removed"
             ),
             Self::ControlCharacter => f.write_str("a formula string holds a control character"),
-            Self::FormulaTooLarge { formula } => write!(f, "formula {formula} exceeds 1 MiB"),
-            Self::NoConsistentVersion { formula, source } => write!(
+            Self::FormulaTooLarge { kind, formula } => write!(f, "{kind} {formula} exceeds 1 MiB"),
+            Self::NoConsistentVersion {
+                kind,
+                formula,
+                source,
+            } => write!(
                 f,
-                "formula {formula} has no consistent release version for {source}"
+                "{kind} {formula} has no consistent release version for {source}"
             ),
             Self::Downgrade {
+                kind,
                 formula,
                 existing,
                 requested,
             } => write!(
                 f,
-                "refusing to move formula {formula} from {existing} back to {requested}"
+                "refusing to move {kind} {formula} from {existing} back to {requested}"
             ),
-            Self::SameVersionChanged { formula, version } => write!(
+            Self::SameVersionChanged {
+                kind,
+                formula,
+                version,
+            } => write!(
                 f,
-                "formula {formula} {version} would change without a new version; a release is immutable, so refusing"
+                "{kind} {formula} {version} would change without a new version; a release is immutable, so refusing"
             ),
-            Self::ChannelChanged { formula } => write!(
+            Self::ChannelChanged { kind, formula } => write!(
                 f,
-                "formula {formula} cannot change between the stable and the preview channel"
+                "{kind} {formula} cannot change between the stable and the preview channel"
             ),
-            Self::HeaderTooLong { formula, columns } => write!(
+            Self::HeaderTooLong {
+                kind,
+                formula,
+                columns,
+            } => write!(
                 f,
-                "the generated header of {formula} is {columns} columns wide, over the 118 that brew style allows"
+                "the generated header of {kind} {formula} is {columns} columns wide, over the 118 that brew style allows"
             ),
             _ => return None,
         })

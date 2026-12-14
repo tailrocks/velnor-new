@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_release::homebrew::{Decision, Existing, ExistingIdentity, FormulaVersion, decide};
-use velnor_release::{Channel, FormulaConfig, HomebrewError};
+use velnor_release::{Channel, FormulaConfig, HomebrewError, HomebrewKind};
 
 use super::{
     identity, no_version, taskrock, taskrock_expected, velnor_gen, velnor_gen_expected, version,
@@ -197,6 +197,7 @@ fn a_new_release_is_written_over_nothing_a_placeholder_or_an_older_release_only(
             same,
             "other bytes",
             Err(HomebrewError::SameVersionChanged {
+                kind: HomebrewKind::Formula,
                 formula: "taskrock".to_owned(),
                 version: newer.clone(),
             }),
@@ -205,6 +206,7 @@ fn a_new_release_is_written_over_nothing_a_placeholder_or_an_older_release_only(
             ahead,
             "other bytes",
             Err(HomebrewError::Downgrade {
+                kind: HomebrewKind::Formula,
                 formula: "taskrock".to_owned(),
                 existing: Box::new(FormulaVersion::Stable(version("0.5.0"))),
                 requested: Box::new(newer.clone()),
@@ -212,10 +214,11 @@ fn a_new_release_is_written_over_nothing_a_placeholder_or_an_older_release_only(
         ),
     ];
     for (existing, rendered, expected) in table {
-        assert_eq!(
-            decide(&existing, rendered, &taskrock, &newer),
-            expected,
-            "{existing:?}"
-        );
+        let actual = decide(&existing, rendered, &taskrock, &newer);
+        assert_eq!(actual, expected, "{existing:?}");
+        if let Err(err) = actual {
+            let msg = err.to_string();
+            assert!(msg.contains("formula ") && !msg.contains("cask "), "{msg}");
+        }
     }
 }

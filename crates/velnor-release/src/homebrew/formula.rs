@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use super::{
-    ContentProblem, CrateMetadata, FormulaConfig, FormulaVersion, HomebrewError, SourceRepo,
-    TagForm,
+    ContentProblem, CrateMetadata, FormulaConfig, FormulaVersion, HomebrewError, HomebrewKind,
+    SourceRepo, TagForm,
 };
 use crate::{ReleaseTarget, TapRepo};
 
@@ -49,6 +49,7 @@ const BLOCKS: [(&str, &[(&str, ReleaseTarget)]); 2] = [
 pub(super) fn release_header(
     source: &SourceRepo,
     tap: &TapRepo,
+    kind: HomebrewKind,
     name: &str,
     release: &ReleaseFacts,
 ) -> Result<String, HomebrewError> {
@@ -73,6 +74,7 @@ pub(super) fn release_header(
         .unwrap_or(0);
     if columns > HEADER_COLUMNS {
         return Err(HomebrewError::HeaderTooLong {
+            kind,
             formula: name.to_owned(),
             columns,
         });
@@ -87,7 +89,7 @@ pub fn render_formula(
     metadata: &CrateMetadata,
 ) -> Result<String, HomebrewError> {
     let name = formula.name.as_str();
-    let header = release_header(&formula.source, tap, name, release)?;
+    let header = release_header(&formula.source, tap, HomebrewKind::Formula, name, release)?;
     let mut out = format!("{header}class {} < Formula\n", class_name(name));
     let description = description(name, &metadata.description)?;
     push_line(&mut out, "desc", &ruby_string(&description)?);
@@ -129,13 +131,14 @@ pub fn render_formula(
     out.push_str(&test_block(formula, &release.version)?);
     out.push_str("end\n");
     if out.len() > MAX_FORMULA_BYTES {
-        return Err(too_large(name));
+        return Err(too_large(HomebrewKind::Formula, name));
     }
     Ok(out)
 }
 
-pub(super) fn too_large(name: &str) -> HomebrewError {
+pub(super) fn too_large(kind: HomebrewKind, name: &str) -> HomebrewError {
     HomebrewError::FormulaTooLarge {
+        kind,
         formula: name.to_owned(),
     }
 }

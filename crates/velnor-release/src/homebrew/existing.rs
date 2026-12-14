@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{
-    Channel, FormulaConfig, FormulaVersion, HomebrewError, HomebrewTarget, SourceRepo, TagForm,
-    Version, compare_formula_versions,
+    Channel, FormulaConfig, FormulaVersion, HomebrewError, HomebrewKind, HomebrewTarget,
+    SourceRepo, TagForm, Version, compare_formula_versions,
 };
 use crate::PreviewVersion;
 
@@ -88,8 +88,9 @@ fn release_tag<'text>(content: &'text str, formula: &FormulaConfig) -> Option<&'
     release_tag_for(content, &formula.source).map(|(tag, _)| tag)
 }
 
-pub(super) fn no_version(name: &str, source: &SourceRepo) -> HomebrewError {
+pub(super) fn no_version(kind: HomebrewKind, name: &str, source: &SourceRepo) -> HomebrewError {
     HomebrewError::NoConsistentVersion {
+        kind,
         formula: name.to_owned(),
         source: source.to_string(),
     }
@@ -178,8 +179,13 @@ pub fn parse_release_urls(
     text: &str,
     formula: &FormulaConfig,
 ) -> Result<ReleaseIdentity, HomebrewError> {
-    parse_for_form(text, formula, &formula.tag)
-        .ok_or_else(|| no_version(formula.name.as_str(), &formula.source))
+    parse_for_form(text, formula, &formula.tag).ok_or_else(|| {
+        no_version(
+            HomebrewKind::Formula,
+            formula.name.as_str(),
+            &formula.source,
+        )
+    })
 }
 
 fn parse_existing_release_urls(
@@ -217,7 +223,11 @@ fn parse_existing_release_urls(
             }
         }
     }
-    Err(no_version(formula.name.as_str(), &formula.source))
+    Err(no_version(
+        HomebrewKind::Formula,
+        formula.name.as_str(),
+        &formula.source,
+    ))
 }
 
 fn is_sentinel(text: &str, formula: &FormulaConfig) -> bool {
@@ -268,8 +278,10 @@ pub fn decide<T: HomebrewTarget + ?Sized>(
     let Existing::Present(existing_identity, text) = existing else {
         return Ok(Decision::Write);
     };
+    let kind = target.target_kind();
     if existing_identity.channel != target.channel() {
         return Err(HomebrewError::ChannelChanged {
+            kind,
             formula: target.name().to_string(),
         });
     }
@@ -279,11 +291,13 @@ pub fn decide<T: HomebrewTarget + ?Sized>(
     }
     match ordering {
         std::cmp::Ordering::Greater => Err(HomebrewError::Downgrade {
+            kind,
             formula: target.name().to_string(),
             existing: Box::new(existing_identity.identity.version.clone()),
             requested: Box::new(version.clone()),
         }),
         std::cmp::Ordering::Equal => Err(HomebrewError::SameVersionChanged {
+            kind,
             formula: target.name().to_string(),
             version: version.clone(),
         }),

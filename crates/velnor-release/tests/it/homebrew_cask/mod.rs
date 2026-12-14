@@ -8,7 +8,7 @@ use velnor_release::homebrew::{
     Version, parse_cask_release_urls, render_cask,
 };
 use velnor_release::{
-    CaskConfig, HomebrewError, PreviewVersion, ReleaseTarget, TapRepo, parse_config,
+    CaskConfig, HomebrewError, HomebrewKind, PreviewVersion, ReleaseTarget, TapRepo, parse_config,
 };
 
 use crate::fixture::TestResult;
@@ -188,24 +188,97 @@ fn render_enforces_header_description_escaping_and_size_bounds() -> TestResult {
         description: "ok".to_owned(),
         homepage: "h".repeat(MAX_FORMULA_BYTES - base + 1),
     };
+    let too_large = render_cask(&cask, &tap, &release, &over_meta)
+        .err()
+        .unwrap_or_else(|| unreachable!("expected FormulaTooLarge"));
     assert_eq!(
-        render_cask(&cask, &tap, &release, &over_meta),
-        Err(HomebrewError::FormulaTooLarge {
+        too_large,
+        HomebrewError::FormulaTooLarge {
+            kind: HomebrewKind::Cask,
             formula: "widget".to_owned(),
-        })
+        }
+    );
+    let too_large_msg = too_large.to_string();
+    assert!(
+        too_large_msg.contains("cask ") && !too_large_msg.contains("formula "),
+        "{too_large_msg}"
     );
 
     cask.source =
         velnor_release::SourceRepo::parse(&format!("{}/{}", "a".repeat(30), "b".repeat(40)))
             .ok_or("valid source")?;
+    let header_err = render_cask(&cask, &tap, &release, &ok_meta)
+        .err()
+        .unwrap_or_else(|| unreachable!("expected HeaderTooLong"));
     assert!(matches!(
-        render_cask(&cask, &tap, &release, &ok_meta),
-        Err(HomebrewError::HeaderTooLong { columns, .. }) if columns > 118
+        header_err,
+        HomebrewError::HeaderTooLong {
+            kind: HomebrewKind::Cask,
+            columns,
+            ..
+        } if columns > 118
     ));
+    let header_msg = header_err.to_string();
+    assert!(
+        header_msg.contains("cask ") && !header_msg.contains("formula "),
+        "{header_msg}"
+    );
 
     let no_license_toml = "[package]\nname = \"app\"\ndescription = \"Own words.\"\nrepository = \"https://repo.test\"\n";
     let loaded = CaskMetadata::from_manifests("Cargo.toml", no_license_toml, None)?;
     assert_eq!(loaded.homepage, "https://repo.test");
     assert!(HomebrewError::NoFormulas.to_string().contains("[[cask]]"));
+    Ok(())
+}
+
+#[test]
+fn render_cask_normalizes_homepage_before_query_or_fragment() -> TestResult {
+    let cask = dual_cask();
+    let release = stable_release();
+    let tap = tap();
+    let cases = [
+        ("https://acme.example", "https://acme.example/"),
+        (
+            "https://acme.example?ref=brew",
+            "https://acme.example/?ref=brew",
+        ),
+        (
+            "https://acme.example?next=a/b",
+            "https://acme.example/?next=a/b",
+        ),
+        ("https://acme.example#docs", "https://acme.example/#docs"),
+        (
+            "https://acme.example#docs/intro",
+            "https://acme.example/#docs/intro",
+        ),
+        (
+            "http://acme.example?ref=brew",
+            "http://acme.example/?ref=brew",
+        ),
+        ("https://acme.example/", "https://acme.example/"),
+        (
+            "https://acme.example/app?ref=brew",
+            "https://acme.example/app?ref=brew",
+        ),
+        (
+            "https://example.test/#{evil}",
+            "https://example.test/\\#{evil}",
+        ),
+    ];
+    for (input, expected) in cases {
+        let rendered = render_cask(
+            &cask,
+            &tap,
+            &release,
+            &CaskMetadata {
+                description: "Desktop client for Acme.".to_owned(),
+                homepage: input.to_owned(),
+            },
+        )?;
+        assert!(
+            rendered.contains(&format!("  homepage \"{expected}\"\n")),
+            "{input} -> {rendered}"
+        );
+    }
     Ok(())
 }

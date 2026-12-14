@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_release::homebrew::{Decision, Existing, decide, render_cask};
-use velnor_release::{CaskConfig, Channel, TapRepo};
+use velnor_release::{CaskConfig, Channel, HomebrewKind, TapRepo};
 
 use super::archive::Limits;
 use super::preview::{PreparedPreview, fetch_preview_release, finalize_preview_outcome};
@@ -33,6 +33,7 @@ pub fn update_cask(
     let again = source.tag_commit(&cask.source, &prepared.facts.tag)?;
     if again != prepared.commit {
         return Err(UpdateError::TagMoved {
+            kind: HomebrewKind::Cask,
             tag: prepared.facts.tag,
             first: prepared.commit,
             second: again,

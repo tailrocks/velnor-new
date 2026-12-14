@@ -3,7 +3,8 @@
 
 use std::fs;
 
-use velnor_ci::homebrew::{Limits, Outcome, UpdateMode};
+use velnor_ci::homebrew::{Limits, Outcome, UpdateError, UpdateMode, update_cask};
+use velnor_release::HomebrewKind;
 use velnor_release::homebrew::Existing;
 
 use super::cli_server::{
@@ -16,6 +17,7 @@ mod archives;
 mod plist_and_dmg;
 mod world;
 mod zip_hardening;
+mod zip_permissions;
 
 use world::CaskWorld;
 
@@ -236,5 +238,118 @@ fn preview_cask_verifies_default_branch_version_and_commit_assets() {
             .borrow()
             .iter()
             .any(|v| v.source_ref == "refs/heads/develop")
+    );
+}
+
+#[test]
+fn cask_update_asset_refusals_report_cask_kind_in_display_messages() {
+    let dup = "[[cask]]\nname = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\napp = \"Widget.app\"\ndesc = \"Desktop app\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"widget-{{ version }}.dmg\"\nmacos-x64 = \"widget-1.0.0.dmg\"\n";
+    let dup_err = CaskWorld::stable(&cask_toml(dup), "v1.0.0", "1.0.0", false)
+        .run(
+            UpdateMode::Dispatch("v1.0.0"),
+            &Existing::Absent,
+            &FakeVerifier::default(),
+            &Limits::RELEASE,
+        )
+        .err()
+        .unwrap_or_else(|| unreachable!("expected DuplicateExpandedAsset"));
+    assert!(matches!(
+        dup_err,
+        UpdateError::DuplicateExpandedAsset {
+            kind: HomebrewKind::Cask,
+            ..
+        }
+    ));
+    let dup_msg = dup_err.to_string();
+    assert!(
+        dup_msg.contains("cask ") && !dup_msg.contains("formula "),
+        "{dup_msg}"
+    );
+
+    let dated = "[[cask]]\nname = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\napp = \"Widget.app\"\ndesc = \"Desktop app\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"widget-2026-11-{{ version }}.dmg\"\n";
+    let date_err = CaskWorld::stable(&cask_toml(dated), "v28.1.0", "28.1.0", false)
+        .run(
+            UpdateMode::Dispatch("v28.1.0"),
+            &Existing::Absent,
+            &FakeVerifier::default(),
+            &Limits::RELEASE,
+        )
+        .err()
+        .unwrap_or_else(|| unreachable!("expected DateVersionAsset"));
+    assert!(matches!(
+        date_err,
+        UpdateError::DateVersionAsset {
+            kind: HomebrewKind::Cask,
+            ..
+        }
+    ));
+    let date_msg = date_err.to_string();
+    assert!(
+        date_msg.contains("cask ") && !date_msg.contains("formula "),
+        "{date_msg}"
+    );
+}
+
+#[test]
+fn cask_update_tag_moved_refusals_report_cask_kind_in_display_messages() {
+    let stable_moved = CaskWorld::stable(&cask_toml(WIDGET_CASK), "v1.2.3", "1.2.3", false);
+    let mut stable_source = stable_moved.source();
+    stable_source.commits = vec![COMMIT.to_owned(), "1".repeat(40)];
+    let stable_err = update_cask(
+        &stable_moved.cask,
+        &stable_moved.tap,
+        UpdateMode::Dispatch("v1.2.3"),
+        &Existing::Absent,
+        &stable_source,
+        &FakeVerifier::default(),
+        &Limits::RELEASE,
+    )
+    .err()
+    .unwrap_or_else(|| unreachable!("expected stable TagMoved"));
+    assert!(matches!(
+        stable_err,
+        UpdateError::TagMoved {
+            kind: HomebrewKind::Cask,
+            ..
+        }
+    ));
+    let stable_msg = stable_err.to_string();
+    assert!(
+        stable_msg.contains("while the cask was rendered") && !stable_msg.contains("formula"),
+        "{stable_msg}"
+    );
+
+    let preview_block = "[[cask]]\nname = \"widget-preview\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/preview.yml\"\ntag = \"preview-{{ commit }}\"\nchannel = \"preview\"\napp = \"Widget.app\"\ndesc = \"Preview app\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"widget-arm64.zip\"\n";
+    let tag = format!("preview-{COMMIT}");
+    let preview_moved = CaskWorld::stable(
+        &cask_toml(preview_block),
+        &tag,
+        "0.4.0-preview.2+0123456",
+        true,
+    );
+    let mut preview_source = preview_moved.source();
+    preview_source.commits = vec![COMMIT.to_owned(), "1".repeat(40)];
+    let preview_err = update_cask(
+        &preview_moved.cask,
+        &preview_moved.tap,
+        UpdateMode::Dispatch(&tag),
+        &Existing::Absent,
+        &preview_source,
+        &FakeVerifier::default(),
+        &Limits::RELEASE,
+    )
+    .err()
+    .unwrap_or_else(|| unreachable!("expected preview TagMoved"));
+    assert!(matches!(
+        preview_err,
+        UpdateError::TagMoved {
+            kind: HomebrewKind::Cask,
+            ..
+        }
+    ));
+    let preview_msg = preview_err.to_string();
+    assert!(
+        preview_msg.contains("while the cask was rendered") && !preview_msg.contains("formula"),
+        "{preview_msg}"
     );
 }

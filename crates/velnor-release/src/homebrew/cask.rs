@@ -6,8 +6,8 @@ use std::fmt::Write;
 use super::error_cask::CaskProblem;
 use super::formula::{description, release_header, too_large};
 use super::{
-    CaskConfig, CaskMetadata, HomebrewError, MAX_FORMULA_BYTES, PREVIEW_TAG_PREFIX, ReleaseFacts,
-    TagForm, ruby_string,
+    CaskConfig, CaskMetadata, HomebrewError, HomebrewKind, MAX_FORMULA_BYTES, PREVIEW_TAG_PREFIX,
+    ReleaseFacts, TagForm, ruby_string,
 };
 use crate::{MacosVersion, ReleaseTarget, TapRepo};
 
@@ -18,7 +18,7 @@ pub fn render_cask(
     metadata: &CaskMetadata,
 ) -> Result<String, HomebrewError> {
     let name = cask.name.as_str();
-    let mut out = release_header(&cask.source, tap, name, release)?;
+    let mut out = release_header(&cask.source, tap, HomebrewKind::Cask, name, release)?;
     let _ = writeln!(out, "cask {} do", ruby_string(name)?);
     let url_tag = tag_expression(&cask.tag, release)?;
     let arm = release.archives.get(&ReleaseTarget::MacosArm64);
@@ -89,18 +89,27 @@ pub fn render_cask(
     }
     out.push_str("end\n");
     if out.len() > MAX_FORMULA_BYTES {
-        return Err(too_large(name));
+        return Err(too_large(HomebrewKind::Cask, name));
     }
     Ok(out)
 }
 
 fn normalize_homepage(url: &str) -> String {
-    let authority = url
+    let Some((prefix_len, rest)) = url
         .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"));
-    match authority {
-        Some(rest) if !rest.is_empty() && !rest.contains(['/', '?', '#']) => format!("{url}/"),
-        _ => url.to_owned(),
+        .map(|rest| (8, rest))
+        .or_else(|| url.strip_prefix("http://").map(|rest| (7, rest)))
+    else {
+        return url.to_owned();
+    };
+    if rest.is_empty() {
+        return url.to_owned();
+    }
+    match rest.find(['/', '?', '#']) {
+        None => format!("{url}/"),
+        Some(0) => url.to_owned(),
+        Some(pos) if rest.as_bytes()[pos] == b'/' => url.to_owned(),
+        Some(pos) => format!("{}/{}", &url[..prefix_len + pos], &rest[pos..]),
     }
 }
 
@@ -149,6 +158,7 @@ fn tag_expression(tag_form: &TagForm, release: &ReleaseFacts) -> Result<String, 
                             .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
                 })
                 .ok_or_else(|| HomebrewError::NoConsistentVersion {
+                    kind: HomebrewKind::Cask,
                     formula: release.tag.clone(),
                     source: release.commit.clone(),
                 })?;

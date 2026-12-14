@@ -81,7 +81,7 @@ fn check_job(config: &HomebrewConfig, helper: &HelperRelease) -> RenderedJob {
         steps.extend(formula_gates(config, formula));
     }
     for cask in &config.casks {
-        steps.extend(cask_gates(cask));
+        steps.extend(cask_gates(config, cask));
     }
     RenderedJob {
         id: "formula-checks".to_owned(),
@@ -246,7 +246,7 @@ fn formula_gates(config: &HomebrewConfig, formula: &FormulaConfig) -> Vec<Render
     steps
 }
 
-fn cask_gates(cask: &CaskConfig) -> Vec<RenderedStep> {
+fn cask_gates(config: &HomebrewConfig, cask: &CaskConfig) -> Vec<RenderedStep> {
     let name = cask.name.as_str();
     let condition = expression(&format!("steps.verify.outputs['cask-{name}'] == 'changed'"));
     let mut env = homebrew_env();
@@ -261,7 +261,20 @@ fn cask_gates(cask: &CaskConfig) -> Vec<RenderedStep> {
         run: Some(command),
         ..RenderedStep::default()
     };
-    vec![
+    let mut steps = vec![gate(
+        format!("Trust cask {name}"),
+        format!("brew trust --cask \"$TAP/{name}\""),
+    )];
+    if !cask.conflicts_with.is_empty() {
+        for peer in config.cask_conflict_component(&cask.name) {
+            let peer_name = peer.name.as_str();
+            steps.push(gate(
+                format!("Trust cask {peer_name} for {name}"),
+                format!("brew trust --cask \"$TAP/{peer_name}\""),
+            ));
+        }
+    }
+    steps.extend([
         gate(
             format!("Style cask {name}"),
             format!("brew style --cask \"$TAP/{name}\""),
@@ -270,5 +283,6 @@ fn cask_gates(cask: &CaskConfig) -> Vec<RenderedStep> {
             format!("Audit cask {name}"),
             format!("brew audit --strict --cask \"$TAP/{name}\""),
         ),
-    ]
+    ]);
+    steps
 }

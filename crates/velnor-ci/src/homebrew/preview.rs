@@ -257,6 +257,7 @@ pub(super) fn finalize_preview_outcome<T: HomebrewSpec + ?Sized>(
     let again = source.tag_commit(spec.source_repo(), &facts.tag)?;
     if again != commit {
         return Err(UpdateError::TagMoved {
+            kind: spec.target_kind(),
             tag: facts.tag,
             first: commit,
             second: again,

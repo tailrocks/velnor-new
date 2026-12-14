@@ -3,7 +3,7 @@
 
 use super::existing::{Keyword, SENTINEL_VERSION, directive, literal, no_version, release_tag_for};
 use super::{
-    CaskConfig, Channel, Existing, ExistingIdentity, FormulaVersion, HomebrewError,
+    CaskConfig, Channel, Existing, ExistingIdentity, FormulaVersion, HomebrewError, HomebrewKind,
     PREVIEW_TAG_PREFIX, ReleaseIdentity, TagForm, Version,
 };
 use crate::PreviewVersion;
@@ -65,10 +65,60 @@ fn resolve_tag_part(
     }
 }
 
+fn caveats_heredoc_marker(line: &str) -> Option<&str> {
+    let rest = line.trim_start().strip_prefix("caveats")?;
+    if !rest
+        .chars()
+        .next()
+        .is_some_and(|ch| ch.is_ascii_whitespace())
+    {
+        return None;
+    }
+    let rhs = rest.trim();
+    let raw = rhs
+        .strip_prefix("<<~")
+        .or_else(|| rhs.strip_prefix("<<-"))
+        .or_else(|| rhs.strip_prefix("<<"))?;
+    let marker = raw
+        .strip_prefix('\'')
+        .and_then(|inner| inner.strip_suffix('\''))
+        .or_else(|| {
+            raw.strip_prefix('"')
+                .and_then(|inner| inner.strip_suffix('"'))
+        })
+        .unwrap_or(raw);
+    (!marker.is_empty()
+        && marker
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
+    .then_some(marker)
+}
+
+fn cask_directives(text: &str) -> Option<Vec<(Keyword, &str)>> {
+    let mut directives = Vec::new();
+    let mut heredoc: Option<&str> = None;
+    for line in text.lines() {
+        if let Some(marker) = heredoc {
+            if line.trim() == marker {
+                heredoc = None;
+            }
+            continue;
+        }
+        if let Some(marker) = caveats_heredoc_marker(line) {
+            heredoc = Some(marker);
+            continue;
+        }
+        if let Some(found) = directive(line) {
+            directives.push(found);
+        }
+    }
+    heredoc.is_none().then_some(directives)
+}
+
 fn parse_cask_for_form(text: &str, cask: &CaskConfig, form: &TagForm) -> Option<ReleaseIdentity> {
     let mut found_version: Option<&str> = None;
     let mut urls = Vec::new();
-    for (keyword, rest) in text.lines().filter_map(directive) {
+    for (keyword, rest) in cask_directives(text)? {
         match keyword {
             Keyword::Version => {
                 if found_version.is_some() {
@@ -110,7 +160,7 @@ fn parse_cask_for_form(text: &str, cask: &CaskConfig, form: &TagForm) -> Option<
 }
 
 fn prefixed_cask_form_from_text(text: &str, cask: &CaskConfig) -> Option<TagForm> {
-    text.lines().filter_map(directive).find_map(|(kw, rest)| {
+    cask_directives(text)?.into_iter().find_map(|(kw, rest)| {
         if kw != Keyword::Url {
             return None;
         }
@@ -129,7 +179,7 @@ pub fn parse_cask_release_urls(
     cask: &CaskConfig,
 ) -> Result<ReleaseIdentity, HomebrewError> {
     parse_cask_for_form(text, cask, &cask.tag)
-        .ok_or_else(|| no_version(cask.name.as_str(), &cask.source))
+        .ok_or_else(|| no_version(HomebrewKind::Cask, cask.name.as_str(), &cask.source))
 }
 
 fn parse_existing_cask_release_urls(
@@ -167,13 +217,20 @@ fn parse_existing_cask_release_urls(
             }
         }
     }
-    Err(no_version(cask.name.as_str(), &cask.source))
+    Err(no_version(
+        HomebrewKind::Cask,
+        cask.name.as_str(),
+        &cask.source,
+    ))
 }
 
 fn is_cask_sentinel(text: &str, cask: &CaskConfig) -> bool {
+    let Some(directives) = cask_directives(text) else {
+        return false;
+    };
     let mut disabled = false;
     let mut saw_sentinel_version = false;
-    for (keyword, rest) in text.lines().filter_map(directive) {
+    for (keyword, rest) in directives {
         match keyword {
             Keyword::Disable => disabled = true,
             Keyword::Version => match literal(rest) {

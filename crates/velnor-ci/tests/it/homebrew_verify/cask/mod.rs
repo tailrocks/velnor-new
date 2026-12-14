@@ -13,6 +13,7 @@ use crate::homebrew_update::world::{TASKROCK_IDENTITY, document, platforms};
 use crate::support::fresh_dir;
 
 mod fixture;
+mod zip_verify;
 
 use fixture::{CASK_PEER, CASK_WIDGET, CaskVerifyHarness, cask_doc, dmg, render_for_cask};
 
@@ -187,7 +188,7 @@ fn cli_refuses_downgrade_on_cask_pr() {
     let down_out = h_down.run_verify(&ev_down, "", "widget");
     assert_eq!(down_out.status.code(), Some(1));
     assert!(
-        String::from_utf8_lossy(&down_out.stderr).contains("refusing to move"),
+        String::from_utf8_lossy(&down_out.stderr).contains("refusing to move cask widget"),
         "{}",
         String::from_utf8_lossy(&down_out.stderr)
     );

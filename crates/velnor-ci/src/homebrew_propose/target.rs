@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_release::homebrew::{
-    Existing, HomebrewTarget, ReleaseIdentity, parse_cask_release_urls, parse_release_urls,
+    Existing, HomebrewKind, HomebrewTarget, ReleaseIdentity, parse_cask_release_urls,
+    parse_release_urls,
 };
 use velnor_release::{CaskConfig, Channel, FormulaConfig, FormulaName, HomebrewError, SourceRepo};
 
@@ -93,6 +94,13 @@ pub enum CandidateTarget<'a> {
 }
 
 impl HomebrewTarget for CandidateTarget<'_> {
+    fn target_kind(&self) -> HomebrewKind {
+        match self {
+            Self::Formula(_) => HomebrewKind::Formula,
+            Self::Cask(_) => HomebrewKind::Cask,
+        }
+    }
+
     fn name(&self) -> &FormulaName {
         match self {
             Self::Formula(formula) => &formula.name,

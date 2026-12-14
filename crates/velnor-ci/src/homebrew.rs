@@ -20,7 +20,7 @@ use serde::Deserialize;
 use velnor_release::homebrew::{
     Archive, Decision, Existing, FormulaVersion, ReleaseFacts, decide, render_formula,
 };
-use velnor_release::{Channel, FormulaConfig, SourceRepo, TapRepo};
+use velnor_release::{Channel, FormulaConfig, HomebrewKind, SourceRepo, TapRepo};
 
 pub use self::archive::{ArchiveError, Limits};
 pub use self::cask::update_cask;
@@ -281,6 +281,7 @@ pub fn update_formula(
     let again = source.tag_commit(&formula.source, &prepared.facts.tag)?;
     if again != prepared.commit {
         return Err(UpdateError::TagMoved {
+            kind: HomebrewKind::Formula,
             tag: prepared.facts.tag,
             first: prepared.commit,
             second: again,

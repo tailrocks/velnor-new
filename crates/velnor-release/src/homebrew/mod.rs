@@ -46,12 +46,32 @@ const COMMIT_LENGTH: usize = 40;
 const BOT_APP_MAX: usize = 34;
 const FORMULA_NAME_MAX: usize = 64;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomebrewKind {
+    Formula,
+    Cask,
+}
+
+impl fmt::Display for HomebrewKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Formula => "formula",
+            Self::Cask => "cask",
+        })
+    }
+}
+
 pub trait HomebrewTarget {
+    fn target_kind(&self) -> HomebrewKind;
     fn name(&self) -> &FormulaName;
     fn channel(&self) -> Channel;
 }
 
 impl HomebrewTarget for FormulaConfig {
+    fn target_kind(&self) -> HomebrewKind {
+        HomebrewKind::Formula
+    }
+
     fn name(&self) -> &FormulaName {
         &self.name
     }
@@ -62,6 +82,10 @@ impl HomebrewTarget for FormulaConfig {
 }
 
 impl HomebrewTarget for CaskConfig {
+    fn target_kind(&self) -> HomebrewKind {
+        HomebrewKind::Cask
+    }
+
     fn name(&self) -> &FormulaName {
         &self.name
     }

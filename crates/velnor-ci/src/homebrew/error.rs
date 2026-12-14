@@ -3,8 +3,8 @@
 
 use std::fmt;
 
-use velnor_release::HomebrewError;
 use velnor_release::homebrew::Version;
+use velnor_release::{HomebrewError, HomebrewKind};
 
 use super::archive::ArchiveError;
 use super::elf::ElfError;
@@ -45,10 +45,12 @@ pub enum UpdateError {
         asset: String,
     },
     DuplicateExpandedAsset {
+        kind: HomebrewKind,
         formula: String,
         asset: String,
     },
     DateVersionAsset {
+        kind: HomebrewKind,
         formula: String,
         asset: String,
     },
@@ -85,6 +87,7 @@ pub enum UpdateError {
         failure: ElfError,
     },
     TagMoved {
+        kind: HomebrewKind,
         tag: String,
         first: String,
         second: String,
@@ -177,15 +180,23 @@ impl fmt::Display for UpdateError {
                     "cask {cask} has asset {asset:?}, which is not a .zip or .dmg file name"
                 )
             }
-            Self::DuplicateExpandedAsset { formula, asset } => {
+            Self::DuplicateExpandedAsset {
+                kind,
+                formula,
+                asset,
+            } => {
                 write!(
                     f,
-                    "formula {formula} gives two platforms the asset {asset:?}"
+                    "{kind} {formula} gives two platforms the asset {asset:?}"
                 )
             }
-            Self::DateVersionAsset { formula, asset } => write!(
+            Self::DateVersionAsset {
+                kind,
+                formula,
+                asset,
+            } => write!(
                 f,
-                "formula {formula} has asset {asset:?}, which Homebrew would read as a date version"
+                "{kind} {formula} has asset {asset:?}, which Homebrew would read as a date version"
             ),
             Self::DuplicateReleaseAsset { asset } => {
                 write!(f, "the release has more than one asset named {asset}")
@@ -224,9 +235,14 @@ impl fmt::Display for UpdateError {
 impl UpdateError {
     fn fmt_tail(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::TagMoved { tag, first, second } => write!(
+            Self::TagMoved {
+                kind,
+                tag,
+                first,
+                second,
+            } => write!(
                 f,
-                "tag {tag} moved from {first} to {second} while the formula was rendered"
+                "tag {tag} moved from {first} to {second} while the {kind} was rendered"
             ),
             Self::PreviewTagWrongCommit {
                 source,

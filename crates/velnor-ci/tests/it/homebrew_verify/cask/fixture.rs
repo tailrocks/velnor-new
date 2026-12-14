@@ -201,8 +201,18 @@ impl CaskVerifyHarness {
         let pr_head_sha = rev_head(self.repo.root());
         self.repo
             .git(&["checkout", "--quiet", "-b", "merge", &base_sha]);
-        self.repo
-            .git(&["merge", "--no-ff", "--no-commit", head_ref]);
+        self.repo.git(&[
+            "-c",
+            "user.name=lab",
+            "-c",
+            "user.email=lab@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "--no-ff",
+            "--no-commit",
+            head_ref,
+        ]);
         self.repo.commit();
         let event_path = self.root.join("event.json");
         let payload = json!({

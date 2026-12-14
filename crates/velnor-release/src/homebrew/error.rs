@@ -3,8 +3,8 @@
 
 use std::fmt;
 
-use super::FormulaVersion;
 use super::error_cask::CaskProblem;
+use super::{FormulaVersion, HomebrewKind};
 use crate::MacosVersion;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,25 +71,31 @@ pub enum HomebrewError {
     },
     ControlCharacter,
     FormulaTooLarge {
+        kind: HomebrewKind,
         formula: String,
     },
     NoConsistentVersion {
+        kind: HomebrewKind,
         formula: String,
         source: String,
     },
     Downgrade {
+        kind: HomebrewKind,
         formula: String,
         existing: Box<FormulaVersion>,
         requested: Box<FormulaVersion>,
     },
     SameVersionChanged {
+        kind: HomebrewKind,
         formula: String,
         version: FormulaVersion,
     },
     ChannelChanged {
+        kind: HomebrewKind,
         formula: String,
     },
     HeaderTooLong {
+        kind: HomebrewKind,
         formula: String,
         columns: usize,
     },

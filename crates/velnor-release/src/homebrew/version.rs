@@ -61,6 +61,7 @@ pub fn compare_formula_versions<T: HomebrewTarget + ?Sized>(
             Ok(current.order_key().cmp(&candidate.order_key()))
         }
         _ => Err(HomebrewError::ChannelChanged {
+            kind: target.target_kind(),
             formula: target.name().to_string(),
         }),
     }

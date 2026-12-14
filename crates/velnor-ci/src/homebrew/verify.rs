@@ -61,6 +61,7 @@ pub(super) fn expand<T: HomebrewSpec + ?Sized>(
         }
         if !seen.insert(expanded.clone()) {
             return Err(UpdateError::DuplicateExpandedAsset {
+                kind: spec.target_kind(),
                 formula: name,
                 asset: expanded,
             });
@@ -68,6 +69,7 @@ pub(super) fn expand<T: HomebrewSpec + ?Sized>(
         let reads_version = matches!(spec.tag_form(), TagForm::V | TagForm::Bare);
         if reads_version && looks_like_date_version(&expanded) {
             return Err(UpdateError::DateVersionAsset {
+                kind: spec.target_kind(),
                 formula: name,
                 asset: expanded,
             });

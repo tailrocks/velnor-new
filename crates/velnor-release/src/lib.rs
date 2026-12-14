@@ -65,9 +65,9 @@ pub use hazards::{
 pub use homebrew::{
     AppBundle, BotApp, CaskConfig, CaskMetadata, CaskMetadataSource, CaskProblem, Channel,
     ContentProblem, Existing, FormulaConfig, FormulaName, FormulaTest, FormulaVersion,
-    HomebrewConfig, HomebrewError, HomebrewTarget, IdentityProblem, PREVIEW_TAG_PREFIX,
-    PlatformProblem, SourceRepo, TagForm, parse_cask_release_urls, parse_config, render_cask,
-    valid_asset_template, valid_cask_asset_template,
+    HomebrewConfig, HomebrewError, HomebrewKind, HomebrewTarget, IdentityProblem,
+    PREVIEW_TAG_PREFIX, PlatformProblem, SourceRepo, TagForm, parse_cask_release_urls,
+    parse_config, render_cask, valid_asset_template, valid_cask_asset_template,
 };
 pub use macos_version::{
     MacosDeploymentTargetError, MacosVersion, validate_macos_deployment_target,

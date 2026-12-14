@@ -8,7 +8,8 @@ use velnor_release::homebrew::{
     parse_release_urls, render_formula,
 };
 use velnor_release::{
-    FormulaConfig, HomebrewError, PreviewVersion, ReleaseTarget, TagForm, TapRepo, parse_config,
+    FormulaConfig, HomebrewError, HomebrewKind, PreviewVersion, ReleaseTarget, TagForm, TapRepo,
+    parse_config,
 };
 
 use crate::fixture::TestResult;
@@ -61,6 +62,7 @@ pub(super) fn preview_identity(tag: &str, text: &str) -> ReleaseIdentity {
 
 pub(super) fn no_version(formula: &FormulaConfig) -> HomebrewError {
     HomebrewError::NoConsistentVersion {
+        kind: HomebrewKind::Formula,
         formula: formula.name.to_string(),
         source: formula.source.to_string(),
     }
@@ -224,6 +226,8 @@ fn url_version_accepts_only_supported_stable_tags() {
         "release-v1.2.3",
     ];
     for (name, formula) in &forms {
+        let msg = no_version(formula).to_string();
+        assert!(msg.contains("formula ") && !msg.contains("cask "), "{msg}");
         for (form, tag) in accepted {
             let outcome = parse_release_urls(&url(formula, tag), formula);
             if form == *name {
