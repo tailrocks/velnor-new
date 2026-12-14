@@ -48,7 +48,7 @@ pub(crate) fn requested_by_siblings(
             {
                 let mut seed = requested.clone();
                 seed.entry(target).or_default().insert(feat.clone());
-                let sim = propagate_unconditional(metadata, &manifests, split_build, seed);
+                let sim = propagate_all(metadata, &manifests, split_build, seed);
                 let sim_asked: Vec<String> = sim
                     .get(&package.manifest)
                     .into_iter()
@@ -56,10 +56,9 @@ pub(crate) fn requested_by_siblings(
                     .cloned()
                     .collect();
                 let after = enabled_features(package_manifest, &sim_asked);
-                let changes_harness = unsatisfied.iter().any(|req| {
-                    req.iter()
-                        .any(|f| !unconditional.contains(f) && after.contains(f))
-                });
+                let changes_harness = unsatisfied
+                    .iter()
+                    .any(|req| req.iter().all(|f| f.contains('/') || after.contains(f)));
                 if changes_harness {
                     return Err(DetectError::invalid(
                         &package.manifest,
@@ -110,6 +109,7 @@ fn propagate_unconditional<'a>(
                         dependency.name.as_str(),
                         dependency.kind,
                         dependency.rename.as_deref(),
+                        split_build,
                     );
                     if let Some(rename) = &dependency.rename
                         && !conditional.contains(rename)
@@ -126,6 +126,25 @@ fn propagate_unconditional<'a>(
                     changed |= slot.insert(feature);
                 }
             }
+        }
+        if !changed {
+            return requested;
+        }
+    }
+}
+
+fn propagate_all<'a>(
+    metadata: &'a RustMetadata,
+    manifests: &BTreeMap<&'a RepoPath, toml::Table>,
+    split_build: bool,
+    mut requested: BTreeMap<&'a RepoPath, BTreeSet<String>>,
+) -> BTreeMap<&'a RepoPath, BTreeSet<String>> {
+    loop {
+        requested = propagate_unconditional(metadata, manifests, split_build, requested);
+        let mut changed = false;
+        for (target, _, feat) in conditional_forwards(metadata, manifests, &requested, split_build)
+        {
+            changed |= requested.entry(target).or_default().insert(feat);
         }
         if !changed {
             return requested;
@@ -164,6 +183,7 @@ fn conditional_forwards<'a>(
                 dependency.name.as_str(),
                 dependency.kind,
                 dependency.rename.as_deref(),
+                split_build,
             );
             for (dep_name, feat) in forwarded_feature_pairs(parsed, enabled, &conditional) {
                 forwards.push((target, dep_name, feat));
@@ -250,6 +270,7 @@ fn dependency_keys(
     package: &str,
     kind: DependencyKind,
     rename: Option<&str>,
+    split_targets: bool,
 ) -> (BTreeSet<String>, BTreeSet<String>) {
     let section = match kind {
         DependencyKind::Normal => "dependencies",
@@ -279,11 +300,17 @@ fn dependency_keys(
             .map(|(key, _)| key.clone())
             .collect::<BTreeSet<_>>()
     };
-    let plain = matching(manifest);
-    let conditional = targets
-        .flat_map(matching)
-        .filter(|key| !plain.contains(key))
-        .collect();
+    let mut plain = matching(manifest);
+    let target_keys: BTreeSet<String> = targets.flat_map(matching).collect();
+    let conditional = if split_targets {
+        target_keys
+            .into_iter()
+            .filter(|key| !plain.contains(key))
+            .collect()
+    } else {
+        plain.extend(target_keys);
+        BTreeSet::new()
+    };
     (plain, conditional)
 }
 
