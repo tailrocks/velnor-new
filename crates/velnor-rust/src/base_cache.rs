@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     Access, BaseExpiry, BaseScope, CacheKey, CacheRoot, HelperCommand, HelperRelease, Host,
-    InputsCli, JobId, LockIdentity, PermissionScope, Permissions, PlanFrom, PrivateVerdict,
-    RepoFacts, RepoPath, RootSlug, RustRoot, SHARED_RUNS_HELPER, SourcesRegistry, Step, StepKind,
-    When,
+    InputsCli, JobId, LockIdentity, PRIVATE_CACHE_RECHECK_HELPER, PermissionScope, Permissions,
+    PlanFrom, PrivateVerdict, RepoFacts, RepoPath, RootSlug, RustRoot, SHARED_RUNS_HELPER,
+    SourcesRegistry, Step, StepKind, When,
 };
 
 use crate::lane::Lane;
@@ -78,7 +78,9 @@ fn has_private_base_helper(facts: &RepoFacts) -> bool {
 }
 
 pub(crate) fn private_base(facts: &RepoFacts) -> bool {
-    facts.private_sources.is_some() && facts.private_base_caches && has_private_base_helper(facts)
+    facts.private_sources.is_some()
+        && facts.private_base_caches
+        && has_helper_at_least(facts, PRIVATE_CACHE_RECHECK_HELPER)
 }
 
 pub(crate) fn base_scope(facts: &RepoFacts) -> BaseScope {
