@@ -5,10 +5,27 @@ use std::time::Duration;
 
 use super::{BODY_LIMIT, HttpGitHub, graphql_error_text};
 use crate::error::CiError;
+use crate::homebrew_dispatch::DispatchApi;
 
 impl HttpGitHub {
     pub(in crate::io) fn strict(api: String, token: String, timeout: Duration) -> Self {
-        Self::with_redirects(api, token, timeout, false)
+        Self::with_options(api, token, timeout, false, false)
+    }
+
+    pub(in crate::io) fn for_workflow_dispatch(
+        api: String,
+        token: String,
+        timeout: Duration,
+    ) -> Self {
+        let bypass_proxy = api
+            .parse::<ureq::http::Uri>()
+            .ok()
+            .and_then(|uri| {
+                uri.scheme_str()
+                    .map(|scheme| scheme.eq_ignore_ascii_case("http"))
+            })
+            .unwrap_or(false);
+        Self::with_options(api, token, timeout, false, bypass_proxy)
     }
 
     pub(in crate::io) fn with_graphql(mut self, graphql: String) -> Self {
@@ -97,6 +114,70 @@ impl HttpGitHub {
     }
 }
 
+impl DispatchApi for HttpGitHub {
+    fn get_ok(&self, path: &str) -> Result<Vec<u8>, CiError> {
+        self.strict_get(path)
+    }
+
+    fn put_empty(&self, path: &str, context: &str) -> Result<(), CiError> {
+        let url = format!("{}{path}", self.api);
+        let secrets = self.all_secrets();
+        let response = self.signed(self.agent.put(&url)).send_empty();
+        let mut response = response.map_err(|e| super::transport_error(context, &e, &secrets))?;
+        if response.status().as_u16() == 204 {
+            return Ok(());
+        }
+        let (status, details) = super::status_error_details(&mut response, &secrets);
+        let suffix = super::format_status_suffix(&details);
+        let message = format!("{context}: HTTP {status}{suffix}");
+        Err(super::classify_status_error(status, &details, message))
+    }
+
+    fn post_run(&self, path: &str, json: &str) -> Result<Vec<u8>, CiError> {
+        let url = format!("{}{path}", self.api);
+        let what = format!("POST {path}");
+        let secrets = self.all_secrets();
+        let response = self
+            .signed(self.agent.post(&url))
+            .header("Content-Type", "application/json")
+            .send(json);
+        let mut response = response.map_err(|e| super::transport_error(&what, &e, &secrets))?;
+        let status = response.status().as_u16();
+        if status == 200 {
+            return super::super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
+                .map_err(|e| {
+                    CiError::new(super::redact_and_clean(&format!("{what}: {e}"), &secrets))
+                });
+        }
+        if status == 204 {
+            return Err(CiError::new(
+                "GitHub returned no run details; the workflow may already have started",
+            ));
+        }
+        Err(super::status_error(&what, &mut response, &secrets))
+    }
+}
+
+fn validated_port(uri: &ureq::http::Uri) -> Option<u16> {
+    let default = match uri.scheme_str() {
+        Some("https") => 443,
+        Some("http") => 80,
+        _ => return None,
+    };
+    let authority = uri.authority()?.as_str();
+    let host = uri.host().filter(|h| !h.is_empty())?;
+    let suffix = authority.strip_prefix(host)?;
+    if suffix.is_empty() {
+        return Some(default);
+    }
+    let digits = suffix.strip_prefix(':')?;
+    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let port = digits.parse::<u16>().ok()?;
+    (uri.port_u16() == Some(port)).then_some(port)
+}
+
 pub(in crate::io) fn trusted_api(api: &str) -> bool {
     if api.is_empty()
         || api
@@ -111,6 +192,7 @@ pub(in crate::io) fn trusted_api(api: &str) -> bool {
     if uri
         .authority()
         .is_some_and(|auth| auth.as_str().contains('@'))
+        || validated_port(&uri).is_none()
     {
         return false;
     }
@@ -131,17 +213,10 @@ pub(in crate::io) fn same_origin(left: &str, right: &str) -> bool {
     ) else {
         return false;
     };
-    let port = |uri: &ureq::http::Uri| -> Option<u16> {
-        uri.port_u16().or_else(|| match uri.scheme_str() {
-            Some("https") => Some(443),
-            Some("http") => Some(80),
-            _ => None,
-        })
-    };
     a.scheme_str() == b.scheme_str()
         && a.host()
             .zip(b.host())
             .is_some_and(|(x, y)| x.eq_ignore_ascii_case(y))
-        && port(&a).is_some()
-        && port(&a) == port(&b)
+        && validated_port(&a).is_some()
+        && validated_port(&a) == validated_port(&b)
 }

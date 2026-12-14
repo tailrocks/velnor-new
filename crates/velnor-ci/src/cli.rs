@@ -28,7 +28,7 @@ pub use crate::cli_handoff::{
     SourcesBudgetArgs, SourcesKeygenArgs, SourcesOpenArgs, SourcesSealArgs, SourcesStageArgs,
 };
 pub use crate::cli_homebrew::{
-    CheckDetectedArgs, HomebrewCommand, ProposeArgs, UpdateArgs, VerifyArgs,
+    CheckDetectedArgs, DispatchArgs, HomebrewCommand, ProposeArgs, UpdateArgs, VerifyArgs,
 };
 pub use crate::cli_image::{ImagePublishArgs, ImageStageArgs, ImageSysrootArgs, OpensslMode};
 pub use crate::cli_image_oci::{ImagePushOciArgs, ImageSealArgs};

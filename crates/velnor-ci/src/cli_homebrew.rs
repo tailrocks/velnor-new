@@ -4,6 +4,10 @@
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
+use velnor_release::{FormulaName, TapRepo, is_valid_tag_ref};
+
+use crate::error::CiError;
+use crate::release::PlainName;
 
 #[derive(Debug, Subcommand)]
 pub enum HomebrewCommand {
@@ -23,6 +27,51 @@ pub enum HomebrewCommand {
         about = "Open or update one auto-merging pull request per changed Formula/<name>.rb in a candidate directory as the tap bot App. Reads GITHUB_TOKEN (the tap bot installation token), GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_API_URL and GITHUB_GRAPHQL_URL. Exit 1 when any formula fails"
     )]
     Propose(ProposeArgs),
+    #[command(
+        about = "Start the update-formula workflow of a tap: read the default branch of the tap with GET /repos/<tap> and the state of the workflow with GET /repos/<tap>/actions/workflows/update-formula.yml, enable it with PUT .../enable only when GitHub disabled it for inactivity, then POST .../dispatches with that ref and the inputs formula and tag. Reads GITHUB_TOKEN, which must be a token of an App with actions: write on the tap"
+    )]
+    Dispatch(DispatchArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct DispatchArgs {
+    #[arg(
+        long,
+        value_name = "OWNER/HOMEBREW-NAME",
+        value_parser = parse_dispatch_tap,
+        help = "Tap repository as owner/homebrew-name"
+    )]
+    pub tap: TapRepo,
+    #[arg(
+        long,
+        value_name = "NAME",
+        value_parser = FormulaName::parse,
+        help = "Formula name in the tap"
+    )]
+    pub formula: FormulaName,
+    #[arg(
+        long,
+        value_name = "TAG",
+        value_parser = parse_dispatch_tag,
+        help = "Release tag of the source repository"
+    )]
+    pub tag: PlainName,
+}
+
+fn parse_dispatch_tap(text: &str) -> Result<TapRepo, CiError> {
+    TapRepo::parse(text).ok_or_else(|| {
+        CiError::new("tap must be owner/homebrew-name with a homebrew- repository prefix")
+    })
+}
+
+fn parse_dispatch_tag(text: &str) -> Result<PlainName, CiError> {
+    let tag = PlainName::tag(text)?;
+    if !is_valid_tag_ref(tag.as_str()) {
+        return Err(CiError::new(format!(
+            "tag {text:?} is not a valid Git tag ref"
+        )));
+    }
+    Ok(tag)
 }
 
 #[derive(Debug, Args)]

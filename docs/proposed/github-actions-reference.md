@@ -1974,3 +1974,12 @@ service gives it a scope of its own, and `delete`, `registry_package` and
 `page_build` are denied until someone needs them. The predicate does not read
 `cache-mode`: it is evaluated first, from the host's facts, and a workflow
 setting cannot widen it.
+
+## Workflow dispatch and workflow enable REST API
+
+`velnor-ci homebrew dispatch` invokes GitHub's REST API with `Accept: application/vnd.github+json` and `X-GitHub-Api-Version: 2022-11-28` (`crates/velnor-ci/src/io/http.rs`) without following HTTP redirects:
+
+- **`GET /repos/{owner}/{repo}`** ([Repositories REST API](https://docs.github.com/en/rest/repos/repos#get-a-repository)): `200 OK`, reading `default_branch` as the ref targeted by `workflow_dispatch`.
+- **`GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}`** ([Get a workflow](https://docs.github.com/en/rest/actions/workflows#get-a-workflow)): `200 OK`, reading `state`. Only `active` skips enabling; `disabled_inactivity` (automatically disabled after 60 days without repository activity) is re-enabled before dispatching; any other state (such as `disabled_manually`) fails closed without modifying the workflow.
+- **`PUT /repos/{owner}/{repo}/actions/workflows/{workflow_id}/enable`** ([Enable a workflow](https://docs.github.com/en/rest/actions/workflows#enable-a-workflow)): requires `actions: write` permission and returns `204 No Content`.
+- **`POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches`** ([Create a workflow dispatch event](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)): sends `{"ref": "<default_branch>", "inputs": {"formula": "...", "tag": "..."}, "return_run_details": true}`. With `return_run_details` omitted or `false`, GitHub returns `204 No Content`; with `return_run_details: true`, GitHub returns `200 OK` with JSON containing `workflow_run_id`, `run_url`, and `html_url`. `velnor-ci` validates a non-zero `workflow_run_id`, non-empty `run_url`, and that `html_url` matches the trusted `GITHUB_SERVER_URL` origin and `<owner>/<repo>/actions/runs/<workflow_run_id>` path before reporting success.
