@@ -72,14 +72,14 @@ fn every_exit_status_comes_back_as_a_code() -> Check {
     }
     let missing = run(&["/nonexistent/velnor-test-program"])?;
     assert_eq!(missing.status.code(), Some(127));
-    assert!(missing.stdout.is_empty());
+    assert_eq!(missing.stdout, b"");
     Ok(())
 }
 
 #[test]
 fn a_command_that_printed_nothing_has_an_empty_stdout() -> Check {
     let finished = run(&["true"])?;
-    assert!(finished.stdout.is_empty());
+    assert_eq!(finished.stdout, b"");
     assert_eq!(finished.status.code(), Some(0));
     Ok(())
 }
