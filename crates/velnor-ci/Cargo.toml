@@ -4,9 +4,11 @@
 [package]
 name = "velnor-ci"
 version = "0.1.132"
+description = "Helper program for the workflows that velnor-gen generates"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
 publish = false
 autotests = false
 

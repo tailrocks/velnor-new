@@ -20,6 +20,13 @@ const SUMS: &str = "SHA256SUMS";
 const BINARY_SUMS: &str = "BINARY-SHA256SUMS";
 const COMMIT: &str = "COMMIT";
 const WRITE_BINARY_SUMS: &str = "sha256sum velnor-ci-";
+const PUBLISHED_TRIPLES: [&str; 4] = [
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-musl",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-musl",
+];
+const PUBLISHED_BINARIES: [&str; 2] = ["velnor-ci", "velnor-gen"];
 const INSTALLER_TRIPLES: [&str; 3] = [
     "aarch64-apple-darwin",
     "aarch64-unknown-linux-musl",
@@ -139,8 +146,7 @@ fn words_before_redirect(run: &str, skip: usize) -> BTreeSet<String> {
 fn checksums_cover(
     workflow: &Value,
     published: &BTreeSet<String>,
-    produced: &BTreeSet<String>,
-    expected: &BTreeSet<String>,
+    expected_binary_sums: &BTreeSet<String>,
 ) -> TestResult {
     let listed = words_before_redirect(
         run_starting(workflow, SUMS_JOB, "sha256sum ", "> SHA256SUMS")?,
@@ -157,10 +163,7 @@ fn checksums_cover(
         )?,
         1,
     );
-    for name in expected {
-        assert!(binary.contains(&format!("{name}/velnor-ci")), "{binary:?}");
-    }
-    assert_eq!(binary.len(), produced.len(), "{binary:?}");
+    assert_eq!(&binary, expected_binary_sums, "{binary:?}");
 
     let uploaded = workflow["jobs"][SUMS_JOB]["steps"]
         .as_array()
@@ -208,25 +211,42 @@ fn the_release_publishes_every_archive_the_setup_action_downloads_with_its_check
     let action = parse(ACTION)?;
     let workflow = parse(WORKFLOW)?;
     let script = action_script(&action)?;
-    let expected = setup_archives(script)?;
+    let setup_expected = setup_archives(script)?;
     assert!(
-        expected
+        setup_expected
             .iter()
             .all(|name| name.starts_with("velnor-ci-") && name.ends_with(".tar.gz")),
-        "{expected:?}"
+        "{setup_expected:?}"
+    );
+    assert!(
+        !setup_expected.contains("velnor-ci-x86_64-apple-darwin.tar.gz"),
+        "{setup_expected:?}"
     );
 
-    let script_triples: BTreeSet<String> = between(script, "triple=", ';')
+    let published_triples: BTreeSet<String> = PUBLISHED_TRIPLES.into_iter().map(str::to_owned).collect();
+    let expected_archives: BTreeSet<String> = PUBLISHED_BINARIES
         .into_iter()
-        .filter(|triple| triple.contains("linux"))
-        .map(str::to_owned)
+        .flat_map(|bin| {
+            PUBLISHED_TRIPLES
+                .into_iter()
+                .map(move |triple| format!("{bin}-{triple}.tar.gz"))
+        })
         .collect();
-    let expected: BTreeSet<String> = expected
+    let expected_binary_sums: BTreeSet<String> = PUBLISHED_BINARIES
         .into_iter()
-        .filter(|name| name.contains("linux"))
+        .flat_map(|bin| {
+            PUBLISHED_TRIPLES
+                .into_iter()
+                .map(move |triple| format!("{bin}-{triple}.tar.gz/{bin}"))
+        })
         .collect();
+    assert!(
+        expected_archives.is_superset(&setup_expected),
+        "{expected_archives:?} {setup_expected:?}"
+    );
 
-    let produced = archives_produced(&workflow, &script_triples, &expected)?;
+    let produced = archives_produced(&workflow, &published_triples, &expected_archives)?;
+    assert_eq!(produced, expected_archives);
 
     let published: BTreeSet<String> =
         run_starting(&workflow, PUBLISH_JOB, "velnor-ci release publish", "")?
@@ -235,14 +255,14 @@ fn the_release_publishes_every_archive_the_setup_action_downloads_with_its_check
             .filter(|word| !word.starts_with("--"))
             .map(str::to_owned)
             .collect();
-    let wanted: BTreeSet<String> = produced
+    let wanted: BTreeSet<String> = expected_archives
         .iter()
         .cloned()
         .chain([BINARY_SUMS, COMMIT].map(str::to_owned))
         .collect();
     assert_eq!(published, wanted);
 
-    checksums_cover(&workflow, &published, &produced, &expected)?;
+    checksums_cover(&workflow, &published, &expected_binary_sums)?;
 
     Ok(())
 }

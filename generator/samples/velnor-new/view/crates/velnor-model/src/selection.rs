@@ -11,7 +11,13 @@ pub const WORKFLOW_NAME: &str = "CI";
 pub const CACHE_TRIM_WORKFLOW_PATH: RepoPath =
     RepoPath::from_static(".github/workflows/rust-cache-trim.yml");
 pub const RELEASE_WORKFLOW_PATH: RepoPath = RepoPath::from_static(".github/workflows/release.yml");
+pub const PREVIEW_WORKFLOW_PATH: RepoPath = RepoPath::from_static(".github/workflows/preview.yml");
 pub const RELEASE_CONFIG_PATH: RepoPath = RepoPath::from_static(".velnor/release.toml");
+pub const HOMEBREW_CONFIG_PATH: RepoPath = RepoPath::from_static(".velnor/homebrew.toml");
+pub const HOMEBREW_WORKFLOW_PATH: RepoPath =
+    RepoPath::from_static(".github/workflows/update-formula.yml");
+pub const HOMEBREW_CHECK_WORKFLOW_PATH: RepoPath =
+    RepoPath::from_static(".github/workflows/formula-check.yml");
 pub const WORKFLOWS_CONFIG_PATH: RepoPath = RepoPath::from_static(".velnor/workflows.toml");
 pub const MISE_VERSION_PATH: RepoPath = RepoPath::from_static(".velnor/mise-version");
 pub const JOB_AUTHORITY_CONFIG_PATH: RepoPath = RepoPath::from_static(".velnor/job-authority.toml");
@@ -85,8 +91,9 @@ pub enum SelectionReason {
     Changed(RepoPath),
     DependsOn(PackageName),
     DependsOnUnread(PackageName),
+    PossiblePatchDependency(PackageName),
     Input(RepoPath),
-    UnresolvedInclude,
+    UnresolvedInclude(RepoPath),
     Lock(String),
 }
 
@@ -145,8 +152,11 @@ impl fmt::Display for SelectionReason {
             Self::Changed(path) => write!(f, "changed:{path}"),
             Self::DependsOn(package) => write!(f, "depends-on:{package}"),
             Self::DependsOnUnread(package) => write!(f, "depends-on-unread:{package}"),
+            Self::PossiblePatchDependency(package) => {
+                write!(f, "possible-patch-dependency:{package}")
+            }
             Self::Input(path) => write!(f, "input:{path}"),
-            Self::UnresolvedInclude => f.write_str("unresolved-include"),
+            Self::UnresolvedInclude(path) => write!(f, "unresolved-include {path}"),
             Self::Lock(dependency) => write!(f, "lock:{dependency}"),
         }
     }

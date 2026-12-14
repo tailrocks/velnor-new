@@ -2719,11 +2719,11 @@
     }
   },
   "manifests": {
-    "Cargo.toml": "cce7b04b74d057475fd6fa244161dbf42cd269cc1a38df99481e7e2dbbff49fa",
+    "Cargo.toml": "6cda648de22516e5bc2eb5c7b0695181bad2b3bff7c9e5f330bff58303cd7e72",
     "crates/velnor-archive-guard/Cargo.toml": "3a207ddcfde38abca6c0c74787639b0907fc94eb881ae5bb7b6a456092347439",
     "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
-    "crates/velnor-ci/Cargo.toml": "23effe20491b69292857a67aad132e3da82576cb2d3683cfe8306323bb433d56",
-    "crates/velnor-gen/Cargo.toml": "3fcd69dec032ad7afff158889057e7b8ec4bb709d84996e4ded2cdfe5ec1eaf3",
+    "crates/velnor-ci/Cargo.toml": "41e6cb2e341361bb8849121f491fbae433131bd8f608b1f99d36118c8ccd044f",
+    "crates/velnor-gen/Cargo.toml": "33ca8fd203a8e9135b99a4a7cbcc39c5116681afb36e78b2dee09e78f7b1884f",
     "crates/velnor-local/Cargo.toml": "f4f381eb2ab2deab5358e1c50e04721ecbe26d568681c7ac84130a2f82e5768f",
     "crates/velnor-model/Cargo.toml": "8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8",
     "crates/velnor-release/Cargo.toml": "dca29d0f14443af5811f5454770fce6193056a6e8e3c0c72ae1729399b176459",

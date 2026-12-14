@@ -1,0 +1,389 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::collections::BTreeMap;
+
+use velnor_model::{
+    Access, BuildRecord, CacheDebug, CacheKey, CargoCommand, Gate, HelperCommand, Host, Job, JobId,
+    MbxStore, PackageName, PermissionScope, Permissions, PrCi, PrRun, PrepareLocks, RepoFacts,
+    RootSlug, RunnerLabel, RustRoot, Step, StepKind, TargetName, Toolchain, When, WorkflowPlan,
+};
+
+use crate::audit_job::audit_job;
+use crate::base_cache::sources_locks;
+use crate::detect::HELPER_PACKAGE;
+use crate::fold::Fold;
+use crate::lane::{
+    EARLY_POLICY_HELPER, Lane, PLAN_JOB, expose_read_outputs, plan_job, policy_job,
+    used_group_outputs, used_outputs,
+};
+use crate::mbx_steps::MBX_OUT_DIR_HELPER;
+use crate::plan_budget::{draft_guard, expose_selection, workflow};
+use crate::plan_tools::{mirror_step_on, sources_registry, tools_save, tools_tree};
+use crate::required_job::{expose_in_single, gate_outputs};
+use crate::root_jobs::{lane_jobs, root_jobs};
+use crate::shape::{decisions, helper_root, single_job};
+use crate::units::{Unit, units};
+
+mod builder;
+
+pub(crate) use self::builder::step;
+
+pub(crate) const RUST_JOB: JobId = JobId::from_static("rust");
+pub(crate) const LINT_JOB: JobId = JobId::from_static("rust-lint");
+pub(crate) const TEST_JOB: JobId = JobId::from_static("rust-test");
+// helper-gate: first in tools-v0.1.112 via e4e4c86f21
+const MBX_SELECTED_STORE_HELPER: (u64, u64, u64) = (0, 1, 112);
+pub(crate) const MBX_STORE_OUT_DIR_HELPER: (u64, u64, u64) = (0, 1, 112);
+pub(crate) const TOOLS_LOCAL_HELPER: (u64, u64, u64) = (0, 1, 89);
+// helper-gate: first in tools-v0.1.110 via c14fa4818f
+pub(crate) const CHAINED_SAVES_HELPER: (u64, u64, u64) = (0, 1, 110);
+pub(crate) const DEFAULT_GROUP_JOB: JobId = JobId::from_static("rust-test-default");
+pub(crate) const HELPER_JOB: JobId = JobId::from_static("rust-helper");
+pub(crate) const BUDGET_JOB: JobId = JobId::from_static(velnor_model::BUDGET_JOB);
+pub(crate) const CHECKOUT_DEPTH: u32 = 1;
+pub(crate) const PLAN_DEPTH: u32 = 2;
+const IGNORED_COUNT_HELPER: (u64, u64, u64) = (0, 1, 86);
+
+#[must_use]
+pub fn plan(facts: &RepoFacts) -> WorkflowPlan {
+    plan_with(facts, true, Fold::On)
+}
+
+#[must_use]
+pub fn plan_without_deltas(facts: &RepoFacts) -> WorkflowPlan {
+    plan_with(facts, false, Fold::On)
+}
+
+fn plan_with(facts: &RepoFacts, deltas: bool, fold: Fold) -> WorkflowPlan {
+    if facts.rust_roots.is_empty() {
+        return workflow(facts, crate::lint_jobs::lint_jobs(facts, None));
+    }
+    let units = units(facts);
+    let suffixed = units.len() > 1;
+    let decisions = decisions(facts, &units);
+    let helper_root = helper_root(facts);
+    let single = single_job(facts, &units, &decisions);
+    let mut jobs: Vec<Job> = units
+        .iter()
+        .zip(decisions.iter().cloned())
+        .flat_map(|(unit, decision)| {
+            let lane = Lane::root(unit.gate.clone(), single, deltas);
+            root_jobs(facts, unit, decision, suffixed, &lane)
+        })
+        .collect();
+    jobs.extend(audit_job(facts, &units, &jobs));
+    for (unit, decision) in units.iter().zip(&decisions) {
+        let lane = Lane::root(unit.gate.clone(), single, deltas);
+        jobs.extend(lane_jobs(facts, unit, decision.shape, suffixed, &lane));
+    }
+    if facts.policy.any() {
+        let early = facts
+            .helper
+            .as_ref()
+            .is_some_and(|release| release.version().at_least(EARLY_POLICY_HELPER));
+        let folded = crate::fold::host(&mut jobs, single, fold)
+            .is_some_and(|host| crate::fold::policy(facts, host, deltas));
+        if !folded {
+            jobs.push(policy_job(facts, &Lane::policy(single, early, deltas)));
+        }
+    }
+    let lints = crate::lint_jobs::lint_jobs(facts, crate::fold::host(&mut jobs, single, fold));
+    jobs.extend(lints);
+    let draft_guard = draft_guard(facts);
+    if single {
+        expose_in_single(&mut jobs);
+        expose_read_outputs(&mut jobs, &RUST_JOB);
+    } else {
+        let mut used = used_outputs(&jobs);
+        used.extend(gate_outputs(&jobs));
+        used.sort();
+        used.dedup();
+        let anchor_gates = crate::plan_tools::anchor_consumer_gates(&jobs, &PLAN_JOB);
+        jobs.insert(
+            0,
+            plan_job(facts, used, used_group_outputs(&jobs), &anchor_gates),
+        );
+    }
+    expose_selection(facts, &mut jobs, single, &units);
+    if let Some(root) = helper_root {
+        jobs.insert(1, helper_job(facts, root, deltas));
+    }
+    apply_extensions(facts, &mut jobs, single);
+    crate::plan_tools::mark_anchor_keys(facts, &mut jobs);
+    crate::report::finish(facts, &mut jobs, single, draft_guard);
+    if crate::fold::beside_a_secret(&jobs) {
+        return plan_with(facts, deltas, Fold::Off);
+    }
+    workflow(facts, jobs)
+}
+
+fn apply_extensions(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool) {
+    if facts.config.cache_debug == CacheDebug::On {
+        crate::cargo_log::upload(jobs);
+    }
+    crate::private_fetch::insert(facts, jobs);
+    crate::release_assets::insert(facts, jobs);
+    crate::private_fetch::handoff::insert_producer(facts, jobs);
+    crate::lock_scope::apply(facts, jobs);
+    crate::mbx_steps::apply(facts, jobs);
+    if crate::merge_group_skip::enabled(facts) {
+        crate::merge_group_skip::apply(facts, jobs, single, &|kind| {
+            crate::docs_post_merge::runs_after_merge(facts, kind)
+        });
+    }
+    crate::docs_post_merge::apply(facts, jobs);
+    crate::verdict_reuse::apply(facts, jobs);
+    crate::plan_tools_key::require_verified_tools(facts, jobs);
+}
+
+fn helper_job(facts: &RepoFacts, root: &RustRoot, deltas: bool) -> Job {
+    let lane = Lane {
+        slug: RootSlug::of(&root.manifest),
+        plan: Some(PLAN_JOB),
+        per_root: false,
+        deltas,
+    };
+    let unit = Unit::single(root);
+    let mut steps = setup_units(
+        facts,
+        std::slice::from_ref(&unit),
+        &lane,
+        std::slice::from_ref(&HELPER_JOB),
+        &facts.config.runner,
+    );
+    steps.push(Step {
+        directory: root.manifest.parent(),
+        target_dir: Some(root.target_dir.clone()),
+        ..step(StepKind::Cargo(CargoCommand::BuildBinary {
+            package: PackageName::from_static(HELPER_PACKAGE),
+            binary: TargetName::from_static(HELPER_PACKAGE),
+        }))
+    });
+    let mut steps = crate::test_setup::before_builds(facts, root, steps);
+    crate::test_setup::gate_job(facts, &mut steps);
+    Job {
+        needs: vec![PLAN_JOB],
+        gate: lane.job(),
+        steps,
+        ..job(facts, HELPER_JOB)
+    }
+}
+
+pub(crate) fn head(facts: &RepoFacts, depth: u32, sparse: Option<Vec<String>>) -> Vec<Step> {
+    let mut steps = vec![step(StepKind::Checkout { depth, sparse })];
+    steps.extend(
+        facts
+            .helper
+            .iter()
+            .map(|release| step(StepKind::InstallHelper(release.clone()))),
+    );
+    steps
+}
+
+pub(crate) fn mbx(facts: &RepoFacts, gate: Option<&Gate>) -> Vec<Step> {
+    if facts.config.mbx_store != MbxStore::Shared {
+        return Vec::new();
+    }
+    let out_dirs = facts
+        .helper
+        .as_ref()
+        .is_some_and(|release| {
+            release.version().at_least(MBX_OUT_DIR_HELPER)
+                && !release.version().at_least(MBX_STORE_OUT_DIR_HELPER)
+        })
+        .then(|| step(StepKind::MbxOutDirs));
+    let selected_store = facts
+        .helper
+        .as_ref()
+        .is_some_and(|release| release.version().at_least(MBX_SELECTED_STORE_HELPER));
+    let store = Step {
+        gate: gate.cloned().filter(|_| selected_store),
+        ..step(StepKind::MbxStore)
+    };
+    [Some(store), out_dirs].into_iter().flatten().collect()
+}
+
+pub(crate) fn rust_additions(declared: Option<&Toolchain>, root: Option<&RustRoot>) -> Vec<Step> {
+    let mut steps = Vec::new();
+    if declared.is_none_or(|toolchain| toolchain.path.is_none()) {
+        let mut components: Vec<String> =
+            declared.map_or_default(|toolchain| toolchain.components.clone());
+        if declared.is_some_and(|toolchain| toolchain.profile.as_deref() == Some("default")) {
+            components.push("rust-docs".to_owned());
+        }
+        components.extend(["rustfmt".to_owned(), "clippy".to_owned()]);
+        components.sort();
+        components.dedup();
+        let targets = declared.map_or_default(|toolchain| toolchain.targets.clone());
+        for (kind, names) in [
+            (StepKind::RustComponents(components.clone()), &components),
+            (StepKind::RustTargets(targets.clone()), &targets),
+        ] {
+            if !names.is_empty() {
+                steps.push(Step {
+                    directory: root.and_then(|root| root.manifest.parent()),
+                    ..step(kind)
+                });
+            }
+        }
+    }
+    steps
+}
+
+#[must_use]
+pub fn complete_profile(facts: &RepoFacts) -> bool {
+    facts
+        .toolchain
+        .as_ref()
+        .is_some_and(|toolchain| toolchain.profile.as_deref() == Some("complete"))
+}
+
+pub(crate) fn setup_units(
+    facts: &RepoFacts,
+    units: &[Unit],
+    lane: &Lane,
+    families: &[JobId],
+    runner: &RunnerLabel,
+) -> Vec<Step> {
+    let root = &units[0].roots[0];
+    let plan = lane
+        .plan
+        .as_ref()
+        .filter(|_| *runner == facts.config.runner);
+    let roots: Vec<RustRoot> = units.iter().flat_map(|unit| unit.roots.clone()).collect();
+    let mut steps = head(
+        facts,
+        if lane.plan.is_none() {
+            PLAN_DEPTH
+        } else {
+            CHECKOUT_DEPTH
+        },
+        lane.plan
+            .as_ref()
+            .and_then(|_| crate::sparse::paths(facts, &roots)),
+    );
+    if lane.plan.is_none() {
+        steps.push(step(StepKind::Helper(HelperCommand::Plan)));
+        steps.extend(crate::base_cache::public_sources_step(facts));
+    }
+    steps.extend(
+        crate::base_cache::privacy_check(facts)
+            .into_iter()
+            .map(|step| Step {
+                gate: lane.steps(),
+                ..step
+            }),
+    );
+    steps.extend(mbx(facts, lane.steps().as_ref()));
+    let mut toolchain: Vec<Step> = mirror_step_on(facts, runner)
+        .into_iter()
+        .chain(tools_tree(facts, plan, Some(root), runner))
+        .collect();
+    toolchain.extend(tools_save(facts, plan));
+    toolchain.push(step(StepKind::Prepare(PrepareLocks::All)));
+    for (index, (unit, family)) in units.iter().zip(families).enumerate() {
+        for member in &unit.roots {
+            toolchain.push(Step {
+                directory: member.manifest.parent(),
+                ..step(StepKind::Helper(HelperCommand::CheckMetadata))
+            });
+        }
+        let cache_root = unit.cache_root(facts);
+        if let (0, Some(registry)) = (index, sources_registry(facts, runner)) {
+            toolchain.push(sources_locks(facts));
+            toolchain.push(crate::base_cache::private_only(
+                facts,
+                step(StepKind::CacheRestore(CacheKey::Sources {
+                    host: Host,
+                    lane: cache_root.clone(),
+                    scope: crate::base_cache::base_scope(facts),
+                    registry,
+                })),
+            ));
+        }
+        toolchain.push(crate::base_cache::private_only(
+            facts,
+            step(StepKind::CacheRestore(CacheKey::Target {
+                job: family.clone(),
+                root: cache_root,
+                host: Host,
+                scope: crate::base_cache::base_scope(facts),
+            })),
+        ));
+        toolchain.extend(crate::delta_cache::restore(facts, unit, family, lane));
+    }
+    toolchain.extend(crate::units::restore_file_times(facts, units));
+    toolchain.extend(crate::base_cache::restored(facts, units));
+    steps.extend(toolchain.into_iter().map(|step| Step {
+        gate: lane.steps(),
+        ..step
+    }));
+    steps
+}
+
+pub(crate) fn quick(facts: &RepoFacts) -> PrRun {
+    match facts.config.pr_ci {
+        PrCi::Label => PrRun::Quick,
+        PrCi::Always if crate::required_job::carries(facts) => PrRun::NotCarried,
+        PrCi::Always => PrRun::Always,
+    }
+}
+
+pub(crate) fn full(facts: &RepoFacts) -> PrRun {
+    match facts.config.pr_ci {
+        PrCi::Label => PrRun::Requested,
+        PrCi::Always if !facts.config.skip_draft_pull_requests => quick(facts),
+        PrCi::Always if crate::required_job::carries(facts) => PrRun::NotCarriedReady,
+        PrCi::Always => PrRun::Ready,
+    }
+}
+
+pub(crate) fn job(facts: &RepoFacts, id: JobId) -> Job {
+    Job {
+        id,
+        name: None,
+        comment: None,
+        needs: Vec::new(),
+        when: When::Success,
+        pr: full(facts),
+        runs_on: facts.config.runner.clone(),
+        permissions: Permissions(BTreeMap::from([(PermissionScope::Contents, Access::Read)])),
+        timeout_minutes: facts.config.timeout_minutes,
+        gate: None,
+        skip_after_merge_group: None,
+        reuse: None,
+        plan_outputs: Vec::new(),
+        group_outputs: Vec::new(),
+        reports_ignored: facts
+            .helper
+            .as_ref()
+            .is_some_and(|helper| helper.version().at_least(IGNORED_COUNT_HELPER)),
+        build_record: if facts.helper.as_ref().is_some_and(|helper| {
+            helper
+                .version()
+                .at_least(crate::root_jobs::BUILT_RECORD_HELPER)
+        }) {
+            BuildRecord::Tests
+        } else {
+            BuildRecord::Unrecorded
+        },
+        chained_saves: facts
+            .helper
+            .as_ref()
+            .is_some_and(|helper| helper.version().at_least(CHAINED_SAVES_HELPER)),
+        anchor_key_output: false,
+        mbx_stats: velnor_model::MbxStats::Summary,
+        selection_name: None,
+        machine: None,
+        producer: None,
+        steps: Vec::new(),
+    }
+}
+
+pub(crate) fn gate_job(facts: &RepoFacts, id: JobId) -> Job {
+    Job {
+        runs_on: facts.config.gate_runner.clone(),
+        ..job(facts, id)
+    }
+}

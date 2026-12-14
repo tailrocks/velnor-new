@@ -58,6 +58,10 @@ pub enum Command {
     },
     #[command(subcommand, about = "Commands about release.yml")]
     Release(ReleaseCommand),
+    #[command(
+        about = "Rewrite the expected/ files and ruleset.json of every sample under generator/samples from what the generator renders now; --root must itself contain generator/samples, and it refuses to run when CI or GITHUB_ACTIONS is set"
+    )]
+    Bless,
     #[command(about = "Record a golden-test sample from a real checkout into generator/samples")]
     RecordSample {
         #[arg(help = "A path inside the checkout to record")]

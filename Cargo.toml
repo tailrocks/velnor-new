@@ -78,6 +78,7 @@ edition = "2024"
 rust-version = "1.100"
 version = "0.1.82"
 license = "Apache-2.0"
+homepage = "https://github.com/tailrocks/velnor-new"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

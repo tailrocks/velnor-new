@@ -14,12 +14,12 @@ family_required_checks = false
 
 [[binaries]]
 package = "velnor-ci"
-platforms = ["linux-x64", "linux-arm64"]
+platforms = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64"]
 profile = "release-tools"
 smoke = true
 
 [[binaries]]
 package = "velnor-gen"
-platforms = ["linux-x64", "linux-arm64"]
+platforms = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64"]
 profile = "release-tools"
 smoke = true

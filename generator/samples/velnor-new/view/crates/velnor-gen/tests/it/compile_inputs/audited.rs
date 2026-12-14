@@ -79,7 +79,7 @@ fn an_include_that_cannot_be_resolved_selects_its_crate_on_any_change_with_reaso
         selections(&["app", "c", "tool", "left"], &files, "docs/guide.md")?,
         [
             ("app".to_owned(), "input:docs/guide.md".to_owned()),
-            ("c".to_owned(), "unresolved-include".to_owned()),
+            ("c".to_owned(), "unresolved-include crates/c/src/lib.rs".to_owned()),
         ]
     );
     Ok(())
@@ -119,7 +119,12 @@ fn a_root_package_and_a_nested_member_resolve_against_their_own_manifest_dir() -
     };
     assert_eq!(owners("README.md"), Some(vec!["top".to_owned()]));
     assert_eq!(owners("docs/inner.md"), Some(vec!["inner".to_owned()]));
-    assert!(!facts.compile_inputs.contains_key(&InputKey::Unresolved));
+    assert!(
+        !facts
+            .compile_inputs
+            .keys()
+            .any(|key| matches!(key, InputKey::Unresolved(_)))
+    );
     Ok(())
 }
 
@@ -170,7 +175,7 @@ fn a_manifest_dir_or_out_dir_include_is_trusted_exactly_when_the_generated_audit
                 if !audited {
                     assert_eq!(
                         selected(&view, "docs/other.md")?,
-                        [("reader".to_owned(), "unresolved-include".to_owned())],
+                        [("reader".to_owned(), "unresolved-include crates/reader/src/lib.rs".to_owned())],
                         "{kind} {helper} {config}"
                     );
                 }

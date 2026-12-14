@@ -64,8 +64,8 @@ pub(super) const ENTRIES: &[Entry] = &[
     recorded("generator/CONFIG.md", &["<unclassified>"], 15, DOCS),
     recorded(
         "generator/samples/velnor-new/",
-        &["<unclassified>", "stable"],
-        21,
+        &["1.30.0", "1.99.1", "<unclassified>", "stable"],
+        55,
         SNAPSHOT,
     ),
     recorded(
