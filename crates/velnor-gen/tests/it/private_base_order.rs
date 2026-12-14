@@ -131,7 +131,7 @@ fn every_private_base_restore_follows_the_merge_queue_check_and_admits_a_trusted
         ),
     ] {
         let case = format!("{roots:?} {shape}");
-        let mut repo = private_repo(roots, &format!("{shape}{HANDOFF_SECTION}"), "0.1.127")?;
+        let mut repo = private_repo(roots, &format!("{shape}{HANDOFF_SECTION}"), "0.1.128")?;
         for root in roots {
             repo.files.insert(
                 path(root)?.sibling(&path("Cargo.lock")?),

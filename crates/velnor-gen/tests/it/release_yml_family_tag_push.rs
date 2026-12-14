@@ -31,7 +31,7 @@ fn a_tag_push_family_starts_on_the_family_tag_glob_and_has_no_release_plz_jobs()
             .and_then(Node::text),
         Some("release-${{ github.sha }}")
     );
-    let (text, tree) = generate("0.1.127", &tools_like(TAG_PUSH))?;
+    let (text, tree) = generate("0.1.128", &tools_like(TAG_PUSH))?;
     assert_eq!(
         tree.at(&["concurrency", "group"]).and_then(Node::text),
         Some("release-${{ github.ref }}")

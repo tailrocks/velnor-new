@@ -160,7 +160,7 @@ const NATIVE_RAW: &str =
 
 fn native_raw(private: bool, digest: bool) -> Result<RepoView, Box<dyn Error>> {
     let mut repo = release_view(&[APP], Some(NATIVE_RAW))?;
-    let helper = if private { "0.1.127".to_owned() } else { at() };
+    let helper = if private { "0.1.128".to_owned() } else { at() };
     let lock = LOCK.replace("0.1.81", &helper);
     let lock = if digest {
         lock
