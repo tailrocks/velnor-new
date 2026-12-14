@@ -5,3 +5,4 @@ release.yml	finalize
 release.yml	gate
 release.yml	release-pr
 release.yml	tag
+update-formula.yml	propose
