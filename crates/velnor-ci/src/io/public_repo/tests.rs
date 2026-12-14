@@ -8,7 +8,7 @@ use std::thread;
 
 use velnor_model::GitRepository;
 
-use super::{Credentials, Probe, check, check_anonymous, get, read, redact};
+use super::{Credentials, Probe, Route, check, check_anonymous, get, read, redact};
 use crate::public_probe::{Deadline, REQUEST_TIMEOUT};
 
 const TOKEN: &str = "ghs_unit_token_must_not_leave";
@@ -167,7 +167,9 @@ fn a_failed_connection_does_not_echo_the_token() {
         .unwrap_or_else(|e| unreachable!("{e}"));
     thread::spawn(move || listener.incoming().for_each(drop));
     let url = format!("http://{address}/repos/acme/shared-lib");
-    let error = get(&url, Some(TOKEN), deadline()).err().unwrap_or_default();
+    let error = get(&url, Some(TOKEN), deadline(), Route::Environment)
+        .err()
+        .unwrap_or_default();
     assert!(error.starts_with("lookup failed"), "{error}");
     assert!(!error.contains(TOKEN), "{error}");
 }
@@ -180,6 +182,7 @@ fn a_token_that_is_not_a_valid_header_value_is_not_echoed() {
         &format!("{}/repos/acme/shared-lib", server.url),
         Some(token),
         deadline(),
+        Route::Environment,
     )
     .err()
     .unwrap_or_default();
@@ -198,8 +201,8 @@ fn a_token_in_an_error_text_is_replaced_and_other_text_is_kept() {
 }
 
 #[test]
-fn the_anonymous_verdict_connects_directly_and_trusts_only_the_webpki_roots() {
-    let agent = super::super::http::verdict_agent(std::time::Duration::from_secs(1));
+fn the_save_time_verdict_connects_directly_and_trusts_only_the_webpki_roots() {
+    let agent = super::super::http::verdict_agent(std::time::Duration::from_secs(1), Route::Direct);
     let config = agent.config();
     assert!(config.proxy().is_none());
     assert!(matches!(
