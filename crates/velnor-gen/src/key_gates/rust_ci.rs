@@ -199,6 +199,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     // helper-gate: first in tools-v0.1.85 via e79060d249
     gate(RustCi, "mbx_shared_store", (0, 1, 85)),
     gate(RustCi, "nextest_harnesses", HELPER_MINIMUM),
+    // helper-gate: first in tools-v0.1.132 via 5a90ea031810d9b51109a3efded1d87d8cecbe7d
     gate(RustCi, "nested_target_dirs", (0, 1, 132)),
     gate(RustCi, "non_inputs", HELPER_MINIMUM),
     gate(RustCi, "on_main", HELPER_MINIMUM),
