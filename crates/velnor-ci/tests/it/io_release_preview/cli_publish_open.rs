@@ -298,23 +298,25 @@ fn publish_comma_files_matches_space_separated() {
 fn publish_comma_files_rejects_bad_names_and_conflicts_with_no_files() {
     let api = PreviewServer::new(true);
     let work = fresh_dir("velnor-ci-publish-bad-comma", "work");
-    let bad_name = run_ci(
-        work.path(),
-        "/usr/bin:/bin",
-        &[("GITHUB_TOKEN", TOKEN), ("GITHUB_API_URL", api.api())],
-        &[
-            "release",
-            "publish",
-            "--repo",
-            "acme/widget",
-            "--tag",
-            "v0.7.0",
-            "--app",
-            "acme-bot",
-            "a.tar.gz,../x",
-        ],
-    );
-    assert_eq!(bad_name.code, Some(2));
+    for bad_files in ["a.tar.gz,../x", "a.tar.gz,,COMMIT", ",a.tar.gz"] {
+        let bad_name = run_ci(
+            work.path(),
+            "/usr/bin:/bin",
+            &[("GITHUB_TOKEN", TOKEN), ("GITHUB_API_URL", api.api())],
+            &[
+                "release",
+                "publish",
+                "--repo",
+                "acme/widget",
+                "--tag",
+                "v0.7.0",
+                "--app",
+                "acme-bot",
+                bad_files,
+            ],
+        );
+        assert_eq!(bad_name.code, Some(2), "{bad_files}");
+    }
 
     let conflict = run_ci(
         work.path(),

@@ -4,6 +4,7 @@
 mod cli_errors;
 mod cli_preview;
 mod cli_publish_open;
+mod cli_publish_preview;
 mod git_version;
 mod server;
 mod tap_e2e;

@@ -55,11 +55,30 @@ struct ApiAsset {
     digest: Option<String>,
 }
 
+pub fn check_publish_app(tag: &PlainName, app: &PlainName) -> Result<(), CiError> {
+    if app.as_str() == "github-actions" {
+        if crate::release_preview::preview_commit(tag.as_str()).is_none() {
+            return Err(CiError::new(
+                "App slug \"github-actions\" is a shared bot that any repository can act as; name the release App of the repository (\"github-actions\" is only allowed for preview-<40-hex> tags)",
+            ));
+        }
+        return Ok(());
+    }
+    if velnor_release::SHARED_BOT_SLUGS.contains(&app.as_str()) {
+        return Err(CiError::new(format!(
+            "App slug {:?} is a shared bot that any repository can act as; name the release App of the repository",
+            app.as_str()
+        )));
+    }
+    Ok(())
+}
+
 pub fn publish(
     github: &dyn GitHubWrite,
     repo: &Repo,
     request: &Request,
 ) -> Result<String, CiError> {
+    check_publish_app(&request.tag, &request.app)?;
     let (files, skipped) = verify(request)?;
     let release = match draft(github, repo, request)? {
         Found::Draft(release) => release,

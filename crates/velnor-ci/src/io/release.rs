@@ -255,6 +255,7 @@ pub(super) fn root_of(top: &Path, file: &Path) -> String {
 }
 
 pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
+    crate::publish::check_publish_app(&args.tag, &args.app)?;
     let token = super::token()?;
     let repo = Repo::parse(&args.repo)?;
     let files = publish_files(args)?;

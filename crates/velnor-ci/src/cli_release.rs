@@ -320,7 +320,7 @@ pub struct PublishArgs {
     #[arg(
         allow_hyphen_values = true,
         long,
-        value_parser = app,
+        value_parser = publish_app,
         help = "Slug of the GitHub App whose bot, <slug>[bot], created the draft release"
     )]
     pub app: PlainName,
@@ -349,7 +349,7 @@ pub struct PublishArgs {
         required_unless_present = "no_files",
         value_delimiter = ',',
         value_parser = file_name,
-        help = "Exact names of the files to publish besides SHA256SUMS; each must be in the directory"
+        help = "Exact names of the files to publish besides SHA256SUMS, separated by commas or repeated; each must be in the directory"
     )]
     pub files: Vec<PlainName>,
 }
@@ -360,6 +360,15 @@ fn tag(text: &str) -> Result<PlainName, CiError> {
 
 fn app(text: &str) -> Result<PlainName, CiError> {
     if SHARED_BOT_SLUGS.contains(&text) {
+        return Err(CiError::new(format!(
+            "App slug {text:?} is a shared bot that any repository can act as; name the release App of the repository"
+        )));
+    }
+    PlainName::new("App slug", text)
+}
+
+fn publish_app(text: &str) -> Result<PlainName, CiError> {
+    if text != "github-actions" && SHARED_BOT_SLUGS.contains(&text) {
         return Err(CiError::new(format!(
             "App slug {text:?} is a shared bot that any repository can act as; name the release App of the repository"
         )));
