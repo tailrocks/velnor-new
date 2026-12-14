@@ -205,3 +205,19 @@ fn a_hook_rewritten_in_the_effective_hooks_directory_outside_the_repository_is_r
     assert!(shown.contains(".git/config"), "{shown}");
     Ok(())
 }
+
+#[test]
+fn a_symlinked_git_hook_target_change_or_mode_flip_is_reported() -> TestResult {
+    let setup = "printf '#!/bin/sh\\necho ok\\n' > \"$RUNNER_TEMP/ext-hook.sh\" && chmod +x \"$RUNNER_TEMP/ext-hook.sh\" && ln -s \"$RUNNER_TEMP/ext-hook.sh\" .git/hooks/pre-commit";
+    let (code, shown) = after_setup(setup, "")?;
+    assert_eq!((code, shown.as_str()), (0, ""), "control: an untouched symlinked external hook passes");
+    for (kind, tamper) in [
+        ("target content rewrite", "printf '#!/bin/sh\\necho changed\\n' > \"$RUNNER_TEMP/ext-hook.sh\" && chmod +x \"$RUNNER_TEMP/ext-hook.sh\""),
+        ("target mode flip", "chmod -x \"$RUNNER_TEMP/ext-hook.sh\""),
+    ] {
+        let (code, shown) = after_setup(setup, tamper)?;
+        assert_eq!(code, 1, "{kind}: {shown}");
+        assert!(shown.contains("a hook"), "{kind}: {shown}");
+    }
+    Ok(())
+}

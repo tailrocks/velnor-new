@@ -8,7 +8,7 @@ use std::process::Output;
 
 use crate::facts::TestResult;
 use crate::golden_modes::copy;
-use crate::job_trust_boundary_scan::{SECRET_SCAN, Scratch, TOKEN_SCAN, WRITE_SCAN, fails_naming, scan, text};
+use crate::job_trust_boundary_scan::{SECRET_SCAN, Scratch, TOKEN_SCAN, WRITE_SCAN, fails_naming, scan, text, workflows_copy};
 
 const PROBES: [&str; 3] = ["probe-svc.yml", "probe-needs.yml", "probe-mise.yml"];
 
@@ -134,5 +134,75 @@ fn the_mbx_qualification_jobs_keep_cargo_home_outside_the_workspace() -> TestRes
         let first_tool = runs.iter().position(|run| run.starts_with("jdx/mise-action@") || run.ends_with(" resolve")).ok_or("tool step")?;
         assert!(checkout < mover && mover < first_tool, "{job}: the cargo-home step must follow the checkout and precede every tool step: {runs:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn an_uncredentialed_caller_inherits_taint_only_from_credential_bearing_local_callee_outputs() -> TestResult {
+    let scratch = Scratch::new("round13-callee")?;
+    let workflows = workflows_copy(&scratch)?;
+    fs::write(
+        workflows.join("callee.yml"),
+        "name: Callee
+on:
+  workflow_call:
+    outputs:
+      leaked:
+        value: ${{ jobs.mint.outputs.token }}
+      safe:
+        value: literal
+permissions:
+  contents: read
+jobs:
+  mint:
+    permissions:
+      contents: read
+    outputs:
+      token: ${{ steps.mint_step.outputs.token }}
+    steps:
+      - id: mint_step
+        run: velnor-ci app-token --owner=acme
+",
+    )?;
+    fs::write(
+        workflows.join("caller.yml"),
+        "name: Caller
+on: push
+permissions:
+  contents: read
+jobs:
+  call:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/callee.yml
+  remote:
+    permissions:
+      contents: read
+    uses: org/repo/.github/workflows/ext.yml@0000000000000000000000000000000000000000
+  consume_leaked:
+    permissions:
+      contents: read
+    needs: call
+    steps:
+      - run: echo \"${{ needs.call.outputs.leaked }}\"
+  consume_safe:
+    permissions:
+      contents: read
+    needs: call
+    steps:
+      - run: echo \"${{ needs.call.outputs.safe }}\"
+  consume_remote:
+    permissions:
+      contents: read
+    needs: remote
+    steps:
+      - run: echo \"${{ needs.remote.outputs.x }}\"
+",
+    )?;
+    let output = scan(TOKEN_SCAN, None, Some(&workflows))?;
+    let report = text(&output);
+    assert_named("local callee taint", &output, "caller.yml", &["consume_leaked"], &["call", "consume_safe", "remote", "consume_remote"]);
+    assert!(report.contains("reads a credential-bearing output of call and runs repository code"), "{report}");
+    assert!(!report.contains("repository/callee.yml"), "callee must be clean:\n{report}");
     Ok(())
 }

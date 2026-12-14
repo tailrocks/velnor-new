@@ -123,8 +123,12 @@ fn bearing_outputs_at(workflow: &Value, depth: usize) -> Bearing {
                 .filter(|(_, expression)| expression_bears(expression, &steps, &bearing, &direct))
                 .map(|(name, _)| lower(name))
                 .collect();
-            if holding && calls_repository_workflow(job) {
-                outputs.extend(job["uses"].as_str().and_then(|uses| callee_outputs(uses, depth)).unwrap_or_else(|| BTreeSet::from([EVERY_OUTPUT.to_owned()])));
+            if calls_repository_workflow(job) {
+                if let Some(callee) = job["uses"].as_str().and_then(|uses| callee_outputs(uses, depth)) {
+                    outputs.extend(callee);
+                } else if holding {
+                    outputs.insert(EVERY_OUTPUT.to_owned());
+                }
             }
             if !outputs.is_empty() {
                 next.insert(id.clone(), outputs);
