@@ -10,7 +10,7 @@ use crate::facts::TestResult;
 use crate::job_trust_boundary_mise::{is_mise_action, mise_reads_repository_config};
 use crate::job_trust_boundary_probe::{findings, golden, insert, names, position, step};
 
-const PIN: &str = "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d";
+const PIN: &str = "jdx/mise-action@3277a0f272901982804abc53abd93520db809be4";
 
 fn mise(with: Value, env: Value) -> Value {
     let mut step = json!({"name": "Install mise", "uses": PIN});
@@ -58,7 +58,7 @@ fn the_isolation_of_the_mise_action_is_a_value_rule() {
     reads("a parent segment", mise(json!({"working_directory": format!("{temp}/../x")}), Value::Null));
     reads("a sibling prefix of runner.temp", mise(json!({"working_directory": format!("{temp}x")}), Value::Null));
     reads("MISE_NO_CONFIG 0", mise(json!({}), json!({"MISE_NO_CONFIG": "0"})));
-    reads("an upper-case spelling", json!({"uses": "jdx/MISE-action@236a21c3b91f5db6d4e174b348674a0f0caac06d", "with": {}}));
+    reads("an upper-case spelling", json!({"uses": "jdx/MISE-action@3277a0f272901982804abc53abd93520db809be4", "with": {}}));
     isolated("runner.temp", mise(json!({"working_directory": temp}), Value::Null));
     isolated("under runner.temp", mise(json!({"working_directory": format!("{temp}/x")}), Value::Null));
     isolated("MISE_NO_CONFIG 1 in the step env", mise(json!({}), json!({"MISE_NO_CONFIG": "1"})));
@@ -85,7 +85,7 @@ fn the_upper_case_spelling_stays_code_after_a_checkout_isolated_or_not() -> Test
         let mut workflow = golden("release-bin-attest", "release.yml")?;
         let at = position(&workflow, "verify-app", "Install gh@2.104.0")?;
         let mise_step = &mut workflow["jobs"]["verify-app"]["steps"][at];
-        mise_step["uses"] = json!("jdx/MISE-action@236a21c3b91f5db6d4e174b348674a0f0caac06d");
+        mise_step["uses"] = json!("jdx/MISE-action@3277a0f272901982804abc53abd93520db809be4");
         if isolated {
             mise_step["with"]["working_directory"] = json!("${{ runner.temp }}");
         }
