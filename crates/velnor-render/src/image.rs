@@ -31,6 +31,7 @@ use crate::yaml::{Yaml, emit, entry, text};
 use crate::{GENERATED_HEADER, MAX_WORKFLOW_BYTES, RenderedWorkflow, seal};
 use pinned::pinned_jobs;
 
+// helper-gate: first in tools-v0.1.132 via a7c328a553
 pub const IMAGE_OCI_HELPER: (u64, u64, u64) = (0, 1, 132);
 pub const IMAGE_WORKFLOW_PATH: RepoPath = RepoPath::from_static(".github/workflows/image.yml");
 pub const IMAGE_ENVIRONMENT: &str = "images";

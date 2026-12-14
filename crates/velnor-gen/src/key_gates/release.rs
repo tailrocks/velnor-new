@@ -9,13 +9,21 @@ use crate::release::{MACHO_HELPER, PREVIEW_HELPER};
 
 pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "after", HELPER_MINIMUM),
+    // helper-gate: first in tools-v0.1.132 via 2912fcd16b45fc3cc38b287437897101d6a289d5
     gate(Release, "assets", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via 2912fcd16b45fc3cc38b287437897101d6a289d5
     gate(Release, "assets.env", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via 2912fcd16b45fc3cc38b287437897101d6a289d5
     gate(Release, "assets.file", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via 2912fcd16b45fc3cc38b287437897101d6a289d5
     gate(Release, "assets.name", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via 2912fcd16b45fc3cc38b287437897101d6a289d5
     gate(Release, "assets.run", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via 2912fcd16b45fc3cc38b287437897101d6a289d5
     gate(Release, "assets.runs_on", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via 2912fcd16b45fc3cc38b287437897101d6a289d5
     gate(Release, "assets.timeout_minutes", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via 2912fcd16b45fc3cc38b287437897101d6a289d5
     gate(Release, "assets.tools", (0, 1, 132)),
     // helper-gate: first in tools-v0.1.98 via 29d96c9839
     gate(Release, "attest", (0, 1, 98)),
@@ -97,11 +105,17 @@ pub(super) const RELEASE: &[KeyGate] = &[
     // helper-gate: first in tools-v0.1.125 via a2adf44b42
     gate(Release, "release_app_slug", (0, 1, 125)),
     gate(Release, "roots", HELPER_MINIMUM),
+    // helper-gate: first in tools-v0.1.132 via a174709f9953f5342c1be8bd1db30f528b0e4b37
     gate(Release, "tap", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via a174709f9953f5342c1be8bd1db30f528b0e4b37
     gate(Release, "tap.app_id_secret", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via a174709f9953f5342c1be8bd1db30f528b0e4b37
     gate(Release, "tap.app_key_secret", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via 7a9d765141ba9b6d54e24c002c0cb732def1c1a6
     gate(Release, "tap.casks", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via a174709f9953f5342c1be8bd1db30f528b0e4b37
     gate(Release, "tap.formulas", (0, 1, 132)),
+    // helper-gate: first in tools-v0.1.132 via a174709f9953f5342c1be8bd1db30f528b0e4b37
     gate(Release, "tap.repo", (0, 1, 132)),
     gate(Release, "zigbuild_tools_task", HELPER_MINIMUM),
 ];
