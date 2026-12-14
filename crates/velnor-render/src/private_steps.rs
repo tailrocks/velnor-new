@@ -127,38 +127,6 @@ pub(crate) fn guard_private_cache_save(steps: &mut Vec<RenderedStep>, id: String
     );
 }
 
-#[cfg(test)]
-mod tests {
-    use super::guard_private_cache_save;
-    use crate::rules::RenderedStep;
-
-    #[test]
-    fn saved_key_recording_requires_the_visibility_recheck() {
-        let mut steps = vec![
-            RenderedStep {
-                uses: Some(crate::steps::CACHE_SAVE.to_owned()),
-                condition: Some("github.ref == 'refs/heads/main'".to_owned()),
-                ..RenderedStep::default()
-            },
-            RenderedStep {
-                id: Some("target_key".to_owned()),
-                name: "Record the target cache key".to_owned(),
-                condition: Some("github.ref == 'refs/heads/main'".to_owned()),
-                ..RenderedStep::default()
-            },
-        ];
-
-        guard_private_cache_save(&mut steps, "private_recheck".to_owned());
-
-        let expected = Some(
-            "${{ (github.ref == 'refs/heads/main') && (steps.private_recheck.outputs.not_public == 'true') }}"
-                .to_owned(),
-        );
-        assert_eq!(steps[1].condition, expected);
-        assert_eq!(steps[2].condition, expected);
-    }
-}
-
 /// `cache decide` trusts `VELNOR_REPOSITORY_PRIVATE` alone, and a step `env` overrides
 /// `$GITHUB_ENV`, so the step always sets it itself: to the privacy step's answer, or to an
 /// empty string that refuses every private source.
@@ -388,4 +356,36 @@ pub(crate) fn filled_fetch(filled: &[RepoPath], private: bool, listed: bool) -> 
         condition: Some(format!("${{{{ {} }}}}", saving_run(private))),
         ..fetch_step::every(filled, listed, fetch_step::Auth::Token(TOKEN_STEP))
     }]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::guard_private_cache_save;
+    use crate::rules::RenderedStep;
+
+    #[test]
+    fn saved_key_recording_requires_the_visibility_recheck() {
+        let mut steps = vec![
+            RenderedStep {
+                uses: Some(crate::steps::CACHE_SAVE.to_owned()),
+                condition: Some("github.ref == 'refs/heads/main'".to_owned()),
+                ..RenderedStep::default()
+            },
+            RenderedStep {
+                id: Some("target_key".to_owned()),
+                name: "Record the target cache key".to_owned(),
+                condition: Some("github.ref == 'refs/heads/main'".to_owned()),
+                ..RenderedStep::default()
+            },
+        ];
+
+        guard_private_cache_save(&mut steps, "private_recheck".to_owned());
+
+        let expected = Some(
+            "${{ (github.ref == 'refs/heads/main') && (steps.private_recheck.outputs.not_public == 'true') }}"
+                .to_owned(),
+        );
+        assert_eq!(steps[1].condition, expected);
+        assert_eq!(steps[2].condition, expected);
+    }
 }
