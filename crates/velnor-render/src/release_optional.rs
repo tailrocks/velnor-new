@@ -72,6 +72,11 @@ pub(crate) fn after_the_builds(
                 .filter(|platform| !is_optional(binary, **platform))
                 .map(|platform| build_id(&binary.package, *platform))
         }))
+        .chain(
+            plan.assets
+                .iter()
+                .map(|asset| crate::release_custom_assets::asset_build_id(&asset.name)),
+        )
         .map(|need| format!("needs.{need}.result == 'success'"))
         .collect::<Vec<_>>()
         .join(" && ");

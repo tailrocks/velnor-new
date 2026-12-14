@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::error::CiError;
 use crate::homebrew_verify::{Change, Tree, parse_changes};
@@ -70,12 +69,10 @@ impl Snapshot {
     }
 
     fn git(&self, args: &[&str]) -> Result<Vec<u8>, CiError> {
-        let output = Command::new("git")
+        let output = super::scrubbed_git()
             .args(["-c", "core.hooksPath=/dev/null", "-C"])
             .arg(&self.root)
             .args(args)
-            .env_remove("GITHUB_TOKEN")
-            .env_remove("GH_TOKEN")
             .output()
             .map_err(|error| CiError::new(format!("cannot run git: {error}")))?;
         if !output.status.success() {

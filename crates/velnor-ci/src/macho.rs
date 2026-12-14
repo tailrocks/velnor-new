@@ -176,6 +176,10 @@ fn component(part: &str) -> Option<u32> {
     digits.then(|| part.parse().ok()).flatten()
 }
 
+pub(crate) fn parse_dot_minos(text: &str) -> Option<Minos> {
+    host_version(text)
+}
+
 fn host_version(text: &str) -> Option<Minos> {
     let parts = text.split('.').map(component).collect::<Option<Vec<_>>>()?;
     let (major, minor, patch) = match parts.as_slice() {

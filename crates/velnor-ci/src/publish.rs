@@ -40,7 +40,7 @@ pub(crate) struct ApiRelease {
 }
 
 #[derive(Debug, Deserialize)]
-struct ApiAuthor {
+pub(crate) struct ApiAuthor {
     login: String,
     #[serde(rename = "type")]
     kind: String,
@@ -55,11 +55,30 @@ struct ApiAsset {
     digest: Option<String>,
 }
 
+pub fn check_publish_app(tag: &PlainName, app: &PlainName) -> Result<(), CiError> {
+    if app.as_str() == "github-actions" {
+        if crate::release_preview::preview_commit(tag.as_str()).is_none() {
+            return Err(CiError::new(
+                "App slug \"github-actions\" is a shared bot that any repository can act as; name the release App of the repository (\"github-actions\" is only allowed for preview-<40-hex> tags)",
+            ));
+        }
+        return Ok(());
+    }
+    if velnor_release::SHARED_BOT_SLUGS.contains(&app.as_str()) {
+        return Err(CiError::new(format!(
+            "App slug {:?} is a shared bot that any repository can act as; name the release App of the repository",
+            app.as_str()
+        )));
+    }
+    Ok(())
+}
+
 pub fn publish(
     github: &dyn GitHubWrite,
     repo: &Repo,
     request: &Request,
 ) -> Result<String, CiError> {
+    check_publish_app(&request.tag, &request.app)?;
     let (files, skipped) = verify(request)?;
     let release = match draft(github, repo, request)? {
         Found::Draft(release) => release,
@@ -206,18 +225,23 @@ fn draft(github: &dyn GitHub, repo: &Repo, request: &Request) -> Result<Found, C
     }
 }
 
-pub(crate) fn made_by(release: &ApiRelease, bot: &str) -> bool {
-    release
-        .author
-        .as_ref()
-        .is_some_and(|author| author.login == bot && author.kind == "Bot")
+pub(crate) fn made_by_author(author: Option<&ApiAuthor>, bot: &str) -> bool {
+    author.is_some_and(|author| author.login == bot && author.kind == "Bot")
 }
 
-pub(crate) fn author(release: &ApiRelease) -> String {
-    release.author.as_ref().map_or_else(
+pub(crate) fn author_text(author: Option<&ApiAuthor>) -> String {
+    author.map_or_else(
         || "nobody".to_owned(),
         |author| format!("{} ({})", author.login, author.kind),
     )
+}
+
+pub(crate) fn made_by(release: &ApiRelease, bot: &str) -> bool {
+    made_by_author(release.author.as_ref(), bot)
+}
+
+pub(crate) fn author(release: &ApiRelease) -> String {
+    author_text(release.author.as_ref())
 }
 
 fn upload_url(repo: &Repo, release: &ApiRelease) -> Result<String, CiError> {

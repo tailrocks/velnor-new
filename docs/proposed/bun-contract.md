@@ -349,7 +349,7 @@ Playwright project and shard matrix) are specified in
   generate a byte-identical `ci.yml` (`impl_bun_golden.rs`); it proves that
   repositories which declare no suite are unchanged by later Bun features.
   `fixtures/bun-workspace-suites` (a sanitized platform configuration) is the
-  opt-in golden. Regenerate deliberately with `VELNOR_UPDATE_GOLDENS=1`.
+  opt-in golden. Regenerate deliberately with `velnor-gen bless`.
 - Orchestrator: generated jobs, determinism, project-policy and lockfile
   failures (`impl_bun.rs`), the member timeout chain (`impl_bun_timeout.rs`)
   and plan dispositions (`impl_bun_select.rs`).

@@ -85,11 +85,15 @@ pub(crate) fn check_release_tools(
     lock: &[u8],
 ) -> Result<(), GenerateError> {
     let runners = plan.zigbuild_runners();
-    if runners.is_empty() {
+    let has_asset_tools = plan.assets.iter().any(|asset| !asset.tools.is_empty());
+    if runners.is_empty() && !has_asset_tools {
         return Ok(());
     }
     if let Some(path) = facts.tools.lockfile_disabled.first() {
         return Err(GenerateError::ReleaseLockfileDisabled { path: path.clone() });
+    }
+    if runners.is_empty() {
+        return Ok(());
     }
     let selected = plan
         .zigbuild_tools

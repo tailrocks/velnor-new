@@ -11,7 +11,8 @@ use super::http::{DEFAULT_TIMEOUT, HttpGitHub};
 use super::registry::CratesIo;
 use super::release_recovery::{expected, recovery_token};
 use crate::cli::{
-    CheckConfigArgs, FamilyTagArgs, PreflightArgs, PublishArgs, RecordArgs, VerifyListedArgs,
+    CheckConfigArgs, FamilyTagArgs, PreflightArgs, PublishArgs, RecordArgs, ReleaseCommand,
+    VerifyListedArgs,
 };
 use crate::error::CiError;
 use crate::github::Repo;
@@ -21,13 +22,35 @@ use crate::release::{
     check_tag_patterns, publishes_to_crates_io, recorded_in_groups, tag_lines, version_groups,
 };
 use crate::release_commit::tagged_commits;
-use crate::release_family::{family_tag, lines, require_pushed, tag_of, version_of};
+use crate::release_family::{
+    family_tag, homebrew_version_of, lines, require_pushed, tag_of, version_of,
+};
 use crate::release_listed::{Listing, listing};
 use crate::release_preflight::check_release_source;
 use crate::release_published::check_published_tagged;
 use crate::release_recover::Recovery;
 use crate::rulesets::check_tag_rulesets;
-use velnor_release::expected_releases;
+use velnor_release::homebrew::{TagForm, Version, expand_asset_template};
+use velnor_release::{TapError, expected_releases, valid_linux_x64_archive};
+
+const TAP_LINUX_X64_ASSETS_ENV: &str = "VELNOR_TAP_LINUX_X64_ASSETS";
+
+pub(super) fn run(command: ReleaseCommand) -> Result<String, CiError> {
+    match command {
+        ReleaseCommand::Record(args) => run_record(&args),
+        ReleaseCommand::Preflight(args) => run_preflight(&args),
+        ReleaseCommand::Publish(args) => run_publish(&args),
+        ReleaseCommand::FamilyTag(args) => run_family_tag(&args),
+        ReleaseCommand::CheckConfig(args) => run_check_config(&args),
+        ReleaseCommand::Align(args) => super::release_align::run_align(&args),
+        ReleaseCommand::VerifyListed(args) => run_verify_listed(&args),
+        ReleaseCommand::CheckMacho(args) => super::release_macho::run_check_macho(&args),
+        ReleaseCommand::PreviewVersion(args) => super::release_preview::run_preview_version(&args),
+        ReleaseCommand::PreviewStatus(args) => super::release_preview::run_preview_status(&args),
+        ReleaseCommand::PreviewTag(args) => super::release_preview::run_preview_tag(&args),
+        ReleaseCommand::PrunePreviews(args) => super::release_preview::run_prune_previews(&args),
+    }
+}
 
 pub(super) fn run_preflight(args: &PreflightArgs) -> Result<String, CiError> {
     let github = HttpGitHub::new(super::api_url(), super::token()?, DEFAULT_TIMEOUT);
@@ -52,7 +75,17 @@ pub(super) fn run_family_tag(args: &FamilyTagArgs) -> Result<String, CiError> {
                 .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))
         })
         .collect::<Result<Vec<_>, CiError>>()?;
-    let tag = tag_of(&args.tag_pattern, &version_of(&metadata, &args.packages)?)?;
+    let version = if args.require_stable_version {
+        let parsed = homebrew_version_of(&metadata, &args.packages)?;
+        let form = stable_homebrew_tag_form(&args.tag_pattern)?;
+        if !args.tap_casks_only {
+            check_tap_linux_x64_assets(&parsed, &form)?;
+        }
+        parsed.to_string()
+    } else {
+        version_of(&metadata, &args.packages)?
+    };
+    let tag = tag_of(&args.tag_pattern, &version)?;
     if let Some(pushed) = &args.pushed_tag {
         require_pushed(&tag, pushed)?;
     }
@@ -66,6 +99,46 @@ pub(super) fn run_family_tag(args: &FamilyTagArgs) -> Result<String, CiError> {
     let text = lines(&outcome);
     super::append_outputs(&text)?;
     Ok(text)
+}
+
+fn stable_homebrew_tag_form(pattern: &str) -> Result<TagForm, CiError> {
+    match TagForm::parse(pattern) {
+        Some(form @ (TagForm::V | TagForm::Bare | TagForm::Prefixed { .. })) => Ok(form),
+        _ => Err(CiError::new(
+            TapError::InvalidFamilyTag {
+                value: pattern.to_owned(),
+            }
+            .to_string(),
+        )),
+    }
+}
+
+fn check_tap_linux_x64_assets(version: &Version, tag_form: &TagForm) -> Result<(), CiError> {
+    let raw = std::env::var(TAP_LINUX_X64_ASSETS_ENV).map_err(|_| {
+        CiError::new(format!(
+            "{TAP_LINUX_X64_ASSETS_ENV} is required when --require-stable-version is set"
+        ))
+    })?;
+    let pairs: Vec<(String, String)> = serde_json::from_str(&raw)
+        .map_err(|e| CiError::new(format!("{TAP_LINUX_X64_ASSETS_ENV} is not valid JSON: {e}")))?;
+    if pairs.is_empty() {
+        return Err(CiError::new(format!(
+            "{TAP_LINUX_X64_ASSETS_ENV} must list at least one formula"
+        )));
+    }
+    for (formula, template) in pairs {
+        let asset = expand_asset_template(&template, version);
+        if !valid_linux_x64_archive(&asset, tag_form) {
+            return Err(CiError::new(
+                TapError::InvalidAssetName {
+                    value: formula,
+                    asset,
+                }
+                .to_string(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn run_record(args: &RecordArgs) -> Result<String, CiError> {
@@ -237,6 +310,7 @@ pub(super) fn root_of(top: &Path, file: &Path) -> String {
 }
 
 pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
+    crate::publish::check_publish_app(&args.tag, &args.app)?;
     let token = super::token()?;
     let repo = Repo::parse(&args.repo)?;
     let files = publish_files(args)?;

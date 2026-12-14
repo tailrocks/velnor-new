@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{ImageHost, ImageRegistry, PinnedImage};
+use velnor_model::{ImageConfig, ImageHost, ImageRegistry, PinnedImage};
 
 use crate::image::{Events, IMAGE_ENVIRONMENT, ImageBuild, ImageWorkflow};
 use crate::image_build::{ARTIFACT_RETENTION_DAYS, artifact, job_id, setup_buildx, staged};
 use crate::image_gate::GATE_JOB;
+use crate::image_oci::{
+    build_oci_step, oci_artifact, oci_download, oci_upload, push_oci_step, seal_step,
+};
 use crate::image_publish::{
     DIGEST_OUTPUT, PUBLISH_TIMEOUT_MINUTES, PUSH_STEP, ghcr_preflight, host_guard, login,
     preflight, private_hub, private_source_guard, push, registry_scopes, restore_modes,
@@ -15,6 +18,26 @@ use crate::install_steps::install_helper;
 use crate::release_binaries::{command, download_to, upload};
 use crate::release_steps::{expression, permissions, shell_word, variables};
 use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
+
+pub(crate) fn pinned_jobs(
+    workflow: &ImageWorkflow<'_>,
+    build: &ImageBuild<'_>,
+    compile: &str,
+    events: &Events<'_>,
+    split_oci: bool,
+) -> Vec<RenderedJob> {
+    let Some(pin) = &build.image.pinned else {
+        return Vec::new();
+    };
+    let mut jobs = vec![pinned_verify_job(workflow, build, pin, compile, events)];
+    if split_oci {
+        jobs.push(pinned_oci_job(workflow, build, pin, events));
+        jobs.push(pinned_oci_publish_job(workflow, build, pin, events));
+    } else {
+        jobs.push(pinned_publish_job(workflow, build, pin, events));
+    }
+    jobs
+}
 
 pub(crate) fn pinned_verify_job(
     workflow: &ImageWorkflow<'_>,
@@ -77,40 +100,41 @@ pub(crate) fn pinned_verify_job(
     }
 }
 
-pub(crate) fn pinned_publish_job(
-    workflow: &ImageWorkflow<'_>,
-    build: &ImageBuild<'_>,
-    pin: &PinnedImage,
-    events: &Events<'_>,
-) -> RenderedJob {
-    let image = build.image;
-    let binary = image.bins.first().map_or("", String::as_str);
+fn pinned_checkout(image: &ImageConfig, pin: &PinnedImage) -> RenderedStep {
     let mut checkout = sparse_checkout(image);
     if let Some((_, value)) = checkout.with.iter_mut().find(|(name, _)| name == "ref") {
         *value = Value::Text(pin.source_sha.clone());
     }
-    let mut steps = host_guard();
-    steps.extend([
-        checkout,
-        install_helper(workflow.helper),
-        download_to(format!("pinned-{}", image.name), &staged(image)),
-    ]);
-    steps.push(tip("pinned-tip", None));
-    steps.push(RenderedStep {
-        condition: Some(expression("steps.pinned-tip.outputs.ready != 'true'")),
-        ..command(
-            "Refuse a superseded publication workflow".to_owned(),
-            "false".to_owned(),
-        )
-    });
-    steps.push(command(
+    checkout
+}
+
+fn verify_pinned_binary(image: &ImageConfig, pin: &PinnedImage) -> RenderedStep {
+    let binary = image.bins.first().map_or("", String::as_str);
+    command(
         "Verify the staged binary digest".to_owned(),
         format!(
             "velnor-ci image verify --dir {} --sums {}",
             shell_word(&staged(image)),
             shell_word(&format!("{binary}={}", pin.binary_sha256))
         ),
-    ));
+    )
+}
+
+fn pinned_tip_steps() -> [RenderedStep; 2] {
+    [
+        tip("pinned-tip", None),
+        RenderedStep {
+            condition: Some(expression("steps.pinned-tip.outputs.ready != 'true'")),
+            ..command(
+                "Refuse a superseded publication workflow".to_owned(),
+                "false".to_owned(),
+            )
+        },
+    ]
+}
+
+fn pinned_preflights(image: &ImageConfig, pin: &PinnedImage) -> Vec<RenderedStep> {
+    let mut steps = Vec::new();
     if let Some(hub) = private_hub(image) {
         let mut step = preflight(&hub);
         if let Some((_, value)) = step.env.iter_mut().find(|(name, _)| name == "IMAGE_TAG") {
@@ -125,6 +149,25 @@ pub(crate) fn pinned_publish_job(
             .filter(|registry| registry.host == ImageHost::Ghcr)
             .map(ghcr_preflight),
     );
+    steps
+}
+
+pub(crate) fn pinned_publish_job(
+    workflow: &ImageWorkflow<'_>,
+    build: &ImageBuild<'_>,
+    pin: &PinnedImage,
+    events: &Events<'_>,
+) -> RenderedJob {
+    let image = build.image;
+    let mut steps = host_guard();
+    steps.extend([
+        pinned_checkout(image, pin),
+        install_helper(workflow.helper),
+        download_to(format!("pinned-{}", image.name), &staged(image)),
+    ]);
+    steps.extend(pinned_tip_steps());
+    steps.push(verify_pinned_binary(image, pin));
+    steps.extend(pinned_preflights(image, pin));
     steps.push(restore_modes(image));
     steps.push(setup_buildx());
     steps.extend(image.registries.iter().map(login));
@@ -164,6 +207,87 @@ pub(crate) fn pinned_publish_job(
             format!("${{{{ steps.{PUSH_STEP}.outputs.digest }}}}"),
         )],
         needs: vec![GATE_JOB.to_owned(), job_id(image, "pinned-verify")],
+        condition: Some(expression(&format!(
+            "needs.{GATE_JOB}.outputs.ready == 'true' && ({})",
+            events.branch_push()
+        ))),
+        environment: Some(IMAGE_ENVIRONMENT.to_owned()),
+        permissions: registry_scopes(image),
+        runs_on: workflow.publish_runner(build),
+        timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
+        steps,
+        ..RenderedJob::default()
+    }
+}
+
+pub(crate) fn pinned_oci_job(
+    workflow: &ImageWorkflow<'_>,
+    build: &ImageBuild<'_>,
+    pin: &PinnedImage,
+    events: &Events<'_>,
+) -> RenderedJob {
+    let image = build.image;
+    let mut steps = host_guard();
+    steps.extend([
+        pinned_checkout(image, pin),
+        install_helper(workflow.helper),
+        download_to(format!("pinned-{}", image.name), &staged(image)),
+        verify_pinned_binary(image, pin),
+        restore_modes(image),
+        setup_buildx(),
+        build_oci_step(image, Some(pin)),
+        oci_upload(oci_artifact(image, true)),
+    ]);
+    RenderedJob {
+        id: job_id(image, "pinned-oci"),
+        concurrency: Some(RenderedConcurrency {
+            group: format!("{}-${{{{ github.sha }}}}", job_id(image, "pinned-oci")),
+            cancel_in_progress: true,
+            queue: None,
+        }),
+        needs: vec![job_id(image, "pinned-verify")],
+        condition: Some(expression(&events.branch_push())),
+        permissions: permissions(&[("contents", "read")]),
+        runs_on: workflow.runner.to_string(),
+        timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
+        steps,
+        ..RenderedJob::default()
+    }
+}
+
+pub(crate) fn pinned_oci_publish_job(
+    workflow: &ImageWorkflow<'_>,
+    build: &ImageBuild<'_>,
+    pin: &PinnedImage,
+    events: &Events<'_>,
+) -> RenderedJob {
+    let image = build.image;
+    let mut steps = host_guard();
+    steps.extend([
+        install_helper(workflow.helper),
+        oci_download(oci_artifact(image, true)),
+    ]);
+    steps.extend(pinned_tip_steps());
+    steps.extend(pinned_preflights(image, pin));
+    steps.extend([seal_step(image, Some(pin)), push_oci_step(image, Some(pin))]);
+    steps.extend(
+        image
+            .registries
+            .iter()
+            .map(|registry| pinned_report(registry, pin)),
+    );
+    RenderedJob {
+        id: job_id(image, "pinned-publish"),
+        concurrency: Some(RenderedConcurrency {
+            group: format!("{}-{}", job_id(image, "pinned-publish"), pin.source_sha),
+            cancel_in_progress: false,
+            queue: None,
+        }),
+        outputs: vec![(
+            DIGEST_OUTPUT.to_owned(),
+            format!("${{{{ steps.{PUSH_STEP}.outputs.digest }}}}"),
+        )],
+        needs: vec![job_id(image, "pinned-oci"), GATE_JOB.to_owned()],
         condition: Some(expression(&format!(
             "needs.{GATE_JOB}.outputs.ready == 'true' && ({})",
             events.branch_push()

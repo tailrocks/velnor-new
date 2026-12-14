@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::homebrew::{Decision, Existing, decide};
-use velnor_release::{FormulaConfig, HomebrewError};
+use velnor_release::homebrew::{Decision, Existing, ExistingIdentity, FormulaVersion, decide};
+use velnor_release::{Channel, FormulaConfig, HomebrewError, HomebrewKind};
 
 use super::{
     identity, no_version, taskrock, taskrock_expected, velnor_gen, velnor_gen_expected, version,
@@ -22,14 +22,20 @@ fn the_documented_formulas_are_classified_with_the_release_they_name() {
     assert_eq!(
         Existing::classify(&taskrock_expected(), &taskrock),
         Ok(Existing::Present(
-            identity("v0.4.1", "0.4.1"),
+            ExistingIdentity {
+                channel: Channel::Stable,
+                identity: identity("v0.4.1", "0.4.1"),
+            },
             taskrock_expected()
         ))
     );
     assert_eq!(
         Existing::classify(&velnor_gen_expected(), &velnor_gen),
         Ok(Existing::Present(
-            identity("tools-v0.1.118", "0.1.118"),
+            ExistingIdentity {
+                channel: Channel::Stable,
+                identity: identity("tools-v0.1.118", "0.1.118"),
+            },
             velnor_gen_expected()
         ))
     );
@@ -135,23 +141,53 @@ fn a_disabled_placeholder_formula_is_a_sentinel_and_a_real_release_is_not() {
     let released = sentinel_text("v0.7.0");
     assert_eq!(
         Existing::classify(&released, &taskrock),
-        Ok(Existing::Present(identity("v0.7.0", "0.7.0"), released))
+        Ok(Existing::Present(
+            ExistingIdentity {
+                channel: Channel::Stable,
+                identity: identity("v0.7.0", "0.7.0"),
+            },
+            released
+        ))
     );
     let undisabled = sentinel_text("v0.0.0")
         .replace("disable! date: \"2026-01-01\", because: :unmaintained", "");
     assert_eq!(
         Existing::classify(&undisabled, &taskrock),
-        Ok(Existing::Present(identity("v0.0.0", "0.0.0"), undisabled))
+        Ok(Existing::Present(
+            ExistingIdentity {
+                channel: Channel::Stable,
+                identity: identity("v0.0.0", "0.0.0"),
+            },
+            undisabled
+        ))
     );
 }
 
 #[test]
 fn a_new_release_is_written_over_nothing_a_placeholder_or_an_older_release_only() {
     let taskrock = taskrock();
-    let newer = version("0.4.1");
-    let older = Existing::Present(identity("v0.4.0", "0.4.0"), "old bytes".to_owned());
-    let same = Existing::Present(identity("v0.4.1", "0.4.1"), "same bytes".to_owned());
-    let ahead = Existing::Present(identity("v0.5.0", "0.5.0"), "ahead bytes".to_owned());
+    let newer = FormulaVersion::Stable(version("0.4.1"));
+    let older = Existing::Present(
+        ExistingIdentity {
+            channel: Channel::Stable,
+            identity: identity("v0.4.0", "0.4.0"),
+        },
+        "old bytes".to_owned(),
+    );
+    let same = Existing::Present(
+        ExistingIdentity {
+            channel: Channel::Stable,
+            identity: identity("v0.4.1", "0.4.1"),
+        },
+        "same bytes".to_owned(),
+    );
+    let ahead = Existing::Present(
+        ExistingIdentity {
+            channel: Channel::Stable,
+            identity: identity("v0.5.0", "0.5.0"),
+        },
+        "ahead bytes".to_owned(),
+    );
     let table = [
         (Existing::Absent, "any", Ok(Decision::Write)),
         (Existing::Sentinel, "any", Ok(Decision::Write)),
@@ -161,25 +197,28 @@ fn a_new_release_is_written_over_nothing_a_placeholder_or_an_older_release_only(
             same,
             "other bytes",
             Err(HomebrewError::SameVersionChanged {
+                kind: HomebrewKind::Formula,
                 formula: "taskrock".to_owned(),
-                version: newer,
+                version: newer.clone(),
             }),
         ),
         (
             ahead,
             "other bytes",
             Err(HomebrewError::Downgrade {
+                kind: HomebrewKind::Formula,
                 formula: "taskrock".to_owned(),
-                existing: version("0.5.0"),
-                requested: newer,
+                existing: Box::new(FormulaVersion::Stable(version("0.5.0"))),
+                requested: Box::new(newer.clone()),
             }),
         ),
     ];
     for (existing, rendered, expected) in table {
-        assert_eq!(
-            decide(&existing, rendered, &taskrock, &newer),
-            expected,
-            "{existing:?}"
-        );
+        let actual = decide(&existing, rendered, &taskrock, &newer);
+        assert_eq!(actual, expected, "{existing:?}");
+        if let Err(err) = actual {
+            let msg = err.to_string();
+            assert!(msg.contains("formula ") && !msg.contains("cask "), "{msg}");
+        }
     }
 }

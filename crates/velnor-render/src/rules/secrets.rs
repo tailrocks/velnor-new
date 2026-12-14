@@ -26,6 +26,22 @@ fn references_app_key(text: &str) -> bool {
         && text.to_ascii_uppercase().contains("APP_PRIVATE_KEY")
 }
 
+fn references_secret(text: &str) -> bool {
+    let lowered = text.to_ascii_lowercase();
+    lowered.contains("secrets.")
+        || lowered.contains("secrets[")
+        || lowered.contains("tojson(secrets)")
+}
+
+pub(crate) fn reads_any_secret(job: &RenderedJob) -> bool {
+    reads_app_key(job)
+        || holds_registry_secret(job)
+        || job
+            .steps
+            .iter()
+            .any(|step| step_texts(step).any(references_secret))
+}
+
 fn carries_app_key(step: &RenderedStep) -> bool {
     step.env.iter().any(|(name, _)| name == APP_KEY_ENV) || step_texts(step).any(references_app_key)
 }

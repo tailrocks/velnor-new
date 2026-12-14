@@ -11,6 +11,7 @@ pub const WORKFLOW_NAME: &str = "CI";
 pub const CACHE_TRIM_WORKFLOW_PATH: RepoPath =
     RepoPath::from_static(".github/workflows/rust-cache-trim.yml");
 pub const RELEASE_WORKFLOW_PATH: RepoPath = RepoPath::from_static(".github/workflows/release.yml");
+pub const PREVIEW_WORKFLOW_PATH: RepoPath = RepoPath::from_static(".github/workflows/preview.yml");
 pub const RELEASE_CONFIG_PATH: RepoPath = RepoPath::from_static(".velnor/release.toml");
 pub const HOMEBREW_CONFIG_PATH: RepoPath = RepoPath::from_static(".velnor/homebrew.toml");
 pub const HOMEBREW_WORKFLOW_PATH: RepoPath =

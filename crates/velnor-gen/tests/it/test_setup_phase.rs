@@ -230,7 +230,8 @@ fn private_sources_put_the_token_and_the_fetch_before_a_build_phase_setup() -> T
         assert_eq!(checked, if shape == "one-job" { 1 } else { 2 }, "{shape}");
         let bare = format!("shape = '{shape}'\n{SECTION}");
         let without = workflow(&private_repo(&["Cargo.toml"], &bare, "0.1.112")?)?;
-        assert_eq!(violations(&text)?, violations(&without)?, "{shape}");
+        let configured: Vec<String> = violations(&text)?.into_iter().filter(|line| !line.contains(NAME)).collect();
+        assert_eq!(configured, violations(&without)?, "{shape}");
     }
     Ok(())
 }

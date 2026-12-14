@@ -5,7 +5,7 @@ use velnor_ci::homebrew::UpdateError;
 use velnor_ci::homebrew_verify::{
     HomebrewVerifyError, Verified, detect_rows, linux_packages, verify_formula,
 };
-use velnor_release::homebrew::Version;
+use velnor_release::homebrew::{FormulaVersion, Version};
 use velnor_release::{HomebrewError, ReleaseTarget, parse_config};
 
 use super::fixture::{VELNOR_GEN_IDENTITY, two_formula_config, with_packages};
@@ -38,10 +38,8 @@ fn a_downgrade_a_same_version_edit_and_a_rerender_of_the_base_are_refused() {
         ("downgrade", &ahead, &newer, |error| {
             matches!(
                 error,
-                HomebrewVerifyError::Update {
-                    error: UpdateError::Homebrew(HomebrewError::Downgrade { .. }),
-                    ..
-                }
+                HomebrewVerifyError::Update { error, .. }
+                    if matches!(**error, UpdateError::Homebrew(HomebrewError::Downgrade { .. }))
             )
         }),
         (
@@ -51,10 +49,11 @@ fn a_downgrade_a_same_version_edit_and_a_rerender_of_the_base_are_refused() {
             |error| {
                 matches!(
                     error,
-                    HomebrewVerifyError::Update {
-                        error: UpdateError::Homebrew(HomebrewError::SameVersionChanged { .. }),
-                        ..
-                    }
+                    HomebrewVerifyError::Update { error, .. }
+                        if matches!(
+                            **error,
+                            UpdateError::Homebrew(HomebrewError::SameVersionChanged { .. })
+                        )
                 )
             },
         ),
@@ -89,16 +88,16 @@ fn a_tag_that_moves_during_verification_is_refused() {
     );
     assert!(matches!(
         refused,
-        Err(HomebrewVerifyError::Update {
-            error: UpdateError::TagMoved { .. },
-            ..
-        })
+        Err(HomebrewVerifyError::Update { error, .. })
+            if matches!(*error, UpdateError::TagMoved { .. })
     ));
 }
 #[test]
 fn the_detect_record_holds_one_row_per_platform_and_a_hint_only_for_a_prefixed_tag() {
     let taskrock = World::taskrock();
-    let version = Version::parse("0.4.1").unwrap_or_else(|| unreachable!("a version"));
+    let version = FormulaVersion::Stable(
+        Version::parse("0.4.1").unwrap_or_else(|| unreachable!("a version")),
+    );
     let rows = detect_rows(&Verified {
         formula: &taskrock.formula,
         text: taskrock.expected("taskrock"),
@@ -116,7 +115,9 @@ fn the_detect_record_holds_one_row_per_platform_and_a_hint_only_for_a_prefixed_t
         assert!(row.url.ends_with(&row.asset));
     }
     let prefixed = World::velnor_gen();
-    let version = Version::parse("0.1.118").unwrap_or_else(|| unreachable!("a version"));
+    let version = FormulaVersion::Stable(
+        Version::parse("0.1.118").unwrap_or_else(|| unreachable!("a version")),
+    );
     let rows = detect_rows(&Verified {
         formula: &prefixed.formula,
         text: prefixed.expected("velnor-gen"),
@@ -133,14 +134,16 @@ fn linux_packages_are_the_sorted_union_of_the_verified_formulas() {
         &with_packages(VELNOR_GEN_IDENTITY, &["libssl-dev", "zstd"]),
     ))
     .unwrap_or_else(|e| unreachable!("{e}"));
-    let version = Version::parse("0.4.1").unwrap_or_else(|| unreachable!("a version"));
+    let version = FormulaVersion::Stable(
+        Version::parse("0.4.1").unwrap_or_else(|| unreachable!("a version")),
+    );
     let all: Vec<Verified<'_>> = config
         .formulas
         .iter()
         .map(|formula| Verified {
             formula,
             text: String::new(),
-            version,
+            version: version.clone(),
         })
         .collect();
     assert_eq!(linux_packages(&all), ["libssl-dev", "zlib1g-dev", "zstd"]);

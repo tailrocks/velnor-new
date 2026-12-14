@@ -11,8 +11,8 @@ use velnor_render::{HOMEBREW_HEADER, render_homebrew};
 
 use crate::GenerateError;
 
-// helper-gate: first in tools-v0.1.125 via 7d2f13abbd
-pub const TAP_HELPER: (u64, u64, u64) = (0, 1, 125);
+// helper-gate: first in tools-v0.1.132 via 7dd2b9a1ada6d44bb40ef12a6c0028ef26064f74
+pub const TAP_HELPER: (u64, u64, u64) = (0, 1, 132);
 
 pub(crate) fn homebrew_workflow(
     view: &RepoView,

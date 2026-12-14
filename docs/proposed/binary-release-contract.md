@@ -1,5 +1,7 @@
 # Manual stable binary release contract
 
+Superseded for downstream releases by the section "Homebrew for downstream stable CLI releases" of docs/release-publication-decisions.md and by generator/CONFIG.md; this text describes the deleted velnor-actions engine.
+
 **Status:** revised for the human owner's 2026-10-20 manual stable requirement.
 This extends the shared [native channel contract](native-preview-contract.md);
 implementation and actual hosted qualification are separate acceptance gates.

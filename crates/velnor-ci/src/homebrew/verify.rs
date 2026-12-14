@@ -9,13 +9,14 @@ use velnor_release::{FormulaConfig, ReleaseTarget, TagForm};
 
 use super::archive::{self, Limits};
 use super::elf;
+use super::target::{HomebrewSpec, spec_name};
 use super::{ApiRelease, AttestationVerifier, TapSource, UpdateError};
 use crate::macho::{Expectation, MachoArch, check as check_macho, parse_minos};
 use crate::publish::read_sums;
-use crate::release::PlainName;
 
 pub(super) const SUMS: &str = "SHA256SUMS";
-const SUFFIX: &str = ".tar.gz";
+pub(super) const VERSION_ASSET: &str = "VERSION";
+pub(super) const COMMIT_ASSET: &str = "COMMIT";
 
 pub(super) type Names = Vec<(ReleaseTarget, String)>;
 
@@ -24,8 +25,15 @@ pub(super) struct Located {
     pub(super) archives: Vec<(ReleaseTarget, String, u64)>,
 }
 
-pub(super) enum Lookup {
-    Found(Located),
+pub(super) struct LocatedPreview {
+    pub(super) sums: u64,
+    pub(super) version: u64,
+    pub(super) commit: u64,
+    pub(super) archives: Vec<(ReleaseTarget, String, u64)>,
+}
+
+pub(super) enum Lookup<T = Located> {
+    Found(T),
     Missing(String),
 }
 
@@ -36,27 +44,32 @@ pub(super) struct Fetched {
     pub(super) sha256: String,
 }
 
-pub(super) fn expand(formula: &FormulaConfig, version: &Version) -> Result<Names, UpdateError> {
-    let name = formula.name.to_string();
+pub(super) fn expand<T: HomebrewSpec + ?Sized>(
+    spec: &T,
+    version: Option<&Version>,
+) -> Result<Names, UpdateError> {
+    let name = spec_name(spec).to_string();
     let mut seen = BTreeSet::new();
     let mut names = Names::new();
-    for (target, template) in &formula.assets {
-        let expanded = expand_asset_template(template, version);
-        if PlainName::new("file", &expanded).is_err() || !expanded.ends_with(SUFFIX) {
-            return Err(UpdateError::InvalidAssetName {
-                formula: name,
-                asset: expanded,
-            });
+    for (target, template) in spec.assets() {
+        let expanded = match version {
+            Some(version) => expand_asset_template(template, version),
+            None => template.clone(),
+        };
+        if !spec.valid_asset(&expanded) {
+            return Err(spec.invalid_asset_error(expanded));
         }
         if !seen.insert(expanded.clone()) {
             return Err(UpdateError::DuplicateExpandedAsset {
+                kind: spec.target_kind(),
                 formula: name,
                 asset: expanded,
             });
         }
-        let reads_version = matches!(formula.tag, TagForm::V | TagForm::Bare);
+        let reads_version = matches!(spec.tag_form(), TagForm::V | TagForm::Bare);
         if reads_version && looks_like_date_version(&expanded) {
             return Err(UpdateError::DateVersionAsset {
+                kind: spec.target_kind(),
                 formula: name,
                 asset: expanded,
             });
@@ -76,7 +89,7 @@ fn render_rank(target: ReleaseTarget) -> u8 {
     }
 }
 
-pub(super) fn locate(release: &ApiRelease, names: &Names) -> Result<Lookup, UpdateError> {
+fn asset_ids(release: &ApiRelease) -> Result<BTreeMap<&str, u64>, UpdateError> {
     let mut ids: BTreeMap<&str, u64> = BTreeMap::new();
     for asset in &release.assets {
         if ids.insert(asset.name.as_str(), asset.id).is_some() {
@@ -85,37 +98,77 @@ pub(super) fn locate(release: &ApiRelease, names: &Names) -> Result<Lookup, Upda
             });
         }
     }
-    let Some(sums) = ids.get(SUMS).copied() else {
-        return Ok(Lookup::Missing(SUMS.to_owned()));
-    };
+    Ok(ids)
+}
+
+fn locate_archives(
+    ids: &BTreeMap<&str, u64>,
+    names: &Names,
+) -> Result<Vec<(ReleaseTarget, String, u64)>, String> {
     let mut archives = Vec::with_capacity(names.len());
     for (target, name) in names {
         let Some(id) = ids.get(name.as_str()).copied() else {
-            return Ok(Lookup::Missing(name.clone()));
+            return Err(name.clone());
         };
         archives.push((*target, name.clone(), id));
     }
-    Ok(Lookup::Found(Located { sums, archives }))
+    Ok(archives)
 }
 
-pub(super) fn fetch(
+pub(super) fn locate(release: &ApiRelease, names: &Names) -> Result<Lookup, UpdateError> {
+    let ids = asset_ids(release)?;
+    let Some(sums) = ids.get(SUMS).copied() else {
+        return Ok(Lookup::Missing(SUMS.to_owned()));
+    };
+    match locate_archives(&ids, names) {
+        Ok(archives) => Ok(Lookup::Found(Located { sums, archives })),
+        Err(missing) => Ok(Lookup::Missing(missing)),
+    }
+}
+
+pub(super) fn locate_preview(
+    release: &ApiRelease,
+    names: &Names,
+) -> Result<Lookup<LocatedPreview>, UpdateError> {
+    let ids = asset_ids(release)?;
+    let Some(sums) = ids.get(SUMS).copied() else {
+        return Ok(Lookup::Missing(SUMS.to_owned()));
+    };
+    let Some(version) = ids.get(VERSION_ASSET).copied() else {
+        return Ok(Lookup::Missing(VERSION_ASSET.to_owned()));
+    };
+    let Some(commit) = ids.get(COMMIT_ASSET).copied() else {
+        return Ok(Lookup::Missing(COMMIT_ASSET.to_owned()));
+    };
+    match locate_archives(&ids, names) {
+        Ok(archives) => Ok(Lookup::Found(LocatedPreview {
+            sums,
+            version,
+            commit,
+            archives,
+        })),
+        Err(missing) => Ok(Lookup::Missing(missing)),
+    }
+}
+
+pub(super) fn fetch_archives<T: HomebrewSpec + ?Sized>(
     source: &dyn TapSource,
-    formula: &FormulaConfig,
-    located: &Located,
+    spec: &T,
+    sums_bytes: &[u8],
+    archives: &[(ReleaseTarget, String, u64)],
     limits: &Limits,
 ) -> Result<Vec<Fetched>, UpdateError> {
-    let sums_bytes = source.asset(&formula.source, located.sums, limits.sums)?;
-    let sums = read_sums(&sums_bytes).map_err(UpdateError::InvalidSums)?;
-    for (_, name, _) in &located.archives {
+    let sums = read_sums(sums_bytes).map_err(UpdateError::InvalidSums)?;
+    for (_, name, _) in archives {
         if !sums.contains_key(name) {
             return Err(UpdateError::MissingSumsRow {
                 archive: name.clone(),
             });
         }
     }
-    let mut fetched = Vec::with_capacity(located.archives.len());
-    for (target, name, id) in &located.archives {
-        let bytes = source.asset(&formula.source, *id, limits.download)?;
+    let mut fetched = Vec::with_capacity(archives.len());
+    for (target, name, id) in archives {
+        let bytes = source.asset(spec.source_repo(), *id, limits.download)?;
         let sha256 = hex(&Sha256::digest(&bytes));
         let expected = sums.get(name).cloned().unwrap_or_default();
         if sha256 != expected {
@@ -135,10 +188,21 @@ pub(super) fn fetch(
     Ok(fetched)
 }
 
-pub(super) fn attest(
+pub(super) fn fetch<T: HomebrewSpec + ?Sized>(
+    source: &dyn TapSource,
+    spec: &T,
+    located: &Located,
+    limits: &Limits,
+) -> Result<Vec<Fetched>, UpdateError> {
+    let sums_bytes = source.asset(spec.source_repo(), located.sums, limits.sums)?;
+    fetch_archives(source, spec, &sums_bytes, &located.archives, limits)
+}
+
+pub(super) fn attest<T: HomebrewSpec + ?Sized>(
     verifier: &dyn AttestationVerifier,
-    formula: &FormulaConfig,
+    spec: &T,
     fetched: &[Fetched],
+    source_ref: &str,
     commit: &str,
 ) -> Result<(), UpdateError> {
     for archive in fetched {
@@ -146,8 +210,9 @@ pub(super) fn attest(
             .verify(
                 &archive.name,
                 &archive.bytes,
-                &formula.source,
-                &formula.signer,
+                spec.source_repo(),
+                spec.signer(),
+                source_ref,
                 commit,
             )
             .map_err(|failure| UpdateError::Attestation {

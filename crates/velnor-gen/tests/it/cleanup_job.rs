@@ -59,7 +59,7 @@ fn completed_run(
             Ok(Value::Str(head_repository.to_owned()))
         }
         "github.event.workflow_run.id" => Ok(Value::Str(run_id.to_owned())),
-        "github.event.workflow_run.pull_requests[0].number" => Ok(Value::Str("7".to_owned())),
+        "github.event.workflow_run.pull_requests.0.number" => Ok(Value::Str("7".to_owned())),
         "github.event.repository.id" => Ok(Value::Str("1".to_owned())),
         other => Err(format!("unexpected context {other}")),
     }

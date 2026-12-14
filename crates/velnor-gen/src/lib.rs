@@ -40,7 +40,7 @@ pub use job_authority::{
     workflows as job_authority_workflows,
 };
 pub use key_gates::{ConfigFile, KeyGate, check_config_keys, key_gates, required_helper};
-pub use release::MACHO_HELPER;
+pub use release::{MACHO_HELPER, PREVIEW_HELPER};
 pub use tag::check_tag;
 pub use velnor_rust::UBUNTU_2604_HELPER;
 pub use velnor_workflows::HELPER_COMMANDS;
@@ -62,5 +62,6 @@ pub const FILE_TASK_HELPER: (u64, u64, u64) = (0, 1, 130);
 pub const CLEANUP_RUNNER_HELPER: (u64, u64, u64) = (0, 1, 125);
 // helper-gate: first in tools-v0.1.130 via 17be80420c
 pub const GATE_RUNNER_HELPER: (u64, u64, u64) = (0, 1, 130);
+pub use velnor_render::IMAGE_OCI_HELPER;
 
 mod zigbuild;

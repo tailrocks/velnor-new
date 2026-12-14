@@ -8,7 +8,9 @@ use velnor_model::{
 
 use crate::release_attest::{GH_LINUX_X64_SHA256_OF_GH_VERSION, GH_VERSION};
 use crate::release_steps::run_step;
-use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation};
+use crate::rules::{
+    RenderedJob, RenderedStep, Rule, RuleViolation, holds_app_token, reads_any_secret,
+};
 
 const SAME_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
@@ -44,7 +46,11 @@ pub(crate) fn move_default_hosted_jobs(
         {
             continue;
         }
-        let pool = if job.environment.is_some() || writes(job, "contents") {
+        let pool = if job.environment.is_some()
+            || writes(job, "contents")
+            || holds_app_token(job)
+            || reads_any_secret(job)
+        {
             pools.credentials
         } else {
             pools.builds
@@ -111,4 +117,88 @@ fn bring_pinned_gh(job: &mut RenderedJob) {
             .into_iter()
             .map(|(step, run)| run_step(step, run, Vec::new())),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rules::Value;
+    use velnor_model::{Os, RunnerLabel};
+
+    #[test]
+    fn move_default_hosted_jobs_routes_plain_and_credential_jobs() {
+        let builds = RunnerLabel::from_static("velnor-box");
+        let credentials = RunnerLabel::from_static("ubuntu-26.04-scale-set-publish");
+        let pools = SelfHostedPools {
+            builds: &builds,
+            credentials: &credentials,
+            builds_os: Some(Os::Linux),
+        };
+        let hosted = "ubuntu-26.04";
+        let cases = [
+            (
+                "plain",
+                RenderedJob {
+                    id: "plain".to_owned(),
+                    runs_on: hosted.to_owned(),
+                    ..RenderedJob::default()
+                },
+                builds.as_str(),
+            ),
+            (
+                "environment",
+                RenderedJob {
+                    id: "environment".to_owned(),
+                    environment: Some("release".to_owned()),
+                    runs_on: hosted.to_owned(),
+                    ..RenderedJob::default()
+                },
+                credentials.as_str(),
+            ),
+            (
+                "contents-write",
+                RenderedJob {
+                    id: "contents-write".to_owned(),
+                    permissions: vec![("contents".to_owned(), "write".to_owned())],
+                    runs_on: hosted.to_owned(),
+                    ..RenderedJob::default()
+                },
+                credentials.as_str(),
+            ),
+            (
+                "app-token",
+                RenderedJob {
+                    id: "app-token".to_owned(),
+                    runs_on: hosted.to_owned(),
+                    steps: vec![RenderedStep {
+                        run: Some("velnor-ci app-token --owner=acme --repository=tap --permission=actions:write".to_owned()),
+                        ..RenderedStep::default()
+                    }],
+                    ..RenderedJob::default()
+                },
+                credentials.as_str(),
+            ),
+            (
+                "secret-reader",
+                RenderedJob {
+                    id: "secret-reader".to_owned(),
+                    runs_on: hosted.to_owned(),
+                    steps: vec![RenderedStep {
+                        env: vec![("SECRET".to_owned(), Value::Expr("${{ secrets.KEY }}".to_owned()))],
+                        run: Some("echo ok".to_owned()),
+                        ..RenderedStep::default()
+                    }],
+                    ..RenderedJob::default()
+                },
+                credentials.as_str(),
+            ),
+        ];
+
+        for (name, job, expected) in cases {
+            let mut jobs = [job];
+            let result = move_default_hosted_jobs(&mut jobs, hosted, pools);
+            assert_eq!(result, Ok(()), "{name}");
+            assert_eq!(jobs[0].runs_on, expected, "{name}");
+        }
+    }
 }

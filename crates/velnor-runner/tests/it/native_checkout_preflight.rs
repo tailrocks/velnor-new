@@ -45,7 +45,7 @@ fn a_differently_cased_checkout_reference_selects_the_native_adapter() -> Result
 }
 
 #[test]
-fn the_last_declaration_of_an_input_decides_whatever_its_case() -> Result<()> {
+fn a_second_declaration_of_an_input_is_refused_whatever_its_case() -> Result<()> {
     let rig = Rig::new()?;
     let later_true = format!(
         "\"lit\": \"false\"\n            }}\n          }},\n          {}",
@@ -61,9 +61,8 @@ fn the_last_declaration_of_an_input_decides_whatever_its_case() -> Result<()> {
     let ran = finish(rig.start(&job, &scratch)?)?;
     assert_eq!(ran.code, Some(1), "{}\n{}", ran.stdout, ran.stderr);
     assert!(
-        ran.has_line(
-            "unsupported: actions/checkout requires persist-credentials: false in velnor-runner"
-        ),
+        ran.stdout
+            .contains("'PERSIST-CREDENTIALS' is already defined"),
         "{}\n{}",
         ran.stdout,
         ran.stderr
@@ -74,7 +73,7 @@ fn the_last_declaration_of_an_input_decides_whatever_its_case() -> Result<()> {
 }
 
 #[test]
-fn a_later_declaration_in_another_case_may_restore_persist_credentials_false() -> Result<()> {
+fn a_later_declaration_in_another_case_cannot_restore_persist_credentials_false() -> Result<()> {
     let rig = Rig::new()?;
     let later_false = format!(
         "\"lit\": \"true\"\n            }}\n          }},\n          {}",
@@ -88,8 +87,15 @@ fn a_later_declaration_in_another_case_may_restore_persist_credentials_false() -
     )?;
     let scratch = Scratch::new()?;
     let ran = finish(rig.start(&job, &scratch)?)?;
-    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
-    assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, rig.head);
+    assert_eq!(ran.code, Some(1), "{}\n{}", ran.stdout, ran.stderr);
+    assert!(
+        ran.stdout
+            .contains("'PERSIST-CREDENTIALS' is already defined"),
+        "{}\n{}",
+        ran.stdout,
+        ran.stderr
+    );
+    assert!(!rig.trace().exists(), "git ran");
     Ok(())
 }
 

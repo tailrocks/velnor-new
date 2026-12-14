@@ -16,6 +16,7 @@ use nix::unistd::{UnlinkatFlags, unlinkat};
 use crate::error::CiError;
 
 const FORMULA_DIRECTORY: &str = "Formula";
+const CASK_DIRECTORY: &str = "Casks";
 const FILE_MODE: u32 = 0o644;
 static NEXT_RECORD_TEMP: AtomicU64 = AtomicU64::new(0);
 
@@ -47,6 +48,7 @@ pub(super) fn stage_tap(
     taps: &Path,
     directory: &str,
     formulas: &[(String, &str)],
+    casks: &[(String, &str)],
 ) -> Result<(), CiError> {
     let target = taps.join(directory);
     if fs::symlink_metadata(&target).is_ok() {
@@ -64,10 +66,21 @@ pub(super) fn stage_tap(
         .map_or_default(|name| name.to_string_lossy().into_owned());
     let staging = parent.join(format!(".velnor-stage-{leaf}"));
     tolerate_missing(fs::remove_dir_all(&staging), &staging)?;
-    let formula_directory = staging.join(FORMULA_DIRECTORY);
-    fs::create_dir_all(&formula_directory).map_err(|error| io_error(&formula_directory, &error))?;
-    for (name, text) in formulas {
-        write_regular(&formula_directory.join(format!("{name}.rb")), text)?;
+    fs::create_dir_all(&staging).map_err(|error| io_error(&staging, &error))?;
+    if !formulas.is_empty() {
+        let formula_directory = staging.join(FORMULA_DIRECTORY);
+        fs::create_dir_all(&formula_directory)
+            .map_err(|error| io_error(&formula_directory, &error))?;
+        for (name, text) in formulas {
+            write_regular(&formula_directory.join(format!("{name}.rb")), text)?;
+        }
+    }
+    if !casks.is_empty() {
+        let cask_directory = staging.join(CASK_DIRECTORY);
+        fs::create_dir_all(&cask_directory).map_err(|error| io_error(&cask_directory, &error))?;
+        for (name, text) in casks {
+            write_regular(&cask_directory.join(format!("{name}.rb")), text)?;
+        }
     }
     fs::rename(&staging, &target).map_err(|error| io_error(&target, &error))
 }

@@ -28,7 +28,7 @@ pub(super) fn trigger(plan: &ReleasePlan, branch: &str, source: &Source) -> Yaml
     )])
 }
 
-fn escape_filter(name: &str) -> String {
+pub(crate) fn escape_filter(name: &str) -> String {
     name.chars()
         .flat_map(|ch| {
             let escaped = matches!(ch, '\\' | '*' | '?' | '+' | '[' | ']' | '!');

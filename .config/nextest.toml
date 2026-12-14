@@ -277,7 +277,7 @@ filter = 'package(=velnor-gen) and binary(=it) and test(saving_lane_outputs_fit_
 slow-timeout = { period = "60s", terminate-after = 1 }
 
 [[profile.default.overrides]]
-filter = 'package(=velnor-ci) and (test(run_returns_when_the_command_exits_although_a_background_process_keeps_its_pipes_open) | test(run_waits_for_all_open_pipes_within_one_shared_grace_period) | test(run_withholds_counts_when_a_descendant_keeps_the_summary_pipe_open) | test(run_writes_no_counts_when_a_held_pipe_never_printed_a_summary))'
+filter = 'package(=velnor-ci) and (test(run_returns_when_the_command_exits_although_a_background_process_keeps_its_pipes_open) | test(run_waits_for_all_open_pipes_within_one_shared_grace_period) | test(run_withholds_counts_when_a_descendant_keeps_the_summary_pipe_open) | test(run_writes_no_counts_when_a_held_pipe_never_printed_a_summary) | test(=homebrew_dispatch::dispatch_times_out_without_retry))'
 slow-timeout = { period = "60s", terminate-after = 1 }
 
 [[profile.default.overrides]]
@@ -406,7 +406,7 @@ filter = 'package(=velnor-gen) and binary(=it) and test(saving_lane_outputs_fit_
 slow-timeout = { period = "60s", terminate-after = 1 }
 
 [[profile.ci.overrides]]
-filter = 'package(=velnor-ci) and (test(run_returns_when_the_command_exits_although_a_background_process_keeps_its_pipes_open) | test(run_waits_for_all_open_pipes_within_one_shared_grace_period) | test(run_withholds_counts_when_a_descendant_keeps_the_summary_pipe_open) | test(run_writes_no_counts_when_a_held_pipe_never_printed_a_summary))'
+filter = 'package(=velnor-ci) and (test(run_returns_when_the_command_exits_although_a_background_process_keeps_its_pipes_open) | test(run_waits_for_all_open_pipes_within_one_shared_grace_period) | test(run_withholds_counts_when_a_descendant_keeps_the_summary_pipe_open) | test(run_writes_no_counts_when_a_held_pipe_never_printed_a_summary) | test(=homebrew_dispatch::dispatch_times_out_without_retry))'
 slow-timeout = { period = "60s", terminate-after = 1 }
 
 [[profile.ci.overrides]]

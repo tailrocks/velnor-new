@@ -3,11 +3,11 @@
 
 use velnor_ci::homebrew::{ArchiveError, UpdateError, UpdateMode};
 use velnor_ci::macho::MachoError;
-use velnor_release::homebrew::{Existing, Version};
-use velnor_release::{HomebrewError, ReleaseTarget};
+use velnor_release::homebrew::{Existing, FormulaVersion, Version};
+use velnor_release::{HomebrewError, HomebrewKind, ReleaseTarget};
 
 use super::fakes::{FakeSource, FakeVerifier, none};
-use super::world::{COMMIT, SUMS_ID, World, archive_of, config, platforms};
+use super::world::{COMMIT, SUMS_ID, World, archive_of, config};
 
 type Change = fn(&mut World);
 type Expect = fn(&UpdateError) -> bool;
@@ -135,10 +135,16 @@ fn a_tag_that_moves_while_the_formula_is_rendered_leaves_nothing_to_write() {
     assert_eq!(
         failure.error,
         UpdateError::TagMoved {
+            kind: HomebrewKind::Formula,
             tag: world.tag.clone(),
             first: COMMIT.to_owned(),
             second: moved,
         }
+    );
+    let msg = failure.error.to_string();
+    assert!(
+        msg.contains("while the formula was rendered") && !msg.contains("cask"),
+        "{msg}"
     );
 }
 
@@ -282,7 +288,9 @@ fn a_binary_that_does_not_match_the_target_or_the_archive_that_hides_it_refuses_
 fn a_release_never_moves_a_formula_backwards_or_changes_it_in_place() {
     let world = World::taskrock();
     let text = world.updated_text();
-    let version = |text: &str| Version::parse(text).unwrap_or_else(|| unreachable!("{text}"));
+    let version = |text: &str| {
+        FormulaVersion::Stable(Version::parse(text).unwrap_or_else(|| unreachable!("{text}")))
+    };
     let newer = text.replace("v0.4.1", "v0.5.0");
     let existing =
         Existing::classify(&newer, &world.formula).unwrap_or_else(|e| unreachable!("{e}"));
@@ -290,10 +298,16 @@ fn a_release_never_moves_a_formula_backwards_or_changes_it_in_place() {
     assert_eq!(
         failure.error,
         UpdateError::Homebrew(HomebrewError::Downgrade {
+            kind: HomebrewKind::Formula,
             formula: "taskrock".to_owned(),
-            existing: version("0.5.0"),
-            requested: version("0.4.1"),
+            existing: Box::new(version("0.5.0")),
+            requested: Box::new(version("0.4.1")),
         })
+    );
+    let down_msg = failure.error.to_string();
+    assert!(
+        down_msg.contains("formula ") && !down_msg.contains("cask "),
+        "{down_msg}"
     );
     let edited = format!("{text}# hand edit\n");
     let existing =
@@ -302,35 +316,16 @@ fn a_release_never_moves_a_formula_backwards_or_changes_it_in_place() {
     assert_eq!(
         failure.error,
         UpdateError::Homebrew(HomebrewError::SameVersionChanged {
+            kind: HomebrewKind::Formula,
             formula: "taskrock".to_owned(),
             version: version("0.4.1"),
         })
     );
-}
-
-#[test]
-fn a_formula_of_the_preview_channel_is_refused_with_no_request_at_all() {
-    let formula = config(
-        "name = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"preview-{{ commit }}\"\nchannel = \"preview\"\n",
-        &platforms("widget"),
+    let same_msg = failure.error.to_string();
+    assert!(
+        same_msg.contains("formula ") && !same_msg.contains("cask "),
+        "{same_msg}"
     );
-    let world = World::new(formula, "v1.0.0", "1.0.0");
-    let source = world.source();
-    let error = world
-        .run(
-            UpdateMode::Schedule,
-            &Existing::Absent,
-            &source,
-            &FakeVerifier::default(),
-        )
-        .err();
-    assert_eq!(
-        error,
-        Some(UpdateError::Homebrew(HomebrewError::ChannelNotSupported {
-            formula: "widget".to_owned()
-        }))
-    );
-    none(source.calls());
 }
 
 #[test]
@@ -352,13 +347,21 @@ fn asset_names_that_homebrew_would_misread_or_that_collide_are_refused_before_an
         match case {
             "date" => assert!(matches!(
                 failure.error,
-                UpdateError::DateVersionAsset { .. }
+                UpdateError::DateVersionAsset {
+                    kind: HomebrewKind::Formula,
+                    ..
+                }
             )),
             _ => assert!(matches!(
                 failure.error,
-                UpdateError::DuplicateExpandedAsset { .. }
+                UpdateError::DuplicateExpandedAsset {
+                    kind: HomebrewKind::Formula,
+                    ..
+                }
             )),
         }
+        let msg = failure.error.to_string();
+        assert!(msg.contains("formula ") && !msg.contains("cask "), "{msg}");
         without_calls(&failure);
     }
 }

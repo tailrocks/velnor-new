@@ -17,6 +17,7 @@ pub(crate) fn none<T: std::fmt::Debug>(items: impl AsRef<[T]>) {
 pub(crate) enum Call {
     Releases,
     Release(String),
+    DefaultBranch,
     TagCommit(String),
     Asset { id: u64, limit: u64 },
     File(String),
@@ -24,6 +25,7 @@ pub(crate) enum Call {
 
 pub(crate) struct FakeSource {
     pub(crate) releases: Vec<ApiRelease>,
+    pub(crate) default_branch: String,
     pub(crate) assets: BTreeMap<u64, Vec<u8>>,
     pub(crate) files: BTreeMap<String, String>,
     pub(crate) commits: Vec<String>,
@@ -91,6 +93,11 @@ impl TapSource for FakeSource {
         Ok(release)
     }
 
+    fn default_branch(&self, _source: &SourceRepo) -> Result<String, CiError> {
+        self.calls.borrow_mut().push(Call::DefaultBranch);
+        Ok(self.default_branch.clone())
+    }
+
     fn tag_commit(&self, _source: &SourceRepo, tag: &str) -> Result<String, CiError> {
         let mut calls = self.calls.borrow_mut();
         let seen = calls
@@ -133,12 +140,14 @@ pub(crate) struct Verified {
     pub(crate) name: String,
     pub(crate) source: String,
     pub(crate) signer: String,
+    pub(crate) source_ref: String,
     pub(crate) commit: String,
 }
 
 #[derive(Default)]
 pub(crate) struct FakeVerifier {
     pub(crate) reject: Option<String>,
+    pub(crate) trusted_ref: Option<String>,
     pub(crate) trusted_commit: Option<String>,
     pub(crate) seen: RefCell<Vec<Verified>>,
 }
@@ -160,20 +169,26 @@ impl AttestationVerifier for FakeVerifier {
         _bytes: &[u8],
         source: &SourceRepo,
         signer: &str,
+        source_ref: &str,
         commit: &str,
     ) -> Result<(), CiError> {
         self.seen.borrow_mut().push(Verified {
             name: name.to_owned(),
             source: source.to_string(),
             signer: signer.to_owned(),
+            source_ref: source_ref.to_owned(),
             commit: commit.to_owned(),
         });
         let rejected = self.reject.as_deref() == Some(name);
+        let wrong_ref = self
+            .trusted_ref
+            .as_deref()
+            .is_some_and(|trusted| trusted != source_ref);
         let untrusted = self
             .trusted_commit
             .as_deref()
             .is_some_and(|trusted| trusted != commit);
-        if rejected || untrusted {
+        if rejected || wrong_ref || untrusted {
             Err(CiError::new("no matching attestation"))
         } else {
             Ok(())

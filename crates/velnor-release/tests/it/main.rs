@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod assets;
+mod assets_tools;
+mod assets_validation;
 mod budget_sum;
 mod bundle_hazards;
 mod cargo_features;
@@ -15,6 +18,7 @@ mod family_assets;
 mod fixture;
 mod group_tags;
 mod hardening;
+mod homebrew_cask;
 mod homebrew_config;
 mod homebrew_formula;
 mod inheritance;
@@ -25,6 +29,8 @@ mod macos_version;
 mod mbx;
 mod mise_lock;
 mod nested_root;
+mod preview;
+mod preview_version;
 mod profile_defined;
 mod publishing_shared;
 mod refs;
@@ -37,6 +43,8 @@ mod sources;
 mod symlinks;
 mod tag_push_cargo_config;
 mod tags;
+mod tap;
+mod tap_cask;
 mod target;
 mod token_hardening;
 mod version_groups;

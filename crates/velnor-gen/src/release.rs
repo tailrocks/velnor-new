@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::workflow_triggers::{WorkflowFacts, workflow_facts};
 use velnor_model::{
-    HelperRelease, MiseBinary, Platform, RELEASE_CONFIG_PATH, RELEASE_PLZ_FILE, RepoFacts,
-    RepoPath, RepoView, TargetKind,
+    HelperRelease, MiseBinary, PREVIEW_WORKFLOW_PATH, Platform, RELEASE_CONFIG_PATH,
+    RELEASE_PLZ_FILE, RepoFacts, RepoPath, RepoView, TargetKind,
 };
 use velnor_release::{
     ReleaseFiles, ReleasePlan, ReleaseRunners, check_publish_budget, ruleset_drift, ruleset_json,
@@ -20,6 +20,8 @@ use crate::GenerateError;
 
 // helper-gate: first in tools-v0.1.125 via 8cf64f9126
 pub const MACHO_HELPER: (u64, u64, u64) = (0, 1, 125);
+// helper-gate: first in tools-v0.1.132 via 0dd884e875d7c2a30b181b068b2369a392943399
+pub const PREVIEW_HELPER: (u64, u64, u64) = (0, 1, 132);
 pub(crate) fn release_runners(helper: &HelperRelease) -> ReleaseRunners {
     velnor_rust::release_runners_for(helper)
 }
@@ -68,6 +70,9 @@ pub(crate) fn release_workflow(
     let reality = Reality { facts, generated };
     let files = release_files(view, Some(&reality), release_runners(helper))?;
     let plan = read_plan(&files)?;
+    if plan.preview.is_some() && generated.contains_key(&PREVIEW_WORKFLOW_PATH) {
+        return Err(GenerateError::PreviewWorkflowTaken);
+    }
     if plan.zigbuild_tools.is_some() && !facts.config.images.is_empty() {
         return Err(GenerateError::ZigbuildTaskWithImages);
     }
@@ -106,7 +111,12 @@ pub(crate) fn release_workflow(
         crate::self_hosted::require_no_written_label(
             plan.checks
                 .iter()
-                .filter_map(|check| Some(("checks.runs_on", check.runs_on.as_deref()?))),
+                .filter_map(|check| Some(("checks.runs_on", check.runs_on.as_deref()?)))
+                .chain(
+                    plan.assets
+                        .iter()
+                        .map(|asset| ("assets.runs_on", asset.runs_on.as_str())),
+                ),
         )?;
     }
     require_gate_free(facts, &plan)?;
@@ -128,6 +138,7 @@ fn require_gate_free(facts: &RepoFacts, plan: &ReleasePlan) -> Result<(), Genera
         .checks
         .iter()
         .filter_map(|check| check.runs_on.as_deref())
+        .chain(plan.assets.iter().map(|asset| asset.runs_on.as_str()))
         .find(|label| facts.config.gate_declared() && label.eq_ignore_ascii_case(gate));
     match on_gate {
         Some(label) => Err(GenerateError::GateRunnerRunsReleaseCheck(label.to_owned())),

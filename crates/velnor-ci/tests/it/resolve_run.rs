@@ -176,7 +176,12 @@ fn answer(
 ) {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
-    if reader.read_line(&mut line).is_err() {
+    match reader.read_line(&mut line) {
+        Ok(0) | Err(_) => return,
+        Ok(_) => {}
+    }
+    let mut parts = line.split_whitespace();
+    if parts.next().is_none() || parts.next().is_none() {
         return;
     }
     loop {
@@ -215,9 +220,13 @@ fn answer(
 
 pub(crate) fn run_helper(world: &mut World, bin: &str) -> Outcome {
     world.finish();
+    let (api, log) = serve(world);
+    run_helper_on(world, bin, &api, &log)
+}
+
+fn run_helper_on(world: &World, bin: &str, api: &str, log: &Arc<Mutex<Vec<String>>>) -> Outcome {
     let laid = lay(world, "plan-v1-request.json");
     let template = world.template_repo();
-    let (api, log) = serve(world);
     let mut command = Command::new(bin);
     command
         .env_clear()
@@ -331,4 +340,19 @@ fn the_answer_server_stops_listening_once_nobody_holds_its_log() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn the_answer_server_ignores_connections_without_a_request_line() -> std::io::Result<()> {
+    let mut world = World::new("warm");
+    world.finish();
+    let (url, log) = serve(&world);
+    let address = url.trim_start_matches("http://");
+    drop(TcpStream::connect(address)?);
+
+    let outcome = run_helper_on(&world, env!("CARGO_BIN_EXE_velnor-ci"), &url, &log);
+    assert_eq!(outcome.error, "");
+    assert!(outcome.admission.is_some());
+    assert_ne!(outcome.requests, Vec::<String>::new());
+    Ok(())
 }

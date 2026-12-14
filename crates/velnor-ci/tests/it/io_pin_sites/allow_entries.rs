@@ -38,7 +38,7 @@ pub(super) const ENTRIES: &[Entry] = &[
         801,
         EVIDENCE,
     ),
-    recorded("docs/implemented/", &["1.98.1", "<unclassified>"], 54, DOCS),
+    recorded("docs/implemented/", &["1.98.1", "<unclassified>"], 55, DOCS),
     recorded(
         "docs/research/",
         &[
@@ -307,11 +307,19 @@ pub(super) const ENTRIES: &[Entry] = &[
         241,
         SOURCE,
     ),
-    recorded("crates/velnor-gen/src/", &["<unclassified>"], 2, SOURCE),
+    recorded("crates/velnor-gen/src/", &["<unclassified>"], 3, SOURCE),
     recorded(
         "crates/velnor-gen/tests/",
-        &["1.30.0", "1.99.1", "<unclassified>"],
-        64,
+        &[
+            "1.30.0",
+            "1.99.1",
+            "<unclassified>",
+            "if",
+            "run",
+            "stable",
+            "x",
+        ],
+        71,
         SOURCE,
     ),
     recorded("crates/velnor-local/tests/", &["<unclassified>"], 3, SOURCE),

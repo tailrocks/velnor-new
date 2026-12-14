@@ -1,8 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod cask;
+mod cask_config;
+mod cask_existing;
 mod config;
+mod config_check;
+mod conflicts;
 mod error;
+mod error_cask;
 mod error_formula;
 mod existing;
 mod formula;
@@ -16,12 +22,21 @@ use serde::Deserialize;
 
 use crate::ReleaseTarget;
 
+pub use cask::render_cask;
+pub use cask_config::{AppBundle, CaskConfig, CaskMetadataSource, valid_cask_asset_template};
+pub use cask_existing::parse_cask_release_urls;
 pub use config::parse_config;
 pub use error::{ContentProblem, HomebrewError, IdentityProblem, PlatformProblem};
-pub use existing::{Decision, Existing, ReleaseIdentity, decide, parse_release_urls};
+pub use error_cask::CaskProblem;
+pub use existing::{
+    Decision, Existing, ExistingIdentity, ReleaseIdentity, decide, parse_release_urls,
+};
 pub use formula::{Archive, MAX_FORMULA_BYTES, ReleaseFacts, render_formula, ruby_string};
-pub use metadata::{CrateMetadata, ManifestShape, inspect_manifest};
-pub use version::{Version, expand_asset_template, looks_like_date_version};
+pub use metadata::{CaskMetadata, CrateMetadata, ManifestShape, inspect_manifest};
+pub use version::{
+    FormulaVersion, Version, compare_formula_versions, expand_asset_template,
+    looks_like_date_version,
+};
 
 pub const PREVIEW_TAG_PREFIX: &str = "preview-";
 
@@ -31,10 +46,60 @@ const COMMIT_LENGTH: usize = 40;
 const BOT_APP_MAX: usize = 34;
 const FORMULA_NAME_MAX: usize = 64;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomebrewKind {
+    Formula,
+    Cask,
+}
+
+impl fmt::Display for HomebrewKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Formula => "formula",
+            Self::Cask => "cask",
+        })
+    }
+}
+
+pub trait HomebrewTarget {
+    fn target_kind(&self) -> HomebrewKind;
+    fn name(&self) -> &FormulaName;
+    fn channel(&self) -> Channel;
+}
+
+impl HomebrewTarget for FormulaConfig {
+    fn target_kind(&self) -> HomebrewKind {
+        HomebrewKind::Formula
+    }
+
+    fn name(&self) -> &FormulaName {
+        &self.name
+    }
+
+    fn channel(&self) -> Channel {
+        self.channel
+    }
+}
+
+impl HomebrewTarget for CaskConfig {
+    fn target_kind(&self) -> HomebrewKind {
+        HomebrewKind::Cask
+    }
+
+    fn name(&self) -> &FormulaName {
+        &self.name
+    }
+
+    fn channel(&self) -> Channel {
+        self.channel
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomebrewConfig {
     pub bot_app: BotApp,
     pub formulas: Vec<FormulaConfig>,
+    pub casks: Vec<CaskConfig>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +111,7 @@ pub struct FormulaConfig {
     pub bin: String,
     pub manifest: String,
     pub depends_on: Vec<String>,
+    pub conflicts_with: Vec<FormulaName>,
     pub linux_packages: Vec<String>,
     pub macos_deployment_target: String,
     pub channel: Channel,

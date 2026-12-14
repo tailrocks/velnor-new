@@ -6,6 +6,8 @@ use velnor_render::{
     check_rules,
 };
 
+mod mise;
+
 fn workflow(step: RenderedStep) -> RenderedWorkflow {
     RenderedWorkflow {
         jobs: vec![RenderedJob {
@@ -83,6 +85,7 @@ fn a_job_with_the_release_app_token_may_not_use_mise_action_or_run_mise_with_the
             [Rule::MiseActionInTokenJob],
             "{token:?}"
         );
+        mise::check_isolated_mise_action(action, &token);
         for command in [
             "mise exec aqua:release-plz/release-plz@0.4.3 -- release-plz release",
             "\"$RUNNER_TEMP/mise\" --no-config install aqua:release-plz/release-plz@0.4.3",

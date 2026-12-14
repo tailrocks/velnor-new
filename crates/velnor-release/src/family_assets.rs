@@ -11,7 +11,7 @@ use crate::error_family::FamilyError;
 use crate::plan::BinaryPlan;
 use crate::velnor_config::BinaryFormat;
 
-const VERSION: &str = "{{ version }}";
+pub(crate) const VERSION: &str = "{{ version }}";
 
 fn stem(binary: &BinaryPlan, bin: &str, platform: ReleaseTarget) -> String {
     let target = platform.triple(binary.libc);
@@ -39,6 +39,14 @@ fn files(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<String> {
             })
             .collect(),
     }
+}
+
+pub(crate) fn published_files(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<String> {
+    let mut out = files(binary, platform);
+    if binary.format == BinaryFormat::Archive && binary.checksum_files.is_some() {
+        out.push(format!("{}.sha256", out[0]));
+    }
+    out
 }
 
 pub(crate) fn check_asset_names(binaries: &[BinaryPlan]) -> Result<(), ReleaseError> {

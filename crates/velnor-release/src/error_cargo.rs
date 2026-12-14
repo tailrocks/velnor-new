@@ -164,11 +164,16 @@ impl ReleaseError {
                 ".velnor/release.toml: binary {package} builds with profile {profile:?}, which {manifest} and the tracked .cargo/config files do not define; add [profile.{profile}] with inherits = \"release\" to {manifest}"
             ),
             Self::Family(error) => write!(f, "{error}"),
+            Self::Preview(error) => write!(f, "{error}"),
+            Self::Tap(error) => write!(f, "{error}"),
             Self::Group(error) => write!(f, "{error}"),
             Self::Zigbuild(error) => write!(f, "{error}"),
             Self::Shipped(error) => write!(f, "{error}"),
             Self::InvalidCheck(check, problem) => {
                 write!(f, ".velnor/release.toml: check {check:?} {problem}")
+            }
+            Self::InvalidAsset(asset, problem) => {
+                write!(f, ".velnor/release.toml: asset {asset:?} {problem}")
             }
             _ => self.fmt_binary(f),
         }

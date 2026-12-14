@@ -98,6 +98,7 @@ fn context_name<'a>(value: &'a str, context: &str) -> Option<&'a str> {
 fn environment_name(text: &str) -> Option<&str> {
     (!text.is_empty()
         && text.len() <= 255
+        && !text.eq_ignore_ascii_case("images")
         && text
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
@@ -115,4 +116,34 @@ fn slug(text: &str) -> bool {
         && text
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn raw(environment: &str) -> RawPrivateSources {
+        RawPrivateSources {
+            app_id: "vars.APP_ID".to_owned(),
+            private_key: "secrets.APP_KEY".to_owned(),
+            environment: Some(environment.to_owned()),
+            signing_public_key: Some("a".repeat(64)),
+            repositories: vec!["acme/private-repo".to_owned()],
+            runner: None,
+        }
+    }
+
+    #[test]
+    fn refuses_reserved_images_environment_case_insensitively() {
+        assert!(private_sources(&raw("private-sources")).is_ok());
+        for reserved in ["images", "Images", "IMAGES"] {
+            assert_eq!(
+                private_sources(&raw(reserved)),
+                Err(Reason::InvalidValue {
+                    key: "private_sources.environment",
+                    value: reserved.to_owned(),
+                })
+            );
+        }
+    }
 }

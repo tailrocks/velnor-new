@@ -7,7 +7,7 @@ use serde::Deserialize;
 use velnor_release::SourceRepo;
 
 use crate::error::CiError;
-use crate::github::{GitHub, Repo, encode, release_by_tag_path};
+use crate::github::{ApiRepo, GitHub, Repo, encode, release_by_tag_path};
 use crate::homebrew::{ApiRelease, TapSource};
 use crate::io::http::HttpGitHub;
 use crate::io::read_limited;
@@ -61,6 +61,19 @@ impl TapSource for GitHubTapSource {
         let path = release_by_tag_path(&repo(source)?, tag);
         serde_json::from_str(&self.github.get(&path)?)
             .map_err(|e| CiError::new(format!("GET {path} is not a release: {e}")))
+    }
+
+    fn default_branch(&self, source: &SourceRepo) -> Result<String, CiError> {
+        let path = format!("/repos/{source}");
+        let body = self.github.get(&path)?;
+        let api_repo: ApiRepo = serde_json::from_str(&body)
+            .map_err(|e| CiError::new(format!("GET {path} is not a repository: {e}")))?;
+        if api_repo.default_branch.is_empty() {
+            return Err(CiError::new(format!(
+                "GET {path} returned an empty default_branch"
+            )));
+        }
+        Ok(api_repo.default_branch)
     }
 
     fn tag_commit(&self, source: &SourceRepo, tag: &str) -> Result<String, CiError> {

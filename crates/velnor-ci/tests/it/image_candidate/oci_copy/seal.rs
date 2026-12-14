@@ -4,7 +4,7 @@
 use velnor_ci::image_candidate::hashing::sha256_hex;
 
 use super::archive::{Archive, REAL, REAL_PLAIN};
-use super::harness::{Job, Rig};
+use super::harness::{Job, REVISION, Rig};
 use super::limits::sparse_blob;
 use super::model::Model;
 
@@ -80,4 +80,69 @@ fn seal_refuses_a_mismatch_a_wrong_revision_a_missing_output_and_an_oversize_blo
     assert_eq!(oversize.output, "");
     assert_eq!(rig.requests(), 0);
     std::fs::remove_file(&big).ok();
+}
+
+#[test]
+fn seal_cli_binary_writes_github_output_and_refuses_bad_revision() {
+    let rig = Rig::new("seal-cli");
+    let archive = rig.archive_path(REAL);
+    let archive_arg = archive.to_string_lossy();
+    let output = rig.path("cli-github-output");
+    let output_arg = output.to_string_lossy();
+    let (ok, stdout, stderr) = rig.binary(
+        &[
+            "image",
+            "seal",
+            "--archive",
+            archive_arg.as_ref(),
+            "--revision",
+            REVISION,
+            "--attestations",
+        ],
+        &[("GITHUB_OUTPUT", output_arg.as_ref())],
+    );
+    assert!(ok, "stdout: {stdout}\nstderr: {stderr}");
+    let written = std::fs::read_to_string(&output).unwrap_or_default();
+    let expected = format!(
+        "archive-sha256={}\ndigest={}\n",
+        sha256_hex(REAL),
+        Archive::unpack(REAL).root_digest()
+    );
+    assert_eq!(written, expected);
+
+    std::fs::remove_file(&output).ok();
+    let (bad_ok, _, bad_stderr) = rig.binary(
+        &[
+            "image",
+            "seal",
+            "--archive",
+            archive_arg.as_ref(),
+            "--revision",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "--attestations",
+        ],
+        &[("GITHUB_OUTPUT", output_arg.as_ref())],
+    );
+    assert!(!bad_ok);
+    assert!(
+        bad_stderr.contains("OCI provenance revision is not the source commit."),
+        "{bad_stderr}"
+    );
+    assert!(!output.exists());
+
+    let (malformed_ok, _, malformed_stderr) = rig.binary(
+        &[
+            "image",
+            "seal",
+            "--archive",
+            archive_arg.as_ref(),
+            "--revision",
+            "not-a-sha",
+            "--attestations",
+        ],
+        &[("GITHUB_OUTPUT", output_arg.as_ref())],
+    );
+    assert!(!malformed_ok);
+    assert_ne!(malformed_stderr, "");
+    assert!(!output.exists());
 }
