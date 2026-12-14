@@ -21,7 +21,6 @@
       "tools_anchor": "${{ steps.toolsread.outputs.anchor }}"
     },
     "permissions": {
-      "actions": "read",
       "contents": "read",
       "pull-requests": "read"
     },
