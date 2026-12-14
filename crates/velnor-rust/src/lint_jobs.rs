@@ -111,11 +111,14 @@ fn commands(facts: &RepoFacts, lint: &LintJob) -> Vec<LintCommand> {
             config: config.clone(),
             shellcheck: available(facts, SHELLCHECK),
         }],
-        LintKind::Alint { config, probe, .. } => std::iter::once(LintCommand::Alint {
-            config: config.clone(),
-        })
-        .chain(probe.iter().cloned().map(LintCommand::Probe))
-        .collect(),
+        LintKind::Alint { config, probe, .. } => probe
+            .iter()
+            .cloned()
+            .map(LintCommand::Probe)
+            .chain(std::iter::once(LintCommand::Alint {
+                config: config.clone(),
+            }))
+            .collect(),
         LintKind::MiseTask { task, .. } => vec![LintCommand::MiseTask(task.clone())],
         LintKind::GeneratedCheck { .. } => Vec::new(),
         LintKind::SecretPatterns { allow } => vec![LintCommand::SecretScan {

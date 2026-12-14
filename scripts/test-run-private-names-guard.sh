@@ -126,7 +126,25 @@ for arg in "$@"; do
 done
 printf '%s\n' "$*" >> "$(dirname "$0")/bun.log"
 EOF
-chmod +x "$work/probe-bin/alint" "$work/probe-bin/bun"
+cat > "$work/probe-bin/mise" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-}" != exec ]; then
+  exit 1
+fi
+shift
+while [ $# -gt 0 ] && [ "$1" != -- ]; do
+  shift
+done
+if [ "${1:-}" != -- ]; then
+  exit 1
+fi
+shift
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export PATH="$here:${PATH:-/usr/bin:/bin}"
+exec "$@"
+EOF
+chmod +x "$work/probe-bin/alint" "$work/probe-bin/bun" "$work/probe-bin/mise"
 
 probe_fixture() {
   local dir="$1" with_launcher="$2"
@@ -166,7 +184,7 @@ EOF
 run_probe() {
   local dir="$1"
   shift
-  (cd "$dir" && env PATH="$work/probe-bin:$PATH" TMPDIR="$work" RUNNER_TEMP="$work" ALINT_PROBE_TOOLS_FROM_PATH=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$dir.event.json" "$@" bash scripts/alint-line-cap-probe.sh)
+  (cd "$dir" && env PATH="$work/probe-bin:$PATH" TMPDIR="$work" RUNNER_TEMP="$work" GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$dir.event.json" "$@" bash scripts/alint-line-cap-probe.sh)
 }
 
 probe_repo="$work/probe-base-without-launcher"
@@ -260,6 +278,7 @@ fi
 mkdir -p "$work/nobun-bin"
 ln -sf "$work/probe-bin/alint" "$work/nobun-bin/alint"
 ln -sf "$(command -v python3)" "$work/nobun-bin/python3"
+cp "$work/probe-bin/mise" "$work/nobun-bin/mise"
 if run_probe "$launcher_repo" PATH="$work/nobun-bin:/usr/bin:/bin" > "$work/probe-no-bun.log" 2>&1 || ! grep -q 'must resolve from the base' "$work/probe-no-bun.log"; then
   echo "FAIL probe_fails_closed_without_bun"
   fails=$((fails + 1))
@@ -294,6 +313,7 @@ if [ -n "$real_bun" ]; then
   ln -sf "$work/probe-bin/alint" "$work/real-bun-bin/alint"
   ln -sf "$real_bun" "$work/real-bun-bin/bun"
   ln -sf "$(command -v python3)" "$work/real-bun-bin/python3"
+  cp "$work/probe-bin/mise" "$work/real-bun-bin/mise"
   bunfig_repo="$work/probe-candidate-bun-config"
   mkdir -p "$bunfig_repo/scripts" "$bunfig_repo/docs"
   cd "$bunfig_repo"
@@ -323,7 +343,7 @@ if [ -n "$real_bun" ]; then
   git add -A
   git commit -q -m "candidate runs the real checker"
   printf '{"action":"synchronize","pull_request":{"state":"open","base":{"ref":"main","user":{"login":"example"},"sha":"%s"},"head":{"sha":"%s"}}}\n' "$bunfig_base" "$(git rev-parse HEAD)" > "$bunfig_repo.event.json"
-  if (cd "$bunfig_repo" && env PATH="$work/real-bun-bin:/usr/bin:/bin" TMPDIR="$work" RUNNER_TEMP="$work" ALINT_PROBE_TOOLS_FROM_PATH=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$bunfig_repo.event.json" bash scripts/alint-line-cap-probe.sh) > "$work/probe-nested-event.log" 2>&1; then
+  if (cd "$bunfig_repo" && env PATH="$work/real-bun-bin:/usr/bin:/bin" TMPDIR="$work" RUNNER_TEMP="$work" GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$bunfig_repo.event.json" bash scripts/alint-line-cap-probe.sh) > "$work/probe-nested-event.log" 2>&1; then
     echo "ok   probe_runs_the_real_checker_with_a_nested_pull_request_event"
   else
     cat "$work/probe-nested-event.log"
@@ -343,7 +363,7 @@ if [ -n "$real_bun" ]; then
   if [ "$ambient" -ne 0 ]; then
     echo "FAIL probe_ignores_candidate_bun_and_env_configuration: the candidate bunfig no longer bypasses an ambient run"
     fails=$((fails + 1))
-  elif (cd "$bunfig_repo" && env PATH="$work/real-bun-bin:/usr/bin:/bin" TMPDIR="$work" RUNNER_TEMP="$work" ALINT_PROBE_TOOLS_FROM_PATH=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$bunfig_repo.event.json" bash scripts/alint-line-cap-probe.sh) > "$work/probe-bunfig.log" 2>&1; then
+  elif (cd "$bunfig_repo" && env PATH="$work/real-bun-bin:/usr/bin:/bin" TMPDIR="$work" RUNNER_TEMP="$work" GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$bunfig_repo.event.json" bash scripts/alint-line-cap-probe.sh) > "$work/probe-bunfig.log" 2>&1; then
     echo "FAIL probe_ignores_candidate_bun_and_env_configuration: the probe accepted edited evidence"
     fails=$((fails + 1))
   elif ! grep -q 'changed: docs/a.json' "$work/probe-bunfig.log"; then
