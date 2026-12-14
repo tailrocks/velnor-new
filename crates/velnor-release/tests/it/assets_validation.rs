@@ -72,6 +72,27 @@ fn rejects_version_templated_binary_collisions_and_allows_non_colliding_names() 
 }
 
 #[test]
+fn repeated_version_placeholders_match_in_linear_time() {
+    let repeated = "{{ version }}".repeat(7);
+    let collision_toml = format!(
+        "family_tag = \"tools-v{{{{ version }}}}\"\n[[binaries]]\npackage = \"app\"\nasset_name = \"a-{{{{ platform }}}}-{repeated}\"\nplatforms = [\"linux-x64\"]\n[[assets]]\nname = \"macos-app\"\nfile = \"dist/a-linux-x64-1234567.tar.gz\"\nruns_on = \"macos-26\"\nrun = [\"echo ok\"]\n"
+    );
+    assert_eq!(
+        read_plan(&collision_toml, "", ""),
+        Err(ReleaseError::InvalidAsset(
+            "macos-app".to_owned(),
+            AssetProblem::CollidesWithBinary("a-linux-x64-1234567.tar.gz".to_owned()),
+        ))
+    );
+
+    let long_non_match = format!("dist/a-linux-x64-{}.zip", "x".repeat(120));
+    let fast_toml = format!(
+        "family_tag = \"tools-v{{{{ version }}}}\"\n[[binaries]]\npackage = \"app\"\nasset_name = \"a-{{{{ platform }}}}-{repeated}\"\nplatforms = [\"linux-x64\"]\n[[assets]]\nname = \"macos-app\"\nfile = \"{long_non_match}\"\nruns_on = \"macos-26\"\nrun = [\"echo ok\"]\n"
+    );
+    assert!(read_plan(&fast_toml, "", "").is_ok());
+}
+
+#[test]
 fn rejects_windows_runners_across_runner_modes_and_accepts_linux_macos() {
     for label in [
         "windows-2025",

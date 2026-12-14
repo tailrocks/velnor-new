@@ -212,34 +212,32 @@ fn validate_env(env: &BTreeMap<String, String>) -> Result<(), AssetProblem> {
     Ok(())
 }
 
-fn matches_version_parts(parts: &[&str], text: &str) -> bool {
-    match parts {
-        [] => true,
-        [only] => text == *only,
-        [first, rest @ ..] => {
-            let Some(after_first) = text.strip_prefix(first) else {
-                return false;
-            };
-            match rest {
-                [last] => after_first
-                    .strip_suffix(last)
-                    .is_some_and(|mid| !mid.is_empty()),
-                _ => (1..after_first.len()).any(|idx| {
-                    after_first.is_char_boundary(idx)
-                        && matches_version_parts(rest, &after_first[idx..])
-                }),
-            }
-        }
-    }
-}
-
 fn matches_binary_file(pattern: &str, candidate: &str) -> bool {
     let version = crate::family_assets::VERSION;
-    if !pattern.contains(version) {
-        return pattern == candidate;
-    }
     let parts: Vec<&str> = pattern.split(version).collect();
-    matches_version_parts(&parts, candidate)
+    let Some((first, tail)) = parts.split_first() else {
+        return false;
+    };
+    let Some((last, middle)) = tail.split_last() else {
+        return candidate == *first;
+    };
+    let Some(mut rest) = candidate
+        .strip_prefix(first)
+        .and_then(|after| after.strip_suffix(last))
+    else {
+        return false;
+    };
+    for part in middle {
+        let Some(first_char) = rest.chars().next() else {
+            return false;
+        };
+        rest = &rest[first_char.len_utf8()..];
+        let Some(pos) = rest.find(part) else {
+            return false;
+        };
+        rest = &rest[pos + part.len()..];
+    }
+    !rest.is_empty()
 }
 
 fn validate_asset_file(
