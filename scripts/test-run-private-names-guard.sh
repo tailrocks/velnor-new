@@ -160,7 +160,7 @@ class ProbeFixture(unittest.TestCase):
 EOF
   git add -A
   git commit -q -m "candidate runs probe"
-  printf '{"pull_request":{"base":{"sha":"%s"}}}\n' "$probe_base" > "$dir.event.json"
+  printf '{"pull_request":{"base":{"sha":"%s"},"head":{"sha":"%s"}}}\n' "$probe_base" "$(git rev-parse HEAD)" > "$dir.event.json"
 }
 
 run_probe() {
@@ -354,6 +354,8 @@ if [ -n "$real_bun" ]; then
     echo "ok   probe_ignores_candidate_bun_and_env_configuration"
   fi
 fi
+
+bash "$repo/scripts/test-alint-probe-shas.sh" || fails=$((fails + 1))
 
 if [ "$fails" -ne 0 ]; then
   echo "private-names policy fixtures: $fails failing"

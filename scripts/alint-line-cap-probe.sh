@@ -7,6 +7,60 @@ set -uo pipefail
 
 export GIT_NO_REPLACE_OBJECTS=1
 
+extract_pull_request_shas() {
+  if [ -z "${GITHUB_EVENT_PATH:-}" ]; then
+    echo "::error::GITHUB_EVENT_PATH is required for pull request verification" >&2
+    return 1
+  fi
+  if [[ "$GITHUB_EVENT_PATH" != /* ]]; then
+    echo "::error::the pull request event must have an absolute path" >&2
+    return 1
+  fi
+  if [ ! -x /usr/bin/python3 ]; then
+    echo "::error::/usr/bin/python3 is required to read the pull request event" >&2
+    return 1
+  fi
+  /usr/bin/python3 -I -c 'import json, os, re
+path = os.environ["GITHUB_EVENT_PATH"]
+pattern = re.compile("^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+try:
+    with open(path, encoding="utf-8") as handle:
+        event = json.load(handle)
+except Exception:
+    raise SystemExit(2)
+pull = event.get("pull_request") if isinstance(event, dict) else None
+base = pull.get("base") if isinstance(pull, dict) else None
+base_sha = base.get("sha") if isinstance(base, dict) else None
+if not isinstance(base_sha, str) or pattern.fullmatch(base_sha) is None:
+    raise SystemExit(2)
+head = pull.get("head") if isinstance(pull, dict) else None
+head_sha = head.get("sha") if isinstance(head, dict) else None
+if not isinstance(head_sha, str) or pattern.fullmatch(head_sha) is None:
+    raise SystemExit(3)
+print(base_sha)
+print(head_sha)
+'
+}
+
+if [ "${1:-}" = --print-pull-request-shas ]; then
+  if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
+    echo "::error::GITHUB_EVENT_NAME must be pull_request" >&2
+    exit 1
+  fi
+  extract_pull_request_shas
+  exit
+fi
+
+valid_sha() {
+  case "$1" in
+    *[!0-9a-f]*) return 1 ;;
+  esac
+  case "${#1}" in
+    40|64) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 PROBE="$ROOT/crates/velnor-ci/src/alint_line_cap_probe.rs"
 LOG="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/alint-line-cap-probe.log"
@@ -25,29 +79,34 @@ mkdir -p "$TRUSTED_DIR/mise" "$TRUSTED_DIR/home" || exit 1
 : > "$TRUSTED_DIR/bunfig.toml"
 
 BASE_SHA=""
+HEAD_SHA=""
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
-  event_path="${GITHUB_EVENT_PATH:?GITHUB_EVENT_PATH is required for pull request verification}"
-  bootstrap_bun="$(command -v bun)" || { echo "::error::bun must resolve from the base runner tools" >&2; exit 1; }
-  if [[ "$bootstrap_bun" != /* || "$event_path" != /* ]]; then
-    echo "::error::bun and the pull request event must have absolute paths" >&2
+  rc=0
+  shas="$(extract_pull_request_shas)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 3 ]; then
+      echo "::error::the event has no valid pull request head sha" >&2
+    else
+      echo "::error::the event has no valid pull request base sha" >&2
+    fi
     exit 1
   fi
-  BASE_SHA="$(
-    cd "$TRUSTED_DIR" &&
-    env -i HOME="$TRUSTED_DIR/home" PATH=/usr/bin:/bin LC_ALL=C \
-      "$bootstrap_bun" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file --eval '
-        "use strict";
-        try {
-          const event: { pull_request?: { base?: { sha?: unknown } } } | null = await Bun.file(process.argv[1]!).json();
-          const sha = event?.pull_request?.base?.sha;
-          if (typeof sha !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) process.exit(1);
-          console.log(sha);
-        } catch {
-          process.exit(1);
-        }
-      ' -- "$event_path"
-  )" || { echo "::error::the event has no valid pull request base sha" >&2; exit 1; }
+  case "$shas" in
+    *$'\n'*) ;;
+    *) echo "::error::the event has no valid pull request head sha" >&2; exit 1 ;;
+  esac
+  BASE_SHA="${shas%%$'\n'*}"
+  HEAD_SHA="${shas#*$'\n'}"
+  if ! valid_sha "$BASE_SHA"; then
+    echo "::error::the event has no valid pull request base sha" >&2
+    exit 1
+  fi
+  if ! valid_sha "$HEAD_SHA"; then
+    echo "::error::the event has no valid pull request head sha" >&2
+    exit 1
+  fi
   git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA" || exit 1
+  git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$HEAD_SHA" || exit 1
 fi
 
 extract_base() {
@@ -92,7 +151,11 @@ trusted() {
 }
 
 run_checker() {
-  trusted "$BUN" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file run "$1" "$ROOT"
+  if [ -n "$HEAD_SHA" ]; then
+    trusted "$BUN" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file run "$1" --head "$HEAD_SHA" "$ROOT"
+  else
+    trusted "$BUN" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file run "$1" "$ROOT"
+  fi
 }
 
 run_guard() {
