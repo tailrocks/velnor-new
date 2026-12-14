@@ -93,7 +93,7 @@ pub enum SelectionReason {
     DependsOnUnread(PackageName),
     PossiblePatchDependency(PackageName),
     Input(RepoPath),
-    UnresolvedInclude,
+    UnresolvedInclude(RepoPath),
     Lock(String),
 }
 
@@ -156,7 +156,7 @@ impl fmt::Display for SelectionReason {
                 write!(f, "possible-patch-dependency:{package}")
             }
             Self::Input(path) => write!(f, "input:{path}"),
-            Self::UnresolvedInclude => f.write_str("unresolved-include"),
+            Self::UnresolvedInclude(path) => write!(f, "unresolved-include {path}"),
             Self::Lock(dependency) => write!(f, "lock:{dependency}"),
         }
     }
