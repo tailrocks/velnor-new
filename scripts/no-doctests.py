@@ -49,8 +49,6 @@ LIST_CODE = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]{5,}\S")
 NESTED_LIST_CODE = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:[-*+]|\d{1,9}[.)])[ \t]{5,}\S")
 TASK_CODE = re.compile(r"[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+\[[ xX]\] {4,}\S")
 ORDERED_LEAD = re.compile(r"[ \t]*(?:>[ \t]*)*(\d{1,9})[.)](?=[ \t])")
-BLOCK_MARGIN = re.compile(r"^[ \t]*\*")
-BLOCK_DECORATION = re.compile(r"^[ \t]*\*(?=[ *]|$)")
 NEWLINE = re.compile(r"\r\n|\r|\n")
 DOC_OPEN = re.compile(r"/\*(?:!|\*(?![*/]))")
 DOC_EQ = re.compile(r"\s*=(?!=)")
@@ -237,6 +235,55 @@ def plain_value(literal):
 def raw_value(literal, prefix):
     hashes = literal.index('"') - prefix
     return literal[hashes + prefix + 1 : len(literal) - hashes - 1]
+
+
+def block_margin_prefix(lines):
+    if not lines:
+        return None
+    start = 0 if lines[0].lstrip().startswith("*") else 1
+    end = len(lines)
+    while start < end and not lines[start].strip():
+        start += 1
+    while end > start and not lines[end - 1].strip():
+        end -= 1
+    considered = lines[start:end]
+    if not considered:
+        return None
+    column = None
+    for line in considered:
+        starred = None
+        for index, char in enumerate(line):
+            if (column is not None and index > column) or char not in "* \t":
+                return None
+            if char == "*":
+                starred = index
+                break
+        if starred is None or (column is not None and starred != column):
+            return None
+        column = starred
+    return considered[0][:column]
+
+
+def block_doc_lines(lines):
+    if len(lines) < 2:
+        return lines
+    start = 1 if all(char == "*" for char in lines[0]) else 0
+    end = len(lines)
+    if end > start and lines[end - 1] != "" and all(char == "*" for char in lines[end - 1]):
+        end -= 1
+    if start or end != len(lines):
+        lines = lines[start:end]
+    prefix = block_margin_prefix(lines)
+    if prefix is None:
+        return lines
+    trimmed = []
+    for line in lines:
+        if line.startswith(prefix):
+            line = line[len(prefix) :]
+            if line == "*" or line.startswith("* ") or line.startswith("**"):
+                line = line[1:]
+        trimmed.append(line)
+    return trimmed
 
 
 def doc_content(body):
@@ -565,9 +612,13 @@ def scan_docs(src, frags, margins=None):
     attr_depth = 0
     attr_name = ""
     paren = 0
+    bracket = 0
+    brace = 0
     cfg_open = None
     cfg_args = []
     doc_paren = 0
+    doc_bracket = 0
+    doc_brace = 0
     doc_value = False
     doc_guards = ()
     doc_state = new_doc_state(next(ids))
@@ -623,10 +674,7 @@ def scan_docs(src, frags, margins=None):
             end = block_end(src, i)
             if DOC_OPEN.match(src, i):
                 doc_state = doc_state_for(doc_state, "inner" if src.startswith("/*!", i) else "outer", ids)
-                lines = NEWLINE.split(src[i + 3 : end - 2])
-                tail = lines[1:]
-                if all(BLOCK_MARGIN.match(line) for line in tail if line.strip()):
-                    lines[1:] = [BLOCK_DECORATION.sub("", line, count=1) for line in tail]
+                lines = block_doc_lines(NEWLINE.split(src[i + 3 : end - 2]))
                 if counting:
                     frags[doc_state["id"]].append((True, fragment_indent(lines), ()))
                 else:
@@ -656,6 +704,8 @@ def scan_docs(src, frags, margins=None):
             doc_state = doc_state_for(doc_state, attr_kind, ids)
             attr_depth = 1
             paren = 0
+            bracket = 0
+            brace = 0
             cfg_open = None
             cfg_args = []
             k = skip_trivia(src, j)
@@ -666,11 +716,14 @@ def scan_docs(src, frags, margins=None):
         elif c == "[":
             if attr_depth:
                 attr_depth += 1
+                bracket += 1
             i += 1
         elif c == "]":
             if attr_depth:
                 attr_depth -= 1
-            doc_value = doc_value and attr_depth > 0
+                if bracket:
+                    bracket -= 1
+            doc_value = doc_value and attr_depth > 0 and bracket >= doc_bracket
             i += 1
         elif c in "(),":
             if attr_depth and c == "(":
@@ -684,8 +737,9 @@ def scan_docs(src, frags, margins=None):
                 paren -= 1
                 doc_value = doc_value and paren >= doc_paren
             elif attr_depth and c == ",":
-                doc_value = doc_value and paren > doc_paren
-                if cfg_args and paren == cfg_args[-1][0]:
+                nested = paren > doc_paren or bracket > doc_bracket or brace > doc_brace
+                doc_value = doc_value and nested
+                if cfg_args and paren == cfg_args[-1][0] and not bracket and not brace:
                     cfg_args[-1] = (paren, True, cfg_args[-1][2])
             elif c == ",":
                 doc_state = new_doc_state(next(ids))
@@ -724,10 +778,18 @@ def scan_docs(src, frags, margins=None):
                         doc_value = True
                         doc_guards = tuple(guard for _, _, guard in cfg_args) if cfg_meta else ()
                         doc_paren = paren
+                        doc_bracket = bracket
+                        doc_brace = brace
                         doc_start = i
                 i = j
         else:
-            if c in ";{}" and not attr_depth:
+            if attr_depth and c == "{":
+                brace += 1
+            elif attr_depth and c == "}":
+                if brace:
+                    brace -= 1
+                doc_value = doc_value and brace >= doc_brace
+            elif c in ";{}" and not attr_depth:
                 doc_state = new_doc_state(next(ids))
             i += 1
 
