@@ -304,12 +304,12 @@ export function check(directory: string, config: string, manifest: string, trust
   return problems;
 }
 
-function committed(root: string, trustedConfig: string, trustedManifest: string): string[] {
+function committed(root: string, trustedConfig: string, trustedManifest: string, revision: string): string[] {
   const pinned = load(trustedManifest);
   const environment = { ...gitEnvironment, GIT_LITERAL_PATHSPECS: "1" };
   const problems: string[] = [];
   for (const path of [...exemptPaths(trustedConfig)].filter((item) => pinned.has(item)).sort()) {
-    const entry = execFileSync("git", ["ls-tree", "-z", "HEAD", "--", path], { cwd: root, env: environment, encoding: "utf8" });
+    const entry = execFileSync("git", ["ls-tree", "-z", revision, "--", path], { cwd: root, env: environment, encoding: "utf8" });
     const found = /^(\d{6}) blob ([0-9a-f]+)\t(.*)\0$/s.exec(entry);
     if (found === null || found[3] !== path) problems.push("missing from HEAD: " + path);
     else if (found[1] === "120000") problems.push("symlink in HEAD: " + path);
@@ -333,20 +333,22 @@ function toplevel(): string {
   return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env: gitEnvironment }).trim();
 }
 
-function trustedBase(root: string, manifestPath: string): { config: string; manifest: string } {
+function trustedBase(root: string, manifestPath: string): { config: string; manifest: string; head: string | null } {
   if (process.env.GITHUB_EVENT_NAME !== "pull_request") {
-    return { config: readFileSync(resolve(root, ".alint.yml"), "utf8"), manifest: readFileSync(manifestPath, "utf8") };
+    return { config: readFileSync(resolve(root, ".alint.yml"), "utf8"), manifest: readFileSync(manifestPath, "utf8"), head: null };
   }
   const eventPath = process.env.GITHUB_EVENT_PATH;
   if (eventPath === undefined) throw new Error("GITHUB_EVENT_PATH is required for pull request verification");
-  const event = JSON.parse(readFileSync(eventPath, "utf8")) as { pull_request?: { base?: { sha?: unknown } } };
+  const event = JSON.parse(readFileSync(eventPath, "utf8")) as { pull_request?: { base?: { sha?: unknown }; head?: { sha?: unknown } } };
   const sha = event.pull_request?.base?.sha;
+  const head = event.pull_request?.head?.sha;
   if (typeof sha !== "string" || !/^[a-f0-9]{40,64}$/i.test(sha)) throw new Error("invalid pull request base SHA");
+  if (typeof head !== "string" || !/^[a-f0-9]{40,64}$/i.test(head)) throw new Error("invalid pull request head SHA");
   const show = (path: string) => execFileSync("git", ["show", sha + ":" + path], { cwd: root, env: gitEnvironment, maxBuffer: 1 << 30 });
   const config = show(".alint.yml").toString("utf8");
   const pinned = spawnSync("git", ["cat-file", "-e", sha + ":" + manifestRelative], { cwd: root, env: gitEnvironment });
-  if (pinned.status === 0) return { config, manifest: show(manifestRelative).toString("utf8") };
-  return { config, manifest: render(config, show) };
+  if (pinned.status === 0) return { config, manifest: show(manifestRelative).toString("utf8"), head };
+  return { config, manifest: render(config, show), head };
 }
 
 export function main(args: readonly string[]): number {
@@ -361,7 +363,7 @@ export function main(args: readonly string[]): number {
   }
   try {
     const base = trustedBase(root, manifestPath);
-    const problems = [...check(root, config, manifestPath, base.config, base.manifest), ...committed(root, base.config, base.manifest)];
+    const problems = [...check(root, config, manifestPath, base.config, base.manifest), ...committed(root, base.config, base.manifest, base.head ?? "HEAD")];
     for (const problem of problems) process.stdout.write(problem + "\n");
     if (problems.length > 0) {
       process.stdout.write(problems.length + " frozen evidence problem(s): exempt evidence must match the base revision's frozen manifest and lint policy\n");
