@@ -4,6 +4,7 @@
 mod artifact;
 mod cache;
 mod checkout;
+mod checkout_pin;
 mod composite;
 mod depth;
 mod git;

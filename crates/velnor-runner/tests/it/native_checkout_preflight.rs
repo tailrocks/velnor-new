@@ -26,21 +26,62 @@ fn a_differently_cased_checkout_reference_selects_the_native_adapter() -> Result
         "checkout_depth1",
         &rig.head,
         &rig.server_url(),
-        &[
-            (
-                "\"Name\": \"actions/checkout\"",
-                "\"Name\": \"Actions/Checkout\"",
-            ),
-            (
-                "\"Ref\": \"3d3c42e5aac5ba805825da76410c181273ba90b1\"",
-                "\"Ref\": \"v7\"",
-            ),
-        ],
+        &[(
+            "\"Name\": \"actions/checkout\"",
+            "\"Name\": \"Actions/Checkout\"",
+        )],
     )?;
     let scratch = Scratch::new()?;
     let ran = finish(rig.start(&job, &scratch)?)?;
     assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, rig.head);
+    Ok(())
+}
+
+#[test]
+fn an_unpinned_checkout_revision_is_refused_before_its_first_step() -> Result<()> {
+    let rig = Rig::new()?;
+    let pinned = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+    let from = format!("\"Ref\": \"{pinned}\"");
+    for revision in ["0123456789abcdef0123456789abcdef01234567", "v7", "v7.0.1"] {
+        let to = format!("\"Ref\": \"{revision}\"");
+        let job = rig.job_edit(
+            "checkout_depth1",
+            &rig.head,
+            &rig.server_url(),
+            &[("\"Steps\": [", MARKER_STEP), (&from, &to)],
+        )?;
+        let scratch = Scratch::new()?;
+        let kept = scratch.workspace().join("kept");
+        std::fs::create_dir_all(scratch.workspace())?;
+        std::fs::write(&kept, "kept")?;
+        let ran = finish(rig.start(&job, &scratch)?)?;
+        let line = format!(
+            "unsupported: actions/checkout@{revision} is not the actions/checkout revision \
+             {pinned} pinned in .velnor/version-policy.toml"
+        );
+        assert_eq!(
+            ran.code,
+            Some(1),
+            "{revision}\n{}\n{}",
+            ran.stdout,
+            ran.stderr
+        );
+        assert!(
+            ran.has_line(&line),
+            "{revision}\n{}\n{}",
+            ran.stdout,
+            ran.stderr
+        );
+        assert!(!ran_step_one(&ran), "step 1 ran");
+        assert!(!rig.trace().exists(), "git ran");
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(scratch.workspace())? {
+            names.push(entry?.file_name());
+        }
+        assert_eq!(names, [std::ffi::OsString::from("kept")]);
+        assert_eq!(std::fs::read(&kept)?, b"kept");
+    }
     Ok(())
 }
 

@@ -17,6 +17,7 @@ use crate::exec::{
 };
 use crate::store::store_root;
 
+use super::checkout_pin::require_pinned_revision;
 use super::depth::{Depth, js_trim};
 use super::git::ask;
 
@@ -30,7 +31,10 @@ impl StepAdapter for Checkout {
         super::names_repository(reference, "actions/checkout")
     }
 
-    fn problem(&self, _reference: &str, inputs: &DeclaredInputs) -> Option<String> {
+    fn problem(&self, reference: &str, inputs: &DeclaredInputs) -> Option<String> {
+        if let Err(error) = require_pinned_revision(reference) {
+            return Some(super::reason(error));
+        }
         self.store.facts().err().or_else(|| match inputs {
             DeclaredInputs::Known(inputs) => validate_inputs(inputs).err(),
             DeclaredInputs::Unknown(UnknownInputs::Whole) => Some(
@@ -341,6 +345,7 @@ async fn checkout(
     lease: &Mutex<Option<Lease>>,
     ctx: &mut StepContext<'_>,
 ) -> Result<StepResult, ExecError> {
+    require_pinned_revision(&ctx.reference)?;
     let evaluated = ctx
         .inputs
         .iter()
