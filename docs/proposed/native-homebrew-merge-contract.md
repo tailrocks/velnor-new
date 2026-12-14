@@ -1,5 +1,7 @@
 # Native Homebrew merge contract
 
+Superseded for downstream releases by the section "Homebrew for downstream stable CLI releases" of docs/release-publication-decisions.md and by generator/CONFIG.md; this text describes the deleted velnor-actions engine.
+
 This document defines the exact-head merge admission boundary of the
 [native release channels and Homebrew contract](native-preview-contract.md).
 Release production, receipt, retry, and credential-custody requirements remain

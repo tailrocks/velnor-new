@@ -1,5 +1,7 @@
 # Homebrew adoption workflow: design proposal
 
+This proposal was never implemented. For downstream CLI distribution through Homebrew, see `generator/CONFIG.md` and 'Homebrew for downstream stable CLI releases' in `docs/release-publication-decisions.md`.
+
 This page proposes a `velnor-gen` feature that renders the `homebrew-adoption.yml` workflow. It is a design, not a contract. No code implements it yet, and the owner must approve the open choice below before code starts.
 
 ## Proposed shape
