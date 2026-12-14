@@ -333,17 +333,21 @@ function toplevel(): string {
   return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env: gitEnvironment }).trim();
 }
 
-function trustedBase(root: string, manifestPath: string): { config: string; manifest: string; head: string | null } {
+function trustedBase(root: string, manifestPath: string, headArgument: string | null): { config: string; manifest: string; head: string | null } {
   if (process.env.GITHUB_EVENT_NAME !== "pull_request") {
-    return { config: readFileSync(resolve(root, ".alint.yml"), "utf8"), manifest: readFileSync(manifestPath, "utf8"), head: null };
+    return { config: readFileSync(resolve(root, ".alint.yml"), "utf8"), manifest: readFileSync(manifestPath, "utf8"), head: headArgument };
   }
   const eventPath = process.env.GITHUB_EVENT_PATH;
   if (eventPath === undefined) throw new Error("GITHUB_EVENT_PATH is required for pull request verification");
   const event = JSON.parse(readFileSync(eventPath, "utf8")) as { pull_request?: { base?: { sha?: unknown }; head?: { sha?: unknown } } };
   const sha = event.pull_request?.base?.sha;
-  const head = event.pull_request?.head?.sha;
   if (typeof sha !== "string" || !/^[a-f0-9]{40,64}$/i.test(sha)) throw new Error("invalid pull request base SHA");
-  if (typeof head !== "string" || !/^[a-f0-9]{40,64}$/i.test(head)) throw new Error("invalid pull request head SHA");
+  let head = headArgument;
+  if (head === null) {
+    const eventHead = event.pull_request?.head?.sha;
+    if (typeof eventHead !== "string" || !/^[a-f0-9]{40,64}$/i.test(eventHead)) throw new Error("invalid pull request head SHA");
+    head = eventHead;
+  }
   const show = (path: string) => execFileSync("git", ["show", sha + ":" + path], { cwd: root, env: gitEnvironment, maxBuffer: 1 << 30 });
   const config = show(".alint.yml").toString("utf8");
   const pinned = spawnSync("git", ["cat-file", "-e", sha + ":" + manifestRelative], { cwd: root, env: gitEnvironment });
@@ -351,18 +355,40 @@ function trustedBase(root: string, manifestPath: string): { config: string; mani
   return { config, manifest: render(config, show), head };
 }
 
+function parseArgs(args: readonly string[]): { write: boolean; head: string | null; root: string | null } {
+  let write = false;
+  let head: string | null = null;
+  let root: string | null = null;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--write") {
+      write = true;
+    } else if (arg === "--head") {
+      const value = args[index + 1];
+      if (value === undefined || !/^[a-f0-9]{40,64}$/i.test(value)) throw new Error("invalid pull request head SHA");
+      head = value;
+      index++;
+    } else if (root !== null) {
+      throw new Error("usage: check-frozen-evidence.ts [--write] [--head SHA] [repository root]");
+    } else {
+      root = arg;
+    }
+  }
+  return { write, head, root };
+}
+
 export function main(args: readonly string[]): number {
-  const positional = args.filter((arg) => arg !== "--write");
-  if (positional.length > 1) throw new Error("usage: check-frozen-evidence.ts [--write] [repository root]");
-  const root = positional.length === 1 ? resolve(positional[0]) : toplevel();
+  const parsed = parseArgs(args);
+  const root = parsed.root === null ? toplevel() : resolve(parsed.root);
   const manifestPath = resolve(root, manifestRelative);
   const config = resolve(root, ".alint.yml");
-  if (args.includes("--write")) {
+  if (parsed.write) {
     write(root, config, manifestPath);
     return 0;
   }
   try {
-    const base = trustedBase(root, manifestPath);
+    const base = trustedBase(root, manifestPath, parsed.head);
+    if (process.env.GITHUB_EVENT_NAME === "pull_request" && base.head === null) throw new Error("invalid pull request head SHA");
     const problems = [...check(root, config, manifestPath, base.config, base.manifest), ...committed(root, base.config, base.manifest, base.head ?? "HEAD")];
     for (const problem of problems) process.stdout.write(problem + "\n");
     if (problems.length > 0) {

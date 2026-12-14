@@ -177,6 +177,64 @@ test("committed edited evidence is rejected when the worktree is restored to the
   expect(restored.stdout).not.toContain("changed: docs/a.json");
 });
 
+function runPinned(body: (directory: string, base: string) => { head: string | null; args?: string[] }): { status: number | null; stdout: string } {
+  const directory = mkdtempSync(join(tmpdir(), "frozen-evidence-pr-"));
+  try {
+    mkdirSync(join(directory, "docs"));
+    mkdirSync(join(directory, "scripts"));
+    writeFileSync(join(directory, "docs/a.json"), "{}");
+    writeFileSync(join(directory, ".alint.yml"), configText);
+    git(directory, "init", "-q");
+    write(directory, join(directory, ".alint.yml"), join(directory, "scripts/frozen-evidence.sha256"));
+    git(directory, "add", "-A");
+    git(directory, "commit", "-q", "-m", "base");
+    const base = git(directory, "rev-parse", "HEAD");
+    const planned = body(directory, base);
+    const event = join(directory, "..", "event-" + base + ".json");
+    const pull = planned.head === null
+      ? { pull_request: { base: { sha: base } } }
+      : { pull_request: { base: { sha: base }, head: { sha: planned.head } } };
+    writeFileSync(event, JSON.stringify(pull));
+    const result = spawnSync("bun", ["run", checker, ...(planned.args ?? [])], { cwd: directory, encoding: "utf8", env: { ...process.env, GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: event } });
+    rmSync(event, { force: true });
+    return { status: result.status, stdout: result.stdout };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("an explicit head sha rejects a committed edit when the event names the base", () => {
+  const forged = runPinned((directory, base) => {
+    writeFileSync(join(directory, "docs/a.json"), '{"path": "edited"}');
+    git(directory, "add", "-A");
+    git(directory, "commit", "-q", "-m", "head");
+    const head = git(directory, "rev-parse", "HEAD");
+    writeFileSync(join(directory, "docs/a.json"), "{}");
+    return { head: base, args: ["--head", head] };
+  });
+  expect(forged.status).toBe(1);
+  expect(forged.stdout).toContain("changed in HEAD: docs/a.json");
+});
+
+test("an explicit clean pin sha is accepted when the event names the edited commit", () => {
+  const accepted = runPinned((directory, base) => {
+    writeFileSync(join(directory, "docs/a.json"), '{"path": "edited"}');
+    git(directory, "add", "-A");
+    git(directory, "commit", "-q", "-m", "head");
+    const edited = git(directory, "rev-parse", "HEAD");
+    writeFileSync(join(directory, "docs/a.json"), "{}");
+    return { head: edited, args: ["--head", base] };
+  });
+  expect(accepted.status).toBe(0);
+});
+
+test("a pull request without a head sha fails closed", () => {
+  const closed = runPinned(() => ({ head: null }));
+  expect(closed.status).toBe(1);
+  expect(closed.stdout).not.toContain("changed");
+  expect(closed.stdout).not.toContain("docs/a.json");
+});
+
 test("duplicate keys, merge keys, aliases and unsupported layouts in a protected rule fail closed", () => {
   const rule = (paths: string) => "rules:\n" +
     "  - id: no-absolute-local-paths\n" +
