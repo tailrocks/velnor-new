@@ -187,8 +187,6 @@ fn convert(row: &KeyRow) -> KeyGate {
     }
 }
 
-/// Every config key's gate, `rust-ci.toml` first. The rows are plain data; this is the only place
-/// that turns one into a gate.
 pub fn key_gates() -> impl Iterator<Item = &'static KeyGate> {
     static GATES: OnceLock<Vec<KeyGate>> = OnceLock::new();
     GATES.get_or_init(|| rows().map(convert).collect()).iter()

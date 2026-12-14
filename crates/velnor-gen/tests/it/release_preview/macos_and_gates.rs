@@ -178,7 +178,11 @@ fn preview_key_gates_occupied_path_and_absent_table() -> TestResult {
             .filter(|row| row.file == ConfigFile::Release && row.key == key)
             .collect();
         assert_eq!(rows.len(), 1, "{key}");
-        assert_eq!(rows[0].gate, PREVIEW_HELPER, "{key}");
+        assert_eq!(
+            (rows[0].gate.patch(), rows[0].gate.commit()),
+            (PREVIEW_HELPER.patch(), PREVIEW_HELPER.commit()),
+            "{key}"
+        );
     }
     let below = format!("0.1.{}", PREVIEW_HELPER.patch() - 1);
     let at = format!("0.1.{}", PREVIEW_HELPER.patch());

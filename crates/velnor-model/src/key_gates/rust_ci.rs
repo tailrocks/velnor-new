@@ -39,7 +39,7 @@ pub(super) const RUST_CI: &[KeyRow] = &[
     gate(RustCi, "check_configurations.root", 110).via("097ba810d5"),
     gate(RustCi, "ci", 88).via("5e731ce593"),
     gate(RustCi, "ci.cancel_superseded_push", 130),
-    gate(RustCi, "ci.reuse_pr_verdict", 118).via("956bb6e9fd"),
+    gate(RustCi, "ci.reuse_pr_verdict", 133),
     gate(RustCi, "ci.route_by_job_authority", 125).via("6a8b0be5f8"),
     gate(RustCi, "ci.skip_push_after_merge_group", 88).via("5e731ce593"),
     gate(RustCi, "ci_debuginfo", 81),
