@@ -121,14 +121,14 @@ fn a_helper_below_0_1_116_keeps_the_audit_after_the_saves_in_the_split_test_lane
 #[test]
 fn helper_0_1_126_transfers_lint_reads_into_the_split_test_audit() -> TestResult {
     let mut view = crate::pipeline::view(&["Cargo.toml"], Some(b"shape = \"lint-test\"\n"))?;
-    crate::pipeline::pin_helper(&mut view, "0.1.126")?;
+    crate::pipeline::pin_helper(&mut view, "0.1.127")?;
     let workflow = crate::pipeline::workflow(&view)?;
     let generated = crate::yaml_tree::document(&workflow)?;
     assert_eq!(
         generated["jobs"]["rust-test"]["needs"],
         serde_json::json!(["rust-plan", "rust-lint"])
     );
-    let (lint, test) = split_lanes("0.1.126")?;
+    let (lint, test) = split_lanes("0.1.127")?;
     assert!(
         lint.contains("velnor-ci inputs build -- cargo-clippy"),
         "{lint}"
@@ -171,7 +171,7 @@ fn helper_0_1_126_transfers_lint_reads_into_the_split_test_audit() -> TestResult
         "{test_steps:?}"
     );
 
-    let groups = grouped_jobs("0.1.126")?;
+    let groups = grouped_jobs("0.1.127")?;
     let group_lint = groups
         .iter()
         .find(|(id, _)| id == "rust-lint-root")
@@ -322,7 +322,7 @@ fn reused_split_audit_admission_gates_each_nested_root_lint_reads_step() -> Test
 #[test]
 fn archive_build_waits_for_the_lint_reads_producer() -> TestResult {
     let mut view = crate::pipeline::view(&["Cargo.toml"], Some(b"shape = \"groups\"\n"))?;
-    crate::pipeline::pin_helper(&mut view, "0.1.126")?;
+    crate::pipeline::pin_helper(&mut view, "0.1.127")?;
     let jobs = crate::yaml_tree::document(&crate::pipeline::workflow(&view)?)?;
     let archive_build = jobs["jobs"]
         .as_object()

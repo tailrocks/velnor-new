@@ -36,7 +36,7 @@ fn verdicts(repo: &RepoView) -> Result<Vec<Option<String>>, Box<dyn std::error::
 #[test]
 fn a_private_lane_decide_reads_the_verdict_step_in_its_own_env() -> TestResult {
     let expected = Some("${{ steps.private_repo.outputs.private }}".to_owned());
-    for found in verdicts(&repo(HANDOFF_SECTION, "0.1.126", GIT_LOCK)?)? {
+    for found in verdicts(&repo(HANDOFF_SECTION, "0.1.127", GIT_LOCK)?)? {
         assert_eq!(found, expected);
     }
     Ok(())
