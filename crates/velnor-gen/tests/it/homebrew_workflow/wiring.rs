@@ -19,7 +19,10 @@ fn eval_text(expr: &str, vars: &[(&str, &str)]) -> Result<ExprValue, Box<dyn std
     .map_err(Into::into)
 }
 
-fn eval_bool(expr: &str, vars: &[(&str, &str)]) -> Result<bool, Box<dyn std::error::Error>> {
+pub(super) fn eval_bool(
+    expr: &str,
+    vars: &[(&str, &str)],
+) -> Result<bool, Box<dyn std::error::Error>> {
     Ok(eval_text(expr, vars)?.truthy())
 }
 

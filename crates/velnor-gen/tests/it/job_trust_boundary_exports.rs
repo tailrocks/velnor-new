@@ -75,7 +75,10 @@ fn reviewed_shell_write(statement: &str) -> bool {
     let payload = payload.trim().trim_matches('"');
     match target.trim().trim_matches('"') {
         "$GITHUB_ENV" | "${GITHUB_ENV}" => payload.split_once('=').is_some_and(|(name, value)| NON_CREDENTIAL_EXPORTS.contains(&name) && plain_path_text(value)),
-        "$GITHUB_PATH" | "${GITHUB_PATH}" => payload.starts_with("$RUNNER_TEMP/") && plain_path_text(payload),
+        "$GITHUB_PATH" | "${GITHUB_PATH}" => {
+            (payload.starts_with("$RUNNER_TEMP/") && plain_path_text(payload))
+                || payload == "/home/linuxbrew/.linuxbrew/bin"
+        }
         _ => false,
     }
 }

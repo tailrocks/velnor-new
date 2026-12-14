@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+#[path = "homebrew_check.rs"]
+mod homebrew_check;
+
 use std::collections::BTreeMap;
 
-use velnor_model::{HOMEBREW_WORKFLOW_PATH, HelperRelease, RepoPath};
+use velnor_model::{HOMEBREW_CHECK_WORKFLOW_PATH, HOMEBREW_WORKFLOW_PATH, HelperRelease, RepoPath};
 use velnor_release::HomebrewConfig;
 
 use crate::release_attest::GH_VERSION;
@@ -35,7 +38,7 @@ const CANDIDATE_DIR_WITH: &str = "${{ runner.temp }}/velnor-homebrew-candidate";
 const UPDATE_CHANGED: &str = "steps.update.outputs.any_changed == 'true'";
 
 pub fn render_homebrew(
-    _config: &HomebrewConfig,
+    config: &HomebrewConfig,
     helper: &HelperRelease,
     mise: Option<&velnor_model::MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
@@ -70,14 +73,26 @@ pub fn render_homebrew(
             ),
         ),
     ];
-    let file = crate::seal(HOMEBREW_HEADER, &emit(&workflow));
+    let update = seal_checked(&HOMEBREW_WORKFLOW_PATH, &workflow)?;
+    let check = homebrew_check::render_check(config, helper, mise)?;
+    Ok(BTreeMap::from([
+        (HOMEBREW_WORKFLOW_PATH, update),
+        (HOMEBREW_CHECK_WORKFLOW_PATH, check),
+    ]))
+}
+
+pub(super) fn seal_checked(
+    path: &RepoPath,
+    workflow: &[(String, Yaml)],
+) -> Result<String, Vec<RuleViolation>> {
+    let file = crate::seal(HOMEBREW_HEADER, &emit(workflow));
     if file.len() > MAX_WORKFLOW_BYTES {
         return Err(vec![crate::rule_messages::size_report::too_large(
-            HOMEBREW_WORKFLOW_PATH.as_str(),
+            path.as_str(),
             &file,
         )]);
     }
-    Ok(BTreeMap::from([(HOMEBREW_WORKFLOW_PATH, file)]))
+    Ok(file)
 }
 
 fn triggers() -> Yaml {

@@ -61,7 +61,31 @@ enum Token {
     NotEqual,
     Open,
     Close,
+    BracketOpen,
+    BracketClose,
     Comma,
+}
+
+fn quoted_text(chars: &[char], at: &mut usize, text: &str) -> Result<String, String> {
+    let mut value = String::new();
+    *at += 1;
+    loop {
+        match (chars.get(*at), chars.get(*at + 1)) {
+            (Some('\''), Some('\'')) => {
+                value.push('\'');
+                *at += 2;
+            }
+            (Some('\''), _) => {
+                *at += 1;
+                return Ok(value);
+            }
+            (Some(ch), _) => {
+                value.push(*ch);
+                *at += 1;
+            }
+            (None, _) => return Err(format!("unterminated string in {text}")),
+        }
+    }
 }
 
 fn tokens(text: &str) -> Result<Vec<Token>, String> {
@@ -80,32 +104,19 @@ fn tokens(text: &str) -> Result<Vec<Token>, String> {
                 out.push(Token::Close);
                 at += 1;
             }
+            '[' => {
+                out.push(Token::BracketOpen);
+                at += 1;
+            }
+            ']' => {
+                out.push(Token::BracketClose);
+                at += 1;
+            }
             ',' => {
                 out.push(Token::Comma);
                 at += 1;
             }
-            '\'' => {
-                let mut value = String::new();
-                at += 1;
-                loop {
-                    match (chars.get(at), chars.get(at + 1)) {
-                        (Some('\''), Some('\'')) => {
-                            value.push('\'');
-                            at += 2;
-                        }
-                        (Some('\''), _) => {
-                            at += 1;
-                            break;
-                        }
-                        (Some(ch), _) => {
-                            value.push(*ch);
-                            at += 1;
-                        }
-                        (None, _) => return Err(format!("unterminated string in {text}")),
-                    }
-                }
-                out.push(Token::Text(value));
-            }
+            '\'' => out.push(Token::Text(quoted_text(&chars, &mut at, text)?)),
             _ if rest == "&&" => {
                 out.push(Token::And);
                 at += 2;
@@ -126,11 +137,10 @@ fn tokens(text: &str) -> Result<Vec<Token>, String> {
                 out.push(Token::Not);
                 at += 1;
             }
-            ch if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '*' | '[' | ']') => {
+            ch if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '*') => {
                 let start = at;
                 while at < chars.len()
-                    && (chars[at].is_alphanumeric()
-                        || matches!(chars[at], '_' | '-' | '.' | '*' | '[' | ']'))
+                    && (chars[at].is_alphanumeric() || matches!(chars[at], '_' | '-' | '.' | '*'))
                 {
                     at += 1;
                 }
@@ -226,15 +236,39 @@ impl Parser<'_> {
                 }
                 call(&word, &arguments)
             }
-            Token::Word(word) => Ok(match word.as_str() {
-                "true" => Value::Bool(true),
-                "false" => Value::Bool(false),
-                "null" => Value::Null,
-                _ if word.parse::<f64>().is_ok() => Value::Str(word.clone()),
-                _ => return (self.resolve)(&word),
-            }),
+            Token::Word(word) => self.reference(word),
             other => Err(format!("unexpected {other:?}")),
         }
+    }
+
+    fn reference(&mut self, mut path: String) -> Result<Value, String> {
+        if self.peek() != Some(&Token::BracketOpen) {
+            match path.as_str() {
+                "true" => return Ok(Value::Bool(true)),
+                "false" => return Ok(Value::Bool(false)),
+                "null" => return Ok(Value::Null),
+                _ if path.parse::<f64>().is_ok() => return Ok(Value::Str(path)),
+                _ => {}
+            }
+        }
+        loop {
+            if self.take(&Token::BracketOpen) {
+                let key = self.or()?.text();
+                if !self.take(&Token::BracketClose) {
+                    return Err("a bracket is not closed".to_owned());
+                }
+                path.push('.');
+                path.push_str(&key);
+            } else if let Some(Token::Word(suffix)) = self.peek().cloned()
+                && suffix.starts_with('.')
+            {
+                self.at += 1;
+                path.push_str(&suffix);
+            } else {
+                break;
+            }
+        }
+        (self.resolve)(&path)
     }
 }
 
@@ -303,3 +337,7 @@ pub fn has_status_function(text: &str) -> bool {
         .iter()
         .any(|function| text.contains(function))
 }
+
+#[cfg(test)]
+#[path = "gh_expr_tests.rs"]
+mod tests;
