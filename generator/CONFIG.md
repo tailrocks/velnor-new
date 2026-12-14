@@ -1536,3 +1536,30 @@ Each dispatch step reads the state of `update-formula.yml` on the tap first and 
 For each selected formula, configure a stable entry in the tap's `.velnor/homebrew.toml`. Use the public producer repository as `source`, `.github/workflows/release.yml` as `signer`, the same normalized tag form as `family_tag`, and archive filenames that match the producer's release.
 
 **Recovery.** A full rerun of an already published family skips `notify-tap` (`build=false`), so retry a transient `notify-tap` failure after publication with `gh run rerun <run-id> --failed`. When the tap workflow definition itself was defective, start the update manually with `gh workflow run update-formula.yml --repo <tap> -f formula=<name> -f tag=<tag>` or wait for the scheduled reconciliation of the tap. Before running either fallback, if the tap workflow is disabled (GitHub turns off both scheduled and manual triggers of a disabled workflow, and a failure before the enable request can leave it disabled), run `gh workflow enable update-formula.yml --repo <tap>`.
+
+## Preview releases
+
+The optional `[preview]` table in `.velnor/release.toml` generates `.github/workflows/preview.yml` beside `release.yml`. Without `[preview]`, `velnor-gen generate` writes no `preview.yml` and leaves every other generated file unchanged.
+
+```toml
+family_tag = "tools-v{{ version }}"
+attest = true
+
+[[binaries]]
+package = "app"
+
+[preview]
+keep = 5
+```
+
+- `keep` sets how many previews to retain as an integer from `1` to `100`. Its default is `20`.
+- Requirements and refusals: `[preview]` requires `family_tag` and `attest = true`, and requires a helper pin of `0.1.132` or later. Generation refuses `[preview]` together with `checksums_file`, refuses `.velnor/workflows.toml` when it also writes `.github/workflows/preview.yml`, and refuses `format = "raw"`, an `asset_name` containing `{{ version }}`, `smoke = true`, or `optional_platforms` on any `[[binaries]]` entry. Unknown keys and non-integer `keep` values are rejected.
+- Version format and tag: each preview is published under tag `preview-<sha>` (the 40-character commit SHA) with title and `VERSION` file `<cargo version>-preview.<n>+<sha7>`, where `<n>` is the commit count of that commit on a full-history checkout and `<sha7>` is its 7-character lowercase SHA prefix.
+- Triggers and concurrency: `preview.yml` triggers on `push` to the configured default branch and on `workflow_dispatch`, publishing directly without waiting for CI. Each eligible push schedules a preview, and a newer push supersedes an older active run: the first attempt of a push joins concurrency group `preview` with `cancel-in-progress: true`, while reruns (`run_attempt != '1'`) and `workflow_dispatch` runs use `preview-run-<run_id>` so they never cancel the current default-branch run or each other. Manual dispatches are accepted only from the default branch, enforced by both the workflow condition and a case-sensitive `test "$GITHUB_REF" = "$EXPECTED_REF"` check before checkout in `preview-version`.
+- Jobs:
+  - `preview-version` runs the branch guard, reads whether a verified pre-release `preview-<sha>` is already published (`velnor-ci release preview-status`), and when open checks out full commit history (`fetch-depth: 0`), reads Cargo metadata, and computes the preview version. It exports `version`, `state`, and `attempt`.
+  - One `build-<package>-<suffix>` job per `[[binaries]]` entry and platform runs after `preview-version` when `state == 'open'`, checks that checkout matches `github.sha`, and uses the same build paths, `build_setup`, and macOS executable checks (`check-macho` and host execution where runnable) as `release.yml`.
+  - `sums-preview` downloads every archive, writes `COMMIT`, `VERSION`, and `SHA256SUMS`, creates build provenance attestations (`id-token: write`, `attestations: write`), and uploads `preview-sums`.
+  - `publish-preview` downloads the archives and `preview-sums`, creates or inspects the draft pre-release via `velnor-ci release preview-tag`, and publishes all archives together with `COMMIT`, `VERSION`, and `SHA256SUMS` via `velnor-ci release publish --app=github-actions` using `GITHUB_TOKEN` (`contents: write`, `attestations: read`) inside the `preview-publish` concurrency group with `cancel-in-progress: false` and `queue: max`.
+- Retrying failed jobs: every build, sums, and publish job starts with an attempt guard checking `GITHUB_RUN_ATTEMPT` against `needs.preview-version.outputs.attempt`. Any retry of the publication pipeline (the build, check, sums, or publish jobs) must rerun all jobs so `preview-version` reads the preview state again; GitHub carries over outputs from non-rerun jobs and fails downstream jobs if their attempt differs.
+- Private sources and repository rules: no job in `preview.yml` uses the `release` environment, so any secret configured for private sources must be a repository or organization secret rather than an environment secret scoped only to `release`. Repository tag rules must permit deleting `refs/tags/preview-*`, and a rerun of an old commit cannot recreate a preview removed by pruning (with immutable releases enabled, GitHub reserves deleted release tag names permanently).

@@ -18,14 +18,14 @@ use crate::release_steps::{
     TOOLCHAIN, app_token, checkout, expression, join, permissions, shell_word, variables,
 };
 use crate::release_tap::notify_tap;
-use crate::release_tools::{exec, isolation_env, tool_steps};
+use crate::release_tools::{exec, isolation_env, tool_steps, tool_steps_after_mise};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
 
 const TAG_STEP: &str = "family";
 pub(crate) const VERSIONS_JOB: &str = "family-versions";
 const VERSIONS_ARTIFACT: &str = "family-versions";
-const VERSIONS_DIR: &str = "family-versions";
+pub(crate) const VERSIONS_DIR: &str = "family-versions";
 pub(crate) const TAG_OUTPUT: &str = "needs.family.outputs.tag";
 pub(crate) const COMMIT_OUTPUT: &str = "needs.family.outputs.commit";
 pub(crate) const BUILD_OUTPUT: &str = "needs.family.outputs.build == 'true'";
@@ -88,27 +88,19 @@ fn family_roots(plan: &ReleasePlan) -> Vec<&str> {
         })
 }
 
-fn version_files(plan: &ReleasePlan) -> Vec<String> {
+pub(crate) fn version_files(plan: &ReleasePlan) -> Vec<String> {
     (0..family_roots(plan).len())
         .map(|index| format!("{VERSIONS_DIR}/family-{index}.json"))
         .collect()
 }
 
-fn versions_job(
+pub(crate) fn metadata_steps(
     plan: &ReleasePlan,
-    helper: &HelperRelease,
-    source: &Source,
     tools: Option<&BuildTools>,
-) -> RenderedJob {
-    let mut steps = vec![checkout(source.verified, 1)];
-    if plan.mbx {
-        steps.push(private_mbx_store(VERSIONS_JOB));
-    }
-    steps.push(install_helper(helper));
-    if !source.tag_push {
-        steps.push(newest_check());
-    }
-    steps.extend([
+    runner: &str,
+    install_mise: bool,
+) -> Vec<RenderedStep> {
+    let mut steps = vec![
         command(
             "Install the Rust toolchain".to_owned(),
             format!("rustup toolchain install {TOOLCHAIN} --profile minimal --no-self-update"),
@@ -117,12 +109,16 @@ fn versions_job(
             "Make the versions folder".to_owned(),
             format!("mkdir {VERSIONS_DIR}"),
         ),
-    ]);
+    ];
     let requests = tools.map_or_else(Vec::new, BuildTools::cargo_requests);
     if plan.mbx
         && let Some(tools) = tools
     {
-        steps.extend(tool_steps(tools, false, source.runners.hosted()));
+        if install_mise {
+            steps.extend(tool_steps(tools, false, runner));
+        } else {
+            steps.extend(tool_steps_after_mise(tools, false, runner));
+        }
     }
     steps.extend(
         family_roots(plan)
@@ -143,6 +139,24 @@ fn versions_job(
                 )
             }),
     );
+    steps
+}
+
+fn versions_job(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    source: &Source,
+    tools: Option<&BuildTools>,
+) -> RenderedJob {
+    let mut steps = vec![checkout(source.verified, 1)];
+    if plan.mbx {
+        steps.push(private_mbx_store(VERSIONS_JOB));
+    }
+    steps.push(install_helper(helper));
+    if !source.tag_push {
+        steps.push(newest_check());
+    }
+    steps.extend(metadata_steps(plan, tools, source.runners.hosted(), true));
     steps.push(upload(
         VERSIONS_ARTIFACT.to_owned(),
         VERSIONS_DIR.to_owned(),

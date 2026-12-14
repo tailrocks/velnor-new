@@ -31,7 +31,7 @@ pub(crate) fn extras(family: &FamilyPlan) -> Vec<String> {
         .collect()
 }
 
-fn artifact_downloads(plan: &ReleasePlan) -> Vec<RenderedStep> {
+pub(crate) fn artifact_downloads(plan: &ReleasePlan) -> Vec<RenderedStep> {
     plan.binaries
         .iter()
         .flat_map(|binary| {

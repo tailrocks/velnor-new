@@ -62,6 +62,8 @@ DIGEST=${{ needs.{id}.outputs.digest }}
 DIGEST=${{ steps.{id}.outputs.digest }}
 EVENT=${{ github.event_name }}
 EXACT=${{ steps.{id}.outputs.hit == 'true' && 'true' || steps.{id}.outputs.cache-hit }}
+EXPECTED_ATTEMPT=${{ needs.{id}.outputs.attempt }}
+EXPECTED_REF=${{ format('refs/heads/{{n}}', github.event.repository.default_branch) }}
 EXPECTED_SOURCE_IDENTITY=${{ steps.{id}.outputs.source_identity }}
 FAMILY=${{ needs.{id}.outputs.commit }}
 FORMULA=${{ inputs.formula }}
@@ -108,6 +110,8 @@ MATCHED=${{ steps.{id}.outputs.cache-matched-key }}
 NEEDS_JSON=${{ toJSON(needs) }}
 NODE_HIT=${{ steps.{id}.outputs.hit == 'true' && 'true' || '' }}
 OWNER=${{ github.repository_owner }}
+PREVIEW_ARCHIVES=app-x{n}_{n}-unknown-linux-musl.tar.gz,app-aarch{n}-unknown-linux-musl.tar.gz,app-aarch{n}-apple-darwin.tar.gz
+PREVIEW_FILES=app-x{n}_{n}-unknown-linux-musl.tar.gz,app-aarch{n}-unknown-linux-musl.tar.gz,app-aarch{n}-apple-darwin.tar.gz,COMMIT,VERSION
 PR_NUMBER=${{ github.event.pull_request.number }}
 PULL_REQUEST=${{ github.event.pull_request.number }}
 PUSHED_TAG=${{ github.ref_name }}
@@ -141,6 +145,7 @@ TAG=${{ needs.{id}.outputs.helper }}
 TAG=${{ needs.{id}.outputs.host }}
 TAG=${{ needs.{id}.outputs.tag }}
 TAG=${{ needs.{id}.outputs.tools }}
+TAG=preview-${{ github.sha }}
 TAPS=/home/linuxbrew/.linuxbrew/Homebrew/Library/Taps
 TARGET=${{ matrix.{id} }}
 VELNOR_ANCHOR_CACHE_KEY=${{ needs.{id}.outputs.tools_anchor_key }}

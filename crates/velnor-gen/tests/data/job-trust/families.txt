@@ -111,6 +111,7 @@ actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	continue-on-error,if
 actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	if,uses,with:key,with:path
 actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	uses,with:key,with:path
 actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	uses,with:key,with:path
+actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	if,uses,with:fetch-depth,with:persist-credentials,with:ref
 actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:fetch-depth,with:persist-credentials
 actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:fetch-depth,with:persist-credentials,with:ref
 actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:fetch-depth,with:persist-credentials,with:ref,with:sparse-checkout,with:sparse-checkout-cone-mode
@@ -147,6 +148,7 @@ docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550	uses,with:password,
 docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550	uses,with:password,with:username
 docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069	uses,with:driver-opts
 echo "$COMMIT" >	env:COMMIT,run,working-directory
+echo "$VERSION" >	env:VERSION,run,working-directory
 echo "$IMAGE $DIGEST"	env:DIGEST,env:IMAGE,run
 echo "::error title=Draft::CI	if,run
 echo "::error title=Image::Image	if,run
@@ -169,6 +171,7 @@ echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-ci-linux-x64" >>	run
 echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-gen-linux-arm64" >>	run
 echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-gen-linux-x64" >>	run
 echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-family-versions" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-preview-version" >>	if,run
 echo "MBX_SHARE_OUT_DIR=0" >>	if,run
 echo "MBX_SHARE_OUT_DIR=0" >>	run
 echo "The main	env:COMMIT,if,run
@@ -204,6 +207,7 @@ jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d	uses,with:cache,with:sh
 jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de	continue-on-error,if,uses,with:backend,with:cache-generation,with:github-cache-mode,with:save-on-protected-branch,with:save-on-pull-request,with:save-on-workflow-dispatch,with:version
 jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de	uses,with:cache-generation,with:github-cache-mode,with:isolate-objects-cache,with:save-on-workflow-dispatch,with:toolchain,with:version
 mise --no-config --no-env	env:GH_TOKEN,run
+mise --no-config --no-env	run
 mkdir -p binary/app-x86_64-unknown-linux-musl.tar.gz	run
 mkdir -p binary/host-aarch64-apple-darwin.tar.gz	run
 mkdir -p binary/velnor-ci-x86_64-unknown-linux-musl.tar.gz	run
@@ -218,6 +222,7 @@ rustup target add	if,run
 rustup toolchain install	if,run
 rustup toolchain install	run
 sha256sum --check "$RUNNER_TEMP/release-plz.sha256"	run
+sha256sum -- *.tar.gz	run,working-directory
 sha256sum app-linux-x64 app-linux-x64.sha256	run,working-directory
 sha256sum app-x86_64-unknown-linux-gnu.tar.gz app-aarch64-unknown-linux-gnu.tar.gz	run,working-directory
 sha256sum app-x86_64-unknown-linux-musl.tar.gz app-aarch64-apple-darwin.tar.gz	run,working-directory
@@ -269,6 +274,8 @@ tar -xzf dist/velnor-ci-x86_64-unknown-linux-musl.tar.gz	run
 tar -xzf dist/velnor-gen-aarch64-unknown-linux-musl.tar.gz	run
 tar -xzf dist/velnor-gen-x86_64-unknown-linux-musl.tar.gz	run
 test "$GITHUB_REF" =	env:DEFAULT_BRANCH,run
+test "$GITHUB_REF" =	env:EXPECTED_REF,run
+test "$GITHUB_RUN_ATTEMPT" =	env:EXPECTED_ATTEMPT,run
 test -n "$ARTIFACT_ID"	env:ARTIFACT_ID,if,run
 test -n "$COMMIT"	env:CHECKED_OUT,env:COMMIT,run
 test -n "$G3_CANARY"	env:G3_CANARY,run
@@ -290,7 +297,11 @@ velnor-ci release family-tag	env:COMMIT,env:GITHUB_TOKEN,env:PUSHED_TAG,env:REPO
 velnor-ci release family-tag	env:COMMIT,env:GITHUB_TOKEN,env:PUSHED_TAG,env:REPOSITORY,run
 velnor-ci release family-tag	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,if,run
 velnor-ci release preflight	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,if,run
+velnor-ci release preview-status	env:COMMIT,env:GITHUB_TOKEN,env:PREVIEW_ARCHIVES,env:REPOSITORY,env:VELNOR_GH_VERSION,run
+velnor-ci release preview-tag	env:COMMIT,env:GITHUB_TOKEN,env:PREVIEW_ARCHIVES,env:REPOSITORY,env:VELNOR_GH_VERSION,env:VERSION,run
+velnor-ci release preview-version	env:COMMIT,if,run
 velnor-ci release publish	continue-on-error,env:GITHUB_TOKEN,env:REPOSITORY,env:TAG,if,run
+velnor-ci release publish	env:GITHUB_TOKEN,env:PREVIEW_FILES,env:REPOSITORY,env:TAG,if,run
 velnor-ci release publish	env:GITHUB_TOKEN,env:REPOSITORY,env:TAG,env:VERSION,run
 velnor-ci release publish	env:GITHUB_TOKEN,env:REPOSITORY,env:TAG,run
 velnor-ci release record	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,env:RUSTUP_TOOLCHAIN,if,run

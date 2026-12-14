@@ -25,6 +25,7 @@ mod macos_version;
 mod mbx;
 mod mise_lock;
 mod nested_root;
+mod preview;
 mod preview_version;
 mod profile_defined;
 mod publishing_shared;

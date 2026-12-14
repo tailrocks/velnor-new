@@ -249,7 +249,8 @@ fn leaves_the_workspace_alone(step: &Value) -> bool {
         && !run.is_empty()
         && (crate::job_trust_boundary_scripts::safe_generated_invocation(step)
             || crate::job_trust_boundary_scripts::safe_echo(run)
-            || crate::job_trust_boundary_scripts::safe_dispatch_ref_check(run))
+            || crate::job_trust_boundary_scripts::safe_dispatch_ref_check(run)
+            || crate::job_trust_boundary_scripts::safe_read_only_test(run))
 }
 
 pub(crate) fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a Value, bool)> {
