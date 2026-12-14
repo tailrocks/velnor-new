@@ -32,7 +32,7 @@ HTML_BLOCK6 = re.compile(r"[ ]{0,3}</?(?:" + ascii_ci(HTML6_TAGS) + r")(?=[ \t>]
 TAG_OPEN = r"<[A-Za-z][A-Za-z0-9-]*(?:[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t\"'=<>`]+|'[^']*'|\"[^\"]*\"))?)*[ \t]*/?>"
 TAG_CLOSE = r"</[A-Za-z][A-Za-z0-9-]*[ \t]*>"
 HTML_BLOCK7 = re.compile(r"[ ]{0,3}(?:" + TAG_OPEN + "|" + TAG_CLOSE + r")[ \t]*$")
-RAW_OPEN = re.compile(r"[ ]{0,3}(?:<(" + ascii_ci(RAW_TAGS) + r")(?=[\s>]|$)|<!--|<\?|<!\[CDATA\[|<![A-Za-z])")
+RAW_OPEN = re.compile(r"[ ]{0,3}(?:<(" + ascii_ci(RAW_TAGS) + r")(?=[ \t\n\v\f\r>]|$)|<!--|<\?|<!\[CDATA\[|<![A-Za-z])")
 RAW_END = {"<!--": "-->", "<?": "?>", "<![cdata[": "]]>"}
 SINGLE_QUOTE = re.compile(r" {0,3}>[ \t]?")
 NON_PROSE = re.compile(r"[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|\[\^[^\]\s]+\]:[ \t]*$)")
@@ -548,12 +548,15 @@ def doc_line(body, state, block=False):
         state["prose"] = None
         if FENCE_START.match(continuation):
             return True
-        has_container = SINGLE_QUOTE.match(continuation) or (
-            lead_ws(continuation) < 4 and LIST_ITEM.match(continuation)
-        )
-        return bool(has_container) and doc_line(
-            continuation, new_doc_state(state["id"]), block=True
-        )
+        quote = SINGLE_QUOTE.match(continuation)
+        has_container = quote or (lead_ws(continuation) < 4 and LIST_ITEM.match(continuation))
+        if not has_container:
+            return False
+        nested = new_doc_state(state["id"])
+        found = doc_line(continuation, nested, block=True)
+        if quote and nested["prose"] is not None:
+            state["prose"] = depth + nested["prose"]
+        return found
     lazy = continued and item is None
     if (block and FENCE_START.match(text)) or (indented and not lazy) or (LINE_FENCE.match(body) and not ordered_continuation and not (lazy and indented)):
         state["prose"] = None
