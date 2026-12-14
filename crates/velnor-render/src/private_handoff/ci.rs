@@ -148,14 +148,10 @@ fn candidate(job: &Job, producer: &PrivateProducer, budgets: &QueueBudgets) -> C
         StepKind::PrivateFetch {
             manifests,
             filled,
-            filled_private,
             listed,
             ..
         } => Some(crate::private_steps::token_fetches(
-            manifests,
-            filled,
-            *filled_private,
-            *listed,
+            manifests, filled, *listed,
         )),
         _ => None,
     });

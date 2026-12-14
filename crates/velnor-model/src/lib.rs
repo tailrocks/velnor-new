@@ -110,7 +110,7 @@ pub use repo::{
     RepositoryIdentity, RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember, RustMetadata,
     RustPackage, RustRoot, SHARED_RUNS_HELPER, SelfHostedPools, SetupPhase, SpeedBudget, Target,
     TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain,
-    UnownedPackage, WorkspaceGroup,
+    UnownedPackage, WorkspaceGroup, private_saves_allowed,
 };
 pub use repo_findings::{Unread, Weakening};
 pub use reuse::{Reuse, ReuseStep, no_run};
