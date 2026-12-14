@@ -1,9 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::declared_fixture::{TestResult, job, refusal, rendered, workflow};
-use crate::release_fixture::steps;
-use crate::yaml_tree::Node;
+use std::error::Error;
+
+use velnor_gen::expected_files;
+use velnor_model::RepoPath;
+
+use crate::declared_fixture::{TestResult, job, workflow};
+use crate::release_fixture::{pin_at_least, release_view, steps};
+use crate::yaml_tree::{Node, parse};
 
 const PUSH: &str = "[workflow.on.push]\nbranches = [\"main\"]";
 
@@ -27,6 +32,31 @@ run = "velnor-ci plan"
 
 fn config() -> String {
     workflow("", PUSH, HELPER_JOB)
+}
+
+fn pinned(config: &str) -> Result<velnor_model::RepoView, Box<dyn Error>> {
+    let mut view = release_view(&[], None)?;
+    view.files.insert(
+        RepoPath::new(".velnor/workflows.toml")?,
+        config.as_bytes().to_vec(),
+    );
+    pin_at_least(&mut view, "0.1.89")?;
+    Ok(view)
+}
+
+fn rendered(config: &str) -> Result<Node, Box<dyn Error>> {
+    let mut files = expected_files(&pinned(config)?)?;
+    let text = files
+        .remove(&RepoPath::new(".github/workflows/checks.yml")?)
+        .ok_or("not rendered")?;
+    Ok(parse(&text)?)
+}
+
+fn refusal(config: &str) -> Result<String, Box<dyn Error>> {
+    match expected_files(&pinned(config)?) {
+        Err(error) => Ok(error.to_string()),
+        Ok(_) => Err("expected a refusal".into()),
+    }
 }
 
 fn names(tree: &Node) -> Result<Vec<String>, Box<dyn std::error::Error>> {
