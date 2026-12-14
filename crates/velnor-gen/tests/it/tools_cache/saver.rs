@@ -206,9 +206,13 @@ fn every_tools_saver_builds_the_same_tree() -> TestResult {
             let foreign = tree.iter().find(|step| !belongs_to_the_tree(step));
             assert!(foreign.is_none(), "{label} {id}: {foreign:?}");
             let normal = |step: &Value| {
+                let mut step = without_condition(step);
+                if let Some(fields) = step.as_object_mut() {
+                    fields.remove("working-directory");
+                }
                 let step = ANCHOR_KEY
                     .iter()
-                    .fold(without_condition(step).to_string(), |text, form| {
+                    .fold(step.to_string(), |text, form| {
                         text.replace(form, "<anchor key>")
                     });
                 ANCHOR

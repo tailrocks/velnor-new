@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    AnchorSource, Gate, Job, JobId, MbxStore, PlanFrom, RepoFacts, RunnerLabel, Step, StepKind,
-    ToolsAnchor, ToolsLocalVerb, VerifiedSave, When,
+    AnchorSource, Gate, Job, JobId, MbxStore, PlanFrom, RepoFacts, RunnerLabel, RustRoot, Step,
+    StepKind, ToolsAnchor, ToolsLocalVerb, VerifiedSave, When,
 };
 
 use crate::plan::{TOOLS_LOCAL_HELPER, complete_profile, rust_additions, step};
@@ -362,6 +362,7 @@ pub(crate) fn tools_save(facts: &RepoFacts, plan: Option<&JobId>) -> Vec<Step> {
 pub(crate) fn tools_tree(
     facts: &RepoFacts,
     plan: Option<&JobId>,
+    root: Option<&RustRoot>,
     runner: &RunnerLabel,
 ) -> Vec<Step> {
     let mut steps = tools_restore(facts, plan);
@@ -369,10 +370,7 @@ pub(crate) fn tools_tree(
     if !facts.tools.tools.is_empty() {
         steps.extend(mirror_step_on(facts, runner));
     }
-    steps.extend(rust_additions(
-        facts.toolchain.as_ref(),
-        facts.rust_roots.first(),
-    ));
+    steps.extend(rust_additions(facts.toolchain.as_ref(), root));
     if complete_profile(facts) {
         steps.push(step(StepKind::ToolsComponents));
     }
