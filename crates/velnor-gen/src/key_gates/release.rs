@@ -117,5 +117,6 @@ pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "tap.formulas", (0, 1, 132)),
     // helper-gate: first in tools-v0.1.132 via a174709f9953f5342c1be8bd1db30f528b0e4b37
     gate(Release, "tap.repo", (0, 1, 132)),
-    gate(Release, "zigbuild_tools_task", HELPER_MINIMUM),
+    // helper-gate: first in tools-v0.1.125 via 53c547fd9a
+    gate(Release, "zigbuild_tools_task", (0, 1, 125)),
 ];

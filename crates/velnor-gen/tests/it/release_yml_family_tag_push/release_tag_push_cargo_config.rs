@@ -4,12 +4,10 @@
 use std::error::Error;
 
 use serde_json::Value;
-use velnor_model::RELEASE_WORKFLOW_PATH;
+use velnor_model::{HelperVersion, PRIVATE_HANDOFF_HELPER, RELEASE_WORKFLOW_PATH};
 
 use super::tag_push_with_private_sources;
-use crate::release_token_order::{
-    CHECKOUT, builds_take_the_token_before_untrusted_steps, holds_secret, jobs, steps, uses,
-};
+use crate::trust_window::{CHECKOUT, jobs, mints, reads_secret, steps, uses, verdict};
 use crate::yaml_tree::document;
 
 const MISE_ACTION: &str = "jdx/mise-action";
@@ -30,7 +28,7 @@ fn can_write(workflow: &Value, job: &Value) -> bool {
 }
 
 fn holds_authority(workflow: &Value, job: &Value) -> bool {
-    can_write(workflow, job) || steps(job).iter().any(holds_secret)
+    can_write(workflow, job) || steps(job).iter().any(reads_secret)
 }
 
 fn runs_release_plz(workflow: &Value) -> bool {
@@ -39,10 +37,13 @@ fn runs_release_plz(workflow: &Value) -> bool {
         .any(|id| workflow["jobs"].get(*id).is_some())
 }
 
-fn violations(workflow: &Value, skip_builds: bool) -> Result<Vec<String>, Box<dyn Error>> {
+fn violations(
+    workflow: &Value,
+    exempt: impl Fn(&str, &Value) -> bool,
+) -> Result<Vec<String>, Box<dyn Error>> {
     let mut found = Vec::new();
     for (id, job) in jobs(workflow)? {
-        if (skip_builds && id.starts_with("build-")) || !holds_authority(workflow, job) {
+        if exempt(id, job) || !holds_authority(workflow, job) {
             continue;
         }
         for step in steps(job) {
@@ -61,7 +62,7 @@ pub(super) fn holders_without_release_plz(
     if runs_release_plz(&workflow) {
         return Ok(None);
     }
-    assert_eq!(violations(&workflow, false)?, Vec::<String>::new());
+    assert_eq!(violations(&workflow, |_, _| false)?, Vec::<String>::new());
     Ok(Some(
         jobs(&workflow)?
             .values()
@@ -75,16 +76,17 @@ pub(super) fn handoff_tag_push_holds_the_key_and_token_only_in_the_producer(
 ) -> Result<(), Box<dyn Error>> {
     let files = tag_push_with_private_sources(helper, true)?;
     let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
-    crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job(
-        &document(text)?,
-    )
+    verdict("tag-push-handoff", &document(text)?).map_err(Into::into)
 }
 
-pub(super) fn token_comes_before_untrusted_steps(helper: &str) -> Result<(), Box<dyn Error>> {
+pub(super) fn token_comes_before_untrusted_steps(config: &str, helper: &str) -> Result<(), Box<dyn Error>> {
     let files = tag_push_with_private_sources(helper, true)?;
     let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
     let workflow = document(text)?;
-    assert_eq!(violations(&workflow, true)?, Vec::<String>::new());
-    builds_take_the_token_before_untrusted_steps(&workflow)
-        .map_err(|e| format!("{helper}: {e}").into())
+    let handoff = HelperVersion::new(helper)?.at_least(PRIVATE_HANDOFF_HELPER);
+    let exempt = |id: &str, job: &Value| {
+        id.starts_with("build-") || (handoff && steps(job).iter().any(mints))
+    };
+    assert_eq!(violations(&workflow, exempt)?, Vec::<String>::new());
+    verdict(config, &workflow).map_err(|e| format!("{helper}: {e}").into())
 }

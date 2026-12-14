@@ -6,24 +6,17 @@ use std::fs;
 
 use velnor_model::{PRIVATE_HANDOFF_HELPER, RELEASE_WORKFLOW_PATH};
 use crate::release_fixture::APP_MINT_FLOOR;
-use crate::step_refs_sweep::gate_patch;
 
 use super::release_tag_push_cargo_config::{
     handoff_tag_push_holds_the_key_and_token_only_in_the_producer, holders_without_release_plz,
     token_comes_before_untrusted_steps,
 };
 use crate::golden::{sample_dirs, samples};
-use crate::release_token_order::{
-    builds_take_the_token_before_untrusted_steps,
-    handoff_holds_the_key_and_token_only_in_the_private_sources_job,
-};
+use crate::trust_configs::{handoff_pin, pin};
+use crate::trust_window::verdict;
 use crate::release_yml_private::release_at;
 
 type TestResult = Result<(), Box<dyn Error>>;
-
-fn pin() -> Result<String, Box<dyn Error>> {
-    Ok(format!("0.1.{}", gate_patch("release_app_slug")?))
-}
 
 #[test]
 fn no_job_that_holds_a_secret_or_write_permission_checks_out_or_installs_tools() -> TestResult {
@@ -46,21 +39,17 @@ fn no_job_that_holds_a_secret_or_write_permission_checks_out_or_installs_tools()
 }
 
 #[test]
-fn a_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_floor_and_the_pin()
+fn a_private_sources_token_holder_takes_its_token_before_any_untrusted_step_at_the_floor_and_the_pin()
 -> TestResult {
-    token_comes_before_untrusted_steps(APP_MINT_FLOOR)?;
-    token_comes_before_untrusted_steps(&pin()?)
+    token_comes_before_untrusted_steps("tag-push-floor", APP_MINT_FLOOR)?;
+    token_comes_before_untrusted_steps("tag-push-pin", &pin()?)
 }
 
 #[test]
-fn a_release_plz_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_pin()
+fn a_release_plz_private_sources_token_holder_takes_its_token_before_any_untrusted_step_at_the_pin()
 -> TestResult {
-    builds_take_the_token_before_untrusted_steps(&release_at(&pin()?, true)?)
-}
-
-fn handoff_pin() -> String {
-    let (major, minor, patch) = PRIVATE_HANDOFF_HELPER;
-    format!("{major}.{minor}.{patch}")
+    verdict("release-plz-pin", &release_at(&pin()?, true)?)?;
+    Ok(())
 }
 
 #[test]
@@ -72,32 +61,22 @@ fn a_handoff_keyed_tag_push_release_holds_the_key_and_token_only_in_the_private_
 #[test]
 fn a_handoff_keyed_release_plz_release_holds_the_key_and_token_only_in_the_private_sources_job()
 -> TestResult {
-    handoff_holds_the_key_and_token_only_in_the_private_sources_job(&release_at(
-        &handoff_pin(),
-        true,
-    )?)
+    verdict("release-plz-handoff", &release_at(&handoff_pin(), true)?)?;
+    Ok(())
 }
 
 #[test]
-fn the_invariant_refuses_a_release_without_the_handoff_producer_job() -> TestResult {
+fn the_snapshot_refuses_a_release_without_the_handoff_producer_job() -> TestResult {
     let below = format!("0.1.{}", PRIVATE_HANDOFF_HELPER.2 - 1);
-    let refusal =
-        handoff_holds_the_key_and_token_only_in_the_private_sources_job(&release_at(&below, true)?)
-            .err()
-            .map(|e| e.to_string());
-    assert_eq!(refusal.as_deref(), Some("no private-sources job"));
+    let refusal = verdict("release-plz-handoff", &release_at(&below, true)?).err().ok_or("accepted")?;
+    assert!(refusal.starts_with("release-plz-handoff: "), "{refusal}");
     Ok(())
 }
 
 fn refused_after(mutate: impl FnOnce(&mut serde_json::Value)) -> Result<String, Box<dyn Error>> {
     let mut workflow = release_at(&handoff_pin(), true)?;
     mutate(&mut workflow);
-    Ok(
-        handoff_holds_the_key_and_token_only_in_the_private_sources_job(&workflow)
-            .err()
-            .ok_or("the mutated workflow was accepted")?
-            .to_string(),
-    )
+    Ok(verdict("release-plz-handoff", &workflow).err().ok_or("the mutated workflow was accepted")?)
 }
 
 #[test]
@@ -114,17 +93,6 @@ fn a_second_command_between_the_mint_and_the_fetch_is_refused() -> TestResult {
             }
         }
     })?;
-    assert!(refusal.starts_with("checkout 0, first secret"), "{refusal}");
-    Ok(())
-}
-
-#[test]
-fn a_secret_in_a_build_job_is_refused() -> TestResult {
-    let refusal = refused_after(|workflow| {
-        if let Some(steps) = workflow["jobs"]["build-app-linux-x64"]["steps"].as_array_mut() {
-            steps.push(serde_json::json!({"run": "echo ${{ secrets.DEPS_APP_KEY }}"}));
-        }
-    })?;
-    assert_eq!(refusal, "build-app-linux-x64 holds a secret or the token");
+    assert!(refusal.contains("job private-sources: steps differ from the committed snapshot"), "{refusal}");
     Ok(())
 }

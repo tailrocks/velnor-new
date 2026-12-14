@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -47,7 +48,7 @@ pub(crate) fn load(sample: &Path) -> Result<RepoView, Box<dyn Error>> {
     Ok(velnor_gen::io::load_sample(sample)?)
 }
 
-fn mismatches(
+pub(crate) fn mismatches(
     name: &str,
     generated: &BTreeMap<RepoPath, String>,
     on_disk: &BTreeMap<RepoPath, Vec<u8>>,
@@ -72,6 +73,25 @@ fn mismatches(
             })
         })
         .collect()
+}
+
+pub(crate) fn rewrite(
+    expected_dir: &Path,
+    generated: &BTreeMap<RepoPath, String>,
+) -> TestResult {
+    if expected_dir.exists() {
+        fs::remove_dir_all(expected_dir)?;
+    }
+    for (path, content) in generated {
+        let file = expected_dir.join(path.as_str());
+        fs::create_dir_all(file.parent().ok_or("no parent")?)?;
+        fs::write(file, content)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn update_requested(value: Option<&OsStr>) -> bool {
+    value == Some(OsStr::new("1"))
 }
 
 pub(crate) fn check_sample(sample: &Path) -> Result<Vec<String>, Box<dyn Error>> {
