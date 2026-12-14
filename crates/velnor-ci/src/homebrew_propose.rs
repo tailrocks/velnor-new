@@ -135,32 +135,23 @@ pub fn validate_candidate_entries(
     if entries.is_empty() {
         return Err(CiError::new("the candidate directory holds no formula"));
     }
-    let mut saw_formula = false;
-    let mut saw_cask = false;
     let mut validated = Vec::with_capacity(entries.len());
     for (path, bytes) in entries {
         let (kind, stem) = if let Some(stem) = path
             .strip_prefix(&format!("{FORMULA_DIR}/"))
             .and_then(|rest| rest.strip_suffix(".rb"))
         {
-            saw_formula = true;
             (TargetKind::Formula, stem)
         } else if let Some(stem) = path
             .strip_prefix(&format!("{CASK_DIR}/"))
             .and_then(|rest| rest.strip_suffix(".rb"))
         {
-            saw_cask = true;
             (TargetKind::Cask, stem)
         } else {
             return Err(CiError::new(format!(
                 "unexpected candidate {path}: only {FORMULA_DIR}/<name>.rb or {CASK_DIR}/<name>.rb may be proposed"
             )));
         };
-        if saw_formula && saw_cask {
-            return Err(CiError::new(
-                "candidate directory cannot mix Formula and Casks",
-            ));
-        }
         let label = kind.label();
         let Ok(name) = FormulaName::parse(stem) else {
             return Err(CiError::new(format!(

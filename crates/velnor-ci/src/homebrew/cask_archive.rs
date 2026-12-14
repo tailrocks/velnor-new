@@ -1,22 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
 use std::io::{Cursor, Read};
 
 use velnor_release::{AppBundle, CaskConfig, ReleaseTarget};
-use zip::ZipArchive;
 use zip::read::ZipFile;
+use zip::{ZipArchive, ZipReadOptions};
 
 use super::UpdateError;
-use super::archive::{ArchiveError, Limits};
+use super::archive::{ArchiveError, Limits, Paths};
+pub use super::dmg::check_dmg;
+use super::plist::{MAX_PLIST_BYTES, PlistValue, parse_xml_plist, valid_bundle_executable};
 use super::verify::Fetched;
-use crate::macho::{Expectation, MachoArch, check as check_macho, parse_minos};
+use crate::macho::{
+    Expectation, MachoArch, MachoError, check as check_macho, parse_dot_minos, parse_minos,
+};
 
-const DMG_TRAILER_LEN: usize = 512;
-const DMG_MAGIC: &[u8; 4] = b"koly";
+const MAX_CASK_ZIP_MEMBERS: usize = 10_000;
 const S_IFMT: u32 = 0o17_0000;
-const S_IFLNK: u32 = 0o12_0000;
+const S_IFDIR: u32 = 0o04_0000;
+const S_IFREG: u32 = 0o10_0000;
 
 struct Budget {
     remaining: u64,
@@ -34,7 +37,8 @@ impl Budget {
     fn read_capped(
         &mut self,
         reader: &mut impl Read,
-        binary_limit: Option<u64>,
+        limit: u64,
+        too_large: ArchiveError,
     ) -> Result<Vec<u8>, ArchiveError> {
         let mut out = Vec::new();
         let mut chunk = [0_u8; 8192];
@@ -46,34 +50,36 @@ impl Budget {
                 break;
             }
             self.consume(n as u64)?;
-            if let Some(limit) = binary_limit
-                && (out.len() + n) as u64 > limit
-            {
-                return Err(ArchiveError::BinaryTooLarge);
+            if (out.len() + n) as u64 > limit {
+                return Err(too_large);
             }
-            if binary_limit.is_some() {
-                out.extend_from_slice(&chunk[..n]);
-            } else if out.is_empty() {
-                out.push(chunk[0]);
-            }
+            out.extend_from_slice(&chunk[..n]);
         }
         Ok(out)
     }
 }
 
-fn validate_entry_path(raw: &str, is_dir: bool) -> Result<String, ArchiveError> {
-    if raw.is_empty()
-        || raw.starts_with('/')
-        || raw.contains('\\')
-        || raw.chars().any(char::is_control)
-        || (!is_dir && raw.ends_with('/'))
+fn validate_entry_path(raw_bytes: &[u8], name: &str, is_dir: bool) -> Result<String, ArchiveError> {
+    if !raw_bytes
+        .iter()
+        .all(|b| (0x20..=0x7E).contains(b) && *b != b'\\')
+    {
+        return Err(ArchiveError::UnsafePath);
+    }
+    let Ok(raw_str) = std::str::from_utf8(raw_bytes) else {
+        return Err(ArchiveError::UnsafePath);
+    };
+    if name != raw_str
+        || raw_str.is_empty()
+        || raw_str.starts_with('/')
+        || (!is_dir && raw_str.ends_with('/'))
     {
         return Err(ArchiveError::UnsafePath);
     }
     let normalized = if is_dir {
-        raw.trim_end_matches('/')
+        raw_str.trim_end_matches('/')
     } else {
-        raw
+        raw_str
     };
     if normalized.is_empty()
         || normalized
@@ -85,52 +91,44 @@ fn validate_entry_path(raw: &str, is_dir: bool) -> Result<String, ArchiveError> 
     Ok(normalized.to_owned())
 }
 
-pub fn check_dmg(bytes: &[u8], limits: &Limits) -> Result<(), ArchiveError> {
-    if bytes.len() as u64 > limits.download {
-        return Err(ArchiveError::DownloadTooLarge);
-    }
-    if bytes.len() < DMG_TRAILER_LEN {
-        return Err(ArchiveError::InvalidDmg);
-    }
-    let trailer_start = bytes.len() - DMG_TRAILER_LEN;
-    if &bytes[trailer_start..trailer_start + 4] != DMG_MAGIC {
-        return Err(ArchiveError::InvalidDmg);
-    }
-    Ok(())
-}
-
 struct ZipScanState<'a> {
     info_path: String,
     macos_prefix: String,
     limits: &'a Limits,
-    seen_exact: BTreeSet<String>,
-    seen_folded: BTreeSet<String>,
+    paths: Paths,
     budget: Budget,
-    saw_info_plist: bool,
+    info_plist: Option<Vec<u8>>,
     binaries: Vec<(String, Vec<u8>)>,
 }
 
 impl ZipScanState<'_> {
     fn visit(&mut self, entry: &mut ZipFile<'_, Cursor<&[u8]>>) -> Result<(), ArchiveError> {
         let is_dir = entry.is_dir();
-        if entry.is_symlink()
-            || entry
-                .unix_mode()
-                .is_some_and(|mode| mode & S_IFMT == S_IFLNK)
-        {
+        if entry.is_symlink() {
             return Err(ArchiveError::UnsupportedMember);
         }
-        let raw_name = entry.name().map_err(|_| ArchiveError::UnsafePath)?;
-        let path = validate_entry_path(&raw_name, is_dir)?;
-        if !self.seen_exact.insert(path.clone()) {
-            return Err(ArchiveError::Duplicate);
+        if let Some(mode) = entry.unix_mode() {
+            let kind = mode & S_IFMT;
+            let allowed = if is_dir {
+                kind == 0 || kind == S_IFDIR
+            } else {
+                kind == 0 || kind == S_IFREG
+            };
+            if !allowed {
+                return Err(ArchiveError::UnsupportedMember);
+            }
         }
-        if !self.seen_folded.insert(path.to_ascii_lowercase()) {
-            return Err(ArchiveError::Collision);
+        if is_dir && (entry.size() != 0 || entry.compressed_size() != 0) {
+            return Err(ArchiveError::Malformed);
         }
+        let raw_name = entry.name_raw().to_vec();
+        let entry_name = entry.name().map_err(|_| ArchiveError::UnsafePath)?;
+        let path = validate_entry_path(&raw_name, &entry_name, is_dir)?;
         if is_dir {
+            self.paths.directory(&path)?;
             return Ok(());
         }
+        self.paths.file(&path)?;
         if entry.size() > self.budget.remaining {
             return Err(ArchiveError::ExpandedTooLarge);
         }
@@ -138,22 +136,65 @@ impl ZipScanState<'_> {
             if entry.size() > self.limits.binary {
                 return Err(ArchiveError::BinaryTooLarge);
             }
-            let data = self.budget.read_capped(entry, Some(self.limits.binary))?;
+            let data =
+                self.budget
+                    .read_capped(entry, self.limits.binary, ArchiveError::BinaryTooLarge)?;
             if data.is_empty() {
                 return Err(ArchiveError::Malformed);
             }
             self.binaries.push((path, data));
         } else if path == self.info_path {
-            let sample = self.budget.read_capped(entry, None)?;
-            if sample.is_empty() {
+            let data =
+                self.budget
+                    .read_capped(entry, MAX_PLIST_BYTES as u64, ArchiveError::Malformed)?;
+            if data.is_empty() {
                 return Err(ArchiveError::MissingInfoPlist);
             }
-            self.saw_info_plist = true;
+            self.info_plist = Some(data);
         } else {
             drain_entry(entry, &mut self.budget)?;
         }
         Ok(())
     }
+}
+
+fn validate_plist_and_executable(
+    info_bytes: &[u8],
+    app: &AppBundle,
+    info_path: &str,
+    max_minos: crate::macho::Minos,
+    binaries: &[(String, Vec<u8>)],
+) -> Result<(), UpdateError> {
+    let wrap = |failure: ArchiveError| UpdateError::Archive {
+        archive: app.to_string(),
+        failure,
+    };
+    let plist = parse_xml_plist(info_bytes).map_err(|_| wrap(ArchiveError::Malformed))?;
+    let exe = match plist.get("CFBundleExecutable") {
+        Some(PlistValue::String(name)) if valid_bundle_executable(name) => name.as_str(),
+        _ => return Err(wrap(ArchiveError::Malformed)),
+    };
+    if let Some(min_val) = plist.get("LSMinimumSystemVersion") {
+        let PlistValue::String(version_text) = min_val else {
+            return Err(wrap(ArchiveError::Malformed));
+        };
+        let ls_minos =
+            parse_dot_minos(version_text).ok_or_else(|| wrap(ArchiveError::Malformed))?;
+        if ls_minos > max_minos {
+            return Err(UpdateError::Macho {
+                archive: info_path.to_owned(),
+                failure: MachoError::TooNew {
+                    found: ls_minos,
+                    max: max_minos,
+                },
+            });
+        }
+    }
+    let expected_exec = format!("{app}/Contents/MacOS/{exe}");
+    if binaries.is_empty() || !binaries.iter().any(|(path, _)| *path == expected_exec) {
+        return Err(wrap(ArchiveError::MissingBinary));
+    }
+    Ok(())
 }
 
 pub fn check_zip(
@@ -172,30 +213,42 @@ pub fn check_zip(
     }
     let mut archive =
         ZipArchive::new(Cursor::new(bytes)).map_err(|_| wrap(ArchiveError::Malformed))?;
+    if archive.has_duplicate_names() {
+        return Err(wrap(ArchiveError::Duplicate));
+    }
+    if archive.offset() != 0 {
+        return Err(wrap(ArchiveError::Malformed));
+    }
+    archive
+        .validate_header_consistency()
+        .map_err(|_| wrap(ArchiveError::Malformed))?;
+    if archive.len() > MAX_CASK_ZIP_MEMBERS {
+        return Err(wrap(ArchiveError::Malformed));
+    }
     let mut scan = ZipScanState {
         info_path: format!("{app}/Contents/Info.plist"),
         macos_prefix: format!("{app}/Contents/MacOS/"),
         limits,
-        seen_exact: BTreeSet::new(),
-        seen_folded: BTreeSet::new(),
+        paths: Paths::new(true),
         budget: Budget {
             remaining: limits.expanded,
         },
-        saw_info_plist: false,
+        info_plist: None,
         binaries: Vec::new(),
     };
     for index in 0..archive.len() {
         let mut entry = archive
-            .by_index(index)
+            .by_index_with_options(
+                index,
+                ZipReadOptions::new().enforce_header_consistency(true),
+            )
             .map_err(|_| wrap(ArchiveError::Malformed))?;
         scan.visit(&mut entry).map_err(wrap)?;
     }
-    if !scan.saw_info_plist {
-        return Err(wrap(ArchiveError::MissingInfoPlist));
-    }
-    if scan.binaries.is_empty() {
-        return Err(wrap(ArchiveError::MissingBinary));
-    }
+    let info_bytes = scan
+        .info_plist
+        .ok_or_else(|| wrap(ArchiveError::MissingInfoPlist))?;
+    validate_plist_and_executable(&info_bytes, app, &scan.info_path, max_minos, &scan.binaries)?;
     let arch = match target {
         ReleaseTarget::MacosArm64 => MachoArch::Arm64,
         ReleaseTarget::MacosX64 => MachoArch::X86_64,

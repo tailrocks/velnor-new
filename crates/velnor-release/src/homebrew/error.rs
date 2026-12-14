@@ -198,7 +198,7 @@ impl fmt::Display for HomebrewError {
         match self {
             Self::InvalidToml { message } => write!(f, "invalid TOML ({message})"),
             Self::WrongSchema { found } => write!(f, "schema must be 1, found {found}"),
-            Self::NoFormulas => f.write_str("lists no [[formula]]"),
+            Self::NoFormulas => f.write_str("lists neither [[formula]] nor [[cask]]"),
             Self::InvalidBotApp { value } => write!(
                 f,
                 "bot_app is missing or {value:?} is not an App slug of lower-case letters, digits and '-'"

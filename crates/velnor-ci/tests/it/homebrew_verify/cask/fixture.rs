@@ -6,6 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::json;
 use velnor_release::homebrew::{
     Archive, CaskMetadata, FormulaVersion, ReleaseFacts, Version, render_cask,
@@ -24,10 +26,31 @@ pub(super) const CASK_WIDGET: &str = "[[cask]]\nname = \"widget\"\nsource = \"ac
 pub(super) const CASK_PEER: &str = "[[cask]]\nname = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\napp = \"Widget.app\"\nconflicts_with = [\"widget-beta\"]\ndesc = \"Widget app\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"widget-{{ version }}-arm64.dmg\"\n\n[[cask]]\nname = \"widget-beta\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\napp = \"Widget.app\"\nconflicts_with = [\"widget\"]\ndesc = \"Widget beta\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"widget-beta-{{ version }}-arm64.dmg\"\n";
 
 pub(super) fn dmg(payload_len: usize) -> Vec<u8> {
-    let mut bytes = vec![0_u8; payload_len.max(512)];
-    let trailer = bytes.len() - 512;
-    bytes[trailer..trailer + 4].copy_from_slice(b"koly");
-    bytes
+    let data_len = payload_len.max(512);
+    let sectors = (data_len as u64).div_ceil(512);
+    let mut mish = vec![0_u8; 204 + 40];
+    mish[0..4].copy_from_slice(b"mish");
+    mish[4..8].copy_from_slice(&1_u32.to_be_bytes());
+    mish[16..24].copy_from_slice(&sectors.to_be_bytes());
+    mish[200..204].copy_from_slice(&1_u32.to_be_bytes());
+    mish[204..208].copy_from_slice(&1_u32.to_be_bytes());
+    mish[220..228].copy_from_slice(&sectors.to_be_bytes());
+    mish[236..244].copy_from_slice(&(data_len as u64).to_be_bytes());
+    let b64 = STANDARD.encode(&mish);
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict><key>resource-fork</key><dict><key>blkx</key><array><dict><key>Data</key><data>{b64}</data></dict></array></dict></dict>\n</plist>\n"
+    );
+    let xml_bytes = xml.as_bytes();
+    let mut out = vec![0_u8; data_len + xml_bytes.len() + 512];
+    out[data_len..data_len + xml_bytes.len()].copy_from_slice(xml_bytes);
+    let trailer = data_len + xml_bytes.len();
+    out[trailer..trailer + 4].copy_from_slice(b"koly");
+    out[trailer + 4..trailer + 8].copy_from_slice(&4_u32.to_be_bytes());
+    out[trailer + 8..trailer + 12].copy_from_slice(&512_u32.to_be_bytes());
+    out[trailer + 32..trailer + 40].copy_from_slice(&(data_len as u64).to_be_bytes());
+    out[trailer + 216..trailer + 224].copy_from_slice(&(data_len as u64).to_be_bytes());
+    out[trailer + 224..trailer + 232].copy_from_slice(&(xml_bytes.len() as u64).to_be_bytes());
+    out
 }
 
 pub(super) fn cask_doc(body: &str) -> String {

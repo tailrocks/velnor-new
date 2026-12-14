@@ -4,9 +4,11 @@
 pub mod archive;
 mod cask;
 pub mod cask_archive;
+mod dmg;
 mod elf;
 mod error;
 mod manifest;
+mod plist;
 mod preview;
 mod preview_select;
 mod target;

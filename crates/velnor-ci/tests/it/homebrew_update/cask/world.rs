@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use sha2::{Digest, Sha256};
 use velnor_ci::homebrew::{ApiAsset, ApiRelease, Limits, UpdateMode, UpdateReport, update_cask};
 use velnor_release::homebrew::{Existing, Version, expand_asset_template};
@@ -23,6 +25,15 @@ pub(super) fn macho(target: ReleaseTarget) -> Vec<u8> {
         ReleaseTarget::LinuxArm64 | ReleaseTarget::LinuxX64 => unreachable!("macOS only"),
     };
     std::fs::read(data("macho").join(file)).unwrap_or_else(|e| unreachable!("{file}: {e}"))
+}
+
+pub(super) fn zip_custom(build: impl FnOnce(&mut ZipWriter<std::io::Cursor<Vec<u8>>>)) -> Vec<u8> {
+    let mut writer = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    build(&mut writer);
+    writer
+        .finish()
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .into_inner()
 }
 
 pub(super) fn zip_bundle(entries: &[(&str, &[u8], Option<u32>)]) -> Vec<u8> {
@@ -74,11 +85,63 @@ pub(super) fn zip_with_symlink(
         .into_inner()
 }
 
+pub(super) const INFO_PLIST: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleExecutable</key>\n  <string>widget</string>\n</dict>\n</plist>\n";
+
+pub(super) fn udif_mish(
+    table_sectors: u64,
+    data_offset: u64,
+    chunks: &[(u32, u64, u64, u64)],
+) -> Vec<u8> {
+    let mut mish = vec![0_u8; 204 + chunks.len() * 40];
+    mish[0..4].copy_from_slice(b"mish");
+    mish[4..8].copy_from_slice(&1_u32.to_be_bytes());
+    mish[16..24].copy_from_slice(&table_sectors.to_be_bytes());
+    mish[24..32].copy_from_slice(&data_offset.to_be_bytes());
+    let count = u32::try_from(chunks.len()).unwrap_or_else(|e| unreachable!("{e}"));
+    mish[200..204].copy_from_slice(&count.to_be_bytes());
+    for (idx, &(kind, sectors, comp_off, comp_len)) in chunks.iter().enumerate() {
+        let base = 204 + idx * 40;
+        mish[base..base + 4].copy_from_slice(&kind.to_be_bytes());
+        mish[base + 16..base + 24].copy_from_slice(&sectors.to_be_bytes());
+        mish[base + 24..base + 32].copy_from_slice(&comp_off.to_be_bytes());
+        mish[base + 32..base + 40].copy_from_slice(&comp_len.to_be_bytes());
+    }
+    mish
+}
+
+pub(super) fn udif_plist(tables: &[&[u8]]) -> Vec<u8> {
+    let mut xml = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n  <key>resource-fork</key>\n  <dict>\n    <key>blkx</key>\n    <array>\n",
+    );
+    for mish in tables {
+        let b64 = STANDARD.encode(mish);
+        let _ = writeln!(xml, "      <dict><key>Data</key><data>{b64}</data></dict>");
+    }
+    xml.push_str("    </array>\n  </dict>\n</dict>\n</plist>\n");
+    xml.into_bytes()
+}
+
+pub(super) fn udif_dmg(data_len: usize, xml: &[u8]) -> Vec<u8> {
+    let mut out = vec![0_u8; data_len + xml.len() + 512];
+    let xml_off = data_len;
+    out[xml_off..xml_off + xml.len()].copy_from_slice(xml);
+    let trailer = data_len + xml.len();
+    out[trailer..trailer + 4].copy_from_slice(b"koly");
+    out[trailer + 4..trailer + 8].copy_from_slice(&4_u32.to_be_bytes());
+    out[trailer + 8..trailer + 12].copy_from_slice(&512_u32.to_be_bytes());
+    out[trailer + 24..trailer + 32].copy_from_slice(&0_u64.to_be_bytes());
+    out[trailer + 32..trailer + 40].copy_from_slice(&(data_len as u64).to_be_bytes());
+    out[trailer + 216..trailer + 224].copy_from_slice(&(xml_off as u64).to_be_bytes());
+    out[trailer + 224..trailer + 232].copy_from_slice(&(xml.len() as u64).to_be_bytes());
+    out
+}
+
 pub(super) fn dmg_bytes(payload_len: usize) -> Vec<u8> {
-    let mut bytes = vec![0_u8; payload_len.max(512)];
-    let trailer = bytes.len() - 512;
-    bytes[trailer..trailer + 4].copy_from_slice(b"koly");
-    bytes
+    let data_len = payload_len.max(512);
+    let sectors = (data_len as u64).div_ceil(512);
+    let mish = udif_mish(sectors, 0, &[(1, sectors, 0, data_len as u64)]);
+    let xml = udif_plist(&[&mish]);
+    udif_dmg(data_len, &xml)
 }
 
 pub(super) fn valid_zip_for(app: &str, target: ReleaseTarget) -> Vec<u8> {
@@ -86,7 +149,7 @@ pub(super) fn valid_zip_for(app: &str, target: ReleaseTarget) -> Vec<u8> {
     let bin = format!("{app}/Contents/MacOS/widget");
     let macho_bytes = macho(target);
     zip_bundle(&[
-        (&plist, b"<plist/>", Some(0o644)),
+        (&plist, INFO_PLIST, Some(0o644)),
         (&bin, &macho_bytes, Some(0o755)),
     ])
 }

@@ -123,8 +123,6 @@ pub(super) fn read_candidate_directory(
     let mut root_dir = Dir::from_fd(list_fd)
         .map_err(|error| CiError::new(format!("cannot list {}: {error}", shown.display())))?;
     let mut files = Vec::new();
-    let mut saw_formula = false;
-    let mut saw_cask = false;
     for entry in root_dir.iter() {
         let entry = entry
             .map_err(|error| CiError::new(format!("cannot read {}: {error}", shown.display())))?;
@@ -134,19 +132,10 @@ pub(super) fn read_candidate_directory(
         if name == "." || name == ".." {
             continue;
         }
-        if name == FORMULA_DIRECTORY {
-            saw_formula = true;
-        } else if name == CASK_DIRECTORY {
-            saw_cask = true;
-        } else {
+        if name != FORMULA_DIRECTORY && name != CASK_DIRECTORY {
             return Err(CiError::new(format!(
                 "unexpected candidate {name}: only {FORMULA_DIR_HELP} may be proposed"
             )));
-        }
-        if saw_formula && saw_cask {
-            return Err(CiError::new(
-                "candidate directory cannot mix Formula and Casks",
-            ));
         }
         read_target_subdir(&root_fd, name, &mut files)?;
     }

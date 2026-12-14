@@ -13,7 +13,9 @@ use super::fakes::FakeVerifier;
 use super::world::{COMMIT, TASKROCK_IDENTITY, World, document, platforms};
 
 mod archives;
+mod plist_and_dmg;
 mod world;
+mod zip_hardening;
 
 use world::CaskWorld;
 

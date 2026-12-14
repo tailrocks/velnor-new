@@ -7,7 +7,9 @@ use velnor_release::homebrew::Existing;
 
 use super::super::fakes::FakeVerifier;
 use super::cask_toml;
-use super::world::{CaskWorld, dmg_bytes, macho, valid_zip_for, zip_bundle, zip_with_symlink};
+use super::world::{
+    CaskWorld, INFO_PLIST, dmg_bytes, macho, valid_zip_for, zip_bundle, zip_with_symlink,
+};
 
 #[test]
 fn zip_verification_enforces_arch_collision_plist_and_symlink() {
@@ -21,7 +23,7 @@ fn zip_verification_enforces_arch_collision_plist_and_symlink() {
     world.replace_zip(
         asset_id,
         zip_bundle(&[
-            ("Widget.app/Contents/Info.plist", b"<plist/>", Some(0o644)),
+            ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
             ("Widget.app/Contents/MacOS/widget", &x64_bin, Some(0o755)),
         ]),
     );
@@ -38,8 +40,8 @@ fn zip_verification_enforces_arch_collision_plist_and_symlink() {
     world.replace_zip(
         asset_id,
         zip_bundle(&[
-            ("Widget.app/Contents/Info.plist", b"<plist/>", Some(0o644)),
-            ("widget.app/contents/info.plist", b"<plist/>", Some(0o644)),
+            ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
+            ("widget.app/contents/info.plist", INFO_PLIST, Some(0o644)),
             ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(0o755)),
         ]),
     );
@@ -59,7 +61,7 @@ fn zip_verification_enforces_arch_collision_plist_and_symlink() {
     world.replace_zip(
         asset_id,
         zip_bundle(&[
-            ("Info.plist", b"<plist/>", Some(0o644)),
+            ("Info.plist", INFO_PLIST, Some(0o644)),
             ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(0o755)),
         ]),
     );
@@ -79,7 +81,7 @@ fn zip_verification_enforces_arch_collision_plist_and_symlink() {
     world.replace_zip(
         asset_id,
         zip_bundle(&[
-            ("Other.app/Contents/Info.plist", b"<plist/>", Some(0o644)),
+            ("Other.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
             ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(0o755)),
         ]),
     );
@@ -99,7 +101,7 @@ fn zip_verification_enforces_arch_collision_plist_and_symlink() {
     world.replace_zip(
         asset_id,
         zip_with_symlink(
-            &[("Widget.app/Contents/Info.plist", b"<plist/>", Some(0o644))],
+            &[("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644))],
             "Widget.app/Contents/MacOS/widget",
             "/usr/bin/true",
         ),
@@ -167,7 +169,7 @@ fn zip_verification_enforces_limits_and_minos() {
     x64_world.bodies.insert(
         20,
         zip_bundle(&[
-            ("Widget.app/Contents/Info.plist", b"<plist/>", Some(0o644)),
+            ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
             ("Widget.app/Contents/MacOS/widget", &x64_bin, Some(0o755)),
         ]),
     );
@@ -205,7 +207,8 @@ fn dmg_verification_enforces_trailer_size_and_download_limit() {
     ));
 
     let mut bad_magic = dmg_bytes(1024);
-    bad_magic[512..516].copy_from_slice(b"evil");
+    let trailer = bad_magic.len() - 512;
+    bad_magic[trailer..trailer + 4].copy_from_slice(b"evil");
     world.bodies.insert(20, bad_magic);
     world.rebuild_sums();
     assert!(matches!(

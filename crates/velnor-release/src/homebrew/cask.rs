@@ -67,7 +67,8 @@ pub fn render_cask(
     let _ = writeln!(out, "  name {}", ruby_string(&cask.display_name)?);
     let desc = description(name, &metadata.description)?;
     let _ = writeln!(out, "  desc {}", ruby_string(&desc)?);
-    let _ = writeln!(out, "  homepage {}", ruby_string(&metadata.homepage)?);
+    let homepage = normalize_homepage(&metadata.homepage);
+    let _ = writeln!(out, "  homepage {}", ruby_string(&homepage)?);
     out.push('\n');
     for peer in &cask.conflicts_with {
         let _ = writeln!(
@@ -91,6 +92,16 @@ pub fn render_cask(
         return Err(too_large(name));
     }
     Ok(out)
+}
+
+fn normalize_homepage(url: &str) -> String {
+    let authority = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"));
+    match authority {
+        Some(rest) if !rest.is_empty() && !rest.contains(['/', '?', '#']) => format!("{url}/"),
+        _ => url.to_owned(),
+    }
 }
 
 fn write_single_arch(
