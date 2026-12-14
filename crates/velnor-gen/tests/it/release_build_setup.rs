@@ -149,7 +149,7 @@ fn a_private_source_fetch_runs_offline_before_the_repository_script_runs() -> Te
     );
     view.files.insert(
         LOCK_PATH,
-        LOCK.replace("0.1.81", "0.1.127").into_bytes(),
+        LOCK.replace("0.1.81", "0.1.128").into_bytes(),
     );
     pin_for_keys(&mut view)?;
     let tree = workflow(&view)?;

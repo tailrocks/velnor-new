@@ -16,7 +16,7 @@ const HEAD: &str = "[[workflow]]\nfile = \"declared\"\nname = \"Declared\"\n";
 const DISPATCH: &str = "\n[workflow.on.workflow_dispatch]\n";
 
 fn refusal(rust_ci: &str, workflows: Option<&str>) -> Result<GenerateError, Box<dyn Error>> {
-    let mut repo = private_repo(&["Cargo.toml"], rust_ci, "0.1.127")?;
+    let mut repo = private_repo(&["Cargo.toml"], rust_ci, "0.1.128")?;
     if let Some(text) = workflows {
         repo.tracked_paths.insert(WORKFLOWS_CONFIG_PATH);
         repo.files
