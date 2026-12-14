@@ -20,11 +20,7 @@ pub(super) fn linux_x64(label: &RunnerLabel) -> Result<(), ImageError> {
 }
 
 fn x64_pool(label: &RunnerLabel) -> Result<(), ImageError> {
-    let placed = MisePlatform::runner(label.as_str()).map_or_else(
-        || MisePlatform::is_linux_x64_pool(label.as_str(), None),
-        |platform| platform.lock_key() == "linux-x64",
-    );
-    if placed {
+    if MisePlatform::is_linux_x64_pool(label.as_str(), None) {
         Ok(())
     } else {
         Err(ImageError::NotLinuxRunner {

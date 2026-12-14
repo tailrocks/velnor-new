@@ -158,6 +158,11 @@ fn a_control_or_publish_runner_must_name_linux_x64_even_when_os_is_declared() ->
         ("os = \"linux\"\n", "control_runner", "ubuntu-ampere-pool", true),
         ("os = \"linux\"\n", "publish_runner", "build-pool", true),
         ("os = \"linux\"\n", "control_runner", "ubuntu-x64-control-pool", false),
+        ("", "control_runner", "linux-pool", true),
+        ("os = \"linux\"\n", "control_runner", "linux-pool", true),
+        ("", "control_runner", "ubuntu-m1-pool", true),
+        ("", "publish_runner", "linux-pool", true),
+        ("", "publish_runner", "ubuntu-m1-pool", true),
     ] {
         let view = edited("image-plain", |text| {
             let text = text.replace("hosted = false\n", &format!("hosted = false\n{os}"));
