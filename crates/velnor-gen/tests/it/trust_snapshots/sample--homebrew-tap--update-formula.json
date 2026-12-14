@@ -1,0 +1,24 @@
+{
+  "jobs": {
+    "propose": {
+      "job": {"cache-mode":"read","concurrency":{"cancel-in-progress":false,"group":"update-formula-propose","queue":"max"},"environment":"tap-bot","if":"${{ needs.update.outputs.any_changed == 'true' }}","needs":["update"],"permissions":{"contents":"read"},"runs-on":"ubuntu-26.04","timeout-minutes":15},
+      "steps": [
+        {"name":"Install velnor-ci 0.1.132","uses":"tailrocks/velnor-new/actions/setup-velnor@4652dfef59d5f2a3e2a8e963067e4df98aa0bafd","with":{"sha256-linux-arm64":"97540825bb5622ea52121cfb5f906fe209a5493900ace6f8dc9368cf95129eb7","sha256-linux-x64":"4f8f8b3e778edda3d556929696bf0f205bffe52b64f86f354907ba0069421416","version":"0.1.132"}},
+        {"name":"Check out","uses":"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1","with":{"fetch-depth":0,"persist-credentials":false,"ref":"${{ github.sha }}"}},
+        {"name":"Download the formulas","uses":"actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333","with":{"artifact-ids":"${{ needs.update.outputs.artifact_id }}","digest-mismatch":"error","path":"${{ runner.temp }}/velnor-homebrew-candidate"}},
+        {"env":{"OWNER":"${{ github.repository_owner }}","REPO":"${{ github.event.repository.name }}","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_CLIENT_ID":"${{ secrets.TAP_BOT_APP_ID }}","VELNOR_APP_PRIVATE_KEY":"${{ secrets.TAP_BOT_APP_PRIVATE_KEY }}"},"id":"app","name":"Create the tap bot token","run":"velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPO\" --permission=contents:write --permission=pull_requests:write"},
+        {"env":{"GITHUB_TOKEN":"${{ steps.app.outputs.token }}"},"if":"${{ steps.app.outputs.token != '' }}","name":"Propose the formulas","run":"velnor-ci homebrew propose --candidate-dir=\"$RUNNER_TEMP/velnor-homebrew-candidate\""},
+        {"continue-on-error":true,"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_TOKEN":"${{ steps.app.outputs.token }}"},"if":"${{ always() && steps.app.outputs.token != '' }}","name":"Revoke the release App token","run":"velnor-ci revoke-token"}
+      ]
+    }
+  },
+  "mint_secrets": ["tap_bot_app_id","tap_bot_app_private_key"],
+  "workflow": {
+    "concurrency": {
+      "cancel-in-progress": false,
+      "group": "${{ inputs.formula && format('update-formula-formula-{0}', inputs.formula) || inputs.cask && format('update-formula-cask-{0}', inputs.cask) || 'update-formula-batch' }}",
+      "queue": "max"
+    },
+    "permissions": {}
+  }
+}
