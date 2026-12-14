@@ -84,9 +84,10 @@ fn the_folded_policy_still_skips_a_push_the_queue_run_already_passed() -> TestRe
         .flatten()
         .find(|step| step["name"] == "Dependency policy")
         .ok_or("no Dependency policy step")?;
+    assert_eq!(needs(&rust), ["rust-merge-group"], "{rust}");
     let condition = deny["if"].as_str().unwrap_or_default();
     assert!(
-        condition.contains("steps.merge_group.outputs.skip != 'true'"),
+        condition.contains("needs.rust-merge-group.outputs.skip_push != 'true'"),
         "{condition}"
     );
     Ok(())

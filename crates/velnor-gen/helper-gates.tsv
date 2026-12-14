@@ -17,6 +17,7 @@ CHAINED_SAVES_HELPER	110	c14fa4818f
 CHECKED_SAVES_HELPER	100	-
 CHECKS_HELPER	112	a60bd44dc6
 CHECK_ALONE_POST_MERGE_HELPER	97	e25d599090
+CHECK_RUN_HELPER	131	654fbaa0f5
 CLEANUP_RUNNER_HELPER	125	b4b3f10d8d
 DELTA_CLEANUP_HELPER	102	d56256c182
 DELTA_HELPER	95	-
@@ -26,10 +27,10 @@ DOCS_POST_MERGE_HELPER	97	e25d599090
 EARLY_POLICY_HELPER	110	9c258dd24a
 EDIT_CARRY_HELPER	132	-
 FAMILY_TAG_PUSH_CONCURRENCY_HELPER	126	da50100ff5
-FILE_TASK_HELPER	130	-
+FILE_TASK_HELPER	130	4eb4bcef48
 FIRST_ARCHIVE_RELEASE	94	-
 FIRST_TOOLS_TAG	85	-
-GATE_RUNNER_HELPER	130	-
+GATE_RUNNER_HELPER	130	17be80420c
 GENERATOR_BINARY_RELEASE	111	1e48e76705
 GROUP_HELPER	96	61067c17fc
 HELPER_MINIMUM	81	-
@@ -47,6 +48,7 @@ MACHO_HELPER	125	8cf64f9126
 MBX_COMPILING_ONLY_HELPER	112	4ed1cf44b7
 MBX_OUT_DIR_HELPER	111	534aa8684b
 MBX_PIN_HELPER	109	-
+MBX_REMOTE_PRIVATE_STORE_HELPER	130	-
 MBX_REPORTS_HELPER	111	351e1f2a59
 MBX_SELECTED_STORE_HELPER	112	e4e4c86f21
 MBX_STORE_OUT_DIR_HELPER	112	-
@@ -59,6 +61,7 @@ PACKAGE_FEATURES_HELPER	126	951a585bd7
 PATCH_CONSUMERS_HELPER	128	1ad4169a74
 PER_ROOT_AUDIT_HELPER	102	-
 PER_ROOT_SETUP_HELPER	112	b465708228
+PINNED_FETCH_HELPER	131	bf230dce86
 PRIVATE_BASE_HELPER	111	193adc8c56
 PRIVATE_HANDOFF_HELPER	126	dccd0bac1f
 PRIVATE_PREFIX_HELPER	112	e34b20da63
@@ -74,8 +77,10 @@ RELEASE_APP_HELPER_MINT	114	-
 REPORT_FIELDS_HELPER	112	9ae30da2fc
 REQUIRED_CHECK_HELPER	97	af11477df1
 REQUIRED_FEATURES_HELPER	116	3e88438447
+RUNNER_COST_HELPER	132	-
 SAVING_HELPER	81	-
 SCOPED_LOCKS_HELPER	104	03507c96ce
+SECRET_PATTERNS_HELPER	129	66313bed69
 SHARED_RUNS_HELPER	111	6f9fabf5e1
 SOURCES_FETCH_HELPER	88	-
 SOURCES_RESTORED_ENV_HELPER	113	f5ced2b48c
@@ -171,6 +176,7 @@ rust-ci:check_configurations	110	097ba810d5
 rust-ci:check_configurations.configurations	110	097ba810d5
 rust-ci:check_configurations.root	110	097ba810d5
 rust-ci:ci	88	5e731ce593
+rust-ci:ci.cancel_superseded_push	130	59e173879a
 rust-ci:ci.reuse_pr_verdict	118	956bb6e9fd
 rust-ci:ci.route_by_job_authority	125	6a8b0be5f8
 rust-ci:ci.skip_push_after_merge_group	88	5e731ce593
@@ -181,7 +187,7 @@ rust-ci:crates_mirror.cainfo	93	3147d5485a
 rust-ci:crates_mirror.registry	93	3147d5485a
 rust-ci:crates_mirror.runner	93	3147d5485a
 rust-ci:crates_mirror.trusted_runner	110	7f7d94a6a4
-rust-ci:credential_runner	129	-
+rust-ci:credential_runner	129	fb8e883fb6
 rust-ci:default_branch	81	-
 rust-ci:default_ignores	81	-
 rust-ci:docs	88	76a0485485
@@ -189,7 +195,7 @@ rust-ci:exclude	81	-
 rust-ci:external_workflows	109	579150def8
 rust-ci:fork_runner	82	b2413d7709
 rust-ci:full_run	81	-
-rust-ci:gate_runner	130	-
+rust-ci:gate_runner	130	17be80420c
 rust-ci:helper	81	-
 rust-ci:helper.path	81	-
 rust-ci:hosted	99	0b991d8ce7
@@ -234,13 +240,16 @@ rust-ci:inputs	81	-
 rust-ci:inputs.glob	81	-
 rust-ci:inputs.packages	81	-
 rust-ci:lint	89	330573ef6d
+rust-ci:lint.allow	129	-
 rust-ci:lint.config	89	330573ef6d
 rust-ci:lint.from_source	112	3b6bcec329
 rust-ci:lint.gate_on_plan	113	10c0a52766
 rust-ci:lint.id	89	330573ef6d
 rust-ci:lint.inputs	111	78cb5295bf
+rust-ci:lint.job	130	48a2b21a35
 rust-ci:lint.kind	89	330573ef6d
 rust-ci:lint.kind=generated-check	110	ef61950555
+rust-ci:lint.kind=secret-patterns	129	-
 rust-ci:lint.name	89	330573ef6d
 rust-ci:lint.probe	89	330573ef6d
 rust-ci:lint.task	89	330573ef6d
@@ -263,7 +272,7 @@ rust-ci:private_sources.app_id	88	eb3f4deda4
 rust-ci:private_sources.environment	125	4d1c3aee51
 rust-ci:private_sources.private_key	88	eb3f4deda4
 rust-ci:private_sources.repositories	88	eb3f4deda4
-rust-ci:private_sources.runner	129	-
+rust-ci:private_sources.runner	129	fb8e883fb6
 rust-ci:private_sources.signing_public_key	125	4d1c3aee51
 rust-ci:public_sources	111	d4ec926378
 rust-ci:public_sources.git	111	d4ec926378
@@ -276,7 +285,9 @@ rust-ci:release_assets.tag	109	202c8c0ed6
 rust-ci:required_check	81	-
 rust-ci:root_timeouts	109	7f64ddb2c4
 rust-ci:runner	81	-
-rust-ci:self_hosted_only	129	-
+rust-ci:runner_cost	132	-
+rust-ci:runner_cost.second_job_seconds	132	-
+rust-ci:self_hosted_only	129	fb8e883fb6
 rust-ci:shape	81	-
 rust-ci:skip_draft_pull_requests	81	-
 rust-ci:sparse_checkout	92	b3dda9d553

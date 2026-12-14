@@ -1,17 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeMap;
+
 use velnor_model::{
-    Access, CargoCommand, HelperCommand, Job, PermissionScope, PlanFrom, PushAfterMergeGroup,
-    RepoFacts, RepoPath, RustRoot, Step, StepKind,
+    Access, CargoCommand, HelperCommand, Job, JobId, MERGE_GROUP_JOB, PermissionScope, Permissions,
+    PlanFrom, PushAfterMergeGroup, RepoFacts, RepoPath, RustRoot, Step, StepKind, When,
 };
 
 use crate::lane::{PLAN_JOB, POLICY_JOB};
-use crate::plan::{RUST_JOB, step};
+use crate::plan::{RUST_JOB, job, step};
 use crate::test_setup;
 
 // helper-gate: first in tools-v0.1.112 via b465708228
 const PER_ROOT_SETUP_HELPER: (u64, u64, u64) = (0, 1, 112);
+const LOOKUP_JOB_NAME: &str = "Merge queue lookup";
+const LOOKUP_TIMEOUT_MINUTES: u16 = 5;
 
 pub(crate) fn enabled(facts: &RepoFacts) -> bool {
     facts.config.push_after_merge_group == PushAfterMergeGroup::SkipWhenQueueRunPassed
@@ -45,17 +49,17 @@ fn mark(
     after_merge: &dyn Fn(&StepKind) -> bool,
 ) {
     for job in jobs.iter_mut() {
+        let asks = single && (job.id == RUST_JOB || is_lint_job(job) || plans_itself(job));
         let from = if !single {
             PlanFrom::Job(PLAN_JOB)
-        } else if job.id == RUST_JOB || is_lint_job(job) || plans_itself(job) {
-            PlanFrom::ThisJob
+        } else if asks {
+            PlanFrom::Job(lookup_id())
         } else if job.needs.contains(&RUST_JOB) {
             PlanFrom::Job(RUST_JOB)
         } else {
             continue;
         };
-        let whole =
-            whole_jobs && from != PlanFrom::ThisJob && (is_lint_job(job) || job.id == POLICY_JOB);
+        let whole = whole_jobs && !asks && (is_lint_job(job) || job.id == POLICY_JOB);
         if whole {
             skip_whole_job(job, &from, single);
             continue;
@@ -152,46 +156,57 @@ fn skip_lint_job(job: &mut Job, from: &PlanFrom, single: bool) {
     }
 }
 
-pub(crate) fn ask(facts: &RepoFacts, jobs: &mut [Job], single: bool) {
-    let required = facts.config.required_check.as_str();
-    let asker = if single { RUST_JOB } else { PLAN_JOB };
-    for job in jobs
-        .iter_mut()
-        .filter(|job| job.id == asker || (single && plans_itself(job)))
-    {
-        if let Some(at) = job
-            .steps
+fn lookup_id() -> JobId {
+    JobId::from_static(MERGE_GROUP_JOB)
+}
+
+fn lookup_job(facts: &RepoFacts) -> Job {
+    Job {
+        name: Some(LOOKUP_JOB_NAME.to_owned()),
+        when: When::DefaultBranchPush,
+        permissions: Permissions(BTreeMap::from([
+            (PermissionScope::Actions, Access::Read),
+            (PermissionScope::Contents, Access::Read),
+        ])),
+        timeout_minutes: LOOKUP_TIMEOUT_MINUTES,
+        steps: facts
+            .helper
             .iter()
-            .position(|step| step.kind == StepKind::Helper(HelperCommand::Plan))
-        {
-            job.steps.insert(
-                at + 1,
-                step(StepKind::MergeGroupPassed {
-                    required: required.to_owned(),
-                }),
-            );
-            job.permissions
-                .0
-                .insert(PermissionScope::Actions, Access::Read);
-        }
+            .map(|release| step(StepKind::InstallHelper(release.clone())))
+            .chain([step(StepKind::MergeGroupPassed {
+                required: facts.config.required_check.clone(),
+            })])
+            .collect(),
+        ..job(facts, lookup_id())
     }
-    if let Some(release) = facts.helper.as_ref().filter(|_| single) {
-        for job in jobs.iter_mut().filter(|job| is_lint_job(job)) {
-            job.steps.splice(
-                0..0,
-                [
-                    step(StepKind::InstallHelper(release.clone())),
-                    step(StepKind::MergeGroupPassed {
-                        required: required.to_owned(),
-                    }),
-                ],
-            );
-            job.permissions
-                .0
-                .insert(PermissionScope::Actions, Access::Read);
-        }
+}
+
+pub(crate) fn ask(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool) {
+    let asker = if single { RUST_JOB } else { PLAN_JOB };
+    for job in jobs.iter_mut().filter(|job| {
+        (job.id == asker || (single && (plans_itself(job) || is_lint_job(job))))
+            && !job.needs_merge_group_lookup()
+    }) {
+        job.needs.push(lookup_id());
     }
+    for job in jobs.iter_mut().filter(|job| job.needs_merge_group_lookup()) {
+        read_the_lookup(job);
+    }
+    jobs.insert(0, lookup_job(facts));
     assert_skips_resolve(jobs);
+}
+
+fn read_the_lookup(job: &mut Job) {
+    let lookup = PlanFrom::Job(lookup_id());
+    let reroute = |mark: &mut Option<PlanFrom>| {
+        if *mark == Some(PlanFrom::ThisJob) {
+            *mark = Some(lookup.clone());
+        }
+    };
+    reroute(&mut job.skip_after_merge_group);
+    for step in &mut job.steps {
+        reroute(&mut step.skip_after_merge_group);
+    }
 }
 
 /// `apply` marks steps before `ask` inserts the `merge-group-passed` steps they
@@ -210,12 +225,7 @@ fn assert_skips_resolve(jobs: &[Job]) {
                 PlanFrom::ThisJob => Some(job),
                 PlanFrom::Job(id) | PlanFrom::WorkJob(id) => jobs.iter().find(|job| &job.id == id),
             };
-            let asked = reader.is_some_and(|reader| {
-                reader
-                    .steps
-                    .iter()
-                    .any(|step| matches!(step.kind, StepKind::MergeGroupPassed { .. }))
-            });
+            let asked = reader.is_some_and(Job::has_skip_push_output);
             assert!(
                 asked,
                 "merge-group skip: {} reads no merge-group-passed step in the job it names",

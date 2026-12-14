@@ -29,6 +29,7 @@ pub const KEYS: &[&str] = &[
     "inputs",
     "default_ignores",
     "shape",
+    "runner_cost",
     "required_check",
     "nextest_harnesses",
     "default_branch",

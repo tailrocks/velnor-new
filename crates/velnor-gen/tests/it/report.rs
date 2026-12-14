@@ -130,12 +130,7 @@ fn reporting_is_gated_by_helper_version_and_cache_blocks_only_when_configured() 
                 .iter()
                 .any(|step| matches!(step.kind, StepKind::Cargo(_)))
         }) {
-            assert_eq!(
-                parsed["jobs"][lane.id.as_str()]["permissions"]["actions"].as_str(),
-                parsed["jobs"][lane.id.as_str()]["outputs"]["base_save"]
-                    .is_string()
-                    .then_some("read")
-            );
+            assert!(parsed["jobs"][lane.id.as_str()]["permissions"]["actions"].is_null());
             assert!(cache.needs.contains(&lane.id));
             let report = lane
                 .steps
