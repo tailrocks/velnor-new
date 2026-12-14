@@ -5,8 +5,8 @@ use std::fs;
 use std::path::Path;
 
 use super::cli_server::{
-    GH_VERSION, Routes, Run, Server, TOKEN, add_raw, add_recorded_taskrock_files, add_world,
-    contents, exists, start, text,
+    DEFAULT_ATTESTED_REF, GH_VERSION, Routes, Run, Server, TOKEN, add_raw,
+    add_recorded_taskrock_files, add_world, contents, exists, start, text,
 };
 use super::world::{COMMIT, RENDER_ORDER, TASKROCK_IDENTITY, World, document, platforms};
 
@@ -107,6 +107,8 @@ fn cli_the_attestation_tool_is_called_with_the_pinned_arguments_and_the_token_on
         "tailrocks/taskrock",
         "--signer-workflow",
         "tailrocks/taskrock/.github/workflows/release.yml",
+        "--source-ref",
+        "refs/tags/v0.4.1",
         "--source-digest",
         COMMIT,
         "--signer-digest",
@@ -122,7 +124,6 @@ fn cli_the_attestation_tool_is_called_with_the_pinned_arguments_and_the_token_on
             Some(world.name_of(target).as_str())
         );
         assert_eq!(call.args[10..], trailer);
-        assert!(!call.args.iter().any(|argument| argument == "--source-ref"));
         assert_eq!(call.gh_token, TOKEN);
         assert_eq!(call.github_token, "unset");
         assert!(call.args.iter().all(|argument| !argument.contains(TOKEN)));
@@ -134,12 +135,12 @@ fn cli_a_failed_verification_writes_no_candidate_keeps_the_formula_and_never_pri
     let (run, server, world) = setup("failed");
     let older = world.expected("taskrock").replace("v0.4.1", "v0.4.0");
     let path = run.existing("taskrock", &older);
+    run.configure_shim("leak", DEFAULT_ATTESTED_REF, COMMIT);
     let output = run
         .command(
             &server,
             &["--candidate-dir", &run.candidate.to_string_lossy()],
         )
-        .env("SHIM_MODE", "leak")
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(output.status.code(), Some(1));
@@ -292,31 +293,28 @@ fn cli_the_command_lists_update_and_exits_one_for_a_tag_without_a_formula() {
 }
 
 #[test]
-fn cli_an_attestation_of_another_commit_is_refused_and_one_of_a_branch_is_not() {
-    let (run, server, world) = setup("attested-commit");
+fn cli_an_attestation_of_another_commit_or_branch_ref_is_refused() {
+    let (run, server, _world) = setup("attested-commit");
+    run.configure_shim("", DEFAULT_ATTESTED_REF, &"f".repeat(40));
     let wrong = run
         .command(
             &server,
             &["--candidate-dir", &run.candidate.to_string_lossy()],
         )
-        .env("SHIM_ATTESTED_DIGEST", "f".repeat(40))
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(wrong.status.code(), Some(1), "{}", text(&wrong));
     assert!(!exists(&run.candidate));
+    run.configure_shim("", "refs/heads/main", COMMIT);
     let branch = run
         .command(
             &server,
             &["--candidate-dir", &run.candidate.to_string_lossy()],
         )
-        .env("SHIM_ATTESTED_REF", "refs/heads/main")
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
-    assert!(branch.status.success(), "{}", text(&branch));
-    assert_eq!(
-        run.candidate_formula("taskrock"),
-        Some(world.expected("taskrock"))
-    );
+    assert_eq!(branch.status.code(), Some(1), "{}", text(&branch));
+    assert!(!exists(&run.candidate));
 }
 
 #[test]

@@ -4,7 +4,6 @@
 use std::fs::{self, DirBuilder};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use velnor_release::SourceRepo;
@@ -69,23 +68,30 @@ impl AttestationVerifier for GhVerifier {
         bytes: &[u8],
         source: &SourceRepo,
         signer: &str,
+        source_ref: &str,
         commit: &str,
     ) -> Result<(), CiError> {
         let scratch = Scratch::create()?;
         let file = scratch.path().join(name);
         fs::write(&file, bytes)
             .map_err(|e| CiError::new(format!("cannot write {}: {e}", file.display())))?;
-        let output = Command::new("mise")
+        let output = super::scrubbed_command("mise")
             .args(["--no-config", "--no-env", "--no-hooks", "exec"])
             .arg(format!("gh@{}", self.gh_version))
             .args(["--", "gh", "attestation", "verify"])
             .arg(&file)
             .args(["--repo", &source.to_string()])
             .args(["--signer-workflow", &format!("{source}/{signer}")])
-            .args(["--source-digest", commit, "--signer-digest", commit])
+            .args([
+                "--source-ref",
+                source_ref,
+                "--source-digest",
+                commit,
+                "--signer-digest",
+                commit,
+            ])
             .arg("--deny-self-hosted-runners")
             .env("GH_TOKEN", &self.token)
-            .env_remove("GITHUB_TOKEN")
             .output()
             .map_err(|e| CiError::new(self.redact(&format!("cannot start mise: {e}"))))?;
         if output.status.success() {

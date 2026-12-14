@@ -68,6 +68,7 @@ FORMULA=${{ inputs.formula }}
 G3_CANARY=${{ secrets.G{n}_CANARY }}
 GATED=widget
 GATED=widget,gadget,widget-{n}
+GATED=widget,widget-preview
 GATE_SPEC=--plan rust --job rust=always --job lint-jactionlint=always --job lint-alint=always --job lint-generator-samples=always --tests rust=root
 GATE_SPEC=--plan rust --job rust=always --job policy=always --tests rust=root
 GATE_SPEC=--plan rust --job rust=always --job policy=policy --tests rust=root

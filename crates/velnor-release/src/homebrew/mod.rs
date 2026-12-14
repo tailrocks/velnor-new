@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod config;
+mod config_check;
+mod conflicts;
 mod error;
 mod error_formula;
 mod existing;
@@ -18,10 +20,15 @@ use crate::ReleaseTarget;
 
 pub use config::parse_config;
 pub use error::{ContentProblem, HomebrewError, IdentityProblem, PlatformProblem};
-pub use existing::{Decision, Existing, ReleaseIdentity, decide, parse_release_urls};
+pub use existing::{
+    Decision, Existing, ExistingIdentity, ReleaseIdentity, decide, parse_release_urls,
+};
 pub use formula::{Archive, MAX_FORMULA_BYTES, ReleaseFacts, render_formula, ruby_string};
 pub use metadata::{CrateMetadata, ManifestShape, inspect_manifest};
-pub use version::{Version, expand_asset_template, looks_like_date_version};
+pub use version::{
+    FormulaVersion, Version, compare_formula_versions, expand_asset_template,
+    looks_like_date_version,
+};
 
 pub const PREVIEW_TAG_PREFIX: &str = "preview-";
 
@@ -46,6 +53,7 @@ pub struct FormulaConfig {
     pub bin: String,
     pub manifest: String,
     pub depends_on: Vec<String>,
+    pub conflicts_with: Vec<FormulaName>,
     pub linux_packages: Vec<String>,
     pub macos_deployment_target: String,
     pub channel: Channel,

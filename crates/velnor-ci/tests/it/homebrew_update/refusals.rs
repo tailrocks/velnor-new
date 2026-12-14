@@ -3,11 +3,11 @@
 
 use velnor_ci::homebrew::{ArchiveError, UpdateError, UpdateMode};
 use velnor_ci::macho::MachoError;
-use velnor_release::homebrew::{Existing, Version};
+use velnor_release::homebrew::{Existing, FormulaVersion, Version};
 use velnor_release::{HomebrewError, ReleaseTarget};
 
 use super::fakes::{FakeSource, FakeVerifier, none};
-use super::world::{COMMIT, SUMS_ID, World, archive_of, config, platforms};
+use super::world::{COMMIT, SUMS_ID, World, archive_of, config};
 
 type Change = fn(&mut World);
 type Expect = fn(&UpdateError) -> bool;
@@ -282,7 +282,9 @@ fn a_binary_that_does_not_match_the_target_or_the_archive_that_hides_it_refuses_
 fn a_release_never_moves_a_formula_backwards_or_changes_it_in_place() {
     let world = World::taskrock();
     let text = world.updated_text();
-    let version = |text: &str| Version::parse(text).unwrap_or_else(|| unreachable!("{text}"));
+    let version = |text: &str| {
+        FormulaVersion::Stable(Version::parse(text).unwrap_or_else(|| unreachable!("{text}")))
+    };
     let newer = text.replace("v0.4.1", "v0.5.0");
     let existing =
         Existing::classify(&newer, &world.formula).unwrap_or_else(|e| unreachable!("{e}"));
@@ -291,8 +293,8 @@ fn a_release_never_moves_a_formula_backwards_or_changes_it_in_place() {
         failure.error,
         UpdateError::Homebrew(HomebrewError::Downgrade {
             formula: "taskrock".to_owned(),
-            existing: version("0.5.0"),
-            requested: version("0.4.1"),
+            existing: Box::new(version("0.5.0")),
+            requested: Box::new(version("0.4.1")),
         })
     );
     let edited = format!("{text}# hand edit\n");
@@ -306,31 +308,6 @@ fn a_release_never_moves_a_formula_backwards_or_changes_it_in_place() {
             version: version("0.4.1"),
         })
     );
-}
-
-#[test]
-fn a_formula_of_the_preview_channel_is_refused_with_no_request_at_all() {
-    let formula = config(
-        "name = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"preview-{{ commit }}\"\nchannel = \"preview\"\n",
-        &platforms("widget"),
-    );
-    let world = World::new(formula, "v1.0.0", "1.0.0");
-    let source = world.source();
-    let error = world
-        .run(
-            UpdateMode::Schedule,
-            &Existing::Absent,
-            &source,
-            &FakeVerifier::default(),
-        )
-        .err();
-    assert_eq!(
-        error,
-        Some(UpdateError::Homebrew(HomebrewError::ChannelNotSupported {
-            formula: "widget".to_owned()
-        }))
-    );
-    none(source.calls());
 }
 
 #[test]

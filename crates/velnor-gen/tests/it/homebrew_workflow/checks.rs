@@ -59,10 +59,11 @@ pub(super) fn assert_permissions_and_environments(doc: &Value) -> TestResult {
     Ok(())
 }
 
-type ExpectedStep = (&'static str, Option<&'static str>, Option<&'static str>);
+type ExpectedStep<'a> = (&'a str, Option<&'static str>, Option<&'static str>);
 
-pub(super) fn assert_exact_steps(doc: &Value) -> TestResult {
-    let expected: [(&str, &[ExpectedStep]); 3] = [
+pub(super) fn assert_exact_steps(doc: &Value, helper_version: &str) -> TestResult {
+    let install_velnor = format!("Install velnor-ci {helper_version}");
+    let expected: [(&str, &[ExpectedStep<'_>]); 3] = [
         (
             "update",
             &[
@@ -71,7 +72,7 @@ pub(super) fn assert_exact_steps(doc: &Value) -> TestResult {
                     None,
                     Some("test \"$GITHUB_REF\" = \"refs/heads/$DEFAULT_BRANCH\""),
                 ),
-                ("Install velnor-ci 0.1.132", Some(SETUP_VELNOR), None),
+                (install_velnor.as_str(), Some(SETUP_VELNOR), None),
                 ("Install gh@2.104.0", Some(MISE), None),
                 ("Check out", Some(CHECKOUT), None),
                 ("Update the formulas", None, Some(UPDATE_CMD)),
@@ -86,7 +87,7 @@ pub(super) fn assert_exact_steps(doc: &Value) -> TestResult {
         (
             "propose",
             &[
-                ("Install velnor-ci 0.1.132", Some(SETUP_VELNOR), None),
+                (install_velnor.as_str(), Some(SETUP_VELNOR), None),
                 ("Check out", Some(CHECKOUT), None),
                 ("Download the formulas", Some(DOWNLOAD_ARTIFACT), None),
                 ("Create the tap bot token", None, Some(MINT_CMD)),
@@ -191,5 +192,25 @@ pub(super) fn assert_token_and_secret_placement(doc: &Value) -> TestResult {
         ]
     );
     assert_eq!(homebrew_updates, ["update"]);
+    Ok(())
+}
+
+pub(super) fn assert_long_gated_and_mixed_case(
+    text: &str,
+    doc: &Value,
+    expected_names: &[String],
+) -> TestResult {
+    assert!(!text.contains("Acme"), "mixed-case repo leaked into workflow");
+    let steps = steps_of(doc, "formula-checks")?;
+    let verify = steps
+        .iter()
+        .find(|step| step["name"] == "Verify the formulas")
+        .ok_or("missing Verify the formulas")?;
+    let gated = verify["env"]["GATED"].as_str().ok_or("missing GATED")?;
+    assert!(gated.len() > 2_000, "len={}", gated.len());
+    assert_eq!(gated, expected_names.join(","));
+    let run = verify["run"].as_str().ok_or("missing run")?;
+    assert!(run.len() <= 2_000);
+    assert!(run.contains("--gated=\"$GATED\""));
     Ok(())
 }

@@ -19,11 +19,16 @@ use crate::yaml_tree::document;
 
 mod checks;
 mod formula_check;
+mod preview;
 mod wiring;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const SAMPLES: [&str; 2] = ["homebrew-tap", "homebrew-tap-multi"];
+const SAMPLES: [(&str, &str); 3] = [
+    ("homebrew-tap", "0.1.132"),
+    ("homebrew-tap-multi", "0.1.132"),
+    ("homebrew-tap-preview", "0.1.132"),
+];
 const WORKFLOW_PATHS: [RepoPath; 2] = [HOMEBREW_WORKFLOW_PATH, HOMEBREW_CHECK_WORKFLOW_PATH];
 
 fn tap() -> Result<RepoView, Box<dyn Error>> {
@@ -221,11 +226,11 @@ fn a_hand_written_or_badly_sealed_workflow_is_left_to_the_drift_guard() -> TestR
 
 #[test]
 fn only_propose_holds_the_write_token() -> TestResult {
-    for sample in SAMPLES {
+    for (sample, version) in SAMPLES {
         let (text, doc) = render_sample(sample)?;
         assert!(!text.contains("tailrocks/homebrew"), "{sample}");
         checks::assert_permissions_and_environments(&doc)?;
-        checks::assert_exact_steps(&doc)?;
+        checks::assert_exact_steps(&doc, version)?;
         checks::assert_token_and_secret_placement(&doc)?;
     }
     Ok(())
@@ -233,7 +238,7 @@ fn only_propose_holds_the_write_token() -> TestResult {
 
 #[test]
 fn update_and_propose_wire_the_candidate_artifact_under_queue_concurrency() -> TestResult {
-    for sample in SAMPLES {
+    for (sample, _) in SAMPLES {
         let (_, doc) = render_sample(sample)?;
         let (refs, dangling) = dangling_refs(&doc, &Callees::new());
         assert!(refs > 0 && dangling.is_empty(), "{sample}: {dangling:#?}");
@@ -245,7 +250,7 @@ fn update_and_propose_wire_the_candidate_artifact_under_queue_concurrency() -> T
 
 #[test]
 fn keep_alive_runs_only_on_schedule_and_skips_manually_disabled_workflows() -> TestResult {
-    for sample in SAMPLES {
+    for (sample, _) in SAMPLES {
         let (_, doc) = render_sample(sample)?;
         wiring::assert_keep_alive(&doc)?;
     }
@@ -255,11 +260,16 @@ fn keep_alive_runs_only_on_schedule_and_skips_manually_disabled_workflows() -> T
 #[test]
 fn formula_check_matches_contract_for_both_samples() -> TestResult {
     let cases = [
-        ("homebrew-tap", &["widget"][..], false),
+        ("homebrew-tap", &[("widget", &[][..])][..], false),
         (
             "homebrew-tap-multi",
-            &["widget", "gadget", "widget-2"][..],
+            &[("widget", &[][..]), ("gadget", &[][..]), ("widget-2", &[][..])][..],
             true,
+        ),
+        (
+            "homebrew-tap-preview",
+            &[("widget", &["widget-preview"][..]), ("widget-preview", &["widget"][..])][..],
+            false,
         ),
     ];
     for (sample, formulas, expect_apt) in cases {
@@ -290,8 +300,15 @@ fn formula_check_matches_contract_for_both_samples() -> TestResult {
 #[test]
 fn trust_comes_before_every_brew_gate() -> TestResult {
     for (sample, formulas) in [
-        ("homebrew-tap", &["widget"][..]),
-        ("homebrew-tap-multi", &["widget", "gadget", "widget-2"][..]),
+        ("homebrew-tap", &[("widget", &[][..])][..]),
+        (
+            "homebrew-tap-multi",
+            &[("widget", &[][..]), ("gadget", &[][..]), ("widget-2", &[][..])][..],
+        ),
+        (
+            "homebrew-tap-preview",
+            &[("widget", &["widget-preview"][..]), ("widget-preview", &["widget"][..])][..],
+        ),
     ] {
         let (_, doc) = render_check_sample(sample)?;
         formula_check::assert_trust_order(&doc, formulas)?;
@@ -339,5 +356,5 @@ fn long_gated_list_and_mixed_case_repository_stay_valid() -> TestResult {
     }
     view.files.insert(HOMEBREW_CONFIG_PATH, config.into_bytes());
     let text = check_workflow(&view)?;
-    formula_check::assert_long_gated_and_mixed_case(&text, &document(&text)?, &expected_names)
+    checks::assert_long_gated_and_mixed_case(&text, &document(&text)?, &expected_names)
 }

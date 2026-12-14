@@ -5,7 +5,7 @@ use std::fs::{self, DirBuilder};
 use std::io::Write as _;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use velnor_release::TapRepo;
@@ -33,20 +33,6 @@ const GUARDED_GIT_SETTINGS: &[(&str, &str)] = &[
     ("http.followRedirects", "false"),
     ("gc.auto", "0"),
     ("maintenance.auto", "false"),
-];
-
-const SCRUBBED_GIT_VARS: &[&str] = &[
-    "GITHUB_TOKEN",
-    "GH_TOKEN",
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_CONFIG_COUNT",
-    "GIT_CONFIG_PARAMETERS",
-    "GIT_CONFIG",
-    "GIT_TRACE",
-    "GIT_TRACE_CURL",
-    "GIT_CURL_VERBOSE",
 ];
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -131,19 +117,12 @@ impl ProposeContext {
         stdin: Option<&[u8]>,
         index_file: Option<&Path>,
     ) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), CiError> {
-        let mut command = Command::new("git");
+        let mut command = super::super::scrubbed_git();
         command.arg("-C").arg(&self.checkout);
         for (key, value) in GUARDED_GIT_SETTINGS {
             command.arg("-c").arg(format!("{key}={value}"));
         }
         command.args(args);
-        for var in SCRUBBED_GIT_VARS {
-            command.env_remove(var);
-        }
-        command
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_TERMINAL_PROMPT", "0");
         if let Some(identity) = bot {
             let login = identity.login();
             let email = identity.email();

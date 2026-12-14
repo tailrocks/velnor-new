@@ -12,6 +12,7 @@ use velnor_release::{
 use crate::fixture::TestResult;
 
 mod accepted;
+mod conflicts;
 mod expressions;
 mod grammar;
 mod refusals;
@@ -99,6 +100,10 @@ fn the_documented_example_parses_into_its_domain_types() -> TestResult {
     assert_eq!(formula.bin, "taskrock");
     assert_eq!(formula.manifest, "crates/taskrock/Cargo.toml");
     assert_eq!(formula.depends_on, ["gh"]);
+    assert_eq!(
+        formula.conflicts_with,
+        Vec::<velnor_release::FormulaName>::new()
+    );
     assert_eq!(formula.linux_packages, Vec::<String>::new());
     assert_eq!(
         formula.assets,

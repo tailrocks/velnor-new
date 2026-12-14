@@ -5,15 +5,17 @@ pub mod archive;
 mod elf;
 mod error;
 mod manifest;
+mod preview;
+mod preview_select;
 mod verify;
 
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use velnor_release::homebrew::{
-    Archive, Decision, Existing, ReleaseFacts, Version, decide, render_formula,
+    Archive, Decision, Existing, FormulaVersion, ReleaseFacts, decide, render_formula,
 };
-use velnor_release::{Channel, FormulaConfig, HomebrewError, SourceRepo, TapRepo};
+use velnor_release::{Channel, FormulaConfig, SourceRepo, TapRepo};
 
 pub use self::archive::{ArchiveError, Limits};
 pub use self::elf::ElfError;
@@ -39,6 +41,7 @@ pub struct ApiRelease {
 pub trait TapSource {
     fn releases(&self, source: &SourceRepo) -> Result<Vec<ApiRelease>, CiError>;
     fn release(&self, source: &SourceRepo, tag: &str) -> Result<ApiRelease, CiError>;
+    fn default_branch(&self, source: &SourceRepo) -> Result<String, CiError>;
     fn tag_commit(&self, source: &SourceRepo, tag: &str) -> Result<String, CiError>;
     fn asset(&self, source: &SourceRepo, id: u64, limit: u64) -> Result<Vec<u8>, CiError>;
     fn file_at(
@@ -56,6 +59,7 @@ pub trait AttestationVerifier {
         bytes: &[u8],
         source: &SourceRepo,
         signer: &str,
+        source_ref: &str,
         commit: &str,
     ) -> Result<(), CiError>;
 }
@@ -64,12 +68,13 @@ pub trait AttestationVerifier {
 pub enum UpdateMode<'a> {
     Schedule,
     Dispatch(&'a str),
+    Verify(&'a str),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Updated {
     pub text: String,
-    pub version: Version,
+    pub version: FormulaVersion,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,16 +83,21 @@ pub enum Outcome {
     Unchanged,
     NoMatchingRelease,
     SkippedMissingAsset { tag: String, asset: String },
+    Skipped,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateReport {
+    pub skips: Vec<String>,
     pub outcome: Outcome,
 }
 
 impl UpdateReport {
     fn of(outcome: Outcome) -> Self {
-        Self { outcome }
+        Self {
+            skips: Vec::new(),
+            outcome,
+        }
     }
 }
 
@@ -155,10 +165,7 @@ pub fn update_formula(
     limits: &Limits,
 ) -> Result<UpdateReport, UpdateError> {
     if formula.channel == Channel::Preview {
-        return Err(HomebrewError::ChannelNotSupported {
-            formula: formula.name.to_string(),
-        }
-        .into());
+        return preview::update_preview(formula, tap, mode, existing, source, verifier, limits);
     }
     let release = match mode {
         UpdateMode::Schedule => {
@@ -168,10 +175,10 @@ pub fn update_formula(
                 None => return Ok(UpdateReport::of(Outcome::NoMatchingRelease)),
             }
         }
-        UpdateMode::Dispatch(tag) => requested(formula, source, tag)?,
+        UpdateMode::Dispatch(tag) | UpdateMode::Verify(tag) => requested(formula, source, tag)?,
     };
     let tag = release.tag_name.as_str();
-    let version =
+    let stable_version =
         formula
             .tag
             .version_of(tag)
@@ -180,7 +187,7 @@ pub fn update_formula(
                 source: formula.source.to_string(),
                 tag: tag.to_owned(),
             })?;
-    let names = verify::expand(formula, &version)?;
+    let names = verify::expand(formula, Some(&stable_version))?;
     let located = match verify::locate(&release, &names)? {
         Lookup::Found(located) => located,
         Lookup::Missing(asset) if mode == UpdateMode::Schedule => {
@@ -198,7 +205,8 @@ pub fn update_formula(
     };
     let commit = source.tag_commit(&formula.source, tag)?;
     let fetched = verify::fetch(source, formula, &located, limits)?;
-    verify::attest(verifier, formula, &fetched, &commit)?;
+    let source_ref = format!("refs/tags/{tag}");
+    verify::attest(verifier, formula, &fetched, &source_ref, &commit)?;
     verify::inspect(formula, &fetched, limits)?;
     let metadata = manifest::crate_metadata(source, &formula.source, &formula.manifest, &commit)?;
     let archives: BTreeMap<_, _> = fetched
@@ -213,10 +221,11 @@ pub fn update_formula(
             )
         })
         .collect();
+    let version = FormulaVersion::Stable(stable_version);
     let facts = ReleaseFacts {
         tag: tag.to_owned(),
         commit: commit.clone(),
-        version,
+        version: version.clone(),
         archives,
     };
     let text = render_formula(formula, tap, &facts, &metadata)?;

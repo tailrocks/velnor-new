@@ -4,6 +4,7 @@
 use std::fmt;
 
 use velnor_release::HomebrewError;
+use velnor_release::homebrew::Version;
 
 use super::archive::ArchiveError;
 use super::elf::ElfError;
@@ -19,6 +20,10 @@ pub enum UpdateError {
         tag: String,
     },
     ReleaseIsPrerelease {
+        source: String,
+        tag: String,
+    },
+    ReleaseIsNotPrerelease {
         source: String,
         tag: String,
     },
@@ -80,6 +85,33 @@ pub enum UpdateError {
         first: String,
         second: String,
     },
+    PreviewTagWrongCommit {
+        source: String,
+        tag: String,
+        expected: String,
+        found: String,
+    },
+    PreviewVersionAsset {
+        tag: String,
+        detail: String,
+    },
+    PreviewCommitMismatch {
+        tag: String,
+        found: String,
+        expected: String,
+    },
+    PreviewTitleMismatch {
+        tag: String,
+        name: String,
+        version: String,
+    },
+    PreviewVersionTie {
+        first: String,
+        second: String,
+        source: String,
+        base: Version,
+        count: u64,
+    },
     WorkspaceOutsideRepository {
         manifest: String,
         workspace: String,
@@ -114,6 +146,9 @@ impl fmt::Display for UpdateError {
             }
             Self::ReleaseIsPrerelease { source, tag } => {
                 write!(f, "release {tag} of {source} is a pre-release")
+            }
+            Self::ReleaseIsNotPrerelease { source, tag } => {
+                write!(f, "release {tag} of {source} is not a pre-release")
             }
             Self::ReleaseTagMismatchesForm {
                 formula,
@@ -171,9 +206,48 @@ impl fmt::Display for UpdateError {
             Self::Macho { archive, failure } => {
                 write!(f, "archive {archive}: {failure}")
             }
+            other => other.fmt_tail(f),
+        }
+    }
+}
+
+impl UpdateError {
+    fn fmt_tail(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::TagMoved { tag, first, second } => write!(
                 f,
                 "tag {tag} moved from {first} to {second} while the formula was rendered"
+            ),
+            Self::PreviewTagWrongCommit {
+                source,
+                tag,
+                expected,
+                found,
+            } => write!(f, "tag {tag} of {source} is on {found}, not on {expected}"),
+            Self::PreviewVersionAsset { tag, detail } => {
+                write!(f, "release {tag}: invalid VERSION asset ({detail})")
+            }
+            Self::PreviewCommitMismatch {
+                tag,
+                found,
+                expected,
+            } => write!(
+                f,
+                "release {tag}: COMMIT says {found}, the tag is on {expected}"
+            ),
+            Self::PreviewTitleMismatch { tag, name, version } => write!(
+                f,
+                "release {tag} is named {name} but its VERSION asset says {version}"
+            ),
+            Self::PreviewVersionTie {
+                first,
+                second,
+                source,
+                base,
+                count,
+            } => write!(
+                f,
+                "releases {first} and {second} of {source} tie at {base}-preview.{count}"
             ),
             Self::WorkspaceOutsideRepository {
                 manifest,
@@ -191,6 +265,7 @@ impl fmt::Display for UpdateError {
                     "no workspace manifest holds the inherited fields of {manifest}"
                 )
             }
+            _ => unreachable!("handled in Display::fmt"),
         }
     }
 }

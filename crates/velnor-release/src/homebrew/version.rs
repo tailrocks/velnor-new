@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::cmp::Ordering;
 use std::fmt;
 
-use super::{TagForm, VERSION_PLACEHOLDER};
+use super::{FormulaConfig, HomebrewError, TagForm, VERSION_PLACEHOLDER};
+use crate::PreviewVersion;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Version {
@@ -28,6 +30,39 @@ impl Version {
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FormulaVersion {
+    Stable(Version),
+    Preview(PreviewVersion),
+}
+
+impl fmt::Display for FormulaVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Stable(version) => fmt::Display::fmt(version, f),
+            Self::Preview(version) => fmt::Display::fmt(version, f),
+        }
+    }
+}
+
+pub fn compare_formula_versions(
+    formula: &FormulaConfig,
+    existing: &FormulaVersion,
+    requested: &FormulaVersion,
+) -> Result<Ordering, HomebrewError> {
+    match (existing, requested) {
+        (FormulaVersion::Stable(current), FormulaVersion::Stable(candidate)) => {
+            Ok(current.cmp(candidate))
+        }
+        (FormulaVersion::Preview(current), FormulaVersion::Preview(candidate)) => {
+            Ok(current.order_key().cmp(&candidate.order_key()))
+        }
+        _ => Err(HomebrewError::ChannelChanged {
+            formula: formula.name.to_string(),
+        }),
     }
 }
 

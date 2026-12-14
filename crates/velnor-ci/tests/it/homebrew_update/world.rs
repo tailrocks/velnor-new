@@ -110,6 +110,7 @@ pub(crate) const RENDER_ORDER: [ReleaseTarget; 4] = [
     ReleaseTarget::LinuxX64,
 ];
 
+#[derive(Clone)]
 pub(crate) struct World {
     pub(crate) formula: FormulaConfig,
     pub(crate) tap: TapRepo,
@@ -221,6 +222,7 @@ impl World {
     pub(crate) fn source(&self) -> FakeSource {
         FakeSource {
             releases: vec![self.release.clone()],
+            default_branch: "main".to_owned(),
             assets: self.bodies.clone(),
             files: self.files.clone(),
             commits: self.commits.clone(),

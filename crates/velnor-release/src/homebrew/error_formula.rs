@@ -40,9 +40,9 @@ impl HomebrewError {
                 f,
                 "formula {formula} {version} would change without a new version; a release is immutable, so refusing"
             ),
-            Self::ChannelNotSupported { formula } => write!(
+            Self::ChannelChanged { formula } => write!(
                 f,
-                "formula {formula} uses channel preview, which velnor-ci homebrew update cannot update yet"
+                "formula {formula} cannot change between the stable and the preview channel"
             ),
             Self::HeaderTooLong { formula, columns } => write!(
                 f,

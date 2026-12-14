@@ -5,11 +5,12 @@ mod candidate_dir;
 mod context;
 mod git_ops;
 mod pull;
+mod tip;
 
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use velnor_release::homebrew::Version;
+use velnor_release::homebrew::FormulaVersion;
 
 use crate::cli::ProposeArgs;
 use crate::error::CiError;
@@ -21,17 +22,22 @@ use candidate_dir::read_candidate_directory;
 use context::ProposeContext;
 use git_ops::{check_snapshot_stability, is_ancestor, push_proposal_branch, read_tracked_config};
 use pull::{
-    disable_auto_merge, fetch_bot_identity, fetch_default_branch, plan_branch_and_pull,
-    query_graphql_pull, reconcile_auto_merge, reconcile_pull_metadata,
+    disable_auto_merge, fetch_bot_identity, fetch_default_branch, query_graphql_pull,
+    reconcile_auto_merge, reconcile_pull_metadata,
 };
+use tip::{PullPlan, plan_branch_and_pull};
 
 enum FormulaOutcome {
     Proposed {
-        version: Version,
+        version: FormulaVersion,
         url: String,
         head_sha: String,
     },
     Unchanged,
+    Skipped {
+        tag: String,
+        existing: FormulaVersion,
+    },
 }
 
 fn emit_masks_if_actions(ctx: &ProposeContext) -> Result<(), CiError> {
@@ -119,7 +125,7 @@ fn propose_one(
         None,
         None,
     )?;
-    let Some(plan) = plan_branch_and_pull(
+    let plan = match plan_branch_and_pull(
         ctx,
         candidate,
         &verified_ref,
@@ -127,9 +133,15 @@ fn propose_one(
         tip_sha,
         default_branch,
         bot,
-    )?
-    else {
-        return Ok(FormulaOutcome::Unchanged);
+    )? {
+        PullPlan::Unchanged => return Ok(FormulaOutcome::Unchanged),
+        PullPlan::Skipped(existing) => {
+            return Ok(FormulaOutcome::Skipped {
+                tag: candidate.identity.tag.clone(),
+                existing,
+            });
+        }
+        PullPlan::Propose(plan) => plan,
     };
     let headline = bot.commit_subject(name, &candidate.identity.version);
     let body_text = pr_body(&candidate.formula.source, &candidate.identity.tag);
@@ -176,7 +188,7 @@ fn propose_one(
     if mutated {
         let url = pr_url(&ctx.server, &ctx.tap, pr_number)?;
         Ok(FormulaOutcome::Proposed {
-            version: candidate.identity.version,
+            version: candidate.identity.version.clone(),
             url,
             head_sha: target_sha,
         })
@@ -221,6 +233,13 @@ pub(super) fn run_propose(args: &ProposeArgs) -> Result<String, CiError> {
             }
             Ok(FormulaOutcome::Unchanged) => {
                 let _ = writeln!(report, "{}: unchanged", candidate.formula.name);
+            }
+            Ok(FormulaOutcome::Skipped { tag, existing }) => {
+                let _ = writeln!(
+                    report,
+                    "skip {} {tag}: the tap already serves {existing}",
+                    candidate.formula.name
+                );
             }
             Err(error) => {
                 failures.push(format!("{}: {error}", candidate.formula.name));

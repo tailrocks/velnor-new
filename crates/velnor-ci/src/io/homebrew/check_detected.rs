@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fmt::Write;
-use std::process::Command;
 
 use super::CONFIG_LIMIT;
 use crate::cli::CheckDetectedArgs;
@@ -24,16 +23,13 @@ fn read_record(path: &std::path::Path) -> Result<Vec<DetectRow>, CiError> {
 }
 
 fn detect(row: &DetectRow) -> Result<String, String> {
-    let mut command = Command::new("brew");
+    let mut command = super::scrubbed_command("brew");
     command
         .args(["ruby", "-e", EXPRESSION])
-        .env(URL_VARIABLE, &row.url)
-        .env_remove("GITHUB_TOKEN")
-        .env_remove("GH_TOKEN");
-    match &row.tag {
-        Some(tag) => command.env(TAG_VARIABLE, tag),
-        None => command.env_remove(TAG_VARIABLE),
-    };
+        .env(URL_VARIABLE, &row.url);
+    if let Some(tag) = &row.tag {
+        command.env(TAG_VARIABLE, tag);
+    }
     let output = command
         .output()
         .map_err(|error| format!("cannot run brew: {error}"))?;

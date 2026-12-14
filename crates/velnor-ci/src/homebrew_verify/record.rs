@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::{Deserialize, Serialize};
-use velnor_release::TagForm;
+use velnor_release::{Channel, TagForm};
 
 use super::Verified;
 
@@ -18,6 +18,9 @@ pub struct DetectRow {
 
 #[must_use]
 pub fn detect_rows(verified: &Verified<'_>) -> Vec<DetectRow> {
+    if verified.formula.channel != Channel::Stable {
+        return Vec::new();
+    }
     let tag = matches!(verified.formula.tag, TagForm::Prefixed { .. })
         .then(|| verified.version.to_string());
     verified

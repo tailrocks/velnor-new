@@ -31,6 +31,10 @@ fn formula_fields() -> Vec<(String, String)> {
         field("manifest", keys(&format!("manifest = {quoted}\n"))),
         field("depends_on", keys(&format!("depends_on = [{quoted}]\n"))),
         field(
+            "conflicts_with",
+            keys(&format!("conflicts_with = [{quoted}]\n")),
+        ),
+        field(
             "linux_packages",
             keys(&format!("linux_packages = [{quoted}]\n")),
         ),

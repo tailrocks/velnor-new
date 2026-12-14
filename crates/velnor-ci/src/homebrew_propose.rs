@@ -13,7 +13,9 @@ pub use graphql::{
     DISABLE_AUTO_MERGE_MUTATION, ENABLE_AUTO_MERGE_MUTATION, GraphqlAutoMerge, GraphqlPullState,
     MERGE_PULL_REQUEST_MUTATION, PULL_GRAPHQL_QUERY, parse_pull_graphql, require_mutation_field,
 };
-use velnor_release::homebrew::{MAX_FORMULA_BYTES, ReleaseIdentity, Version, parse_release_urls};
+use velnor_release::homebrew::{
+    FormulaVersion, MAX_FORMULA_BYTES, ReleaseIdentity, parse_release_urls,
+};
 use velnor_release::{FormulaConfig, FormulaName, HomebrewConfig, SourceRepo, TapRepo};
 
 use crate::error::CiError;
@@ -80,12 +82,12 @@ impl BotIdentity {
     }
 
     #[must_use]
-    pub fn commit_subject(&self, formula: &FormulaName, version: &Version) -> String {
+    pub fn commit_subject(&self, formula: &FormulaName, version: &FormulaVersion) -> String {
         format!("{formula} {version}")
     }
 
     #[must_use]
-    pub fn commit_message(&self, formula: &FormulaName, version: &Version) -> String {
+    pub fn commit_message(&self, formula: &FormulaName, version: &FormulaVersion) -> String {
         format!("{formula} {version}\n\n{}\n", self.trailer())
     }
 }

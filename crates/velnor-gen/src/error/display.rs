@@ -20,7 +20,7 @@ pub(super) fn fmt_homebrew_floor(
 ) -> fmt::Result {
     write!(
         f,
-        "update-formula.yml runs velnor-ci homebrew update, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
+        "update-formula.yml and formula-check.yml require velnor-ci 0.1.132 or newer, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
     )
 }
 

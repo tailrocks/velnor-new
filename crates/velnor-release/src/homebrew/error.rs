@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use super::Version;
+use super::FormulaVersion;
 use crate::MacosVersion;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,14 +67,14 @@ pub enum HomebrewError {
     },
     Downgrade {
         formula: String,
-        existing: Version,
-        requested: Version,
+        existing: Box<FormulaVersion>,
+        requested: Box<FormulaVersion>,
     },
     SameVersionChanged {
         formula: String,
-        version: Version,
+        version: FormulaVersion,
     },
-    ChannelNotSupported {
+    ChannelChanged {
         formula: String,
     },
     HeaderTooLong {
@@ -103,6 +103,10 @@ pub enum PlatformProblem {
         platform: String,
         asset: String,
     },
+    PreviewVersionAsset {
+        platform: String,
+        asset: String,
+    },
     DuplicateAsset {
         asset: String,
     },
@@ -124,6 +128,10 @@ pub enum ContentProblem {
     InvalidBin { bin: String },
     InvalidManifest { path: String },
     InvalidDependency { dependency: String },
+    SelfConflict,
+    DuplicateConflict { other: String },
+    UnknownConflict { other: String },
+    MissingConflict { missing: String },
     InvalidTestArgument { value: String },
     InvalidTestExpectation,
 }
@@ -195,7 +203,7 @@ impl fmt::Display for HomebrewError {
             | Self::NoConsistentVersion { .. }
             | Self::Downgrade { .. }
             | Self::SameVersionChanged { .. }
-            | Self::ChannelNotSupported { .. }
+            | Self::ChannelChanged { .. }
             | Self::HeaderTooLong { .. } => Ok(()),
         }
     }
@@ -237,6 +245,10 @@ impl fmt::Display for PlatformProblem {
                 f,
                 "has asset {asset:?} for {platform}, which must be a .tar.gz file name of letters, digits, '.', '_', '-' and {{{{ version }}}}"
             ),
+            Self::PreviewVersionAsset { platform, asset } => write!(
+                f,
+                "has asset {asset:?} for {platform}, which cannot hold {{{{ version }}}} on the preview channel"
+            ),
             Self::DuplicateAsset { asset } => {
                 write!(f, "gives two platforms the asset template {asset:?}")
             }
@@ -277,6 +289,17 @@ impl fmt::Display for ContentProblem {
                 f,
                 "depends on {dependency:?}, which is not a valid Homebrew formula name"
             ),
+            Self::SelfConflict => f.write_str("conflicts with itself"),
+            Self::DuplicateConflict { other } => {
+                write!(f, "lists {other:?} in conflicts_with twice")
+            }
+            Self::UnknownConflict { other } => write!(
+                f,
+                "conflicts with {other:?}, which is not another [[formula]] of this file"
+            ),
+            Self::MissingConflict { missing } => {
+                write!(f, "must list {missing:?} in conflicts_with")
+            }
             Self::InvalidTestArgument { value } => write!(
                 f,
                 "has test argument {value:?}, which must match [A-Za-z0-9._=:/@%+-]+"

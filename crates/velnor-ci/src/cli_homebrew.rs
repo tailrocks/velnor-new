@@ -12,11 +12,11 @@ use crate::release::PlainName;
 #[derive(Debug, Subcommand)]
 pub enum HomebrewCommand {
     #[command(
-        about = "Read .velnor/homebrew.toml in a tap checkout and, for one formula and tag or for the newest release of every formula, verify the release of its source repository (attestations and digests against one commit, and the macOS binaries) and write each changed Formula/<name>.rb into a candidate directory, never into the checkout. Reads GITHUB_TOKEN, GITHUB_REPOSITORY (the tap), GITHUB_API_URL, GITHUB_OUTPUT (appends any_changed=true or any_changed=false) and VELNOR_GH_VERSION. Every archive is attested for the repository, the signer workflow, the tagged commit as source digest and the same commit as signer digest, and for no particular ref, so the tag protection of the source repository is what binds a tag to its commit. Exit 1 when any formula fails"
+        about = "Read .velnor/homebrew.toml in a tap checkout and, for one formula and tag or for the newest release of every formula, verify the release of its source repository (attestations and digests against one commit and its source ref, and the macOS binaries) and write each changed Formula/<name>.rb into a candidate directory, never into the checkout. Reads GITHUB_TOKEN, GITHUB_REPOSITORY (the tap), GITHUB_API_URL, GITHUB_OUTPUT (appends any_changed=true or any_changed=false) and VELNOR_GH_VERSION. Stable releases verify against refs/tags/<tag>; preview releases verify against refs/heads/<default_branch>. Exit 1 when any formula fails"
     )]
     Update(UpdateArgs),
     #[command(
-        about = "In a pull request check of a tap, repeat the verification and rendering of update for the tag that the url of every changed Formula/<name>.rb names, and require byte equality; refuse anything the updater would not write. Reads .velnor/homebrew.toml and the formulas from the git objects of the pull request merge commit (HEAD, its first parent is the base), never from the working tree. Reads GITHUB_TOKEN, GITHUB_REPOSITORY (the tap), GITHUB_API_URL, GITHUB_EVENT_PATH, GITHUB_OUTPUT (appends formula-<name>=changed, tap, tap_dir, linux_packages and detect_record) and VELNOR_GH_VERSION. Runs no brew. Preview formulas are deferred: a changed formula of the preview channel is refused until they are supported. Prints no formula changed when no formula changed. Exit 1 when any check fails"
+        about = "In a pull request check of a tap, repeat the verification and rendering of update for the tag that the url of every changed Formula/<name>.rb names, and require byte equality; refuse anything the updater would not write. Reads .velnor/homebrew.toml and the formulas from the git objects of the pull request merge commit (HEAD, its first parent is the base), never from the working tree. Reads GITHUB_TOKEN, GITHUB_REPOSITORY (the tap), GITHUB_API_URL, GITHUB_EVENT_PATH, GITHUB_OUTPUT (appends formula-<name>=changed, tap, tap_dir, linux_packages and detect_record) and VELNOR_GH_VERSION. Runs no brew. Supports both stable and preview formulas, and writes detect_record rows only for stable formulas. Prints no formula changed when no formula changed. Exit 1 when any check fails"
     )]
     Verify(VerifyArgs),
     #[command(
@@ -96,7 +96,7 @@ pub struct VerifyArgs {
     #[arg(
         long = "stage-taps-under",
         value_name = "DIR",
-        help = "The Homebrew taps folder; after every check passed, creates <DIR>/<owner>/homebrew-<suffix>/Formula/<name>.rb, in lower case, holding the verified bytes of each changed formula; the tap directory must not exist"
+        help = "The Homebrew taps folder; after every check passed, creates <DIR>/<owner>/homebrew-<suffix>/Formula/<name>.rb, in lower case, holding the verified bytes of each changed formula and any unchanged base conflict peers; the tap directory must not exist"
     )]
     pub stage_taps_under: Option<PathBuf>,
     #[arg(

@@ -30,6 +30,7 @@ const NON_BUILD_FILES: &[(&str, &str)] = &[
         "io/fetch_run.rs",
         "runs cargo fetch with the explicit environment of the crates mirror",
     ),
+    ("io/homebrew.rs", "runs git and gh with env_clear"),
 ];
 
 fn sources(directory: &Path, found: &mut Vec<PathBuf>) {

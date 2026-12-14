@@ -42,13 +42,14 @@ fn step_prefix<'a>(steps: &'a [Value], prefix: &str) -> Result<(usize, &'a Value
 pub(super) fn assert_sample_check(
     text: &str,
     doc: &Value,
-    expected_formulas: &[&str],
+    expected_formulas: &[(&str, &[&str])],
     expect_apt: bool,
 ) -> TestResult {
     assert_workflow_header(text, doc)?;
     let steps = steps_of(doc, "formula-checks")?;
     assert_step_safety_and_tools(steps)?;
-    assert_verify_and_setup(steps, &expected_formulas.join(","), expect_apt)?;
+    let gated: Vec<&str> = expected_formulas.iter().map(|(name, _)| *name).collect();
+    assert_verify_and_setup(steps, &gated.join(","), expect_apt)?;
     assert_formula_gates(steps, expected_formulas)?;
     Ok(())
 }
@@ -234,23 +235,36 @@ fn assert_apt_steps(
     Ok(())
 }
 
-pub(super) fn assert_formula_gates(steps: &[Value], formulas: &[&str]) -> TestResult {
+pub(super) fn assert_formula_gates(
+    steps: &[Value],
+    formulas: &[(&str, &[&str])],
+) -> TestResult {
     let (detect_idx, _) = step_at(steps, "Check the detected versions")?;
     let tail = &steps[detect_idx + 1..];
-    assert_eq!(tail.len(), formulas.len() * 6);
-    for (formula_index, name) in formulas.iter().enumerate() {
-        let group = &tail[formula_index * 6..(formula_index + 1) * 6];
+    let total_expected: usize = formulas.iter().map(|(_, peers)| 6 + peers.len()).sum();
+    assert_eq!(tail.len(), total_expected);
+    let mut cursor = 0;
+    for (name, peers) in formulas {
+        let len = 6 + peers.len();
+        let group = &tail[cursor..cursor + len];
+        cursor += len;
         let expected_if = format!("${{{{ steps.verify.outputs['formula-{name}'] == 'changed' }}}}");
         let expected_env = json!({
             "HOMEBREW_NO_AUTO_UPDATE": "1",
             "HOMEBREW_NO_ANALYTICS": "1",
             "TAP": "${{ steps.verify.outputs.tap }}",
         });
-        let expected_steps = [
-            (
-                format!("Trust {name}"),
-                format!("brew trust --formula \"$TAP/{name}\""),
-            ),
+        let mut expected_steps = vec![(
+            format!("Trust {name}"),
+            format!("brew trust --formula \"$TAP/{name}\""),
+        )];
+        for peer in *peers {
+            expected_steps.push((
+                format!("Trust {peer} for {name}"),
+                format!("brew trust --formula \"$TAP/{peer}\""),
+            ));
+        }
+        expected_steps.extend([
             (
                 format!("Style {name}"),
                 format!("brew style --formula \"$TAP/{name}\""),
@@ -268,7 +282,7 @@ pub(super) fn assert_formula_gates(steps: &[Value], formulas: &[&str]) -> TestRe
                 format!("Uninstall {name}"),
                 format!("brew uninstall --formula \"$TAP/{name}\""),
             ),
-        ];
+        ]);
         for (step, (step_name, command)) in group.iter().zip(expected_steps) {
             assert_eq!(step["name"], step_name);
             assert_eq!(step["if"], expected_if);
@@ -282,22 +296,25 @@ pub(super) fn assert_formula_gates(steps: &[Value], formulas: &[&str]) -> TestRe
     Ok(())
 }
 
-pub(super) fn assert_trust_order(doc: &Value, formulas: &[&str]) -> TestResult {
+pub(super) fn assert_trust_order(doc: &Value, formulas: &[(&str, &[&str])]) -> TestResult {
     let steps = steps_of(doc, "formula-checks")?;
     let (verify_idx, _) = step_at(steps, "Verify the formulas")?;
     let (path_idx, _) = step_at(steps, "Put Homebrew on the PATH")?;
     let (detect_idx, _) = step_at(steps, "Check the detected versions")?;
     assert!(verify_idx < path_idx && path_idx < detect_idx);
     assert_formula_gates(steps, formulas)?;
-    for name in formulas {
-        let positions = [
-            step_at(steps, &format!("Trust {name}"))?.0,
+    for (name, peers) in formulas {
+        let mut positions = vec![step_at(steps, &format!("Trust {name}"))?.0];
+        for peer in *peers {
+            positions.push(step_at(steps, &format!("Trust {peer} for {name}"))?.0);
+        }
+        positions.extend([
             step_at(steps, &format!("Style {name}"))?.0,
             step_at(steps, &format!("Audit {name}"))?.0,
             step_at(steps, &format!("Install {name}"))?.0,
             step_at(steps, &format!("Test {name}"))?.0,
             step_at(steps, &format!("Uninstall {name}"))?.0,
-        ];
+        ]);
         assert!(positions[0] > detect_idx);
         assert!(
             positions.windows(2).all(|pair| pair[0] < pair[1]),
@@ -342,7 +359,7 @@ pub(super) fn assert_partial_change_conditions(doc: &Value) -> TestResult {
 }
 
 pub(super) fn assert_tap_named_formula(text: &str, doc: &Value) -> TestResult {
-    assert_sample_check(text, doc, &["tap"], false)?;
+    assert_sample_check(text, doc, &[("tap", &[])], false)?;
     let steps = steps_of(doc, "formula-checks")?;
     for prefix in ["Trust", "Style", "Audit", "Install", "Test", "Uninstall"] {
         let (_, gate) = step_at(steps, &format!("{prefix} tap"))?;
@@ -367,22 +384,5 @@ pub(super) fn assert_tap_named_formula(text: &str, doc: &Value) -> TestResult {
             ]
         )?);
     }
-    Ok(())
-}
-
-pub(super) fn assert_long_gated_and_mixed_case(
-    text: &str,
-    doc: &Value,
-    expected_names: &[String],
-) -> TestResult {
-    assert!(!text.contains("Acme"), "mixed-case repo leaked into workflow");
-    let steps = steps_of(doc, "formula-checks")?;
-    let (_, verify) = step_at(steps, "Verify the formulas")?;
-    let gated = verify["env"]["GATED"].as_str().ok_or("missing GATED")?;
-    assert!(gated.len() > 2_000, "len={}", gated.len());
-    assert_eq!(gated, expected_names.join(","));
-    let run = verify["run"].as_str().ok_or("missing run")?;
-    assert!(run.len() <= 2_000);
-    assert!(run.contains("--gated=\"$GATED\""));
     Ok(())
 }
