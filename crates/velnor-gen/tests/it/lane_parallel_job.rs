@@ -68,8 +68,7 @@ fn a_parallel_lane_runs_its_steps_in_its_own_job_after_the_plan() -> TestResult 
         "{condition}"
     );
     assert_eq!(lane["permissions"]["contents"], "read");
-    assert_eq!(lane["permissions"]["actions"], "read");
-    assert!(lane["permissions"]["actions"] != "write");
+    assert!(lane["permissions"]["actions"].is_null());
     for default in ["rust-root", "rust-tools"] {
         let others = names(&jobs[default]);
         assert!(

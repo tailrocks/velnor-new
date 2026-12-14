@@ -167,3 +167,16 @@ fn a_setup_is_kept_when_a_surviving_build_names_no_known_root() {
         build_of(Some("tools/c/Cargo.toml")),
     ));
 }
+
+#[test]
+fn a_folded_step_that_asks_its_own_job_reads_the_lookup_job_instead() {
+    let mut folded = step(StepKind::Cargo(CargoCommand::FmtCheck));
+    folded.skip_after_merge_group = Some(PlanFrom::ThisJob);
+    let mut rust = job(RUST_JOB, Vec::new());
+    rust.steps.push(folded);
+    rust.skip_after_merge_group = Some(PlanFrom::ThisJob);
+    read_the_lookup(&mut rust);
+    let lookup = Some(PlanFrom::Job(lookup_id()));
+    assert_eq!(rust.skip_after_merge_group, lookup);
+    assert_eq!(rust.steps[0].skip_after_merge_group, lookup);
+}

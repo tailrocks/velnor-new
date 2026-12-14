@@ -13,6 +13,7 @@ use crate::event_gate::event_gate;
 use crate::gate::{
     ACTIVE_EVENT, Setup, condition, event_test, gate_parts, merge_group_skipped, pr_parts,
 };
+use crate::gate_needs::lookup_tolerant;
 use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation};
 
 #[cfg(test)]
@@ -84,9 +85,12 @@ pub(crate) fn candidates(
         .collect()
 }
 
-pub(crate) fn job_condition(candidates: &[Candidate]) -> String {
+pub(crate) fn job_condition(candidates: &[Candidate], job: &Job, plan: &WorkflowPlan) -> String {
     let mut parts = vec![ACTIVE_EVENT.to_owned(), super::trusted_run()];
     parts.extend(any_selected(candidates));
+    if plan.follows_merge_group_lookup(job) {
+        parts.extend(lookup_tolerant(&job.needs));
+    }
     format!("${{{{ {} }}}}", parts.join(" && "))
 }
 
@@ -125,7 +129,7 @@ pub(crate) fn shaped(
         return rendered;
     };
     let candidates = candidates(producer, plan, budgets);
-    rendered.condition = Some(job_condition(&candidates));
+    rendered.condition = Some(job_condition(&candidates, job, plan));
     rendered
         .environment
         .clone_from(&producer.sources.environment);
