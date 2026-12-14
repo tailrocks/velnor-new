@@ -118,6 +118,7 @@ mod generator_check;
 mod golden;
 mod golden_modes;
 mod harness;
+mod harness_conditional;
 mod harness_kinds;
 mod harness_undecided;
 mod helper_floors;
