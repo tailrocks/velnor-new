@@ -6,19 +6,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 use velnor_model::ReleaseRunners;
 
-use crate::asset_name::expand_asset_name;
 use crate::bundle::safe_path;
 use crate::error::ReleaseError;
 use crate::error_asset::AssetProblem;
 use crate::family::FamilyPlan;
 use crate::plan::BinaryPlan;
-use crate::tag::VERSION;
-use crate::velnor_config::{BinaryFormat, refuse_expressions};
+use crate::velnor_config::refuse_expressions;
 
 const DEFAULT_ASSET_TIMEOUT_MINUTES: u16 = 60;
 pub(crate) const MAX_ASSET_TIMEOUT_MINUTES: u16 = 360;
+pub(crate) const MAX_ASSET_RUN_CHARACTERS: usize = 2_000;
 
-const RESERVED_ENV_PREFIXES: &[&str] = &["MISE_", "GITHUB_", "ACTIONS_", "RUNNER_", "VELNOR_"];
+const RESERVED_ENV_PREFIXES: &[&str] = &[
+    "MISE_", "GITHUB_", "ACTIONS_", "RUNNER_", "VELNOR_", "LD_", "DYLD_", "XDG_", "GIT_",
+];
 const RESERVED_ENV_KEYS: &[&str] = &[
     "PATH",
     "BASH_ENV",
@@ -29,6 +30,10 @@ const RESERVED_ENV_KEYS: &[&str] = &[
     "PERL5OPT",
     "PERL5LIB",
     "TAR_OPTIONS",
+    "SHELLOPTS",
+    "PS4",
+    "HOME",
+    "TMPDIR",
 ];
 const FORBIDDEN_SHELL_TOKENS: &[&str] =
     &["&&", "||", "$(", "<(", ">(", "|", "&", ";", "`", "<", ">"];
@@ -86,41 +91,15 @@ fn valid_basename(name: &str) -> bool {
 }
 
 fn binary_published_files(binaries: &[BinaryPlan]) -> BTreeSet<String> {
-    let mut files = BTreeSet::new();
-    for binary in binaries {
-        for platform in &binary.platforms {
-            match binary.format {
-                BinaryFormat::Archive => {
-                    let archive = binary.archive_asset_template(*platform);
-                    if binary.checksum_files.is_some() {
-                        files.insert(format!("{archive}.sha256"));
-                    }
-                    files.insert(archive);
-                }
-                BinaryFormat::Raw => {
-                    for bin in std::iter::once(binary.bin.as_str())
-                        .chain(binary.extra_bins.iter().map(|extra| extra.bin.as_str()))
-                    {
-                        let target = platform.triple(binary.libc);
-                        let stem = match &binary.asset_name {
-                            Some(template) => expand_asset_name(
-                                template,
-                                bin,
-                                platform.file_suffix(),
-                                target,
-                                VERSION,
-                            ),
-                            None => format!("{bin}-{}", platform.file_suffix()),
-                        };
-                        files.insert(format!("{stem}.sha256"));
-                        files.insert(format!("{stem}.provenance.json"));
-                        files.insert(stem);
-                    }
-                }
-            }
-        }
-    }
-    files
+    binaries
+        .iter()
+        .flat_map(|binary| {
+            binary
+                .platforms
+                .iter()
+                .flat_map(move |platform| crate::family_assets::published_files(binary, *platform))
+        })
+        .collect()
 }
 
 fn validate_runner(runs_on: &str, runners: ReleaseRunners) -> Result<(), AssetProblem> {
@@ -145,7 +124,13 @@ fn validate_run_command(cmd: &str) -> Result<(), AssetProblem> {
     if cmd.trim().is_empty() {
         return Err(AssetProblem::EmptyCommand);
     }
-    if cmd.chars().any(char::is_control) {
+    if cmd.chars().count() > MAX_ASSET_RUN_CHARACTERS {
+        return Err(AssetProblem::RunTooLong);
+    }
+    if cmd
+        .chars()
+        .any(|ch| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}'))
+    {
         return Err(AssetProblem::ControlCharacterInCommand);
     }
     for token in FORBIDDEN_SHELL_TOKENS {
@@ -276,6 +261,17 @@ pub(crate) fn plan_assets(
         }
         if !seen_names.insert(asset.name.clone()) {
             return Err(invalid(AssetProblem::DuplicateName));
+        }
+        let asset_id = format!("asset-{}", asset.name);
+        for binary in binaries {
+            for platform in &binary.platforms {
+                if format!("{}-{}", binary.package, platform.file_suffix()) == asset_id {
+                    return Err(invalid(AssetProblem::BinaryIdCollision {
+                        package: binary.package.clone(),
+                        platform: platform.file_suffix().to_owned(),
+                    }));
+                }
+            }
         }
         validate_asset_file(&asset.file, family, &mut seen_files, &binary_files)
             .map_err(invalid)?;

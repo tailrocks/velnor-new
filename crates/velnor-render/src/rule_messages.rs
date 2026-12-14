@@ -26,6 +26,23 @@ pub(crate) fn secret_job(rule: &Rule) -> Option<String> {
     }
 }
 
+pub(crate) fn step_detail(rule: &Rule) -> Option<String> {
+    match rule {
+        Rule::PrivateSourcesCycle(jobs) => Some(format!(
+            "the private-sources job would wait on recipient jobs in its dependency chain: {}",
+            jobs.join(" -> ")
+        )),
+        Rule::NeedsCycle(job) => Some(format!("the needs graph contains a cycle involving {job}")),
+        Rule::LintReadsDownloadWithoutAudit => {
+            Some("a lint-reads download has no audit for its root".to_owned())
+        }
+        Rule::DuplicateArtifactName(name) => Some(format!(
+            "uploads artifact {name:?}, which another non-matrix upload step already uploads; give each upload-artifact step a distinct name"
+        )),
+        _ => None,
+    }
+}
+
 pub(crate) fn whole_workflow(rule: &Rule, job: &str) -> Option<String> {
     match rule {
         Rule::WorkflowTooLarge(bytes) => {
@@ -56,6 +73,9 @@ pub(crate) fn whole_workflow(rule: &Rule, job: &str) -> Option<String> {
                 "a job holds the release App key, which only `velnor-ci app-token` may receive, and velnor-ci {version} lacks it; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
             ))
         }
+        Rule::DuplicateJobId(id) => Some(format!(
+            "the workflow defines more than one job with id {id:?}"
+        )),
         _ => None,
     }
 }

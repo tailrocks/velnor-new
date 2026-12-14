@@ -6,8 +6,8 @@ use velnor_release::{AssetPlan, BuildTools, ReleasePlan};
 use crate::release_binaries::{command, download, upload};
 use crate::release_family::{COMMIT_OUTPUT, TAG_OUTPUT, after_the_family};
 use crate::release_source::{PUSHED_COMMIT, Source};
-use crate::release_steps::{checkout, permissions, shell_word, variables};
-use crate::release_tools::{ISOLATION, exec, install_mise_binary, isolation_env};
+use crate::release_steps::{checkout, permissions, variables};
+use crate::release_tools::{exec, isolation_env, tool_steps_for_files};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 
 pub(crate) fn asset_build_id(name: &str) -> String {
@@ -23,14 +23,6 @@ pub(crate) fn asset_downloads(plan: &ReleasePlan) -> Vec<RenderedStep> {
         .iter()
         .map(|asset| download(asset_artifact_name(&asset.name)))
         .collect()
-}
-
-fn asset_job_env(asset: &AssetPlan) -> Vec<(String, Value)> {
-    let mut env = isolation_env();
-    for (key, value) in &asset.env {
-        env.push((key.clone(), Value::Text(value.clone())));
-    }
-    env
 }
 
 fn asset_build_steps(
@@ -53,17 +45,8 @@ fn asset_build_steps(
         tools.map_or(&[], |tools| tools.asset_tools(&asset.name))
     };
     let refs: Vec<&str> = specs.iter().map(String::as_str).collect();
-    if !asset.tools.is_empty() {
-        steps.push(install_mise_binary());
-        let install_args = specs
-            .iter()
-            .map(|spec| shell_word(spec))
-            .collect::<Vec<_>>()
-            .join(" ");
-        steps.push(command(
-            format!("Install {}", specs.join(", ")),
-            format!("mise {ISOLATION} install {install_args}"),
-        ));
+    if let Some(files) = tools.and_then(|tools| tools.asset_tool_files(&asset.name)) {
+        steps.extend(tool_steps_for_files(files));
     }
     for (index, cmd) in asset.run.iter().enumerate() {
         let step_name = if asset.run.len() == 1 {
@@ -76,8 +59,12 @@ fn asset_build_steps(
         } else {
             exec(&refs, cmd)
         };
+        let mut step_env = variables(extra_env);
+        for (key, value) in &asset.env {
+            step_env.push((key.clone(), Value::Text(value.clone())));
+        }
         steps.push(RenderedStep {
-            env: variables(extra_env),
+            env: step_env,
             ..command(step_name, run_str)
         });
     }
@@ -116,7 +103,7 @@ pub(crate) fn preview_asset_build_job(
         permissions: permissions(&[("contents", "read")]),
         runs_on: asset.runs_on.clone(),
         timeout_minutes: asset.timeout_minutes,
-        env: asset_job_env(asset),
+        env: isolation_env(),
         steps,
         ..RenderedJob::default()
     }
@@ -145,7 +132,7 @@ pub(crate) fn family_asset_build_job(
         permissions: permissions(&[("contents", "read")]),
         runs_on: asset.runs_on.clone(),
         timeout_minutes: asset.timeout_minutes,
-        env: asset_job_env(asset),
+        env: isolation_env(),
         steps: asset_build_steps(
             asset,
             &reference,

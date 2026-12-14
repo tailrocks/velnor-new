@@ -45,10 +45,16 @@ pub struct BuildFiles {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AssetBuildTools {
+    pub(crate) specs: Vec<String>,
+    pub(crate) files: BuildFiles,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildTools {
     rust: Request,
     rest: Vec<Request>,
-    asset_tools: BTreeMap<String, Vec<String>>,
+    asset_tools: BTreeMap<String, AssetBuildTools>,
 }
 
 impl BuildTools {
@@ -71,7 +77,14 @@ impl BuildTools {
 
     #[must_use]
     pub fn asset_tools(&self, name: &str) -> &[String] {
-        self.asset_tools.get(name).map_or(&[], Vec::as_slice)
+        self.asset_tools
+            .get(name)
+            .map_or(&[], |resolved| resolved.specs.as_slice())
+    }
+
+    #[must_use]
+    pub fn asset_tool_files(&self, name: &str) -> Option<&BuildFiles> {
+        self.asset_tools.get(name).map(|resolved| &resolved.files)
     }
 
     #[must_use]
@@ -99,25 +112,33 @@ impl BuildTools {
                 lock.entry(&request.key).or_default().push(entry);
             }
         }
-        let render = |groups: &BTreeMap<&str, Vec<&str>>, single: bool| {
-            let items: Vec<String> = keys
-                .iter()
-                .filter_map(|key| {
-                    let values = groups.get(key)?;
-                    let joined = values.join(", ");
-                    Some(if single && values.len() == 1 {
-                        format!("\"{key}\" = {joined}")
-                    } else {
-                        format!("\"{key}\" = [ {joined} ]")
-                    })
+        render_build_files(&keys, &config, &lock)
+    }
+}
+
+pub(crate) fn render_build_files(
+    keys: &[&str],
+    config: &BTreeMap<&str, Vec<&str>>,
+    lock: &BTreeMap<&str, Vec<&str>>,
+) -> BuildFiles {
+    let render = |groups: &BTreeMap<&str, Vec<&str>>, single: bool| {
+        let items: Vec<String> = keys
+            .iter()
+            .filter_map(|key| {
+                let values = groups.get(key)?;
+                let joined = values.join(", ");
+                Some(if single && values.len() == 1 {
+                    format!("\"{key}\" = {joined}")
+                } else {
+                    format!("\"{key}\" = [ {joined} ]")
                 })
-                .collect();
-            format!("tools = {{ {} }}", items.join(", "))
-        };
-        BuildFiles {
-            config: render(&config, true),
-            lock: render(&lock, false),
-        }
+            })
+            .collect();
+        format!("tools = {{ {} }}", items.join(", "))
+    };
+    BuildFiles {
+        config: render(config, true),
+        lock: render(lock, false),
     }
 }
 
@@ -127,7 +148,7 @@ fn not_pinned(tool: &str) -> ReleaseError {
     }
 }
 
-fn exact<'a>(request: &'a ToolRequest, tool: &str) -> Result<&'a str, ReleaseError> {
+pub(crate) fn exact<'a>(request: &'a ToolRequest, tool: &str) -> Result<&'a str, ReleaseError> {
     let text = request.version.as_str();
     if is_exact_version(text.strip_prefix('v').unwrap_or(text)) {
         Ok(text)
@@ -139,7 +160,7 @@ fn exact<'a>(request: &'a ToolRequest, tool: &str) -> Result<&'a str, ReleaseErr
     }
 }
 
-fn single<'a>(
+pub(crate) fn single<'a>(
     pins: &'a ToolPins,
     keys: &[&'a str],
     tool: &str,
@@ -317,16 +338,7 @@ impl ReleasePlan {
             (None, false) => requests.extend(source.zigbuild(pins)?),
             (None, true) => {}
         }
-        let mut asset_tools = BTreeMap::new();
-        for asset in &self.assets {
-            let mut resolved = Vec::with_capacity(asset.tools.len());
-            for tool_key in &asset.tools {
-                let (key, request) = single(pins, &[tool_key.as_str()], tool_key)?;
-                let version = exact(request, tool_key)?;
-                resolved.push(format!("{key}@{version}"));
-            }
-            asset_tools.insert(asset.name.clone(), resolved);
-        }
+        let asset_tools = crate::asset_lock::resolve_asset_tools(&self.assets, pins, &lock)?;
         Ok(Some(BuildTools {
             rust,
             rest: requests,

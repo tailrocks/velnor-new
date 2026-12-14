@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use crate::asset::MAX_ASSET_TIMEOUT_MINUTES;
+use crate::asset::{MAX_ASSET_RUN_CHARACTERS, MAX_ASSET_TIMEOUT_MINUTES};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AssetProblem {
@@ -13,11 +13,13 @@ pub enum AssetProblem {
     ReservedFile(String),
     DuplicateFile(String),
     CollidesWithBinary(String),
+    BinaryIdCollision { package: String, platform: String },
     EmptyRunner,
     RunnerCharacters(String),
     RunnerRefused(String),
     EmptyRunList,
     EmptyCommand,
+    RunTooLong,
     ControlCharacterInCommand,
     ForbiddenShellSyntax(String),
     BareMiseInvocation,
@@ -53,6 +55,10 @@ impl fmt::Display for AssetProblem {
                 f,
                 "publishes file {name:?}, which collides with a [[binaries]] release asset"
             ),
+            Self::BinaryIdCollision { package, platform } => write!(
+                f,
+                "collides with the job or artifact id of [[binaries]] package {package:?} on platform {platform:?}"
+            ),
             Self::EmptyRunner => write!(f, "must specify a non-empty runs_on label"),
             Self::RunnerCharacters(runner) => write!(
                 f,
@@ -61,6 +67,10 @@ impl fmt::Display for AssetProblem {
             Self::RunnerRefused(reason) => write!(f, "{reason}"),
             Self::EmptyRunList => write!(f, "must list at least one command in run"),
             Self::EmptyCommand => write!(f, "contains an empty command in run"),
+            Self::RunTooLong => write!(
+                f,
+                "contains a run command longer than {MAX_ASSET_RUN_CHARACTERS} characters"
+            ),
             Self::ControlCharacterInCommand => write!(f, "contains a control character in run"),
             Self::ForbiddenShellSyntax(token) => write!(
                 f,

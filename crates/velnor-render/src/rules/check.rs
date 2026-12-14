@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::secrets::secret_job_violations;
+use super::uniqueness::{duplicate_artifact_names, duplicate_job_ids, shared_job_names};
 use super::{
     ALLOWED_ACTIONS, APP_TOKEN_ACTION, FORBIDDEN_SYMBOLS, FORBIDDEN_WORDS, MAX_ENV_CHARACTERS,
     MAX_EXPRESSION_CHARACTERS, MAX_RUN_CHARACTERS, MISE_ACTION, RenderedJob, RenderedStep,
@@ -9,12 +10,14 @@ use super::{
 };
 use crate::key_length::longest_cache_key;
 use crate::pinned_actions::{credential_rules, pin_rules};
-use velnor_model::{CACHE_KEY_MAX_UNITS, REUSE_STEP};
+use velnor_model::CACHE_KEY_MAX_UNITS;
 
 pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>> {
     let violations: Vec<RuleViolation> = private_sources_cycle(workflow)
         .into_iter()
         .chain(shared_job_names(workflow))
+        .chain(duplicate_job_ids(workflow))
+        .chain(duplicate_artifact_names(workflow))
         .chain(workflow.jobs.iter().flat_map(|job| {
             let holds_token = holds_app_token(job);
             let last = job.steps.len().saturating_sub(1);
@@ -83,31 +86,6 @@ fn private_sources_cycle(workflow: &RenderedWorkflow) -> Option<RuleViolation> {
         }
     }
     None
-}
-
-fn shared_job_names(workflow: &RenderedWorkflow) -> impl Iterator<Item = RuleViolation> + '_ {
-    let reuses = workflow
-        .jobs
-        .iter()
-        .flat_map(|job| &job.steps)
-        .any(|step| step.id.as_deref() == Some(REUSE_STEP));
-    workflow
-        .jobs
-        .iter()
-        .enumerate()
-        .filter(move |(index, job)| {
-            let shown = job.name.as_ref().unwrap_or(&job.id);
-            reuses
-                && workflow.jobs.iter().enumerate().any(|(other, rival)| {
-                    other != *index
-                        && (rival.name.as_ref().unwrap_or(&rival.id) == shown || rival.id == *shown)
-                })
-        })
-        .map(|(_, job)| RuleViolation {
-            job: job.id.clone(),
-            step: 0,
-            rule: Rule::JobNameShared(job.name.clone().unwrap_or_else(|| job.id.clone())),
-        })
 }
 
 fn shared_names(job: &RenderedJob) -> impl Iterator<Item = RuleViolation> + '_ {
@@ -369,5 +347,41 @@ mod tests {
                 .any(|violation| matches!(violation.rule, Rule::PrivateSourcesCycle(_))),
             "{violations:?}"
         );
+    }
+
+    #[test]
+    fn duplicate_job_ids_and_artifact_names_are_refused() {
+        let job = |id: &str, art: &str| RenderedJob {
+            id: id.to_owned(),
+            steps: vec![RenderedStep {
+                name: format!("Upload {art}"),
+                uses: Some(crate::steps::UPLOAD_ARTIFACT.to_owned()),
+                with: vec![("name".to_owned(), Value::Text(art.to_owned()))],
+                ..RenderedStep::default()
+            }],
+            ..RenderedJob::default()
+        };
+        let distinct = RenderedWorkflow {
+            jobs: vec![job("build-one", "art-one"), job("build-two", "art-two")],
+        };
+        assert_eq!(check_rules(&distinct), Ok(()));
+
+        let dup = RenderedWorkflow {
+            jobs: vec![
+                job("build-one", "shared-art"),
+                job("build-one", "shared-art"),
+            ],
+        };
+        let Err(violations) = check_rules(&dup) else {
+            unreachable!("duplicate job id and artifact name must be refused");
+        };
+        assert!(
+            violations
+                .iter()
+                .any(|violation| violation.rule == Rule::DuplicateJobId("build-one".to_owned()))
+        );
+        assert!(violations.iter().any(|violation| {
+            violation.rule == Rule::DuplicateArtifactName("shared-art".to_owned())
+        }));
     }
 }

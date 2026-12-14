@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 use velnor_release::{BinaryPlan, CheckPlan, CheckStage, ReleasePlan};
 
 use crate::release::GATE_IS_READY;
-use crate::release_assets::published_files;
+use crate::release_assets::{COMMIT_FILE, published_files};
 use crate::release_binaries::{SUMS_FILE, build_id, download};
+use crate::release_binary_sums::BINARY_SUMS_FILE;
 use crate::release_family::BUILD_OUTPUT;
 use crate::release_family_publish::extras;
 use crate::release_source::source_of;
@@ -65,10 +66,13 @@ pub(crate) fn dist_collisions(plan: &ReleasePlan) -> Vec<RuleViolation> {
                 .iter()
                 .map(|platform| (binary.package.as_str(), *platform))
         });
-        let reserved = extras(family)
-            .into_iter()
-            .chain([SUMS_FILE.to_owned()])
-            .collect::<Vec<_>>();
+        let mut reserved = extras(family);
+        reserved.extend([
+            COMMIT_FILE.to_owned(),
+            "VERSION".to_owned(),
+            SUMS_FILE.to_owned(),
+            BINARY_SUMS_FILE.to_owned(),
+        ]);
         let extra = plan
             .assets
             .iter()
@@ -93,8 +97,28 @@ pub(crate) fn dist_collisions(plan: &ReleasePlan) -> Vec<RuleViolation> {
                 .collect::<Vec<_>>();
             (check.id.clone(), artifacts, Vec::new(), Vec::new())
         });
+    let preview = (plan.family.is_none() && plan.preview.is_some()).then(|| {
+        let every = plan.binaries.iter().flat_map(|binary| {
+            binary
+                .platforms
+                .iter()
+                .map(|platform| (binary.package.as_str(), *platform))
+        });
+        let reserved = vec![
+            COMMIT_FILE.to_owned(),
+            "VERSION".to_owned(),
+            SUMS_FILE.to_owned(),
+        ];
+        let extra = plan
+            .assets
+            .iter()
+            .map(|asset| asset.file_name().to_owned())
+            .collect::<Vec<_>>();
+        ("sums-preview".to_owned(), every.collect(), reserved, extra)
+    });
     family
         .into_iter()
+        .chain(preview)
         .chain(checks)
         .filter_map(|(job, artifacts, reserved, extra)| {
             let mut seen: BTreeSet<String> = reserved.into_iter().collect();

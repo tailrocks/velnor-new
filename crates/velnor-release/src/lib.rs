@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod asset;
+mod asset_lock;
 mod asset_name;
 mod binary_platforms;
 mod build_lock;

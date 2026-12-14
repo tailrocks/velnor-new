@@ -41,6 +41,14 @@ fn files(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<String> {
     }
 }
 
+pub(crate) fn published_files(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<String> {
+    let mut out = files(binary, platform);
+    if binary.format == BinaryFormat::Archive && binary.checksum_files.is_some() {
+        out.push(format!("{}.sha256", out[0]));
+    }
+    out
+}
+
 pub(crate) fn check_asset_names(binaries: &[BinaryPlan]) -> Result<(), ReleaseError> {
     let mut owners: BTreeMap<String, &str> = BTreeMap::new();
     for binary in binaries {

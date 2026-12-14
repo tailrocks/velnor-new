@@ -295,7 +295,18 @@ fn rejects_invalid_tools_env_and_timeouts() {
         "BASH_ENV",
         "LD_PRELOAD",
         "DYLD_INSERT_LIBRARIES",
+        "DYLD_FRAMEWORK_PATH",
+        "dyld_library_path",
         "NODE_OPTIONS",
+        "LD_LIBRARY_PATH",
+        "XDG_CACHE_HOME",
+        "GIT_EXEC_PATH",
+        "GIT_CONFIG_PARAMETERS",
+        "git_ssh_command",
+        "SHELLOPTS",
+        "PS4",
+        "HOME",
+        "TMPDIR",
     ] {
         let toml = one_asset(&format!(
             "run = [\"echo ok\"]\n[assets.env]\n{reserved} = \"1\"\n"
@@ -319,4 +330,46 @@ fn rejects_invalid_tools_env_and_timeouts() {
             AssetProblem::TimeoutOutOfRange
         );
     }
+}
+
+#[test]
+fn enforces_binary_id_collisions_unicode_separators_and_run_length() {
+    let custom_runner = format!(
+        "{HEADER}\n[[assets]]\nname = \"custom\"\nfile = \"custom.zip\"\nruns_on = \"custom-box\"\nrun = [\"{}\"]\n",
+        "a".repeat(2_000)
+    );
+    assert!(read_plan(&custom_runner, "", "").is_ok());
+
+    for (pkg, name) in [("asset", "linux-x64"), ("asset-macos", "macos-linux-x64")] {
+        let mut repo = files();
+        let pkg_plz = format!(
+            "[workspace]\ngit_tag_name = \"{{{{ package }}}}-v{{{{ version }}}}\"\ngit_release_draft = true\nrelease_always = false\nsemver_check = false\npublish_no_verify = true\npublish_timeout = \"5m\"\n\n[[package]]\nname = \"{pkg}\"\nrelease = false\n"
+        );
+        repo.release_plz_toml.insert(".".to_owned(), pkg_plz);
+        repo.release_toml = Some(format!(
+            "family_tag = \"tools-v{{{{ version }}}}\"\n[[binaries]]\npackage = \"{pkg}\"\nplatforms = [\"linux-x64\"]\n[[assets]]\nname = \"{name}\"\nfile = \"out.zip\"\nruns_on = \"macos-26\"\nrun = [\"echo ok\"]\n"
+        ));
+        assert_eq!(
+            ReleasePlan::read(&repo),
+            Err(ReleaseError::InvalidAsset(
+                name.to_owned(),
+                AssetProblem::BinaryIdCollision {
+                    package: pkg.to_owned(),
+                    platform: "linux-x64".to_owned(),
+                }
+            ))
+        );
+    }
+
+    for sep in ["\u{2028}", "\u{2029}"] {
+        let toml = one_asset(&format!("run = [\"echo{sep}hi\"]\n"));
+        assert_eq!(
+            asset_problem(&toml),
+            AssetProblem::ControlCharacterInCommand
+        );
+    }
+    assert_eq!(
+        asset_problem(&one_asset(&format!("run = [\"{}\"]\n", "a".repeat(2_001)))),
+        AssetProblem::RunTooLong
+    );
 }
