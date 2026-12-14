@@ -76,6 +76,7 @@ pub(crate) fn listed(id: u64, attempt: u32, pulls: &Value) -> Value {
 pub(crate) fn checkout(content: &str) -> Repo {
     let repo = Repo::new("verdict-checkout");
     repo.write("src.txt", content);
+    repo.write(".github/workflows/ci.yml", "name: ci\n");
     repo.commit();
     repo
 }
@@ -99,6 +100,11 @@ pub(crate) fn recorded_on(repo: &Repo, plan: &str, attempt: u32) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .current_dir(repo.root())
         .args(["verdict", "record"])
+        .env("GITHUB_REPOSITORY", REPOSITORY)
+        .env(
+            "GITHUB_WORKFLOW_REF",
+            format!("{REPOSITORY}/.github/workflows/ci.yml@refs/heads/main"),
+        )
         .env("PLAN_JSON", plan)
         .env("RUNNER_TEMP", &temp)
         .env("GITHUB_RUN_ATTEMPT", attempt.to_string())
