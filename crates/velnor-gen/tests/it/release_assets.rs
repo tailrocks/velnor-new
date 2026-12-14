@@ -261,15 +261,15 @@ fn the_prelude_precedes_clippy_doc_check_alone_the_tests_and_the_lane_steps() ->
             let Some(first) = steps.iter().position(compiles) else {
                 continue;
             };
-            let save = steps
+            let fetch = steps
                 .iter()
                 .position(|s| s["run"].as_str().is_some_and(|r| r.contains("fetch-assets")))
                 .ok_or_else(|| format!("{shape}: a compiling job has no prelude: {job}"))?;
-            assert!(save < first);
+            assert!(fetch < first);
             for step in steps.iter().filter(|step| compiles(step)) {
                 let index = steps.iter().position(|s| s == step).ok_or("step")?;
                 assert!(
-                    save < index,
+                    fetch < index,
                     "{shape}: {} runs before the prelude",
                     step["name"]
                 );

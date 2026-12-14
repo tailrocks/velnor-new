@@ -134,7 +134,7 @@ fn a_release_asset_without_the_hand_off_is_fetched_but_never_saved_below_the_rec
 }
 
 #[test]
-fn the_hand_off_below_the_recheck_floor_is_refused_with_release_assets() -> TestResult {
+fn a_hand_off_pinned_below_the_private_save_floor_is_refused() -> TestResult {
     let repo = private_repo(
         &["Cargo.toml", "tools/Cargo.toml"],
         &format!("{HANDOFF_SECTION}{ASSET}"),
