@@ -1,0 +1,9 @@
+family_tag = "tools-v{{ version }}"
+family_trigger = "tag_push"
+attest = true
+
+[[binaries]]
+package = "app"
+
+[tap]
+repo = "tailrocks/homebrew-tap"

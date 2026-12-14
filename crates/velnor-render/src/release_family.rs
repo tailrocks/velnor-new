@@ -3,7 +3,8 @@
 
 use velnor_model::{HelperRelease, PrivateSources};
 use velnor_release::{
-    BinaryPlan, BuildTools, FamilyPlan, ReleaseCargo, ReleasePlan, TAG_JOB_BASE_MINUTES,
+    BinaryPlan, BuildTools, FamilyPlan, ReleaseCargo, ReleasePlan, ReleaseTarget,
+    TAG_JOB_BASE_MINUTES, TapPlan,
 };
 
 use crate::release::{GATE_IS_READY, after_the_gate_with, newest_check, only_while_newest};
@@ -16,6 +17,7 @@ use crate::release_source::{Source, source_of};
 use crate::release_steps::{
     TOOLCHAIN, app_token, checkout, expression, join, permissions, shell_word, variables,
 };
+use crate::release_tap::notify_tap;
 use crate::release_tools::{exec, isolation_env, tool_steps};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
@@ -54,6 +56,9 @@ pub(crate) fn family_jobs(
         jobs.push(verify(plan, family, helper, &source));
     }
     jobs.push(publish(plan, family, helper, &source));
+    if let Some(tap) = &plan.tap {
+        jobs.push(notify_tap(tap, helper, &source));
+    }
     jobs
 }
 
@@ -193,6 +198,14 @@ fn tag_job(
         env.extend(variables(&[("PUSHED_TAG", "${{ github.ref_name }}")]));
         pushed = " --pushed-tag=\"$PUSHED_TAG\"";
     }
+    let mut stable = "";
+    if let Some(tap) = &plan.tap {
+        stable = " --require-stable-version";
+        env.push((
+            "VELNOR_TAP_LINUX_X64_ASSETS".to_owned(),
+            Value::Text(tap_linux_x64_assets(plan, tap)),
+        ));
+    }
     let packages: Vec<String> = plan
         .binaries
         .iter()
@@ -203,7 +216,7 @@ fn tag_job(
         name: "Bind the family tag to the verified commit and open its draft release".to_owned(),
         env,
         run: Some(format!(
-            "velnor-ci release family-tag --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\"{pushed} --tag-pattern={} {} {}",
+            "velnor-ci release family-tag --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\"{pushed}{stable} --tag-pattern={} {} {}",
             shell_word(family.tag_pattern.as_str()),
             packages.join(" "),
             files.join(" ")
@@ -291,4 +304,23 @@ fn build(
             source,
         )
     }
+}
+
+fn tap_linux_x64_assets(plan: &ReleasePlan, tap: &TapPlan) -> String {
+    let pairs: Vec<(&str, String)> = tap
+        .formulas
+        .iter()
+        .filter_map(|formula| {
+            plan.binaries
+                .iter()
+                .find(|binary| binary.bin == formula.as_str())
+                .map(|binary| {
+                    (
+                        formula.as_str(),
+                        binary.archive_asset_template(ReleaseTarget::LinuxX64),
+                    )
+                })
+        })
+        .collect();
+    serde_json::to_string(&pairs).unwrap_or_else(|_| "[]".to_owned())
 }

@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use serde::Deserialize;
+use velnor_release::homebrew::Version;
 
 use crate::error::CiError;
 use crate::github::{ApiCompare, GitHub, Repo, compare_path, parse};
@@ -59,6 +60,30 @@ pub fn lines(outcome: &Family) -> String {
 }
 
 pub fn version_of(metadata: &[String], packages: &[String]) -> Result<String, CiError> {
+    single_version(metadata, packages, stable_version)
+}
+
+pub fn homebrew_version_of(metadata: &[String], packages: &[String]) -> Result<Version, CiError> {
+    let text = single_version(metadata, packages, |_, only| {
+        if Version::parse(only).is_none() {
+            return Err(CiError::new(format!(
+                "a Homebrew tap requires a family version of MAJOR.MINOR.PATCH, found {only:?}"
+            )));
+        }
+        Ok(())
+    })?;
+    Version::parse(&text).ok_or_else(|| {
+        CiError::new(format!(
+            "a Homebrew tap requires a family version of MAJOR.MINOR.PATCH, found {text:?}"
+        ))
+    })
+}
+
+fn single_version(
+    metadata: &[String],
+    packages: &[String],
+    validate: fn(&str, &str) -> Result<(), CiError>,
+) -> Result<String, CiError> {
     let mut found = BTreeSet::new();
     for package in packages {
         let mut versions = Vec::new();
@@ -75,7 +100,7 @@ pub fn version_of(metadata: &[String], packages: &[String]) -> Result<String, Ci
         }
         match versions.as_slice() {
             [only] => {
-                stable_version(package, only)?;
+                validate(package, only)?;
                 found.insert(only.clone());
             }
             _ => {

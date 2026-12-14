@@ -38,6 +38,7 @@ mod sources;
 mod symlinks;
 mod tag_push_cargo_config;
 mod tags;
+mod tap;
 mod target;
 mod token_hardening;
 mod version_groups;

@@ -87,5 +87,10 @@ pub(super) const RELEASE: &[KeyGate] = &[
     // helper-gate: first in tools-v0.1.125 via a2adf44b42
     gate(Release, "release_app_slug", (0, 1, 125)),
     gate(Release, "roots", HELPER_MINIMUM),
+    gate(Release, "tap", (0, 1, 132)),
+    gate(Release, "tap.app_id_secret", (0, 1, 132)),
+    gate(Release, "tap.app_key_secret", (0, 1, 132)),
+    gate(Release, "tap.formulas", (0, 1, 132)),
+    gate(Release, "tap.repo", (0, 1, 132)),
     gate(Release, "zigbuild_tools_task", HELPER_MINIMUM),
 ];

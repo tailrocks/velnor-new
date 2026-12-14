@@ -15,6 +15,7 @@ mod error_binary;
 mod error_cargo;
 mod error_display;
 mod error_family;
+mod error_tap;
 mod family;
 mod family_assets;
 mod family_options;
@@ -81,7 +82,7 @@ pub use ruleset::{
 pub use shipped::ShippedError;
 pub use tag::{TagPattern, is_tag_name, is_valid_tag_ref};
 pub use tag_push_cargo::ReleaseCargo;
-pub use tap::{BrewPath, TapRepo};
+pub use tap::{BrewPath, TapError, TapPlan, TapRepo, valid_linux_x64_archive};
 pub use target::{BuildPath, DEFAULT_MACOS_DEPLOYMENT_TARGET, MACOS_RUNNER, ReleaseTarget};
 pub use timeout::TAG_JOB_BASE_MINUTES;
 pub use velnor_config::{BinaryFormat, Checksum, Libc, SHARED_BOT_SLUGS};

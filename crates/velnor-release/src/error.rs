@@ -284,6 +284,7 @@ pub enum ReleaseError {
         root: String,
     },
     Family(crate::error_family::FamilyError),
+    Tap(crate::tap::TapError),
     Group(crate::groups::GroupError),
     Zigbuild(crate::zigbuild_tools::ZigbuildToolsError),
     UnknownWorkflow {

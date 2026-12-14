@@ -9,6 +9,7 @@
 . "$VELNOR_EXEC" cache	continue-on-error,env:CACHE_OK,if,run
 . "$VELNOR_EXEC" cache	env:CACHE_OK,run
 . "$VELNOR_EXEC" cache	env:CACHE_PREFIX,env:GITHUB_TOKEN,if,run
+. "$VELNOR_EXEC" cache	env:GITHUB_TOKEN,env:PULL_REQUEST,run
 . "$VELNOR_EXEC" cache	env:GITHUB_TOKEN,if,run
 . "$VELNOR_EXEC" cache	env:GITHUB_TOKEN,run
 . "$VELNOR_EXEC" cache	env:VELNOR_CACHE_BUDGET_BYTES,env:VELNOR_CACHE_MANIFESTS,env:VELNOR_REPOSITORY_PRIVATE,env:VELNOR_SOURCES_RESTORED,if,run
@@ -54,6 +55,8 @@
 . "$VELNOR_EXEC" prepare	if,run
 . "$VELNOR_EXEC" prepare	run
 . "$VELNOR_EXEC" private-token-allowed	env:GITHUB_TOKEN,env:VELNOR_API_URL,env:VELNOR_MERGE_GROUP_HEAD_REF,if,run
+. "$VELNOR_EXEC" report	continue-on-error,env:GITHUB_TOKEN,env:VELNOR_REPORT_DEFAULT_BRANCH,env:VELNOR_REPORT_HEAD_SHA,env:VELNOR_REPORT_JOB_STATUS,env:VELNOR_REPORT_NEEDS,env:VELNOR_REPORT_PRODUCERS,if,run
+. "$VELNOR_EXEC" report	continue-on-error,env:GITHUB_TOKEN,env:VELNOR_REPORT_DEFAULT_BRANCH,env:VELNOR_REPORT_HEAD_SHA,env:VELNOR_REPORT_NEEDS,env:VELNOR_REPORT_PRODUCERS,if,run
 . "$VELNOR_EXEC" report	continue-on-error,env:VELNOR_REPORT_CACHES,env:VELNOR_REPORT_DEFAULT_BRANCH,env:VELNOR_REPORT_JOB_NAME,env:VELNOR_REPORT_STEPS,if,run
 . "$VELNOR_EXEC" report	continue-on-error,env:VELNOR_REPORT_CACHES,env:VELNOR_REPORT_DEFAULT_BRANCH,env:VELNOR_REPORT_MACHINE,env:VELNOR_REPORT_STEPS,env:VELNOR_TESTS_RUN,if,run
 . "$VELNOR_EXEC" report	continue-on-error,env:VELNOR_REPORT_CACHES,env:VELNOR_REPORT_DEFAULT_BRANCH,env:VELNOR_REPORT_STEPS,env:VELNOR_TESTS_RUN,if,run
@@ -112,6 +115,7 @@ actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:lfs,with:per
 actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:persist-credentials
 actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:persist-credentials,with:ref
 actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:persist-credentials,with:sparse-checkout
+actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	continue-on-error,if,uses,with:path,with:pattern
 actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	if,uses,with:name,with:path
 actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	uses,with:artifact-ids
 actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	uses,with:artifact-ids,with:digest-mismatch,with:path
@@ -221,6 +225,7 @@ sha256sum host-aarch64-apple-darwin.tar.gz host-aarch64-apple-darwin.tar.gz.sha2
 sha256sum host-aarch64-apple-darwin.tar.gz/host host-aarch64-apple-darwin.tar.gz/helper	run,working-directory
 sha256sum host-linux-x64 host-linux-x64.sha256	run,working-directory
 sha256sum host-x86_64-unknown-linux-musl.tar.gz host-aarch64-apple-darwin.tar.gz	run,working-directory
+sha256sum tablerock-x86_64-unknown-linux-musl.tar.gz tablerock-aarch64-unknown-linux-musl.tar.gz	run,working-directory
 sha256sum tools-x86_64-unknown-linux-musl.tar.gz tools-aarch64-apple-darwin.tar.gz	run,working-directory
 sha256sum velnor-ci-x86_64-unknown-linux-musl.tar.gz velnor-ci-aarch64-unknown-linux-musl.tar.gz	run,working-directory
 sha256sum velnor-ci-x86_64-unknown-linux-musl.tar.gz/velnor-ci velnor-ci-aarch64-unknown-linux-musl.tar.gz/velnor-ci	run,working-directory
@@ -270,11 +275,14 @@ true	run
 velnor-ci app-token --owner="$OWNER"	env:OWNER,env:REPO,env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,run
 velnor-ci app-token --owner="$OWNER"	env:OWNER,env:REPOSITORY,env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,if,run
 velnor-ci app-token --owner="$OWNER"	env:OWNER,env:REPOSITORY,env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,run
+velnor-ci app-token --owner=tailrocks	env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,run
 velnor-ci cache trim-deltas	env:GITHUB_TOKEN,env:RUN_ID,run
+velnor-ci homebrew dispatch	env:GITHUB_TOKEN,env:TAG,if,run
 velnor-ci homebrew propose	env:GITHUB_TOKEN,if,run
 velnor-ci homebrew update	env:FORMULA,env:GITHUB_TOKEN,env:TAG,env:VELNOR_GH_VERSION,run
 velnor-ci release check-config	env:CARGO_BUILD_RUSTC,env:CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER,env:CARGO_BUILD_RUSTC_WRAPPER,env:GITHUB_TOKEN,env:REPOSITORY,env:RUSTC,env:RUSTC_WORKSPACE_WRAPPER,env:RUSTC_WRAPPER,env:RUSTUP_TOOLCHAIN,if,run
 velnor-ci release check-macho	run
+velnor-ci release family-tag	env:COMMIT,env:GITHUB_TOKEN,env:PUSHED_TAG,env:REPOSITORY,env:VELNOR_TAP_LINUX_X64_ASSETS,run
 velnor-ci release family-tag	env:COMMIT,env:GITHUB_TOKEN,env:PUSHED_TAG,env:REPOSITORY,run
 velnor-ci release family-tag	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,if,run
 velnor-ci release preflight	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,if,run
