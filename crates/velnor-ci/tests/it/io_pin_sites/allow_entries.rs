@@ -304,7 +304,7 @@ pub(super) const ENTRIES: &[Entry] = &[
             "v9.1.2",
             "velnor",
         ],
-        241,
+        253,
         SOURCE,
     ),
     recorded("crates/velnor-gen/src/", &["<unclassified>"], 3, SOURCE),
