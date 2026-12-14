@@ -12,7 +12,7 @@ use crate::pr_ci::{GATE, render};
 use crate::pr_ci_sim::{Event, converted_to_draft, edited, other, outcome, pull, state};
 
 const BELOW: &str = "0.1.131";
-const AT: &str = "0.1.132";
+const AT: &str = "0.1.133";
 const SKIP_DRAFTS: &str = "shape = \"lint-test\"\nskip_draft_pull_requests = true\n";
 const CHECK: &str = "[[lint]]\nkind = 'generated-check'\n";
 const GATED_CHECK: &str = "[[lint]]\nkind = 'generated-check'\ngate_on_plan = true\n";
