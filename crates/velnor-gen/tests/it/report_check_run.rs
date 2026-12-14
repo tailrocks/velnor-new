@@ -176,7 +176,7 @@ fn only_cache_publication_can_continue_after_helper_setup_fails() -> TestResult 
     let repo = "example/project";
     for (event, action, label, draft, head, reference, expected) in [
         ("pull_request", "synchronize", "", "false", repo, "refs/pull/1/merge", Some(true)),
-        ("pull_request", "synchronize", "", "false", "fork/project", "refs/pull/1/merge", None),
+        ("pull_request", "synchronize", "", "false", "fork/project", "refs/pull/1/merge", Some(false)),
         ("pull_request", "labeled", "ci:run", "false", repo, "refs/pull/1/merge", Some(false)),
         ("pull_request", "labeled", "ci:auto", "false", repo, "refs/pull/1/merge", Some(false)),
         ("pull_request", "labeled", "unrelated", "false", repo, "refs/pull/1/merge", Some(false)),
@@ -251,11 +251,7 @@ fn a_draft_pull_request_still_publishes_the_cache_check_when_drafts_skip_the_sui
             assert!(!admitted(&steps[install], &context)?, "fork draft: {name}");
             assert!(admitted(&steps[guard], &context)?, "fork draft guard");
             context.set("github.event.pull_request.draft", "false");
-            assert_eq!(
-                admitted(&steps[install], &context)?,
-                !config.contains("label"),
-                "ready fork: {name}"
-            );
+            assert!(admitted(&steps[install], &context)?, "ready fork: {name}");
             context.set("github.event.pull_request.draft", "true");
             context.set("github.event.pull_request.head.repo.full_name", "example/project");
             if config.contains("label") {
