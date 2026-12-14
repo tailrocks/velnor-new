@@ -37,9 +37,7 @@ fn fixture(scripted: bool) -> Repo {
     finish(repo, "bin")
 }
 
-/// A root manifest that is one package with one explicit binary target and no library, the shape of a
-/// repository whose only Rust code is a tools crate.
-pub(super) fn single_package_fixture() -> Repo {
+pub(super) fn root_single_package_binary_fixture() -> Repo {
     let repo = Repo::new("prune single package binary");
     repo.write_all(&[
         (
