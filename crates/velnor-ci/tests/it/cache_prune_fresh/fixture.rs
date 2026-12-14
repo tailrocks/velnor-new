@@ -34,6 +34,26 @@ fn fixture(scripted: bool) -> Repo {
             "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n",
         );
     }
+    finish(repo, "bin")
+}
+
+pub(super) fn root_single_package_binary_fixture() -> Repo {
+    let repo = Repo::new("prune single package binary");
+    repo.write_all(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = 'solo'\nversion = '0.1.0'\nedition = '2024'\n[features]\nlocal-mode = []\ntest-support = []\n[[bin]]\nname = 'solo-tool'\npath = 'src/bin/solo-tool.rs'\n",
+        ),
+        (".cargo/config.toml", "[net]\noffline = true\n"),
+        (
+            "src/bin/solo-tool.rs",
+            "fn main() { assert_eq!(value(), 1); }\nfn value() -> u8 { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn works() { assert_eq!(super::value(), 1); }\n}\n",
+        ),
+    ]);
+    finish(repo, "solo")
+}
+
+fn finish(repo: Repo, package_name: &str) -> Repo {
     let output = Command::new(super::toolchain_binary("cargo"))
         .args(["generate-lockfile", "--offline"])
         .current_dir(repo.root())
@@ -80,7 +100,7 @@ fn fixture(scripted: bool) -> Repo {
     let package = metadata
         .members
         .iter()
-        .find(|package| package.name.as_str() == "bin")
+        .find(|package| package.name.as_str() == package_name)
         .unwrap_or_else(|| unreachable!("binary package is absent from metadata"));
     let lock = checkout
         .view
