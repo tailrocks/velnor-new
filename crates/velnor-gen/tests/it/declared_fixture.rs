@@ -5,6 +5,7 @@ use std::error::Error;
 
 use velnor_gen::expected_files;
 use velnor_model::RepoPath;
+use velnor_rust::LOCK_PATH;
 
 use crate::release_fixture::{jobs, release_view};
 use crate::yaml_tree::{Node, parse};
@@ -32,8 +33,15 @@ pub(crate) fn rendered_file(config: &str, file: &str) -> Result<Node, Box<dyn Er
     Ok(parse(&rendered_text(config, file)?)?)
 }
 
-pub(crate) fn rendered_text(config: &str, file: &str) -> Result<String, Box<dyn Error>> {
+pub(crate) fn rendered_text_with_lock(
+    config: &str,
+    lock: Option<&str>,
+    file: &str,
+) -> Result<String, Box<dyn Error>> {
     let mut view = release_view(&[], None)?;
+    if let Some(lock) = lock {
+        view.files.insert(LOCK_PATH, lock.as_bytes().to_vec());
+    }
     view.files.insert(
         RepoPath::new(".velnor/workflows.toml")?,
         config.as_bytes().to_vec(),
@@ -42,6 +50,10 @@ pub(crate) fn rendered_text(config: &str, file: &str) -> Result<String, Box<dyn 
     Ok(files
         .remove(&RepoPath::new(format!(".github/workflows/{file}.yml"))?)
         .ok_or("not rendered")?)
+}
+
+pub(crate) fn rendered_text(config: &str, file: &str) -> Result<String, Box<dyn Error>> {
+    rendered_text_with_lock(config, None, file)
 }
 
 pub(crate) fn rendered(config: &str) -> Result<Node, Box<dyn Error>> {

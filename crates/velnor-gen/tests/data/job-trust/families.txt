@@ -206,6 +206,7 @@ jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d	uses,with:cache,with:in
 jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d	uses,with:cache,with:sha256,with:version
 jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de	continue-on-error,if,uses,with:backend,with:cache-generation,with:github-cache-mode,with:save-on-protected-branch,with:save-on-pull-request,with:save-on-workflow-dispatch,with:version
 jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de	uses,with:cache-generation,with:github-cache-mode,with:isolate-objects-cache,with:save-on-workflow-dispatch,with:toolchain,with:version
+jdx/mr-boxington-action@b3ef673bd77c5426927fe8836c6185cdae04c2dd	uses,with:cache-generation,with:github-cache-mode,with:isolate-objects-cache,with:save-on-workflow-dispatch,with:toolchain,with:version
 mise --no-config --no-env	env:GH_TOKEN,run
 mise --no-config --no-env	run
 mkdir -p binary/app-x86_64-unknown-linux-musl.tar.gz	run
@@ -254,6 +255,8 @@ tailrocks/velnor-new/actions/setup-velnor@46f7a043952f82ef1a78d8ebb63143faca8f26
 tailrocks/velnor-new/actions/setup-velnor@5dbd84e88c11132810803de5bffc862ba42807c5	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@5dbd84e88c11132810803de5bffc862ba42807c5	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@6f1359196bb14dadee8cfdd4329536b36ce70ce7	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@7b632110e179d9ac0998f1be13fd4af3aa34e586	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@7b632110e179d9ac0998f1be13fd4af3aa34e586	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@911bef6ec7c6d84f864369d6dad43b8ae1edf702	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
 tailrocks/velnor-new/actions/setup-velnor@93496682832d26254a39635d69529df95c86e5fb	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@93496682832d26254a39635d69529df95c86e5fb	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version

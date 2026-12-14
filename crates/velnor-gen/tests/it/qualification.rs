@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::declared_fixture::{TestResult, rendered_text};
+use crate::declared_fixture::{TestResult, rendered_text, rendered_text_with_lock};
 use crate::yaml_tree::document;
 
 mod io_rust_catalog;
@@ -94,7 +94,12 @@ fn text(value: &Value) -> String {
 
 fn generated() -> Result<Value, Box<dyn Error>> {
     let config = read(".velnor/workflows.toml")?;
-    Ok(document(&rendered_text(&config, "qualification")?)?)
+    let lock = read(velnor_rust::LOCK_PATH.as_str())?;
+    Ok(document(&rendered_text_with_lock(
+        &config,
+        Some(&lock),
+        "qualification",
+    )?)?)
 }
 
 fn jobs_of(workflow: &Value) -> Result<&serde_json::Map<String, Value>, Box<dyn Error>> {
@@ -123,7 +128,8 @@ fn script_call(run: &str) -> Option<(&str, &str)> {
 #[test]
 fn the_committed_workflow_and_the_sample_are_what_the_repository_config_renders() -> TestResult {
     let config = read(".velnor/workflows.toml")?;
-    let rendered = rendered_text(&config, "qualification")?;
+    let lock = read(velnor_rust::LOCK_PATH.as_str())?;
+    let rendered = rendered_text_with_lock(&config, Some(&lock), "qualification")?;
     assert_eq!(read(".github/workflows/qualification.yml")?, rendered);
     assert_eq!(
         read("generator/samples/qualification/view/.velnor/workflows.toml")?,
@@ -131,7 +137,7 @@ fn the_committed_workflow_and_the_sample_are_what_the_repository_config_renders(
     );
     assert_eq!(
         read("generator/samples/qualification/expected/.github/workflows/qualification.yml")?,
-        rendered
+        rendered_text(&config, "qualification")?
     );
     Ok(())
 }

@@ -94,8 +94,9 @@ directly or through other jobs. There is no step-level exception: a step added, 
 anywhere in the job, or a change to the workflow header or a needed job, returns the job to the ordinary rules,
 and an exception whose job no longer has a violation of its class is stale and fails. The exception table is
 `job_trust_boundary_job_exceptions.rs`; one entry is `(workflow, job, class, reason, shape)` with the class
-`token`, `write` or `secret`. The three copies of `qualification.yml` (the `qualification` and `velnor-new`
-samples and the repository's own) and of `tag-ruleset-drift.yml` carry the same job and share one shape file.
+`token`, `write` or `secret`. The copies of `qualification.yml` (the `qualification` and `velnor-new`
+samples and the repository's own) and of `tag-ruleset-drift.yml` share one shape file while their steps
+remain identical, or point to their own shape file when their helper lock pins different action commits.
 Tests only compare. `mise run job-shapes` rewrites the shape files from the committed workflows (an ignored
 test, `write_the_job_shapes`); review its diff before committing. `velnor-gen bless` is the only writer of the
 goldens: it needs `--root` to contain `generator/samples`, never searches
