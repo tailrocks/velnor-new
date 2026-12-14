@@ -9,7 +9,7 @@ use super::hosted_docker::{BASE, EXCLUSIVE};
 use crate::facts::TestResult;
 use crate::feature_lanes::lane_view;
 
-const PIN: &str = "0.1.126";
+const PIN: &str = "0.1.127";
 const MACOS_ROOT: &str = "runner = 'macos-15'\nhosted = true\n";
 const UBUNTU_LANE: &str = "runner = 'ubuntu-slim'\nhosted = true\n";
 

@@ -90,7 +90,7 @@ fn private_lane(
     extra: &str,
     helper: &str,
 ) -> Result<RepoView, Box<dyn std::error::Error>> {
-    let section = if helper == "0.1.126" {
+    let section = if helper == "0.1.127" {
         HANDOFF_SECTION
     } else {
         SECTION
@@ -161,7 +161,7 @@ fn private_saves(rendered: &[Value]) -> Vec<Cached> {
 
 fn no_refused_or_public_restore_prefix_matches_a_private_base_save(index: usize) -> TestResult {
     for (shape, roots, extra) in &SHAPES[index..=index] {
-        let private = private_saves(&render(&private_lane(roots, extra, "0.1.126")?)?);
+        let private = private_saves(&render(&private_lane(roots, extra, "0.1.127")?)?);
         for (kind, rendered) in render_all(roots, extra, "0.1.112")? {
             let restores = restores(&rendered);
             assert!(!restores.is_empty(), "{shape} {kind}: no restores rendered");
@@ -185,7 +185,7 @@ fn private_base_saves_and_restores_share_the_private_prefix_and_each_other(
     index: usize,
 ) -> TestResult {
     for (shape, roots, extra) in &SHAPES[index..=index] {
-        let rendered = render(&private_lane(roots, extra, "0.1.126")?)?;
+        let rendered = render(&private_lane(roots, extra, "0.1.127")?)?;
         let saved = private_saves(&rendered);
         let restored = restores(&rendered);
         assert!(!restored.is_empty(), "{shape}");

@@ -45,7 +45,7 @@ fn condition(step: &Value) -> &str {
 
 #[test]
 fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
-    for (helper, git_lock) in [("0.1.126", false), ("0.1.126", true)] {
+    for (helper, git_lock) in [("0.1.127", false), ("0.1.127", true)] {
         let asset_jobs = asset_jobs(helper, git_lock)?;
         assert_eq!(asset_jobs.len(), 1, "{helper}: {} jobs", asset_jobs.len());
         for job in &asset_jobs {
