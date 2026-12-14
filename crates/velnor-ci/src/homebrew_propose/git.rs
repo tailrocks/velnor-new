@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_release::HomebrewError;
 use velnor_release::homebrew::{Decision, Existing, FormulaVersion, MAX_FORMULA_BYTES, decide};
-use velnor_release::{FormulaConfig, HomebrewError};
 
-use super::{BotIdentity, FORMULA_DIR};
+use super::{BotIdentity, ProposalTarget};
 use crate::error::CiError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,15 +56,19 @@ pub struct CommitMeta<'a> {
     pub message: &'a str,
 }
 
-pub fn validate_proposal_commit(
-    formula_config: &FormulaConfig,
+pub fn validate_proposal_commit<T: ProposalTarget + ?Sized>(
+    target: &T,
     tree_diff_raw: &[u8],
     meta: &CommitMeta<'_>,
     formula_bytes: &[u8],
     bot: &BotIdentity,
 ) -> Result<(Existing, FormulaVersion), CiError> {
-    let name = &formula_config.name;
-    let expected_path = format!("{FORMULA_DIR}/{name}.rb");
+    let kind = target.kind();
+    let name = target.name();
+    let dir = kind.dir_name();
+    let label = kind.label();
+    let branch_label = format!("velnor/{label}/{name}");
+    let expected_path = format!("{dir}/{name}.rb");
     let entries = parse_diff_tree_raw(tree_diff_raw)?;
     match entries.as_slice() {
         [only]
@@ -73,22 +77,23 @@ pub fn validate_proposal_commit(
                 && (only.status == "A" || only.status == "M") => {}
         _ => {
             return Err(CiError::new(format!(
-                "velnor/formula/{name} has unexpected tree changes"
+                "{branch_label} has unexpected tree changes"
             )));
         }
     }
     if formula_bytes.len() > MAX_FORMULA_BYTES {
         return Err(CiError::new(format!(
-            "formula {name} exceeds {MAX_FORMULA_BYTES} bytes"
+            "{label} {name} exceeds {MAX_FORMULA_BYTES} bytes"
         )));
     }
     let text = std::str::from_utf8(formula_bytes)
-        .map_err(|_| CiError::new(format!("formula {name} in proposal commit is not UTF-8")))?;
-    let existing = Existing::classify(text, formula_config)
-        .map_err(|error| CiError::new(format!("velnor/formula/{name}: {error}")))?;
+        .map_err(|_| CiError::new(format!("{label} {name} in proposal commit is not UTF-8")))?;
+    let existing = target
+        .classify(text)
+        .map_err(|error| CiError::new(format!("{branch_label}: {error}")))?;
     let Existing::Present(existing_identity, _) = &existing else {
         return Err(CiError::new(format!(
-            "velnor/formula/{name} has no consistent release version"
+            "{branch_label} has no consistent release version"
         )));
     };
     let expected_login = bot.login();
@@ -99,32 +104,32 @@ pub fn validate_proposal_commit(
         || meta.committer_email != expected_email
     {
         return Err(CiError::new(format!(
-            "velnor/formula/{name} commit author or committer is not {expected_login}"
+            "{branch_label} commit author or committer is not {expected_login}"
         )));
     }
     let expected_message = bot.commit_message(name, &existing_identity.identity.version);
     if meta.message.trim_end_matches('\n') != expected_message.trim_end_matches('\n') {
         return Err(CiError::new(format!(
-            "velnor/formula/{name} commit message does not match expected subject and trailer"
+            "{branch_label} commit message does not match expected subject and trailer"
         )));
     }
     let version = existing_identity.identity.version.clone();
     Ok((existing, version))
 }
 
-pub fn check_ordering(
+pub fn check_ordering<T: ProposalTarget + ?Sized>(
     existing: &Existing,
     candidate_text: &str,
-    formula: &FormulaConfig,
+    target: &T,
     version: &FormulaVersion,
 ) -> Result<Decision, CiError> {
-    match decide(existing, candidate_text, formula, version) {
+    match decide(existing, candidate_text, target, version) {
         Ok(decision) => Ok(decision),
         Err(error) => Err(CiError::new(match error {
             HomebrewError::Downgrade { .. } | HomebrewError::SameVersionChanged { .. } => {
                 format!(
                     "a newer or different {} is already proposed or merged",
-                    formula.name
+                    target.name()
                 )
             }
             other => other.to_string(),

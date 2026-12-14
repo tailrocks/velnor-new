@@ -15,7 +15,9 @@ const UPLOAD_ARTIFACT: &str =
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 const DOWNLOAD_ARTIFACT: &str =
     "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333";
+const BOTH_CMD: &str = "velnor-ci homebrew update --formula=\"$FORMULA\" --cask=\"$CASK\"";
 const UPDATE_CMD: &str = "velnor-ci homebrew update --formula=\"$FORMULA\" --tag=\"$TAG\" --candidate-dir=\"$RUNNER_TEMP/velnor-homebrew-candidate\"";
+const UPDATE_CASK_CMD: &str = "velnor-ci homebrew update --cask=\"$CASK\" --tag=\"$TAG\" --candidate-dir=\"$RUNNER_TEMP/velnor-homebrew-candidate\"";
 const MINT_CMD: &str = "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPO\" --permission=contents:write --permission=pull_requests:write";
 const PROPOSE_CMD: &str =
     "velnor-ci homebrew propose --candidate-dir=\"$RUNNER_TEMP/velnor-homebrew-candidate\"";
@@ -75,7 +77,9 @@ pub(super) fn assert_exact_steps(doc: &Value, helper_version: &str) -> TestResul
                 (install_velnor.as_str(), Some(SETUP_VELNOR), None),
                 ("Install gh@2.104.0", Some(MISE), None),
                 ("Check out", Some(CHECKOUT), None),
+                ("Refuse both formula and cask", None, Some(BOTH_CMD)),
                 ("Update the formulas", None, Some(UPDATE_CMD)),
+                ("Update the casks", None, Some(UPDATE_CASK_CMD)),
                 ("Upload the formulas", Some(UPLOAD_ARTIFACT), None),
                 (
                     "Check the artifact id",
@@ -181,6 +185,7 @@ pub(super) fn assert_token_and_secret_placement(doc: &Value) -> TestResult {
             ("keep-alive", "Read the workflow state"),
             ("keep-alive", "Keep the schedule alive"),
             ("update", "Update the formulas"),
+            ("update", "Update the casks"),
         ]
     );
     assert_eq!(secrets, [("propose", "Create the tap bot token")]);
@@ -191,7 +196,7 @@ pub(super) fn assert_token_and_secret_placement(doc: &Value) -> TestResult {
             ("propose", "Revoke the release App token"),
         ]
     );
-    assert_eq!(homebrew_updates, ["update"]);
+    assert_eq!(homebrew_updates, ["update", "update", "update"]);
     Ok(())
 }
 

@@ -15,7 +15,8 @@ use super::preview_select::{
     SchedulePick, SelectedCandidate, attest_asset, check_title, pick_schedule, requested_preview,
     resolved_commit, verify_commit_asset, verify_version_asset,
 };
-use super::verify::{self, LocatedPreview, Lookup, Names, SUMS, attest, fetch_archives};
+use super::target::{HomebrewSpec, spec_channel, spec_name};
+use super::verify::{self, Fetched, LocatedPreview, Lookup, Names, SUMS, attest, fetch_archives};
 use super::{
     ApiRelease, AttestationVerifier, Outcome, TapSource, UpdateError, UpdateMode, UpdateReport,
     Updated,
@@ -30,8 +31,8 @@ struct ResolvedDispatch {
     skipped_existing: Option<FormulaVersion>,
 }
 
-fn resolve_exact_tag(
-    formula: &FormulaConfig,
+fn resolve_exact_tag<T: HomebrewSpec + ?Sized>(
+    spec: &T,
     names: &Names,
     tag: &str,
     existing: &Existing,
@@ -39,7 +40,7 @@ fn resolve_exact_tag(
     verifier: &dyn AttestationVerifier,
     allow_skip_downgrade: bool,
 ) -> Result<ResolvedDispatch, UpdateError> {
-    let release = requested_preview(formula, source, tag)?;
+    let release = requested_preview(spec, source, tag)?;
     let located = match verify::locate_preview(&release, names)? {
         Lookup::Found(located) => located,
         Lookup::Missing(asset) => {
@@ -49,11 +50,11 @@ fn resolve_exact_tag(
             });
         }
     };
-    let commit = resolved_commit(formula, source, tag)?;
-    let default_branch = source.default_branch(&formula.source)?;
+    let commit = resolved_commit(spec, source, tag)?;
+    let default_branch = source.default_branch(spec.source_repo())?;
     let source_ref = format!("refs/heads/{default_branch}");
     let version = verify_version_asset(
-        formula,
+        spec,
         source,
         verifier,
         tag,
@@ -66,7 +67,7 @@ fn resolve_exact_tag(
         && let Existing::Present(existing_id, _) = existing
         && existing_id.channel == Channel::Preview
         && compare_formula_versions(
-            formula,
+            spec,
             &existing_id.identity.version,
             &FormulaVersion::Preview(version.clone()),
         )? == std::cmp::Ordering::Greater
@@ -91,15 +92,98 @@ struct PreviewRun {
     skips: Vec<String>,
 }
 
-fn finalize_preview(
-    formula: &FormulaConfig,
-    tap: &TapRepo,
+pub(super) enum PreparedPreview {
+    Report(UpdateReport),
+    Ready {
+        skips: Vec<String>,
+        commit: String,
+        fetched: Vec<Fetched>,
+        facts: ReleaseFacts,
+    },
+}
+
+enum RunChoice {
+    Report(UpdateReport),
+    Run(PreviewRun),
+}
+
+fn select_preview_run<T: HomebrewSpec + ?Sized>(
+    spec: &T,
+    names: &Names,
+    mode: UpdateMode<'_>,
+    existing: &Existing,
+    source: &dyn TapSource,
+    verifier: &dyn AttestationVerifier,
+) -> Result<RunChoice, UpdateError> {
+    Ok(RunChoice::Run(match mode {
+        UpdateMode::Schedule => match pick_schedule(spec, names, source, verifier)? {
+            SchedulePick::NoMatching => {
+                return Ok(RunChoice::Report(UpdateReport::of(
+                    Outcome::NoMatchingRelease,
+                )));
+            }
+            SchedulePick::AllSkipped(skips) => {
+                return Ok(RunChoice::Report(UpdateReport {
+                    skips,
+                    outcome: Outcome::Skipped,
+                }));
+            }
+            SchedulePick::Selected {
+                skips,
+                winner,
+                source_ref,
+            } => PreviewRun {
+                candidate: *winner,
+                source_ref,
+                skips,
+            },
+        },
+        UpdateMode::Dispatch(tag) | UpdateMode::Verify(tag) => {
+            let resolved = resolve_exact_tag(
+                spec,
+                names,
+                tag,
+                existing,
+                source,
+                verifier,
+                matches!(mode, UpdateMode::Dispatch(_)),
+            )?;
+            if let Some(served) = resolved.skipped_existing {
+                return Ok(RunChoice::Report(UpdateReport {
+                    skips: vec![format!(
+                        "skip {} {tag}: the tap already serves {served}",
+                        spec_name(spec)
+                    )],
+                    outcome: Outcome::Skipped,
+                }));
+            }
+            PreviewRun {
+                candidate: SelectedCandidate {
+                    release: resolved.release,
+                    located: resolved.located,
+                    commit: resolved.commit,
+                    version: resolved.version,
+                },
+                source_ref: resolved.source_ref,
+                skips: Vec::new(),
+            }
+        }
+    }))
+}
+
+pub(super) fn fetch_preview_release<T: HomebrewSpec + ?Sized>(
+    spec: &T,
+    mode: UpdateMode<'_>,
     existing: &Existing,
     source: &dyn TapSource,
     verifier: &dyn AttestationVerifier,
     limits: &Limits,
-    run: PreviewRun,
-) -> Result<UpdateReport, UpdateError> {
+) -> Result<PreparedPreview, UpdateError> {
+    let names = verify::expand(spec, None)?;
+    let run = match select_preview_run(spec, &names, mode, existing, source, verifier)? {
+        RunChoice::Report(report) => return Ok(PreparedPreview::Report(report)),
+        RunChoice::Run(run) => run,
+    };
     let PreviewRun {
         candidate,
         source_ref,
@@ -109,7 +193,7 @@ fn finalize_preview(
     let tag = candidate.release.tag_name.as_str();
     check_title(&candidate.release, &candidate.version)?;
     verify_commit_asset(
-        formula,
+        spec,
         source,
         verifier,
         tag,
@@ -117,10 +201,10 @@ fn finalize_preview(
         source_ref,
         &candidate.commit,
     )?;
-    let sums_bytes = source.asset(&formula.source, candidate.located.sums, limits.sums)?;
+    let sums_bytes = source.asset(spec.source_repo(), candidate.located.sums, limits.sums)?;
     attest_asset(
         verifier,
-        formula,
+        spec,
         SUMS,
         &sums_bytes,
         source_ref,
@@ -128,27 +212,20 @@ fn finalize_preview(
     )?;
     let fetched = fetch_archives(
         source,
-        formula,
+        spec,
         &sums_bytes,
         &candidate.located.archives,
         limits,
     )?;
-    attest(verifier, formula, &fetched, source_ref, &candidate.commit)?;
-    verify::inspect(formula, &fetched, limits)?;
-    let metadata = manifest::crate_metadata(
-        source,
-        &formula.source,
-        &formula.manifest,
-        &candidate.commit,
-    )?;
+    attest(verifier, spec, &fetched, source_ref, &candidate.commit)?;
     let archives: BTreeMap<_, _> = fetched
-        .into_iter()
+        .iter()
         .map(|archive| {
             (
                 archive.target,
                 Archive {
-                    name: archive.name,
-                    sha256: archive.sha256,
+                    name: archive.name.clone(),
+                    sha256: archive.sha256.clone(),
                 },
             )
         })
@@ -157,20 +234,40 @@ fn finalize_preview(
     let facts = ReleaseFacts {
         tag: tag.to_owned(),
         commit: candidate.commit.clone(),
-        version: version.clone(),
+        version,
         archives,
     };
-    let text = render_formula(formula, tap, &facts, &metadata)?;
-    let again = source.tag_commit(&formula.source, tag)?;
-    if again != candidate.commit {
+    Ok(PreparedPreview::Ready {
+        skips,
+        commit: candidate.commit,
+        fetched,
+        facts,
+    })
+}
+
+pub(super) fn finalize_preview_outcome<T: HomebrewSpec + ?Sized>(
+    spec: &T,
+    existing: &Existing,
+    source: &dyn TapSource,
+    commit: String,
+    facts: ReleaseFacts,
+    text: String,
+    skips: Vec<String>,
+) -> Result<UpdateReport, UpdateError> {
+    let again = source.tag_commit(spec.source_repo(), &facts.tag)?;
+    if again != commit {
         return Err(UpdateError::TagMoved {
-            tag: tag.to_owned(),
-            first: candidate.commit,
+            kind: spec.target_kind(),
+            tag: facts.tag,
+            first: commit,
             second: again,
         });
     }
-    let outcome = match decide(existing, &text, formula, &version)? {
-        Decision::Write => Outcome::Updated(Updated { text, version }),
+    let outcome = match decide(existing, &text, spec, &facts.version)? {
+        Decision::Write => Outcome::Updated(Updated {
+            text,
+            version: facts.version,
+        }),
         Decision::Unchanged => Outcome::Unchanged,
     };
     Ok(UpdateReport { skips, outcome })
@@ -185,56 +282,20 @@ pub(super) fn update_preview(
     verifier: &dyn AttestationVerifier,
     limits: &Limits,
 ) -> Result<UpdateReport, UpdateError> {
-    let names = verify::expand(formula, None)?;
-    let run = match mode {
-        UpdateMode::Schedule => match pick_schedule(formula, &names, source, verifier)? {
-            SchedulePick::NoMatching => return Ok(UpdateReport::of(Outcome::NoMatchingRelease)),
-            SchedulePick::AllSkipped(skips) => {
-                return Ok(UpdateReport {
-                    skips,
-                    outcome: Outcome::Skipped,
-                });
-            }
-            SchedulePick::Selected {
-                skips,
-                winner,
-                source_ref,
-            } => PreviewRun {
-                candidate: *winner,
-                source_ref,
-                skips,
-            },
-        },
-        UpdateMode::Dispatch(tag) | UpdateMode::Verify(tag) => {
-            let resolved = resolve_exact_tag(
-                formula,
-                &names,
-                tag,
-                existing,
-                source,
-                verifier,
-                matches!(mode, UpdateMode::Dispatch(_)),
-            )?;
-            if let Some(served) = resolved.skipped_existing {
-                return Ok(UpdateReport {
-                    skips: vec![format!(
-                        "skip {} {tag}: the tap already serves {served}",
-                        formula.name
-                    )],
-                    outcome: Outcome::Skipped,
-                });
-            }
-            PreviewRun {
-                candidate: SelectedCandidate {
-                    release: resolved.release,
-                    located: resolved.located,
-                    commit: resolved.commit,
-                    version: resolved.version,
-                },
-                source_ref: resolved.source_ref,
-                skips: Vec::new(),
-            }
+    let _ = spec_channel(formula);
+    match fetch_preview_release(formula, mode, existing, source, verifier, limits)? {
+        PreparedPreview::Report(report) => Ok(report),
+        PreparedPreview::Ready {
+            skips,
+            commit,
+            fetched,
+            facts,
+        } => {
+            verify::inspect(formula, &fetched, limits)?;
+            let metadata =
+                manifest::crate_metadata(source, &formula.source, &formula.manifest, &commit)?;
+            let text = render_formula(formula, tap, &facts, &metadata)?;
+            finalize_preview_outcome(formula, existing, source, commit, facts, text, skips)
         }
-    };
-    finalize_preview(formula, tap, existing, source, verifier, limits, run)
+    }
 }

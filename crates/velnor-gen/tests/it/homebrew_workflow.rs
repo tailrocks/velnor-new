@@ -17,6 +17,7 @@ use crate::golden::{load, samples};
 use crate::step_refs::{Callees, dangling_refs};
 use crate::yaml_tree::document;
 
+mod cask;
 mod checks;
 mod formula_check;
 mod preview;

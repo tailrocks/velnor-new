@@ -3,6 +3,7 @@
 
 mod git;
 mod graphql;
+mod target;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -13,49 +14,75 @@ pub use graphql::{
     DISABLE_AUTO_MERGE_MUTATION, ENABLE_AUTO_MERGE_MUTATION, GraphqlAutoMerge, GraphqlPullState,
     MERGE_PULL_REQUEST_MUTATION, PULL_GRAPHQL_QUERY, parse_pull_graphql, require_mutation_field,
 };
-use velnor_release::homebrew::{
-    FormulaVersion, MAX_FORMULA_BYTES, ReleaseIdentity, parse_release_urls,
-};
-use velnor_release::{FormulaConfig, FormulaName, HomebrewConfig, SourceRepo, TapRepo};
+use target::{CASK_DIR, FORMULA_DIR};
+pub use target::{CandidateTarget, ProposalTarget, TargetKind};
+use velnor_release::homebrew::{FormulaVersion, MAX_FORMULA_BYTES, ReleaseIdentity};
+use velnor_release::{FormulaName, HomebrewConfig, SourceRepo, TapRepo};
 
 use crate::error::CiError;
 use crate::escape;
 
-const REF_PREFIX: &str = "refs/heads/velnor/formula/";
-const FORMULA_DIR: &str = "Formula";
 const DIAGNOSTIC_LIMIT: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct FormulaBranch(String);
+pub struct FormulaBranch {
+    kind: TargetKind,
+    name: FormulaName,
+    full_ref: String,
+}
 
 impl FormulaBranch {
     #[must_use]
     pub fn for_formula(formula: &FormulaName) -> Self {
-        Self(format!("{REF_PREFIX}{formula}"))
+        Self::for_target(TargetKind::Formula, formula)
+    }
+
+    #[must_use]
+    pub fn for_cask(cask: &FormulaName) -> Self {
+        Self::for_target(TargetKind::Cask, cask)
+    }
+
+    #[must_use]
+    pub fn for_target(kind: TargetKind, name: &FormulaName) -> Self {
+        Self {
+            kind,
+            name: name.clone(),
+            full_ref: format!("{}{name}", kind.ref_prefix()),
+        }
     }
 
     pub fn parse_ref(full_ref: &str) -> Result<Self, CiError> {
-        let Some(suffix) = full_ref.strip_prefix(REF_PREFIX) else {
-            return Err(CiError::new(format!(
-                "ref {full_ref} must start with {REF_PREFIX}"
-            )));
-        };
-        let formula = FormulaName::parse(suffix).map_err(|error| {
+        let (kind, suffix) =
+            if let Some(suffix) = full_ref.strip_prefix(TargetKind::Formula.ref_prefix()) {
+                (TargetKind::Formula, suffix)
+            } else if let Some(suffix) = full_ref.strip_prefix(TargetKind::Cask.ref_prefix()) {
+                (TargetKind::Cask, suffix)
+            } else {
+                return Err(CiError::new(format!(
+                    "ref {full_ref} must start with {} or {}",
+                    TargetKind::Formula.ref_prefix(),
+                    TargetKind::Cask.ref_prefix()
+                )));
+            };
+        let label = kind.label();
+        let name = FormulaName::parse(suffix).map_err(|error| {
             CiError::new(format!(
-                "ref {full_ref} does not name a valid formula: {error}"
+                "ref {full_ref} does not name a valid {label}: {error}"
             ))
         })?;
-        Ok(Self::for_formula(&formula))
+        Ok(Self::for_target(kind, &name))
     }
 
     #[must_use]
     pub fn as_ref_name(&self) -> &str {
-        &self.0
+        &self.full_ref
     }
 
     #[must_use]
     pub fn branch_name(&self) -> &str {
-        self.0.strip_prefix("refs/heads/").unwrap_or(&self.0)
+        self.full_ref
+            .strip_prefix("refs/heads/")
+            .unwrap_or(&self.full_ref)
     }
 }
 
@@ -94,7 +121,7 @@ impl BotIdentity {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CandidateFile<'a> {
-    pub formula: &'a FormulaConfig,
+    pub target: CandidateTarget<'a>,
     pub path: String,
     pub bytes: Vec<u8>,
     pub text: String,
@@ -110,39 +137,59 @@ pub fn validate_candidate_entries(
     }
     let mut validated = Vec::with_capacity(entries.len());
     for (path, bytes) in entries {
-        let Some(stem) = path
+        let (kind, stem) = if let Some(stem) = path
             .strip_prefix(&format!("{FORMULA_DIR}/"))
             .and_then(|rest| rest.strip_suffix(".rb"))
-        else {
+        {
+            (TargetKind::Formula, stem)
+        } else if let Some(stem) = path
+            .strip_prefix(&format!("{CASK_DIR}/"))
+            .and_then(|rest| rest.strip_suffix(".rb"))
+        {
+            (TargetKind::Cask, stem)
+        } else {
             return Err(CiError::new(format!(
-                "unexpected candidate {path}: only {FORMULA_DIR}/<name>.rb may be proposed"
+                "unexpected candidate {path}: only {FORMULA_DIR}/<name>.rb or {CASK_DIR}/<name>.rb may be proposed"
             )));
         };
+        let label = kind.label();
         let Ok(name) = FormulaName::parse(stem) else {
             return Err(CiError::new(format!(
-                "unexpected candidate {path}: invalid formula name"
+                "unexpected candidate {path}: invalid {label} name"
             )));
         };
-        let Some(formula) = config.formulas.iter().find(|entry| entry.name == name) else {
-            return Err(CiError::new(format!(
+        let target = match kind {
+            TargetKind::Formula => config
+                .formulas
+                .iter()
+                .find(|entry| entry.name == name)
+                .map(CandidateTarget::Formula),
+            TargetKind::Cask => config
+                .casks
+                .iter()
+                .find(|entry| entry.name == name)
+                .map(CandidateTarget::Cask),
+        }
+        .ok_or_else(|| {
+            CiError::new(format!(
                 "candidate {path} is not declared in .velnor/homebrew.toml"
-            )));
-        };
+            ))
+        })?;
         if bytes.len() > MAX_FORMULA_BYTES {
             return Err(CiError::new(format!(
-                "formula {name} exceeds {MAX_FORMULA_BYTES} bytes"
+                "{label} {name} exceeds {MAX_FORMULA_BYTES} bytes"
             )));
         }
         let text = String::from_utf8(bytes.clone())
             .map_err(|_| CiError::new(format!("candidate {path} is not UTF-8")))?;
-        let identity = parse_release_urls(&text, formula).map_err(|_| {
+        let identity = target.parse_urls(&text).map_err(|_| {
             CiError::new(format!(
-                "formula {name} has no consistent release version for {}",
-                formula.source
+                "{label} {name} has no consistent release version for {}",
+                target.source_repo()
             ))
         })?;
         validated.push(CandidateFile {
-            formula,
+            target,
             path,
             bytes,
             text,

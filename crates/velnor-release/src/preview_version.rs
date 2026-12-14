@@ -83,6 +83,11 @@ impl PreviewVersion {
     pub fn is_of(&self, full_commit: &str) -> bool {
         is_lower_hex(full_commit, FULL_COMMIT_LEN) && full_commit.starts_with(&self.commit)
     }
+
+    #[must_use]
+    pub fn short_commit(&self) -> String {
+        self.commit.clone()
+    }
 }
 
 impl fmt::Display for PreviewVersion {

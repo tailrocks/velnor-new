@@ -274,10 +274,10 @@ const REFUSALS: [Row; 18] = [
         edit: |repo| repo.write("cmd/x.rb", "puts 1\n"),
     },
     Row {
-        label: "a Ruby file under Casks",
+        label: "an unlisted cask under Casks",
         base: Base::Older,
         gated: "taskrock",
-        expect: "Casks/x.rb",
+        expect: "cask x is not listed",
         edit: |repo| repo.write("Casks/x.rb", "cask \"x\"\n"),
     },
     Row {

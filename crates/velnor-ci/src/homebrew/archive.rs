@@ -33,6 +33,7 @@ pub enum ArchiveError {
     Gzip,
     TrailingStream,
     Malformed,
+    DownloadTooLarge,
     ExpandedTooLarge,
     BinaryTooLarge,
     UnsafePath,
@@ -40,6 +41,8 @@ pub enum ArchiveError {
     Duplicate,
     Collision,
     MissingBinary,
+    MissingInfoPlist,
+    InvalidDmg,
     NotExecutable,
 }
 
@@ -152,14 +155,14 @@ fn portable(name: &[u8]) -> Result<String, ArchiveError> {
     }
 }
 
-struct Paths {
+pub(super) struct Paths {
     case_insensitive: bool,
     files: BTreeMap<String, String>,
     directories: BTreeMap<String, String>,
 }
 
 impl Paths {
-    fn new(case_insensitive: bool) -> Self {
+    pub(super) fn new(case_insensitive: bool) -> Self {
         Self {
             case_insensitive,
             files: BTreeMap::new(),
@@ -179,17 +182,26 @@ impl Paths {
         let mut end = 0;
         while let Some(slash) = path[end..].find('/') {
             end += slash;
-            let parent = self.key(&path[..end]);
+            let raw_parent = &path[..end];
+            let parent = self.key(raw_parent);
             if self.files.contains_key(&parent) {
                 return Err(ArchiveError::Collision);
             }
-            self.directories.insert(parent, path[..end].to_owned());
+            if self.case_insensitive
+                && self
+                    .directories
+                    .get(&parent)
+                    .is_some_and(|known| known != raw_parent)
+            {
+                return Err(ArchiveError::Collision);
+            }
+            self.directories.insert(parent, raw_parent.to_owned());
             end += 1;
         }
         Ok(())
     }
 
-    fn file(&mut self, path: &str) -> Result<(), ArchiveError> {
+    pub(super) fn file(&mut self, path: &str) -> Result<(), ArchiveError> {
         let key = self.key(path);
         if let Some(known) = self.files.get(&key) {
             return Err(if known == path {
@@ -206,9 +218,17 @@ impl Paths {
         Ok(())
     }
 
-    fn directory(&mut self, path: &str) -> Result<(), ArchiveError> {
+    pub(super) fn directory(&mut self, path: &str) -> Result<(), ArchiveError> {
         let key = self.key(path);
         if self.files.contains_key(&key) {
+            return Err(ArchiveError::Collision);
+        }
+        if self.case_insensitive
+            && self
+                .directories
+                .get(&key)
+                .is_some_and(|known| known != path)
+        {
             return Err(ArchiveError::Collision);
         }
         self.parents(path)?;

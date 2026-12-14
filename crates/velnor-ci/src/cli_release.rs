@@ -144,6 +144,12 @@ pub struct FamilyTagArgs {
     )]
     pub require_stable_version: bool,
     #[arg(
+        long,
+        requires = "require_stable_version",
+        help = "The [tap] config dispatches only casks and has no formulas requiring Linux x64 archives"
+    )]
+    pub tap_casks_only: bool,
+    #[arg(
         long = "package",
         required = true,
         help = "A package of the family; repeat"

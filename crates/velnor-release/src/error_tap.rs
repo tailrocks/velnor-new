@@ -17,6 +17,10 @@ impl fmt::Display for TapError {
                 f,
                 ".velnor/release.toml: [tap] formulas is empty; leave the key out to notify every binary"
             ),
+            Self::EmptyCasks => write!(
+                f,
+                ".velnor/release.toml: [tap] casks is empty; leave the key out if there are no casks to notify"
+            ),
             Self::UnknownFormula { value } => write!(
                 f,
                 ".velnor/release.toml: [tap] formulas names {value:?}, which is not the bin of a [[binaries]] entry"
@@ -29,13 +33,24 @@ impl fmt::Display for TapError {
                 f,
                 ".velnor/release.toml: [tap] formulas lists {value:?} twice"
             ),
+            Self::DuplicateCask { value } => {
+                write!(f, ".velnor/release.toml: [tap] casks lists {value:?} twice")
+            }
             Self::TooManyFormulas { count } => write!(
                 f,
                 ".velnor/release.toml: [tap] formulas selects {count} binaries, at most 50 are supported per tap notification"
             ),
+            Self::TooManyCasks { count } => write!(
+                f,
+                ".velnor/release.toml: [tap] casks selects {count} casks, at most 50 are supported per tap notification"
+            ),
             Self::InvalidFormulaName { value } => write!(
                 f,
                 ".velnor/release.toml: [tap] formula {value:?} is not a valid formula name"
+            ),
+            Self::InvalidCaskName { value } => write!(
+                f,
+                ".velnor/release.toml: [tap] cask {value:?} is not a valid cask name"
             ),
             Self::PreviewFormulaName { formula } => write!(
                 f,
@@ -44,6 +59,14 @@ impl fmt::Display for TapError {
             Self::PreviewFormulaCollision { formula, preview } => write!(
                 f,
                 ".velnor/release.toml: [tap] preview formula {preview:?} derived from {formula:?} collides with a stable tap formula"
+            ),
+            Self::PreviewCaskName { cask } => write!(
+                f,
+                ".velnor/release.toml: [tap] cask {cask:?} plus -preview is not a valid cask name (at most 64 characters)"
+            ),
+            Self::PreviewCaskCollision { cask, preview } => write!(
+                f,
+                ".velnor/release.toml: [tap] preview cask {preview:?} derived from {cask:?} collides with a stable tap cask"
             ),
             Self::NeedsArchiveFormat { value } => write!(
                 f,

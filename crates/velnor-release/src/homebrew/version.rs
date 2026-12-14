@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::fmt;
 
-use super::{FormulaConfig, HomebrewError, TagForm, VERSION_PLACEHOLDER};
+use super::{HomebrewError, HomebrewTarget, TagForm, VERSION_PLACEHOLDER};
 use crate::PreviewVersion;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -48,8 +48,8 @@ impl fmt::Display for FormulaVersion {
     }
 }
 
-pub fn compare_formula_versions(
-    formula: &FormulaConfig,
+pub fn compare_formula_versions<T: HomebrewTarget + ?Sized>(
+    target: &T,
     existing: &FormulaVersion,
     requested: &FormulaVersion,
 ) -> Result<Ordering, HomebrewError> {
@@ -61,7 +61,8 @@ pub fn compare_formula_versions(
             Ok(current.order_key().cmp(&candidate.order_key()))
         }
         _ => Err(HomebrewError::ChannelChanged {
-            formula: formula.name.to_string(),
+            kind: target.target_kind(),
+            formula: target.name().to_string(),
         }),
     }
 }

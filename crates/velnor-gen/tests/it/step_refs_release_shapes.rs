@@ -56,7 +56,7 @@ fn release_shapes() -> Vec<Release> {
         "roots = [\".\", \"tools\"]\nafter = [\"CI\", \"Lint\"]\n",
     );
     two_roots.roots = &[APP, TOOLS];
-    vec![
+    let mut shapes = vec![
         release(
             "pr-only checks",
             &["pr_only_checks"],
@@ -132,6 +132,28 @@ fn release_shapes() -> Vec<Release> {
         ),
         private,
         two_roots,
+    ];
+    shapes.extend(tap_cask_shapes());
+    shapes
+}
+
+fn tap_cask_shapes() -> Vec<Release> {
+    vec![
+        release(
+            "cask tap",
+            &["tap", "tap.casks"],
+            "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[tap]\nrepo = \"acme/homebrew-tools\"\ncasks = [\"app-cask\"]\n",
+        ),
+        release(
+            "preview cask tap",
+            &["tap", "tap.casks", "preview"],
+            "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[preview]\nkeep = 5\n[tap]\nrepo = \"acme/homebrew-tools\"\ncasks = [\"app-cask\"]\n",
+        ),
+        release(
+            "mixed formula and cask tap",
+            &["tap", "tap.formulas", "tap.casks", "preview"],
+            "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[preview]\nkeep = 5\n[tap]\nrepo = \"acme/homebrew-tools\"\nformulas = [\"app\"]\ncasks = [\"app-cask\"]\n",
+        ),
     ]
 }
 
@@ -146,6 +168,15 @@ impl Shape for Release {
 
     fn render(&self, patch: u64) -> Result<Option<Rendered>, Box<dyn Error>> {
         let mut repo = release_view(self.roots, Some(&self.toml))?;
+        if self.toml.contains("family_tag") {
+            let plz_path = RepoPath::new("release-plz.toml")?;
+            let text = String::from_utf8(repo.files.get(&plz_path).cloned().unwrap_or_default())?;
+            repo.files.insert(
+                plz_path,
+                text.replacen("name = \"app\"\n", "name = \"app\"\nrelease = false\n", 1)
+                    .into_bytes(),
+            );
+        }
         if let Some(config) = &self.rust_ci {
             repo.files.insert(CONFIG_PATH, config.as_bytes().to_vec());
         }

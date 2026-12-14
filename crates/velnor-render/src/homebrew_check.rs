@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HOMEBREW_CHECK_WORKFLOW_PATH, HelperRelease, MiseBinary};
-use velnor_release::{FormulaConfig, HomebrewConfig};
+use velnor_release::{CaskConfig, FormulaConfig, HomebrewConfig};
 
 use super::RUNNER;
 use crate::release_attest::GH_VERSION;
@@ -80,6 +80,9 @@ fn check_job(config: &HomebrewConfig, helper: &HelperRelease) -> RenderedJob {
     for formula in &config.formulas {
         steps.extend(formula_gates(config, formula));
     }
+    for cask in &config.casks {
+        steps.extend(cask_gates(config, cask));
+    }
     RenderedJob {
         id: "formula-checks".to_owned(),
         name: Some("Formula checks".to_owned()),
@@ -98,6 +101,12 @@ fn verify_formulas(config: &HomebrewConfig) -> RenderedStep {
         .map(|formula| formula.name.as_str())
         .collect::<Vec<_>>()
         .join(",");
+    let gated_casks: String = config
+        .casks
+        .iter()
+        .map(|cask| cask.name.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
     RenderedStep {
         id: Some("verify".to_owned()),
         name: "Verify the formulas".to_owned(),
@@ -111,6 +120,7 @@ fn verify_formulas(config: &HomebrewConfig) -> RenderedStep {
                 Value::Text(GH_VERSION.to_owned()),
             ),
             ("GATED".to_owned(), Value::Text(gated)),
+            ("GATED_CASKS".to_owned(), Value::Text(gated_casks)),
             ("TAPS".to_owned(), Value::Text(TAPS_DIR.to_owned())),
             (
                 "DETECT_RECORD".to_owned(),
@@ -118,7 +128,7 @@ fn verify_formulas(config: &HomebrewConfig) -> RenderedStep {
             ),
         ],
         run: Some(
-            "velnor-ci homebrew verify --gated=\"$GATED\" --stage-taps-under=\"$TAPS\" --detect-record=\"$DETECT_RECORD\"".to_owned(),
+            "velnor-ci homebrew verify --gated=\"$GATED\" --gated-casks=\"$GATED_CASKS\" --stage-taps-under=\"$TAPS\" --detect-record=\"$DETECT_RECORD\"".to_owned(),
         ),
         ..RenderedStep::default()
     }
@@ -231,6 +241,47 @@ fn formula_gates(config: &HomebrewConfig, formula: &FormulaConfig) -> Vec<Render
         gate(
             format!("Uninstall {name}"),
             format!("brew uninstall --formula \"$TAP/{name}\""),
+        ),
+    ]);
+    steps
+}
+
+fn cask_gates(config: &HomebrewConfig, cask: &CaskConfig) -> Vec<RenderedStep> {
+    let name = cask.name.as_str();
+    let condition = expression(&format!("steps.verify.outputs['cask-{name}'] == 'changed'"));
+    let mut env = homebrew_env();
+    env.push((
+        "TAP".to_owned(),
+        Value::Expr("${{ steps.verify.outputs.tap }}".to_owned()),
+    ));
+    let gate = |step_name: String, command: String| RenderedStep {
+        name: step_name,
+        condition: Some(condition.clone()),
+        env: env.clone(),
+        run: Some(command),
+        ..RenderedStep::default()
+    };
+    let mut steps = vec![gate(
+        format!("Trust cask {name}"),
+        format!("brew trust --cask \"$TAP/{name}\""),
+    )];
+    if !cask.conflicts_with.is_empty() {
+        for peer in config.cask_conflict_component(&cask.name) {
+            let peer_name = peer.name.as_str();
+            steps.push(gate(
+                format!("Trust cask {peer_name} for {name}"),
+                format!("brew trust --cask \"$TAP/{peer_name}\""),
+            ));
+        }
+    }
+    steps.extend([
+        gate(
+            format!("Style cask {name}"),
+            format!("brew style --cask \"$TAP/{name}\""),
+        ),
+        gate(
+            format!("Audit cask {name}"),
+            format!("brew audit --strict --cask \"$TAP/{name}\""),
         ),
     ]);
     steps

@@ -6,6 +6,7 @@ use velnor_release::homebrew::Existing;
 
 mod archives;
 mod archives_headers;
+mod cask;
 mod cli_candidate;
 mod cli_case;
 mod cli_listing;

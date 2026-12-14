@@ -17,8 +17,8 @@ pub(crate) struct Preflight {
     pub(crate) gate: String,
 }
 
-pub(crate) fn notify_timeout_minutes(formulas: &[FormulaName]) -> u16 {
-    let count = u16::try_from(formulas.len()).unwrap_or(u16::MAX);
+pub(crate) fn notify_timeout_minutes(formulas: &[FormulaName], casks: &[FormulaName]) -> u16 {
+    let count = u16::try_from(formulas.len().saturating_add(casks.len())).unwrap_or(u16::MAX);
     PUBLISH_TIMEOUT_MINUTES.saturating_add(count)
 }
 
@@ -26,6 +26,7 @@ pub(crate) fn notify_steps(
     tap: &TapPlan,
     helper: &HelperRelease,
     formulas: &[FormulaName],
+    casks: &[FormulaName],
     tag: &str,
     preflight: Option<Preflight>,
 ) -> Vec<RenderedStep> {
@@ -55,18 +56,38 @@ pub(crate) fn notify_steps(
     });
     let dispatch_condition = dispatch_condition(gate.as_deref());
     for formula in formulas {
-        steps.push(RenderedStep {
-            name: format!("Start the update of {formula}"),
-            condition: Some(expression(&dispatch_condition)),
-            env: variables(&[("GITHUB_TOKEN", APP_TOKEN_OUTPUT), ("TAG", tag)]),
-            run: Some(format!(
+        steps.push(dispatch_step(
+            &format!("Start the update of {formula}"),
+            &dispatch_condition,
+            tag,
+            &format!(
                 "velnor-ci homebrew dispatch --tap={owner}/{repo_name} --formula={} --tag=\"$TAG\"",
                 shell_word(formula.as_str())
-            )),
-            ..RenderedStep::default()
-        });
+            ),
+        ));
+    }
+    for cask in casks {
+        steps.push(dispatch_step(
+            &format!("Start the update of cask {cask}"),
+            &dispatch_condition,
+            tag,
+            &format!(
+                "velnor-ci homebrew dispatch --tap={owner}/{repo_name} --cask={} --tag=\"$TAG\"",
+                shell_word(cask.as_str())
+            ),
+        ));
     }
     steps
+}
+
+fn dispatch_step(name: &str, condition: &str, tag: &str, run: &str) -> RenderedStep {
+    RenderedStep {
+        name: name.to_owned(),
+        condition: Some(expression(condition)),
+        env: variables(&[("GITHUB_TOKEN", APP_TOKEN_OUTPUT), ("TAG", tag)]),
+        run: Some(run.to_owned()),
+        ..RenderedStep::default()
+    }
 }
 
 fn dispatch_condition(gate: Option<&str>) -> String {
@@ -83,8 +104,8 @@ pub(crate) fn notify_tap(tap: &TapPlan, helper: &HelperRelease, source: &Source)
         no_permissions: true,
         environment: Some(ENVIRONMENT.to_owned()),
         runs_on: source.runners.hosted().to_owned(),
-        timeout_minutes: notify_timeout_minutes(&tap.formulas),
-        steps: notify_steps(tap, helper, &tap.formulas, &tag, None),
+        timeout_minutes: notify_timeout_minutes(&tap.formulas, &tap.casks),
+        steps: notify_steps(tap, helper, &tap.formulas, &tap.casks, &tag, None),
         ..after_the_family("notify-tap", vec!["publish-family".to_owned()], source)
     }
 }

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Subcommand};
+use clap::{ArgGroup, Args, Subcommand};
 use velnor_release::{FormulaName, TapRepo, is_valid_tag_ref};
 
 use crate::error::CiError;
@@ -34,6 +34,7 @@ pub enum HomebrewCommand {
 }
 
 #[derive(Debug, Args)]
+#[command(group(ArgGroup::new("target").required(true).args(["formula", "cask"])))]
 pub struct DispatchArgs {
     #[arg(
         long,
@@ -48,7 +49,14 @@ pub struct DispatchArgs {
         value_parser = FormulaName::parse,
         help = "Formula name in the tap"
     )]
-    pub formula: FormulaName,
+    pub formula: Option<FormulaName>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        value_parser = FormulaName::parse,
+        help = "Cask name in the tap"
+    )]
+    pub cask: Option<FormulaName>,
     #[arg(
         long,
         value_name = "TAG",
@@ -94,6 +102,13 @@ pub struct VerifyArgs {
     )]
     pub gated: String,
     #[arg(
+        long = "gated-casks",
+        default_value = "",
+        value_name = "NAMES",
+        help = "Comma-separated cask names that the generated formula-check.yml has brew steps for; may be empty"
+    )]
+    pub gated_casks: String,
+    #[arg(
         long = "stage-taps-under",
         value_name = "DIR",
         help = "The Homebrew taps folder; after every check passed, creates <DIR>/<owner>/homebrew-<suffix>/Formula/<name>.rb, in lower case, holding the verified bytes of each changed formula and any unchanged base conflict peers; the tap directory must not exist"
@@ -114,15 +129,22 @@ pub struct CheckDetectedArgs {
 }
 
 #[derive(Debug, Args)]
+#[command(group(ArgGroup::new("target").args(["formula", "cask"])))]
 pub struct UpdateArgs {
     #[arg(
         long,
-        help = "Update only this formula, which .velnor/homebrew.toml must list; empty means every formula"
+        help = "Update only this formula, which .velnor/homebrew.toml must list; empty means every formula and cask"
     )]
     pub formula: Option<String>,
     #[arg(
         long,
-        help = "Take this release tag of the source repository instead of the newest one; needs --formula; empty means the newest"
+        help = "Update only this cask, which .velnor/homebrew.toml must list; empty means every formula and cask"
+    )]
+    pub cask: Option<String>,
+    #[arg(
+        long,
+        requires = "target",
+        help = "Take this release tag of the source repository instead of the newest one; needs --formula or --cask; empty means the newest"
     )]
     pub tag: Option<String>,
     #[arg(

@@ -4,7 +4,7 @@
 use velnor_release::homebrew::{
     ContentProblem, MAX_FORMULA_BYTES, ReleaseFacts, render_formula, ruby_string,
 };
-use velnor_release::{FormulaConfig, HomebrewError, ReleaseTarget, TapRepo};
+use velnor_release::{FormulaConfig, HomebrewError, HomebrewKind, ReleaseTarget, TapRepo};
 
 use super::{config, facts, render_taskrock, tap, taskrock, taskrock_expected, taskrock_metadata};
 use crate::fixture::TestResult;
@@ -193,12 +193,18 @@ fn a_formula_is_refused_above_one_mebibyte_and_accepted_at_it() -> TestResult {
     let base = with(|metadata| metadata.homepage.clear())?.len();
     let exact = with(|metadata| metadata.homepage = "h".repeat(MAX_FORMULA_BYTES - base))?;
     assert_eq!(exact.len(), MAX_FORMULA_BYTES);
+    let too_large = with(|metadata| metadata.homepage = "h".repeat(MAX_FORMULA_BYTES - base + 1))
+        .err()
+        .unwrap_or_else(|| unreachable!("expected FormulaTooLarge"));
     assert_eq!(
-        with(|metadata| metadata.homepage = "h".repeat(MAX_FORMULA_BYTES - base + 1)),
-        Err(HomebrewError::FormulaTooLarge {
+        too_large,
+        HomebrewError::FormulaTooLarge {
+            kind: HomebrewKind::Formula,
             formula: "taskrock".to_owned()
-        })
+        }
     );
+    let msg = too_large.to_string();
+    assert!(msg.contains("formula ") && !msg.contains("cask "), "{msg}");
     Ok(())
 }
 
@@ -233,13 +239,19 @@ fn a_header_line_stays_within_the_brew_style_width_or_the_formula_is_refused() -
             .lines()
             .all(|line| line.len() <= 118 || line.starts_with("  url "))
     );
+    let too_long = render_formula(&formula, &tap(119 - first), &release, &taskrock_metadata())
+        .err()
+        .unwrap_or_else(|| unreachable!("expected HeaderTooLong"));
     assert_eq!(
-        render_formula(&formula, &tap(119 - first), &release, &taskrock_metadata()),
-        Err(HomebrewError::HeaderTooLong {
+        too_long,
+        HomebrewError::HeaderTooLong {
+            kind: HomebrewKind::Formula,
             formula: "taskrock".to_owned(),
             columns: 119,
-        })
+        }
     );
+    let msg = too_long.to_string();
+    assert!(msg.contains("formula ") && !msg.contains("cask "), "{msg}");
     Ok(())
 }
 

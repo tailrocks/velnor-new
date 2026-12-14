@@ -4,7 +4,7 @@
 use velnor_ci::homebrew::{Outcome, UpdateError, UpdateMode};
 use velnor_ci::homebrew_verify::verify_formula;
 use velnor_release::homebrew::{Existing, FormulaVersion, Version};
-use velnor_release::{HomebrewError, PreviewVersion, ReleaseTarget, parse_config};
+use velnor_release::{HomebrewError, HomebrewKind, PreviewVersion, ReleaseTarget, parse_config};
 
 use super::fakes::FakeVerifier;
 use super::preview_selection::{
@@ -40,8 +40,14 @@ fn channel_switches_fail_in_both_directions_with_no_candidate() {
     assert_eq!(
         to_stable,
         UpdateError::Homebrew(HomebrewError::ChannelChanged {
+            kind: HomebrewKind::Formula,
             formula: "widget".to_owned(),
         })
+    );
+    let to_stable_msg = to_stable.to_string();
+    assert!(
+        to_stable_msg.contains("formula ") && !to_stable_msg.contains("cask "),
+        "{to_stable_msg}"
     );
 
     let stable_existing_text = "class Widget < Formula\n  url \"https://github.com/acme/widget/releases/download/v0.7.0/widget-x86_64-unknown-linux-musl.tar.gz\"\nend\n";
@@ -60,8 +66,14 @@ fn channel_switches_fail_in_both_directions_with_no_candidate() {
     assert_eq!(
         to_preview,
         UpdateError::Homebrew(HomebrewError::ChannelChanged {
+            kind: HomebrewKind::Formula,
             formula: "widget-preview".to_owned(),
         })
+    );
+    let to_preview_msg = to_preview.to_string();
+    assert!(
+        to_preview_msg.contains("formula ") && !to_preview_msg.contains("cask "),
+        "{to_preview_msg}"
     );
 }
 
@@ -101,15 +113,27 @@ fn preview_refuses_bad_attestations_and_commits() {
 
     let mut moved_tag = base.source();
     moved_tag.commits = vec![PREVIEW_COMMIT.to_owned(), COMMIT.to_owned()];
-    assert!(matches!(
-        base.run(
+    let moved_err = base
+        .run(
             UpdateMode::Schedule,
             &Existing::Absent,
             &moved_tag,
-            &FakeVerifier::default()
-        ),
-        Err(UpdateError::TagMoved { .. })
+            &FakeVerifier::default(),
+        )
+        .err()
+        .unwrap_or_else(|| unreachable!("expected TagMoved"));
+    assert!(matches!(
+        moved_err,
+        UpdateError::TagMoved {
+            kind: HomebrewKind::Formula,
+            ..
+        }
     ));
+    let moved_msg = moved_err.to_string();
+    assert!(
+        moved_msg.contains("while the formula was rendered") && !moved_msg.contains("cask"),
+        "{moved_msg}"
+    );
 
     let mut missing_ref = base.source();
     missing_ref.commits.clear();

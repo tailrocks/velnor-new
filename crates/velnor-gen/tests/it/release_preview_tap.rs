@@ -36,7 +36,7 @@ pub(super) fn attach_tools_mise(view: &mut RepoView) -> Result<(), Box<dyn Error
     Ok(())
 }
 
-pub(super) fn preview_tap_view(
+pub(crate) fn preview_tap_view(
     roots: &[Root],
     toml: &str,
     helper: &str,
@@ -47,7 +47,7 @@ pub(super) fn preview_tap_view(
     Ok(view)
 }
 
-pub(super) fn render_pair(
+pub(crate) fn render_pair(
     view: &RepoView,
 ) -> Result<(String, Value, String, Value), Box<dyn Error>> {
     let mut files = expected_files(view)?;

@@ -11,7 +11,7 @@ use nix::fcntl::{AtFlags, OFlag, open, openat};
 use nix::sys::stat::{Mode, SFlag, fstatat};
 use velnor_release::homebrew::MAX_FORMULA_BYTES;
 
-use super::super::FORMULA_DIRECTORY;
+use super::super::{CASK_DIRECTORY, FORMULA_DIRECTORY};
 use crate::error::CiError;
 use crate::io::read_limited;
 
@@ -54,40 +54,40 @@ fn open_no_symlink_dir(base: &Path, relative: &Path, shown: &Path) -> Result<Own
     Ok(fd)
 }
 
-fn read_formula_subdir(
+fn read_target_subdir(
     cand_fd: &OwnedFd,
+    subdir: &str,
     files: &mut Vec<(String, Vec<u8>)>,
 ) -> Result<(), CiError> {
-    let formula_fd = openat(cand_fd, FORMULA_DIRECTORY, dir_flags(), Mode::empty())
-        .map_err(|error| {
-            let reason = if error == Errno::ELOOP || error == Errno::ENOTDIR {
-                format!(
-                    "unexpected candidate {FORMULA_DIRECTORY}: only {FORMULA_DIRECTORY}/<name>.rb may be proposed"
-                )
-            } else {
-                format!("cannot read {FORMULA_DIRECTORY}: {error}")
-            };
-            CiError::new(reason)
-        })?;
-    let stat_fd = openat(cand_fd, FORMULA_DIRECTORY, dir_flags(), Mode::empty())
-        .map_err(|error| CiError::new(format!("cannot read {FORMULA_DIRECTORY}: {error}")))?;
-    let mut dir = Dir::from_fd(formula_fd)
-        .map_err(|error| CiError::new(format!("cannot list {FORMULA_DIRECTORY}: {error}")))?;
+    let dir_fd = openat(cand_fd, subdir, dir_flags(), Mode::empty()).map_err(|error| {
+        let reason = if error == Errno::ELOOP || error == Errno::ENOTDIR {
+            format!(
+                "unexpected candidate {subdir}: only {FORMULA_DIRECTORY}/<name>.rb or {CASK_DIRECTORY}/<name>.rb may be proposed"
+            )
+        } else {
+            format!("cannot read {subdir}: {error}")
+        };
+        CiError::new(reason)
+    })?;
+    let stat_fd = openat(cand_fd, subdir, dir_flags(), Mode::empty())
+        .map_err(|error| CiError::new(format!("cannot read {subdir}: {error}")))?;
+    let mut dir = Dir::from_fd(dir_fd)
+        .map_err(|error| CiError::new(format!("cannot list {subdir}: {error}")))?;
     for entry in dir.iter() {
-        let entry = entry
-            .map_err(|error| CiError::new(format!("cannot read {FORMULA_DIRECTORY}: {error}")))?;
+        let entry =
+            entry.map_err(|error| CiError::new(format!("cannot read {subdir}: {error}")))?;
         let Ok(child_name) = entry.file_name().to_str() else {
             return Err(CiError::new("candidate directory has a non-UTF-8 path"));
         };
         if child_name == "." || child_name == ".." {
             continue;
         }
-        let rel = format!("{FORMULA_DIRECTORY}/{child_name}");
+        let rel = format!("{subdir}/{child_name}");
         let stat = fstatat(&stat_fd, child_name, AtFlags::AT_SYMLINK_NOFOLLOW)
             .map_err(|error| CiError::new(format!("cannot read {rel}: {error}")))?;
         if SFlag::from_bits_truncate(stat.st_mode) & SFlag::S_IFMT != SFlag::S_IFREG {
             return Err(CiError::new(format!(
-                "unexpected candidate {rel}: only {FORMULA_DIRECTORY}/<name>.rb may be proposed"
+                "unexpected candidate {rel}: only {subdir}/<name>.rb may be proposed"
             )));
         }
         let file_fd = openat(
@@ -98,7 +98,7 @@ fn read_formula_subdir(
         )
         .map_err(|_| {
             CiError::new(format!(
-                "unexpected candidate {rel}: only {FORMULA_DIRECTORY}/<name>.rb may be proposed"
+                "unexpected candidate {rel}: only {subdir}/<name>.rb may be proposed"
             ))
         })?;
         let file = File::from(file_fd);
@@ -132,12 +132,14 @@ pub(super) fn read_candidate_directory(
         if name == "." || name == ".." {
             continue;
         }
-        if name != FORMULA_DIRECTORY {
+        if name != FORMULA_DIRECTORY && name != CASK_DIRECTORY {
             return Err(CiError::new(format!(
-                "unexpected candidate {name}: only {FORMULA_DIRECTORY}/<name>.rb may be proposed"
+                "unexpected candidate {name}: only {FORMULA_DIR_HELP} may be proposed"
             )));
         }
-        read_formula_subdir(&root_fd, &mut files)?;
+        read_target_subdir(&root_fd, name, &mut files)?;
     }
     Ok(files)
 }
+
+const FORMULA_DIR_HELP: &str = "Formula/<name>.rb or Casks/<name>.rb";

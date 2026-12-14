@@ -81,6 +81,7 @@ impl Shim {
 
 fn row(asset: &str, version_dir: &str, expected: &str, tag: &Value) -> Value {
     json!({
+        "kind": "formula",
         "formula": "widget",
         "asset": asset,
         "url": format!("https://github.com/acme/widget/releases/download/{version_dir}/{asset}"),

@@ -5,14 +5,16 @@ use std::cmp::Ordering;
 
 use velnor_release::Channel;
 use velnor_release::homebrew::{
-    Decision, Existing, FormulaVersion, MAX_FORMULA_BYTES, compare_formula_versions,
+    Decision, Existing, FormulaVersion, HomebrewTarget, MAX_FORMULA_BYTES, compare_formula_versions,
 };
 
 use super::context::ProposeContext;
 use super::git_ops::{ls_remote_ref, show_blob_limited, tree_entry, validate_remote_branch_commit};
 use super::pull::{ApiPull, lookup_open_pull};
 use crate::error::CiError;
-use crate::homebrew_propose::{BotIdentity, CandidateFile, FormulaBranch, check_ordering};
+use crate::homebrew_propose::{
+    BotIdentity, CandidateFile, FormulaBranch, ProposalTarget, check_ordering,
+};
 
 pub(super) struct BranchPlan {
     pub(super) need_push: bool,
@@ -44,7 +46,9 @@ fn classify_tip_blob(
             let text = String::from_utf8(bytes).map_err(|_| {
                 CiError::new(format!("{} at {tip_sha} is not UTF-8", candidate.path))
             })?;
-            Existing::classify(&text, candidate.formula)
+            candidate
+                .target
+                .classify(&text)
                 .map_err(|error| CiError::new(error.to_string()))
         }
     }
@@ -54,7 +58,7 @@ fn newer_preview_at_tip(
     tip_existing: &Existing,
     candidate: &CandidateFile<'_>,
 ) -> Option<FormulaVersion> {
-    if candidate.formula.channel != Channel::Preview {
+    if candidate.target.channel() != Channel::Preview {
         return None;
     }
     let Existing::Present(existing_identity, _) = tip_existing else {
@@ -64,7 +68,7 @@ fn newer_preview_at_tip(
         return None;
     }
     let ordering = compare_formula_versions(
-        candidate.formula,
+        &candidate.target,
         &existing_identity.identity.version,
         &candidate.identity.version,
     )
@@ -78,7 +82,8 @@ fn check_tip_candidate(
     head_sha: &str,
     tip_sha: &str,
 ) -> Result<TipState, CiError> {
-    let name = &candidate.formula.name;
+    let label = candidate.target.kind().label();
+    let name = candidate.target.name();
     let blob_raw = ctx.git(
         &["hash-object", "--stdin"],
         None,
@@ -98,14 +103,14 @@ fn check_tip_candidate(
         return Ok(TipState::Unchanged);
     }
     if tree_entry(ctx, head_sha, &candidate.path)? != tip_entry {
-        if candidate.formula.channel == Channel::Preview
+        if candidate.target.channel() == Channel::Preview
             && let Ok(tip_existing) = classify_tip_blob(ctx, candidate, tip_sha)
             && let Some(served) = newer_preview_at_tip(&tip_existing, candidate)
         {
             return Ok(TipState::SkipOlderPreview(served));
         }
         return Err(CiError::new(format!(
-            "tap formula {name} changed since the update; start a new update"
+            "tap {label} {name} changed since the update; start a new update"
         )));
     }
     let tip_existing = classify_tip_blob(ctx, candidate, tip_sha)?;
@@ -115,7 +120,7 @@ fn check_tip_candidate(
     match check_ordering(
         &tip_existing,
         &candidate.text,
-        candidate.formula,
+        &candidate.target,
         &candidate.identity.version,
     )? {
         Decision::Write => Ok(TipState::Proceed),
@@ -159,7 +164,7 @@ pub(super) fn plan_branch_and_pull(
         let decision = check_ordering(
             &remote_existing,
             &candidate.text,
-            candidate.formula,
+            &candidate.target,
             &candidate.identity.version,
         )?;
         if decision == Decision::Unchanged && parent_sha == tip_sha {

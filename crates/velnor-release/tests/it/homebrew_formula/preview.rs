@@ -7,7 +7,9 @@ use velnor_release::homebrew::{
     Archive, CrateMetadata, Decision, Existing, ExistingIdentity, FormulaVersion, ReleaseFacts,
     decide, parse_release_urls, render_formula,
 };
-use velnor_release::{Channel, FormulaConfig, HomebrewError, ReleaseTarget, TapRepo, parse_config};
+use velnor_release::{
+    Channel, FormulaConfig, HomebrewError, HomebrewKind, ReleaseTarget, TapRepo, parse_config,
+};
 
 use super::{
     digest, formula_text, identity, no_version, preview_identity, preview_version, version,
@@ -248,6 +250,19 @@ fn existing_classify_identifies_opposite_channels_malformed_inputs_and_sentinel(
     );
 }
 
+fn present_preview(ver: &str, commit_prefix: &str, body: &str) -> Existing {
+    Existing::Present(
+        ExistingIdentity {
+            channel: Channel::Preview,
+            identity: preview_identity(
+                &format!("preview-{commit_prefix}0123456789abcdef0123456789abcdef012"),
+                ver,
+            ),
+        },
+        body.to_owned(),
+    )
+}
+
 #[test]
 fn decide_orders_preview_versions_and_refuses_downgrades() {
     let (_, preview) = widget_pair();
@@ -257,46 +272,10 @@ fn decide_orders_preview_versions_and_refuses_downgrades() {
     let v_next_base = FormulaVersion::Preview(preview_version("0.8.0-preview.1+1111111"));
     let v10_other = FormulaVersion::Preview(preview_version("0.7.0-preview.10+fffffff"));
 
-    let present_v9 = Existing::Present(
-        ExistingIdentity {
-            channel: Channel::Preview,
-            identity: preview_identity(
-                "preview-aaaaaaa0123456789abcdef0123456789abcdef012",
-                "0.7.0-preview.9+aaaaaaa",
-            ),
-        },
-        "v9 bytes".to_owned(),
-    );
-    let present_v10 = Existing::Present(
-        ExistingIdentity {
-            channel: Channel::Preview,
-            identity: preview_identity(
-                "preview-00000000123456789abcdef0123456789abcdef012",
-                "0.7.0-preview.10+0000000",
-            ),
-        },
-        "v10 bytes".to_owned(),
-    );
-    let present_v99 = Existing::Present(
-        ExistingIdentity {
-            channel: Channel::Preview,
-            identity: preview_identity(
-                "preview-bbbbbbb0123456789abcdef0123456789abcdef012",
-                "0.7.0-preview.99+bbbbbbb",
-            ),
-        },
-        "v99 bytes".to_owned(),
-    );
-    let present_next = Existing::Present(
-        ExistingIdentity {
-            channel: Channel::Preview,
-            identity: preview_identity(
-                "preview-11111110123456789abcdef0123456789abcdef012",
-                "0.8.0-preview.1+1111111",
-            ),
-        },
-        "next bytes".to_owned(),
-    );
+    let present_v9 = present_preview("0.7.0-preview.9+aaaaaaa", "aaaaaaa", "v9 bytes");
+    let present_v10 = present_preview("0.7.0-preview.10+0000000", "0000000", "v10 bytes");
+    let present_v99 = present_preview("0.7.0-preview.99+bbbbbbb", "bbbbbbb", "v99 bytes");
+    let present_next = present_preview("0.8.0-preview.1+1111111", "1111111", "next bytes");
 
     assert_eq!(
         decide(&present_v9, "v10 bytes", &preview, &v10),
@@ -315,24 +294,35 @@ fn decide_orders_preview_versions_and_refuses_downgrades() {
         Ok(Decision::Write)
     );
 
+    let same_err = decide(&present_v10, "other bytes", &preview, &v10_other)
+        .err()
+        .unwrap_or_else(|| unreachable!("expected SameVersionChanged"));
     assert_eq!(
-        decide(&present_v10, "other bytes", &preview, &v10_other),
-        Err(HomebrewError::SameVersionChanged {
+        same_err,
+        HomebrewError::SameVersionChanged {
+            kind: HomebrewKind::Formula,
             formula: "widget-preview".to_owned(),
             version: v10_other,
-        })
+        }
     );
+    assert!(same_err.to_string().contains("formula ") && !same_err.to_string().contains("cask "));
+    let down_err = decide(&present_v10, "v9 bytes", &preview, &v9)
+        .err()
+        .unwrap_or_else(|| unreachable!("expected Downgrade"));
     assert_eq!(
-        decide(&present_v10, "v9 bytes", &preview, &v9),
-        Err(HomebrewError::Downgrade {
+        down_err,
+        HomebrewError::Downgrade {
+            kind: HomebrewKind::Formula,
             formula: "widget-preview".to_owned(),
             existing: Box::new(v10),
             requested: Box::new(v9),
-        })
+        }
     );
+    assert!(down_err.to_string().contains("formula ") && !down_err.to_string().contains("cask "));
     assert_eq!(
         decide(&present_next, "v99 bytes", &preview, &v99),
         Err(HomebrewError::Downgrade {
+            kind: HomebrewKind::Formula,
             formula: "widget-preview".to_owned(),
             existing: Box::new(v_next_base),
             requested: Box::new(v99),
@@ -344,16 +334,7 @@ fn decide_orders_preview_versions_and_refuses_downgrades() {
 fn decide_refuses_channel_switches_in_both_directions() {
     let (stable, preview) = widget_pair();
     let v9 = FormulaVersion::Preview(preview_version("0.7.0-preview.9+aaaaaaa"));
-    let present_v9 = Existing::Present(
-        ExistingIdentity {
-            channel: Channel::Preview,
-            identity: preview_identity(
-                "preview-aaaaaaa0123456789abcdef0123456789abcdef012",
-                "0.7.0-preview.9+aaaaaaa",
-            ),
-        },
-        "v9 bytes".to_owned(),
-    );
+    let present_v9 = present_preview("0.7.0-preview.9+aaaaaaa", "aaaaaaa", "v9 bytes");
     let stable_existing = Existing::Present(
         ExistingIdentity {
             channel: Channel::Stable,
@@ -367,6 +348,7 @@ fn decide_refuses_channel_switches_in_both_directions() {
     assert_eq!(
         switch_to_preview,
         HomebrewError::ChannelChanged {
+            kind: HomebrewKind::Formula,
             formula: "widget-preview".to_owned(),
         }
     );
@@ -386,8 +368,13 @@ fn decide_refuses_channel_switches_in_both_directions() {
     assert_eq!(
         switch_to_stable,
         HomebrewError::ChannelChanged {
+            kind: HomebrewKind::Formula,
             formula: "widget".to_owned(),
         }
+    );
+    assert!(
+        switch_to_stable.to_string().contains("formula ")
+            && !switch_to_stable.to_string().contains("cask ")
     );
 
     let _ = ReleaseTarget::LinuxX64;

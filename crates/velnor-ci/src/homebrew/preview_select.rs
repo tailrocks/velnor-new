@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::{Channel, FormulaConfig, PreviewVersion};
+use velnor_release::{Channel, PreviewVersion};
 
+use super::target::{HomebrewSpec, spec_channel, spec_name};
 use super::verify::{self, COMMIT_ASSET, LocatedPreview, Lookup, Names, VERSION_ASSET};
 use super::{ApiRelease, AttestationVerifier, TapSource, UpdateError};
 use crate::escape::inert;
@@ -33,24 +34,23 @@ pub(super) fn parse_single_line(bytes: &[u8]) -> Option<&str> {
     (!line.contains(['\n', '\r'])).then_some(line)
 }
 
-pub(super) fn resolved_commit(
-    formula: &FormulaConfig,
+pub(super) fn resolved_commit<T: HomebrewSpec + ?Sized>(
+    spec: &T,
     source: &dyn TapSource,
     tag: &str,
 ) -> Result<String, UpdateError> {
     let expected =
-        formula
-            .tag
+        spec.tag_form()
             .commit_of(tag)
             .ok_or_else(|| UpdateError::ReleaseTagMismatchesForm {
-                formula: formula.name.to_string(),
-                source: formula.source.to_string(),
+                formula: spec_name(spec).to_string(),
+                source: spec.source_repo().to_string(),
                 tag: tag.to_owned(),
             })?;
-    let found = source.tag_commit(&formula.source, tag)?;
+    let found = source.tag_commit(spec.source_repo(), tag)?;
     if found != expected {
         return Err(UpdateError::PreviewTagWrongCommit {
-            source: formula.source.to_string(),
+            source: spec.source_repo().to_string(),
             tag: tag.to_owned(),
             expected: expected.to_owned(),
             found,
@@ -59,9 +59,9 @@ pub(super) fn resolved_commit(
     Ok(found)
 }
 
-pub(super) fn attest_asset(
+pub(super) fn attest_asset<T: HomebrewSpec + ?Sized>(
     verifier: &dyn AttestationVerifier,
-    formula: &FormulaConfig,
+    spec: &T,
     name: &str,
     bytes: &[u8],
     source_ref: &str,
@@ -71,8 +71,8 @@ pub(super) fn attest_asset(
         .verify(
             name,
             bytes,
-            &formula.source,
-            &formula.signer,
+            spec.source_repo(),
+            spec.signer(),
             source_ref,
             commit,
         )
@@ -82,8 +82,8 @@ pub(super) fn attest_asset(
         })
 }
 
-pub(super) fn verify_version_asset(
-    formula: &FormulaConfig,
+pub(super) fn verify_version_asset<T: HomebrewSpec + ?Sized>(
+    spec: &T,
     source: &dyn TapSource,
     verifier: &dyn AttestationVerifier,
     tag: &str,
@@ -91,8 +91,8 @@ pub(super) fn verify_version_asset(
     source_ref: &str,
     commit: &str,
 ) -> Result<PreviewVersion, UpdateError> {
-    let bytes = source.asset(&formula.source, asset_id, VERSION_LIMIT)?;
-    attest_asset(verifier, formula, VERSION_ASSET, &bytes, source_ref, commit)?;
+    let bytes = source.asset(spec.source_repo(), asset_id, VERSION_LIMIT)?;
+    attest_asset(verifier, spec, VERSION_ASSET, &bytes, source_ref, commit)?;
     let invalid = || UpdateError::PreviewVersionAsset {
         tag: tag.to_owned(),
         detail: inert(&String::from_utf8_lossy(&bytes)),
@@ -105,8 +105,8 @@ pub(super) fn verify_version_asset(
     Ok(version)
 }
 
-pub(super) fn verify_commit_asset(
-    formula: &FormulaConfig,
+pub(super) fn verify_commit_asset<T: HomebrewSpec + ?Sized>(
+    spec: &T,
     source: &dyn TapSource,
     verifier: &dyn AttestationVerifier,
     tag: &str,
@@ -114,8 +114,8 @@ pub(super) fn verify_commit_asset(
     source_ref: &str,
     commit: &str,
 ) -> Result<(), UpdateError> {
-    let bytes = source.asset(&formula.source, asset_id, COMMIT_LIMIT)?;
-    attest_asset(verifier, formula, COMMIT_ASSET, &bytes, source_ref, commit)?;
+    let bytes = source.asset(spec.source_repo(), asset_id, COMMIT_LIMIT)?;
+    attest_asset(verifier, spec, COMMIT_ASSET, &bytes, source_ref, commit)?;
     let line = parse_single_line(&bytes);
     if line == Some(commit) {
         return Ok(());
@@ -148,34 +148,34 @@ pub(super) fn check_title(
     })
 }
 
-pub(super) fn requested_preview(
-    formula: &FormulaConfig,
+pub(super) fn requested_preview<T: HomebrewSpec + ?Sized>(
+    spec: &T,
     source: &dyn TapSource,
     tag: &str,
 ) -> Result<ApiRelease, UpdateError> {
-    let release = source.release(&formula.source, tag)?;
+    let release = source.release(spec.source_repo(), tag)?;
     if release.tag_name != tag {
         return Err(UpdateError::ReleaseTagDiffers {
             requested: tag.to_owned(),
             found: release.tag_name,
         });
     }
-    let repo = formula.source.to_string();
+    let repo = spec.source_repo().to_string();
     if release.draft {
         return Err(UpdateError::ReleaseIsDraft {
             source: repo,
             tag: tag.to_owned(),
         });
     }
-    if formula.channel == Channel::Preview && !release.prerelease {
+    if spec_channel(spec) == Channel::Preview && !release.prerelease {
         return Err(UpdateError::ReleaseIsNotPrerelease {
             source: repo,
             tag: tag.to_owned(),
         });
     }
-    if formula.tag.commit_of(tag).is_none() {
+    if spec.tag_form().commit_of(tag).is_none() {
         return Err(UpdateError::ReleaseTagMismatchesForm {
-            formula: formula.name.to_string(),
+            formula: spec_name(spec).to_string(),
             source: repo,
             tag: tag.to_owned(),
         });
@@ -183,19 +183,19 @@ pub(super) fn requested_preview(
     Ok(release)
 }
 
-pub(super) fn pick_schedule(
-    formula: &FormulaConfig,
+pub(super) fn pick_schedule<T: HomebrewSpec + ?Sized>(
+    spec: &T,
     names: &Names,
     source: &dyn TapSource,
     verifier: &dyn AttestationVerifier,
 ) -> Result<SchedulePick, UpdateError> {
-    let releases = source.releases(&formula.source)?;
+    let releases = source.releases(spec.source_repo())?;
     let matching: Vec<ApiRelease> = releases
         .into_iter()
         .filter(|release| {
             !release.draft
                 && release.prerelease
-                && formula.tag.commit_of(&release.tag_name).is_some()
+                && spec.tag_form().commit_of(&release.tag_name).is_some()
         })
         .collect();
     if matching.is_empty() {
@@ -209,7 +209,8 @@ pub(super) fn pick_schedule(
             Lookup::Missing(asset) => {
                 skips.push(format!(
                     "skip {} {}: missing {asset}",
-                    formula.name, release.tag_name
+                    spec_name(spec),
+                    release.tag_name
                 ));
             }
         }
@@ -217,13 +218,13 @@ pub(super) fn pick_schedule(
     if complete.is_empty() {
         return Ok(SchedulePick::AllSkipped(skips));
     }
-    let default_branch = source.default_branch(&formula.source)?;
+    let default_branch = source.default_branch(spec.source_repo())?;
     let source_ref = format!("refs/heads/{default_branch}");
     let mut evaluated = Vec::with_capacity(complete.len());
     for (release, located) in complete {
-        let commit = resolved_commit(formula, source, &release.tag_name)?;
+        let commit = resolved_commit(spec, source, &release.tag_name)?;
         let version = verify_version_asset(
-            formula,
+            spec,
             source,
             verifier,
             &release.tag_name,
@@ -238,7 +239,7 @@ pub(super) fn pick_schedule(
             version,
         });
     }
-    let winner = max_unique_candidate(&formula.source.to_string(), evaluated)?;
+    let winner = max_unique_candidate(&spec.source_repo().to_string(), evaluated)?;
     Ok(SchedulePick::Selected {
         skips,
         winner: Box::new(winner),

@@ -108,9 +108,18 @@ pub trait DispatchApi {
     fn post_run(&self, path: &str, json: &str) -> Result<Vec<u8>, CiError>;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DispatchTarget<'a> {
+    Formula(&'a FormulaName),
+    Cask(&'a FormulaName),
+}
+
 #[derive(Serialize)]
 struct DispatchInputs<'a> {
-    formula: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    formula: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cask: Option<&'a str>,
     tag: &'a str,
 }
 
@@ -139,7 +148,7 @@ pub fn dispatch(
     server: &Origin,
     token: &str,
     tap: &TapRepo,
-    formula: &FormulaName,
+    target: DispatchTarget<'_>,
     tag: &PlainName,
 ) -> Result<String, CiError> {
     if token.is_empty() {
@@ -148,12 +157,21 @@ pub fn dispatch(
     let default_branch = fetch_default_branch(github, tap)?;
     ensure_workflow_enabled(github, token, tap)?;
     let dispatch_path = format!("/repos/{tap}/actions/workflows/{WORKFLOW}/dispatches");
-    let body = serde_json::to_string(&DispatchRequest {
-        git_ref: &default_branch,
-        inputs: DispatchInputs {
-            formula: formula.as_str(),
+    let inputs = match target {
+        DispatchTarget::Formula(name) => DispatchInputs {
+            formula: Some(name.as_str()),
+            cask: None,
             tag: tag.as_str(),
         },
+        DispatchTarget::Cask(name) => DispatchInputs {
+            formula: None,
+            cask: Some(name.as_str()),
+            tag: tag.as_str(),
+        },
+    };
+    let body = serde_json::to_string(&DispatchRequest {
+        git_ref: &default_branch,
+        inputs,
         return_run_details: true,
     })
     .map_err(|error| CiError::new(format!("cannot encode dispatch request: {error}")))?;
@@ -170,9 +188,12 @@ pub fn dispatch(
             "POST {dispatch_path} returned incomplete dispatch details"
         )));
     }
+    let target_name = match target {
+        DispatchTarget::Formula(name) | DispatchTarget::Cask(name) => name,
+    };
     validate_run_html_url(&run.html_url, server, token, tap, run.workflow_run_id)?;
     Ok(format!(
-        "dispatched {formula} {tag} to {tap}: run {} {}\n",
+        "dispatched {target_name} {tag} to {tap}: run {} {}\n",
         run.workflow_run_id, run.html_url
     ))
 }
