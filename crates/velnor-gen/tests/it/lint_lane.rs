@@ -159,8 +159,8 @@ fn each_lint_job_runs_its_tool_as_one_command_or_one_pinned_action() -> TestResu
     assert_eq!(
         commands(&jobs["lint-alint"]),
         [
-            "alint --format github --config .alint.yml --fail-on-warning check .",
-            "bash scripts/alint-line-cap-probe.sh"
+            "bash scripts/alint-line-cap-probe.sh",
+            "alint --format github --config .alint.yml --fail-on-warning check ."
         ]
     );
     assert_eq!(
@@ -212,7 +212,7 @@ fn a_mise_task_installs_the_configured_backend_qualified_tool_key() -> TestResul
 }
 
 #[test]
-fn the_alint_job_checks_the_repo_then_proves_the_line_cap_rejects_a_seeded_file() -> TestResult {
+fn the_alint_job_proves_the_line_cap_rejects_a_seeded_file_then_checks_the_repo() -> TestResult {
     let jobs = jobs(LINT_OWN)?;
     let steps = jobs["lint-alint"]["steps"]
         .as_array()
@@ -223,8 +223,8 @@ fn the_alint_job_checks_the_repo_then_proves_the_line_cap_rejects_a_seeded_file(
         .filter(|run| !run.contains("MBX_CACHE_DIR"))
         .collect();
     assert_eq!(order.len(), 2);
-    assert!(order[0].ends_with("--fail-on-warning check ."));
-    assert_eq!(order[1], "bash scripts/alint-line-cap-probe.sh");
+    assert_eq!(order[0], "bash scripts/alint-line-cap-probe.sh");
+    assert!(order[1].ends_with("--fail-on-warning check ."));
     Ok(())
 }
 

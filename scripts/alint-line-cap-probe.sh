@@ -128,11 +128,7 @@ done
 
 BUN="" PYTHON="" ALINT=""
 list_tools='for tool in bun python3 alint; do command -v "$tool"; done'
-if [ -n "${ALINT_PROBE_TOOLS_FROM_PATH:-}" ]; then
-  tools="$(bash -c "$list_tools")"
-else
-  tools="$(cd "$TRUSTED_DIR/mise" && MISE_TRUSTED_CONFIG_PATHS="$TRUSTED_DIR/mise" MISE_AUTO_INSTALL=1 mise exec python bun github:tailrocks/alint -- bash -c "$list_tools")" || exit 1
-fi
+tools="$(cd "$TRUSTED_DIR/mise" && MISE_TRUSTED_CONFIG_PATHS="$TRUSTED_DIR/mise" MISE_AUTO_INSTALL=1 mise exec python bun github:tailrocks/alint -- bash -c "$list_tools")" || exit 1
 { read -r BUN && read -r PYTHON && read -r ALINT; } <<< "$tools"
 GIT=/usr/bin/git
 [ -x "$GIT" ] || GIT="$(command -v git)"
