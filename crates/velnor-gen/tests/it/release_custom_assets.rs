@@ -145,7 +145,7 @@ fn requires_asset_builds_alongside_optional_platforms_and_refuses_unlocked_mise(
     }
 
     let mut no_lock = assets_view(
-        "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n[[assets]]\nname = \"macos-app\"\nfile = \"dist/app-macos.zip\"\nruns_on = \"macos-26\"\ntools = [\"bun\"]\nrun = [\"bun x.ts\"]\n",
+        "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\n[[binaries]]\npackage = \"app\"\ntarget = \"gnu\"\nplatforms = [\"linux-x64\"]\n[[assets]]\nname = \"macos-app\"\nfile = \"dist/app-macos.zip\"\nruns_on = \"macos-26\"\ntools = [\"bun\"]\nrun = [\"bun x.ts\"]\n",
         true,
     )?;
     let mise_path = RepoPath::new("mise.toml")?;
