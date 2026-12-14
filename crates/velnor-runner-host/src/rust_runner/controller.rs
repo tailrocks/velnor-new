@@ -44,10 +44,9 @@ mod stop;
 use admission::{JobExit, Slots};
 use cleanup::CleanupProof;
 pub(in crate::rust_runner) use connection::ADMIN_RENEWAL;
-use connection::{Live, Service};
+use connection::Live;
 use context::Context;
 use github::Acquisition;
-use readiness::Phase;
 use runner::RunnerHealth;
 use source::{LaunchGrant, Refusal};
 use startup::Started;
@@ -334,7 +333,7 @@ impl Run<'_> {
                 exit,
                 binary,
             } => {
-                self.note_exit(&exit, &binary);
+                self.note_exit(reservation, &exit, &binary);
                 self.begin_proof(reservation, exit);
             }
             Event::Proved {
@@ -360,19 +359,8 @@ impl Run<'_> {
         {
             return Err(HostError::Lock.into());
         }
-        self.cx.beat(if !self.machine_ok {
-            Phase::MachineUnavailable
-        } else if self.runner.is_failing() {
-            Phase::RunnerFailing
-        } else if self
-            .connections
-            .iter()
-            .any(|live| live.service != Service::Closed && live.session_failing())
-        {
-            Phase::SessionFailing
-        } else {
-            Phase::Ready
-        });
+        let phase = self.heartbeat_phase();
+        self.cx.beat(phase, self.failing_held(phase));
         self.sync_launch_gate();
         self.publish_census();
         self.spawn_due_proofs();

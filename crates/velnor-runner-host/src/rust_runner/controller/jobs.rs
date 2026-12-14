@@ -184,18 +184,34 @@ impl Run<'_> {
         }
     }
 
-    pub(super) fn note_exit(&mut self, exit: &JobExit, binary: &str) {
+    pub(super) fn note_exit(&mut self, reservation: ReservationId, exit: &JobExit, binary: &str) {
         let healthy = match exit {
             JobExit::Exited(status) => status.success(),
             JobExit::RanAndFailed(_) => true,
             _ => return,
         };
-        if let Some(failures) = self.runner.exited(healthy, binary) {
+        let fault = super::runner::RunnerFault {
+            connection: self.exit_connection(reservation),
+            reason: exit.describe(),
+        };
+        if let Some(failures) = self.runner.exited(healthy, binary, fault) {
             self.sync_launch_gate();
             eprintln!(
                 "rust-runner closing admission after {failures} consecutive failed runner exits until the runner binary changes or the daemon restarts"
             );
         }
+    }
+
+    fn exit_connection(&self, reservation: ReservationId) -> Option<String> {
+        let index = self.slots.connection_index(reservation)?;
+        Some(
+            self.connections
+                .get(index)?
+                .binding
+                .connection_id
+                .as_str()
+                .to_owned(),
+        )
     }
 
     pub(super) fn begin_proof(&mut self, reservation: ReservationId, exit: JobExit) {

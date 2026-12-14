@@ -65,4 +65,9 @@ public_tests! {
     rust_runner_stop_counts_a_404_after_a_timed_out_retired_close_as_closed
         => retire::stop_counts_a_404_after_a_timed_out_close_as_closed,
     rust_runner_stop_holds_a_404_on_a_first_close => retire::stop_holds_a_first_attempt_404,
+    rust_runner_status_and_doctor_name_the_session_failure => failing_reason::session,
+    rust_runner_status_and_doctor_name_the_runner_failure => failing_reason::runner,
+    rust_runner_status_and_doctor_have_no_held_failure_while_ready => failing_reason::ready,
+    rust_runner_status_and_doctor_keep_the_acknowledge_failure_through_a_poll
+        => failing_reason::acknowledge,
 }

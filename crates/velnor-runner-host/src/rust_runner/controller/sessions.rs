@@ -204,7 +204,7 @@ impl Run<'_> {
         if let Err(error) = &result {
             eprintln!("rust-runner session refresh held: {error}");
         }
-        live.refreshed(Instant::now(), result.ok())
+        live.refreshed(Instant::now(), result)
     }
 
     pub(super) fn on_renewed(
