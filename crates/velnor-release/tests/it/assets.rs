@@ -340,7 +340,11 @@ fn enforces_binary_id_collisions_unicode_separators_and_run_length() {
     );
     assert!(read_plan(&custom_runner, "", "").is_ok());
 
-    for (pkg, name) in [("asset", "linux-x64"), ("asset-macos", "macos-linux-x64")] {
+    for (pkg, name) in [
+        ("asset", "linux-x64"),
+        ("Asset", "linux-x64"),
+        ("asset-macos", "macos-linux-x64"),
+    ] {
         let mut repo = files();
         let pkg_plz = format!(
             "[workspace]\ngit_tag_name = \"{{{{ package }}}}-v{{{{ version }}}}\"\ngit_release_draft = true\nrelease_always = false\nsemver_check = false\npublish_no_verify = true\npublish_timeout = \"5m\"\n\n[[package]]\nname = \"{pkg}\"\nrelease = false\n"

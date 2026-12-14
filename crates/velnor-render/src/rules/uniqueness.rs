@@ -38,7 +38,7 @@ pub(super) fn duplicate_job_ids(workflow: &RenderedWorkflow) -> Vec<RuleViolatio
     let mut seen = BTreeSet::new();
     let mut violations = Vec::new();
     for job in &workflow.jobs {
-        if !seen.insert(job.id.as_str()) {
+        if !seen.insert(job.id.to_ascii_lowercase()) {
             violations.push(RuleViolation {
                 job: job.id.clone(),
                 step: 0,

@@ -265,7 +265,9 @@ pub(crate) fn plan_assets(
         let asset_id = format!("asset-{}", asset.name);
         for binary in binaries {
             for platform in &binary.platforms {
-                if format!("{}-{}", binary.package, platform.file_suffix()) == asset_id {
+                if format!("{}-{}", binary.package, platform.file_suffix())
+                    .eq_ignore_ascii_case(&asset_id)
+                {
                     return Err(invalid(AssetProblem::BinaryIdCollision {
                         package: binary.package.clone(),
                         platform: platform.file_suffix().to_owned(),

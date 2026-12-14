@@ -5790,6 +5790,7 @@ path = [
   "generator/samples/release-bin-preview-assets/expected/.github/workflows/preview.yml",
   "generator/samples/release-bin-preview-assets/expected/.github/workflows/release.yml",
   "generator/samples/release-bin-preview-assets/manifests.txt",
+  "generator/samples/release-bin-preview-assets/symlinks.txt",
   "generator/samples/release-bin-preview-assets/view/.velnor/release.toml",
   "generator/samples/release-bin-preview-assets/view/.velnor/rust-ci.lock",
   "generator/samples/release-bin-preview-assets/view/Cargo.lock",

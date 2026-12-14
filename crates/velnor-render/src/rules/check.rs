@@ -383,5 +383,17 @@ mod tests {
         assert!(violations.iter().any(|violation| {
             violation.rule == Rule::DuplicateArtifactName("shared-art".to_owned())
         }));
+
+        let case_dup = RenderedWorkflow {
+            jobs: vec![job("build-App", "art-a"), job("build-app", "art-b")],
+        };
+        let Err(case_violations) = check_rules(&case_dup) else {
+            unreachable!("case-insensitive duplicate job id must be refused");
+        };
+        assert!(
+            case_violations
+                .iter()
+                .any(|violation| violation.rule == Rule::DuplicateJobId("build-app".to_owned()))
+        );
     }
 }
