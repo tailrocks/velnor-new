@@ -16,8 +16,8 @@ const gitEnvironment = {
 const protectedRules = ["no-absolute-local-paths", "no-local-temp-paths"] as const;
 const approvedPatternUpgrades: Readonly<Record<(typeof protectedRules)[number], readonly [string, string]>> = {
   "no-absolute-local-paths": [
-    "011a3ea93b9d0ff1921e0954e881edd38f74e02cbc8f38926e5a3d503c175301",
-    "2275d61b0dd2a511f5b14a6c6dc1983df86854dde39a578e82b4777e77bbd944",
+    "4f08069ed1cc219f0640b3f6b8f07bfa7dd8105b01ec7992d26602a3c13a1776",
+    "a2a82371ddec529aaf55e8437e0ba25d9e03f7dc56e53b323a874a2cfaabbe31",
   ],
   "no-local-temp-paths": [
     "3926abdf1b70d67ddbce0e488e8874e11b0a25138089a0b42b1f79ab1802b059",
