@@ -14,11 +14,64 @@ fn negated_cfg(raw: &str) -> Option<String> {
         .map(|inner| format!("cfg({inner})"))
 }
 
+fn target_os(norm: &str) -> Option<&str> {
+    norm.strip_prefix("cfg(target_os=\"")
+        .and_then(|rest| rest.strip_suffix("\")"))
+}
+
+fn target_family(norm: &str) -> Option<&str> {
+    if norm == "cfg(unix)" || norm == "cfg(windows)" {
+        return Some(&norm[4..norm.len() - 1]);
+    }
+    norm.strip_prefix("cfg(target_family=\"")
+        .and_then(|rest| rest.strip_suffix("\")"))
+}
+
+fn family_of(norm: &str) -> Option<&'static str> {
+    if let Some(family) = target_family(norm) {
+        return match family {
+            "unix" => Some("unix"),
+            "windows" => Some("windows"),
+            _ => None,
+        };
+    }
+    match target_os(norm)? {
+        "windows" => Some("windows"),
+        "linux" | "android" | "macos" | "ios" | "freebsd" | "dragonfly" | "netbsd" | "openbsd"
+        | "solaris" | "illumos" | "aix" | "hurd" | "nto" => Some("unix"),
+        _ => None,
+    }
+}
+
+fn implies(specific: &str, general: &str) -> bool {
+    let specific = normalize_cfg(specific);
+    let general = normalize_cfg(general);
+    if specific == general {
+        return true;
+    }
+    let Some(family) = family_of(&general) else {
+        return false;
+    };
+    family_of(&specific) == Some(family) && target_os(&general).is_none()
+}
+
 fn cfgs_compatible(a: &str, b: &str) -> bool {
     let norm_a = normalize_cfg(a);
     let norm_b = normalize_cfg(b);
-    negated_cfg(a).as_deref() != Some(norm_b.as_str())
-        && negated_cfg(b).as_deref() != Some(norm_a.as_str())
+    if negated_cfg(a).is_some_and(|inner| implies(b, &inner))
+        || negated_cfg(b).is_some_and(|inner| implies(a, &inner))
+    {
+        return false;
+    }
+    if let (Some(left), Some(right)) = (target_os(&norm_a), target_os(&norm_b))
+        && left != right
+    {
+        return false;
+    }
+    !matches!(
+        (family_of(&norm_a), family_of(&norm_b)),
+        (Some(left), Some(right)) if left != right
+    )
 }
 
 pub(crate) fn consistent_cfg_sets(seed_cfg: &str, all_cfgs: &[String]) -> Vec<BTreeSet<String>> {
