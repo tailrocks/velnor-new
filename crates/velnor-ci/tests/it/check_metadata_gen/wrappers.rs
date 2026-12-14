@@ -26,6 +26,14 @@ fn check_mirror_and_mbx_wrappers(channel: &str) -> TestResult {
         write_trap_script(&mirror_dir.join("cargo"), &mirror_trap)?;
         fs::write(mirror_dir.join("config.toml"), MIRROR_MARKER)?;
 
+        let mode_dir = env.base().join("mirror-mode-wrap");
+        let mode_trap = env.base().join("mirror-mode.ran");
+        write_trap_script(&mode_dir.join("cargo"), &mode_trap)?;
+        fs::write(
+            mode_dir.join("velnor-cargo-mode"),
+            "mirror=off\nmbx=required\n",
+        )?;
+
         let mbx_dir = env.base().join("mbx-wrap");
         let mbx_trap = env.base().join("mbx.ran");
         write_trap_script(&mbx_dir.join("cargo"), &mbx_trap)?;
@@ -37,7 +45,7 @@ fn check_mirror_and_mbx_wrappers(channel: &str) -> TestResult {
         write_trap_script(&mbx_ver, &mbx_sym_trap)?;
         symlink_cargo(&mbx_sym_dir, &mbx_ver)?;
 
-        let wrapped_path = prepend_path(&[mirror_dir, mbx_dir, mbx_sym_dir], env.path())?;
+        let wrapped_path = prepend_path(&[mirror_dir, mode_dir, mbx_dir, mbx_sym_dir], env.path())?;
         for mbx_required in [false, true] {
             let mut cmd = env.command(checkout.path());
             cmd.env("PATH", &wrapped_path);
@@ -63,6 +71,7 @@ fn check_mirror_and_mbx_wrappers(channel: &str) -> TestResult {
             );
         }
         assert!(!mirror_trap.exists(), "{name}: crates-mirror trap ran");
+        assert!(!mode_trap.exists(), "{name}: mirror-mode trap ran");
         assert!(!mbx_trap.exists(), "{name}: mbx-target trap ran");
         assert!(!mbx_sym_trap.exists(), "{name}: mbx-2.0.1 symlink trap ran");
     }

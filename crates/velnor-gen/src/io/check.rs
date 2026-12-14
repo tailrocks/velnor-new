@@ -295,6 +295,8 @@ fn is_mirror_wrapper(candidate: &Path) -> bool {
         .any(|dir| {
             fs::read_to_string(dir.join("config.toml"))
                 .is_ok_and(|text| text.starts_with(MIRROR_MARKER))
+                || fs::read_to_string(dir.join("velnor-cargo-mode"))
+                    .is_ok_and(|text| text.starts_with("mirror="))
         })
 }
 
