@@ -76,7 +76,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "ci", (0, 1, 88)),
     // helper-gate: first in tools-v0.1.130 via 59e173879a
     gate_untagged(RustCi, "ci.cancel_superseded_push", (0, 1, 130)),
-    gate_untagged(RustCi, "ci.reuse_pr_verdict", (0, 1, 132)),
+    gate_untagged(RustCi, "ci.reuse_pr_verdict", (0, 1, 133)),
     // helper-gate: first in tools-v0.1.125 via 6a8b0be5f8
     gate_untagged(RustCi, "ci.route_by_job_authority", (0, 1, 125)),
     // helper-gate: first in tools-v0.1.88 via 5e731ce593
