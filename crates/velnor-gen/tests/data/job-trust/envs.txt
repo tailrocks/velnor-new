@@ -49,6 +49,7 @@ CARGO_HOME=${{ runner.temp }}/velnor-sources/image-cluster-svc-build
 CARGO_HOME=${{ runner.temp }}/velnor-sources/rust
 CARGO_LOG=${{ vars.VELNOR_CACHE_DEBUG == '{n}' && 'cargo::compiler::fingerprint=info,cargo::core::compiler::fingerprint=info' || '' }}
 CARGO_NET_OFFLINE=true
+CASK=${{ inputs.cask }}
 CHECKED_OUT=${{ steps.{id}.outputs.commit }}
 COMMIT=${{ github.event.workflow_run.head_sha }}
 COMMIT=${{ github.sha }}
@@ -68,9 +69,12 @@ EXPECTED_SOURCE_IDENTITY=${{ steps.{id}.outputs.source_identity }}
 FAMILY=${{ needs.{id}.outputs.commit }}
 FORMULA=${{ inputs.formula }}
 G3_CANARY=${{ secrets.G{n}_CANARY }}
+GATED=
 GATED=widget
 GATED=widget,gadget,widget-{n}
 GATED=widget,widget-preview
+GATED_CASKS=
+GATED_CASKS=widget,widget-preview
 GATE_SPEC=--plan rust --job rust=always --job lint-jactionlint=always --job lint-alint=always --job lint-generator-samples=always --tests rust=root
 GATE_SPEC=--plan rust --job rust=always --job policy=always --tests rust=root
 GATE_SPEC=--plan rust --job rust=always --job policy=policy --tests rust=root
