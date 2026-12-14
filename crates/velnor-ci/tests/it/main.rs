@@ -172,6 +172,7 @@ mod plan_diff;
 mod plan_diff_forced;
 mod plan_diff_forced_real_tree;
 mod plan_diff_forced_repo;
+mod plan_diff_include_space;
 mod plan_diff_paths;
 mod plan_diff_repo;
 mod plan_generator_check;

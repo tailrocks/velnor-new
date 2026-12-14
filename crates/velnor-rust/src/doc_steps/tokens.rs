@@ -35,6 +35,7 @@ struct Lexer<'a> {
 impl<'a> Lexer<'a> {
     fn next(&mut self) -> Option<Token<'a>> {
         loop {
+            self.skip_whitespace();
             let byte = *self.bytes.get(self.at)?;
             let rest = &self.bytes[self.at..];
             let token = match byte {
@@ -44,10 +45,6 @@ impl<'a> Lexer<'a> {
                 b'\'' => Some(self.quote()),
                 b'0'..=b'9' => Some(self.word(self.at, Token::Other)),
                 byte if is_word(byte) => Some(self.identifier()),
-                byte if byte.is_ascii_whitespace() => {
-                    self.at += 1;
-                    None
-                }
                 _ => {
                     let c = self.text[self.at..].chars().next()?;
                     self.at += c.len_utf8();
@@ -57,6 +54,15 @@ impl<'a> Lexer<'a> {
             if token.is_some() {
                 return token;
             }
+        }
+    }
+
+    fn skip_whitespace(&mut self) {
+        while let Some(ch) = self.text[self.at..].chars().next() {
+            if !is_rust_whitespace(ch) {
+                break;
+            }
+            self.at += ch.len_utf8();
         }
     }
 
@@ -179,10 +185,20 @@ impl<'a> Lexer<'a> {
 
     fn word(&mut self, from: usize, token: Token<'a>) -> Token<'a> {
         let mut at = from;
-        while self.bytes.get(at).is_some_and(|&byte| is_word(byte)) {
-            at += 1;
+        while let Some(ch) = self.text[at..].chars().next() {
+            if !continues_word(ch) {
+                break;
+            }
+            at += ch.len_utf8();
         }
-        self.at = at.max(self.at + 1);
+        if at <= self.at {
+            let step = self.text[self.at..]
+                .chars()
+                .next()
+                .map_or(1, char::len_utf8);
+            at = (self.at + step).min(self.text.len());
+        }
+        self.at = at;
         token
     }
 
@@ -224,4 +240,24 @@ impl<'a> Lexer<'a> {
 
 fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80
+}
+
+fn continues_word(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_' || (!ch.is_ascii() && !is_rust_whitespace(ch))
+}
+
+fn is_rust_whitespace(ch: char) -> bool {
+    matches!(
+        ch,
+        '\t' | '\n'
+            | '\u{000B}'
+            | '\u{000C}'
+            | '\r'
+            | ' '
+            | '\u{0085}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{2028}'
+            | '\u{2029}'
+    )
 }
