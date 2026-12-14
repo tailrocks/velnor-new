@@ -142,10 +142,14 @@ VELNOR_ANCHOR_HIT=${{ steps.{id}.outputs.cache-hit }}
 VELNOR_ANCHOR_MATCHED=${{ steps.{id}.outputs.cache-matched-key }}
 VELNOR_API_URL=${{ github.api_url }}
 VELNOR_APP_CLIENT_ID=${{ secrets.RELEASE_APP_ID }}
+VELNOR_APP_CLIENT_ID=${{ secrets.TABLEROCK_TAP_APP_ID }}
 VELNOR_APP_CLIENT_ID=${{ secrets.TAP_BOT_APP_ID }}
+VELNOR_APP_CLIENT_ID=${{ secrets.TAP_DISPATCH_APP_ID }}
 VELNOR_APP_CLIENT_ID=${{ vars.VELNOR_DEPS_APP_ID }}
 VELNOR_APP_PRIVATE_KEY=${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+VELNOR_APP_PRIVATE_KEY=${{ secrets.TABLEROCK_TAP_APP_KEY }}
 VELNOR_APP_PRIVATE_KEY=${{ secrets.TAP_BOT_APP_PRIVATE_KEY }}
+VELNOR_APP_PRIVATE_KEY=${{ secrets.TAP_DISPATCH_APP_PRIVATE_KEY }}
 VELNOR_APP_PRIVATE_KEY=${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}
 VELNOR_APP_TOKEN=${{ steps.{id}.outputs.token }}
 VELNOR_BASE_MAX_AGE_DAYS=${{ github.ref == format('refs/heads/{{n}}', github.event.repository.default_branch) && '{n}' || '{n}' }}
@@ -239,9 +243,12 @@ VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools_restored","root":n
 VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools_restored","root":null,"save_key_step":"tools_saved_key","save_step":"save_tools_node"}]
 VELNOR_REPORT_CACHES=[{"family":"tools","restore_step":"tools_restored","root":null,"save_step":"save_tools_node"},{"family":"sources","restore_step":"sources_root","root":null,"save_step":"sources_save_root"},{"family":"target","restore_step":"target_root","root":".","save_step":"save_target_root"},{"family":"delta","restore_step":"delta_root","root":".","save_step":"save_delta_root"}]
 VELNOR_REPORT_DEFAULT_BRANCH=${{ github.event.repository.default_branch }}
+VELNOR_REPORT_HEAD_SHA=${{ github.event.pull_request.head.sha || github.sha }}
 VELNOR_REPORT_JOB_NAME=Generated workflows
+VELNOR_REPORT_JOB_STATUS=${{ job.status }}
 VELNOR_REPORT_MACHINE=ubuntu-{n}.{n}
 VELNOR_REPORT_NEEDS=${{ toJSON(needs) }}
+VELNOR_REPORT_PRODUCERS=rust
 VELNOR_REPORT_STEPS=${{ toJSON(steps) }}
 VELNOR_REPOSITORY_PRIVATE=
 VELNOR_REQUIRED_CHECK=Required
@@ -250,6 +257,8 @@ VELNOR_SOURCES_RECIPIENTS=[${{ (((github.event_name == 'push' && github.ref == '
 VELNOR_SOURCES_RECIPIENTS=[${{ (needs.{id}.outputs.rust_root_mode != 'none') && '{"job_key":"rust","job_name":"rust","timeout_minutes":{n},"assets":[]}' || '' }}]
 VELNOR_SOURCES_RESTORED=${{ steps.{id}.outputs.cache-hit }}
 VELNOR_SOURCES_SIGNING_KEY=${{ secrets.sources_signing_key }}
+VELNOR_TAP_LINUX_X64_ASSETS=[["app","app-x{n}_{n}-unknown-linux-musl.tar.gz"]]
+VELNOR_TAP_LINUX_X64_ASSETS=[["tablerock","tablerock-x{n}_{n}-unknown-linux-musl.tar.gz"]]
 VELNOR_TESTS_RUN=${{ steps.{id}.outputs.tests_run }}
 VELNOR_TOOLS_ANCHOR=${{ needs.{id}.outputs.tools_anchor }}
 VELNOR_TOOLS_ANCHOR=${{ steps.{id}.outputs.anchor }}

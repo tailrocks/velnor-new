@@ -61,6 +61,7 @@ pub(crate) const EXACT_DYNAMIC_SCRIPTS: &[&str] = &[
     "sha256sum host-macos-arm64 > host-macos-arm64.sha256",
     "sha256sum host-x86_64-unknown-linux-musl.tar.gz > host-x86_64-unknown-linux-musl.tar.gz.sha256",
     "sha256sum host-x86_64-unknown-linux-musl.tar.gz host-aarch64-apple-darwin.tar.gz > SHA256SUMS",
+    "sha256sum tablerock-x86_64-unknown-linux-musl.tar.gz tablerock-aarch64-unknown-linux-musl.tar.gz tablerock-aarch64-apple-darwin.tar.gz tablerock-admin-x86_64-unknown-linux-musl.tar.gz tablerock-admin-aarch64-unknown-linux-musl.tar.gz tablerock-admin-aarch64-apple-darwin.tar.gz > SHA256SUMS",
     "sha256sum tools-x86_64-unknown-linux-musl.tar.gz tools-aarch64-apple-darwin.tar.gz > SHA256SUMS",
     "sha256sum velnor-ci-x86_64-unknown-linux-musl.tar.gz velnor-ci-aarch64-unknown-linux-musl.tar.gz velnor-gen-x86_64-unknown-linux-musl.tar.gz velnor-gen-aarch64-unknown-linux-musl.tar.gz COMMIT BINARY-SHA256SUMS > SHA256SUMS",
     "sha256sum velnor-ci-x86_64-unknown-linux-musl.tar.gz/velnor-ci velnor-ci-aarch64-unknown-linux-musl.tar.gz/velnor-ci velnor-gen-x86_64-unknown-linux-musl.tar.gz/velnor-gen velnor-gen-aarch64-unknown-linux-musl.tar.gz/velnor-gen > ../dist/BINARY-SHA256SUMS",
