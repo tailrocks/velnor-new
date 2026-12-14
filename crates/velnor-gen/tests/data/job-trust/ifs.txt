@@ -185,4 +185,6 @@ ${{ steps.{id}.outputs.moved != 'true' }}
 ${{ steps.{id}.outputs.newest == 'true' }}
 ${{ steps.{id}.outputs.state == 'active' || steps.{id}.outputs.state == 'disabled_inactivity' }}
 ${{ steps.{id}.outputs.state == 'open' }}
+${{ steps.{id}.outputs.state == 'published' && !cancelled() && steps.{id}.outcome == 'success' && steps.{id}.outputs.token != '' }}
+${{ steps.{id}.outputs.state == 'published' }}
 ${{ steps.{id}.outputs.token != '' }}

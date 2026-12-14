@@ -198,6 +198,7 @@ fn tap_without_preview_and_preview_without_tap_emit_only_configured_jobs() -> Te
         .ok_or("missing preview.yml")?;
     let doc = document(&preview_only_text)?;
     assert!(doc["jobs"]["notify-tap"].is_null());
+    assert!(!preview_only_text.contains("concurrency-cancels-release"));
     assert_eq!(preview_only_text.matches("velnor-ci revoke-token").count(), 0);
     assert_eq!(
         doc["jobs"]["publish-preview"]["outputs"],
@@ -221,8 +222,8 @@ fn preview_published_condition_and_failed_job_replay() -> TestResult {
 }
 
 #[test]
-fn self_hosted_pools_route_preview_notify_tap_to_credentials_without_environment() -> TestResult {
-    limits::self_hosted_pools_route_preview_notify_tap_to_credentials_without_environment()
+fn self_hosted_pools_route_preview_post_publish_jobs_to_credentials() -> TestResult {
+    limits::self_hosted_pools_route_preview_post_publish_jobs_to_credentials()
 }
 
 #[test]

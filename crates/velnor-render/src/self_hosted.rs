@@ -118,3 +118,87 @@ fn bring_pinned_gh(job: &mut RenderedJob) {
             .map(|(step, run)| run_step(step, run, Vec::new())),
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rules::Value;
+    use velnor_model::{Os, RunnerLabel};
+
+    #[test]
+    fn move_default_hosted_jobs_routes_plain_and_credential_jobs() {
+        let builds = RunnerLabel::from_static("velnor-box");
+        let credentials = RunnerLabel::from_static("ubuntu-26.04-scale-set-publish");
+        let pools = SelfHostedPools {
+            builds: &builds,
+            credentials: &credentials,
+            builds_os: Some(Os::Linux),
+        };
+        let hosted = "ubuntu-26.04";
+        let cases = [
+            (
+                "plain",
+                RenderedJob {
+                    id: "plain".to_owned(),
+                    runs_on: hosted.to_owned(),
+                    ..RenderedJob::default()
+                },
+                builds.as_str(),
+            ),
+            (
+                "environment",
+                RenderedJob {
+                    id: "environment".to_owned(),
+                    environment: Some("release".to_owned()),
+                    runs_on: hosted.to_owned(),
+                    ..RenderedJob::default()
+                },
+                credentials.as_str(),
+            ),
+            (
+                "contents-write",
+                RenderedJob {
+                    id: "contents-write".to_owned(),
+                    permissions: vec![("contents".to_owned(), "write".to_owned())],
+                    runs_on: hosted.to_owned(),
+                    ..RenderedJob::default()
+                },
+                credentials.as_str(),
+            ),
+            (
+                "app-token",
+                RenderedJob {
+                    id: "app-token".to_owned(),
+                    runs_on: hosted.to_owned(),
+                    steps: vec![RenderedStep {
+                        run: Some("velnor-ci app-token --owner=acme --repository=tap --permission=actions:write".to_owned()),
+                        ..RenderedStep::default()
+                    }],
+                    ..RenderedJob::default()
+                },
+                credentials.as_str(),
+            ),
+            (
+                "secret-reader",
+                RenderedJob {
+                    id: "secret-reader".to_owned(),
+                    runs_on: hosted.to_owned(),
+                    steps: vec![RenderedStep {
+                        env: vec![("SECRET".to_owned(), Value::Expr("${{ secrets.KEY }}".to_owned()))],
+                        run: Some("echo ok".to_owned()),
+                        ..RenderedStep::default()
+                    }],
+                    ..RenderedJob::default()
+                },
+                credentials.as_str(),
+            ),
+        ];
+
+        for (name, job, expected) in cases {
+            let mut jobs = [job];
+            let result = move_default_hosted_jobs(&mut jobs, hosted, pools);
+            assert_eq!(result, Ok(()), "{name}");
+            assert_eq!(jobs[0].runs_on, expected, "{name}");
+        }
+    }
+}

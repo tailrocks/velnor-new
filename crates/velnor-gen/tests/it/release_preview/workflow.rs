@@ -135,7 +135,7 @@ fn triggers_permissions_tokens_conditions_and_job_order() -> TestResult {
             "prune-previews",
         ]
     );
-    assert!(!jobs_map_has_notify(&tree));
+    assert!(!job_ids.contains(&"notify-tap"));
     assert_eq!(
         tree.at(&["jobs", "sums-preview", "needs"]).ok_or("no sums needs")?.texts(),
         [
@@ -395,9 +395,4 @@ fn self_hosted_pools_move_eligible_preview_jobs_and_refuse_only_mode() -> TestRe
         "ubuntu-26.04-scale-set-publish"
     );
     Ok(())
-}
-
-fn jobs_map_has_notify(tree: &Node) -> bool {
-    tree.get("jobs")
-        .is_some_and(|jobs| jobs.keys().contains(&"notify-tap"))
 }

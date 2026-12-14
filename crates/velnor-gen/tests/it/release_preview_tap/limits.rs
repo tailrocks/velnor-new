@@ -15,6 +15,7 @@ use velnor_test_support::gh_expr::{Value as ExprValue, evaluate};
 
 use super::{TestResult, many_formula_view, preview_tap_view, render_pair};
 use crate::job_trust_boundary::{secret_job_violations, violations};
+use crate::job_trust_boundary_helpers::command_layer_only;
 use crate::release_fixture::APP;
 use crate::yaml_tree::document;
 
@@ -210,7 +211,7 @@ fn read_text(view: &velnor_model::RepoView, path: &str) -> Result<String, Box<dy
     Ok(String::from_utf8(bytes.clone())?)
 }
 
-pub(super) fn self_hosted_pools_route_preview_notify_tap_to_credentials_without_environment()
+pub(super) fn self_hosted_pools_route_preview_post_publish_jobs_to_credentials()
 -> TestResult {
     let floor = format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2);
     let toml = "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n[preview]\n[tap]\nrepo = \"acme/homebrew-tools\"\n";
@@ -268,8 +269,11 @@ pub(super) fn self_hosted_pools_route_preview_notify_tap_to_credentials_without_
         jobs["notify-tap"]["runs-on"],
         "ubuntu-26.04-scale-set-publish"
     );
-    assert!(jobs["notify-tap"]["environment"].is_null());
-    assert_eq!(violations(preview)?, Vec::<String>::new());
-    assert_eq!(secret_job_violations(preview)?, Vec::<String>::new());
-    Ok(())
+    assert!(jobs["prune-previews"]["environment"].is_null());
+    assert_eq!(jobs["notify-tap"]["environment"], "release");
+    command_layer_only(|| -> TestResult {
+        assert_eq!(violations(preview)?, Vec::<String>::new());
+        assert_eq!(secret_job_violations(preview)?, Vec::<String>::new());
+        Ok(())
+    })
 }

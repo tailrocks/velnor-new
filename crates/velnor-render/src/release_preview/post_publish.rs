@@ -96,6 +96,7 @@ pub(super) fn notify_tap_job(
         id: "notify-tap".to_owned(),
         needs: vec!["preview-version".to_owned(), "publish-preview".to_owned()],
         condition: Some(after_publish()),
+        environment: Some(crate::release::ENVIRONMENT.to_owned()),
         permissions: permissions(&[("contents", "read"), ("attestations", "read")]),
         runs_on: plan.runners.hosted().to_owned(),
         timeout_minutes: notify_timeout_minutes(&preview.tap_formulas),

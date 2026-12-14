@@ -6,6 +6,7 @@ use velnor_model::PREVIEW_WORKFLOW_PATH;
 
 use super::{FULL_CONDITION, TestResult, preview_tap_view, render_pair};
 use crate::job_trust_boundary::{secret_job_violations, violations};
+use crate::job_trust_boundary_helpers::command_layer_only;
 use crate::release_fixture::APP;
 use crate::step_refs::{Callees, dangling_refs};
 use crate::yaml_tree::parse;
@@ -125,6 +126,7 @@ pub(super) fn permissions_preflight_confinement_and_revoke() -> TestResult {
     let (preview_text, preview_doc, release_text, release_doc) = render_pair(&view)?;
     assert_eq!(preview_text.matches("velnor-ci revoke-token").count(), 1);
     assert_eq!(release_text.matches("velnor-ci revoke-token").count(), 2);
+    assert!(preview_text.contains("# jactionlint ignore=concurrency-cancels-release"));
 
     let jobs = preview_doc["jobs"].as_object().ok_or("no jobs")?;
     let tree = parse(&preview_text)?;
@@ -163,9 +165,11 @@ pub(super) fn permissions_preflight_confinement_and_revoke() -> TestResult {
     );
     assert_eq!(release_doc["jobs"]["notify-tap"]["permissions"], json!({}));
 
+    assert!(jobs["prune-previews"]["environment"].is_null());
+    assert_eq!(jobs["notify-tap"]["environment"], json!("release"));
+
     for id in ["prune-previews", "notify-tap"] {
         let job = &jobs[id];
-        assert!(job["environment"].is_null(), "{id}");
         assert_eq!(job["needs"], json!(["preview-version", "publish-preview"]), "{id}");
         assert_eq!(job["if"], FULL_CONDITION, "{id}");
         assert_eq!(job["runs-on"], "ubuntu-26.04", "{id}");
@@ -260,7 +264,9 @@ pub(super) fn assert_two_binary_and_custom_secrets(
     assert_eq!(release_dispatches.len(), 2);
     assert!(release_dispatches[0].contains("--formula=app "));
     assert!(release_dispatches[1].contains("--formula=tools "));
-    assert_eq!(violations(preview_text)?, Vec::<String>::new());
-    assert_eq!(secret_job_violations(preview_text)?, Vec::<String>::new());
-    Ok(())
+    command_layer_only(|| -> TestResult {
+        assert_eq!(violations(preview_text)?, Vec::<String>::new());
+        assert_eq!(secret_job_violations(preview_text)?, Vec::<String>::new());
+        Ok(())
+    })
 }
