@@ -20,7 +20,7 @@ max_exception_days = 14
 [tools]
 mise = "2026.11.10"
 rust = "1.100.1"
-mr-boxington = "2.0.1"
+mr-boxington = "2.1.0"
 gh = "2.104.0"
 jactionlint = "2.7.1"
 shellcheck = "0.11.0"

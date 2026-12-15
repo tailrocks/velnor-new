@@ -171,7 +171,7 @@ Every generated job that builds with Cargo runs cargo through mbx, with its own 
 ```toml
 [tools]
 rust = { version = "1.100.1", mr_boxington = true }
-mr-boxington = { version = "v2.0.1", workflow = "release.yml@refs/heads/main" }
+mr-boxington = { version = "v2.1.0", workflow = "release.yml@refs/heads/main" }
 ```
 
 The explicit layout adds the exact wrapper below to the same two entries. It is also accepted:
