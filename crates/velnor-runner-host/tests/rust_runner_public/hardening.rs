@@ -4,7 +4,9 @@
 use std::error::Error;
 use std::path::Path;
 
-use super::support::{Fixture, GUEST, SECRET_JIT, facts, jit, reservation, wait_for};
+use super::support::{
+    Fixture, GUEST, GUEST_COMPLETE, SECRET_JIT, facts, jit, reservation, wait_for,
+};
 
 const CHILD_MARKER: &str = "VELNOR_RUST_RUNNER_PUBLIC_CHILD";
 
@@ -97,9 +99,9 @@ async fn rust_runner_orb_calls_clear_the_environment_and_never_set_orbenv()
         "list -f json".to_owned(),
         "create --isolated --isolate-network --disk 172G -a arm64 ubuntu velnor".to_owned(),
         format!("{GUEST} install -d -o root -g root -m 0755"),
-        format!("{GUEST} sha256sum /var/lib/velnor/bin/.stage"),
+        format!("{GUEST_COMPLETE} sha256sum /var/lib/velnor/bin/.stage"),
         "/var/lib/velnor/bin/velnor-runner sandbox --profile job --reservation 41".to_owned(),
-        format!("{GUEST} ps -eo pid=,args="),
+        format!("{GUEST_COMPLETE} ps -eo pid=,args="),
         format!("{GUEST} kill -9 4242"),
     ] {
         assert!(

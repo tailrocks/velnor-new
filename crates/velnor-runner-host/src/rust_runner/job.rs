@@ -213,9 +213,10 @@ fn started_from(read: Result<Option<Vec<u8>>, RustRunnerFailure>) -> bool {
 
 impl RustRunnerLauncher {
     fn read_record(&self, guest_file: &str) -> Result<Option<Vec<u8>>, RustRunnerFailure> {
-        let mut command = self.guest().map_err(|_| RustRunnerFailure::OrbUnsafe)?;
-        command.arg("/usr/bin/cat").arg(guest_file);
-        let finished = orb::run(command, self.budget(), true)?;
+        let command = self
+            .guest_complete(&["/usr/bin/cat", guest_file])
+            .map_err(|_| RustRunnerFailure::OrbUnsafe)?;
+        let finished = orb::run_guest_complete(command, self.budget())?;
         Ok(finished.status.success().then_some(finished.stdout))
     }
 

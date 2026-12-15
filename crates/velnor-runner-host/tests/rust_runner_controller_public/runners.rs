@@ -154,6 +154,31 @@ fn run(test: &str, failing: &str) -> TestResult<()> {
     Ok(())
 }
 
+pub(super) fn rejects_a_complete_breach_record_without_the_orb_completion_sentinel(
+    test: &str,
+) -> TestResult<()> {
+    let mut world = World::new("T10e", 1, true)?;
+    world.configure_orb(
+        "FAKE_RUNNER_EXIT=125\nFAKE_RUNNER_BREACH=disk\nFAKE_ORB_CUT=/usr/bin/cat\n",
+    )?;
+    queue(&world, 1)?;
+    world.spawn_controller(test, &[])?;
+    proven(&world, failed(&world, 1));
+    let stderr = world.child_stderr();
+    assert!(
+        stderr.contains("rust_runner_job=ended reservation=1 exit=failed_after_start("),
+        "the incomplete record was not rejected: {stderr}"
+    );
+    assert!(
+        !stderr.contains("rust_runner_job=ended reservation=1 exit=breached(Disk)"),
+        "the incomplete record was accepted as a breach: {stderr}"
+    );
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    assert_clean(&world, "1");
+    Ok(())
+}
+
 fn breaches_leave_admission_open(test: &str) -> TestResult<()> {
     let mut world = World::new("T10d", 1, true)?;
     world.configure_orb(BREACHING)?;
