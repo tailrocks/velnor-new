@@ -160,7 +160,7 @@ impl ExecutionDecisionDeliveryReceipt {
             claim.decision_digest(),
             channel,
         )?;
-        let volume = super::VerifiedMetadataVolume::for_test(metadata);
+        let volume = super::VerifiedMetadataVolume::for_test(metadata)?;
         super::decision_delivery_receipt(
             claim,
             channel,

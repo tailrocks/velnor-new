@@ -3,7 +3,10 @@
 
 use std::{collections::HashMap, time::Instant};
 
-use bollard::{Docker, models::VolumeScopeEnum};
+use bollard::{
+    Docker,
+    models::{Volume, VolumeScopeEnum},
+};
 use sha2::{Digest, Sha256};
 use velnor_resource_probe::execution_publication::{
     ExecutionPublicationFile, ExecutionPublicationKind, ExecutionPublicationRecord,
@@ -70,12 +73,19 @@ impl VerifiedMetadataVolume {
     }
 
     #[cfg(test)]
-    pub(crate) fn for_test(metadata: &VerifiedMetadataInitialization) -> Self {
-        Self {
+    pub(crate) fn for_test(metadata: &VerifiedMetadataInitialization) -> Result<Self, HostError> {
+        let volume = Volume {
             name: metadata.metadata_volume_name().to_owned(),
-            id: metadata.metadata_volume_id().to_owned(),
-            mountpoint: "/".to_owned(),
-        }
+            driver: "local".to_owned(),
+            mountpoint: format!(
+                "/var/lib/docker/volumes/{}/_data",
+                metadata.metadata_volume_name()
+            ),
+            labels: metadata_labels(metadata),
+            scope: Some(VolumeScopeEnum::LOCAL),
+            ..Volume::default()
+        };
+        verified_volume(metadata, volume)
     }
 }
 
@@ -111,7 +121,11 @@ pub(crate) async fn inspect_metadata_volume(
     .await?
     .map_err(|_| HostError::Docker)?;
     within(deadline, images.verify_for_engine(docker, engine)).await??;
-    let expected_labels = HashMap::from([
+    verified_volume(metadata, volume)
+}
+
+fn metadata_labels(metadata: &VerifiedMetadataInitialization) -> HashMap<String, String> {
+    HashMap::from([
         (
             "velnor.connection".to_owned(),
             metadata.connection_id().to_owned(),
@@ -125,11 +139,17 @@ pub(crate) async fn inspect_metadata_volume(
             metadata.operation_id().to_string(),
         ),
         ("velnor.role".to_owned(), "engine-metadata".to_owned()),
-    ]);
+    ])
+}
+
+fn verified_volume(
+    metadata: &VerifiedMetadataInitialization,
+    volume: Volume,
+) -> Result<VerifiedMetadataVolume, HostError> {
     if volume.name != metadata.metadata_volume_name()
         || volume.driver != "local"
         || volume.options != HashMap::new()
-        || volume.labels != expected_labels
+        || volume.labels != metadata_labels(metadata)
         || volume.scope != Some(VolumeScopeEnum::LOCAL)
         || volume.mountpoint.is_empty()
         || !volume.mountpoint.starts_with('/')

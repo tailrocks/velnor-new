@@ -152,7 +152,7 @@ impl ExecutionChallengePublicationReceipt {
             claim.challenge_digest(),
             channel,
         )?;
-        let volume = super::VerifiedMetadataVolume::for_test(metadata);
+        let volume = super::VerifiedMetadataVolume::for_test(metadata)?;
         super::challenge_publication_receipt(
             claim,
             channel,
