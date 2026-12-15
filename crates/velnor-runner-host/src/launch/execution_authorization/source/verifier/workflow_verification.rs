@@ -3,13 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use velnor_runner_github::Transport;
 use velnor_runner_github::workflow_run::{
     ComparedHookSourceFacts, RepositoryTarget, WorkflowRun, get_workflow_content,
 };
 
 use crate::config::{ApprovedJobAuthorityPolicy, ApprovedWorkflowSource, RepositoryConnection};
 use crate::error::HostError;
-use crate::https::HttpsTransport;
 
 use super::super::VerifiedWorkflowIdentity;
 use super::claim::SourceClaim;
@@ -33,11 +33,14 @@ pub(crate) struct VerifiedWorkflowClosure {
     pub(crate) identities: Vec<VerifiedWorkflowIdentity>,
 }
 
-pub(super) fn verify_workflow_closure(
+pub(super) fn verify_workflow_closure<T>(
     input: WorkflowVerification<'_>,
-    transport: &mut HttpsTransport,
+    transport: &mut T,
     token: &str,
-) -> Result<VerifiedWorkflowClosure, SourceFault> {
+) -> Result<VerifiedWorkflowClosure, SourceFault>
+where
+    T: Transport + ?Sized,
+{
     let WorkflowVerification {
         connection,
         policy,
@@ -97,14 +100,17 @@ pub(super) fn verify_workflow_closure(
     })
 }
 
-fn fetch_workflow_identities(
+fn fetch_workflow_identities<T>(
     connection: &RepositoryConnection,
     inventory: &BTreeMap<&str, ApprovedWorkflowSource<'_>>,
     source_refs: &BTreeMap<String, String>,
     target: RepositoryTarget<'_>,
-    transport: &mut HttpsTransport,
+    transport: &mut T,
     token: &str,
-) -> Result<Vec<VerifiedWorkflowIdentity>, SourceFault> {
+) -> Result<Vec<VerifiedWorkflowIdentity>, SourceFault>
+where
+    T: Transport + ?Sized,
+{
     let mut identities = Vec::with_capacity(source_refs.len());
     for (path, commit_sha) in source_refs {
         let approved = inventory.get(path.as_str()).ok_or(HostError::Identity)?;

@@ -4,7 +4,7 @@
 #[path = "recovery_rows.rs"]
 mod rows;
 
-use rows::{Decision, INODE};
+use rows::{Decision, INODE, WorkflowContent};
 
 use crate::config::{ConnectionId, HostConfig, build_job_authority_policy_json};
 use crate::error::HostError;
@@ -14,7 +14,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type RecoveryOutcome = (Vec<(String, Option<i64>)>, Result<(), HostError>);
 
 const SOURCE_SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const INVENTORY: &str = r#"{"schema_version":1,"generator_source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","inventory_sha256":"874cb3ddb3852071a5d20fa24e750e88cd21050a0206fbd9b30dd35fad143b32","workflows":[{"path":".github/workflows/ci.yml","content_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","calls":[],"jobs":[{"root_path":".github/workflows/ci.yml","workflow_path":".github/workflows/ci.yml","job_key":"build","role":"verification","contexts":[{"event":"push","branch_filters":["main"],"tag_filters":[],"pull_request_base_branches":[]}],"permissions_declared":true,"permissions":{"contents":"read"},"secrets":[],"environments":[],"condition_sha256":null,"concurrency":null,"needs":[]}]}]}"#;
+const INVENTORY: &str = r#"{"schema_version":1,"generator_source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","inventory_sha256":"f3d3de7aafc12c3de02915d4cc0e4dcb005d6a9b80bcb6b01541f54dcaf56ec9","workflows":[{"path":".github/workflows/ci.yml","content_sha256":"e29c555fdc068df1fb2d790a97c152c7aca6cd58a16ea1a83ce81cf323eaf617","calls":[],"jobs":[{"root_path":".github/workflows/ci.yml","workflow_path":".github/workflows/ci.yml","job_key":"build","role":"verification","contexts":[{"event":"push","branch_filters":["main"],"tag_filters":[],"pull_request_base_branches":[]}],"permissions_declared":true,"permissions":{"contents":"read"},"secrets":[],"environments":[],"condition_sha256":null,"concurrency":null,"needs":[]}]}]}"#;
 const HOST: &str = "launch_mode = \"official-runner\"\nmax_jobs = 2\n[host.resources]\nrunner_cpu_millicores = 2000\nrunner_memory_bytes = 4294967296\ndind_cpu_millicores = 1000\ndind_memory_bytes = 2147483648\noperational_memory_reserve_bytes = 1073741824\n[docker]\ncontext = \"orbstack\"\nplatform = \"linux/amd64\"\nendpoint = \"unix:///docker.sock\"\n";
 const POLICY: &str = "mode = \"branch_restricted\"\nbranches = [\"main\"]\ntag_prefixes = []\nevents = [\"push\"]\npull_request_rules = []";
 
@@ -123,6 +123,21 @@ fn recovery_leaves_a_delivered_execution_decision_delivered() -> TestResult {
     let (seen, rotation) = run(&[Decision::delivered()])?;
     assert_eq!(seen, vec![("delivered".to_owned(), Some(INODE))]);
     assert_eq!(rotation, Ok(()));
+    Ok(())
+}
+
+#[test]
+fn recovery_rejects_unapproved_workflow_content_before_preparing_decision() -> TestResult {
+    let state = tempfile::tempdir()?;
+    let (config, _, _) = policies()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(async {
+        let journal = Journal::open(&state.path().join("launch.db")).await?;
+        rows::prepare_with_workflow(&journal, &config, WorkflowContent::Modified).await
+    });
+    assert!(result.is_err());
     Ok(())
 }
 
