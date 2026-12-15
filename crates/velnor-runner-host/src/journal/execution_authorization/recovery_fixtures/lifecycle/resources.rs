@@ -32,10 +32,10 @@ impl Fixture {
         dind_container_id: &str,
     ) -> TestResult<InitializationRecord> {
         let budget = observation.budget;
-        let metadata = self.record_storage_objects(reservation_id).await?;
+        let objects = self.record_storage_objects(reservation_id).await?;
         self.record_storage_network(reservation_id).await?;
         let initialization = self
-            .record_initialization(reservation_id, budget, &metadata)
+            .record_initialization(reservation_id, budget, objects)
             .await?;
         let names =
             WorkerIdentityNames::from_nonce(runner_name.strip_prefix('v').ok_or("runner nonce")?)?;
@@ -60,8 +60,8 @@ impl Fixture {
     pub(super) async fn record_storage_objects(
         &self,
         reservation_id: i64,
-    ) -> TestResult<VerifiedCreatedStorageObject> {
-        let mut metadata = None;
+    ) -> TestResult<Vec<VerifiedCreatedStorageObject>> {
+        let mut objects = Vec::new();
         for role in [
             StorageRole::SharedRun,
             StorageRole::RunnerHome,
@@ -81,11 +81,9 @@ impl Fixture {
             self.scope
                 .record_storage_object_created(&claim, &proof)
                 .await?;
-            if role == StorageRole::EngineMetadata {
-                metadata = Some(proof);
-            }
+            objects.push(proof);
         }
-        metadata.ok_or_else(|| "metadata object".into())
+        Ok(objects)
     }
 
     pub(super) async fn record_storage_network(&self, reservation_id: i64) -> TestResult {
@@ -106,8 +104,12 @@ impl Fixture {
         &self,
         reservation_id: i64,
         budget: crate::worker::ResourceBudget,
-        metadata: &VerifiedCreatedStorageObject,
+        objects: Vec<VerifiedCreatedStorageObject>,
     ) -> TestResult<InitializationRecord> {
+        let metadata = objects
+            .iter()
+            .find(|object| object.role() == StorageRole::EngineMetadata)
+            .ok_or("metadata object")?;
         let image = StorageInitializationImage::for_test(
             IMAGE_ID,
             &"1".repeat(40),
@@ -169,6 +171,7 @@ impl Fixture {
             claim,
             observed,
             held,
+            objects,
         })
     }
 

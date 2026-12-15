@@ -9,10 +9,14 @@ use crate::{
     journal::{ConnectionJournal, EngineContext, StorageProvisioningPlan},
     launch::{
         SelectedEngineContext, StartObservationWitness, VerifiedWorkerImages,
-        bootstrap::storage::observation::{
-            ObservationInput, assemble_observed_binding, validate_observations,
+        bootstrap::{
+            containers::VerifiedCreatedStorageObject,
+            storage::observation::{
+                ObservationInput, assemble_observed_binding, validate_observations,
+            },
         },
     },
+    worker::storage_initialization::VerifiedStorageInitializationReady,
 };
 
 pub(crate) struct StorageObservationFixture {
@@ -69,6 +73,8 @@ pub(crate) fn storage_resource_binding_for_test(
     plan: &StorageProvisioningPlan,
     journal: &ConnectionJournal,
     fixture: &StorageObservationFixture,
+    objects: &[VerifiedCreatedStorageObject],
+    initialization: &VerifiedStorageInitializationReady,
     runner_container_id: &str,
     dind_container_id: &str,
 ) -> Result<VerifiedStorageResourceBinding, HostError> {
@@ -109,12 +115,19 @@ pub(crate) fn storage_resource_binding_for_test(
         owned: &owned,
     };
     let facts = validate_observations(&input)?;
-    let cleanup_observer_binding = super::cleanup::cleanup_binding_for_test(
-        &owned,
-        &facts.attachments,
-        runner_container_id,
-        dind_container_id,
-    )?;
+    let cleanup_observer_binding =
+        super::cleanup::cleanup_binding_for_test(&super::cleanup::CleanupFixtureInput {
+            journal,
+            engine,
+            images,
+            plan,
+            owned: &owned,
+            attachments: &facts.attachments,
+            initialization,
+            objects,
+            runner_container_id,
+            dind_container_id,
+        })?;
     let binding = assemble_observed_binding(&input, facts, cleanup_observer_binding)?;
     super::super::validation::validate_storage_resource_binding(&binding)?;
     Ok(binding)

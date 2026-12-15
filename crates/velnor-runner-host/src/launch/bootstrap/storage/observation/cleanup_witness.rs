@@ -13,7 +13,7 @@ use velnor_resource_probe::{
 mod volumes;
 
 #[cfg(test)]
-pub(crate) use volumes::assemble_cleanup_binding;
+pub(crate) use volumes::{CleanupInputs, cleanup_binding_from_inspections};
 pub(super) use volumes::{CleanupObservationContext, capture_cleanup_binding};
 
 use crate::{error::HostError, journal::EngineContext, launch::SelectedEngineContext};

@@ -39,7 +39,7 @@ mod capacity;
 #[path = "cleanup_witness.rs"]
 mod cleanup_witness;
 #[cfg(test)]
-pub(crate) use cleanup_witness::assemble_cleanup_binding;
+pub(crate) use cleanup_witness::{CleanupInputs, cleanup_binding_from_inspections};
 #[path = "worker.rs"]
 mod worker;
 
@@ -265,7 +265,8 @@ pub(crate) fn validate_observations(
     input: &ObservationInput<'_>,
 ) -> Result<ValidatedObservations, HostError> {
     if !input.engine.matches_images(input.images)
-        || !input.witness.is_fresh_for(
+        || !admission_witness_is_fresh(
+            input.witness,
             input.engine.engine_id(),
             input.engine.docker_root_digest(),
             input.plan.sample_generation_id(),

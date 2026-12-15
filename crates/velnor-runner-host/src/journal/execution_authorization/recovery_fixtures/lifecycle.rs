@@ -6,10 +6,9 @@ use velnor_runner_github::{InnerJob, InnerKind, ParsedBatch, RunnerReference, So
 use crate::config::{ApprovedJobAuthorityPolicy, HostConfig, RepositoryConnection};
 use crate::journal::execution_authorization::ExecutionProofProgress;
 use crate::journal::{
-    AssignedAcquireResult, AssignmentIdentity, AssignmentKey, CapacityLimits, ConnectionJournal,
+    AssignedAcquireResult, AssignmentKey, CapacityLimits, ConnectionJournal,
     CreatedScaleSetResponse, Journal, OperationalCapacityLimits, ReservationRequest,
     ScaleSetCreateRequest, StorageProfile, VerifiedMetadataInitialization,
-    VerifiedMetadataInitializationHandoff,
 };
 use crate::launch::bootstrap::{StorageObservationFixture, storage_resource_binding_for_test};
 use crate::launch::execution_authorization::{
@@ -19,9 +18,7 @@ use crate::launch::permit_for_test_with_sample;
 use crate::worker::execution_authorization::{
     ExecutionChallengePublicationReceipt, VerifiedProofChannelBinding,
 };
-use crate::worker::storage_initialization::{
-    ObservedStorageInitialization, VerifiedStorageInitializationReady,
-};
+use crate::worker::storage_initialization::VerifiedStorageInitializationReady;
 
 use super::{TestResult, channel};
 
@@ -44,24 +41,6 @@ pub(super) struct ReadyExecution {
     pub(super) channel: VerifiedProofChannelBinding,
     pub(super) metadata: VerifiedMetadataInitialization,
     storage: VerifiedStorageInitializationReady,
-}
-
-struct InitializationRecord {
-    claim: crate::journal::StorageInitializationClaim,
-    observed: ObservedStorageInitialization,
-    held: VerifiedMetadataInitializationHandoff,
-}
-
-struct ReservedExecution {
-    request: AssignmentIdentity,
-    request_id: i64,
-    reservation_id: i64,
-    intent_id: i64,
-    runner: RunnerReference,
-    runner_container_id: String,
-    dind_container_id: String,
-    source_metadata: SourceMetadata,
-    observation: StorageObservationFixture,
 }
 
 impl Fixture {
@@ -212,10 +191,23 @@ impl Fixture {
             .storage_provisioning_plan(reserved.reservation_id)
             .await?
             .ok_or("storage plan")?;
+        let storage_metadata = self
+            .scope
+            .metadata_initialization_ready(reserved.reservation_id)
+            .await?
+            .ok_or("storage metadata readiness")?;
+        let storage = VerifiedStorageInitializationReady::for_test(
+            &initialization.claim,
+            &initialization.held,
+            initialization.observed.clone(),
+            storage_metadata,
+        )?;
         let binding = storage_resource_binding_for_test(
             &plan,
             &self.scope,
             &reserved.observation,
+            &initialization.objects,
+            &storage,
             &reserved.runner_container_id,
             &reserved.dind_container_id,
         )
@@ -250,17 +242,6 @@ impl Fixture {
             SCALE_SET_ID,
             reserved.request_id,
             &reserved.runner,
-        )?;
-        let storage_metadata = self
-            .scope
-            .metadata_initialization_ready(reserved.reservation_id)
-            .await?
-            .ok_or("storage metadata readiness")?;
-        let storage = VerifiedStorageInitializationReady::for_test(
-            &initialization.claim,
-            &initialization.held,
-            initialization.observed.clone(),
-            storage_metadata,
         )?;
         Ok(ReadyExecution {
             intent_id: reserved.intent_id,
@@ -388,8 +369,11 @@ impl Fixture {
 
 #[path = "lifecycle/github.rs"]
 mod github;
+#[path = "lifecycle/records.rs"]
+mod records;
 #[path = "lifecycle/resources.rs"]
 mod resources;
+use records::{InitializationRecord, ReservedExecution};
 #[path = "lifecycle/support.rs"]
 mod support;
 
