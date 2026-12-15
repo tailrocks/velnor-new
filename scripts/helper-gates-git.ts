@@ -15,6 +15,12 @@ export function run(gitDir: string, args: readonly string[]): Run {
   return { code: child.exitCode, out: child.stdout.toString() };
 }
 
+export function grep(gitDir: string, args: readonly string[], what: string): string {
+  const found = run(gitDir, ["grep", ...args]);
+  if (found.code !== 0 && found.code !== 1) throw new Error(`cannot search ${what}`);
+  return found.out;
+}
+
 export function discoverGitDir(cwd: string): string {
   const child = Bun.spawnSync(["git", "rev-parse", "--absolute-git-dir"], { cwd, env: withoutGitVariables(process.env), stdout: "pipe", stderr: "pipe" });
   if (child.exitCode !== 0) throw new Error("not inside a git repository; pass --git-dir");
@@ -199,11 +205,10 @@ function collectPatches(production: Production, consts: ReadonlyMap<string, numb
 }
 
 function legacyRegistry(gitDir: string, rev: string): Registry {
-  const listed = run(gitDir, ["grep", "-l", "-E", "const [A-Z][A-Z0-9_]*|gate(_value|_filled|_untagged)?\\(", rev, "--", ":(glob)crates/*/src/**/*.rs"]);
-  if (listed.code > 1) throw new Error(`cannot read helper gates from ${rev}`);
+  const listed = grep(gitDir, ["-l", "-E", "const [A-Z][A-Z0-9_]*|gate(_value|_filled|_untagged)?\\(", rev, "--", ":(glob)crates/*/src/**/*.rs"], `helper gates in ${rev}`);
   const texts: Production[] = [];
   const consts = new Map<string, number>();
-  const paths = listed.out.split("\n").filter((item) => item !== "").map((line) => (line.startsWith(`${rev}:`) ? line.slice(rev.length + 1) : line));
+  const paths = listed.split("\n").filter((item) => item !== "").map((line) => (line.startsWith(`${rev}:`) ? line.slice(rev.length + 1) : line));
   for (const text of showFiles(gitDir, rev, paths)) {
     const production = productionCode(text);
     texts.push(production);
@@ -265,7 +270,7 @@ export function realGit(gitDir: string, base: string): Git {
         const commit = known().get(tag)?.commit;
         if (commit === undefined) throw new Error(`no tag for 0.1.${tag}`);
         const ancestry = Bun.spawnSync(["git", `--git-dir=${gitDir}`, "merge-base", "--is-ancestor", commit, base], { env: withoutGitVariables(process.env), stdout: "pipe", stderr: "pipe" });
-        if (ancestry.exitCode > 1) throw new Error(`cannot tell whether tools-v0.1.${tag} is an ancestor of ${base}`);
+        if (ancestry.exitCode !== 0 && ancestry.exitCode !== 1) throw new Error(`cannot tell whether tools-v0.1.${tag} is an ancestor of ${base}`);
         inBaseHistory.set(tag, ancestry.exitCode === 0);
       }
       return inBaseHistory.get(tag) ?? false;

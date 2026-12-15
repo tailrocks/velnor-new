@@ -70,7 +70,7 @@ function runChecker(checker: string, gitDir: string, ref: string, env: Env): num
   try {
     const isolated = { PATH: env.PATH ?? "", HOME: env.HOME ?? "", TMPDIR: env.TMPDIR ?? tmpdir() };
     const child = Bun.spawnSync(["bun", ...BUN_FLAGS, checker, ref, "--git-dir", gitDir], { cwd, env: isolated, stdout: "inherit", stderr: "inherit" });
-    return child.exitCode;
+    return child.exitCode ?? 1;
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

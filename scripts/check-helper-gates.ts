@@ -3,7 +3,7 @@
 "use strict";
 import { MANIFEST_PATH, REGISTRY_PATH, evaluate, parseRegistry } from "./helper-gates-rules";
 import type { Registry } from "./helper-gates-rules";
-import { discoverGitDir, manifestPatchOf, readHeadTree, realGit, run, showFile } from "./helper-gates-git";
+import { discoverGitDir, grep, manifestPatchOf, readHeadTree, realGit, run, showFile } from "./helper-gates-git";
 import { gateFileErrors } from "./helper-gates-rust";
 import { reads, wiringErrors } from "./helper-gates-wiring";
 
@@ -36,8 +36,8 @@ export function check(gitDir: string, base: string): { code: number; stdout: str
     const latest = Math.max(tags[tags.length - 1] ?? 0, baseManifest, headManifest);
     const head = parseRegistry(showFile(gitDir, "HEAD", REGISTRY_PATH) ?? "", `HEAD:${REGISTRY_PATH}`);
     const result = evaluate(readRegistry(gitDir, baseRev, base), head, latest, git);
-    const stray = run(gitDir, ["grep", "-n", "helper-gate:", "HEAD", "--", "crates"]);
-    for (const line of stray.out.split("\n").filter((l) => l !== "")) {
+    const stray = grep(gitDir, ["-n", "helper-gate:", "HEAD", "--", "crates"], "the head for helper-gate text");
+    for (const line of stray.split("\n").filter((l) => l !== "")) {
       const [, path = "", at = ""] = line.split(":");
       result.errors.push(`${path}:${at}: helper-gate: text is not allowed in crates`);
     }

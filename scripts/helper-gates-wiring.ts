@@ -16,7 +16,7 @@ const CRATE_SPEC = { workspace: true };
 const SOURCE = /^crates\/[^/]+\/src\/.+\.rs$/;
 const MANIFEST = /^(?:crates\/(?:.+\/)?)?Cargo\.toml$/;
 const CARGO_CONFIG = /^(?:crates\/(?:.+\/)?)?\.cargo\/config(?:\.toml)?$/;
-const MISE_CONFIG = /^(?:crates\/(?:.+\/)?)?(?:\.config\/|\.velnor\/)?(?:\.?mise(?:\.[^/]+)*\.toml|\.?mise\/(?:conf\.d\/)?[^/]+\.toml)$/;
+const MISE_CONFIG = /^(?:crates\/(?:.+\/)?)?(?:\.config\/|\.velnor\/)?(?:\.?mise(?:\.[^/]+)?\.toml|\.?mise\/(?:conf\.d\/)?[^/]+\.toml)$/;
 const ENV_FILE = /(?:^|\/)\.env[^/]*$/;
 const ATTRIBUTES = /(?:^|\/)\.gitattributes$/;
 const LOCK = "Cargo.lock";
@@ -54,6 +54,8 @@ function modeErrors(tree: Tree): string[] {
     const linked = mode === "120000" || mode === "160000";
     if (linked && (path.startsWith("crates/") || SPECIAL.has(path) || exact.has(path) || MISE_CONFIG.test(path))) {
       errors.push(`${path}: mode ${mode} is not allowed under crates; gate files are plain files`);
+    } else if (linked && (ENV_FILE.test(path) || ATTRIBUTES.test(path) || path === LOCK)) {
+      errors.push(`${path}: mode ${mode} is not allowed; the checker reads this file by its content, so it must be a plain file`);
     } else if (mode !== "100644" && (exact.has(path) || MANIFEST.test(path) || SOURCE.test(path))) {
       errors.push(`${path}: mode ${mode} is not allowed; want 100644`);
     }
