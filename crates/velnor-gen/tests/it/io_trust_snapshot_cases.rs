@@ -23,7 +23,7 @@ fn every_committed_trust_snapshot_equals_the_head_render() -> TestResult {
 }
 
 #[test]
-#[ignore]
+#[ignore = "writes the reviewed trust snapshots on request"]
 fn write_the_trust_snapshots() -> TestResult {
     assert!(update_wanted()?);
     write(Path::new(SNAPSHOT_DIR), &rendered()?)

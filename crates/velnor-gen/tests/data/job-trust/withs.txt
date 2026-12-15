@@ -437,3 +437,5 @@ tailrocks/velnor-new/actions/setup-velnor.sha256-macos-arm64={n}c{n}f{n}d{n}fda{
 tailrocks/velnor-new/actions/setup-velnor.sha256-macos-arm64={n}db{n}aeccf{n}fa{n}c{n}e{n}da{n}f{n}d{n}d{n}d{n}d{n}c{n}c{n}
 tailrocks/velnor-new/actions/setup-velnor.sha256-macos-arm64={n}ec{n}b{n}d{n}ffb{n}a{n}ec{n}ef{n}bcf{n}b{n}fe{n}f{n}d{n}d{n}aa{n}ce{n}a{n}
 tailrocks/velnor-new/actions/setup-velnor.version={n}.{n}.{n}
+tailrocks/velnor-new/actions/setup-velnor.sha256-linux-x64={n}c{n}dc{n}a{n}ca{n}f{n}dd{n}d{n}deb{n}d{n}cf{n}d{n}b{n}fed{n}ce{n}c{n}eca{n}
+tailrocks/velnor-new/actions/setup-velnor.sha256-linux-arm64=b{n}c{n}e{n}ecccf{n}aae{n}c{n}be{n}f{n}bdf{n}a{n}c{n}c{n}da{n}ee{n}fc{n}f{n}cf{n}

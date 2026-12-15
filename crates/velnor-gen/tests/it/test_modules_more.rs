@@ -93,7 +93,7 @@ mod trust_review_cases;
 mod trust_scan;
 mod trust_scan_cases;
 mod io_trust_snapshot;
-mod trust_snapshot_cases;
+mod io_trust_snapshot_cases;
 mod io_trust_window;
 mod trust_window_cases;
 mod release_workflow;

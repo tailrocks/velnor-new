@@ -293,3 +293,4 @@ VERIFIED=${{ github.event.workflow_run.head_sha }}
 VERIFIED=${{ github.sha }}
 VERSION=${{ needs.{id}.outputs.version }}
 VERSION=${{ steps.{id}.outputs.version }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}eafdab{n}fc{n}d{n}d{n}ae{n}ed{n}b{n}e{n}d{n}b{n}ec{n}aea{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}c{n}cf{n}fa{n}e{n}c{n}f{n}d{n}d{n}d{n}e{n}f{n}a{n}f{n}bc{n}' || '' }}

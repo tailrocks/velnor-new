@@ -322,3 +322,5 @@ velnor-ci release publish	env:GITHUB_TOKEN,env:REPOSITORY,env:TAG,run
 velnor-ci release record	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,env:RUSTUP_TOOLCHAIN,if,run
 velnor-ci release-gate --repo="$REPOSITORY"	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,run
 velnor-ci revoke-token	continue-on-error,env:VELNOR_API_URL,env:VELNOR_APP_TOKEN,if,run
+tailrocks/velnor-new/actions/setup-velnor@7b632110e179d9ac0998f1be13fd4af3aa34e586	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@7b632110e179d9ac0998f1be13fd4af3aa34e586	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version

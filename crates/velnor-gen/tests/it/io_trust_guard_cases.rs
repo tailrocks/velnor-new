@@ -140,7 +140,7 @@ fn an_update_refuses_a_minting_job_that_reads_the_whole_steps_context() -> TestR
 
 #[test]
 fn the_snapshot_test_fails_when_the_update_switch_meets_ci_or_github_actions() -> TestResult {
-    let test = "trust_snapshot_cases::write_the_trust_snapshots";
+    let test = "io_trust_snapshot_cases::write_the_trust_snapshots";
     for variable in ["CI", "GITHUB_ACTIONS"] {
         let output = std::process::Command::new(std::env::current_exe()?)
             .args(["--exact", test, "--ignored"])

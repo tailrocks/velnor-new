@@ -250,7 +250,7 @@ fn walk(
     Ok(())
 }
 
-fn committed_view(root: &Path) -> Result<RepoView, Box<dyn Error>> {
+pub(crate) fn committed_view(root: &Path) -> Result<RepoView, Box<dyn Error>> {
     let mut tracked = BTreeSet::new();
     let mut symlinks = BTreeSet::new();
     walk(root, root, &mut tracked, &mut symlinks)?;

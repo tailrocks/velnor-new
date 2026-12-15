@@ -10,7 +10,7 @@ use super::{ASSET, HANDOFF_SECTION, PRODUCER, ci, image_with_assets, position, s
 use crate::facts::TestResult;
 use crate::io::Scratch;
 use crate::trust_mutants::accepted_report;
-use crate::io_trust_snapshot::{compare, file, write};
+use crate::io_trust_snapshot::{file, write};
 use crate::io_trust_window::{snapshot_of, verdict, verdict_in};
 
 const KEY: &str = "DEPS_APP_PRIVATE_KEY";
