@@ -279,7 +279,15 @@ impl Audit<'_> {
                     });
                 }
             }
-            if current {
+            let restored_stale = matches!(gap, Some(RunGap::Stale { .. }))
+                && self.excused(
+                    Restored {
+                        indices: std::slice::from_ref(&index),
+                        hash,
+                    },
+                    &text,
+                );
+            if current || restored_stale {
                 self.present
                     .insert((index, configuration.to_owned(), hash.to_owned()));
             } else if let Some(gap) = gap {

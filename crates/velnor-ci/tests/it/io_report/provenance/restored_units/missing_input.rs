@@ -323,7 +323,7 @@ const SCRIPT: &str = "00000000bad00005";
 const OUTPUT: &str = "00000000bad00006";
 
 #[test]
-fn a_dep_info_and_script_with_no_fingerprint_are_recorded_with_their_content_digest()
+fn a_dep_info_script_and_run_output_with_no_fingerprint_are_recorded_with_their_content_digest()
 -> Result<(), Box<dyn std::error::Error>> {
     let repo = fixture("report-restored-units-bare")?;
     repo.write(
@@ -346,6 +346,7 @@ fn a_dep_info_and_script_with_no_fingerprint_are_recorded_with_their_content_dig
             format!("target/debug/deps/libserde-{BARE_DEP_INFO}.rmeta: src/lib.rs\n"),
         ),
         (SCRIPT, "out.d: build.rs\n".to_owned()),
+        (OUTPUT, "cargo:rerun-if-changed=build.rs\n".to_owned()),
     ] {
         let line = format!(
             "restored {hash} {}",
@@ -360,7 +361,6 @@ fn a_dep_info_and_script_with_no_fingerprint_are_recorded_with_their_content_dig
             "{hash}: {record}"
         );
     }
-    assert!(!record.contains(OUTPUT), "{record}");
     Ok(())
 }
 

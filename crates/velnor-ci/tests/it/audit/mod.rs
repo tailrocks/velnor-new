@@ -40,6 +40,7 @@ mod registry_reads;
 mod relative_build_dir;
 mod restored;
 mod restored_groups;
+mod restored_run;
 mod script_dep_info;
 mod selection;
 mod separate_build;
