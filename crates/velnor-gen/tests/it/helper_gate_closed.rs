@@ -256,6 +256,17 @@ struct Diagnostic {
     line: String,
 }
 
+fn rustup_rustc() -> Option<PathBuf> {
+    let home = std::env::var_os("RUSTUP_HOME")?;
+    let toolchain = std::env::var_os("RUSTUP_TOOLCHAIN")?.to_string_lossy().into_owned();
+    fs::read_dir(Path::new(&home).join("toolchains"))
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&toolchain))
+        .map(|entry| entry.path().join("bin/rustc"))
+        .find(|candidate| candidate.is_file())
+}
+
 fn check(scratch: &Path) -> Result<(bool, Vec<Diagnostic>, String), Box<dyn Error>> {
     let cargo = velnor_test_support::real_cargo();
     let cargo_dir = cargo.parent().ok_or("cargo executable has no parent")?;
@@ -263,6 +274,7 @@ fn check(scratch: &Path) -> Result<(bool, Vec<Diagnostic>, String), Box<dyn Erro
         .map(PathBuf::from)
         .and_then(|cargo| cargo.parent().map(|directory| directory.join("rustc")))
         .filter(|candidate| candidate.is_file())
+        .or_else(rustup_rustc)
         .or_else(|| {
             std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
                 .map(|directory| directory.join("rustc"))
