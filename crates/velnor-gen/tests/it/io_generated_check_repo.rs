@@ -28,6 +28,7 @@ mod job_authority_routing;
 mod job_authority_secrets;
 
 const WORKFLOW: &str = ".github/workflows/ci.yml";
+
 const CARGO: &str = "#!/bin/sh\ncat \"$(dirname \"$0\")/metadata.json\"\n";
 
 type Edit = fn(&str) -> String;
