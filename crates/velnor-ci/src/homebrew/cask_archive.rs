@@ -13,7 +13,8 @@ pub use super::dmg::check_dmg;
 use super::plist::{MAX_PLIST_BYTES, PlistValue, parse_xml_plist, valid_bundle_executable};
 use super::verify::Fetched;
 use crate::macho::{
-    Expectation, MachoArch, MachoError, check as check_macho, parse_dot_minos, parse_minos,
+    AppSignature, Expectation, MachoArch, MachoError, check as check_macho, check_app,
+    parse_dot_minos, parse_minos,
 };
 
 const MAX_CASK_ZIP_MEMBERS: usize = 10_000;
@@ -100,11 +101,13 @@ struct ZipBinary {
 
 struct ZipScanState<'a> {
     info_path: String,
+    resources_path: String,
     macos_prefix: String,
     limits: &'a Limits,
     paths: Paths,
     budget: Budget,
     info_plist: Option<Vec<u8>>,
+    code_resources: Option<Vec<u8>>,
     binaries: Vec<ZipBinary>,
 }
 
@@ -165,6 +168,13 @@ impl ZipScanState<'_> {
                 return Err(ArchiveError::MissingInfoPlist);
             }
             self.info_plist = Some(data);
+        } else if path == self.resources_path {
+            let data = self.budget.read_capped(
+                entry,
+                self.limits.expanded,
+                ArchiveError::ExpandedTooLarge,
+            )?;
+            self.code_resources = Some(data);
         } else {
             drain_entry(entry, &mut self.budget)?;
         }
@@ -178,7 +188,7 @@ fn validate_plist_and_executable(
     info_path: &str,
     max_minos: crate::macho::Minos,
     binaries: &[ZipBinary],
-) -> Result<(), UpdateError> {
+) -> Result<String, UpdateError> {
     let wrap = |failure: ArchiveError| UpdateError::Archive {
         archive: app.to_string(),
         failure,
@@ -211,7 +221,7 @@ fn validate_plist_and_executable(
     if !entry.executable {
         return Err(wrap(ArchiveError::NotExecutable));
     }
-    Ok(())
+    Ok(expected_exec)
 }
 
 pub fn check_zip(
@@ -244,6 +254,7 @@ pub fn check_zip(
     }
     let mut scan = ZipScanState {
         info_path: format!("{app}/Contents/Info.plist"),
+        resources_path: format!("{app}/Contents/_CodeSignature/CodeResources"),
         macos_prefix: format!("{app}/Contents/MacOS/"),
         limits,
         paths: Paths::new(true),
@@ -251,6 +262,7 @@ pub fn check_zip(
             remaining: limits.expanded,
         },
         info_plist: None,
+        code_resources: None,
         binaries: Vec::new(),
     };
     for index in 0..archive.len() {
@@ -265,7 +277,13 @@ pub fn check_zip(
     let info_bytes = scan
         .info_plist
         .ok_or_else(|| wrap(ArchiveError::MissingInfoPlist))?;
-    validate_plist_and_executable(&info_bytes, app, &scan.info_path, max_minos, &scan.binaries)?;
+    let main_path = validate_plist_and_executable(
+        &info_bytes,
+        app,
+        &scan.info_path,
+        max_minos,
+        &scan.binaries,
+    )?;
     let arch = match target {
         ReleaseTarget::MacosArm64 => MachoArch::Arm64,
         ReleaseTarget::MacosX64 => MachoArch::X86_64,
@@ -273,12 +291,20 @@ pub fn check_zip(
             return Err(wrap(ArchiveError::UnsupportedMember));
         }
     };
+    let signature = AppSignature {
+        info_plist: &info_bytes,
+        code_resources: scan.code_resources.as_deref(),
+    };
+    let expect = Expectation { arch, max_minos };
     for entry in scan.binaries {
-        check_macho(&entry.data, &Expectation { arch, max_minos }).map_err(|failure| {
-            UpdateError::Macho {
-                archive: entry.path,
-                failure,
-            }
+        if entry.path == main_path {
+            check_app(&entry.data, expect, &signature)
+        } else {
+            check_macho(&entry.data, &expect)
+        }
+        .map_err(|failure| UpdateError::Macho {
+            archive: entry.path,
+            failure,
         })?;
     }
     Ok(())

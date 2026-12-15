@@ -3,15 +3,21 @@
 
 use super::directory;
 use super::region::{Fault, Region};
-use super::{MachoArch, MachoError};
+use super::{AppSignature, MachoArch, MachoError};
 
 pub(super) const SIGNATURE: Fault = Fault::Signature("a field lies outside its blob");
 const SUPER_BLOB: u32 = 0xfade_0cc0;
 const CODE_DIRECTORY: u32 = 0xfade_0c02;
 const REQUIREMENTS: u32 = 0xfade_0c01;
 const CMS_WRAPPER: u32 = 0xfade_0b01;
+const XML_ENTITLEMENTS: u32 = 0xfade_7171;
+const DER_ENTITLEMENTS: u32 = 0xfade_7172;
 pub(super) const SLOT_DIRECTORY: u32 = 0;
+pub(super) const SLOT_INFO: u32 = 1;
 pub(super) const SLOT_REQUIREMENTS: u32 = 2;
+pub(super) const SLOT_RESOURCES: u32 = 3;
+pub(super) const SLOT_XML_ENTITLEMENTS: u32 = 5;
+pub(super) const SLOT_DER_ENTITLEMENTS: u32 = 7;
 const SLOT_CMS: u32 = 0x1_0000;
 const SLOT_ALTERNATES: std::ops::Range<u32> = 0x1000..0x1005;
 const MAX_CHILDREN: u64 = 16;
@@ -45,7 +51,7 @@ pub(super) struct SuperBlob<'a> {
 }
 
 impl<'a> SuperBlob<'a> {
-    fn parse(blob: Region<'a>) -> Result<Self, MachoError> {
+    fn parse(blob: Region<'a>, app: bool) -> Result<Self, MachoError> {
         if blob.be32(0)? != SUPER_BLOB {
             return Err(malformed("the signature is not a SuperBlob"));
         }
@@ -65,11 +71,11 @@ impl<'a> SuperBlob<'a> {
             .map(|index| Child::read(&region, index, index_end))
             .collect::<Result<Vec<_>, _>>()?;
         let blob = Self { region, children };
-        blob.check_layout()?;
+        blob.check_layout(app)?;
         Ok(blob)
     }
 
-    fn check_layout(&self) -> Result<(), MachoError> {
+    fn check_layout(&self, app: bool) -> Result<(), MachoError> {
         let mut by_offset = self.children.clone();
         by_offset.sort_by_key(|child| child.offset);
         for pair in by_offset.windows(2) {
@@ -88,7 +94,9 @@ impl<'a> SuperBlob<'a> {
         if slots.windows(2).any(|pair| pair.first() == pair.get(1)) {
             return Err(malformed("two blobs share one slot"));
         }
-        self.children.iter().try_for_each(Child::classify)
+        self.children
+            .iter()
+            .try_for_each(|child| child.classify(app))
     }
 
     fn child(&self, slot: u32) -> Option<&Child> {
@@ -135,10 +143,12 @@ impl Child {
         })
     }
 
-    fn classify(&self) -> Result<(), MachoError> {
+    fn classify(&self, app: bool) -> Result<(), MachoError> {
         let (expected, name) = match self.slot {
             SLOT_DIRECTORY => (CODE_DIRECTORY, "the CodeDirectory"),
             SLOT_REQUIREMENTS => (REQUIREMENTS, "the requirements blob"),
+            SLOT_XML_ENTITLEMENTS if app => (XML_ENTITLEMENTS, "the XML entitlements blob"),
+            SLOT_DER_ENTITLEMENTS if app => (DER_ENTITLEMENTS, "the DER entitlements blob"),
             SLOT_CMS => (CMS_WRAPPER, "the CMS wrapper"),
             slot if SLOT_ALTERNATES.contains(&slot) => {
                 return Err(unsupported("alternate CodeDirectories are not supported"));
@@ -160,6 +170,7 @@ pub(super) fn verify(
     (dataoff, datasize): (u32, u32),
     header_end: u64,
     arch: MachoArch,
+    app: Option<&AppSignature<'_>>,
 ) -> Result<u32, MachoError> {
     let (dataoff, datasize) = (u64::from(dataoff), u64::from(datasize));
     let end = dataoff + datasize;
@@ -171,6 +182,6 @@ pub(super) fn verify(
     if end < file.len() {
         return Err(malformed("bytes follow the code signature"));
     }
-    let blob = SuperBlob::parse(file.sub(dataoff, datasize, SIGNATURE)?)?;
-    directory::verify(&file, &blob, dataoff, header_end, arch)
+    let blob = SuperBlob::parse(file.sub(dataoff, datasize, SIGNATURE)?, app.is_some())?;
+    directory::verify(&file, &blob, dataoff, header_end, arch, app)
 }

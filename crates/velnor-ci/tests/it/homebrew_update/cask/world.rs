@@ -17,14 +17,17 @@ use zip::write::SimpleFileOptions;
 
 use super::super::fakes::{FakeSource, FakeVerifier};
 use super::super::world::{COMMIT, SUMS_ID, data, sha256_hex};
+use crate::macho::bundle::{self, Entitlements};
 
 pub(super) fn macho(target: ReleaseTarget) -> Vec<u8> {
-    let file = match target {
-        ReleaseTarget::MacosArm64 => "hello-aarch64-apple-darwin",
-        ReleaseTarget::MacosX64 => "hello-x86_64-apple-darwin",
+    match target {
+        ReleaseTarget::MacosArm64 => {
+            bundle::bytes(INFO_PLIST, bundle::CODE_RESOURCES, Entitlements::None)
+        }
+        ReleaseTarget::MacosX64 => std::fs::read(data("macho/hello-x86_64-apple-darwin"))
+            .unwrap_or_else(|e| unreachable!("{e}")),
         ReleaseTarget::LinuxArm64 | ReleaseTarget::LinuxX64 => unreachable!("macOS only"),
-    };
-    std::fs::read(data("macho").join(file)).unwrap_or_else(|e| unreachable!("{file}: {e}"))
+    }
 }
 
 pub(super) fn zip_custom(build: impl FnOnce(&mut ZipWriter<std::io::Cursor<Vec<u8>>>)) -> Vec<u8> {
@@ -144,14 +147,27 @@ pub(super) fn dmg_bytes(payload_len: usize) -> Vec<u8> {
     udif_dmg(data_len, &xml)
 }
 
+pub(super) fn code_resources_entry() -> (&'static str, &'static [u8], Option<u32>) {
+    (
+        "Widget.app/Contents/_CodeSignature/CodeResources",
+        bundle::CODE_RESOURCES,
+        Some(0o644),
+    )
+}
+
 pub(super) fn valid_zip_for(app: &str, target: ReleaseTarget) -> Vec<u8> {
     let plist = format!("{app}/Contents/Info.plist");
+    let resources = format!("{app}/Contents/_CodeSignature/CodeResources");
     let bin = format!("{app}/Contents/MacOS/widget");
     let macho_bytes = macho(target);
-    zip_bundle(&[
+    let mut entries: Vec<(&str, &[u8], Option<u32>)> = vec![
         (&plist, INFO_PLIST, Some(0o644)),
-        (&bin, &macho_bytes, Some(0o755)),
-    ])
+        (&bin, macho_bytes.as_slice(), Some(0o755)),
+    ];
+    if target == ReleaseTarget::MacosArm64 {
+        entries.insert(1, (&resources, bundle::CODE_RESOURCES, Some(0o644)));
+    }
+    zip_bundle(&entries)
 }
 
 pub(super) struct CaskWorld {

@@ -10,7 +10,8 @@ use zip::write::SimpleFileOptions;
 
 use super::super::fakes::FakeVerifier;
 use super::cask_toml;
-use super::world::{CaskWorld, INFO_PLIST, macho, zip_bundle, zip_custom};
+use super::world::{CaskWorld, INFO_PLIST, code_resources_entry, macho, zip_bundle, zip_custom};
+use crate::macho::bundle;
 
 fn zip_world() -> (CaskWorld, FakeVerifier, Vec<u8>) {
     let base_zip = "[[cask]]\nname = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\napp = \"Widget.app\"\ndesc = \"Desktop app\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"widget-arm64.zip\"\n";
@@ -49,6 +50,7 @@ fn zip_rejects_duplicate_cd_polyglot_offset_and_lfh_mismatch() {
     let (mut world, verifier, arm_bin) = zip_world();
     let base = zip_bundle(&[
         ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
+        code_resources_entry(),
         ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(0o755)),
         ("a.txt", b"one", Some(0o644)),
         ("b.txt", b"two", Some(0o644)),
@@ -234,6 +236,15 @@ fn zip_enforces_special_file_modes_and_accepts_clean_explicit_dirs() {
             .unwrap_or_else(|e| unreachable!("{e}"));
         writer
             .start_file(
+                "Widget.app/Contents/_CodeSignature/CodeResources",
+                SimpleFileOptions::default().unix_permissions(0o644),
+            )
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        writer
+            .write_all(bundle::CODE_RESOURCES)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        writer
+            .start_file(
                 "Widget.app/Contents/MacOS/widget",
                 SimpleFileOptions::default().unix_permissions(0o755),
             )
@@ -265,6 +276,7 @@ fn zip_rejects_implicit_parent_collisions_and_unsafe_paths() {
     let file_then_child = zip_bundle(&[
         ("Widget.app/Contents", b"file", Some(0o644)),
         ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
+        code_resources_entry(),
         ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(0o755)),
     ]);
     world.replace_zip(20, file_then_child);
@@ -283,6 +295,7 @@ fn zip_rejects_implicit_parent_collisions_and_unsafe_paths() {
 
     let child_then_file = zip_bundle(&[
         ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
+        code_resources_entry(),
         ("Widget.app/contents", b"file", Some(0o644)),
         ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(0o755)),
     ]);
