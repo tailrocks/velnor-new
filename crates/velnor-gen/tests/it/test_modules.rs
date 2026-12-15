@@ -212,6 +212,7 @@ mod lint_gate;
 mod lint_inputs;
 mod lint_inputs_plan;
 mod lint_lane;
+mod lint_lane_helper_gates;
 mod lint_merge_group;
 mod lock;
 mod lock_affected;
