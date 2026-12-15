@@ -230,7 +230,7 @@ async fn shutdown_during_the_acquire_request_completes_the_claimed_job() -> Resu
 #[tokio::test]
 async fn shutdown_during_the_acquire_retry_wait_ends_with_no_job() -> Result<()> {
     let behavior = Behavior {
-        unusable_job: true,
+        acquire_fails: true,
         ..Behavior::default()
     };
     let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
