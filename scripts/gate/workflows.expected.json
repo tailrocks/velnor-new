@@ -13,7 +13,7 @@
   },
   {
     "job": "rust-plan",
-    "step": "Install velnor-ci 0.1.129",
+    "step": "Install velnor-ci 0.1.131",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -67,7 +67,7 @@
   },
   {
     "job": "rust",
-    "step": "Install velnor-ci 0.1.129",
+    "step": "Install velnor-ci 0.1.131",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -689,7 +689,7 @@
   },
   {
     "job": "rust-lane-local-mode",
-    "step": "Install velnor-ci 0.1.129",
+    "step": "Install velnor-ci 0.1.131",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1085,7 +1085,7 @@
   },
   {
     "job": "policy",
-    "step": "Install velnor-ci 0.1.129",
+    "step": "Install velnor-ci 0.1.131",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1378,6 +1378,30 @@
     "shell": "bash -p {0}"
   },
   {
+    "job": "lint-test-clean-tree",
+    "step": "Check out",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-test-clean-tree",
+    "step": "Private mbx store",
+    "reason": "workflow environment output",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-test-clean-tree",
+    "step": "Install tools",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "lint-test-clean-tree",
+    "step": "Run the mise task test-clean-tree",
+    "command": "mise run --force --skip-tools test-clean-tree",
+    "shell": "bash -p {0}"
+  },
+  {
     "job": "lint-generated-check",
     "step": "Check out",
     "reason": "action step",
@@ -1391,7 +1415,7 @@
   },
   {
     "job": "lint-generated-check",
-    "step": "Install velnor-ci 0.1.129",
+    "step": "Install velnor-ci 0.1.131",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1553,7 +1577,7 @@
   },
   {
     "job": "rust-trim",
-    "step": "Install velnor-ci 0.1.129",
+    "step": "Install velnor-ci 0.1.131",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1619,6 +1643,12 @@
   },
   {
     "job": "rust-trim",
+    "step": "Delete the delta caches of closed pull requests and the older ones of open pull requests",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-trim",
     "step": "Enforce the repository cache budget",
     "reason": "runner setup",
     "shell": "bash -p {0}"
@@ -1649,7 +1679,7 @@
   },
   {
     "job": "required",
-    "step": "Install velnor-ci 0.1.129",
+    "step": "Install velnor-ci 0.1.131",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1691,7 +1721,7 @@
   },
   {
     "job": "rust-budget",
-    "step": "Install velnor-ci 0.1.129",
+    "step": "Install velnor-ci 0.1.131",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1721,7 +1751,7 @@
   },
   {
     "job": "cache",
-    "step": "Install velnor-ci 0.1.129",
+    "step": "Install velnor-ci 0.1.131",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
