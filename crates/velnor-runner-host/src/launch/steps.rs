@@ -18,6 +18,8 @@ mod source_authorization;
 use super::{Drive, Lane};
 
 pub(super) use offer_authorization::authorize_offer;
+#[cfg(test)]
+pub(crate) use offer_authorization::authorize_offer_for_test;
 
 use source_authorization::source_blocked;
 

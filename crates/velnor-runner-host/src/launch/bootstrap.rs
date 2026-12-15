@@ -52,5 +52,7 @@ pub(crate) use publication::job_facts_publication;
 pub(in crate::launch) use storage::StorageObservationContext;
 pub(crate) use storage::VerifiedStorageResourceBinding;
 pub(in crate::launch) use storage::observe_storage_resources_with_provider;
+#[cfg(test)]
+pub(crate) use storage::storage_resource_binding_for_test;
 pub use storage::{ObservedContainerCgroup, observed_cgroups};
 pub(crate) use storage::{ObservedStorageAttachment, ObservedStorageRole};

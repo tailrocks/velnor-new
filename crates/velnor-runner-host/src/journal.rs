@@ -108,6 +108,9 @@ pub(crate) use connection::{
     StorageSampleIdentity, VerifiedMetadataInitialization, VerifiedMetadataInitializationHandoff,
 };
 
+#[cfg(test)]
+pub(crate) use connection::StorageAttachmentContract;
+
 pub(crate) use doctor_probe::{
     DoctorProbeOutcome, DoctorProbePrepareResult, DoctorProbeStartResult, DoctorProbeState,
     DoctorProbeTicket,

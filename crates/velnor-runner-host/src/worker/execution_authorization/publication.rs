@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+#[cfg(test)]
+use super::VerifiedProofChannelBinding;
+
 const CHALLENGE_PATH: &str = "/opt/velnor/source-proof/control/challenge.json";
 const DECISION_PATH: &str = "/opt/velnor/source-proof/control/decision.json";
 const CONTROL_FILE_MODE: u32 = 0o444;
@@ -180,6 +183,43 @@ impl ExecutionChallengePublicationReceipt {
     pub(crate) const fn no_copy(&self) -> bool {
         self.file.no_copy
     }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        claim: &crate::journal::execution_authorization::ExecutionChallengePublicationClaim,
+        channel: &VerifiedProofChannelBinding,
+        metadata: &crate::journal::VerifiedMetadataInitialization,
+        inode: u64,
+    ) -> Result<Self, crate::error::HostError> {
+        Ok(Self {
+            reservation_id: claim.reservation_id(),
+            operation_id: claim.operation_id(),
+            connection_id: claim.connection_id().to_owned(),
+            scale_set_id: claim.scale_set_id(),
+            witness_request_id: claim.witness_request_id(),
+            engine_id: claim.engine_id().to_owned(),
+            docker_root_digest: claim.docker_root_digest().to_owned(),
+            runner_id: claim.runner_id(),
+            runner_name: claim.runner_name().to_owned(),
+            runner_container_id: claim.runner_container_id().to_owned(),
+            dind_container_id: claim.dind_container_id().to_owned(),
+            instance_binding_digest: claim.instance_binding_digest().to_owned(),
+            challenge: claim.challenge().to_owned(),
+            policy_generation: u64::try_from(claim.generation())
+                .map_err(|_| crate::error::HostError::Identity)?,
+            policy_digest: claim.policy_digest().to_owned(),
+            channel_digest: claim.channel_digest().to_owned(),
+            metadata_volume_name: metadata.metadata_volume_name().to_owned(),
+            metadata_volume_id: metadata.metadata_volume_id().to_owned(),
+            challenge_digest: claim.challenge_digest().to_owned(),
+            file: control_file_for_test(
+                CHALLENGE_PATH,
+                inode,
+                claim.canonical_bytes().len(),
+                channel,
+            )?,
+        })
+    }
 }
 
 pub(crate) struct ExecutionDecisionDeliveryReceipt {
@@ -343,6 +383,74 @@ impl ExecutionDecisionDeliveryReceipt {
     pub(crate) const fn no_copy(&self) -> bool {
         self.file.no_copy
     }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        claim: &crate::journal::execution_authorization::ExecutionDecisionDeliveryClaim,
+        channel: &VerifiedProofChannelBinding,
+        metadata: &crate::journal::VerifiedMetadataInitialization,
+        inode: u64,
+    ) -> Result<Self, crate::error::HostError> {
+        Ok(Self {
+            reservation_id: claim.reservation_id(),
+            operation_id: claim.operation_id(),
+            connection_id: claim.connection_id().to_owned(),
+            scale_set_id: claim.scale_set_id(),
+            witness_request_id: claim.witness_request_id(),
+            actual_request_id: claim.actual_request_id(),
+            engine_id: claim.engine_id().to_owned(),
+            docker_root_digest: claim.docker_root_digest().to_owned(),
+            runner_id: claim.runner_id(),
+            runner_name: claim.runner_name().to_owned(),
+            runner_container_id: claim.runner_container_id().to_owned(),
+            dind_container_id: claim.dind_container_id().to_owned(),
+            instance_binding_digest: claim.instance_binding_digest().to_owned(),
+            challenge: claim.challenge().to_owned(),
+            policy_generation: u64::try_from(claim.generation())
+                .map_err(|_| crate::error::HostError::Identity)?,
+            policy_digest: claim.policy_digest().to_owned(),
+            request_digest: claim.request_digest().to_owned(),
+            decision_digest: claim.decision_digest().to_owned(),
+            channel_digest: claim.channel_digest().to_owned(),
+            metadata_volume_name: metadata.metadata_volume_name().to_owned(),
+            metadata_volume_id: metadata.metadata_volume_id().to_owned(),
+            file: control_file_for_test(
+                DECISION_PATH,
+                inode,
+                claim.canonical_bytes().len(),
+                channel,
+            )?,
+        })
+    }
+}
+
+#[cfg(test)]
+fn control_file_for_test(
+    path: &str,
+    inode: u64,
+    bytes: usize,
+    channel: &VerifiedProofChannelBinding,
+) -> Result<ControlFileReceipt, crate::error::HostError> {
+    let mount = channel.control();
+    Ok(ControlFileReceipt {
+        path: path.to_owned(),
+        inode,
+        bytes: u64::try_from(bytes).map_err(|_| crate::error::HostError::Identity)?,
+        control_directory_inode: mount.directory_inode,
+        uid: ROOT_UID,
+        gid: ROOT_UID,
+        mode: CONTROL_FILE_MODE,
+        mount_id: mount.mount_id,
+        device_major: mount.device_major,
+        device_minor: mount.device_minor,
+        statx_device_major: mount.statx_device_major,
+        statx_device_minor: mount.statx_device_minor,
+        fs_type_magic: mount.fs_type_magic,
+        filesystem_id: mount.filesystem_id,
+        filesystem_instance_digest: mount.filesystem_instance_digest.clone(),
+        read_only: mount.read_only,
+        no_copy: mount.no_copy,
+    })
 }
 
 mod production;

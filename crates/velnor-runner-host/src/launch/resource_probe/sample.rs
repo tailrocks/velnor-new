@@ -11,6 +11,8 @@ mod storage_admission;
 mod tests;
 #[cfg(test)]
 pub(in crate::launch) use tests::permit_for_test;
+#[cfg(test)]
+pub(crate) use tests::permit_for_test_with_sample;
 mod witness;
 pub(crate) use guest_capacity::checked_guest_capacity;
 pub(crate) use pressure::FreshPressureSample;

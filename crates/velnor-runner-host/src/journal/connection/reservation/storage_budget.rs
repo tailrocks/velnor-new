@@ -25,6 +25,9 @@ pub(crate) use role::{
     StorageFilesystemKind, StorageInodePolicy, StorageMedium, StorageObserver, StorageRole,
 };
 
+#[cfg(test)]
+pub(crate) use role::StorageAttachmentContract;
+
 pub(crate) use sample::{
     StorageAdmissionSample, StorageProvisioningAdmission, StorageProvisioningMemoryObservation,
 };

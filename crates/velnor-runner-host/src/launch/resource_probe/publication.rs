@@ -333,6 +333,23 @@ impl VerifiedExecutionPublicationCleanup {
     pub(crate) const fn phase(&self) -> ProbePhase {
         self.phase
     }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        operation_id: &str,
+        engine_id: &str,
+        docker_root_digest: &str,
+        container_id: &str,
+    ) -> Self {
+        Self {
+            operation_id: operation_id.to_owned(),
+            engine_id: engine_id.to_owned(),
+            docker_root_digest: docker_root_digest.to_owned(),
+            operation_name: format!("velnor-execution-publication-{operation_id}"),
+            container_id: container_id.to_owned(),
+            phase: ProbePhase::RemoveRequested,
+        }
+    }
 }
 
 pub(crate) fn challenge_request(

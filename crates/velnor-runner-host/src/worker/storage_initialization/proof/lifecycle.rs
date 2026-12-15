@@ -156,6 +156,11 @@ impl VerifiedStorageInitializerStarted {
 }
 
 impl VerifiedStorageInitializerRemoved {
+    #[cfg(test)]
+    pub(crate) fn for_test(claim: &StorageInitializationClaim) -> Self {
+        Self::after_absence(claim, claim.helper_id().unwrap_or_default())
+    }
+
     pub(in crate::worker::storage_initialization) fn after_absence(
         claim: &StorageInitializationClaim,
         id: &str,

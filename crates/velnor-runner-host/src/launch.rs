@@ -49,6 +49,8 @@ pub(crate) use resource_probe::StartPermit;
 pub(crate) use resource_probe::VerifiedProbeCleanup;
 pub(crate) use resource_probe::build_pin_status;
 pub(crate) use resource_probe::collect_readiness_sample;
+#[cfg(test)]
+pub(crate) use resource_probe::permit_for_test_with_sample;
 
 pub(crate) use resource_probe::publication::VerifiedExecutionPublicationCleanup;
 pub(crate) use resource_probe::run_doctor_probe;
