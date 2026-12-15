@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use similar::TextDiff;
 
 use crate::facts::TestResult;
-use crate::golden::update_requested;
 use crate::release_token_pin::{
     Rendered, layout, mints, refuse_runtime_token_env, secret_job_ids, steps, without_steps, workflow_parts,
 };
@@ -178,6 +177,8 @@ pub(crate) fn recorded(seen: &Observed) -> Result<[String; 3], String> {
     Ok([pretty(&steps_value), pretty(&jobs), pretty(&workflows)])
 }
 
+const SHAPE_FILES: [&str; 3] = ["steps.json", "jobs.json", "workflows.json"];
+
 #[test]
 fn the_reviewed_shape_files_are_exactly_what_every_rendering_records() -> TestResult {
     let shapes = Shapes::reviewed()?;
@@ -187,15 +188,8 @@ fn the_reviewed_shape_files_are_exactly_what_every_rendering_records() -> TestRe
         include_str!("../token_shapes/jobs.json"),
         include_str!("../token_shapes/workflows.json"),
     ];
-    let names = ["steps.json", "jobs.json", "workflows.json"];
-    if update_requested(std::env::var_os("UPDATE_GOLDENS").as_deref()) {
-        for (name, text) in names.iter().zip(&files) {
-            fs::write(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/token_shapes").join(name), text)?;
-        }
-        return Ok(());
-    }
     let mut drift = Vec::new();
-    for ((name, text), recorded) in names.iter().zip(committed).zip(&files) {
+    for ((name, text), recorded) in SHAPE_FILES.iter().zip(committed).zip(&files) {
         if text != recorded {
             let diff = TextDiff::from_lines(text, recorded.as_str())
                 .unified_diff()
@@ -208,10 +202,20 @@ fn the_reviewed_shape_files_are_exactly_what_every_rendering_records() -> TestRe
     }
     if !drift.is_empty() {
         return Err(format!(
-            "run `UPDATE_GOLDENS=1 cargo nextest run -p velnor-gen -E 'test(the_reviewed_shape_files_are_exactly)'`, review the diff and commit it:\n{}",
+            "run `mise run token-shapes`, review the diff and commit it:\n{}",
             drift.join("\n")
         )
         .into());
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "rewrites the reviewed token shape files; run with `mise run token-shapes`"]
+fn write_the_token_shape_files() -> TestResult {
+    let files = recorded(&observe(Shapes::reviewed()?, &every_rendering()?)?)?;
+    for (name, text) in SHAPE_FILES.iter().zip(&files) {
+        fs::write(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/token_shapes").join(name), text)?;
     }
     Ok(())
 }

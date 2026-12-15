@@ -1154,7 +1154,7 @@ until the version check lands it describes the target for that part.
     and says to review the new shape and add it to the file. The three files
     are what the test `the_reviewed_shape_files_are_exactly_what_every_rendering_records`
     records from every rendering: it fails on a shape or a region that nothing
-    renders, and `UPDATE_GOLDENS=1` rewrites the files for review. A new mint
+    renders, and `mise run token-shapes` (an ignored test, `write_the_token_shape_files`) rewrites the files for review. A new mint
     never gets its role from the recorder, and the recorder refuses it; a person
     adds it. A new revoke gets its role only when the whole step is the reviewed
     revoke of a token its job mints; a step that names `revoke-token` and is not

@@ -161,6 +161,10 @@ run = "hk validate --deny-warnings"
 description = "Rewrite the reviewed whole-job shapes of the job-trust exceptions from the committed workflows; review the diff before committing"
 run = "cargo nextest run --locked -j 4 -p velnor-gen --run-ignored only -E 'test(write_the_job_shapes)'"
 
+[tasks.token-shapes]
+description = "Rewrite the reviewed token shape files from every rendering; review the diff before committing"
+run = "cargo nextest run --locked -j 4 -p velnor-gen --run-ignored only -E 'test(write_the_token_shape_files)'"
+
 [tasks.test-no-doctests-rule]
 description = "Check the alint no-doctests rule against doctest fixtures: every bypass form must fail, plain prose must pass"
 run = "bash scripts/test-no-doctests-rule.sh"
