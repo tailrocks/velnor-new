@@ -18,10 +18,6 @@ pub enum LintFault {
         tool: String,
         version: String,
     },
-    HelperGatesBun {
-        found: usize,
-    },
-    HelperGatesBunVersion(String),
     TaskMissing(String),
     TaskFileSymlink {
         task: String,
@@ -95,14 +91,6 @@ impl fmt::Display for LintFault {
             Self::ToolLockStale { tool, version } => write!(
                 f,
                 "mise.lock has no entry for {tool} at {version}; run `mise lock`"
-            ),
-            Self::HelperGatesBun { found } => write!(
-                f,
-                "the Helper gates job installs one locked Bun version, but mise.toml and mise.lock resolve {found} for this runner; pin one Bun in mise.toml and run `mise lock`"
-            ),
-            Self::HelperGatesBunVersion(version) => write!(
-                f,
-                "the Helper gates job installs Bun from a release, but mise.lock resolves {version:?}; pin a numeric release such as 1.4.5 and run `mise lock`"
             ),
             Self::TaskMissing(task) => write!(
                 f,

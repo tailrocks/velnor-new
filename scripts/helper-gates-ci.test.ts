@@ -30,11 +30,15 @@ describe("rule 5: the helper gates block Required", () => {
     const tests = job?.steps.findIndex((step) => step.name === "Run the helper-gate regression suites") ?? -1;
     expect(base).toBeGreaterThanOrEqual(0);
     expect(tests).toBeGreaterThan(base);
+    const install = job?.steps.findIndex((step) => step.name === "Install the Bun the base commit locks") ?? -1;
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(install).toBeLessThan(base);
+    expect(job?.steps[install]?.env?.VELNOR_HELPER_GATES_BUN).toContain("MISE_LOCKED=1");
     const run = job?.steps[base]?.run ?? "";
-    expect(run).toContain("bun@1.4.5");
-    expect(run).toContain("bun --no-env-file --config=/dev/null");
-    expect(run).not.toContain("mise run");
-    expect(job?.steps[tests]?.run).toContain("bun@1.4.5");
+    expect(run.startsWith('"$RUNNER_TEMP/helper-gates-bun/bun" --no-env-file --config=/dev/null')).toBe(true);
+    expect(run).not.toContain("mise");
+    expect(run).not.toContain("bun@1.");
+    expect(job?.steps[tests]?.run?.startsWith('"$RUNNER_TEMP/helper-gates-bun/bun" --no-env-file --config=/dev/null')).toBe(true);
     expect(job?.steps[tests]?.run).toContain("test ./scripts/*helper-gates*.test.ts");
   });
 

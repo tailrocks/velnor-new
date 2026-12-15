@@ -88,19 +88,15 @@ fn jactionlint_tools(facts: &RepoFacts) -> Vec<String> {
     tools
 }
 
-fn bun_version(facts: &RepoFacts) -> String {
-    crate::lint_tools::bun_version(&facts.tools, &facts.config).unwrap_or_default()
-}
-
 fn install(facts: &RepoFacts, lint: &LintJob) -> Vec<Step> {
     if matches!(lint.kind, LintKind::GeneratedCheck { .. }) {
         return Vec::new();
     }
     if helper_gates(lint) {
-        let bun = bun_version(facts);
-        return vec![step(StepKind::InstallMiseIsolated {
-            only: Some(format!("bun@{bun}")),
-        })];
+        return vec![
+            step(StepKind::InstallMiseIsolated),
+            step(StepKind::Lint(LintCommand::HelperGatesBun)),
+        ];
     }
     match tool_install(facts, lint) {
         ToolInstall::All => vec![step(StepKind::InstallMise)],
@@ -127,11 +123,7 @@ fn commands(facts: &RepoFacts, lint: &LintJob) -> Vec<LintCommand> {
         .chain(probe.iter().cloned().map(LintCommand::Probe))
         .collect(),
         LintKind::MiseTask { .. } if helper_gates(lint) => {
-            let bun = bun_version(facts);
-            vec![
-                LintCommand::HelperGates { bun: bun.clone() },
-                LintCommand::HelperGateTests { bun },
-            ]
+            vec![LintCommand::HelperGates, LintCommand::HelperGateTests]
         }
         LintKind::MiseTask { task, .. } => vec![LintCommand::MiseTask(task.clone())],
         LintKind::GeneratedCheck { .. } => Vec::new(),

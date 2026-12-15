@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { expect } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Repo } from "./helper-gates-repo.testlib";
@@ -58,8 +58,12 @@ export const ENV_FILES: ReadonlyArray<readonly [name: string, nodeEnv: string | 
 ];
 
 export function runEntry(repo: Repo, extra: Record<string, string> = {}, invocation = ciInvocation()): Outcome {
-  const env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...PR_ENV, ...extra, ...invocation.env };
+  const runnerTemp = mkdtempSync(join(tmpdir(), "helper-gates-runner-temp-"));
+  mkdirSync(join(runnerTemp, "helper-gates-bun"));
+  symlinkSync(process.execPath, join(runnerTemp, "helper-gates-bun", "bun"));
+  const env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", RUNNER_TEMP: runnerTemp, ...PR_ENV, ...extra, ...invocation.env };
   const child = Bun.spawnSync(["bash", "-c", invocation.run], { cwd: repo.dir, env, stdout: "pipe", stderr: "pipe" });
+  rmSync(runnerTemp, { recursive: true, force: true });
   return { code: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
 }
 

@@ -45,14 +45,14 @@ pub(crate) fn install_mise() -> RenderedStep {
     }
 }
 
-pub(crate) fn install_mise_isolated(only: Option<&str>) -> RenderedStep {
-    let mut with = vec![
+pub(crate) fn install_mise_isolated() -> RenderedStep {
+    let with = vec![
         (
             "version".to_owned(),
             Value::Text(velnor_model::MISE_VERSION.to_owned()),
         ),
         ("sha256".to_owned(), pinned_sha256()),
-        ("install".to_owned(), Value::Bool(true)),
+        ("install".to_owned(), Value::Bool(false)),
         ("cache".to_owned(), Value::Bool(false)),
         ("env".to_owned(), Value::Bool(false)),
         ("export_path".to_owned(), Value::Bool(false)),
@@ -62,9 +62,6 @@ pub(crate) fn install_mise_isolated(only: Option<&str>) -> RenderedStep {
             Value::Expr("${{ runner.temp }}".to_owned()),
         ),
     ];
-    if let Some(tools) = only {
-        with.push(("install_args".to_owned(), Value::Text(tools.to_owned())));
-    }
     RenderedStep {
         name: "Install mise".to_owned(),
         uses: Some(MISE.to_owned()),

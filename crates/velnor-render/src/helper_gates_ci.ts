@@ -30,14 +30,14 @@ function eventBody(env: Env): Record<string, unknown> {
   }
 }
 function resolveBase(env: Env): Base {
-  if (env.GITHUB_ACTIONS !== "true") return { ref: env.VELNOR_HELPER_GATES_BASE || "origin/main", event: "local" };
+  if (env.GITHUB_ACTIONS !== "true") return { ref: env.VELNOR_HELPER_GATES_BASE || "refs/remotes/origin/main", event: "local" };
   const event = required(env, "GITHUB_EVENT_NAME");
   if (SKIPPED.has(event)) return { skip: `skipped for the ${event} event` };
-  if (event === "pull_request") return { ref: `origin/${required(env, "GITHUB_BASE_REF")}`, event };
+  if (event === "pull_request") return { ref: `refs/remotes/origin/${required(env, "GITHUB_BASE_REF")}`, event };
   if (event === "merge_group") {
     const ref = (eventBody(env).merge_group as { base_ref?: unknown } | undefined)?.base_ref;
     if (typeof ref !== "string" || !ref.startsWith("refs/heads/")) throw new Refusal("the merge group event has no base_ref");
-    return { ref: `origin/${ref.slice("refs/heads/".length)}`, event };
+    return { ref: `refs/remotes/origin/${ref.slice("refs/heads/".length)}`, event };
   }
   if (event === "push") {
     const before = eventBody(env).before;

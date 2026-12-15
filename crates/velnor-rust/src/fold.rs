@@ -133,6 +133,7 @@ pub(crate) fn lint(facts: &RepoFacts, host: &mut Job, lint: &LintJob, job: &Job)
                 | LintKind::SecretPatterns { .. }
                 | LintKind::Alint { probe: Some(_), .. }
         )
+        && !crate::lint_tools::helper_gates(lint)
         && lint.timeout_minutes <= FOLD_MAX_MINUTES
         && !lint.planned()
         && shares(host, job);

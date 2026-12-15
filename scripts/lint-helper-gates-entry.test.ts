@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { disposeAll } from "./helper-gates-harness.testlib";
 import { ENV_FILES, entryRepo, expectNeedsVia, lowerWithoutVia, plantForgedMirror, runEntry } from "./helper-gates-entry.testlib";
@@ -126,6 +126,30 @@ describe("decision 1: the command that CI runs for the Helper gates job cannot b
     const outcome = runEntry(killed.repo);
     expect(outcome.code).not.toBe(0);
     expect(outcome.stdout).not.toContain("helper gates: OK");
+  });
+
+  test("E-8 a tag named like the remote base branch does not shadow the base", () => {
+    for (const name of ["origin/main", "refs/remotes/origin/main"]) {
+      const { repo } = entryRepo();
+      lowerWithoutVia(repo);
+      repo.commit("lower TAP_HELPER");
+      repo.git("tag", name, "HEAD");
+      expectNeedsVia(runEntry(repo));
+    }
+  });
+
+  test("E-8b a tag named like the merge group base does not shadow it either", () => {
+    const { repo, base } = entryRepo();
+    lowerWithoutVia(repo);
+    repo.commit("lower TAP_HELPER");
+    repo.git("tag", "origin/main", "HEAD");
+    const event = join(repo.dir, "..", `merge-group-${base.slice(0, 8)}.json`);
+    writeFileSync(event, JSON.stringify({ merge_group: { base_ref: "refs/heads/main" } }));
+    try {
+      expectNeedsVia(runEntry(repo, { GITHUB_EVENT_NAME: "merge_group", GITHUB_EVENT_PATH: event }));
+    } finally {
+      rmSync(event, { force: true });
+    }
   });
 
   test("E-7 local execution uses its explicit base and CI ignores an ambient override", () => {

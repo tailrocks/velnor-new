@@ -6,6 +6,8 @@ use velnor_model::{DenyCheck, LintCommand, RepoPath};
 use crate::release_steps::shell_word;
 use crate::rules::{RenderedStep, Value};
 
+const HELPER_GATES_BUN: &str = "\"$RUNNER_TEMP/helper-gates-bun/bun\"";
+
 pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
     match command {
         LintCommand::Jactionlint { config, shellcheck } => {
@@ -66,17 +68,37 @@ pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
             run: Some(format!("mise run --force --skip-tools {task}")),
             ..RenderedStep::generated()
         },
-        LintCommand::HelperGateTests { bun } => RenderedStep {
+        LintCommand::HelperGatesBun => RenderedStep {
+            name: "Install the Bun the base commit locks".to_owned(),
+            run: Some(
+                "bash --noprofile --norc -e -o pipefail -c \"$VELNOR_HELPER_GATES_BUN\"".to_owned(),
+            ),
+            env: [
+                ("EVENT", "${{ github.event_name }}"),
+                ("BASE_REF", "${{ github.base_ref }}"),
+                ("MERGE_BASE_REF", "${{ github.event.merge_group.base_ref }}"),
+                ("PUSH_BEFORE", "${{ github.event.before }}"),
+            ]
+            .map(|(name, value)| (name.to_owned(), Value::Expr(value.to_owned())))
+            .into_iter()
+            .chain([(
+                "VELNOR_HELPER_GATES_BUN".to_owned(),
+                Value::Text(include_str!("helper_gates_bun.sh").to_owned()),
+            )])
+            .collect(),
+            ..RenderedStep::generated()
+        },
+        LintCommand::HelperGateTests => RenderedStep {
             name: "Run the helper-gate regression suites".to_owned(),
             run: Some(format!(
-                "mise --no-config --no-env --no-hooks exec bun@{bun} -- bun --no-env-file --config=/dev/null test ./scripts/*helper-gates*.test.ts"
+                "{HELPER_GATES_BUN} --no-env-file --config=/dev/null test ./scripts/*helper-gates*.test.ts"
             )),
             ..RenderedStep::generated()
         },
-        LintCommand::HelperGates { bun } => RenderedStep {
+        LintCommand::HelperGates => RenderedStep {
             name: "Run the base-owned helper gates".to_owned(),
             run: Some(format!(
-                "mise --no-config --no-env --no-hooks exec bun@{bun} -- bun --no-env-file --config=/dev/null -e \"$VELNOR_HELPER_GATES_CI\""
+                "{HELPER_GATES_BUN} --no-env-file --config=/dev/null -e \"$VELNOR_HELPER_GATES_CI\""
             )),
             env: vec![(
                 "VELNOR_HELPER_GATES_CI".to_owned(),
