@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -38,15 +37,6 @@ pub(super) fn record(target: Option<&Path>) -> Result<(), CiError> {
         .open(&records)
         .and_then(|mut file| file.write_all(line.as_bytes()))
         .map_err(|error| failed(&error))
-}
-
-pub(super) fn executed_runs() -> Result<Option<BTreeSet<String>>, CiError> {
-    if runner_temp().is_none() {
-        return Ok(None);
-    }
-    Ok(super::super::activity::invocations()?
-        .as_deref()
-        .and_then(crate::cache_prune::executed_runs))
 }
 
 pub(super) fn target_directories() -> Result<Vec<PathBuf>, CiError> {

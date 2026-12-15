@@ -80,7 +80,6 @@ pub(super) fn begin<'a>(
         found: CompileInputs::new(),
         target_bytes: vec![0; workspaces.len()],
         restored: vec![BTreeMap::new(); workspaces.len()],
-        executed: None,
         excused: BTreeSet::new(),
         stale: Vec::new(),
         units: 0,

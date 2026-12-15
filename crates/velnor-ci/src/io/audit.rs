@@ -79,7 +79,6 @@ pub(super) struct Audit<'a> {
     /// Bytes read from each Cargo root's target directory, bounded per root.
     target_bytes: Vec<u64>,
     restored: Vec<BTreeMap<String, BTreeSet<String>>>,
-    executed: Option<BTreeSet<String>>,
     excused: BTreeSet<(usize, String)>,
     stale: Vec<String>,
     units: usize,
@@ -176,8 +175,7 @@ fn observe_inputs<'a>(
         &groups,
         super::restored_units::head(directory).as_deref(),
     )?;
-    audit.executed = test_runs::executed_runs()?;
-    let mut gathered = setup::gathered_files(
+    let gathered = setup::gathered_files(
         facts,
         &workspaces,
         &shared,
@@ -185,7 +183,6 @@ fn observe_inputs<'a>(
         &test_runs::target_directories()?,
         &chosen,
     )?;
-    audit.retain_executed_runs(&mut gathered);
     audit.note_build_outputs(&gathered)?;
     for (unit, file, indices) in gathered {
         audit.record(&indices, &file, unit)?;

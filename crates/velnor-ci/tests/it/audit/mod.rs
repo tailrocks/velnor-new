@@ -40,6 +40,7 @@ mod registry_reads;
 mod relative_build_dir;
 mod restored;
 mod restored_groups;
+mod restored_run;
 mod script_dep_info;
 mod selection;
 mod separate_build;
@@ -49,7 +50,6 @@ mod stand_ins;
 mod toolchain_probe;
 mod tracked_build;
 mod tracked_replaced;
-mod unexecuted_run;
 
 use std::ffi::OsStr;
 use std::fs;

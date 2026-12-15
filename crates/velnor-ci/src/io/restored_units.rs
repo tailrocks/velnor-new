@@ -42,7 +42,9 @@ pub(super) fn scan(target: &Path) -> Option<RestoredUnits> {
                     found.missing_input.insert(hash);
                 }
             }
-            UnitFile::Script { hash, .. } => restore_dep_info(&mut found, &hash, &path),
+            UnitFile::Script { hash, .. } | UnitFile::BuildOutput { hash, .. } => {
+                restore_dep_info(&mut found, &hash, &path);
+            }
             _ => {}
         }
     }

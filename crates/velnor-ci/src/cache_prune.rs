@@ -260,36 +260,19 @@ fn manifest_in_checkout(manifest: &str) -> bool {
         .is_ok_and(|canonical| canonical.starts_with(root))
 }
 
-fn captured(invocations: &[Invocation]) -> bool {
-    !invocations.is_empty()
-        && invocations
-            .iter()
-            .all(|invocation| invocation.capture_complete && invocation.rejected == 0)
-        && invocations
-            .iter()
-            .any(|invocation| !invocation.artifacts.is_empty())
-}
-
-#[must_use]
-pub fn executed_runs(invocations: &[Invocation]) -> Option<BTreeSet<String>> {
-    captured(invocations).then(|| {
-        invocations
-            .iter()
-            .flat_map(|invocation| &invocation.build_scripts)
-            .filter_map(|script| {
-                let run = Path::new(&script.out_dir).parent()?.to_str()?;
-                unit_hash(run).map(str::to_owned)
-            })
-            .collect()
-    })
-}
-
 impl UsedUnits {
     /// `None` unless every Cargo invocation of the job was captured completely and at least
     /// one unit was seen: a partial record would drop units the job did use.
     #[must_use]
     pub fn from_invocations(invocations: &[Invocation]) -> Option<Self> {
-        if !captured(invocations) {
+        if invocations.is_empty()
+            || invocations
+                .iter()
+                .any(|invocation| !invocation.capture_complete || invocation.rejected > 0)
+            || invocations
+                .iter()
+                .all(|invocation| invocation.artifacts.is_empty())
+        {
             return None;
         }
         let mut used = Self::default();

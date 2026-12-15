@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::SystemTime;
 
 use velnor_model::RepoPath;
@@ -192,19 +192,6 @@ impl Audit<'_> {
             .any(|digests| digests.contains(&digest))
     }
 
-    pub(super) fn retain_executed_runs(&self, gathered: &mut Vec<(UnitFile, PathBuf, Vec<usize>)>) {
-        let Some(executed) = &self.executed else {
-            return;
-        };
-        gathered.retain(|(unit, _, _)| match unit {
-            UnitFile::Fingerprint { hash, name, .. } => {
-                !name.starts_with("run-") || executed.contains(hash)
-            }
-            UnitFile::BuildOutput { hash, .. } => executed.contains(hash),
-            _ => true,
-        });
-    }
-
     pub(super) fn member_owners(&self, package: &str, indices: &[usize]) -> Vec<usize> {
         match self.members.get(package) {
             Some(owners) => indices
@@ -292,7 +279,15 @@ impl Audit<'_> {
                     });
                 }
             }
-            if current {
+            let restored_stale = matches!(gap, Some(RunGap::Stale { .. }))
+                && self.excused(
+                    Restored {
+                        indices: std::slice::from_ref(&index),
+                        hash,
+                    },
+                    &text,
+                );
+            if current || restored_stale {
                 self.present
                     .insert((index, configuration.to_owned(), hash.to_owned()));
             } else if let Some(gap) = gap {
