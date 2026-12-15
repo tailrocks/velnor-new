@@ -15,6 +15,7 @@ impl StepKind {
             | Self::Checkout { .. }
             | Self::InstallTools { .. }
             | Self::InstallMise { .. }
+            | Self::InstallMiseIsolated
             | Self::Lint(_)
             | Self::CacheRestore(_)
             | Self::CacheSave(_)

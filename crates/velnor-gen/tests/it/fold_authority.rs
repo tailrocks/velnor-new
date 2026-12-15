@@ -13,11 +13,10 @@ use crate::private_sources::SECTION;
 use crate::private_sources_handoff::HANDOFF_SECTION;
 
 const TIMEOUT: &str = "timeout_minutes = 41\n";
-const SEPARATE: [&str; 5] = [
+const SEPARATE: [&str; 4] = [
     "rust",
     "policy",
     "lint-jactionlint",
-    "lint-alint",
     "lint-lint-generator-samples",
 ];
 

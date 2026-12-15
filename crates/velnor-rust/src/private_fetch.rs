@@ -143,7 +143,7 @@ fn after_tools_setup(steps: &[Step], from: usize) -> usize {
     let Some(install) = steps[from..bound].iter().position(|step| {
         matches!(
             step.kind,
-            StepKind::InstallTools { .. } | StepKind::InstallMise
+            StepKind::InstallTools { .. } | StepKind::InstallMise | StepKind::InstallMiseIsolated
         )
     }) else {
         return from;

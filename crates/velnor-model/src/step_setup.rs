@@ -31,6 +31,7 @@ impl StepKind {
             },
             Self::InstallTools { .. }
             | Self::InstallMise
+            | Self::InstallMiseIsolated
             | Self::Lint(_)
             | Self::CacheRestore(_)
             | Self::CacheLookup(_)
@@ -98,6 +99,7 @@ impl StepKind {
             self,
             Self::InstallTools { .. }
                 | Self::InstallMise
+                | Self::InstallMiseIsolated
                 | Self::ToolsComponents
                 | Self::RustComponents(_)
                 | Self::RustTargets(_)
