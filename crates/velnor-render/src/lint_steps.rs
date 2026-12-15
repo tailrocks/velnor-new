@@ -42,6 +42,13 @@ pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
             )),
             ..RenderedStep::default()
         },
+        LintCommand::AlintIsolated { config, tool } => RenderedStep {
+            name: "Run alint".to_owned(),
+            run: Some(format!(
+                "mise --no-config --no-env --no-hooks exec {tool} -- alint --format github --config {config} --fail-on-warning check ."
+            )),
+            ..RenderedStep::default()
+        },
         LintCommand::Probe(script) => RenderedStep {
             name: format!("Run {script}"),
             run: Some(format!("bash {script}")),

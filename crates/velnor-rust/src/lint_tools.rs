@@ -67,6 +67,19 @@ pub(crate) fn usable<'a>(tools: &'a ToolPins, runner: &RunnerLabel, name: &str) 
     }
 }
 
+pub(crate) fn requested_version(
+    tools: &ToolPins,
+    runner: &RunnerLabel,
+    name: &str,
+) -> Option<String> {
+    let key = usable(tools, runner, name)?;
+    let pin = tools.tools.get(key)?;
+    pin.requested
+        .iter()
+        .find(|request| version_applies(request, MisePlatform::runner(runner.as_str())))
+        .map(|request| format!("{key}@{}", request.version))
+}
+
 fn numeric(version: &str) -> bool {
     version
         .trim_start_matches('v')

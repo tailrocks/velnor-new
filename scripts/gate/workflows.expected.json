@@ -1277,20 +1277,8 @@
   },
   {
     "job": "lint-alint",
-    "step": "Private mbx store",
-    "reason": "workflow environment output",
-    "shell": "bash -p {0}"
-  },
-  {
-    "job": "lint-alint",
-    "step": "Install tools",
+    "step": "Install mise",
     "reason": "action step",
-    "shell": "bash -p {0}"
-  },
-  {
-    "job": "lint-alint",
-    "step": "Run alint",
-    "command": "alint --format github --config .alint.yml --fail-on-warning check .",
     "shell": "bash -p {0}"
   },
   {

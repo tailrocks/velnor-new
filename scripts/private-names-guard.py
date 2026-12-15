@@ -377,9 +377,14 @@ def scan(root, hashes, only=None):
             continue
         by_object.setdefault((mode == SYMLINK_MODE, obj), []).append(path)
     flagged_paths = {}
+    matcher.learn(
+        chunk
+        for path in paths
+        for view in views(path)
+        for chunk in CHUNK.findall(view)
+    )
     for path in paths:
         chunks = set().union(*(CHUNK.findall(view) for view in views(path)))
-        matcher.learn(chunks)
         flagged_paths[path] = matcher.touches(chunks)
     found = []
     labels = {}

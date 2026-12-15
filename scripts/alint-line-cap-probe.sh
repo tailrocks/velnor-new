@@ -273,6 +273,15 @@ else
   run_candidate_checker=1
 fi
 
+if extract_base "$PATH_RULE_TEST"; then
+  trusted bash "$TRUSTED_DIR/$PATH_RULE_TEST" "$CANDIDATE_DIR/.alint.yml" || exit 1
+fi
+
+rc=0
+run_alint > "$LOG" 2>&1 || rc=$?
+cat "$LOG"
+[ "$rc" -eq 0 ] || exit "$rc"
+
 run_candidate_guard=0
 if [ -z "$BASE_SHA" ]; then
   trusted bash "$CANDIDATE_DIR/$LAUNCHER" "$CANDIDATE_DIR" || exit 1
@@ -287,15 +296,6 @@ else
     run_candidate_guard=1
   fi
 fi
-
-if extract_base "$PATH_RULE_TEST"; then
-  trusted bash "$TRUSTED_DIR/$PATH_RULE_TEST" "$CANDIDATE_DIR/.alint.yml" || exit 1
-fi
-
-rc=0
-run_alint > "$LOG" 2>&1 || rc=$?
-cat "$LOG"
-[ "$rc" -eq 0 ] || exit "$rc"
 
 if [ "$run_candidate_checker" -eq 1 ]; then
   run_checker "$CANDIDATE_DIR/$CHECKER" || exit 1
@@ -331,6 +331,8 @@ candidate bash scripts/test-no-doctests-rule.sh || exit 1
 candidate bash scripts/test-no-absolute-local-paths-rule.sh || exit 1
 
 rm -f "$PROBE"
+trusted "$GIT" reset --hard "$HEAD_SHA" || exit 1
+trusted "$GIT" clean -fdx || exit 1
 rc=0
 run_alint > "$LOG" 2>&1 || rc=$?
 cat "$LOG"

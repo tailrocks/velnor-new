@@ -198,7 +198,11 @@ probe_fixture() {
   git config user.email t@example.invalid
   git config user.name t
   cp "$repo/scripts/private-names-guard.py" "$repo/scripts/check-frozen-evidence.ts" scripts/
-  if [ "$with_launcher" = yes ]; then cp "$repo/scripts/run-private-names-guard.sh" scripts/; fi
+  if [ "$with_launcher" = yes ]; then
+    cp "$repo/scripts/run-private-names-guard.sh" scripts/
+    printf 'printf '\''candidate-launcher\\n'\'' >> "__WORK__/order"\n' >> scripts/run-private-names-guard.sh
+    expand_work scripts/run-private-names-guard.sh
+  fi
   entry zzplanted > scripts/private-names-hashes.txt
   printf 'pattern: good\n' > .alint.yml
   cat > scripts/test-no-absolute-local-paths-rule.sh <<'EOF'
@@ -364,8 +368,8 @@ elif ! grep -q 'finding(s):' "$work/probe-replace.log"; then
   cat "$work/probe-replace.log"
   echo "FAIL probe_ignores_replace_refs: expected the committed private-name finding"
   fails=$((fails + 1))
-elif [ -e candidate-tests-ran ] || [ -e "$work/alint-calls" ] || [ -e "$work/shadow-calls" ]; then
-  echo "FAIL probe_ignores_replace_refs: candidate tests or Alint ran"
+elif [ -e candidate-tests-ran ] || [ -e "$work/shadow-calls" ]; then
+  echo "FAIL probe_ignores_replace_refs: candidate tests or shadow Alint ran"
   fails=$((fails + 1))
 else
   echo "ok   probe_ignores_replace_refs"
@@ -447,7 +451,7 @@ if ! run_probe_shadow "$positive_repo" > "$work/probe-positive.log" 2>&1; then
   fails=$((fails + 1))
 else
   expected_order="$work/expected-order"
-  printf '%s\n' trusted-checker trusted-path alint-final early-bun early-python early-shell alint-401 alint-400 late-doctests late-path alint-final > "$expected_order"
+  printf '%s\n' trusted-checker trusted-path alint-final candidate-launcher early-bun early-python early-shell alint-401 alint-400 late-doctests late-path alint-final > "$expected_order"
   if ! cmp -s "$expected_order" "$work/order"; then
     cat "$work/order"
     echo "FAIL probe_candidate_and_alint_order"
@@ -456,7 +460,7 @@ else
     cat "$work/alint-calls"
     echo "FAIL probe_absolute_alint_invocations"
     fails=$((fails + 1))
-  elif [ "$(grep -c '^pwd=.*/candidate$' "$work/alint-calls")" -ne 4 ] || [ "$(grep -c '^policy=pattern: good$' "$work/alint-calls")" -ne 4 ] || [ "$(grep -c '^archive-candidate-marker=absent$' "$work/alint-calls")" -ne 1 ] || [ "$(grep -c '^archive-candidate-marker=present$' "$work/alint-calls")" -ne 3 ]; then
+  elif [ "$(grep -c '^pwd=.*/candidate$' "$work/alint-calls")" -ne 4 ] || [ "$(grep -c '^policy=pattern: good$' "$work/alint-calls")" -ne 4 ] || [ "$(grep -c '^archive-candidate-marker=absent$' "$work/alint-calls")" -ne 2 ] || [ "$(grep -c '^archive-candidate-marker=present$' "$work/alint-calls")" -ne 2 ]; then
     cat "$work/alint-calls"
     echo "FAIL probe_alint_uses_archived_event_head"
     fails=$((fails + 1))

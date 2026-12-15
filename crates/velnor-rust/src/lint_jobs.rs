@@ -10,7 +10,7 @@ use velnor_model::{
 
 use crate::detect_checks::generator_root;
 use crate::lane::PLAN_JOB;
-use crate::lint_tools::{ALINT, JACTIONLINT, NODE, RUST, SHELLCHECK, usable};
+use crate::lint_tools::{ALINT, JACTIONLINT, NODE, RUST, SHELLCHECK, requested_version, usable};
 use crate::mbx_pin::MBX_TOOL;
 use crate::plan::{CHECKOUT_DEPTH, job, mbx, quick, step};
 use crate::plan_tools::{mirror_step, tools_save, tools_tree};
@@ -120,7 +120,16 @@ fn commands(facts: &RepoFacts, lint: &LintJob) -> Vec<LintCommand> {
                     config: config.clone(),
                 }]
             },
-            |script| vec![LintCommand::Probe(script.clone())],
+            |script| {
+                vec![
+                    LintCommand::AlintIsolated {
+                        config: config.clone(),
+                        tool: requested_version(&facts.tools, &facts.config.runner, ALINT)
+                            .unwrap_or_else(|| resolved(facts, ALINT)),
+                    },
+                    LintCommand::Probe(script.clone()),
+                ]
+            },
         ),
         LintKind::MiseTask { task, .. } => vec![LintCommand::MiseTask(task.clone())],
         LintKind::GeneratedCheck { .. } => Vec::new(),
