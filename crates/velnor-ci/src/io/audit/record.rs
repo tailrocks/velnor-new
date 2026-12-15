@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use velnor_model::RepoPath;
@@ -190,6 +190,19 @@ impl Audit<'_> {
             .iter()
             .filter_map(|index| self.restored[*index].get(restored.hash))
             .any(|digests| digests.contains(&digest))
+    }
+
+    pub(super) fn retain_executed_runs(&self, gathered: &mut Vec<(UnitFile, PathBuf, Vec<usize>)>) {
+        let Some(executed) = &self.executed else {
+            return;
+        };
+        gathered.retain(|(unit, _, _)| match unit {
+            UnitFile::Fingerprint { hash, name, .. } => {
+                !name.starts_with("run-") || executed.contains(hash)
+            }
+            UnitFile::BuildOutput { hash, .. } => executed.contains(hash),
+            _ => true,
+        });
     }
 
     pub(super) fn member_owners(&self, package: &str, indices: &[usize]) -> Vec<usize> {

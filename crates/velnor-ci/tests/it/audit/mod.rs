@@ -49,6 +49,7 @@ mod stand_ins;
 mod toolchain_probe;
 mod tracked_build;
 mod tracked_replaced;
+mod unexecuted_run;
 
 use std::ffi::OsStr;
 use std::fs;
