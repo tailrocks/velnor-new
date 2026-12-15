@@ -9,7 +9,8 @@ use crate::events::DENY_MISE;
 use crate::facts::TestResult;
 use crate::pr_ci::{LABEL_CONFIG, label_workflow, render};
 use crate::pr_ci_sim::{
-    Event, context, converted_to_draft, edited, labeled, outcome, pull, state, strings,
+    Event, context, converted_to_draft, edited, fork_pull, forked, labeled, outcome, pull, state,
+    strings,
 };
 use velnor_test_support::gh_expr::evaluate;
 
@@ -186,6 +187,28 @@ fn the_label_stays_until_the_required_check_of_the_full_run_has_succeeded() -> T
     assert_eq!(state(&failed, "ci-run-label"), "skipped");
     let (passed, _) = outcome(&tree, &pull(false, &["ci:run"]), &[])?;
     assert_eq!(state(&passed, "ci-run-label"), "success");
+    Ok(())
+}
+
+#[test]
+fn a_fork_edit_or_unrelated_label_shares_the_pull_request_group_so_repeats_cancel_each_other()
+-> TestResult {
+    let tree = label_workflow()?;
+    let running = group(&tree, &fork_pull(&["ci:run"]))?;
+    assert!(!running.contains("ignored"), "{running}");
+    for event in [
+        forked(edited(false, &[])),
+        forked(edited(false, &["ci:run"])),
+        forked(labeled("bug", &["bug"])),
+    ] {
+        assert_eq!(group(&tree, &event)?, running, "{}", event.name);
+        assert_eq!(
+            expanded(&tree, "/concurrency/cancel-in-progress", &event)?,
+            "true"
+        );
+    }
+    assert_ne!(group(&tree, &edited(false, &[]))?, running);
+    assert_ne!(group(&tree, &labeled("bug", &["bug"]))?, running);
     Ok(())
 }
 

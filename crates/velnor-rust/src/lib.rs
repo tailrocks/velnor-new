@@ -45,6 +45,7 @@ mod config_public;
 mod config_release_assets;
 mod config_root_timeouts;
 mod config_runner;
+mod config_runner_cost;
 mod config_test_artifacts;
 mod config_test_groups;
 mod config_test_lane;
@@ -146,5 +147,4 @@ mod weaken;
 mod weaken_nextest;
 mod weaken_scope;
 mod weaken_targets;
-
 pub use reexports::*;

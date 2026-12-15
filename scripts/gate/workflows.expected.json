@@ -1,5 +1,29 @@
 [
   {
+    "job": "rust-merge-group",
+    "step": "Resolve released helper tools",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-merge-group",
+    "step": "Install velnor-ci 0.1.131",
+    "reason": "action step",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-merge-group",
+    "step": "Install the released helper launcher",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
+    "job": "rust-merge-group",
+    "step": "velnor-ci merge-group-passed",
+    "reason": "runner setup",
+    "shell": "bash -p {0}"
+  },
+  {
     "job": "rust-plan",
     "step": "Check out",
     "reason": "action step",
@@ -32,12 +56,6 @@
   {
     "job": "rust-plan",
     "step": "velnor-ci merge-queue-check",
-    "reason": "runner setup",
-    "shell": "bash -p {0}"
-  },
-  {
-    "job": "rust-plan",
-    "step": "velnor-ci merge-group-passed",
     "reason": "runner setup",
     "shell": "bash -p {0}"
   },

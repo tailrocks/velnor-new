@@ -4,8 +4,8 @@
 use velnor_model::{CI_AUTO_LABEL, CI_RUN_LABEL, PrRun};
 
 use super::{
-    IS_PULL_REQUEST, IS_PULL_REQUEST_NOT, NOT_CARRIED_EVENT, NOT_DRAFT, PULL_REQUEST_LABELS,
-    RELATED_EVENT, SAME_REPOSITORY,
+    FORK_REPOSITORY, IS_PULL_REQUEST, IS_PULL_REQUEST_NOT, NOT_CARRIED_EVENT, NOT_DRAFT,
+    PULL_REQUEST_LABELS, RELATED_EVENT, SAME_REPOSITORY,
 };
 
 pub(super) fn has_label(label: &str) -> String {
@@ -14,7 +14,7 @@ pub(super) fn has_label(label: &str) -> String {
 
 fn requested_here() -> String {
     format!(
-        "({SAME_REPOSITORY} && ({} || {}))",
+        "({FORK_REPOSITORY} || ({SAME_REPOSITORY} && ({} || {})))",
         has_label(CI_RUN_LABEL),
         has_label(CI_AUTO_LABEL)
     )
