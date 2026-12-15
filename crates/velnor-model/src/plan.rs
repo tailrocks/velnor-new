@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 
 use crate::budget_mode::SelectionName;
 use crate::cargo_build::BuildRecord;
-use crate::cron::CronExpr;
+#[path = "cron.rs"]
+pub(crate) mod cron;
+pub use self::cron::CronExpr;
 use crate::hosted::HostedRunners;
 use crate::ids::{JobId, PackageName, RepoPath, RootSlug, RunnerLabel, TargetName};
 use crate::plan_gate::{Gate, GateNeed, PlanFrom};

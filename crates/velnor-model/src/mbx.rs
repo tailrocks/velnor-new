@@ -13,6 +13,13 @@ pub enum MbxMode {
     Off,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MbxRemote {
+    Off,
+    GithubActions,
+    Cluster,
+}
+
 impl MbxMode {
     #[must_use]
     pub const fn routed(self) -> bool {
