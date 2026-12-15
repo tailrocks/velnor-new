@@ -10,10 +10,10 @@ use crate::launch::bootstrap::{
 use crate::worker::WorkerIdentityNames;
 use crate::worker::storage_initialization::request_result::parse_ready;
 use crate::worker::storage_initialization::{
-    StorageInitializationImage, StorageInitializationLimits, StorageInitializerCreateResponse,
-    VerifiedStorageInitializerAwaitingHandoff, VerifiedStorageInitializerCreated,
-    VerifiedStorageInitializerRemoved, VerifiedStorageInitializerResult,
-    VerifiedStorageInitializerStarted,
+    InitializerFixture, StorageInitializationImage, StorageInitializationLimits,
+    StorageInitializerCreateResponse, VerifiedStorageInitializerAwaitingHandoff,
+    VerifiedStorageInitializerResult, initializer_created_for_test, initializer_removed_for_test,
+    initializer_started_for_test,
 };
 
 use crate::journal::VerifiedMetadataInitializationHandoff;
@@ -114,6 +114,10 @@ impl Fixture {
             RunnerPlatform::LinuxAmd64,
         );
         let limits = StorageInitializationLimits::from_reserved_budget(budget, 500, 64 << 20, 16)?;
+        let fixture = InitializerFixture {
+            image: &image,
+            limits,
+        };
         let claim = self
             .scope
             .claim_storage_initialization_v2(reservation_id, &image, limits, metadata)
@@ -130,7 +134,7 @@ impl Fixture {
         self.scope
             .record_storage_initializer_create_response(&claim, &response)
             .await?;
-        let created = VerifiedStorageInitializerCreated::from_inspection(&claim, &helper_id);
+        let created = initializer_created_for_test(&claim, &fixture, &helper_id)?;
         self.scope
             .record_storage_initializer_created(&claim, &created)
             .await?;
@@ -139,7 +143,7 @@ impl Fixture {
             .claim_storage_initializer_start(reservation_id)
             .await?
             .ok_or("initialization start claim")?;
-        let started = VerifiedStorageInitializerStarted::from_inspection(&start, &helper_id);
+        let started = initializer_started_for_test(&start, &fixture, &helper_id)?;
         self.scope
             .record_storage_initializer_started(&start, &started)
             .await?;
@@ -207,7 +211,8 @@ impl Fixture {
             .claim_storage_initializer_removal(reservation_id)
             .await?
             .ok_or("initialization removal claim")?;
-        let removed = VerifiedStorageInitializerRemoved::for_test(&removal);
+        let removed =
+            initializer_removed_for_test(&removal, removal.helper_id().ok_or("helper id")?)?;
         self.scope
             .record_storage_initializer_removed(&removal, &removed)
             .await?;

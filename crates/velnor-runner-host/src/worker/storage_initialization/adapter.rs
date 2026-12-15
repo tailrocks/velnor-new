@@ -4,18 +4,25 @@
 use std::{future::Future, pin::Pin};
 
 mod claims;
+#[cfg(test)]
+mod fixture;
 mod handoff;
 mod initialize;
 mod recovery;
 use bollard::{
     Docker,
     container::AttachContainerResults,
+    models::ContainerInspectResponse,
     query_parameters::{
         AttachContainerOptionsBuilder, RemoveContainerOptionsBuilder, StartContainerOptions,
     },
 };
 pub(super) use claims::same_start_claim;
 use claims::{same_create_claim, verify_claim_image};
+#[cfg(test)]
+pub(crate) use fixture::{
+    InitializerFixture, created_for_test, removed_for_test, started_for_test,
+};
 pub(crate) use handoff::finish_after_pair_mounts;
 pub(crate) use initialize::initialize;
 pub(crate) use recovery::recover_absent;
@@ -133,15 +140,25 @@ async fn create(
     let Ok(Some(inspected)) = inspect_container(docker, &created.id).await else {
         return Err(HostError::ContainerCreateUncertain);
     };
-    if !container_matches_claim(&inspected, claim, &expected_env)
-        || inspected.id.as_deref() != Some(created.id.as_str())
+    let verified = verified_created(&inspected, claim, &created.id, &expected_env)?;
+    *phase = InitializationPhase::CreateVerified;
+    Ok(verified)
+}
+
+fn verified_created(
+    inspected: &ContainerInspectResponse,
+    claim: &StorageInitializationClaim,
+    container_id: &str,
+    expected_env: &[String],
+) -> Result<VerifiedStorageInitializerCreated, HostError> {
+    if !container_matches_claim(inspected, claim, expected_env)
+        || inspected.id.as_deref() != Some(container_id)
     {
         return Err(HostError::Ownership);
     }
-    *phase = InitializationPhase::CreateVerified;
     Ok(VerifiedStorageInitializerCreated::from_inspection(
         claim,
-        &created.id,
+        container_id,
     ))
 }
 
@@ -217,6 +234,33 @@ async fn attach_and_verify_created(
     Ok(attached)
 }
 
+fn verified_started(
+    inspected: &ContainerInspectResponse,
+    claim: &StorageInitializationClaim,
+    container_id: &str,
+) -> Result<VerifiedStorageInitializerStarted, HostError> {
+    if !container_matches_claim_identity(inspected, claim, container_id)
+        || !inspected.state.as_ref().is_some_and(|state| {
+            matches!(
+                state.status,
+                Some(
+                    bollard::models::ContainerStateStatusEnum::RUNNING
+                        | bollard::models::ContainerStateStatusEnum::EXITED
+                )
+            ) && state
+                .started_at
+                .as_deref()
+                .is_some_and(|s| s != "0001-01-01T00:00:00Z")
+        })
+    {
+        return Err(HostError::ContainerStartUncertain);
+    }
+    Ok(VerifiedStorageInitializerStarted::from_inspection(
+        claim,
+        container_id,
+    ))
+}
+
 async fn start_container_and_record(
     docker: &Docker,
     journal: &ConnectionJournal,
@@ -239,26 +283,12 @@ async fn start_container_and_record(
             .await?;
         return Err(HostError::ContainerStartUncertain);
     };
-    if !container_matches_claim_identity(&inspected, claim, created.container_id())
-        || !inspected.state.as_ref().is_some_and(|state| {
-            matches!(
-                state.status,
-                Some(
-                    bollard::models::ContainerStateStatusEnum::RUNNING
-                        | bollard::models::ContainerStateStatusEnum::EXITED
-                )
-            ) && state
-                .started_at
-                .as_deref()
-                .is_some_and(|s| s != "0001-01-01T00:00:00Z")
-        })
-    {
+    let Ok(started) = verified_started(&inspected, claim, created.container_id()) else {
         journal
             .mark_storage_initializer_start_uncertain(claim)
             .await?;
         return Err(HostError::ContainerStartUncertain);
-    }
-    let started = VerifiedStorageInitializerStarted::from_inspection(claim, created.container_id());
+    };
     if let Err(error) = journal
         .record_storage_initializer_started(claim, &started)
         .await
@@ -303,14 +333,28 @@ pub(crate) async fn remove(
         .build();
     let _remove_result =
         docker_deadline(docker.remove_container(started.container_id(), Some(options))).await;
-    let Ok(None) = inspect_container(docker, started.container_id()).await else {
+    let remaining = inspect_container(docker, started.container_id()).await;
+    let Ok(removed) = remaining.and_then(|remaining| {
+        verified_removed(&remove_claim, started.container_id(), remaining.as_ref())
+    }) else {
         journal
             .mark_storage_initializer_removal_uncertain(&remove_claim)
             .await?;
         return Err(HostError::Cleanup);
     };
+    Ok(removed)
+}
+
+fn verified_removed(
+    claim: &StorageInitializationClaim,
+    container_id: &str,
+    remaining: Option<&ContainerInspectResponse>,
+) -> Result<VerifiedStorageInitializerRemoved, HostError> {
+    if remaining.is_some() {
+        return Err(HostError::Cleanup);
+    }
     Ok(VerifiedStorageInitializerRemoved::after_absence(
-        &remove_claim,
-        started.container_id(),
+        claim,
+        container_id,
     ))
 }

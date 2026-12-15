@@ -31,7 +31,9 @@ mod request;
 mod test;
 pub(super) use recover::recover_active;
 #[cfg(test)]
-pub(crate) use test::job_facts_publication_for_test;
+pub(crate) use test::{
+    RemovedPublicationFixture, job_facts_publication_for_test, removed_cleanup_for_test,
+};
 
 pub(crate) struct ControlPublicationInput<'a> {
     pub(crate) docker: &'a Docker,
@@ -292,6 +294,17 @@ pub(crate) struct VerifiedExecutionPublicationCleanup {
 }
 
 impl VerifiedExecutionPublicationCleanup {
+    fn after_removal(
+        projection: &PublicationProjection,
+        container_id: &str,
+        remaining: Option<&bollard::models::ContainerInspectResponse>,
+    ) -> Result<Self, HostError> {
+        if remaining.is_some() {
+            return Err(HostError::Ownership);
+        }
+        Self::after_exact_removal(projection, container_id, ProbePhase::RemoveRequested)
+    }
+
     fn after_exact_removal(
         projection: &PublicationProjection,
         container_id: &str,
@@ -336,23 +349,6 @@ impl VerifiedExecutionPublicationCleanup {
 
     pub(crate) const fn phase(&self) -> ProbePhase {
         self.phase
-    }
-
-    #[cfg(test)]
-    pub(crate) fn for_test(
-        operation_id: &str,
-        engine_id: &str,
-        docker_root_digest: &str,
-        container_id: &str,
-    ) -> Self {
-        Self {
-            operation_id: operation_id.to_owned(),
-            engine_id: engine_id.to_owned(),
-            docker_root_digest: docker_root_digest.to_owned(),
-            operation_name: format!("velnor-execution-publication-{operation_id}"),
-            container_id: container_id.to_owned(),
-            phase: ProbePhase::RemoveRequested,
-        }
     }
 }
 

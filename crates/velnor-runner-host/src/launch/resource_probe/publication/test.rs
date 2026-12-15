@@ -111,3 +111,86 @@ fn external_record(
         },
     }
 }
+
+pub(crate) struct RemovedPublicationFixture<'a> {
+    pub(crate) claim: &'a crate::journal::execution_authorization::ExecutionDecisionDeliveryClaim,
+    pub(crate) channel: &'a VerifiedProofChannelBinding,
+    pub(crate) guest_boot_id: &'a str,
+    pub(crate) operation_id: &'a str,
+    pub(crate) instance_id: &'a str,
+    pub(crate) metadata_volume: &'a str,
+    pub(crate) runtime_image_id: &'a str,
+    pub(crate) source_revision: &'a str,
+    pub(crate) image_binding_digest: &'a str,
+}
+
+pub(crate) fn removed_cleanup_for_test(
+    fixture: &RemovedPublicationFixture<'_>,
+    container_id: &str,
+) -> Result<super::VerifiedExecutionPublicationCleanup, HostError> {
+    use super::decision_request;
+    use super::execute::inspect::matches_exited_with_volume;
+    use bollard::models::{
+        ContainerInspectResponse, ContainerState, ContainerStateStatusEnum, MountPoint,
+    };
+
+    let request = decision_request(
+        fixture.claim,
+        fixture.channel,
+        fixture.guest_boot_id,
+        fixture.operation_id.to_owned(),
+    )?;
+    let image = super::super::projection::VerifiedProbeImage::from_journal(
+        fixture.runtime_image_id.to_owned(),
+        crate::config::RunnerPlatform::LinuxAmd64,
+        "x86_64".to_owned(),
+        fixture.source_revision.to_owned(),
+        fixture.image_binding_digest.to_owned(),
+    )?;
+    let projection = super::PublicationProjection::build(
+        fixture.operation_id.to_owned(),
+        fixture.instance_id,
+        fixture.claim.engine_id(),
+        "/var/lib/docker",
+        fixture.metadata_volume,
+        &image,
+        request,
+    )?;
+    let mountpoint = format!("/var/lib/docker/volumes/{}/_data", fixture.metadata_volume);
+    let before_remove = ContainerInspectResponse {
+        id: Some(container_id.to_owned()),
+        name: Some(format!("/{}", projection.name)),
+        image: Some(projection.request_image().to_owned()),
+        path: Some("/velnor/resource-probe".to_owned()),
+        args: Some(vec!["--mode".to_owned(), projection.publisher_mode.clone()]),
+        config: Some(projection.expected_config.clone()),
+        host_config: projection.config.host_config.clone(),
+        mounts: Some(vec![MountPoint {
+            typ: Some("volume".to_owned()),
+            name: Some(fixture.metadata_volume.to_owned()),
+            destination: Some("/opt/velnor".to_owned()),
+            source: Some(mountpoint.clone()),
+            driver: Some("local".to_owned()),
+            rw: Some(true),
+            ..MountPoint::default()
+        }]),
+        state: Some(ContainerState {
+            status: Some(ContainerStateStatusEnum::EXITED),
+            running: Some(false),
+            exit_code: Some(0),
+            oom_killed: Some(false),
+            ..ContainerState::default()
+        }),
+        ..ContainerInspectResponse::default()
+    };
+    if !matches_exited_with_volume(
+        &projection,
+        fixture.metadata_volume,
+        &mountpoint,
+        &before_remove,
+        container_id,
+    ) {
+        return Err(HostError::Ownership);
+    }
+    super::VerifiedExecutionPublicationCleanup::after_removal(&projection, container_id, None)
+}

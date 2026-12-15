@@ -11,7 +11,7 @@ use lifecycle::{ROOT_DIGEST, ReadyExecution};
 
 use crate::config::HostConfig;
 use crate::journal::{ExecutionPublicationParent, ExecutionPublicationSeed, Journal, ProbePhase};
-use crate::launch::VerifiedExecutionPublicationCleanup;
+use crate::launch::{RemovedPublicationFixture, removed_cleanup_for_test};
 use crate::worker::execution_authorization::ExecutionDecisionDeliveryReceipt;
 
 pub(super) const INODE: i64 = 11;
@@ -126,6 +126,10 @@ pub(super) async fn prepare_with_workflow(
 struct Publication {
     operation_id: String,
     container_id: String,
+    instance_id: String,
+    runtime_image_id: String,
+    source_revision: String,
+    image_binding_digest: String,
 }
 
 async fn publish(
@@ -144,7 +148,7 @@ async fn publish(
     if advance_common_prefix(journal, &publication, target).await? {
         return Ok(());
     }
-    advance_after_started(journal, claim, &publication, target).await
+    advance_after_started(journal, ready, claim, &publication, target).await
 }
 
 async fn prepare_publication(
@@ -155,14 +159,18 @@ async fn prepare_publication(
     let operation_id = format!("{:032x}", ready.intent_id + 10_000);
     let parent =
         ExecutionPublicationParent::decision(claim, &ready.metadata, channel::GUEST_BOOT_ID)?;
+    let instance_id = journal.instance_id().await?;
+    let source_revision = "1".repeat(40);
+    let runtime_image_id = format!("sha256:{}", "2".repeat(64));
+    let image_binding_digest = "3".repeat(64);
     let seed = ExecutionPublicationSeed {
         operation_id: operation_id.clone(),
-        instance_id: journal.instance_id().await?,
+        instance_id: instance_id.clone(),
         engine_id: claim.engine_id().to_owned(),
         docker_root_digest: ROOT_DIGEST.to_owned(),
-        source_revision: "1".repeat(40),
-        runtime_image_id: format!("sha256:{}", "2".repeat(64)),
-        image_binding_digest: "3".repeat(64),
+        source_revision: source_revision.clone(),
+        runtime_image_id: runtime_image_id.clone(),
+        image_binding_digest: image_binding_digest.clone(),
         projection_digest: "4".repeat(64),
         recovery_projection_json: format!(
             "{{\"schema_version\":2,\"operation_id\":\"{operation_id}\",\"parent_kind\":\"decision\"}}"
@@ -174,6 +182,10 @@ async fn prepare_publication(
     Ok(Publication {
         operation_id,
         container_id: format!("a{:063x}", ready.intent_id),
+        instance_id,
+        runtime_image_id,
+        source_revision,
+        image_binding_digest,
     })
 }
 
@@ -211,6 +223,7 @@ async fn advance_common_prefix(
 
 async fn advance_after_started(
     journal: &Journal,
+    ready: &ReadyExecution,
     claim: &crate::journal::execution_authorization::ExecutionDecisionDeliveryClaim,
     publication: &Publication,
     target: ProbePhase,
@@ -230,7 +243,7 @@ async fn advance_after_started(
                 )
                 .await?;
             if target == ProbePhase::Removed {
-                retire_publication(journal, claim, publication).await?;
+                retire_publication(journal, ready, claim, publication).await?;
             }
         }
         ProbePhase::Quarantined => {
@@ -245,15 +258,24 @@ async fn advance_after_started(
 
 async fn retire_publication(
     journal: &Journal,
+    ready: &ReadyExecution,
     claim: &crate::journal::execution_authorization::ExecutionDecisionDeliveryClaim,
     publication: &Publication,
 ) -> TestResult {
-    let cleanup = VerifiedExecutionPublicationCleanup::for_test(
-        &publication.operation_id,
-        claim.engine_id(),
-        ROOT_DIGEST,
+    let cleanup = removed_cleanup_for_test(
+        &RemovedPublicationFixture {
+            claim,
+            channel: &ready.channel,
+            guest_boot_id: channel::GUEST_BOOT_ID,
+            operation_id: &publication.operation_id,
+            instance_id: &publication.instance_id,
+            metadata_volume: ready.metadata.metadata_volume_name(),
+            runtime_image_id: &publication.runtime_image_id,
+            source_revision: &publication.source_revision,
+            image_binding_digest: &publication.image_binding_digest,
+        },
         &publication.container_id,
-    );
+    )?;
     journal.retire_execution_publication(cleanup).await?;
     Ok(())
 }
