@@ -45,7 +45,7 @@ pub(crate) fn lane(kind: &StepKind, test_id: Option<String>) -> RenderedStep {
         ..
     } = kind
     else {
-        return RenderedStep::default();
+        return RenderedStep::generated();
     };
     let caches: Vec<_> = caches.iter().map(|key| {
         let root = match key { CacheKey::Tools { .. } | CacheKey::Sources { .. } => None, CacheKey::Target { root, .. } | CacheKey::Delta { root, .. } => Some(root.label().to_owned()) };
@@ -103,7 +103,7 @@ pub(crate) fn lane(kind: &StepKind, test_id: Option<String>) -> RenderedStep {
             )
         }))
         .collect(),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -151,7 +151,7 @@ pub(crate) fn artifact(upload: bool) -> RenderedStep {
                 ),
             ]
         },
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 pub(crate) fn download(verdict: &CacheVerdict) -> RenderedStep {
@@ -223,6 +223,6 @@ pub(crate) fn check(
             "VELNOR_REPORT_DEFAULT_BRANCH".to_owned(),
             Value::Expr("${{ github.event.repository.default_branch }}".to_owned()),
         )]).chain(publish).collect(),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

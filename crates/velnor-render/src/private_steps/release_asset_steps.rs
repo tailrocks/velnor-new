@@ -26,10 +26,14 @@ fn cache_step(index: usize) -> String {
     format!("release-asset-{index}")
 }
 
-pub(crate) fn held(assets: &[ReleaseAsset]) -> String {
-    format!(
-        "!{} || steps.{TOKEN_STEP}.outputs.token != ''",
-        any_miss(assets)
+pub(crate) fn consume(assets: &[ReleaseAsset], fetch: RenderedStep) -> Vec<RenderedStep> {
+    crate::revoking::consume(
+        RenderedStep {
+            condition: Some(format!("${{{{ !{} }}}}", any_miss(assets))),
+            ..fetch
+        },
+        TOKEN_STEP,
+        Some("Check the cached release assets without a token"),
     )
 }
 
@@ -60,7 +64,7 @@ fn restore(asset: &ReleaseAsset, index: usize) -> RenderedStep {
         condition: Some(format!("${{{{ {PRIVATE_REPOSITORY} }}}}")),
         uses: Some(CACHE_RESTORE.to_owned()),
         with: cache_with(asset),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -74,7 +78,7 @@ fn save(asset: &ReleaseAsset, index: usize) -> RenderedStep {
         continue_on_error: true,
         uses: Some(CACHE_SAVE.to_owned()),
         with: cache_with(asset),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -126,6 +130,6 @@ fn fetch(assets: &[ReleaseAsset]) -> RenderedStep {
             ),
         ],
         run: Some(format!("velnor-ci fetch-assets {}", arguments.join(" "))),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

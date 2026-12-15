@@ -291,9 +291,8 @@ pub(crate) fn below_app_mint(error: &velnor_gen::GenerateError) -> bool {
 }
 
 pub(crate) fn is_app_token(step: &Node) -> bool {
-    step.get("run")
-        .and_then(Node::text)
-        .is_some_and(|run| run.starts_with("velnor-ci app-token "))
+    step.get("run").and_then(Node::text).is_some_and(crate::token_identity::mints_run)
+        || step.get("uses").and_then(Node::text).is_some_and(crate::token_identity::mints_uses)
 }
 
 pub(crate) fn app_steps(job: &Node) -> Vec<&Node> {

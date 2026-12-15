@@ -7,11 +7,10 @@ use crate::image::{Events, ImageWorkflow};
 use crate::image_build::{only_live, sha_scope, stands_down};
 use crate::install_steps::install_helper;
 use crate::release::ENVIRONMENT as RELEASE_ENVIRONMENT;
-use crate::release_binaries::command;
 use crate::release_steps::{
     APP_TOKEN_OUTPUT, app_token, expression, permissions, shell_word, variables,
 };
-use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value};
 
 const GATE_WAIT_SECONDS: u32 = 2400;
 const GATE_TIMEOUT_MINUTES: u16 = 50;
@@ -77,7 +76,7 @@ pub(crate) fn gate_step(options: &GateOptions<'_>) -> RenderedStep {
         run: Some(format!(
             "velnor-ci image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --wait-seconds={wait}{flags}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -134,11 +133,12 @@ pub(crate) fn exemptions_job(workflow: &ImageWorkflow<'_>, events: &Events<'_>) 
                     ("REPOSITORY", "${{ github.repository }}"),
                     ("COMMIT", "${{ github.sha }}"),
                 ]),
-                ..command(
+                ..RenderedStep::command(
                     "Verify that the PR-only checks sit under a non-bypassable ruleset".to_owned(),
                     format!(
                         "velnor-ci image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --only=exemptions{flags}"
                     ),
+                    Trust::Generated,
                 )
             },
         ],

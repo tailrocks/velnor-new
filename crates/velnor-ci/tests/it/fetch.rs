@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::io::Repo;
-pub(crate) use crate::io::api::{Api, serve, serve_body, serve_redirect};
+pub(crate) use crate::io::api::{Api, serve, serve_after, serve_body, serve_redirect};
 
 pub(crate) type TestResult = Result<(), Box<dyn Error>>;
 
@@ -101,6 +101,19 @@ impl Fixture {
         arguments: &[&str],
         extra: &[(&str, &str)],
     ) -> Output {
+        self.command(api, token, home, arguments, extra)
+            .output()
+            .unwrap_or_else(|e| unreachable!("{e}"))
+    }
+
+    pub(crate) fn command(
+        &self,
+        api: &Api,
+        token: Option<&str>,
+        home: Option<&str>,
+        arguments: &[&str],
+        extra: &[(&str, &str)],
+    ) -> Command {
         let root = self.repo.root();
         let path = format!(
             "{}:{}:/usr/bin:/bin",
@@ -132,7 +145,7 @@ impl Fixture {
         if let Some(home) = home {
             command.env("CARGO_HOME", home);
         }
-        command.output().unwrap_or_else(|e| unreachable!("{e}"))
+        command
     }
 
     pub(crate) fn manifest(&self, name: &str) -> Result<std::path::PathBuf, Box<dyn Error>> {
@@ -144,6 +157,7 @@ impl Fixture {
     }
 }
 
+mod cancel;
 mod environment;
 mod fixed_toolchain;
 mod manifests_env;

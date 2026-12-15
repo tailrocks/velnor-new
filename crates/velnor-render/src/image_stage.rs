@@ -3,14 +3,14 @@
 
 use std::fmt::Write;
 
-use velnor_model::ImageConfig;
+use velnor_model::{ImageConfig, ImageOpenssl};
 
-use crate::image::{ImageBuild, ImageWorkflow};
+use crate::image::{IMAGE_SYSROOT_LOCK, IMAGE_TARGET, ImageBuild, ImageWorkflow};
 use crate::image_build::{ARTIFACT_RETENTION_DAYS, artifact, staged};
 use crate::image_changes::{selected, selective};
-use crate::release_binaries::{command, upload};
+use crate::release_binaries::upload;
 use crate::release_steps::{expression, join, shell_word};
-use crate::rules::{RenderedStep, Value};
+use crate::rules::{RenderedStep, Trust, Value};
 
 pub(crate) fn member_steps(
     workflow: &ImageWorkflow<'_>,
@@ -42,12 +42,13 @@ pub(crate) fn member_steps(
                 )),
             ),
         ],
-        ..command(
+        ..RenderedStep::command(
             format!(
                 "Check that the {} directory is unchanged right before the upload",
                 build.image.name
             ),
             "velnor-ci image verify --dir \"$STAGED\" --sums \"$SUMS\"".to_owned(),
+            Trust::Generated,
         )
     });
     let mut artifact_step = upload(
@@ -80,12 +81,13 @@ fn stage(build: &ImageBuild<'_>) -> RenderedStep {
     }
     RenderedStep {
         id: Some(stage_step(image)),
-        ..command(
+        ..RenderedStep::command(
             format!(
                 "Stage the {} binaries and check their glibc ceiling",
                 image.name
             ),
             run,
+            Trust::Generated,
         )
     }
 }
@@ -104,12 +106,36 @@ pub(crate) fn verify_step(compile: &str, image: &ImageConfig) -> RenderedStep {
                 sums_output(image)
             )),
         )],
-        ..command(
+        ..RenderedStep::command(
             "Check that the downloaded binaries are the ones that were staged".to_owned(),
             format!(
                 "velnor-ci image verify --dir {} --sums \"$SUMS\"",
                 shell_word(&staged(image))
             ),
+            Trust::Generated,
         )
     }
+}
+
+pub(crate) fn compile_prelude(image: &ImageConfig) -> Vec<RenderedStep> {
+    let mut steps = vec![RenderedStep::command(
+        format!("Add the {IMAGE_TARGET} target"),
+        format!("rustup target add {IMAGE_TARGET}"),
+        Trust::Generated,
+    )];
+    if image.openssl == ImageOpenssl::Sysroot {
+        steps.push(RenderedStep::command(
+            "Unpack the pinned OpenSSL sysroot".to_owned(),
+            format!(
+                "velnor-ci image sysroot --lock {IMAGE_SYSROOT_LOCK} --out \"$RUNNER_TEMP/image-sysroot\""
+            ),
+            Trust::Generated,
+        ));
+    }
+    steps.push(RenderedStep::command(
+        "Refuse CPU-specific rustflags from the environment".to_owned(),
+        "velnor-ci image cpu-flags".to_owned(),
+        Trust::Generated,
+    ));
+    steps
 }

@@ -23,6 +23,6 @@ pub(crate) fn carry_required_verdict(check: &str) -> RenderedStep {
             ),
         ],
         run: Some("velnor-ci verdict carry".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

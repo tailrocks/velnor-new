@@ -19,7 +19,7 @@ pub use check::check_rules;
 pub(crate) use check::holds_app_token;
 pub use model::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
-    RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Value,
+    RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Trust, Value,
 };
 pub(crate) use secrets::reads_any_secret;
 

@@ -7,6 +7,6 @@ pub(crate) fn mbx_out_dirs_step() -> RenderedStep {
     RenderedStep {
         name: "Keep mbx build-script outputs in target".to_owned(),
         run: Some("echo \"MBX_SHARE_OUT_DIR=0\" >> \"$GITHUB_ENV\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

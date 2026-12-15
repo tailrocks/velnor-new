@@ -8,7 +8,7 @@ use crate::gate::{ON_DEFAULT_BRANCH, SAVING_EVENTS};
 use crate::pinned_actions::GITHUB_SCRIPT;
 use crate::private_steps::release_asset_steps;
 use crate::private_steps::{CHECK_STEP, TOKEN_STEP, token, token_allowed};
-use crate::rules::{RenderedStep, Value};
+use crate::rules::{RenderedStep, Trust, Value};
 
 #[derive(Clone)]
 pub(crate) enum Name {
@@ -98,29 +98,30 @@ fn asset_phase(
                 ReleaseAssetPart::Save(index) => Some(*index),
                 _ => None,
             };
-            let extra = match part {
-                ReleaseAssetPart::Fetch => format!("({})", release_asset_steps::held(assets)),
-                ReleaseAssetPart::Save(_) => format!("({ON_DEFAULT_BRANCH} && {SAVING_EVENTS})"),
-                _ => return vec![step],
-            };
-            let mut parts: Vec<String> = step
-                .condition
-                .iter()
-                .map(|own| format!("({})", bare(own)))
-                .collect();
-            parts.push(extra);
-            let mut rendered = vec![RenderedStep {
-                condition: condition(&parts),
-                ..step
-            }];
-            if let Some(index) = save_index {
-                crate::private_steps::recheck::guard_private_cache_save(
-                    &mut rendered,
-                    format!("private_asset_producer_recheck_{index}"),
-                    true,
-                );
+            match part {
+                ReleaseAssetPart::Fetch => release_asset_steps::consume(assets, step),
+                ReleaseAssetPart::Save(_) => {
+                    let mut parts: Vec<String> = step
+                        .condition
+                        .iter()
+                        .map(|own| format!("({})", bare(own)))
+                        .collect();
+                    parts.push(format!("({ON_DEFAULT_BRANCH} && {SAVING_EVENTS})"));
+                    let mut rendered = vec![RenderedStep {
+                        condition: condition(&parts),
+                        ..step
+                    }];
+                    if let Some(index) = save_index {
+                        crate::private_steps::recheck::guard_private_cache_save(
+                            &mut rendered,
+                            format!("private_asset_producer_recheck_{index}"),
+                            true,
+                        );
+                    }
+                    rendered
+                }
+                _ => vec![step],
             }
-            rendered
         })
         .collect()
 }
@@ -143,7 +144,6 @@ fn candidate_steps(
     checked: bool,
 ) -> Vec<RenderedStep> {
     let token_id = format!("{TOKEN_STEP}-{}", candidate.key);
-    let held = format!("steps.{token_id}.outputs.token != ''");
     let unless: Vec<String> = restore
         .filter(|_| candidate.cached)
         .map(|id| format!("(steps.{id}.outputs.cache-hit != 'true')"))
@@ -157,7 +157,7 @@ fn candidate_steps(
             candidate.key,
             if candidate.cached { "" } else { " --empty" }
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     let mut token_parts = candidate.selected.clone();
     token_parts.extend(checked.then(|| format!("({})", token_allowed(CHECK_STEP))));
@@ -174,16 +174,16 @@ fn candidate_steps(
     }
     steps.extend(stages.then_some(stage));
     steps.extend(candidate.fetches.iter().map(|fetch| {
-        let mut parts = candidate.selected.clone();
-        parts.extend(
-            fetch
-                .condition
-                .as_deref()
-                .map(|own| format!("({})", bare(own))),
-        );
-        parts.push(held.clone());
-        redirected(fetch, &token_id, &candidate.key, condition(&parts))
+        redirected(
+            fetch,
+            &token_id,
+            &candidate.key,
+            Some(crate::revoking::condition(&token_id)),
+        )
     }));
+    if !candidate.fetches.is_empty() {
+        steps.push(crate::revoking::backstop(&token_id));
+    }
     steps
 }
 
@@ -251,7 +251,7 @@ fn budget(recipients: &Value) -> RenderedStep {
         run: Some(format!(
             "velnor-ci sources budget --recipients-env {RECIPIENTS}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -264,7 +264,10 @@ fn runtime_env() -> RenderedStep {
             "script".to_owned(),
             Value::Text(EXPORT_RUNTIME_SCRIPT.to_owned()),
         )],
-        ..GITHUB_SCRIPT.step("Give the seal step the artifact service".to_owned())
+        ..GITHUB_SCRIPT.step(
+            "Give the seal step the artifact service".to_owned(),
+            Trust::Generated,
+        )
     }
 }
 
@@ -285,7 +288,7 @@ fn seal(recipients: &Value, assets: &[ReleaseAsset]) -> RenderedStep {
         run: Some(format!(
             "velnor-ci sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env {RECIPIENTS}{assets}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

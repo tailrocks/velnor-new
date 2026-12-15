@@ -6,13 +6,14 @@ use std::error::Error;
 use std::collections::BTreeMap;
 
 use velnor_gen::{GenerateError, expected_files};
-use velnor_model::{HelperVersion, RELEASE_WORKFLOW_PATH, RepoPath};
+use velnor_model::{HelperVersion, RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::private_sources::section_at;
 use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
 use crate::release_token_order::builds_take_the_token_before_untrusted_steps;
+use crate::release_token_pin::{Rendered, rendered_view};
 use crate::yaml_tree::document;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -23,10 +24,7 @@ fn floor() -> String {
     APP_MINT_FLOOR.to_owned()
 }
 
-fn release_files(
-    helper: &str,
-    private: bool,
-) -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
+fn release_view_at(helper: &str, private: bool) -> Result<RepoView, Box<dyn Error>> {
     let mut view = release_view(&[APP], Some(BINARY))?;
     let section = if private { section_at(helper) } else { "" };
     view.files.insert(
@@ -35,7 +33,18 @@ fn release_files(
     );
     view.files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
-    Ok(expected_files(&view)?)
+    Ok(view)
+}
+
+fn release_files(
+    helper: &str,
+    private: bool,
+) -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
+    Ok(expected_files(&release_view_at(helper, private)?)?)
+}
+
+pub(crate) fn rendered_release_at(helper: &str, private: bool) -> Result<Rendered, Box<dyn Error>> {
+    rendered_view(&release_view_at(helper, private)?, &RELEASE_WORKFLOW_PATH)
 }
 
 pub(crate) fn release_at(helper: &str, private: bool) -> Result<serde_json::Value, Box<dyn Error>> {
@@ -68,7 +77,7 @@ fn a_release_plz_release_with_private_sources_needs_a_helper_that_mints_the_rele
 #[test]
 fn a_release_plz_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_floor()
 -> TestResult {
-    builds_take_the_token_before_untrusted_steps(&release_at(&floor(), true)?)
+    builds_take_the_token_before_untrusted_steps(&rendered_release_at(&floor(), true)?)
 }
 
 fn steps(tree: &serde_json::Value, job: &str) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
@@ -150,9 +159,11 @@ fn the_release_token_reaches_only_the_fetch_step_and_is_not_gated_on_a_pull_requ
             let fetch = step["run"]
                 .as_str()
                 .is_some_and(|run| run.starts_with("velnor-ci fetch "));
+            let backstop = step["name"] == "Revoke the private sources token"
+                && step["run"] == "velnor-ci revoke-token";
             assert_eq!(
                 rendered.contains("private-token"),
-                builds && (token || fetch),
+                builds && (token || fetch || backstop),
                 "{id}: {rendered}"
             );
             assert_eq!(

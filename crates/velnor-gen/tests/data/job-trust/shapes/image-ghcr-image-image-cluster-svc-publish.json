@@ -363,8 +363,27 @@
             "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token.outputs.token }}",
             "VELNOR_SERVER_URL": "${{ github.server_url }}"
           },
-          "if": "${{ (steps.sources_root.outputs.cache-hit != 'true') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+          "if": "${{ always() && steps.private-token.outputs.token != '' }}",
           "name": "Fetch the dependencies, then drop the token",
+          "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
+        },
+        {
+          "continue-on-error": true,
+          "env": {
+            "VELNOR_API_URL": "${{ github.api_url }}",
+            "VELNOR_APP_TOKEN": "${{ steps.private-token.outputs.token }}"
+          },
+          "if": "${{ always() && steps.private-token.outputs.token != '' }}",
+          "name": "Revoke the private sources token",
+          "run": ". \"$VELNOR_EXEC\" revoke-token"
+        },
+        {
+          "env": {
+            "VELNOR_API_URL": "${{ github.api_url }}",
+            "VELNOR_SERVER_URL": "${{ github.server_url }}"
+          },
+          "if": "${{ ((steps.sources_root.outputs.cache-hit != 'true') && steps.private-token.outputs.token == '') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+          "name": "Fetch the dependencies without a token",
           "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
         },
         {
@@ -593,7 +612,7 @@
     },
     "defaults": {
       "run": {
-        "shell": "bash -p {0}"
+        "shell": "bash -p -e -o pipefail {0}"
       }
     },
     "env": {

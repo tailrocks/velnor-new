@@ -14,6 +14,7 @@ const IMAGE_PUBLISH: &str = concat!(
     "https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533436066"
 );
 const REUSABLE: &str = "Accepted reusable workflow: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612";
+const REQUIRED: &str = "Accepted generated Required verdict: the job has no checkout and runs only the released helper installation and verdict steps; the whole job, its workflow header and its needs are tied to the committed view";
 
 const fn job(workflow: &'static str, job: &'static str, class: Class, reason: &'static str, shape: &'static str) -> Exception {
     Exception { workflow, job, class, reason, shape }
@@ -58,6 +59,10 @@ pub(crate) const QUALIFICATION_EXCEPTIONS: &[Exception] = qualification_jobs![
 ];
 
 pub(crate) const JOB_EXCEPTIONS: &[Exception] = &[
+    job("pr-ci-label-carry/ci.yml", "required", Class::Token, REQUIRED, "pr-ci-label-carry-ci-required.json"),
+    job("pr-ci-label/ci.yml", "required", Class::Token, REQUIRED, "pr-ci-label-ci-required.json"),
+    job("repository/ci.yml", "required", Class::Token, REQUIRED, "repository-ci-required.json"),
+    job("velnor-new/ci.yml", "required", Class::Token, REQUIRED, "velnor-new-ci-required.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-publish", Class::Secret, IMAGE_PUBLISH, "image-ghcr-image-image-cluster-svc-publish.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-publish", Class::Write, IMAGE_PUBLISH_WRITE, "image-ghcr-image-image-cluster-svc-publish.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "image-ghcr-image-image-cluster-svc-build.json"),
