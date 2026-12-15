@@ -66,7 +66,7 @@ pub(super) const ENTRIES: &[Entry] = &[
     recorded(
         "generator/samples/velnor-new/",
         &["1.30.0", "1.99.1", "<unclassified>", "stable"],
-        55,
+        64,
         SNAPSHOT,
     ),
     recorded(
