@@ -409,7 +409,11 @@ def changed_paths(root, environ):
         return None
     try:
         base = json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]["base"]["sha"]
-        subprocess.run(["git", "-C", str(root), "fetch", "--quiet", "--no-tags", "--depth=1", "origin", base], check=True, capture_output=True)
+        available = subprocess.run(
+            ["git", "-C", str(root), "cat-file", "-e", f"{base}^{{commit}}"], capture_output=True
+        )
+        if available.returncode != 0:
+            subprocess.run(["git", "-C", str(root), "fetch", "--quiet", "--no-tags", "--depth=1", "origin", base], check=True, capture_output=True)
         listed = subprocess.run(
             ["git", "-C", str(root), "diff", "--name-only", "-z", "--diff-filter=d", base, "HEAD"], check=True, capture_output=True
         ).stdout

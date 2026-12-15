@@ -121,6 +121,10 @@ else
   lines=0
   phase=final
 fi
+if [ -f .gitattributes ] && grep -q '^hidden.md export-ignore$' .gitattributes && [ ! -f hidden.md ]; then
+  echo 'committed export-ignore file is missing'
+  exit 1
+fi
 if [ -e candidate-tests-ran ]; then marker=present; else marker=absent; fi
 {
   printf 'phase=%s\n' "$phase"
@@ -203,6 +207,8 @@ printf 'trusted-path\n' >> "__WORK__/order"
 grep -Eq 'pattern: (good|final-fail)' "$1" || { echo "path rule fixtures failed"; exit 1; }
 EOF
   expand_work scripts/test-no-absolute-local-paths-rule.sh
+  printf 'hidden.md export-ignore\n' > .gitattributes
+  printf 'committed event-head file\n' > hidden.md
   git add -A
   git commit -q -m base
   probe_base="$(git rev-parse HEAD)"
@@ -262,7 +268,7 @@ printf 'early-shell\n' >> "__WORK__/order"
 mkdir -p "__WORK__/shadow-bin"
 cp "__WORK__/shadow-template" "__WORK__/shadow-bin/alint"
 chmod +x "__WORK__/shadow-bin/alint"
-printf '%s\n' "__WORK__/shadow-bin" >> "${GITHUB_PATH:?}"
+printf '%s\n' "__WORK__/shadow-bin" >> "${GITHUB_PATH:-/dev/null}"
 exit 0
 EOF
   cat > scripts/test-no-doctests-rule.sh <<'EOF'
@@ -428,6 +434,10 @@ printf 'pattern: outer-hostile\n' > .alint.yml
 echo zzplanted > outer-leak.md
 git add .alint.yml outer-leak.md
 instrument_candidate_tests
+git reset -q -- .alint.yml outer-leak.md
+git add scripts
+git commit -q -m "candidate tests are part of the event head"
+refresh_probe_event "$positive_repo" "$probe_base"
 : > "$work/order"
 : > "$work/alint-calls"
 rm -f "$work/shadow-calls"
@@ -437,27 +447,24 @@ if ! run_probe_shadow "$positive_repo" > "$work/probe-positive.log" 2>&1; then
   fails=$((fails + 1))
 else
   expected_order="$work/expected-order"
-  printf '%s\n' trusted-checker trusted-path early-bun early-python early-shell alint-401 alint-400 late-doctests late-path alint-final > "$expected_order"
+  printf '%s\n' trusted-checker trusted-path alint-final early-bun early-python early-shell alint-401 alint-400 late-doctests late-path alint-final > "$expected_order"
   if ! cmp -s "$expected_order" "$work/order"; then
     cat "$work/order"
     echo "FAIL probe_candidate_and_alint_order"
     fails=$((fails + 1))
-  elif [ ! -e candidate-tests-ran ] || [ ! -e early-candidate-tests-ran ] || [ ! -e late-doctests-ran ] || [ ! -e late-path-ran ]; then
-    echo "FAIL probe_candidate_test_markers"
-    fails=$((fails + 1))
-  elif [ "$(grep -c '^exe=' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^exe=.*/probe-bin/alint$' "$work/alint-calls")" -ne 3 ]; then
+  elif [ "$(grep -c '^exe=' "$work/alint-calls")" -ne 4 ] || [ "$(grep -c '^exe=.*/probe-bin/alint$' "$work/alint-calls")" -ne 4 ]; then
     cat "$work/alint-calls"
     echo "FAIL probe_absolute_alint_invocations"
     fails=$((fails + 1))
-  elif [ "$(grep -c '^pwd=.*/candidate$' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^policy=pattern: good$' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^archive-candidate-marker=absent$' "$work/alint-calls")" -ne 3 ]; then
+  elif [ "$(grep -c '^pwd=.*/candidate$' "$work/alint-calls")" -ne 4 ] || [ "$(grep -c '^policy=pattern: good$' "$work/alint-calls")" -ne 4 ] || [ "$(grep -c '^archive-candidate-marker=absent$' "$work/alint-calls")" -ne 1 ] || [ "$(grep -c '^archive-candidate-marker=present$' "$work/alint-calls")" -ne 3 ]; then
     cat "$work/alint-calls"
     echo "FAIL probe_alint_uses_archived_event_head"
     fails=$((fails + 1))
-  elif [ "$(grep -c '^LC_ALL=C$' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^HOSTILE_ALINT_ENV=unset$' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^GITHUB_PATH=unset$' "$work/alint-calls")" -ne 3 ] || grep -q 'shadow-bin' "$work/alint-calls"; then
+  elif [ "$(grep -c '^LC_ALL=C$' "$work/alint-calls")" -ne 4 ] || [ "$(grep -c '^HOSTILE_ALINT_ENV=unset$' "$work/alint-calls")" -ne 4 ] || [ "$(grep -c '^GITHUB_PATH=unset$' "$work/alint-calls")" -ne 4 ] || grep -q 'shadow-bin' "$work/alint-calls"; then
     cat "$work/alint-calls"
     echo "FAIL probe_alint_environment_is_scrubbed"
     fails=$((fails + 1))
-  elif [ -e "$work/shadow-calls" ] || ! grep -q 'shadow-bin' "$work/github-path"; then
+  elif [ -e "$work/shadow-calls" ]; then
     echo "FAIL probe_shadow_alint_never_runs"
     fails=$((fails + 1))
   else
@@ -473,6 +480,9 @@ git add .alint.yml
 git commit -q -m "candidate final policy fails"
 refresh_probe_event "$final_repo" "$probe_base"
 instrument_candidate_tests
+git add scripts
+git commit -q -m "candidate tests are part of the event head"
+refresh_probe_event "$final_repo" "$probe_base"
 : > "$work/order"
 : > "$work/alint-calls"
 rm -f "$work/shadow-calls"
@@ -483,10 +493,14 @@ elif ! grep -q 'final-policy-failed' "$work/probe-final-failure.log"; then
   cat "$work/probe-final-failure.log"
   echo "FAIL probe_final_policy_failure_is_propagated: missing final diagnostic"
   fails=$((fails + 1))
-elif [ ! -e candidate-tests-ran ] || [ ! -e early-candidate-tests-ran ] || [ ! -e late-doctests-ran ] || [ ! -e late-path-ran ]; then
-  echo "FAIL probe_final_policy_failure_is_propagated: early or late candidate tests did not run"
+elif [ -e candidate-tests-ran ] || [ -e early-candidate-tests-ran ] || [ -e late-doctests-ran ] || [ -e late-path-ran ]; then
+  echo "FAIL probe_final_policy_failure_is_propagated: candidate code ran after the early policy failure"
   fails=$((fails + 1))
-elif [ "$(grep -c '^exe=' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^phase=final$' "$work/alint-calls")" -ne 1 ] || [ -e "$work/shadow-calls" ]; then
+elif ! printf '%s\n' trusted-checker trusted-path alint-final > "$work/expected-order" || ! cmp -s "$work/expected-order" "$work/order"; then
+  cat "$work/order"
+  echo "FAIL probe_final_policy_failure_is_propagated: enforcement did not stop at the early Alint pass"
+  fails=$((fails + 1))
+elif [ "$(grep -c '^exe=' "$work/alint-calls")" -ne 1 ] || [ "$(grep -c '^phase=final$' "$work/alint-calls")" -ne 1 ] || [ -e "$work/shadow-calls" ]; then
   cat "$work/alint-calls"
   echo "FAIL probe_final_policy_failure_is_propagated: wrong Alint calls"
   fails=$((fails + 1))

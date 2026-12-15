@@ -117,7 +117,6 @@ else
   HEAD_SHA="$("$GIT" rev-parse HEAD)" || exit 1
 fi
 
-"$GIT" archive --format=tar "$HEAD_SHA" | tar -x -C "$CANDIDATE_DIR" || exit 1
 ORIGINAL_COMMON_DIR="$("$GIT" rev-parse --path-format=absolute --git-common-dir)" || exit 1
 LFS_STORAGE="$ORIGINAL_COMMON_DIR/lfs"
 if configured_lfs="$("$GIT" config --local --path --get lfs.storage 2>/dev/null)"; then
@@ -134,6 +133,69 @@ printf '%s/objects\n' "$ORIGINAL_COMMON_DIR" > "$VALIDATION_GIT_DIR/objects/info
 "$GIT" --git-dir="$VALIDATION_GIT_DIR" update-ref --no-deref HEAD "$HEAD_SHA" || exit 1
 printf 'gitdir: %s\n' "$VALIDATION_GIT_DIR" > "$CANDIDATE_DIR/.git"
 GIT_DIR="$VALIDATION_GIT_DIR" GIT_WORK_TREE="$CANDIDATE_DIR" GIT_INDEX_FILE="$VALIDATION_GIT_DIR/index" "$GIT" read-tree "$HEAD_SHA" || exit 1
+
+GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null /usr/bin/python3 -I -c 'import os, stat, subprocess, sys, tempfile
+executable, git_dir, revision, destination = sys.argv[1:]
+root = os.fsencode(destination)
+listed = subprocess.run([executable, "--git-dir=" + git_dir, "ls-tree", "-r", "-z", "--full-tree", revision], check=True, stdout=subprocess.PIPE).stdout
+entries = []
+for record in listed.split(b"\0"):
+    if not record:
+        continue
+    metadata, path = record.split(b"\t", 1)
+    mode, kind, oid = metadata.split(b" ")
+    if not path or path.startswith(b"/") or any(part in (b"", b".", b"..") for part in path.split(b"/")):
+        raise SystemExit("invalid tree path")
+    if (mode, kind) == (b"160000", b"commit"):
+        entries.append((path, mode, None))
+    elif kind == b"blob" and mode in (b"100644", b"100755", b"120000"):
+        entries.append((path, mode, oid))
+    else:
+        raise SystemExit("unsupported tree entry")
+with tempfile.TemporaryFile() as wanted:
+    wanted.write(b"\n".join(oid for _, _, oid in entries if oid is not None) + b"\n")
+    wanted.seek(0)
+    process = subprocess.Popen([executable, "--git-dir=" + git_dir, "cat-file", "--batch"], stdin=wanted, stdout=subprocess.PIPE)
+    with process:
+        for path, mode, oid in entries:
+            target = os.path.join(root, path)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            if oid is None:
+                os.mkdir(target)
+                continue
+            header = process.stdout.readline().rstrip(b"\n").split(b" ")
+            if len(header) != 3 or header[:2] != [oid, b"blob"]:
+                raise SystemExit("missing blob")
+            content = process.stdout.read(int(header[2]))
+            if len(content) != int(header[2]) or process.stdout.read(1) != b"\n":
+                raise SystemExit("truncated blob")
+            if mode == b"120000":
+                os.symlink(content, target)
+            else:
+                descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o755 if mode == b"100755" else 0o644)
+                with os.fdopen(descriptor, "wb") as output:
+                    output.write(content)
+    if process.returncode:
+        raise SystemExit("git cat-file failed")
+expected = {path: mode for path, mode, _ in entries}
+actual = {}
+for directory, directories, files in os.walk(root):
+    for name in directories + files:
+        if directory == root and name == b".git":
+            continue
+        target = os.path.join(directory, name)
+        path = os.path.relpath(target, root)
+        mode = os.lstat(target).st_mode
+        if stat.S_ISDIR(mode) and path not in expected:
+            continue
+        actual[path] = mode
+if actual.keys() != expected.keys():
+    raise SystemExit("materialized tree is incomplete")
+for path, mode in expected.items():
+    observed = os.lstat(os.path.join(root, path)).st_mode
+    if mode == b"160000" and not stat.S_ISDIR(observed) or mode == b"120000" and not stat.S_ISLNK(observed) or mode in (b"100644", b"100755") and not stat.S_ISREG(observed):
+        raise SystemExit("materialized tree has the wrong entry type")
+' "$GIT" "$VALIDATION_GIT_DIR" "$HEAD_SHA" "$CANDIDATE_DIR" || exit 1
 
 extract_base() {
   [ -n "$BASE_SHA" ] && "$GIT" cat-file -e "$BASE_SHA:$1" 2>/dev/null || return 1
@@ -230,6 +292,11 @@ if extract_base "$PATH_RULE_TEST"; then
   trusted bash "$TRUSTED_DIR/$PATH_RULE_TEST" "$CANDIDATE_DIR/.alint.yml" || exit 1
 fi
 
+rc=0
+run_alint > "$LOG" 2>&1 || rc=$?
+cat "$LOG"
+[ "$rc" -eq 0 ] || exit "$rc"
+
 if [ "$run_candidate_checker" -eq 1 ]; then
   run_checker "$CANDIDATE_DIR/$CHECKER" || exit 1
 fi
@@ -239,7 +306,7 @@ fi
 
 rm -f "$CANDIDATE_DIR/.git"
 candidate "$BUN" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file test scripts/check-frozen-evidence.test.ts || exit 1
-candidate "$PYTHON" -I scripts/test_private_names_guard.py && candidate "$PYTHON" -I scripts/test_private_names_spellings.py || exit 1
+candidate "$PYTHON" -I -m unittest discover -s scripts -p 'test_private_names_*.py' || exit 1
 candidate bash scripts/test-run-private-names-guard.sh || exit 1
 
 mkdir -p "$(dirname "$PROBE")" || exit 1

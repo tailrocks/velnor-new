@@ -439,6 +439,8 @@ class PullRequestScopeTests(unittest.TestCase):
         tmp, root, environ = pull_request({"old.md": "zzplanted\n"}, {"new.md": "clean\n"})
         with tmp:
             self.assertEqual(outcome(root, ["zzplanted"], environ)[0], 0)
+            git(root, "remote", "remove", "origin")
+            self.assertEqual(outcome(root, ["zzplanted"], environ)[0], 0)
             self.assertEqual(outcome(root, ["zzplanted"], {})[0], 1)
 
     def test_a_pull_request_flags_a_planted_name_in_a_changed_file_and_a_changed_path(self):
