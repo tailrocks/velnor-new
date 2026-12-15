@@ -1,19 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use super::public_declared::{declare, repositories};
 use super::public_git::{
     OTHER_SHA, SHA, TOKEN, decide_with, git, lock, public, refused, reply, serve,
 };
 use super::support::seed;
-use crate::io::{Repo as Checkout, hang_up};
+use crate::io::{Repo as Checkout, hang_up, run_public_sources};
 
 const VERDICTS: &str = "VELNOR_PUBLIC_VERDICTS";
 
-fn public_sources(sources: &[(&str, String)], api: &str, env: &[(&str, &str)]) -> (Output, String) {
+pub(super) fn public_sources(
+    sources: &[(&str, String)],
+    api: &str,
+    env: &[(&str, &str)],
+) -> (Output, String) {
     declaring(sources, &repositories(sources), api, env)
 }
 
@@ -27,20 +30,10 @@ fn declaring(
     seed(&repo);
     repo.write_unstaged("Cargo.lock", &lock(sources));
     declare(&repo, declared);
-    let outputs = repo.root().join("github-output");
-    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
-        .args(["cache", "public-sources", "--public-probe-api", api])
-        .env("GITHUB_OUTPUT", &outputs)
-        .env_remove("GITHUB_TOKEN")
-        .envs(env.iter().copied())
-        .current_dir(repo.root())
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    let written = fs::read_to_string(&outputs).unwrap_or_default();
-    (output, written)
+    run_public_sources(&repo, api, env)
 }
 
-fn everything(output: &Output) -> String {
+pub(super) fn everything(output: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -64,7 +57,7 @@ fn the_run_wide_step_looks_each_repository_up_once_and_writes_the_verdicts() {
 
 #[test]
 fn the_run_wide_step_fails_on_a_definitive_private_verdict() {
-    let mock = serve(reply(404, String::new()));
+    let mock = serve(reply(404, r#"{"message":"Not Found"}"#.to_owned()));
     let sources = [("dep", git("acme/shared-lib", SHA))];
     let (output, _) = public_sources(&sources, &mock.url, &[]);
     assert!(!output.status.success(), "{output:?}");
@@ -233,4 +226,14 @@ fn a_failed_lookup_never_prints_the_token() {
         assert!(!everything(&output).contains(TOKEN), "{output:?}");
         assert!(!written.contains(TOKEN));
     }
+}
+
+#[test]
+fn the_dependency_lookup_follows_the_proxy_the_runner_names() {
+    let mock = serve(public("acme/shared-lib"));
+    let sources = [("dep", git("acme/shared-lib", SHA))];
+    let env = [("GITHUB_TOKEN", TOKEN), ("ALL_PROXY", "http://127.0.0.1:9")];
+    let (output, written) = public_sources(&sources, &mock.url, &env);
+    assert!(!written.contains("true"), "{}", everything(&output));
+    assert_eq!(mock.requests(), Vec::<String>::new());
 }

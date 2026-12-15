@@ -59,7 +59,7 @@ fn an_older_helper_keeps_the_separate_audit_job() -> TestResult {
 #[test]
 fn split_audit_needs_its_lint_reads_producer_and_runs_after_lint_failure_or_skip() -> TestResult {
     let mut view = view(&["Cargo.toml"], Some(SPLIT_CONFIG))?;
-    crate::pipeline::pin_helper(&mut view, "0.1.126")?;
+    crate::pipeline::pin_helper(&mut view, "0.1.128")?;
     let workflow_text = workflow(&view)?;
     let jobs = crate::yaml_tree::document(&workflow_text)?;
     let test_job = jobs
@@ -146,7 +146,7 @@ fn split_audit_before_the_lint_reads_floor_does_not_add_the_lint_dependency() ->
 fn one_job_and_groups_have_their_expected_lint_reads_needs() -> TestResult {
     let config = "full_run = \"nightly\"\nshape = \"one-job\"\n";
     let mut view = crate::pipeline::view(&["Cargo.toml"], Some(config.as_bytes()))?;
-    crate::pipeline::pin_helper(&mut view, "0.1.126")?;
+    crate::pipeline::pin_helper(&mut view, "0.1.128")?;
     let jobs = crate::yaml_tree::document(&workflow(&view)?)?;
     let rendered_jobs = jobs["jobs"].as_object().ok_or("jobs missing")?;
     assert!(rendered_jobs.values().all(|job: &serde_json::Value| {
@@ -163,7 +163,7 @@ fn one_job_and_groups_have_their_expected_lint_reads_needs() -> TestResult {
 
     let config = "full_run = \"nightly\"\nshape = \"groups\"\n";
     let mut view = crate::pipeline::view(&["Cargo.toml"], Some(config.as_bytes()))?;
-    crate::pipeline::pin_helper(&mut view, "0.1.126")?;
+    crate::pipeline::pin_helper(&mut view, "0.1.128")?;
     let jobs = crate::yaml_tree::document(&workflow(&view)?)?;
     assert_eq!(
         jobs["jobs"]["rust-test"]["needs"],

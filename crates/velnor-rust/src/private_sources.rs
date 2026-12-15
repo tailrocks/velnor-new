@@ -32,7 +32,7 @@ pub(crate) fn note(cause: &str) -> String {
 #[must_use]
 pub fn base_cache_note(facts: &velnor_model::RepoFacts) -> Option<String> {
     let note = facts.private_sources.as_ref()?;
-    Some(if crate::base_cache::private_base(facts) {
+    Some(if crate::base_cache::writes_base(facts) {
         note.replacen(NOT_SAVED, PRIVATE_ONLY, 1)
     } else {
         note.clone()

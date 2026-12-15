@@ -4,7 +4,7 @@
 use velnor_model::{
     BaseExpiry, BaseScope, CacheKey, CacheRoot, HelperCommand, HelperRelease, Host, InputsCli,
     JobId, LockIdentity, PlanFrom, PrivateVerdict, RepoFacts, RepoPath, RootSlug, RustRoot,
-    SHARED_RUNS_HELPER, SourcesRegistry, Step, StepKind, When,
+    SHARED_RUNS_HELPER, SourcesRegistry, Step, StepKind, When, private_saves_allowed,
 };
 
 use crate::lane::Lane;
@@ -60,7 +60,9 @@ pub(crate) fn cache_root(facts: &RepoFacts, root: &RustRoot) -> CacheRoot {
 }
 
 pub(crate) fn writes_base(facts: &RepoFacts) -> bool {
-    has_saving_helper(facts) && (facts.private_sources.is_none() || private_base(facts))
+    has_saving_helper(facts)
+        && (facts.private_sources.is_none()
+            || (private_base(facts) && private_saves_allowed(facts.helper.as_ref())))
 }
 
 fn has_helper_at_least(facts: &RepoFacts, gate: (u64, u64, u64)) -> bool {

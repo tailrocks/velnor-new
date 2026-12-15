@@ -7,7 +7,9 @@ use velnor_model::{
     CacheKey, HandoffStep, Job, PlanFrom, PrivateProducer, Step, StepKind, When, WorkflowPlan,
 };
 
-use super::producer::{Candidate, Name, any_selected, steps as producer_steps, timeout_minutes};
+use super::producer::{
+    Candidate, Guards, Name, any_selected, steps as producer_steps, timeout_minutes,
+};
 use super::recipients::escape;
 use crate::event_gate::event_gate;
 use crate::gate::{
@@ -114,7 +116,10 @@ pub(crate) fn with_producer(
         &producer.assets,
         &candidates(producer, plan, budgets),
         restore.as_deref(),
-        true,
+        Guards {
+            checked: true,
+            saves: velnor_model::private_saves_allowed(crate::job_helper::release_of(job, plan)),
+        },
     ));
     steps
 }
@@ -148,14 +153,10 @@ fn candidate(job: &Job, producer: &PrivateProducer, budgets: &QueueBudgets) -> C
         StepKind::PrivateFetch {
             manifests,
             filled,
-            filled_private,
             listed,
             ..
         } => Some(crate::private_steps::token_fetches(
-            manifests,
-            filled,
-            *filled_private,
-            *listed,
+            manifests, filled, *listed,
         )),
         _ => None,
     });

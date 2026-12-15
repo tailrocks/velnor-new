@@ -59,7 +59,7 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
                 _ => None,
             })
             .collect();
-        let (filled, filled_private) = filled(&job.steps, &manifests);
+        let filled = filled(&job.steps, &manifests);
         let when = status(job.steps.iter().filter(|step| compiles(step)));
         job.steps.splice(
             first..first,
@@ -80,7 +80,6 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             manifests,
             cached: cached.clone(),
             filled,
-            filled_private,
             listed,
             anonymous,
             rust_toolchain,
@@ -195,16 +194,16 @@ pub(crate) fn fetched_manifests(steps: &[Step], conditional: bool) -> Vec<Fetche
     manifests
 }
 
-pub(crate) fn filled(steps: &[Step], built: &[FetchedManifest]) -> (Vec<RepoPath>, bool) {
-    let Some((every, private)) = steps.iter().find_map(|step| match &step.kind {
-        StepKind::SourcesFetchAll { manifests, .. } => Some((manifests, step.private_repo)),
+pub(crate) fn filled(steps: &[Step], built: &[FetchedManifest]) -> Vec<RepoPath> {
+    let Some(every) = steps.iter().find_map(|step| match &step.kind {
+        StepKind::SourcesFetchAll { manifests, .. } => Some(manifests),
         _ => None,
     }) else {
-        return (Vec::new(), false);
+        return Vec::new();
     };
     let built: Vec<RepoPath> = built.iter().map(|known| known.path.clone()).collect();
     if every.iter().all(|manifest| built.contains(manifest)) {
-        return (Vec::new(), false);
+        return Vec::new();
     }
     let mut filled = built.clone();
     filled.extend(
@@ -213,7 +212,7 @@ pub(crate) fn filled(steps: &[Step], built: &[FetchedManifest]) -> (Vec<RepoPath
             .filter(|manifest| !built.contains(manifest))
             .cloned(),
     );
-    (filled, private)
+    filled
 }
 
 pub(crate) fn hoist_sources_restores(steps: &mut Vec<Step>, from: usize, to: usize) -> Vec<Step> {

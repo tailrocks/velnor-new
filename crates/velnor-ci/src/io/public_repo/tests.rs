@@ -8,7 +8,7 @@ use std::thread;
 
 use velnor_model::GitRepository;
 
-use super::{Credentials, check, get, read, redact};
+use super::{Credentials, Probe, Route, check, check_anonymous, get, read, redact};
 use crate::public_probe::{Deadline, REQUEST_TIMEOUT};
 
 const TOKEN: &str = "ghs_unit_token_must_not_leave";
@@ -84,6 +84,7 @@ fn the_token_is_sent_as_a_bearer_header_when_the_caller_passes_it() {
         Some(TOKEN),
         Credentials::Token,
         deadline(),
+        Probe::Repository,
     );
     assert_eq!(result, Ok(Credentials::Token));
     let requests = server.requests();
@@ -96,6 +97,18 @@ fn the_token_is_sent_as_a_bearer_header_when_the_caller_passes_it() {
         "{}",
         requests[0]
     );
+}
+
+#[test]
+fn anonymous_visibility_checks_send_no_token_through_the_verdict_agent() {
+    let server = serve(200, None, PUBLIC);
+    assert_eq!(
+        check_anonymous(&server.url, &repository(), deadline()),
+        Ok(Credentials::None)
+    );
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert!(!requests[0].contains("authorization"), "{}", requests[0]);
 }
 
 #[test]
@@ -112,6 +125,7 @@ fn a_redirect_is_never_followed_so_the_token_cannot_reach_another_host() {
         Some(TOKEN),
         Credentials::Token,
         deadline(),
+        Probe::Repository,
     );
     let error = result
         .err()
@@ -153,7 +167,9 @@ fn a_failed_connection_does_not_echo_the_token() {
         .unwrap_or_else(|e| unreachable!("{e}"));
     thread::spawn(move || listener.incoming().for_each(drop));
     let url = format!("http://{address}/repos/acme/shared-lib");
-    let error = get(&url, Some(TOKEN), deadline()).err().unwrap_or_default();
+    let error = get(&url, Some(TOKEN), deadline(), Route::Environment)
+        .err()
+        .unwrap_or_default();
     assert!(error.starts_with("lookup failed"), "{error}");
     assert!(!error.contains(TOKEN), "{error}");
 }
@@ -166,6 +182,7 @@ fn a_token_that_is_not_a_valid_header_value_is_not_echoed() {
         &format!("{}/repos/acme/shared-lib", server.url),
         Some(token),
         deadline(),
+        Route::Environment,
     )
     .err()
     .unwrap_or_default();
@@ -181,4 +198,15 @@ fn a_token_in_an_error_text_is_replaced_and_other_text_is_kept() {
         redact("lookup failed: timeout".to_owned(), None),
         "lookup failed: timeout"
     );
+}
+
+#[test]
+fn the_save_time_verdict_connects_directly_and_trusts_only_the_webpki_roots() {
+    let agent = super::super::http::verdict_agent(std::time::Duration::from_secs(1), Route::Direct);
+    let config = agent.config();
+    assert!(config.proxy().is_none());
+    assert!(matches!(
+        config.tls_config().root_certs(),
+        ureq::tls::RootCerts::WebPki
+    ));
 }
