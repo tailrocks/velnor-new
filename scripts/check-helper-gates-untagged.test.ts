@@ -100,6 +100,43 @@ describe("production declarations before registry bootstrap", () => {
     refusedWith(repo.check(base), say.claim(TEST_ONLY, 100, 127));
   });
 
+  const outOfLine: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
+    ["a root file", [["crates/velnor-gen/src/lib.rs", "#[cfg(test)]\nmod tests;\n"], ["crates/velnor-gen/src/tests.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
+    ["a module file", [["crates/velnor-gen/src/legacy.rs", "#[cfg(test)]\n#[allow(dead_code)]\npub(crate) mod tests;\n"], ["crates/velnor-gen/src/legacy/tests.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
+    ["a mod.rs directory", [["crates/velnor-gen/src/lib.rs", "#[cfg(test)]\nmod tests;\n"], ["crates/velnor-gen/src/tests/mod.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
+    ["a module the test module declares", [["crates/velnor-gen/src/lib.rs", "#[cfg(test)]\nmod tests;\n"], ["crates/velnor-gen/src/tests.rs", "mod inner;\n"], ["crates/velnor-gen/src/tests/inner.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
+    ["a path attribute", [["crates/velnor-gen/src/lib.rs", "#[cfg(test)]\n#[path = \"fixtures/gates.rs\"]\nmod gates;\n"], ["crates/velnor-gen/src/fixtures/gates.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
+  ];
+
+  for (const [label, files] of outOfLine) {
+    test(`D5b2 an out-of-line cfg(test) module in ${label} establishes no release provenance`, () => {
+      const repo = track(new Repo());
+      repo.release(99, null);
+      for (const [path, body] of files) repo.writeRaw(path, body);
+      repo.release(100, null);
+      repo.release(127, null);
+      repo.state(127, [OTHER]);
+      const base = repo.commit("add an out-of-line test-only lookalike on the base");
+      repo.state(127, [OTHER, [TEST_ONLY, 100]]);
+      repo.commit("claim the out-of-line test-only lookalike");
+      refusedWith(repo.check(base), say.claim(TEST_ONLY, 100, 127));
+    });
+  }
+
+  test("D5b3 a module that is not cfg(test) still establishes release provenance", () => {
+    const repo = track(new Repo());
+    repo.release(99, null);
+    repo.writeRaw("crates/velnor-gen/src/lib.rs", "mod real;\n");
+    repo.writeRaw("crates/velnor-gen/src/real.rs", `pub const ${LEGACY}: (u64, u64, u64) = (0, 1, 100);\n`);
+    repo.release(100, null);
+    repo.release(127, null);
+    repo.state(127, [OTHER]);
+    const base = repo.commit("bootstrap the registry after the production gate");
+    repo.state(127, [OTHER, [LEGACY, 100]]);
+    repo.commit("claim the production gate at its release");
+    accepted(repo.check(base));
+  });
+
   test("D5c gate-shaped text in a string literal or a comment establishes no release provenance", () => {
     const declaration = `const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);`;
     const spellings: readonly (readonly [string, string])[] = [

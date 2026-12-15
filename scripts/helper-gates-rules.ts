@@ -141,3 +141,47 @@ export function evaluate(base: Registry, head: Registry, latest: number, git: Gi
   verdict.errors.sort();
   return verdict;
 }
+
+const CFG_TEST_MOD = /#\[\s*cfg\s*\(\s*test\s*\)\s*]\s*((?:#\[[^\]]*]\s*)*)(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/g;
+const ANY_MOD = /(?:^|[\s;{}\]])(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/g;
+const PATH_ATTRIBUTE = /#\[\s*path\s*=\s*"([^"]*)"\s*]/;
+const ROOT_FILES = new Set(["lib.rs", "main.rs", "mod.rs"]);
+
+function directoryOf(path: string): string {
+  const cut = path.lastIndexOf("/");
+  return cut < 0 ? "" : path.slice(0, cut);
+}
+
+function join(directory: string, relative: string): string {
+  const parts = directory === "" ? [] : directory.split("/");
+  for (const part of relative.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part !== "." && part !== "") parts.push(part);
+  }
+  return parts.join("/");
+}
+
+function moduleDirectory(path: string): string {
+  const directory = directoryOf(path);
+  const file = path.slice(directory === "" ? 0 : directory.length + 1);
+  return ROOT_FILES.has(file) ? directory : join(directory, file.replace(/\.rs$/, ""));
+}
+
+function candidates(declaring: string, name: string, attributes: string): string[] {
+  const explicit = PATH_ATTRIBUTE.exec(attributes);
+  if (explicit !== null) return [join(directoryOf(declaring), explicit[1] ?? "")];
+  const directory = moduleDirectory(declaring);
+  return [join(directory, `${name}.rs`), join(directory, `${name}/mod.rs`)];
+}
+
+export function testOnlyModules(path: string, text: string, isCode: (index: number) => boolean, descend: boolean): string[] {
+  const found: string[] = [];
+  const pattern = descend ? ANY_MOD : CFG_TEST_MOD;
+  for (const match of text.matchAll(pattern)) {
+    const at = (match.index ?? 0) + match[0].search(/pub|mod|#/);
+    if (!isCode(at)) continue;
+    const name = (descend ? match[1] : match[2]) ?? "";
+    found.push(...candidates(path, name, descend ? "" : (match[1] ?? "")));
+  }
+  return found;
+}
