@@ -10,6 +10,8 @@ mod validation;
 mod verifier;
 
 pub use validation::verify_persisted_execution_source_role;
+#[cfg(test)]
+pub(crate) use verifier::{LiveSourceVerification, verify_live_source_with_transport};
 pub(crate) use verifier::{
     PullClaim, SourceClaim, SourceFault, verify_live_source, verify_source_claim,
 };

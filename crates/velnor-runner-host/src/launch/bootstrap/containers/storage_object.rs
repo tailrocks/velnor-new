@@ -108,7 +108,7 @@ async fn create_claimed(
     within(deadline, images.verify_for_engine(docker, engine)).await??;
     verify_observation(claim, engine, observation)?;
 
-    let labels = ownership_labels(journal, claim)?;
+    let labels = ownership_labels(journal.connection_id().as_str(), claim)?;
     let options = tmpfs_options(claim.charge_bytes(), claim.charge_inodes())?;
     if within(deadline, inspect_volume(docker, claim.docker_name()))
         .await??
@@ -138,23 +138,62 @@ async fn create_claimed(
         .await??
         .ok_or(HostError::Docker)?;
     within(deadline, verify_engine(docker, engine, images)).await??;
-    verify_volume(&inspected, claim.docker_name(), &options, &labels)?;
-
-    let proof = VerifiedCreatedStorageObject {
-        reservation_id: claim.reservation_id(),
-        operation_id: claim.operation_id(),
-        engine_id: claim.engine_id().to_owned(),
-        docker_root_digest: claim.docker_root_digest().to_owned(),
-        role: claim.role(),
-        docker_name: claim.docker_name().to_owned(),
-        docker_id: inspected.name,
-    };
+    let proof = verified_object(journal.connection_id().as_str(), claim, &inspected)?;
     within(
         deadline,
         journal.record_storage_object_created(claim, &proof),
     )
     .await??;
     Ok(proof)
+}
+
+type VolumeSpec = (HashMap<String, String>, HashMap<String, String>);
+
+fn volume_spec(
+    connection_id: &str,
+    claim: &StorageObjectCreateClaim,
+) -> Result<VolumeSpec, HostError> {
+    let options = if tmpfs_role(claim.role()) {
+        tmpfs_options(claim.charge_bytes(), claim.charge_inodes())?
+    } else {
+        HashMap::new()
+    };
+    Ok((options, ownership_labels(connection_id, claim)?))
+}
+
+#[cfg(test)]
+pub(crate) fn created_for_test(
+    connection_id: &str,
+    claim: &StorageObjectCreateClaim,
+) -> Result<VerifiedCreatedStorageObject, HostError> {
+    let (options, labels) = volume_spec(connection_id, claim)?;
+    let inspected = Volume {
+        name: claim.docker_name().to_owned(),
+        driver: "local".to_owned(),
+        options,
+        labels,
+        scope: Some(VolumeScopeEnum::LOCAL),
+        ..Volume::default()
+    };
+    verified_object(connection_id, claim, &inspected)
+}
+
+pub(crate) fn verified_object(
+    connection_id: &str,
+    claim: &StorageObjectCreateClaim,
+    inspected: &Volume,
+) -> Result<VerifiedCreatedStorageObject, HostError> {
+    let (options, labels) = volume_spec(connection_id, claim)?;
+    verify_volume(inspected, claim.docker_name(), &options, &labels)?;
+    Ok(VerifiedCreatedStorageObject {
+        reservation_id: claim.reservation_id(),
+        operation_id: claim.operation_id(),
+        engine_id: claim.engine_id().to_owned(),
+        docker_root_digest: claim.docker_root_digest().to_owned(),
+        role: claim.role(),
+        docker_name: claim.docker_name().to_owned(),
+        docker_id: inspected.name.clone(),
+    })
 }
 
 fn verify_observation(
@@ -205,10 +244,9 @@ async fn inspect_volume(docker: &Docker, name: &str) -> Result<Option<Volume>, H
 }
 
 fn ownership_labels(
-    journal: &ConnectionJournal,
+    connection_id: &str,
     claim: &StorageObjectCreateClaim,
 ) -> Result<HashMap<String, String>, HostError> {
-    let connection_id = journal.connection_id().as_str();
     if connection_id.is_empty() || claim.docker_name().is_empty() {
         return Err(HostError::Identity);
     }

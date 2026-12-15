@@ -1,9 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::Path;
+
+use super::execution_authorization::{
+    EXECUTION_DECISION_STATE_GUARD, EXECUTION_DECISION_STATE_GUARD_BEFORE_ABANDON,
+};
+use super::sql_normalization::normalize;
 use crate::journal::Journal;
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+const WEAKENED_STATE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS execution_decision_state_guard BEFORE UPDATE ON connection_execution_decisions WHEN 0 BEGIN SELECT RAISE(ABORT, 'invalid execution decision transition'); END";
 
 /// Versions whose journals a dropped trigger must keep from opening.
 ///
@@ -65,6 +73,74 @@ async fn a_tampered_journal_at_any_historical_version_is_rejected_on_open() -> T
     assert!(
         accepted.is_empty(),
         "tampered journals opened at {accepted:?}"
+    );
+    Ok(())
+}
+
+async fn create_v61_with_state_guard(path: &Path, guard_sql: Option<&str>) -> TestResult<()> {
+    let journal = Journal::open_unvalidated_historical_for_test(path, 61).await?;
+    let connection = journal.connection().await?;
+    connection
+        .execute("DROP TRIGGER execution_decision_state_guard", ())
+        .await?;
+    if let Some(sql) = guard_sql {
+        connection.execute(sql, ()).await?;
+    }
+    drop(connection);
+    drop(journal);
+    Ok(())
+}
+
+async fn raw_version_and_state_guard(path: &Path) -> TestResult<(i64, Option<String>)> {
+    let database = turso::Builder::new_local(path.to_str().ok_or("invalid journal path")?)
+        .read_only(true)
+        .build()
+        .await?;
+    let connection = database.connect()?;
+    let mut rows = connection.query("PRAGMA user_version", ()).await?;
+    let version = rows.next().await?.ok_or("version missing")?.get(0)?;
+    drop(rows);
+    let mut rows = connection
+        .query(
+            "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'execution_decision_state_guard'",
+            (),
+        )
+        .await?;
+    let guard = rows
+        .next()
+        .await?
+        .map(|row| row.get::<String>(0))
+        .transpose()?;
+    Ok((version, guard))
+}
+
+#[tokio::test]
+async fn a_v61_state_guard_that_is_missing_or_weakened_is_rejected_without_mutation()
+-> TestResult<()> {
+    let directory = tempfile::tempdir()?;
+    for (name, guard) in [("missing", None), ("weakened", Some(WEAKENED_STATE_GUARD))] {
+        let path = directory.path().join(format!("{name}.db"));
+        create_v61_with_state_guard(&path, guard).await?;
+        let before = raw_version_and_state_guard(&path).await?;
+        assert_eq!(before.0, 61);
+        assert_eq!(before.1.as_deref().map(normalize), guard.map(normalize));
+        assert!(Journal::open(&path).await.is_err(), "{name} guard opened");
+        assert_eq!(raw_version_and_state_guard(&path).await?, before);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_exact_v61_state_guard_migrates_to_the_normalized_current_guard() -> TestResult<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("journal.db");
+    create_v61_with_state_guard(&path, Some(EXECUTION_DECISION_STATE_GUARD_BEFORE_ABANDON)).await?;
+    drop(Journal::open(&path).await?);
+    let (version, guard) = raw_version_and_state_guard(&path).await?;
+    assert_eq!(version, 62);
+    assert_eq!(
+        normalize(&guard.ok_or("state guard missing")?),
+        normalize(EXECUTION_DECISION_STATE_GUARD)
     );
     Ok(())
 }

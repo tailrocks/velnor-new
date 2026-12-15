@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use serde_json::json;
+use velnor_runner_github::Transport;
 use velnor_runner_github::workflow_run::{
     ComparedHookSourceFacts, UntrustedHookSourceInput, WorkflowRun, compare_hook_source,
     get_workflow_run_attempt,
@@ -58,15 +59,29 @@ pub(crate) fn verify_source_claim(
     token: &str,
     deadline: Instant,
 ) -> Result<VerifiedClaim, SourceFault> {
+    let mut transport = HttpsTransport::with_deadline(GITHUB_API, deadline)?;
+    verify_source_claim_with_transport(connection, policy, claim, token, deadline, &mut transport)
+}
+
+pub(crate) fn verify_source_claim_with_transport<T>(
+    connection: &RepositoryConnection,
+    policy: &ApprovedJobAuthorityPolicy,
+    claim: &SourceClaim,
+    token: &str,
+    deadline: Instant,
+    transport: &mut T,
+) -> Result<VerifiedClaim, SourceFault>
+where
+    T: Transport + ?Sized,
+{
     if Instant::now() >= deadline {
         return Err(SourceFault::TIMEOUT);
     }
     policy.validate_for(connection)?;
     let (owner, repository) = split_repository(&connection.repository)?;
     let target = connection.repository_target()?;
-    let mut transport = HttpsTransport::with_deadline(GITHUB_API, deadline)?;
     let run = get_workflow_run_attempt(
-        &mut transport,
+        &mut *transport,
         owner,
         repository,
         i64::try_from(claim.run_id).map_err(|_| HostError::Identity)?,
@@ -75,7 +90,7 @@ pub(crate) fn verify_source_claim(
     )
     .map_err(SourceFault::lookup)?;
     let hook_input = hook_input(claim, &run)?;
-    let compared = compare_hook_source(&mut transport, &hook_input, target, token)
+    let compared = compare_hook_source(&mut *transport, &hook_input, target, token)
         .map_err(SourceFault::compare)?;
     verify_compared_claim(claim, &compared)?;
     let closure = verify_workflow_closure(
@@ -89,7 +104,7 @@ pub(crate) fn verify_source_claim(
             run: &run,
             compared: &compared,
         },
-        &mut transport,
+        &mut *transport,
         token,
     )?;
     if Instant::now() >= deadline {

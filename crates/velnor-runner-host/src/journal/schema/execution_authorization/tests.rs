@@ -158,3 +158,82 @@ async fn a_current_journal_refuses_the_version_52_proof_guards() -> TestResult<(
     );
     Ok(())
 }
+
+const WEAKENED_STATE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS execution_decision_state_guard BEFORE UPDATE ON connection_execution_decisions WHEN 0 BEGIN SELECT RAISE(ABORT, 'invalid execution decision transition'); END";
+
+async fn raw_version(connection: &turso::Connection) -> TestResult<i64> {
+    let mut rows = connection.query("PRAGMA user_version", ()).await?;
+    Ok(rows.next().await?.ok_or("version")?.get(0)?)
+}
+
+async fn raw_state_guard(connection: &turso::Connection) -> TestResult<Option<String>> {
+    let mut rows = connection
+        .query(
+            "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'execution_decision_state_guard'",
+            (),
+        )
+        .await?;
+    Ok(rows
+        .next()
+        .await?
+        .map(|row| row.get::<String>(0))
+        .transpose()?)
+}
+
+#[tokio::test]
+async fn validate_v53_rejects_a_missing_or_weakened_historical_guard_without_mutation()
+-> TestResult<()> {
+    let directory = tempfile::tempdir()?;
+    for (name, guard) in [("missing", None), ("weakened", Some(WEAKENED_STATE_GUARD))] {
+        let journal = Journal::open(&directory.path().join(format!("{name}.db"))).await?;
+        let connection = journal.connection().await?;
+        connection.execute("PRAGMA user_version = 59", ()).await?;
+        connection
+            .execute("DROP TRIGGER execution_decision_state_guard", ())
+            .await?;
+        if let Some(guard) = guard {
+            connection.execute(guard, ()).await?;
+        }
+
+        assert!(
+            super::validate_v53(&connection).await.is_err(),
+            "{name}: the historical guard was replaced before validation"
+        );
+        assert_eq!(raw_version(&connection).await?, 59, "{name}");
+        assert_eq!(
+            raw_state_guard(&connection)
+                .await?
+                .map(|sql| crate::journal::schema::sql_normalization::normalize(&sql)),
+            guard.map(crate::journal::schema::sql_normalization::normalize),
+            "{name}: validation mutated the rejected guard"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn validate_v53_normalizes_the_exact_historical_guard() -> TestResult<()> {
+    let directory = tempfile::tempdir()?;
+    let journal = Journal::open(&directory.path().join("journal.db")).await?;
+    let connection = journal.connection().await?;
+    connection.execute("PRAGMA user_version = 59", ()).await?;
+    connection
+        .execute("DROP TRIGGER execution_decision_state_guard", ())
+        .await?;
+    connection
+        .execute(super::EXECUTION_DECISION_STATE_GUARD_BEFORE_ABANDON, ())
+        .await?;
+
+    super::validate_v53(&connection).await?;
+
+    assert_eq!(raw_version(&connection).await?, 59);
+    assert_eq!(
+        raw_state_guard(&connection)
+            .await?
+            .map(|sql| crate::journal::schema::sql_normalization::normalize(&sql)),
+        Some(crate::journal::schema::sql_normalization::normalize(
+            super::EXECUTION_DECISION_STATE_GUARD,
+        ))
+    );
+    Ok(())
+}

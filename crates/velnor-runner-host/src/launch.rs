@@ -22,6 +22,10 @@ mod inspect;
 pub(crate) mod jit_conflict;
 mod name_taken;
 mod resource_probe;
+#[cfg(test)]
+pub(crate) use resource_probe::publication::{
+    RemovedPublicationFixture, job_facts_publication_for_test, removed_cleanup_for_test,
+};
 pub(crate) use resource_probe::{
     ProjectedCandidate, inspect_projected_candidate, qualify_mac_family,
 };
@@ -49,6 +53,8 @@ pub(crate) use resource_probe::StartPermit;
 pub(crate) use resource_probe::VerifiedProbeCleanup;
 pub(crate) use resource_probe::build_pin_status;
 pub(crate) use resource_probe::collect_readiness_sample;
+#[cfg(test)]
+pub(crate) use resource_probe::permit_for_test_with_sample;
 
 pub(crate) use resource_probe::publication::VerifiedExecutionPublicationCleanup;
 pub(crate) use resource_probe::run_doctor_probe;

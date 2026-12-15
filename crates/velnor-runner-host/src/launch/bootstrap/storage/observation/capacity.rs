@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{super::VerifiedWorkerStorageObservation, worker::MeasuredAttachment};
+use super::worker::MeasuredAttachment;
+use velnor_resource_probe::worker_binding::SelfStorageObservation;
 
 pub(super) const BTRFS_MAGIC: u64 = 0x9123_683e;
 const TMPFS_MAGIC: u64 = 0x0102_1994;
@@ -155,12 +156,12 @@ pub(super) fn instance_binding_digest(
     runner_id: &str,
     dind_id: &str,
     boot_id: &str,
-    runner: &VerifiedWorkerStorageObservation,
-    dind: &VerifiedWorkerStorageObservation,
+    runner: &SelfStorageObservation,
+    dind: &SelfStorageObservation,
     owned: &OwnedCgroupObservation,
 ) -> Result<String, HostError> {
-    let runner = serde_json::to_vec(runner.observation()).map_err(|_| HostError::Frame)?;
-    let dind = serde_json::to_vec(dind.observation()).map_err(|_| HostError::Frame)?;
+    let runner = serde_json::to_vec(runner).map_err(|_| HostError::Frame)?;
+    let dind = serde_json::to_vec(dind).map_err(|_| HostError::Frame)?;
     let owned = serde_json::to_vec(owned).map_err(|_| HostError::Frame)?;
     let mut hasher = Sha256::new();
     hasher.update(b"velnor-storage-binding-v1\0");

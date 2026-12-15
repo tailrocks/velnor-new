@@ -78,17 +78,30 @@ fn observation(available: u64) -> Option<Observation> {
 }
 
 fn observation_for(available: u64, engine_id: &str, root_digest: &str) -> Option<Observation> {
+    observation_with_sample(available, engine_id, root_digest, OPERATION_ID, 8)
+}
+
+fn observation_with_sample(
+    available: u64,
+    engine_id: &str,
+    root_digest: &str,
+    sample_generation_id: &str,
+    cpus: u32,
+) -> Option<Observation> {
+    let mut record = record(available);
+    record.probe_cgroup_cpuset_cpus_count = cpus;
+    record.cpu_ancestor_limits[0].cpuset_cpus_count = cpus;
     Observation::new(ObservationInput {
-        record: record(available),
-        cpus: 8,
+        record,
+        cpus,
         inspected_host_pid: 1234,
         memory_total_bytes: available.checked_add(GIB)?,
         engine_id: engine_id.to_owned(),
         docker_root_digest: root_digest.to_owned(),
-        sample_generation_id: OPERATION_ID.to_owned(),
+        sample_generation_id: sample_generation_id.to_owned(),
         observed_at: Instant::now(),
         startup_evidence: ProbeStartupEvidence::new(
-            ProbeCleanupEvidence::for_test(OPERATION_ID, engine_id, root_digest),
+            ProbeCleanupEvidence::for_test(sample_generation_id, engine_id, root_digest),
             ProbeImagePreparationEvidence::for_test(engine_id, root_digest),
         ),
     })
@@ -147,4 +160,19 @@ pub(in crate::launch) fn permit_for_test(
     root_digest: &str,
 ) -> Option<StartPermit> {
     observation_for(required()? + GIB, engine_id, root_digest)?.into_start_permit(budget()?)
+}
+
+pub(crate) fn permit_for_test_with_sample(
+    engine_id: &str,
+    root_digest: &str,
+    sample_generation_id: &str,
+) -> Option<StartPermit> {
+    observation_with_sample(
+        required()? + 32 * GIB,
+        engine_id,
+        root_digest,
+        sample_generation_id,
+        16,
+    )?
+    .into_start_permit(budget()?)
 }

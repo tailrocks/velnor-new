@@ -174,6 +174,11 @@ pub(crate) fn pre_jit_container_matches(
         && initializer_mounts_match(inspected, &view)
 }
 
+#[cfg(test)]
+pub(super) fn image_env_for_test() -> Vec<String> {
+    vec![predicates::IMAGE_PATH_ENV.to_owned()]
+}
+
 mod predicates;
 pub(crate) use predicates::container_matches_claim_identity;
 

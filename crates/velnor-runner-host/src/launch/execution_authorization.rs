@@ -13,6 +13,8 @@ pub(crate) use source::{
     AuthorizedExecutionSource, PersistedExecutionSource, PullClaim, SourceClaim, SourceFault,
     VerifiedWorkflowIdentity, verify_source_claim,
 };
+#[cfg(test)]
+pub(crate) use source::{LiveSourceVerification, verify_live_source_with_transport};
 pub(crate) use verifier::verify_execution_source;
 pub(crate) use wire::{
     ExecutionProofChallenge, ExecutionProofChallengeFields, PersistedExecutionDecision,

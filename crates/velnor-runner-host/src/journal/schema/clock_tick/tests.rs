@@ -44,7 +44,7 @@ async fn a_journal_with_exact_clock_guards_migrates_to_one_tick_windows_on_open(
     let connection = migrated.connection().await?;
     let mut rows = connection.query("PRAGMA user_version", ()).await?;
     let version: i64 = rows.next().await?.ok_or("version missing")?.get(0)?;
-    assert_eq!(version, super::VERSION);
+    assert_eq!(version, super::super::JOURNAL_VERSION);
     assert_eq!(stored_guards(&connection).await?, fresh);
     Ok(())
 }

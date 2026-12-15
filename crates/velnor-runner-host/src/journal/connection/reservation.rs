@@ -234,6 +234,9 @@ pub(crate) use storage_budget::{
     StorageProvisioningMemoryObservation, StorageRole, StorageRoleLimit, StorageSampleIdentity,
 };
 
+#[cfg(test)]
+pub(crate) use storage_budget::StorageAttachmentContract;
+
 pub(super) async fn validate_storage_budget_schema(
     connection: &turso::Connection,
 ) -> Result<(), crate::error::HostError> {

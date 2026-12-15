@@ -48,6 +48,22 @@ WHEN OLD.intent_id != NEW.intent_id OR OLD.reservation_id != NEW.reservation_id
    OR OLD.decision_no_copy IS NOT NEW.decision_no_copy
  ))
 BEGIN SELECT RAISE(ABORT, 'invalid execution decision transition'); END";
+pub(in crate::journal::schema::execution_authorization::ddl) fn state_guard_matches(
+    name: &str,
+    actual: &str,
+    expected: &str,
+    previous: bool,
+) -> bool {
+    let actual = super::super::super::super::sql_normalization::normalize(actual);
+    actual == super::super::super::super::sql_normalization::normalize(expected)
+        || previous
+            && name == "execution_decision_state_guard"
+            && actual
+                == super::super::super::super::sql_normalization::normalize(
+                    super::super::super::EXECUTION_DECISION_STATE_GUARD_BEFORE_ABANDON,
+                )
+}
+
 pub(in crate::journal::schema::execution_authorization::ddl) const DECISION_TRANSITION_GUARDS:
     &[(&str, &str)] = &[
     (
@@ -64,7 +80,7 @@ pub(in crate::journal::schema::execution_authorization::ddl) const DECISION_TRAN
     ),
     (
         "execution_decision_state_guard",
-        "CREATE TRIGGER IF NOT EXISTS execution_decision_state_guard BEFORE UPDATE ON connection_execution_decisions WHEN NOT ((OLD.delivery_state = 'prepared' AND NEW.delivery_state IN ('requested', 'abandoned')) OR (OLD.delivery_state = 'requested' AND NEW.delivery_state IN ('delivered', 'uncertain'))) BEGIN SELECT RAISE(ABORT, 'invalid execution decision transition'); END",
+        super::super::super::EXECUTION_DECISION_STATE_GUARD,
     ),
     (
         "execution_decision_delivered_file_guard",

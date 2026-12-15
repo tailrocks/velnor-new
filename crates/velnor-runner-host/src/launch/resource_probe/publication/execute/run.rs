@@ -285,14 +285,9 @@ async fn remove_and_retire(
     )
     .await?
     .map_err(|_| HostError::Docker)?;
-    if inspect_optional(docker, id, deadline).await?.is_some() {
-        return Err(HostError::Ownership);
-    }
-    let cleanup = VerifiedExecutionPublicationCleanup::after_exact_removal(
-        projection,
-        id,
-        ProbePhase::RemoveRequested,
-    )?;
+    let remaining = inspect_optional(docker, id, deadline).await?;
+    let cleanup =
+        VerifiedExecutionPublicationCleanup::after_removal(projection, id, remaining.as_ref())?;
     bounded(deadline, journal.retire_execution_publication(cleanup)).await??;
     Ok(())
 }

@@ -27,7 +27,13 @@ mod execute;
 mod projection;
 mod recover;
 mod request;
+#[cfg(test)]
+mod test;
 pub(super) use recover::recover_active;
+#[cfg(test)]
+pub(crate) use test::{
+    RemovedPublicationFixture, job_facts_publication_for_test, removed_cleanup_for_test,
+};
 
 pub(crate) struct ControlPublicationInput<'a> {
     pub(crate) docker: &'a Docker,
@@ -288,6 +294,17 @@ pub(crate) struct VerifiedExecutionPublicationCleanup {
 }
 
 impl VerifiedExecutionPublicationCleanup {
+    fn after_removal(
+        projection: &PublicationProjection,
+        container_id: &str,
+        remaining: Option<&bollard::models::ContainerInspectResponse>,
+    ) -> Result<Self, HostError> {
+        if remaining.is_some() {
+            return Err(HostError::Ownership);
+        }
+        Self::after_exact_removal(projection, container_id, ProbePhase::RemoveRequested)
+    }
+
     fn after_exact_removal(
         projection: &PublicationProjection,
         container_id: &str,

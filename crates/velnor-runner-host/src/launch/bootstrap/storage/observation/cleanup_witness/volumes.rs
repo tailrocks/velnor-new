@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use bollard::{Docker, errors::Error as DockerError};
+use bollard::{Docker, errors::Error as DockerError, models::Volume};
 use velnor_resource_probe::{
     cleanup_observer_wire::{CleanupObserverBinding, CleanupVolume, validate_binding},
     worker_binding::{OwnedCgroupObservation, WorkerRole},
@@ -12,7 +12,10 @@ use velnor_resource_probe::{
 use crate::{
     error::HostError,
     journal::{ConnectionJournal, StorageProvisioningPlan, StorageRole},
-    launch::{SelectedEngineContext, VerifiedWorkerImages, bootstrap::PreparedAcquiredBootstrap},
+    launch::{
+        SelectedEngineContext, VerifiedWorkerImages,
+        bootstrap::{PreparedAcquiredBootstrap, containers::VerifiedCreatedStorageObject},
+    },
     worker::storage_initialization::VerifiedStorageInitializationReady,
 };
 
@@ -51,47 +54,116 @@ pub(in crate::launch::bootstrap::storage::observation) async fn capture_cleanup_
     deadline: Instant,
 ) -> Result<CleanupObserverBinding, HostError> {
     let docker = context.docker;
-    let journal = context.journal;
     let engine = context.engine;
-    let images = context.images;
     let prepared = context.prepared;
-    let initialization = context.initialization;
+    let mut objects = Vec::with_capacity(VOLUME_ROLES.len());
+    for role in VOLUME_ROLES {
+        objects.push(object_for_role(prepared, role)?);
+    }
+    let inputs = CleanupInputs {
+        journal: context.journal,
+        engine,
+        images: context.images,
+        plan,
+        owned,
+        attachments,
+        initialization: context.initialization,
+        runner_id,
+        dind_id,
+        reservation_id: prepared.acquired().reservation_id(),
+        operation_id: prepared.acquired().intent_id(),
+        metadata_name: prepared.metadata().docker_name(),
+        metadata_id: prepared.metadata().docker_id(),
+        objects,
+    };
+    validate_inputs(&inputs)?;
+
+    within(deadline, verify_engine(docker, engine, deadline)).await??;
+    within(deadline, context.images.verify_for_engine(docker, engine)).await??;
+    let mut inspected = Vec::with_capacity(VOLUME_ROLES.len());
+    for object in &inputs.objects {
+        inspected.push(
+            within(deadline, docker.inspect_volume(object.docker_name()))
+                .await?
+                .map_err(|error| match error {
+                    DockerError::DockerResponseServerError {
+                        status_code: 404, ..
+                    } => HostError::Ownership,
+                    _ => HostError::Docker,
+                })?,
+        );
+    }
+    within(deadline, verify_engine(docker, engine, deadline)).await??;
+    cleanup_binding_from_inspections(&inputs, &inspected)
+}
+
+pub(crate) struct CleanupInputs<'a> {
+    pub(crate) journal: &'a ConnectionJournal,
+    pub(crate) engine: &'a SelectedEngineContext,
+    pub(crate) images: &'a VerifiedWorkerImages,
+    pub(crate) plan: &'a StorageProvisioningPlan,
+    pub(crate) owned: &'a OwnedCgroupObservation,
+    pub(crate) attachments: &'a [super::super::worker::MeasuredAttachment],
+    pub(crate) initialization: &'a VerifiedStorageInitializationReady,
+    pub(crate) runner_id: &'a str,
+    pub(crate) dind_id: &'a str,
+    pub(crate) reservation_id: i64,
+    pub(crate) operation_id: i64,
+    pub(crate) metadata_name: &'a str,
+    pub(crate) metadata_id: &'a str,
+    pub(crate) objects: Vec<&'a VerifiedCreatedStorageObject>,
+}
+
+fn validate_inputs(inputs: &CleanupInputs<'_>) -> Result<(), HostError> {
+    let (owned, plan, initialization) = (inputs.owned, inputs.plan, inputs.initialization);
     if owned.guest_boot_id.is_empty()
         || owned.daemon.host_pid == 0
         || owned.containers.len() != 2
-        || !engine.matches_images(images)
-        || plan.reservation_id() != prepared.acquired().reservation_id()
-        || plan.operation_id() != prepared.acquired().intent_id()
+        || inputs.objects.len() != VOLUME_ROLES.len()
+        || !inputs.engine.matches_images(inputs.images)
+        || plan.reservation_id() != inputs.reservation_id
+        || plan.operation_id() != inputs.operation_id
         || initialization.reservation_id() != plan.reservation_id()
         || initialization.operation_id() != plan.operation_id()
-        || initialization.engine_id() != engine.engine_id()
-        || initialization.docker_root_digest() != engine.docker_root_digest()
-        || initialization.metadata_volume_name() != prepared.metadata().docker_name()
-        || initialization.metadata_volume_id() != prepared.metadata().docker_id()
+        || initialization.engine_id() != inputs.engine.engine_id()
+        || initialization.docker_root_digest() != inputs.engine.docker_root_digest()
+        || initialization.metadata_volume_name() != inputs.metadata_name
+        || initialization.metadata_volume_id() != inputs.metadata_id
     {
         return Err(HostError::Identity);
     }
+    Ok(())
+}
 
-    within(deadline, verify_engine(docker, engine, deadline)).await??;
-    within(deadline, images.verify_for_engine(docker, engine)).await??;
+pub(crate) fn cleanup_binding_from_inspections(
+    inputs: &CleanupInputs<'_>,
+    inspected: &[Volume],
+) -> Result<CleanupObserverBinding, HostError> {
+    validate_inputs(inputs)?;
+    if inspected.len() != VOLUME_ROLES.len() {
+        return Err(HostError::Identity);
+    }
     let mut volumes = Vec::with_capacity(VOLUME_ROLES.len());
-    for role in VOLUME_ROLES {
-        let object = object_for_role(prepared, role)?;
-        validate_object_identity(object, plan, engine)?;
-        let inspected = within(deadline, docker.inspect_volume(object.docker_name()))
-            .await?
-            .map_err(|error| match error {
-                DockerError::DockerResponseServerError {
-                    status_code: 404, ..
-                } => HostError::Ownership,
-                _ => HostError::Docker,
-            })?;
-        verify_volume(&inspected, object.docker_name(), role, journal, plan)?;
-        let mountpoint = inspected.mountpoint.clone();
+    for ((role, object), volume) in VOLUME_ROLES.into_iter().zip(&inputs.objects).zip(inspected) {
+        validate_object_identity(object, inputs.plan, inputs.engine)?;
+        verify_volume(
+            volume,
+            object.docker_name(),
+            role,
+            inputs.journal,
+            inputs.plan,
+        )?;
+        let mountpoint = volume.mountpoint.clone();
         if mountpoint.is_empty() || mountpoint != mountpoint.trim() {
             return Err(HostError::Identity);
         }
-        let identity = volume_identity(attachments, role, runner_id, dind_id, initialization)?;
+        let identity = volume_identity(
+            inputs.attachments,
+            role,
+            inputs.runner_id,
+            inputs.dind_id,
+            inputs.initialization,
+        )?;
         volumes.push(CleanupVolume {
             role: role.as_str().to_owned(),
             mountpoint,
@@ -100,21 +172,35 @@ pub(in crate::launch::bootstrap::storage::observation) async fn capture_cleanup_
             inode: identity.inode,
         });
     }
-    within(deadline, verify_engine(docker, engine, deadline)).await??;
+    let job_facts_inode = inputs
+        .plan
+        .roles()
+        .iter()
+        .any(|role| role.role() == StorageRole::EngineMetadata)
+        .then(|| inputs.initialization.job_facts().inode());
+    assemble_cleanup_binding(
+        inputs.owned,
+        inputs.attachments,
+        inputs.runner_id,
+        inputs.dind_id,
+        volumes,
+        job_facts_inode,
+    )
+}
 
+fn assemble_cleanup_binding(
+    owned: &OwnedCgroupObservation,
+    attachments: &[super::super::worker::MeasuredAttachment],
+    runner_id: &str,
+    dind_id: &str,
+    volume_mountpoints: Vec<CleanupVolume>,
+    metadata_job_facts_inode: Option<u64>,
+) -> Result<CleanupObserverBinding, HostError> {
     let runner = container_witness(owned, WorkerRole::Runner)?;
     let dind = container_witness(owned, WorkerRole::Dind)?;
     let binding = CleanupObserverBinding {
         expected_guest_boot_id: owned.guest_boot_id.clone(),
-        metadata_job_facts_inode: if plan
-            .roles()
-            .iter()
-            .any(|role| role.role() == StorageRole::EngineMetadata)
-        {
-            Some(initialization.job_facts().inode())
-        } else {
-            None
-        },
+        metadata_job_facts_inode,
         docker_root: docker_root_identity(owned)?,
         daemon: process_identity(&owned.daemon)?,
         runner: process_identity(&runner.init)?,
@@ -123,7 +209,7 @@ pub(in crate::launch::bootstrap::storage::observation) async fn capture_cleanup_
             runner.init.cgroup_path.clone(),
             dind.init.cgroup_path.clone(),
         ],
-        volume_mountpoints: volumes,
+        volume_mountpoints,
         owned_tmpfs_devices: tmpfs_devices(attachments, runner_id, dind_id)?,
     };
     validate_binding(&binding).map_err(|_| HostError::Identity)?;

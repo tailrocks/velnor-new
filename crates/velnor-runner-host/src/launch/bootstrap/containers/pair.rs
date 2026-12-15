@@ -24,6 +24,8 @@ pub use config::runner_pair_environment;
 pub(in crate::launch::bootstrap) use production::create_spec_sha256;
 pub(crate) use production::verify_pre_jit_created;
 pub(crate) use production::{BootstrapPairInput, start_bootstrap_pair};
+#[cfg(test)]
+pub(crate) use production::{CreatedProofFixture, created_for_test, started_for_test};
 pub(crate) use spec::PairCreate;
 pub(crate) use spec::PairSpecContext;
 pub(in crate::launch::bootstrap) use spec::create_spec;

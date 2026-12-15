@@ -29,7 +29,7 @@ mod exchange;
 use exchange::{ChannelExchange, exchange_channel_record};
 
 mod attachments;
-use attachments::make_mount;
+use attachments::{make_mount, validate_storage_attachments};
 
 const CONTROL_PATH: &str = "/opt/velnor/source-proof/control";
 const CONTROL_SOURCE: &str = "source-proof/control";
@@ -63,7 +63,8 @@ pub(crate) async fn measure_proof_channel(
         runner,
         deadline,
     } = measurement;
-    validate_inputs(engine, acquired, started, storage, metadata, runner)?;
+    let identity = ChannelIdentity::from_acquired(acquired)?;
+    validate_inputs(engine, &identity, started, storage, metadata, runner)?;
     within(deadline, images.verify_for_engine(docker, engine)).await??;
     inspect_runner(docker, images, started.runner_container_id(), deadline).await?;
 
@@ -85,23 +86,93 @@ pub(crate) async fn measure_proof_channel(
     )
     .await?;
     inspect_runner(docker, images, started.runner_container_id(), deadline).await?;
-    make_binding(acquired, started, storage, metadata, runner, &observation)
+    make_binding(&identity, started, storage, metadata, runner, &observation)
+}
+
+pub(crate) struct ChannelIdentity<'a> {
+    pub(crate) reservation_id: i64,
+    pub(crate) operation_id: i64,
+    pub(crate) connection_id: &'a str,
+    pub(crate) scale_set_id: i64,
+    pub(crate) request_id: i64,
+    pub(crate) runner_name: &'a str,
+}
+
+impl<'a> ChannelIdentity<'a> {
+    fn from_acquired(acquired: &'a AcquiredProvisioning) -> Result<Self, HostError> {
+        let assignment = acquired.request();
+        Ok(Self {
+            reservation_id: acquired.reservation_id(),
+            operation_id: acquired.intent_id(),
+            connection_id: assignment.connection_id().as_str(),
+            scale_set_id: assignment.scale_set_id(),
+            request_id: assignment.request_id().ok_or(HostError::Identity)?,
+            runner_name: acquired.runner_name(),
+        })
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct MeasuredChannel<'a> {
+    pub(crate) engine: &'a SelectedEngineContext,
+    pub(crate) identity: &'a ChannelIdentity<'a>,
+    pub(crate) started: &'a BootstrapStartReceipt,
+    pub(crate) storage: &'a VerifiedStorageResourceBinding,
+    pub(crate) metadata: &'a VerifiedCreatedStorageObject,
+    pub(crate) runner: &'a RunnerReference,
+    pub(crate) observation: &'a ExecutionChannelObservation,
+}
+
+#[cfg(test)]
+pub(crate) fn verify_measured_channel(
+    measured: &MeasuredChannel<'_>,
+) -> Result<VerifiedProofChannelBinding, HostError> {
+    validate_inputs(
+        measured.engine,
+        measured.identity,
+        measured.started,
+        measured.storage,
+        measured.metadata,
+        measured.runner,
+    )?;
+    verify_observation(
+        measured.observation,
+        &measured.observation.operation_id,
+        measured.storage,
+        measured.started,
+    )?;
+    make_binding(
+        measured.identity,
+        measured.started,
+        measured.storage,
+        measured.metadata,
+        measured.runner,
+        measured.observation,
+    )
+}
+
+fn verify_observation(
+    observation: &ExecutionChannelObservation,
+    operation_id: &str,
+    storage: &VerifiedStorageResourceBinding,
+    started: &BootstrapStartReceipt,
+) -> Result<(), HostError> {
+    validate_observation(observation, operation_id, storage.guest_boot_id())?;
+    validate_storage_attachments(observation, storage, started)
 }
 
 fn validate_inputs(
     engine: &SelectedEngineContext,
-    acquired: &AcquiredProvisioning,
+    identity: &ChannelIdentity<'_>,
     started: &BootstrapStartReceipt,
     storage: &VerifiedStorageResourceBinding,
     metadata: &VerifiedCreatedStorageObject,
     runner: &RunnerReference,
 ) -> Result<(), HostError> {
-    let assignment = acquired.request();
-    let request_id = assignment.request_id().ok_or(HostError::Identity)?;
     if !started.runner_stdin_open()
         || !started.jit_withheld()
-        || started.reservation_id() != acquired.reservation_id()
-        || started.operation_id() != acquired.intent_id()
+        || started.reservation_id() != identity.reservation_id
+        || started.operation_id() != identity.operation_id
         || started.reservation_id() != storage.reservation_id()
         || started.operation_id() != storage.operation_id()
         || started.engine_id() != engine.engine_id()
@@ -109,16 +180,16 @@ fn validate_inputs(
         || started.runner_container_id() != storage.runner_container_id()
         || started.dind_container_id() != storage.dind_container_id()
         || runner.id <= 0
-        || runner.name != acquired.runner_name()
-        || runner.runner_scale_set_id != assignment.scale_set_id()
-        || metadata.reservation_id() != acquired.reservation_id()
-        || metadata.operation_id() != acquired.intent_id()
+        || runner.name != identity.runner_name
+        || runner.runner_scale_set_id != identity.scale_set_id
+        || metadata.reservation_id() != identity.reservation_id
+        || metadata.operation_id() != identity.operation_id
         || metadata.engine_id() != engine.engine_id()
         || metadata.docker_root_digest() != engine.docker_root_digest()
         || metadata.role() != StorageRole::EngineMetadata
         || storage.instance_binding_digest().is_empty()
         || storage.guest_boot_id().is_empty()
-        || request_id <= 0
+        || identity.request_id <= 0
     {
         return Err(HostError::Identity);
     }
@@ -159,21 +230,19 @@ fn validate_observation(
 }
 
 fn make_binding(
-    acquired: &AcquiredProvisioning,
+    identity: &ChannelIdentity<'_>,
     started: &BootstrapStartReceipt,
     storage: &VerifiedStorageResourceBinding,
     metadata: &VerifiedCreatedStorageObject,
     runner: &RunnerReference,
     observation: &ExecutionChannelObservation,
 ) -> Result<VerifiedProofChannelBinding, HostError> {
-    let assignment = acquired.request();
-    let witness_request_id = assignment.request_id().ok_or(HostError::Identity)?;
     let binding = VerifiedProofChannelBinding {
-        reservation_id: acquired.reservation_id(),
-        operation_id: acquired.intent_id(),
-        connection_id: assignment.connection_id().as_str().to_owned(),
-        scale_set_id: assignment.scale_set_id(),
-        witness_request_id,
+        reservation_id: identity.reservation_id,
+        operation_id: identity.operation_id,
+        connection_id: identity.connection_id.to_owned(),
+        scale_set_id: identity.scale_set_id,
+        witness_request_id: identity.request_id,
         engine_id: started.engine_id().to_owned(),
         docker_root_digest: started.docker_root_digest().to_owned(),
         runner_id: runner.id,

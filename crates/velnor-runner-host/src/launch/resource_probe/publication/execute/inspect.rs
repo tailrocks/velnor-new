@@ -26,7 +26,17 @@ pub(super) fn matches_exited(
     response: &ContainerInspectResponse,
     id: &str,
 ) -> bool {
-    matches_identity(projection, volume, response, id)
+    matches_exited_with_volume(projection, volume.name(), volume.mountpoint(), response, id)
+}
+
+pub(in crate::launch::resource_probe::publication) fn matches_exited_with_volume(
+    projection: &PublicationProjection,
+    volume_name: &str,
+    mountpoint: &str,
+    response: &ContainerInspectResponse,
+    id: &str,
+) -> bool {
+    matches_identity_with_volume(projection, volume_name, mountpoint, response, id)
         && response.state.as_ref().is_some_and(|state| {
             state.status == Some(ContainerStateStatusEnum::EXITED)
                 && state.running == Some(false)

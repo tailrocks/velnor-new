@@ -3,10 +3,12 @@
 
 use std::time::Instant;
 
+use velnor_runner_github::Transport;
 use velnor_runner_github::workflow_run::{ComparedHookPullRequestFacts, ComparedHookSourceFacts};
 
 use crate::config::{ApprovedJobAuthorityPolicy, RepositoryConnection};
 use crate::error::HostError;
+use crate::https::HttpsTransport;
 use crate::journal::execution_authorization::NativeStartedSourceContext;
 use crate::worker::execution_authorization::VerifiedProofChannelBinding;
 
@@ -16,7 +18,22 @@ mod claim;
 mod fault;
 #[path = "verifier/workflow_verification.rs"]
 mod workflow_verification;
+use claim::verify_source_claim_with_transport;
 pub(crate) use claim::{PullClaim, SourceClaim, verify_source_claim};
+
+const GITHUB_API: &str = "https://api.github.com";
+
+#[derive(Clone, Copy)]
+pub(crate) struct LiveSourceVerification<'a> {
+    pub(crate) connection: &'a RepositoryConnection,
+    pub(crate) policy: &'a ApprovedJobAuthorityPolicy,
+    pub(crate) request: &'a ExecutionSourceRequest,
+    pub(crate) channel: &'a VerifiedProofChannelBinding,
+    pub(crate) native: &'a NativeStartedSourceContext,
+    pub(crate) token: &'a str,
+    pub(crate) deadline: Instant,
+}
+
 pub(crate) use fault::SourceFault;
 use workflow_verification::VerifiedWorkflowClosure;
 
@@ -34,6 +51,37 @@ pub(crate) fn verify_live_source(
     token: &str,
     deadline: Instant,
 ) -> Result<AuthorizedExecutionSource, HostError> {
+    let mut transport = HttpsTransport::with_deadline(GITHUB_API, deadline)?;
+    verify_live_source_with_transport(
+        LiveSourceVerification {
+            connection,
+            policy,
+            request,
+            channel,
+            native,
+            token,
+            deadline,
+        },
+        &mut transport,
+    )
+}
+
+pub(crate) fn verify_live_source_with_transport<T>(
+    input: LiveSourceVerification<'_>,
+    transport: &mut T,
+) -> Result<AuthorizedExecutionSource, HostError>
+where
+    T: Transport + ?Sized,
+{
+    let LiveSourceVerification {
+        connection,
+        policy,
+        request,
+        channel,
+        native,
+        token,
+        deadline,
+    } = input;
     if Instant::now() >= deadline {
         return Err(HostError::Identity);
     }
@@ -49,8 +97,9 @@ pub(crate) fn verify_live_source(
         return Err(HostError::Identity);
     }
     let claim = claim_of(request, native)?;
-    let verified = verify_source_claim(connection, policy, &claim, token, deadline)
-        .map_err(SourceFault::into_host)?;
+    let verified =
+        verify_source_claim_with_transport(connection, policy, &claim, token, deadline, transport)
+            .map_err(SourceFault::into_host)?;
     let source = persist_verified_source(request, channel, &verified.compared, verified.closure)?;
     if Instant::now() >= deadline {
         return Err(HostError::Identity);

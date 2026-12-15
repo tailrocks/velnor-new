@@ -12,6 +12,8 @@ use velnor_resource_probe::{
 #[path = "cleanup_witness/volumes.rs"]
 mod volumes;
 
+#[cfg(test)]
+pub(crate) use volumes::{CleanupInputs, cleanup_binding_from_inspections};
 pub(super) use volumes::{CleanupObservationContext, capture_cleanup_binding};
 
 use crate::{error::HostError, journal::EngineContext, launch::SelectedEngineContext};

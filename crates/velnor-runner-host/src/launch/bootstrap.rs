@@ -20,6 +20,8 @@ pub(crate) use adapter::PreparedAcquiredBootstrap;
 pub(crate) use cleanup::{
     NativeCleanupRuntime, PendingStorageCleanupWitness, VerifiedStorageCleanup,
 };
+#[cfg(test)]
+pub(crate) use containers::CreatedProofFixture;
 pub use containers::{BootstrapContainerRole, runner_pair_environment};
 pub(crate) use containers::{
     BootstrapPairInput, BootstrapStartReceipt, PendingBootstrapPair, StartedBootstrapPair,
@@ -54,3 +56,5 @@ pub(crate) use storage::VerifiedStorageResourceBinding;
 pub(in crate::launch) use storage::observe_storage_resources_with_provider;
 pub use storage::{ObservedContainerCgroup, observed_cgroups};
 pub(crate) use storage::{ObservedStorageAttachment, ObservedStorageRole};
+#[cfg(test)]
+pub(crate) use storage::{StorageObservationFixture, storage_resource_binding_for_test};

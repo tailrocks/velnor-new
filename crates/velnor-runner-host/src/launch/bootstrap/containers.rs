@@ -16,6 +16,8 @@ pub(in crate::launch::bootstrap) use network::validate_pre_jit_network;
 pub(crate) use network::{
     VerifiedStorageNetworkCreated, VerifiedStorageNetworkRemoved, create_owned_network,
 };
+#[cfg(test)]
+pub(crate) use pair::CreatedProofFixture;
 pub use pair::runner_pair_environment;
 pub(crate) use pair::{
     BootstrapPairInput, PendingBootstrapPair, StartedBootstrapPair, start_bootstrap_pair,
@@ -120,6 +122,15 @@ impl VerifiedBootstrapContainerCreated {
     pub(crate) fn container_id(&self) -> &str {
         &self.container_id
     }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        claim: &crate::journal::BootstrapContainerCreateClaim,
+        container_id: &str,
+        fixture: &pair::CreatedProofFixture<'_>,
+    ) -> Result<Self, crate::error::HostError> {
+        pair::created_for_test(claim, container_id, fixture)
+    }
 }
 
 pub(crate) struct VerifiedCreatedStorageObject {
@@ -180,6 +191,14 @@ impl VerifiedCreatedStorageObject {
             docker_id: docker_name.to_owned(),
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn verified_for_test(
+        connection_id: &str,
+        claim: &crate::journal::StorageObjectCreateClaim,
+    ) -> Result<Self, crate::error::HostError> {
+        storage_object::created_for_test(connection_id, claim)
+    }
 }
 
 pub(crate) struct BootstrapStartReceipt {
@@ -224,5 +243,13 @@ impl BootstrapStartReceipt {
 
     pub(crate) const fn jit_withheld(&self) -> bool {
         self.jit_withheld
+    }
+
+    #[cfg(test)]
+    pub(crate) fn started_for_test(
+        handoff: &crate::journal::VerifiedMetadataInitializationHandoff,
+        claim: &crate::journal::BootstrapStartClaim,
+    ) -> Result<(Self, VerifiedBootstrapMountHandoff), crate::error::HostError> {
+        pair::started_for_test(handoff, claim)
     }
 }

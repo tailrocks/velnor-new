@@ -9,6 +9,8 @@ use velnor_resource_probe::execution_channel_wire::{
 };
 
 mod measure;
+#[cfg(test)]
+pub(crate) use measure::{ChannelIdentity, MeasuredChannel, verify_measured_channel};
 pub(crate) use measure::{ProofChannelMeasurement, measure_proof_channel};
 mod read_request;
 pub(crate) use read_request::{
