@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{DependencyKind, RepoView, TargetKind};
-use velnor_rust::CONFIG_PATH;
+use velnor_model::{DependencyKind, RepoPath, RepoView, TargetKind};
+use velnor_rust::{CONFIG_PATH, DetectError, Reason, detect};
 
 use crate::facts::{TestResult, package, repo};
 use crate::pipeline::workflow;
@@ -18,6 +18,23 @@ fn view(
     files.extend_from_slice(manifests);
     repo(vec![("Cargo.toml", packages)], &files)
 }
+
+fn assert_conditional_refusal(view: &RepoView) -> TestResult {
+    let Err(error) = detect(view) else {
+        return Err("conditional feature forwarding must be refused".into());
+    };
+    match error {
+        DetectError::Invalid {
+            path,
+            reason: Reason::FeatureForwardedThroughTargetTable { .. },
+        } => assert_eq!(path, RepoPath::new("a/Cargo.toml")?),
+        error => return Err(format!("unexpected detection result: {error:?}").into()),
+    }
+    Ok(())
+}
+
+include!("harness_conditional/cfg_pairs.rs");
+include!("harness_conditional/weak.rs");
 
 #[test]
 fn the_per_package_steps_and_the_archive_build_follow_the_packages_the_plan_selected() -> TestResult
@@ -226,34 +243,51 @@ fn chained_conditional_forwards_to_gated_harness_are_rejected() -> TestResult {
 }
 
 #[test]
-fn chained_forward_under_a_more_specific_target_os_is_rejected() -> TestResult {
+fn a_newly_reachable_forward_is_refused_only_when_its_cfg_is_compatible() -> TestResult {
     let workspace = "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\nresolver = \"2\"\n";
     let manifest_a = "[package]\nname = \"a\"\n[features]\ny = []\n[[test]]\nname = \"gated\"\nharness = false\nrequired-features = [\"y\"]\n";
     let manifest_b = "[package]\nname = \"b\"\n[features]\ndefault = [\"c/x\"]\n[target.'cfg(unix)'.dependencies]\nc = { path = \"../c\" }\n";
-    let manifest_c = "[package]\nname = \"c\"\n[features]\nx = [\"a/y\"]\n[target.'cfg(target_os = \"linux\")'.dependencies]\na = { path = \"../a\" }\n";
-    let a = package("a", "a/Cargo.toml", &[], &[("gated", TargetKind::Test, true)])?;
-    let b = package(
-        "b",
-        "b/Cargo.toml",
-        &[("c", DependencyKind::Normal, "c/Cargo.toml")],
-        &[("b", TargetKind::Lib, true)],
-    )?;
-    let c = package(
-        "c",
-        "c/Cargo.toml",
-        &[("a", DependencyKind::Normal, "a/Cargo.toml")],
-        &[("c", TargetKind::Lib, true)],
-    )?;
-    let v = view(
-        &[
-            ("Cargo.toml", workspace),
-            ("a/Cargo.toml", manifest_a),
-            ("b/Cargo.toml", manifest_b),
-            ("c/Cargo.toml", manifest_c),
-        ],
-        vec![a, b, c],
-    )?;
-    assert!(workflow(&v).is_err());
+    for target_os in ["linux", "windows"] {
+        let cfg = format!("cfg(target_os = \"{target_os}\")");
+        let manifest_c = format!(
+            "[package]\nname = \"c\"\n[features]\nx = [\"a/y\"]\n[target.'{cfg}'.dependencies]\na = {{ path = \"../a\" }}\n"
+        );
+        let a = package(
+            "a",
+            "a/Cargo.toml",
+            &[],
+            &[("gated", TargetKind::Test, true)],
+        )?;
+        let mut b = package(
+            "b",
+            "b/Cargo.toml",
+            &[("c", DependencyKind::Normal, "c/Cargo.toml")],
+            &[("b", TargetKind::Lib, true)],
+        )?;
+        b.dependencies[0].platform = Some("cfg(unix)".to_owned());
+        let mut c = package(
+            "c",
+            "c/Cargo.toml",
+            &[("a", DependencyKind::Normal, "a/Cargo.toml")],
+            &[("c", TargetKind::Lib, true)],
+        )?;
+        c.dependencies[0].platform = Some(cfg);
+        let v = view(
+            &[
+                ("Cargo.toml", workspace),
+                ("a/Cargo.toml", manifest_a),
+                ("b/Cargo.toml", manifest_b),
+                ("c/Cargo.toml", &manifest_c),
+            ],
+            vec![a, b, c],
+        )?;
+        if target_os == "linux" {
+            assert_conditional_refusal(&v)?;
+        } else {
+            let text = workflow(&v)?;
+            assert!(!text.contains("--test=gated"), "{text}");
+        }
+    }
     Ok(())
 }
 

@@ -5,12 +5,12 @@ mod cfg_sets;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cfg_sets::consistent_cfg_sets;
+use cfg_sets::{find_consistent_cfg_set, manifest_target_cfgs};
 
 use velnor_model::{DependencyKind, RepoPath, RepoView, RustMetadata, RustPackage};
 
 use crate::error::{DetectError, Reason};
-use crate::harness::{enabled_features, tested_gated_harness_features};
+use crate::harness::{FeatureResolution, resolve_features, tested_gated_harness_features};
 use crate::toml_file::table;
 
 pub(crate) fn requested_by_siblings(
@@ -37,7 +37,7 @@ pub(crate) fn requested_by_siblings(
             .flatten()
             .cloned()
             .collect();
-        let unconditional = enabled_features(package_manifest, &base_asked);
+        let unconditional = resolve_features(package_manifest, &base_asked).enabled;
         let unsatisfied: Vec<Vec<String>> =
             tested_gated_harness_features(package_manifest, package)
                 .into_iter()
@@ -54,29 +54,34 @@ pub(crate) fn requested_by_siblings(
             }
             let all_cfgs_vec: Vec<String> = all_cfgs.into_iter().collect();
             for (target, cfg_expr, dep_name, feat) in forwards {
-                for active_cfgs in consistent_cfg_sets(&cfg_expr, &all_cfgs_vec) {
-                    let mut seed = requested.clone();
-                    seed.entry(target).or_default().insert(feat.clone());
-                    let sim = propagate_all(metadata, &manifests, split_build, &active_cfgs, seed);
-                    let sim_asked: Vec<String> = sim
-                        .get(&package.manifest)
-                        .into_iter()
-                        .flatten()
-                        .cloned()
-                        .collect();
-                    let after = enabled_features(package_manifest, &sim_asked);
-                    let changes_harness = unsatisfied
-                        .iter()
-                        .any(|req| req.iter().all(|f| f.contains('/') || after.contains(f)));
-                    if changes_harness {
-                        return Err(DetectError::invalid(
-                            &package.manifest,
-                            Reason::FeatureForwardedThroughTargetTable {
-                                dependency: dep_name,
-                                feature: feat,
-                            },
-                        ));
-                    }
+                if let Some(error) =
+                    find_consistent_cfg_set(&cfg_expr, &all_cfgs_vec, |active_cfgs| {
+                        let mut seed = requested.clone();
+                        seed.entry(target).or_default().insert(feat.clone());
+                        let sim =
+                            propagate_all(metadata, &manifests, split_build, active_cfgs, seed);
+                        let sim_asked: Vec<String> = sim
+                            .get(&package.manifest)
+                            .into_iter()
+                            .flatten()
+                            .cloned()
+                            .collect();
+                        let after = resolve_features(package_manifest, &sim_asked).enabled;
+                        let changes_harness = unsatisfied
+                            .iter()
+                            .any(|req| req.iter().all(|f| f.contains('/') || after.contains(f)));
+                        changes_harness.then(|| {
+                            DetectError::invalid(
+                                &package.manifest,
+                                Reason::FeatureForwardedThroughTargetTable {
+                                    dependency: dep_name.clone(),
+                                    feature: feat.clone(),
+                                },
+                            )
+                        })
+                    })
+                {
+                    return Err(error);
                 }
             }
         }
@@ -129,7 +134,12 @@ fn propagate_unconditional<'a>(
                     if plain.is_empty() && conditional.is_empty() {
                         plain.insert(dependency.name.to_string());
                     }
-                    wanted.extend(forwarded_features(parsed, enabled, &plain));
+                    wanted.extend(forwarded_features(
+                        parsed,
+                        enabled,
+                        &plain,
+                        dependency.optional,
+                    ));
                 }
                 let slot = requested.entry(target).or_default();
                 for feature in wanted {
@@ -166,15 +176,6 @@ fn propagate_all<'a>(
     }
 }
 
-fn manifest_target_cfgs(manifests: &BTreeMap<&RepoPath, toml::Table>) -> BTreeSet<String> {
-    manifests
-        .values()
-        .filter_map(|table| table.get("target").and_then(toml::Value::as_table))
-        .flat_map(toml::Table::keys)
-        .cloned()
-        .collect()
-}
-
 fn conditional_forwards<'a>(
     metadata: &'a RustMetadata,
     manifests: &BTreeMap<&'a RepoPath, toml::Table>,
@@ -209,7 +210,9 @@ fn conditional_forwards<'a>(
                 split_build,
             );
             for (cfg_expr, keys) in conditional {
-                for (dep_name, feat) in forwarded_feature_pairs(parsed, enabled, &keys) {
+                for (dep_name, feat) in
+                    forwarded_feature_pairs(parsed, enabled, &keys, dependency.optional)
+                {
                     forwards.push((target, cfg_expr.clone(), dep_name, feat));
                 }
             }
@@ -222,7 +225,7 @@ fn member_features(
     manifest: Option<&toml::Table>,
     requested: &BTreeMap<&RepoPath, BTreeSet<String>>,
     member: &RepoPath,
-) -> Option<BTreeSet<String>> {
+) -> Option<FeatureResolution> {
     manifest.map(|parsed| {
         let asked: Vec<String> = requested
             .get(member)
@@ -230,7 +233,7 @@ fn member_features(
             .flatten()
             .cloned()
             .collect();
-        enabled_features(parsed, &asked)
+        resolve_features(parsed, &asked)
     })
 }
 
@@ -346,10 +349,11 @@ fn dependency_keys(
 
 fn forwarded_features(
     manifest: &toml::Table,
-    enabled: &BTreeSet<String>,
+    resolution: &FeatureResolution,
     keys: &BTreeSet<String>,
+    optional: bool,
 ) -> Vec<String> {
-    forwarded_feature_pairs(manifest, enabled, keys)
+    forwarded_feature_pairs(manifest, resolution, keys, optional)
         .into_iter()
         .map(|(_, feature)| feature)
         .collect()
@@ -357,20 +361,26 @@ fn forwarded_features(
 
 fn forwarded_feature_pairs(
     manifest: &toml::Table,
-    enabled: &BTreeSet<String>,
+    resolution: &FeatureResolution,
     keys: &BTreeSet<String>,
+    optional: bool,
 ) -> Vec<(String, String)> {
     manifest
         .get("features")
         .and_then(toml::Value::as_table)
         .into_iter()
         .flatten()
-        .filter(|(name, _)| enabled.contains(*name))
+        .filter(|(name, _)| resolution.enabled.contains(*name))
         .filter_map(|(_, members)| members.as_array())
         .flatten()
         .filter_map(toml::Value::as_str)
         .filter_map(|member| member.split_once('/'))
-        .filter(|(name, _)| keys.contains(name.trim_end_matches('?')))
+        .filter(|(name, _)| {
+            let weak = name.ends_with('?');
+            let name = name.trim_end_matches('?');
+            keys.contains(name)
+                && (!weak || !optional || resolution.activated_optional_dependencies.contains(name))
+        })
         .map(|(name, feature)| (name.trim_end_matches('?').to_owned(), feature.to_owned()))
         .collect()
 }

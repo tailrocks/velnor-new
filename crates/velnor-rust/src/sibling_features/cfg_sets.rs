@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use velnor_model::RepoPath;
 
 fn normalize_cfg(raw: &str) -> String {
     raw.chars().filter(|c| !c.is_ascii_whitespace()).collect()
@@ -74,7 +76,55 @@ fn cfgs_compatible(a: &str, b: &str) -> bool {
     )
 }
 
-pub(crate) fn consistent_cfg_sets(seed_cfg: &str, all_cfgs: &[String]) -> Vec<BTreeSet<String>> {
+pub(crate) fn manifest_target_cfgs(
+    manifests: &BTreeMap<&RepoPath, toml::Table>,
+) -> BTreeSet<String> {
+    const SECTIONS: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
+    let mut cfgs = BTreeSet::new();
+    for manifest in manifests.values() {
+        let mut aliases = BTreeSet::new();
+        for member in manifest
+            .get("features")
+            .and_then(toml::Value::as_table)
+            .into_iter()
+            .flat_map(toml::Table::values)
+            .filter_map(toml::Value::as_array)
+            .flatten()
+            .filter_map(toml::Value::as_str)
+        {
+            if let Some((alias, _)) = member.split_once('/') {
+                aliases.insert(alias.trim_end_matches('?'));
+            }
+        }
+        for (cfg, target) in manifest
+            .get("target")
+            .and_then(toml::Value::as_table)
+            .into_iter()
+            .flat_map(toml::Table::iter)
+            .filter_map(|(cfg, target)| target.as_table().map(|target| (cfg, target)))
+        {
+            if SECTIONS.iter().any(|section| {
+                target
+                    .get(*section)
+                    .and_then(toml::Value::as_table)
+                    .is_some_and(|dependencies| {
+                        dependencies
+                            .keys()
+                            .any(|alias| aliases.contains(alias.as_str()))
+                    })
+            }) {
+                cfgs.insert(cfg.clone());
+            }
+        }
+    }
+    cfgs
+}
+
+pub(crate) fn find_consistent_cfg_set<T>(
+    seed_cfg: &str,
+    all_cfgs: &[String],
+    mut accept: impl FnMut(&BTreeSet<String>) -> Option<T>,
+) -> Option<T> {
     let candidates: Vec<&str> = all_cfgs
         .iter()
         .map(String::as_str)
@@ -82,17 +132,15 @@ pub(crate) fn consistent_cfg_sets(seed_cfg: &str, all_cfgs: &[String]) -> Vec<BT
         .collect();
     let mut initial = BTreeSet::new();
     initial.insert(seed_cfg.to_owned());
-    let mut results = Vec::new();
-    collect_maximal_cfg_sets(&candidates, 0, &mut initial, &mut results);
-    results
+    find_maximal_cfg_set(&candidates, 0, &mut initial, &mut accept)
 }
 
-fn collect_maximal_cfg_sets(
+fn find_maximal_cfg_set<T>(
     candidates: &[&str],
     index: usize,
     current: &mut BTreeSet<String>,
-    results: &mut Vec<BTreeSet<String>>,
-) {
+    accept: &mut impl FnMut(&BTreeSet<String>) -> Option<T>,
+) -> Option<T> {
     if index == candidates.len() {
         let is_maximal = candidates.iter().all(|candidate| {
             current.contains(*candidate)
@@ -100,10 +148,7 @@ fn collect_maximal_cfg_sets(
                     .iter()
                     .any(|chosen| !cfgs_compatible(chosen, candidate))
         });
-        if is_maximal {
-            results.push(current.clone());
-        }
-        return;
+        return if is_maximal { accept(current) } else { None };
     }
     let candidate = candidates[index];
     let compatible_with_current = current
@@ -111,13 +156,16 @@ fn collect_maximal_cfg_sets(
         .all(|chosen| cfgs_compatible(chosen, candidate));
     if compatible_with_current {
         current.insert(candidate.to_owned());
-        collect_maximal_cfg_sets(candidates, index + 1, current, results);
+        if let Some(found) = find_maximal_cfg_set(candidates, index + 1, current, accept) {
+            return Some(found);
+        }
         current.remove(candidate);
     }
     let conflicts_with_any = candidates
         .iter()
         .any(|other| !cfgs_compatible(candidate, other));
     if !compatible_with_current || conflicts_with_any {
-        collect_maximal_cfg_sets(candidates, index + 1, current, results);
+        return find_maximal_cfg_set(candidates, index + 1, current, accept);
     }
+    None
 }
