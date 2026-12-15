@@ -266,7 +266,7 @@ async fn tildes_resolve_from_the_home_the_runner_inherited() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_download_path_with_a_leading_tilde_is_joined_to_the_home_text() -> Result<()> {
+async fn a_tilde_without_a_slash_stays_in_the_workspace() -> Result<()> {
     let fake = FakeResults::start().await?;
     fake.seed("bundle", JOB_RUN, OLD_JOB, zip_of(&[("a.txt", b"home")])?)?;
     let scratch = Scratch::new()?;
@@ -284,8 +284,11 @@ async fn a_download_path_with_a_leading_tilde_is_joined_to_the_home_text() -> Re
         },
     )?;
     assert_eq!(ran.code, Some(0), "{}", ran.stdout);
-    assert_eq!(read_file(format!("{home_text}cache/a.txt"))?, b"home");
-    std::fs::remove_dir_all(format!("{home_text}cache"))?;
+    assert_eq!(
+        read_file(scratch.workspace().join("~cache/a.txt"))?,
+        b"home"
+    );
+    assert!(!Path::new(&format!("{home_text}cache")).exists());
     Ok(())
 }
 

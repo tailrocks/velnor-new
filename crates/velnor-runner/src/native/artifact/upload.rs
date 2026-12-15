@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use jiff::{Span, Timestamp};
@@ -60,36 +61,38 @@ async fn replace_existing(client: &Client, name: &str) {
     }
 }
 
+fn relative_name(root: &Path, named: &Path) -> Result<String, ExecError> {
+    let relative = named
+        .strip_prefix(root)
+        .map_err(|_| {
+            failed(&format!(
+                "{} is outside {}",
+                named.display(),
+                root.display()
+            ))
+        })?
+        .components()
+        .map(|part| {
+            part.as_os_str().to_str().map(str::to_owned).ok_or_else(|| {
+                failed(&format!(
+                    "{} is not valid UTF-8, so it cannot be named in the archive",
+                    named.display()
+                ))
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?
+        .join("/");
+    validate_path(&format!("/{relative}"))?;
+    Ok(relative)
+}
+
 fn entries(
     root: &Path,
-    files: Vec<(PathBuf, PathBuf)>,
-) -> Result<Vec<(PathBuf, String)>, ExecError> {
+    files: Vec<(PathBuf, PathBuf, File)>,
+) -> Result<Vec<(PathBuf, String, File)>, ExecError> {
     files
         .into_iter()
-        .map(|(source, named)| {
-            let relative = named
-                .strip_prefix(root)
-                .map_err(|_| {
-                    failed(&format!(
-                        "{} is outside {}",
-                        named.display(),
-                        root.display()
-                    ))
-                })?
-                .components()
-                .map(|part| {
-                    part.as_os_str().to_str().map(str::to_owned).ok_or_else(|| {
-                        failed(&format!(
-                            "{} is not valid UTF-8, so it cannot be named in the archive",
-                            named.display()
-                        ))
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?
-                .join("/");
-            validate_path(&format!("/{relative}"))?;
-            Ok((source, relative))
-        })
+        .map(|(source, named, file)| Ok((source, relative_name(root, &named)?, file)))
         .collect()
 }
 
@@ -124,6 +127,19 @@ fn report_no_files(
     outcome
 }
 
+fn report_found(ctx: &mut StepContext<'_>, found: &search::Found) {
+    let count = found.files.len() + found.skipped;
+    let plural = if count == 1 { "" } else { "s" };
+    ctx.log(&format!(
+        "With the provided path, there will be {count} file{plural} uploaded"
+    ));
+    for _ in 0..found.skipped {
+        for line in ENTRY_NOT_SUPPORTED {
+            ctx.log(line);
+        }
+    }
+}
+
 pub(super) async fn run(
     ctx: &mut StepContext<'_>,
     blocking: &Blocking,
@@ -137,24 +153,19 @@ pub(super) async fn run(
     } else {
         StepResult::Failed
     };
-    let home = ctx.env.get("HOME").map(PathBuf::from);
-    let (workspace, text) = (ctx.workspace.to_path_buf(), inputs.path.clone());
+    let home = ctx.home.as_ref().map(PathBuf::from);
+    let (workspace, temp, text) = (
+        ctx.workspace.to_path_buf(),
+        ctx.temp.to_path_buf(),
+        inputs.path.clone(),
+    );
     let found = blocking
-        .run(move |stop| search::find(&workspace, home.as_deref(), &text, stop))
+        .run(move |stop| search::find(&workspace, &temp, home.as_deref(), &text, stop))
         .await??;
     if found.files.is_empty() && found.skipped == 0 {
         return Ok(report_no_files(ctx, &inputs, outcome));
     }
-    let count = found.files.len() + found.skipped;
-    let plural = if count == 1 { "" } else { "s" };
-    ctx.log(&format!(
-        "With the provided path, there will be {count} file{plural} uploaded"
-    ));
-    for _ in 0..found.skipped {
-        for line in ENTRY_NOT_SUPPORTED {
-            ctx.log(line);
-        }
-    }
+    report_found(ctx, &found);
     let client = client(ctx);
     if inputs.overwrite
         && let Ok(client) = &client
@@ -163,13 +174,13 @@ pub(super) async fn run(
         client.drain_notes(ctx);
     }
     validate_name(&inputs.name)?;
-    let entries = entries(&found.root, found.files)?;
+    let mut entries = entries(&found.root, found.files)?;
     let client = client?;
     let expires_at = expiry(ctx, inputs.retention_days)?;
     let temp = zip::TempZip::new(ctx.temp);
     let destination = temp.path().to_path_buf();
     let archive = blocking
-        .run(move |stop| zip::write(&destination, &entries, stop))
+        .run(move |stop| zip::write(&destination, &mut entries, stop))
         .await?
         .map_err(|error| failed(&error))?;
     let created = client.create(&inputs.name, expires_at.as_deref()).await;
@@ -211,23 +222,16 @@ mod tests {
     use std::os::unix::ffi::OsStrExt;
     use std::path::PathBuf;
 
-    use super::entries;
+    use super::relative_name;
 
     #[test]
     fn a_name_that_is_not_utf8_is_refused_instead_of_renamed() {
         let root = PathBuf::from("/work");
         let first = PathBuf::from(OsStr::from_bytes(b"/work/a\x80"));
         let second = PathBuf::from(OsStr::from_bytes(b"/work/a\x81"));
-        let refused = entries(
-            &root,
-            vec![(first.clone(), first), (second.clone(), second)],
-        );
-        assert!(refused.is_err());
+        assert!(relative_name(&root, &first).is_err());
+        assert!(relative_name(&root, &second).is_err());
         let fine = PathBuf::from("/work/a.txt");
-        let kept = entries(&root, vec![(fine.clone(), fine)]).ok();
-        assert_eq!(
-            kept.map(|names| names[0].1.clone()),
-            Some("a.txt".to_owned())
-        );
+        assert_eq!(relative_name(&root, &fine).ok(), Some("a.txt".to_owned()));
     }
 }

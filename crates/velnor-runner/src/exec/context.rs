@@ -217,6 +217,13 @@ impl JobContext {
             .map(|(_, value)| value.as_str())
     }
 
+    pub(super) fn job_home(&self) -> Option<String> {
+        self.host
+            .iter()
+            .find(|(name, _)| name == "HOME")
+            .map(|(_, value)| value.clone())
+    }
+
     pub(super) fn process_env(
         &self,
         step_env: &[(String, String)],

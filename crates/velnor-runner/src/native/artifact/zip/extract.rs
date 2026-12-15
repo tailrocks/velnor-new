@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
@@ -21,6 +21,8 @@ use zip::read::Config;
 use zip::unstable::read::ZipIterable;
 
 use super::{MAX_EXTRACTED_BYTES, MAX_MEMBERS, copy};
+
+mod place;
 
 #[cfg(test)]
 mod tests;
@@ -81,13 +83,8 @@ fn check_depth(relative: &Path) -> Result<()> {
     Ok(())
 }
 
-fn open_root(destination: &Path) -> Result<Root> {
-    fs::create_dir_all(destination).with_context(|| format!("create {}", destination.display()))?;
-    let path = fs::canonicalize(destination)
-        .with_context(|| format!("resolve {}", destination.display()))?;
-    let handle = rustix::fs::open(&path, DIRECTORY, Mode::empty())
-        .with_context(|| format!("open {}", path.display()))?;
-    Ok(Root { handle, path })
+fn open_root(destination: &Path, roots: &[PathBuf]) -> Result<Root> {
+    place::open_root(destination, roots)
 }
 
 fn steps_of(path: &Path, relative: &Path) -> Result<Vec<Step>> {
@@ -236,25 +233,34 @@ fn check_member_count(file: &File) -> Result<()> {
 pub(in super::super) fn install(
     archive: &Path,
     destination: &Path,
+    roots: &[PathBuf],
     raw_name: Option<&str>,
     stop: &AtomicBool,
 ) -> Result<()> {
     match raw_name {
-        Some(name) => store(archive, destination, name, stop),
-        None => extract(archive, destination, stop),
+        Some(name) => store(archive, destination, roots, name, stop),
+        None => extract(archive, destination, roots, stop),
     }
 }
 
-fn store(archive: &Path, destination: &Path, name: &str, stop: &AtomicBool) -> Result<()> {
+fn store(
+    archive: &Path,
+    destination: &Path,
+    roots: &[PathBuf],
+    name: &str,
+    stop: &AtomicBool,
+) -> Result<()> {
     check_depth(Path::new(name))?;
-    let root = open_root(destination)?;
+    #[cfg(feature = "test-support")]
+    crate::expr::Seam::retarget_planted_link();
+    let root = open_root(destination, roots)?;
     let mut input = File::open(archive).context("open the downloaded file")?;
     let mut output = create_member(&root, Path::new(name))?;
     copy(&mut input, &mut output, stop).with_context(|| format!("write {name}"))?;
     Ok(())
 }
 
-fn extract(archive: &Path, destination: &Path, stop: &AtomicBool) -> Result<()> {
+fn extract(archive: &Path, destination: &Path, roots: &[PathBuf], stop: &AtomicBool) -> Result<()> {
     #[cfg(feature = "test-support")]
     crate::expr::Seam::hold_before_open(archive);
     let file = File::open(archive).context("open the downloaded zip")?;
@@ -280,7 +286,9 @@ fn extract(archive: &Path, destination: &Path, stop: &AtomicBool) -> Result<()> 
             bail!("artifact is larger than the {MAX_EXTRACTED_BYTES}-byte extraction limit");
         }
     }
-    let root = open_root(destination)?;
+    #[cfg(feature = "test-support")]
+    crate::expr::Seam::retarget_planted_link();
+    let root = open_root(destination, roots)?;
     let mut remaining = MAX_EXTRACTED_BYTES;
     for index in 0..zip.len() {
         let mut member = zip.by_index(index).context("read a zip entry")?;

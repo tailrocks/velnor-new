@@ -48,17 +48,6 @@ struct Done {
     hit: Option<store::CacheEntry>,
 }
 
-fn resolve(path: &str, workspace: &Path, home: Option<&str>) -> Result<PathBuf, ExecError> {
-    let expanded = match path.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            let home = home.ok_or_else(|| invalid("cannot expand '~' without HOME"))?;
-            PathBuf::from(format!("{home}{rest}"))
-        }
-        _ => PathBuf::from(path),
-    };
-    Ok(archive::normalize(&workspace.join(expanded)))
-}
-
 fn portable(path: &str, temp: &Path, workspace: &Path) -> String {
     for (base, marker) in [(temp, "\0runner.temp"), (workspace, "\0workspace")] {
         if let Ok(rest) = Path::new(path).strip_prefix(base) {
@@ -76,15 +65,11 @@ impl Plan {
         ctx: &StepContext<'_>,
         inputs: CacheInputs,
     ) -> Result<Self, ExecError> {
-        let home = ctx
-            .env
-            .get("HOME")
-            .cloned()
-            .or_else(|| std::env::var("HOME").ok());
+        let home = ctx.home.as_deref();
         let roots = inputs
             .paths
             .iter()
-            .map(|path| resolve(path, ctx.workspace, home.as_deref()))
+            .map(|path| super::job_path::cache_path(path, ctx.workspace, ctx.temp, home))
             .collect::<Result<Vec<_>, _>>()?;
         let declared: Vec<String> = inputs
             .paths
@@ -283,7 +268,9 @@ fn failed_to_save(
     error: ExecError,
 ) -> Result<StepResult, ExecError> {
     match error {
-        ExecError::Invalid(message) if kind == CacheKind::Save => {
+        ExecError::Invalid(message)
+            if kind == CacheKind::Save && !super::job_path::refused(&message) =>
+        {
             ctx.log(&format!("[warning]{message}"));
             Ok(StepResult::Succeeded)
         }

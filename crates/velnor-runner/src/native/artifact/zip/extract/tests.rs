@@ -43,6 +43,10 @@ impl Drop for Scratch {
     }
 }
 
+fn roots_of(scratch: &Scratch) -> Vec<PathBuf> {
+    vec![scratch.0.clone()]
+}
+
 fn entries(directory: &Path) -> Result<usize> {
     Ok(std::fs::read_dir(directory)?.count())
 }
@@ -67,7 +71,8 @@ fn a_directory_replaced_between_two_components_cannot_redirect_a_write() -> Resu
         }));
     });
 
-    let result = extract(&archive, &destination, &AtomicBool::new(false));
+    let roots = roots_of(&scratch);
+    let result = extract(&archive, &destination, &roots, &AtomicBool::new(false));
 
     AFTER_ENTER.with_borrow_mut(|hook| *hook = None);
     result?;
@@ -76,5 +81,23 @@ fn a_directory_replaced_between_two_components_cannot_redirect_a_write() -> Resu
         std::fs::read(destination.join("a-moved/b/file.txt"))?,
         b"payload"
     );
+    Ok(())
+}
+
+#[test]
+fn a_destination_replaced_by_a_symlink_is_not_opened() -> Result<()> {
+    let scratch = Scratch::new("swapped-root")?;
+    let destination = scratch.dir("destination")?;
+    let outside = scratch.dir("outside")?;
+    let archive = scratch.zip("owned.txt")?;
+    let kept = scratch.0.join("destination-kept");
+    std::fs::rename(&destination, &kept)?;
+    std::os::unix::fs::symlink(&outside, &destination)?;
+
+    let roots = roots_of(&scratch);
+    let result = extract(&archive, &destination, &roots, &AtomicBool::new(false));
+
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(entries(&outside)?, 0);
     Ok(())
 }

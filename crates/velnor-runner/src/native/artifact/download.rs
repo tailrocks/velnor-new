@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use futures_util::future::try_join_all;
 
@@ -38,20 +38,6 @@ async fn fetch(client: &Client, artifact: &Listed, temp: &Path) -> Result<Fetche
         .map_err(|error| failed(&error))
 }
 
-fn lexical(path: &Path) -> PathBuf {
-    let mut resolved = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::ParentDir => {
-                resolved.pop();
-            }
-            Component::CurDir => {}
-            other => resolved.push(other),
-        }
-    }
-    resolved
-}
-
 fn digest_matches(expected: Option<&str>, actual: &str) -> bool {
     expected.is_none_or(|expected| {
         expected
@@ -65,12 +51,15 @@ async fn download(
     inputs: &DownloadInputs,
     blocking: &Blocking,
 ) -> Result<StepResult, ExecError> {
-    let home = ctx.env.get("HOME").map(PathBuf::from);
-    let destination = lexical(&search::resolve(
+    let home = ctx.home.as_ref().map(PathBuf::from);
+    let raw = search::resolve(
         ctx.workspace,
         home.as_deref(),
         &search::with_home_prefix(home.as_deref(), inputs.path.as_deref().unwrap_or_default()),
-    ));
+    );
+    let roots = crate::native::job_path::Roots::new(ctx.workspace, ctx.temp, home.as_deref())?;
+    let destination = roots.confine_resolved(ctx.workspace, &raw)?;
+    let allowed = roots.paths().to_vec();
     let client = client(ctx)?;
     let listed = client.list(None).await;
     client.drain_notes(ctx);
@@ -111,8 +100,9 @@ async fn download(
                 destination.join(&artifact.name)
             };
             let archive = temp.path().to_path_buf();
+            let allowed = allowed.clone();
             blocking
-                .run(move |stop| install(&archive, &target, raw_name.as_deref(), stop))
+                .run(move |stop| install(&archive, &target, &allowed, raw_name.as_deref(), stop))
                 .await?
                 .map_err(|error| failed(&error))?;
         }
@@ -138,5 +128,8 @@ pub(super) async fn run(
     let inputs = DownloadInputs::parse(&ctx.inputs)?;
     download(ctx, &inputs, blocking)
         .await
-        .map_err(|error| ExecError::Invalid(format!("Unable to download artifact(s): {error}")))
+        .map_err(|error| match &error {
+            ExecError::Invalid(text) if crate::native::job_path::refused(text) => error,
+            _ => ExecError::Invalid(format!("Unable to download artifact(s): {error}")),
+        })
 }

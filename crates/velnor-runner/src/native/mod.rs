@@ -7,6 +7,7 @@ mod checkout;
 mod composite;
 mod depth;
 mod git;
+mod job_path;
 mod mise;
 mod mise_committed;
 mod mise_lock;

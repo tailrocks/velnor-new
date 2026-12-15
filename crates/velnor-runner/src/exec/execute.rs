@@ -149,6 +149,7 @@ impl Job<'_> {
             reference: reference.to_owned(),
             inputs,
             env: process_env.iter().cloned().collect(),
+            home: self.ctx.job_home(),
             job: self.ctx.facts(),
             workspace: &self.options.workspace,
             temp: &self.options.temp,

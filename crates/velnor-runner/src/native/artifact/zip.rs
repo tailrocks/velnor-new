@@ -148,7 +148,7 @@ impl Seek for Capped {
 
 pub(super) fn write(
     destination: &Path,
-    files: &[(PathBuf, String)],
+    files: &mut [(PathBuf, String, File)],
     stop: &AtomicBool,
 ) -> Result<Written> {
     if files.len() > MAX_MEMBERS {
@@ -158,9 +158,10 @@ pub(super) fn write(
         );
     }
     let mut announced = 0_u64;
-    for (source, _) in files {
-        let metadata =
-            fs::metadata(source).with_context(|| format!("stat {}", source.display()))?;
+    for (source, _, file) in files.iter() {
+        let metadata = file
+            .metadata()
+            .with_context(|| format!("stat {}", source.display()))?;
         announced = announced.saturating_add(metadata.len());
     }
     let files_limit = limit_of(FILES_LIMIT_ENV, MAX_EXTRACTED_BYTES);
@@ -196,14 +197,13 @@ pub(super) fn write(
 
 fn build(
     output: Capped,
-    files: &[(PathBuf, String)],
+    files: &mut [(PathBuf, String, File)],
     files_limit: u64,
     stop: &AtomicBool,
 ) -> Result<Written> {
     let mut zip = ZipWriter::new(output);
     let mut remaining = files_limit;
-    for (source, entry) in files {
-        let mut input = File::open(source).with_context(|| format!("open {}", source.display()))?;
+    for (source, entry, input) in files {
         let metadata = input
             .metadata()
             .with_context(|| format!("stat {}", source.display()))?;
@@ -217,10 +217,10 @@ fn build(
                     .map_or_else(|_| DateTime::default(), dos_time),
             )
             .large_file(remaining.saturating_add(1) >= u64::from(u32::MAX));
-        zip.start_file(entry, options)
+        zip.start_file(entry.as_str(), options)
             .with_context(|| format!("add {entry} to the zip"))?;
         let copied = copy(
-            &mut (&mut input).take(remaining.saturating_add(1)),
+            &mut (&mut *input).take(remaining.saturating_add(1)),
             &mut zip,
             stop,
         )

@@ -89,6 +89,16 @@ impl Seam {
         Self::following().before_open(path);
     }
 
+    #[cfg(feature = "test-support")]
+    pub(crate) fn retarget_planted_link() {
+        retarget_at(None);
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(crate) fn retarget_planted_link_at(path: &Path) {
+        retarget_at(Some(path));
+    }
+
     pub(crate) fn before_open(&self, path: &Path) {
         if let Some(hook) = &self.hook {
             hook(path);
@@ -110,6 +120,27 @@ impl Seam {
         }
         result
     }
+}
+
+#[cfg(feature = "test-support")]
+fn retarget_at(opened: Option<&Path>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static DONE: AtomicBool = AtomicBool::new(false);
+    let Some(link) = std::env::var_os("VELNOR_TEST_RETARGET_AFTER_OPEN") else {
+        return;
+    };
+    let link = PathBuf::from(link);
+    if opened.is_some_and(|path| path != link) {
+        return;
+    }
+    let Some(target) = std::env::var_os("VELNOR_TEST_RETARGET_TO") else {
+        return;
+    };
+    if DONE.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let _ = std::fs::remove_file(&link);
+    let _ = std::os::unix::fs::symlink(target, &link);
 }
 
 impl fmt::Debug for Seam {
