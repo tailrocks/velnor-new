@@ -13,40 +13,14 @@ use crate::release_family::GitHubPost;
 
 mod graphql_url;
 mod strict;
-
+mod verdict;
 pub(super) use strict::{StrictGitHub, same_origin, trusted_api};
-
+pub(super) use verdict::{Route, verdict_agent};
 pub(super) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 const BODY_LIMIT: u64 = 512 * 1024 * 1024;
 const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 const DETAIL_LIMIT: usize = 500;
 const RESPONSE_HEADERS: &[&str] = &["retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"];
-
-#[derive(Clone, Copy)]
-pub(super) enum Route {
-    Environment,
-    Direct,
-}
-
-pub(super) fn verdict_agent(timeout: Duration, route: Route) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(timeout))
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .max_redirects_will_error(false)
-        .proxy(match route {
-            Route::Environment => ureq::Proxy::try_from_env(),
-            Route::Direct => None,
-        })
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .root_certs(ureq::tls::RootCerts::WebPki)
-                .build(),
-        )
-        .build()
-        .into()
-}
-
 pub(super) struct HttpGitHub {
     agent: ureq::Agent,
     api: String,

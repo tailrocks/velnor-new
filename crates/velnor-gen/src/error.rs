@@ -291,34 +291,8 @@ fn file_task_too_old(version: &HelperVersion) -> String {
         "velnor-ci {version} does not treat the file named by a lint's `./<path>` mise task as a lint input, so a pull request that edits only that file would skip the lint; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
     )
 }
-
-fn fmt_release_tool_error(error: &GenerateError, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    match error {
-        GenerateError::ReleaseToolMissing { tool, runner } => write!(
-            f,
-            "release: mise.toml and mise.lock must pin `{tool}` on `{runner}` for the zigbuild compile of the release binaries"
-        ),
-        GenerateError::ReleaseToolRepeated { tool, runner } => write!(
-            f,
-            "release: mise.toml lists `{tool}` under more than one key on `{runner}`; keep one"
-        ),
-        GenerateError::ReleaseToolKeyNotAccepted { tool, runner, keys } => write!(
-            f,
-            "release: mise.toml pins `{tool}` under a key other than the accepted one on `{runner}`; use {}",
-            one_of(keys)
-        ),
-        GenerateError::ReleaseToolVersionNotExact {
-            tool,
-            runner,
-            version,
-        } => write!(
-            f,
-            "release: mise.toml must pin `{tool}` to an exact version such as 1.2.3 on `{runner}`, not `{version}`"
-        ),
-        _ => unreachable!(),
-    }
-}
-
+mod release_tool;
+use release_tool::fmt_release_tool_error;
 fn fmt_helper_floor(
     f: &mut fmt::Formatter<'_>,
     version: &HelperVersion,

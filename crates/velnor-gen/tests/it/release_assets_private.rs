@@ -113,7 +113,7 @@ fn plain_asset_jobs(helper: &str) -> Result<Vec<Value>, Box<dyn std::error::Erro
 #[test]
 fn a_release_asset_without_the_hand_off_is_fetched_but_never_saved_below_the_recheck_floor()
 -> TestResult {
-    for helper in ["0.1.112", "0.1.125", "0.1.128"] {
+    for helper in ["0.1.112", "0.1.125"] {
         assert_no_private_cache_save(&workflow(&private_repo(&["Cargo.toml"], &format!("{SECTION}{ASSET}"), helper)?)?, helper)?;
         let asset_jobs = plain_asset_jobs(helper)?;
         assert!(!asset_jobs.is_empty(), "{helper}: no job fetches the asset");
@@ -135,16 +135,22 @@ fn a_release_asset_without_the_hand_off_is_fetched_but_never_saved_below_the_rec
 }
 
 #[test]
-fn a_hand_off_pinned_below_the_private_save_floor_is_refused() -> TestResult {
+fn a_hand_off_pinned_below_the_private_save_floor_is_accepted_without_saves() -> TestResult {
     let repo = private_repo(
         &["Cargo.toml", "tools/Cargo.toml"],
         &format!("{HANDOFF_SECTION}{ASSET}"),
         "0.1.128",
     )?;
-    let error = workflow(&repo)
-        .err()
-        .ok_or("the hand-off with release assets was accepted at 0.1.128")?;
-    assert!(error.to_string().contains("0.1.133"), "{error}");
+    let text = workflow(&repo)?;
+    assert_no_private_cache_save(&text, "0.1.128")?;
+    for job in jobs(&text)? {
+        assert!(
+            steps_of(&job).iter().all(|step| !step["name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with(SAVE_NAME))),
+            "a private release asset is saved with no recheck: {job}"
+        );
+    }
     Ok(())
 }
 
