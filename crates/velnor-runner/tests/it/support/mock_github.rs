@@ -186,7 +186,7 @@ pub(crate) struct Behavior {
     pub(crate) acknowledge: Acknowledge,
     pub(crate) cancel_timeout: Duration,
     pub(crate) cancel_timeout_text: Option<&'static str>,
-    pub(crate) unusable_job: bool,
+    pub(crate) acquire_failure: Option<u16>,
     pub(crate) blob_status: u16,
     pub(crate) failing_blob: Option<&'static str>,
     pub(crate) seal_status: Option<u16>,
@@ -213,7 +213,7 @@ impl Default for Behavior {
             acknowledge: Acknowledge::Accepted,
             cancel_timeout: Duration::from_secs(300),
             cancel_timeout_text: None,
-            unusable_job: false,
+            acquire_failure: None,
             blob_status: 201,
             failing_blob: None,
             seal_status: None,
@@ -334,12 +334,14 @@ impl MockGithub {
 }
 
 fn mount_run_service(server: &TestServer, job: Value, behavior: &Behavior) -> Result<()> {
-    let (unusable_job, renew) = (behavior.unusable_job, behavior.renew);
+    let (acquire_failure, renew) = (behavior.acquire_failure, behavior.renew);
     let acquire_delay = behavior.acquire_delay;
     server.respond("POST", "/run/acquirejob", move |seen| {
         if is_stale(seen) {
             Reply::status(401)
-        } else if unusable_job {
+        } else if acquire_failure == Some(500) {
+            Reply::status(500)
+        } else if acquire_failure.is_some() {
             Reply::json(
                 200,
                 &json!({"jobId": JOB_ID, "steps": [{"type": "action"}]}),

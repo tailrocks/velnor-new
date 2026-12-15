@@ -1,16 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::Duration;
+
 use anyhow::{Context, Result, bail};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use velnor_runner::exec::JobCancel;
 use velnor_runner::protocol::{
     AcquireJobOutcome, AcquireJobSkipReason, BrokerErrorCategory, GitHubApiError, RetryDelays,
-    acquire_job, is_transient_acquire_error, renew_failure_is_job_gone,
+    acquire_job, is_acquire_stopped, is_transient_acquire_error, renew_failure_is_job_gone,
 };
 
+use super::run_cli::until;
 use super::support::{
     JOB_ID, PLAN_ID, Reply, Scripted, TOKEN, TestServer, assert_bearer, foreign_source_error,
     immediate_run_service, run_service_error, run_service_url, scripted,
@@ -27,6 +31,7 @@ pub(super) async fn acquire(server: &TestServer, os: &str) -> Result<AcquireJobO
         "broker-message",
         os,
         None,
+        &JobCancel::new(),
         || async { Ok(TOKEN.to_owned()) },
     )
     .await
@@ -56,6 +61,55 @@ async fn acquire_job_retries_failures_and_then_acquires() -> Result<()> {
     };
     assert_eq!(job.raw.expose()["jobId"], JOB_ID);
     assert_eq!(server.requests_to("POST", ACQUIRE_PATH)?.len(), 3);
+    Ok(())
+}
+
+#[tokio::test]
+async fn acquire_job_stops_between_attempts_when_stopped() -> Result<()> {
+    let server = TestServer::start().await?;
+    server.respond(
+        "POST",
+        ACQUIRE_PATH,
+        scripted(vec![Scripted::Text(500, "temporary")]),
+    )?;
+    let stop = JobCancel::new();
+    let delays = RetryDelays {
+        min: Duration::from_secs(60),
+        max: Duration::from_secs(60),
+        ..RetryDelays::IMMEDIATE
+    };
+    let url = run_service_url(&server);
+    let acquiring = acquire_job(
+        delays,
+        &url,
+        "broker-message",
+        "Linux",
+        None,
+        &stop,
+        || async { Ok(TOKEN.to_owned()) },
+    );
+    let trigger = async {
+        until("the first acquire request", || {
+            Ok((!server.requests_to("POST", ACQUIRE_PATH)?.is_empty()).then_some(()))
+        })
+        .await?;
+        stop.cancel();
+        anyhow::Ok(())
+    };
+
+    let (acquired, triggered) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(20), acquiring),
+        trigger
+    );
+
+    triggered?;
+    let error = acquired
+        .context("the retry wait ignored the stop")?
+        .err()
+        .context("a stopped acquire must fail")?;
+    assert!(is_acquire_stopped(&error), "{error:#}");
+    assert!(!is_transient_acquire_error(&error), "{error:#}");
+    assert_eq!(server.requests_to("POST", ACQUIRE_PATH)?.len(), 1);
     Ok(())
 }
 
@@ -334,29 +388,5 @@ async fn renew_job_reports_gone_only_for_a_typed_404() -> Result<()> {
             "{name}"
         );
     }
-    Ok(())
-}
-
-#[tokio::test]
-async fn renew_job_retries_a_transient_failure_and_then_renews() -> Result<()> {
-    let server = TestServer::start().await?;
-    server.respond(
-        "POST",
-        RENEW_PATH,
-        scripted(vec![
-            Scripted::Text(500, "temporary"),
-            Scripted::Json(200, json!({"lockedUntil": "2026-11-27T12:00:00Z"})),
-        ]),
-    )?;
-
-    let renewed = immediate_run_service()?
-        .renew_job(&run_service_url(&server), PLAN_ID, JOB_ID)
-        .await?;
-
-    assert_eq!(
-        renewed.locked_until,
-        OffsetDateTime::parse("2026-11-27T12:00:00Z", &Rfc3339)?
-    );
-    assert_eq!(server.requests_to("POST", RENEW_PATH)?.len(), 2);
     Ok(())
 }

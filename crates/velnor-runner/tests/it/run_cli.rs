@@ -260,7 +260,7 @@ async fn run_cli_refuses_to_start_when_the_jit_file_cannot_be_deleted() -> Resul
 #[tokio::test]
 async fn run_cli_exits_1_and_deletes_the_session_when_the_job_cannot_be_acquired() -> Result<()> {
     let behavior = Behavior {
-        unusable_job: true,
+        acquire_failure: Some(200),
         ..Behavior::default()
     };
     let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;

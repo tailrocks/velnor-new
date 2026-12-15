@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, bail};
 use serde_json::json;
+use velnor_runner::exec::JobCancel;
 use velnor_runner::protocol::{
     AcquireJobOutcome, RetryDelays, acquire_job, is_transient_acquire_error,
 };
@@ -99,6 +100,7 @@ async fn a_401_acquire_is_retried_with_a_fresh_token_and_then_acquires() -> Resu
         "broker-message",
         "Linux",
         None,
+        &JobCancel::new(),
         || async {
             let attempt = exchanges.fetch_add(1, Ordering::SeqCst);
             Ok(format!("{TOKEN}-{attempt}"))
