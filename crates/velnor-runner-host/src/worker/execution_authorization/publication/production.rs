@@ -68,6 +68,15 @@ impl VerifiedMetadataVolume {
     pub(crate) fn mountpoint(&self) -> &str {
         &self.mountpoint
     }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(metadata: &VerifiedMetadataInitialization) -> Self {
+        Self {
+            name: metadata.metadata_volume_name().to_owned(),
+            id: metadata.metadata_volume_id().to_owned(),
+            mountpoint: "/".to_owned(),
+        }
+    }
 }
 
 pub(crate) async fn inspect_metadata_volume(

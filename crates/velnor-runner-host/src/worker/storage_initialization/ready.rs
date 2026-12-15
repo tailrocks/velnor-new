@@ -29,6 +29,16 @@ impl VerifiedStorageInitializationReady {
         )
     }
 
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        claim: &StorageInitializationClaim,
+        handoff: &VerifiedMetadataInitializationHandoff,
+        observed: ObservedStorageInitialization,
+        final_readiness: VerifiedMetadataInitialization,
+    ) -> Result<Self, HostError> {
+        Self::from_parts(claim, handoff, observed, final_readiness)
+    }
+
     fn from_parts(
         claim: &StorageInitializationClaim,
         handoff: &VerifiedMetadataInitializationHandoff,

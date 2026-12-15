@@ -27,7 +27,11 @@ mod execute;
 mod projection;
 mod recover;
 mod request;
+#[cfg(test)]
+mod test;
 pub(super) use recover::recover_active;
+#[cfg(test)]
+pub(crate) use test::job_facts_publication_for_test;
 
 pub(crate) struct ControlPublicationInput<'a> {
     pub(crate) docker: &'a Docker,

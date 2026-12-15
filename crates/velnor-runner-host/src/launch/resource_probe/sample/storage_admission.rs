@@ -140,23 +140,21 @@ pub(super) fn disk_pool_identity(observation: &Observation) -> Option<String> {
     }))
 }
 
-pub(in crate::launch) struct FilesystemInstanceDigestInput<'a> {
-    pub(in crate::launch) engine_id: &'a str,
-    pub(in crate::launch) docker_root_digest: &'a str,
-    pub(in crate::launch) guest_boot_id: &'a [u8],
-    pub(in crate::launch) mount_source: &'a [u8],
-    pub(in crate::launch) filesystem_type_name: &'a [u8],
-    pub(in crate::launch) filesystem_type_magic: u64,
-    pub(in crate::launch) mount_device_major: u32,
-    pub(in crate::launch) mount_device_minor: u32,
-    pub(in crate::launch) statx_device_major: u32,
-    pub(in crate::launch) statx_device_minor: u32,
-    pub(in crate::launch) filesystem_id: u64,
+pub(crate) struct FilesystemInstanceDigestInput<'a> {
+    pub(crate) engine_id: &'a str,
+    pub(crate) docker_root_digest: &'a str,
+    pub(crate) guest_boot_id: &'a [u8],
+    pub(crate) mount_source: &'a [u8],
+    pub(crate) filesystem_type_name: &'a [u8],
+    pub(crate) filesystem_type_magic: u64,
+    pub(crate) mount_device_major: u32,
+    pub(crate) mount_device_minor: u32,
+    pub(crate) statx_device_major: u32,
+    pub(crate) statx_device_minor: u32,
+    pub(crate) filesystem_id: u64,
 }
 
-pub(in crate::launch) fn filesystem_instance_digest(
-    input: &FilesystemInstanceDigestInput<'_>,
-) -> String {
+pub(crate) fn filesystem_instance_digest(input: &FilesystemInstanceDigestInput<'_>) -> String {
     let mut hasher = Sha256::new();
     hasher.update(b"velnor-storage-filesystem-instance-v1\0");
     for field in [

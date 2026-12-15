@@ -6,7 +6,7 @@ use super::ExecutionDecisionDeliveryReceipt;
 #[cfg(test)]
 use super::super::VerifiedProofChannelBinding;
 #[cfg(test)]
-use super::{DECISION_PATH, control_file_for_test};
+use super::{DECISION_PATH, publication_record_for_test};
 
 impl ExecutionDecisionDeliveryReceipt {
     pub(crate) const fn reservation_id(&self) -> i64 {
@@ -152,35 +152,23 @@ impl ExecutionDecisionDeliveryReceipt {
         metadata: &crate::journal::VerifiedMetadataInitialization,
         inode: u64,
     ) -> Result<Self, crate::error::HostError> {
-        Ok(Self {
-            reservation_id: claim.reservation_id(),
-            operation_id: claim.operation_id(),
-            connection_id: claim.connection_id().to_owned(),
-            scale_set_id: claim.scale_set_id(),
-            witness_request_id: claim.witness_request_id(),
-            actual_request_id: claim.actual_request_id(),
-            engine_id: claim.engine_id().to_owned(),
-            docker_root_digest: claim.docker_root_digest().to_owned(),
-            runner_id: claim.runner_id(),
-            runner_name: claim.runner_name().to_owned(),
-            runner_container_id: claim.runner_container_id().to_owned(),
-            dind_container_id: claim.dind_container_id().to_owned(),
-            instance_binding_digest: claim.instance_binding_digest().to_owned(),
-            challenge: claim.challenge().to_owned(),
-            policy_generation: u64::try_from(claim.generation())
-                .map_err(|_| crate::error::HostError::Identity)?,
-            policy_digest: claim.policy_digest().to_owned(),
-            request_digest: claim.request_digest().to_owned(),
-            decision_digest: claim.decision_digest().to_owned(),
-            channel_digest: claim.channel_digest().to_owned(),
-            metadata_volume_name: metadata.metadata_volume_name().to_owned(),
-            metadata_volume_id: metadata.metadata_volume_id().to_owned(),
-            file: control_file_for_test(
-                DECISION_PATH,
-                inode,
-                claim.canonical_bytes().len(),
-                channel,
-            )?,
-        })
+        let record = publication_record_for_test(
+            DECISION_PATH,
+            inode,
+            claim.canonical_bytes().len(),
+            velnor_resource_probe::execution_publication::ExecutionPublicationKind::Decision,
+            claim.decision_digest(),
+            channel,
+        )?;
+        let volume = super::VerifiedMetadataVolume::for_test(metadata);
+        super::decision_delivery_receipt(
+            claim,
+            channel,
+            metadata,
+            record,
+            &channel.observation().operation_id,
+            &channel.observation().guest_boot_id,
+            &volume,
+        )
     }
 }

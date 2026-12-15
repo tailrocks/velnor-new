@@ -9,10 +9,10 @@ use crate::launch::bootstrap::{
 };
 use crate::worker::storage_initialization::request_result::parse_ready;
 use crate::worker::storage_initialization::{
-    ObservedStorageInitialization, StorageInitializationImage, StorageInitializationLimits,
-    StorageInitializerCreateResponse, VerifiedStorageInitializerAwaitingHandoff,
-    VerifiedStorageInitializerCreated, VerifiedStorageInitializerRemoved,
-    VerifiedStorageInitializerResult, VerifiedStorageInitializerStarted,
+    StorageInitializationImage, StorageInitializationLimits, StorageInitializerCreateResponse,
+    VerifiedStorageInitializerAwaitingHandoff, VerifiedStorageInitializerCreated,
+    VerifiedStorageInitializerRemoved, VerifiedStorageInitializerResult,
+    VerifiedStorageInitializerStarted,
 };
 
 use crate::journal::VerifiedMetadataInitializationHandoff;
@@ -29,7 +29,7 @@ impl Fixture {
         budget: crate::worker::ResourceBudget,
         runner_container_id: &str,
         dind_container_id: &str,
-    ) -> TestResult<ObservedStorageInitialization> {
+    ) -> TestResult<InitializationRecord> {
         let metadata = self
             .record_storage_objects(reservation_id, intent_id)
             .await?;
@@ -44,7 +44,7 @@ impl Fixture {
             &initialization.held,
         )
         .await?;
-        Ok(initialization.observed)
+        Ok(initialization)
     }
 
     pub(super) async fn record_storage_objects(
@@ -156,7 +156,11 @@ impl Fixture {
             .scope
             .record_storage_initializer_ready_held(&start, &awaiting)
             .await?;
-        Ok(InitializationRecord { observed, held })
+        Ok(InitializationRecord {
+            claim,
+            observed,
+            held,
+        })
     }
 
     pub(super) async fn record_bootstrap(

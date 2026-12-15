@@ -22,6 +22,10 @@ mod inspect;
 pub(crate) mod jit_conflict;
 mod name_taken;
 mod resource_probe;
+#[cfg(test)]
+pub(crate) use resource_probe::publication::job_facts_publication_for_test;
+#[cfg(test)]
+pub(crate) use resource_probe::{FilesystemInstanceDigestInput, filesystem_instance_digest};
 pub(crate) use resource_probe::{
     ProjectedCandidate, inspect_projected_candidate, qualify_mac_family,
 };

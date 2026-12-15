@@ -19,7 +19,9 @@ use crate::launch::permit_for_test_with_sample;
 use crate::worker::execution_authorization::{
     ExecutionChallengePublicationReceipt, VerifiedProofChannelBinding,
 };
-use crate::worker::storage_initialization::ObservedStorageInitialization;
+use crate::worker::storage_initialization::{
+    ObservedStorageInitialization, VerifiedStorageInitializationReady,
+};
 
 use super::{TestResult, channel};
 
@@ -41,9 +43,11 @@ pub(super) struct ReadyExecution {
     pub(super) intent_id: i64,
     pub(super) channel: VerifiedProofChannelBinding,
     pub(super) metadata: VerifiedMetadataInitialization,
+    storage: VerifiedStorageInitializationReady,
 }
 
 struct InitializationRecord {
+    claim: crate::journal::StorageInitializationClaim,
     observed: ObservedStorageInitialization,
     held: VerifiedMetadataInitializationHandoff,
 }
@@ -241,16 +245,28 @@ impl Fixture {
         let channel = channel::build(
             &binding,
             &metadata,
-            &initialization,
+            &initialization.observed,
             self.scope.connection_id().as_str(),
             SCALE_SET_ID,
             reserved.request_id,
             &reserved.runner,
         )?;
+        let storage_metadata = self
+            .scope
+            .metadata_initialization_ready(reserved.reservation_id)
+            .await?
+            .ok_or("storage metadata readiness")?;
+        let storage = VerifiedStorageInitializationReady::for_test(
+            &initialization.claim,
+            &initialization.held,
+            initialization.observed.clone(),
+            storage_metadata,
+        )?;
         Ok(ReadyExecution {
             intent_id: reserved.intent_id,
             channel,
             metadata,
+            storage,
         })
     }
 
@@ -264,8 +280,16 @@ impl Fixture {
             .claim_job_facts_publication(reserved.reservation_id)
             .await?
             .ok_or("job-facts claim")?;
-        let published =
-            crate::launch::bootstrap::JobFactsPublication::for_test(&facts, &ready.channel);
+        let published = crate::launch::job_facts_publication_for_test(
+            &self.scope,
+            &facts,
+            &ready.storage,
+            &ready.channel,
+            &self.binding,
+            b"{\"image\":\"fixture\"}",
+        )
+        .await
+        .map_err(|error| format!("job-facts publication: {error:?}"))?;
         self.scope
             .record_job_facts_published(&facts, &published)
             .await?;

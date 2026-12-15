@@ -84,32 +84,49 @@ mod challenge;
 mod decision;
 
 #[cfg(test)]
-fn control_file_for_test(
+fn publication_record_for_test(
     path: &str,
     inode: u64,
     bytes: usize,
+    kind: velnor_resource_probe::execution_publication::ExecutionPublicationKind,
+    digest: &str,
     channel: &VerifiedProofChannelBinding,
-) -> Result<ControlFileReceipt, crate::error::HostError> {
-    let mount = channel.control();
-    Ok(ControlFileReceipt {
-        path: path.to_owned(),
-        inode,
-        bytes: u64::try_from(bytes).map_err(|_| crate::error::HostError::Identity)?,
-        control_directory_inode: mount.directory_inode,
-        uid: ROOT_UID,
-        gid: ROOT_UID,
-        mode: CONTROL_FILE_MODE,
-        mount_id: mount.mount_id,
-        device_major: mount.device_major,
-        device_minor: mount.device_minor,
-        statx_device_major: mount.statx_device_major,
-        statx_device_minor: mount.statx_device_minor,
-        fs_type_magic: mount.fs_type_magic,
-        filesystem_id: mount.filesystem_id,
-        filesystem_instance_digest: mount.filesystem_instance_digest.clone(),
-        read_only: mount.read_only,
-        no_copy: mount.no_copy,
-    })
+) -> Result<
+    velnor_resource_probe::execution_publication::ExecutionPublicationRecord,
+    crate::error::HostError,
+> {
+    let directory = channel.control_directory();
+    let observation = channel.observation();
+    Ok(
+        velnor_resource_probe::execution_publication::ExecutionPublicationRecord {
+            schema_version: 1,
+            operation_id: observation.operation_id.clone(),
+            guest_boot_id: observation.guest_boot_id.clone(),
+            mount_namespace_id: observation.mount_namespace_id,
+            kind,
+            payload_sha256: digest.to_owned(),
+            file: velnor_resource_probe::execution_publication::ExecutionPublicationFile {
+                path: path.to_owned(),
+                control_directory_inode: directory.inode,
+                inode,
+                bytes: u64::try_from(bytes).map_err(|_| crate::error::HostError::Identity)?,
+                owner_uid: ROOT_UID,
+                owner_gid: ROOT_UID,
+                mode: CONTROL_FILE_MODE,
+                mount_id: directory.mount_id,
+                statx_mount_id: directory.statx_mount_id,
+                mount_device_major: directory.mount_device_major,
+                mount_device_minor: directory.mount_device_minor,
+                statx_device_major: directory.statx_device_major,
+                statx_device_minor: directory.statx_device_minor,
+                filesystem_type_magic: directory.filesystem_type_magic,
+                filesystem_id: directory.filesystem_id,
+                mount_root: "/".to_owned(),
+                mount_source: directory.mount_source.clone(),
+                readback_sha256: digest.to_owned(),
+            },
+        },
+    )
 }
 
 mod production;

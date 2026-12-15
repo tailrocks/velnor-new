@@ -26,7 +26,7 @@ pub(super) fn build(
     request_id: i64,
     runner: &RunnerReference,
 ) -> TestResult<VerifiedProofChannelBinding> {
-    let (control, control_mount) = directory(&DirectorySpec {
+    let (control, mut control_mount) = directory(&DirectorySpec {
         target: "/opt/velnor/source-proof/control",
         subpath: "source-proof/control",
         inode: 101,
@@ -36,9 +36,8 @@ pub(super) fn build(
         device: (254, 1),
         filesystem: (0xef53, "ext4"),
         filesystem_id: 77,
-        digest: "a",
     });
-    let (inbox, inbox_mount) = directory(&DirectorySpec {
+    let (inbox, mut inbox_mount) = directory(&DirectorySpec {
         target: "/opt/velnor/source-proof/inbox",
         subpath: "source-proof/inbox",
         inode: 202,
@@ -48,10 +47,9 @@ pub(super) fn build(
         device: (0, 1),
         filesystem: (0x0102_1994, "tmpfs"),
         filesystem_id: 78,
-        digest: "b",
     });
     let facts = initialization.job_facts();
-    let (job_facts, job_facts_mount) = directory(&DirectorySpec {
+    let (job_facts, mut job_facts_mount) = directory(&DirectorySpec {
         target: "/opt/velnor/job-facts",
         subpath: "job-facts",
         inode: facts.inode(),
@@ -61,8 +59,15 @@ pub(super) fn build(
         device: facts.device(),
         filesystem: (0xef53, "ext4"),
         filesystem_id: 77,
-        digest: "c",
     });
+    measure_mounts(
+        binding,
+        [
+            (&control, &mut control_mount),
+            (&inbox, &mut inbox_mount),
+            (&job_facts, &mut job_facts_mount),
+        ],
+    );
     let observation = ExecutionChannelObservation {
         schema_version: 3,
         operation_id: format!("{:032x}", binding.reservation_id()),
@@ -97,6 +102,29 @@ pub(super) fn build(
     )?)
 }
 
+fn measure_mounts(
+    binding: &VerifiedStorageResourceBinding,
+    mounts: [(&ExecutionChannelDirectory, &mut ProofChannelMount); 3],
+) {
+    for (observed, mount) in mounts {
+        mount.filesystem_instance_digest = crate::launch::filesystem_instance_digest(
+            &crate::launch::FilesystemInstanceDigestInput {
+                engine_id: binding.engine_id(),
+                docker_root_digest: binding.docker_root_digest(),
+                guest_boot_id: GUEST_BOOT_ID.as_bytes(),
+                mount_source: observed.mount_source.as_bytes(),
+                filesystem_type_name: observed.filesystem_type_name.as_bytes(),
+                filesystem_type_magic: observed.filesystem_type_magic,
+                mount_device_major: observed.mount_device_major,
+                mount_device_minor: observed.mount_device_minor,
+                statx_device_major: observed.statx_device_major,
+                statx_device_minor: observed.statx_device_minor,
+                filesystem_id: observed.filesystem_id,
+            },
+        );
+    }
+}
+
 struct DirectorySpec {
     target: &'static str,
     subpath: &'static str,
@@ -107,7 +135,6 @@ struct DirectorySpec {
     device: (u32, u32),
     filesystem: (u64, &'static str),
     filesystem_id: u64,
-    digest: &'static str,
 }
 
 fn directory(spec: &DirectorySpec) -> (ExecutionChannelDirectory, ProofChannelMount) {
@@ -145,7 +172,7 @@ fn directory(spec: &DirectorySpec) -> (ExecutionChannelDirectory, ProofChannelMo
         statx_device_minor: spec.device.1,
         fs_type_magic: spec.filesystem.0,
         filesystem_id: spec.filesystem_id,
-        filesystem_instance_digest: spec.digest.repeat(64),
+        filesystem_instance_digest: String::new(),
         directory_inode: spec.inode,
         owner_uid: spec.owner.0,
         owner_gid: spec.owner.1,

@@ -114,36 +114,6 @@ impl JobFactsPublication {
     pub(crate) const fn read_only(&self) -> bool {
         self.read_only
     }
-
-    #[cfg(test)]
-    pub(crate) fn for_test(
-        claim: &JobFactsPublicationClaim,
-        channel: &VerifiedProofChannelBinding,
-    ) -> Self {
-        let mount = channel.job_facts();
-        Self {
-            reservation_id: claim.reservation_id(),
-            operation_id: claim.operation_id(),
-            engine_id: claim.engine_id().to_owned(),
-            docker_root_digest: claim.docker_root_digest().to_owned(),
-            sample_generation_id: claim.sample_generation_id().to_owned(),
-            profile_generation_id: claim.profile_generation_id().to_owned(),
-            profile_digest: claim.profile_digest().to_owned(),
-            runner_container_id: claim.runner_container_id().to_owned(),
-            dind_container_id: claim.dind_container_id().to_owned(),
-            runner: claim.runner().clone(),
-            instance_binding_digest: claim.instance_binding_digest().to_owned(),
-            path: "/opt/velnor/job-facts/storage-cache-admission.json".to_owned(),
-            projection_digest: "f".repeat(64),
-            mount_id: mount.mount_id,
-            directory_device_major: mount.statx_device_major,
-            directory_device_minor: mount.statx_device_minor,
-            directory_inode: mount.directory_inode,
-            filesystem_id: mount.filesystem_id,
-            filesystem_instance_digest: mount.filesystem_instance_digest.clone(),
-            read_only: true,
-        }
-    }
 }
 
 pub(crate) fn job_facts_publication(
