@@ -91,7 +91,12 @@ function legacyRegistry(gitDir: string, rev: string): Registry {
 
 function historicalRegistry(gitDir: string, rev: string, label: string): Registry {
   const text = showFile(gitDir, rev, REGISTRY_PATH);
-  return text === null ? legacyRegistry(gitDir, rev) : parseRegistry(text, `${label}:${REGISTRY_PATH}`);
+  if (text === null) return legacyRegistry(gitDir, rev);
+  const gates = new Map(parseRegistry(text, `${label}:${REGISTRY_PATH}`));
+  for (const [id, gate] of legacyRegistry(gitDir, rev)) {
+    if (!gates.has(id)) gates.set(id, gate);
+  }
+  return gates;
 }
 
 type Tag = { readonly name: string; readonly commit: string };
@@ -158,7 +163,7 @@ export function realGit(gitDir: string, base: string): Git {
           parsed = legacyRegistry(gitDir, commit);
         } else {
           try {
-            parsed = parseRegistry(text, `${commit}:${REGISTRY_PATH}`);
+            parsed = historicalRegistry(gitDir, commit, commit);
           } catch {
             parsed = null;
           }
