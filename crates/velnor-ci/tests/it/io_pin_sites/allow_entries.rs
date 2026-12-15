@@ -45,12 +45,13 @@ pub(super) const ENTRIES: &[Entry] = &[
             "1",
             "1.100.0",
             "1.99.1",
+            "2.0.1",
             "<unclassified>",
             "<unreadable>",
             "a188e68d0fd2bd36ad51dccb2b07ba6e75105f30",
             "stable",
         ],
-        195,
+        213,
         DOCS,
     ),
     recorded("docs/proposed/", &["<unclassified>"], 49, DOCS),
@@ -65,7 +66,7 @@ pub(super) const ENTRIES: &[Entry] = &[
     recorded(
         "generator/samples/velnor-new/",
         &["1.30.0", "1.99.1", "<unclassified>", "stable"],
-        55,
+        64,
         SNAPSHOT,
     ),
     recorded(

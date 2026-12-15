@@ -14,6 +14,7 @@ mod evidence;
 mod fixture;
 mod grouped;
 mod negative;
+mod single_package;
 
 fn helper(repo: &Repo, args: &[&str]) -> Output {
     helper_with_target(repo, args, None)

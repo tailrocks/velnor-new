@@ -131,8 +131,15 @@ fn is_fresh(record: &Record) -> bool {
 #[must_use]
 pub fn controller_held(state: &Path) -> Option<HeldReport> {
     let record = read(state)?;
-    if !is_fresh(&record) || !matches!(record.phase, Phase::Startup | Phase::MachineUnavailable) {
+    if !is_fresh(&record) || !reports_held(record.phase) {
         return None;
     }
     record.held
+}
+
+fn reports_held(phase: Phase) -> bool {
+    matches!(
+        phase,
+        Phase::Startup | Phase::MachineUnavailable | Phase::RunnerFailing | Phase::SessionFailing
+    )
 }

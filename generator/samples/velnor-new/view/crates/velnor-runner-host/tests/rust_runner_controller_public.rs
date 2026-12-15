@@ -35,6 +35,8 @@ mod doctor_probe;
 mod drain_wait;
 #[path = "rust_runner_controller_public/events.rs"]
 mod events;
+#[path = "rust_runner_controller_public/failing_reason.rs"]
+mod failing_reason;
 #[path = "rust_runner_controller_public/failure.rs"]
 mod failure;
 #[path = "rust_runner_controller_public/faults.rs"]
