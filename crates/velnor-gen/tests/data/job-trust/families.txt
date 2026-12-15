@@ -328,5 +328,5 @@ velnor-ci release-gate --repo="$REPOSITORY"	env:COMMIT,env:GITHUB_TOKEN,env:REPO
 velnor-ci revoke-token	continue-on-error,env:VELNOR_API_URL,env:VELNOR_APP_TOKEN,if,run
 tailrocks/velnor-new/actions/setup-velnor@7b632110e179d9ac0998f1be13fd4af3aa34e586	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@7b632110e179d9ac0998f1be13fd4af3aa34e586	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
-tailrocks/velnor-new/actions/setup-velnor@c569221489883778e7aa9992ebfa6bdced088e3e	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
-tailrocks/velnor-new/actions/setup-velnor@c569221489883778e7aa9992ebfa6bdced088e3e	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
+tailrocks/velnor-new/actions/setup-velnor@2ef26d7bc7c0b68597e7c7a2271b40d4a02eb4fc	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
+tailrocks/velnor-new/actions/setup-velnor@2ef26d7bc7c0b68597e7c7a2271b40d4a02eb4fc	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
