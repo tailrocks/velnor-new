@@ -66,7 +66,7 @@ pub(crate) fn install_mise_isolated() -> RenderedStep {
             ),
         ],
         env: vec![("MISE_NO_CONFIG".to_owned(), Value::Text("1".to_owned()))],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

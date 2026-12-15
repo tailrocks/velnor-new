@@ -123,7 +123,7 @@
           "uses": "jdx/mise-action@3277a0f272901982804abc53abd93520db809be4",
           "with": {
             "cache": false,
-            "install_args": "github:tailrocks/alint",
+            "install_args": "github:tailrocks/alint bun python",
             "sha256": "${{ runner.os != 'Windows' && runner.os != 'Linux' && (runner.os == 'macOS' && runner.arch == 'ARM64' && '3f4ba9d21c6f2170048d0870fd98ab287e04730b76a6fc8e83964d59c80eb704' || runner.os == 'macOS' && runner.arch == 'X64' && '7eab8054d301b75dcbd93440ff184bee6864d95799cfdc4a00ce858313b68783' || 'no-mise-digest-for-this-runner') || '' }}",
             "version": "2026.11.10"
           }
