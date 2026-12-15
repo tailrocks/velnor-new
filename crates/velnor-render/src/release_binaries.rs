@@ -24,8 +24,11 @@ use crate::release_tools::{cargo, exec, isolation_env, project_toolchain_env, to
 use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 use crate::steps::install_helper;
 
+mod commit;
 mod private;
 mod publish;
+pub use commit::SAME_COMMIT_RUN;
+use commit::{same_commit, tag_commit};
 pub(crate) use private::build_permissions;
 use publish::{publish, sums};
 
@@ -318,31 +321,6 @@ fn private_steps(
         None => steps.extend(private_phase(private.sources, &manifest)),
     }
     steps
-}
-
-fn tag_commit(binary: &BinaryPlan) -> String {
-    format!(
-        "${{{{ needs.tag.outputs.{} }}}}",
-        commit_output(&binary.package)
-    )
-}
-
-pub const SAME_COMMIT_RUN: &str = "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"";
-
-fn same_commit(binary: &BinaryPlan) -> RenderedStep {
-    let expected = tag_commit(binary);
-    let name = "Check that the tag is on the verified commit itself";
-    RenderedStep {
-        env: variables(&[
-            ("COMMIT", &expected),
-            ("CHECKED_OUT", "${{ steps.source.outputs.commit }}"),
-        ]),
-        ..RenderedStep::command(
-            name.to_owned(),
-            SAME_COMMIT_RUN.to_owned(),
-            Trust::Generated,
-        )
-    }
 }
 
 fn tagged_source(binary: &BinaryPlan) -> String {
