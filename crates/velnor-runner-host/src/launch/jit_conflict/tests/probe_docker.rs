@@ -204,11 +204,9 @@ async fn serve(mut stream: UnixStream, state: &Mutex<State>) -> TestResult<()> {
     let request = format!("{method} {target}");
     lock(state).requests.push(request);
     let segments: Vec<&str> = route.split('/').skip(1).collect();
-    let version = format!(
-        "v{}.{}",
-        bollard::API_DEFAULT_VERSION.major_version,
-        bollard::API_DEFAULT_VERSION.minor_version
-    );
+    let version = velnor_runner_qualification::docker_api_prefix()
+        .trim_start_matches('/')
+        .to_owned();
     let segments = if segments.first() == Some(&version.as_str()) {
         &segments[1..]
     } else {

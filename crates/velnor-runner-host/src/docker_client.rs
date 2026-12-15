@@ -75,9 +75,8 @@ pub(crate) async fn bounded_info(socket: &str) -> Result<SystemInfo, HostError> 
     });
     let request = Request::builder()
         .uri(format!(
-            "/v{}.{}/info",
-            bollard::API_DEFAULT_VERSION.major_version,
-            bollard::API_DEFAULT_VERSION.minor_version
+            "{}/info",
+            velnor_runner_qualification::docker_api_prefix()
         ))
         .header("host", "localhost")
         .body(Full::<Bytes>::default())
@@ -97,8 +96,7 @@ pub(crate) async fn bounded_info(socket: &str) -> Result<SystemInfo, HostError> 
 
 pub fn connect_unix(socket: &str) -> Result<bollard::Docker, HostError> {
     let path = unix_socket_path(socket)?;
-    bollard::Docker::connect_with_unix(&path, 120, bollard::API_DEFAULT_VERSION)
-        .map_err(|_| HostError::Docker)
+    velnor_runner_qualification::connect_unix_socket(&path, 120).map_err(|_| HostError::Docker)
 }
 
 pub(crate) fn unix_socket_path(socket: &str) -> Result<String, HostError> {

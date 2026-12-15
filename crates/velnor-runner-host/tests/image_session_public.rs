@@ -73,11 +73,7 @@ async fn assert_preloaded_and_pulled_images(session: &mut ImageSession) -> TestR
 
 fn assert_selected_peer_received_anonymous_pull(peer_a: &Peer, peer_b: &Peer) -> TestResult<()> {
     let requests = peer_a.requests()?;
-    let api_prefix = format!(
-        "/v{}.{}",
-        bollard::API_DEFAULT_VERSION.major_version,
-        bollard::API_DEFAULT_VERSION.minor_version
-    );
+    let api_prefix = velnor_runner_qualification::docker_api_prefix();
     assert!(
         requests
             .iter()
@@ -123,11 +119,7 @@ async fn assert_later_operation_selects_replacement(
     endpoint: &str,
     peer_b: &Peer,
 ) -> TestResult<()> {
-    let api_prefix = format!(
-        "/v{}.{}",
-        bollard::API_DEFAULT_VERSION.major_version,
-        bollard::API_DEFAULT_VERSION.minor_version
-    );
+    let api_prefix = velnor_runner_qualification::docker_api_prefix();
     let mut session = ImageSession::connect(endpoint, &selection()?).await?;
     let observed = session
         .inspect(&image(RUNNER_DIGEST)?)

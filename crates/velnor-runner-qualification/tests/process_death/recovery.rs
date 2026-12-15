@@ -35,7 +35,7 @@ fn aborted_caller_leaves_cleanup_running_and_preserves_replacements() {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let docker = bollard::Docker::connect_with_socket(&address, 30, bollard::API_DEFAULT_VERSION).unwrap();
+            let docker = velnor_runner_qualification::connect_unix_socket(&address, 30).unwrap();
             let session = open_qualification_session(docker, journal.clone(), "/var/lib/docker".into()).await.unwrap();
             let source = SourceIdentity { source_sha: SHA.into(), runner_version: "1".into(), docker_version: "1".into(), buildx_version: "1".into(), compose_version: "1".into(), node_version: "1".into() };
             let caller = tokio::spawn(session.qualify(source, format!("sha256:{}", "c".repeat(64)), format!("sha256:{}", "d".repeat(64)), format!("sha256:{}", "e".repeat(64)), [None, None, None], Instant::now() + Duration::from_secs(20)));
@@ -194,7 +194,7 @@ fn cancelled_recovery_keeps_lock_until_delete_response_and_cleanup() {
             .unwrap();
         runtime.block_on(async {
             let docker =
-                bollard::Docker::connect_with_socket(&address, 30, bollard::API_DEFAULT_VERSION)
+                velnor_runner_qualification::connect_unix_socket(&address, 30)
                     .unwrap();
             let caller = tokio::spawn(open_qualification_session(
                 docker,
@@ -251,7 +251,7 @@ fn timed_out_deletes_remain_unresolved_after_missing_or_replacement() {
             .build()
             .unwrap();
         let docker =
-            bollard::Docker::connect_with_socket(&address, 30, bollard::API_DEFAULT_VERSION)
+            velnor_runner_qualification::connect_unix_socket(&address, 30)
                 .unwrap();
         assert!(
             runtime
@@ -308,7 +308,7 @@ fn volume_replaced_after_ownership_check_is_not_deleted() {
         .build()
         .unwrap();
     let docker =
-        bollard::Docker::connect_with_socket(&address, 30, bollard::API_DEFAULT_VERSION).unwrap();
+        velnor_runner_qualification::connect_unix_socket(&address, 30).unwrap();
     let result = runtime.block_on(open_qualification_session(
         docker,
         journal.clone(),
@@ -347,7 +347,7 @@ fn renamed_tracked_container_is_removed_by_id_only_when_owned() {
             .build()
             .unwrap();
         let docker =
-            bollard::Docker::connect_with_socket(&address, 30, bollard::API_DEFAULT_VERSION)
+            velnor_runner_qualification::connect_unix_socket(&address, 30)
                 .unwrap();
         let result = runtime.block_on(open_qualification_session(
             docker,

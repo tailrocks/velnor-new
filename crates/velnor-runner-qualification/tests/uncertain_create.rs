@@ -57,9 +57,7 @@ fn unjournaled_probe_create_without_response_removes_the_owned_container() {
         .build()
         .unwrap();
     let result = runtime.block_on(async {
-        let docker =
-            bollard::Docker::connect_with_socket(&address, 30, bollard::API_DEFAULT_VERSION)
-                .unwrap();
+        let docker = velnor_runner_qualification::connect_unix_socket(&address, 30).unwrap();
         qualify_probe(
             &docker,
             &format!("sha256:{}", "c".repeat(64)),
@@ -112,9 +110,7 @@ fn unjournaled_probe_create_removes_a_container_renamed_after_observation() {
         .build()
         .unwrap();
     let result = runtime.block_on(async {
-        let docker =
-            bollard::Docker::connect_with_socket(&address, 30, bollard::API_DEFAULT_VERSION)
-                .unwrap();
+        let docker = velnor_runner_qualification::connect_unix_socket(&address, 30).unwrap();
         qualify_probe(
             &docker,
             &format!("sha256:{}", "c".repeat(64)),
@@ -166,9 +162,7 @@ fn unjournaled_probe_create_does_not_remove_a_container_with_foreign_labels() {
         .build()
         .unwrap();
     let result = runtime.block_on(async {
-        let docker =
-            bollard::Docker::connect_with_socket(&address, 30, bollard::API_DEFAULT_VERSION)
-                .unwrap();
+        let docker = velnor_runner_qualification::connect_unix_socket(&address, 30).unwrap();
         qualify_probe(
             &docker,
             &format!("sha256:{}", "c".repeat(64)),

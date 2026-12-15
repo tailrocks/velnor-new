@@ -203,9 +203,8 @@ impl ImageSession {
     ) -> Result<Option<ImageObservation>, HostError> {
         let (_, store) = self.info().await?;
         let path = format!(
-            "/v{}.{}/images/{}/json?platform=%7B%22architecture%22%3A%22amd64%22%2C%22os%22%3A%22linux%22%7D",
-            bollard::API_DEFAULT_VERSION.major_version,
-            bollard::API_DEFAULT_VERSION.minor_version,
+            "{}/images/{}/json?platform=%7B%22architecture%22%3A%22amd64%22%2C%22os%22%3A%22linux%22%7D",
+            velnor_runner_qualification::docker_api_prefix(),
             image.reference()
         );
         let (status, bytes) = self.request(Method::GET, &path, REQUEST_TIMEOUT).await?;
@@ -232,9 +231,8 @@ impl ImageSession {
 
     async fn pull_inner(&mut self, image: &ImageReference) -> Result<ImageObservation, HostError> {
         let mut url = reqwest::Url::parse(&format!(
-            "http://localhost/v{}.{}/images/create",
-            bollard::API_DEFAULT_VERSION.major_version,
-            bollard::API_DEFAULT_VERSION.minor_version
+            "http://localhost{}/images/create",
+            velnor_runner_qualification::docker_api_prefix()
         ))
         .map_err(|_| HostError::Identity)?;
         url.query_pairs_mut()
@@ -277,11 +275,7 @@ impl ImageSession {
         let (status, bytes) = self
             .request(
                 Method::GET,
-                &format!(
-                    "/v{}.{}/info",
-                    bollard::API_DEFAULT_VERSION.major_version,
-                    bollard::API_DEFAULT_VERSION.minor_version
-                ),
+                &format!("{}/info", velnor_runner_qualification::docker_api_prefix()),
                 REQUEST_TIMEOUT,
             )
             .await?;
