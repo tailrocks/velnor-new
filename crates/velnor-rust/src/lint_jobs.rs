@@ -92,6 +92,9 @@ fn install(facts: &RepoFacts, lint: &LintJob) -> Vec<Step> {
     if matches!(lint.kind, LintKind::GeneratedCheck { .. }) {
         return Vec::new();
     }
+    if matches!(lint.kind, LintKind::Alint { probe: Some(_), .. }) {
+        return vec![step(StepKind::InstallMiseIsolated)];
+    }
     match tool_install(facts, lint) {
         ToolInstall::All => vec![step(StepKind::InstallMise)],
         ToolInstall::These(names) if names.is_empty() => Vec::new(),
@@ -111,14 +114,14 @@ fn commands(facts: &RepoFacts, lint: &LintJob) -> Vec<LintCommand> {
             config: config.clone(),
             shellcheck: available(facts, SHELLCHECK),
         }],
-        LintKind::Alint { config, probe, .. } => probe
-            .iter()
-            .cloned()
-            .map(LintCommand::Probe)
-            .chain(std::iter::once(LintCommand::Alint {
-                config: config.clone(),
-            }))
-            .collect(),
+        LintKind::Alint { config, probe, .. } => probe.as_ref().map_or_else(
+            || {
+                vec![LintCommand::Alint {
+                    config: config.clone(),
+                }]
+            },
+            |script| vec![LintCommand::Probe(script.clone())],
+        ),
         LintKind::MiseTask { task, .. } => vec![LintCommand::MiseTask(task.clone())],
         LintKind::GeneratedCheck { .. } => Vec::new(),
         LintKind::SecretPatterns { allow } => vec![LintCommand::SecretScan {

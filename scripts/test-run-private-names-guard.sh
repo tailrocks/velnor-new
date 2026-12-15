@@ -79,7 +79,7 @@ git reset -q --hard "$head"
 expect weakened_head_policy_alone_is_silent pass env GITHUB_EVENT_NAME=push python3 -I scripts/private-names-guard.py
 expect push_uses_the_checked_out_policy pass env GITHUB_EVENT_NAME=push bash scripts/run-private-names-guard.sh
 
-real_python="$(command -v python3)"
+real_python="$(python3 -I -c 'import sys; print(sys.executable)')"
 mkdir -p "$work/bin"
 cat > "$work/bin/python3" <<EOF
 #!/usr/bin/env bash
@@ -113,7 +113,33 @@ mkdir -p "$work/probe-bin"
 real_bun="$(command -v bun)"
 cat > "$work/probe-bin/alint" <<'EOF'
 #!/usr/bin/env bash
-lines="$(wc -l < crates/velnor-ci/src/alint_line_cap_probe.rs)"
+probe=crates/velnor-ci/src/alint_line_cap_probe.rs
+if [ -e "$probe" ]; then
+  lines="$(wc -l < "$probe")"
+  if [ "$lines" -eq 401 ]; then phase=401; else phase=400; fi
+else
+  lines=0
+  phase=final
+fi
+if [ -e candidate-tests-ran ]; then marker=present; else marker=absent; fi
+{
+  printf 'phase=%s\n' "$phase"
+  printf 'exe=%s\n' "$0"
+  printf 'pwd=%s\n' "$PWD"
+  printf 'policy=%s\n' "$(cat .alint.yml)"
+  printf 'PATH=%s\n' "$PATH"
+  printf 'HOME=%s\n' "$HOME"
+  printf 'LC_ALL=%s\n' "$LC_ALL"
+  printf 'TMPDIR=%s\n' "$TMPDIR"
+  printf 'HOSTILE_ALINT_ENV=%s\n' "${HOSTILE_ALINT_ENV-unset}"
+  printf 'GITHUB_PATH=%s\n' "${GITHUB_PATH-unset}"
+  printf 'archive-candidate-marker=%s\n' "$marker"
+} >> "__WORK__/alint-calls"
+printf 'alint-%s\n' "$phase" >> "__WORK__/order"
+if [ "$phase" = final ] && grep -q 'pattern: final-fail' .alint.yml; then
+  echo "final-policy-failed"
+  exit 1
+fi
 if [ "$lines" -gt 400 ]; then
   echo "alint_line_cap_probe.rs exceeds limit"
   exit 1
@@ -123,6 +149,8 @@ printf '#!/bin/bash\nreal_bun=%q\n' "$real_bun" > "$work/probe-bin/bun"
 cat >> "$work/probe-bin/bun" <<'EOF'
 for arg in "$@"; do
   if [ "$arg" = "--eval" ]; then exec "$real_bun" "$@"; fi
+  if [ "$arg" = run ]; then printf 'trusted-checker\n' >> "__WORK__/order"; fi
+  if [ "$arg" = test ]; then printf 'early-bun\n' >> "__WORK__/order"; fi
 done
 printf '%s\n' "$*" >> "$(dirname "$0")/bun.log"
 EOF
@@ -144,6 +172,18 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export PATH="$here:${PATH:-/usr/bin:/bin}"
 exec "$@"
 EOF
+cat > "$work/shadow-template" <<'EOF'
+#!/usr/bin/env bash
+printf 'shadow-alint\n' >> "__WORK__/shadow-calls"
+exit 0
+EOF
+expand_work() {
+  for file in "$@"; do
+    sed "s|__WORK__|$work|g" "$file" > "$file.expanded"
+    mv "$file.expanded" "$file"
+  done
+}
+expand_work "$work/probe-bin/alint" "$work/probe-bin/bun" "$work/shadow-template"
 chmod +x "$work/probe-bin/alint" "$work/probe-bin/bun" "$work/probe-bin/mise"
 
 probe_fixture() {
@@ -157,7 +197,12 @@ probe_fixture() {
   if [ "$with_launcher" = yes ]; then cp "$repo/scripts/run-private-names-guard.sh" scripts/; fi
   entry zzplanted > scripts/private-names-hashes.txt
   printf 'pattern: good\n' > .alint.yml
-  printf '#!/usr/bin/env bash\ngrep -q "pattern: good" "$1" || { echo "path rule fixtures failed"; exit 1; }\n' > scripts/test-no-absolute-local-paths-rule.sh
+  cat > scripts/test-no-absolute-local-paths-rule.sh <<'EOF'
+#!/usr/bin/env bash
+printf 'trusted-path\n' >> "__WORK__/order"
+grep -Eq 'pattern: (good|final-fail)' "$1" || { echo "path rule fixtures failed"; exit 1; }
+EOF
+  expand_work scripts/test-no-absolute-local-paths-rule.sh
   git add -A
   git commit -q -m base
   probe_base="$(git rev-parse HEAD)"
@@ -178,13 +223,61 @@ class ProbeFixture(unittest.TestCase):
 EOF
   git add -A
   git commit -q -m "candidate runs probe"
-  printf '{"pull_request":{"base":{"sha":"%s"},"head":{"sha":"%s"}}}\n' "$probe_base" "$(git rev-parse HEAD)" > "$dir.event.json"
+  refresh_probe_event "$dir" "$probe_base"
+}
+
+refresh_probe_event() {
+  local dir="$1" base="$2"
+  printf '{"pull_request":{"base":{"sha":"%s"},"head":{"sha":"%s"}}}\n' "$base" "$(git -C "$dir" rev-parse HEAD)" > "$dir.event.json"
 }
 
 run_probe() {
   local dir="$1"
   shift
   (cd "$dir" && env PATH="$work/probe-bin:$PATH" TMPDIR="$work" RUNNER_TEMP="$work" GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$dir.event.json" "$@" bash scripts/alint-line-cap-probe.sh)
+}
+
+run_probe_shadow() {
+  local dir="$1"
+  shift
+  (cd "$dir" && env PATH="$work/shadow-bin:$work/probe-bin:$PATH" TMPDIR="$work" RUNNER_TEMP="$work" GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$dir.event.json" GITHUB_PATH="$work/github-path" HOSTILE_ALINT_ENV=present "$@" bash scripts/alint-line-cap-probe.sh)
+}
+
+instrument_candidate_tests() {
+  cat > scripts/test_private_names_guard.py <<'EOF'
+import pathlib
+import unittest
+
+
+class ProbeFixture(unittest.TestCase):
+    def test_fixture(self):
+        pathlib.Path("candidate-tests-ran").write_text("")
+        with pathlib.Path("__WORK__/order").open("a") as order:
+            order.write("early-python\n")
+EOF
+  cat > scripts/test-run-private-names-guard.sh <<'EOF'
+#!/usr/bin/env bash
+printf 'early-shell\n' >> "__WORK__/order"
+: > early-candidate-tests-ran
+mkdir -p "__WORK__/shadow-bin"
+cp "__WORK__/shadow-template" "__WORK__/shadow-bin/alint"
+chmod +x "__WORK__/shadow-bin/alint"
+printf '%s\n' "__WORK__/shadow-bin" >> "${GITHUB_PATH:?}"
+exit 0
+EOF
+  cat > scripts/test-no-doctests-rule.sh <<'EOF'
+#!/usr/bin/env bash
+printf 'late-doctests\n' >> "__WORK__/order"
+: > late-doctests-ran
+exit 0
+EOF
+  cat > scripts/test-no-absolute-local-paths-rule.sh <<'EOF'
+#!/usr/bin/env bash
+printf 'late-path\n' >> "__WORK__/order"
+: > late-path-ran
+exit 0
+EOF
+  expand_work scripts/test_private_names_guard.py scripts/test-run-private-names-guard.sh scripts/test-no-doctests-rule.sh scripts/test-no-absolute-local-paths-rule.sh
 }
 
 probe_repo="$work/probe-base-without-launcher"
@@ -204,6 +297,7 @@ cd "$probe_repo"
 echo zzplanted > leak.md
 git add leak.md
 git commit -q -m "candidate adds a protected name"
+refresh_probe_event "$probe_repo" "$probe_base"
 if run_probe "$probe_repo" > "$work/probe-finding.log" 2>&1; then
   echo "FAIL probe_base_guard_remains_enforced"
   fails=$((fails + 1))
@@ -219,6 +313,7 @@ entry zzother > scripts/private-names-hashes.txt
 echo zzother > leak.md
 git add -A
 git commit -q -m "candidate list adds a protected name"
+refresh_probe_event "$probe_repo" "$probe_base"
 if run_probe "$probe_repo" > "$work/probe-candidate.log" 2>&1; then
   echo "FAIL probe_bootstrap_applies_the_candidate_policy"
   fails=$((fails + 1))
@@ -237,6 +332,7 @@ printf 'exit 0\n' > scripts/run-private-names-guard.sh
 echo zzplanted > leak.md
 git add -A
 git commit -q -m "candidate disables the launcher and plants a name"
+refresh_probe_event "$launcher_repo" "$probe_base"
 rm -f candidate-tests-ran
 if run_probe "$launcher_repo" > "$work/probe-launcher.log" 2>&1; then
   echo "FAIL probe_runs_the_base_launcher"
@@ -252,9 +348,18 @@ else
   echo "ok   probe_runs_the_base_launcher_before_candidate_code"
 fi
 
+git rm -q -f leak.md
+rm -f candidate-tests-ran "$work/alint-calls" "$work/shadow-calls"
 git replace "$(git rev-parse HEAD~1)" HEAD
 if run_probe "$launcher_repo" > "$work/probe-replace.log" 2>&1; then
   echo "FAIL probe_ignores_replace_refs"
+  fails=$((fails + 1))
+elif ! grep -q 'finding(s):' "$work/probe-replace.log"; then
+  cat "$work/probe-replace.log"
+  echo "FAIL probe_ignores_replace_refs: expected the committed private-name finding"
+  fails=$((fails + 1))
+elif [ -e candidate-tests-ran ] || [ -e "$work/alint-calls" ] || [ -e "$work/shadow-calls" ]; then
+  echo "FAIL probe_ignores_replace_refs: candidate tests or Alint ran"
   fails=$((fails + 1))
 else
   echo "ok   probe_ignores_replace_refs"
@@ -262,6 +367,7 @@ fi
 git replace -d "$(git rev-parse HEAD~1)" >/dev/null
 
 git reset -q --hard HEAD~1
+refresh_probe_event "$launcher_repo" "$probe_base"
 : > "$work/probe-bin/bun.log"
 if ! run_probe "$launcher_repo" > "$work/probe-trusted-checker.log" 2>&1; then
   cat "$work/probe-trusted-checker.log"
@@ -301,11 +407,91 @@ cd "$rule_repo"
 printf 'pattern: nothing\n' > .alint.yml
 git add -A
 git commit -q -m "candidate neuters the pattern and replaces the fixtures"
+refresh_probe_event "$rule_repo" "$probe_base"
+git show HEAD~1:.alint.yml > .alint.yml
+git add .alint.yml
+rm -f candidate-tests-ran "$work/alint-calls"
 if run_probe "$rule_repo" > "$work/probe-rule.log" 2>&1 || ! grep -q 'path rule fixtures failed' "$work/probe-rule.log"; then
   echo "FAIL probe_runs_the_base_path_rule_fixtures_against_the_candidate_config"
   fails=$((fails + 1))
+elif [ -e candidate-tests-ran ] || [ -e "$work/alint-calls" ]; then
+  echo "FAIL probe_runs_the_base_path_rule_fixtures_against_the_candidate_config: candidate tests or Alint ran"
+  fails=$((fails + 1))
 else
   echo "ok   probe_runs_the_base_path_rule_fixtures_against_the_candidate_config"
+fi
+
+positive_repo="$work/probe-clean-event-head"
+probe_fixture "$positive_repo" yes
+cd "$positive_repo"
+printf 'pattern: outer-hostile\n' > .alint.yml
+echo zzplanted > outer-leak.md
+git add .alint.yml outer-leak.md
+instrument_candidate_tests
+: > "$work/order"
+: > "$work/alint-calls"
+rm -f "$work/shadow-calls"
+if ! run_probe_shadow "$positive_repo" > "$work/probe-positive.log" 2>&1; then
+  cat "$work/probe-positive.log"
+  echo "FAIL probe_clean_event_head_is_isolated_from_the_outer_checkout"
+  fails=$((fails + 1))
+else
+  expected_order="$work/expected-order"
+  printf '%s\n' trusted-checker trusted-path early-bun early-python early-shell alint-401 alint-400 late-doctests late-path alint-final > "$expected_order"
+  if ! cmp -s "$expected_order" "$work/order"; then
+    cat "$work/order"
+    echo "FAIL probe_candidate_and_alint_order"
+    fails=$((fails + 1))
+  elif [ ! -e candidate-tests-ran ] || [ ! -e early-candidate-tests-ran ] || [ ! -e late-doctests-ran ] || [ ! -e late-path-ran ]; then
+    echo "FAIL probe_candidate_test_markers"
+    fails=$((fails + 1))
+  elif [ "$(grep -c '^exe=' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^exe=.*/probe-bin/alint$' "$work/alint-calls")" -ne 3 ]; then
+    cat "$work/alint-calls"
+    echo "FAIL probe_absolute_alint_invocations"
+    fails=$((fails + 1))
+  elif [ "$(grep -c '^pwd=.*/candidate$' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^policy=pattern: good$' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^archive-candidate-marker=absent$' "$work/alint-calls")" -ne 3 ]; then
+    cat "$work/alint-calls"
+    echo "FAIL probe_alint_uses_archived_event_head"
+    fails=$((fails + 1))
+  elif [ "$(grep -c '^LC_ALL=C$' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^HOSTILE_ALINT_ENV=unset$' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^GITHUB_PATH=unset$' "$work/alint-calls")" -ne 3 ] || grep -q 'shadow-bin' "$work/alint-calls"; then
+    cat "$work/alint-calls"
+    echo "FAIL probe_alint_environment_is_scrubbed"
+    fails=$((fails + 1))
+  elif [ -e "$work/shadow-calls" ] || ! grep -q 'shadow-bin' "$work/github-path"; then
+    echo "FAIL probe_shadow_alint_never_runs"
+    fails=$((fails + 1))
+  else
+    echo "ok   probe_clean_event_head_and_absolute_alint_order"
+  fi
+fi
+
+final_repo="$work/probe-final-policy-failure"
+probe_fixture "$final_repo" yes
+cd "$final_repo"
+printf 'pattern: final-fail\n' > .alint.yml
+git add .alint.yml
+git commit -q -m "candidate final policy fails"
+refresh_probe_event "$final_repo" "$probe_base"
+instrument_candidate_tests
+: > "$work/order"
+: > "$work/alint-calls"
+rm -f "$work/shadow-calls"
+if run_probe_shadow "$final_repo" > "$work/probe-final-failure.log" 2>&1; then
+  echo "FAIL probe_final_policy_failure_is_propagated"
+  fails=$((fails + 1))
+elif ! grep -q 'final-policy-failed' "$work/probe-final-failure.log"; then
+  cat "$work/probe-final-failure.log"
+  echo "FAIL probe_final_policy_failure_is_propagated: missing final diagnostic"
+  fails=$((fails + 1))
+elif [ ! -e candidate-tests-ran ] || [ ! -e early-candidate-tests-ran ] || [ ! -e late-doctests-ran ] || [ ! -e late-path-ran ]; then
+  echo "FAIL probe_final_policy_failure_is_propagated: early or late candidate tests did not run"
+  fails=$((fails + 1))
+elif [ "$(grep -c '^exe=' "$work/alint-calls")" -ne 3 ] || [ "$(grep -c '^phase=final$' "$work/alint-calls")" -ne 1 ] || [ -e "$work/shadow-calls" ]; then
+  cat "$work/alint-calls"
+  echo "FAIL probe_final_policy_failure_is_propagated: wrong Alint calls"
+  fails=$((fails + 1))
+else
+  echo "ok   probe_final_policy_failure_is_propagated"
 fi
 
 if [ -n "$real_bun" ]; then
@@ -342,7 +528,7 @@ if [ -n "$real_bun" ]; then
   mkdir -p crates/velnor-ci/src
   git add -A
   git commit -q -m "candidate runs the real checker"
-  printf '{"action":"synchronize","pull_request":{"state":"open","base":{"ref":"main","user":{"login":"example"},"sha":"%s"},"head":{"sha":"%s"}}}\n' "$bunfig_base" "$(git rev-parse HEAD)" > "$bunfig_repo.event.json"
+  refresh_probe_event "$bunfig_repo" "$bunfig_base"
   if (cd "$bunfig_repo" && env PATH="$work/real-bun-bin:/usr/bin:/bin" TMPDIR="$work" RUNNER_TEMP="$work" GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$bunfig_repo.event.json" bash scripts/alint-line-cap-probe.sh) > "$work/probe-nested-event.log" 2>&1; then
     echo "ok   probe_runs_the_real_checker_with_a_nested_pull_request_event"
   else
@@ -357,7 +543,7 @@ if [ -n "$real_bun" ]; then
   printf 'GIT_DIR=/nonexistent\nGIT_CONFIG_COUNT=1\nGIT_CONFIG_KEY_0=core.fsmonitor\nGIT_CONFIG_VALUE_0=true\n' > .env
   git add -A
   git commit -q -m "candidate edits pinned evidence under a preloading bunfig and a git-redirecting env file"
-  printf '{"action":"synchronize","pull_request":{"state":"open","base":{"ref":"main","user":{"login":"example"},"sha":"%s"},"head":{"sha":"%s"}}}\n' "$bunfig_base" "$(git rev-parse HEAD)" > "$bunfig_repo.event.json"
+  refresh_probe_event "$bunfig_repo" "$bunfig_base"
   ambient=0
   env GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$bunfig_repo.event.json" "$real_bun" run scripts/check-frozen-evidence.ts > /dev/null 2>&1 || ambient=$?
   if [ "$ambient" -ne 0 ]; then

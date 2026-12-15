@@ -47,6 +47,7 @@ pub(super) fn step_body(
         StepKind::Checkout { depth, sparse } => checkout_step(*depth, sparse.as_deref()),
         StepKind::InstallTools { only } => install_tools(only.as_deref()),
         StepKind::InstallMise => install_mise(),
+        StepKind::InstallMiseIsolated => crate::install_steps::install_mise_isolated(),
         StepKind::Lint(command) => crate::lint_steps::lint_step(command),
         StepKind::UploadArchive { name, file } => upload_step(name, file),
         StepKind::UploadGroupArtifact(upload) => crate::artifact_steps::group_artifact(upload),
@@ -226,6 +227,7 @@ fn step_body_rest(
         | StepKind::Checkout { .. }
         | StepKind::InstallTools { .. }
         | StepKind::InstallMise
+        | StepKind::InstallMiseIsolated
         | StepKind::Lint(_)
         | StepKind::UploadArchive { .. }
         | StepKind::UploadGroupArtifact(_)
@@ -283,6 +285,7 @@ fn step_body_tail(
         | StepKind::Checkout { .. }
         | StepKind::InstallTools { .. }
         | StepKind::InstallMise
+        | StepKind::InstallMiseIsolated
         | StepKind::Lint(_)
         | StepKind::UploadArchive { .. }
         | StepKind::UploadGroupArtifact(_)

@@ -62,10 +62,12 @@ valid_sha() {
 }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-PROBE="$ROOT/crates/velnor-ci/src/alint_line_cap_probe.rs"
 LOG="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/alint-line-cap-probe.log"
 
 TRUSTED_DIR="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/alint-probe-trusted.XXXXXX")" || exit 1
+CANDIDATE_DIR="$TRUSTED_DIR/candidate"
+VALIDATION_GIT_DIR="$TRUSTED_DIR/git"
+PROBE="$CANDIDATE_DIR/crates/velnor-ci/src/alint_line_cap_probe.rs"
 
 cleanup() {
   rm -f "$PROBE" "$LOG"
@@ -75,8 +77,12 @@ trap cleanup EXIT
 
 cd "$ROOT" || exit 1
 
-mkdir -p "$TRUSTED_DIR/mise" "$TRUSTED_DIR/home" || exit 1
+mkdir -p "$TRUSTED_DIR/mise" "$TRUSTED_DIR/home" "$CANDIDATE_DIR" || exit 1
 : > "$TRUSTED_DIR/bunfig.toml"
+
+GIT=/usr/bin/git
+[ -x "$GIT" ] || GIT="$(command -v git)"
+[ -x "$GIT" ] || exit 1
 
 BASE_SHA=""
 HEAD_SHA=""
@@ -105,24 +111,44 @@ if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
     echo "::error::the event has no valid pull request head sha" >&2
     exit 1
   fi
-  git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA" || exit 1
-  git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$HEAD_SHA" || exit 1
+  "$GIT" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || "$GIT" fetch --quiet --no-tags --depth=1 origin "$BASE_SHA" || exit 1
+  "$GIT" cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || "$GIT" fetch --quiet --no-tags --depth=1 origin "$HEAD_SHA" || exit 1
+else
+  HEAD_SHA="$("$GIT" rev-parse HEAD)" || exit 1
 fi
 
+"$GIT" archive --format=tar "$HEAD_SHA" | tar -x -C "$CANDIDATE_DIR" || exit 1
+ORIGINAL_COMMON_DIR="$("$GIT" rev-parse --path-format=absolute --git-common-dir)" || exit 1
+LFS_STORAGE="$ORIGINAL_COMMON_DIR/lfs"
+if configured_lfs="$("$GIT" config --local --path --get lfs.storage 2>/dev/null)"; then
+  case "$configured_lfs" in
+    /*) LFS_STORAGE="$configured_lfs" ;;
+    *) LFS_STORAGE="$ORIGINAL_COMMON_DIR/$configured_lfs" ;;
+  esac
+fi
+GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" init --bare --quiet "$VALIDATION_GIT_DIR" || exit 1
+printf '%s/objects\n' "$ORIGINAL_COMMON_DIR" > "$VALIDATION_GIT_DIR/objects/info/alternates"
+"$GIT" --git-dir="$VALIDATION_GIT_DIR" config core.bare false || exit 1
+"$GIT" --git-dir="$VALIDATION_GIT_DIR" config core.worktree "$CANDIDATE_DIR" || exit 1
+"$GIT" --git-dir="$VALIDATION_GIT_DIR" config lfs.storage "$LFS_STORAGE" || exit 1
+"$GIT" --git-dir="$VALIDATION_GIT_DIR" update-ref --no-deref HEAD "$HEAD_SHA" || exit 1
+printf 'gitdir: %s\n' "$VALIDATION_GIT_DIR" > "$CANDIDATE_DIR/.git"
+GIT_DIR="$VALIDATION_GIT_DIR" GIT_WORK_TREE="$CANDIDATE_DIR" GIT_INDEX_FILE="$VALIDATION_GIT_DIR/index" "$GIT" read-tree "$HEAD_SHA" || exit 1
+
 extract_base() {
-  [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA:$1" 2>/dev/null || return 1
-  mkdir -p "$TRUSTED_DIR/$(dirname "$1")" && git show "$BASE_SHA:$1" > "$TRUSTED_DIR/$1"
+  [ -n "$BASE_SHA" ] && "$GIT" cat-file -e "$BASE_SHA:$1" 2>/dev/null || return 1
+  mkdir -p "$TRUSTED_DIR/$(dirname "$1")" && "$GIT" show "$BASE_SHA:$1" > "$TRUSTED_DIR/$1"
 }
 
 differs_from_base() {
-  ! cmp -s "$TRUSTED_DIR/$1" "$1"
+  ! cmp -s "$TRUSTED_DIR/$1" "$CANDIDATE_DIR/$1"
 }
 
+TOOL_CONFIG_SHA="$BASE_SHA"
+[ -n "$TOOL_CONFIG_SHA" ] || TOOL_CONFIG_SHA="$HEAD_SHA"
 for config in mise.toml mise.lock; do
-  if [ -n "$BASE_SHA" ]; then
-    if git cat-file -e "$BASE_SHA:$config" 2>/dev/null; then git show "$BASE_SHA:$config" > "$TRUSTED_DIR/mise/$config" || exit 1; fi
-  elif [ -e "$config" ]; then
-    cp "$config" "$TRUSTED_DIR/mise/$config" || exit 1
+  if "$GIT" cat-file -e "$TOOL_CONFIG_SHA:$config" 2>/dev/null; then
+    "$GIT" show "$TOOL_CONFIG_SHA:$config" > "$TRUSTED_DIR/mise/$config" || exit 1
   fi
 done
 
@@ -130,8 +156,6 @@ BUN="" PYTHON="" ALINT=""
 list_tools='for tool in bun python3 alint; do command -v "$tool"; done'
 tools="$(cd "$TRUSTED_DIR/mise" && MISE_TRUSTED_CONFIG_PATHS="$TRUSTED_DIR/mise" MISE_AUTO_INSTALL=1 mise exec python bun github:tailrocks/alint -- bash -c "$list_tools")" || exit 1
 { read -r BUN && read -r PYTHON && read -r ALINT; } <<< "$tools"
-GIT=/usr/bin/git
-[ -x "$GIT" ] || GIT="$(command -v git)"
 if [ ! -x "$BUN" ] || [ ! -x "$PYTHON" ] || [ ! -x "$ALINT" ] || [ ! -x "$GIT" ]; then
   echo "::error::bun, python3, git and alint must resolve from the base revision's mise configuration" >&2
   exit 1
@@ -142,19 +166,26 @@ trusted() {
   (cd "$TRUSTED_DIR" && env -i \
     HOME="$TRUSTED_DIR/home" PATH="$TRUSTED_PATH" LC_ALL=C \
     GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    GIT_DIR="$VALIDATION_GIT_DIR" GIT_WORK_TREE="$CANDIDATE_DIR" GIT_INDEX_FILE="$VALIDATION_GIT_DIR/index" \
     GITHUB_EVENT_NAME="${GITHUB_EVENT_NAME:-}" GITHUB_EVENT_PATH="${GITHUB_EVENT_PATH:-}" \
     RUNNER_TEMP="$TRUSTED_DIR" TMPDIR="$TRUSTED_DIR" ALINT="$ALINT" "$@")
 }
 
 run_checker() {
-  trusted "$BUN" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file run "$1" "$ROOT"
+  trusted "$BUN" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file run "$1" "$CANDIDATE_DIR"
 }
 
 run_guard() {
-  (cd "$ROOT" && env -i HOME="$TRUSTED_DIR/home" PATH="$TRUSTED_PATH" LC_ALL=C \
+  (cd "$CANDIDATE_DIR" && env -i HOME="$TRUSTED_DIR/home" PATH="$TRUSTED_PATH" LC_ALL=C \
     GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    GIT_DIR="$VALIDATION_GIT_DIR" GIT_WORK_TREE="$CANDIDATE_DIR" GIT_INDEX_FILE="$VALIDATION_GIT_DIR/index" \
     GITHUB_EVENT_NAME="${GITHUB_EVENT_NAME:-}" GITHUB_EVENT_PATH="${GITHUB_EVENT_PATH:-}" \
     TMPDIR="$TRUSTED_DIR" "$PYTHON" -I "$1")
+}
+
+run_alint() {
+  (cd "$CANDIDATE_DIR" && env -i HOME="$TRUSTED_DIR/home" PATH="$TRUSTED_PATH" LC_ALL=C \
+    TMPDIR="$TRUSTED_DIR" "$ALINT" --format github --config .alint.yml --fail-on-warning check .)
 }
 
 CHECKER=scripts/check-frozen-evidence.ts
@@ -174,9 +205,9 @@ fi
 
 run_candidate_guard=0
 if [ -z "$BASE_SHA" ]; then
-  trusted bash "$ROOT/$LAUNCHER" "$ROOT" || exit 1
+  trusted bash "$CANDIDATE_DIR/$LAUNCHER" "$CANDIDATE_DIR" || exit 1
 elif extract_base "$LAUNCHER"; then
-  trusted bash "$TRUSTED_DIR/$LAUNCHER" "$ROOT" || exit 1
+  trusted bash "$TRUSTED_DIR/$LAUNCHER" "$CANDIDATE_DIR" || exit 1
 else
   echo "::notice::base predates $LAUNCHER; running the trusted base guard, then the candidate guard"
   if extract_base "$GUARD" && extract_base "$HASHES"; then
@@ -188,25 +219,27 @@ else
 fi
 
 if extract_base "$PATH_RULE_TEST"; then
-  trusted bash "$TRUSTED_DIR/$PATH_RULE_TEST" "$ROOT/.alint.yml" || exit 1
+  trusted bash "$TRUSTED_DIR/$PATH_RULE_TEST" "$CANDIDATE_DIR/.alint.yml" || exit 1
 fi
 
 if [ "$run_candidate_checker" -eq 1 ]; then
-  run_checker "$ROOT/$CHECKER" || exit 1
+  run_checker "$CANDIDATE_DIR/$CHECKER" || exit 1
 fi
 if [ "$run_candidate_guard" -eq 1 ]; then
-  run_guard "$ROOT/$GUARD" || exit 1
+  run_guard "$CANDIDATE_DIR/$GUARD" || exit 1
 fi
 
+rm -f "$CANDIDATE_DIR/.git"
 bun test scripts/check-frozen-evidence.test.ts || exit 1
 python3 -m unittest scripts/test_private_names_guard.py scripts/test_private_names_spellings.py || exit 1
 bash scripts/test-run-private-names-guard.sh || exit 1
 
+mkdir -p "$(dirname "$PROBE")" || exit 1
 for lines in 401 400; do
   rm -f "$PROBE"
   seq 1 "$lines" | sed 's/.*/const L_&: u32 = &;/' > "$PROBE" || exit 1
   rc=0
-  alint --format github --config .alint.yml --fail-on-warning check . > "$LOG" 2>&1 || rc=$?
+  run_alint > "$LOG" 2>&1 || rc=$?
   sed 's/^::/probe output: /' "$LOG"
   if [ "$lines" -eq 401 ]; then
     if [ "$rc" -eq 0 ] || ! grep -q 'alint_line_cap_probe.rs' "$LOG"; then
@@ -223,3 +256,7 @@ bash scripts/test-no-doctests-rule.sh || exit 1
 bash scripts/test-no-absolute-local-paths-rule.sh || exit 1
 
 rm -f "$PROBE"
+rc=0
+run_alint > "$LOG" 2>&1 || rc=$?
+cat "$LOG"
+exit "$rc"
