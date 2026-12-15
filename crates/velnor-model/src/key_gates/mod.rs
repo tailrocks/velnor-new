@@ -20,7 +20,6 @@ use crate::helper_gate::{Commit, GateId, HelperGate};
 pub use crate::helper_gate::key_gates;
 pub use rust_ci::LINT_TOOLS_ALINT;
 
-/// The config file a key lives in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigFile {
     RustCi,
@@ -37,8 +36,6 @@ impl ConfigFile {
     }
 }
 
-/// A dotted key path (array elements are transparent: `lint.kind` is the `kind` of each
-/// `[[lint]]`) and the first `velnor-ci` whose parser accepts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyGate {
     pub file: ConfigFile,
@@ -48,7 +45,6 @@ pub struct KeyGate {
     pub gate: HelperGate,
 }
 
-/// The data of one key's gate, before `helper_gate` makes it one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyRow {
     file: ConfigFile,
@@ -146,7 +142,6 @@ const fn gate_value(
     row(file, key, Some(value), false, patch)
 }
 
-/// Every row, `rust-ci.toml` first.
 pub(crate) fn rows() -> impl Iterator<Item = &'static KeyRow> {
     rust_ci::RUST_CI.iter().chain(release::RELEASE)
 }
