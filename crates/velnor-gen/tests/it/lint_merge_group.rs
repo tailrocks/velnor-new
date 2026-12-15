@@ -86,7 +86,11 @@ fn a_single_job_workflow_folds_its_lints_into_the_rust_job_and_skips_them_after_
 -> TestResult {
     let all = jobs(&["Cargo.toml"], true)?;
     for id in IDS {
-        assert!(all[id].is_null(), "{id}");
+        if *id == "lint-alint" {
+            assert!(all[id].is_object(), "{id}");
+        } else {
+            assert!(all[id].is_null(), "{id}");
+        }
     }
     let rust = &all["rust"];
     assert_eq!(rust["needs"], serde_json::json!(["rust-merge-group"]));
@@ -99,8 +103,32 @@ fn a_single_job_workflow_folds_its_lints_into_the_rust_job_and_skips_them_after_
             .all(|step| step["name"] != "velnor-ci merge-group-passed"),
         "{rust}"
     );
+    let alint_steps = all["lint-alint"]["steps"].as_array().ok_or("steps")?;
+    let gated: Vec<_> = alint_steps
+        .iter()
+        .filter(|step| {
+            matches!(
+                step["name"].as_str(),
+                Some("Check out" | "Install tools" | "Run alint" | "Run scripts/alint-line-cap-probe.sh")
+            )
+        })
+        .collect();
+    assert_eq!(gated.len(), 4, "{alint_steps:?}");
+    assert!(gated.iter().all(|step| {
+        step["if"]
+            .as_str()
+            .unwrap_or_default()
+            .contains(MERGE_GROUP_SKIP)
+    }));
+    assert!(
+        all["required"]["needs"]
+            .as_array()
+            .ok_or("needs")?
+            .contains(&serde_json::json!("lint-alint"))
+    );
+    assert!(all["required"].to_string().contains("lint-alint"));
     let folded = folded(&all)?;
-    assert_eq!(folded.len(), 7, "{folded:?}");
+    assert_eq!(folded.len(), 4, "{folded:?}");
     for step in folded {
         let when = step["if"].as_str().unwrap_or_default();
         assert!(when.contains(MERGE_GROUP_SKIP), "{step}");

@@ -61,18 +61,26 @@ fn names(map: &Value) -> BTreeSet<String> {
 fn a_one_job_workflow_runs_its_policy_and_short_lints_as_steps_of_the_rust_job() -> TestResult {
     let text = workflow(&with_policy(LINT)?)?;
     let jobs = jobs_of(&text)?;
-    let expected: BTreeSet<String> = ["rust", "required", "cache", "rust-trim"]
+    let expected: BTreeSet<String> = ["rust", "required", "cache", "rust-trim", "lint-alint"]
         .map(str::to_owned)
         .into();
     assert_eq!(names(&jobs), expected, "{text}");
-    assert_eq!(needs_of(&text)?, ["rust"]);
+    assert_eq!(needs_of(&text)?, ["rust", "lint-alint"]);
     let gated: Vec<String> = spec(&text)?
         .jobs
         .iter()
         .map(|job| job.id.to_string())
         .collect();
-    assert_eq!(gated, ["rust"]);
+    assert_eq!(gated, ["lint-alint", "rust"]);
     let rust = steps(&jobs["rust"]);
+    assert!(rust.iter().all(|step| {
+        !step["run"].as_str().is_some_and(|run| {
+            run.starts_with("bash scripts/alint-line-cap-probe.sh")
+                || run.starts_with("alint --format")
+        }) && !step["with"]["install_args"]
+                .as_str()
+                .is_some_and(|tools| tools.contains("alint"))
+    }));
     let last_cargo = rust
         .iter()
         .rposition(|step| {
@@ -88,7 +96,7 @@ fn a_one_job_workflow_runs_its_policy_and_short_lints_as_steps_of_the_rust_job()
         .enumerate()
         .filter(|(_, step)| is_folded(step))
         .collect();
-    assert_eq!(folded.len(), 9, "{folded:?}");
+    assert_eq!(folded.len(), 6, "{folded:?}");
     assert!(folded.iter().all(|(at, _)| *at > last_cargo), "{folded:?}");
     for (_, step) in &folded {
         assert!(step["continue-on-error"].is_null(), "{step}");
@@ -102,7 +110,7 @@ fn a_one_job_workflow_runs_its_policy_and_short_lints_as_steps_of_the_rust_job()
             ))
         })
         .collect();
-    assert_eq!(timeouts.len(), 4, "{timeouts:?}");
+    assert_eq!(timeouts.len(), 2, "{timeouts:?}");
     assert!(
         timeouts
             .iter()

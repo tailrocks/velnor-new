@@ -163,10 +163,10 @@ fn each_lint_job_runs_its_tool_as_one_command_or_one_pinned_action() -> TestResu
             "bash scripts/alint-line-cap-probe.sh"
         ]
     );
-    assert_eq!(
-        install_step(&jobs["lint-alint"])["with"]["install_args"],
-        "github:asamarts/alint"
-    );
+    let install = install_step(&jobs["lint-alint"]);
+    assert!(install["with"]["install_args"]
+        .as_str()
+        .is_some_and(|tools| tools.contains("alint")));
     assert_eq!(
         commands(&jobs["lint-lint-generator-samples"]),
         ["mise run --force --skip-tools lint-generator-samples"]
@@ -184,6 +184,10 @@ fn alint_installs_its_additional_mise_tools() -> TestResult {
     assert_eq!(
         install_args(&jobs["lint-alint"]),
         Some("github:asamarts/alint jactionlint")
+    );
+    assert_eq!(
+        commands(&jobs["lint-alint"]),
+        ["alint --format github --config .alint.yml --fail-on-warning check ."]
     );
     Ok(())
 }

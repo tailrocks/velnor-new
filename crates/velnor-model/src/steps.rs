@@ -41,6 +41,7 @@ pub enum StepKind {
         only: Option<String>,
     },
     InstallMise,
+    InstallMiseIsolated,
     Lint(LintCommand),
     CacheRestore(CacheKey),
     /// A `lookup-only` read of a cache entry: it reports whether the entry exists and never downloads it.
@@ -251,6 +252,7 @@ impl StepKind {
             Self::Checkout { .. }
             | Self::InstallTools { .. }
             | Self::InstallMise { .. }
+            | Self::InstallMiseIsolated
             | Self::Lint(_)
             | Self::CacheRestore(_)
             | Self::CacheSave(_)
