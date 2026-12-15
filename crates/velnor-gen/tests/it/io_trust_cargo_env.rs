@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::trust_snapshot::UPDATE_SWITCH;
+use crate::io_trust_snapshot::UPDATE_SWITCH;
 
 pub(crate) const SWITCHES: [&str; 2] = ["UPDATE_GOLDENS", UPDATE_SWITCH];
 const SKIPPED: [&str; 3] = [".git", "target", "node_modules"];

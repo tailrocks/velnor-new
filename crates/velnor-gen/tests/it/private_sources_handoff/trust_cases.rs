@@ -10,8 +10,8 @@ use super::{ASSET, HANDOFF_SECTION, PRODUCER, ci, image_with_assets, position, s
 use crate::facts::TestResult;
 use crate::io::Scratch;
 use crate::trust_mutants::accepted_report;
-use crate::trust_snapshot::{file, sync};
-use crate::trust_window::{snapshot_of, verdict, verdict_in};
+use crate::io_trust_snapshot::{compare, file, write};
+use crate::io_trust_window::{snapshot_of, verdict, verdict_in};
 
 const KEY: &str = "DEPS_APP_PRIVATE_KEY";
 const ONE_ROOT: &str = "handoff-1-root";
@@ -166,7 +166,7 @@ fn refused_after_update(config: &str, tree: &Value) -> Result<bool, Box<dyn Erro
     let scratch = Scratch::new("trust-after-update")?;
     let dir = scratch.repo().join("snapshots");
     let generated = BTreeMap::from([file(config, &snapshot_of(tree))?]);
-    sync(&dir, &generated, true)?;
+    write(&dir, &generated)?;
     Ok(verdict_in(&dir, config, tree).is_err())
 }
 

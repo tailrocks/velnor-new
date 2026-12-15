@@ -61,10 +61,10 @@ pub(crate) fn update_wanted() -> Result<bool, String> {
     )
 }
 
-pub(crate) fn sync(dir: &Path, generated: &BTreeMap<RepoPath, String>, update: bool) -> Result<Vec<String>, Box<dyn Error>> {
-    if update {
-        rewrite(dir, generated)?;
-        return Ok(Vec::new());
-    }
+pub(crate) fn compare(dir: &Path, generated: &BTreeMap<RepoPath, String>) -> Result<Vec<String>, Box<dyn Error>> {
     Ok(mismatches("trust snapshots", generated, &files_under(dir)?))
+}
+
+pub(crate) fn write(dir: &Path, generated: &BTreeMap<RepoPath, String>) -> Result<(), Box<dyn Error>> {
+    rewrite(dir, generated)
 }

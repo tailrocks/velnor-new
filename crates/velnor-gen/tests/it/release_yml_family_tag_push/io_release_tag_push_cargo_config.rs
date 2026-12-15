@@ -13,7 +13,7 @@ use super::release_tag_push_cargo_config::{
 };
 use crate::golden::{sample_dirs, samples};
 use crate::trust_configs::{handoff_pin, pin};
-use crate::trust_window::verdict;
+use crate::io_trust_window::verdict;
 use crate::release_yml_private::release_at;
 
 type TestResult = Result<(), Box<dyn Error>>;

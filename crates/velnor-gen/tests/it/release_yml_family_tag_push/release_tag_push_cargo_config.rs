@@ -7,7 +7,7 @@ use serde_json::Value;
 use velnor_model::{HelperVersion, PRIVATE_HANDOFF_HELPER, RELEASE_WORKFLOW_PATH};
 
 use super::tag_push_with_private_sources;
-use crate::trust_window::{CHECKOUT, jobs, mints, reads_secret, steps, uses, verdict};
+use crate::io_trust_window::{CHECKOUT, jobs, mints, reads_secret, steps, uses, verdict};
 use crate::yaml_tree::document;
 
 const MISE_ACTION: &str = "jdx/mise-action";

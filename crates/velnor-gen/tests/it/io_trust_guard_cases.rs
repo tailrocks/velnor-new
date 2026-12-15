@@ -10,10 +10,10 @@ use serde_json::{Value, json};
 
 use crate::facts::TestResult;
 use crate::io::Scratch;
-use crate::trust_cargo_env::{config_files, files_setting_a_switch, names_a_switch};
+use crate::io_trust_cargo_env::{config_files, files_setting_a_switch, names_a_switch};
 use crate::trust_configs::{built, recorded, rendered_of};
-use crate::trust_snapshot::{UPDATE_SWITCH, update_decision};
-use crate::trust_window::{SNAPSHOT_DIR, holds_secret, refusals, registry, snapshot_of, verdict, verdict_in};
+use crate::io_trust_snapshot::{UPDATE_SWITCH, update_decision};
+use crate::io_trust_window::{SNAPSHOT_DIR, holds_secret, refusals, registry, snapshot_of, verdict, verdict_in};
 
 #[test]
 fn the_update_switch_is_refused_whenever_ci_or_github_actions_is_set() {
@@ -126,7 +126,7 @@ fn an_update_refuses_a_minting_job_that_reads_the_whole_steps_context() -> TestR
         .as_object()
         .into_iter()
         .flatten()
-        .find(|(_, job)| job["steps"].as_array().is_some_and(|steps| steps.iter().any(crate::trust_window::mints)))
+        .find(|(_, job)| job["steps"].as_array().is_some_and(|steps| steps.iter().any(crate::io_trust_window::mints)))
         .map(|(id, _)| id.clone())
         .ok_or("no minting job")?;
     tree["jobs"][&id]["steps"]
@@ -140,10 +140,10 @@ fn an_update_refuses_a_minting_job_that_reads_the_whole_steps_context() -> TestR
 
 #[test]
 fn the_snapshot_test_fails_when_the_update_switch_meets_ci_or_github_actions() -> TestResult {
-    let test = "trust_snapshot_cases::every_committed_trust_snapshot_equals_the_head_render";
+    let test = "trust_snapshot_cases::write_the_trust_snapshots";
     for variable in ["CI", "GITHUB_ACTIONS"] {
         let output = std::process::Command::new(std::env::current_exe()?)
-            .args(["--exact", test])
+            .args(["--exact", test, "--ignored"])
             .env_remove("CI")
             .env_remove("GITHUB_ACTIONS")
             .env(variable, "true")

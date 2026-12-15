@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use crate::trust_window::SNAPSHOT_DIR;
+use crate::io_trust_window::SNAPSHOT_DIR;
 
 const JOB: &str = "pinned-generator";
 const INHERITED: [&str; 5] = ["on", "env", "defaults", "permissions", "concurrency"];

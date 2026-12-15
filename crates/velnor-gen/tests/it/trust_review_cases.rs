@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::facts::TestResult;
 use crate::trust_configs::built;
-use crate::trust_window::{mints, reads_secret, steps, verdict};
+use crate::io_trust_window::{mints, reads_secret, steps, verdict};
 
 fn tree(name: &str) -> Result<Value, Box<dyn Error>> {
     built()?

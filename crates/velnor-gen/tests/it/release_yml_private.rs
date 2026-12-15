@@ -12,7 +12,7 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::private_sources::section_at;
 use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
-use crate::trust_window::verdict;
+use crate::io_trust_window::verdict;
 use crate::yaml_tree::document;
 
 type TestResult = Result<(), Box<dyn Error>>;
