@@ -16,7 +16,7 @@ const HEAD: &str = "[[workflow]]\nfile = \"declared\"\nname = \"Declared\"\n";
 const DISPATCH: &str = "\n[workflow.on.workflow_dispatch]\n";
 
 fn refusal(rust_ci: &str, workflows: Option<&str>) -> Result<GenerateError, Box<dyn Error>> {
-    let mut repo = private_repo(&["Cargo.toml"], rust_ci, "0.1.134")?;
+    let mut repo = private_repo(&["Cargo.toml"], rust_ci, "0.1.135")?;
     if let Some(text) = workflows {
         repo.tracked_paths.insert(WORKFLOWS_CONFIG_PATH);
         repo.files
@@ -89,7 +89,7 @@ fn the_runner_key_accepts_a_label_declared_self_hosted() -> TestResult {
     let workflows = format!(
         "{HEAD}{DISPATCH}\n[[workflow.job]]\nid = \"a\"\nrunner = \"ubuntu-26.04\"\nhosted = false\n{JOB}"
     );
-    let mut repo = private_repo(&["Cargo.toml"], &config, "0.1.134")?;
+    let mut repo = private_repo(&["Cargo.toml"], &config, "0.1.135")?;
     repo.tracked_paths.insert(WORKFLOWS_CONFIG_PATH);
     repo.files
         .insert(WORKFLOWS_CONFIG_PATH, workflows.into_bytes());
