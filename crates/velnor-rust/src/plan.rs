@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use velnor_model::{
     Access, BuildRecord, CacheDebug, CacheKey, CargoCommand, Gate, HelperCommand, Host, Job, JobId,
     MbxStore, PackageName, PermissionScope, Permissions, PrCi, PrRun, PrepareLocks, RepoFacts,
-    RootSlug, RunnerLabel, RustRoot, Step, StepKind, TargetName, Toolchain, When, WorkflowPlan,
+    RepoPath, RootSlug, RunnerLabel, RustRoot, Step, StepKind, TargetName, Toolchain, When,
+    WorkflowPlan,
 };
 
 use crate::audit_job::audit_job;
@@ -204,7 +205,10 @@ pub(crate) fn mbx(facts: &RepoFacts, gate: Option<&Gate>) -> Vec<Step> {
     [Some(store), out_dirs].into_iter().flatten().collect()
 }
 
-pub(crate) fn rust_additions(declared: Option<&Toolchain>, root: Option<&RustRoot>) -> Vec<Step> {
+pub(crate) fn rust_additions(
+    declared: Option<&Toolchain>,
+    directory: Option<RepoPath>,
+) -> Vec<Step> {
     let mut steps = Vec::new();
     if declared.is_none_or(|toolchain| toolchain.path.is_none()) {
         let mut components: Vec<String> =
@@ -222,7 +226,7 @@ pub(crate) fn rust_additions(declared: Option<&Toolchain>, root: Option<&RustRoo
         ] {
             if !names.is_empty() {
                 steps.push(Step {
-                    directory: root.and_then(|root| root.manifest.parent()),
+                    directory: directory.clone(),
                     ..step(kind)
                 });
             }

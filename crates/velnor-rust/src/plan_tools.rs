@@ -369,10 +369,11 @@ pub(crate) fn tools_tree(
     if !facts.tools.tools.is_empty() {
         steps.extend(mirror_step_on(facts, runner));
     }
-    steps.extend(rust_additions(
-        facts.toolchain.as_ref(),
-        facts.rust_roots.first(),
-    ));
+    let directory = facts
+        .rust_roots
+        .first()
+        .and_then(|root| root.manifest.parent());
+    steps.extend(rust_additions(facts.toolchain.as_ref(), directory));
     if complete_profile(facts) {
         steps.push(step(StepKind::ToolsComponents));
     }
