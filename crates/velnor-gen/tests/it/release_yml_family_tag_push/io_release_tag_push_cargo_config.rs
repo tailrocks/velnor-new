@@ -114,8 +114,9 @@ fn a_second_command_between_the_mint_and_the_fetch_is_refused() -> TestResult {
             }
         }
     })?;
-    assert!(refusal.starts_with("private-sources: "), "{refusal}");
-    assert!(refusal.ends_with("runs while a token is alive"), "{refusal}");
+    assert!(refusal.starts_with("private-sources: the step "), "{refusal}");
+    assert!(refusal.contains("matches no reviewed shape: the field run is"), "{refusal}");
+    assert!(refusal.contains("token_shapes/steps.json"), "{refusal}");
     Ok(())
 }
 

@@ -29,7 +29,7 @@ fn canonical(text: &str) -> bool {
 }
 
 fn distinct(values: &[&Value]) -> bool {
-    let texts: BTreeSet<String> = values.iter().map(|value| value.to_string()).collect();
+    let texts: BTreeSet<String> = values.iter().map(ToString::to_string).collect();
     texts.len() == values.len()
 }
 
@@ -46,7 +46,7 @@ fn the_reviewed_shape_files_are_canonical_json() {
 
 #[test]
 fn every_step_shape_is_a_complete_value_of_known_fields_in_one_or_more_regions() {
-    let shapes = Shapes::reviewed();
+    let shapes = Shapes::reviewed().expect("the reviewed shapes parse");
     assert!(shapes.steps.len() >= 100);
     for shape in &shapes.steps {
         let map = shape.step.as_object().expect("a step shape is an object");
@@ -60,7 +60,7 @@ fn every_step_shape_is_a_complete_value_of_known_fields_in_one_or_more_regions()
 
 #[test]
 fn a_mint_shape_is_exactly_a_step_that_mints_and_lives_in_a_window() {
-    for shape in &Shapes::reviewed().steps {
+    for shape in &Shapes::reviewed().expect("the reviewed shapes parse").steps {
         assert_eq!(mints(&shape.step), shape.role == Some(Role::Mint), "{}", shape.step);
         if shape.role.is_some() {
             assert_eq!(shape.regions, BTreeSet::from([Region::Window]), "{}", shape.step);
@@ -70,7 +70,7 @@ fn a_mint_shape_is_exactly_a_step_that_mints_and_lives_in_a_window() {
 
 #[test]
 fn a_required_guard_is_a_label_some_shape_carries() {
-    let shapes = Shapes::reviewed();
+    let shapes = Shapes::reviewed().expect("the reviewed shapes parse");
     let labels: BTreeSet<&str> = shapes.steps.iter().filter_map(|shape| shape.label.as_deref()).collect();
     let required: BTreeSet<&str> = shapes
         .steps
@@ -88,7 +88,7 @@ fn a_required_guard_is_a_label_some_shape_carries() {
 
 #[test]
 fn a_job_shape_has_no_steps_no_container_no_services_and_no_inherited_secrets() {
-    let shapes = Shapes::reviewed();
+    let shapes = Shapes::reviewed().expect("the reviewed shapes parse");
     assert!(shapes.jobs.len() >= 10);
     for job in &shapes.jobs {
         let map = job.as_object().expect("a job shape is an object");

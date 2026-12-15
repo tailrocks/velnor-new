@@ -149,7 +149,7 @@ fn tag_push_is_refused_when_release_plz_still_releases_a_package() -> TestResult
     Ok(())
 }
 
-fn tag_push_view(helper: &str, private: bool) -> Result<RepoView, GenerateError> {
+pub(crate) fn tag_push_view(helper: &str, private: bool) -> Result<RepoView, GenerateError> {
     let config = "family_tag = \"family-v{{ version }}\"\nfamily_trigger = \"tag_push\"\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
     let mut view =
         release_view(&[APP], Some(config)).map_err(|_| GenerateError::HelperNotPinned)?;

@@ -19,7 +19,7 @@ use crate::install_steps::install_helper;
 use crate::pinned_actions::DOCKER_BUILD_PUSH;
 use crate::release_binaries::{command, download_to, upload};
 use crate::release_steps::{expression, permissions, shell_word};
-use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value};
 
 const SEAL_STEP: &str = "seal";
 const OCI_ARCHIVE_EXPR: &str = "${{ runner.temp }}/oci.tar";
@@ -79,7 +79,7 @@ pub(crate) fn build_oci_step(image: &ImageConfig, pin: Option<&PinnedImage>) -> 
             ("sbom".to_owned(), Value::Bool(attested)),
             ("labels".to_owned(), label_value),
         ],
-        ..DOCKER_BUILD_PUSH.step(format!("Build the {} OCI archive", image.name))
+        ..DOCKER_BUILD_PUSH.step(format!("Build the {} OCI archive", image.name), Trust::Configured)
     }
 }
 

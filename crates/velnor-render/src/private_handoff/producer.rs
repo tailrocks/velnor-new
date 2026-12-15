@@ -8,7 +8,7 @@ use crate::gate::{ON_DEFAULT_BRANCH, SAVING_EVENTS};
 use crate::pinned_actions::GITHUB_SCRIPT;
 use crate::private_steps::release_asset_steps;
 use crate::private_steps::{CHECK_STEP, TOKEN_STEP, token, token_allowed};
-use crate::rules::{RenderedStep, Value};
+use crate::rules::{RenderedStep, Trust, Value};
 
 #[derive(Clone)]
 pub(crate) enum Name {
@@ -242,7 +242,7 @@ fn runtime_env() -> RenderedStep {
             "script".to_owned(),
             Value::Text(EXPORT_RUNTIME_SCRIPT.to_owned()),
         )],
-        ..GITHUB_SCRIPT.step("Give the seal step the artifact service".to_owned())
+        ..GITHUB_SCRIPT.step("Give the seal step the artifact service".to_owned(), Trust::Configured)
     }
 }
 

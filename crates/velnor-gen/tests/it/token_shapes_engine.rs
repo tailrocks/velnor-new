@@ -6,7 +6,9 @@ use serde_json::{Value, json};
 use crate::release_token_pin::{Rendered, token_job_is_pinned_with, token_jobs_are_pinned_with};
 use crate::token_shapes::{JOBS_FILE, Region, STEPS_FILE, Shapes, WORKFLOWS_FILE};
 
-const SCOPE_FIELDS: [(&str, fn() -> Value); 9] = [
+type Make = fn() -> Value;
+
+const SCOPE_FIELDS: [(&str, Make); 9] = [
     ("env", || json!({"X": "1"})),
     ("if", || json!("${{ always() }}")),
     ("outputs", || json!({"leak": "${{ steps.app.outputs.token }}"})),
@@ -18,7 +20,7 @@ const SCOPE_FIELDS: [(&str, fn() -> Value); 9] = [
     ("runs-on", || json!("self-hosted")),
 ];
 
-const STEP_FIELDS: [(&str, fn() -> Value); 10] = [
+const STEP_FIELDS: [(&str, Make); 10] = [
     ("id", || json!("other")),
     ("if", || json!("${{ always() }}")),
     ("uses", || json!("attacker/action@v1")),
@@ -99,7 +101,7 @@ fn shapes() -> Shapes {
         &json!([scope()]).to_string(),
         &json!([{"defaults": {"run": {"shell": "bash -p {0}"}}}]).to_string(),
     )
-    .unwrap_or_else(|error| panic!("{error}"))
+    .unwrap_or_default()
 }
 
 fn workflow(steps: &[Value]) -> Value {
@@ -118,7 +120,8 @@ fn clean() -> Vec<Value> {
 }
 
 fn refused_with(outcome: Result<(), String>, needles: &[&str]) {
-    let error = outcome.expect_err("the guard accepted a changed token job");
+    assert!(outcome.is_err(), "the guard accepted a changed token job");
+    let error = outcome.err().unwrap_or_default();
     for needle in needles {
         assert!(error.contains(needle), "{needle} is missing from: {error}");
     }

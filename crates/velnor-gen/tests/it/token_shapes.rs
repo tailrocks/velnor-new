@@ -123,16 +123,18 @@ impl Shapes {
         })
     }
 
-    pub(crate) fn reviewed() -> &'static Self {
-        static REVIEWED: OnceLock<Shapes> = OnceLock::new();
-        REVIEWED.get_or_init(|| {
-            Self::parse(
+    pub(crate) fn reviewed() -> Result<&'static Self, String> {
+        static REVIEWED: OnceLock<Result<Shapes, String>> = OnceLock::new();
+        REVIEWED
+            .get_or_init(|| {
+                Self::parse(
                 include_str!("../token_shapes/steps.json"),
                 include_str!("../token_shapes/jobs.json"),
                 include_str!("../token_shapes/workflows.json"),
-            )
-            .unwrap_or_else(|error| panic!("the reviewed token shapes do not parse: {error}"))
-        })
+                )
+            })
+            .as_ref()
+            .map_err(|error| format!("the reviewed token shapes do not parse: {error}"))
     }
 
     pub(crate) fn matching(&self, step: &Value) -> impl Iterator<Item = &Shape> {

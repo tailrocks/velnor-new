@@ -217,7 +217,7 @@ pub(crate) fn token_job_is_pinned_with(
 }
 
 pub(crate) fn token_job_is_pinned(workflow: &Value, id: &str, job: &Value) -> Result<(), String> {
-    token_job_is_pinned_with(Shapes::reviewed(), workflow, id, job)
+    token_job_is_pinned_with(Shapes::reviewed()?, workflow, id, job)
 }
 
 pub(crate) fn token_jobs_are_pinned_with(shapes: &Shapes, rendered: &Rendered) -> Result<usize, String> {
@@ -231,5 +231,5 @@ pub(crate) fn token_jobs_are_pinned_with(shapes: &Shapes, rendered: &Rendered) -
 }
 
 pub(crate) fn token_jobs_are_pinned(rendered: &Rendered) -> Result<usize, String> {
-    token_jobs_are_pinned_with(Shapes::reviewed(), rendered)
+    token_jobs_are_pinned_with(Shapes::reviewed()?, rendered)
 }
