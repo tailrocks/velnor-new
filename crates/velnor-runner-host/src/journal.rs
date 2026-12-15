@@ -126,7 +126,7 @@ pub(crate) use source_authorization::AssignedAcquireResult;
 pub(crate) use source_authorization::SourceAuthorizationResult;
 
 pub(crate) use request_lifecycle::{
-    AcquiredRecoveryCandidate, AuthorizedOffer, RequestAcquireState,
+    AcquiredRecoveryCandidate, AuthorizedOffer, RequestAcquireState, RequestedAcquireEvidence,
 };
 
 pub(crate) use resource_probe::capacity_request_sha256;

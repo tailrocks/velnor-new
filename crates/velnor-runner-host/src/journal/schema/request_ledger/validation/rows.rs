@@ -13,17 +13,23 @@ pub(super) use jit::{validate_jit_rows, validate_legacy_jit_rows};
 pub(super) use v40::validate_jit_rows_v40;
 
 pub(super) async fn validate_auth_rows(conn: &turso::Connection) -> Result<(), HostError> {
-    let mut rows = conn
-        .query(
-            "SELECT connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_digest, started_message_id, started_event_digest, started_job_id, started_runner_id, started_runner_name, completed_message_id, completed_event_digest, completed_job_id, completed_result, completed_runner_id, completed_runner_name, completed_intent_id, acquire_response_json, (SELECT identity FROM connection_scopes AS s WHERE s.connection_id = connection_request_authorizations.connection_id) FROM connection_request_authorizations",
-            (),
-        )
-        .await
-        .map_err(|_| HostError::Journal)?;
+    let dispatched = authorization_has_dispatched(conn).await?;
+    let sql = if dispatched {
+        "SELECT connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_digest, started_message_id, started_event_digest, started_job_id, started_runner_id, started_runner_name, completed_message_id, completed_event_digest, completed_job_id, completed_result, completed_runner_id, completed_runner_name, completed_intent_id, acquire_response_json, (SELECT identity FROM connection_scopes AS s WHERE s.connection_id = connection_request_authorizations.connection_id), acquire_dispatched FROM connection_request_authorizations"
+    } else {
+        "SELECT connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_digest, started_message_id, started_event_digest, started_job_id, started_runner_id, started_runner_name, completed_message_id, completed_event_digest, completed_job_id, completed_result, completed_runner_id, completed_runner_name, completed_intent_id, acquire_response_json, (SELECT identity FROM connection_scopes AS s WHERE s.connection_id = connection_request_authorizations.connection_id) FROM connection_request_authorizations"
+    };
+    let mut rows = conn.query(sql, ()).await.map_err(|_| HostError::Journal)?;
     while let Some(row) = rows.next().await.map_err(|_| HostError::Journal)? {
-        validate_auth_row(conn, &row).await?;
+        validate_auth_row(conn, &row, dispatched).await?;
     }
     Ok(())
+}
+
+async fn authorization_has_dispatched(conn: &turso::Connection) -> Result<bool, HostError> {
+    let columns =
+        super::super::super::read_table_columns(conn, "connection_request_authorizations").await?;
+    Ok(columns.contains_key("acquire_dispatched"))
 }
 
 struct AuthorizationIdentity {
@@ -43,8 +49,12 @@ struct AuthorizationEvents {
     runner_name: Option<String>,
 }
 
-async fn validate_auth_row(conn: &turso::Connection, row: &turso::Row) -> Result<(), HostError> {
-    let identity = read_authorization_identity(row)?;
+async fn validate_auth_row(
+    conn: &turso::Connection,
+    row: &turso::Row,
+    dispatched_present: bool,
+) -> Result<(), HostError> {
+    let identity = read_authorization_identity(row, dispatched_present)?;
     let events = read_authorization_events(row, &identity.acquire_state)?;
     validate_scope_identity(conn, &identity).await?;
     crate::journal::source_authorization::validate_stored_source(
@@ -61,7 +71,10 @@ async fn validate_auth_row(conn: &turso::Connection, row: &turso::Row) -> Result
     .await
 }
 
-fn read_authorization_identity(row: &turso::Row) -> Result<AuthorizationIdentity, HostError> {
+fn read_authorization_identity(
+    row: &turso::Row,
+    dispatched_present: bool,
+) -> Result<AuthorizationIdentity, HostError> {
     let connection_id: String = row.get(0).map_err(|_| HostError::Journal)?;
     let scale_set_id: i64 = row.get(1).map_err(|_| HostError::Journal)?;
     let request_id: i64 = row.get(2).map_err(|_| HostError::Journal)?;
@@ -72,6 +85,12 @@ fn read_authorization_identity(row: &turso::Row) -> Result<AuthorizationIdentity
     let source_digest: String = row.get(7).map_err(|_| HostError::Journal)?;
     let source_json: String = row.get(8).map_err(|_| HostError::Journal)?;
     let acquire_state: String = row.get(9).map_err(|_| HostError::Journal)?;
+    let dispatched = if dispatched_present {
+        let value: Option<i64> = row.get(25).map_err(|_| HostError::Journal)?;
+        Some(value)
+    } else {
+        None
+    };
     let response_digest: Option<String> = row.get(10).map_err(|_| HostError::Journal)?;
     let response_json: Option<String> = row.get(23).map_err(|_| HostError::Journal)?;
     let identity: String = row.get(24).map_err(|_| HostError::Journal)?;
@@ -117,6 +136,7 @@ fn read_authorization_identity(row: &turso::Row) -> Result<AuthorizationIdentity
         || !valid_response
         || !state_is_valid
         || !response_matches_state
+        || !dispatched_fence_ok(dispatched, &acquire_state)
     {
         return Err(HostError::Journal);
     }
@@ -130,6 +150,13 @@ fn read_authorization_identity(row: &turso::Row) -> Result<AuthorizationIdentity
         repository_id,
         identity,
     })
+}
+
+fn dispatched_fence_ok(dispatched: Option<Option<i64>>, state: &str) -> bool {
+    let Some(value) = dispatched else {
+        return true;
+    };
+    matches!(value, None | Some(0) | Some(1)) && (state != "authorized" || value.is_none())
 }
 
 fn read_authorization_events(

@@ -16,6 +16,7 @@ mod runner;
 mod tests;
 
 pub use acquire::resume_deferred_offer_acquire_with_transport;
+pub(crate) use acquire::{AcquireDisposition, ClaimedAcquire, run_claimed};
 pub(crate) use runner::{AcquiredProvisioning, CheckedAcquiredRecovery};
 
 pub(crate) enum ScopedProvisioningOutcome {

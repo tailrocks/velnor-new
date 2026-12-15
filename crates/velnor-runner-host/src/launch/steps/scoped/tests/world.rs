@@ -110,6 +110,8 @@ impl Transport for GitHub {
 
 pub(super) struct World {
     _directory: tempfile::TempDir,
+    journal: Journal,
+    binding: RepositoryConnection,
     scope: ConnectionJournal,
     drive: Drive,
     engine: SelectedEngineContext,
@@ -178,6 +180,8 @@ impl World {
         drive.docker_engine_id = Some(engine.engine_id().to_owned());
         Ok(Self {
             _directory: directory,
+            journal,
+            binding,
             scope,
             drive,
             engine,
@@ -185,6 +189,31 @@ impl World {
                 requests: Vec::new(),
             },
         })
+    }
+
+    pub(super) fn scope(&self) -> &ConnectionJournal {
+        &self.scope
+    }
+
+    pub(super) fn journal(&self) -> &Journal {
+        &self.journal
+    }
+
+    pub(super) fn into_kept(self) -> (std::path::PathBuf, std::path::PathBuf) {
+        let journal = self.journal.path().to_owned();
+        let root = self._directory.keep();
+        (journal, root)
+    }
+
+    pub(super) fn queue_token(&self) -> &str {
+        &self.drive.queue_token
+    }
+
+    pub(super) async fn another_scope(&self) -> TestResult<ConnectionJournal> {
+        self.journal
+            .connection_scope(&self.binding)
+            .await
+            .map_err(Into::into)
     }
 
     pub(super) async fn acquire(&mut self) -> TestResult<ScopedProvisioningOutcome> {
@@ -213,6 +242,14 @@ impl World {
             .await?;
         Ok(self.scope.request_acquire_state(&request).await?)
     }
+}
+
+pub(super) async fn open_scope(path: &std::path::Path) -> TestResult<(Journal, ConnectionJournal)> {
+    let config = HostConfig::parse(HOST_CONFIG)?;
+    let binding = config.connections().first().ok_or("connection")?.clone();
+    let journal = Journal::open(path).await?;
+    let scope = journal.connection_scope(&binding).await?;
+    Ok((journal, scope))
 }
 
 fn batch(assigned: bool) -> ParsedBatch {

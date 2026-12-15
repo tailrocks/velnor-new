@@ -52,44 +52,62 @@ async fn validate_schema(
 }
 
 async fn validate_auth_table(conn: &turso::Connection) -> Result<(), HostError> {
-    validate_table(
-        conn,
-        AUTH_TABLE,
-        &[
-            ("connection_id", "TEXT", true, None, 1),
-            ("scale_set_id", "INTEGER", true, None, 2),
-            ("request_id", "INTEGER", true, None, 3),
-            ("message_id", "INTEGER", true, None, 0),
-            ("policy_mode", "TEXT", true, None, 0),
-            ("authority_model", "TEXT", true, None, 0),
-            ("binding_digest", "TEXT", true, None, 0),
-            ("source_digest", "TEXT", true, None, 0),
-            ("source_json", "TEXT", true, None, 0),
-            ("acquire_state", "TEXT", true, None, 0),
-            ("acquire_response_json", "TEXT", false, None, 0),
-            ("acquire_response_digest", "TEXT", false, None, 0),
-            ("started_message_id", "INTEGER", false, None, 0),
-            ("started_event_digest", "TEXT", false, None, 0),
-            ("started_job_id", "TEXT", false, None, 0),
-            ("started_runner_id", "INTEGER", false, None, 0),
-            ("started_runner_name", "TEXT", false, None, 0),
-            ("completed_message_id", "INTEGER", false, None, 0),
-            ("completed_event_digest", "TEXT", false, None, 0),
-            ("completed_job_id", "TEXT", false, None, 0),
-            ("completed_result", "TEXT", false, None, 0),
-            ("completed_runner_id", "INTEGER", false, None, 0),
-            ("completed_runner_name", "TEXT", false, None, 0),
-            ("completed_intent_id", "INTEGER", false, None, 0),
-        ],
-        &[
-            "primary key",
-            "references connection_scopes",
-            "references connection_intents",
-            "acquire_state in",
-            "created_empty_exclusive_admin_session_v1",
-        ],
-    )
-    .await
+    let version = super::super::journal_version(conn).await?;
+    let discovered = read_table_columns(conn, AUTH_TABLE).await?;
+    let has_dispatched = discovered.contains_key("acquire_dispatched");
+    if version >= 62 && !has_dispatched {
+        return Err(HostError::Journal);
+    }
+    let columns = auth_columns(has_dispatched);
+    let mut required = vec![
+        "primary key",
+        "references connection_scopes",
+        "references connection_intents",
+        "acquire_state in",
+        "created_empty_exclusive_admin_session_v1",
+    ];
+    if has_dispatched {
+        required.extend([
+            "acquire_dispatched integer check (acquire_dispatched is null or acquire_dispatched in (0, 1))",
+            "check (acquire_state != 'authorized' or acquire_dispatched is null)",
+        ]);
+    }
+    validate_table(conn, AUTH_TABLE, &columns, &required).await
+}
+
+fn auth_columns(
+    dispatched: bool,
+) -> Vec<(&'static str, &'static str, bool, Option<&'static str>, i64)> {
+    let mut columns = vec![
+        ("connection_id", "TEXT", true, None, 1),
+        ("scale_set_id", "INTEGER", true, None, 2),
+        ("request_id", "INTEGER", true, None, 3),
+        ("message_id", "INTEGER", true, None, 0),
+        ("policy_mode", "TEXT", true, None, 0),
+        ("authority_model", "TEXT", true, None, 0),
+        ("binding_digest", "TEXT", true, None, 0),
+        ("source_digest", "TEXT", true, None, 0),
+        ("source_json", "TEXT", true, None, 0),
+        ("acquire_state", "TEXT", true, None, 0),
+        ("acquire_response_json", "TEXT", false, None, 0),
+        ("acquire_response_digest", "TEXT", false, None, 0),
+        ("started_message_id", "INTEGER", false, None, 0),
+        ("started_event_digest", "TEXT", false, None, 0),
+        ("started_job_id", "TEXT", false, None, 0),
+        ("started_runner_id", "INTEGER", false, None, 0),
+        ("started_runner_name", "TEXT", false, None, 0),
+        ("completed_message_id", "INTEGER", false, None, 0),
+        ("completed_event_digest", "TEXT", false, None, 0),
+        ("completed_job_id", "TEXT", false, None, 0),
+        ("completed_result", "TEXT", false, None, 0),
+        ("completed_runner_id", "INTEGER", false, None, 0),
+        ("completed_runner_name", "TEXT", false, None, 0),
+        ("completed_intent_id", "INTEGER", false, None, 0),
+    ];
+    if dispatched {
+        columns.push(("acquire_dispatched", "INTEGER", false, None, 0));
+    }
+    columns
 }
 
 async fn validate_jit_table(conn: &turso::Connection, version_ten: bool) -> Result<(), HostError> {

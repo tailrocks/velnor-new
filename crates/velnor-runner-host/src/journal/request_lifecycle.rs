@@ -11,7 +11,7 @@ pub(in crate::journal) mod source;
 
 use crate::config::ConnectionId;
 
-pub(crate) use acquire::AcquiredRecoveryCandidate;
+pub(crate) use acquire::{AcquiredRecoveryCandidate, RequestedAcquireEvidence};
 pub(crate) use authorized_offers::AuthorizedOffer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

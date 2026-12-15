@@ -52,6 +52,7 @@ pub(super) async fn reconcile(
     else {
         return Ok(());
     };
+    super::requested_acquires::resume(prepared).await?;
     let population = build_plan(prepared, assigned_total, policy).await?;
     continue_plan(
         prepared,

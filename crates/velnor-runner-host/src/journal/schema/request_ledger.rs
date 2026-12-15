@@ -97,3 +97,139 @@ pub(super) async fn validate(conn: &turso::Connection) -> Result<(), HostError> 
 pub(super) async fn validate_v40(conn: &turso::Connection) -> Result<(), HostError> {
     validation::validate_v40(conn).await
 }
+
+pub(super) async fn migrate_v61_to_v62(conn: &turso::Connection) -> Result<(), HostError> {
+    super::validate_persisted_schema(conn).await?;
+    let mut sql = authorization_table_sql(conn).await?;
+    if !sql.contains("acquire_dispatched") {
+        let marker = if sql.contains("connection_intents (id), PRIMARY KEY") {
+            "connection_intents (id), PRIMARY KEY"
+        } else {
+            "connection_intents(id), PRIMARY KEY"
+        };
+        let column = sql.replacen(
+            marker,
+            "connection_intents (id), acquire_dispatched INTEGER CHECK (acquire_dispatched IS NULL OR acquire_dispatched IN (0, 1)), PRIMARY KEY",
+            1,
+        );
+        let checked = column.replacen(
+            "completed_intent_id IS NOT NULL)))))",
+            "completed_intent_id IS NOT NULL)))), CHECK (acquire_state != 'authorized' OR acquire_dispatched IS NULL))",
+            1,
+        );
+        if column == sql || checked == column || !checked.contains("acquire_dispatched") {
+            return Err(HostError::Journal);
+        }
+        sql = checked;
+    }
+    let create = sql.replacen(
+        "connection_request_authorizations",
+        "connection_request_authorizations_v62",
+        1,
+    );
+    if create == sql || !create.contains("acquire_dispatched") {
+        return Err(HostError::Journal);
+    }
+    execute(conn, create.as_str()).await?;
+    execute(
+        conn,
+        "INSERT INTO connection_request_authorizations_v62 (connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_json, acquire_response_digest, started_message_id, started_event_digest, started_job_id, started_runner_id, started_runner_name, completed_message_id, completed_event_digest, completed_job_id, completed_result, completed_runner_id, completed_runner_name, completed_intent_id, acquire_dispatched) SELECT connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_json, acquire_response_digest, started_message_id, started_event_digest, started_job_id, started_runner_id, started_runner_name, completed_message_id, completed_event_digest, completed_job_id, completed_result, completed_runner_id, completed_runner_name, completed_intent_id, NULL FROM connection_request_authorizations",
+    )
+    .await?;
+    let references = suspend_auth_references(conn).await?;
+    execute(conn, "DROP TABLE connection_request_authorizations").await?;
+    execute(
+        conn,
+        "ALTER TABLE connection_request_authorizations_v62 RENAME TO connection_request_authorizations",
+    )
+    .await?;
+    for index in [
+        "CREATE INDEX connection_request_authorization_state ON connection_request_authorizations(connection_id, scale_set_id, acquire_state, request_id)",
+        "CREATE INDEX connection_request_completion_intent ON connection_request_authorizations(connection_id, scale_set_id, completed_intent_id) WHERE completed_intent_id IS NOT NULL",
+    ] {
+        execute(conn, index).await?;
+    }
+    for sql in references {
+        execute(conn, &sql).await?;
+    }
+    execute(conn, "PRAGMA user_version = 62").await?;
+    Ok(())
+}
+
+async fn suspend_auth_references(conn: &turso::Connection) -> Result<Vec<String>, HostError> {
+    let mut rows = conn
+        .query(
+            "SELECT rowid, type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND type IN ('trigger', 'view') ORDER BY rowid",
+            (),
+        )
+        .await
+        .map_err(|_| HostError::Journal)?;
+    let mut objects = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|_| HostError::Journal)? {
+        objects.push((
+            row.get::<i64>(0).map_err(|_| HostError::Journal)?,
+            row.get::<String>(1).map_err(|_| HostError::Journal)?,
+            row.get::<String>(2).map_err(|_| HostError::Journal)?,
+            row.get::<String>(3).map_err(|_| HostError::Journal)?,
+        ));
+    }
+    drop(rows);
+    let mut needles = vec!["connection_request_authorizations".to_owned()];
+    let mut chosen = Vec::new();
+    loop {
+        let mut grew = false;
+        for (rowid, kind, name, sql) in &objects {
+            if chosen
+                .iter()
+                .any(|(_, _, chosen_name, _): &(i64, String, String, String)| chosen_name == name)
+            {
+                continue;
+            }
+            if needles.iter().any(|needle| sql.contains(needle)) {
+                chosen.push((*rowid, kind.clone(), name.clone(), sql.clone()));
+                needles.push(name.clone());
+                grew = true;
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    chosen.sort_by_key(|(rowid, _, _, _)| *rowid);
+    for (_, kind, name, _) in chosen.iter().rev() {
+        let verb = match kind.as_str() {
+            "trigger" => "TRIGGER",
+            "view" => "VIEW",
+            _ => return Err(HostError::Journal),
+        };
+        execute(
+            conn,
+            &format!("DROP {verb} \"{}\"", name.replace('"', "\"\"")),
+        )
+        .await?;
+    }
+    Ok(chosen.into_iter().map(|(_, _, _, sql)| sql).collect())
+}
+
+async fn execute(conn: &turso::Connection, sql: &str) -> Result<(), HostError> {
+    conn.execute(sql, ())
+        .await
+        .map_err(|_| HostError::Journal)?;
+    Ok(())
+}
+
+async fn authorization_table_sql(conn: &turso::Connection) -> Result<String, HostError> {
+    let mut rows = conn
+        .query(
+            "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'connection_request_authorizations'",
+            (),
+        )
+        .await
+        .map_err(|_| HostError::Journal)?;
+    rows.next()
+        .await
+        .map_err(|_| HostError::Journal)?
+        .ok_or(HostError::Journal)?
+        .get(0)
+        .map_err(|_| HostError::Journal)
+}
