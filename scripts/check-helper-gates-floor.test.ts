@@ -256,4 +256,3 @@ describe("rule 1: a released gate cannot be removed", () => {
     refusedWith(r.check(base), say.removedWindow("release:binaries.attest", 60, 127));
   });
 });
-
