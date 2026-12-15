@@ -127,6 +127,8 @@ pub(crate) const EXACT_HELPER_INVOCATIONS: &[&str] = &[
     ". \"$VELNOR_EXEC\" inputs save --target-dir target --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\"",
     ". \"$VELNOR_EXEC\" inputs save --target-dir target-velnor/tools",
     ". \"$VELNOR_EXEC\" inputs save --target-dir target-velnor/tools --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\"",
+    ". \"$VELNOR_EXEC\" mbx-grant --audience mbx-cache",
+    ". \"$VELNOR_EXEC\" mbx-redeem --url https://mbx-cache.velnor-system.svc:8443",
     ". \"$VELNOR_EXEC\" mbx-store",
     ". \"$VELNOR_EXEC\" merge-group-passed",
     ". \"$VELNOR_EXEC\" merge-queue-check",

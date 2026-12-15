@@ -4,12 +4,12 @@
 use std::collections::BTreeMap;
 
 use crate::budget_mode::{ModeBudget, Selection};
-use crate::cron::CronExpr;
 use crate::hosted::HostedRunners;
 use crate::ids::{PackageName, PathGlob, RepoPath, RootSlug, RunnerLabel, TargetName};
 use crate::lint::LintJob;
 use crate::mbx::MbxMode;
 use crate::os::Os;
+use crate::plan::cron::CronExpr;
 use crate::policy_table::PolicyTable;
 pub use crate::public_sources::{GitRepository, PublicSources};
 use crate::runner_refusal::RUNNER_X64;
@@ -247,11 +247,7 @@ pub enum FullRun {
     Cron(CronExpr),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MbxRemote {
-    Off,
-    GithubActions,
-}
+pub use crate::mbx::MbxRemote;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PushAfterMergeGroup {

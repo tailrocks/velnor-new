@@ -145,6 +145,5 @@ mod verdict_plan;
 mod verdict_reuse;
 mod weaken;
 mod weaken_nextest;
-mod weaken_scope;
 mod weaken_targets;
 pub use reexports::*;

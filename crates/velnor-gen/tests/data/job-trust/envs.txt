@@ -75,6 +75,7 @@ GATED=widget,gadget,widget-{n}
 GATED=widget,widget-preview
 GATED_CASKS=
 GATED_CASKS=widget,widget-preview
+GATE_SPEC=--plan rust --job mbx-grant=always --job rust=always --tests rust=root
 GATE_SPEC=--plan rust --job rust=always --job lint-jactionlint=always --job lint-alint=always --job lint-generator-samples=always --tests rust=root
 GATE_SPEC=--plan rust --job rust=always --job policy=always --tests rust=root
 GATE_SPEC=--plan rust --job rust=always --job policy=policy --tests rust=root
@@ -89,6 +90,7 @@ GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root --job rust-test-root=lane:root --job rust-test-default-root=lane:root --job rust-lint-lab=lane:lab --job rust-test-lab=lane:lab --job rust-test-default-lab=lane:lab --job rust-inputs-audit=schedule-or-dispatch --tests rust-test-default-root=root --tests rust-test-default-lab=lab
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root --job rust-test-root=lane:root --job rust-test-default-root=lane:root --job rust-test-database-root=lane:root+group:root:database --job rust-test-shell-root=lane:root --job rust-lint-lab=lane:lab --job rust-test-lab=lane:lab --job rust-test-default-lab=lane:lab --job rust-test-slow-lab=lane:lab --job rust-inputs-audit=schedule-or-dispatch --tests rust-test-default-root=root --tests rust-test-database-root=root --tests rust-test-shell-root=root --tests rust-test-default-lab=lab --tests rust-test-slow-lab=lab
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root --job rust-test-root=lane:root --job rust-test-default-root=lane:root --job rust-test-database-root=lane:root+group:root:database --job rust-test-shell-root=lane:root --job rust-lint-lab=lane:lab --job rust-test-lab=lane:lab --job rust-test-default-lab=lane:lab --job rust-test-slow-lab=lane:lab --tests rust-test-default-root=root --tests rust-test-database-root=root --tests rust-test-shell-root=root --tests rust-test-default-lab=lab --tests rust-test-slow-lab=lab
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job mbx-grant=always --job rust-lint=lane:root --job rust-test=lane:root --job rust-test-default=lane:root --tests rust-test-default=root
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint=lane:root --job rust-test=lane:root --job rust-test-default=lane:root --job rust-test-evidence=lane:root --job policy=policy --tests rust-test-default=root --tests rust-test-evidence=root
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-root=lane:root --job rust-lab=lane:lab --job rust-inputs-audit=schedule-or-dispatch --tests rust-root=root --tests rust-lab=lab
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-root=lane:root --job rust-tools=lane:group_tools --job rust-inputs-audit=schedule-or-dispatch --tests rust-root=root --tests rust-tools=tools_a,tools_b,tools_c
@@ -113,6 +115,7 @@ IMAGE=docker.io/acme/plain-svc:sha-${{ github.sha }}
 IMAGE=ghcr.io/acme/cluster-svc:sha-${{ github.sha }}
 IMAGE_TAG=sha-${{ github.sha }}
 MATCHED=${{ steps.{id}.outputs.cache-matched-key }}
+MBX_TICKET=${{ needs.{id}.outputs.ticket }}
 NEEDS_JSON=${{ toJSON(needs) }}
 NODE_HIT=${{ steps.{id}.outputs.hit == 'true' && 'true' || '' }}
 OWNER=${{ github.repository_owner }}
@@ -269,6 +272,7 @@ VELNOR_REPORT_JOB_NAME=Generated workflows
 VELNOR_REPORT_JOB_STATUS=${{ job.status }}
 VELNOR_REPORT_MACHINE=ubuntu-{n}.{n}
 VELNOR_REPORT_NEEDS=${{ toJSON(needs) }}
+VELNOR_REPORT_PRODUCERS=rust-lint,rust-test,rust-test-default
 VELNOR_REPORT_PRODUCERS=rust
 VELNOR_REPORT_STEPS=${{ toJSON(steps) }}
 VELNOR_REPOSITORY_PRIVATE=

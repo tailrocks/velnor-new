@@ -18,6 +18,7 @@ pub(crate) fn mbx_remote(raw: Option<&RawCache>) -> Result<MbxRemote, Reason> {
     match raw.and_then(|cache| cache.mbx_remote.as_deref()) {
         None => Ok(MbxRemote::Off),
         Some("github-actions") => Ok(MbxRemote::GithubActions),
+        Some("cluster") => Ok(MbxRemote::Cluster),
         Some(other) => Err(Reason::InvalidValue {
             key: "cache.mbx_remote",
             value: other.to_owned(),
@@ -58,7 +59,7 @@ pub(crate) fn private_sources(
         })
     });
     match (config.mbx_remote, cause.as_deref()) {
-        (MbxRemote::GithubActions, Some(cause)) => Err(DetectError::invalid(
+        (MbxRemote::GithubActions | MbxRemote::Cluster, Some(cause)) => Err(DetectError::invalid(
             &CONFIG_PATH,
             Reason::MbxRemotePrivate(cause.to_owned()),
         )),

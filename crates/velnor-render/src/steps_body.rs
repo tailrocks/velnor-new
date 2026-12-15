@@ -97,6 +97,8 @@ pub(super) fn step_body(
         | StepKind::CratesMirror(_)
         | StepKind::MbxStore
         | StepKind::MbxPrivate
+        | StepKind::MbxGrant
+        | StepKind::MbxRedeem
         | StepKind::MbxOutDirs
         | StepKind::RepositoryPrivacy
         | StepKind::PrivateCheck
@@ -198,6 +200,8 @@ fn step_body_rest(
         StepKind::CratesMirror(mirror) => crate::helper_steps::mirror_step(mirror),
         StepKind::MbxStore | StepKind::MbxPrivate => crate::helper_steps::mbx_local_step(kind),
         StepKind::MbxOutDirs => crate::mbx_out_dirs::mbx_out_dirs_step(),
+        StepKind::MbxGrant => crate::mbx_grant::mbx_grant_step(),
+        StepKind::MbxRedeem => crate::mbx_grant::mbx_redeem_step(),
         StepKind::RepositoryPrivacy
         | StepKind::PrivateCheck
         | StepKind::PrivateToken { .. }
@@ -327,6 +331,8 @@ fn step_body_tail(
         | StepKind::CratesMirror(_)
         | StepKind::MbxStore
         | StepKind::MbxPrivate
+        | StepKind::MbxGrant
+        | StepKind::MbxRedeem
         | StepKind::MbxOutDirs
         | StepKind::RepositoryPrivacy
         | StepKind::PrivateCheck

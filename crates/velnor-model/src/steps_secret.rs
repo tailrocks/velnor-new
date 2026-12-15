@@ -56,6 +56,8 @@ impl StepKind {
             | Self::MbxRemote { .. }
             | Self::MbxPin
             | Self::MbxPrivate
+            | Self::MbxGrant
+            | Self::MbxRedeem
             | Self::MbxOutDirs
             | Self::MbxStore { .. }
             | Self::ToolsLocal(..)

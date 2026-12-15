@@ -13,10 +13,9 @@ use crate::cargo_flags::flag_tokens;
 use crate::config::CONFIG_PATH;
 use crate::config_ci::parse;
 use crate::mise::MISE_CONFIGS;
-use crate::roots::is_cargo_config;
+use crate::roots::{is_cargo_config, reaches_a_check};
 use crate::toml_file::table;
 use crate::weaken_nextest::nextest;
-use crate::weaken_scope::reaches_a_check;
 use crate::weaken_targets::targets;
 
 const NEXTEST_CONFIG: &str = ".config/nextest.toml";

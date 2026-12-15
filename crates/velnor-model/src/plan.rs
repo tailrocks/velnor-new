@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::budget_mode::SelectionName;
 use crate::cargo_build::BuildRecord;
-use crate::cron::CronExpr;
+#[path = "cron.rs"]
+pub(crate) mod cron;
+pub use self::cron::CronExpr;
 use crate::hosted::HostedRunners;
 use crate::ids::{JobId, PackageName, RepoPath, RootSlug, RunnerLabel, TargetName};
 use crate::plan_gate::{Gate, GateNeed, PlanFrom};
@@ -100,23 +102,7 @@ pub enum PullRequestCancel {
     OlderRunsExceptUnrelatedLabels,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Permissions(pub BTreeMap<PermissionScope, Access>);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PermissionScope {
-    PullRequests,
-    Actions,
-    Checks,
-    Contents,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Access {
-    None,
-    Read,
-    Write,
-}
+pub use crate::permission::{Access, PermissionScope, Permissions};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {

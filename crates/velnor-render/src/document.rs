@@ -52,6 +52,7 @@ pub fn render_workflow(
     rendered: &RenderedWorkflow,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     check_rules(rendered)?;
+    crate::rules::check_id_token_jobs(rendered)?;
     let roots = source_roots::workflow_roots(plan)?;
     let mut file = document(plan, rendered, &roots, ShellcheckMarks::Steps);
     if file.len() > MAX_WORKFLOW_BYTES {

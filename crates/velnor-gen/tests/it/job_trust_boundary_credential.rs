@@ -30,7 +30,7 @@ pub(crate) fn write_job_violations(workflow: &str) -> Result<Vec<String>, Box<dy
         for code in code_before_steps(id, job, &parsed) {
             found.push(format!("{id}: {code} {WRITE_VIOLATION}"));
         }
-        for (step, runs_code) in steps_with_code(job, &parsed) {
+        for (step, runs_code) in steps_with_code(id, job, &parsed) {
             if runs_code {
                 found.push(format!("{id}: {} {WRITE_VIOLATION}", step["name"]));
             }
