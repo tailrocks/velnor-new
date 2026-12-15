@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    Access, BaseExpiry, BaseScope, CacheKey, CacheRoot, HelperCommand, HelperRelease, Host,
-    InputsCli, JobId, LockIdentity, PermissionScope, Permissions, PlanFrom, PrivateVerdict,
-    RepoFacts, RepoPath, RootSlug, RustRoot, SHARED_RUNS_HELPER, SourcesRegistry, Step, StepKind,
+    BaseExpiry, BaseScope, CacheKey, CacheRoot, HelperCommand, HelperRelease, Host, InputsCli,
+    JobId, LockIdentity, PlanFrom, PrivateVerdict, RepoFacts, RepoPath, RootSlug, RustRoot,
+    SHARED_RUNS_HELPER, SourcesRegistry, Step, StepKind,
     When, private_saves_allowed,
 };
 
