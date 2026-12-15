@@ -465,6 +465,74 @@
     }
   },
   {
+    "mints": true,
+    "name": "rust-root",
+    "shape": {
+      "cache-mode": "write",
+      "env": {
+        "CARGO_TARGET_DIR": "${{ github.workspace }}/target",
+        "VELNOR_MBX_REPORTS": "true"
+      },
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (needs.rust-plan.result == 'success' && needs.rust-plan.outputs.rust_root_mode != 'none') }}",
+      "needs": [
+        "rust-plan"
+      ],
+      "outputs": {
+        "base_prefix": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-",
+        "base_save": "${{ steps.base.outputs.save }}",
+        "sources_key": "${{ steps.sources_root_key.outputs.key }}",
+        "sources_prefix": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-",
+        "sources_saved": "${{ steps.sources_save_root.outcome == 'success' }}",
+        "target_key": "${{ steps.target_key.outputs.key }}",
+        "tests_by_package": "${{ steps.test.outputs.tests_by_package }}",
+        "tests_ignored": "${{ steps.test.outputs.tests_ignored }}",
+        "tests_listed": "${{ steps.test.outputs.tests_listed }}",
+        "tests_run": "${{ steps.test.outputs.tests_run }}"
+      },
+      "permissions": {
+        "actions": "read",
+        "contents": "read",
+        "pull-requests": "read"
+      },
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "timeout-minutes": 30
+    }
+  },
+  {
+    "mints": true,
+    "name": "rust-xtask",
+    "shape": {
+      "cache-mode": "write",
+      "env": {
+        "CARGO_TARGET_DIR": "${{ github.workspace }}/target/velnor-roots/xtask",
+        "VELNOR_MBX_REPORTS": "true"
+      },
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (needs.rust-plan.result == 'success' && needs.rust-plan.outputs.rust_xtask_mode != 'none') }}",
+      "needs": [
+        "rust-plan"
+      ],
+      "outputs": {
+        "base_prefix": "velnor-tgt-rust-xtask.xtask.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-",
+        "base_save": "${{ steps.base.outputs.save }}",
+        "sources_key": "${{ steps.sources_xtask_key.outputs.key }}",
+        "sources_prefix": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-",
+        "sources_saved": "${{ steps.sources_save_xtask.outcome == 'success' }}",
+        "target_key": "${{ steps.target_key.outputs.key }}",
+        "tests_by_package": "${{ steps.test.outputs.tests_by_package }}",
+        "tests_ignored": "${{ steps.test.outputs.tests_ignored }}",
+        "tests_listed": "${{ steps.test.outputs.tests_listed }}",
+        "tests_run": "${{ steps.test.outputs.tests_run }}"
+      },
+      "permissions": {
+        "actions": "read",
+        "contents": "read",
+        "pull-requests": "read"
+      },
+      "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "timeout-minutes": 30
+    }
+  },
+  {
     "mints": false,
     "name": "secret-hosted",
     "shape": {

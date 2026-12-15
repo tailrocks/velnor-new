@@ -10,6 +10,9 @@
       "env": {
         "MISE_AUTO_INSTALL": "false",
         "RUSTUP_AUTO_INSTALL": "0"
+      },
+      "permissions": {
+        "contents": "read"
       }
     }
   },
@@ -24,12 +27,9 @@
       "env": {
         "MISE_AUTO_INSTALL": "false",
         "RUSTUP_AUTO_INSTALL": "0"
-      }
+      },
+      "permissions": {}
     }
-  },
-  {
-    "mints": false,
-    "shape": {}
   },
   {
     "mints": true,
@@ -38,7 +38,29 @@
         "run": {
           "shell": "bash -p -e -o pipefail {0}"
         }
-      }
+      },
+      "env": {
+        "MISE_AUTO_INSTALL": "false",
+        "RUSTUP_AUTO_INSTALL": "0"
+      },
+      "permissions": {}
+    }
+  },
+  {
+    "mints": false,
+    "shape": {
+      "permissions": {}
+    }
+  },
+  {
+    "mints": true,
+    "shape": {
+      "defaults": {
+        "run": {
+          "shell": "bash -p -e -o pipefail {0}"
+        }
+      },
+      "permissions": {}
     }
   }
 ]
