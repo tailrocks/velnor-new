@@ -210,6 +210,7 @@ mod test_setup_lane_order;
 mod test_setup_phase;
 mod test_setup_skipped;
 mod token_attacks;
+mod io_token_attacks_local_actions;
 mod token_backstop;
 mod token_identity;
 mod token_order;
