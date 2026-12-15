@@ -259,7 +259,18 @@ struct Diagnostic {
 fn check(scratch: &Path) -> Result<(bool, Vec<Diagnostic>, String), Box<dyn Error>> {
     let cargo = velnor_test_support::real_cargo();
     let cargo_dir = cargo.parent().ok_or("cargo executable has no parent")?;
-    let search_path = std::env::join_paths([cargo_dir, Path::new("/usr/bin"), Path::new("/bin")])?;
+    let rustc = std::env::var_os("VELNOR_CARGO_REAL")
+        .map(PathBuf::from)
+        .and_then(|cargo| cargo.parent().map(|directory| directory.join("rustc")))
+        .filter(|candidate| candidate.is_file())
+        .or_else(|| {
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+                .map(|directory| directory.join("rustc"))
+                .find(|candidate| candidate.is_file())
+        })
+        .ok_or("rustc is not on PATH")?;
+    let rustc_dir = rustc.parent().ok_or("rustc executable has no parent")?;
+    let search_path = std::env::join_paths([cargo_dir, rustc_dir, Path::new("/usr/bin"), Path::new("/bin")])?;
     let mut command = Command::new(&cargo);
     velnor_test_support::clean_cargo_env(&mut command);
     command.env("PATH", search_path);
