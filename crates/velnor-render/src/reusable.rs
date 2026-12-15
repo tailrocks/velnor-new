@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::MBX_REMOTE_ACTION_HELPER;
+
 use velnor_model::HelperRelease;
 use velnor_workflows::{
     Action, Body, CallTarget, CallValue, Concurrency, Env, Job, Matrix, MatrixSource, Step,
@@ -294,10 +296,7 @@ fn pin(action: Action, helper: &HelperRelease) -> String {
         Action::Cache => return pinned(ACTIONS_CACHE),
         Action::GithubScript => return pinned(GITHUB_SCRIPT),
         Action::MrBoxington => {
-            let pin = if helper
-                .version()
-                .at_least(crate::helper_steps::MBX_REMOTE_ACTION_HELPER)
-            {
+            let pin = if helper.version().at_least(MBX_REMOTE_ACTION_HELPER) {
                 crate::pinned_actions::MR_BOXINGTON_V174
             } else {
                 MR_BOXINGTON

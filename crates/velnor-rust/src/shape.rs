@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::RUNNER_COST_HELPER;
 use velnor_model::{RepoFacts, RustRoot, Shape, ShapeDecision, Timings};
 
 use crate::config::CONFIG_PATH;
@@ -10,8 +11,6 @@ use crate::units::{Unit, units};
 
 const HOSTED_SECOND_JOB_COST_SECONDS: u64 = 5;
 const SELF_HOSTED_SECOND_JOB_COST_SECONDS: u64 = 120;
-// helper-gate: first in tools-v0.1.134 via 023985073d
-const RUNNER_COST_HELPER: (u64, u64, u64) = (0, 1, 134);
 pub const SHARD_THRESHOLD_SECONDS: Option<u64> = None;
 const CHECK_ALONE_PULL_REQUEST_LIMIT_SECONDS: u64 = 30;
 const CHECK_ALONE_MEASURED_SECONDS: u64 = 1;

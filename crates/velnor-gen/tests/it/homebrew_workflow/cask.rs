@@ -5,7 +5,8 @@ use std::error::Error;
 use std::fmt::Write as _;
 
 use serde_json::{Value, json};
-use velnor_gen::{Drift, TAP_HELPER, expected_files, expected_over, plan_generate};
+use velnor_gen::{Drift, expected_files, expected_over, plan_generate};
+use velnor_model::helper_gates::TAP_HELPER;
 use velnor_model::{
     HOMEBREW_CHECK_WORKFLOW_PATH, HOMEBREW_CONFIG_PATH, HOMEBREW_WORKFLOW_PATH,
 };
@@ -260,12 +261,12 @@ fn shared_token_check_workflow_emits_distinct_formula_and_cask_gates() -> TestRe
 #[test]
 fn cask_tap_preserves_taken_foreign_drift_and_helper_floor() -> TestResult {
     let mut view = load(&samples().join("homebrew-tap-cask"))?;
-    relock(&mut view, TAP_HELPER.2 - 1)?;
+    relock(&mut view, TAP_HELPER.patch() - 1)?;
     assert!(expected_files(&view).is_err());
 
     view.files
         .insert(HOMEBREW_CONFIG_PATH, CASK_ONLY.as_bytes().to_vec());
-    relock(&mut view, TAP_HELPER.2)?;
+    relock(&mut view, TAP_HELPER.patch())?;
     assert!(expected_files(&view).is_ok());
 
     let foreign = velnor_model::seal(

@@ -7,7 +7,8 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
-use velnor_model::{PRIVATE_HANDOFF_HELPER, RELEASE_WORKFLOW_PATH, RepoPath};
+use velnor_model::helper_gates::PRIVATE_HANDOFF_HELPER;
+use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
 
 use crate::golden::{sample_dirs, samples};
 use crate::pinned_generator_guard::{committed, pinned_snapshot};
@@ -27,8 +28,7 @@ pub(crate) fn pin() -> Result<String, Box<dyn Error>> {
 }
 
 pub(crate) fn handoff_pin() -> String {
-    let (major, minor, patch) = PRIVATE_HANDOFF_HELPER;
-    format!("{major}.{minor}.{patch}")
+    format!("0.1.{}", PRIVATE_HANDOFF_HELPER.patch())
 }
 
 fn tag_push(helper: &str) -> Result<Value, Box<dyn Error>> {

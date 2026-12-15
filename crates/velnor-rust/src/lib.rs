@@ -74,6 +74,7 @@ mod generator_sources;
 mod group_runs;
 mod groups;
 mod harness;
+mod helper_registry;
 mod image_sources;
 mod include_scan;
 mod lane;

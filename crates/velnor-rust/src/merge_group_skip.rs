@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use velnor_model::helper_gates::PER_ROOT_SETUP_HELPER;
 use velnor_model::{
     Access, CargoCommand, HelperCommand, Job, JobId, MERGE_GROUP_JOB, PermissionScope, Permissions,
     PlanFrom, PushAfterMergeGroup, RepoFacts, RepoPath, RustRoot, Step, StepKind, When,
@@ -12,8 +13,6 @@ use crate::lane::{PLAN_JOB, POLICY_JOB};
 use crate::plan::{RUST_JOB, job, step};
 use crate::test_setup;
 
-// helper-gate: first in tools-v0.1.112 via b465708228
-const PER_ROOT_SETUP_HELPER: (u64, u64, u64) = (0, 1, 112);
 const LOOKUP_JOB_NAME: &str = "Merge queue lookup";
 const LOOKUP_TIMEOUT_MINUTES: u16 = 5;
 

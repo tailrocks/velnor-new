@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeSet;
+
 use velnor_model::{
-    LintJob, LintKind, MisePlatform, RepoView, RunnerLabel, RustCiConfig, ToolPin, ToolPins,
+    LintJob, LintKind, MisePlatform, Os, RepoView, RunnerLabel, RustCiConfig, ToolPin, ToolPins,
     ToolRequest,
 };
 
@@ -64,6 +66,49 @@ pub(crate) fn usable<'a>(tools: &'a ToolPins, runner: &RunnerLabel, name: &str) 
             .filter(|pin| applies(pin, MisePlatform::runner(runner.as_str())))
             .map(|_| key),
         _ => None,
+    }
+}
+
+pub(crate) fn helper_gates(lint: &LintJob) -> bool {
+    matches!(&lint.kind, LintKind::MiseTask { task, .. } if lint.id.as_str() == "lint-helper-gates" && task == "./scripts/run-helper-gates.ts")
+}
+
+const ARCHES: [&str; 2] = ["x64", "arm64"];
+
+fn bun_platforms(config: &RustCiConfig) -> Vec<MisePlatform<'static>> {
+    if let Some(platform) = MisePlatform::runner(config.runner.as_str()) {
+        return vec![platform];
+    }
+    let systems = config
+        .os
+        .map_or_else(|| vec![Os::Linux, Os::Macos, Os::Windows], |os| vec![os]);
+    systems
+        .into_iter()
+        .flat_map(|os| ARCHES.map(|arch| MisePlatform::new(os.as_str(), arch)))
+        .collect()
+}
+
+pub(crate) fn bun_version(tools: &ToolPins, config: &RustCiConfig) -> Result<String, LintFault> {
+    let key = match lookup(tools, "bun") {
+        Lookup::One(key) => key,
+        Lookup::Missing => return Err(LintFault::ToolUnpinned("bun".to_owned())),
+        Lookup::Many(keys) => {
+            return Err(LintFault::ToolAmbiguous {
+                tool: "bun".to_owned(),
+                keys: keys.into_iter().map(str::to_owned).collect(),
+            });
+        }
+    };
+    let versions = bun_platforms(config)
+        .into_iter()
+        .filter_map(|platform| tools.tools[key].locked_on(platform).ok())
+        .flatten()
+        .map(|locked| locked.version.clone())
+        .collect::<BTreeSet<_>>();
+    let found = versions.len();
+    match versions.into_iter().next() {
+        Some(version) if found == 1 => Ok(version),
+        _ => Err(LintFault::HelperGatesBun { found }),
     }
 }
 
@@ -166,9 +211,10 @@ fn check_job(
     job: &LintJob,
     github_script: bool,
     tools: &ToolPins,
-    platform: Option<MisePlatform<'_>>,
+    config: &RustCiConfig,
     catalog: &Catalog,
 ) -> Result<(), LintFault> {
+    let platform = MisePlatform::runner(config.runner.as_str());
     let check = |name: &str, need| verify(tools, platform, name, need);
     match &job.kind {
         LintKind::Jactionlint { .. } => {
@@ -196,6 +242,9 @@ fn check_job(
             for name in named {
                 check(name, Need::Required)?;
             }
+            if helper_gates(job) {
+                bun_version(tools, config)?;
+            }
             lint_tasks::check::check(catalog, tools, task, named)
         }
         LintKind::GeneratedCheck { from_source } => check(
@@ -215,7 +264,6 @@ pub(crate) fn check(
     config: &RustCiConfig,
     tools: &ToolPins,
 ) -> Result<(), DetectError> {
-    let platform = MisePlatform::runner(config.runner.as_str());
     let catalog = if config
         .lint
         .iter()
@@ -232,7 +280,7 @@ pub(crate) fn check(
             .as_ref()
             .is_some_and(|sources| sources.handoff().is_some());
     config.lint.iter().try_for_each(|job| {
-        check_job(job, github_script, tools, platform, &catalog)
+        check_job(job, github_script, tools, config, &catalog)
             .map_err(|fault| DetectError::invalid(&CONFIG_PATH, Reason::Lint(fault)))
     })
 }

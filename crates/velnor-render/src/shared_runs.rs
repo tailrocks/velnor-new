@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{Job, SHARED_RUNS_HELPER, StepKind};
+use velnor_model::helper_gates::SHARED_RUNS_HELPER;
+use velnor_model::{Job, StepKind};
 
 use crate::rules::RenderedStep;
 

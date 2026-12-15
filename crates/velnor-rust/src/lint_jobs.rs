@@ -10,7 +10,7 @@ use velnor_model::{
 
 use crate::detect_checks::generator_root;
 use crate::lane::PLAN_JOB;
-use crate::lint_tools::{ALINT, JACTIONLINT, NODE, RUST, SHELLCHECK, usable};
+use crate::lint_tools::{ALINT, JACTIONLINT, NODE, RUST, SHELLCHECK, helper_gates, usable};
 use crate::mbx_pin::MBX_TOOL;
 use crate::plan::{CHECKOUT_DEPTH, job, mbx, quick, step};
 use crate::plan_tools::{mirror_step, tools_save, tools_tree};
@@ -88,9 +88,19 @@ fn jactionlint_tools(facts: &RepoFacts) -> Vec<String> {
     tools
 }
 
+fn bun_version(facts: &RepoFacts) -> String {
+    crate::lint_tools::bun_version(&facts.tools, &facts.config).unwrap_or_default()
+}
+
 fn install(facts: &RepoFacts, lint: &LintJob) -> Vec<Step> {
     if matches!(lint.kind, LintKind::GeneratedCheck { .. }) {
         return Vec::new();
+    }
+    if helper_gates(lint) {
+        let bun = bun_version(facts);
+        return vec![step(StepKind::InstallMiseIsolated {
+            only: Some(format!("bun@{bun}")),
+        })];
     }
     match tool_install(facts, lint) {
         ToolInstall::All => vec![step(StepKind::InstallMise)],
@@ -116,6 +126,13 @@ fn commands(facts: &RepoFacts, lint: &LintJob) -> Vec<LintCommand> {
         })
         .chain(probe.iter().cloned().map(LintCommand::Probe))
         .collect(),
+        LintKind::MiseTask { .. } if helper_gates(lint) => {
+            let bun = bun_version(facts);
+            vec![
+                LintCommand::HelperGates { bun: bun.clone() },
+                LintCommand::HelperGateTests { bun },
+            ]
+        }
         LintKind::MiseTask { task, .. } => vec![LintCommand::MiseTask(task.clone())],
         LintKind::GeneratedCheck { .. } => Vec::new(),
         LintKind::SecretPatterns { allow } => vec![LintCommand::SecretScan {

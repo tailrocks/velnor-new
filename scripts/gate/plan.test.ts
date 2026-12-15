@@ -17,7 +17,7 @@ const laneSteps = [
   "Test lane guard (features: local-mode)",
   "velnor-ci inputs audit --root .",
 ]
-const fixturePaths = [".gitignore", ".github", ".velnor", ".config", "Cargo.toml", "Cargo.lock", "mise.toml", "crates"]
+const fixturePaths = [".gitignore", ".github", ".velnor", ".config", "Cargo.toml", "Cargo.lock", "mise.toml", "mise.lock", "crates", "scripts"]
 
 async function run(command: string[], cwd: string, env: Record<string, string | undefined> = process.env): Promise<{ code: number; stdout: string; stderr: string }> {
   const child = Bun.spawn(command, { cwd, env, stdout: "pipe", stderr: "pipe" })
@@ -38,7 +38,7 @@ describe("package guards against the real velnor-ci planner", () => {
   async function dryRun(path: string): Promise<string[]> {
     await Bun.write(join(fixture, path), `${await Bun.file(join(fixture, path)).text()}\n`)
     await git("commit", "--quiet", "--all", "-m", "change")
-    const result = await run([process.execPath, "--no-env-file", gate, "--dry-run", "--job", lane, "--base", base, "--full-history"], fixture, { PATH: process.env.PATH, HOME: process.env.HOME })
+    const result = await run([process.execPath, "--no-env-file", gate, "--dry-run", "--job", lane, "--base", base, "--full-history"], fixture, { PATH: process.env.PATH, HOME: process.env.HOME, MISE_TRUSTED_CONFIG_PATHS: process.env.MISE_TRUSTED_CONFIG_PATHS })
     await git("reset", "--quiet", "--hard", base)
     expect(result.code, result.stderr).toBe(0)
     return result.stdout.split("\n")

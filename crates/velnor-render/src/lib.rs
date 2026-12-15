@@ -105,7 +105,7 @@ mod yaml;
 
 pub use crate::base_steps::SOURCES_LOCKS_RUN;
 pub use crate::cache::{RenderedKey, render_key, render_key_with_mise};
-pub use crate::delta_cleanup::{DELTA_CLEANUP_HELPER, DELTA_CLEANUP_PATH, delta_cleanup};
+pub use crate::delta_cleanup::{DELTA_CLEANUP_PATH, delta_cleanup};
 pub use crate::document::{
     render, render_with_mise, render_workflow, rendered_workflow, trusted_workflow_steps,
 };
@@ -115,9 +115,8 @@ pub use crate::helper_integrity::{
 pub use crate::helper_steps::MBX_PRIVATE_RUN;
 pub use crate::homebrew::{HOMEBREW_HEADER, render_homebrew};
 pub use crate::image::{
-    IMAGE_BUILDKIT, IMAGE_ENVIRONMENT, IMAGE_OCI_HELPER, IMAGE_SYSROOT_LOCK, IMAGE_TARGET,
-    IMAGE_WORKFLOW_PATH, ImageBuild, ImageMbx, ImageWorkflow, render_image, render_image_with_mise,
-    trusted_image_steps,
+    IMAGE_BUILDKIT, IMAGE_ENVIRONMENT, IMAGE_SYSROOT_LOCK, IMAGE_TARGET, IMAGE_WORKFLOW_PATH,
+    ImageBuild, ImageMbx, ImageWorkflow, render_image, render_image_with_mise, trusted_image_steps,
 };
 pub use crate::image_boundary::{check_image_boundary, check_oci_image_boundary};
 pub use crate::mise_digest::mise_sha256_input;

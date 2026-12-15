@@ -79,6 +79,10 @@ impl Reason {
             Self::UntrackedManifest => f.write_str(
                 "is a workspace member that git does not track; run `git add` on it so its harness = false tests are seen",
             ),
+            Self::HelperRegistryRequired(source) => write!(
+                f,
+                "is required while {source} is tracked: the Helper gates job judges every gate change against it, so restore it from the base"
+            ),
             Self::LockLine(line) => write!(f, "line {line} is not `path<TAB>package` or `path<TAB>package<TAB>manifest`"),
             Self::UnknownLockedPackage(package) => write!(
                 f,
@@ -227,6 +231,7 @@ impl fmt::Display for Reason {
             | Self::AmbiguousNextestHarness(_)
             | Self::UnknownNextestHarness(_)
             | Self::UntrackedManifest
+            | Self::HelperRegistryRequired(_)
             | Self::LockLine(_)
             | Self::UnknownLockedPackage(_)
             | Self::UnknownRoot(_) | Self::GeneratorPackage { .. } | Self::GeneratorHostTuple(_) => self.fmt_inputs(f),

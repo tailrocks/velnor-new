@@ -33,7 +33,16 @@ pub(crate) fn rendered_file(config: &str, file: &str) -> Result<Node, Box<dyn Er
 }
 
 pub(crate) fn rendered_text(config: &str, file: &str) -> Result<String, Box<dyn Error>> {
+    rendered_text_at(config, file, "0.1.81")
+}
+
+pub(crate) fn rendered_text_at(
+    config: &str,
+    file: &str,
+    helper_version: &str,
+) -> Result<String, Box<dyn Error>> {
     let mut view = release_view(&[], None)?;
+    crate::pipeline::pin_helper(&mut view, helper_version)?;
     view.files.insert(
         RepoPath::new(".velnor/workflows.toml")?,
         config.as_bytes().to_vec(),

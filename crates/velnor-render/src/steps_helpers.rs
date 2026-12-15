@@ -8,6 +8,7 @@ use super::{
     cargo_step, merge_group_skipped, sources_step, trimmed_lane,
 };
 use crate::plan_modes::plan_modes;
+use velnor_model::helper_gates::MBX_REMOTE_ACTION_HELPER;
 use velnor_model::{Job, RepoPath, SetupOrder, WorkflowPlan};
 
 pub(super) fn saved_unless_hit(kind: &StepKind) -> Vec<String> {
@@ -105,7 +106,7 @@ pub(super) fn consuming(kind: &StepKind, rendered: Vec<RenderedStep>) -> Vec<Ren
 pub(super) fn mbx_remote_for(from_pin: bool, job: &Job, plan: &WorkflowPlan) -> RenderedStep {
     crate::helper_steps::mbx_remote_step(
         from_pin,
-        crate::job_helper::at_least(job, plan, crate::helper_steps::MBX_REMOTE_ACTION_HELPER),
+        crate::job_helper::at_least(job, plan, MBX_REMOTE_ACTION_HELPER),
     )
 }
 

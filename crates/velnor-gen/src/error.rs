@@ -2,19 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fmt;
+use velnor_model::helper_gates::{
+    FILE_TASK_HELPER, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER, REQUIRED_CHECK_HELPER,
+};
 
-use velnor_model::{HelperVersion, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath};
+use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RepoPath};
 use velnor_release::{HomebrewError, ReleaseError};
 use velnor_render::RuleViolation;
 use velnor_rust::{DetectError, MAX_SOURCE_ROOTS, MetadataFileError};
 use velnor_workflows::WorkflowsError;
 
-use crate::helper_gate::REQUIRED_CHECK_HELPER;
-use crate::{
-    COMPATIBLE_HELPER_SERIES, FILE_TASK_HELPER, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER,
-};
+use crate::COMPATIBLE_HELPER_SERIES;
 
 mod display;
+pub use display::PrivateSourcesRefusal;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenerateError {
@@ -126,62 +127,6 @@ pub enum GenerateError {
     PreviewWorkflowTaken,
 }
 
-fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
-    let (major, minor, patch) = PRIVATE_SOURCES_HELPER;
-    write!(
-        f,
-        "[private_sources] requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned: older helpers run repository code before the private App key is used; pin a newer release with velnor-gen pin-helper"
-    )
-}
-
-fn fmt_private_handoff_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
-    let (major, minor, patch) = velnor_model::PRIVATE_HANDOFF_HELPER;
-    write!(
-        f,
-        "the sealed private-sources hand-off requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned; pin a newer release with velnor-gen pin-helper"
-    )
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PrivateSourcesRefusal {
-    HandoffKeys(HelperVersion),
-    TrustedRunner,
-    CratesMirror,
-    DuplicateJobName(String),
-    RecipientCycle(Vec<String>),
-    ProducerNotHosted { label: String, source: &'static str },
-}
-
-impl fmt::Display for PrivateSourcesRefusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::HandoffKeys(version) => write!(
-                f,
-                "velnor-ci {version} seals the private sources of each job, so [private_sources] needs `environment` and `signing_public_key`"
-            ),
-            Self::DuplicateJobName(name) => write!(
-                f,
-                "two jobs that compile private sources can be named `{name}` in one run: the sealed hand-off finds each job by its name, so give them different names"
-            ),
-            Self::RecipientCycle(jobs) => write!(
-                f,
-                "[private_sources] creates a dependency cycle through recipient jobs: {}",
-                jobs.join(" -> ")
-            ),
-            Self::ProducerNotHosted { label, source } => write!(
-                f,
-                "the private-sources job runs on the GitHub-hosted label {label}, but {source} declares {label} self-hosted (`hosted = false`): it would hold the App key and the signing key on that pool; use another label for the self-hosted runner, declare it `hosted = true`, or set [private_sources] `runner` to a label whose runners are ephemeral"
-            ),
-            Self::CratesMirror => f.write_str(
-                "[private_sources] with the sealed hand-off cannot be combined with [crates_mirror]: the private-sources job would fetch from crates.io while the compiling job reads the mirror",
-            ),
-            Self::TrustedRunner => f.write_str(
-                "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job does not run on a trusted pool",
-            ),
-        }
-    }
-}
-
 impl fmt::Display for GenerateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -213,13 +158,13 @@ impl fmt::Display for GenerateError {
                 f,
                 version,
                 "is older than this generator supports",
-                HELPER_MINIMUM,
+                HELPER_MINIMUM.first(),
             ),
             Self::NextestWeakeningHelperTooOld(version) => fmt_helper_floor(
                 f,
                 version,
                 "does not report inherited Nextest settings or platform default-filter overrides",
-                NEXTEST_WEAKENINGS_HELPER,
+                NEXTEST_WEAKENINGS_HELPER.first(),
             ),
             Self::FileTaskHelperTooOld(version) => write!(f, "{}", file_task_too_old(version)),
             Self::ConfigKeyHelperTooOld { file, key, value, first: (major, minor, patch), pinned } => write!(
@@ -266,8 +211,8 @@ impl fmt::Display for GenerateError {
                 f,
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
             ),
-            Self::PrivateSourcesHelperTooOld(version) => fmt_private_sources_floor(f, version),
-            Self::PrivateHandoffHelperTooOld(version) => fmt_private_handoff_floor(f, version),
+            Self::PrivateSourcesHelperTooOld(version) => display::fmt_private_sources_floor(f, version),
+            Self::PrivateHandoffHelperTooOld(version) => display::fmt_private_handoff_floor(f, version),
             Self::PrivateSources(refusal) => refusal.fmt(f),
             Self::HostedLabelWritten { key, label } => write!(
                 f,
@@ -286,7 +231,7 @@ impl fmt::Display for GenerateError {
 }
 
 fn file_task_too_old(version: &HelperVersion) -> String {
-    let (major, minor, patch) = FILE_TASK_HELPER;
+    let (major, minor, patch) = FILE_TASK_HELPER.first();
     format!(
         "velnor-ci {version} does not treat the file named by a lint's `./<path>` mise task as a lint input, so a pull request that edits only that file would skip the lint; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
     )
@@ -335,7 +280,7 @@ fn incompatible_helper(version: &HelperVersion) -> String {
 }
 
 fn required_check_too_old(version: &HelperVersion) -> String {
-    let (major, minor, patch) = REQUIRED_CHECK_HELPER;
+    let (major, minor, patch) = REQUIRED_CHECK_HELPER.first();
     format!(
         "velnor-ci {version} does not name a required_check other than Required for a merge queue run; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
     )

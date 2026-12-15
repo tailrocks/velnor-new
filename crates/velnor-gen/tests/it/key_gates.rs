@@ -150,7 +150,7 @@ fn every_key_the_rust_ci_parser_accepts_has_a_helper_gate_row() {
         .collect();
     assert!(
         missing.is_empty(),
-        "add a row to crates/velnor-gen/src/key_gates/rust_ci.rs for {missing:?}"
+        "add a row to crates/velnor-gen/helper-gates.tsv, then run mise run generate-helper-gates, for {missing:?}"
     );
 }
 
@@ -162,7 +162,7 @@ fn every_key_the_release_parser_accepts_has_a_helper_gate_row() -> Result<(), Bo
         .collect();
     assert!(
         missing.is_empty(),
-        "add a row to crates/velnor-gen/src/key_gates/release.rs for {missing:?}"
+        "add a row to crates/velnor-gen/helper-gates.tsv, then run mise run generate-helper-gates, for {missing:?}"
     );
     Ok(())
 }
@@ -360,12 +360,17 @@ fn release_refusal(config: &str, version: &str) -> Result<Option<GenerateError>,
 }
 
 #[test]
-fn a_key_written_in_a_tools_release_is_refused_by_the_release_before_it()
--> Result<(), Box<dyn Error>> {
+fn a_zigbuild_tools_task_is_accepted_at_the_helper_minimum() -> Result<(), Box<dyn Error>> {
     let config = "zigbuild_tools_task = \"velnor-runner:install\"\n";
     let below = release_refusal(config, "0.1.124")?;
     assert!(
-        names_key(below.clone(), "zigbuild_tools_task", "0.1.125"),
+        !matches!(
+            below,
+            Some(GenerateError::ConfigKeyHelperTooOld {
+                key: "zigbuild_tools_task",
+                ..
+            })
+        ),
         "{below:?}"
     );
     let at = release_refusal(config, "0.1.125")?;

@@ -118,7 +118,11 @@ pub(crate) fn with_producer(
         restore.as_deref(),
         Guards {
             checked: true,
-            saves: velnor_model::private_saves_allowed(crate::job_helper::release_of(job, plan)),
+            saves: crate::job_helper::release_of(job, plan).is_some_and(|helper| {
+                helper
+                    .version()
+                    .at_least(velnor_model::helper_gates::PRIVATE_CACHE_RECHECK_HELPER)
+            }),
         },
     ));
     steps

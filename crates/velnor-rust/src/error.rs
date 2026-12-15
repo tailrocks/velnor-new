@@ -82,6 +82,7 @@ pub enum Reason {
     CancelPushWithoutCoverage,
     AmbiguousNextestHarness(String),
     UntrackedManifest,
+    HelperRegistryRequired(RepoPath),
     LockLine(usize),
     UnknownLockedPackage(String),
     UnknownRoot(RepoPath),

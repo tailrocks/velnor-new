@@ -45,12 +45,14 @@ const allowedEnvironmentReasons = {
   DOCKER_CONFIG: "locates the Docker context store",
   DOCKER_TLS_VERIFY: "requires TLS for the selected Docker daemon",
   DOCKER_CERT_PATH: "locates the TLS certificates of the selected Docker daemon",
+  VELNOR_HELPER_GATES_CI: "carries the base-owned helper-gate validator to the local helper-gate step",
+  VELNOR_HELPER_GATES_BASE: "carries the resolved comparison base to the local helper-gate step",
 } satisfies Record<string, string>
 
 export function sanitizedEnvironment(source: NodeJS.ProcessEnv, additions: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const result: NodeJS.ProcessEnv = {}
   for (const [name, value] of Object.entries(source)) {
-    if (value !== undefined && Object.hasOwn(allowedEnvironmentReasons, name)) result[name] = value
+    if (name !== "VELNOR_HELPER_GATES_BASE" && value !== undefined && Object.hasOwn(allowedEnvironmentReasons, name)) result[name] = value
   }
   for (const [name, value] of Object.entries(additions)) {
     if (value !== undefined && Object.hasOwn(allowedEnvironmentReasons, name)) result[name] = value
@@ -208,8 +210,9 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
   }
   const placeholder = "origin/${BASE_REF#refs/heads/}"
   const needsPlan = chosen.some((entry) => entry.command?.includes("$TEST_FILTER") || entry.guard || entry.needsMode)
+  const needsHelperBase = chosen.some((entry) => entry.env?.VELNOR_HELPER_GATES_CI !== undefined)
   const executing = !opts.json && (!opts.list || opts.dryRun)
-  if (executing && (needsPlan || chosen.some((entry) => entry.command?.includes(placeholder)))) {
+  if (executing && (needsPlan || needsHelperBase || chosen.some((entry) => entry.command?.includes(placeholder)))) {
     opts.base = await resolveBase(opts.base)
   }
   const mergeBase = executing && needsPlan ? await hasMergeBase(opts.base) : true
@@ -258,11 +261,13 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
       if (opts.list) console.log(`${entry.job}: ${command}`)
       else {
         console.log(`${entry.job}: ${command}`)
-        const child = spawnSanitized(shellCommand(entry.shell, command), {
+        const environment = stepEnvironment({ ...runnerEnv, ...entry.env, PATH: path, GITHUB_PATH: githubPath }, entry.job, planned?.filter)
+        if (entry.env?.VELNOR_HELPER_GATES_CI !== undefined) environment.VELNOR_HELPER_GATES_BASE = opts.base
+        const child = Bun.spawn(shellCommand(entry.shell, command), {
           stdin: "inherit",
           stdout: "inherit",
           stderr: "inherit",
-          env: stepEnvironment({ ...runnerEnv, PATH: path, GITHUB_PATH: githubPath }, entry.job, planned?.filter),
+          env: environment,
         })
         if (await child.exited !== 0) throw new Error(`gate command failed: ${entry.job}: ${entry.step}`)
         path = await pathAfterStep(path, githubPath)

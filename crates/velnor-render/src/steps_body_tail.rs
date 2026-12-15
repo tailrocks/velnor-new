@@ -55,7 +55,7 @@ pub(super) fn step_body_tail(
         | StepKind::Checkout { .. }
         | StepKind::InstallTools { .. }
         | StepKind::InstallMise
-        | StepKind::InstallMiseIsolated
+        | StepKind::InstallMiseIsolated { .. }
         | StepKind::Lint(_)
         | StepKind::UploadArchive { .. }
         | StepKind::UploadGroupArtifact(_)

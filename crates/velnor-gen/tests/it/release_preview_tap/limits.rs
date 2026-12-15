@@ -53,7 +53,7 @@ fn eval_step_status(expr: &str, status_state: &str, app_outcome: &str, token: &s
 }
 
 pub(super) fn preview_published_condition_and_failed_job_replay() -> TestResult {
-    let floor = format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2);
+    let floor = format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch());
     let view = preview_tap_view(
         &[APP],
         "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[preview]\n[tap]\nrepo = \"acme/homebrew-tools\"\n",
@@ -148,7 +148,7 @@ pub(super) fn preview_published_condition_and_failed_job_replay() -> TestResult 
 }
 
 pub(super) fn timeouts_and_28_name_64_char_boundary() -> TestResult {
-    let floor = format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2);
+    let floor = format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch());
     let two_view = many_formula_view(2, "app", "a", true, &floor)?;
     let (_, two_doc, _, _) = render_pair(&two_view)?;
     assert_eq!(two_doc["jobs"]["notify-tap"]["timeout-minutes"], json!(12));
@@ -213,7 +213,7 @@ fn read_text(view: &velnor_model::RepoView, path: &str) -> Result<String, Box<dy
 
 pub(super) fn self_hosted_pools_route_preview_post_publish_jobs_to_credentials()
 -> TestResult {
-    let floor = format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2);
+    let floor = format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch());
     let toml = "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n[preview]\n[tap]\nrepo = \"acme/homebrew-tools\"\n";
     let view = preview_tap_view(&[APP], toml, &floor)?;
     let helper = HelperRelease::new(

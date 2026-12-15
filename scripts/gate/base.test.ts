@@ -28,22 +28,6 @@ describe("local gate base and environment handling", () => {
     }
   })
 
-  test("rejects an option-like base in the helper gate script", async () => {
-    const root = await mkdtemp(join(tmpdir(), "gate-helper-"))
-    try {
-      await git(root, "init", "--quiet")
-      const sink = join(root, "written")
-      const script = fileURLToPath(new URL("../check-helper-gates.sh", import.meta.url))
-      const child = Bun.spawn(["bash", script, `--output=${sink}`], { cwd: root, stdout: "ignore", stderr: "pipe" })
-      const stderr = await new Response(child.stderr).text()
-      expect(await child.exited).not.toBe(0)
-      expect(stderr).toContain("invalid base")
-      expect(await Bun.file(sink).exists()).toBe(false)
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
   test("checks the merge base and builds the planner before planning", async () => {
     const root = await mkdtemp(join(tmpdir(), "gate-before-build-"))
     try {
@@ -81,6 +65,47 @@ describe("local gate base and environment handling", () => {
       await rm(root, { recursive: true, force: true })
     }
   }, 120_000)
+
+  test("passes only the resolved selected base to the embedded helper payload", async () => {
+    const root = await mkdtemp(join(tmpdir(), "gate-helper-base-"))
+    try {
+      await git(root, "init", "--quiet")
+      await git(root, "config", "user.email", "gate@example.invalid")
+      await git(root, "config", "user.name", "Gate Test")
+      await Bun.write(join(root, "a"), "a")
+      await git(root, "add", ".")
+      await git(root, "commit", "--quiet", "-m", "a")
+      await Bun.write(join(root, ".github/workflows/ci.yml"), `defaults:
+  run:
+    shell: bash
+jobs:
+  lint-helper-gates:
+    steps:
+      - name: unrelated
+        run: test -z "$VELNOR_HELPER_GATES_BASE"
+      - name: helper
+        run: bun --no-env-file --config=/dev/null -e "$VELNOR_HELPER_GATES_CI"
+        env:
+          VELNOR_HELPER_GATES_CI: console.log(process.env.VELNOR_HELPER_GATES_BASE)
+`)
+      await Bun.write(join(root, ".github/workflows/repository-checks.yml"), "jobs: {}\n")
+      const gate = Bun.spawn([process.execPath, "--no-env-file", fileURLToPath(new URL("./main.ts", import.meta.url)), "--job", "lint-helper-gates", "--base", "HEAD", "--full-history"], {
+        cwd: root,
+        env: { PATH: process.env.PATH, VELNOR_HELPER_GATES_BASE: "ambient-base-must-not-leak" },
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const [stdout, stderr] = await Promise.all([new Response(gate.stdout).text(), new Response(gate.stderr).text()])
+      expect(await gate.exited, stderr).toBe(0)
+      const head = Bun.spawn(["git", "rev-parse", "HEAD"], { cwd: root, stdout: "pipe" })
+      const sha = (await new Response(head.stdout).text()).trim()
+      expect(await head.exited).toBe(0)
+      expect(stdout).toContain(sha)
+      expect(stdout).not.toContain("ambient-base-must-not-leak")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 
   test("reports an invalid base before any build and with a selected job", async () => {
     const root = await mkdtemp(join(tmpdir(), "gate-early-base-"))

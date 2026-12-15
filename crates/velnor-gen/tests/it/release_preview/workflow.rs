@@ -206,14 +206,14 @@ fn triggers_permissions_tokens_conditions_and_job_order() -> TestResult {
 fn private_sources_handoff_isolation_and_build_setup() -> TestResult {
     let bare_toml = "family_tag = \"tools-v{{ version }}\"\nattest = true\n[[binaries]]\npackage = \"app\"\ntarget = \"gnu\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\n[preview]\n";
     let mut bare_view = with_rust_ci(bare_toml, HANDOFF_SECTION)?;
-    pin_helper(&mut bare_view, &format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2));
+    pin_helper(&mut bare_view, &format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch()));
     let (bare_text, _, _) = preview_files(&bare_view)?;
     let toml = format!(
         "family_tag = \"tools-v{{{{ version }}}}\"\nattest = true\n[[binaries]]\npackage = \"app\"\ntarget = \"gnu\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\nbuild_setup = \"{SCRIPT}\"\n[preview]\n"
     );
     let mut view = with_rust_ci(&toml, HANDOFF_SECTION)?;
     view.tracked_paths.insert(RepoPath::new(SCRIPT)?);
-    pin_helper(&mut view, &format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2));
+    pin_helper(&mut view, &format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch()));
     let (text, json, _) = preview_files(&view)?;
     let jobs = json["jobs"].as_object().ok_or("no jobs")?;
     assert!(jobs.contains_key(PRODUCER));

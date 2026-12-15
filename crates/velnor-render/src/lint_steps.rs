@@ -66,6 +66,24 @@ pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
             run: Some(format!("mise run --force --skip-tools {task}")),
             ..RenderedStep::generated()
         },
+        LintCommand::HelperGateTests { bun } => RenderedStep {
+            name: "Run the helper-gate regression suites".to_owned(),
+            run: Some(format!(
+                "mise --no-config --no-env --no-hooks exec bun@{bun} -- bun --no-env-file --config=/dev/null test ./scripts/*helper-gates*.test.ts"
+            )),
+            ..RenderedStep::generated()
+        },
+        LintCommand::HelperGates { bun } => RenderedStep {
+            name: "Run the base-owned helper gates".to_owned(),
+            run: Some(format!(
+                "mise --no-config --no-env --no-hooks exec bun@{bun} -- bun --no-env-file --config=/dev/null -e \"$VELNOR_HELPER_GATES_CI\""
+            )),
+            env: vec![(
+                "VELNOR_HELPER_GATES_CI".to_owned(),
+                Value::Text(include_str!("helper_gates_ci.ts").to_owned()),
+            )],
+            ..RenderedStep::generated()
+        },
     }
 }
 

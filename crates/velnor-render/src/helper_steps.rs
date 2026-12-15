@@ -261,8 +261,6 @@ pub(crate) fn mbx_store_step() -> RenderedStep {
 }
 
 pub(crate) const MBX_ACTION_SHA: &str = "88acf2bb50552c7c508cbac13e5f8c576b95b1de";
-// helper-gate: first in tools-v0.1.132 via ec6286ddea
-pub(crate) const MBX_REMOTE_ACTION_HELPER: (u64, u64, u64) = (0, 1, 132);
 
 pub const MBX_PRIVATE_RUN: &str = "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\"";
 

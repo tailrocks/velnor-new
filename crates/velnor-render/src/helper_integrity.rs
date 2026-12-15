@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::UNIQUE_INSTALL_DIR_HELPER;
+
 use velnor_model::{HelperRelease, Job, StepKind};
 
 use crate::rules::{APP_TOKEN_ACTION, RenderedJob, RenderedStep, SETUP_VELNOR_ACTION, Value};
@@ -46,9 +48,6 @@ pub(crate) fn privileged_shell() -> Yaml {
         Yaml::Map(vec![entry("shell", text(PRIVILEGED_SHELL))]),
     )])
 }
-
-// helper-gate: first in tools-v0.1.132 via 2512c395d6
-const UNIQUE_INSTALL_DIR_HELPER: (u64, u64, u64) = (0, 1, 132);
 
 pub const LAUNCHER: &str = "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"";
 

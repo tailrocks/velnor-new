@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{LISTED_MANIFESTS_HELPER, PINNED_FETCH_HELPER};
 use velnor_model::{
     Access, CacheKey, CargoCommand, DenyCheck, FetchedManifest, Gate, GateNeed, Job,
     PermissionScope, PlanFrom, RepoFacts, RepoPath, RootSlug, Step, StepKind, When,
@@ -9,12 +10,6 @@ use velnor_model::{
 use crate::plan::step;
 
 pub(crate) mod handoff;
-
-// helper-gate: first in tools-v0.1.116 via 18440c1489
-const LISTED_MANIFESTS_HELPER: (u64, u64, u64) = (0, 1, 116);
-
-// helper-gate: first in tools-v0.1.131 via bf230dce86
-const PINNED_FETCH_HELPER: (u64, u64, u64) = (0, 1, 131);
 
 fn pins_fetch_toolchain(facts: &RepoFacts) -> bool {
     facts
@@ -143,7 +138,9 @@ fn after_tools_setup(steps: &[Step], from: usize) -> usize {
     let Some(install) = steps[from..bound].iter().position(|step| {
         matches!(
             step.kind,
-            StepKind::InstallTools { .. } | StepKind::InstallMise | StepKind::InstallMiseIsolated
+            StepKind::InstallTools { .. }
+                | StepKind::InstallMise
+                | StepKind::InstallMiseIsolated { .. }
         )
     }) else {
         return from;
