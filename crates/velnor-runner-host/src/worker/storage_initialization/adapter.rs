@@ -251,6 +251,7 @@ fn verified_started(
                 Some(
                     bollard::models::ContainerStateStatusEnum::RUNNING
                         | bollard::models::ContainerStateStatusEnum::EXITED
+                        | bollard::models::ContainerStateStatusEnum::STOPPED
                 )
             ) && state
                 .started_at
@@ -272,7 +273,7 @@ async fn start_container_and_record(
     claim: &StorageInitializationClaim,
     created: &VerifiedStorageInitializerCreated,
 ) -> Result<VerifiedStorageInitializerStarted, HostError> {
-    let Ok(Ok(())) = docker_deadline(
+    let Ok(Ok(_)) = docker_deadline(
         docker.start_container(created.container_id(), None::<StartContainerOptions>),
     )
     .await

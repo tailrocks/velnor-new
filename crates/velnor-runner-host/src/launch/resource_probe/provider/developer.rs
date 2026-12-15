@@ -41,13 +41,16 @@ impl ImageProvider for DeveloperImageProvider {
         info: &SystemInfo,
     ) -> Result<Option<VerifiedCandidate>, HostError> {
         let selected = selected_daemon(info, engine_id).map_err(|_| HostError::Docker)?;
-        let platform = docker_deadline(docker.inspect_image(&self.probe))
-            .await?
-            .map_err(|_| HostError::Docker)?
-            .architecture
-            .as_deref()
-            .and_then(RunnerPlatform::from_image_architecture)
-            .ok_or(HostError::Identity)?;
+        let platform = docker_deadline(docker.inspect_image(
+            &self.probe,
+            None::<bollard::query_parameters::InspectImageOptions>,
+        ))
+        .await?
+        .map_err(|_| HostError::Docker)?
+        .architecture
+        .as_deref()
+        .and_then(RunnerPlatform::from_image_architecture)
+        .ok_or(HostError::Identity)?;
         let inspect = inspect(docker, &self.probe, platform).await?;
         let source_revision = source_label(&inspect)?;
         let config: ContainerConfig = serde_json::from_value(
@@ -141,9 +144,12 @@ async fn inspect(
     image_id: &str,
     platform: RunnerPlatform,
 ) -> Result<ImageInspect, HostError> {
-    let inspect = docker_deadline(docker.inspect_image(image_id))
-        .await?
-        .map_err(|_| HostError::Docker)?;
+    let inspect = docker_deadline(docker.inspect_image(
+        image_id,
+        None::<bollard::query_parameters::InspectImageOptions>,
+    ))
+    .await?
+    .map_err(|_| HostError::Docker)?;
     if inspect.id.as_deref() != Some(image_id)
         || inspect.os.as_deref() != Some("linux")
         || inspect.architecture.as_deref() != Some(platform.image_architecture())

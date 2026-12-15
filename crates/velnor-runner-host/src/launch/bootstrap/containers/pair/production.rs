@@ -261,7 +261,10 @@ async fn create_claimed(
     let image_reference = spec.config.image.as_deref().ok_or(HostError::Identity)?;
     let image = request(
         context.deadline,
-        context.docker.inspect_image(image_reference),
+        context.docker.inspect_image(
+            image_reference,
+            None::<bollard::query_parameters::InspectImageOptions>,
+        ),
     )
     .await?
     .map_err(|_| HostError::Docker)?;

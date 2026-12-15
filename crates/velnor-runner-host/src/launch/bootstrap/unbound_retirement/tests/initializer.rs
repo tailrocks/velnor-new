@@ -3,17 +3,27 @@
 
 use crate::journal::Journal;
 
-use super::fixture::FixtureDocker;
+use super::fixture::{FixtureDocker, InitializerTerminalState};
 use super::seed::{self, RESERVATION};
 use super::{FAILED, RETIRED, TestResult, abandon_and_retire_unbound_pair, retire_unbound_pair};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_started_pair_with_a_live_storage_initializer_is_retired_with_its_helper()
 -> TestResult<()> {
+    retire_with_initializer(InitializerTerminalState::Exited).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_started_pair_with_a_stopped_storage_initializer_is_retired_with_its_helper()
+-> TestResult<()> {
+    retire_with_initializer(InitializerTerminalState::Stopped).await
+}
+
+async fn retire_with_initializer(terminal: InitializerTerminalState) -> TestResult<()> {
     let dir = tempfile::tempdir()?;
     let socket = dir.path().join("docker.sock");
     let fixture = FixtureDocker::start(&socket, &[FAILED])?;
-    fixture.add_initializer(FAILED);
+    fixture.add_initializer(FAILED, terminal);
     let docker = crate::docker_client::connect_unix(&socket.to_string_lossy())?;
     let journal = Journal::open(&dir.path().join("launch.db")).await?;
     let (scope, engine) = seed::started_pairs(&journal, &docker, &[FAILED]).await?;
@@ -43,7 +53,7 @@ async fn a_storage_initializer_that_is_not_the_pairs_helper_is_left_alone() -> T
     let dir = tempfile::tempdir()?;
     let socket = dir.path().join("docker.sock");
     let fixture = FixtureDocker::start(&socket, &[FAILED])?;
-    fixture.add_initializer(FAILED);
+    fixture.add_initializer(FAILED, InitializerTerminalState::Exited);
     fixture.relabel_initializer(FAILED);
     let docker = crate::docker_client::connect_unix(&socket.to_string_lossy())?;
     let journal = Journal::open(&dir.path().join("launch.db")).await?;
@@ -67,7 +77,7 @@ async fn a_crash_after_the_initializer_is_removed_converges_on_restart() -> Test
     let dir = tempfile::tempdir()?;
     let socket = dir.path().join("docker.sock");
     let fixture = FixtureDocker::start(&socket, &[FAILED])?;
-    fixture.add_initializer(FAILED);
+    fixture.add_initializer(FAILED, InitializerTerminalState::Exited);
     let docker = crate::docker_client::connect_unix(&socket.to_string_lossy())?;
     let journal = Journal::open(&dir.path().join("launch.db")).await?;
     let (scope, engine) = seed::started_pairs(&journal, &docker, &[FAILED]).await?;

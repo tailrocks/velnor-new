@@ -83,7 +83,7 @@ pub(super) fn classify_inspection(
     };
     match state.status {
         Some(Status::RUNNING) if state.running == Some(true) => RunnerObservation::Running,
-        Some(Status::EXITED) if state.running == Some(false) => {
+        Some(Status::EXITED | Status::STOPPED) if state.running == Some(false) => {
             match state.exit_code.and_then(|code| i32::try_from(code).ok()) {
                 Some(exit_code) => RunnerObservation::Exited { exit_code },
                 None => RunnerObservation::Held("docker exit code missing or out of range"),

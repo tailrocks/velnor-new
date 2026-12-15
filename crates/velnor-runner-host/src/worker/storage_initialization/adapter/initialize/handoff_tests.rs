@@ -10,7 +10,7 @@ use crate::{
     journal::{Journal, StorageRole},
     launch::bootstrap::unbound_pair_fixtures::{
         FAILED,
-        fixture::FixtureDocker,
+        fixture::{FixtureDocker, InitializerTerminalState},
         seed::{self, Pair},
     },
     worker::ResourceBudgetConfig,
@@ -45,10 +45,19 @@ async fn claimable(journal: &Journal, pair: Pair) -> TestResult<()> {
 #[tokio::test]
 async fn a_failed_handoff_records_uncertainty_and_the_next_recovery_removes_only_the_journaled_helper()
 -> TestResult<()> {
+    failed_handoff_recovers_initializer(InitializerTerminalState::Exited).await
+}
+
+#[tokio::test]
+async fn a_failed_handoff_recovers_a_stopped_initializer() -> TestResult<()> {
+    failed_handoff_recovers_initializer(InitializerTerminalState::Stopped).await
+}
+
+async fn failed_handoff_recovers_initializer(terminal: InitializerTerminalState) -> TestResult<()> {
     let dir = tempfile::tempdir()?;
     let socket = dir.path().join("docker.sock");
     let fixture = FixtureDocker::start(&socket, &[FAILED])?;
-    fixture.script_initializer(FAILED);
+    fixture.script_initializer(FAILED, terminal);
     let docker = crate::docker_client::connect_unix(&socket.to_string_lossy())?;
     let journal = Journal::open(&dir.path().join("launch.db")).await?;
     let (scope, engine) = seed::started_pairs(&journal, &docker, &[FAILED]).await?;
@@ -92,7 +101,9 @@ async fn a_failed_handoff_records_uncertainty_and_the_next_recovery_removes_only
     )
     .await;
 
-    assert!(outcome.is_err());
+    let initialization_error = outcome
+        .err()
+        .ok_or("initialization unexpectedly succeeded")?;
     assert_eq!(
         seed::text(&journal, HANDOFFS, FAILED.reservation).await?,
         "0"
@@ -102,6 +113,12 @@ async fn a_failed_handoff_records_uncertainty_and_the_next_recovery_removes_only
         "uncertain/uncertain"
     );
     assert!(fixture.has_initializer(FAILED));
+    assert_eq!(
+        seed::text(&journal, INITIALIZER, FAILED.reservation).await?,
+        "created/started/confirmed/not_requested/not_requested",
+        "initialization error: {initialization_error}; requests={:?}",
+        fixture.take_requests()
+    );
     recover_absent(
         &docker,
         &scope,

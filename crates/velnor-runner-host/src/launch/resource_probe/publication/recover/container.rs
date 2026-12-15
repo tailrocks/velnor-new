@@ -111,6 +111,7 @@ async fn stop_if_running(
             status,
             bollard::models::ContainerStateStatusEnum::CREATED
                 | bollard::models::ContainerStateStatusEnum::EXITED
+                | bollard::models::ContainerStateStatusEnum::STOPPED
         ) {
             return Ok(current);
         }
@@ -158,7 +159,13 @@ async fn stop_if_running(
     if !recovery_identity_matches(state, &after_stop, id)
         || after_stop.state.as_ref().is_none_or(|state| {
             state.running != Some(false)
-                || state.status != Some(bollard::models::ContainerStateStatusEnum::EXITED)
+                || !matches!(
+                    state.status,
+                    Some(
+                        bollard::models::ContainerStateStatusEnum::EXITED
+                            | bollard::models::ContainerStateStatusEnum::STOPPED
+                    )
+                )
         })
     {
         return Err(HostError::Ownership);
@@ -192,6 +199,7 @@ async fn remove_stopped(
                     Some(
                         bollard::models::ContainerStateStatusEnum::CREATED
                             | bollard::models::ContainerStateStatusEnum::EXITED
+                            | bollard::models::ContainerStateStatusEnum::STOPPED
                     )
                 )
         })
@@ -240,3 +248,6 @@ async fn retire_removed(
         .await??;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

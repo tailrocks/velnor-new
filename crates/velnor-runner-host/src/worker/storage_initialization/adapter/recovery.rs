@@ -180,7 +180,8 @@ async fn remove_abort_helper(
             ContainerStateStatusEnum::REMOVING => sleep(Duration::from_millis(25)).await,
             ContainerStateStatusEnum::CREATED
             | ContainerStateStatusEnum::EXITED
-            | ContainerStateStatusEnum::DEAD => {
+            | ContainerStateStatusEnum::DEAD
+            | ContainerStateStatusEnum::STOPPED => {
                 verify_engine(docker, journal, claim).await?;
                 let _remove_result =
                     docker_deadline(docker.remove_container(helper_id, Some(options.clone())))

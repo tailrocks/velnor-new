@@ -204,7 +204,17 @@ async fn serve(mut stream: UnixStream, state: &Mutex<State>) -> TestResult<()> {
     let request = format!("{method} {target}");
     lock(state).requests.push(request);
     let segments: Vec<&str> = route.split('/').skip(1).collect();
-    if let ["containers", id, "attach"] = segments.as_slice() {
+    let version = format!(
+        "v{}.{}",
+        bollard::API_DEFAULT_VERSION.major_version,
+        bollard::API_DEFAULT_VERSION.minor_version
+    );
+    let segments = if segments.first() == Some(&version.as_str()) {
+        &segments[1..]
+    } else {
+        &segments
+    };
+    if let ["containers", id, "attach"] = segments {
         stream
             .write_all(b"HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
             .await?;
@@ -226,7 +236,7 @@ async fn serve(mut stream: UnixStream, state: &Mutex<State>) -> TestResult<()> {
         stream.write_all(&frame).await?;
         return Ok(stream.shutdown().await?);
     }
-    if let ["containers", _, "logs"] = segments.as_slice() {
+    if let ["containers", _, "logs"] = segments {
         let output = wire::frame(&wire::capacity()?)?;
         stream
             .write_all(
@@ -240,7 +250,7 @@ async fn serve(mut stream: UnixStream, state: &Mutex<State>) -> TestResult<()> {
         stream.write_all(&output).await?;
         return Ok(stream.shutdown().await?);
     }
-    let (status, body) = respond(&mut lock(state), &method, &segments, &target, &body)?;
+    let (status, body) = respond(&mut lock(state), &method, segments, &target, &body)?;
     let body = if body.is_null() {
         String::new()
     } else {

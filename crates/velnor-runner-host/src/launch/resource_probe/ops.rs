@@ -39,6 +39,7 @@ pub(super) async fn start(docker: &Docker, id: &str, deadline: &Deadline) -> Res
         .docker(docker.start_container(id, None::<StartContainerOptions>))
         .await?
         .map_err(|_| HostError::Docker)
+        .map(|_| ())
 }
 
 pub(super) async fn wait_success(
@@ -189,6 +190,7 @@ pub(super) async fn stop(docker: &Docker, id: &str, deadline: &Deadline) -> Resu
         .docker(docker.stop_container(id, Some(options)))
         .await?
         .map_err(|_| HostError::Docker)
+        .map(|_| ())
 }
 
 pub(super) async fn remove(

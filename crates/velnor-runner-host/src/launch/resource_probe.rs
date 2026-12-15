@@ -26,6 +26,8 @@ mod doctor;
 mod execute;
 pub(in crate::launch) use execute::ProbeStartupEvidence;
 mod inspect;
+#[cfg(test)]
+pub(in crate::launch) use inspect::exited_successfully;
 
 mod lifecycle;
 mod metadata_settlement;

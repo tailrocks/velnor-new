@@ -220,7 +220,7 @@ pub(crate) async fn build_program(
         }
     }
     docker
-        .inspect_image(tag)
+        .inspect_image(tag, None::<bollard::query_parameters::InspectImageOptions>)
         .await?
         .id
         .ok_or_else(|| "built image has no id".into())

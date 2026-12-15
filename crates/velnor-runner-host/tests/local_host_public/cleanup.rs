@@ -105,12 +105,24 @@ impl PartialCleanup<'_> {
         removed(docker.inspect_container(self.sibling, None).await)?;
         removed(docker.inspect_volume(self.volume).await)?;
         removed(docker.inspect_network(self.network, None).await)?;
-        removed(docker.inspect_image(self.alias).await)?;
+        removed(
+            docker
+                .inspect_image(
+                    self.alias,
+                    None::<bollard::query_parameters::InspectImageOptions>,
+                )
+                .await,
+        )?;
         if labelled(docker, &foreign.environment).await? != (2, 5) {
             return Err("foreign environment resources changed".into());
         }
         docker.inspect_network(&foreign.network, None).await?;
-        docker.inspect_image(foreign.image_tag()).await?;
+        docker
+            .inspect_image(
+                foreign.image_tag(),
+                None::<bollard::query_parameters::InspectImageOptions>,
+            )
+            .await?;
         Ok(())
     }
 }

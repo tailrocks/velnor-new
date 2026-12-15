@@ -249,7 +249,10 @@ async fn verify_and_remove_bootstrap_container(
     .await?;
     let image_inspect = request(
         context.deadline,
-        context.docker.inspect_image(image.runtime_id()),
+        context.docker.inspect_image(
+            image.runtime_id(),
+            None::<bollard::query_parameters::InspectImageOptions>,
+        ),
     )
     .await?
     .map_err(|_| HostError::Docker)?;

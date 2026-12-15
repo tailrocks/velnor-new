@@ -23,11 +23,28 @@ mod initializer;
 
 pub(crate) use barriers::{CreateBarrier, DeleteBarrier};
 
+#[derive(Clone, Copy)]
+pub(crate) enum InitializerTerminalState {
+    Exited,
+    Stopped,
+}
+
+impl InitializerTerminalState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Exited => "exited",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+
 struct Container {
     name: String,
     labels: Value,
     running: bool,
     fresh: bool,
+    terminal: InitializerTerminalState,
+    run_after_start_inspection: bool,
     inspection: Option<Value>,
 }
 
@@ -43,7 +60,7 @@ struct State {
     deletes: BTreeMap<String, Arc<barriers::DeleteGate>>,
     read_gate: Option<String>,
     read_gate_hits: usize,
-    scripted: BTreeMap<String, Pair>,
+    scripted: BTreeMap<String, (Pair, InitializerTerminalState)>,
 }
 
 pub(crate) struct FixtureDocker {
@@ -68,6 +85,8 @@ impl FixtureDocker {
                         labels: json!({"io.velnor.managed": "true", "io.velnor.reservation-id": reservation, "io.velnor.operation-id": operation, "io.velnor.connection-id": CONNECTION_ID, "io.velnor.role": role, "io.velnor.image.kind": role, "org.opencontainers.image.title": "ubuntu"}),
                         running: true,
                         fresh: false,
+                        terminal: InitializerTerminalState::Exited,
+                        run_after_start_inspection: false,
                         inspection: None,
                     },
                 );
@@ -100,7 +119,7 @@ impl FixtureDocker {
         Ok(fixture)
     }
 
-    pub(crate) fn add_initializer(&self, pair: Pair) {
+    pub(crate) fn add_initializer(&self, pair: Pair, terminal: InitializerTerminalState) {
         lock(&self.state).containers.insert(
             pair.helper_id(),
             Container {
@@ -108,13 +127,17 @@ impl FixtureDocker {
                 labels: json!({"velnor.role": "storage-initializer", "velnor.operation": format!("{}-1", pair.reservation - 1)}),
                 running: false,
                 fresh: false,
+                terminal,
+                run_after_start_inspection: false,
                 inspection: Some(initializer::inspection(pair)),
             },
         );
     }
 
-    pub(crate) fn script_initializer(&self, pair: Pair) {
-        lock(&self.state).scripted.insert(pair.helper_name(), pair);
+    pub(crate) fn script_initializer(&self, pair: Pair, terminal: InitializerTerminalState) {
+        lock(&self.state)
+            .scripted
+            .insert(pair.helper_name(), (pair, terminal));
     }
 
     pub(crate) fn delay_create(&self, kind: &str, name: &str, id: &str) -> CreateBarrier {

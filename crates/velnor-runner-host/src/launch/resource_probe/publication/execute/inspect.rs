@@ -38,8 +38,10 @@ pub(in crate::launch::resource_probe::publication) fn matches_exited_with_volume
 ) -> bool {
     matches_identity_with_volume(projection, volume_name, mountpoint, response, id)
         && response.state.as_ref().is_some_and(|state| {
-            state.status == Some(ContainerStateStatusEnum::EXITED)
-                && state.running == Some(false)
+            matches!(
+                state.status,
+                Some(ContainerStateStatusEnum::EXITED | ContainerStateStatusEnum::STOPPED)
+            ) && state.running == Some(false)
                 && state.exit_code == Some(0)
                 && state.oom_killed == Some(false)
         })
@@ -192,4 +194,38 @@ pub(super) fn exact_metadata_mount(
         && mounts[0].source.as_deref() == Some(mountpoint)
         && mounts[0].driver.as_deref() == Some("local")
         && mounts[0].rw == Some(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use bollard::models::ContainerStateStatusEnum;
+
+    use super::matches_exited;
+    use crate::launch::resource_probe::publication::test_support::{
+        CONTAINER_ID, TestResult, projection, response, volume,
+    };
+
+    #[test]
+    fn stopped_and_exited_match_only_clean_terminal_publication_models() -> TestResult<()> {
+        let projection = projection()?;
+        let volume = volume();
+        for (status, running, exit_code, oom_killed, expected) in [
+            (ContainerStateStatusEnum::EXITED, false, 0, false, true),
+            (ContainerStateStatusEnum::STOPPED, false, 0, false, true),
+            (ContainerStateStatusEnum::STOPPED, false, 1, false, false),
+            (ContainerStateStatusEnum::STOPPED, false, 0, true, false),
+            (ContainerStateStatusEnum::STOPPED, true, 0, false, false),
+            (ContainerStateStatusEnum::RUNNING, true, 0, false, false),
+            (ContainerStateStatusEnum::CREATED, false, 0, false, false),
+            (ContainerStateStatusEnum::DEAD, false, 0, false, false),
+        ] {
+            let response = response(&projection, status, running, exit_code, oom_killed);
+            assert_eq!(
+                matches_exited(&projection, &volume, &response, CONTAINER_ID),
+                expected,
+                "{status:?}, running={running}, exit_code={exit_code}, oom_killed={oom_killed}"
+            );
+        }
+        Ok(())
+    }
 }

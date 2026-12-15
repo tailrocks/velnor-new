@@ -108,7 +108,17 @@ async fn respond(mut stream: UnixStream, state: &Objects) -> TestResult<()> {
     let head = String::from_utf8_lossy(&request).into_owned();
     let target = head.split_whitespace().nth(1).unwrap_or_default();
     let segments: Vec<&str> = target.split('/').skip(1).collect();
-    let found = match segments.as_slice() {
+    let version = format!(
+        "v{}.{}",
+        bollard::API_DEFAULT_VERSION.major_version,
+        bollard::API_DEFAULT_VERSION.minor_version
+    );
+    let segments = if segments.first() == Some(&version.as_str()) {
+        &segments[1..]
+    } else {
+        &segments
+    };
+    let found = match segments {
         ["info"] => Some(
             json!({"ID": ENGINE, "DockerRootDir": "/var/lib/docker", "OSType": "linux", "Architecture": "x86_64"}),
         ),

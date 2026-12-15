@@ -35,7 +35,10 @@ pub(super) async fn prepare_version(crash: Crash, current: bool) -> TestResult<P
     let policy = bootstrap_seed::authority(&journal).await?;
     bootstrap_seed::bind_neighbor(&scope, NEIGHBOR, &policy).await?;
     if !matches!(crash, Crash::VolumeCreate | Crash::MetadataRecorded) {
-        fixture.add_initializer(CRASHED);
+        fixture.add_initializer(
+            CRASHED,
+            crate::launch::bootstrap::unbound_pair_fixtures::fixture::InitializerTerminalState::Exited,
+        );
     }
     external_prefix(&fixture, crash);
     if matches!(crash, Crash::NetworkRecorded) {

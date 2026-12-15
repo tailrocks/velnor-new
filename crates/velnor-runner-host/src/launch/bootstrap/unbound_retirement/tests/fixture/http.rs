@@ -17,13 +17,22 @@ fn respond(state: &mut State, method: &str, segments: &[&str]) -> (u16, Value) {
         ("GET", ["containers", key, "json"]) => found(
             state
                 .containers
-                .iter()
+                .iter_mut()
                 .find(|(id, container)| *id == key || container.name == *key)
-                .map(|(id, container)| inspection(id, container)),
+                .map(|(id, container)| {
+                    let inspected = inspection(id, container);
+                    if container.run_after_start_inspection {
+                        container.running = true;
+                        container.run_after_start_inspection = false;
+                    }
+                    inspected
+                }),
         ),
         ("POST", ["containers", id, "start"]) => match state.containers.get_mut(*id) {
             Some(container) => {
-                container.running = true;
+                container.running = !matches!(container.terminal, InitializerTerminalState::Stopped);
+                container.run_after_start_inspection =
+                    matches!(container.terminal, InitializerTerminalState::Stopped);
                 container.fresh = false;
                 (204, Value::Null)
             }
@@ -176,7 +185,7 @@ async fn create(
     }
     if kind == "containers" {
         let scripted = lock(state).scripted.remove(name);
-        if let Some(pair) = scripted {
+        if let Some((pair, terminal)) = scripted {
             lock(state).containers.insert(
                 pair.helper_id(),
                 Container {
@@ -184,6 +193,8 @@ async fn create(
                     labels,
                     running: false,
                     fresh: true,
+                    terminal,
+                    run_after_start_inspection: false,
                     inspection: Some(initializer::inspection(pair)),
                 },
             );
@@ -214,6 +225,8 @@ async fn create(
                     labels,
                     running: false,
                     fresh: false,
+                    terminal: InitializerTerminalState::Exited,
+                    run_after_start_inspection: false,
                     inspection: None,
                 },
             );
@@ -239,7 +252,7 @@ fn inspection(id: &str, container: &Container) -> Value {
     let status = match (container.running, container.fresh) {
         (true, _) => "running",
         (false, true) => "created",
-        (false, false) => "exited",
+        (false, false) => container.terminal.as_str(),
     };
     let started_at = if container.fresh {
         "0001-01-01T00:00:00Z"

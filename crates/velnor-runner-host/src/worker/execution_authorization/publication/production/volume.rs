@@ -35,6 +35,15 @@ impl VerifiedMetadataVolume {
     }
 
     #[cfg(test)]
+    pub(crate) fn for_test_named(name: &str, mountpoint: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            id: name.to_owned(),
+            mountpoint: mountpoint.to_owned(),
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn for_test(metadata: &VerifiedMetadataInitialization) -> Result<Self, HostError> {
         let volume = Volume {
             name: metadata.metadata_volume_name().to_owned(),
