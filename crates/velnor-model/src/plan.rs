@@ -361,7 +361,6 @@ impl CargoCommand {
         }
     }
 }
-
 impl Job {
     #[must_use]
     pub fn needs_merge_group_lookup(&self) -> bool {
@@ -369,7 +368,6 @@ impl Job {
             .iter()
             .any(|need| need.as_str() == MERGE_GROUP_JOB)
     }
-
     #[must_use]
     pub fn has_skip_push_output(&self) -> bool {
         self.needs_merge_group_lookup()
@@ -379,7 +377,6 @@ impl Job {
                 .any(|step| matches!(step.kind, StepKind::MergeGroupPassed { .. }))
     }
 }
-
 impl WorkflowPlan {
     #[must_use]
     pub fn follows_merge_group_lookup(&self, job: &Job) -> bool {
