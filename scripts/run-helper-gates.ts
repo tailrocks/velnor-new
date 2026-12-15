@@ -4,7 +4,7 @@
 "use strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { discoverGitDir } from "./helper-gates-git";
 
 const CHECKER = ["check-helper-gates.ts", "helper-gates-rules.ts", "helper-gates-git.ts", "helper-gates-rust.ts", "helper-gates-wiring.ts"] as const;
@@ -94,7 +94,7 @@ export function launch(env: Env, explicit: Invocation = {}): number {
     return 0;
   }
   const { ref, event } = base;
-  const gitDir = explicit.gitDir ?? discoverGitDir(process.cwd());
+  const gitDir = resolve(explicit.gitDir ?? discoverGitDir(process.cwd()));
   if (git(gitDir, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]).code !== 0) throw new Refusal(`cannot resolve base ${ref}`);
   console.log(`helper gates: base ${ref} (${event})`);
   const present = CHECKER.filter((file) => exists(gitDir, ref, `scripts/${file}`));
