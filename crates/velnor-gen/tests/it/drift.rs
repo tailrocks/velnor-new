@@ -276,11 +276,6 @@ fn the_workflows_committed_in_this_repository_are_what_its_own_config_generates(
     let root = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
     let view = committed_view(&root)?;
     let expected = velnor_gen::generated_files(&view)?;
-    if std::env::var_os("VELNOR_WRITE_GENERATED").is_some() {
-        for (path, text) in &expected {
-            fs::write(root.join(path.as_str()), text)?;
-        }
-    }
     let committed: Vec<RepoPath> = view
         .tracked_paths
         .iter()
