@@ -28,7 +28,7 @@ pub(crate) fn record(kind: &StepKind, saved: &RenderedStep) -> Option<RenderedSt
         condition: saved.condition.clone(),
         env: vec![("CACHE_KEY".to_owned(), Value::Expr(render_key(key).key))],
         run: Some("echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     })
 }
 
@@ -49,7 +49,7 @@ pub(crate) fn after_test_failure(
         name: "Note the target cache saved after a test failure".to_owned(),
         condition: gated(&[format!("steps.{save}.outcome == 'success'"), failed]),
         run: Some(format!("echo '{AFTER_TEST_FAILURE}'")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     })
 }
 
@@ -86,7 +86,7 @@ pub(crate) fn verify(lane: &JobId, family: TrimFamily) -> RenderedStep {
             ),
         ],
         run: Some("velnor-ci cache verify --key \"$CACHE_KEY\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -103,6 +103,6 @@ pub(crate) fn result(uploads: &[(JobId, TrimFamily)]) -> RenderedStep {
             Value::Expr(format!("${{{{ {terms} }}}}")),
         )],
         run: Some("velnor-ci cache check --success \"$CACHE_OK\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

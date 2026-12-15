@@ -14,7 +14,7 @@ const LOCKS: [(&str, &str); 2] = [
     ("Cargo.lock", "shared-lib"),
     ("svc/Cargo.lock", "other-lib"),
 ];
-const FETCH: &str = "\"$VELNOR_EXEC\" fetch ";
+pub(crate) const FETCH: &str = "\"$VELNOR_EXEC\" fetch ";
 const FILL: &str = "\"$VELNOR_EXEC\" sources fetch --roots";
 
 pub(crate) struct Layout {
@@ -56,6 +56,16 @@ fn long_roots() -> Layout {
             "[[workspace_groups]]\nname = 'members'\nroots = [{}]\n{SECTION}",
             quoted.join(", ")
         ),
+        locked: false,
+        lanes: 2,
+        helper: "0.1.115",
+    }
+}
+
+pub(crate) fn quoted_roots() -> Layout {
+    Layout {
+        roots: vec!["Cargo.toml".to_owned(), "it's/Cargo.toml".to_owned()],
+        config: SECTION.to_owned(),
         locked: false,
         lanes: 2,
         helper: "0.1.115",
@@ -164,6 +174,20 @@ fn runs(step: &Json, run: Run) -> Result<bool, String> {
     })
 }
 
+fn shell_word(word: &str) -> String {
+    let mut decoded = String::new();
+    let mut quoted = false;
+    let mut chars = word.chars();
+    while let Some(character) = chars.next() {
+        match character {
+            '\'' => quoted = !quoted,
+            '\\' if !quoted => decoded.extend(chars.next()),
+            _ => decoded.push(character),
+        }
+    }
+    decoded
+}
+
 fn manifests(step: &Json, run: Run) -> Result<BTreeSet<String>, String> {
     if let Some(list) = step["env"]["VELNOR_FETCH_MANIFESTS"].as_str().filter(|_| {
         step["run"]
@@ -173,21 +197,32 @@ fn manifests(step: &Json, run: Run) -> Result<BTreeSet<String>, String> {
         return listed(list, run);
     }
     let line = step["run"].as_str().unwrap_or_default();
-    let expanded: Vec<&str> = line
+    let expanded: Vec<String> = line
         .split_whitespace()
         .map(|word| {
-            word.strip_prefix('$')
-                .and_then(|name| step["env"][name].as_str())
-                .unwrap_or(word)
+            match word.strip_prefix('$').and_then(|name| step["env"][name].as_str()) {
+                Some(text) => resolved(text, run),
+                None => Ok(word.to_owned()),
+            }
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
     Ok(expanded
         .join(" ")
         .split("--manifest-path ")
         .skip(1)
         .filter_map(|rest| rest.split_whitespace().next())
-        .map(str::to_owned)
+        .map(shell_word)
         .collect())
+}
+
+fn resolved(text: &str, run: Run) -> Result<String, String> {
+    if !text.starts_with("${{") {
+        return Ok(text.to_owned());
+    }
+    match evaluate(text, &context(run))? {
+        Value::Str(value) => Ok(value),
+        other => Err(format!("{other:?}")),
+    }
 }
 
 fn listed(text: &str, run: Run) -> Result<BTreeSet<String>, String> {
@@ -240,12 +275,20 @@ pub(crate) fn lanes(layout: &Layout) -> Result<Vec<Vec<Json>>, Box<dyn std::erro
 
 pub(crate) fn fetched(steps: &[Json], run: Run) -> Result<Vec<BTreeSet<String>>, String> {
     let mut fetched = Vec::new();
+    let mut revoked = false;
     for step in steps {
-        if step["run"]
-            .as_str()
-            .is_some_and(|line| line.contains(FETCH))
+        let line = step["run"].as_str().unwrap_or_default();
+        if line.ends_with("revoke-token") {
+            revoked |= runs(step, run)?;
+            continue;
+        }
+        if line.contains(FETCH)
+            && step["env"].get("VELNOR_PRIVATE_TOKEN").is_some()
             && runs(step, run)?
         {
+            if revoked {
+                return Err("a credentialed fetch follows an active revoke".to_owned());
+            }
             fetched.push(manifests(step, run)?);
         }
     }

@@ -130,7 +130,7 @@ fn verify_formulas(config: &HomebrewConfig) -> RenderedStep {
         run: Some(
             "velnor-ci homebrew verify --gated=\"$GATED\" --gated-casks=\"$GATED_CASKS\" --stage-taps-under=\"$TAPS\" --detect-record=\"$DETECT_RECORD\"".to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -139,7 +139,7 @@ fn update_apt_index() -> RenderedStep {
         name: "Update the package index".to_owned(),
         condition: Some(expression(LINUX_PACKAGES_CONDITION)),
         run: Some("sudo apt-get update".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -152,7 +152,7 @@ fn install_linux_packages() -> RenderedStep {
             "sudo apt-get satisfy --yes --no-install-recommends --no-remove \"$PACKAGES\""
                 .to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -160,7 +160,7 @@ fn put_homebrew_on_path() -> RenderedStep {
     RenderedStep {
         name: "Put Homebrew on the PATH".to_owned(),
         run: Some(format!("echo \"{LINUXBREW_BIN}\" >> \"$GITHUB_PATH\"")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -190,7 +190,7 @@ fn check_detected_versions() -> RenderedStep {
         run: Some(
             "velnor-ci homebrew check-detected-versions --record=\"$DETECT_RECORD\"".to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -209,7 +209,7 @@ fn formula_gates(config: &HomebrewConfig, formula: &FormulaConfig) -> Vec<Render
         condition: Some(condition.clone()),
         env: env.clone(),
         run: Some(command),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     let mut steps = vec![gate(
         format!("Trust {name}"),
@@ -259,7 +259,7 @@ fn cask_gates(config: &HomebrewConfig, cask: &CaskConfig) -> Vec<RenderedStep> {
         condition: Some(condition.clone()),
         env: env.clone(),
         run: Some(command),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     let mut steps = vec![gate(
         format!("Trust cask {name}"),

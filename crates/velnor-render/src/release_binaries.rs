@@ -21,11 +21,14 @@ use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
 use crate::release_steps::{checkout, expression, join, shell_word, variables};
 use crate::release_tools::{cargo, exec, isolation_env, project_toolchain_env, tool_steps};
-use crate::rules::{RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 use crate::steps::install_helper;
 
+mod commit;
 mod private;
 mod publish;
+pub use commit::SAME_COMMIT_RUN;
+use commit::{same_commit, tag_commit};
 pub(crate) use private::build_permissions;
 use publish::{publish, sums};
 
@@ -182,9 +185,10 @@ pub(crate) fn build_steps(
         steps.extend(private_steps(binary, platform, private));
     }
     steps.extend(tool_steps(tools, zigbuild, runner));
-    let mut target_step = command(
+    let mut target_step = RenderedStep::command(
         format!("Add the {triple} target"),
         exec(&requests, &format!("rustup target add {triple}")),
+        Trust::Generated,
     );
     target_step.env = project_toolchain_env(tools);
     steps.push(target_step);
@@ -200,21 +204,23 @@ pub(crate) fn build_steps(
         RenderedStep {
             working_directory: (binary.root != ".").then(|| binary.root.clone()),
             env: build_env(binary, platform, tools),
-            ..command(
+            ..RenderedStep::command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
                     "{} {profile_flag} --locked{offline} --manifest-path Cargo.toml{} --target {triple} --target-dir target",
                     cargo(tools, zigbuild, runner),
                     selection(binary)
                 ),
+                Trust::Configured,
             )
         },
     ]);
     steps.extend(read_version(binary, tag));
     if versioned(binary) {
-        steps.push(command(
+        steps.push(RenderedStep::command(
             "Create the stage folder".to_owned(),
             format!("mkdir \"{STAGE_SHELL}\""),
+            Trust::Generated,
         ));
     }
     steps.extend(packaging);
@@ -232,9 +238,10 @@ fn setup_step(script: &str) -> RenderedStep {
     } else {
         format!("./{script}")
     };
-    command(
+    RenderedStep::command(
         "Install build dependencies".to_owned(),
         format!("bash {}", shell_word(&script)),
+        Trust::Configured,
     )
 }
 
@@ -316,26 +323,6 @@ fn private_steps(
     steps
 }
 
-fn tag_commit(binary: &BinaryPlan) -> String {
-    format!(
-        "${{{{ needs.tag.outputs.{} }}}}",
-        commit_output(&binary.package)
-    )
-}
-
-fn same_commit(binary: &BinaryPlan) -> RenderedStep {
-    let expected = tag_commit(binary);
-    let name = "Check that the tag is on the verified commit itself";
-    let test = "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"";
-    RenderedStep {
-        env: variables(&[
-            ("COMMIT", &expected),
-            ("CHECKED_OUT", "${{ steps.source.outputs.commit }}"),
-        ]),
-        ..command(name.to_owned(), test.to_owned())
-    }
-}
-
 fn tagged_source(binary: &BinaryPlan) -> String {
     format!("refs/tags/${{{{ needs.tag.outputs.{} }}}}", binary.package)
 }
@@ -346,14 +333,6 @@ fn builds(binary: &BinaryPlan) -> Vec<String> {
         .iter()
         .map(|platform| build_id(&binary.package, *platform))
         .collect()
-}
-
-pub(crate) fn command(name: String, run: String) -> RenderedStep {
-    RenderedStep {
-        name,
-        run: Some(run),
-        ..RenderedStep::default()
-    }
 }
 
 fn path_value(path: String) -> Value {
@@ -378,7 +357,7 @@ pub(crate) fn upload(name: String, path: String) -> RenderedStep {
             ),
             ("retention-days".to_owned(), Value::Int(1)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -395,6 +374,6 @@ pub(crate) fn download_to(name: String, path: &str) -> RenderedStep {
             ("name".to_owned(), Value::Text(name)),
             ("path".to_owned(), path_value(path.to_owned())),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

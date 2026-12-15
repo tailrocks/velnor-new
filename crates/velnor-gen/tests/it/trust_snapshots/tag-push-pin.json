@@ -8,7 +8,8 @@
         {"env":{"CHECKED_OUT":"${{ steps.source.outputs.commit }}","FAMILY":"${{ needs.family.outputs.commit }}","VERIFIED":"${{ github.sha }}"},"name":"Check that the family tag is on the verified commit itself","run":"test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\""},
         {"name":"Install velnor-ci 0.1.125","uses":"tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36","with":{"sha256-linux-arm64":"56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6","sha256-linux-x64":"10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e","sha256-macos-arm64":"39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607","version":"0.1.125"}},
         {"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_CLIENT_ID":"${{ vars.DEPS_APP_ID }}","VELNOR_APP_PRIVATE_KEY":"${{ secrets.DEPS_APP_PRIVATE_KEY }}"},"id":"private-token","name":"Create a read-only token for the private repositories","run":"velnor-ci app-token --owner=acme --repository=shared-lib --repository=other-lib"},
-        {"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_PRIVATE_TOKEN":"${{ steps.private-token.outputs.token }}","VELNOR_SERVER_URL":"${{ github.server_url }}"},"name":"Fetch the dependencies, then drop the token","run":"velnor-ci fetch --manifest-path Cargo.toml"},
+        {"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_PRIVATE_TOKEN":"${{ steps.private-token.outputs.token }}","VELNOR_SERVER_URL":"${{ github.server_url }}"},"if":"${{ always() && steps.private-token.outputs.token != '' }}","name":"Fetch the dependencies, then drop the token","run":"velnor-ci fetch --manifest-path Cargo.toml"},
+        {"continue-on-error":true,"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_TOKEN":"${{ steps.private-token.outputs.token }}"},"if":"${{ always() && steps.private-token.outputs.token != '' }}","name":"Revoke the private sources token","run":"velnor-ci revoke-token"},
         {"name":"Install mise","uses":"jdx/mise-action@3277a0f272901982804abc53abd93520db809be4","with":{"add_shims_to_path":false,"cache":false,"env":false,"export_path":false,"install":false,"sha256":"b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9","version":"2026.11.10","working_directory":"${{ runner.temp }}"}},
         {"name":"Make the build tools folder","run":"mkdir \"$RUNNER_TEMP/mise-release\""},
         {"name":"Write an empty mise config","run":": > \"$RUNNER_TEMP/mise-release/empty.toml\""},
@@ -37,6 +38,9 @@
     "concurrency": {
       "cancel-in-progress": false,
       "group": "release-${{ github.sha }}"
+    },
+    "defaults": {
+      "run": {"shell":"bash -p -e -o pipefail {0}"}
     },
     "permissions": {}
   }

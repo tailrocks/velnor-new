@@ -52,7 +52,7 @@ pub(crate) fn notify_steps(
         run: Some(format!(
             "velnor-ci app-token --owner={owner} --repository={repo_name} --permission=actions:write"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     let dispatch_condition = dispatch_condition(gate.as_deref());
     for formula in formulas {
@@ -86,7 +86,7 @@ fn dispatch_step(name: &str, condition: &str, tag: &str, run: &str) -> RenderedS
         condition: Some(expression(condition)),
         env: variables(&[("GITHUB_TOKEN", APP_TOKEN_OUTPUT), ("TAG", tag)]),
         run: Some(run.to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

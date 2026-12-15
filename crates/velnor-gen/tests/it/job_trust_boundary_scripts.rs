@@ -18,7 +18,7 @@ const INSTALL_TOOLS_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_TOOLS\"";
 const INSTALL_LAUNCHER_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"";
 const SAFE_RELEASE_PLZ_SCRIPTS: &[&str] = &[
     r#""$RUNNER_TEMP/release-plz" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml"#,
-    r#""$RUNNER_TEMP/release-plz" release --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > "$RUNNER_TEMP/release-0.json""#,
+    r#""$RUNNER_TEMP/release-plz" release --no-verify --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > "$RUNNER_TEMP/release-0.json""#,
 ];
 const RELEASE_ATTESTATION_VERIFY_PREFIX: &str =
     "mise --no-config --no-env --no-hooks exec gh@2.104.0 -- gh attestation verify ";

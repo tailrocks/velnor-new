@@ -5,10 +5,10 @@ use velnor_release::ReleaseTarget;
 use velnor_release::{BinaryFormat, BinaryPlan};
 
 use crate::release_assets::{STAGE, STAGE_SHELL, stem, versioned, word};
-use crate::release_binaries::command;
 use crate::release_macho::{host_runnable, runs_natively};
-use crate::release_steps::variables;
+use crate::release_steps::{shell_word, variables};
 use crate::rules::RenderedStep;
+use crate::rules::Trust;
 
 pub(crate) fn bin_names(binary: &BinaryPlan) -> impl Iterator<Item = &str> {
     std::iter::once(binary.bin.as_str())
@@ -66,17 +66,20 @@ pub(crate) fn raw_packaging(
                 ..step
             };
             [
-                command(
+                RenderedStep::command(
                     format!("Name {bin} for {}", platform.file_suffix()),
-                    format!("cp {release_dir}/{bin} {copy_to}"),
+                    format!("cp {release_dir}/{} {copy_to}", shell_word(bin)),
+                    Trust::Generated,
                 ),
-                in_folder(command(
+                in_folder(RenderedStep::command(
                     format!("Checksum {name}"),
                     format!("{checksum} {file} > {sum}"),
+                    Trust::Generated,
                 )),
-                in_folder(command(
+                in_folder(RenderedStep::command(
                     format!("Record the rustc version for {name}"),
                     format!("{rustc} > {rustc_file}"),
+                    Trust::Generated,
                 )),
                 RenderedStep {
                     env: variables(&[
@@ -84,7 +87,7 @@ pub(crate) fn raw_packaging(
                         ("COMMIT", "${{ steps.source.outputs.commit }}"),
                         ("TAG", tag),
                     ]),
-                    ..in_folder(command(format!("Record provenance of {name}"), record))
+                    ..in_folder(RenderedStep::command(format!("Record provenance of {name}"), record, Trust::Generated))
                 },
             ]
         })
@@ -123,18 +126,20 @@ pub(crate) fn smoke_steps(
     };
     let mut steps = vec![RenderedStep {
         condition: guard.clone(),
-        ..in_folder(command(
+        ..in_folder(RenderedStep::command(
             format!("Run {name}"),
             format!("{executable} --version"),
+            Trust::Configured,
         ))
     }];
     if binary.smoke {
         steps.push(RenderedStep {
             condition: guard,
             env: variables(&[("TAG", tag)]),
-            ..in_folder(command(
+            ..in_folder(RenderedStep::command(
                 format!("Check the tag against the version of {name}"),
                 format!("{executable} check-tag \"$TAG\""),
+                Trust::Configured,
             ))
         });
     }

@@ -43,7 +43,7 @@
         {"env":{"CARGO_BUILD_RUSTC":"rustc","CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER":"","CARGO_BUILD_RUSTC_WRAPPER":"","GITHUB_TOKEN":"${{ github.token }}","REPOSITORY":"${{ github.repository }}","RUSTC":"rustc","RUSTC_WORKSPACE_WRAPPER":"","RUSTC_WRAPPER":"","RUSTUP_TOOLCHAIN":"1.100.1"},"if":"${{ steps.newest.outputs.newest == 'true' }}","name":"Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry","run":"velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests --released-versions"},
         {"env":{"COMMIT":"${{ github.event.workflow_run.head_sha }}","GITHUB_TOKEN":"${{ github.token }}","REPOSITORY":"${{ github.repository }}"},"if":"${{ steps.newest.outputs.newest == 'true' }}","name":"Check that release-plz would tag the verified commit","run":"velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --branch-prefix=release-plz-"},
         {"env":{"OWNER":"${{ github.repository_owner }}","REPOSITORY":"${{ github.event.repository.name }}","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_CLIENT_ID":"${{ secrets.RELEASE_APP_ID }}","VELNOR_APP_PRIVATE_KEY":"${{ secrets.RELEASE_APP_PRIVATE_KEY }}"},"id":"app","if":"${{ steps.newest.outputs.newest == 'true' }}","name":"Create the release App token","run":"velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write --permission=pull_requests:read"},
-        {"env":{"CARGO_BUILD_RUSTC":"rustc","CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER":"","CARGO_BUILD_RUSTC_WRAPPER":"","GITHUB_TOKEN":"${{ steps.app.outputs.token }}","GIT_TOKEN":"${{ steps.app.outputs.token }}","RUSTC":"rustc","RUSTC_WORKSPACE_WRAPPER":"","RUSTC_WRAPPER":"","RUSTUP_TOOLCHAIN":"1.100.1"},"if":"${{ steps.newest.outputs.newest == 'true' }}","name":"Tag the releases of the repository root","run":"\"$RUNNER_TEMP/release-plz\" release --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""},
+        {"env":{"CARGO_BUILD_RUSTC":"rustc","CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER":"","CARGO_BUILD_RUSTC_WRAPPER":"","GITHUB_TOKEN":"${{ steps.app.outputs.token }}","GIT_TOKEN":"${{ steps.app.outputs.token }}","RUSTC":"rustc","RUSTC_WORKSPACE_WRAPPER":"","RUSTC_WRAPPER":"","RUSTUP_TOOLCHAIN":"1.100.1"},"if":"${{ steps.newest.outputs.newest == 'true' }}","name":"Tag the releases of the repository root","run":"\"$RUNNER_TEMP/release-plz\" release --no-verify --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""},
         {"env":{"COMMIT":"${{ github.event.workflow_run.head_sha }}","GITHUB_TOKEN":"${{ github.token }}","REPOSITORY":"${{ github.repository }}","RUSTUP_TOOLCHAIN":"1.100.1"},"id":"record","if":"${{ steps.newest.outputs.newest == 'true' }}","name":"Record the released packages and the commits their tags are on","run":"velnor-ci release record --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --config=release-plz.toml \"$RUNNER_TEMP/release-0.json\""},
         {"continue-on-error":true,"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_TOKEN":"${{ steps.app.outputs.token }}"},"if":"${{ always() && steps.app.outputs.token != '' }}","name":"Revoke the release App token","run":"velnor-ci revoke-token"}
       ]
@@ -54,6 +54,9 @@
     "concurrency": {
       "cancel-in-progress": false,
       "group": "release-${{ github.event.workflow_run.head_sha }}"
+    },
+    "defaults": {
+      "run": {"shell":"bash -p -e -o pipefail {0}"}
     },
     "permissions": {}
   }

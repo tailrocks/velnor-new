@@ -19,7 +19,7 @@ fn rendered(job: RenderedJob) -> Result<String, Box<dyn std::error::Error>> {
             steps: vec![RenderedStep {
                 name: "step".to_owned(),
                 run: Some("echo ok".to_owned()),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             }],
             ..job
         }],

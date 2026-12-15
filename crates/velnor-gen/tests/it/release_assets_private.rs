@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde_json::Value;
+use velnor_test_support::gh_expr::{Value as Expression, evaluate};
 
 use crate::facts::{TestResult, path};
 use crate::pipeline::workflow;
@@ -41,6 +42,21 @@ fn index(steps: &[Value], matches: impl Fn(&Value) -> bool) -> Option<usize> {
 
 fn condition(step: &Value) -> &str {
     step["if"].as_str().unwrap_or_default()
+}
+
+fn runs(step: &Value, hit: bool, token: bool) -> Result<bool, String> {
+    Ok(evaluate(condition(step), &|name| {
+        match name {
+            "steps.release-asset-0.outputs.cache-hit" => Ok(Expression::Str(
+                if hit { "true" } else { "false" }.to_owned(),
+            )),
+            "steps.release-assets-token.outputs.token" => Ok(Expression::Str(
+                if token { "token" } else { "" }.to_owned(),
+            )),
+            _ => Ok(Expression::Null),
+        }
+    })?
+    .truthy())
 }
 
 #[test]
@@ -95,6 +111,43 @@ fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
             let check = index(steps, |s| s["id"] == "release-assets-check").ok_or("no check")?;
             assert_eq!(condition(&steps[check]), CHECK_IF, "{helper}");
             assert_eq!(condition(&steps[token]), TOKEN_IF, "{helper}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_cache_miss_fetches_with_a_token_and_only_all_cached_assets_need_no_token() -> TestResult {
+    for job in asset_jobs("0.1.135", false)? {
+        let steps = steps_of(&job);
+        let fetch = index(steps, |step| step["id"] == "release-assets-fetch").ok_or("no fetch")?;
+        let twin = index(steps, |step| {
+            step["name"] == "Check the cached release assets without a token"
+        })
+        .ok_or("no no-token twin")?;
+        let revokes: Vec<usize> = (0..steps.len())
+            .filter(|at| {
+                steps[*at]["run"]
+                    .as_str()
+                    .is_some_and(|run| run.ends_with("revoke-token"))
+                    && steps[*at]["env"]["VELNOR_APP_TOKEN"]
+                        == "${{ steps.release-assets-token.outputs.token }}"
+            })
+            .collect();
+        assert_eq!(revokes.len(), 1, "{steps:?}");
+        assert!(fetch < revokes[0] && revokes[0] < twin, "{steps:?}");
+        for (hit, token, expected) in [
+            (false, true, [true, false, true]),
+            (false, false, [false, false, false]),
+            (true, false, [false, true, false]),
+            (true, true, [true, false, true]),
+        ] {
+            let actual = [
+                runs(&steps[fetch], hit, token)?,
+                runs(&steps[twin], hit, token)?,
+                runs(&steps[revokes[0]], hit, token)?,
+            ];
+            assert_eq!(actual, expected, "cache-hit={hit}, token={token}");
         }
     }
     Ok(())

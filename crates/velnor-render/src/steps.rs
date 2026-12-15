@@ -44,7 +44,8 @@ use steps_body::step_body;
 #[path = "steps_outputs.rs"]
 mod steps_outputs;
 use steps_helpers::{
-    after_setup, extra_conditions, leading_steps, report_env, root_key, trailing_steps, variable,
+    after_setup, consuming, extra_conditions, leading_steps, needs_lint_reads_helper, report_env,
+    root_key, trailing_steps, variable,
 };
 use steps_outputs::{merge_group_output, test_outputs};
 pub(crate) const CACHE_RESTORE: &str =
@@ -196,7 +197,10 @@ fn job_steps(
                     job,
                     plan,
                 };
-                let mut rendered = rendered_steps(step, setup, audit, tests, lane, job, &around);
+                let mut rendered = consuming(
+                    &step.kind,
+                    rendered_steps(step, setup, audit, tests, lane, job, &around),
+                );
                 if step.private_repo && matches!(step.kind, StepKind::CacheSave(_)) {
                     crate::private_steps::recheck::guard_private_cache_save(
                         &mut rendered,
@@ -229,16 +233,6 @@ fn job_steps(
         .collect()
 }
 
-fn needs_lint_reads_helper(step: &Step) -> bool {
-    matches!(
-        step.kind,
-        StepKind::InputsReadsExport { .. }
-            | StepKind::UploadInputsReads { .. }
-            | StepKind::DownloadInputsReads { .. }
-            | StepKind::InputsAuditRootWithLintReads { .. }
-    )
-}
-
 /// What the job around a step adds to it.
 pub(super) struct Around<'a> {
     /// The id a compile or audit step gets so a save can wait for it.
@@ -256,6 +250,29 @@ pub(super) struct Around<'a> {
     plan: &'a WorkflowPlan,
 }
 
+fn step_bodies(
+    step: &Step,
+    audit: bool,
+    tests: &Tests,
+    lane: CargoLane,
+    job: &Job,
+    around: &Around<'_>,
+) -> Vec<RenderedStep> {
+    if matches!(step.kind, StepKind::PrivateFetch { .. }) {
+        return crate::private_steps::render_many(&step.kind);
+    }
+    let hoisted = crate::cargo_target::shared_target_dir(job).is_some();
+    vec![step_body(
+        step,
+        audit,
+        tests,
+        lane,
+        around.mise_version,
+        (around.job, around.plan),
+        (around.tools_save_timeout, hoisted),
+    )]
+}
+
 fn rendered_steps(
     step: &Step,
     setup: Setup,
@@ -269,20 +286,12 @@ fn rendered_steps(
     if let StepKind::DownloadInputsReads { lint_job, .. } = &step.kind {
         rendered.push(crate::artifact_steps::require_lint_reads(lint_job));
     }
-    let hoisted = crate::cargo_target::shared_target_dir(job).is_some();
-    let mut body = step_body(
-        step,
-        audit,
-        tests,
-        lane,
-        around.mise_version,
-        (around.job, around.plan),
-        (around.tools_save_timeout, hoisted),
-    );
-    if body.id.is_none() {
-        body.id = around.id.map(str::to_owned);
+    for mut body in step_bodies(step, audit, tests, lane, job, around) {
+        if body.id.is_none() {
+            body.id = around.id.map(str::to_owned);
+        }
+        rendered.extend(crate::verdict_steps::with_twin(step, body));
     }
-    rendered.extend(crate::verdict_steps::with_twin(step, body));
     rendered.extend(trailing_steps(&step.kind, lane));
     for body in &mut rendered {
         if let (

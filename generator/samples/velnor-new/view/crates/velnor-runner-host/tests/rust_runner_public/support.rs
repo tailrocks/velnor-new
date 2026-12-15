@@ -22,6 +22,10 @@ pub(super) const STAGE_CALL: &str = "set -e; umask 077";
 pub(super) const FIRST_PROVISION_CALL: &str = "findmnt -rn";
 pub(super) const INSTALLED_STAT_CALL: &str = "%F /var/lib/velnor/bin/velnor-runner";
 const HELD_CALL_WAIT: Duration = Duration::from_secs(60);
+pub(super) const GUEST_COMPLETE: &str = concat!(
+    "-m velnor -u root /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C ",
+    "sh -c \"$@\"; status=$?; printf \"\\n%s %s\\n\" velnor-orb-end \"$status\"; exit \"$status\" sh"
+);
 pub(super) const SECRET_JIT: &str = "eyJ2ZWxub3IiOiJzZWNyZXQtaml0LWNvbmZpZyJ9";
 
 pub(super) struct Fixture {

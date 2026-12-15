@@ -13,15 +13,14 @@ use crate::release_family::GitHubPost;
 
 mod graphql_url;
 mod strict;
-
+mod verdict;
 pub(super) use strict::{StrictGitHub, same_origin, trusted_api};
-
+pub(super) use verdict::{Route, verdict_agent};
 pub(super) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 const BODY_LIMIT: u64 = 512 * 1024 * 1024;
 const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 const DETAIL_LIMIT: usize = 500;
 const RESPONSE_HEADERS: &[&str] = &["retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"];
-
 pub(super) struct HttpGitHub {
     agent: ureq::Agent,
     api: String,

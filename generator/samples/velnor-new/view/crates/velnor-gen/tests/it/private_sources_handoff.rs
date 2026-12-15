@@ -17,47 +17,56 @@ use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
 mod fetch_only;
+mod roots;
 mod runner;
 mod seal;
 mod staging;
+mod token_order;
 mod toolchain_order;
 
 pub(crate) const HANDOFF_SECTION: &str = "[private_sources]\napp_id = 'vars.DEPS_APP_ID'\nprivate_key = 'secrets.DEPS_APP_PRIVATE_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/shared-lib', 'acme/other-lib']\n";
-const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
+pub(crate) const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
 const TRUSTED_PULL_REQUEST: &str = "github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]')";
 const BINARY: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
 const PRODUCER: &str = "private-sources";
 
-fn ci(roots: &[&str], config: &str) -> Result<Value, Box<dyn Error>> {
-    let mut repo = private_repo(roots, config, "0.1.126")?;
+pub(crate) fn ci_view(roots: &[&str], config: &str) -> Result<RepoView, Box<dyn Error>> {
+    let mut repo = private_repo(roots, config, "0.1.135")?;
     for root in roots {
         let lock = RepoPath::new(*root)?.sibling(&RepoPath::new("Cargo.lock")?);
         repo.files.insert(lock, GIT_LOCK.as_bytes().to_vec());
     }
-    Ok(document(&workflow(&repo)?)?)
+    Ok(repo)
 }
 
-fn release_repo(config: &str) -> Result<RepoView, Box<dyn Error>> {
+fn ci(roots: &[&str], config: &str) -> Result<Value, Box<dyn Error>> {
+    Ok(document(&workflow(&ci_view(roots, config)?)?)?)
+}
+
+pub(crate) fn release_repo(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = release_view(&[APP], Some(BINARY))?;
     view.files.insert(
         CONFIG_PATH,
         format!("full_run = \"off\"\n{config}").into_bytes(),
     );
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.126").into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.135").into_bytes());
     Ok(view)
 }
 
 fn release(config: &str) -> Result<Value, Box<dyn Error>> {
-    let mut files = expected_files(&release_repo(config)?)?;
-    let text = files
+    let mut files = expected_files(&release_repo(config)?)?;    let text = files
         .remove(&RELEASE_WORKFLOW_PATH)
         .ok_or("no release.yml")?;
     Ok(document(&text)?)
 }
 
+pub(crate) fn image_assets_view() -> Result<RepoView, Box<dyn Error>> {
+    edited("image-private-handoff", |text| format!("{text}\n{ASSET}"))
+}
+
 fn image_with_assets() -> Result<Value, Box<dyn Error>> {
-    image(&edited("image-private-handoff", |text| format!("{text}\n{ASSET}"))?)
+    image(&image_assets_view()?)
 }
 
 fn steps(job: &Value) -> &[Value] {
@@ -134,21 +143,17 @@ fn each_private_sources_fetch_names_only_its_jobs_roots() -> TestResult {
             .as_str()
             .ok_or("no run")?
             .replace("fetch --anonymous", "fetch");
-        let own: Vec<&&Value> = produced
-            .iter()
-            .filter(|fetch| fetch["run"].as_str() == Some(wanted.as_str()))
-            .collect();
-        assert_eq!(own.len(), 1, "{id}: {wanted}");
-        assert_eq!(
-            own[0]["env"]["VELNOR_FETCH_MANIFESTS"],
-            anonymous["env"]["VELNOR_FETCH_MANIFESTS"],
-            "{id}"
-        );
-        for fill in produced.iter().filter(|fetch| fetch["run"].as_str() != Some(wanted.as_str())) {
-            assert!(
-                fill["if"].as_str().is_some_and(|text| text.contains("default_branch")),
-                "{id}: {fill}"
+        assert_eq!(produced.len(), 1, "{id}: {wanted}");
+        let fetch = produced[0];
+        if fetch["run"].as_str() == Some(wanted.as_str()) {
+            assert_eq!(
+                fetch["env"]["VELNOR_FETCH_MANIFESTS"],
+                anonymous["env"]["VELNOR_FETCH_MANIFESTS"],
+                "{id}"
             );
+        } else {
+            let chosen = fetch["env"]["VELNOR_FETCH_MANIFESTS"].as_str().unwrap_or_default();
+            assert!(chosen.contains("default_branch") && chosen.contains(",true]"), "{id}: {chosen}");
         }
         named.push(wanted);
     }
@@ -271,7 +276,7 @@ fn the_hand_off_refuses_a_trusted_runner() -> TestResult {
     let trusted = format!(
         "runner = 'ubuntu-26.04-scale-set'\ntrusted_runner = 'ubuntu-26.04-scale-set-trusted'\n{HANDOFF_SECTION}"
     );
-    let repo = private_repo(&["Cargo.toml"], &trusted, "0.1.126")?;
+    let repo = private_repo(&["Cargo.toml"], &trusted, "0.1.135")?;
     let error = workflow(&repo).err().ok_or("accepted")?;
     assert_eq!(
         *error
@@ -285,7 +290,7 @@ fn the_hand_off_refuses_a_trusted_runner() -> TestResult {
 #[test]
 fn a_table_without_the_keys_is_refused_from_the_hand_off_helper_and_a_mirror_is_refused() -> TestResult {
     let refused = |config: String| -> Result<GenerateError, Box<dyn Error>> {
-        let repo = private_repo(&["Cargo.toml"], &config, "0.1.126")?;
+        let repo = private_repo(&["Cargo.toml"], &config, "0.1.135")?;
         let error = workflow(&repo).err().ok_or("accepted")?;
         Ok(*error
             .downcast::<GenerateError>()
@@ -331,7 +336,7 @@ fn the_recipient_list_calls_no_status_function() -> TestResult {
 #[test]
 fn a_lint_named_like_a_compiling_job_is_refused() -> TestResult {
     let config = format!("{HANDOFF_SECTION}[[lint]]\nkind = 'mise-task'\ntask = 'check'\nname = 'rust'\n");
-    let mut repo = private_repo(&["Cargo.toml"], &config, "0.1.126")?;
+    let mut repo = private_repo(&["Cargo.toml"], &config, "0.1.135")?;
     let mise = velnor_model::RepoPath::new("mise.toml")?;
     let mut text = repo.files.get(&mise).cloned().ok_or("no mise.toml")?;
     text.extend_from_slice(b"\n[tasks.check]\nrun = 'true'\n");

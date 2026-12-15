@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 pub(crate) struct Api {
     pub(crate) url: String,
@@ -17,14 +18,28 @@ pub(crate) fn serve(status: u16) -> Result<Api, Box<dyn Error>> {
 }
 
 pub(crate) fn serve_body(status: u16, body: &str) -> Result<Api, Box<dyn Error>> {
-    serve_response(status, body, "")
+    serve_response(status, body, "", Duration::ZERO)
+}
+
+pub(crate) fn serve_after(status: u16, body: &str, delay: Duration) -> Result<Api, Box<dyn Error>> {
+    serve_response(status, body, "", delay)
 }
 
 pub(crate) fn serve_redirect(location: &str) -> Result<Api, Box<dyn Error>> {
-    serve_response(301, "", &format!("Location: {location}\r\n"))
+    serve_response(
+        301,
+        "",
+        &format!("Location: {location}\r\n"),
+        Duration::ZERO,
+    )
 }
 
-fn serve_response(status: u16, body: &str, headers: &str) -> Result<Api, Box<dyn Error>> {
+fn serve_response(
+    status: u16,
+    body: &str,
+    headers: &str,
+    delay: Duration,
+) -> Result<Api, Box<dyn Error>> {
     let body = body.to_owned();
     let headers = headers.to_owned();
     let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -46,6 +61,7 @@ fn serve_response(status: u16, body: &str, headers: &str) -> Result<Api, Box<dyn
             if let Ok(mut seen) = seen.lock() {
                 seen.push(format!("{first} | {bearer}"));
             }
+            thread::sleep(delay);
             drop(
                 stream.write_all(
                     format!(

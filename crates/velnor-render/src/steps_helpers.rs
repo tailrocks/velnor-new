@@ -8,7 +8,7 @@ use super::{
     cargo_step, merge_group_skipped, sources_step, trimmed_lane,
 };
 use crate::plan_modes::plan_modes;
-use velnor_model::{RepoPath, SetupOrder};
+use velnor_model::{Job, RepoPath, SetupOrder, WorkflowPlan};
 
 pub(super) fn saved_unless_hit(kind: &StepKind) -> Vec<String> {
     match kind {
@@ -59,12 +59,6 @@ pub(super) fn trailing_steps(kind: &StepKind, lane: CargoLane) -> Vec<RenderedSt
         StepKind::SourcesFetchAll { manifests, .. } => {
             crate::base_steps::sources_fetch_all_rest(manifests, lane)
         }
-        StepKind::PrivateFetch {
-            filled,
-            listed,
-            anonymous: false,
-            ..
-        } => crate::private_steps::filled_fetch(filled, *listed),
         _ => Vec::new(),
     }
 }
@@ -81,8 +75,38 @@ pub(super) fn rustup_add(kind: &str, items: &[String]) -> RenderedStep {
     RenderedStep {
         name: format!("Add Rust {kind}s"),
         run: Some(format!("rustup {kind} add {}", items.join(" "))),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
+}
+
+pub(super) fn needs_lint_reads_helper(step: &Step) -> bool {
+    matches!(
+        step.kind,
+        StepKind::InputsReadsExport { .. }
+            | StepKind::UploadInputsReads { .. }
+            | StepKind::DownloadInputsReads { .. }
+            | StepKind::InputsAuditRootWithLintReads { .. }
+    )
+}
+
+pub(super) fn consuming(kind: &StepKind, rendered: Vec<RenderedStep>) -> Vec<RenderedStep> {
+    if matches!(
+        kind,
+        StepKind::PrivateFetch {
+            anonymous: false,
+            ..
+        }
+    ) {
+        return crate::private_steps::consume_fetch(rendered);
+    }
+    rendered
+}
+
+pub(super) fn mbx_remote_for(from_pin: bool, job: &Job, plan: &WorkflowPlan) -> RenderedStep {
+    crate::helper_steps::mbx_remote_step(
+        from_pin,
+        crate::job_helper::at_least(job, plan, crate::helper_steps::MBX_REMOTE_ACTION_HELPER),
+    )
 }
 
 fn any_gate(step: &Step, setup: Setup) -> Option<String> {

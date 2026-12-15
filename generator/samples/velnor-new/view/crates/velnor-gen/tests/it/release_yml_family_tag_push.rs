@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
 use velnor_gen::{GenerateError, expected_files};
-use velnor_model::{HelperVersion, RepoPath};
+use velnor_model::{HelperVersion, RepoPath, RepoView};
 use velnor_release::{FamilyError, ReleaseError};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
@@ -31,7 +31,7 @@ fn a_tag_push_family_starts_on_the_family_tag_glob_and_has_no_release_plz_jobs()
             .and_then(Node::text),
         Some("release-${{ github.sha }}")
     );
-    let (text, tree) = generate("0.1.126", &tools_like(TAG_PUSH))?;
+    let (text, tree) = generate("0.1.128", &tools_like(TAG_PUSH))?;
     assert_eq!(
         tree.at(&["concurrency", "group"]).and_then(Node::text),
         Some("release-${{ github.ref }}")
@@ -149,10 +149,7 @@ fn tag_push_is_refused_when_release_plz_still_releases_a_package() -> TestResult
     Ok(())
 }
 
-fn tag_push_with_private_sources(
-    helper: &str,
-    private: bool,
-) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
+pub(crate) fn tag_push_view(helper: &str, private: bool) -> Result<RepoView, GenerateError> {
     let config = "family_tag = \"family-v{{ version }}\"\nfamily_trigger = \"tag_push\"\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
     let mut view =
         release_view(&[APP], Some(config)).map_err(|_| GenerateError::HelperNotPinned)?;
@@ -167,7 +164,14 @@ fn tag_push_with_private_sources(
     );
     view.files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
-    expected_files(&view)
+    Ok(view)
+}
+
+fn tag_push_with_private_sources(
+    helper: &str,
+    private: bool,
+) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
+    expected_files(&tag_push_view(helper, private)?)
 }
 
 #[test]

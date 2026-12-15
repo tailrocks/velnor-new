@@ -10,6 +10,6 @@ pub(super) fn on_the_default_branch() -> RenderedStep {
         name: "Move the verified commit onto the default branch".to_owned(),
         env: variables(&[("BRANCH", DEFAULT_BRANCH)]),
         run: Some("git switch --force-create \"$BRANCH\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

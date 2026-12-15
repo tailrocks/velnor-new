@@ -92,6 +92,7 @@ fn fetch_checks_own_token(step: &Value) -> bool {
         return false;
     };
     condition == format!("${{{{ steps.{id}.outputs.token != '' }}}}")
+        || condition == format!("${{{{ always() && steps.{id}.outputs.token != '' }}}}")
         || (id == "private-token-rust" && condition == RUST_FETCH_CONDITION)
         || (id == "private-token-image-cluster-svc-build" && condition == IMAGE_FETCH_CONDITION)
 }
@@ -128,6 +129,10 @@ fn a_fetch_gated_on_its_own_token_is_not_repository_code() -> TestResult {
     crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
         let gated = sealing_job(Some("${{ steps.private-token-rust.outputs.token != '' }}"));
         assert_eq!(violations(&gated)?, Vec::<String>::new());
+        let always = sealing_job(Some(
+            "${{ always() && steps.private-token-rust.outputs.token != '' }}",
+        ));
+        assert_eq!(violations(&always)?, Vec::<String>::new());
         Ok(())
     })
 }

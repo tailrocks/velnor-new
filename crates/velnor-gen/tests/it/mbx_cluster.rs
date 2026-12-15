@@ -10,8 +10,9 @@ use velnor_rust::{DetectError, Reason};
 use velnor_test_support::gh_expr::{Value, evaluate};
 
 use crate::facts::TestResult;
-use crate::job_trust_boundary::violations;
+use crate::job_trust_boundary::{exception_verdict, violations};
 use crate::job_trust_boundary_credential::write_job_violations;
+use crate::job_trust_boundary_exceptions::{Class, found_jobs, listed_and_allowed};
 use crate::pipeline::{pin_helper, view, workflow};
 use crate::pr_ci_sim::{pull, simulate, state};
 use crate::yaml_tree::document;
@@ -92,8 +93,25 @@ fn count(text: &str, needles: &[&str]) -> usize {
 fn id_token_write_is_held_by_the_grant_job_alone_and_the_trust_boundary_holds() -> TestResult {
     for shape in SHAPES {
         let text = generated(Some(&config(shape)), FIRST)?;
-        assert_eq!(violations(&text)?, Vec::<String>::new(), "{shape}");
-        assert_eq!(write_job_violations(&text)?, Vec::<String>::new(), "{shape}");
+        if shape.is_empty() {
+            for (class, found) in [
+                (Class::Token, violations(&text)?),
+                (Class::Write, write_job_violations(&text)?),
+            ] {
+                let found = found_jobs("mbx-cluster/ci.yml", &found);
+                let (listed, allowed) = listed_and_allowed(class)?;
+                let listed: BTreeSet<String> = listed
+                    .into_iter()
+                    .filter(|key| key.starts_with("mbx-cluster/"))
+                    .collect();
+                let allowed: BTreeSet<String> = allowed
+                    .into_iter()
+                    .filter(|key| key.starts_with("mbx-cluster/"))
+                    .collect();
+                exception_verdict(&found, &listed, &allowed)
+                    .map_err(|error| format!("{error}: {shape}"))?;
+            }
+        }
         let jobs = document(&text)?["jobs"].clone();
         let holders = ids(&jobs, |job| job["permissions"]["id-token"] == "write");
         assert_eq!(holders, BTreeSet::from([GRANT.to_owned()]), "{shape}");

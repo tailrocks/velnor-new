@@ -3,12 +3,12 @@
 
 use velnor_release::{AssetPlan, BuildTools, ReleasePlan};
 
-use crate::release_binaries::{command, download, upload};
+use crate::release_binaries::{download, upload};
 use crate::release_family::{COMMIT_OUTPUT, TAG_OUTPUT, after_the_family};
 use crate::release_source::{PUSHED_COMMIT, Source};
 use crate::release_steps::{checkout, permissions, variables};
 use crate::release_tools::{exec, isolation_env, tool_steps_for_files};
-use crate::rules::{RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 
 pub(crate) fn asset_build_id(name: &str) -> String {
     format!("build-asset-{name}")
@@ -65,7 +65,7 @@ fn asset_build_steps(
         }
         steps.push(RenderedStep {
             env: step_env,
-            ..command(step_name, run_str)
+            ..RenderedStep::command(step_name, run_str, Trust::Configured)
         });
     }
     steps.push(upload(asset_artifact_name(&asset.name), asset.file.clone()));
@@ -83,9 +83,10 @@ pub(crate) fn preview_asset_build_job(
             ("PUSHED", PUSHED_COMMIT),
             ("CHECKED_OUT", "${{ steps.source.outputs.commit }}"),
         ]),
-        ..command(
+        ..RenderedStep::command(
             "Check that the checkout is the pushed commit".to_owned(),
             "test -n \"$PUSHED\" -a \"$CHECKED_OUT\" = \"$PUSHED\"".to_owned(),
+            Trust::Generated,
         )
     };
     let mut steps = vec![attempt_guard];
@@ -122,10 +123,11 @@ pub(crate) fn family_asset_build_job(
             ("FAMILY", &format!("${{{{ {COMMIT_OUTPUT} }}}}")),
             ("CHECKED_OUT", "${{ steps.source.outputs.commit }}"),
         ]),
-        ..command(
+        ..RenderedStep::command(
             "Check that the family tag is on the verified commit itself".to_owned(),
             "test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\""
                 .to_owned(),
+            Trust::Generated,
         )
     };
     RenderedJob {

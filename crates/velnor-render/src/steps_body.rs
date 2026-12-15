@@ -1,31 +1,68 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::steps_helpers::rustup_add;
+use super::steps_helpers::{mbx_remote_for, rustup_add};
 use super::{CACHE_RESTORE, CACHE_SAVE, CargoLane, RenderedStep, Step, StepKind, Tests};
-use crate::artifact_steps::{download_step, upload_cargo_log, upload_step};
+use crate::artifact_steps::{download_step, upload_step};
 use crate::base_steps::{
     cache_budget, cache_trim, sources_fetch, sources_fetch_all, sources_locks,
 };
-use crate::budget_steps::budget_step;
 use crate::cache::cache_step;
 use crate::cargo::{cargo_step, reports_tests};
 use crate::checkout_step::checkout_step;
-use crate::gate::verdict_step;
 use crate::helper_steps::{
     audit_root_step, inputs_step, restore_inputs_step, restored_targets_step,
 };
-use crate::install_steps::{
-    generator_check_step, install_generator_step, install_mise, install_step_helper, install_tools,
-};
+use crate::install_steps::{install_mise, install_tools};
 
-use crate::tools_steps::{tools_local_step, tools_lookup};
+use crate::rules::Trust;
+use crate::tools_steps::tools_lookup;
 use velnor_model::{Job, WorkflowPlan};
 
-const A_NEED_FAILED: &str =
-    "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}";
+#[path = "steps_body_tail.rs"]
+mod steps_body_tail;
+use steps_body_tail::step_body_tail;
+
+fn runs_repository_commands(kind: &StepKind) -> bool {
+    matches!(
+        kind,
+        StepKind::Cargo(_)
+            | StepKind::Lint(_)
+            | StepKind::TestSetup { .. }
+            | StepKind::Ansible { .. }
+            | StepKind::GeneratorCheck { .. }
+            | StepKind::Reuse(_)
+    )
+}
 
 pub(super) fn step_body(
+    step: &Step,
+    audit: bool,
+    tests: &Tests,
+    lane: CargoLane,
+    mise: &str,
+    context: (&Job, &WorkflowPlan),
+    (tools_save_timeout, target_dir_hoisted): (bool, bool),
+) -> RenderedStep {
+    let body = dispatch_body(
+        step,
+        audit,
+        tests,
+        lane,
+        mise,
+        context,
+        (tools_save_timeout, target_dir_hoisted),
+    );
+    if runs_repository_commands(&step.kind) {
+        return RenderedStep {
+            trust: Trust::Configured,
+            ..body
+        };
+    }
+    body
+}
+
+fn dispatch_body(
     step: &Step,
     audit: bool,
     tests: &Tests,
@@ -260,123 +297,5 @@ fn step_body_helper_steps(step: &Step, target_dir_hoisted: bool) -> RenderedStep
             *cli,
         ),
         _ => unreachable!(),
-    }
-}
-
-fn step_body_tail(
-    step: &Step,
-    lane: CargoLane,
-    mise: &str,
-    tools_save_timeout: bool,
-) -> RenderedStep {
-    let kind = &step.kind;
-    let directory = step.directory.as_ref();
-    match kind {
-        StepKind::ToolsLocal(verb, anchor) => {
-            tools_local_step(*verb, anchor, mise, tools_save_timeout)
-        }
-        StepKind::TestSetup { name, run, .. } | StepKind::Ansible { name, run } => RenderedStep {
-            name: name.clone(),
-            run: Some(run.clone()),
-            ..RenderedStep::default()
-        },
-        StepKind::GeneratorCheck { from_source } => {
-            generator_check_step(*from_source, directory, lane)
-        }
-        StepKind::InstallGenerator(release) => install_generator_step(release),
-        StepKind::InstallHelper(release) => install_step_helper(release, step.pr),
-        StepKind::SayDraftFailed => crate::draft_steps::say_draft_failed(),
-        StepKind::FailOnDraftRun => crate::draft_steps::fail_on_draft(),
-        StepKind::ClearRunLabel => crate::draft_steps::clear_run_label(),
-        StepKind::CarryRequiredVerdict(check) => crate::carry_steps::carry_required_verdict(check),
-        StepKind::UploadCargoLog => upload_cargo_log(),
-        StepKind::Verdict {
-            spec,
-            needs_max_bytes,
-        } => verdict_step(spec, *needs_max_bytes),
-        StepKind::FailWhenANeedFailed => fail_when_a_need_failed(),
-        StepKind::Budget {
-            last,
-            selection,
-            required_check,
-        } => budget_step(*last, selection.as_ref(), required_check.as_deref()),
-        StepKind::ReportCaches { .. }
-        | StepKind::UploadMetrics
-        | StepKind::DownloadMetrics(_)
-        | StepKind::CheckMetrics { .. }
-        | StepKind::Checkout { .. }
-        | StepKind::InstallTools { .. }
-        | StepKind::InstallMise
-        | StepKind::InstallMiseIsolated
-        | StepKind::Lint(_)
-        | StepKind::UploadArchive { .. }
-        | StepKind::UploadGroupArtifact(_)
-        | StepKind::DownloadArchive { .. }
-        | StepKind::CacheRestore(_)
-        | StepKind::CacheLookup(_)
-        | StepKind::CacheSave(_)
-        | StepKind::CacheDecide { .. }
-        | StepKind::PublicSources { .. }
-        | StepKind::SourcesLocks(_)
-        | StepKind::CacheResult(_)
-        | StepKind::CacheVerify { .. }
-        | StepKind::CacheTrim { .. }
-        | StepKind::CacheBudget(_)
-        | StepKind::CachePurgePrivate
-        | StepKind::CacheSweep(_)
-        | StepKind::DeltaPrepare(_)
-        | StepKind::DeltaApply(_)
-        | StepKind::DeltaStage(_, _)
-        | StepKind::RustComponents(_)
-        | StepKind::RustTargets(_)
-        | StepKind::SourcesFetch { .. }
-        | StepKind::SourcesFetchAll { .. }
-        | StepKind::Cargo(_)
-        | StepKind::Helper(_)
-        | StepKind::Prepare(_)
-        | StepKind::ToolsComponents
-        | StepKind::InputsAuditRoot(_)
-        | StepKind::InputsAuditRootWithLintReads { .. }
-        | StepKind::InputsReadsExport { .. }
-        | StepKind::UploadInputsReads { .. }
-        | StepKind::DownloadInputsReads { .. }
-        | StepKind::MergeGroupPassed { .. }
-        | StepKind::MergeQueueCheck
-        | StepKind::Reuse(_)
-        | StepKind::TestGroupsCheck(_)
-        | StepKind::InputsSave { .. }
-        | StepKind::InputsRestore { .. }
-        | StepKind::RestoredTargets { .. }
-        | StepKind::MbxRemote { .. }
-        | StepKind::MbxPin
-        | StepKind::CratesMirror(_)
-        | StepKind::MbxStore
-        | StepKind::MbxPrivate
-        | StepKind::MbxGrant
-        | StepKind::MbxRedeem
-        | StepKind::MbxOutDirs
-        | StepKind::RepositoryPrivacy
-        | StepKind::PrivateCheck
-        | StepKind::PrivateToken { .. }
-        | StepKind::PrivateFetch { .. }
-        | StepKind::Handoff(_)
-        | StepKind::ReleaseAssets { .. }
-        | StepKind::AdvisoryFetch { .. } => unreachable!(),
-    }
-}
-
-fn mbx_remote_for(from_pin: bool, job: &Job, plan: &WorkflowPlan) -> RenderedStep {
-    crate::helper_steps::mbx_remote_step(
-        from_pin,
-        crate::job_helper::at_least(job, plan, crate::helper_steps::MBX_REMOTE_ACTION_HELPER),
-    )
-}
-
-fn fail_when_a_need_failed() -> RenderedStep {
-    RenderedStep {
-        name: "Fail when a Rust job failed or was cancelled".to_owned(),
-        condition: Some(A_NEED_FAILED.to_owned()),
-        run: Some("exit 1".to_owned()),
-        ..RenderedStep::default()
     }
 }

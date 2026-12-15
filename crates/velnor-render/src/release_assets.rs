@@ -6,11 +6,10 @@ use velnor_release::{
     BinaryFormat, BinaryPlan, Checksum, asset_name_uses_version, expand_asset_name,
 };
 
-use crate::release_binaries::command;
 use crate::release_binary_sums::BINARY_SUMS_FILE;
 use crate::release_raw::bin_names;
 use crate::release_steps::{shell_word, variables};
-use crate::rules::{RenderedStep, Value};
+use crate::rules::{RenderedStep, Trust, Value};
 
 const VERSION_REFERENCE: &str = "${VERSION}";
 const VERSION_STEP: &str = "version";
@@ -90,9 +89,10 @@ pub(crate) fn read_version(binary: &BinaryPlan, tag: &str) -> Option<RenderedSte
         RenderedStep {
             id: Some(VERSION_STEP.to_owned()),
             env: variables(&[("TAG", tag)]),
-            ..command(
+            ..RenderedStep::command(
                 "Read the version of the tag".to_owned(),
                 format!("echo \"version=${{TAG#{prefix}}}\" >> \"$GITHUB_OUTPUT\""),
+                Trust::Generated,
             )
         }
     })
@@ -160,28 +160,33 @@ fn macos_pack(binary: &BinaryPlan, file: &str, release_dir: &str) -> Vec<Rendere
         shell_word(file)
     };
     vec![
-        command(
+        RenderedStep::command(
             format!("Stage {file}"),
             format!("mkdir -p \"{MACOS_PACK_DIR}\""),
+            Trust::Generated,
         ),
-        command(
+        RenderedStep::command(
             format!("Copy {file} members"),
             format!("cp -p {} \"{MACOS_PACK_DIR}/\"", sources.join(" ")),
+            Trust::Generated,
         ),
-        command(
+        RenderedStep::command(
             format!("Normalise {file} mtimes"),
             format!("TZ=UTC touch -h -t {MACOS_MTIME} {staged}"),
+            Trust::Generated,
         ),
-        command(
+        RenderedStep::command(
             format!("Pack {file}"),
             format!(
                 "COPYFILE_DISABLE=1 tar -cf \"{MACOS_PACK_DIR}.tar\" -n --uid 0 --gid 0 --uname '' --gname '' --no-xattrs --no-mac-metadata -C \"{MACOS_PACK_DIR}\" {}",
                 names.join(" ")
             ),
+            Trust::Generated,
         ),
-        command(
+        RenderedStep::command(
             format!("Compress {file}"),
             format!("gzip -n -c \"{MACOS_PACK_DIR}.tar\" > {out}"),
+            Trust::Generated,
         ),
     ]
 }
@@ -195,9 +200,10 @@ pub(crate) fn archive_packaging(
     let mut steps = if binary.on_macos_runner(platform) {
         macos_pack(binary, file, release_dir)
     } else {
-        vec![command(
+        vec![RenderedStep::command(
             format!("Pack {file}"),
             linux_pack(binary, file, release_dir),
+            Trust::Generated,
         )]
     };
     steps.extend(binary.checksum_files.map(|Checksum::Sha256| {
@@ -210,9 +216,10 @@ pub(crate) fn archive_packaging(
         let sidecar = word(binary, &format!("{file}.sha256"));
         RenderedStep {
             working_directory: versioned(binary).then(|| STAGE.to_owned()),
-            ..command(
+            ..RenderedStep::command(
                 format!("Checksum {file}"),
                 format!("{checksum} {name} > {sidecar}"),
+                Trust::Generated,
             )
         }
     }));

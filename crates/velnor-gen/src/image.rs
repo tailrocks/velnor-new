@@ -15,9 +15,10 @@ use velnor_model::{
 };
 use velnor_render::{
     IMAGE_WORKFLOW_PATH, ImageBuild, ImageMbx, ImageWorkflow, render_image_with_mise,
+    trusted_image_steps,
 };
 
-use crate::{GenerateError, ImageError};
+use crate::{GenerateError, Generated, ImageError};
 use bins::{packages_of, root_directory, root_of};
 use runner::check_runners;
 
@@ -27,10 +28,10 @@ pub(crate) fn image_workflow(
     helper: &HelperRelease,
     taken: &BTreeMap<RepoPath, String>,
     mise: Option<&MiseBinary>,
-) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
+) -> Result<Generated, GenerateError> {
     let images = &facts.config.images;
     if images.is_empty() {
-        return Ok(BTreeMap::new());
+        return Ok(Generated::default());
     }
     if taken.contains_key(&IMAGE_WORKFLOW_PATH) {
         return Err(ImageError::WorkflowTaken.into());
@@ -91,7 +92,13 @@ pub(crate) fn image_workflow(
         cancel_superseded_push: facts.config.cancel_superseded_push,
         runners: crate::release::release_runners(helper),
     };
-    render_image_with_mise(&workflow, mise).map_err(GenerateError::Rules)
+    let files = render_image_with_mise(&workflow, mise).map_err(GenerateError::Rules)?;
+    let trusted = trusted_image_steps(&workflow, mise).map_err(GenerateError::Rules)?;
+    Ok(Generated {
+        files,
+        notes: Vec::new(),
+        trusted: BTreeMap::from([(IMAGE_WORKFLOW_PATH, trusted)]),
+    })
 }
 
 fn check_all(images: &[ImageConfig], branch: &str) -> Result<(), ImageError> {

@@ -155,9 +155,9 @@ fn candidate(job: &Job, producer: &PrivateProducer, budgets: &QueueBudgets) -> C
             filled,
             listed,
             ..
-        } => Some(crate::private_steps::token_fetches(
+        } => Some(vec![crate::private_steps::token_fetch(
             manifests, filled, *listed,
-        )),
+        )]),
         _ => None,
     });
     let cached = job

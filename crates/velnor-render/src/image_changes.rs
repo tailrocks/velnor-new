@@ -7,9 +7,8 @@ use velnor_model::ImagePrBuild;
 
 use crate::image::{Events, ImageWorkflow, image_paths};
 use crate::install_steps::install_helper;
-use crate::release_binaries::command;
 use crate::release_steps::{expression, permissions, variables};
-use crate::rules::{RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 
 pub(crate) const CHANGES_JOB: &str = "image-changes";
 const CHANGES_STEP: &str = "changes";
@@ -29,7 +28,7 @@ pub(crate) fn failed(job: &str) -> String {
 pub(crate) fn fail_when(condition: &str, name: &str) -> RenderedStep {
     RenderedStep {
         condition: Some(expression(condition)),
-        ..command(name.to_owned(), "false".to_owned())
+        ..RenderedStep::command(name.to_owned(), "false".to_owned(), Trust::Generated)
     }
 }
 
@@ -92,9 +91,10 @@ pub(crate) fn changes_job(
                 .into_iter()
                 .chain([("VELNOR_IMAGE_MATCHES".to_owned(), Value::Text(matches))])
                 .collect(),
-                ..command(
+                ..RenderedStep::command(
                     "Select the images that the pull request reaches".to_owned(),
                     "velnor-ci image changes --repo=\"$REPOSITORY\" --event=\"$EVENT\" --pull-request=\"$PULL_REQUEST\"".to_owned(),
+                    Trust::Generated,
                 )
             },
         ],

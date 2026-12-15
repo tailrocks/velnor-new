@@ -66,7 +66,7 @@ mod tests {
         RenderedStep {
             name: name.to_owned(),
             run: Some(run.to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         }
     }
 
@@ -92,7 +92,7 @@ mod tests {
         RenderedStep {
             uses: Some(format!("{SETUP_VELNOR_ACTION}@{}", "a".repeat(40))),
             run: None,
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         }
     }
 

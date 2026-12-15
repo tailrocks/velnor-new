@@ -1,5 +1,6 @@
 ACTIONS_CACHE_MODE=write
 CARGO_TARGET_DIR=${{ github.workspace }}/target
+CARGO_TARGET_DIR=${{ github.workspace }}/target/velnor-roots/xtask
 MBX_GC_AUTO=0
 MBX_SHARE_OUT_DIR=0
 MISE_AUTO_INSTALL=0

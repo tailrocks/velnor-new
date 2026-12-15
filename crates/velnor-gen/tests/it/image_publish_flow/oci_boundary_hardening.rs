@@ -16,7 +16,7 @@ fn clean_build_job() -> RenderedJob {
                 name: "checkout".to_owned(),
                 uses: Some(format!("actions/checkout@{CHECKOUT_SHA}")),
                 with: vec![("persist-credentials".to_owned(), Value::Bool(false))],
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
             RenderedStep {
                 name: "restore".to_owned(),
@@ -30,7 +30,7 @@ fn clean_build_job() -> RenderedJob {
                     ),
                     ("restore-keys".to_owned(), Value::Text("velnor-src-".to_owned())),
                 ],
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
             RenderedStep {
                 name: "tip".to_owned(),
@@ -42,12 +42,12 @@ fn clean_build_job() -> RenderedJob {
                     ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --only=tip"
                         .to_owned(),
                 ),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
             RenderedStep {
                 name: "compile".to_owned(),
                 run: Some(". \"$VELNOR_EXEC\" run -- cargo zigbuild --release".to_owned()),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
         ],
         ..RenderedJob::default()
@@ -93,7 +93,7 @@ fn oci_boundary_hardens_early_checkout_and_expressions() {
     let mut case_login = clean_oci_job();
     case_login.steps.push(RenderedStep {
         uses: Some("Docker/Login-Action@abc".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     cases.push(("mixed-case login", case_login));
     let mut app_token = clean_build_job();
@@ -101,7 +101,7 @@ fn oci_boundary_hardens_early_checkout_and_expressions() {
         0,
         RenderedStep {
             uses: Some("Actions/Create-GitHub-App-Token@v1".to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
     );
     cases.push(("mixed-case app-token", app_token));
@@ -186,14 +186,14 @@ fn oci_boundary_refuses_raw_repo_scripts_padded_uses_and_images_private_sources(
         let mut job = clean_advance_job();
         job.steps.push(RenderedStep {
             run: Some(run.to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         });
         assert_ne!(check_oci_image_boundary(&[job]), Vec::new(), "{run}");
     }
     let mut local_action = clean_advance_job();
     local_action.steps.push(RenderedStep {
         uses: Some("  ./.github/actions/local  ".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     assert_ne!(check_oci_image_boundary(&[local_action]), Vec::new());
 
@@ -202,7 +202,7 @@ fn oci_boundary_refuses_raw_repo_scripts_padded_uses_and_images_private_sources(
         environment: Some("images".to_owned()),
         steps: vec![RenderedStep {
             uses: Some(format!("  actions/checkout/ @{CHECKOUT_SHA}  ")),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         }],
         ..RenderedJob::default()
     };
