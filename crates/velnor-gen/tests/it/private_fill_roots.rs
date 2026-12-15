@@ -14,7 +14,7 @@ const LOCKS: [(&str, &str); 2] = [
     ("Cargo.lock", "shared-lib"),
     ("svc/Cargo.lock", "other-lib"),
 ];
-const FETCH: &str = "\"$VELNOR_EXEC\" fetch ";
+pub(crate) const FETCH: &str = "\"$VELNOR_EXEC\" fetch ";
 const FILL: &str = "\"$VELNOR_EXEC\" sources fetch --roots";
 
 pub(crate) struct Layout {
@@ -62,7 +62,7 @@ fn long_roots() -> Layout {
     }
 }
 
-fn quoted_roots() -> Layout {
+pub(crate) fn quoted_roots() -> Layout {
     Layout {
         roots: vec!["Cargo.toml".to_owned(), "it's/Cargo.toml".to_owned()],
         config: SECTION.to_owned(),
@@ -347,55 +347,3 @@ fn a_grouped_job_fetches_with_the_token_every_root_it_compiles() -> TestResult {
     every_root_on_a_saving_run(&grouped_roots())
 }
 
-#[test]
-fn quoted_fetch_alternatives_keep_their_predicates_and_share_one_final_revoke() -> TestResult {
-    let layout = quoted_roots();
-    own_roots(&layout, PULL_REQUEST)?;
-    every_root_on_a_saving_run(&layout)?;
-    for steps in lanes(&layout)? {
-        let fetches: Vec<&Json> = steps
-            .iter()
-            .filter(|step| {
-                step["run"].as_str().is_some_and(|line| line.contains(FETCH))
-                    && step["env"].get("VELNOR_PRIVATE_TOKEN").is_some()
-            })
-            .collect();
-        assert_eq!(fetches.len(), 2, "{steps:?}");
-        let guards: Vec<&str> = fetches
-            .iter()
-            .map(|step| step["if"].as_str().unwrap_or_default())
-            .collect();
-        assert_ne!(guards[0], guards[1], "{guards:?}");
-        for guard in guards {
-            assert!(guard.contains("always()"), "{guard}");
-            assert!(guard.contains("github.event.repository.default_branch"), "{guard}");
-            assert!(guard.contains("steps.private-token.outputs.token != ''"), "{guard}");
-        }
-        let revokes: Vec<usize> = steps
-            .iter()
-            .enumerate()
-            .filter_map(|(index, step)| {
-                step["run"]
-                    .as_str()
-                    .is_some_and(|line| line.ends_with("revoke-token"))
-                    .then_some(index)
-            })
-            .collect();
-        assert_eq!(revokes.len(), 1, "{steps:?}");
-        let last_fetch = steps
-            .iter()
-            .enumerate()
-            .rfind(|(_, step)| {
-                step["run"].as_str().is_some_and(|line| line.contains(FETCH))
-                    && step["env"].get("VELNOR_PRIVATE_TOKEN").is_some()
-            })
-            .map(|(index, _)| index)
-            .ok_or("no credentialed fetch")?;
-        assert!(revokes[0] > last_fetch, "{steps:?}");
-        assert_eq!(
-            steps[revokes[0]]["if"].as_str(),
-            Some("${{ always() && steps.private-token.outputs.token != '' }}")
-        );
-    }
-    Ok(())
-}

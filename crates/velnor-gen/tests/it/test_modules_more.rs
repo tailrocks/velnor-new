@@ -42,6 +42,7 @@ mod private_sources_handoff;
 mod private_sources_keys;
 mod private_sources_phase;
 mod private_sources_producer_label;
+mod private_token_alternatives;
 mod public_sources;
 mod public_verdicts;
 mod purge_private_no_roots;
