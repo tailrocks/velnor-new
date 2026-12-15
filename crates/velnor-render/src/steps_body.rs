@@ -144,7 +144,6 @@ fn step_body_rest(
 ) -> RenderedStep {
     let (job, plan) = context;
     let kind = &step.kind;
-    let directory = step.directory.as_ref();
     match kind {
         StepKind::CacheDecide { .. } | StepKind::PublicSources { .. } => {
             crate::base_steps::public::render(kind)
@@ -171,31 +170,18 @@ fn step_body_rest(
             lane,
             reports_tests(command).then(|| tests.id(step.reads.as_ref().map(|plan| &plan.slug))),
         ),
-        StepKind::Helper(command) => crate::helper_steps::helper_step(*command),
-        StepKind::Prepare(locks) => crate::helper_steps::prepare_step(locks),
-        StepKind::ToolsComponents => crate::helper_steps::components_step(),
-        StepKind::InputsAuditRoot(directory) => audit_root_step(directory.as_ref()),
-        StepKind::InputsAuditRootWithLintReads { directory, file } => {
-            crate::inputs_reads_steps::audit(directory.as_ref(), file)
-        }
-        StepKind::MergeGroupPassed { required } => crate::helper_steps::merge_group_step(required),
-        StepKind::MergeQueueCheck => crate::helper_steps::merge_queue_step(),
-        StepKind::Reuse(step) => crate::verdict_steps::reuse_step(step),
-        StepKind::TestGroupsCheck(g) => crate::helper_steps::test_groups_step(g, &step.features),
-        StepKind::InputsSave { target, cli } => inputs_step("save", target, directory, *cli),
-        StepKind::InputsRestore { roots, cli } => restore_inputs_step(roots, directory, *cli),
-        StepKind::RestoredTargets {
-            targets,
-            expiry,
-            own_target,
-            cli,
-        } => restored_targets_step(
-            targets,
-            own_target.as_ref(),
-            *expiry,
-            target_dir_hoisted,
-            *cli,
-        ),
+        StepKind::Helper(_)
+        | StepKind::Prepare(_)
+        | StepKind::ToolsComponents
+        | StepKind::InputsAuditRoot(_)
+        | StepKind::InputsAuditRootWithLintReads { .. }
+        | StepKind::MergeGroupPassed { .. }
+        | StepKind::MergeQueueCheck
+        | StepKind::Reuse(_)
+        | StepKind::TestGroupsCheck(_)
+        | StepKind::InputsSave { .. }
+        | StepKind::InputsRestore { .. }
+        | StepKind::RestoredTargets { .. } => step_body_helper_steps(step, target_dir_hoisted),
         StepKind::MbxRemote { from_pin } => mbx_remote_for(*from_pin, job, plan),
         StepKind::MbxPin => crate::helper_steps::mbx_pin_step(),
         StepKind::CratesMirror(mirror) => crate::helper_steps::mirror_step(mirror),
@@ -242,6 +228,38 @@ fn step_body_rest(
         | StepKind::UploadInputsReads { .. }
         | StepKind::DownloadInputsReads { .. }
         | StepKind::CacheSave(_) => unreachable!(),
+    }
+}
+
+fn step_body_helper_steps(step: &Step, target_dir_hoisted: bool) -> RenderedStep {
+    let directory = step.directory.as_ref();
+    match &step.kind {
+        StepKind::Helper(command) => crate::helper_steps::helper_step(*command),
+        StepKind::Prepare(locks) => crate::helper_steps::prepare_step(locks),
+        StepKind::ToolsComponents => crate::helper_steps::components_step(),
+        StepKind::InputsAuditRoot(directory) => audit_root_step(directory.as_ref()),
+        StepKind::InputsAuditRootWithLintReads { directory, file } => {
+            crate::inputs_reads_steps::audit(directory.as_ref(), file)
+        }
+        StepKind::MergeGroupPassed { required } => crate::helper_steps::merge_group_step(required),
+        StepKind::MergeQueueCheck => crate::helper_steps::merge_queue_step(),
+        StepKind::Reuse(step) => crate::verdict_steps::reuse_step(step),
+        StepKind::TestGroupsCheck(g) => crate::helper_steps::test_groups_step(g, &step.features),
+        StepKind::InputsSave { target, cli } => inputs_step("save", target, directory, *cli),
+        StepKind::InputsRestore { roots, cli } => restore_inputs_step(roots, directory, *cli),
+        StepKind::RestoredTargets {
+            targets,
+            expiry,
+            own_target,
+            cli,
+        } => restored_targets_step(
+            targets,
+            own_target.as_ref(),
+            *expiry,
+            target_dir_hoisted,
+            *cli,
+        ),
+        _ => unreachable!(),
     }
 }
 
