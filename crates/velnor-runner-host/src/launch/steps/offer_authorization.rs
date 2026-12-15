@@ -19,6 +19,25 @@ pub(in crate::launch) async fn authorize_offer(
         .await
 }
 
+#[cfg(test)]
+pub(crate) async fn authorize_offer_for_test<T: Transport + ?Sized>(
+    connection: &crate::config::RepositoryConnection,
+    scoped: &ConnectionJournal,
+    batch: &velnor_runner_github::ParsedBatch,
+    request_id: i64,
+    transport: &mut T,
+) -> Result<Option<source::AuthorizedSourceReceipt>, EnsureError> {
+    authorize_offer_with_transport(
+        Some(connection),
+        Some(scoped),
+        "token",
+        batch,
+        request_id,
+        transport,
+    )
+    .await
+}
+
 pub(in crate::launch) async fn authorize_offer_with_transport<T: Transport + ?Sized>(
     connection: Option<&crate::config::RepositoryConnection>,
     scoped: Option<&ConnectionJournal>,

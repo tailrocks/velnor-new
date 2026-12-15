@@ -73,6 +73,26 @@ impl VerifiedBootstrapMountHandoff {
     pub(crate) fn mount_evidence_digest(&self) -> &str {
         &self.mount_evidence_digest
     }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        handoff: &crate::journal::VerifiedMetadataInitializationHandoff,
+        claim: &crate::journal::BootstrapStartClaim,
+    ) -> Self {
+        Self {
+            connection_id: handoff.connection_id().to_owned(),
+            reservation_id: handoff.reservation_id(),
+            operation_id: handoff.operation_id(),
+            engine_id: handoff.engine_id().to_owned(),
+            docker_root_digest: handoff.docker_root_digest().to_owned(),
+            metadata_volume_name: handoff.metadata_volume_name().to_owned(),
+            metadata_volume_id: handoff.metadata_volume_id().to_owned(),
+            layout_digest: handoff.layout_digest().to_owned(),
+            runner_container_id: claim.runner_container_id().to_owned(),
+            dind_container_id: claim.dind_container_id().to_owned(),
+            mount_evidence_digest: "e".repeat(64),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +139,22 @@ impl VerifiedBootstrapContainerCreated {
 
     pub(crate) fn container_id(&self) -> &str {
         &self.container_id
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        claim: &crate::journal::BootstrapContainerCreateClaim,
+        container_id: &str,
+    ) -> Self {
+        Self {
+            reservation_id: claim.reservation_id(),
+            operation_id: claim.operation_id(),
+            engine_id: claim.engine_id().to_owned(),
+            docker_root_digest: claim.docker_root_digest().to_owned(),
+            role: claim.role(),
+            container_name: claim.container_name().to_owned(),
+            container_id: container_id.to_owned(),
+        }
     }
 }
 
@@ -224,5 +260,19 @@ impl BootstrapStartReceipt {
 
     pub(crate) const fn jit_withheld(&self) -> bool {
         self.jit_withheld
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(claim: &crate::journal::BootstrapStartClaim) -> Self {
+        Self {
+            reservation_id: claim.reservation_id(),
+            operation_id: claim.operation_id(),
+            engine_id: claim.engine_id().to_owned(),
+            docker_root_digest: claim.docker_root_digest().to_owned(),
+            runner_container_id: claim.runner_container_id().to_owned(),
+            dind_container_id: claim.dind_container_id().to_owned(),
+            runner_stdin_open: true,
+            jit_withheld: true,
+        }
     }
 }

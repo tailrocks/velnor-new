@@ -69,6 +69,19 @@ impl VerifiedStorageNetworkCreated {
     pub(crate) fn labels(&self) -> &BTreeMap<String, String> {
         &self.labels
     }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(claim: &StorageNetworkCreateClaim, network_id: &str) -> Self {
+        Self {
+            reservation_id: claim.reservation_id(),
+            operation_id: claim.operation_id(),
+            engine_id: claim.engine_id().to_owned(),
+            docker_root_digest: claim.docker_root_digest().to_owned(),
+            network_name: claim.network_name().to_owned(),
+            network_id: network_id.to_owned(),
+            labels: claim.labels().clone(),
+        }
+    }
 }
 
 pub(crate) struct VerifiedStorageNetworkRemoved {

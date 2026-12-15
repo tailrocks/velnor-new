@@ -68,6 +68,7 @@ pub(super) async fn replace_state_guard(
 pub(super) async fn migrate_v61_to_v62(
     connection: &turso::Connection,
 ) -> Result<(), crate::error::HostError> {
+    validate(connection).await?;
     replace_state_guard(connection).await?;
     connection
         .execute("PRAGMA user_version = 62", ())

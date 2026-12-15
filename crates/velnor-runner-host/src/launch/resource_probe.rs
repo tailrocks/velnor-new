@@ -50,6 +50,8 @@ mod recover;
 mod sample;
 #[cfg(test)]
 pub(in crate::launch) use sample::permit_for_test;
+#[cfg(test)]
+pub(crate) use sample::permit_for_test_with_sample;
 
 pub(in crate::launch) use sample::retained_tmpfs_bytes as retained_tmpfs_memory_bytes;
 

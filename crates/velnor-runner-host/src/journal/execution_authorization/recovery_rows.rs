@@ -1,171 +1,271 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use sha2::{Digest, Sha256};
+#[path = "recovery_fixtures/channel.rs"]
+mod channel;
+#[path = "recovery_fixtures/lifecycle.rs"]
+mod lifecycle;
+
+use lifecycle::{ROOT_DIGEST, ReadyExecution};
+
+use crate::config::HostConfig;
+use crate::journal::{ExecutionPublicationParent, ExecutionPublicationSeed, Journal, ProbePhase};
+use crate::launch::VerifiedExecutionPublicationCleanup;
+use crate::worker::execution_authorization::ExecutionDecisionDeliveryReceipt;
 
 pub(super) const INODE: i64 = 11;
 
-const CONNECTION: &str = "conn-test-1";
-const SCALE_SET: i64 = 7;
-const HEX: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const ROOT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-const RUNNER: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
-const DIND: &str = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
-const PROJECTION: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
-const CONTEXT: &str = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
-const SOURCE: &str = "1111111111111111111111111111111111111111";
-const IMAGE: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
-const BOOT: &str = "01234567-89ab-cdef-0123-456789abcdef";
-const JSON: &str = r#"{"allow":true}"#;
-const RECOVERY_JSON: &str = "{}";
-
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+#[derive(Clone, Copy)]
+enum Delivery {
+    Prepared,
+    Requested,
+    Uncertain,
+    Delivered,
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct Decision {
-    pub(super) intent_id: i64,
-    pub(super) state: &'static str,
-    pub(super) phase: Option<&'static str>,
+    delivery: Delivery,
+    phase: Option<&'static str>,
 }
 
-pub(super) async fn seed(connection: &turso::Connection, rows: &[Decision]) -> TestResult {
-    let saved = triggers(connection).await?;
-    for (name, _) in &saved {
-        exec(connection, &format!("DROP TRIGGER {name}")).await?;
+impl Decision {
+    pub(super) const fn prepared() -> Self {
+        Self {
+            delivery: Delivery::Prepared,
+            phase: None,
+        }
     }
-    let inserted = insert_rows(connection, rows).await;
-    for (_, sql) in &saved {
-        exec(connection, sql).await?;
+
+    pub(super) const fn requested() -> Self {
+        Self {
+            delivery: Delivery::Requested,
+            phase: None,
+        }
     }
-    inserted
+
+    pub(super) const fn uncertain(phase: Option<&'static str>) -> Self {
+        Self {
+            delivery: Delivery::Uncertain,
+            phase,
+        }
+    }
+
+    pub(super) const fn delivered() -> Self {
+        Self {
+            delivery: Delivery::Delivered,
+            phase: None,
+        }
+    }
 }
 
-async fn insert_rows(connection: &turso::Connection, rows: &[Decision]) -> TestResult {
-    exec(
-        connection,
-        &format!("INSERT INTO connection_scopes (connection_id, identity) VALUES ('{CONNECTION}', '{CONNECTION}')"),
-    )
-    .await?;
-    exec(
-        connection,
-        &format!(
-            "INSERT INTO connection_job_authority_policies (connection_id, generation, binding_digest, policy_digest, policy_json) VALUES ('{CONNECTION}', 1, '{HEX}', '{HEX}', '{{}}')"
-        ),
-    )
-    .await?;
-    for row in rows {
-        insert_decision(connection, row).await?;
+pub(super) async fn seed(
+    journal: &Journal,
+    config: &HostConfig,
+    decisions: &[Decision],
+) -> TestResult<Vec<i64>> {
+    let fixture = lifecycle::Fixture::new(journal, config).await?;
+    let mut intent_ids = Vec::with_capacity(decisions.len());
+    for (index, decision) in decisions.iter().enumerate() {
+        let request_id = i64::try_from(index + 1)?;
+        let ready = fixture.prepare_execution(request_id).await?;
+        let intent_id = ready.intent_id;
+        match decision.delivery {
+            Delivery::Prepared => {}
+            Delivery::Requested | Delivery::Uncertain | Delivery::Delivered => {
+                let claim = fixture
+                    .scope()
+                    .claim_execution_decision_delivery(intent_id)
+                    .await?
+                    .ok_or("decision delivery claim")?;
+                match decision.delivery {
+                    Delivery::Requested => {}
+                    Delivery::Delivered => {
+                        let receipt = ExecutionDecisionDeliveryReceipt::for_test(
+                            &claim,
+                            &ready.channel,
+                            &ready.metadata,
+                            INODE as u64,
+                        )?;
+                        fixture
+                            .scope()
+                            .record_execution_decision_delivered(&claim, &receipt)
+                            .await?;
+                    }
+                    Delivery::Uncertain => {
+                        if let Some(phase) = decision.phase {
+                            publish(journal, &ready, &claim, ProbePhase::parse(phase)?).await?;
+                        }
+                        fixture
+                            .scope()
+                            .mark_execution_decision_uncertain(&claim)
+                            .await?;
+                    }
+                    Delivery::Prepared => unreachable!(),
+                }
+            }
+        }
+        intent_ids.push(intent_id);
     }
-    Ok(())
+    Ok(intent_ids)
 }
 
-async fn insert_decision(connection: &turso::Connection, row: &Decision) -> TestResult {
-    let id = row.intent_id;
-    let challenge = format!("{id:064x}");
-    let digest = format!("{:064x}", id + 32);
-    exec(
-        connection,
-        &format!(
-            "INSERT INTO connection_intents (id, connection_id, kind, subject, state, scale_set_id) VALUES ({id}, '{CONNECTION}', 'launch', 'req-{id}', 'pending', {SCALE_SET})"
-        ),
-    )
-    .await?;
-    exec(
-        connection,
-        &format!(
-            "INSERT INTO capacity_reservations (id, intent_id, connection_id, assignment_key, engine_id, docker_root_digest, binding_digest, cpu_millicores, memory_bytes, state) VALUES ({id}, {id}, '{CONNECTION}', 'assign-{id}', 'engine-1', '{ROOT}', '{HEX}', 1000, 1073741824, 'reserved')"
-        ),
-    )
-    .await?;
-    exec(
-        connection,
-        &format!(
-            "INSERT INTO connection_request_authorizations (connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_json, acquire_response_digest) VALUES ('{CONNECTION}', {SCALE_SET}, {id}, {id}, 'repository', 'created_empty_exclusive_admin_session_v1', '{HEX}', '{HEX}', '{{}}', 'acquired', '{{}}', '{HEX}')"
-        ),
-    )
-    .await?;
-    exec(
-        connection,
-        &format!(
-            "INSERT INTO connection_execution_proofs (intent_id, reservation_id, connection_id, scale_set_id, witness_request_id, binding_digest, generation, policy_digest, engine_id, docker_root_digest, runner_id, runner_name, runner_container_id, dind_container_id, instance_binding_digest, challenge, channel_digest, channel_json, challenge_state, challenge_json, challenge_digest, proof_state, actual_request_id, deny_code) VALUES ({id}, {id}, '{CONNECTION}', {SCALE_SET}, {id}, '{HEX}', 1, '{HEX}', 'engine-1', '{ROOT}', 21, 'runner', '{RUNNER}', '{DIND}', '{HEX}', '{challenge}', '{HEX}', '{{}}', 'abandoned', '{{}}', '{HEX}', 'denied', {id}, 'interrupted_after_restart')"
-        ),
-    )
-    .await?;
-    let receipt = if row.state == "delivered" {
-        format!(
-            ", decision_file_path, decision_file_inode, decision_file_bytes, decision_file_uid, decision_file_gid, decision_file_mode, decision_mount_id, decision_device_major, decision_device_minor, decision_statx_device_major, decision_statx_device_minor, decision_fs_type_magic, decision_filesystem_id, decision_filesystem_instance_digest, decision_read_only, decision_no_copy) VALUES ({id}, {id}, '{CONNECTION}', {SCALE_SET}, {id}, {id}, '{challenge}', 1, '{HEX}', '{HEX}', 1, '{digest}', '{JSON}', 'delivered', '/opt/velnor/source-proof/control/decision.json', {INODE}, 14, 0, 0, 292, 1, 0, 0, 0, 0, '9123683e00000000', '0000000000000001', '{HEX}', 1, 1)"
-        )
-    } else {
-        format!(
-            ") VALUES ({id}, {id}, '{CONNECTION}', {SCALE_SET}, {id}, {id}, '{challenge}', 1, '{HEX}', '{HEX}', 1, '{digest}', '{JSON}', '{}')",
-            row.state
-        )
-    };
-    exec(
-        connection,
-        &format!(
-            "INSERT INTO connection_execution_decisions (intent_id, reservation_id, connection_id, scale_set_id, witness_request_id, actual_request_id, challenge, generation, policy_digest, request_digest, allow, decision_digest, decision_json, delivery_state{receipt}"
-        ),
-    )
-    .await?;
-    if let Some(phase) = row.phase {
-        insert_publication(connection, id, &digest, phase).await?;
-    }
-    Ok(())
+struct Publication {
+    operation_id: String,
+    container_id: String,
 }
 
-async fn insert_publication(
-    connection: &turso::Connection,
-    id: i64,
-    digest: &str,
-    phase: &str,
+async fn publish(
+    journal: &Journal,
+    ready: &ReadyExecution,
+    claim: &crate::journal::execution_authorization::ExecutionDecisionDeliveryClaim,
+    target: ProbePhase,
 ) -> TestResult {
-    let operation = format!("{id:032x}");
-    let name = format!("velnor-execution-publication-{operation}");
-    let recovery = sha256(RECOVERY_JSON);
-    exec(
-        connection,
-        &format!(
-            "INSERT INTO resource_probe_operations (operation_id, instance_id, engine_id, docker_root_digest, source_revision, runtime_image_id, image_binding_digest, operation_name, role, projection_digest, phase, helper_role, probe_purpose) VALUES ('{operation}', '{operation}', 'engine-1', '{ROOT}', '{SOURCE}', '{IMAGE}', '{HEX}', '{name}', 'resource-probe', '{PROJECTION}', '{phase}', 'execution-publication', 'none')"
-        ),
-    )
-    .await?;
-    exec(
-        connection,
-        &format!(
-            "INSERT INTO execution_publication_operations (operation_id, parent_kind, parent_operation_id, reservation_id, connection_id, scale_set_id, witness_request_id, actual_request_id, runner_id, runner_name, runner_container_id, dind_container_id, engine_id, docker_root_digest, metadata_volume_name, metadata_volume_id, metadata_layout_version, metadata_layout_digest, guest_boot_id, payload_sha256, claim_digest, projection_digest, context_digest, recovery_projection_json, recovery_projection_sha256) VALUES ('{operation}', 'decision', {id}, {id}, '{CONNECTION}', {SCALE_SET}, {id}, {id}, 21, 'runner', '{RUNNER}', '{DIND}', 'engine-1', '{ROOT}', 'metadata', 'metadata', 2, '{HEX}', '{BOOT}', '{digest}', '{digest}', '{PROJECTION}', '{CONTEXT}', '{RECOVERY_JSON}', '{recovery}')"
-        ),
-    )
-    .await
-}
-
-fn sha256(text: &str) -> String {
-    let digest = Sha256::digest(text.as_bytes());
-    let mut encoded = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        encoded.push(char::from(b"0123456789abcdef"[usize::from(byte >> 4)]));
-        encoded.push(char::from(b"0123456789abcdef"[usize::from(byte & 0x0f)]));
+    let publication = prepare_publication(journal, ready, claim).await?;
+    if target == ProbePhase::Aborted {
+        return journal
+            .abort_prepared_execution_publication(&publication.operation_id)
+            .await
+            .map_err(Into::into);
     }
-    encoded
-}
-
-async fn triggers(connection: &turso::Connection) -> TestResult<Vec<(String, String)>> {
-    let mut rows = connection
-        .query(
-            "SELECT name, sql FROM sqlite_schema WHERE type = 'trigger' ORDER BY rowid",
-            (),
-        )
-        .await?;
-    let mut saved = Vec::new();
-    while let Some(row) = rows.next().await? {
-        saved.push((row.get::<String>(0)?, row.get::<String>(1)?));
+    if advance_common_prefix(journal, &publication, target).await? {
+        return Ok(());
     }
-    Ok(saved)
+    advance_after_started(journal, claim, &publication, target).await
 }
 
-async fn exec(connection: &turso::Connection, sql: &str) -> TestResult {
-    connection.execute(sql, ()).await.map_err(|error| {
-        let report: Box<dyn std::error::Error> = format!("{error} while executing {sql}").into();
-        report
-    })?;
+async fn prepare_publication(
+    journal: &Journal,
+    ready: &ReadyExecution,
+    claim: &crate::journal::execution_authorization::ExecutionDecisionDeliveryClaim,
+) -> TestResult<Publication> {
+    let operation_id = format!("{:032x}", ready.intent_id + 10_000);
+    let parent =
+        ExecutionPublicationParent::decision(claim, &ready.metadata, channel::GUEST_BOOT_ID)?;
+    let seed = ExecutionPublicationSeed {
+        operation_id: operation_id.clone(),
+        instance_id: journal.instance_id().await?,
+        engine_id: claim.engine_id().to_owned(),
+        docker_root_digest: ROOT_DIGEST.to_owned(),
+        source_revision: "1".repeat(40),
+        runtime_image_id: format!("sha256:{}", "2".repeat(64)),
+        image_binding_digest: "3".repeat(64),
+        projection_digest: "4".repeat(64),
+        recovery_projection_json: format!(
+            "{{\"schema_version\":2,\"operation_id\":\"{operation_id}\",\"parent_kind\":\"decision\"}}"
+        ),
+        parent,
+    }
+    .into_context(&ready.metadata)?;
+    journal.prepare_execution_publication(seed).await?;
+    Ok(Publication {
+        operation_id,
+        container_id: format!("a{:063x}", ready.intent_id),
+    })
+}
+
+async fn advance_common_prefix(
+    journal: &Journal,
+    publication: &Publication,
+    target: ProbePhase,
+) -> TestResult<bool> {
+    let mut current = ProbePhase::Prepared;
+    for next in [
+        ProbePhase::CreateRequested,
+        ProbePhase::ContainerCreated,
+        ProbePhase::StartRequested,
+        ProbePhase::Started,
+    ] {
+        if current == target {
+            return Ok(true);
+        }
+        if next == ProbePhase::ContainerCreated {
+            journal
+                .bind_execution_publication_container(
+                    &publication.operation_id,
+                    &publication.container_id,
+                )
+                .await?;
+        } else {
+            journal
+                .transition_execution_publication(&publication.operation_id, current, next)
+                .await?;
+        }
+        current = next;
+    }
+    Ok(false)
+}
+
+async fn advance_after_started(
+    journal: &Journal,
+    claim: &crate::journal::execution_authorization::ExecutionDecisionDeliveryClaim,
+    publication: &Publication,
+    target: ProbePhase,
+) -> TestResult {
+    match target {
+        ProbePhase::Started => {}
+        ProbePhase::StopRequested | ProbePhase::RemoveRequested | ProbePhase::Removed => {
+            journal
+                .transition_execution_publication(
+                    &publication.operation_id,
+                    ProbePhase::Started,
+                    if target == ProbePhase::StopRequested {
+                        ProbePhase::StopRequested
+                    } else {
+                        ProbePhase::RemoveRequested
+                    },
+                )
+                .await?;
+            if target == ProbePhase::Removed {
+                retire_publication(journal, claim, publication).await?;
+            }
+        }
+        ProbePhase::Quarantined => {
+            journal
+                .quarantine_execution_publication(&publication.operation_id, ProbePhase::Started)
+                .await?;
+        }
+        _ => advance_wait_phases(journal, publication, target).await?,
+    }
     Ok(())
+}
+
+async fn retire_publication(
+    journal: &Journal,
+    claim: &crate::journal::execution_authorization::ExecutionDecisionDeliveryClaim,
+    publication: &Publication,
+) -> TestResult {
+    let cleanup = VerifiedExecutionPublicationCleanup::for_test(
+        &publication.operation_id,
+        claim.engine_id(),
+        ROOT_DIGEST,
+        &publication.container_id,
+    );
+    journal.retire_execution_publication(cleanup).await?;
+    Ok(())
+}
+
+async fn advance_wait_phases(
+    journal: &Journal,
+    publication: &Publication,
+    target: ProbePhase,
+) -> TestResult {
+    let mut current = ProbePhase::Started;
+    for next in [
+        ProbePhase::WaitRequested,
+        ProbePhase::Waited,
+        ProbePhase::LogsRequested,
+        ProbePhase::OutputObserved,
+    ] {
+        journal
+            .transition_execution_publication(&publication.operation_id, current, next)
+            .await?;
+        current = next;
+        if current == target {
+            return Ok(());
+        }
+    }
+    Err("publication phase was not reached".into())
 }

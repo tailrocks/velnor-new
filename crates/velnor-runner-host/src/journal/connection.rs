@@ -111,6 +111,9 @@ pub(crate) use reservation::{
     VerifiedMetadataInitialization, VerifiedMetadataInitializationHandoff,
 };
 
+#[cfg(test)]
+pub(crate) use reservation::StorageAttachmentContract;
+
 pub(crate) use runtime::{EngineContext, SourceAuthorizationBinding};
 
 pub(crate) use session::{SessionCreateState, SessionRefreshClaim};

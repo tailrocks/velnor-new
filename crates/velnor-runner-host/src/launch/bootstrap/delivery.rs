@@ -70,6 +70,11 @@ impl ListenerDeliveryReceipt {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn for_test(claim: &ListenerDeliveryClaim) -> Result<Self, HostError> {
+        Self::from_written_jit(claim, claim.runner().clone(), 1, 1, true)
+    }
+
     pub(super) fn validate_claim_runner(
         claim: &ListenerDeliveryClaim,
         runner: &RunnerReference,
