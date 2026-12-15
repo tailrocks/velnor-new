@@ -191,7 +191,7 @@ fn rendered_asset_producer(version: &str) -> String {
 
 #[test]
 fn rendered_producer_asset_recheck_fails_when_visibility_is_unavailable() {
-    let yaml = rendered_asset_producer("0.1.134");
+    let yaml = rendered_asset_producer("0.1.135");
 
     assert!(yaml.contains("private_asset_producer_recheck_0"), "{yaml}");
     assert!(
