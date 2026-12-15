@@ -101,7 +101,7 @@ function main(): number {
       stdout: "inherit",
       stderr: "inherit",
     });
-    return child.exitCode;
+    return child.exitCode ?? 1;
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

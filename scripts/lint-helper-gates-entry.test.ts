@@ -16,6 +16,8 @@ const LAUNCHER_CANARY = "#!/usr/bin/env bun\nawait Bun.write(\"candidate-launche
 const CHECKER_CANARY = "#!/usr/bin/env bun\nawait Bun.write(\"candidate-checker-ran\", \"ran\");\nprocess.exit(0);\n";
 const BASE_LEGACY = "#!/usr/bin/env bash\nprintf 'base-legacy-checker-ran\\n'\npwd\ntest -f candidate-evidence.txt\n";
 
+const SIGNALLED = "#!/usr/bin/env bun\nprocess.kill(process.pid, \"SIGKILL\");\n";
+
 describe("decision 1: the command that CI runs for the Helper gates job cannot be steered by files the PR adds", () => {
   test("E-1 a bunfig.toml preload in the PR tree does not decide the verdict", () => {
     const { repo } = entryRepo();
@@ -112,6 +114,18 @@ describe("decision 1: the command that CI runs for the Helper gates job cannot b
     expect(refusedPartial.stdout).not.toContain("helper gates: OK");
     expect(existsSync(join(partial.repo.dir, "candidate-launcher-ran"))).toBe(false);
     expect(existsSync(join(partial.repo.dir, "candidate-checker-ran"))).toBe(false);
+  });
+
+  test("E-6b a base launcher that dies from a signal fails the entry", () => {
+    const killed = entryRepo();
+    killed.repo.write("scripts/run-helper-gates.ts", SIGNALLED);
+    killed.repo.remote("main", killed.repo.commit("install a launcher that kills itself"));
+    killed.repo.git("push", "-q", "origin", "HEAD:main");
+    killed.repo.write("candidate-evidence.txt", "candidate\n");
+    killed.repo.commit("a candidate change");
+    const outcome = runEntry(killed.repo);
+    expect(outcome.code).not.toBe(0);
+    expect(outcome.stdout).not.toContain("helper gates: OK");
   });
 
   test("E-7 local execution uses its explicit base and CI ignores an ambient override", () => {
