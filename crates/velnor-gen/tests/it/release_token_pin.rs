@@ -72,6 +72,12 @@ impl Trusted {
         }
     }
 
+    pub(crate) fn generated_steps(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.jobs
+            .iter()
+            .flat_map(|(id, job)| job.steps.iter().map(move |step| (id.as_str(), step)))
+    }
+
     pub(crate) fn exception_names(&self) -> BTreeSet<(String, String)> {
         self.jobs
             .iter()
@@ -96,6 +102,13 @@ impl Trusted {
         if let Some(job) = changed.jobs.get_mut(id) {
             job.steps.iter_mut().filter(|step| *step == old).for_each(|step| *step = new.clone());
         }
+        changed
+    }
+
+    pub(crate) fn listing(&self, id: &str, from: &str) -> Self {
+        let mut changed = self.clone();
+        let lent = self.jobs.get(from).map_or_else(Vec::new, |job| job.steps.clone());
+        changed.jobs.entry(id.to_owned()).or_default().steps.extend(lent);
         changed
     }
 
@@ -241,26 +254,37 @@ fn writes_environment_files(step: &Value) -> bool {
     text.contains("GITHUB_ENV") || text.contains("GITHUB_PATH")
 }
 
+pub(crate) const BEFORE_MINT: &str = "runs before the first mint";
+pub(crate) const IN_WINDOW: &str = "runs while a token is alive";
+pub(crate) const KEY_WITHOUT_MINT: &str = "holds the App key without minting";
+pub(crate) const ENV_REACHES: &str = "an env reaches PATH, BASH_ENV, VELNOR_EXEC or BASH_FUNC_*";
+pub(crate) const CONTAINER: &str = "has a container or services";
+pub(crate) const SHELL_NOT_PINNED: &str = "is not the pinned shell";
+pub(crate) const NAMED_OUTSIDE: &str = "is named outside its steps";
+pub(crate) const NOT_DROPPED: &str = "is not dropped last by a generated step";
+pub(crate) const NOT_CONSUMED: &str = "nothing consumes the token";
+pub(crate) const NOT_A_MINT: &str = "is not a generated mint";
+
 fn name(step: &Value) -> &Value {
     &step["name"]
 }
 
 fn scopes_are_clean(workflow: &Value, id: &str, job: &Value) -> Result<(), String> {
     if job.get("container").is_some() || job.get("services").is_some() {
-        return Err(format!("{id} has a container or services"));
+        return Err(format!("{id} {CONTAINER}"));
     }
     if ![workflow, job].into_iter().chain(steps(job)).all(env_is_safe) {
-        return Err(format!("{id}: an env reaches PATH, BASH_ENV, VELNOR_EXEC or BASH_FUNC_*"));
+        return Err(format!("{id}: {ENV_REACHES}"));
     }
     if let Some(step) = steps(job).iter().find(|step| {
         step.get("run").is_some() && effective_shell(workflow, job, step) != Some(PRIVILEGED_SHELL)
     }) {
-        return Err(format!("{id}: the shell of {} is not {PRIVILEGED_SHELL}", name(step)));
+        return Err(format!("{id}: the shell of {} {SHELL_NOT_PINNED} {PRIVILEGED_SHELL}", name(step)));
     }
     let scope = without_steps(job);
     let keys = key_secrets(workflow);
     if holds_key(&scope, &keys) || holds_token(&scope) || holds_key(&workflow["env"], &keys) {
-        return Err(format!("{id}: the key or the token is named outside its steps"));
+        return Err(format!("{id}: the key or the token {NAMED_OUTSIDE}"));
     }
     Ok(())
 }
@@ -275,14 +299,14 @@ pub(crate) fn token_job_is_pinned(
     let steps = steps(job);
     let keys = key_secrets(workflow);
     if let Some(step) = steps.iter().find(|step| holds_key(step, &keys) && !mints(step)) {
-        return Err(format!("{id}: {} holds the App key without minting", name(step)));
+        return Err(format!("{id}: {} {KEY_WITHOUT_MINT}", name(step)));
     }
     let mints: Vec<usize> = (0..steps.len()).filter(|&at| mints(&steps[at])).collect();
     let first = *mints.first().ok_or_else(|| format!("{id}: no step mints a token"))?;
     let mut end = first;
     for &mint in &mints {
         if !trusted.trusts(id, &steps[mint]) {
-            return Err(format!("{id}: {} is not a generated mint", name(&steps[mint])));
+            return Err(format!("{id}: {} {NOT_A_MINT}", name(&steps[mint])));
         }
         let token = steps[mint]["id"]
             .as_str()
@@ -291,20 +315,20 @@ pub(crate) fn token_job_is_pinned(
             .iter()
             .rposition(|step| consumes(trusted, id, step, token))
             .filter(|&last| last > mint)
-            .ok_or_else(|| format!("{id}: nothing consumes the token of {token}"))?;
+            .ok_or_else(|| format!("{id}: {NOT_CONSUMED} of {token}"))?;
         if !(trusted.trusts(id, &steps[last]) && revokes(&steps[last])) {
-            return Err(format!("{id}: the token of {token} is not dropped last by a generated step"));
+            return Err(format!("{id}: the token of {token} {NOT_DROPPED}"));
         }
         end = end.max(last);
     }
     if let Some(step) = steps[..first].iter().find(|step| !trusted.trusts(id, step)) {
-        return Err(format!("{id}: {} runs before the first mint", name(step)));
+        return Err(format!("{id}: {} {BEFORE_MINT}", name(step)));
     }
     match steps[first..=end]
         .iter()
         .find(|step| !trusted.trusts(id, step) && !trusted.excuses(id, step, &steps[..first]))
     {
-        Some(step) => Err(format!("{id}: {} runs while a token is alive", name(step))),
+        Some(step) => Err(format!("{id}: {} {IN_WINDOW}", name(step))),
         None => Ok(()),
     }
 }

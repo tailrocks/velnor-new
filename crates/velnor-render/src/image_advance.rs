@@ -7,9 +7,8 @@ use crate::image::{IMAGE_ENVIRONMENT, ImageBuild, ImageWorkflow};
 use crate::image_build::{job_id, setup_buildx};
 use crate::image_publish::{DIGEST_OUTPUT, host_guard, login, registry_scopes};
 use crate::install_steps::install_helper;
-use crate::release_binaries::command;
 use crate::release_steps::{expression, shell_word, variables};
-use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value};
 
 const ADVANCE_TIMEOUT_MINUTES: u16 = 10;
 const ADVANCE_STEP: &str = "advance";
@@ -25,17 +24,19 @@ fn withheld(branch: &str) -> Vec<RenderedStep> {
     vec![
         RenderedStep {
             condition: Some(not_moved.clone()),
-            ..command(
+            ..RenderedStep::command(
                 "Say that the default-branch tag was withheld".to_owned(),
                 notice,
+                Trust::Generated,
             )
         },
         RenderedStep {
             condition: Some(not_moved),
             env: variables(&[("COMMIT", "${{ github.sha }}")]),
-            ..command(
+            ..RenderedStep::command(
                 "Record that the default-branch tag was withheld".to_owned(),
                 summary,
+                Trust::Generated,
             )
         },
     ]
@@ -71,11 +72,12 @@ fn advance_step(workflow: &ImageWorkflow<'_>, build: &ImageBuild<'_>) -> Rendere
                 )),
             ),
         ],
-        ..command(
+        ..RenderedStep::command(
             "Point the default-branch tag at the image of the tip".to_owned(),
             format!(
                 "velnor-ci image advance --repo \"$REPOSITORY\" --commit \"$COMMIT\" --digest \"$DIGEST\" --branch \"$BRANCH\"{images}"
             ),
+            Trust::Generated,
         )
     }
 }

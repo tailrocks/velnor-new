@@ -13,11 +13,9 @@ use crate::golden::{files_under, load, sample_dirs, samples};
 use crate::private_sources_handoff::{ASSET, HANDOFF_SECTION, ci_view, image_assets_view};
 use crate::release_fixture::APP_MINT_FLOOR;
 use crate::release_token_pin::{
-    CHECKOUT, Rendered, Trusted, mints, rendered_of, rendered_view, steps, token_jobs_are_pinned, uses,
+    BEFORE_MINT, CHECKOUT, ENV_REACHES, IN_WINDOW, KEY_WITHOUT_MINT, Rendered, Trusted, mints, rendered_of, rendered_view, steps, token_jobs_are_pinned, uses,
 };
-use crate::release_token_probes::{
-    BEFORE_MINT, ENV_REACHES, IN_WINDOW, KEY_WITHOUT_MINT, insert, refused, refused_by_any,
-};
+use crate::release_token_probes::{insert, refused, refused_by_any};
 use crate::release_yml_private::rendered_release_at;
 use crate::yaml_tree::document;
 

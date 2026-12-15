@@ -9,8 +9,9 @@ use velnor_render::PRIVILEGED_SHELL;
 use crate::facts::TestResult;
 use crate::release_fixture::APP_MINT_FLOOR;
 use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job as invariant;
+use crate::release_token_probes::refuses;
 use crate::release_token_order_probes::{checkout, clean, fetch, helper, inside_window, mint, trusting, workflow};
-use crate::release_token_pin::Rendered;
+use crate::release_token_pin::{CONTAINER, ENV_REACHES, NOT_DROPPED, Rendered, SHELL_NOT_PINNED};
 use crate::release_yml_private::rendered_release_at;
 
 fn producer(rendered: &mut Rendered) -> &mut Value {
@@ -22,13 +23,13 @@ fn release_token_order_refuses_a_bash_func_env_key_at_any_level() {
     let key = json!({"BASH_FUNC_velnor-ci%%": "() { echo HIJACKED; }"});
     let mut window = inside_window(helper());
     window.workflow["jobs"]["private-sources"]["steps"][2]["env"] = key.clone();
-    assert!(invariant(&window).is_err());
+    refuses(invariant(&window), ENV_REACHES, "case");
     let mut job = clean();
     producer(&mut job)["env"] = json!({"bash_func_x%%": "() { :; }"});
-    assert!(invariant(&job).is_err());
+    refuses(invariant(&job), ENV_REACHES, "case");
     let mut top = clean();
     top.workflow["env"] = key;
-    assert!(invariant(&top).is_err());
+    refuses(invariant(&top), ENV_REACHES, "case");
 }
 
 #[test]
@@ -39,17 +40,17 @@ fn release_token_order_refuses_a_plain_bash_step_in_the_producer_job() {
         .as_array_mut()
         .into_iter()
         .for_each(|steps| steps.push(tail.clone()));
-    assert!(invariant(&workflow).is_err());
+    refuses(invariant(&workflow), SHELL_NOT_PINNED, "case");
 }
 
 #[test]
 fn release_token_order_refuses_a_producer_job_without_the_privileged_shell() {
     let mut none = clean();
     none.workflow.as_object_mut().into_iter().for_each(|map| drop(map.remove("defaults")));
-    assert!(invariant(&none).is_err());
+    refuses(invariant(&none), SHELL_NOT_PINNED, "case");
     let mut other = clean();
     producer(&mut other)["defaults"] = json!({"run": {"shell": "bash -e {0}"}});
-    assert!(invariant(&other).is_err());
+    refuses(invariant(&other), SHELL_NOT_PINNED, "case");
 }
 
 #[test]
@@ -78,7 +79,7 @@ fn release_token_order_refuses_a_producer_container_or_services() {
     ] {
         let mut workflow = clean();
         producer(&mut workflow)[key] = value;
-        assert!(invariant(&workflow).is_err(), "{key}");
+        refuses(invariant(&workflow), CONTAINER, "{key}");
     }
 }
 
@@ -87,7 +88,7 @@ fn release_token_order_counts_a_whole_steps_context_as_consuming_every_token_unl
     for reference in ["${{ toJSON(steps) }}", "${{ steps[format('{0}', 'private-token')].outputs.token }}", "${{ steps }}"] {
         let late = json!({"run": "cargo build", "env": {"T": reference}});
         let workflow = workflow(&[checkout(), mint("private-token"), fetch("private-token"), late], &[json!({"run": "cargo build"})]);
-        assert!(invariant(&workflow).is_err(), "{reference}");
+        refuses(invariant(&workflow), NOT_DROPPED, "{reference}");
     }
     let reader = json!({"run": "velnor-ci report", "env": {"T": "${{ toJSON(steps) }}"}});
     let mut generated = workflow(&[checkout(), mint("private-token"), fetch("private-token"), reader.clone()], &[json!({"run": "cargo build"})]);

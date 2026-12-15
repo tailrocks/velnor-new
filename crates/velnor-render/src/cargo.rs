@@ -117,7 +117,7 @@ pub(crate) fn cargo_step(
             "{prefix} {}{run}",
             inventory_prefix(command, audit)
         )),
-        ..RenderedStep::generated()
+        ..RenderedStep::configured()
     }
 }
 
@@ -273,7 +273,7 @@ pub(crate) fn cargo_fetch(lane: CargoLane) -> RenderedStep {
             .chain(lane.offline.then(offline_env))
             .collect(),
         run: Some(format!("{RUN} cargo fetch --locked{offline}")),
-        ..RenderedStep::generated()
+        ..RenderedStep::configured()
     }
 }
 

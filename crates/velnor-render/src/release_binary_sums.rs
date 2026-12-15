@@ -4,9 +4,10 @@
 use velnor_release::BinaryPlan;
 
 use crate::release_assets::{asset, word};
-use crate::release_binaries::{DIST, command};
+use crate::release_binaries::DIST;
 use crate::release_optional::{is_optional, when_present};
 use crate::rules::RenderedStep;
+use crate::rules::Trust;
 
 pub(crate) const BINARY_SUMS_FILE: &str = "BINARY-SHA256SUMS";
 const SUMS_FILE: &str = "SHA256SUMS";
@@ -50,22 +51,24 @@ pub(crate) fn digests(binaries: &[&BinaryPlan], file: &str, of: &str) -> Vec<Ren
                 .map(|archive| word(binary, &format!("{UNPACKED}/{archive}")))
         })
         .collect();
-    let mut steps = vec![command(
+    let mut steps = vec![RenderedStep::command(
         format!("Make the folders to unpack the archives{of} in"),
         format!("mkdir -p {}", directories.join(" ")),
+        Trust::Generated,
     )];
     for binary in binaries {
         for archive in archives(binary) {
             let directory = word(binary, &format!("{UNPACKED}/{archive}"));
             steps.push(RenderedStep {
                 condition: optional(binary, &archive).then(|| when_present(&archive)),
-                ..command(
+                ..RenderedStep::command(
                     format!("Unpack {archive}"),
                     format!(
                         "tar -xzf {} -C {directory} {}",
                         word(binary, &format!("{DIST}/{archive}")),
                         members(binary).join(" ")
                     ),
+                    Trust::Generated,
                 )
             });
         }
@@ -88,9 +91,10 @@ pub(crate) fn digests(binaries: &[&BinaryPlan], file: &str, of: &str) -> Vec<Ren
     let required = listed(false).join(" ");
     steps.push(RenderedStep {
         working_directory: Some(UNPACKED.to_owned()),
-        ..command(
+        ..RenderedStep::command(
             format!("Write {file}"),
             format!("sha256sum {required} > ../{DIST}/{file}"),
+            Trust::Generated,
         )
     });
     for binary in binaries {
@@ -103,9 +107,10 @@ pub(crate) fn digests(binaries: &[&BinaryPlan], file: &str, of: &str) -> Vec<Ren
             steps.push(RenderedStep {
                 working_directory: Some(UNPACKED.to_owned()),
                 condition: Some(when_present(&archive)),
-                ..command(
+                ..RenderedStep::command(
                     format!("Add {archive} to {file}"),
                     format!("sha256sum {names} >> ../{DIST}/{file}"),
+                    Trust::Generated,
                 )
             });
         }

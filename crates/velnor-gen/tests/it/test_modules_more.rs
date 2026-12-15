@@ -86,6 +86,7 @@ mod release_tap_cask;
 mod release_unguarded;
 mod release_expression;
 mod release_token_excuse;
+mod release_token_repo_code;
 mod release_token_order;
 mod release_token_order_pin;
 mod release_token_order_probes;
