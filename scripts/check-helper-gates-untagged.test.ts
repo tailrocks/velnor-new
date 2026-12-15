@@ -106,6 +106,10 @@ describe("production declarations before registry bootstrap", () => {
     ["a mod.rs directory", [["crates/velnor-gen/src/lib.rs", "#[cfg(test)]\nmod tests;\n"], ["crates/velnor-gen/src/tests/mod.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
     ["a module the test module declares", [["crates/velnor-gen/src/lib.rs", "#[cfg(test)]\nmod tests;\n"], ["crates/velnor-gen/src/tests.rs", "mod inner;\n"], ["crates/velnor-gen/src/tests/inner.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
     ["a path attribute", [["crates/velnor-gen/src/lib.rs", "#[cfg(test)]\n#[path = \"fixtures/gates.rs\"]\nmod gates;\n"], ["crates/velnor-gen/src/fixtures/gates.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
+    ["a path attribute on a module the test module declares", [["crates/velnor-gen/src/lib.rs", "#[cfg(test)]\nmod tests;\n"], ["crates/velnor-gen/src/tests.rs", "#[path = \"../fixtures.rs\"]\nmod nested;\n"], ["crates/velnor-gen/src/fixtures.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
+    ["a file module inside an inline test module", [["crates/velnor-gen/src/lib.rs", "#[cfg(test)]\nmod tests {\n    mod fixture;\n}\n"], ["crates/velnor-gen/src/tests/fixture.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
+    ["a file module two inline modules deep in a test module", [["crates/velnor-gen/src/legacy.rs", "#[cfg(test)]\nmod tests {\n    mod inner {\n        mod deep;\n    }\n}\n"], ["crates/velnor-gen/src/legacy/tests/inner/deep.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
+    ["a path attribute inside an inline test module", [["crates/velnor-gen/src/lib.rs", "#[cfg(test)]\nmod tests {\n    #[path = \"fixtures/gates.rs\"]\n    mod gates;\n}\n"], ["crates/velnor-gen/src/tests/fixtures/gates.rs", `pub const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`]]],
   ];
 
   for (const [label, files] of outOfLine) {

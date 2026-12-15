@@ -216,15 +216,13 @@ function listPaths(gitDir: string, rev: string, pattern: string, what: string): 
 function testOnlyFiles(gitDir: string, rev: string): ReadonlySet<string> {
   const excluded = new Set<string>();
   let pending = showFiles(gitDir, rev, listPaths(gitDir, rev, "cfg\\s*\\(\\s*test\\s*\\)", "test modules")).flatMap((blob) => {
-    const kinds = classify(blob.text);
-    return testOnlyModules(blob.path, blob.text, (at) => kinds[at] === CODE, false);
+    return testOnlyModules(blob.path, blob.text, classify(blob.text), false);
   });
   while (pending.length > 0) {
     const fresh = [...new Set(pending)].filter((path) => !excluded.has(path));
     for (const path of fresh) excluded.add(path);
     pending = showFiles(gitDir, rev, fresh).flatMap((blob) => {
-      const kinds = classify(blob.text);
-      return testOnlyModules(blob.path, blob.text, (at) => kinds[at] === CODE, true);
+      return testOnlyModules(blob.path, blob.text, classify(blob.text), true);
     });
   }
   return excluded;
