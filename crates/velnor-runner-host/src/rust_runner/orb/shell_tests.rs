@@ -16,7 +16,11 @@ const DEADLINE: Duration = Duration::from_secs(20);
 
 fn wrapped(args: &[&str]) -> Command {
     RustRunnerLauncher::new(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/orb_guest_complete.ts").into(),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/orb_guest_complete.ts"
+        )
+        .into(),
         std::path::PathBuf::new(),
         std::path::PathBuf::new(),
     )
