@@ -83,7 +83,7 @@ pub(crate) const EARLIER_RUNS: &[(&str, &str)] = &[
     ("two step payload source", ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"),
     ("curl", "curl --fail --output \"$RUNNER_TEMP/x\" https://example.invalid/x"),
     ("tar", "tar --extract --file \"$RUNNER_TEMP/x.tar.gz\" --directory \"$RUNNER_TEMP\""),
-    ("rustup", "rustup toolchain install 1.100.0 --profile minimal --no-self-update"),
+    ("rustup", "rustup toolchain install 1.100.1 --profile minimal --no-self-update"),
     ("helper run", "velnor-ci run -- cargo build"),
     ("mbx env write", "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\""),
 ];

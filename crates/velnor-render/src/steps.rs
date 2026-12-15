@@ -44,7 +44,8 @@ use steps_body::step_body;
 #[path = "steps_outputs.rs"]
 mod steps_outputs;
 use steps_helpers::{
-    after_setup, extra_conditions, leading_steps, report_env, root_key, trailing_steps, variable,
+    after_setup, consuming, extra_conditions, leading_steps, needs_lint_reads_helper, report_env,
+    root_key, trailing_steps, variable,
 };
 use steps_outputs::{merge_group_output, test_outputs};
 pub(crate) const CACHE_RESTORE: &str =
@@ -232,16 +233,6 @@ fn job_steps(
         .collect()
 }
 
-fn needs_lint_reads_helper(step: &Step) -> bool {
-    matches!(
-        step.kind,
-        StepKind::InputsReadsExport { .. }
-            | StepKind::UploadInputsReads { .. }
-            | StepKind::DownloadInputsReads { .. }
-            | StepKind::InputsAuditRootWithLintReads { .. }
-    )
-}
-
 /// What the job around a step adds to it.
 pub(super) struct Around<'a> {
     /// The id a compile or audit step gets so a save can wait for it.
@@ -257,19 +248,6 @@ pub(super) struct Around<'a> {
     off_host: Option<String>,
     job: &'a Job,
     plan: &'a WorkflowPlan,
-}
-
-fn consuming(kind: &StepKind, rendered: Vec<RenderedStep>) -> Vec<RenderedStep> {
-    if matches!(
-        kind,
-        StepKind::PrivateFetch {
-            anonymous: false,
-            ..
-        }
-    ) {
-        return crate::private_steps::consume_fetch(rendered);
-    }
-    rendered
 }
 
 fn step_bodies(
