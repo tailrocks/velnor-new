@@ -58,7 +58,6 @@ it is pinned by `@sha256:` digest, has no expression and equals a row of `images
 
 ### Plumbing shapes
 
-<<<<<<< HEAD
 A step is repository code unless its whole mapping is a known plumbing shape. A prefix, a name or a
 matching command is never enough. A step is plumbing when both hold:
 
