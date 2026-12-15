@@ -772,7 +772,7 @@
           "path": "/repo/crates/velnor-gen",
           "registry": null,
           "rename": null,
-          "req": "=0.1.133",
+          "req": "=0.1.134",
           "source": null,
           "target": null,
           "uses_default_features": true
@@ -872,6 +872,38 @@
           "uses_default_features": false
         },
         {
+          "features": [
+            "crypto",
+            "aws_lc_rs",
+            "pem"
+          ],
+          "kind": "dev",
+          "name": "rcgen",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=0.14.10",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": null,
+          "uses_default_features": false
+        },
+        {
+          "features": [
+            "aws-lc-rs",
+            "std",
+            "tls12"
+          ],
+          "kind": "dev",
+          "name": "rustls",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=0.23.46",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": null,
+          "uses_default_features": false
+        },
+        {
           "features": [],
           "kind": "dev",
           "name": "velnor-render",
@@ -903,7 +935,7 @@
       "edition": "2024",
       "features": {},
       "homepage": "https://github.com/tailrocks/velnor-new",
-      "id": "path+file:///repo/crates/velnor-ci#0.1.133",
+      "id": "path+file:///repo/crates/velnor-ci#0.1.134",
       "keywords": [],
       "license": "Apache-2.0",
       "license_file": null,
@@ -966,7 +998,7 @@
           "test": true
         }
       ],
-      "version": "0.1.133"
+      "version": "0.1.134"
     },
     {
       "authors": [],
@@ -1176,7 +1208,7 @@
       "edition": "2024",
       "features": {},
       "homepage": "https://github.com/tailrocks/velnor-new",
-      "id": "path+file:///repo/crates/velnor-gen#0.1.133",
+      "id": "path+file:///repo/crates/velnor-gen#0.1.134",
       "keywords": [],
       "license": "Apache-2.0",
       "license_file": null,
@@ -1233,7 +1265,7 @@
           "test": true
         }
       ],
-      "version": "0.1.133"
+      "version": "0.1.134"
     },
     {
       "authors": [],
@@ -3389,7 +3421,7 @@
           "path": "/repo/crates/velnor-gen",
           "registry": null,
           "rename": null,
-          "req": "=0.1.133",
+          "req": "=0.1.134",
           "source": null,
           "target": null,
           "uses_default_features": true
@@ -4992,8 +5024,8 @@
     "path+file:///repo/crates/velnor-runner-image-manifest#0.1.0",
     "path+file:///repo/crates/velnor-test-support#0.0.0",
     "path+file:///repo/crates/velnor-cache-rules#0.0.0",
-    "path+file:///repo/crates/velnor-ci#0.1.133",
-    "path+file:///repo/crates/velnor-gen#0.1.133",
+    "path+file:///repo/crates/velnor-ci#0.1.134",
+    "path+file:///repo/crates/velnor-gen#0.1.134",
     "path+file:///repo/crates/velnor-model#0.0.0",
     "path+file:///repo/crates/velnor-release#0.0.0",
     "path+file:///repo/crates/velnor-render#0.0.0",
@@ -5014,8 +5046,8 @@
     "path+file:///repo/crates/velnor-runner-image-manifest#0.1.0",
     "path+file:///repo/crates/velnor-test-support#0.0.0",
     "path+file:///repo/crates/velnor-cache-rules#0.0.0",
-    "path+file:///repo/crates/velnor-ci#0.1.133",
-    "path+file:///repo/crates/velnor-gen#0.1.133",
+    "path+file:///repo/crates/velnor-ci#0.1.134",
+    "path+file:///repo/crates/velnor-gen#0.1.134",
     "path+file:///repo/crates/velnor-model#0.0.0",
     "path+file:///repo/crates/velnor-release#0.0.0",
     "path+file:///repo/crates/velnor-render#0.0.0",

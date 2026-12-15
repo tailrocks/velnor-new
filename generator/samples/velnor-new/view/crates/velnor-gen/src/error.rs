@@ -187,10 +187,10 @@ impl fmt::Display for GenerateError {
         match self {
             Self::HomebrewHelperTooOld(version) => display::fmt_homebrew_floor(f, version),
             Self::RulesetNeedsDefaultApp { slug } => write!(f, "release: the release tag rulesets name the velnor-release App as their bypass actor; {RELEASE_CONFIG_PATH} sets release_app_slug {slug:?}, whose App id velnor-gen does not know"),
-            Self::ReleaseToolMissing { tool, runner } => write!(f, "release: mise.toml and mise.lock must pin `{tool}` on `{runner}` for the zigbuild compile of the release binaries"),
-            Self::ReleaseToolRepeated { tool, runner } => write!(f, "release: mise.toml lists `{tool}` under more than one key on `{runner}`; keep one"),
-            Self::ReleaseToolKeyNotAccepted { tool, runner, keys } => write!(f, "release: mise.toml pins `{tool}` under a key other than the accepted one on `{runner}`; use {}", one_of(keys)),
-            Self::ReleaseToolVersionNotExact { tool, runner, version } => write!(f, "release: mise.toml must pin `{tool}` to an exact version such as 1.2.3 on `{runner}`, not `{version}`"),
+            Self::ReleaseToolMissing { .. }
+            | Self::ReleaseToolRepeated { .. }
+            | Self::ReleaseToolKeyNotAccepted { .. }
+            | Self::ReleaseToolVersionNotExact { .. } => fmt_release_tool_error(self, f),
             Self::ZigbuildTaskWithImages => f.write_str("`zigbuild_tools_task` of .velnor/release.toml cannot be used with `[[image]]`: images compile with the zig and cargo-zigbuild of the top-level mise tools, so pinning them does not help; remove `zigbuild_tools_task`"),
             Self::ReleaseLockfileDisabled { path } => write!(f, "{path}: release builds with cargo zigbuild require mise lockfiles to be enabled"),
             Self::ReleaseToolchainPath => f.write_str(
@@ -291,7 +291,8 @@ fn file_task_too_old(version: &HelperVersion) -> String {
         "velnor-ci {version} does not treat the file named by a lint's `./<path>` mise task as a lint input, so a pull request that edits only that file would skip the lint; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
     )
 }
-
+mod release_tool;
+use release_tool::fmt_release_tool_error;
 fn fmt_helper_floor(
     f: &mut fmt::Formatter<'_>,
     version: &HelperVersion,

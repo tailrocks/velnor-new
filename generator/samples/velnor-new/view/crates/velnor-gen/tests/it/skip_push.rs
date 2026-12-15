@@ -14,7 +14,8 @@ use crate::facts::TestResult;
 use crate::pipeline::{view, workflow};
 
 const KNOB: &[u8] = b"[ci]\nskip_push_after_merge_group = true\n";
-const SINGLE_SKIP: &str = "steps.merge_group.outputs.skip != 'true'";
+const SINGLE_SKIP: &str = "needs.rust-merge-group.outputs.skip_push != 'true'";
+const LOOKUP: &str = "rust-merge-group";
 const PLANNED_SKIP: &str = "needs.rust-plan.outputs.skip_push != 'true'";
 
 fn repo(
@@ -88,33 +89,23 @@ fn unknown_ci_key_is_refused() -> TestResult {
 }
 
 #[test]
-fn single_job_asks_the_helper_after_the_plan_and_skips_only_checks() -> TestResult {
+fn single_job_waits_for_the_lookup_job_and_skips_only_checks() -> TestResult {
     let text = workflow(&repo(&["Cargo.toml"], Some(KNOB), "0.1.103")?)?;
     let all = jobs(&text)?;
     let job = &all["rust"];
-    let names: Vec<&str> = job["steps"]
-        .as_array()
-        .ok_or("steps")?
-        .iter()
-        .filter_map(|step| step["name"].as_str())
-        .collect();
-    let plan = names
-        .iter()
-        .position(|n| *n == "velnor-ci plan")
-        .ok_or("plan")?;
-    assert_eq!(names[plan + 1], "velnor-ci merge-group-passed");
-    let ask = step(job, "velnor-ci merge-group-passed").ok_or("ask")?;
-    assert_eq!(ask["id"], "merge_group");
-    assert_eq!(ask["continue-on-error"], true);
-    assert_eq!(ask["env"]["GITHUB_TOKEN"], "${{ github.token }}");
-    let when = ask["if"].as_str().unwrap_or_default();
-    assert!(when.contains("github.event_name == 'push'"), "{when}");
-    assert!(when.contains("default_branch"), "{when}");
-    assert_eq!(job["permissions"]["actions"], "read");
-    assert_eq!(job["permissions"].as_object().ok_or("p")?.len(), 2);
+    assert_eq!(job["needs"], serde_json::json!([LOOKUP]));
+    assert!(step(job, "velnor-ci merge-group-passed").is_none(), "{job}");
+    assert!(job["permissions"]["actions"].is_null(), "{job}");
+    assert_eq!(job["permissions"].as_object().ok_or("p")?.len(), 1);
     assert_eq!(
         job["outputs"]["skip_push"],
-        "${{ steps.merge_group.outputs.skip }}"
+        "${{ needs.rust-merge-group.outputs.skip_push }}"
+    );
+    assert!(
+        job["if"]
+            .as_str()
+            .is_some_and(|when| when.contains("!cancelled()")),
+        "a push-only need is skipped on every other event: {job}"
     );
     for skipped in ["Format", "Lint", "Test"] {
         assert!(condition(job, skipped).contains(SINGLE_SKIP), "{skipped}");
@@ -125,8 +116,20 @@ fn single_job_asks_the_helper_after_the_plan_and_skips_only_checks() -> TestResu
         "Save the tools cache",
         "Check out",
     ] {
-        assert!(!condition(job, kept).contains("merge_group"), "{kept}");
+        assert!(!condition(job, kept).contains("skip_push"), "{kept}");
     }
+    let lookup = &all[LOOKUP];
+    let ask = step(lookup, "velnor-ci merge-group-passed").ok_or("ask")?;
+    assert_eq!(ask["id"], "merge_group");
+    assert_eq!(ask["continue-on-error"], true);
+    assert_eq!(ask["env"]["GITHUB_TOKEN"], "${{ github.token }}");
+    let when = ask["if"].as_str().unwrap_or_default();
+    assert!(when.contains("github.event_name == 'push'"), "{when}");
+    assert!(when.contains("default_branch"), "{when}");
+    assert_eq!(
+        lookup["outputs"]["skip_push"],
+        "${{ steps.merge_group.outputs.skip }}"
+    );
     assert!(!text.contains("rust-plan"), "{text}");
     assert!(!waived_on_push(&all["required"]), "{text}");
     Ok(())
@@ -141,12 +144,14 @@ fn planned_lanes_read_the_plan_job_flag_and_cache_jobs_keep_running() -> TestRes
     )?)?;
     let all = jobs(&text)?;
     let plan = &all["rust-plan"];
-    assert!(step(plan, "velnor-ci merge-group-passed").is_some());
-    assert_eq!(plan["permissions"]["actions"], "read");
+    assert!(step(plan, "velnor-ci merge-group-passed").is_none());
+    assert!(plan["permissions"]["actions"].is_null(), "{plan}");
+    assert_eq!(plan["needs"], serde_json::json!([LOOKUP]));
     assert_eq!(
         plan["outputs"]["skip_push"],
-        "${{ steps.merge_group.outputs.skip }}"
+        "${{ needs.rust-merge-group.outputs.skip_push }}"
     );
+    assert!(step(&all[LOOKUP], "velnor-ci merge-group-passed").is_some());
     let mut skipped = 0;
     for (id, job) in all.as_object().ok_or("jobs")? {
         for step in job["steps"].as_array().into_iter().flatten() {
@@ -170,6 +175,14 @@ fn planned_lanes_read_the_plan_job_flag_and_cache_jobs_keep_running() -> TestRes
     Ok(())
 }
 
+fn checks_out(job: &Value) -> bool {
+    job["steps"].as_array().into_iter().flatten().any(|step| {
+        step["uses"]
+            .as_str()
+            .is_some_and(|uses| uses.starts_with("actions/checkout"))
+    })
+}
+
 /// True when the job or any of its steps has a condition that mentions the
 /// queue-run skip. The gate must never carry one, or a skipped push would
 /// pass without running the gate.
@@ -186,27 +199,29 @@ fn waived_on_push(job: &Value) -> bool {
 }
 
 #[test]
-fn the_plan_job_holds_actions_read_only_and_nothing_gains_actions_write() -> TestResult {
-    let text = workflow(&repo(
-        &["Cargo.toml", "lab/Cargo.toml"],
-        Some(KNOB),
-        "0.1.103",
-    )?)?;
-    let base = workflow(&repo(&["Cargo.toml", "lab/Cargo.toml"], None, "0.1.88")?)?;
-    let (all, before) = (jobs(&text)?, jobs(&base)?);
-    assert_eq!(
-        all["rust-plan"]["permissions"]
-            .as_object()
-            .ok_or("p")?
-            .len(),
-        2
-    );
-    for (id, job) in all.as_object().ok_or("jobs")? {
-        assert_eq!(
-            job["permissions"]["actions"] == "write",
-            before[id]["permissions"]["actions"] == "write",
-            "{id}"
-        );
+fn only_the_lookup_job_holds_actions_and_nothing_gains_actions_write() -> TestResult {
+    for roots in [&["Cargo.toml"][..], &["Cargo.toml", "lab/Cargo.toml"][..]] {
+        let text = workflow(&repo(roots, Some(KNOB), "0.1.103")?)?;
+        let base = workflow(&repo(roots, None, "0.1.88")?)?;
+        let (all, before) = (jobs(&text)?, jobs(&base)?);
+        let lookup = &all[LOOKUP];
+        assert_eq!(lookup["permissions"]["actions"], "read");
+        assert!(!checks_out(lookup), "{lookup}");
+        assert_eq!(lookup["permissions"]["contents"], "read");
+        assert_eq!(lookup["permissions"].as_object().ok_or("p")?.len(), 2);
+        for (id, job) in all.as_object().ok_or("jobs")? {
+            assert_eq!(
+                job["permissions"]["actions"] == "write",
+                before[id]["permissions"]["actions"] == "write",
+                "{id}"
+            );
+            if checks_out(job) {
+                assert!(
+                    job["permissions"]["actions"].is_null(),
+                    "{id} checks the code out and holds actions: {job}"
+                );
+            }
+        }
     }
     Ok(())
 }

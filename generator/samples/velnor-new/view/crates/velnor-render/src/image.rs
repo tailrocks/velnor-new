@@ -19,6 +19,7 @@ use crate::image_check::check_job;
 use crate::image_gate::{EXEMPTIONS_JOB, admin_token, exemptions_job, gate_job};
 use crate::image_group::compile_groups;
 mod pinned;
+mod trusted;
 
 use crate::image_oci::{oci_job, oci_publish_job};
 pub(crate) use crate::image_paths::image_paths;
@@ -30,6 +31,7 @@ use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 use crate::{GENERATED_HEADER, MAX_WORKFLOW_BYTES, RenderedWorkflow, seal};
 use pinned::pinned_jobs;
+pub use trusted::trusted_image_steps;
 
 // helper-gate: first in tools-v0.1.132 via a7c328a553
 pub const IMAGE_OCI_HELPER: (u64, u64, u64) = (0, 1, 132);
@@ -235,10 +237,10 @@ pub fn render_image(
     render_image_with_mise(workflow, None)
 }
 
-pub fn render_image_with_mise(
+pub(crate) fn rendered_image(
     workflow: &ImageWorkflow<'_>,
     mise: Option<&velnor_model::MiseBinary>,
-) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
     let mut jobs = image_jobs(workflow);
     if let Some(pools) = workflow.self_hosted {
         crate::self_hosted::move_default_hosted_jobs(&mut jobs, workflow.runners.hosted(), pools)?;
@@ -259,6 +261,14 @@ pub fn render_image_with_mise(
     let rendered = RenderedWorkflow { jobs };
     check_rules(&rendered)?;
     require_app_token_helper(&rendered.jobs, workflow.helper)?;
+    Ok(rendered)
+}
+
+pub fn render_image_with_mise(
+    workflow: &ImageWorkflow<'_>,
+    mise: Option<&velnor_model::MiseBinary>,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    let rendered = rendered_image(workflow, mise)?;
     let document = [
         Some(entry("name", text("Image"))),
         Some(entry("on", triggers(workflow))),

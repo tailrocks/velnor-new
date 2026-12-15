@@ -108,6 +108,12 @@ pub struct Expectation {
     pub max_minos: Minos,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AppSignature<'a> {
+    pub info_plist: &'a [u8],
+    pub code_resources: Option<&'a [u8]>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Report {
     pub arch: MachoArch,
@@ -140,6 +146,22 @@ fn check_header(file: Region<'_>, expected: MachoArch) -> Result<(), MachoError>
 }
 
 pub fn check(bytes: &[u8], expect: &Expectation) -> Result<Report, MachoError> {
+    check_with_signature(bytes, *expect, None)
+}
+
+pub(crate) fn check_app(
+    bytes: &[u8],
+    expect: Expectation,
+    app: &AppSignature<'_>,
+) -> Result<Report, MachoError> {
+    check_with_signature(bytes, expect, Some(app))
+}
+
+fn check_with_signature(
+    bytes: &[u8],
+    expect: Expectation,
+    app: Option<&AppSignature<'_>>,
+) -> Result<Report, MachoError> {
     check_header(
         Region::new(bytes, Fault::Truncated("the Mach header")),
         expect.arch,
@@ -160,6 +182,7 @@ pub fn check(bytes: &[u8], expect: &Expectation) -> Result<Report, MachoError> {
             placement,
             commands.header_end(),
             arch,
+            app,
         )?),
         (None, MachoArch::Arm64) => return Err(MachoError::Unsigned),
         (None, MachoArch::X86_64) => None,
