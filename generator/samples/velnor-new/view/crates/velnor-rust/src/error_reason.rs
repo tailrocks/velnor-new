@@ -207,10 +207,7 @@ impl fmt::Display for Reason {
             Self::InvalidValue { key, value } => invalid_value(f, key, value),
             Self::ReuseWithoutPlanJob => f.write_str(REUSE_WITHOUT_PLAN_JOB),
             Self::CancelPushWithoutCoverage => f.write_str(CANCEL_PUSH_WITHOUT_COVERAGE),
-            Self::UnsupportedGlob { key, value } => write!(
-                f,
-                "{key} entry {value:?} uses ?, [ or ]; only * and ** are supported in a glob"
-            ),
+            Self::UnsupportedGlob { key, value } => fmt_unsupported_glob(f, key, value),
             Self::Hosting(error) => error.fmt(f),
             Self::OutOfRange {
                 key,
@@ -220,6 +217,9 @@ impl fmt::Display for Reason {
             } => write!(f, "{key} must be between {min} and {max}, got {value}"),
             Self::UnmatchedExclude(glob) => {
                 write!(f, "exclude entry {glob} matches no tracked Cargo.toml")
+            }
+            Self::FeatureForwardedThroughTargetTable { dependency, feature } => {
+                fmt_forwarded_feature(f, dependency, feature)
             }
             Self::HelperLock(error) => error.fmt(f),
             Self::OverlappingRules { .. }
@@ -265,6 +265,31 @@ impl fmt::Display for Reason {
             _ => fmt_tail(self, f),
         }
     }
+}
+
+fn fmt_unsupported_glob(f: &mut fmt::Formatter<'_>, key: &str, value: &str) -> fmt::Result {
+    write!(
+        f,
+        "{key} entry {value:?} uses ?, [ or ]; only * and ** are supported in a glob"
+    )
+}
+
+fn fmt_forwarded_feature(
+    f: &mut fmt::Formatter<'_>,
+    dependency: &str,
+    feature: &str,
+) -> fmt::Result {
+    write!(
+        f,
+        concat!(
+            "a feature of this package is turned on only through the dependency {dependency} ",
+            "of a sibling, which is declared under a [target.*] table; cargo enables it on ",
+            "some platforms only, so velnor-gen cannot tell whether the harness = false ",
+            "target needing {feature} is built"
+        ),
+        dependency = dependency,
+        feature = feature,
+    )
 }
 
 fn fmt_tail(reason: &Reason, f: &mut fmt::Formatter<'_>) -> fmt::Result {

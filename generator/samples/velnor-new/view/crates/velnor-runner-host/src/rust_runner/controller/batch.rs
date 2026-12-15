@@ -99,12 +99,12 @@ impl Run<'_> {
         match result {
             Err(error) => {
                 eprintln!("rust-runner poll held: {error}");
-                live.session_failed();
+                live.session_failed_because("poll", &error.to_string());
                 live.polling = false;
                 live.poll_retry_at = Some(now + RETRY);
             }
             Ok(PollPathResult::RefreshRequired) => {
-                live.session_failed();
+                live.session_expired();
                 live.polling = false;
                 self.spawn_refresh(connection);
             }

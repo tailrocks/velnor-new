@@ -28,7 +28,7 @@ min_version = "2026.10.17"
 
 [tools]
 rust = { version = "1.100.1", profile = "minimal", components = ["clippy", "rustfmt"], targets = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"], mr_boxington = true }
-mr-boxington = "2.0.1"
+mr-boxington = "2.1.0"
 hk = "2.8.0"
 cargo-binstall = "1.26.0"
 

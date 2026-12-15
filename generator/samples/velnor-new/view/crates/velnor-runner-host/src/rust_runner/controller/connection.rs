@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 use super::batch::Batch;
 use super::cursor::Cursor;
 use super::github::{Admin, QueueAccess};
+use super::readiness::{HeldReport, Phase};
 use super::sessions::CloseHistory;
 use crate::config::{ApprovedJobAuthorityPolicy, RepositoryConnection};
 use crate::launch_blocking::ListenFault;
@@ -18,6 +19,19 @@ pub(in crate::rust_runner) const ADMIN_RENEWAL: Duration = Duration::from_mins(2
 const ADMIN_RETRY: Duration = Duration::from_secs(30);
 const DEFAULT_BRANCH_TTL: Duration = Duration::from_mins(5);
 const SESSION_FAILURE_LIMIT: u32 = 3;
+const REFRESH_REFUSED: &str = "unauthorized";
+
+struct SessionFault {
+    step: &'static str,
+    reason: String,
+    at: Instant,
+}
+
+#[derive(Clone, Copy)]
+enum FaultKind {
+    Session,
+    Acknowledge,
+}
 const CLOSE_RETRY_BASE: Duration = Duration::from_secs(5);
 const CLOSE_RETRY_MAX: Duration = Duration::from_secs(60);
 
@@ -87,6 +101,8 @@ pub(super) struct Live {
     pub(super) refreshing: bool,
     session_failures: u32,
     ack_refusals: u32,
+    session_fault: Option<SessionFault>,
+    ack_fault: Option<SessionFault>,
     pub(super) closing: bool,
     pub(super) close_due: Instant,
     pub(super) close_history: CloseHistory,
@@ -126,6 +142,8 @@ impl Pending {
             refreshing: false,
             session_failures: 0,
             ack_refusals: 0,
+            session_fault: None,
+            ack_fault: None,
             closing: false,
             close_due: Instant::now(),
             close_history: CloseHistory::Untried,
@@ -162,26 +180,80 @@ impl Live {
         });
     }
 
-    pub(super) const fn session_healthy(&mut self) {
+    pub(super) fn session_healthy(&mut self) {
         self.session_failures = 0;
+        self.session_fault = None;
     }
 
     pub(super) const fn session_failed(&mut self) {
         self.session_failures = self.session_failures.saturating_add(1);
     }
 
-    pub(super) const fn acknowledged(&mut self) {
-        self.ack_refusals = 0;
+    pub(super) fn session_expired(&mut self) {
+        self.session_failed();
+        self.remember(FaultKind::Session, "poll", REFRESH_REFUSED, false);
     }
 
-    pub(super) const fn queue_drained(&mut self) {
+    pub(super) fn session_failed_because(&mut self, step: &'static str, reason: &str) {
+        self.session_failed();
+        self.remember(FaultKind::Session, step, reason, true);
+    }
+
+    pub(super) fn acknowledged(&mut self) {
+        self.ack_refusals = 0;
+        self.ack_fault = None;
+    }
+
+    pub(super) fn queue_drained(&mut self) {
         if !self.cursor.holds_deferred() {
             self.acknowledged();
         }
     }
 
-    pub(super) const fn acknowledge_refused(&mut self) {
+    pub(super) fn acknowledge_refused(&mut self) {
         self.ack_refusals = self.ack_refusals.saturating_add(1);
+        self.remember(FaultKind::Acknowledge, "acknowledge", REFRESH_REFUSED, true);
+    }
+
+    fn remember(&mut self, kind: FaultKind, step: &'static str, reason: &str, replace: bool) {
+        let slot = match kind {
+            FaultKind::Session => &mut self.session_fault,
+            FaultKind::Acknowledge => &mut self.ack_fault,
+        };
+        if !replace && slot.is_some() {
+            return;
+        }
+        *slot = Some(SessionFault {
+            step,
+            reason: reason.to_owned(),
+            at: Instant::now(),
+        });
+    }
+
+    fn report(&self) -> Option<(Instant, HeldReport)> {
+        let fault = self.published_fault()?;
+        Some((
+            fault.at,
+            HeldReport::new(
+                fault.step,
+                Some(self.binding.connection_id.as_str().to_owned()),
+                &fault.reason,
+            ),
+        ))
+    }
+
+    fn published_fault(&self) -> Option<&SessionFault> {
+        let session = (self.session_failures >= SESSION_FAILURE_LIMIT)
+            .then_some(self.session_fault.as_ref())
+            .flatten();
+        let acknowledge = (self.ack_refusals >= SESSION_FAILURE_LIMIT)
+            .then_some(self.ack_fault.as_ref())
+            .flatten();
+        match (session, acknowledge) {
+            (Some(session), Some(acknowledge)) if acknowledge.at >= session.at => Some(acknowledge),
+            (Some(session), _) => Some(session),
+            (None, acknowledge) => acknowledge,
+        }
     }
 
     pub(super) fn pollable(&self) -> bool {
@@ -206,13 +278,16 @@ impl Live {
     pub(super) fn refreshed(
         &mut self,
         now: Instant,
-        renewed: Option<(Admin, QueueSession)>,
+        renewed: Result<(Admin, QueueSession), ListenFault>,
     ) -> Result<(), ListenFault> {
         self.refreshing = false;
-        let Some((admin, session)) = renewed else {
-            self.session_failed();
-            self.poll_retry_at = Some(now + crate::launch::steady::RETRY);
-            return Ok(());
+        let (admin, session) = match renewed {
+            Ok(pair) => pair,
+            Err(error) => {
+                self.session_failed_because("session", &error.to_string());
+                self.poll_retry_at = Some(now + crate::launch::steady::RETRY);
+                return Ok(());
+            }
         };
         self.queue = QueueAccess::of(&session, &admin)?;
         self.admin = admin;
@@ -222,5 +297,40 @@ impl Live {
         }
         self.admin_due = now + self.renewal;
         Ok(())
+    }
+}
+
+impl super::Run<'_> {
+    pub(super) fn heartbeat_phase(&self) -> Phase {
+        if !self.machine_ok {
+            Phase::MachineUnavailable
+        } else if self.runner.is_failing() {
+            Phase::RunnerFailing
+        } else if self
+            .connections
+            .iter()
+            .any(|live| live.service != Service::Closed && live.session_failing())
+        {
+            Phase::SessionFailing
+        } else {
+            Phase::Ready
+        }
+    }
+
+    pub(super) fn failing_held(&self, phase: Phase) -> Option<HeldReport> {
+        match phase {
+            Phase::RunnerFailing => self.runner.report(),
+            Phase::SessionFailing => self
+                .connections
+                .iter()
+                .filter(|live| live.service != Service::Closed && live.session_failing())
+                .filter_map(Live::report)
+                .max_by_key(|(at, _)| *at)
+                .map(|(_, report)| report),
+            Phase::Startup
+            | Phase::WaitingForCredentials
+            | Phase::MachineUnavailable
+            | Phase::Ready => None,
+        }
     }
 }
