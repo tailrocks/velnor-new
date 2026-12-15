@@ -244,7 +244,7 @@
     "jobs": [
       "image-cluster-svc-build-2",
       "private-sources",
-      "private-sources-3",
+      "private-sources-2",
       "private-sources-6",
       "private-sources-7"
     ],
@@ -470,7 +470,7 @@
   {
     "jobs": [
       "private-sources",
-      "private-sources-3",
+      "private-sources-2",
       "private-sources-6",
       "private-sources-7"
     ],
@@ -491,7 +491,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -510,7 +510,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -621,23 +621,6 @@
   },
   {
     "jobs": [
-      "private-sources-3"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "env": {
-        "GITHUB_TOKEN": "${{ github.token }}",
-        "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust-root\",\"job_name\":\"rust-root\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}${{ (needs.rust-plan.outputs.rust_tools_mode != 'none') && ((needs.rust-plan.outputs.rust_root_mode != 'none')) && ',' || '' }}${{ (needs.rust-plan.outputs.rust_tools_mode != 'none') && '{\"job_key\":\"rust-tools\",\"job_name\":\"rust-tools\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}]"
-      },
-      "name": "Check the request budget of the hand-off",
-      "run": ". \"$VELNOR_EXEC\" sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"
-    }
-  },
-  {
-    "jobs": [
       "private-sources"
     ],
     "regions": [
@@ -687,7 +670,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -773,7 +756,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -786,7 +769,7 @@
         "VELNOR_APP_PRIVATE_KEY": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"
       },
       "id": "private-token-rust-root",
-      "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
+      "if": "${{ (github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_root_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
       "name": "Create a read-only token for the private repositories",
       "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-lib --repository=other-lib"
     },
@@ -794,7 +777,28 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "role": "mint",
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_APP_CLIENT_ID": "${{ vars.VELNOR_DEPS_APP_ID }}",
+        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}"
+      },
+      "id": "private-token-rust-root",
+      "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
+      "name": "Create a read-only token for the private repositories",
+      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
+    },
+    "token": "private-token-rust-root"
+  },
+  {
+    "jobs": [
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -807,7 +811,7 @@
         "VELNOR_APP_PRIVATE_KEY": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"
       },
       "id": "private-token-rust-tools",
-      "if": "${{ needs.rust-plan.outputs.rust_tools_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
+      "if": "${{ (github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_tools_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
       "name": "Create a read-only token for the private repositories",
       "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-lib --repository=other-lib"
     },
@@ -1389,7 +1393,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -1450,23 +1454,6 @@
       },
       "name": "Install the build tools",
       "run": "mise -C \"$RUNNER_TEMP/mise-release\" --no-env --no-hooks install --locked"
-    }
-  },
-  {
-    "jobs": [
-      "private-sources-3"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
-        "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
-        "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e' || runner.os == 'Linux' && runner.arch == 'ARM64' && '56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6' || runner.os == 'macOS' && runner.arch == 'ARM64' && '39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607' || '' }}"
-      },
-      "name": "Install the released helper launcher",
-      "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
     }
   },
   {
@@ -1683,7 +1670,6 @@
   {
     "jobs": [
       "family",
-      "private-sources-3",
       "private-sources-4",
       "private-sources-5",
       "release-pr",
@@ -2118,7 +2104,7 @@
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4",
       "private-sources",
-      "private-sources-3",
+      "private-sources-2",
       "private-sources-6",
       "private-sources-7",
       "rust-3"
@@ -2156,7 +2142,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -2212,7 +2198,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -2472,24 +2458,6 @@
   },
   {
     "jobs": [
-      "private-sources-3"
-    ],
-    "regions": [
-      "between"
-    ],
-    "step": {
-      "continue-on-error": true,
-      "if": "${{ (steps.private_repo.outputs.private == 'true' && steps.release-asset-0.outputs.cache-hit != 'true' && steps.release-assets-fetch.outcome == 'success') && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}",
-      "name": "Save the verified release asset dataset.tar.zst",
-      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "with": {
-        "key": "release-asset-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        "path": "tests/fixtures/dataset/dataset.tar.zst"
-      }
-    }
-  },
-  {
-    "jobs": [
       "image-cluster-svc-build-2"
     ],
     "regions": [
@@ -2550,25 +2518,6 @@
       "if": "${{ !cancelled() }}",
       "name": "Seal the private sources to each job",
       "run": "velnor-ci sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS"
-    }
-  },
-  {
-    "jobs": [
-      "private-sources-3"
-    ],
-    "regions": [
-      "exported"
-    ],
-    "step": {
-      "env": {
-        "GITHUB_TOKEN": "${{ github.token }}",
-        "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust-root\",\"job_name\":\"rust-root\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}${{ (needs.rust-plan.outputs.rust_tools_mode != 'none') && ((needs.rust-plan.outputs.rust_root_mode != 'none')) && ',' || '' }}${{ (needs.rust-plan.outputs.rust_tools_mode != 'none') && '{\"job_key\":\"rust-tools\",\"job_name\":\"rust-tools\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}]",
-        "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}"
-      },
-      "if": "${{ !cancelled() }}",
-      "name": "Seal the private sources to each job",
-      "run": ". \"$VELNOR_EXEC\" sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
     }
   },
   {
@@ -2645,7 +2594,6 @@
   },
   {
     "jobs": [
-      "private-sources-3",
       "private-sources-6"
     ],
     "regions": [
@@ -2655,19 +2603,6 @@
       "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' }}",
       "name": "Stage the sources of rust-root",
       "run": ". \"$VELNOR_EXEC\" sources stage --job-key rust-root"
-    }
-  },
-  {
-    "jobs": [
-      "private-sources-3"
-    ],
-    "regions": [
-      "window"
-    ],
-    "step": {
-      "if": "${{ needs.rust-plan.outputs.rust_tools_mode != 'none' }}",
-      "name": "Stage the sources of rust-tools",
-      "run": ". \"$VELNOR_EXEC\" sources stage --job-key rust-tools"
     }
   },
   {
@@ -3555,7 +3490,7 @@
   {
     "jobs": [
       "private-sources",
-      "private-sources-3",
+      "private-sources-2",
       "private-sources-4",
       "private-sources-5",
       "private-sources-6",
@@ -3784,25 +3719,6 @@
   },
   {
     "jobs": [
-      "image-cluster-svc-build-2",
-      "rust-3"
-    ],
-    "regions": [
-      "window"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token.outputs.token }}",
-        "VELNOR_SERVER_URL": "${{ github.server_url }}"
-      },
-      "if": "${{ always() && steps.private-token.outputs.token != '' }}",
-      "name": "Fetch the dependencies, then drop the token",
-      "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
-    }
-  },
-  {
-    "jobs": [
       "private-sources"
     ],
     "regions": [
@@ -3837,24 +3753,6 @@
       "if": "${{ always() && steps.private-token-image-cluster-svc-build.outputs.token != '' }}",
       "name": "Fetch the dependencies, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
-    }
-  },
-  {
-    "jobs": [
-      "private-sources-3"
-    ],
-    "regions": [
-      "window"
-    ],
-    "step": {
-      "env": {
-        "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_PRIVATE_TOKEN": "${{ steps.release-assets-token.outputs.token }}"
-      },
-      "id": "release-assets-fetch",
-      "if": "${{ always() && steps.release-assets-token.outputs.token != '' }}",
-      "name": "Fetch the release assets, then drop the token",
-      "run": ". \"$VELNOR_EXEC\" fetch-assets --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
     }
   },
   {
@@ -3934,7 +3832,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-2"
     ],
     "regions": [
       "between"
@@ -3947,67 +3845,6 @@
       "name": "Check the cached release assets without a token",
       "run": ". \"$VELNOR_EXEC\" fetch-assets --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
     }
-  },
-  {
-    "jobs": [
-      "private-sources-3"
-    ],
-    "regions": [
-      "window"
-    ],
-    "step": {
-      "env": {
-        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-root",
-        "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_FETCH_MANIFESTS": "[[\"436172676f2e746f6d6c\",true],[\"746f6f6c732f436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.private_repo.outputs.private == 'true' }}]]",
-        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust-root.outputs.token }}",
-        "VELNOR_SERVER_URL": "${{ github.server_url }}"
-      },
-      "if": "${{ always() && steps.private-token-rust-root.outputs.token != '' }}",
-      "name": "Fetch the dependencies, then drop the token",
-      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
-    }
-  },
-  {
-    "jobs": [
-      "private-sources-3"
-    ],
-    "regions": [
-      "window"
-    ],
-    "step": {
-      "env": {
-        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-tools",
-        "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_FETCH_MANIFESTS": "[[\"746f6f6c732f436172676f2e746f6d6c\",true],[\"436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.private_repo.outputs.private == 'true' }}]]",
-        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust-tools.outputs.token }}",
-        "VELNOR_SERVER_URL": "${{ github.server_url }}"
-      },
-      "if": "${{ always() && steps.private-token-rust-tools.outputs.token != '' }}",
-      "name": "Fetch the dependencies, then drop the token",
-      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
-    }
-  },
-  {
-    "jobs": [
-      "private-sources-6"
-    ],
-    "regions": [
-      "window"
-    ],
-    "role": "mint",
-    "step": {
-      "env": {
-        "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_APP_CLIENT_ID": "${{ vars.VELNOR_DEPS_APP_ID }}",
-        "VELNOR_APP_PRIVATE_KEY": "${{ secrets.VELNOR_DEPS_APP_PRIVATE_KEY }}"
-      },
-      "id": "private-token-rust-root",
-      "if": "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && ((github.event_name == 'merge_group' && steps.private-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (steps.sources_root.outputs.cache-hit != 'true') }}",
-      "name": "Create a read-only token for the private repositories",
-      "run": ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=shared-proto"
-    },
-    "token": "private-token-rust-root"
   },
   {
     "jobs": [
@@ -4093,7 +3930,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -4113,7 +3950,7 @@
   },
   {
     "jobs": [
-      "private-sources-3",
+      "private-sources-2",
       "private-sources-6"
     ],
     "regions": [
@@ -4134,7 +3971,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -5337,6 +5174,236 @@
         "sha256-linux-x64": "bc0315e9433084d25c8a6aa024a2099f7aea84f833b5b787979041d5dbee3954",
         "version": "0.1.131"
       }
+    }
+  },
+  {
+    "jobs": [
+      "rust-3"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && ((steps.sources_root.outputs.cache-hit != 'true') && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none') && steps.private-token.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-build-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ (always() && (steps.sources_root.outputs.cache-hit != 'true') && steps.private-token.outputs.token != '') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2",
+      "private-sources-4",
+      "release-pr",
+      "tag"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.135",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36",
+      "with": {
+        "sha256-linux-arm64": "56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6",
+        "sha256-linux-x64": "10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e",
+        "sha256-macos-arm64": "39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607",
+        "version": "0.1.135"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$VELNOR_CI_BIN/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+        "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+        "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e' || runner.os == 'Linux' && runner.arch == 'ARM64' && '56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6' || runner.os == 'macOS' && runner.arch == 'ARM64' && '39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607' || '' }}"
+      },
+      "name": "Install the released helper launcher",
+      "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust-root\",\"job_name\":\"rust-root\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}${{ ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_tools_mode != 'none') && (((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_root_mode != 'none')) && ',' || '' }}${{ ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_tools_mode != 'none') && '{\"job_key\":\"rust-tools\",\"job_name\":\"rust-tools\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}]"
+      },
+      "name": "Check the request budget of the hand-off",
+      "run": ". \"$VELNOR_EXEC\" sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.release-assets-token.outputs.token }}"
+      },
+      "id": "release-assets-fetch",
+      "if": "${{ always() && (!(steps.release-asset-0.outputs.cache-hit != 'true')) && steps.release-assets-token.outputs.token != '' }}",
+      "name": "Fetch the release assets, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch-assets --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "between"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_REPOSITORY": "${{ github.repository }}",
+        "VELNOR_API_URL": "${{ github.api_url }}"
+      },
+      "id": "private_asset_producer_recheck_0",
+      "if": "${{ (steps.private_repo.outputs.private == 'true' && steps.release-asset-0.outputs.cache-hit != 'true' && steps.release-assets-fetch.outcome == 'success') && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}",
+      "name": "Recheck that the repository is not anonymously visible before saving the cache",
+      "run": ". \"$VELNOR_EXEC\" cache private-recheck --fail-unavailable"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "between"
+    ],
+    "step": {
+      "continue-on-error": true,
+      "if": "${{ ((steps.private_repo.outputs.private == 'true' && steps.release-asset-0.outputs.cache-hit != 'true' && steps.release-assets-fetch.outcome == 'success') && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))) && (steps.private_asset_producer_recheck_0.outputs.not_public == 'true') }}",
+      "name": "Save the verified release asset dataset.tar.zst",
+      "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "with": {
+        "key": "release-asset-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "path": "tests/fixtures/dataset/dataset.tar.zst"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "if": "${{ (github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_root_mode != 'none' }}",
+      "name": "Stage the sources of rust-root",
+      "run": ". \"$VELNOR_EXEC\" sources stage --job-key rust-root"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-root",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_FETCH_MANIFESTS": "[[\"436172676f2e746f6d6c\",true],[\"746f6f6c732f436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}]]",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust-root.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-root.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "if": "${{ (github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_tools_mode != 'none' }}",
+      "name": "Stage the sources of rust-tools",
+      "run": ". \"$VELNOR_EXEC\" sources stage --job-key rust-tools"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_HOME": "${{ runner.temp }}/velnor-sources/rust-tools",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_FETCH_MANIFESTS": "[[\"746f6f6c732f436172676f2e746f6d6c\",true],[\"436172676f2e746f6d6c\",${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}]]",
+        "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-rust-tools.outputs.token }}",
+        "VELNOR_SERVER_URL": "${{ github.server_url }}"
+      },
+      "if": "${{ always() && steps.private-token-rust-tools.outputs.token != '' }}",
+      "name": "Fetch the dependencies, then drop the token",
+      "run": ". \"$VELNOR_EXEC\" fetch --manifests-env VELNOR_FETCH_MANIFESTS"
+    }
+  },
+  {
+    "jobs": [
+      "private-sources-2"
+    ],
+    "regions": [
+      "exported"
+    ],
+    "step": {
+      "env": {
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "VELNOR_API_URL": "${{ github.api_url }}",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust-root\",\"job_name\":\"rust-root\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}${{ ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_tools_mode != 'none') && (((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_root_mode != 'none')) && ',' || '' }}${{ ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_tools_mode != 'none') && '{\"job_key\":\"rust-tools\",\"job_name\":\"rust-tools\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}]",
+        "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}"
+      },
+      "if": "${{ !cancelled() }}",
+      "name": "Seal the private sources to each job",
+      "run": ". \"$VELNOR_EXEC\" sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
     }
   }
 ]

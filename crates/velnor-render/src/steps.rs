@@ -259,10 +259,7 @@ fn consuming(kind: &StepKind, rendered: Vec<RenderedStep>) -> Vec<RenderedStep> 
             ..
         }
     ) {
-        return rendered
-            .into_iter()
-            .flat_map(crate::private_steps::consume_fetch)
-            .collect();
+        return crate::private_steps::consume_fetch(rendered);
     }
     rendered
 }

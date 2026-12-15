@@ -182,8 +182,8 @@ pub(crate) fn release_phase(sources: &PrivateSources, manifest: &str) -> Vec<Ren
     phase
 }
 
-pub(crate) fn consume_fetch(fetch: RenderedStep) -> Vec<RenderedStep> {
-    crate::revoking::consume(fetch, TOKEN_STEP, Some(fetch_step::WITHOUT_TOKEN))
+pub(crate) fn consume_fetch(fetches: Vec<RenderedStep>) -> Vec<RenderedStep> {
+    crate::revoking::consume_all(fetches, TOKEN_STEP, Some(fetch_step::WITHOUT_TOKEN))
 }
 
 pub(crate) fn anonymous_fetch(manifest: &str) -> RenderedStep {

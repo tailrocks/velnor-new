@@ -59,6 +59,36 @@ pub(crate) fn consume(
     token: &str,
     without_token: Option<&str>,
 ) -> Vec<RenderedStep> {
+    let (step, twin) = credentialed(step, token, without_token);
+    std::iter::once(step)
+        .chain([backstop(token)])
+        .chain(twin)
+        .collect()
+}
+
+pub(crate) fn consume_all(
+    steps: Vec<RenderedStep>,
+    token: &str,
+    without_token: Option<&str>,
+) -> Vec<RenderedStep> {
+    let (mut consumed, twins): (Vec<_>, Vec<_>) = steps
+        .into_iter()
+        .map(|step| credentialed(step, token, without_token))
+        .unzip();
+    consumed.push(backstop(token));
+    consumed.extend(twins.into_iter().flatten());
+    consumed
+}
+
+fn credentialed(
+    step: RenderedStep,
+    token: &str,
+    without_token: Option<&str>,
+) -> (RenderedStep, Option<RenderedStep>) {
+    let condition = match step.condition.as_deref() {
+        Some(own) => format!("always() && ({}) && {}", bare(own), held(token)),
+        None => format!("always() && {}", held(token)),
+    };
     let twin = without_token.map(|name| {
         let absent = format!("steps.{token}.outputs.token == ''");
         RenderedStep {
@@ -77,16 +107,13 @@ pub(crate) fn consume(
             ..step.clone()
         }
     });
-    [
+    (
         RenderedStep {
-            condition: Some(condition(token)),
+            condition: Some(expression(&condition)),
             ..step
         },
-        backstop(token),
-    ]
-    .into_iter()
-    .chain(twin)
-    .collect()
+        twin,
+    )
 }
 
 pub(crate) fn is_revoke(step: &RenderedStep) -> bool {

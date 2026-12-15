@@ -306,7 +306,7 @@ fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<Rendere
             ..step
         };
         steps.extend([check, unless(token)]);
-        steps.extend(consume_fetch(unless(fetch)));
+        steps.extend(consume_fetch(vec![unless(fetch)]));
     }
     steps.push(install_tools(None));
     steps.extend(workflow.mirror.map(mirror_step));

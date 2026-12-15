@@ -363,7 +363,7 @@
             "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token.outputs.token }}",
             "VELNOR_SERVER_URL": "${{ github.server_url }}"
           },
-          "if": "${{ always() && steps.private-token.outputs.token != '' }}",
+          "if": "${{ (always() && (steps.sources_root.outputs.cache-hit != 'true') && steps.private-token.outputs.token != '') && (github.event_name != 'push' || github.run_attempt != 1 || (steps.tip.outputs.ready == 'true')) }}",
           "name": "Fetch the dependencies, then drop the token",
           "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml"
         },

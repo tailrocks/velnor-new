@@ -872,14 +872,14 @@
   },
   {
     "mints": true,
-    "name": "private-sources-3",
+    "name": "private-sources-2",
     "shape": {
       "cache-mode": "write",
       "environment": {
         "deployment": false,
         "name": "private-sources"
       },
-      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))) && ((needs.rust-plan.outputs.rust_root_mode != 'none') || (needs.rust-plan.outputs.rust_tools_mode != 'none')) }}",
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))) && (((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_root_mode != 'none') || ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_tools_mode != 'none')) }}",
       "needs": [
         "rust-plan"
       ],
