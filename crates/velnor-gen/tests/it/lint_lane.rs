@@ -174,7 +174,7 @@ fn each_lint_job_runs_its_tool_as_one_command_or_one_pinned_action() -> TestResu
     assert_eq!(mise_actions.len(), 1);
     assert_eq!(
         install["uses"],
-        "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d"
+        "jdx/mise-action@3277a0f272901982804abc53abd93520db809be4"
     );
     assert!(install["with"]["install_args"].is_null());
     for key in ["install", "cache", "env", "export_path", "add_shims_to_path"] {
