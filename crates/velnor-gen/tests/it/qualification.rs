@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::declared_fixture::{TestResult, rendered_text, rendered_text_at};
+use crate::declared_fixture::{TestResult, rendered_text};
 use crate::drift::committed_view;
 use crate::yaml_tree::document;
 use velnor_model::RepoPath;
@@ -125,7 +125,7 @@ fn script_call(run: &str) -> Option<(&str, &str)> {
 #[test]
 fn the_committed_workflow_and_the_sample_are_what_the_repository_config_renders() -> TestResult {
     let config = read(".velnor/workflows.toml")?;
-    let rendered = rendered_text_at(&config, "qualification", "0.1.132")?;
+    let rendered = rendered_text(&config, "qualification")?;
     let view = committed_view(&repo(""))?;
     let root_rendered = velnor_gen::generated_files(&view)?
         .remove(&RepoPath::new(".github/workflows/qualification.yml")?)
