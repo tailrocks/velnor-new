@@ -28,7 +28,7 @@ fn trusted_before_restore(step: &serde_json::Value) -> bool {
                 | "tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36"
                 | "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
                 | "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
-                | "jdx/mise-action@3277a0f272901982804abc53abd93520db809be4"
+                | "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92"
         );
     }
     step["run"].as_str().map(plain).is_some_and(|run| {
