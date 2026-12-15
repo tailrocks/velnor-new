@@ -193,6 +193,10 @@ public_test!(
     unavailable::refused_for_good
 );
 public_test!(
+    rust_runner_controller_rejects_a_complete_breach_record_without_the_orb_completion_sentinel,
+    runners::rejects_a_complete_breach_record_without_the_orb_completion_sentinel
+);
+public_test!(
     rust_runner_controller_degrades_after_three_failed_runner_exits,
     runners::counts_failures_not_breaches
 );
