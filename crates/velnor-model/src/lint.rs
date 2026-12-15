@@ -81,10 +81,6 @@ pub enum LintCommand {
     Alint {
         config: RepoPath,
     },
-    AlintIsolated {
-        config: RepoPath,
-        tool: String,
-    },
     Probe(RepoPath),
     MiseTask(String),
     SecretScan {

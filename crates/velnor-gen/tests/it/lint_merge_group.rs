@@ -109,11 +109,11 @@ fn a_single_job_workflow_folds_its_lints_into_the_rust_job_and_skips_them_after_
         .filter(|step| {
             matches!(
                 step["name"].as_str(),
-                Some("Check out" | "Install mise" | "Run scripts/alint-line-cap-probe.sh")
+                Some("Check out" | "Install tools" | "Run alint" | "Run scripts/alint-line-cap-probe.sh")
             )
         })
         .collect();
-    assert_eq!(gated.len(), 3, "{alint_steps:?}");
+    assert_eq!(gated.len(), 4, "{alint_steps:?}");
     assert!(gated.iter().all(|step| {
         step["if"]
             .as_str()

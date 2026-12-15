@@ -10,7 +10,7 @@ use velnor_model::{
 
 use crate::detect_checks::generator_root;
 use crate::lane::PLAN_JOB;
-use crate::lint_tools::{ALINT, JACTIONLINT, NODE, RUST, SHELLCHECK, requested_version, usable};
+use crate::lint_tools::{ALINT, JACTIONLINT, NODE, RUST, SHELLCHECK, usable};
 use crate::mbx_pin::MBX_TOOL;
 use crate::plan::{CHECKOUT_DEPTH, job, mbx, quick, step};
 use crate::plan_tools::{mirror_step, tools_save, tools_tree};
@@ -92,9 +92,6 @@ fn install(facts: &RepoFacts, lint: &LintJob) -> Vec<Step> {
     if matches!(lint.kind, LintKind::GeneratedCheck { .. }) {
         return Vec::new();
     }
-    if matches!(lint.kind, LintKind::Alint { probe: Some(_), .. }) {
-        return vec![step(StepKind::InstallMiseIsolated)];
-    }
     match tool_install(facts, lint) {
         ToolInstall::All => vec![step(StepKind::InstallMise)],
         ToolInstall::These(names) if names.is_empty() => Vec::new(),
@@ -114,23 +111,11 @@ fn commands(facts: &RepoFacts, lint: &LintJob) -> Vec<LintCommand> {
             config: config.clone(),
             shellcheck: available(facts, SHELLCHECK),
         }],
-        LintKind::Alint { config, probe, .. } => probe.as_ref().map_or_else(
-            || {
-                vec![LintCommand::Alint {
-                    config: config.clone(),
-                }]
-            },
-            |script| {
-                vec![
-                    LintCommand::AlintIsolated {
-                        config: config.clone(),
-                        tool: requested_version(&facts.tools, &facts.config.runner, ALINT)
-                            .unwrap_or_else(|| resolved(facts, ALINT)),
-                    },
-                    LintCommand::Probe(script.clone()),
-                ]
-            },
-        ),
+        LintKind::Alint { config, probe, .. } => std::iter::once(LintCommand::Alint {
+            config: config.clone(),
+        })
+        .chain(probe.iter().cloned().map(LintCommand::Probe))
+        .collect(),
         LintKind::MiseTask { task, .. } => vec![LintCommand::MiseTask(task.clone())],
         LintKind::GeneratedCheck { .. } => Vec::new(),
         LintKind::SecretPatterns { allow } => vec![LintCommand::SecretScan {

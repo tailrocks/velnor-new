@@ -158,30 +158,15 @@ fn each_lint_job_runs_its_tool_as_one_command_or_one_pinned_action() -> TestResu
     assert_eq!(install["with"]["install_args"], "jactionlint shellcheck");
     assert_eq!(
         commands(&jobs["lint-alint"]),
-        ["bash scripts/alint-line-cap-probe.sh"]
+        [
+            "alint --format github --config .alint.yml --fail-on-warning check .",
+            "bash scripts/alint-line-cap-probe.sh"
+        ]
     );
     let install = install_step(&jobs["lint-alint"]);
-    let mise_actions: Vec<_> = jobs["lint-alint"]["steps"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|step| {
-            step["uses"]
-                .as_str()
-                .is_some_and(|uses| uses.starts_with("jdx/mise-action@"))
-        })
-        .collect();
-    assert_eq!(mise_actions.len(), 1);
-    assert_eq!(
-        install["uses"],
-        "jdx/mise-action@3277a0f272901982804abc53abd93520db809be4"
-    );
-    assert!(install["with"]["install_args"].is_null());
-    for key in ["install", "cache", "env", "export_path", "add_shims_to_path"] {
-        assert_eq!(install["with"][key], false, "{key}: {install}");
-    }
-    assert_eq!(install["with"]["working_directory"], "${{ runner.temp }}");
-    assert_eq!(install["env"]["MISE_NO_CONFIG"], "1");
+    assert!(install["with"]["install_args"]
+        .as_str()
+        .is_some_and(|tools| tools.contains("alint")));
     assert_eq!(
         commands(&jobs["lint-lint-generator-samples"]),
         ["mise run --force --skip-tools lint-generator-samples"]
@@ -231,7 +216,7 @@ fn a_mise_task_installs_the_configured_backend_qualified_tool_key() -> TestResul
 }
 
 #[test]
-fn the_alint_probe_is_the_only_lint_command() -> TestResult {
+fn the_alint_job_checks_the_repo_then_proves_the_line_cap_rejects_a_seeded_file() -> TestResult {
     let jobs = jobs(LINT_OWN)?;
     let steps = jobs["lint-alint"]["steps"]
         .as_array()
@@ -241,7 +226,9 @@ fn the_alint_probe_is_the_only_lint_command() -> TestResult {
         .filter_map(|step| step["run"].as_str())
         .filter(|run| !run.contains("MBX_CACHE_DIR"))
         .collect();
-    assert_eq!(order, ["bash scripts/alint-line-cap-probe.sh"]);
+    assert_eq!(order.len(), 2);
+    assert!(order[0].ends_with("--fail-on-warning check ."));
+    assert_eq!(order[1], "bash scripts/alint-line-cap-probe.sh");
     Ok(())
 }
 
