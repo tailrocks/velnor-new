@@ -257,4 +257,3 @@ fn a_declared_public_dependency_beside_a_private_one_saves_only_behind_the_verdi
     );
     Ok(())
 }
-
