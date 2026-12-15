@@ -30,7 +30,7 @@ impl Fixture {
         runner_name: &str,
         runner_container_id: &str,
         dind_container_id: &str,
-    ) -> TestResult<InitializationRecord> {
+    ) -> TestResult<(InitializationRecord, BootstrapStartReceipt)> {
         let budget = observation.budget;
         let objects = self.record_storage_objects(reservation_id).await?;
         self.record_storage_network(reservation_id).await?;
@@ -46,15 +46,16 @@ impl Fixture {
             budget,
             dind_container_id,
         };
-        self.record_bootstrap(
-            reservation_id,
-            runner_container_id,
-            dind_container_id,
-            &initialization.held,
-            &created,
-        )
-        .await?;
-        Ok(initialization)
+        let started = self
+            .record_bootstrap(
+                reservation_id,
+                runner_container_id,
+                dind_container_id,
+                &initialization.held,
+                &created,
+            )
+            .await?;
+        Ok((initialization, started))
     }
 
     pub(super) async fn record_storage_objects(
@@ -182,7 +183,7 @@ impl Fixture {
         dind_container_id: &str,
         held: &VerifiedMetadataInitializationHandoff,
         created: &CreatedProofFixture<'_>,
-    ) -> TestResult {
+    ) -> TestResult<BootstrapStartReceipt> {
         for (role, container_id) in [
             (BootstrapContainerRole::Runner, runner_container_id),
             (BootstrapContainerRole::Dind, dind_container_id),
@@ -219,6 +220,6 @@ impl Fixture {
         self.scope
             .record_storage_initializer_removed(&removal, &removed)
             .await?;
-        Ok(())
+        Ok(started)
     }
 }

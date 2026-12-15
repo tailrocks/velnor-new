@@ -26,8 +26,6 @@ mod resource_probe;
 pub(crate) use resource_probe::publication::{
     RemovedPublicationFixture, job_facts_publication_for_test, removed_cleanup_for_test,
 };
-#[cfg(test)]
-pub(crate) use resource_probe::{FilesystemInstanceDigestInput, filesystem_instance_digest};
 pub(crate) use resource_probe::{
     ProjectedCandidate, inspect_projected_candidate, qualify_mac_family,
 };

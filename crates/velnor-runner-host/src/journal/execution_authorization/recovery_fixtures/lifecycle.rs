@@ -20,7 +20,7 @@ use crate::worker::execution_authorization::{
 };
 use crate::worker::storage_initialization::VerifiedStorageInitializationReady;
 
-use super::{TestResult, channel};
+use super::TestResult;
 
 pub(super) const ENGINE_ID: &str = "01234567-89ab-cdef-0123-456789abcdef";
 pub(super) const ROOT_DIGEST: &str =
@@ -176,7 +176,7 @@ impl Fixture {
     }
 
     async fn bind_execution(&self, reserved: &ReservedExecution) -> TestResult<ReadyExecution> {
-        let initialization = self
+        let (initialization, started) = self
             .record_resources(
                 reserved.reservation_id,
                 &reserved.observation,
@@ -234,14 +234,14 @@ impl Fixture {
             .metadata_initialization_ready(reserved.reservation_id)
             .await?
             .ok_or("metadata readiness")?;
-        let channel = channel::build(
+        let channel = self.build_channel(
+            reserved,
             &binding,
-            &metadata,
-            &initialization.observed,
-            self.scope.connection_id().as_str(),
-            SCALE_SET_ID,
-            reserved.request_id,
-            &reserved.runner,
+            &ChannelProofs {
+                initialization: &initialization,
+                started: &started,
+                storage: &storage,
+            },
         )?;
         Ok(ReadyExecution {
             intent_id: reserved.intent_id,
@@ -373,7 +373,7 @@ mod github;
 mod records;
 #[path = "lifecycle/resources.rs"]
 mod resources;
-use records::{InitializationRecord, ReservedExecution};
+use records::{ChannelProofs, InitializationRecord, ReservedExecution};
 #[path = "lifecycle/support.rs"]
 mod support;
 

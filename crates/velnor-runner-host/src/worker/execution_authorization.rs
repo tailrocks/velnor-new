@@ -4,6 +4,8 @@
 mod channel;
 mod publication;
 
+#[cfg(test)]
+pub(crate) use channel::{ChannelIdentity, MeasuredChannel, verify_measured_channel};
 pub(crate) use channel::{
     ExecutionRequestRead, ProofChannelMeasurement, VerifiedExecutionRequest, measure_proof_channel,
     read_execution_request,

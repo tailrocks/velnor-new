@@ -121,7 +121,12 @@ fn publication_record_for_test(
                 statx_device_minor: directory.statx_device_minor,
                 filesystem_type_magic: directory.filesystem_type_magic,
                 filesystem_id: directory.filesystem_id,
-                mount_root: "/".to_owned(),
+                mount_root: directory
+                    .mount_root
+                    .strip_suffix("/source-proof/control")
+                    .filter(|root| !root.is_empty())
+                    .unwrap_or("/")
+                    .to_owned(),
                 mount_source: directory.mount_source.clone(),
                 readback_sha256: digest.to_owned(),
             },

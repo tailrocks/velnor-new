@@ -283,7 +283,7 @@ fn mount_root(contract: &StorageAttachmentContract) -> String {
 
 fn mount_id(contract: &StorageAttachmentContract, index: usize) -> u64 {
     if contract.role == StorageRole::EngineMetadata {
-        30
+        30 + index as u64
     } else {
         index as u64 + 1
     }

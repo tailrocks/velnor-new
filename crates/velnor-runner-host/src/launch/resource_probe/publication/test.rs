@@ -68,7 +68,12 @@ fn external_record(
     guest_image: &[u8],
 ) -> JobFactsPublicationRecord {
     let mut directory = channel.job_facts_directory().clone();
-    directory.mount_root = "/".to_owned();
+    directory.mount_root = directory
+        .mount_root
+        .strip_suffix("/job-facts")
+        .filter(|root| !root.is_empty())
+        .unwrap_or("/")
+        .to_owned();
     directory.read_only = false;
     let runtime = ready.runtime_identity();
     let runtime_identity_directory = ExecutionChannelDirectory {

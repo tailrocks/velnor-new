@@ -31,6 +31,10 @@ impl StorageObservationFixture {
         &self.images
     }
 
+    pub(crate) fn engine(&self) -> &SelectedEngineContext {
+        &self.engine
+    }
+
     pub(crate) fn for_test(
         engine_id: &str,
         root_digest: &str,

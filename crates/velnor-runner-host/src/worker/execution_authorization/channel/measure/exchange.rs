@@ -20,8 +20,8 @@ use crate::{
 };
 
 use super::{
-    acknowledgment::validated_then_ack, attachments::validate_storage_attachments, decode_line,
-    encode_line, protocol, read_stdout_line, validate_observation, within,
+    acknowledgment::validated_then_ack, decode_line, encode_line, protocol, read_stdout_line,
+    verify_observation, within,
 };
 
 const HELPER_PATH: &str = "/velnor/resource-probe";
@@ -59,10 +59,7 @@ pub(super) async fn exchange_channel_record(
     let record_bytes = read_stdout_line(&mut output, deadline).await?;
     let observation: ExecutionChannelObservation = decode_line(&record_bytes, WORKER_RECORD_LIMIT)?;
     validated_then_ack(
-        || {
-            validate_observation(&observation, &request.operation_id, storage.guest_boot_id())?;
-            validate_storage_attachments(&observation, storage, started)
-        },
+        || verify_observation(&observation, &request.operation_id, storage, started),
         || async {
             acknowledge_exec(
                 docker,
