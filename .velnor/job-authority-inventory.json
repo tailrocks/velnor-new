@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "generator_source_sha": "467bbaead682ccd497d82e5dc60e53ef50b70f03",
-  "inventory_sha256": "7d828dfcf5f1613429bf0fda40cc33c36af659c0a04a5693e82563ad9ae74c5f",
+  "inventory_sha256": "b64ba8e0070e4dbd9c7667eeec6b2c0298965709f2194bdc3ca412db198a10c7",
   "workflows": [
     {
       "path": ".github/workflows/ci.yml",
-      "content_sha256": "86dada3d6ec18381af891cba548e50d7c32679a2ad6bfece3c87d24afa2517a9",
+      "content_sha256": "4c3b4ff678b54d5f3537547a4355f500e6f6e3ed6925ccb22088ae10b77c5d60",
       "calls": [],
       "jobs": [
         {

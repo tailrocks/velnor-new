@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use velnor_gen::io::{add_manifests, read_files};
@@ -223,6 +224,7 @@ fn walk(
     directory: &Path,
     tracked: &mut BTreeSet<RepoPath>,
     symlinks: &mut BTreeSet<RepoPath>,
+    executables: &mut BTreeSet<RepoPath>,
 ) -> Result<(), Box<dyn Error>> {
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -233,13 +235,16 @@ fn walk(
             continue;
         }
         if kind.is_dir() {
-            walk(root, &entry.path(), tracked, symlinks)?;
+            walk(root, &entry.path(), tracked, symlinks, executables)?;
             continue;
         }
         let relative = entry.path().strip_prefix(root)?.to_path_buf();
         let path = RepoPath::new(relative.to_str().ok_or("a repository path is not UTF-8")?)?;
         if kind.is_symlink() {
             symlinks.insert(path.clone());
+        }
+        if entry.metadata()?.permissions().mode() & 0o111 != 0 {
+            executables.insert(path.clone());
         }
         tracked.insert(path);
     }
@@ -249,14 +254,15 @@ fn walk(
 fn committed_view(root: &Path) -> Result<RepoView, Box<dyn Error>> {
     let mut tracked = BTreeSet::new();
     let mut symlinks = BTreeSet::new();
-    walk(root, root, &mut tracked, &mut symlinks)?;
+    let mut executables = BTreeSet::new();
+    walk(root, root, &mut tracked, &mut symlinks, &mut executables)?;
     let mut view = RepoView {
         repository: RepositoryIdentity::Named("tailrocks/velnor-new".to_owned()),
         files: read_files(root, &wanted_files(&tracked))?,
         tracked_paths: tracked,
         symlinks,
         gitlinks: BTreeSet::default(),
-        executables: BTreeSet::default(),
+        executables,
         filtered: BTreeSet::default(),
         rust_metadata: BTreeMap::new(),
     };
