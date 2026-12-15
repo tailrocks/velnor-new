@@ -80,7 +80,7 @@ async fn lifecycle_skips_the_acknowledgement_when_not_asked() -> Result<()> {
 #[tokio::test]
 async fn lifecycle_deletes_the_session_when_acquire_fails() -> Result<()> {
     let behavior = Behavior {
-        unusable_job: true,
+        acquire_failure: Some(200),
         ..Behavior::default()
     };
     let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
@@ -230,7 +230,7 @@ async fn shutdown_during_the_acquire_request_completes_the_claimed_job() -> Resu
 #[tokio::test]
 async fn shutdown_during_the_acquire_retry_wait_ends_with_no_job() -> Result<()> {
     let behavior = Behavior {
-        acquire_fails: true,
+        acquire_failure: Some(500),
         ..Behavior::default()
     };
     let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
