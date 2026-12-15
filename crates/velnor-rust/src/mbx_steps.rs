@@ -10,7 +10,7 @@ use velnor_model::{
 
 use crate::lane::PLAN_JOB;
 use crate::mbx_pin::{MBX_PIN_HELPER, MBX_TOOL, exact_release};
-use crate::plan::{MBX_STORE_OUT_DIR_HELPER, job, step};
+use crate::plan::{MBX_STORE_OUT_DIR_HELPER, job, quick, step};
 
 // helper-gate: first in tools-v0.1.111 via 534aa8684b
 pub(crate) const MBX_OUT_DIR_HELPER: (u64, u64, u64) = (0, 1, 111);
@@ -197,6 +197,7 @@ fn insert_grant_job(facts: &RepoFacts, helper: &HelperRelease, jobs: &mut Vec<Jo
         runs_on: RunnerLabel::from_static(RUNNER_X64),
         permissions: Permissions(BTreeMap::from([(PermissionScope::IdToken, Access::Write)])),
         timeout_minutes: 5,
+        pr: quick(facts),
         steps: vec![
             step(StepKind::InstallHelper(helper.clone())),
             step(StepKind::MbxGrant),

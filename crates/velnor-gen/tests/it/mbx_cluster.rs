@@ -13,6 +13,7 @@ use crate::facts::TestResult;
 use crate::job_trust_boundary::violations;
 use crate::job_trust_boundary_credential::write_job_violations;
 use crate::pipeline::{pin_helper, view, workflow};
+use crate::pr_ci_sim::{pull, simulate, state};
 use crate::yaml_tree::document;
 
 const ON: &[u8] = b"[cache]\nmbx_remote = \"cluster\"\n";
@@ -268,6 +269,17 @@ fn the_redeem_runs_on_a_self_hosted_runner_with_a_ticket_and_the_grant_on_truste
     ] {
         let got = evaluate(&grant, &context("github-hosted", "", event, head))?;
         assert_eq!(got.truthy(), expected, "{event} head={head}");
+    }
+    for shape in SHAPES {
+        let tree = document(&generated(
+            Some(&config(&format!("pr_ci = 'label'\n{shape}"))),
+            FIRST,
+        )?)?;
+        let results = simulate(&tree, &pull(false, &[]), &[])?;
+        let consumer = if shape.is_empty() { "rust" } else { "rust-lint" };
+        for id in [GRANT, consumer] {
+            assert_eq!(state(&results, id), "success", "{shape} {id}");
+        }
     }
     Ok(())
 }
