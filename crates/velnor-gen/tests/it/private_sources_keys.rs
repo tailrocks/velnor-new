@@ -30,7 +30,7 @@ fn private_sources_keep_working_without_the_sealed_hand_off_keys() -> TestResult
 #[test]
 fn private_sources_handoff_requires_its_helper_floor() -> TestResult {
     let both = format!("{SECTION}{ENVIRONMENT}{SIGNING}");
-    let repo = private_repo(&["Cargo.toml"], &both, "0.1.133")?;
+    let repo = private_repo(&["Cargo.toml"], &both, "0.1.134")?;
     assert!(workflow(&repo).is_ok());
     assert!(check_config_keys(&repo, &HelperVersion::new("0.1.125")?).is_ok());
     assert!(check_config_keys(&repo, &HelperVersion::new("0.1.124")?).is_err());
@@ -43,12 +43,12 @@ fn private_sources_handoff_requires_its_helper_floor() -> TestResult {
 fn private_sources_with_one_key_but_not_the_other_are_refused_naming_the_missing_key() -> TestResult {
     refused(
         &format!("{SECTION}{SIGNING}"),
-        "0.1.133",
+        "0.1.134",
         "private_sources.environment",
     )?;
     refused(
         &format!("{SECTION}{ENVIRONMENT}"),
-        "0.1.133",
+        "0.1.134",
         "private_sources.signing_public_key",
     )
 }
@@ -68,7 +68,7 @@ fn private_sources_refuse_a_bad_environment_or_signing_key_naming_the_key() -> T
     ] {
         refused(
             &format!("{SECTION}{environment}{signing}"),
-            "0.1.133",
+            "0.1.134",
             key,
         )?;
     }

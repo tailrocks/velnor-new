@@ -15,7 +15,7 @@ fn private_consumer(helper: &str) -> Result<velnor_model::RepoView, Box<dyn std:
 
 #[test]
 fn each_private_cache_save_has_a_fresh_anonymous_visibility_check() -> TestResult {
-    let text = workflow(&private_consumer("0.1.133")?)?;
+    let text = workflow(&private_consumer("0.1.134")?)?;
     let mut saves = 0;
     for job in jobs(&text)? {
         let steps = job["steps"].as_array().ok_or("steps missing")?;

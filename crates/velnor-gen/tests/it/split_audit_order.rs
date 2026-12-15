@@ -261,7 +261,7 @@ fn reused_split_audit_admission_also_gates_the_lint_reads_download() -> TestResu
             "shape = \"lint-test\"\n"
         };
         let mut view = crate::pipeline::view(&["Cargo.toml"], Some(config.as_bytes()))?;
-        crate::pipeline::pin_helper(&mut view, "0.1.133")?;
+        crate::pipeline::pin_helper(&mut view, "0.1.134")?;
         let jobs = crate::yaml_tree::document(&crate::pipeline::workflow(&view)?)?;
         let steps = jobs["jobs"]["rust-test"]["steps"]
             .as_array()
@@ -291,7 +291,7 @@ fn reused_split_audit_admission_gates_each_nested_root_lint_reads_step() -> Test
         &["Cargo.toml", "lab/Cargo.toml"],
         Some(b"shape = \"lint-test\"\n[ci]\nreuse_pr_verdict = true\n"),
     )?;
-    crate::pipeline::pin_helper(&mut view, "0.1.133")?;
+    crate::pipeline::pin_helper(&mut view, "0.1.134")?;
     let jobs = crate::yaml_tree::document(&crate::pipeline::workflow(&view)?)?;
     let steps = jobs["jobs"]
         .as_object()
