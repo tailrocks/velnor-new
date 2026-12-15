@@ -12,7 +12,9 @@ use crate::journal::{
     VerifiedMetadataInitializationHandoff,
 };
 use crate::launch::bootstrap::storage_resource_binding_for_test;
-use crate::launch::execution_authorization::AuthorizedExecutionSource;
+use crate::launch::execution_authorization::{
+    LiveSourceVerification, verify_live_source_with_transport,
+};
 use crate::launch::permit_for_test_with_sample;
 use crate::worker::execution_authorization::{
     ExecutionChallengePublicationReceipt, VerifiedProofChannelBinding,
@@ -32,6 +34,7 @@ pub(super) struct Fixture {
     binding: RepositoryConnection,
     profile: StorageProfile,
     policy: ApprovedJobAuthorityPolicy,
+    github: GitHub,
 }
 
 pub(super) struct ReadyExecution {
@@ -63,6 +66,14 @@ impl Fixture {
     }
 
     pub(super) async fn new(journal: &Journal, config: &HostConfig) -> TestResult<Self> {
+        Self::new_with_workflow(journal, config, WorkflowContent::Approved).await
+    }
+
+    pub(super) async fn new_with_workflow(
+        journal: &Journal,
+        config: &HostConfig,
+        content: WorkflowContent,
+    ) -> TestResult<Self> {
         journal.bind_engine(ENGINE_ID).await?;
         let binding = config.connections().first().ok_or("connection")?.clone();
         let scope = journal.connection_scope(&binding).await?;
@@ -107,16 +118,20 @@ impl Fixture {
             binding,
             profile,
             policy: policy.clone(),
+            github: GitHub::new(content),
         })
     }
 
-    pub(super) async fn prepare_execution(&self, request_id: i64) -> TestResult<ReadyExecution> {
+    pub(super) async fn prepare_execution(
+        &mut self,
+        request_id: i64,
+    ) -> TestResult<ReadyExecution> {
         let reserved = self.reserve_execution(request_id).await?;
         let ready = self.bind_execution(&reserved).await?;
         self.finish_execution(&reserved, ready).await
     }
 
-    async fn reserve_execution(&self, request_id: i64) -> TestResult<ReservedExecution> {
+    async fn reserve_execution(&mut self, request_id: i64) -> TestResult<ReservedExecution> {
         let source_metadata = source_metadata();
         self.record_request_source(request_id, &source_metadata)
             .await?;
@@ -240,7 +255,7 @@ impl Fixture {
     }
 
     async fn finish_execution(
-        &self,
+        &mut self,
         reserved: &ReservedExecution,
         ready: ReadyExecution,
     ) -> TestResult<ReadyExecution> {
@@ -287,7 +302,22 @@ impl Fixture {
             )
             .await?;
         let source_request = execution_request(&challenge)?;
-        let source = AuthorizedExecutionSource::for_test(source_request, &ready.channel)?;
+        let native = self
+            .scope
+            .native_started_source_context(&source_request, &ready.channel)
+            .await?;
+        let source = verify_live_source_with_transport(
+            LiveSourceVerification {
+                connection: &self.binding,
+                policy: &self.policy,
+                request: &source_request,
+                channel: &ready.channel,
+                native: &native,
+                token: "token",
+                deadline: std::time::Instant::now() + std::time::Duration::from_secs(30),
+            },
+            &mut self.github,
+        )?;
         self.scope
             .record_authorized_execution_source(&source)
             .await?;
@@ -298,7 +328,11 @@ impl Fixture {
         Ok(ready)
     }
 
-    async fn record_request_source(&self, request_id: i64, source: &SourceMetadata) -> TestResult {
+    async fn record_request_source(
+        &mut self,
+        request_id: i64,
+        source: &SourceMetadata,
+    ) -> TestResult {
         let batch = ParsedBatch {
             message_id: request_id,
             raw_body: String::new(),
@@ -315,13 +349,12 @@ impl Fixture {
                 source: source.clone(),
             }],
         };
-        let mut github = GitHub;
         crate::launch::steps::authorize_offer_for_test(
             &self.binding,
             &self.scope,
             &batch,
             request_id,
-            &mut github,
+            &mut self.github,
         )
         .await?
         .ok_or("source authorization")?;
@@ -329,10 +362,13 @@ impl Fixture {
     }
 }
 
+#[path = "lifecycle/github.rs"]
+mod github;
 #[path = "lifecycle/resources.rs"]
 mod resources;
-
 #[path = "lifecycle/support.rs"]
 mod support;
 
-use support::{GitHub, acquired_reservation, execution_request, source_metadata, storage_profile};
+use github::GitHub;
+pub(crate) use github::WorkflowContent;
+use support::{acquired_reservation, execution_request, source_metadata, storage_profile};

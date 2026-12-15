@@ -6,6 +6,7 @@ mod channel;
 #[path = "recovery_fixtures/lifecycle.rs"]
 mod lifecycle;
 
+pub(crate) use lifecycle::WorkflowContent;
 use lifecycle::{ROOT_DIGEST, ReadyExecution};
 
 use crate::config::HostConfig;
@@ -66,7 +67,7 @@ pub(super) async fn seed(
     config: &HostConfig,
     decisions: &[Decision],
 ) -> TestResult<Vec<i64>> {
-    let fixture = lifecycle::Fixture::new(journal, config).await?;
+    let mut fixture = lifecycle::Fixture::new(journal, config).await?;
     let mut intent_ids = Vec::with_capacity(decisions.len());
     for (index, decision) in decisions.iter().enumerate() {
         let request_id = i64::try_from(index + 1)?;
@@ -110,6 +111,16 @@ pub(super) async fn seed(
         intent_ids.push(intent_id);
     }
     Ok(intent_ids)
+}
+
+pub(super) async fn prepare_with_workflow(
+    journal: &Journal,
+    config: &HostConfig,
+    content: WorkflowContent,
+) -> TestResult {
+    let mut fixture = lifecycle::Fixture::new_with_workflow(journal, config, content).await?;
+    drop(fixture.prepare_execution(1).await?);
+    Ok(())
 }
 
 struct Publication {

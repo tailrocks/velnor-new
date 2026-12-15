@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_runner_github::{
-    Exchange, Method, SessionRequest, SourceMetadata, Transport, TransportFail,
-};
+use velnor_runner_github::SourceMetadata;
 
 use crate::journal::{
     RequestPhysicalReservationResult, StorageInodePolicy, StorageMedium, StoragePoolLimit,
@@ -30,35 +28,6 @@ pub(super) fn acquired_reservation(
         }
     }
 }
-
-pub(super) struct GitHub;
-
-impl Transport for GitHub {
-    fn exchange(&mut self, request: &SessionRequest) -> Result<Exchange, TransportFail> {
-        let body = if request.path.ends_with("/repos/owner/repo/actions/runs/1") {
-            assert_eq!(request.method, Method::Get);
-            RUN
-        } else if request
-            .path
-            .ends_with("/repos/owner/repo/actions/workflows/9")
-        {
-            assert_eq!(request.method, Method::Get);
-            WORKFLOW
-        } else {
-            return Ok(Exchange {
-                status: 404,
-                body: b"{}".to_vec(),
-            });
-        };
-        Ok(Exchange {
-            status: 200,
-            body: body.as_bytes().to_vec(),
-        })
-    }
-}
-
-const RUN: &str = r#"{"id":1,"event":"push","path":".github/workflows/ci.yml","head_branch":"main","head_sha":"1111111111111111111111111111111111111111","workflow_id":9,"run_attempt":1,"repository":{"id":42,"name":"repo","full_name":"owner/repo","private":true,"owner":{"login":"owner"}}}"#;
-const WORKFLOW: &str = r#"{"id":9,"path":".github/workflows/ci.yml"}"#;
 
 pub(super) fn source_metadata() -> SourceMetadata {
     SourceMetadata {
