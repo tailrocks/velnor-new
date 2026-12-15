@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{
-    BOTH, CARGO_ZIG, RUST, RUST_ZIG, TestResult, ZIG, ZIG_ARM, ZIG_ROWS, build, change, fixture,
-    workflow, zig_arm_refused,
+    ARM_UBUNTU_2604, BOTH, CARGO_ZIG, RUST, RUST_ZIG, TestResult, ZIG, ZIG_ARM, ZIG_ROWS,
+    ZIGBUILD_TOOLS_HELPER, build, change, fixture, workflow, zig_arm_refused,
 };
 use crate::release_fixture::{INSTALL_STEP, executed};
 use crate::tool_lock_edit::{append_lock_rows, rekey_lock};
@@ -20,6 +20,7 @@ fn selected(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = fixture(&format!(
         "zigbuild_tools_task = \"zigbuild-tools\"\n{config}"
     ))?;
+    crate::pipeline::pin_helper(&mut view, ZIGBUILD_TOOLS_HELPER)?;
     change(&mut view, "mise.toml", ZIG, "")?;
     change(&mut view, "mise.toml", CARGO_ZIG, "")?;
     let mise = RepoPath::new("mise.toml")?;
@@ -99,7 +100,7 @@ fn a_selected_task_does_not_change_a_gnu_build() -> TestResult {
 fn selected_tools_need_their_exact_version_locked_with_a_checksum_on_each_runner() -> TestResult {
     let mut view = selected(BOTH)?;
     change(&mut view, "mise.lock", ZIG_ARM, "")?;
-    assert!(zig_arm_refused(&view));
+    assert!(zig_arm_refused(&view, ARM_UBUNTU_2604));
     let mut view = selected(BOTH)?;
     change(&mut view, "mise.toml", "zig = \"0.17.1\"", "zig = \"0.17.2\"")?;
     assert!(matches!(
@@ -173,7 +174,7 @@ fn an_exact_request_needs_a_lock_row_of_exactly_that_version() -> TestResult {
 #[test]
 fn images_and_a_zigbuild_tools_task_cannot_be_combined() -> TestResult {
     let mut view = selected(BOTH)?;
-    crate::pipeline::pin_helper(&mut view, "0.1.116")?;
+    crate::pipeline::pin_helper(&mut view, ZIGBUILD_TOOLS_HELPER)?;
     let config = RepoPath::new(".velnor/rust-ci.toml")?;
     let mut text = String::from_utf8(view.files.get(&config).ok_or("no rust-ci.toml")?.clone())?;
     text.push_str("\n[[image]]\nname = \"app\"\nbins = [\"app\"]\n\n[[image.registry]]\nhost = \"docker.io\"\nrepository = \"acme/app\"\nusername = \"secrets.U\"\ntoken = \"secrets.T\"\n");
@@ -193,7 +194,7 @@ fn top_level_pins_do_not_let_a_zigbuild_tools_task_share_a_repository_with_image
     let mut view = fixture(&format!(
         "zigbuild_tools_task = \"zigbuild-tools\"\n{BOTH}"
     ))?;
-    crate::pipeline::pin_helper(&mut view, "0.1.116")?;
+    crate::pipeline::pin_helper(&mut view, ZIGBUILD_TOOLS_HELPER)?;
     let mise = RepoPath::new("mise.toml")?;
     let mut text = String::from_utf8(view.files.get(&mise).ok_or("no mise.toml")?.clone())?;
     assert!(text.contains(ZIG) && text.contains(CARGO_ZIG));

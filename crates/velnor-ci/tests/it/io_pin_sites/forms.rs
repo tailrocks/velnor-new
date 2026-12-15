@@ -263,7 +263,11 @@ fn mbx_constant(line_no: usize, line: &str, out: &mut Vec<Site>) {
 }
 
 const LENIENT_EXTENSIONS: [&str; 5] = ["md", "txt", "rst", "adoc", "rs"];
-pub(super) const RECORDED_TREES: [&str; 2] = ["docs/", "crates/velnor-ci/tests/it/data/"];
+pub(super) const RECORDED_TREES: [&str; 3] = [
+    "docs/",
+    "crates/velnor-ci/tests/it/data/",
+    "crates/velnor-gen/tests/it/trust_snapshots/",
+];
 
 pub(super) fn lenient(path: &str) -> bool {
     RECORDED_TREES.iter().any(|tree| path.starts_with(tree))

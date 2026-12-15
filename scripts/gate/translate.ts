@@ -139,8 +139,10 @@ export function entries(workflow: Workflow, file: string, platform: string, shal
       if (skipped) return [{ job, step: step.name ?? "unnamed", reason: skipped.reason, shell }]
       if (!step.run) return []
       const translated = translate(step.run, hostTriple)
-      const platforms = file === "repository-checks.yml" && job === "secret-scan" &&
-          /scripts\/(?:test-install-secret-scanners|install-secret-scanners)\.sh/.test(step.run)
+      const platforms = file === "repository-checks.yml" && (
+        (job === "secret-scan" && /scripts\/(?:test-install-secret-scanners|install-secret-scanners)\.sh/.test(step.run)) ||
+        (job === "pinned-generator" && /velnor-gen-x86_64-unknown-linux-musl/.test(step.run))
+      )
         ? ["linux"]
         : undefined
       const guard = packageGuard(step.if, testGuard)

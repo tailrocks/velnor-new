@@ -54,10 +54,12 @@ pub(crate) const QUALIFICATION_EXCEPTIONS: &[Exception] = qualification_jobs![
     ("cancel-service-scale-set", Write),
     ("empty-cache-hosted", Write),
     ("empty-cache-scale-set", Write),
-    ("mbx-cache-write-hosted", Write),
 ];
 
 pub(crate) const JOB_EXCEPTIONS: &[Exception] = &[
+    job("qualification/qualification.yml", "mbx-cache-write-hosted", Class::Write, QUALIFICATION_WRITE, "qualification-mbx-cache-write-hosted.json"),
+    job("velnor-new/qualification.yml", "mbx-cache-write-hosted", Class::Write, QUALIFICATION_WRITE, "qualification-mbx-cache-write-hosted.json"),
+    job("repository/qualification.yml", "mbx-cache-write-hosted", Class::Write, QUALIFICATION_WRITE, "repository-qualification-mbx-cache-write-hosted.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-publish", Class::Secret, IMAGE_PUBLISH, "image-ghcr-image-image-cluster-svc-publish.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-publish", Class::Write, IMAGE_PUBLISH_WRITE, "image-ghcr-image-image-cluster-svc-publish.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "image-ghcr-image-image-cluster-svc-build.json"),

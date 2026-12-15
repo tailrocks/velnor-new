@@ -7,7 +7,7 @@
   },
   {
     "job": "rust-merge-group",
-    "step": "Install velnor-ci 0.1.131",
+    "step": "Install velnor-ci 0.1.134",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -37,7 +37,7 @@
   },
   {
     "job": "rust-plan",
-    "step": "Install velnor-ci 0.1.131",
+    "step": "Install velnor-ci 0.1.134",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -85,7 +85,7 @@
   },
   {
     "job": "rust",
-    "step": "Install velnor-ci 0.1.131",
+    "step": "Install velnor-ci 0.1.134",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -707,7 +707,7 @@
   },
   {
     "job": "rust-lane-local-mode",
-    "step": "Install velnor-ci 0.1.131",
+    "step": "Install velnor-ci 0.1.134",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1103,7 +1103,7 @@
   },
   {
     "job": "policy",
-    "step": "Install velnor-ci 0.1.131",
+    "step": "Install velnor-ci 0.1.134",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1433,7 +1433,7 @@
   },
   {
     "job": "lint-generated-check",
-    "step": "Install velnor-ci 0.1.131",
+    "step": "Install velnor-ci 0.1.134",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1595,7 +1595,7 @@
   },
   {
     "job": "rust-trim",
-    "step": "Install velnor-ci 0.1.131",
+    "step": "Install velnor-ci 0.1.134",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1697,7 +1697,7 @@
   },
   {
     "job": "required",
-    "step": "Install velnor-ci 0.1.131",
+    "step": "Install velnor-ci 0.1.134",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1739,7 +1739,7 @@
   },
   {
     "job": "rust-budget",
-    "step": "Install velnor-ci 0.1.131",
+    "step": "Install velnor-ci 0.1.134",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1769,7 +1769,7 @@
   },
   {
     "job": "cache",
-    "step": "Install velnor-ci 0.1.131",
+    "step": "Install velnor-ci 0.1.134",
     "reason": "action step",
     "shell": "bash -p {0}"
   },
@@ -1790,6 +1790,21 @@
     "step": "Check cache waste",
     "reason": "runner setup",
     "shell": "bash -p {0}"
+  },
+  {
+    "job": "pinned-generator",
+    "step": "Checkout",
+    "reason": "action step",
+    "shell": "bash"
+  },
+  {
+    "job": "pinned-generator",
+    "step": "Check repository configuration with the pinned generator",
+    "command": "readarray -t lock_values < <(awk '\n  BEGIN { section = \"\"; version_count = 0; digest_count = 0 }\n  /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }\n  /^\\[[^]]+\\]$/ { section = substr($0, 2, length($0) - 2); next }\n  section == \"\" && /^version = \"[0-9]+\\.[0-9]+\\.[0-9]+\"$/ {\n    value = $3\n    gsub(/\"/, \"\", value)\n    version = value\n    version_count++\n    next\n  }\n  section == \"velnor-gen\" && /^linux-x64 = \"[0-9a-f]{64}\"$/ {\n    value = $3\n    gsub(/\"/, \"\", value)\n    digest = value\n    digest_count++\n    next\n  }\n  END {\n    if (version_count != 1 || digest_count != 1) exit 1\n    print version\n    print digest\n  }\n' .velnor/rust-ci.lock)\n[[ ${#lock_values[@]} -eq 2 ]]\nversion=${lock_values[0]}\ndigest=${lock_values[1]}\narchive=\"$RUNNER_TEMP/velnor-gen-x86_64-unknown-linux-musl.tar.gz\"\ncurl --fail --location --silent --show-error \\\n  \"https://github.com/tailrocks/velnor-new/releases/download/tools-v${version}/velnor-gen-x86_64-unknown-linux-musl.tar.gz\" \\\n  --output \"$archive\"\nprintf '%s  %s\\n' \"$digest\" \"$archive\" | sha256sum --check --status\ntar -xzf \"$archive\" -C \"$RUNNER_TEMP\"\n\"$RUNNER_TEMP/velnor-gen\" --root . check --verify-release",
+    "platforms": [
+      "linux"
+    ],
+    "shell": "bash"
   },
   {
     "job": "helper-gates",

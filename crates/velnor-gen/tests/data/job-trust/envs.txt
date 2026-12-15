@@ -297,3 +297,5 @@ VERIFIED=${{ github.event.workflow_run.head_sha }}
 VERIFIED=${{ github.sha }}
 VERSION=${{ needs.{id}.outputs.version }}
 VERSION=${{ steps.{id}.outputs.version }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}eafdab{n}fc{n}d{n}d{n}ae{n}ed{n}b{n}e{n}d{n}b{n}ec{n}aea{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}c{n}cf{n}fa{n}e{n}c{n}f{n}d{n}d{n}d{n}e{n}f{n}a{n}f{n}bc{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}a{n}d{n}bab{n}a{n}a{n}fc{n}a{n}f{n}fa{n}b{n}c{n}f{n}bff{n}dd{n}e{n}ab{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}eb{n}f{n}acf{n}a{n}bf{n}b{n}d{n}eabfddb{n}e{n}ca{n}f{n}cada{n}bb{n}b{n}f{n}' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}a{n}dac{n}dc{n}f{n}ecdb{n}fcf{n}f{n}d{n}f{n}b{n}d{n}aeace{n}dbe' || '' }}
