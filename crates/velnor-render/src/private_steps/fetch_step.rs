@@ -52,7 +52,7 @@ pub(super) fn chosen(
     saving: &str,
     listed: bool,
     auth: Auth<'_>,
-) -> RenderedStep {
+) -> Vec<RenderedStep> {
     let mut entries = selected_entries(manifests);
     let extra: Vec<&RepoPath> = filled
         .iter()
@@ -63,7 +63,7 @@ pub(super) fn chosen(
             path: path.as_str(),
             when: Some(format!("${{{{ {saving} }}}}")),
         }));
-        return step(&entries, listed, auth);
+        return vec![step(&entries, listed, auth)];
     }
     let every: Vec<Entry<'_>> = filled
         .iter()
@@ -82,7 +82,11 @@ pub(super) fn chosen(
         .iter()
         .all(|entry| shell_word(entry.path) == entry.path);
     if !plain {
-        return step(&every, false, auth);
+        let mut selected_step = step(&entries, false, auth);
+        selected_step.condition = Some(format!("${{{{ !({saving}) }}}}"));
+        let mut saving_step = step(&every, false, auth);
+        saving_step.condition = Some(format!("${{{{ ({saving}) }}}}"));
+        return vec![selected_step, saving_step];
     }
     let mut chosen = step(&every, false, auth);
     chosen.run = Some(format!("{} ${FETCH_MANIFESTS}", command(auth)));
@@ -98,7 +102,7 @@ pub(super) fn chosen(
             )),
         ),
     );
-    chosen
+    vec![chosen]
 }
 
 pub(super) fn one(manifest: &str, auth: Auth<'_>) -> RenderedStep {
