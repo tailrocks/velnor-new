@@ -49,7 +49,7 @@ ring = { version = "=0.17.14", default-features = false, features = ["alloc"] }
 rustls-pki-types = { version = "=1.16.0", default-features = false, features = ["alloc"] }
 zeroize = { version = "=1.9.2" }
 blake3 = { version = "=1.8.9" }
-sha2 = { version = "=0.11.1" }
+sha2 = { version = "=0.11.3" }
 tar = { version = "=0.4.46", default-features = false }
 x25519-dalek = { version = "=3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
 toml = { version = "=1.2.3" }

@@ -70,6 +70,7 @@ async fn serve(mut stream: UnixStream, state: &Mutex<State>, hung: &Notify) -> T
     let (method, target, body) = read_request(&mut stream).await?;
     let (route, query) = target.split_once('?').unwrap_or((&target, ""));
     let route = route.replace("%3A", ":");
+    let route = unversioned(&route);
     let request = format!("{method} {route}");
     let killed_here = {
         let mut state = lock(state);
@@ -129,6 +130,25 @@ async fn serve(mut stream: UnixStream, state: &Mutex<State>, hung: &Notify) -> T
     stream.write_all(head.as_bytes()).await?;
     stream.write_all(body.as_bytes()).await?;
     Ok(stream.shutdown().await?)
+}
+
+fn unversioned(route: &str) -> &str {
+    let Some((prefix, suffix)) = route
+        .strip_prefix('/')
+        .and_then(|path| path.split_once('/'))
+    else {
+        return route;
+    };
+    if prefix.strip_prefix('v').is_some_and(|version| {
+        version.contains('.')
+            && version
+                .chars()
+                .all(|value| value.is_ascii_digit() || value == '.')
+    }) {
+        &route[route.len() - suffix.len() - 1..]
+    } else {
+        route
+    }
 }
 
 async fn read_request(stream: &mut UnixStream) -> TestResult<(String, String, Vec<u8>)> {

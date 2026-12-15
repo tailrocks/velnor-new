@@ -50,7 +50,7 @@ pub(super) fn inspect(
     let status = if running {
         "running"
     } else if exited {
-        "exited"
+        "stopped"
     } else {
         "created"
     };
@@ -155,4 +155,45 @@ pub(super) fn capacity() -> TestResult<Vec<u8>> {
     let mut bytes = serde_json::to_vec(&record)?;
     bytes.push(b'\n');
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use bollard::models::ContainerInspectResponse;
+    use serde_json::json;
+
+    use super::{TestResult, inspect};
+
+    #[test]
+    fn stopped_resource_probe_success_requires_a_clean_terminal_state() -> TestResult<()> {
+        let terminal = inspect("probe-id", "probe", &json!({}), false, true, None)?;
+        let response: ContainerInspectResponse = serde_json::from_value(terminal.clone())?;
+        assert_eq!(
+            response
+                .state
+                .as_ref()
+                .and_then(|state| state.status)
+                .map(|status| status.to_string())
+                .as_deref(),
+            Some("stopped")
+        );
+        assert!(crate::launch::resource_probe::exited_successfully(
+            &response
+        ));
+
+        for (field, value) in [("ExitCode", json!(1)), ("OOMKilled", json!(true))] {
+            let mut invalid = terminal.clone();
+            invalid["State"][field] = value;
+            let response: ContainerInspectResponse = serde_json::from_value(invalid)?;
+            assert!(!crate::launch::resource_probe::exited_successfully(
+                &response
+            ));
+        }
+        let running: ContainerInspectResponse =
+            serde_json::from_value(inspect("probe-id", "probe", &json!({}), true, false, None)?)?;
+        assert!(!crate::launch::resource_probe::exited_successfully(
+            &running
+        ));
+        Ok(())
+    }
 }

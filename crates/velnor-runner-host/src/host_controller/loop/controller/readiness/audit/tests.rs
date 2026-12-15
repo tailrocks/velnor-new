@@ -104,7 +104,15 @@ async fn respond(mut stream: UnixStream, containers: &BTreeMap<String, Value>) -
     let head = String::from_utf8_lossy(&request).into_owned();
     let target = head.split_whitespace().nth(1).unwrap_or_default();
     let segments: Vec<&str> = target.split('/').skip(1).collect();
-    let found = match segments.as_slice() {
+    let version = velnor_runner_qualification::docker_api_prefix()
+        .trim_start_matches('/')
+        .to_owned();
+    let segments = if segments.first() == Some(&version.as_str()) {
+        &segments[1..]
+    } else {
+        &segments
+    };
+    let found = match segments {
         ["containers", id, "json"] => containers.get(*id),
         _ => None,
     };

@@ -55,7 +55,7 @@ fn still_live(
             | Status::REMOVING
             | Status::STOPPING,
         ) => Ok(ContainerObservation::Live),
-        Some(Status::EXITED | Status::DEAD) => Ok(ContainerObservation::Stopped),
+        Some(Status::EXITED | Status::DEAD | Status::STOPPED) => Ok(ContainerObservation::Stopped),
         Some(Status::EMPTY) | None => Err(inspect_error(200)),
     }
 }
@@ -64,5 +64,40 @@ const fn inspect_error(status: u16) -> EnsureError {
     EnsureError::Unexpected {
         status,
         step: "docker inspect",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bollard::models::{ContainerInspectResponse, ContainerState, ContainerStateStatusEnum};
+
+    use super::{ContainerObservation, classify_inspect};
+
+    #[test]
+    fn stopped_is_terminal_while_nonterminal_and_empty_states_keep_their_classification() {
+        for (status, expected) in [
+            (
+                ContainerStateStatusEnum::STOPPED,
+                Some(ContainerObservation::Stopped),
+            ),
+            (
+                ContainerStateStatusEnum::EXITED,
+                Some(ContainerObservation::Stopped),
+            ),
+            (
+                ContainerStateStatusEnum::RUNNING,
+                Some(ContainerObservation::Live),
+            ),
+            (ContainerStateStatusEnum::EMPTY, None),
+        ] {
+            let response = ContainerInspectResponse {
+                state: Some(ContainerState {
+                    status: Some(status),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            assert_eq!(classify_inspect(Ok(response)).ok(), expected);
+        }
     }
 }

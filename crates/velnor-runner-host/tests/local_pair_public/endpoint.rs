@@ -4,7 +4,8 @@
 use std::env::VarError;
 use std::path::Path;
 
-use bollard::{API_DEFAULT_VERSION, Docker};
+use bollard::Docker;
+use velnor_runner_qualification::{DOCKER_API_VERSION, connect_unix_socket};
 
 use super::TestResult;
 
@@ -52,11 +53,15 @@ impl Endpoint {
         Err("VELNOR_TEST_DOCKER_HOST must be an explicit unix:///socket or tcp://host:port endpoint".into())
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the tcp test endpoint needs the http transport, which the qualification crate does not build; it still uses the pinned Docker API version"
+    )]
     pub(crate) fn docker(&self) -> TestResult<Docker> {
         Ok(match self {
-            Self::Unix(path) => Docker::connect_with_unix(path, 120, API_DEFAULT_VERSION)?,
+            Self::Unix(path) => connect_unix_socket(path, 120)?,
             Self::Tcp(address) => {
-                Docker::connect_with_http(&format!("http://{address}"), 120, API_DEFAULT_VERSION)?
+                Docker::connect_with_http(&format!("http://{address}"), 120, DOCKER_API_VERSION)?
             }
         })
     }

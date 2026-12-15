@@ -263,6 +263,7 @@ pub(super) async fn stop_helper(context: &Context<'_>, id: &str) -> Result<(), H
     ))
     .await?
     .map_err(|error| docker_error("volume helper stop", id, &error))
+    .map(|_| ())
 }
 
 fn mounts_volume(container: &ContainerInspectResponse, id: &str, volume: &str) -> bool {

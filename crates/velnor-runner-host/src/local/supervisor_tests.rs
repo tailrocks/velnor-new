@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use bollard::{API_DEFAULT_VERSION, Docker};
-
 use super::{Plan, Side, local_ci_for, supervise};
 use crate::error::HostError;
 
@@ -24,7 +22,7 @@ async fn a_policy_that_does_not_load_stops_the_host_before_any_pair_starts() {
     let _listener = std::os::unix::net::UnixListener::bind(&socket).expect("socket");
     for policy in ["policy.json", "missing.json"] {
         let docker =
-            Docker::connect_with_unix(socket.to_str().expect("path"), 1, API_DEFAULT_VERSION)
+            velnor_runner_qualification::connect_unix_socket(socket.to_str().expect("path"), 1)
                 .expect("docker");
         let outcome = supervise(docker, plan(policy), state.path(), async {}).await;
         assert!(
@@ -40,8 +38,9 @@ async fn a_local_ci_file_that_does_not_load_stops_the_host_before_any_pair_start
     let state = tempfile::tempdir().expect("state");
     let socket = state.path().join("docker.sock");
     let _listener = std::os::unix::net::UnixListener::bind(&socket).expect("socket");
-    let docker = Docker::connect_with_unix(socket.to_str().expect("path"), 1, API_DEFAULT_VERSION)
-        .expect("docker");
+    let docker =
+        velnor_runner_qualification::connect_unix_socket(socket.to_str().expect("path"), 1)
+            .expect("docker");
     let mut planned = plan("policy.json");
     planned.policy = None;
     planned.platform = "linux/arm64".to_owned();

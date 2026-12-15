@@ -208,15 +208,21 @@ async fn inspect_image(
     image_id: &str,
     expected_kind: &str,
 ) -> Result<(), HostError> {
-    let image = deadline(docker.inspect_image(image_id), IMAGE_TIMEOUT)
-        .await?
-        .map_err(|error| {
-            if is_missing(&error) {
-                HostError::Identity
-            } else {
-                HostError::Docker
-            }
-        })?;
+    let image = deadline(
+        docker.inspect_image(
+            image_id,
+            None::<bollard::query_parameters::InspectImageOptions>,
+        ),
+        IMAGE_TIMEOUT,
+    )
+    .await?
+    .map_err(|error| {
+        if is_missing(&error) {
+            HostError::Identity
+        } else {
+            HostError::Docker
+        }
+    })?;
     validate_image(&image, source, image_id, expected_kind)
 }
 

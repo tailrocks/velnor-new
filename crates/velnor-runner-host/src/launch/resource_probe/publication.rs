@@ -29,6 +29,8 @@ mod recover;
 mod request;
 #[cfg(test)]
 mod test;
+#[cfg(test)]
+mod test_support;
 pub(super) use recover::recover_active;
 #[cfg(test)]
 pub(crate) use test::{

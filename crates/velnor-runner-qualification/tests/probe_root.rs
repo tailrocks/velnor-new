@@ -48,12 +48,8 @@ fn fixture(name: &str) -> (std::path::PathBuf, Arc<Mutex<Vec<String>>>) {
 #[tokio::test]
 async fn probe_refuses_noncanonical_or_root_docker_directory_before_any_docker_request() {
     let (socket, requests) = fixture("probe");
-    let docker = bollard::Docker::connect_with_socket(
-        socket.to_str().unwrap(),
-        30,
-        bollard::API_DEFAULT_VERSION,
-    )
-    .unwrap();
+    let docker =
+        velnor_runner_qualification::connect_unix_socket(socket.to_str().unwrap(), 30).unwrap();
     for root in [
         "/",
         "/var/lib/docker/../../etc",
@@ -92,12 +88,8 @@ async fn probe_refuses_noncanonical_or_root_docker_directory_before_any_docker_r
 #[tokio::test]
 async fn probe_accepts_canonical_docker_directory_past_the_root_guard() {
     let (socket, requests) = fixture("accept");
-    let docker = bollard::Docker::connect_with_socket(
-        socket.to_str().unwrap(),
-        30,
-        bollard::API_DEFAULT_VERSION,
-    )
-    .unwrap();
+    let docker =
+        velnor_runner_qualification::connect_unix_socket(socket.to_str().unwrap(), 30).unwrap();
     let result = qualify_probe(
         &docker,
         &format!("sha256:{}", "e".repeat(64)),

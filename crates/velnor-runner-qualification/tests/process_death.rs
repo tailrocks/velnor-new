@@ -33,8 +33,7 @@ fn child_entry() {
         .enable_all()
         .build()
         .unwrap();
-    let docker =
-        bollard::Docker::connect_with_socket(&address, 30, bollard::API_DEFAULT_VERSION).unwrap();
+    let docker = velnor_runner_qualification::connect_unix_socket(&address, 30).unwrap();
     let source = SourceIdentity {
         source_sha: SHA.into(),
         runner_version: "1".into(),

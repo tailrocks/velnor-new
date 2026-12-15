@@ -86,7 +86,10 @@ pub(super) async fn inspect(
     expected: &ProjectedCandidate,
 ) -> Result<(), HostError> {
     let image = super::deadline(
-        docker.inspect_image(&expected.oci.platform_manifest_digest),
+        docker.inspect_image(
+            &expected.oci.platform_manifest_digest,
+            None::<bollard::query_parameters::InspectImageOptions>,
+        ),
         Duration::from_secs(5),
     )
     .await?

@@ -61,10 +61,12 @@ fn expected_arguments(purpose: crate::journal::ResourceProbePurpose) -> Vec<Stri
     }
 }
 
-pub(super) fn exited_successfully(response: &ContainerInspectResponse) -> bool {
+pub(in crate::launch) fn exited_successfully(response: &ContainerInspectResponse) -> bool {
     response.state.as_ref().is_some_and(|state| {
-        state.status == Some(ContainerStateStatusEnum::EXITED)
-            && state.running == Some(false)
+        matches!(
+            state.status,
+            Some(ContainerStateStatusEnum::EXITED | ContainerStateStatusEnum::STOPPED)
+        ) && state.running == Some(false)
             && state.exit_code == Some(0)
             && state.oom_killed == Some(false)
     })
@@ -102,7 +104,11 @@ pub(super) fn exited(response: &ContainerInspectResponse) -> bool {
     response.state.as_ref().is_some_and(|state| {
         matches!(
             state.status,
-            Some(ContainerStateStatusEnum::EXITED | ContainerStateStatusEnum::DEAD)
+            Some(
+                ContainerStateStatusEnum::EXITED
+                    | ContainerStateStatusEnum::DEAD
+                    | ContainerStateStatusEnum::STOPPED
+            )
         ) && state.running == Some(false)
     })
 }

@@ -174,9 +174,21 @@ async fn selected_fixture() -> TestResult<()> {
     drop(fixture);
     assert_eq!(labelled(&docker, &environment).await?, (0, 0));
     assert!(docker.inspect_network(&network, None).await.is_err());
-    let removed = docker.inspect_image(&tag).await;
-    let retained_alias = docker.inspect_image(&alias).await;
-    let retained_digest = docker.inspect_image(&image).await;
+    let removed = docker
+        .inspect_image(&tag, None::<bollard::query_parameters::InspectImageOptions>)
+        .await;
+    let retained_alias = docker
+        .inspect_image(
+            &alias,
+            None::<bollard::query_parameters::InspectImageOptions>,
+        )
+        .await;
+    let retained_digest = docker
+        .inspect_image(
+            &image,
+            None::<bollard::query_parameters::InspectImageOptions>,
+        )
+        .await;
     alias_guard.finish().await?;
     assert!(matches!(
         removed,
@@ -205,7 +217,13 @@ async fn retained_guard(endpoint: &str) -> TestResult<()> {
         .await?;
     drop(Guard::new(docker.clone(), &environment, &image, &network));
     let network_gone = docker.inspect_network(&network, None).await.is_err();
-    let image_gone = docker.inspect_image(&image).await.is_err();
+    let image_gone = docker
+        .inspect_image(
+            &image,
+            None::<bollard::query_parameters::InspectImageOptions>,
+        )
+        .await
+        .is_err();
     Guard::new(docker, &environment, &image, &network)
         .finish()
         .await?;

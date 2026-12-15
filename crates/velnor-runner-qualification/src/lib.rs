@@ -13,6 +13,7 @@
 pub mod probe_record;
 
 mod docker;
+mod docker_client;
 mod docker_io;
 mod error;
 mod host_config;
@@ -26,6 +27,7 @@ mod resources;
 mod tool_versions;
 
 pub use docker::{Qualification, QualificationSession, open_qualification_session, qualify};
+pub use docker_client::{DOCKER_API_VERSION, connect_unix_socket, docker_api_prefix};
 use docker_io::read_logs;
 pub use error::QualificationError;
 pub use probe_image::qualify as qualify_probe;

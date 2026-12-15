@@ -60,7 +60,8 @@ fn serve(mut stream: UnixStream, state: Arc<Mutex<State>>) {
     let mut fields = first.split_whitespace();
     let method = fields.next().unwrap_or("");
     let path = fields.next().unwrap_or("");
-    let path = path.strip_prefix("/v1.53").unwrap_or(path);
+    let version = velnor_runner_qualification::docker_api_prefix();
+    let path = path.strip_prefix(&version).unwrap_or(path);
     if path == "/version" {
         return reply(&stream, "200 OK", json!({"Version":"1.0"}));
     }

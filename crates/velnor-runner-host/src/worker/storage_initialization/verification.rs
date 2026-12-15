@@ -44,9 +44,12 @@ pub(super) async fn verify_image(
     let architecture = RunnerPlatform::parse(engine.platform())
         .ok_or(HostError::Ownership)?
         .image_architecture();
-    let image = docker_deadline(docker.inspect_image(claim.image_runtime_id()))
-        .await?
-        .map_err(|_| HostError::Docker)?;
+    let image = docker_deadline(docker.inspect_image(
+        claim.image_runtime_id(),
+        None::<bollard::query_parameters::InspectImageOptions>,
+    ))
+    .await?
+    .map_err(|_| HostError::Docker)?;
     if image.id.as_deref() != Some(claim.image_runtime_id())
         || image.os.as_deref() != Some("linux")
         || image.architecture.as_deref() != Some(architecture)

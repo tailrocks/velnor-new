@@ -6,3 +6,9 @@ allow-unwrap-in-tests = false
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 check-incompatible-msrv-in-tests = true
+disallowed-methods = [
+    { path = "bollard::Docker::connect_with_unix", reason = "build clients through velnor_runner_qualification::connect_unix_socket so every client pins the supported Docker API version" },
+    { path = "bollard::Docker::connect_with_socket", reason = "build clients through velnor_runner_qualification::connect_unix_socket so every client pins the supported Docker API version" },
+    { path = "bollard::Docker::connect_with_local", reason = "build clients through velnor_runner_qualification::connect_unix_socket so every client pins the supported Docker API version" },
+    { path = "bollard::Docker::connect_with_http", reason = "pass velnor_runner_qualification::DOCKER_API_VERSION, never bollard::API_DEFAULT_VERSION" },
+]

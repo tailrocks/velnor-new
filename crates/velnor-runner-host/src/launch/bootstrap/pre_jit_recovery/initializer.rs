@@ -120,7 +120,10 @@ impl InitializerCleanup<'_> {
     ) -> Result<Vec<String>, HostError> {
         let image = request(
             self.deadline,
-            self.docker.inspect_image(identity.image_runtime_id()),
+            self.docker.inspect_image(
+                identity.image_runtime_id(),
+                None::<bollard::query_parameters::InspectImageOptions>,
+            ),
         )
         .await?
         .map_err(|_| HostError::Docker)?;
@@ -177,7 +180,7 @@ impl InitializerCleanup<'_> {
                     || stopped.state.as_ref().and_then(|state| state.running) != Some(false)
                     || !matches!(
                         stopped.state.as_ref().and_then(|state| state.status),
-                        Some(Status::EXITED | Status::DEAD)
+                        Some(Status::EXITED | Status::DEAD | Status::STOPPED)
                     )
                     || !crate::worker::storage_initialization::pre_jit_container_matches(
                         &stopped,
@@ -189,7 +192,9 @@ impl InitializerCleanup<'_> {
                 }
                 Ok(stopped)
             }
-            Status::EXITED | Status::DEAD if state.running == Some(false) => Ok(inspected),
+            Status::EXITED | Status::DEAD | Status::STOPPED if state.running == Some(false) => {
+                Ok(inspected)
+            }
             _ => Err(HostError::Ownership),
         }
     }

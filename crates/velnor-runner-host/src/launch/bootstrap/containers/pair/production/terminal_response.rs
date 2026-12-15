@@ -18,7 +18,7 @@ pub(super) async fn record_terminal_create_response(
     if !terminal_create_response_status(status_code) {
         return;
     }
-    let api = bollard::API_DEFAULT_VERSION;
+    let api = velnor_runner_qualification::DOCKER_API_VERSION;
     let (Ok(api_major), Ok(api_minor)) = (
         u16::try_from(api.major_version),
         u16::try_from(api.minor_version),

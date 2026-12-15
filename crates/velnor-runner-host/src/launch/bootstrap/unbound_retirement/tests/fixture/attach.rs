@@ -92,7 +92,7 @@ pub(super) fn ready(container_name: &str) -> Option<String> {
 
 pub(super) async fn serve(mut stream: UnixStream, ready: Option<String>) -> TestResult<()> {
     stream
-        .write_all(b"HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.raw-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+        .write_all(b"HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
         .await?;
     let Some(ready) = ready else {
         return Ok(());

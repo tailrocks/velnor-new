@@ -309,6 +309,14 @@ allow-panic-in-tests = true
 check-incompatible-msrv-in-tests = true
 ```
 
+Every `bollard` client MUST pin the Docker API version that
+`velnor_runner_qualification::DOCKER_API_VERSION` names, which every supported
+daemon accepts. The root `clippy.toml` lists the
+versioned `bollard::Docker::connect_with_*` constructors in
+`disallowed-methods`, so the pinned constructor
+`velnor_runner_qualification::connect_unix_socket` is the single route and
+`bollard::API_DEFAULT_VERSION` is never used.
+
 Pull-request CI MUST run Clippy once per selected package with
 `--package <name> --all-targets --locked -- -D warnings`. It MUST NOT use a
 workspace-wide compile as the default. A workspace-wide Clippy run MAY be a

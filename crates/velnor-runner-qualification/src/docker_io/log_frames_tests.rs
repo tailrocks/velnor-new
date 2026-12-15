@@ -51,12 +51,7 @@ fn logs(body: Vec<u8>) -> Result<Vec<u8>, crate::error::QualificationError> {
             drop(stream.write_all(&body));
         }
     });
-    let docker = bollard::Docker::connect_with_socket(
-        &address.to_string_lossy(),
-        30,
-        bollard::API_DEFAULT_VERSION,
-    )
-    .unwrap();
+    let docker = crate::connect_unix_socket(&address.to_string_lossy(), 30).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
