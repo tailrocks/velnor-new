@@ -171,6 +171,14 @@ trusted() {
     RUNNER_TEMP="$TRUSTED_DIR" TMPDIR="$TRUSTED_DIR" ALINT="$ALINT" "$@")
 }
 
+candidate() {
+  (cd "$CANDIDATE_DIR" && env -i \
+    HOME="$TRUSTED_DIR/home" PATH="$TRUSTED_PATH" LC_ALL=C \
+    GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    GITHUB_EVENT_NAME="${GITHUB_EVENT_NAME:-}" GITHUB_EVENT_PATH="${GITHUB_EVENT_PATH:-}" \
+    RUNNER_TEMP="$TRUSTED_DIR" TMPDIR="$TRUSTED_DIR" ALINT="$ALINT" "$@")
+}
+
 run_checker() {
   trusted "$BUN" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file run "$1" "$CANDIDATE_DIR"
 }
@@ -230,9 +238,9 @@ if [ "$run_candidate_guard" -eq 1 ]; then
 fi
 
 rm -f "$CANDIDATE_DIR/.git"
-bun test scripts/check-frozen-evidence.test.ts || exit 1
-python3 -m unittest scripts/test_private_names_guard.py scripts/test_private_names_spellings.py || exit 1
-bash scripts/test-run-private-names-guard.sh || exit 1
+candidate "$BUN" --config="$TRUSTED_DIR/bunfig.toml" --no-env-file test scripts/check-frozen-evidence.test.ts || exit 1
+candidate "$PYTHON" -I scripts/test_private_names_guard.py && candidate "$PYTHON" -I scripts/test_private_names_spellings.py || exit 1
+candidate bash scripts/test-run-private-names-guard.sh || exit 1
 
 mkdir -p "$(dirname "$PROBE")" || exit 1
 for lines in 401 400; do
@@ -252,8 +260,8 @@ for lines in 401 400; do
   fi
 done
 
-bash scripts/test-no-doctests-rule.sh || exit 1
-bash scripts/test-no-absolute-local-paths-rule.sh || exit 1
+candidate bash scripts/test-no-doctests-rule.sh || exit 1
+candidate bash scripts/test-no-absolute-local-paths-rule.sh || exit 1
 
 rm -f "$PROBE"
 rc=0
