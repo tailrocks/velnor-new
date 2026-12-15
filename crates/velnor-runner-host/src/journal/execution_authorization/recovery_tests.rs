@@ -11,6 +11,7 @@ use crate::error::HostError;
 use crate::journal::Journal;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+type RecoveryOutcome = (Vec<(String, Option<i64>)>, Result<(), HostError>);
 
 const SOURCE_SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const INVENTORY: &str = r#"{"schema_version":1,"generator_source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","inventory_sha256":"874cb3ddb3852071a5d20fa24e750e88cd21050a0206fbd9b30dd35fad143b32","workflows":[{"path":".github/workflows/ci.yml","content_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","calls":[],"jobs":[{"root_path":".github/workflows/ci.yml","workflow_path":".github/workflows/ci.yml","job_key":"build","role":"verification","contexts":[{"event":"push","branch_filters":["main"],"tag_filters":[],"pull_request_base_branches":[]}],"permissions_declared":true,"permissions":{"contents":"read"},"secrets":[],"environments":[],"condition_sha256":null,"concurrency":null,"needs":[]}]}]}"#;
@@ -61,7 +62,7 @@ fn policies() -> TestResult<(HostConfig, HostConfig, ConnectionId)> {
     Ok((first, second, id))
 }
 
-fn run(rows: &[Decision]) -> TestResult<(Vec<(String, Option<i64>)>, Result<(), HostError>)> {
+fn run(rows: &[Decision]) -> TestResult<RecoveryOutcome> {
     let state = tempfile::tempdir()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
