@@ -26,7 +26,6 @@ pub(super) const ENGINE_ID: &str = "01234567-89ab-cdef-0123-456789abcdef";
 pub(super) const ROOT_DIGEST: &str =
     "8e6e63369fac77108c139089d93aab24c21d5e048d58c66cee440febed124ab2";
 const SCALE_SET_ID: i64 = 7;
-const IMAGE_ID: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
 
 pub(super) struct Fixture {
     scope: ConnectionJournal,

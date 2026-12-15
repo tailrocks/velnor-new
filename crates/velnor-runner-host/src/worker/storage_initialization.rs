@@ -12,7 +12,7 @@ mod verification;
 
 #[cfg(test)]
 pub(crate) use adapter::{
-    InitializerFixture, created_for_test as initializer_created_for_test,
+    InitializerFixture, create_response_evidence, created_for_test as initializer_created_for_test,
     removed_for_test as initializer_removed_for_test,
     started_for_test as initializer_started_for_test,
 };

@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::config::RunnerPlatform;
 use crate::journal::StorageRole;
 use crate::launch::bootstrap::{
     BootstrapContainerRole, BootstrapStartReceipt, CreatedProofFixture, StorageObservationFixture,
@@ -11,16 +10,17 @@ use crate::worker::WorkerIdentityNames;
 use crate::worker::storage_initialization::request_result::parse_ready;
 use crate::worker::storage_initialization::{
     InitializerFixture, StorageInitializationImage, StorageInitializationLimits,
-    StorageInitializerCreateResponse, VerifiedStorageInitializerAwaitingHandoff,
-    VerifiedStorageInitializerResult, initializer_created_for_test, initializer_removed_for_test,
+    VerifiedStorageInitializerAwaitingHandoff, VerifiedStorageInitializerResult,
+    create_response_evidence, initializer_created_for_test, initializer_removed_for_test,
     initializer_started_for_test,
 };
+use bollard::models::ContainerCreateResponse;
 
 use crate::journal::VerifiedMetadataInitializationHandoff;
 
 use super::super::TestResult;
 use super::support::ready_json;
-use super::{Fixture, IMAGE_ID, InitializationRecord};
+use super::{Fixture, InitializationRecord};
 
 impl Fixture {
     pub(super) async fn record_resources(
@@ -35,7 +35,7 @@ impl Fixture {
         let objects = self.record_storage_objects(reservation_id).await?;
         self.record_storage_network(reservation_id).await?;
         let initialization = self
-            .record_initialization(reservation_id, budget, objects)
+            .record_initialization(reservation_id, observation, objects)
             .await?;
         let names =
             WorkerIdentityNames::from_nonce(runner_name.strip_prefix('v').ok_or("runner nonce")?)?;
@@ -104,19 +104,20 @@ impl Fixture {
     pub(super) async fn record_initialization(
         &self,
         reservation_id: i64,
-        budget: crate::worker::ResourceBudget,
+        observation: &StorageObservationFixture,
         objects: Vec<VerifiedCreatedStorageObject>,
     ) -> TestResult<InitializationRecord> {
         let metadata = objects
             .iter()
             .find(|object| object.role() == StorageRole::EngineMetadata)
             .ok_or("metadata object")?;
-        let image = StorageInitializationImage::for_test(
-            IMAGE_ID,
-            &"1".repeat(40),
-            RunnerPlatform::LinuxAmd64,
-        );
-        let limits = StorageInitializationLimits::from_reserved_budget(budget, 500, 64 << 20, 16)?;
+        let image = StorageInitializationImage::from_verified_release(observation.images())?;
+        let limits = StorageInitializationLimits::from_reserved_budget(
+            observation.budget,
+            500,
+            64 << 20,
+            16,
+        )?;
         let fixture = InitializerFixture {
             image: &image,
             limits,
@@ -133,7 +134,14 @@ impl Fixture {
             .record_storage_initializer_create_response_received(&claim)
             .await?;
         let helper_id = format!("e{reservation_id:063x}");
-        let response = StorageInitializerCreateResponse::after_create_response(&claim, &helper_id);
+        let response = create_response_evidence(
+            &claim,
+            &ContainerCreateResponse {
+                id: helper_id.clone(),
+                warnings: Vec::new(),
+            },
+        )
+        .ok_or("create response")?;
         self.scope
             .record_storage_initializer_create_response(&claim, &response)
             .await?;

@@ -63,6 +63,14 @@ fn valid_container_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
+pub(crate) fn create_response_evidence(
+    claim: &StorageInitializationClaim,
+    created: &bollard::models::ContainerCreateResponse,
+) -> Option<StorageInitializerCreateResponse> {
+    valid_container_id(&created.id)
+        .then(|| StorageInitializerCreateResponse::after_create_response(claim, &created.id))
+}
+
 #[derive(Clone, Copy)]
 enum InitializationPhase {
     Create,
@@ -117,11 +125,8 @@ async fn create(
         }
         _ => return Err(HostError::ContainerCreateUncertain),
     };
-    if valid_container_id(&created.id) {
-        *response_evidence = Some(StorageInitializerCreateResponse::after_create_response(
-            claim,
-            &created.id,
-        ));
+    if let Some(evidence) = create_response_evidence(claim, &created) {
+        *response_evidence = Some(evidence);
     }
     journal
         .record_storage_initializer_create_response_received(claim)
