@@ -136,8 +136,8 @@ impl Run<'_> {
     }
 
     pub(super) fn sync_launch_gate(&self) {
-        let open = matches!(self.admission(), Admission::Open { .. });
-        self.launch_open.store(open, Ordering::SeqCst);
+        self.launch_open
+            .store(self.held_closed().is_none(), Ordering::SeqCst);
     }
 
     pub(super) fn on_started(

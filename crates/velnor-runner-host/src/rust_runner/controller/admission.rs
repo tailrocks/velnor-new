@@ -37,13 +37,21 @@ pub(super) enum JobExit {
 }
 
 impl Run<'_> {
-    pub(super) fn admission(&self) -> Admission {
+    pub(super) fn held_closed(&self) -> Option<Closed> {
         if self.stopping {
-            Admission::Closed(Closed::Stopping)
+            Some(Closed::Stopping)
         } else if !self.machine_ok {
-            Admission::Closed(Closed::MachineUnavailable)
+            Some(Closed::MachineUnavailable)
         } else if self.runner.is_failing() {
-            Admission::Closed(Closed::RunnerFailing)
+            Some(Closed::RunnerFailing)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn admission(&self) -> Admission {
+        if let Some(closed) = self.held_closed() {
+            Admission::Closed(closed)
         } else if !census::marker_absent(&self.cx.state.join("drain")) {
             Admission::Closed(Closed::Draining)
         } else if self.config_changed() {
