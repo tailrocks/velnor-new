@@ -26,6 +26,10 @@ mod context;
 pub(crate) use context::BootstrapPairInput;
 use context::PairCreateContext;
 pub(crate) use context::PairStartContext;
+#[cfg(test)]
+mod created_fixture;
+#[cfg(test)]
+pub(crate) use created_fixture::{CreatedProofFixture, created_for_test};
 mod mounts;
 #[cfg(test)]
 pub(crate) use mounts::mount_handoff_for_test;
@@ -290,16 +294,7 @@ async fn create_claimed(
     let inspected = inspect(context.docker, &created.id, context.deadline)
         .await?
         .ok_or(HostError::Docker)?;
-    verify_created(&inspected, &created.id, claim, spec, &image_config)?;
-    let proof = VerifiedBootstrapContainerCreated {
-        reservation_id: claim.reservation_id(),
-        operation_id: claim.operation_id(),
-        engine_id: claim.engine_id().to_owned(),
-        docker_root_digest: claim.docker_root_digest().to_owned(),
-        role: claim.role(),
-        container_name: claim.container_name().to_owned(),
-        container_id: created.id.clone(),
-    };
+    let proof = verified_created(&inspected, &created.id, claim, spec, &image_config)?;
     request(
         context.deadline,
         context
@@ -308,6 +303,25 @@ async fn create_claimed(
     )
     .await??;
     Ok(created.id)
+}
+
+fn verified_created(
+    inspected: &bollard::models::ContainerInspectResponse,
+    container_id: &str,
+    claim: &crate::journal::BootstrapContainerCreateClaim,
+    spec: &PairCreate,
+    image_config: &bollard::models::ImageConfig,
+) -> Result<VerifiedBootstrapContainerCreated, HostError> {
+    verify_created(inspected, container_id, claim, spec, image_config)?;
+    Ok(VerifiedBootstrapContainerCreated {
+        reservation_id: claim.reservation_id(),
+        operation_id: claim.operation_id(),
+        engine_id: claim.engine_id().to_owned(),
+        docker_root_digest: claim.docker_root_digest().to_owned(),
+        role: claim.role(),
+        container_name: claim.container_name().to_owned(),
+        container_id: container_id.to_owned(),
+    })
 }
 
 async fn start_pair(

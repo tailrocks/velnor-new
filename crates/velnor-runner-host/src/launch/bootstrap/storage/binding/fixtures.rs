@@ -23,6 +23,10 @@ pub(crate) struct StorageObservationFixture {
 }
 
 impl StorageObservationFixture {
+    pub(crate) fn images(&self) -> &VerifiedWorkerImages {
+        &self.images
+    }
+
     pub(crate) fn for_test(
         engine_id: &str,
         root_digest: &str,

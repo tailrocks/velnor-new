@@ -16,6 +16,8 @@ pub(in crate::launch::bootstrap) use network::validate_pre_jit_network;
 pub(crate) use network::{
     VerifiedStorageNetworkCreated, VerifiedStorageNetworkRemoved, create_owned_network,
 };
+#[cfg(test)]
+pub(crate) use pair::CreatedProofFixture;
 pub use pair::runner_pair_environment;
 pub(crate) use pair::{
     BootstrapPairInput, PendingBootstrapPair, StartedBootstrapPair, start_bootstrap_pair,
@@ -133,16 +135,9 @@ impl VerifiedBootstrapContainerCreated {
     pub(crate) fn for_test(
         claim: &crate::journal::BootstrapContainerCreateClaim,
         container_id: &str,
-    ) -> Self {
-        Self {
-            reservation_id: claim.reservation_id(),
-            operation_id: claim.operation_id(),
-            engine_id: claim.engine_id().to_owned(),
-            docker_root_digest: claim.docker_root_digest().to_owned(),
-            role: claim.role(),
-            container_name: claim.container_name().to_owned(),
-            container_id: container_id.to_owned(),
-        }
+        fixture: &pair::CreatedProofFixture<'_>,
+    ) -> Result<Self, crate::error::HostError> {
+        pair::created_for_test(claim, container_id, fixture)
     }
 }
 

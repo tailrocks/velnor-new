@@ -201,7 +201,8 @@ impl Fixture {
             .record_resources(
                 reserved.reservation_id,
                 reserved.intent_id,
-                reserved.observation.budget,
+                &reserved.observation,
+                &reserved.runner.name,
                 &reserved.runner_container_id,
                 &reserved.dind_container_id,
             )

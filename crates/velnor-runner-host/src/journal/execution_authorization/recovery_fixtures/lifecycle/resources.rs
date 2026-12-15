@@ -4,9 +4,11 @@
 use crate::config::RunnerPlatform;
 use crate::journal::StorageRole;
 use crate::launch::bootstrap::{
-    BootstrapContainerRole, BootstrapStartReceipt, VerifiedBootstrapContainerCreated,
-    VerifiedBootstrapMountHandoff, VerifiedCreatedStorageObject, VerifiedStorageNetworkCreated,
+    BootstrapContainerRole, BootstrapStartReceipt, CreatedProofFixture, StorageObservationFixture,
+    VerifiedBootstrapContainerCreated, VerifiedBootstrapMountHandoff, VerifiedCreatedStorageObject,
+    VerifiedStorageNetworkCreated,
 };
+use crate::worker::WorkerIdentityNames;
 use crate::worker::storage_initialization::request_result::parse_ready;
 use crate::worker::storage_initialization::{
     StorageInitializationImage, StorageInitializationLimits, StorageInitializerCreateResponse,
@@ -26,10 +28,12 @@ impl Fixture {
         &self,
         reservation_id: i64,
         intent_id: i64,
-        budget: crate::worker::ResourceBudget,
+        observation: &StorageObservationFixture,
+        runner_name: &str,
         runner_container_id: &str,
         dind_container_id: &str,
     ) -> TestResult<InitializationRecord> {
+        let budget = observation.budget;
         let metadata = self
             .record_storage_objects(reservation_id, intent_id)
             .await?;
@@ -37,11 +41,21 @@ impl Fixture {
         let initialization = self
             .record_initialization(reservation_id, budget, &metadata)
             .await?;
+        let names =
+            WorkerIdentityNames::from_nonce(runner_name.strip_prefix('v').ok_or("runner nonce")?)?;
+        let created = CreatedProofFixture {
+            images: observation.images(),
+            names: &names,
+            connection_id: self.scope.connection_id().as_str(),
+            budget,
+            dind_container_id,
+        };
         self.record_bootstrap(
             reservation_id,
             runner_container_id,
             dind_container_id,
             &initialization.held,
+            &created,
         )
         .await?;
         Ok(initialization)
@@ -169,6 +183,7 @@ impl Fixture {
         runner_container_id: &str,
         dind_container_id: &str,
         held: &VerifiedMetadataInitializationHandoff,
+        created: &CreatedProofFixture<'_>,
     ) -> TestResult {
         for (role, container_id) in [
             (BootstrapContainerRole::Runner, runner_container_id),
@@ -179,7 +194,7 @@ impl Fixture {
                 .claim_bootstrap_container_create(reservation_id, role)
                 .await?
                 .ok_or("container create claim")?;
-            let proof = VerifiedBootstrapContainerCreated::for_test(&claim, container_id);
+            let proof = VerifiedBootstrapContainerCreated::for_test(&claim, container_id, created)?;
             self.scope
                 .record_bootstrap_container_created(&claim, &proof)
                 .await?;

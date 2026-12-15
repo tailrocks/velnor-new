@@ -20,6 +20,8 @@ pub(crate) use adapter::PreparedAcquiredBootstrap;
 pub(crate) use cleanup::{
     NativeCleanupRuntime, PendingStorageCleanupWitness, VerifiedStorageCleanup,
 };
+#[cfg(test)]
+pub(crate) use containers::CreatedProofFixture;
 pub use containers::{BootstrapContainerRole, runner_pair_environment};
 pub(crate) use containers::{
     BootstrapPairInput, BootstrapStartReceipt, PendingBootstrapPair, StartedBootstrapPair,
