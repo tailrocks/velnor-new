@@ -70,17 +70,46 @@ impl VerifiedStorageNetworkCreated {
         &self.labels
     }
 
-    #[cfg(test)]
-    pub(crate) fn for_test(claim: &StorageNetworkCreateClaim, network_id: &str) -> Self {
-        Self {
+    fn verified(
+        claim: &StorageNetworkCreateClaim,
+        network_id: String,
+        inspected: &NetworkInspect,
+    ) -> Result<Self, HostError> {
+        let labels = claim.labels().clone();
+        validate_network(inspected, claim.network_name(), &network_id, &labels)?;
+        Ok(Self {
             reservation_id: claim.reservation_id(),
             operation_id: claim.operation_id(),
             engine_id: claim.engine_id().to_owned(),
             docker_root_digest: claim.docker_root_digest().to_owned(),
             network_name: claim.network_name().to_owned(),
-            network_id: network_id.to_owned(),
-            labels: claim.labels().clone(),
+            network_id,
+            labels,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        claim: &StorageNetworkCreateClaim,
+        network_id: &str,
+    ) -> Result<Self, HostError> {
+        if !valid_network_id(network_id) {
+            return Err(HostError::Docker);
         }
+        let inspected = NetworkInspect {
+            name: Some(claim.network_name().to_owned()),
+            id: Some(network_id.to_owned()),
+            driver: Some("bridge".to_owned()),
+            scope: Some("local".to_owned()),
+            internal: Some(false),
+            attachable: Some(false),
+            ingress: Some(false),
+            enable_ipv4: Some(true),
+            enable_ipv6: Some(false),
+            labels: Some(claim.labels().clone().into_iter().collect()),
+            ..NetworkInspect::default()
+        };
+        Self::verified(claim, network_id.to_owned(), &inspected)
     }
 }
 

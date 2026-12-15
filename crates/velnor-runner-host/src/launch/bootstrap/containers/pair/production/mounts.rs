@@ -4,8 +4,12 @@
 use bollard::models::{Mount, MountPoint, MountType};
 use sha2::{Digest, Sha256};
 
+#[cfg(test)]
+use super::{start_receipt, verify_started};
 use crate::error::HostError;
 use crate::journal::{BootstrapStartClaim, VerifiedMetadataInitializationHandoff};
+#[cfg(test)]
+use crate::launch::bootstrap::BootstrapStartReceipt;
 use crate::launch::bootstrap::VerifiedBootstrapMountHandoff;
 
 pub(super) fn inspect_volume_mounts(
@@ -135,20 +139,26 @@ fn verified_volume_mounts(
 }
 
 #[cfg(test)]
-pub(crate) fn mount_handoff_for_test(
+pub(crate) fn started_for_test(
     metadata: &VerifiedMetadataInitializationHandoff,
     claim: &BootstrapStartClaim,
-) -> Result<VerifiedBootstrapMountHandoff, HostError> {
+) -> Result<(BootstrapStartReceipt, VerifiedBootstrapMountHandoff), HostError> {
     let runner_mounts = fixture_mounts(metadata, "runner");
     let dind_mounts = fixture_mounts(metadata, "dind");
-    let runner_digest = inspect_volume_mounts(
-        &fixture_inspection(&runner_mounts),
+    let runner_digest = verify_started(
+        &fixture_inspection(claim.runner_container_id(), &runner_mounts),
+        claim.runner_container_id(),
         &runner_mounts,
         "runner",
     )?;
-    let dind_digest =
-        inspect_volume_mounts(&fixture_inspection(&dind_mounts), &dind_mounts, "dind")?;
-    create_handoff(metadata, claim, &runner_digest, &dind_digest)
+    let dind_digest = verify_started(
+        &fixture_inspection(claim.dind_container_id(), &dind_mounts),
+        claim.dind_container_id(),
+        &dind_mounts,
+        "dind",
+    )?;
+    let handoff = create_handoff(metadata, claim, &runner_digest, &dind_digest)?;
+    Ok((start_receipt(claim), handoff))
 }
 
 #[cfg(test)]
@@ -168,7 +178,10 @@ fn fixture_mounts(metadata: &VerifiedMetadataInitializationHandoff, role: &str) 
 }
 
 #[cfg(test)]
-fn fixture_inspection(mounts: &[Mount]) -> bollard::models::ContainerInspectResponse {
+fn fixture_inspection(
+    container_id: &str,
+    mounts: &[Mount],
+) -> bollard::models::ContainerInspectResponse {
     let observed: Vec<MountPoint> = mounts
         .iter()
         .map(|mount| MountPoint {
@@ -180,6 +193,11 @@ fn fixture_inspection(mounts: &[Mount]) -> bollard::models::ContainerInspectResp
         })
         .collect();
     bollard::models::ContainerInspectResponse {
+        id: Some(container_id.to_owned()),
+        state: Some(bollard::models::ContainerState {
+            running: Some(true),
+            ..Default::default()
+        }),
         host_config: Some(bollard::models::HostConfig {
             mounts: Some(mounts.to_vec()),
             tmpfs: Some(std::collections::HashMap::new()),

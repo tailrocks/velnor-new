@@ -75,14 +75,6 @@ impl VerifiedBootstrapMountHandoff {
     pub(crate) fn mount_evidence_digest(&self) -> &str {
         &self.mount_evidence_digest
     }
-
-    #[cfg(test)]
-    pub(crate) fn for_test(
-        handoff: &crate::journal::VerifiedMetadataInitializationHandoff,
-        claim: &crate::journal::BootstrapStartClaim,
-    ) -> Result<Self, crate::error::HostError> {
-        pair::mount_handoff_for_test(handoff, claim)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +191,14 @@ impl VerifiedCreatedStorageObject {
             docker_id: docker_name.to_owned(),
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn verified_for_test(
+        connection_id: &str,
+        claim: &crate::journal::StorageObjectCreateClaim,
+    ) -> Result<Self, crate::error::HostError> {
+        storage_object::created_for_test(connection_id, claim)
+    }
 }
 
 pub(crate) struct BootstrapStartReceipt {
@@ -246,16 +246,10 @@ impl BootstrapStartReceipt {
     }
 
     #[cfg(test)]
-    pub(crate) fn for_test(claim: &crate::journal::BootstrapStartClaim) -> Self {
-        Self {
-            reservation_id: claim.reservation_id(),
-            operation_id: claim.operation_id(),
-            engine_id: claim.engine_id().to_owned(),
-            docker_root_digest: claim.docker_root_digest().to_owned(),
-            runner_container_id: claim.runner_container_id().to_owned(),
-            dind_container_id: claim.dind_container_id().to_owned(),
-            runner_stdin_open: true,
-            jit_withheld: true,
-        }
+    pub(crate) fn started_for_test(
+        handoff: &crate::journal::VerifiedMetadataInitializationHandoff,
+        claim: &crate::journal::BootstrapStartClaim,
+    ) -> Result<(Self, VerifiedBootstrapMountHandoff), crate::error::HostError> {
+        pair::started_for_test(handoff, claim)
     }
 }

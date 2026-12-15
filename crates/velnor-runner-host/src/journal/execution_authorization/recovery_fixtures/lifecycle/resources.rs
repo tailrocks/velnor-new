@@ -5,8 +5,7 @@ use crate::config::RunnerPlatform;
 use crate::journal::StorageRole;
 use crate::launch::bootstrap::{
     BootstrapContainerRole, BootstrapStartReceipt, CreatedProofFixture, StorageObservationFixture,
-    VerifiedBootstrapContainerCreated, VerifiedBootstrapMountHandoff, VerifiedCreatedStorageObject,
-    VerifiedStorageNetworkCreated,
+    VerifiedBootstrapContainerCreated, VerifiedCreatedStorageObject, VerifiedStorageNetworkCreated,
 };
 use crate::worker::WorkerIdentityNames;
 use crate::worker::storage_initialization::request_result::parse_ready;
@@ -21,22 +20,19 @@ use crate::journal::VerifiedMetadataInitializationHandoff;
 
 use super::super::TestResult;
 use super::support::ready_json;
-use super::{ENGINE_ID, Fixture, IMAGE_ID, InitializationRecord, ROOT_DIGEST};
+use super::{Fixture, IMAGE_ID, InitializationRecord};
 
 impl Fixture {
     pub(super) async fn record_resources(
         &self,
         reservation_id: i64,
-        intent_id: i64,
         observation: &StorageObservationFixture,
         runner_name: &str,
         runner_container_id: &str,
         dind_container_id: &str,
     ) -> TestResult<InitializationRecord> {
         let budget = observation.budget;
-        let metadata = self
-            .record_storage_objects(reservation_id, intent_id)
-            .await?;
+        let metadata = self.record_storage_objects(reservation_id).await?;
         self.record_storage_network(reservation_id).await?;
         let initialization = self
             .record_initialization(reservation_id, budget, &metadata)
@@ -64,7 +60,6 @@ impl Fixture {
     pub(super) async fn record_storage_objects(
         &self,
         reservation_id: i64,
-        intent_id: i64,
     ) -> TestResult<VerifiedCreatedStorageObject> {
         let mut metadata = None;
         for role in [
@@ -79,14 +74,10 @@ impl Fixture {
                 .claim_storage_object_create(reservation_id, role)
                 .await?
                 .ok_or("storage object claim")?;
-            let proof = VerifiedCreatedStorageObject::for_test(
-                reservation_id,
-                intent_id,
-                ENGINE_ID,
-                ROOT_DIGEST,
-                role,
-                claim.docker_name(),
-            );
+            let proof = VerifiedCreatedStorageObject::verified_for_test(
+                self.scope.connection_id().as_str(),
+                &claim,
+            )?;
             self.scope
                 .record_storage_object_created(&claim, &proof)
                 .await?;
@@ -104,7 +95,7 @@ impl Fixture {
             .await?
             .ok_or("network claim")?;
         let proof =
-            VerifiedStorageNetworkCreated::for_test(&network, &format!("e{reservation_id:063x}"));
+            VerifiedStorageNetworkCreated::for_test(&network, &format!("e{reservation_id:063x}"))?;
         self.scope
             .record_storage_network_created(&network, &proof)
             .await?;
@@ -204,11 +195,10 @@ impl Fixture {
             .claim_bootstrap_start(reservation_id)
             .await?
             .ok_or("bootstrap start claim")?;
-        let started = BootstrapStartReceipt::for_test(&start);
+        let (started, mounts) = BootstrapStartReceipt::started_for_test(held, &start)?;
         self.scope
             .record_bootstrap_started(&start, &started)
             .await?;
-        let mounts = VerifiedBootstrapMountHandoff::for_test(held, &start)?;
         self.scope
             .record_storage_initializer_pair_mounted(held, &mounts)
             .await?;

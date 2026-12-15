@@ -200,7 +200,6 @@ impl Fixture {
         let initialization = self
             .record_resources(
                 reserved.reservation_id,
-                reserved.intent_id,
                 &reserved.observation,
                 &reserved.runner.name,
                 &reserved.runner_container_id,

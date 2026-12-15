@@ -32,7 +32,7 @@ mod created_fixture;
 pub(crate) use created_fixture::{CreatedProofFixture, created_for_test};
 mod mounts;
 #[cfg(test)]
-pub(crate) use mounts::mount_handoff_for_test;
+pub(crate) use mounts::started_for_test;
 use mounts::{create_handoff, inspect_volume_mounts};
 mod terminal_response;
 
@@ -324,6 +324,33 @@ fn verified_created(
     })
 }
 
+fn verify_started(
+    inspected: &bollard::models::ContainerInspectResponse,
+    container_id: &str,
+    mounts: &[bollard::models::Mount],
+    role: &str,
+) -> Result<String, HostError> {
+    if inspected.id.as_deref() != Some(container_id)
+        || inspected.state.as_ref().and_then(|state| state.running) != Some(true)
+    {
+        return Err(HostError::Ownership);
+    }
+    inspect_volume_mounts(inspected, mounts, role)
+}
+
+fn start_receipt(claim: &crate::journal::BootstrapStartClaim) -> BootstrapStartReceipt {
+    BootstrapStartReceipt {
+        reservation_id: claim.reservation_id(),
+        operation_id: claim.operation_id(),
+        engine_id: claim.engine_id().to_owned(),
+        docker_root_digest: claim.docker_root_digest().to_owned(),
+        runner_container_id: claim.runner_container_id().to_owned(),
+        dind_container_id: claim.dind_container_id().to_owned(),
+        runner_stdin_open: true,
+        jit_withheld: true,
+    }
+}
+
 async fn start_pair(
     context: &PairStartContext<'_>,
     claim: &crate::journal::BootstrapStartClaim,
@@ -353,23 +380,9 @@ async fn start_pair(
         let inspected = inspect(context.docker, container_id, context.deadline)
             .await?
             .ok_or(HostError::Docker)?;
-        if inspected.id.as_deref() != Some(container_id)
-            || inspected.state.as_ref().and_then(|state| state.running) != Some(true)
-        {
-            return Err(HostError::Ownership);
-        }
-        digests.push(inspect_volume_mounts(&inspected, mounts, role)?);
+        digests.push(verify_started(&inspected, container_id, mounts, role)?);
     }
-    let proof = BootstrapStartReceipt {
-        reservation_id: claim.reservation_id(),
-        operation_id: claim.operation_id(),
-        engine_id: claim.engine_id().to_owned(),
-        docker_root_digest: claim.docker_root_digest().to_owned(),
-        runner_container_id: claim.runner_container_id().to_owned(),
-        dind_container_id: claim.dind_container_id().to_owned(),
-        runner_stdin_open: true,
-        jit_withheld: true,
-    };
+    let proof = start_receipt(claim);
     request(
         context.deadline,
         context.journal.record_bootstrap_started(claim, &proof),

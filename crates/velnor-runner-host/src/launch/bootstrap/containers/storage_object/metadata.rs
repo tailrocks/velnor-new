@@ -13,7 +13,7 @@ use crate::launch::{SelectedEngineContext, StartObservationWitness, VerifiedWork
 
 use super::{
     OPERATION_TIMEOUT, RECOVERY_TIMEOUT, VerifiedCreatedStorageObject, inspect_volume,
-    ownership_labels, verify_engine, verify_observation, verify_volume, within,
+    ownership_labels, verified_object, verify_engine, verify_observation, verify_volume, within,
 };
 
 pub(crate) async fn create_metadata_storage_object(
@@ -78,7 +78,7 @@ async fn create_claimed(
     }
     within(deadline, images.verify_for_engine(docker, engine)).await??;
     verify_observation(claim, engine, observation)?;
-    let labels = ownership_labels(journal, claim)?;
+    let labels = ownership_labels(journal.connection_id().as_str(), claim)?;
     let options = HashMap::new();
     if within(deadline, inspect_volume(docker, claim.docker_name()))
         .await??
@@ -106,16 +106,7 @@ async fn create_claimed(
         .await??
         .ok_or(HostError::Docker)?;
     within(deadline, verify_engine(docker, engine, images)).await??;
-    verify_volume(&inspected, claim.docker_name(), &options, &labels)?;
-    let proof = VerifiedCreatedStorageObject {
-        reservation_id: claim.reservation_id(),
-        operation_id: claim.operation_id(),
-        engine_id: claim.engine_id().to_owned(),
-        docker_root_digest: claim.docker_root_digest().to_owned(),
-        role: claim.role(),
-        docker_name: claim.docker_name().to_owned(),
-        docker_id: inspected.name,
-    };
+    let proof = verified_object(journal.connection_id().as_str(), claim, &inspected)?;
     within(
         deadline,
         journal.record_storage_object_created(claim, &proof),
