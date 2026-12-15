@@ -10,6 +10,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use crate::io::Repo;
 
@@ -52,6 +53,10 @@ pub(crate) fn serve(status: u16) -> Result<Api, Box<dyn Error>> {
 }
 
 pub(crate) fn serve_body(status: u16, body: &str) -> Result<Api, Box<dyn Error>> {
+    serve_after(status, body, Duration::ZERO)
+}
+
+pub(crate) fn serve_after(status: u16, body: &str, delay: Duration) -> Result<Api, Box<dyn Error>> {
     let body = body.to_owned();
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}", listener.local_addr()?);
@@ -72,6 +77,7 @@ pub(crate) fn serve_body(status: u16, body: &str) -> Result<Api, Box<dyn Error>>
             if let Ok(mut seen) = seen.lock() {
                 seen.push(format!("{first} | {bearer}"));
             }
+            thread::sleep(delay);
             drop(
                 stream.write_all(
                     format!(
@@ -148,6 +154,19 @@ impl Fixture {
         arguments: &[&str],
         extra: &[(&str, &str)],
     ) -> Output {
+        self.command(api, token, home, arguments, extra)
+            .output()
+            .unwrap_or_else(|e| unreachable!("{e}"))
+    }
+
+    pub(crate) fn command(
+        &self,
+        api: &Api,
+        token: Option<&str>,
+        home: Option<&str>,
+        arguments: &[&str],
+        extra: &[(&str, &str)],
+    ) -> Command {
         let root = self.repo.root();
         let path = format!(
             "{}:{}:/usr/bin:/bin",
@@ -179,7 +198,7 @@ impl Fixture {
         if let Some(home) = home {
             command.env("CARGO_HOME", home);
         }
-        command.output().unwrap_or_else(|e| unreachable!("{e}"))
+        command
     }
 
     pub(crate) fn manifest(&self, name: &str) -> Result<std::path::PathBuf, Box<dyn Error>> {
@@ -191,6 +210,7 @@ impl Fixture {
     }
 }
 
+mod cancel;
 mod environment;
 mod fixed_toolchain;
 mod manifests_env;

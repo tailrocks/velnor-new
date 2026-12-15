@@ -191,7 +191,7 @@ fn check_dispatch_ref() -> RenderedStep {
             "${{ github.event.repository.default_branch }}",
         )]),
         run: Some("test \"$GITHUB_REF\" = \"refs/heads/$DEFAULT_BRANCH\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -204,7 +204,7 @@ fn refuse_both_targets() -> RenderedStep {
             ("CASK", "${{ inputs.cask }}"),
         ]),
         run: Some("velnor-ci homebrew update --formula=\"$FORMULA\" --cask=\"$CASK\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -238,7 +238,7 @@ fn update_step(
         run: Some(format!(
             "velnor-ci homebrew update {flag}=\"${var}\" --tag=\"$TAG\" --candidate-dir={CANDIDATE_DIR_ENV}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -260,7 +260,7 @@ fn upload_formulas() -> RenderedStep {
             ),
             ("retention-days".to_owned(), Value::Int(2)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -270,7 +270,7 @@ fn check_artifact_id() -> RenderedStep {
         condition: Some(expression(UPDATE_CHANGED)),
         env: variables(&[("ARTIFACT_ID", "${{ steps.upload.outputs.artifact-id }}")]),
         run: Some("test -n \"$ARTIFACT_ID\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -317,7 +317,7 @@ fn download_formulas() -> RenderedStep {
                 Value::Text("error".to_owned()),
             ),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -338,7 +338,7 @@ fn create_tap_bot_token() -> RenderedStep {
         run: Some(
             "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPO\" --permission=contents:write --permission=pull_requests:write".to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -350,7 +350,7 @@ fn propose_formulas() -> RenderedStep {
         run: Some(format!(
             "velnor-ci homebrew propose --candidate-dir={CANDIDATE_DIR_ENV}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -374,7 +374,7 @@ fn read_workflow_state() -> RenderedStep {
         run: Some(
             "gh api \"repos/$GITHUB_REPOSITORY/actions/workflows/update-formula.yml\" --jq '\"state=\\(.state)\"' >> \"$GITHUB_OUTPUT\"".to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -388,6 +388,6 @@ fn keep_schedule_alive() -> RenderedStep {
         run: Some(
             "gh api --method PUT \"repos/$GITHUB_REPOSITORY/actions/workflows/update-formula.yml/enable\"".to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

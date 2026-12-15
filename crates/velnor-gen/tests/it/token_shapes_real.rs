@@ -10,7 +10,7 @@ use velnor_render::IMAGE_WORKFLOW_PATH;
 
 use crate::facts::{TestResult, lock_pinned_tools};
 use crate::golden::{load, sample_dirs, samples};
-use crate::private_sources_handoff::{ASSET, HANDOFF_SECTION, ci_view, image_assets_view, release_config_view};
+use crate::private_sources_handoff::{ASSET, HANDOFF_SECTION, ci_view, image_assets_view, release_repo};
 use crate::release_fixture::APP_MINT_FLOOR;
 use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job;
 use crate::release_yml_family_tag_push::tag_push_view;
@@ -110,7 +110,7 @@ fn helper_pinned() -> Result<Vec<(String, Rendered)>, Box<dyn Error>> {
         all.push((format!("tag push at {pin}"), rendered_view(&tag_push_view(&pin, true)?, &RELEASE_WORKFLOW_PATH)?));
     }
     let config = format!("{HANDOFF_SECTION}{ASSET}");
-    all.push((String::from("release with assets"), rendered_view(&release_config_view(&config)?, &RELEASE_WORKFLOW_PATH)?));
+    all.push((String::from("release with assets"), rendered_view(&release_repo(&config)?, &RELEASE_WORKFLOW_PATH)?));
     Ok(all)
 }
 

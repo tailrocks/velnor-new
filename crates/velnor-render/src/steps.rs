@@ -23,7 +23,7 @@ pub(crate) const PREPARE_STEP: &str = "prepare";
 pub(crate) const RUN: &str = "velnor-ci run --";
 pub(crate) const RUN_DOCTESTS: &str = "velnor-ci run --require-doctests=$DOCTESTS_KNOWN --";
 pub(crate) const CHECKOUT: &str = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
-pub(crate) const MISE: &str = "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d";
+pub(crate) const MISE: &str = "jdx/mise-action@3277a0f272901982804abc53abd93520db809be4";
 pub(crate) const UPLOAD_ARTIFACT: &str =
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 pub(crate) const DOWNLOAD_ARTIFACT: &str =
@@ -187,7 +187,7 @@ fn job_steps(
                 };
                 let mut rendered = consuming(
                     &step.kind,
-                    rendered_steps(step, setup, audit, tests, lane, job, &around),
+                    rendered_steps(step, setup, audit, tests, lane, job, plan, &around),
                 );
                 let tools_key = matches!(
                     &step.kind,
@@ -261,6 +261,7 @@ fn step_bodies(
     tests: &Tests,
     lane: CargoLane,
     job: &Job,
+    plan: &WorkflowPlan,
     around: &Around<'_>,
 ) -> Vec<RenderedStep> {
     if matches!(step.kind, StepKind::PrivateFetch { .. }) {
@@ -272,8 +273,11 @@ fn step_bodies(
         tests,
         lane,
         around.mise_version,
-        around.tools_save_timeout,
-        crate::cargo_target::shared_target_dir(job).is_some(),
+        (job, plan),
+        (
+            around.tools_save_timeout,
+            crate::cargo_target::shared_target_dir(job).is_some(),
+        ),
     )]
 }
 
@@ -284,13 +288,14 @@ fn rendered_steps(
     tests: &Tests,
     lane: CargoLane,
     job: &Job,
+    plan: &WorkflowPlan,
     around: &Around<'_>,
 ) -> Vec<RenderedStep> {
     let mut rendered = leading_steps(step, audit, lane);
     if let StepKind::DownloadInputsReads { lint_job, .. } = &step.kind {
         rendered.push(crate::artifact_steps::require_lint_reads(lint_job));
     }
-    for mut body in step_bodies(step, audit, tests, lane, job, around) {
+    for mut body in step_bodies(step, audit, tests, lane, job, plan, around) {
         if body.id.is_none() {
             body.id = around.id.map(str::to_owned);
         }

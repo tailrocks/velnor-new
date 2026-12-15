@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +22,10 @@ pub(crate) fn samples() -> PathBuf {
 
 pub(crate) fn sample_dirs(samples: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     Ok(velnor_gen::io::sample_dirs(samples)?)
+}
+
+pub(crate) fn update_requested(value: Option<&OsStr>) -> bool {
+    value == Some(OsStr::new("1"))
 }
 
 #[test]

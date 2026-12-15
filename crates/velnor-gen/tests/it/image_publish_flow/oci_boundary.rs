@@ -20,13 +20,13 @@ pub(super) fn clean_oci_job() -> RenderedJob {
             RenderedStep {
                 name: "checkout".to_owned(),
                 uses: Some(format!("actions/checkout@{CHECKOUT_SHA}")),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
             RenderedStep {
                 name: "build".to_owned(),
                 uses: Some(format!("docker/build-push-action@{BUILD_PUSH_SHA}")),
                 with: vec![("push".to_owned(), Value::Bool(false))],
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
         ],
         ..RenderedJob::default()
@@ -45,17 +45,17 @@ pub(super) fn clean_advance_job() -> RenderedJob {
             RenderedStep {
                 name: "buildx".to_owned(),
                 uses: Some(format!("docker/setup-buildx-action@{BUILDX_SHA}")),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
             RenderedStep {
                 name: "login".to_owned(),
                 uses: Some(format!("docker/login-action@{LOGIN_SHA}")),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
             RenderedStep {
                 name: "advance".to_owned(),
                 run: Some("velnor-ci image advance".to_owned()),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
         ],
         ..RenderedJob::default()
@@ -71,7 +71,7 @@ pub(super) fn clean_private_sources_job() -> RenderedJob {
         steps: vec![RenderedStep {
             name: "checkout".to_owned(),
             uses: Some(format!("actions/checkout@{CHECKOUT_SHA}")),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         }],
         ..RenderedJob::default()
     }
@@ -97,7 +97,7 @@ fn oci_boundary_refuses_checkout_and_build_push_inside_environment_jobs() {
         steps: vec![RenderedStep {
             name: "checkout".to_owned(),
             uses: Some(format!("actions/checkout@{CHECKOUT_SHA}")),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         }],
         ..RenderedJob::default()
     };
@@ -116,7 +116,7 @@ fn oci_boundary_refuses_checkout_and_build_push_inside_environment_jobs() {
     handoff_with_build_push.steps.push(RenderedStep {
         name: "build".to_owned(),
         uses: Some(format!("Docker/Build-Push-Action/@{BUILD_PUSH_SHA}")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     assert_ne!(
         check_oci_image_boundary(&[handoff_with_build_push]),
@@ -185,7 +185,7 @@ fn oci_boundary_treats_build_push_as_code_and_refuses_writes_secrets_and_missing
                 "GITHUB_TOKEN".to_owned(),
                 Value::Expr("${{ github.token }}".to_owned()),
             )],
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
     );
     assert_ne!(check_oci_image_boundary(&[early_token]), Vec::new());
@@ -204,7 +204,7 @@ fn oci_boundary_treats_build_push_as_code_and_refuses_writes_secrets_and_missing
     oci_with_login.steps.push(RenderedStep {
         name: "login".to_owned(),
         uses: Some(format!("docker/login-action@{LOGIN_SHA}")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     assert_ne!(check_oci_image_boundary(&[oci_with_login]), Vec::new());
 }
@@ -222,12 +222,12 @@ fn legacy_image_boundary_differs_from_oci_boundary_and_rendered_samples_stay_cle
             RenderedStep {
                 name: "checkout".to_owned(),
                 uses: Some(format!("actions/checkout@{CHECKOUT_SHA}")),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
             RenderedStep {
                 name: "build".to_owned(),
                 uses: Some(format!("docker/build-push-action@{BUILD_PUSH_SHA}")),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
         ],
         ..RenderedJob::default()

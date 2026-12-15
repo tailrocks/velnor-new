@@ -23,7 +23,7 @@ pub(crate) const PREPARE_STEP: &str = "prepare";
 pub(crate) const RUN: &str = "velnor-ci run --";
 pub(crate) const RUN_DOCTESTS: &str = "velnor-ci run --require-doctests=$DOCTESTS_KNOWN --";
 pub(crate) const CHECKOUT: &str = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
-pub(crate) const MISE: &str = "jdx/mise-action@3277a0f272901982804abc53abd93520db809be4";
+pub(crate) const MISE: &str = "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d";
 pub(crate) const UPLOAD_ARTIFACT: &str =
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 pub(crate) const DOWNLOAD_ARTIFACT: &str =
@@ -60,6 +60,7 @@ pub(crate) fn rendered_job(
     let (restores, audit) = crate::base_steps::job_setup(job);
     let lane = crate::cargo::cargo_lane(job, plan);
     let tests = Tests::of(job);
+    // helper-gate: first in tools-v0.1.126 via 0053e6d912
     let tools_save_timeout = crate::job_helper::at_least(job, plan, (0, 1, 126));
     let raw = job_steps(
         job,
@@ -183,10 +184,11 @@ fn job_steps(
                     mise_version,
                     tools_save_timeout,
                     off_host: crate::routed::off_host(routing, &step.kind),
-                    job,
-                    plan,
                 };
-                let mut rendered = rendered_steps(step, setup, audit, tests, lane, job, &around);
+                let mut rendered = consuming(
+                    &step.kind,
+                    rendered_steps(step, setup, audit, tests, lane, job, plan, &around),
+                );
                 let tools_key = matches!(
                     &step.kind,
                     StepKind::CacheRestore(velnor_model::CacheKey::Tools { .. })
@@ -235,8 +237,48 @@ pub(super) struct Around<'a> {
     mise_version: &'a str,
     tools_save_timeout: bool,
     off_host: Option<String>,
-    job: &'a Job,
-    plan: &'a WorkflowPlan,
+}
+
+fn consuming(kind: &StepKind, rendered: Vec<RenderedStep>) -> Vec<RenderedStep> {
+    if matches!(
+        kind,
+        StepKind::PrivateFetch {
+            anonymous: false,
+            ..
+        }
+    ) {
+        return rendered
+            .into_iter()
+            .flat_map(crate::private_steps::consume_fetch)
+            .collect();
+    }
+    rendered
+}
+
+fn step_bodies(
+    step: &Step,
+    audit: bool,
+    tests: &Tests,
+    lane: CargoLane,
+    job: &Job,
+    plan: &WorkflowPlan,
+    around: &Around<'_>,
+) -> Vec<RenderedStep> {
+    if matches!(step.kind, StepKind::PrivateFetch { .. }) {
+        return crate::private_steps::render_many(&step.kind);
+    }
+    vec![step_body(
+        step,
+        audit,
+        tests,
+        lane,
+        around.mise_version,
+        (job, plan),
+        (
+            around.tools_save_timeout,
+            crate::cargo_target::shared_target_dir(job).is_some(),
+        ),
+    )]
 }
 
 fn rendered_steps(
@@ -246,26 +288,19 @@ fn rendered_steps(
     tests: &Tests,
     lane: CargoLane,
     job: &Job,
+    plan: &WorkflowPlan,
     around: &Around<'_>,
 ) -> Vec<RenderedStep> {
     let mut rendered = leading_steps(step, audit, lane);
     if let StepKind::DownloadInputsReads { lint_job, .. } = &step.kind {
         rendered.push(crate::artifact_steps::require_lint_reads(lint_job));
     }
-    let hoisted = crate::cargo_target::shared_target_dir(job).is_some();
-    let mut body = step_body(
-        step,
-        audit,
-        tests,
-        lane,
-        around.mise_version,
-        (around.job, around.plan),
-        (around.tools_save_timeout, hoisted),
-    );
-    if body.id.is_none() {
-        body.id = around.id.map(str::to_owned);
+    for mut body in step_bodies(step, audit, tests, lane, job, plan, around) {
+        if body.id.is_none() {
+            body.id = around.id.map(str::to_owned);
+        }
+        rendered.extend(crate::verdict_steps::with_twin(step, body));
     }
-    rendered.extend(crate::verdict_steps::with_twin(step, body));
     rendered.extend(trailing_steps(&step.kind, lane));
     for body in &mut rendered {
         if let (
@@ -314,7 +349,20 @@ fn rendered_steps(
             body.id = None;
         }
     }
-    attach_plan_reads(step, setup, &mut rendered);
+    if let (Some(plan), StepKind::Cargo(command)) = (&step.reads, &step.kind) {
+        let source = plan_source(&plan.from);
+        let mains = 1 + usize::from(step.reuse.is_some());
+        for main in rendered.iter_mut().rev().take(mains) {
+            main.env.extend(command.plan_values().iter().map(|need| {
+                let key = output(&plan.slug, *need);
+                let read = plan_read(&source, &key, setup);
+                (
+                    variable(*need).to_owned(),
+                    Value::Expr(format!("${{{{ {read} }}}}")),
+                )
+            }));
+        }
+    }
     if let Some(verify) = rendered
         .first()
         .and_then(|saved| crate::cache_upload::record(&step.kind, saved))
@@ -336,22 +384,4 @@ fn rendered_steps(
         rendered.push(note);
     }
     rendered
-}
-
-fn attach_plan_reads(step: &Step, setup: Setup, rendered: &mut [RenderedStep]) {
-    let (Some(plan), StepKind::Cargo(command)) = (&step.reads, &step.kind) else {
-        return;
-    };
-    let source = plan_source(&plan.from);
-    let mains = 1 + usize::from(step.reuse.is_some());
-    for main in rendered.iter_mut().rev().take(mains) {
-        main.env.extend(command.plan_values().iter().map(|need| {
-            let key = output(&plan.slug, *need);
-            let read = plan_read(&source, &key, setup);
-            (
-                variable(*need).to_owned(),
-                Value::Expr(format!("${{{{ {read} }}}}")),
-            )
-        }));
-    }
 }
