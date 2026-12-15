@@ -13,13 +13,13 @@ use zip::write::SimpleFileOptions;
 
 use super::fixture::{cask_doc, render_for_cask};
 use crate::homebrew_update::fakes::{FakeSource, FakeVerifier};
-use crate::homebrew_update::world::{COMMIT, SUMS_ID, data, sha256_hex};
+use crate::homebrew_update::world::{COMMIT, SUMS_ID, sha256_hex};
+use crate::macho::bundle::{self, Entitlements};
 
 const INFO_PLIST: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleExecutable</key>\n  <string>widget</string>\n</dict>\n</plist>\n";
 
 fn zip_cask_bytes(mode: u32) -> Vec<u8> {
-    let arm_bin = std::fs::read(data("macho/hello-aarch64-apple-darwin"))
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    let arm_bin = bundle::bytes(INFO_PLIST, bundle::CODE_RESOURCES, Entitlements::None);
     let mut writer = ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let plist_opts = SimpleFileOptions::default().unix_permissions(0o644);
     writer
@@ -27,6 +27,15 @@ fn zip_cask_bytes(mode: u32) -> Vec<u8> {
         .unwrap_or_else(|e| unreachable!("{e}"));
     writer
         .write_all(INFO_PLIST)
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    writer
+        .start_file(
+            "Widget.app/Contents/_CodeSignature/CodeResources",
+            plist_opts,
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    writer
+        .write_all(bundle::CODE_RESOURCES)
         .unwrap_or_else(|e| unreachable!("{e}"));
     let bin_opts = SimpleFileOptions::default().unix_permissions(mode);
     writer

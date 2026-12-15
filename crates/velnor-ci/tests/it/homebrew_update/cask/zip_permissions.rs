@@ -11,8 +11,10 @@ use zip::ZipArchive;
 use zip::write::SimpleFileOptions;
 
 use super::super::fakes::FakeVerifier;
+use super::super::world::data;
 use super::cask_toml;
-use super::world::{CaskWorld, INFO_PLIST, macho, zip_bundle, zip_custom};
+use super::world::{CaskWorld, INFO_PLIST, code_resources_entry, macho, zip_bundle, zip_custom};
+use crate::macho::bundle;
 
 fn zip_world() -> (CaskWorld, FakeVerifier, Vec<u8>) {
     let base_zip = "[[cask]]\nname = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\napp = \"Widget.app\"\ndesc = \"Desktop app\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"widget-arm64.zip\"\n";
@@ -29,6 +31,7 @@ fn zip_rejects_non_executable_cf_bundle_executable() -> Result<(), Box<dyn Error
             20,
             zip_bundle(&[
                 ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
+                code_resources_entry(),
                 ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(mode)),
             ]),
         );
@@ -56,6 +59,15 @@ fn zip_rejects_non_executable_cf_bundle_executable() -> Result<(), Box<dyn Error
             .unwrap_or_else(|e| unreachable!("{e}"));
         writer
             .write_all(INFO_PLIST)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        writer
+            .start_file(
+                "Widget.app/Contents/_CodeSignature/CodeResources",
+                plain_opts,
+            )
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        writer
+            .write_all(bundle::CODE_RESOURCES)
             .unwrap_or_else(|e| unreachable!("{e}"));
         let zero_opts = SimpleFileOptions::default().external_attributes(0);
         writer
@@ -90,6 +102,7 @@ fn zip_rejects_non_executable_cf_bundle_executable() -> Result<(), Box<dyn Error
         20,
         zip_bundle(&[
             ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
+            code_resources_entry(),
             ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(0o644)),
             ("Widget.app/Contents/MacOS/helper", &arm_bin, Some(0o755)),
         ]),
@@ -112,10 +125,13 @@ fn zip_rejects_non_executable_cf_bundle_executable() -> Result<(), Box<dyn Error
 #[test]
 fn zip_accepts_owner_executable_cf_bundle_executable_with_non_exec_resources() {
     let (mut world, verifier, arm_bin) = zip_world();
+    let helper = std::fs::read(data("macho/hello-aarch64-apple-darwin-ld64"))
+        .unwrap_or_else(|e| unreachable!("{e}"));
     world.replace_zip(
         20,
         zip_bundle(&[
             ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
+            code_resources_entry(),
             (
                 "Widget.app/Contents/Resources/readme.txt",
                 b"hello",
@@ -138,8 +154,9 @@ fn zip_accepts_owner_executable_cf_bundle_executable_with_non_exec_resources() {
         20,
         zip_bundle(&[
             ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
+            code_resources_entry(),
             ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(0o755)),
-            ("Widget.app/Contents/MacOS/helper", &arm_bin, Some(0o644)),
+            ("Widget.app/Contents/MacOS/helper", &helper, Some(0o644)),
         ]),
     );
     assert!(matches!(

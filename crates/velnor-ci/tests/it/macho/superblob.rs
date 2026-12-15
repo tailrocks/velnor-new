@@ -92,6 +92,34 @@ fn special_slots_must_match_the_blobs_the_signature_holds() {
     unsupported(refusal(&info_plist, MachoArch::Arm64), "special slot 1");
 }
 
+#[test]
+fn standalone_verification_rejects_each_bundle_special_slot_independently() {
+    for slot in [3_u32, 5, 7] {
+        let magic = match slot {
+            5 => 0xfade_7171,
+            7 => 0xfade_7172,
+            _ => REQUIREMENTS,
+        };
+        let bytes = blob(magic, 12, &[1; 4]);
+        let image = edited(&arm64(), |parts| {
+            parts.with_special_slots(slot);
+            parts.set_special(slot as usize, digest(&bytes));
+            if slot >= 5 {
+                parts.children.push((slot, bytes));
+            }
+            parts.rehash_on_assemble = true;
+        });
+        unsupported(
+            refusal(&image, MachoArch::Arm64),
+            if slot == 3 {
+                "special slot 3"
+            } else {
+                "blob slot"
+            },
+        );
+    }
+}
+
 type IndexMutation = fn(&mut Image, usize);
 
 #[test]

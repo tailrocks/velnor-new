@@ -8,7 +8,8 @@ use velnor_release::homebrew::Existing;
 use super::super::fakes::FakeVerifier;
 use super::cask_toml;
 use super::world::{
-    CaskWorld, INFO_PLIST, dmg_bytes, macho, valid_zip_for, zip_bundle, zip_with_symlink,
+    CaskWorld, INFO_PLIST, code_resources_entry, dmg_bytes, macho, valid_zip_for, zip_bundle,
+    zip_with_symlink,
 };
 
 #[test]
@@ -16,14 +17,13 @@ fn zip_verification_enforces_arch_collision_plist_and_symlink() {
     let base_zip = "[[cask]]\nname = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\napp = \"Widget.app\"\ndesc = \"Desktop app\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"widget-arm64.zip\"\n";
     let mut world = CaskWorld::stable(&cask_toml(base_zip), "v1.0.0", "1.0.0", false);
     let verifier = FakeVerifier::default();
-    let asset_id = 20;
-
     let arm_bin = macho(ReleaseTarget::MacosArm64);
     let x64_bin = macho(ReleaseTarget::MacosX64);
     world.replace_zip(
-        asset_id,
+        20,
         zip_bundle(&[
             ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
+            code_resources_entry(),
             ("Widget.app/Contents/MacOS/widget", &x64_bin, Some(0o755)),
         ]),
     );
@@ -38,7 +38,7 @@ fn zip_verification_enforces_arch_collision_plist_and_symlink() {
     ));
 
     world.replace_zip(
-        asset_id,
+        20,
         zip_bundle(&[
             ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
             ("widget.app/contents/info.plist", INFO_PLIST, Some(0o644)),
@@ -59,7 +59,7 @@ fn zip_verification_enforces_arch_collision_plist_and_symlink() {
     ));
 
     world.replace_zip(
-        asset_id,
+        20,
         zip_bundle(&[
             ("Info.plist", INFO_PLIST, Some(0o644)),
             ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(0o755)),
@@ -79,7 +79,7 @@ fn zip_verification_enforces_arch_collision_plist_and_symlink() {
     ));
 
     world.replace_zip(
-        asset_id,
+        20,
         zip_bundle(&[
             ("Other.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
             ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(0o755)),
@@ -99,7 +99,7 @@ fn zip_verification_enforces_arch_collision_plist_and_symlink() {
     ));
 
     world.replace_zip(
-        asset_id,
+        20,
         zip_with_symlink(
             &[("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644))],
             "Widget.app/Contents/MacOS/widget",
@@ -125,13 +125,9 @@ fn zip_verification_enforces_limits_and_minos() {
     let base_zip = "[[cask]]\nname = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\napp = \"Widget.app\"\ndesc = \"Desktop app\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"widget-arm64.zip\"\n";
     let mut world = CaskWorld::stable(&cask_toml(base_zip), "v1.0.0", "1.0.0", false);
     let verifier = FakeVerifier::default();
-    let asset_id = 20;
     let x64_bin = macho(ReleaseTarget::MacosX64);
 
-    world.replace_zip(
-        asset_id,
-        valid_zip_for("Widget.app", ReleaseTarget::MacosArm64),
-    );
+    world.replace_zip(20, valid_zip_for("Widget.app", ReleaseTarget::MacosArm64));
     let tiny_expanded = Limits {
         expanded: 64,
         ..Limits::RELEASE
@@ -170,6 +166,7 @@ fn zip_verification_enforces_limits_and_minos() {
         20,
         zip_bundle(&[
             ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
+            code_resources_entry(),
             ("Widget.app/Contents/MacOS/widget", &x64_bin, Some(0o755)),
         ]),
     );
@@ -182,6 +179,29 @@ fn zip_verification_enforces_limits_and_minos() {
             &Limits::RELEASE
         ),
         Err(UpdateError::Macho { .. })
+    ));
+}
+
+#[test]
+fn unsigned_x86_64_app_bundles_do_not_require_code_resources() {
+    let base_zip = "[[cask]]\nname = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\napp = \"Widget.app\"\ndesc = \"Desktop app\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-x64 = \"widget-x64.zip\"\n";
+    let mut world = CaskWorld::stable(&cask_toml(base_zip), "v1.0.0", "1.0.0", false);
+    let x64_bin = macho(ReleaseTarget::MacosX64);
+    world.replace_zip(
+        20,
+        zip_bundle(&[
+            ("Widget.app/Contents/Info.plist", INFO_PLIST, Some(0o644)),
+            ("Widget.app/Contents/MacOS/widget", &x64_bin, Some(0o755)),
+        ]),
+    );
+    assert!(matches!(
+        world.run(
+            UpdateMode::Schedule,
+            &Existing::Absent,
+            &FakeVerifier::default(),
+            &Limits::RELEASE
+        ),
+        Ok(report) if matches!(report.outcome, Outcome::Updated(_))
     ));
 }
 

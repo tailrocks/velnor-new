@@ -165,12 +165,21 @@ impl Image {
         let (start, size) = self.signature();
         let directory = self.directory();
         let length = wide(self.be32(directory + 4));
+        let children = (0..wide(self.be32(start + 8)))
+            .filter_map(|index| {
+                let entry = start + 12 + 8 * index;
+                let slot = self.be32(entry);
+                let offset = start + wide(self.be32(entry + 4));
+                let length = wide(self.be32(offset + 4));
+                (slot != 0).then(|| (slot, self.bytes[offset..offset + length].to_vec()))
+            })
+            .collect();
         Parts {
             image: Self {
                 bytes: self.bytes[..start].to_vec(),
             },
             directory: self.bytes[directory..directory + length].to_vec(),
-            children: Vec::new(),
+            children,
             rehash_on_assemble: false,
             original: size,
         }

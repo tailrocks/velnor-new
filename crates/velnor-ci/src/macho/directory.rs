@@ -4,8 +4,11 @@
 use sha2::{Digest, Sha256};
 
 use super::region::Region;
-use super::signature::{SLOT_REQUIREMENTS, SuperBlob, malformed, unsupported};
-use super::{MachoArch, MachoError};
+use super::signature::{
+    SLOT_DER_ENTITLEMENTS, SLOT_INFO, SLOT_REQUIREMENTS, SLOT_RESOURCES, SLOT_XML_ENTITLEMENTS,
+    SuperBlob, malformed, unsupported,
+};
+use super::{AppSignature, MachoArch, MachoError};
 
 const CS_ADHOC: u32 = 0x2;
 const HASH_SHA256: u8 = 2;
@@ -181,29 +184,91 @@ impl Directory<'_> {
             .and_then(|offset| self.region.array(offset))
     }
 
-    fn verify_special(&self, blob: &SuperBlob<'_>) -> Result<(), MachoError> {
+    fn verify_special(
+        &self,
+        blob: &SuperBlob<'_>,
+        app: Option<&AppSignature<'_>>,
+    ) -> Result<(), MachoError> {
         let requirements = blob.bytes(SLOT_REQUIREMENTS)?;
-        let mut matched = false;
+        let xml = if app.is_some() {
+            blob.bytes(SLOT_XML_ENTITLEMENTS)?
+        } else {
+            None
+        };
+        let der = if app.is_some() {
+            blob.bytes(SLOT_DER_ENTITLEMENTS)?
+        } else {
+            None
+        };
+        let mut matched = [false; 8];
         for slot in 1..=self.special {
             let digest = self.digest(slot, 0)?;
             if digest == [0; 32] {
                 continue;
             }
-            if slot != u64::from(SLOT_REQUIREMENTS) {
-                return Err(unsupported(format!("special slot {slot}")));
-            }
-            let bytes = requirements.ok_or_else(|| {
-                malformed("the requirements slot names a blob the signature does not hold")
-            })?;
+            let missing_blob = |name: &str| {
+                malformed(format!(
+                    "the {name} slot names a blob the signature does not hold"
+                ))
+            };
+            let (name, bytes, embedded) = match (u32::try_from(slot), app) {
+                (Ok(SLOT_INFO), Some(app)) => ("Info.plist", app.info_plist, false),
+                (Ok(SLOT_REQUIREMENTS), _) => (
+                    "requirements",
+                    requirements.ok_or_else(|| missing_blob("requirements"))?,
+                    true,
+                ),
+                (Ok(SLOT_RESOURCES), Some(app)) => (
+                    "CodeResources",
+                    app.code_resources.ok_or_else(|| {
+                        malformed(
+                            "the CodeResources slot names a file the app bundle does not hold",
+                        )
+                    })?,
+                    false,
+                ),
+                (Ok(SLOT_XML_ENTITLEMENTS), Some(_)) => (
+                    "XML entitlements",
+                    xml.ok_or_else(|| missing_blob("XML entitlements"))?,
+                    true,
+                ),
+                (Ok(SLOT_DER_ENTITLEMENTS), Some(_)) => (
+                    "DER entitlements",
+                    der.ok_or_else(|| missing_blob("DER entitlements"))?,
+                    true,
+                ),
+                _ => return Err(unsupported(format!("special slot {slot}"))),
+            };
+            let source = if embedded {
+                "its blob"
+            } else {
+                "the bundle file"
+            };
             if sha256(bytes) != digest {
-                return Err(malformed("the requirements digest does not match its blob"));
+                return Err(malformed(format!(
+                    "the {name} digest does not match {source}"
+                )));
             }
-            matched = true;
+            let index = usize::try_from(slot).map_err(|_| malformed("invalid special slot"))?;
+            matched[index] = true;
         }
-        if requirements.is_some() && !matched {
-            return Err(malformed(
-                "the requirements blob has no special-slot digest",
-            ));
+        if app.is_some() {
+            for (slot, name) in [(SLOT_INFO, "Info.plist"), (SLOT_RESOURCES, "CodeResources")] {
+                if !matched[slot as usize] {
+                    return Err(malformed(format!("the {name} has no special-slot digest")));
+                }
+            }
+        }
+        for (slot, name, bytes) in [
+            (SLOT_REQUIREMENTS, "requirements", requirements),
+            (SLOT_XML_ENTITLEMENTS, "XML entitlements", xml),
+            (SLOT_DER_ENTITLEMENTS, "DER entitlements", der),
+        ] {
+            if bytes.is_some() && !matched[slot as usize] {
+                return Err(malformed(format!(
+                    "the {name} blob has no special-slot digest"
+                )));
+            }
         }
         Ok(())
     }
@@ -226,9 +291,10 @@ pub(super) fn verify(
     dataoff: u64,
     header_end: u64,
     arch: MachoArch,
+    app: Option<&AppSignature<'_>>,
 ) -> Result<u32, MachoError> {
     let directory = parse(blob.directory()?, dataoff, header_end, arch)?;
-    directory.verify_special(blob)?;
+    directory.verify_special(blob, app)?;
     directory.verify_pages(file)?;
     u32::try_from(directory.slots).map_err(|_| malformed("the page count does not fit 32 bits"))
 }

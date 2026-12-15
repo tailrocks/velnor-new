@@ -2,22 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_ci::homebrew::{ArchiveError, Limits, Outcome, UpdateError, UpdateMode};
-use velnor_release::ReleaseTarget;
 use velnor_release::homebrew::Existing;
 
 use super::super::fakes::FakeVerifier;
 use super::super::world::COMMIT;
 use super::cask_toml;
-use super::world::{CaskWorld, macho, zip_bundle};
+use super::world::{CaskWorld, zip_bundle};
+use crate::macho::bundle::{self, Entitlements};
 
 const JACKIN_PLIST: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleExecutable</key>\n  <string>JackinUsage</string>\n</dict>\n</plist>\n";
 
 fn jackin_zip(bundle_dir: &str) -> Vec<u8> {
     let plist_path = format!("{bundle_dir}/Contents/Info.plist");
+    let resources_path = format!("{bundle_dir}/Contents/_CodeSignature/CodeResources");
     let bin_path = format!("{bundle_dir}/Contents/MacOS/JackinUsage");
-    let arm_bin = macho(ReleaseTarget::MacosArm64);
+    let arm_bin = bundle::bytes(JACKIN_PLIST, bundle::CODE_RESOURCES, Entitlements::None);
     zip_bundle(&[
         (&plist_path, JACKIN_PLIST, Some(0o644)),
+        (&resources_path, bundle::CODE_RESOURCES, Some(0o644)),
         (&bin_path, &arm_bin, Some(0o755)),
     ])
 }

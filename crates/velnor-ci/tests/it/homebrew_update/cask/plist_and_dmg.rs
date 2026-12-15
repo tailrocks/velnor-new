@@ -3,12 +3,12 @@
 
 use velnor_ci::homebrew::{ArchiveError, Limits, Outcome, UpdateError, UpdateMode};
 use velnor_ci::macho::MachoError;
-use velnor_release::ReleaseTarget;
 use velnor_release::homebrew::Existing;
 
 use super::super::fakes::FakeVerifier;
 use super::cask_toml;
-use super::world::{CaskWorld, dmg_bytes, macho, udif_dmg, udif_mish, udif_plist, zip_bundle};
+use super::world::{CaskWorld, dmg_bytes, udif_dmg, udif_mish, udif_plist, zip_bundle};
+use crate::macho::bundle::{self, Entitlements};
 
 fn zip_with_plist(plist: &[u8], deployment_target: Option<&str>) -> (CaskWorld, FakeVerifier) {
     let target_line =
@@ -17,11 +17,16 @@ fn zip_with_plist(plist: &[u8], deployment_target: Option<&str>) -> (CaskWorld, 
         "[[cask]]\nname = \"widget\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{{{ version }}}}\"\napp = \"Widget.app\"\n{target_line}desc = \"Desktop app\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"widget-arm64.zip\"\n"
     );
     let mut world = CaskWorld::stable(&cask_toml(&toml), "v1.0.0", "1.0.0", false);
-    let arm_bin = macho(ReleaseTarget::MacosArm64);
+    let arm_bin = bundle::bytes(plist, bundle::CODE_RESOURCES, Entitlements::None);
     world.replace_zip(
         20,
         zip_bundle(&[
             ("Widget.app/Contents/Info.plist", plist, Some(0o644)),
+            (
+                "Widget.app/Contents/_CodeSignature/CodeResources",
+                bundle::CODE_RESOURCES,
+                Some(0o644),
+            ),
             ("Widget.app/Contents/MacOS/widget", &arm_bin, Some(0o755)),
         ]),
     );
