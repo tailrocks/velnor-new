@@ -23,10 +23,12 @@ const gateSpec = (): string => {
 const specOf = (job: string): string => new RegExp(`--job ${job}=(\\S+)`).exec(gateSpec())?.[1] ?? "";
 
 describe("rule 5: the helper gates block Required", () => {
-  test("T5-1 ci.yml has a lint-helper-gates job named Helper gates that runs the mise task", () => {
+  test("T5-1 ci.yml has a lint-helper-gates job named Helper gates with a Bun-isolated base-owned invocation", () => {
     const job = ci.jobs["lint-helper-gates"];
     expect(job?.name).toBe("Helper gates");
-    expect(job?.steps.map((step) => step.run)).toContain("mise run --force --skip-tools lint-helper-gates");
+    const run = job?.steps.findLast((step) => step.run !== undefined)?.run ?? "";
+    expect(run).toContain("bun --no-env-file --config=/dev/null");
+    expect(run).not.toContain("mise run");
   });
 
   test("T5-2 Required needs the job and its gate condition has the form of the other always-on lints", () => {
@@ -47,7 +49,7 @@ describe("rule 5: the helper gates block Required", () => {
     expect(job?.["runs-on"]).toBe(ci.jobs["lint-validate-hk"]?.["runs-on"]);
   });
 
-  test("T5-5 the mise task and the lint entry say the same thing, and the task runs the tests then the launcher", () => {
+  test("T5-5 the local task runs every suite, and the lint inputs include both maintained contracts", () => {
     const mise = Bun.TOML.parse(read("mise.toml")) as { tools: Record<string, unknown>; tasks: Record<string, { run: string | string[] }> };
     const run = ([] as string[]).concat(mise.tasks["lint-helper-gates"]?.run ?? []).join("\n");
     expect(mise.tools.bun).toBeDefined();
@@ -62,13 +64,22 @@ describe("rule 5: the helper gates block Required", () => {
     expect(run).not.toContain("check-helper-gates.ts");
     const config = Bun.TOML.parse(read(".velnor/rust-ci.toml")) as { lint: Record<string, unknown>[] };
     const entry = config.lint.find((lint) => lint.id === "helper-gates");
-    expect(entry?.inputs).toEqual(expect.arrayContaining(["crates/**", "Cargo.toml", "Cargo.lock", "mise.toml"]));
+    expect(entry?.inputs).toEqual(
+      expect.arrayContaining([
+        "crates/**",
+        "Cargo.toml",
+        "Cargo.lock",
+        "mise.toml",
+        "docs/implemented/ci-maintenance/repo-verification.md",
+        ".github/workflows/repository-checks.yml",
+      ]),
+    );
     expect(entry?.inputs).not.toContain("README.md");
     const { inputs: _inputs, ...identity } = entry ?? {};
-    expect(identity).toEqual({ kind: "mise-task", id: "helper-gates", name: "Helper gates", task: "lint-helper-gates", tools: ["bun"], timeout_minutes: 15 });
+    expect(identity).toEqual({ kind: "mise-task", id: "helper-gates", name: "Helper gates", task: "./scripts/run-helper-gates.ts", tools: ["bun"], timeout_minutes: 15 });
   });
 
-  test("T5-6 the documented local command is the task the job runs", () => {
+  test("T5-6 the documented local command remains the local task", () => {
     expect(doc).toContain("| `lint-helper-gates` | `mise run lint-helper-gates` |");
     expect(doc).not.toContain("`helper-gates` job in `repository-checks.yml`");
   });
@@ -88,7 +99,10 @@ describe("rule 8: the rationale names the boundary that holds", () => {
     const section = (doc.split("### Residual risks of the Helper gates job")[1] ?? "").split("\n## ")[0] ?? "";
     expect(section).toContain("can edit `lint-helper-gates` out of `Required`");
     expect(section).toContain("(#3789)");
-    expect(section).toContain("`.mise.toml`, `mise.local.toml`");
+    expect(section).toContain("launcher and its import closure");
+    expect(section).toContain("resolved base commit");
+    expect(section).not.toContain("edit the mise task or the launcher");
+    expect(section).not.toContain("can define a task named `lint-helper-gates`");
     expect(section).toContain("does not pin the Linux mise binary digest");
     expect(section).toContain("fork pull requests run this job on GitHub-hosted runners");
     expect(section).toContain("visibility");

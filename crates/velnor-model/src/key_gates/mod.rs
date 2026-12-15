@@ -6,9 +6,6 @@
 //! A `velnor-ci` older than a key's row fails on the repository's config at run time, so
 //! generation refuses the pin when the key is written. A test walks the parsers' own key lists
 //! and fails when a key has no row, so a new key cannot land without a gate.
-//!
-//! A row is plain data. Only `helper_gate` turns rows into gates, so a row written here and left out
-//! of the lists below is inert, and no code outside that module can build a gate.
 
 #[rustfmt::skip]
 mod release;
