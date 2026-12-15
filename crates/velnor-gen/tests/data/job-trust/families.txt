@@ -205,13 +205,13 @@ gh api "repos/$REPOSITORY/compare/$DEFAULT_BRANCH...$COMMIT"	env:COMMIT,env:DEFA
 gh api "repos/$REPOSITORY/git/ref/heads/$BRANCH"	env:BRANCH,env:COMMIT,env:GH_TOKEN,env:REPOSITORY,run
 gh api --method	env:GH_TOKEN,if,run
 git switch --force-create	env:BRANCH,if,run
-jdx/mise-action@3277a0f272901982804abc53abd93520db809be4	if,uses,with:add_shims_to_path,with:cache,with:env,with:export_path,with:install,with:sha256,with:version,with:working_directory
-jdx/mise-action@3277a0f272901982804abc53abd93520db809be4	if,uses,with:cache,with:sha256,with:version
-jdx/mise-action@3277a0f272901982804abc53abd93520db809be4	uses,with:add_shims_to_path,with:cache,with:env,with:export_path,with:install,with:sha256,with:version,with:working_directory
-jdx/mise-action@3277a0f272901982804abc53abd93520db809be4	uses,with:cache,with:cache_save
-jdx/mise-action@3277a0f272901982804abc53abd93520db809be4	uses,with:cache,with:cache_save,with:env,with:install,with:sha256,with:version
-jdx/mise-action@3277a0f272901982804abc53abd93520db809be4	uses,with:cache,with:install_args,with:sha256,with:version
-jdx/mise-action@3277a0f272901982804abc53abd93520db809be4	uses,with:cache,with:sha256,with:version
+jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92	if,uses,with:add_shims_to_path,with:cache,with:env,with:export_path,with:install,with:sha256,with:version,with:working_directory
+jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92	if,uses,with:cache,with:sha256,with:version
+jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92	uses,with:add_shims_to_path,with:cache,with:env,with:export_path,with:install,with:sha256,with:version,with:working_directory
+jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92	uses,with:cache,with:cache_save
+jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92	uses,with:cache,with:cache_save,with:env,with:install,with:sha256,with:version
+jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92	uses,with:cache,with:install_args,with:sha256,with:version
+jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92	uses,with:cache,with:sha256,with:version
 jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de	continue-on-error,if,uses,with:backend,with:cache-generation,with:github-cache-mode,with:save-on-protected-branch,with:save-on-pull-request,with:save-on-workflow-dispatch,with:version
 jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de	uses,with:cache-generation,with:github-cache-mode,with:isolate-objects-cache,with:save-on-workflow-dispatch,with:toolchain,with:version
 mise --no-config --no-env	env:GH_TOKEN,run

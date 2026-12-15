@@ -59,12 +59,13 @@ supported = ["ubuntu-26.04"]
 
 # eligible_on: the date a newer release may be adopted (its publication plus the
 # 14-day window). scripts/pins-eligible.sh lists the pins whose date has arrived.
+# jdx/mise-action v5.6.0 (published 2026-12-07) and v5.6.1 (published 2026-12-14) are newer releases.
 [[actions]]
 name = "jdx/mise-action"
 version = "v5.5.0"
 sha = "7e2b3c3d1450331892809a84e22e30e3f52c1e92"
-reviewed = "2026-11-19"
-eligible_on = "2026-12-02"
+reviewed = "2026-12-16"
+eligible_on = "2026-12-21"
 
 [[actions]]
 name = "actions/checkout"

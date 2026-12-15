@@ -197,7 +197,7 @@ absolute path (no `path` is the root), and any `run` that is not an echo or an e
 (an extraction, a copy). A download to a path under `${{ runner.temp }}/` or to another relative directory such as
 `dist` does not count. Before any such step the workspace is empty and the step is plumbing. The action runs `mise ls --json --current` in its
 working directory whatever `install` and `env` say (upstream `src/index.ts` at the pinned commit
-`3277a0f2`), and mise executes the repository's `mise.toml` `exec()` templates and sourced scripts while it
+`7e2b3c3d`), and mise executes the repository's `mise.toml` `exec()` templates and sourced scripts while it
 reads the config. So `install: false` with `env: false` is not an isolation. The step reads nothing only when its
 `working_directory` is `${{ runner.temp }}` or a path under it with no `..` segment, or its own `env` sets
 `MISE_NO_CONFIG` to exactly `"1"`. The rule is a predicate in `job_trust_boundary_mise.rs`, not a family row,

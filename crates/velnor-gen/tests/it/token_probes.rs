@@ -172,7 +172,7 @@ fn actions() -> Vec<Probe> {
         ("a cache save", action("Save", "actions/cache/save@v5", &json!({"path": "x", "key": "k"}))),
         ("a login", action("Login", "docker/login-action@v4", &json!({}))),
         ("a builder", action("Builder", "docker/setup-buildx-action@v4", &json!({"buildkitd-config": "repo.toml"}))),
-        ("mise", action("Install tools", "jdx/mise-action@3277a0f272901982804abc53abd93520db809be4", &json!({"version": "2026.11.10", "cache": false}))),
+        ("mise", action("Install tools", "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92", &json!({"version": "2026.11.10", "cache": false}))),
         ("an unknown action", action("Probe", "attacker/action@v1", &json!({}))),
     ];
     steps

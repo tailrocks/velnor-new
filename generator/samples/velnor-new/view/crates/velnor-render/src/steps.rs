@@ -23,7 +23,7 @@ pub(crate) const PREPARE_STEP: &str = "prepare";
 pub(crate) const RUN: &str = "velnor-ci run --";
 pub(crate) const RUN_DOCTESTS: &str = "velnor-ci run --require-doctests=$DOCTESTS_KNOWN --";
 pub(crate) const CHECKOUT: &str = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
-pub(crate) const MISE: &str = "jdx/mise-action@3277a0f272901982804abc53abd93520db809be4";
+pub(crate) const MISE: &str = "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92";
 pub(crate) const UPLOAD_ARTIFACT: &str =
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 pub(crate) const DOWNLOAD_ARTIFACT: &str =

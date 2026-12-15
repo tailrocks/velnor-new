@@ -452,7 +452,7 @@ The adapter runs only the mise release that `.velnor/version-policy.toml` pins u
 
 The adapter publishes the `cache-hit` output only. Upstream `jdx/mise-action` also publishes `versions` and one output per installed tool (`steps.<id>.outputs.<tool>`); the adapter does not run `mise ls` and leaves them unset, so a later step that reads one gets an empty string. This is a recorded deviation: the workflows of this repository read none of them. Admission refuses a `jdx/mise-action` step whose revision, inputs or trusted facts the step would refuse, by calling the function the step calls, so no earlier step runs before the refusal.
 
-These deviations from [`jdx/mise-action`](https://github.com/jdx/mise-action/tree/3277a0f272901982804abc53abd93520db809be4) 3277a0f2, which runs `mise` in `getCwd()` with `process.env`, are on purpose:
+These deviations from [`jdx/mise-action`](https://github.com/jdx/mise-action/tree/7e2b3c3d1450331892809a84e22e30e3f52c1e92) 7e2b3c3d, which runs `mise` in `getCwd()` with `process.env`, are on purpose:
 
 - mise runs in a private copy, so the accepted config sees that copy as `config_root` and as the working directory.
 - No `_` directive is supported in `[env]` and `[vars]`, in the table and in the `[[env]]` form. `_.path`, `_.file`, `_.source`, `_.python` and any other `_` directive fail with `unsupported: mise policy: [env] _.<name> is not supported by velnor-runner`, because a relative path in the copy is skipped silently while `read_file()` fails.
