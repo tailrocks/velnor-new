@@ -102,19 +102,34 @@ pub(in crate::launch::bootstrap::storage::observation) async fn capture_cleanup_
     }
     within(deadline, verify_engine(docker, engine, deadline)).await??;
 
+    let job_facts_inode = plan
+        .roles()
+        .iter()
+        .any(|role| role.role() == StorageRole::EngineMetadata)
+        .then(|| initialization.job_facts().inode());
+    assemble_cleanup_binding(
+        owned,
+        attachments,
+        runner_id,
+        dind_id,
+        volumes,
+        job_facts_inode,
+    )
+}
+
+pub(crate) fn assemble_cleanup_binding(
+    owned: &OwnedCgroupObservation,
+    attachments: &[super::super::worker::MeasuredAttachment],
+    runner_id: &str,
+    dind_id: &str,
+    volume_mountpoints: Vec<CleanupVolume>,
+    metadata_job_facts_inode: Option<u64>,
+) -> Result<CleanupObserverBinding, HostError> {
     let runner = container_witness(owned, WorkerRole::Runner)?;
     let dind = container_witness(owned, WorkerRole::Dind)?;
     let binding = CleanupObserverBinding {
         expected_guest_boot_id: owned.guest_boot_id.clone(),
-        metadata_job_facts_inode: if plan
-            .roles()
-            .iter()
-            .any(|role| role.role() == StorageRole::EngineMetadata)
-        {
-            Some(initialization.job_facts().inode())
-        } else {
-            None
-        },
+        metadata_job_facts_inode,
         docker_root: docker_root_identity(owned)?,
         daemon: process_identity(&owned.daemon)?,
         runner: process_identity(&runner.init)?,
@@ -123,7 +138,7 @@ pub(in crate::launch::bootstrap::storage::observation) async fn capture_cleanup_
             runner.init.cgroup_path.clone(),
             dind.init.cgroup_path.clone(),
         ],
-        volume_mountpoints: volumes,
+        volume_mountpoints,
         owned_tmpfs_devices: tmpfs_devices(attachments, runner_id, dind_id)?,
     };
     validate_binding(&binding).map_err(|_| HostError::Identity)?;

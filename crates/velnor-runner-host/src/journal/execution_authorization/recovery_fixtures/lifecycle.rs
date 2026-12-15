@@ -11,7 +11,7 @@ use crate::journal::{
     ScaleSetCreateRequest, StorageProfile, VerifiedMetadataInitialization,
     VerifiedMetadataInitializationHandoff,
 };
-use crate::launch::bootstrap::storage_resource_binding_for_test;
+use crate::launch::bootstrap::{StorageObservationFixture, storage_resource_binding_for_test};
 use crate::launch::execution_authorization::{
     LiveSourceVerification, verify_live_source_with_transport,
 };
@@ -27,7 +27,7 @@ use super::{TestResult, channel};
 
 pub(super) const ENGINE_ID: &str = "01234567-89ab-cdef-0123-456789abcdef";
 pub(super) const ROOT_DIGEST: &str =
-    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    "8e6e63369fac77108c139089d93aab24c21d5e048d58c66cee440febed124ab2";
 const SCALE_SET_ID: i64 = 7;
 const IMAGE_ID: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
 
@@ -57,11 +57,11 @@ struct ReservedExecution {
     request_id: i64,
     reservation_id: i64,
     intent_id: i64,
-    budget: crate::worker::ResourceBudget,
     runner: RunnerReference,
     runner_container_id: String,
     dind_container_id: String,
     source_metadata: SourceMetadata,
+    observation: StorageObservationFixture,
 }
 
 impl Fixture {
@@ -146,7 +146,8 @@ impl Fixture {
         let sample_generation_id = format!("{request_id:032x}");
         let permit = permit_for_test_with_sample(ENGINE_ID, ROOT_DIGEST, &sample_generation_id)
             .ok_or("start permit")?;
-        let budget = permit.resource_budget();
+        let observation = StorageObservationFixture::for_test(ENGINE_ID, ROOT_DIGEST, &permit)?;
+        let budget = observation.budget;
         let admission = permit
             .storage_provisioning_admission(&self.profile, ENGINE_ID, ROOT_DIGEST)
             .ok_or("storage admission")?;
@@ -183,7 +184,6 @@ impl Fixture {
             request_id,
             reservation_id,
             intent_id,
-            budget,
             runner: RunnerReference {
                 id: request_id + 1_000,
                 name: format!("v{nonce}"),
@@ -192,6 +192,7 @@ impl Fixture {
             runner_container_id: format!("c{request_id:063x}"),
             dind_container_id: format!("d{request_id:063x}"),
             source_metadata,
+            observation,
         })
     }
 
@@ -200,7 +201,7 @@ impl Fixture {
             .record_resources(
                 reserved.reservation_id,
                 reserved.intent_id,
-                reserved.budget,
+                reserved.observation.budget,
                 &reserved.runner_container_id,
                 &reserved.dind_container_id,
             )
@@ -213,11 +214,10 @@ impl Fixture {
             .ok_or("storage plan")?;
         let binding = storage_resource_binding_for_test(
             &plan,
-            reserved.budget,
-            self.scope.connection_id().as_str(),
+            &self.scope,
+            &reserved.observation,
             &reserved.runner_container_id,
             &reserved.dind_container_id,
-            channel::GUEST_BOOT_ID,
         )
         .map_err(|error| format!("storage binding: {error:?}"))?;
         self.scope

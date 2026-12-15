@@ -6,21 +6,28 @@ use std::time::{Duration, Instant};
 use backing::{apply_backing_capacity, root_backing_mappings, validate_owned_sample};
 pub use capacity::observed_cgroups;
 use capacity::{instance_binding_digest, observed_roles};
+pub(crate) use worker::MeasuredAttachment;
 use worker::{probe_attachment, validate_guest_identity, validate_plan, worker_attachments};
 
 use crate::{
     error::HostError,
-    journal::{StorageObserver, StorageProvisioningPlan},
+    journal::{ConnectionJournal, StorageObserver, StorageProvisioningPlan},
     launch::{
-        StartObservationWitness,
+        SelectedEngineContext, StartObservationWitness, VerifiedWorkerImages,
         bootstrap::{
-            PreparedAcquiredBootstrap, StartedBootstrapPair, VerifiedStorageResourceBinding,
+            ObservedContainerCgroup, ObservedStorageRole, PreparedAcquiredBootstrap,
+            StartedBootstrapPair, VerifiedStorageResourceBinding,
+            storage::VerifiedRootBackingMapping,
         },
         resource_probe::{
             ImageProvider, OwnedCgroupSubjects, OwnedContainerSubjects, VerifiedOwnedCgroups,
         },
     },
     worker::storage_initialization::VerifiedStorageInitializationReady,
+};
+use velnor_resource_probe::{
+    cleanup_observer_wire::CleanupObserverBinding,
+    worker_binding::{OwnedCgroupObservation, SelfStorageObservation},
 };
 
 const STORAGE_OBSERVATION_TIMEOUT: Duration = Duration::from_secs(45);
@@ -31,6 +38,8 @@ mod backing;
 mod capacity;
 #[path = "cleanup_witness.rs"]
 mod cleanup_witness;
+#[cfg(test)]
+pub(crate) use cleanup_witness::assemble_cleanup_binding;
 #[path = "worker.rs"]
 mod worker;
 
@@ -58,16 +67,44 @@ pub(crate) async fn observe_storage_resources<P: ImageProvider>(
     let plan = load_plan(context, prepared).await?;
     let run = ObservationRun {
         context,
-        prepared,
         started,
-        initialization,
-        plan: &plan,
+        witness: prepared.acquired().observation(),
         deadline,
     };
     let workers = observe_workers(&run).await?;
     let owned = observe_owned_cgroups(&run, &workers).await?;
-    let facts = collect_storage_facts(&run, &workers, &owned).await?;
-    let binding = assemble_binding(&run, &workers, &owned, facts)?;
+    let input = ObservationInput {
+        plan: &plan,
+        journal: context.journal,
+        engine: context.engine,
+        images: context.images,
+        witness: prepared.acquired().observation(),
+        runner_container_id: started.runner_container_id(),
+        dind_container_id: started.dind_container_id(),
+        runner: workers.runner.observation(),
+        dind: workers.dind.observation(),
+        owned: owned.observation(),
+    };
+    let facts = validate_observations(&input)?;
+    let cleanup_context = cleanup_witness::CleanupObservationContext {
+        docker: context.docker,
+        journal: context.journal,
+        engine: context.engine,
+        images: context.images,
+        prepared,
+        initialization,
+    };
+    let cleanup_observer_binding = cleanup_witness::capture_cleanup_binding(
+        &cleanup_context,
+        started.runner_container_id(),
+        started.dind_container_id(),
+        &plan,
+        owned.observation(),
+        &facts.attachments,
+        deadline,
+    )
+    .await?;
+    let binding = assemble_observed_binding(&input, facts, cleanup_observer_binding)?;
     let runner_finished =
         super::finish_worker_storage_observation(context, workers.runner, deadline).await;
     let dind_finished =
@@ -80,10 +117,8 @@ pub(crate) async fn observe_storage_resources<P: ImageProvider>(
 
 struct ObservationRun<'a, P: ImageProvider> {
     context: &'a super::StorageObservationContext<'a, P>,
-    prepared: &'a PreparedAcquiredBootstrap,
     started: &'a StartedBootstrapPair,
-    initialization: &'a VerifiedStorageInitializationReady,
-    plan: &'a StorageProvisioningPlan,
+    witness: &'a StartObservationWitness,
     deadline: Instant,
 }
 
@@ -92,11 +127,24 @@ struct WorkerObservations {
     dind: super::VerifiedWorkerStorageObservation,
 }
 
-struct StorageFacts {
-    roles: Vec<crate::launch::bootstrap::ObservedStorageRole>,
-    attachments: Vec<crate::launch::bootstrap::ObservedStorageAttachment>,
-    root_backings: Vec<crate::launch::bootstrap::storage::VerifiedRootBackingMapping>,
-    cleanup_observer_binding: velnor_resource_probe::cleanup_observer_wire::CleanupObserverBinding,
+pub(crate) struct ObservationInput<'a> {
+    pub(crate) plan: &'a StorageProvisioningPlan,
+    pub(crate) journal: &'a ConnectionJournal,
+    pub(crate) engine: &'a SelectedEngineContext,
+    pub(crate) images: &'a VerifiedWorkerImages,
+    pub(crate) witness: &'a StartObservationWitness,
+    pub(crate) runner_container_id: &'a str,
+    pub(crate) dind_container_id: &'a str,
+    pub(crate) runner: &'a SelfStorageObservation,
+    pub(crate) dind: &'a SelfStorageObservation,
+    pub(crate) owned: &'a OwnedCgroupObservation,
+}
+
+pub(crate) struct ValidatedObservations {
+    pub(crate) roles: Vec<ObservedStorageRole>,
+    pub(crate) attachments: Vec<MeasuredAttachment>,
+    pub(crate) root_backings: Vec<VerifiedRootBackingMapping>,
+    pub(crate) cgroups: Vec<ObservedContainerCgroup>,
 }
 
 fn validate_started_identity<P: ImageProvider>(
@@ -165,11 +213,7 @@ async fn observe_workers<P: ImageProvider>(
     validate_guest_identity(
         runner.observation(),
         dind.observation(),
-        run.prepared
-            .acquired()
-            .observation()
-            .storage_mount()
-            .guest_boot_id(),
+        run.witness.storage_mount().guest_boot_id(),
     )?;
     Ok(WorkerObservations { runner, dind })
 }
@@ -191,7 +235,6 @@ async fn observe_owned_cgroups<P: ImageProvider>(
         ),
     )
     .await?;
-    let observation = owned.observation();
     if owned.engine_id() != run.context.engine.engine_id()
         || owned.docker_root_digest() != run.context.engine.docker_root_digest()
         || owned.cleanup().operation_id() != owned.operation_id()
@@ -201,11 +244,7 @@ async fn observe_owned_cgroups<P: ImageProvider>(
     {
         return Err(HostError::Ownership);
     }
-    validate_owned_sample(
-        observation,
-        run.prepared.acquired().observation(),
-        run.context.engine,
-    )?;
+    validate_owned_sample(owned.observation(), run.witness, run.context.engine)?;
     Ok(owned)
 }
 
@@ -222,100 +261,104 @@ fn container_subject(
     )
 }
 
-async fn collect_storage_facts<P: ImageProvider>(
-    run: &ObservationRun<'_, P>,
-    workers: &WorkerObservations,
-    owned: &VerifiedOwnedCgroups,
-) -> Result<StorageFacts, HostError> {
-    let observation = owned.observation();
+pub(crate) fn validate_observations(
+    input: &ObservationInput<'_>,
+) -> Result<ValidatedObservations, HostError> {
+    if !input.engine.matches_images(input.images)
+        || !input.witness.is_fresh_for(
+            input.engine.engine_id(),
+            input.engine.docker_root_digest(),
+            input.plan.sample_generation_id(),
+        )
+    {
+        return Err(HostError::Ownership);
+    }
+    validate_plan(
+        input.plan,
+        input.plan.reservation_id(),
+        input.plan.operation_id(),
+        input.plan.sample_generation_id(),
+        input.engine,
+    )?;
+    validate_guest_identity(
+        input.runner,
+        input.dind,
+        input.witness.storage_mount().guest_boot_id(),
+    )?;
+    validate_owned_sample(input.owned, input.witness, input.engine)?;
     let mut measured = worker_attachments(
-        workers.runner.observation(),
-        run.started.runner_container_id(),
+        input.runner,
+        input.runner_container_id,
         StorageObserver::Runner,
-        run.context.engine,
+        input.engine,
     )?;
     measured.extend(worker_attachments(
-        workers.dind.observation(),
-        run.started.dind_container_id(),
+        input.dind,
+        input.dind_container_id,
         StorageObserver::Dind,
-        run.context.engine,
+        input.engine,
     )?);
-    measured.push(probe_attachment(observation, run.context.engine)?);
+    measured.push(probe_attachment(input.owned, input.engine)?);
     let backing_context = backing::RootBackingContext {
-        plan: run.plan,
-        journal: run.context.journal,
-        engine: run.context.engine,
-        images: run.context.images,
-        witness: run.prepared.acquired().observation(),
+        plan: input.plan,
+        journal: input.journal,
+        engine: input.engine,
+        images: input.images,
+        witness: input.witness,
     };
-    let root_backings = root_backing_mappings(&backing_context, &measured, observation)?;
-    apply_backing_capacity(&mut measured, &root_backings, observation)?;
-    let roles = observed_roles(run.plan, &measured)?;
-    let cleanup_context = cleanup_witness::CleanupObservationContext {
-        docker: run.context.docker,
-        journal: run.context.journal,
-        engine: run.context.engine,
-        images: run.context.images,
-        prepared: run.prepared,
-        initialization: run.initialization,
-    };
-    let cleanup_observer_binding = cleanup_witness::capture_cleanup_binding(
-        &cleanup_context,
-        run.started.runner_container_id(),
-        run.started.dind_container_id(),
-        run.plan,
-        observation,
-        &measured,
-        run.deadline,
-    )
-    .await?;
-    Ok(StorageFacts {
+    let root_backings = root_backing_mappings(&backing_context, &measured, input.owned)?;
+    apply_backing_capacity(&mut measured, &root_backings, input.owned)?;
+    let roles = observed_roles(input.plan, &measured)?;
+    let cgroups = observed_cgroups(
+        input.runner,
+        input.dind,
+        input.owned,
+        input.runner_container_id,
+        input.dind_container_id,
+    )?;
+    Ok(ValidatedObservations {
         roles,
-        attachments: measured.into_iter().map(|item| item.binding).collect(),
+        attachments: measured,
         root_backings,
-        cleanup_observer_binding,
+        cgroups,
     })
 }
 
-fn assemble_binding<P: ImageProvider>(
-    run: &ObservationRun<'_, P>,
-    workers: &WorkerObservations,
-    owned: &VerifiedOwnedCgroups,
-    facts: StorageFacts,
+pub(crate) fn assemble_observed_binding(
+    input: &ObservationInput<'_>,
+    facts: ValidatedObservations,
+    cleanup_observer_binding: CleanupObserverBinding,
 ) -> Result<VerifiedStorageResourceBinding, HostError> {
-    let acquired = run.prepared.acquired();
-    let witness = acquired.observation();
-    let cgroups = observed_cgroups(
-        workers.runner.observation(),
-        workers.dind.observation(),
-        owned.observation(),
-        run.started.runner_container_id(),
-        run.started.dind_container_id(),
-    )?;
-    Ok(VerifiedStorageResourceBinding {
-        reservation_id: acquired.reservation_id(),
-        operation_id: acquired.intent_id(),
-        engine_id: run.context.engine.engine_id().to_owned(),
-        docker_root_digest: run.context.engine.docker_root_digest().to_owned(),
-        sample_generation_id: run.plan.sample_generation_id().to_owned(),
-        profile_generation_id: run.plan.profile_generation_id().to_owned(),
-        profile_digest: run.plan.profile_digest().to_owned(),
-        runner_container_id: run.started.runner_container_id().to_owned(),
-        dind_container_id: run.started.dind_container_id().to_owned(),
+    let boot_id = input.witness.storage_mount().guest_boot_id();
+    let binding = VerifiedStorageResourceBinding {
+        reservation_id: input.plan.reservation_id(),
+        operation_id: input.plan.operation_id(),
+        engine_id: input.engine.engine_id().to_owned(),
+        docker_root_digest: input.engine.docker_root_digest().to_owned(),
+        sample_generation_id: input.plan.sample_generation_id().to_owned(),
+        profile_generation_id: input.plan.profile_generation_id().to_owned(),
+        profile_digest: input.plan.profile_digest().to_owned(),
+        runner_container_id: input.runner_container_id.to_owned(),
+        dind_container_id: input.dind_container_id.to_owned(),
         instance_binding_digest: instance_binding_digest(
-            run.plan,
-            run.started.runner_container_id(),
-            run.started.dind_container_id(),
-            witness.storage_mount().guest_boot_id(),
-            &workers.runner,
-            &workers.dind,
-            owned.observation(),
+            input.plan,
+            input.runner_container_id,
+            input.dind_container_id,
+            boot_id,
+            input.runner,
+            input.dind,
+            input.owned,
         )?,
         roles: facts.roles,
-        attachments: facts.attachments,
-        cgroups,
+        attachments: facts
+            .attachments
+            .into_iter()
+            .map(|item| item.binding)
+            .collect(),
+        cgroups: facts.cgroups,
         root_backings: facts.root_backings,
-        guest_boot_id: witness.storage_mount().guest_boot_id().to_owned(),
-        cleanup_observer_binding: facts.cleanup_observer_binding,
-    })
+        guest_boot_id: boot_id.to_owned(),
+        cleanup_observer_binding,
+    };
+    Ok(binding)
 }

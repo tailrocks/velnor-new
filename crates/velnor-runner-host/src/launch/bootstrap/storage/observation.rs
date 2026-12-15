@@ -25,6 +25,8 @@ mod stderr;
 mod tests;
 use aggregate::observe_storage_resources as observe_storage_resources_core;
 pub use aggregate::observed_cgroups;
+#[cfg(test)]
+pub(crate) use aggregate::*;
 pub(in crate::launch) use provider_entry::observe_storage_resources_with_provider;
 
 use crate::{

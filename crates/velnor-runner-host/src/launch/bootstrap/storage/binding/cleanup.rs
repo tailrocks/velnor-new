@@ -1,126 +1,88 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::super::ObservedStorageAttachment;
-use super::ObservedContainerCgroup;
+use super::super::{ObservedStorageAttachment, observation::MeasuredAttachment};
 use crate::error::HostError;
+use velnor_resource_probe::{
+    cleanup_observer_wire::{CleanupObserverBinding, CleanupVolume},
+    worker_binding::OwnedCgroupObservation,
+};
 
 pub(super) fn cleanup_binding_for_test(
-    plan: &crate::journal::StorageProvisioningPlan,
-    attachments: &[ObservedStorageAttachment],
-    cgroups: &[ObservedContainerCgroup],
-    guest_boot_id: &str,
-) -> Result<velnor_resource_probe::cleanup_observer_wire::CleanupObserverBinding, HostError> {
-    use velnor_resource_probe::cleanup_observer_wire::ProcessIdentity;
-    let docker = attachment_for_test(
+    owned: &OwnedCgroupObservation,
+    attachments: &[MeasuredAttachment],
+    runner_container_id: &str,
+    dind_container_id: &str,
+) -> Result<CleanupObserverBinding, HostError> {
+    let metadata_job_facts_inode = attachment_for_test(
         attachments,
         crate::journal::StorageRole::EngineMetadata,
-        crate::journal::StorageObserver::Probe,
-        "/velnor/docker-root",
-    )?;
-    let process = |pid| ProcessIdentity {
-        pid,
-        start_ticks: 1,
-        namespace_device: [0, 4],
-        namespace_inode: u64::from(pid),
-    };
-    Ok(
-        velnor_resource_probe::cleanup_observer_wire::CleanupObserverBinding {
-            expected_guest_boot_id: guest_boot_id.to_owned(),
-            metadata_job_facts_inode: Some(202),
-            docker_root: docker_root_for_test(docker),
-            daemon: process(1),
-            runner: process(2),
-            dind: process(3),
-            cgroup_paths: [cgroups[0].path.clone(), cgroups[1].path.clone()],
-            volume_mountpoints: cleanup_volumes_for_test(attachments)?,
-            owned_tmpfs_devices: owned_tmpfs_devices_for_test(plan)?,
-        },
-    )
-}
-
-fn cleanup_volumes_for_test(
-    attachments: &[ObservedStorageAttachment],
-) -> Result<Vec<velnor_resource_probe::cleanup_observer_wire::CleanupVolume>, HostError> {
-    use velnor_resource_probe::cleanup_observer_wire::CleanupVolume;
-    [
-        (
-            crate::journal::StorageRole::SharedRun,
-            crate::journal::StorageObserver::Runner,
-            "/run",
-        ),
-        (
-            crate::journal::StorageRole::RunnerHome,
-            crate::journal::StorageObserver::Runner,
-            "/home/runner",
-        ),
-        (
-            crate::journal::StorageRole::RunnerWork,
-            crate::journal::StorageObserver::Runner,
-            "/home/runner/_work",
-        ),
-        (
-            crate::journal::StorageRole::DindData,
-            crate::journal::StorageObserver::Dind,
-            "/var/lib/docker",
-        ),
-        (
-            crate::journal::StorageRole::EngineMetadata,
-            crate::journal::StorageObserver::Runner,
-            "/opt/velnor/job-facts",
-        ),
+        crate::journal::StorageObserver::Runner,
+        "/opt/velnor/job-facts",
+    )?
+    .statx_inode;
+    let volume_mountpoints = [
+        crate::journal::StorageRole::SharedRun,
+        crate::journal::StorageRole::RunnerHome,
+        crate::journal::StorageRole::RunnerWork,
+        crate::journal::StorageRole::DindData,
+        crate::journal::StorageRole::EngineMetadata,
     ]
     .into_iter()
-    .map(|(role, observer, target)| {
+    .map(|role| {
+        let (observer, target) = match role {
+            crate::journal::StorageRole::SharedRun => {
+                (crate::journal::StorageObserver::Runner, "/run")
+            }
+            crate::journal::StorageRole::RunnerHome => {
+                (crate::journal::StorageObserver::Runner, "/home/runner")
+            }
+            crate::journal::StorageRole::RunnerWork => (
+                crate::journal::StorageObserver::Runner,
+                "/home/runner/_work",
+            ),
+            crate::journal::StorageRole::DindData => {
+                (crate::journal::StorageObserver::Dind, "/var/lib/docker")
+            }
+            crate::journal::StorageRole::EngineMetadata => (
+                crate::journal::StorageObserver::Runner,
+                "/opt/velnor/job-facts",
+            ),
+            _ => return Err(HostError::Identity),
+        };
         let attachment = attachment_for_test(attachments, role, observer, target)?;
         Ok(CleanupVolume {
             role: role.as_str().to_owned(),
             mountpoint: format!("/volumes/{}", role.as_str()),
-            mount_device: [attachment.device_major, attachment.device_minor],
-            statx_device: [attachment.statx_device_major, attachment.statx_device_minor],
-            inode: attachment.statx_inode,
+            mount_device: attachment.device().into(),
+            statx_device: attachment.statx_device().into(),
+            inode: if role == crate::journal::StorageRole::EngineMetadata {
+                owned.engine_metadata.statx_inode
+            } else {
+                attachment.statx_inode
+            },
         })
     })
-    .collect()
-}
-
-fn owned_tmpfs_devices_for_test(
-    plan: &crate::journal::StorageProvisioningPlan,
-) -> Result<[[u32; 2]; 8], HostError> {
-    plan.roles()
-        .iter()
-        .filter(|role| role.medium() == crate::journal::StorageMedium::Tmpfs)
-        .enumerate()
-        .map(|(index, _)| Ok([0, u32::try_from(index + 1).map_err(|_| HostError::Journal)?]))
-        .collect::<Result<Vec<_>, HostError>>()?
-        .try_into()
-        .map_err(|_| HostError::Journal)
-}
-
-fn docker_root_for_test(
-    docker: &ObservedStorageAttachment,
-) -> velnor_resource_probe::cleanup_observer_wire::CleanupDockerRootIdentity {
-    velnor_resource_probe::cleanup_observer_wire::CleanupDockerRootIdentity {
-        target: docker.target.clone(),
-        mount_id: docker.mount_id,
-        statx_mount_id: docker.mount_id,
-        mount_root: docker.mount_root.clone(),
-        mount_device: [docker.device_major, docker.device_minor],
-        statx_device: [docker.statx_device_major, docker.statx_device_minor],
-        filesystem_type_magic: docker.fs_type_magic,
-        filesystem_id: docker.filesystem_id,
-        read_only: docker.read_only,
-    }
+    .collect::<Result<Vec<_>, HostError>>()?;
+    super::super::observation::assemble_cleanup_binding(
+        owned,
+        attachments,
+        runner_container_id,
+        dind_container_id,
+        volume_mountpoints,
+        Some(metadata_job_facts_inode),
+    )
 }
 
 fn attachment_for_test<'a>(
-    attachments: &'a [ObservedStorageAttachment],
+    attachments: &'a [MeasuredAttachment],
     role: crate::journal::StorageRole,
     observer: crate::journal::StorageObserver,
     target: &str,
 ) -> Result<&'a ObservedStorageAttachment, HostError> {
     attachments
         .iter()
+        .map(|attachment| &attachment.binding)
         .find(|attachment| {
             attachment.role == role
                 && attachment.observer == observer

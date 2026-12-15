@@ -7,9 +7,9 @@ mod binding;
 pub(crate) use attachment::ObservedStorageAttachment;
 pub(crate) use backing::VerifiedRootBackingMapping;
 pub use binding::ObservedContainerCgroup;
-#[cfg(test)]
-pub(crate) use binding::storage_resource_binding_for_test;
 pub(crate) use binding::{ObservedStorageRole, VerifiedStorageResourceBinding};
+#[cfg(test)]
+pub(crate) use binding::{StorageObservationFixture, storage_resource_binding_for_test};
 
 use crate::journal::{StorageObserver, StorageRole};
 

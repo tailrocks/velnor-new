@@ -315,4 +315,4 @@ mod cleanup;
 mod fixtures;
 
 #[cfg(test)]
-pub(crate) use fixtures::storage_resource_binding_for_test;
+pub(crate) use fixtures::{StorageObservationFixture, storage_resource_binding_for_test};

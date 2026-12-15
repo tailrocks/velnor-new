@@ -24,6 +24,7 @@ pub(super) async fn validate(
 pub(super) async fn validate_v53(
     connection: &turso::Connection,
 ) -> Result<(), crate::error::HostError> {
+    ddl::validate_objects(connection).await?;
     replace_state_guard(connection).await?;
     ddl::validate_current_objects(connection).await?;
     validation::validate_rows(connection).await

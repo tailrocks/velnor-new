@@ -51,8 +51,8 @@ pub(super) fn validate_guest_identity(
     Ok(())
 }
 
-pub(super) struct MeasuredAttachment {
-    pub(in crate::launch::bootstrap::storage::observation) binding: ObservedStorageAttachment,
+pub(crate) struct MeasuredAttachment {
+    pub(crate) binding: ObservedStorageAttachment,
     pub(in crate::launch::bootstrap::storage::observation) role: StorageRole,
     pub(in crate::launch::bootstrap::storage::observation) capacity_digest: String,
     pub(in crate::launch::bootstrap::storage::observation) capacity_fs_type_magic: u64,
