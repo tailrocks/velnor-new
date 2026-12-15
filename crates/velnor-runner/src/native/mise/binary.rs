@@ -27,7 +27,7 @@ fn refused(binary: &Path, why: &str) -> ExecError {
     ))
 }
 
-async fn sha256_hex(file: std::fs::File, binary: &Path) -> Result<String, ExecError> {
+pub(super) async fn sha256_hex(file: std::fs::File, binary: &Path) -> Result<String, ExecError> {
     let io = |source| ExecError::io(format!("read {}", binary.display()), source);
     let mut file = tokio::fs::File::from_std(file);
     let mut context = digest::Context::new(&digest::SHA256);
@@ -238,9 +238,9 @@ async fn download(
     file.set_permissions(std::fs::Permissions::from_mode(0o755))
         .await
         .map_err(|source| io("chmod", source))?;
+    nofollow::replace_file(directory, partial, destination, &file)?;
     drop(file);
-    nofollow::rename_within(directory, partial, destination)
-        .map_err(|errno| ExecError::io(format!("install {destination}"), errno.into()))
+    Ok(())
 }
 
 async fn acquire(

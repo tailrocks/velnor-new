@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{FileType, Mode, OFlags, fstat};
@@ -68,6 +69,8 @@ pub(super) struct Install {
     pub(super) binary: PathBuf,
     pub(super) store: StoreEnv,
     pub(super) exports: Vec<(String, String)>,
+    pub(super) job: bool,
+    pub(super) held: Vec<(PathBuf, OwnedFd)>,
 }
 
 impl Install {
@@ -101,20 +104,29 @@ impl Install {
             binary,
             store,
             exports,
+            job: false,
+            held: Vec::new(),
         }
     }
 }
 
 impl Install {
-    pub(super) async fn create_homes(&self) -> Result<(), ExecError> {
+    pub(super) async fn create_homes(&mut self) -> Result<(), ExecError> {
         let root = job_home().await?;
-        for home in [
-            &self.store.data,
-            &self.store.rustup_home,
-            &self.store.cargo_home,
-        ] {
-            create_below(&root, home, Mode::from_raw_mode(0o755)).await?;
+        let homes = [
+            self.store.data.clone(),
+            self.store.rustup_home.clone(),
+            self.store.cargo_home.clone(),
+        ];
+        let mode = Mode::from_raw_mode(0o755);
+        let mut opened = Vec::with_capacity(homes.len());
+        for home in &homes {
+            opened.push(create_below(&root, home, mode).await?);
         }
+        for (home, descriptor) in homes.iter().zip(&opened) {
+            super::binary::nofollow::refuse_escaping(descriptor, home, &homes).await?;
+        }
+        self.held = homes.into_iter().zip(opened).collect();
         Ok(())
     }
 }
@@ -176,7 +188,11 @@ pub(super) async fn job_home() -> Result<PathBuf, ExecError> {
         .map(PathBuf::from)
         .filter(|home| home.is_absolute())
         .ok_or_else(refused)?;
-    match tokio::fs::metadata(&home).await {
+    match tokio::fs::symlink_metadata(&home).await {
+        Ok(stats) if stats.file_type().is_symlink() => Err(ExecError::Invalid(format!(
+            "mise policy: {} is a link or not a directory; refusing to install through it",
+            home.display()
+        ))),
         Ok(stats) if stats.is_dir() => Ok(home),
         _ => Err(refused()),
     }
@@ -216,9 +232,9 @@ pub(super) async fn select(
         .join(&inputs.version)
         .join(BINARY);
     let homes = Homes::job(&home);
-    Ok(ToolsSource::Job(Install::new(
-        ctx, tools_root, binary, homes,
-    )))
+    let mut install = Install::new(ctx, tools_root, binary, homes);
+    install.job = true;
+    Ok(ToolsSource::Job(install))
 }
 
 #[cfg(test)]

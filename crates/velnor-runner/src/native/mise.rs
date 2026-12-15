@@ -3,6 +3,7 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/mise.rs
 
 use std::collections::BTreeMap;
+use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use uuid::Uuid;
 use velnor_model::{MBX_TOOL, MisePlatform};
 
 mod binary;
+mod bound;
 mod cargo_shim;
 mod executable_only;
 mod export;
@@ -77,24 +79,43 @@ struct Mise {
     cwd: PathBuf,
     env: Vec<(String, String)>,
     inherited_path: String,
+    job: bool,
+    homes: Vec<(PathBuf, OwnedFd)>,
 }
 
 impl Mise {
-    fn new(install: &Install, isolation: &Isolation) -> Self {
+    fn new(install: &Install, isolation: &Isolation) -> Result<Self, ExecError> {
         let env = isolation.env(&install.store);
         let inherited_path = env
             .iter()
             .find(|(name, _)| name == "PATH")
             .map_or_default(|(_, value)| value.clone());
-        Self {
+        let homes = install
+            .held
+            .iter()
+            .map(|(path, descriptor)| {
+                descriptor
+                    .try_clone()
+                    .map(|descriptor| (path.clone(), descriptor))
+            })
+            .collect::<std::io::Result<_>>()
+            .map_err(|source| ExecError::io("duplicate a job store directory", source))?;
+        Ok(Self {
             program: install.binary.to_string_lossy().into_owned(),
             cwd: isolation.config_dir(),
             env,
             inherited_path,
-        }
+            job: install.job,
+            homes,
+        })
+    }
+
+    async fn prepare(&self) -> Result<(), ExecError> {
+        bound::before_exec(self.job, &self.program, &self.homes).await
     }
 
     async fn capture(&self, ctx: &mut StepContext<'_>, args: &[&str]) -> Result<String, ExecError> {
+        self.prepare().await?;
         let words: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
         let bytes = ctx
             .capture_bytes((&self.program, &words, &self.cwd, &self.env), false)
@@ -134,6 +155,7 @@ async fn install_into_job(
     if routed && args.len() > 2 && !args.iter().any(|arg| arg == MBX_TOOL) {
         args.push(MBX_TOOL.to_owned());
     }
+    mise.prepare().await?;
     let spec = (
         mise.program.as_str(),
         args.as_slice(),
@@ -168,11 +190,11 @@ async fn mise_action(
         files.rust_toolchain.as_deref().map(str::as_bytes),
     );
     let tools = resolve(&store_root().join("tools"));
-    let source = select(ctx, &tools, &key, inputs).await?;
+    let mut source = select(ctx, &tools, &key, inputs).await?;
     if let Some(directory) = &inputs.binary_only {
         require_runner_temp(directory, ctx)?;
     }
-    if let ToolsSource::Job(install) = &source {
+    if let ToolsSource::Job(install) = &mut source {
         let verified = verify_inputs(inputs)?;
         install.create_homes().await?;
         let fetched = provision(ctx, inputs, &verified, &install.binary).await?;
@@ -184,7 +206,7 @@ async fn mise_action(
         return binary_only(ctx, source.install()).await;
     };
     let isolation = Isolation::create(ctx.temp, accepted).await?;
-    let mise = Mise::new(source.install(), &isolation);
+    let mise = Mise::new(source.install(), &isolation)?;
     let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;
     require_sole_config(&isolation.config_file(), &loaded)?;
     match &source {
