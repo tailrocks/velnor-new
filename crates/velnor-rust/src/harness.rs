@@ -33,7 +33,7 @@ pub(crate) fn custom_harnesses(
     };
     let manifest =
         table(bytes).map_err(|reason| DetectError::invalid(&package.manifest, reason))?;
-    let defaults = enabled_features(&manifest, &requested_by_siblings(view, package));
+    let defaults = resolve_features(&manifest, &requested_by_siblings(view, package)?).enabled;
     let mut found = Vec::new();
     for (entry, kind) in declared_targets(&manifest) {
         if entry.get("harness").and_then(toml::Value::as_bool) != Some(false)
@@ -65,6 +65,37 @@ pub(crate) fn custom_harnesses(
         }
     }
     Ok(found)
+}
+
+pub(crate) fn tested_gated_harness_features(
+    manifest: &toml::Table,
+    package: &RustPackage,
+) -> Vec<Vec<String>> {
+    declared_targets(manifest)
+        .filter(|(entry, kind)| {
+            entry.get("harness").and_then(toml::Value::as_bool) == Some(false)
+                && entry
+                    .get("required-features")
+                    .and_then(toml::Value::as_array)
+                    .is_some_and(|features| !features.is_empty())
+                && {
+                    let name = target_name(entry, package.name.as_str());
+                    package.targets.iter().any(|target| {
+                        target.name.as_str() == name && target.tests && has_kind(target, *kind)
+                    })
+                }
+        })
+        .map(|(entry, _)| {
+            entry
+                .get("required-features")
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(toml::Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .collect()
 }
 
 pub(crate) fn gated_harness_target(manifest: &toml::Table, package: &str) -> Option<String> {
@@ -151,15 +182,26 @@ fn gated_on(entry: &toml::Value, defaults: &BTreeSet<String>) -> bool {
         })
 }
 
-pub(crate) fn enabled_features(manifest: &toml::Table, requested: &[String]) -> BTreeSet<String> {
+#[derive(Default)]
+pub(crate) struct FeatureResolution {
+    pub enabled: BTreeSet<String>,
+    pub activated_optional_dependencies: BTreeSet<String>,
+}
+
+pub(crate) fn resolve_features(manifest: &toml::Table, requested: &[String]) -> FeatureResolution {
     let features = manifest.get("features").and_then(toml::Value::as_table);
-    let implicit = implicit_features(manifest);
-    let mut enabled = BTreeSet::new();
+    let (optional, implicit) = optional_dependencies(manifest);
+    let mut resolution = FeatureResolution::default();
     let mut pending = vec!["default".to_owned()];
     pending.extend(requested.iter().cloned());
     while let Some(name) = pending.pop() {
-        if !enabled.insert(name.clone()) {
+        if !resolution.enabled.insert(name.clone()) {
             continue;
+        }
+        if implicit.contains(&name) {
+            resolution
+                .activated_optional_dependencies
+                .insert(name.clone());
         }
         let members = features
             .and_then(|table| table.get(&name))
@@ -168,19 +210,34 @@ pub(crate) fn enabled_features(manifest: &toml::Table, requested: &[String]) -> 
             .flatten()
             .filter_map(toml::Value::as_str);
         for member in members {
+            if let Some(dependency) = member.strip_prefix("dep:") {
+                if optional.contains(dependency) {
+                    resolution
+                        .activated_optional_dependencies
+                        .insert(dependency.to_owned());
+                }
+                continue;
+            }
             match member.split_once('/') {
-                _ if member.starts_with("dep:") => {}
                 Some((prefix, _)) if prefix.ends_with('?') => {}
-                Some((prefix, _)) if implicit.contains(prefix) => pending.push(prefix.to_owned()),
-                Some(_) => {}
+                Some((prefix, _)) => {
+                    if optional.contains(prefix) {
+                        resolution
+                            .activated_optional_dependencies
+                            .insert(prefix.to_owned());
+                    }
+                    if implicit.contains(prefix) {
+                        pending.push(prefix.to_owned());
+                    }
+                }
                 None => pending.push(member.to_owned()),
             }
         }
     }
-    enabled
+    resolution
 }
 
-fn implicit_features(manifest: &toml::Table) -> BTreeSet<String> {
+fn optional_dependencies(manifest: &toml::Table) -> (BTreeSet<String>, BTreeSet<String>) {
     const TABLES: &[&str] = &["dependencies", "build-dependencies"];
     let targets = manifest
         .get("target")
@@ -206,8 +263,10 @@ fn implicit_features(manifest: &toml::Table) -> BTreeSet<String> {
         .filter_map(toml::Value::as_str)
         .filter_map(|member| member.strip_prefix("dep:"))
         .collect();
-    optional
-        .into_iter()
+    let implicit = optional
+        .iter()
         .filter(|name| !explicit.contains(name.as_str()))
-        .collect()
+        .cloned()
+        .collect();
+    (optional, implicit)
 }

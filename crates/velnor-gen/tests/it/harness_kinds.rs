@@ -259,6 +259,61 @@ fn a_feature_forwarded_only_by_a_disabled_sibling_feature_does_not_enable_the_ga
 }
 
 #[test]
+fn a_feature_forwarded_behind_a_target_table_is_refused_when_a_gated_harness_needs_it()
+-> TestResult {
+    let manifest = "[package]\nname = \"b\"\n[features]\ndefault = [\"aa/x\"]\n[target.'cfg(windows)'.dependencies]\naa = { package = \"a\", path = \"../a\" }\n";
+    let mut view = forwarding_view(manifest, DependencyKind::Normal, &[], WORKSPACE)?;
+    view.rust_metadata
+        .values_mut()
+        .flat_map(|metadata| metadata.members.iter_mut())
+        .filter(|member| member.name.as_str() == "b")
+        .for_each(|member| member.dependencies[0].rename = Some("aa".to_owned()));
+    let error = workflow(&view).expect_err("generation must refuse");
+    let text = error.to_string();
+    assert!(text.contains("a/Cargo.toml"), "{text}");
+    assert!(text.contains("aa"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn an_inherited_alias_forwarded_through_a_target_table_is_refused_when_a_gated_harness_needs_it()
+-> TestResult {
+    let manifest = "[package]\nname = \"b\"\n[features]\ndefault = [\"aa/x\"]\n[target.'cfg(windows)'.dependencies]\naa.workspace = true\n";
+    let root = "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n[workspace.dependencies]\naa = { package = \"a\", path = \"a\" }\n";
+    let mut view = forwarding_view(manifest, DependencyKind::Normal, &[], root)?;
+    view.rust_metadata
+        .values_mut()
+        .flat_map(|metadata| metadata.members.iter_mut())
+        .filter(|member| member.name.as_str() == "b")
+        .for_each(|member| member.dependencies[0].rename = Some("aa".to_owned()));
+    let error = workflow(&view).expect_err("generation must refuse");
+    let text = error.to_string();
+    assert!(text.contains("a/Cargo.toml"), "{text}");
+    assert!(text.contains("aa"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_feature_forwarded_behind_a_target_table_is_ignored_when_no_gated_harness_needs_it()
+-> TestResult {
+    let manifest = "[package]\nname = \"b\"\n[features]\ndefault = [\"aa/x\"]\n[target.'cfg(windows)'.dependencies]\naa = { package = \"a\", path = \"../a\" }\n";
+    let mut view = forwarding_view(manifest, DependencyKind::Normal, &[], WORKSPACE)?;
+    view.rust_metadata
+        .values_mut()
+        .flat_map(|metadata| metadata.members.iter_mut())
+        .filter(|member| member.name.as_str() == "b")
+        .for_each(|member| member.dependencies[0].rename = Some("aa".to_owned()));
+    view.files.insert(
+        velnor_model::RepoPath::new("a/Cargo.toml")?,
+        GATED.replace("required-features = [\"x\"]", "required-features = [\"y\"]")
+            .into_bytes(),
+    );
+    let text = workflow(&view)?;
+    assert!(!text.contains("--test=gated"), "{text}");
+    Ok(())
+}
+
+#[test]
 fn a_build_dependency_feature_reaches_the_tests_only_when_the_resolver_unifies_it() -> TestResult {
     let manifest = "[package]\nname = \"b\"\n[build-dependencies]\na = { path = \"../a\" }\n";
     let split = workflow(&forwarding_view(
@@ -331,55 +386,4 @@ fn a_feature_forwarded_through_a_workspace_inherited_alias_enables_the_gated_har
     Ok(())
 }
 
-#[test]
-fn the_per_package_steps_and_the_archive_build_follow_the_packages_the_plan_selected() -> TestResult
-{
-    let manifest = "[package]\nname = \"a\"\n[[test]]\nname = \"custom\"\nharness = false\n";
-    let a = package(
-        "a",
-        "a/Cargo.toml",
-        &[],
-        &[
-            ("a", TargetKind::Lib, true),
-            ("custom", TargetKind::Test, true),
-        ],
-    )?;
-    let b = package("b", "b/Cargo.toml", &[], &[("b", TargetKind::Lib, true)])?;
-    let config = "shape = \"groups\"\n";
-    let text = workflow(&repo(
-        vec![("Cargo.toml", vec![a, b])],
-        &[
-            ("mise.toml", NEXTEST_MISE),
-            ("a/Cargo.toml", manifest),
-            (CONFIG_PATH.as_str(), config),
-        ],
-    )?)?
-    .replace("''", "'");
-    let archive = text
-        .lines()
-        .find(|line| line.contains("nextest archive"))
-        .unwrap_or_default();
-    assert!(
-        archive.contains("archive --workspace --locked") && !archive.contains("PACKAGE_ARGS"),
-        "{archive}"
-    );
-    for (name, package) in [
-        ("Test a custom", "a"),
-        ("Check a alone", "a"),
-        ("Check b alone", "b"),
-    ] {
-        let marker = format!("name: {name}\n");
-        let block: String = text
-            .lines()
-            .skip_while(|line| !line.ends_with(marker.trim_end()))
-            .take_while(|line| !line.contains("run: "))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let selected = format!(
-            "contains(format(' {{0}} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p {package} ')"
-        );
-        assert!(block.contains(&selected), "{name}: {block}");
-        assert!(block.contains("' --workspace '"), "{name}: {block}");
-    }
-    Ok(())
-}
+include!("harness_kinds/conditional.rs");
