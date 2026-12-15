@@ -116,6 +116,12 @@ fn commands(facts: &RepoFacts, lint: &LintJob) -> Vec<LintCommand> {
         })
         .chain(probe.iter().cloned().map(LintCommand::Probe))
         .collect(),
+        LintKind::MiseTask { task, .. }
+            if lint.id.as_str() == "lint-helper-gates"
+                && task == "./scripts/run-helper-gates.ts" =>
+        {
+            vec![LintCommand::HelperGates]
+        }
         LintKind::MiseTask { task, .. } => vec![LintCommand::MiseTask(task.clone())],
         LintKind::GeneratedCheck { .. } => Vec::new(),
         LintKind::SecretPatterns { allow } => vec![LintCommand::SecretScan {

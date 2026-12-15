@@ -1,7 +1,0 @@
-diff --git a/crates/velnor-gen/src/helper_gate.rs b/crates/velnor-gen/src/helper_gate.rs
---- a/crates/velnor-gen/src/helper_gate.rs
-+++ b/crates/velnor-gen/src/helper_gate.rs
-@@ -16,1 +16,2 @@
--const MERGE_GROUP_HELPER: (u64, u64, u64) = (0, 1, 99);
-+pub(crate) const MERGE_GROUP_HELPER: (u64, u64, u64) = (0, 1, 99);
-+const NEW_FEATURE_HELPER: (u64, u64, u64) = (0, 1, 99);

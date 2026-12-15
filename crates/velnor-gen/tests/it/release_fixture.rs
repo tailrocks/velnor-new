@@ -1,13 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{MACHO_HELPER};
 use std::collections::BTreeSet;
 use std::error::Error;
 
 use crate::release_unguarded::expected_release;
 use velnor_model::{
-    PackageName, RELEASE_CONFIG_PATH, RELEASE_WORKFLOW_PATH, RepoPath, RepoView, Target,
-    TargetKind, TargetName,
+    PackageName,
+    RELEASE_CONFIG_PATH,
+    RELEASE_WORKFLOW_PATH,
+    RepoPath,
+    RepoView,
+    Target,
+    TargetKind,
+    TargetName,
 };
 use velnor_rust::LOCK_PATH;
 
@@ -193,7 +200,7 @@ fn builds_for_macos(release_toml: &str) -> bool {
 }
 
 pub(crate) fn macho_pin() -> String {
-    format!("0.1.{}", velnor_gen::MACHO_HELPER.2)
+    format!("0.1.{}", MACHO_HELPER.patch())
 }
 
 /// Raises the pin to `minimum` when the view pins an older release, and keeps a newer one.

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::HTTP_GIT_HELPER;
 use velnor_model::{
     GitRepository, HelperRelease, RepoPath, RepoView, RepositoryIdentity, RustCiConfig, RustRoot,
 };
@@ -16,9 +17,6 @@ const PUBLIC_SOURCES: &[&str] = &[
     "registry+https://github.com/rust-lang/crates.io-index",
     "sparse+https://index.crates.io/",
 ];
-
-// helper-gate: first in tools-v0.1.116 via 974de6fae1
-const HTTP_GIT_HELPER: (u64, u64, u64) = (0, 1, 116);
 
 const NOT_SAVED: &str =
     "base caches are not saved because this repository has private dependencies";

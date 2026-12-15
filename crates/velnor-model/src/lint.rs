@@ -83,6 +83,7 @@ pub enum LintCommand {
     },
     Probe(RepoPath),
     MiseTask(String),
+    HelperGates,
     SecretScan {
         allow: Vec<RepoPath>,
     },

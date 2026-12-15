@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::helper_steps::{MBX_ACTION_SHA, MBX_REMOTE_ACTION_HELPER};
+use velnor_model::helper_gates::MBX_REMOTE_ACTION_HELPER;
+
+use crate::helper_steps::MBX_ACTION_SHA;
 use crate::pinned_actions::{MR_BOXINGTON, MR_BOXINGTON_V174, PINNED_ACTIONS};
 use crate::release_steps::{APP_TOKEN_COMMIT, APP_TOKEN_VERSION, TOOLCHAIN};
 use crate::rules::APP_TOKEN_ACTION;
@@ -52,7 +54,7 @@ pub fn rendered_pins() -> Vec<RenderedPin> {
             action: MR_BOXINGTON.action,
             commit: MBX_ACTION_SHA,
             tag: Some(MR_BOXINGTON.tag),
-            helper_floor: Some(MBX_REMOTE_ACTION_HELPER),
+            helper_floor: Some(MBX_REMOTE_ACTION_HELPER.first()),
         },
         RenderedPin {
             action: MR_BOXINGTON_V174.action,

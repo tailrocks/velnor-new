@@ -3,12 +3,6 @@
 
 use crate::ids::{JobId, RootSlug};
 
-/// The first `velnor-ci` release that reads the selection of a run from the
-/// name of its budget job and applies the per-mode tables of `[budget]`.
-pub const BUDGET_MODES_HELPER: (u64, u64, u64) = (0, 1, 104);
-
-pub const BUDGET_STEP_HELPER: (u64, u64, u64) = (0, 1, 116);
-
 pub const BUDGET_JOB_NAME: &str = "Speed budget";
 
 pub const BUDGET_STEP_NAME: &str = "Check the speed budget";

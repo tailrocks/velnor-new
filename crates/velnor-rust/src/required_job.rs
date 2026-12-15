@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
+use velnor_model::helper_gates::{CARRY_VERDICT_HELPER, EDIT_CARRY_HELPER};
 
 use velnor_model::{
     Access, GateNeed, Job, JobCondition, JobId, PermissionScope, Permissions, PrCi, PrRun,
@@ -14,11 +15,6 @@ use crate::plan::{RUST_JOB, gate_job, step};
 use crate::required_size::needs_max_bytes;
 
 pub(crate) const VERDICT_JOB: JobId = JobId::from_static("required");
-// helper-gate: first in tools-v0.1.125 via 7a932db6aa
-const CARRY_VERDICT_HELPER: (u64, u64, u64) = (0, 1, 125);
-// helper-gate: first in tools-v0.1.133 via 474adbd6b2
-const EDIT_CARRY_HELPER: (u64, u64, u64) = (0, 1, 133);
-
 fn tests_lane(job: &Job) -> Vec<RootSlug> {
     job.steps
         .iter()

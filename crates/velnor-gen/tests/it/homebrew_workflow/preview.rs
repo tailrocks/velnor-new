@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_gen::{GenerateError, TAP_HELPER, expected_files};
+use velnor_gen::{GenerateError, expected_files};
+use velnor_model::helper_gates::TAP_HELPER;
 use velnor_model::HOMEBREW_CONFIG_PATH;
 
 use super::checks::{assert_token_and_secret_placement, steps_of};
@@ -13,12 +14,12 @@ use crate::yaml_tree::document;
 #[test]
 fn preview_and_conflicts_require_tap_helper() -> TestResult {
     let mut preview = load(&samples().join("homebrew-tap-preview"))?;
-    relock(&mut preview, TAP_HELPER.2 - 1)?;
+    relock(&mut preview, TAP_HELPER.patch() - 1)?;
     assert!(matches!(
         expected_files(&preview),
         Err(GenerateError::HomebrewHelperTooOld(_))
     ));
-    relock(&mut preview, TAP_HELPER.2)?;
+    relock(&mut preview, TAP_HELPER.patch())?;
     assert!(expected_files(&preview).is_ok());
 
     let mut conflicts_only = preview.clone();
@@ -50,12 +51,12 @@ linux-x64 = \"widget-x86_64-unknown-linux-musl.tar.gz\"
     conflicts_only
         .files
         .insert(HOMEBREW_CONFIG_PATH, cfg.as_bytes().to_vec());
-    relock(&mut conflicts_only, TAP_HELPER.2 - 1)?;
+    relock(&mut conflicts_only, TAP_HELPER.patch() - 1)?;
     assert!(matches!(
         expected_files(&conflicts_only),
         Err(GenerateError::HomebrewHelperTooOld(_))
     ));
-    relock(&mut conflicts_only, TAP_HELPER.2)?;
+    relock(&mut conflicts_only, TAP_HELPER.patch())?;
     assert!(expected_files(&conflicts_only).is_ok());
     Ok(())
 }
@@ -159,7 +160,7 @@ linux-x64 = \"other-x86_64-unknown-linux-musl.tar.gz\"
 #[test]
 fn preview_formula_named_tap_keeps_distinct_outputs() -> TestResult {
     let mut view = tap()?;
-    relock(&mut view, TAP_HELPER.2)?;
+    relock(&mut view, TAP_HELPER.patch())?;
     let cfg = "\
 schema = 1
 bot_app = \"acme-tap-bot\"

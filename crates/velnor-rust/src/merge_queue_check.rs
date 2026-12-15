@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::QUEUE_CHECK_HELPER;
 use velnor_model::{HelperCommand, Job, PrCi, RepoFacts, StepKind};
 
 use crate::lane::PLAN_JOB;
 use crate::plan::{RUST_JOB, step};
-
-const QUEUE_CHECK_HELPER: (u64, u64, u64) = (0, 1, 100);
 
 /// Label mode lets unlabeled code merge unless a merge queue runs the full
 /// suite, and the generator cannot see repository settings. Right after the

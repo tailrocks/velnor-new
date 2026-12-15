@@ -4,10 +4,11 @@
 use std::fs;
 use std::io::Read;
 use std::path::Path;
+use velnor_model::helper_gates::INPUTS_IDENTITY_HELPER;
 
 use serde::{Deserialize, Serialize};
 use velnor_gen::io::read_checkout;
-use velnor_rust::{INPUTS_IDENTITY_HELPER, detect, inputs_lock_text, parse_inputs_lock};
+use velnor_rust::{detect, inputs_lock_text, parse_inputs_lock};
 
 use super::{AuditOptions, failed, observe_inputs};
 use crate::error::CiError;
