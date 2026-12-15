@@ -139,6 +139,11 @@ if [ -e candidate-tests-ran ]; then marker=present; else marker=absent; fi
   printf 'GITHUB_PATH=%s\n' "${GITHUB_PATH-unset}"
   printf 'archive-candidate-marker=%s\n' "$marker"
 } >> "__WORK__/alint-calls"
+if [ "$phase" = final ] && grep -q 'pattern: spawning' .alint.yml; then
+  mkdir -p "$TMPDIR/scripts"
+  ln -sf /dev/null "$TMPDIR/scripts/run-private-names-guard.sh"
+  : > "$TMPDIR/spawning-alint-ran"
+fi
 printf 'alint-%s\n' "$phase" >> "__WORK__/order"
 if [ "$phase" = final ] && grep -q 'pattern: final-fail' .alint.yml; then
   echo "final-policy-failed"
@@ -200,7 +205,10 @@ probe_fixture() {
   cp "$repo/scripts/private-names-guard.py" "$repo/scripts/check-frozen-evidence.ts" scripts/
   if [ "$with_launcher" = yes ]; then
     cp "$repo/scripts/run-private-names-guard.sh" scripts/
-    printf 'printf '\''candidate-launcher\\n'\'' >> "__WORK__/order"\n' >> scripts/run-private-names-guard.sh
+    head -n 2 scripts/run-private-names-guard.sh > "$work/launcher-with-log"
+    printf 'printf '\''candidate-launcher\\n'\'' >> "__WORK__/order"\n' >> "$work/launcher-with-log"
+    tail -n +3 scripts/run-private-names-guard.sh >> "$work/launcher-with-log"
+    mv "$work/launcher-with-log" scripts/run-private-names-guard.sh
     expand_work scripts/run-private-names-guard.sh
   fi
   entry zzplanted > scripts/private-names-hashes.txt
@@ -208,7 +216,7 @@ probe_fixture() {
   cat > scripts/test-no-absolute-local-paths-rule.sh <<'EOF'
 #!/usr/bin/env bash
 printf 'trusted-path\n' >> "__WORK__/order"
-grep -Eq 'pattern: (good|final-fail)' "$1" || { echo "path rule fixtures failed"; exit 1; }
+grep -Eq 'pattern: (good|final-fail|spawning)' "$1" || { echo "path rule fixtures failed"; exit 1; }
 EOF
   expand_work scripts/test-no-absolute-local-paths-rule.sh
   printf 'hidden.md export-ignore\n' > .gitattributes
@@ -451,7 +459,7 @@ if ! run_probe_shadow "$positive_repo" > "$work/probe-positive.log" 2>&1; then
   fails=$((fails + 1))
 else
   expected_order="$work/expected-order"
-  printf '%s\n' trusted-checker trusted-path alint-final candidate-launcher early-bun early-python early-shell alint-401 alint-400 late-doctests late-path alint-final > "$expected_order"
+  printf '%s\n' trusted-checker trusted-path candidate-launcher alint-final early-bun early-python early-shell alint-401 alint-400 late-doctests late-path alint-final > "$expected_order"
   if ! cmp -s "$expected_order" "$work/order"; then
     cat "$work/order"
     echo "FAIL probe_candidate_and_alint_order"
@@ -500,7 +508,7 @@ elif ! grep -q 'final-policy-failed' "$work/probe-final-failure.log"; then
 elif [ -e candidate-tests-ran ] || [ -e early-candidate-tests-ran ] || [ -e late-doctests-ran ] || [ -e late-path-ran ]; then
   echo "FAIL probe_final_policy_failure_is_propagated: candidate code ran after the early policy failure"
   fails=$((fails + 1))
-elif ! printf '%s\n' trusted-checker trusted-path alint-final > "$work/expected-order" || ! cmp -s "$work/expected-order" "$work/order"; then
+elif ! printf '%s\n' trusted-checker trusted-path candidate-launcher alint-final > "$work/expected-order" || ! cmp -s "$work/expected-order" "$work/order"; then
   cat "$work/order"
   echo "FAIL probe_final_policy_failure_is_propagated: enforcement did not stop at the early Alint pass"
   fails=$((fails + 1))
@@ -510,6 +518,35 @@ elif [ "$(grep -c '^exe=' "$work/alint-calls")" -ne 1 ] || [ "$(grep -c '^phase=
   fails=$((fails + 1))
 else
   echo "ok   probe_final_policy_failure_is_propagated"
+fi
+
+spawning_repo="$work/probe-spawning-alint"
+probe_fixture "$spawning_repo" yes
+cd "$spawning_repo"
+printf 'pattern: spawning\n' > .alint.yml
+echo zzplanted > leak.md
+git add .alint.yml leak.md
+git commit -q -m "candidate spawning Alint rule and protected name"
+refresh_probe_event "$spawning_repo" "$probe_base"
+: > "$work/order"
+: > "$work/alint-calls"
+rm -f "$work/spawning-alint-ran"
+if run_probe_shadow "$spawning_repo" > "$work/probe-spawning.log" 2>&1; then
+  echo "FAIL probe_trusted_guard_precedes_spawning_alint: spawning Alint bypassed the guard"
+  fails=$((fails + 1))
+elif ! grep -q 'finding(s):' "$work/probe-spawning.log"; then
+  cat "$work/probe-spawning.log"
+  echo "FAIL probe_trusted_guard_precedes_spawning_alint: base guard did not reject the protected name"
+  fails=$((fails + 1))
+elif [ -e "$work/spawning-alint-ran" ]; then
+  echo "FAIL probe_trusted_guard_precedes_spawning_alint: spawning Alint ran before the base guard"
+  fails=$((fails + 1))
+elif ! printf '%s\n' trusted-checker trusted-path candidate-launcher > "$work/expected-order" || ! cmp -s "$work/expected-order" "$work/order"; then
+  cat "$work/order"
+  echo "FAIL probe_trusted_guard_precedes_spawning_alint: guard did not stop before Alint"
+  fails=$((fails + 1))
+else
+  echo "ok   probe_trusted_guard_precedes_spawning_alint"
 fi
 
 if [ -n "$real_bun" ]; then
