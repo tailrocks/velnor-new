@@ -86,4 +86,52 @@ describe("production declarations before registry bootstrap", () => {
     repo.commit("claim the test-only lookalike");
     refusedWith(repo.check(base), say.claim(TEST_ONLY, 100, 127));
   });
+
+  test("D6 a partial release registry retains production Rust provenance", () => {
+    const repo = track(new Repo());
+    repo.release(99, [OTHER]);
+    repo.writeRaw("crates/velnor-gen/src/legacy.rs", `pub const ${LEGACY}: (u64, u64, u64) = (0, 1, 100);\n`);
+    const intro = repo.commit("introduce a production gate omitted by the registry");
+    repo.release(100, [OTHER]);
+    repo.release(127, [OTHER]);
+    repo.state(127, [OTHER, [LEGACY, 120]]);
+    const base = repo.commit("bootstrap the omitted gate at a later patch");
+    repo.state(127, [OTHER, [LEGACY, 100, intro]]);
+    repo.commit("correct the omitted gate from its production history");
+    const outcome = repo.check(base);
+    accepted(outcome);
+    expect(outcome.stdout).toContain(say.correction(100, 100, intro));
+  });
+
+  test("D7 a base-only test constant establishes no provenance beside a partial release registry", () => {
+    const repo = track(new Repo());
+    repo.release(99, [OTHER]);
+    repo.release(100, [OTHER]);
+    repo.release(127, [OTHER]);
+    repo.writeRaw("crates/velnor-gen/tests/legacy.rs", `const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`);
+    repo.state(127, [OTHER]);
+    const base = repo.commit("add a test-only lookalike on the base");
+    repo.state(127, [OTHER, [TEST_ONLY, 100]]);
+    repo.commit("claim the test-only lookalike");
+    refusedWith(repo.check(base), say.claim(TEST_ONLY, 100, 127));
+  });
+
+  test("D8 strict registry evidence overrides conflicting production patches at tags and commits", () => {
+    const repo = track(new Repo());
+    repo.release(99, [OTHER]);
+    repo.writeRaw("crates/velnor-gen/src/legacy.rs", `pub const ${LEGACY}: (u64, u64, u64) = (0, 1, 100);\n`);
+    repo.state(99, [OTHER, [LEGACY, 120]]);
+    const intro = repo.commit("declare production at 100 and the registry at 120");
+    repo.release(100, [OTHER, [LEGACY, 120]]);
+    repo.release(120, [OTHER, [LEGACY, 120]]);
+    const base = repo.release(127, [OTHER, [LEGACY, 120]]);
+    repo.state(127, [OTHER, [LEGACY, 100, intro]]);
+    repo.commit("claim the conflicting production patch");
+    refusedWith(repo.check(base), say.floor(LEGACY, 100, 120));
+    repo.state(127, [OTHER, [LEGACY, 120, intro]]);
+    repo.commit("cite the registry introduction");
+    const outcome = repo.check(base);
+    accepted(outcome);
+    expect(outcome.stdout).toContain(say.correction(120, 120, intro));
+  });
 });
