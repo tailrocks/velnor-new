@@ -4,6 +4,7 @@
 use std::cell::Cell;
 
 use serde_json::Value;
+use velnor_model::MBX_GRANT_JOB;
 
 use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
 use crate::job_trust_boundary_mise::{is_mise_action, may_bring_a_mise_config, mise_reads_repository_config};
@@ -91,11 +92,11 @@ pub(crate) fn token_reference(value: &Value) -> bool {
 const EXPORT_MARKERS: &[&str] = &["exportvariable", "github_env"];
 const CREDENTIAL_MARKERS: &[&str] = &["token", "secret", "password"];
 
-pub(crate) fn exports_a_credential(step: &Value) -> bool {
+pub(crate) fn exports_a_credential(job_id: &str, step: &Value) -> bool {
     let written = ["env", "with", "run"].iter().map(|key| text(&step[*key])).collect::<String>().to_ascii_lowercase();
     (EXPORT_MARKERS.iter().any(|marker| written.contains(marker))
         && (token_reference(step) || field_references_secret(step) || CREDENTIAL_MARKERS.iter().any(|marker| written.contains(marker))))
-        || crate::job_trust_boundary_exports::writes_the_job_environment_unreviewed(step)
+        || crate::job_trust_boundary_exports::writes_the_job_environment_unreviewed(job_id, step)
 }
 
 pub(crate) fn single_shell_invocation(run: &str) -> bool {
@@ -172,6 +173,26 @@ pub(crate) fn runs_repository_code(step: &Value) -> bool {
         _ => false,
     };
     !(known_kind && crate::job_trust_boundary_shapes::has_plumbing_shape(step))
+}
+
+fn is_grant_setup(step: &Value) -> bool {
+    matches!(
+        step["run"].as_str(),
+        Some("eval \"$VELNOR_HELPER_INSTALL_TOOLS\"" | "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"")
+    ) || step["uses"]
+        .as_str()
+        .is_some_and(|uses| uses.starts_with("tailrocks/velnor-new/actions/setup-velnor@"))
+}
+
+pub(crate) fn runs_repository_code_in_job(job_id: &str, step: &Value) -> bool {
+    if job_id == MBX_GRANT_JOB.as_str() && step["continue-on-error"] == true && is_grant_setup(step) {
+        let mut normalized = step.clone();
+        if let Some(fields) = normalized.as_object_mut() {
+            drop(fields.remove("continue-on-error"));
+        }
+        return runs_repository_code(&normalized);
+    }
+    runs_repository_code(step)
 }
 
 pub(crate) fn calls_repository_workflow(job: &Value) -> bool {
@@ -253,7 +274,7 @@ fn leaves_the_workspace_alone(step: &Value) -> bool {
             || crate::job_trust_boundary_scripts::safe_read_only_test(run))
 }
 
-pub(crate) fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a Value, bool)> {
+pub(crate) fn steps_with_code<'a>(job_id: &str, job: &'a Value, workflow: &Value) -> Vec<(&'a Value, bool)> {
     let mut refused: Vec<(String, Value)> = Vec::new();
     let mut steps = Vec::new();
     let mut workspace_written = false;
@@ -261,7 +282,7 @@ pub(crate) fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a 
         let moved = in_another_directory(step, job, workflow);
         steps.push((
             step,
-            runs_repository_code(step)
+            runs_repository_code_in_job(job_id, step)
                 || (workspace_written && is_mise_action(step) && mise_reads_repository_config(step))
                 || crate::job_trust_boundary_context::unsafe_execution_context(step, job, workflow)
                 || runs_unrefused_release_plz(step, &refused, moved)

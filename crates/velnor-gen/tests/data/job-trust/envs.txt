@@ -113,6 +113,7 @@ IMAGE=docker.io/acme/plain-svc:sha-${{ github.sha }}
 IMAGE=ghcr.io/acme/cluster-svc:sha-${{ github.sha }}
 IMAGE_TAG=sha-${{ github.sha }}
 MATCHED=${{ steps.{id}.outputs.cache-matched-key }}
+MBX_TICKET=${{ needs.{id}.outputs.ticket }}
 NEEDS_JSON=${{ toJSON(needs) }}
 NODE_HIT=${{ steps.{id}.outputs.hit == 'true' && 'true' || '' }}
 OWNER=${{ github.repository_owner }}

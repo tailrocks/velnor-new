@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CacheKey, CargoCommand, GateNeed, HelperCommand, Job, RepoPath, SetupOrder, Step, StepKind,
-    WorkflowPlan, group_output_name,
+    CacheKey, CargoCommand, GateNeed, HelperCommand, Job, MBX_GRANT_JOB, RepoPath, SetupOrder,
+    Step, StepKind, WorkflowPlan, group_output_name,
 };
 
 use crate::base_steps::{lane_outputs, trimmed_lane};
@@ -130,11 +130,18 @@ pub(crate) fn rendered_job(
         steps,
         ..RenderedJob::default()
     };
-    crate::mise_digest::pin_to_runner_platform(
+    let mut rendered = crate::mise_digest::pin_to_runner_platform(
         crate::private_handoff::ci::shaped(rendered, job, plan, budgets),
         crate::job_helper::release_of(job, plan),
         mise,
-    )
+    );
+    if job.id == MBX_GRANT_JOB {
+        for step in &mut rendered.steps {
+            step.continue_on_error = true;
+            step.continue_on_error_expression = None;
+        }
+    }
+    rendered
 }
 
 fn job_steps(

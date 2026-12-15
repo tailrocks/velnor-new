@@ -37,16 +37,16 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
         if calls_repository_workflow(job) && reusable_workflow_has_credentials(job) {
             found.push(format!("{id}: reusable workflow carries a token"));
         }
-        let minted = Minted::of(job);
+        let minted = Minted::of(id, job);
         let mut exported = false;
-        for (step, runs_code) in steps_with_code(job, &parsed) {
+        for (step, runs_code) in steps_with_code(id, job, &parsed) {
             if (executed || runs_code)
                 && let Some(why) = needs_a_clean_job(step, inherited || exported || minted.read_by(step), inherited_secret)
             {
                 found.push(format!("{id}: {} {why}", step["name"]));
             }
             executed |= runs_code;
-            exported |= exports_a_credential(step);
+            exported |= exports_a_credential(id, step);
         }
         if executed {
             for producer in tainted_reads(job, &bearing) {
@@ -79,7 +79,7 @@ pub(crate) fn secret_job_violations(
         for code in code_before_steps(id, job, &parsed) {
             found.push(secret_violation(id, &code));
         }
-        for (step, runs_code) in steps_with_code(job, &parsed) {
+        for (step, runs_code) in steps_with_code(id, job, &parsed) {
             if runs_code {
                 found.push(secret_violation(
                     id,

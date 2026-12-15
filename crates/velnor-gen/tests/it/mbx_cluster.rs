@@ -114,7 +114,21 @@ fn the_grant_job_is_hosted_has_no_checkout_and_runs_only_the_setup_and_the_grant
             serde_json::json!({"ticket": "${{ steps.grant.outputs.ticket }}"})
         );
         assert!(grant["timeout-minutes"].as_u64().is_some_and(|m| m <= 5));
+        assert_eq!(
+            steps(grant)
+                .iter()
+                .map(|step| step["name"].as_str().unwrap_or_default())
+                .collect::<Vec<_>>(),
+            [
+                "Resolve released helper tools",
+                "Install velnor-ci 0.1.129",
+                LAUNCHER,
+                "Request the mbx cache ticket",
+            ],
+            "{shape}"
+        );
         for step in steps(grant) {
+            assert_eq!(step["continue-on-error"], true, "{shape}: {step}");
             let setup = step["uses"]
                 .as_str()
                 .is_some_and(|uses| uses.starts_with("tailrocks/velnor-new/actions/setup-velnor@"));

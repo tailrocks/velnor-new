@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use crate::job_trust_boundary_credential::{holds_a_write_permission, references_a_secret, references_a_token};
-use crate::job_trust_boundary_helpers::{calls_repository_workflow, runs_repository_code, token_reference, value_references_secret};
+use crate::job_trust_boundary_helpers::{calls_repository_workflow, runs_repository_code_in_job, token_reference, value_references_secret};
 use crate::job_trust_boundary_location::current_directory;
 use crate::job_trust_boundary_refs::{JOBS, NEEDS, Read, STEPS, reads_of};
 
@@ -57,12 +57,12 @@ pub(crate) fn tainted_reads(job: &Value, bearing: &Bearing) -> BTreeSet<String> 
     tainted_by(reads_of(job, NEEDS.0, NEEDS.1), &direct_needs(job), bearing)
 }
 
-fn bearing_steps(job: &Value, holding: bool) -> BTreeSet<String> {
+fn bearing_steps(job_id: &str, job: &Value, holding: bool) -> BTreeSet<String> {
     job["steps"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|step| mints_a_credential(step) || (holding && runs_repository_code(step)))
+        .filter(|step| mints_a_credential(step) || (holding && runs_repository_code_in_job(job_id, step)))
         .filter_map(|step| step["id"].as_str().map(lower))
         .collect()
 }
@@ -114,7 +114,7 @@ fn bearing_outputs_at(workflow: &Value, depth: usize) -> Bearing {
                 continue;
             }
             let holding = references_a_secret(job, workflow) || references_a_token(job, workflow) || holds_a_write_permission(job, workflow) || !tainted_reads(job, &bearing).is_empty();
-            let steps = bearing_steps(job, holding);
+            let steps = bearing_steps(id, job, holding);
             let direct = direct_needs(job);
             let mut outputs: BTreeSet<String> = job["outputs"]
                 .as_object()
@@ -151,8 +151,8 @@ pub(crate) struct Minted {
 }
 
 impl Minted {
-    pub(crate) fn of(job: &Value) -> Self {
-        Self { minting: bearing_steps(job, false), known: step_ids(job) }
+    pub(crate) fn of(job_id: &str, job: &Value) -> Self {
+        Self { minting: bearing_steps(job_id, job, false), known: step_ids(job) }
     }
 
     pub(crate) fn read_by(&self, step: &Value) -> bool {

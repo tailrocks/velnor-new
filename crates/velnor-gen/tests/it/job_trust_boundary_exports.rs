@@ -3,13 +3,13 @@
 
 use serde_json::Value;
 
-use crate::job_trust_boundary_helpers::runs_repository_code;
+use crate::job_trust_boundary_helpers::runs_repository_code_in_job;
 
 const NON_CREDENTIAL_EXPORTS: &[&str] = &["ACTIONS_RESULTS_URL", "MBX_CACHE_DIR", "MBX_SHARE_OUT_DIR", "G4_ENV"];
 const ENVIRONMENT_WRITES: &[&str] = &["exportvariable", "addpath", "github_env", "github_path", "github.env", "github.path", "set-env", "add-path"];
 
-pub(crate) fn writes_the_job_environment_unreviewed(step: &Value) -> bool {
-    if !runs_repository_code(step) {
+pub(crate) fn writes_the_job_environment_unreviewed(job_id: &str, step: &Value) -> bool {
+    if !runs_repository_code_in_job(job_id, step) {
         return false;
     }
     let script = &step["with"]["script"];
