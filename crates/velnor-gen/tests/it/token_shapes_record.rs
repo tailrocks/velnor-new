@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
-use std::fs;
-use std::path::Path;
 
 use serde_json::{Value, json};
 use similar::TextDiff;
@@ -177,7 +175,7 @@ pub(crate) fn recorded(seen: &Observed) -> Result<[String; 3], String> {
     Ok([pretty(&steps_value), pretty(&jobs), pretty(&workflows)])
 }
 
-const SHAPE_FILES: [&str; 3] = ["steps.json", "jobs.json", "workflows.json"];
+pub(crate) const SHAPE_FILES: [&str; 3] = ["steps.json", "jobs.json", "workflows.json"];
 
 #[test]
 fn the_reviewed_shape_files_are_exactly_what_every_rendering_records() -> TestResult {
@@ -206,16 +204,6 @@ fn the_reviewed_shape_files_are_exactly_what_every_rendering_records() -> TestRe
             drift.join("\n")
         )
         .into());
-    }
-    Ok(())
-}
-
-#[test]
-#[ignore = "rewrites the reviewed token shape files; run with `mise run token-shapes`"]
-fn write_the_token_shape_files() -> TestResult {
-    let files = recorded(&observe(Shapes::reviewed()?, &every_rendering()?)?)?;
-    for (name, text) in SHAPE_FILES.iter().zip(&files) {
-        fs::write(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/token_shapes").join(name), text)?;
     }
     Ok(())
 }

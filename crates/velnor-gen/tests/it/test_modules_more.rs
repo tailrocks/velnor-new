@@ -222,6 +222,7 @@ mod token_shapes_data;
 mod token_shapes_engine;
 mod token_shapes_real;
 mod token_shapes_record;
+mod io_token_shapes_writer;
 mod tool_pins;
 mod toolchain;
 mod toolchain_components;
