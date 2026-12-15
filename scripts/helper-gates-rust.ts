@@ -22,9 +22,9 @@ export type Renderer = {
 
 export const PINS: Record<string, string[]> = {
   [`${MODEL}/Cargo.toml`]: ["8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8"],
-  [`${MODEL}/src/helper_gate.rs`]: ["a2c165cf80e4dcf27810aa0eac3a51f7f89c47b6bad0f08226c88da624c7bd24"],
+  [`${MODEL}/src/helper_gate.rs`]: ["a2c165cf80e4dcf27810aa0eac3a51f7f89c47b6bad0f08226c88da624c7bd24", "fc509c27ada37ef9f015a776fb65684fd1e29e897d79254527be30cdc72f8563"],
   [`${MODEL}/src/lib.rs`]: ["f4e9bef454bac9649e446412ecd36d2ea94c4e752f9c5c803a509e161fb284b1", "d3d0a684cfd0bd3c4ad95f6b386094dd26ab60250fc0a8b4ec67293c097ca4ca", "c8e977c12fea6cfbb89de3371a3ea116ae2682377a7c19d070972583aab7da26", "145e7d232f6874cc2282d7c25a45d3523267bb792c63f037cc3e56ef98dad77e"],
-  [`${MODEL}/src/key_gates/mod.rs`]: ["140d0e2602711046c1ba16bd882d714cd35018c1ca82bcd347b294b00924debc"],
+  [`${MODEL}/src/key_gates/mod.rs`]: ["140d0e2602711046c1ba16bd882d714cd35018c1ca82bcd347b294b00924debc", "8aef17a220caa07d9835b10299e3fa567cf35f1a804a8ada871b1bdcb43c858b"],
 };
 
 const HEADER = `// SPDX-FileCopyrightText: 2026 Alexey Zhokhov

@@ -14,25 +14,15 @@ const ROOT = join(import.meta.dir, "..");
 export const PR_ENV = { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "main" };
 export const TRIVIAL_SUITE = 'import { expect, test } from "bun:test";\ntest("ok", () => expect(1).toBe(1));\n';
 
-type Step = { run?: string };
+type Step = { run?: string; env?: Record<string, string> };
 type Job = { steps: Step[] };
 
-export function ciTask(): string {
+export function ciInvocation(): { run: string; env: Record<string, string> } {
   const workflow = Bun.YAML.parse(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8")) as { jobs: Record<string, Job> };
-  const step = workflow.jobs["lint-helper-gates"]?.steps.find((candidate) => candidate.run?.startsWith("mise run"));
-  const match = /^mise run --force --skip-tools (\S+)$/.exec(step?.run ?? "");
-  if (match === null) throw new Error("the Helper gates job has no `mise run --force --skip-tools <task>` step");
-  return match[1] ?? "";
-}
-
-export const BUN_ISOLATION = ["bun", "--no-env-file", "--config=/dev/null"] as const;
-
-export function entryArgv(task: string): string[] {
-  const mise = Bun.TOML.parse(readFileSync(join(ROOT, "mise.toml"), "utf8")) as { tasks: Record<string, { run: string | string[] }> };
-  const run = ([] as string[]).concat(mise.tasks[task]?.run ?? []);
-  const last = run[run.length - 1];
-  if (last === undefined) throw new Error(`mise.toml has no task ${task}`);
-  return last.split(" ");
+  const steps = workflow.jobs["lint-helper-gates"]?.steps ?? [];
+  const step = steps.findLast((candidate) => candidate.run !== undefined);
+  if (step?.run === undefined) throw new Error("the Helper gates job has no run step");
+  return { run: step.run, env: step.env ?? {} };
 }
 
 export type EntryRepo = { readonly repo: Repo; readonly base: string };
@@ -67,9 +57,9 @@ export const ENV_FILES: ReadonlyArray<readonly [name: string, nodeEnv: string | 
   [".env.test.local", "test"],
 ];
 
-export function runEntry(repo: Repo, extra: Record<string, string> = {}, argv: readonly string[] = entryArgv(ciTask())): Outcome {
-  const env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...PR_ENV, ...extra };
-  const child = Bun.spawnSync([...argv], { cwd: repo.dir, env, stdout: "pipe", stderr: "pipe" });
+export function runEntry(repo: Repo, extra: Record<string, string> = {}, invocation = ciInvocation()): Outcome {
+  const env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...PR_ENV, ...extra, ...invocation.env };
+  const child = Bun.spawnSync(["bash", "-c", invocation.run], { cwd: repo.dir, env, stdout: "pipe", stderr: "pipe" });
   return { code: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
 }
 

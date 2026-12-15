@@ -15,6 +15,7 @@ const SKIPPED = new Set(["schedule", "workflow_dispatch"]);
 
 type Env = Readonly<Record<string, string | undefined>>;
 type Base = { readonly ref: string; readonly event: string } | { readonly skip: string };
+type Invocation = { readonly gitDir?: string; readonly base?: string; readonly event?: string };
 
 class Refusal extends Error {}
 
@@ -77,14 +78,25 @@ function runChecker(checker: string, gitDir: string, ref: string, env: Env): num
   }
 }
 
-export function launch(env: Env): number {
-  const base = resolveBase(env);
+function invocation(args: readonly string[]): Invocation {
+  if (args.length % 2 !== 0) throw new Refusal("launcher arguments must be name/value pairs");
+  const values = new Map<string, string>();
+  for (let index = 0; index < args.length; index += 2) {
+    const name = args[index] ?? "";
+    if (!["--git-dir", "--base", "--event"].includes(name) || values.has(name)) throw new Refusal(`unsupported or repeated launcher argument ${name}`);
+    values.set(name, args[index + 1] ?? "");
+  }
+  return { gitDir: values.get("--git-dir"), base: values.get("--base"), event: values.get("--event") };
+}
+
+export function launch(env: Env, explicit: Invocation = {}): number {
+  const base = explicit.base === undefined ? resolveBase(env) : { ref: explicit.base, event: explicit.event ?? "ci" };
   if ("skip" in base) {
     console.log(`helper gates: ${base.skip}`);
     return 0;
   }
   const { ref, event } = base;
-  const gitDir = discoverGitDir(process.cwd());
+  const gitDir = explicit.gitDir ?? discoverGitDir(process.cwd());
   if (git(gitDir, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]).code !== 0) throw new Refusal(`cannot resolve base ${ref}`);
   console.log(`helper gates: base ${ref} (${event})`);
   const present = CHECKER.filter((file) => exists(gitDir, ref, `scripts/${file}`));
@@ -116,7 +128,7 @@ export function launch(env: Env): number {
 
 if (import.meta.main) {
   try {
-    process.exit(launch(process.env));
+    process.exit(launch(process.env, invocation(process.argv.slice(2))));
   } catch (error) {
     console.error(`helper gates: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);

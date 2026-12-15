@@ -41,3 +41,49 @@ describe("a registry that no release tag carries yet", () => {
     refusedWith(pull(128, [OTHER, [TAP, 128]]), say.claim(TAP, 128, 128));
   });
 });
+
+const LEGACY = "LEGACY_HELPER";
+const TEST_ONLY = "TEST_ONLY_HELPER";
+
+function legacyHistory(): { repo: Repo; intro: string; wrong: string; base: string } {
+  const repo = track(new Repo());
+  repo.release(99, null);
+  repo.writeRaw("crates/velnor-gen/src/legacy.rs", `pub const ${LEGACY}: (u64, u64, u64) = (0, 1, 100);\n`);
+  const intro = repo.commit("introduce the legacy production gate");
+  repo.release(100, null);
+  const wrong = repo.release(127, null);
+  repo.state(127, [OTHER, [LEGACY, 120]]);
+  const base = repo.commit("bootstrap the registry after the production gate");
+  return { repo, intro, wrong, base };
+}
+
+describe("production declarations before registry bootstrap", () => {
+  test("D3 release-floor and introducing-commit provenance come from historical production Rust", () => {
+    const { repo, intro, base } = legacyHistory();
+    repo.state(127, [OTHER, [LEGACY, 100, intro]]);
+    repo.commit("lower the legacy gate to its actual introduction");
+    const outcome = repo.check(base);
+    accepted(outcome);
+    expect(outcome.stdout).toContain(say.correction(100, 100, intro));
+  });
+
+  test("D4 a correction must cite the production-introducing commit", () => {
+    const { repo, intro, wrong, base } = legacyHistory();
+    repo.state(127, [OTHER, [LEGACY, 100, wrong]]);
+    repo.commit("cite a different commit");
+    refusedWith(repo.check(base), say.wrongVia(LEGACY, wrong, 100, intro));
+  });
+
+  test("D5 a base-only test constant establishes no provenance", () => {
+    const repo = track(new Repo());
+    repo.release(99, null);
+    repo.release(100, null);
+    repo.release(127, null);
+    repo.writeRaw("crates/velnor-gen/tests/legacy.rs", `const ${TEST_ONLY}: (u64, u64, u64) = (0, 1, 100);\n`);
+    repo.state(127, [OTHER]);
+    const base = repo.commit("add a test-only lookalike on the base");
+    repo.state(127, [OTHER, [TEST_ONLY, 100]]);
+    repo.commit("claim the test-only lookalike");
+    refusedWith(repo.check(base), say.claim(TEST_ONLY, 100, 127));
+  });
+});

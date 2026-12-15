@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { MANIFEST_PATH, REGISTRY_PATH, parseRegistry } from "./helper-gates-rules";
-import type { Commit, Git, Registry } from "./helper-gates-rules";
+import type { Commit, Gate, GateId, Git, Registry } from "./helper-gates-rules";
 
 export type Run = { readonly code: number; readonly out: string };
 
@@ -39,6 +39,59 @@ export function manifestPatchOf(text: string): number {
 export function showFile(gitDir: string, rev: string, path: string): string | null {
   const shown = run(gitDir, ["show", `${rev}:${path}`]);
   return shown.code === 0 ? shown.out : null;
+}
+
+function patchOf(tuple: string | undefined, name: string | undefined, consts: ReadonlyMap<string, number>): number | null {
+  if (tuple !== undefined) return Number(tuple);
+  if (name === undefined) return null;
+  return consts.get(name) ?? null;
+}
+
+function collectPatches(text: string, consts: ReadonlyMap<string, number>, patches: Map<string, number>): void {
+  const flat = text.replace(/\s+/g, " ");
+  const fileOf = (name: string): string => (name === "RustCi" ? "rust-ci" : "release");
+  const add = (file: string, key: string, patch: number | null, extra: string): void => {
+    if (patch === null) return;
+    patches.set(`${fileOf(file)}:${key}${extra}`, patch);
+  };
+  for (const match of flat.matchAll(/gate_value\(\s*(RustCi|Release)\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*(?:\(\s*0\s*,\s*1\s*,\s*(\d+)\s*\)|([A-Z][A-Z0-9_]*))\s*,?\s*\)(?:\.scoped\(\s*"([^"]+)"\s*\))?/g)) {
+    add(match[1] ?? "", match[2] ?? "", patchOf(match[4], match[5], consts), `=${match[3] ?? ""}${match[6] === undefined ? "" : `@${match[6]}`}`);
+  }
+  for (const match of flat.matchAll(/gate_filled\(\s*(RustCi|Release)\s*,\s*"([^"]+)"\s*,\s*(?:\(\s*0\s*,\s*1\s*,\s*(\d+)\s*\)|([A-Z][A-Z0-9_]*))\s*,?\s*\)/g)) {
+    add(match[1] ?? "", match[2] ?? "", patchOf(match[3], match[4], consts), "+filled");
+  }
+  for (const match of flat.matchAll(/gate(?:_untagged)?\(\s*(RustCi|Release)\s*,\s*"([^"]+)"\s*,\s*(?:\(\s*0\s*,\s*1\s*,\s*(\d+)\s*\)|([A-Z][A-Z0-9_]*))\s*,?\s*\)(?:\.scoped\(\s*"([^"]+)"\s*\))?/g)) {
+    add(match[1] ?? "", match[2] ?? "", patchOf(match[3], match[4], consts), match[5] === undefined ? "" : `@${match[5]}`);
+  }
+}
+
+function legacyRegistry(gitDir: string, rev: string): Registry {
+  const listed = run(gitDir, ["grep", "-l", "-E", "const [A-Z][A-Z0-9_]*|gate(_value|_filled|_untagged)?\\(", rev, "--", ":(glob)crates/*/src/**/*.rs"]);
+  if (listed.code > 1) throw new Error(`cannot read helper gates from ${rev}`);
+  const texts: string[] = [];
+  const consts = new Map<string, number>();
+  for (const line of listed.out.split("\n").filter((item) => item !== "")) {
+    const path = line.startsWith(`${rev}:`) ? line.slice(rev.length + 1) : line;
+    const text = showFile(gitDir, rev, path);
+    if (text === null) continue;
+    texts.push(text);
+    for (const match of text.matchAll(/const\s+([A-Z][A-Z0-9_]*)\s*:[^=\n]*=\s*\(\s*0\s*,\s*1\s*,\s*(\d+)\s*\)/g)) {
+      consts.set(match[1] ?? "", Number(match[2]));
+    }
+  }
+  const patches = new Map<string, number>(consts);
+  for (const text of texts) collectPatches(text, consts, patches);
+  const gates = new Map<GateId, Gate>();
+  for (const [name, patch] of patches) {
+    const id = name as GateId;
+    gates.set(id, { id, patch, via: null });
+  }
+  return gates;
+}
+
+function historicalRegistry(gitDir: string, rev: string, label: string): Registry {
+  const text = showFile(gitDir, rev, REGISTRY_PATH);
+  return text === null ? legacyRegistry(gitDir, rev) : parseRegistry(text, `${label}:${REGISTRY_PATH}`);
 }
 
 type Tag = { readonly name: string; readonly commit: string };
@@ -87,8 +140,7 @@ export function realGit(gitDir: string, base: string): Git {
       if (!atTag.has(tag)) {
         const named = known().get(tag);
         if (named === undefined) throw new Error(`no tag for 0.1.${tag}`);
-        const text = showFile(gitDir, named.commit, REGISTRY_PATH);
-        atTag.set(tag, text === null ? null : parseRegistry(text, `${named.name}:${REGISTRY_PATH}`));
+        atTag.set(tag, historicalRegistry(gitDir, named.commit, named.name));
       }
       return atTag.get(tag) ?? null;
     },
@@ -102,7 +154,9 @@ export function realGit(gitDir: string, base: string): Git {
       if (!atCommit.has(commit)) {
         const text = showFile(gitDir, commit, REGISTRY_PATH);
         let parsed: Registry | null = null;
-        if (text !== null) {
+        if (text === null) {
+          parsed = legacyRegistry(gitDir, commit);
+        } else {
           try {
             parsed = parseRegistry(text, `${commit}:${REGISTRY_PATH}`);
           } catch {
