@@ -107,9 +107,18 @@ pub(crate) fn bun_version(tools: &ToolPins, config: &RustCiConfig) -> Result<Str
         .collect::<BTreeSet<_>>();
     let found = versions.len();
     match versions.into_iter().next() {
-        Some(version) if found == 1 => Ok(version),
+        Some(version) if found == 1 && release(&version) => Ok(version),
+        Some(version) if found == 1 => Err(LintFault::HelperGatesBunVersion(version)),
         _ => Err(LintFault::HelperGatesBun { found }),
     }
+}
+
+fn release(version: &str) -> bool {
+    let parts = version.split('.').collect::<Vec<_>>();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 fn numeric(version: &str) -> bool {

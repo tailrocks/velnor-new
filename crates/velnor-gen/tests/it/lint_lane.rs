@@ -371,6 +371,30 @@ fn helper_gates_resolve_bun_for_an_opaque_runner_label_from_its_declared_os() ->
 }
 
 #[test]
+fn helper_gates_refuse_a_bun_that_is_not_a_numeric_release() -> TestResult {
+    for pin in ["path:/home/runner/work/velnor-new/velnor-new/payload", "1.4.5-canary", "1.4"] {
+        let mut repo = helper_gate_repo(
+            "runner = 'ubuntu-26.04'\nhosted = true\n[[lint]]\nid = 'helper-gates'\njob = 'own'\nkind = 'mise-task'\ntask = './scripts/run-helper-gates.ts'\ntools = ['bun']\n",
+        )?;
+        let mise = MISE.replace(
+            "[tasks.lint-generator-samples]",
+            &format!("bun = '{pin}'\n\n[tasks.lint-generator-samples]"),
+        );
+        repo.files
+            .insert(RepoPath::new("mise.toml")?, mise.into_bytes());
+        crate::pipeline::pin_for_keys(&mut repo)?;
+        let error = workflow(&repo).err().map(|error| error.to_string());
+        assert!(
+            error
+                .as_deref()
+                .is_some_and(|text| text.contains("installs Bun from a release")),
+            "{pin}: {error:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn helper_gates_refuse_two_locked_bun_versions_instead_of_panicking() -> TestResult {
     let mut repo = helper_gate_repo(
         "runner = 'ubuntu-26.04'\nhosted = true\n[[lint]]\nid = 'helper-gates'\njob = 'own'\nkind = 'mise-task'\ntask = './scripts/run-helper-gates.ts'\ntools = ['bun']\n",
