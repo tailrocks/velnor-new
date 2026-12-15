@@ -8,16 +8,22 @@ use std::time::Duration;
 
 use super::{Finished, run_guest_complete};
 use crate::error::RustRunnerFailure;
-use crate::rust_runner::COMPLETE_WRAPPER;
+use crate::rust_runner::RustRunnerLauncher;
 
 type Check = Result<(), Box<dyn Error>>;
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
 fn wrapped(args: &[&str]) -> Command {
-    let mut command = Command::new("sh");
-    command.args(["-c", COMPLETE_WRAPPER, "sh"]).args(args);
-    command
+    RustRunnerLauncher::new(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/orb_guest_complete.ts").into(),
+        std::path::PathBuf::new(),
+        std::path::PathBuf::new(),
+    )
+    .with_unchecked_orb_for_tests()
+    .with_orb_deadline(DEADLINE)
+    .guest_complete(args)
+    .unwrap_or_else(|error| unreachable!("{error}"))
 }
 
 fn run(args: &[&str]) -> Result<Finished, RustRunnerFailure> {
