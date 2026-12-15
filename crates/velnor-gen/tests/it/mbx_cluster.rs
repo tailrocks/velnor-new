@@ -19,7 +19,7 @@ const ON: &[u8] = b"[cache]\nmbx_remote = \"cluster\"\n";
 const GRANT: &str = "mbx-grant";
 const REDEEM: &str = "Use the cluster mbx cache";
 const LAUNCHER: &str = "Install the released helper launcher";
-const FIRST: &str = "0.1.129";
+const FIRST: &str = "0.1.135";
 const SHAPES: [&str; 2] = ["", "shape = 'groups'\n"];
 const GIT_LOCK: &[u8] = b"version = 4\n\n[[package]]\nname = \"shared-lib\"\nversion = \"0.1.0\"\nsource = \"git+https://github.com/example/shared-lib?branch=main#0123456789abcdef\"\n";
 
@@ -121,7 +121,7 @@ fn the_grant_job_is_hosted_has_no_checkout_and_runs_only_the_setup_and_the_grant
                 .collect::<Vec<_>>(),
             [
                 "Resolve released helper tools",
-                "Install velnor-ci 0.1.129",
+                "Install velnor-ci 0.1.135",
                 LAUNCHER,
                 "Request the mbx cache ticket",
             ],
@@ -296,7 +296,7 @@ fn a_helper_older_than_the_value_refuses_it_and_still_accepts_the_other_value() 
             Some(GenerateError::ConfigKeyHelperTooOld {
                 key: "cache.mbx_remote",
                 value: Some("cluster"),
-                first: (0, 1, 129),
+                first: (0, 1, 135),
                 ..
             })
         ),

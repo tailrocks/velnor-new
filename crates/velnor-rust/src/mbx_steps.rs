@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeMap;
+
 use velnor_model::{
-    HelperCommand, Job, MBX_GRANT_JOB, MbxRemote, MbxStats, MbxStore, RepoFacts, Step, StepKind,
+    Access, HelperCommand, HelperRelease, Job, MBX_GRANT_JOB, MbxRemote, MbxStats, MbxStore,
+    PermissionScope, Permissions, RUNNER_X64, RepoFacts, RunnerLabel, Step, StepKind,
 };
 
+use crate::lane::PLAN_JOB;
 use crate::mbx_pin::{MBX_PIN_HELPER, MBX_TOOL, exact_release};
-use crate::plan::{MBX_STORE_OUT_DIR_HELPER, step};
+use crate::plan::{MBX_STORE_OUT_DIR_HELPER, job, step};
 
 // helper-gate: first in tools-v0.1.111 via 534aa8684b
 pub(crate) const MBX_OUT_DIR_HELPER: (u64, u64, u64) = (0, 1, 111);
@@ -102,7 +106,7 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut Vec<Job>) {
         }
     }
     if let Some(helper) = cluster.filter(|_| redeemers) {
-        crate::mbx_grant::insert_job(facts, helper, jobs);
+        insert_grant_job(facts, helper, jobs);
     }
 }
 
@@ -185,4 +189,23 @@ fn insert(job: &mut Job, kinds: &[StepKind], place: After) -> bool {
     };
     job.steps.splice(index..index, steps);
     true
+}
+
+fn insert_grant_job(facts: &RepoFacts, helper: &HelperRelease, jobs: &mut Vec<Job>) {
+    let grant = Job {
+        name: Some("Request the mbx cache ticket".to_owned()),
+        runs_on: RunnerLabel::from_static(RUNNER_X64),
+        permissions: Permissions(BTreeMap::from([(PermissionScope::IdToken, Access::Write)])),
+        timeout_minutes: 5,
+        steps: vec![
+            step(StepKind::InstallHelper(helper.clone())),
+            step(StepKind::MbxGrant),
+        ],
+        ..job(facts, MBX_GRANT_JOB)
+    };
+    let at = jobs
+        .iter()
+        .position(|job| job.id == PLAN_JOB)
+        .map_or(0, |plan| plan + 1);
+    jobs.insert(at, grant);
 }

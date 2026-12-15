@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::job_authority_inventory::{CI, enabled_at, generated, inventory, job_keys};
 use crate::facts::TestResult;
 
-const HELPER: &str = "0.1.129";
+const HELPER: &str = "0.1.135";
 const GRANT: &str = "mbx-grant";
 const OMITTED_NEEDS: [&str; 2] = ["rust-trim", GRANT];
 const CLUSTER: &str = "runner = 'velnor-mac'\nhosted = false\npr_ci = 'label'\ncleanup_runner = 'ubuntu-26.04'\n\n[cache]\nmbx_remote = \"cluster\"\n\n[ci]\nroute_by_job_authority = true\n";
