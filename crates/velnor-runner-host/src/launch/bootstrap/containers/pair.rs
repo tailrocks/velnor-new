@@ -22,6 +22,8 @@ pub(super) use config::fixed_mounts;
 pub use config::runner_pair_environment;
 
 pub(in crate::launch::bootstrap) use production::create_spec_sha256;
+#[cfg(test)]
+pub(crate) use production::mount_handoff_for_test;
 pub(crate) use production::verify_pre_jit_created;
 pub(crate) use production::{BootstrapPairInput, start_bootstrap_pair};
 pub(crate) use spec::PairCreate;

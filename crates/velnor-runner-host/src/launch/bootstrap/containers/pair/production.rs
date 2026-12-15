@@ -27,6 +27,8 @@ pub(crate) use context::BootstrapPairInput;
 use context::PairCreateContext;
 pub(crate) use context::PairStartContext;
 mod mounts;
+#[cfg(test)]
+pub(crate) use mounts::mount_handoff_for_test;
 use mounts::{create_handoff, inspect_volume_mounts};
 mod terminal_response;
 

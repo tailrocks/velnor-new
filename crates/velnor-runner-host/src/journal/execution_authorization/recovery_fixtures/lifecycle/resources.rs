@@ -193,7 +193,7 @@ impl Fixture {
         self.scope
             .record_bootstrap_started(&start, &started)
             .await?;
-        let mounts = VerifiedBootstrapMountHandoff::for_test(held, &start);
+        let mounts = VerifiedBootstrapMountHandoff::for_test(held, &start)?;
         self.scope
             .record_storage_initializer_pair_mounted(held, &mounts)
             .await?;

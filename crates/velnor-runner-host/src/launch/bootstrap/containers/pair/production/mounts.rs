@@ -134,6 +134,62 @@ fn verified_volume_mounts(
     Ok((expected_volumes, actual_volumes))
 }
 
+#[cfg(test)]
+pub(crate) fn mount_handoff_for_test(
+    metadata: &VerifiedMetadataInitializationHandoff,
+    claim: &BootstrapStartClaim,
+) -> Result<VerifiedBootstrapMountHandoff, HostError> {
+    let runner_mounts = fixture_mounts(metadata, "runner");
+    let dind_mounts = fixture_mounts(metadata, "dind");
+    let runner_digest = inspect_volume_mounts(
+        &fixture_inspection(&runner_mounts),
+        &runner_mounts,
+        "runner",
+    )?;
+    let dind_digest =
+        inspect_volume_mounts(&fixture_inspection(&dind_mounts), &dind_mounts, "dind")?;
+    create_handoff(metadata, claim, &runner_digest, &dind_digest)
+}
+
+#[cfg(test)]
+fn fixture_mounts(metadata: &VerifiedMetadataInitializationHandoff, role: &str) -> Vec<Mount> {
+    vec![Mount {
+        typ: Some(MountType::VOLUME),
+        source: Some(metadata.metadata_volume_name().to_owned()),
+        target: Some(format!("/opt/velnor/{role}")),
+        read_only: Some(false),
+        volume_options: Some(bollard::models::MountVolumeOptions {
+            no_copy: Some(true),
+            subpath: Some(role.to_owned()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }]
+}
+
+#[cfg(test)]
+fn fixture_inspection(mounts: &[Mount]) -> bollard::models::ContainerInspectResponse {
+    let observed: Vec<MountPoint> = mounts
+        .iter()
+        .map(|mount| MountPoint {
+            typ: Some("volume".to_owned()),
+            name: mount.source.clone(),
+            destination: mount.target.clone(),
+            rw: Some(!mount.read_only.unwrap_or(false)),
+            ..Default::default()
+        })
+        .collect();
+    bollard::models::ContainerInspectResponse {
+        host_config: Some(bollard::models::HostConfig {
+            mounts: Some(mounts.to_vec()),
+            tmpfs: Some(std::collections::HashMap::new()),
+            ..Default::default()
+        }),
+        mounts: Some(observed),
+        ..Default::default()
+    }
+}
+
 pub(super) fn create_handoff(
     metadata: &VerifiedMetadataInitializationHandoff,
     claim: &BootstrapStartClaim,

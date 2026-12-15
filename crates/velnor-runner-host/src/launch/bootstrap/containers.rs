@@ -78,20 +78,8 @@ impl VerifiedBootstrapMountHandoff {
     pub(crate) fn for_test(
         handoff: &crate::journal::VerifiedMetadataInitializationHandoff,
         claim: &crate::journal::BootstrapStartClaim,
-    ) -> Self {
-        Self {
-            connection_id: handoff.connection_id().to_owned(),
-            reservation_id: handoff.reservation_id(),
-            operation_id: handoff.operation_id(),
-            engine_id: handoff.engine_id().to_owned(),
-            docker_root_digest: handoff.docker_root_digest().to_owned(),
-            metadata_volume_name: handoff.metadata_volume_name().to_owned(),
-            metadata_volume_id: handoff.metadata_volume_id().to_owned(),
-            layout_digest: handoff.layout_digest().to_owned(),
-            runner_container_id: claim.runner_container_id().to_owned(),
-            dind_container_id: claim.dind_container_id().to_owned(),
-            mount_evidence_digest: "e".repeat(64),
-        }
+    ) -> Result<Self, crate::error::HostError> {
+        pair::mount_handoff_for_test(handoff, claim)
     }
 }
 
