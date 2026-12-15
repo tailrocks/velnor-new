@@ -24,14 +24,15 @@ impl Context {
         *self.swept.lock().unwrap_or_else(PoisonError::into_inner) = Some((held, occupied));
     }
 
-    pub(super) fn beat(&self, phase: Phase) {
-        let held = if phase == Phase::Ready {
-            None
-        } else {
-            self.held
+    pub(super) fn beat(&self, phase: Phase, failing: Option<HeldReport>) {
+        let held = match phase {
+            Phase::Ready => None,
+            Phase::RunnerFailing | Phase::SessionFailing => failing,
+            Phase::Startup | Phase::WaitingForCredentials | Phase::MachineUnavailable => self
+                .held
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .clone()
+                .clone(),
         };
         if let Err(error) = readiness::write(&self.state, &self.config_sha256, phase, held) {
             eprintln!("rust-runner heartbeat held: {error}");
@@ -47,7 +48,7 @@ impl Context {
     }
 
     pub(super) fn beat_idle(&self, phase: Phase) {
-        self.beat(phase);
+        self.beat(phase, None);
         let swept = self
             .swept
             .lock()

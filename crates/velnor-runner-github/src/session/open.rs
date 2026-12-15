@@ -133,6 +133,9 @@ fn session_request(
 }
 
 fn finish(exchange: &Exchange) -> Result<QueueSession, SessionError> {
+    if exchange.status >= 500 {
+        return Err(SessionError::Uncertain);
+    }
     match classify_status(exchange.status, &fresh_gate()) {
         Ok(StatusClass::Ok) => decode(&exchange.body),
         Ok(class) => Err(reject(class)),
