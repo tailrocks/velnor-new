@@ -8,7 +8,7 @@ use crate::archive::jobs_of;
 use crate::base_save::{names, step};
 use crate::facts::{TestResult, path};
 use crate::pipeline::workflow;
-use crate::private_sources::{SECTION, private_repo};
+use crate::private_sources::{SECTION, private_repo, section_at};
 use crate::private_sources_handoff::HANDOFF_SECTION;
 
 pub(crate) const GIT_LOCK: &str = "version = 4\n\n[[package]]\nname = \"package-0\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"shared\"\nversion = \"1.0.0\"\nsource = \"git+https://github.com/acme/shared-lib?branch=main#0123456789abcdef\"\n";
@@ -22,12 +22,7 @@ fn consumer(
     lock: &str,
     config: &str,
 ) -> Result<RepoView, Box<dyn std::error::Error>> {
-    let section = if helper == "0.1.135" {
-        HANDOFF_SECTION
-    } else {
-        SECTION
-    };
-    let mut repo = private_repo(&["Cargo.toml"], &format!("{section}{config}"), helper)?;
+    let mut repo = private_repo(&["Cargo.toml"], &format!("{}{config}", section_at(helper)), helper)?;
     repo.files
         .insert(path("Cargo.lock")?, lock.as_bytes().to_vec());
     Ok(repo)
@@ -74,6 +69,19 @@ fn a_private_consumer_with_an_older_helper_restores_and_saves_both_base_caches()
         notes.iter().all(|note| !note.contains(REFUSED_NOTE)),
         "{notes:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_helper_below_the_recheck_floor_notes_that_private_base_saves_are_refused() -> TestResult {
+    let (text, notes) = text_and_notes(&consumer("0.1.134", GIT_LOCK, "")?)?;
+    let lane = lane(&text)?;
+    assert!(lane.contains("Restore the sources cache"), "{lane}");
+    assert!(lane.contains("Restore the target cache"), "{lane}");
+    assert!(!lane.contains("Save the sources cache"), "{lane}");
+    assert!(!lane.contains("Save the target cache"), "{lane}");
+    assert!(notes.iter().any(|note| note.contains(REFUSED_NOTE)), "{notes:?}");
+    assert!(notes.iter().all(|note| !note.contains(SAVING_NOTE)), "{notes:?}");
     Ok(())
 }
 

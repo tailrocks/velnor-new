@@ -66,10 +66,31 @@ fn each_private_cache_save_has_a_fresh_anonymous_visibility_check() -> TestResul
 }
 
 #[test]
-fn a_helper_below_the_recheck_floor_renders_no_private_base_save() -> TestResult {
-    for helper in ["0.1.125", "0.1.128", "0.1.132", "0.1.134"] {
+fn a_helper_below_the_recheck_floor_restores_private_base_caches_without_saving() -> TestResult {
+    for helper in ["0.1.112", "0.1.125", "0.1.128", "0.1.132", "0.1.134"] {
         let text = workflow(&private_consumer(helper)?)?;
-        assert!(!text.contains("velnor-private-"), "{helper}: {text}");
+        let mut restores = 0;
+        for job in jobs(&text)? {
+            let steps = job["steps"].as_array().ok_or("steps missing")?;
+            for step in steps {
+                let key = step["with"]["key"].as_str().unwrap_or_default();
+                if step["uses"].as_str().is_some_and(|uses| uses.starts_with("actions/cache/save@")) {
+                    assert!(!key.starts_with("velnor-private-"), "{helper}: {step}");
+                }
+                if step["uses"].as_str().is_some_and(|uses| uses.starts_with("actions/cache/restore@"))
+                    && key.starts_with("velnor-private-")
+                {
+                    restores += 1;
+                    let condition = step["if"].as_str().ok_or("private restore has no privacy condition")?;
+                    assert!(condition.contains("steps.private_repo.outputs.private == 'true'"), "{helper}: {step}");
+                    assert!(condition.contains("github.event.pull_request.head.repo.full_name == github.repository"), "{helper}: {step}");
+                }
+            }
+        }
+        let expected = if matches!(helper, "0.1.112" | "0.1.125") { 2 } else { 3 };
+        assert_eq!(restores, expected, "{helper}: {text}");
+        assert!(text.contains("velnor-private-src-"), "{helper}: {text}");
+        assert!(text.contains("velnor-private-tgt-"), "{helper}: {text}");
         assert!(!text.contains("private-recheck"), "{helper}");
     }
     Ok(())
