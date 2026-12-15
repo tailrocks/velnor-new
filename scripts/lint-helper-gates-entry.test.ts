@@ -152,6 +152,20 @@ describe("decision 1: the command that CI runs for the Helper gates job cannot b
     }
   });
 
+  test("E-9 the entry runs the Bun it was started with, with no bun on PATH", () => {
+    const clean = entryRepo();
+    clean.repo.commit("an honest PR");
+    const outcome = runEntry(clean.repo, { PATH: "/usr/bin:/bin" });
+    expect(outcome.stderr).toBe("");
+    expect(outcome.code).toBe(0);
+    expect(outcome.stdout).toContain("helper gates: OK");
+
+    const bad = entryRepo();
+    lowerWithoutVia(bad.repo);
+    bad.repo.commit("lower TAP_HELPER");
+    expectNeedsVia(runEntry(bad.repo, { PATH: "/usr/bin:/bin" }));
+  });
+
   test("E-7 local execution uses its explicit base and CI ignores an ambient override", () => {
     const local = entryRepo();
     lowerWithoutVia(local.repo);

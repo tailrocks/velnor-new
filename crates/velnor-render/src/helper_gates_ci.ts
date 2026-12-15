@@ -3,7 +3,7 @@
 "use strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 const BUN_FLAGS = ["--no-env-file", "--config=/dev/null"] as const;
 const LAUNCHER = ["run-helper-gates.ts", "check-helper-gates.ts", "helper-gates-git.ts", "helper-gates-rules.ts", "helper-gates-rust.ts", "helper-gates-wiring.ts"] as const;
 const SKIPPED = new Set(["schedule", "workflow_dispatch"]);
@@ -63,7 +63,7 @@ function fetchHistory(gitDir: string): void {
   if (fetched.code !== 0) throw new Refusal("cannot fetch the candidate repository history and tags");
 }
 function launcherEnv(): Record<string, string> {
-  return { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", TMPDIR: process.env.TMPDIR ?? tmpdir() };
+  return { PATH: [dirname(process.execPath), process.env.PATH ?? ""].filter((entry) => entry !== "").join(delimiter), HOME: process.env.HOME ?? "", TMPDIR: process.env.TMPDIR ?? tmpdir() };
 }
 function main(): number {
   const base = resolveBase(process.env);
@@ -95,7 +95,7 @@ function main(): number {
       if (shown.code !== 0) throw new Refusal(`cannot read scripts/${file} from ${commit}`);
       writeFileSync(join(launcher, file), shown.out);
     }
-    const child = Bun.spawnSync(["bun", ...BUN_FLAGS, join(launcher, "run-helper-gates.ts"), "--git-dir", gitDir, "--base", commit, "--event", base.event], {
+    const child = Bun.spawnSync([process.execPath, ...BUN_FLAGS, join(launcher, "run-helper-gates.ts"), "--git-dir", gitDir, "--base", commit, "--event", base.event], {
       cwd: empty,
       env: launcherEnv(),
       stdout: "inherit",
