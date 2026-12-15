@@ -14,7 +14,7 @@ pub(crate) fn guard_private_cache_save(
     else {
         steps.push(RenderedStep {
             name: "Missing cache save for the private recheck to guard".to_owned(),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         });
         return;
     };
@@ -58,7 +58,7 @@ pub(crate) fn guard_private_cache_save(
                 ),
             ],
             run: Some(format!("velnor-ci cache private-recheck{suffix}")),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
     );
 }
@@ -74,13 +74,13 @@ mod tests {
             RenderedStep {
                 uses: Some(crate::steps::CACHE_SAVE.to_owned()),
                 condition: Some("github.ref == 'refs/heads/main'".to_owned()),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
             RenderedStep {
                 id: Some("target_key".to_owned()),
                 name: "Record the target cache key".to_owned(),
                 condition: Some("github.ref == 'refs/heads/main'".to_owned()),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
         ];
 
@@ -98,7 +98,7 @@ mod tests {
     fn a_private_save_without_a_cache_save_step_fails_the_render_check() {
         let mut steps = vec![RenderedStep {
             run: Some("true".to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         }];
 
         guard_private_cache_save(&mut steps, "private_recheck".to_owned(), false);

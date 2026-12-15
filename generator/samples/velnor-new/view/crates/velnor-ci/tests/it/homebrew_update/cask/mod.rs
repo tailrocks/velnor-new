@@ -14,6 +14,7 @@ use super::fakes::FakeVerifier;
 use super::world::{COMMIT, TASKROCK_IDENTITY, World, document, platforms};
 
 mod archives;
+mod bundle_signature;
 mod plist_and_dmg;
 mod spaces;
 mod world;

@@ -76,7 +76,8 @@ fn the_private_sources_job_fetches_only_with_a_token_and_stages_by_selection() -
                 assert!(!condition.contains(".outputs.token"), "{condition}");
             } else if run.contains("fetch-assets") {
                 assert!(
-                    condition.contains(".outputs.token != ''") && condition.contains("cache-hit"),
+                    condition.contains(".outputs.token != ''")
+                        || (condition.contains(".outputs.token == ''") && condition.contains("cache-hit")),
                     "{condition}"
                 );
             } else if run.contains("fetch ") {

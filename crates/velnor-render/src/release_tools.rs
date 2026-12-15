@@ -5,7 +5,7 @@ use velnor_release::{BuildFiles, BuildTools, ReleaseCargo};
 
 use crate::mise_digest::pinned_sha256;
 use crate::release_steps::shell_word;
-use crate::rules::{RenderedStep, Value};
+use crate::rules::{RenderedStep, Trust, Value};
 use crate::steps::MISE;
 use velnor_model::MISE_VERSION;
 
@@ -50,7 +50,7 @@ pub(crate) fn install_mise_binary() -> RenderedStep {
                 Value::Expr("${{ runner.temp }}".to_owned()),
             ),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -67,7 +67,14 @@ fn write(name: &str, variable: &str, content: String, command: String) -> Render
         name: name.to_owned(),
         env: vec![(variable.to_owned(), Value::Text(content))],
         run: Some(command),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
+    }
+}
+
+pub(crate) fn configured(step: RenderedStep) -> RenderedStep {
+    RenderedStep {
+        trust: Trust::Configured,
+        ..step
     }
 }
 
@@ -76,7 +83,7 @@ pub(crate) fn tool_steps(tools: &BuildTools, zigbuild: bool, runner: &str) -> Ve
 }
 
 pub(crate) fn tool_steps_for_files(files: &BuildFiles) -> Vec<RenderedStep> {
-    let mut steps = vec![install_mise_binary()];
+    let mut steps = vec![configured(install_mise_binary())];
     steps.extend(tool_steps_for_files_after_mise(files));
     steps
 }
@@ -90,16 +97,16 @@ pub(crate) fn tool_steps_after_mise(
 }
 
 pub(crate) fn tool_steps_for_files_after_mise(files: &BuildFiles) -> Vec<RenderedStep> {
-    vec![
+    let steps = vec![
         RenderedStep {
             name: "Make the build tools folder".to_owned(),
             run: Some(format!("mkdir \"{FOLDER}\"")),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
         RenderedStep {
             name: "Write an empty mise config".to_owned(),
             run: Some(format!(": > \"{FOLDER}/empty.toml\"")),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
         write(
             "Write the build tools config",
@@ -137,9 +144,10 @@ pub(crate) fn tool_steps_for_files_after_mise(files: &BuildFiles) -> Vec<Rendere
                 ),
             ],
             run: Some(INSTALL.to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
-    ]
+    ];
+    steps.into_iter().map(configured).collect()
 }
 
 pub(crate) fn exec(requests: &[&str], command: &str) -> String {

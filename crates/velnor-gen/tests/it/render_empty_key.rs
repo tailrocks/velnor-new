@@ -18,7 +18,7 @@ fn an_empty_env_key_is_emitted_quoted() -> Result<(), Box<dyn Error>> {
                 name: "step".to_owned(),
                 run: Some("cargo-fmt --all --check".to_owned()),
                 env: vec![(String::new(), Value::Text("x".to_owned()))],
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             }],
             ..RenderedJob::default()
         }],

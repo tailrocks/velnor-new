@@ -59,7 +59,7 @@ pub(crate) fn public_sources(
         continue_on_error: !fails_on_private,
         env: vec![manifests_env(manifests), token_env()],
         run: Some("velnor-ci cache public-sources".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -109,6 +109,6 @@ pub(crate) fn render(kind: &StepKind) -> RenderedStep {
             selected,
             fails_on_private,
         } => public_sources(manifests, selected, *fails_on_private),
-        _ => RenderedStep::default(),
+        _ => RenderedStep::generated(),
     }
 }

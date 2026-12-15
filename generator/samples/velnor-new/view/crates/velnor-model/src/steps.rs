@@ -144,7 +144,6 @@ pub enum StepKind {
         manifests: Vec<FetchedManifest>,
         cached: Vec<crate::ids::RootSlug>,
         filled: Vec<RepoPath>,
-        filled_private: bool,
         listed: bool,
         anonymous: bool,
         rust_toolchain: Option<String>,
@@ -164,6 +163,8 @@ pub enum StepKind {
     },
     MbxPin,
     MbxPrivate,
+    MbxGrant,
+    MbxRedeem,
     MbxOutDirs,
     MbxStore,
     ToolsLocal(ToolsLocalVerb, crate::ToolsAnchor),
@@ -294,6 +295,8 @@ impl StepKind {
             | Self::MbxRemote { .. }
             | Self::MbxPin
             | Self::MbxPrivate
+            | Self::MbxGrant
+            | Self::MbxRedeem
             | Self::MbxOutDirs
             | Self::MbxStore { .. }
             | Self::ToolsLocal(..)

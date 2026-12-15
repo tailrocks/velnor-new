@@ -20,6 +20,6 @@ pub(crate) fn checkout_step(depth: u32, sparse: Option<&[String]>) -> RenderedSt
         name: "Check out".to_owned(),
         uses: Some(CHECKOUT.to_owned()),
         with,
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

@@ -90,13 +90,27 @@ pub(super) fn run(args: &AppTokenArgs) -> Result<String, CiError> {
     ))
 }
 
+fn already_revoked(error: &CiError) -> bool {
+    error.to_string().starts_with(&format!(
+        "DELETE {}: http status: 401",
+        super::fetch::REVOKE_PATH
+    ))
+}
+
 pub(super) fn revoke() -> Result<String, CiError> {
     let token = std::env::var(TOKEN_VARIABLE)
         .ok()
         .filter(|token| !token.is_empty())
         .ok_or_else(|| CiError::new(format!("set {TOKEN_VARIABLE} to the token to revoke")))?;
-    super::fetch::api_client(token, MINT_TIMEOUT)
+    match super::fetch::api_client(token, MINT_TIMEOUT)
         .and_then(|github| github.delete(super::fetch::REVOKE_PATH))
-        .map_err(|e| e.context("the token could not be revoked; it expires within the hour"))?;
-    Ok("Revoked the App token\n".to_owned())
+    {
+        Ok(()) => Ok("Revoked the App token\n".to_owned()),
+        Err(error) if already_revoked(&error) => {
+            Ok("The App token was already revoked\n".to_owned())
+        }
+        Err(error) => {
+            Err(error.context("the token could not be revoked; it expires within the hour"))
+        }
+    }
 }

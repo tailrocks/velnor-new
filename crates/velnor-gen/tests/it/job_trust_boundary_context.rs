@@ -47,7 +47,12 @@ pub(crate) fn unsafe_execution_context(step: &Value, job: &Value, workflow: &Val
     ]
     .into_iter()
     .find(|shell| !shell.is_null());
-    shell.is_some_and(|shell| !matches!(shell.as_str(), Some("bash" | "sh" | "bash -p {0}")))
+    shell.is_some_and(|shell| {
+        !matches!(
+            shell.as_str(),
+            Some("bash" | "sh" | "bash -p {0}" | velnor_render::PRIVILEGED_SHELL)
+        )
+    })
         || [step, job, workflow]
             .iter()
             .any(|value| !value["env"]["VELNOR_EXEC"].is_null())

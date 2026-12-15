@@ -11,15 +11,17 @@ use crate::pinned_actions::{
 };
 
 mod check;
+mod id_token;
 mod model;
 mod secrets;
 mod uniqueness;
 
 pub use check::check_rules;
 pub(crate) use check::holds_app_token;
+pub(crate) use id_token::check as check_id_token_jobs;
 pub use model::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
-    RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Value,
+    RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Trust, Value,
 };
 pub(crate) use secrets::reads_any_secret;
 
@@ -101,6 +103,7 @@ pub enum Rule {
     PrivateSourcesCycle(Vec<String>),
     NeedsCycle(String),
     LintReadsDownloadWithoutAudit,
+    IdTokenJobRunsOnlyTheGrant,
     DuplicateJobId(String),
     DuplicateArtifactName(String),
 }
@@ -124,6 +127,9 @@ impl fmt::Display for RuleViolation {
             return f.write_str(&message);
         }
         match &self.rule {
+            Rule::IdTokenJobRunsOnlyTheGrant => f.write_str(
+                "a job that holds id-token write runs a step other than the setup action and the mbx-grant step",
+            ),
             Rule::MultiLineRun => f.write_str("a run value has more than one line"),
             Rule::ForbiddenSyntax(token) => write!(f, "a run value contains `{token}`"),
             Rule::RunTooLong => write!(

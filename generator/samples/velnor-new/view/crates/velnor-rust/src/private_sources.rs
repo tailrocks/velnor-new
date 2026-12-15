@@ -8,9 +8,8 @@ use velnor_model::{
 use crate::error::{DetectError, Reason};
 use crate::public_git::pinned_github;
 
-use crate::roots::{CARGO_LOCK, effective_configs};
+use crate::roots::{CARGO_LOCK, effective_configs, reaches_a_check};
 use crate::toml_file::table;
-use crate::weaken_scope::reaches_a_check;
 
 const PUBLIC_SOURCES: &[&str] = &[
     "registry+https://github.com/rust-lang/crates.io-index",
@@ -32,7 +31,7 @@ pub(crate) fn note(cause: &str) -> String {
 #[must_use]
 pub fn base_cache_note(facts: &velnor_model::RepoFacts) -> Option<String> {
     let note = facts.private_sources.as_ref()?;
-    Some(if crate::base_cache::private_base(facts) {
+    Some(if crate::base_cache::writes_base(facts) {
         note.replacen(NOT_SAVED, PRIVATE_ONLY, 1)
     } else {
         note.clone()

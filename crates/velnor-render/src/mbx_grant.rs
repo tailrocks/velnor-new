@@ -23,7 +23,7 @@ pub(crate) fn mbx_grant_step() -> RenderedStep {
         condition: Some(EVENT_ALLOWLIST.to_owned()),
         continue_on_error: true,
         run: Some(format!("velnor-ci mbx-grant --audience {AUDIENCE}")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -40,7 +40,7 @@ pub(crate) fn mbx_redeem_step() -> RenderedStep {
             Value::Expr(format!("${{{{ {} }}}}", ticket())),
         )],
         run: Some(format!("velnor-ci mbx-redeem --url {URL}")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

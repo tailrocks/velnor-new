@@ -277,7 +277,7 @@
     },
     "defaults": {
       "run": {
-        "shell": "bash -p {0}"
+        "shell": "bash -p -e -o pipefail {0}"
       }
     },
     "env": {

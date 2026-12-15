@@ -18,7 +18,8 @@
         {"env":{"GITHUB_TOKEN":"${{ github.token }}","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_SOURCES_RECIPIENTS":"[${{ (needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"},"name":"Check the request budget of the hand-off","run":"velnor-ci sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"},
         {"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_CLIENT_ID":"${{ vars.DEPS_APP_ID }}","VELNOR_APP_PRIVATE_KEY":"${{ secrets.DEPS_APP_PRIVATE_KEY }}"},"id":"private-token-build-app-linux-x64","if":"${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}","name":"Create a read-only token for the private repositories","run":"velnor-ci app-token --owner=acme --repository=shared-lib --repository=other-lib"},
         {"if":"${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}","name":"Stage the sources of build-app-linux-x64","run":"velnor-ci sources stage --job-key build-app-linux-x64 --empty"},
-        {"env":{"CARGO_HOME":"${{ runner.temp }}/velnor-sources/build-app-linux-x64","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_PRIVATE_TOKEN":"${{ steps.private-token-build-app-linux-x64.outputs.token }}","VELNOR_SERVER_URL":"${{ github.server_url }}"},"if":"${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' && steps.private-token-build-app-linux-x64.outputs.token != '' }}","name":"Fetch the dependencies, then drop the token","run":"velnor-ci fetch --manifest-path Cargo.toml"},
+        {"env":{"CARGO_HOME":"${{ runner.temp }}/velnor-sources/build-app-linux-x64","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_PRIVATE_TOKEN":"${{ steps.private-token-build-app-linux-x64.outputs.token }}","VELNOR_SERVER_URL":"${{ github.server_url }}"},"if":"${{ always() && steps.private-token-build-app-linux-x64.outputs.token != '' }}","name":"Fetch the dependencies, then drop the token","run":"velnor-ci fetch --manifest-path Cargo.toml"},
+        {"continue-on-error":true,"env":{"VELNOR_API_URL":"${{ github.api_url }}","VELNOR_APP_TOKEN":"${{ steps.private-token-build-app-linux-x64.outputs.token }}"},"if":"${{ always() && steps.private-token-build-app-linux-x64.outputs.token != '' }}","name":"Revoke the private sources token","run":"velnor-ci revoke-token"},
         {"if":"${{ !cancelled() }}","name":"Give the seal step the artifact service","uses":"actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3","with":{"script":"core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL);\ncore.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN);\n"}},
         {"env":{"GITHUB_TOKEN":"${{ github.token }}","VELNOR_API_URL":"${{ github.api_url }}","VELNOR_SOURCES_RECIPIENTS":"[${{ (needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]","VELNOR_SOURCES_SIGNING_KEY":"${{ secrets.sources_signing_key }}"},"if":"${{ !cancelled() }}","name":"Seal the private sources to each job","run":"velnor-ci sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS"}
       ]
@@ -29,6 +30,9 @@
     "concurrency": {
       "cancel-in-progress": false,
       "group": "release-${{ github.ref }}"
+    },
+    "defaults": {
+      "run": {"shell":"bash -p -e -o pipefail {0}"}
     },
     "permissions": {}
   }

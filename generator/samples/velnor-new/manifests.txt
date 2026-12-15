@@ -70,6 +70,10 @@ crates/velnor-gen/tests/it/harness_conditional/weak.rs
 crates/velnor-gen/tests/it/harness_kinds/conditional.rs
 crates/velnor-gen/tests/it/test_modules.rs
 crates/velnor-gen/tests/it/test_modules_more.rs
+crates/velnor-gen/tests/token_shapes/accepted_at_40acb4c.json
+crates/velnor-gen/tests/token_shapes/jobs.json
+crates/velnor-gen/tests/token_shapes/steps.json
+crates/velnor-gen/tests/token_shapes/workflows.json
 crates/velnor-local/Cargo.toml
 crates/velnor-local/src/io/local_setup/action.yml
 crates/velnor-model/Cargo.toml

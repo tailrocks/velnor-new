@@ -41,7 +41,7 @@ fn record_step() -> RenderedStep {
         continue_on_error: true,
         env: std::iter::once(plan_json()).collect(),
         run: Some("velnor-ci verdict record".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -66,7 +66,7 @@ fn upload_step() -> RenderedStep {
             ("retention-days".to_owned(), Value::Int(RETENTION_DAYS)),
             ("overwrite".to_owned(), Value::Bool(true)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -98,7 +98,7 @@ fn decide_step(required: &str) -> RenderedStep {
         .into_iter()
         .collect(),
         run: Some("velnor-ci verdict reuse".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

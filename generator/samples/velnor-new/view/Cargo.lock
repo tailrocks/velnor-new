@@ -399,9 +399,9 @@ dependencies = [
 
 [[package]]
 name = "blake3"
-version = "1.8.8"
+version = "1.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64c0e36294adc8db531500e3f2b8ec75c4af9177271e9c6d33f93609d56e57cd"
+checksum = "68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6"
 dependencies = [
  "arrayvec",
  "cc",
@@ -4730,7 +4730,7 @@ dependencies = [
 
 [[package]]
 name = "velnor-ci"
-version = "0.1.133"
+version = "0.1.134"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -4738,8 +4738,10 @@ dependencies = [
  "flate2",
  "libc",
  "nix",
+ "rcgen",
  "ring",
  "rustix 1.1.6",
+ "rustls",
  "rustls-pki-types",
  "serde",
  "serde_json",
@@ -4761,7 +4763,7 @@ dependencies = [
 
 [[package]]
 name = "velnor-gen"
-version = "0.1.133"
+version = "0.1.134"
 dependencies = [
  "clap",
  "proc-macro2",

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
-use std::error::Error;
 use std::fs;
 use std::path::Path;
 
@@ -10,22 +9,13 @@ use serde_json::{Map, Value, json};
 
 use crate::trust_scan::{Context, Ref, refs_of};
 
-pub(crate) const CHECKOUT: &str = "actions/checkout";
 pub(crate) const SNAPSHOT_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/trust_snapshots");
 const APP_TOKEN: &str = "actions/create-github-app-token";
 const LAUNCHERS: [&str; 2] = [". \"$VELNOR_EXEC\"", "velnor-ci"];
 pub(crate) const INHERITED: [&str; 4] = ["concurrency", "defaults", "env", "permissions"];
 
-pub(crate) fn jobs(workflow: &Value) -> Result<&Map<String, Value>, Box<dyn Error>> {
-    Ok(workflow["jobs"].as_object().ok_or("no jobs")?)
-}
-
 pub(crate) fn steps(job: &Value) -> &[Value] {
     job["steps"].as_array().map_or(&[], Vec::as_slice)
-}
-
-pub(crate) fn uses(step: &Value, action: &str) -> bool {
-    step["uses"].as_str().is_some_and(|used| used.starts_with(action))
 }
 
 pub(crate) fn mints(step: &Value) -> bool {

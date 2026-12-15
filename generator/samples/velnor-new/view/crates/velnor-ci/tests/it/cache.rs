@@ -14,6 +14,7 @@ mod git_admissions;
 mod public_declared;
 mod public_git;
 mod public_guards;
+mod public_tls;
 mod public_verdicts;
 mod support;
 

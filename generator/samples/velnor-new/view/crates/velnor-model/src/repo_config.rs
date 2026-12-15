@@ -4,25 +4,24 @@
 use std::collections::BTreeMap;
 
 use crate::budget_mode::{ModeBudget, Selection};
-use crate::cron::CronExpr;
 use crate::hosted::HostedRunners;
 use crate::ids::{PackageName, PathGlob, RepoPath, RootSlug, RunnerLabel, TargetName};
 use crate::lint::LintJob;
 use crate::mbx::MbxMode;
 use crate::os::Os;
+use crate::plan::cron::CronExpr;
 use crate::policy_table::PolicyTable;
 pub use crate::public_sources::{GitRepository, PublicSources};
 use crate::runner_refusal::RUNNER_X64;
+pub use crate::setup_phase::SetupPhase;
 use crate::shape::Shape;
+use crate::test_group::TestGroup;
 use crate::test_lane::TestLane;
+use crate::trusted::TrustedRunners;
+pub use labels::{CheckoutScope, SelfHostedPools};
 
 mod default;
 mod labels;
-
-pub use crate::setup_phase::SetupPhase;
-use crate::test_group::TestGroup;
-use crate::trusted::TrustedRunners;
-pub use labels::{CheckoutScope, SelfHostedPools};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustCiConfig {
@@ -53,6 +52,7 @@ pub struct RustCiConfig {
     pub inputs: Vec<InputRule>,
     pub default_ignores: bool,
     pub shape: Option<Shape>,
+    pub second_job_seconds: Option<u64>,
     pub required_check: String,
     pub nextest_harnesses: Vec<(PackageName, TargetName)>,
     pub default_branch: String,
@@ -247,11 +247,7 @@ pub enum FullRun {
     Cron(CronExpr),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MbxRemote {
-    Off,
-    GithubActions,
-}
+pub use crate::mbx::MbxRemote;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PushAfterMergeGroup {
@@ -352,6 +348,11 @@ pub struct CratesMirror {
 pub const PRIVATE_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 112);
 // helper-gate: first in tools-v0.1.126 via dccd0bac1f
 pub const PRIVATE_HANDOFF_HELPER: (u64, u64, u64) = (0, 1, 126);
+pub const PRIVATE_CACHE_RECHECK_HELPER: (u64, u64, u64) = (0, 1, 135);
+#[must_use]
+pub fn private_saves_allowed(helper: Option<&crate::HelperRelease>) -> bool {
+    helper.is_some_and(|helper| helper.version().at_least(PRIVATE_CACHE_RECHECK_HELPER))
+}
 // helper-gate: first in tools-v0.1.111 via 6f9fabf5e1
 pub const SHARED_RUNS_HELPER: (u64, u64, u64) = (0, 1, 111);
 

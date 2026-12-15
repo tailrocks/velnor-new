@@ -17,7 +17,7 @@ fn every_pinned_action_renders_its_tag_as_a_trailing_comment_from_its_pin() -> T
                 id: "publish".to_owned(),
                 runs_on: "ubuntu-26.04".to_owned(),
                 timeout_minutes: 10,
-                steps: vec![pin.step("step".to_owned())],
+                steps: vec![pin.step("step".to_owned(), velnor_render::Trust::Generated)],
                 ..RenderedJob::default()
             }],
         };

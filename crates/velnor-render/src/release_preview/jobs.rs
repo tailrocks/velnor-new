@@ -8,7 +8,7 @@ use crate::release_assets::{COMMIT_FILE, published_files};
 use crate::release_attest::{GH_VERSION, provenance};
 use crate::release_binaries::{
     BUILD_TIMEOUT_MINUTES, DIST, PUBLISH_TIMEOUT_MINUTES, SUMS_FILE, build_id, build_permissions,
-    build_steps, command, download, upload,
+    build_steps, download, upload,
 };
 use crate::release_context::{BuildContext, Private, private_mbx_store};
 use crate::release_family::{metadata_steps, version_files};
@@ -18,7 +18,7 @@ use crate::release_steps::{
     checkout, expression, install_tool, permissions, shell_word, variables,
 };
 use crate::release_tools::{ISOLATION, install_mise_binary, isolation_env};
-use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value};
 use crate::steps::install_helper;
 
 pub(super) const VERSION_FILE: &str = "VERSION";
@@ -53,7 +53,7 @@ fn branch_guard() -> RenderedStep {
             "${{ format('refs/heads/{0}', github.event.repository.default_branch) }}",
         )]),
         run: Some("test \"$GITHUB_REF\" = \"$EXPECTED_REF\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -65,16 +65,17 @@ pub(super) fn attempt_guard() -> RenderedStep {
             "${{ needs.preview-version.outputs.attempt }}",
         )]),
         run: Some("test \"$GITHUB_RUN_ATTEMPT\" = \"$EXPECTED_ATTEMPT\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
 pub(super) fn install_gh_isolated() -> [RenderedStep; 2] {
     [
         install_mise_binary(),
-        command(
+        RenderedStep::command(
             format!("Install gh@{GH_VERSION}"),
             format!("mise {ISOLATION} install gh@{GH_VERSION}"),
+            Trust::Generated,
         ),
     ]
 }
@@ -101,7 +102,7 @@ pub(super) fn preview_status_step(name: &str, archives_csv: &str) -> RenderedSte
             "velnor-ci release preview-status --repo=\"$REPOSITORY\" --commit=\"$COMMIT\" --archive=\"$PREVIEW_ARCHIVES\""
                 .to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -174,7 +175,7 @@ fn compute_version_step(plan: &ReleasePlan) -> RenderedStep {
             "velnor-ci release preview-version {}",
             args.join(" ")
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -192,9 +193,10 @@ pub(super) fn build_job(
             ("PUSHED", PUSHED_COMMIT),
             ("CHECKED_OUT", "${{ steps.source.outputs.commit }}"),
         ]),
-        ..command(
+        ..RenderedStep::command(
             "Check that the checkout is the pushed commit".to_owned(),
             "test -n \"$PUSHED\" -a \"$CHECKED_OUT\" = \"$PUSHED\"".to_owned(),
+            Trust::Generated,
         )
     };
     let mut steps = vec![attempt_guard()];
@@ -248,22 +250,28 @@ pub(super) fn sums_job(plan: &ReleasePlan, mut build_ids: Vec<String>) -> Render
         RenderedStep {
             working_directory: Some(DIST.to_owned()),
             env: variables(&[("COMMIT", PUSHED_COMMIT)]),
-            ..command(
+            ..RenderedStep::command(
                 "Record the commit of the preview".to_owned(),
                 "echo \"$COMMIT\" > COMMIT".to_owned(),
+                Trust::Generated,
             )
         },
         RenderedStep {
             working_directory: Some(DIST.to_owned()),
             env: variables(&[("VERSION", "${{ needs.preview-version.outputs.version }}")]),
-            ..command(
+            ..RenderedStep::command(
                 "Record the version of the preview".to_owned(),
                 "echo \"$VERSION\" > VERSION".to_owned(),
+                Trust::Generated,
             )
         },
         RenderedStep {
             working_directory: Some(DIST.to_owned()),
-            ..command("Write SHA256SUMS".to_owned(), sums_command)
+            ..RenderedStep::command(
+                "Write SHA256SUMS".to_owned(),
+                sums_command,
+                Trust::Generated,
+            )
         },
         provenance("Attest the build provenance of the preview".to_owned()),
         upload(
@@ -328,7 +336,7 @@ pub(super) fn publish_job(
                 "velnor-ci release preview-tag --repo=\"$REPOSITORY\" --commit=\"$COMMIT\" --version=\"$VERSION\" --archive=\"$PREVIEW_ARCHIVES\""
                     .to_owned(),
             ),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
         RenderedStep {
             name: "Publish the preview release".to_owned(),
@@ -338,7 +346,7 @@ pub(super) fn publish_job(
                 "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app=github-actions --dir=dist \"$PREVIEW_FILES\""
                     .to_owned(),
             ),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
     ]);
     RenderedJob {

@@ -17,9 +17,9 @@ use crate::image_publish::{
 use crate::image_stage::verify_step;
 use crate::install_steps::install_helper;
 use crate::pinned_actions::DOCKER_BUILD_PUSH;
-use crate::release_binaries::{command, download_to, upload};
+use crate::release_binaries::{download_to, upload};
 use crate::release_steps::{expression, permissions, shell_word};
-use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value};
 
 const SEAL_STEP: &str = "seal";
 const OCI_ARCHIVE_EXPR: &str = "${{ runner.temp }}/oci.tar";
@@ -79,7 +79,10 @@ pub(crate) fn build_oci_step(image: &ImageConfig, pin: Option<&PinnedImage>) -> 
             ("sbom".to_owned(), Value::Bool(attested)),
             ("labels".to_owned(), label_value),
         ],
-        ..DOCKER_BUILD_PUSH.step(format!("Build the {} OCI archive", image.name))
+        ..DOCKER_BUILD_PUSH.step(
+            format!("Build the {} OCI archive", image.name),
+            Trust::Configured,
+        )
     }
 }
 
@@ -106,11 +109,12 @@ pub(crate) fn seal_step(image: &ImageConfig, pin: Option<&PinnedImage>) -> Rende
     RenderedStep {
         id: Some(SEAL_STEP.to_owned()),
         env: vec![("COMMIT".to_owned(), commit_env(pin))],
-        ..command(
+        ..RenderedStep::command(
             "Seal and validate the OCI archive".to_owned(),
             format!(
                 "velnor-ci image seal --archive {OCI_DOWNLOAD_ARCHIVE} --revision \"$COMMIT\"{flags}"
             ),
+            Trust::Generated,
         )
     }
 }
@@ -165,11 +169,12 @@ pub(crate) fn push_oci_step(image: &ImageConfig, pin: Option<&PinnedImage>) -> R
     RenderedStep {
         id: Some(PUSH_STEP.to_owned()),
         env,
-        ..command(
+        ..RenderedStep::command(
             format!("Push the {} OCI archive", image.name),
             format!(
                 "velnor-ci image push-oci --archive {OCI_DOWNLOAD_ARCHIVE} --archive-sha256 \"$ARCHIVE_SHA256\" --revision \"$COMMIT\" --tag \"sha-$COMMIT\"{flags}{targets}"
             ),
+            Trust::Generated,
         )
     }
 }

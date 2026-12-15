@@ -240,7 +240,7 @@ impl SaveGate {
                 &saveable.terms,
             ),
             run: Some("echo 'the build can be saved'".to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         })
     }
 

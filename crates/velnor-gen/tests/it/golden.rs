@@ -24,6 +24,10 @@ pub(crate) fn sample_dirs(samples: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>
     Ok(velnor_gen::io::sample_dirs(samples)?)
 }
 
+pub(crate) fn update_requested(value: Option<&OsStr>) -> bool {
+    value == Some(OsStr::new("1"))
+}
+
 #[test]
 fn abandoned_sample_staging_directories_are_not_golden_samples() -> TestResult {
     let root =
@@ -88,10 +92,6 @@ pub(crate) fn rewrite(
         fs::write(file, content)?;
     }
     Ok(())
-}
-
-pub(crate) fn update_requested(value: Option<&OsStr>) -> bool {
-    value == Some(OsStr::new("1"))
 }
 
 pub(crate) fn check_sample(sample: &Path) -> Result<Vec<String>, Box<dyn Error>> {

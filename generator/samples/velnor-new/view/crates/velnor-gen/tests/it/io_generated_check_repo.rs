@@ -22,12 +22,14 @@ mod job_authority_fallback;
 mod job_authority_identity;
 mod job_authority_inventory;
 mod job_authority_limits;
+mod job_authority_mbx_grant;
 mod job_authority_platform;
 mod job_authority_routed;
 mod job_authority_routing;
 mod job_authority_secrets;
 
 const WORKFLOW: &str = ".github/workflows/ci.yml";
+
 const CARGO: &str = "#!/bin/sh\ncat \"$(dirname \"$0\")/metadata.json\"\n";
 
 type Edit = fn(&str) -> String;

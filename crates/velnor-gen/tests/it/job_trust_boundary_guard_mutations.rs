@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::io::TestResult;
 use crate::job_trust_boundary::{exception_differences, exception_verdict, violations};
-use crate::job_trust_boundary_exceptions::{entries, guard};
+use crate::job_trust_boundary_exceptions::{entries, guard, workflow_verdict};
 
 type Change = Box<dyn Fn(&mut Value) -> TestResult>;
 
@@ -46,6 +46,23 @@ fn ruleset_exceptions_require_the_original_job() -> TestResult {
             change(&mut changed)?;
             assert!(!guard(&changed, entry, &workflows), "{} {:?}: {label}", entry.workflow, entry.class);
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn required_exceptions_reject_injected_repository_code() -> TestResult {
+    for entry in entries().filter(|entry| entry.job == "required") {
+        let (workflows, file) = crate::job_trust_boundary_view::workflow_location(entry.workflow).ok_or("workflow")?;
+        let text = fs::read_to_string(workflows.join(file))?;
+        let workflow = crate::yaml_tree::document(&text)?;
+        assert!(guard(&workflow, entry, &workflows), "{}", entry.workflow);
+        assert!(violations(&text)?.iter().any(|line| line.starts_with("required:")), "{}", entry.workflow);
+        let mut changed = workflow.clone();
+        changed["jobs"]["required"]["steps"].as_array_mut().ok_or("steps")?.push(json!({"name": "Injected build", "run": "cargo build"}));
+        assert!(!guard(&changed, entry, &workflows), "{}", entry.workflow);
+        let error = workflow_verdict(entry.workflow, &changed, &workflows).err().ok_or("mutated Required job was accepted")?;
+        assert!(error.contains("required"), "{}: {error}", entry.workflow);
     }
     Ok(())
 }
