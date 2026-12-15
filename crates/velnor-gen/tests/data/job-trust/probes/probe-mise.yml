@@ -12,7 +12,7 @@ jobs:
         with:
           name: family-versions
       - name: Install mise
-        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
         with:
           env: 'false'
           install: 'false'
@@ -28,7 +28,7 @@ jobs:
       - name: Extract
         run: tar --extract --file "$RUNNER_TEMP/x.tar" --directory .
       - name: Install mise
-        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
         with:
           env: 'false'
           install: 'false'
@@ -46,7 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install mise
-        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
         with:
           env: 'false'
           install: 'false'
@@ -64,7 +64,7 @@ jobs:
         with:
           name: family-versions
       - name: Install mise
-        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
         with:
           version: '2026.11.10'
           sha256: b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9
@@ -85,7 +85,7 @@ jobs:
           name: family-versions
           path: dist
       - name: Install mise
-        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
         with:
           env: 'false'
           install: 'false'
@@ -104,7 +104,7 @@ jobs:
           name: family-versions
           path: .config
       - name: Install mise
-        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
         with:
           env: 'false'
           install: 'false'
@@ -123,7 +123,7 @@ jobs:
           name: family-versions
           path: .
       - name: Install mise
-        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
         with:
           env: 'false'
           install: 'false'
@@ -142,7 +142,7 @@ jobs:
           name: family-versions
           path: ../escape
       - name: Install mise
-        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
         with:
           env: 'false'
           install: 'false'

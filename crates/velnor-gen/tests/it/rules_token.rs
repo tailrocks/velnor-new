@@ -72,7 +72,7 @@ fn rules_of(workflow: &RenderedWorkflow) -> Vec<Rule> {
 #[test]
 fn a_job_with_the_release_app_token_may_not_use_mise_action_or_run_mise_with_the_repository_config()
 {
-    let action = "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d";
+    let action = "jdx/mise-action@3277a0f272901982804abc53abd93520db809be4";
     assert_eq!(rules_of(&workflow(uses(action))), Vec::<Rule>::new());
     assert_eq!(
         rules_of(&workflow(run("mise exec rust -- cargo test"))),
