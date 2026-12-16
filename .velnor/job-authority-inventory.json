@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "generator_source_sha": "2ef26d7bc7c0b68597e7c7a2271b40d4a02eb4fc",
-  "inventory_sha256": "c9e62ff1be36c893f47dc9e0589cba18d37553900267f96459ed0199a203cced",
+  "inventory_sha256": "32b7da3980794210b6f43adcfee1f61fabbcf13c3ea9f4aa23a90d2b10e7b07e",
   "workflows": [
     {
       "path": ".github/workflows/ci.yml",
-      "content_sha256": "5282dd99ddebd494d1b3e81abb3786e32f5ea908792e4dd6d090239a75c5fe6e",
+      "content_sha256": "d316bdbcc0b78da24d88ab26b26cdebadbb88ee1d697e65057c62ef1048520f2",
       "calls": [],
       "jobs": [
         {
@@ -140,6 +140,47 @@
           "root_path": ".github/workflows/ci.yml",
           "workflow_path": ".github/workflows/ci.yml",
           "job_key": "lint-generator-samples",
+          "role": "verification",
+          "contexts": [
+            {
+              "event": "pull_request",
+              "branch_filters": [],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "push",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "merge_group",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            }
+          ],
+          "permissions_declared": true,
+          "permissions": {
+            "contents": "read"
+          },
+          "secrets": [],
+          "environments": [],
+          "condition_sha256": null,
+          "concurrency": null,
+          "needs": [
+            "rust-plan"
+          ]
+        },
+        {
+          "root_path": ".github/workflows/ci.yml",
+          "workflow_path": ".github/workflows/ci.yml",
+          "job_key": "lint-helper-gates",
           "role": "verification",
           "contexts": [
             {
@@ -465,6 +506,7 @@
             "lint-alint",
             "lint-generated-check",
             "lint-generator-samples",
+            "lint-helper-gates",
             "lint-hosted-phase-measurement",
             "lint-jactionlint",
             "lint-mise-binary-digests",

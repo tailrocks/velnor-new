@@ -13,15 +13,16 @@ use crate::plan::cron::CronExpr;
 use crate::policy_table::PolicyTable;
 pub use crate::public_sources::{GitRepository, PublicSources};
 use crate::runner_refusal::RUNNER_X64;
-pub use crate::setup_phase::SetupPhase;
 use crate::shape::Shape;
-use crate::test_group::TestGroup;
 use crate::test_lane::TestLane;
-use crate::trusted::TrustedRunners;
-pub use labels::{CheckoutScope, SelfHostedPools};
 
 mod default;
 mod labels;
+
+pub use crate::setup_phase::SetupPhase;
+use crate::test_group::TestGroup;
+use crate::trusted::TrustedRunners;
+pub use labels::{CheckoutScope, SelfHostedPools};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustCiConfig {
@@ -344,18 +345,6 @@ pub struct CratesMirror {
     pub registry: String,
     pub cainfo: String,
 }
-
-pub const PRIVATE_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 112);
-// helper-gate: first in tools-v0.1.126 via dccd0bac1f
-pub const PRIVATE_HANDOFF_HELPER: (u64, u64, u64) = (0, 1, 126);
-// helper-gate: first in tools-v0.1.135 via 13c22f29d8
-pub const PRIVATE_CACHE_RECHECK_HELPER: (u64, u64, u64) = (0, 1, 135);
-#[must_use]
-pub fn private_saves_allowed(helper: Option<&crate::HelperRelease>) -> bool {
-    helper.is_some_and(|helper| helper.version().at_least(PRIVATE_CACHE_RECHECK_HELPER))
-}
-// helper-gate: first in tools-v0.1.111 via 6f9fabf5e1
-pub const SHARED_RUNS_HELPER: (u64, u64, u64) = (0, 1, 111);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateSources {

@@ -141,3 +141,70 @@ export function evaluate(base: Registry, head: Registry, latest: number, git: Gi
   verdict.errors.sort();
   return verdict;
 }
+
+const MODULE_ITEM = /(?<![A-Za-z0-9_])((?:#\[[^\]]*]\s*)*)(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*([;{])/g;
+const CFG_TEST = /#\[\s*cfg\s*\(\s*test\s*\)\s*]/;
+const PATH_ATTRIBUTE = /#\[\s*path\s*=\s*"([^"]*)"\s*]/;
+const ROOT_FILES = new Set(["lib.rs", "main.rs", "mod.rs"]);
+
+function directoryOf(path: string): string {
+  const cut = path.lastIndexOf("/");
+  return cut < 0 ? "" : path.slice(0, cut);
+}
+
+function join(directory: string, relative: string): string {
+  const parts = directory === "" ? [] : directory.split("/");
+  for (const part of relative.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part !== "." && part !== "") parts.push(part);
+  }
+  return parts.join("/");
+}
+
+function moduleDirectory(path: string): string {
+  const directory = directoryOf(path);
+  const file = path.slice(directory === "" ? 0 : directory.length + 1);
+  return ROOT_FILES.has(file) ? directory : join(directory, file.replace(/\.rs$/, ""));
+}
+
+type Inline = { readonly name: string; readonly end: number; readonly test: boolean };
+
+function closingBrace(text: string, kinds: Uint8Array, open: number): number {
+  let depth = 0;
+  for (let at = open; at < text.length; at += 1) {
+    if (kinds[at] !== 0) continue;
+    if (text[at] === "{") depth += 1;
+    else if (text[at] === "}") {
+      depth -= 1;
+      if (depth === 0) return at;
+    }
+  }
+  return text.length;
+}
+
+export function testOnlyModules(path: string, text: string, kinds: Uint8Array, whole: boolean): string[] {
+  const found: string[] = [];
+  const open: Inline[] = [];
+  for (const match of text.matchAll(MODULE_ITEM)) {
+    const at = match.index ?? 0;
+    if (kinds[at] !== 0) continue;
+    while (open.length > 0 && (open[open.length - 1]?.end ?? 0) < at) open.pop();
+    const attributes = match[1] ?? "";
+    const name = match[2] ?? "";
+    const test = whole || CFG_TEST.test(attributes) || open.some((inline) => inline.test);
+    if (match[3] === "{") {
+      open.push({ name, end: closingBrace(text, kinds, at + match[0].length - 1), test });
+      continue;
+    }
+    if (!test) continue;
+    const nested = open.map((inline) => inline.name);
+    const explicit = PATH_ATTRIBUTE.exec(attributes);
+    if (explicit !== null) {
+      found.push(join(directoryOf(path), explicit[1] ?? ""), join(join(moduleDirectory(path), nested.join("/")), explicit[1] ?? ""));
+      continue;
+    }
+    const directory = join(moduleDirectory(path), nested.join("/"));
+    found.push(join(directory, `${name}.rs`), join(directory, `${name}/mod.rs`));
+  }
+  return found;
+}

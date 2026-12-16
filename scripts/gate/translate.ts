@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-export type Step = { id?: string; name?: string; run?: string; uses?: string; if?: string }
+export type Step = { id?: string; name?: string; run?: string; uses?: string; if?: string; env?: Record<string, string> }
 export type Job = { if?: string; steps?: Step[] }
 export type Workflow = { defaults?: { run?: { shell?: string } }; jobs?: Record<string, Job> }
 export type Guard = { kind: "any" | "none" | "nonempty"; tokens: string[] }
-export type Entry = { job: string; step: string; command?: string; reason?: string; platforms?: string[]; guard?: Guard; needsMode?: true; shell: string }
+export type Entry = { job: string; step: string; command?: string; reason?: string; platforms?: string[]; guard?: Guard; needsMode?: true; shell: string; env?: Record<string, string> }
 
 const runnerSetupCommands = [
   "prepare",
@@ -155,6 +155,7 @@ export function entries(workflow: Workflow, file: string, platform: string, shal
           ...(platforms ? { platforms } : {}),
           ...(guard ? { guard } : {}),
           ...(needsMode ? { needsMode: true as const } : {}),
+          ...(step.env ? { env: step.env } : {}),
           shell,
         },
       ]

@@ -120,7 +120,7 @@ fn assert_token_confinement(notify_steps: &[Value], formulas: &[&str]) -> TestRe
 }
 
 pub(super) fn permissions_preflight_confinement_and_revoke() -> TestResult {
-    let floor = format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2);
+    let floor = format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch());
     let toml = "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[preview]\nkeep = 5\n[tap]\nrepo = \"acme/homebrew-tools\"\n";
     let view = preview_tap_view(&[APP], toml, &floor)?;
     let (preview_text, preview_doc, release_text, release_doc) = render_pair(&view)?;

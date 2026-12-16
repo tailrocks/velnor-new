@@ -1,13 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{HELPER_MINIMUM};
 use std::collections::BTreeMap;
 use std::error::Error;
 
 use velnor_gen::GenerateError;
 use velnor_model::{
-    CommitSha, HelperRelease, HelperVersion, Platform, RELEASE_CONFIG_PATH, RELEASE_WORKFLOW_PATH,
-    RepoPath, RepoView, Sha256,
+    CommitSha,
+    HelperRelease,
+    HelperVersion,
+    Platform,
+    RELEASE_CONFIG_PATH,
+    RELEASE_WORKFLOW_PATH,
+    RepoPath,
+    RepoView,
+    Sha256,
 };
 use velnor_release::{ReleaseFiles, ReleasePlan};
 use velnor_render::render_release;
@@ -95,7 +103,7 @@ fn render_with(
         .build_tools(&pins, &files.mise_lock)
         .map_err(GenerateError::Release)?
         .filter(|_| keep_tools);
-    if !helper.version().at_least(velnor_gen::HELPER_MINIMUM) {
+    if !helper.version().at_least(HELPER_MINIMUM) {
         return Err(GenerateError::HelperTooOld(helper.version().clone()));
     }
     velnor_gen::check_config_keys(view, helper.version())?;

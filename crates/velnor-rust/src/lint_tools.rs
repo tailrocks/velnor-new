@@ -67,6 +67,10 @@ pub(crate) fn usable<'a>(tools: &'a ToolPins, runner: &RunnerLabel, name: &str) 
     }
 }
 
+pub(crate) fn helper_gates(lint: &LintJob) -> bool {
+    matches!(&lint.kind, LintKind::MiseTask { task, .. } if lint.id.as_str() == "lint-helper-gates" && task == "./scripts/run-helper-gates.ts")
+}
+
 fn numeric(version: &str) -> bool {
     version
         .trim_start_matches('v')
@@ -166,9 +170,10 @@ fn check_job(
     job: &LintJob,
     github_script: bool,
     tools: &ToolPins,
-    platform: Option<MisePlatform<'_>>,
+    config: &RustCiConfig,
     catalog: &Catalog,
 ) -> Result<(), LintFault> {
+    let platform = MisePlatform::runner(config.runner.as_str());
     let check = |name: &str, need| verify(tools, platform, name, need);
     match &job.kind {
         LintKind::Jactionlint { .. } => {
@@ -215,7 +220,6 @@ pub(crate) fn check(
     config: &RustCiConfig,
     tools: &ToolPins,
 ) -> Result<(), DetectError> {
-    let platform = MisePlatform::runner(config.runner.as_str());
     let catalog = if config
         .lint
         .iter()
@@ -232,7 +236,7 @@ pub(crate) fn check(
             .as_ref()
             .is_some_and(|sources| sources.handoff().is_some());
     config.lint.iter().try_for_each(|job| {
-        check_job(job, github_script, tools, platform, &catalog)
+        check_job(job, github_script, tools, config, &catalog)
             .map_err(|fault| DetectError::invalid(&CONFIG_PATH, Reason::Lint(fault)))
     })
 }

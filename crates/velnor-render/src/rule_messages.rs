@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::rules::{MAX_WORKFLOW_BYTES, Rule};
+use velnor_model::helper_gates::RELEASE_APP_HELPER_MINT;
 
 #[path = "size_report.rs"]
 pub(crate) mod size_report;
@@ -68,7 +69,7 @@ pub(crate) fn whole_workflow(rule: &Rule, job: &str) -> Option<String> {
             "the plan builds binaries or installs mr-boxington, and no build tools were resolved for it; resolve them with ReleasePlan::build_tools and pass the result".to_owned(),
         ),
         Rule::ReleaseAppKeyHelperTooOld(version) => {
-            let (major, minor, patch) = crate::release_steps::RELEASE_APP_HELPER_MINT;
+            let (major, minor, patch) = RELEASE_APP_HELPER_MINT.first();
             Some(format!(
                 "a job holds the release App key, which only `velnor-ci app-token` may receive, and velnor-ci {version} lacks it; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
             ))

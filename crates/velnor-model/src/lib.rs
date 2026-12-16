@@ -8,10 +8,13 @@ mod cargo_build;
 mod check_configurations;
 mod handoff;
 mod helper;
+pub mod helper_gate;
+pub use helper_gate::helper_gates;
 mod hosted;
 mod ids;
 mod image;
 mod job_authority_limit;
+pub mod key_gates;
 mod lint;
 mod mbx;
 mod mbx_config;
@@ -51,8 +54,8 @@ pub use artifact_paths::{
     selects,
 };
 pub use budget_mode::{
-    BUDGET_JOB_NAME, BUDGET_MODES_HELPER, BUDGET_SELECTION_VARIABLE, BUDGET_STEP_HELPER,
-    BUDGET_STEP_NAME, ModeBudget, Selection, SelectionName,
+    BUDGET_JOB_NAME, BUDGET_SELECTION_VARIABLE, BUDGET_STEP_NAME, ModeBudget, Selection,
+    SelectionName,
 };
 pub use cache::{
     AnchorSource, BASE_PREFIX_OUTPUT, BASE_SAVE_OUTPUT, BaseScope, CACHE_COMPAT_LENGTH, CacheKey,
@@ -88,8 +91,8 @@ pub use mise_binary::{MISE_BINARIES, MISE_VERSION, MiseBinary, UnknownMiseVersio
 pub use os::Os;
 pub use plan::{
     Access, BUILD_TESTS_STEP, BUILT_OUTPUT, CACHE_KEY_MAX_UNITS, CARRY_VERDICT_STEP, CI_AUTO_LABEL,
-    CI_RUN_LABEL, CargoCommand, Concurrency, CronExpr, DELTA_SWEEP_HELPER, EMPTY_PACKAGE_MAP,
-    FilterRef, JSON_UNIT_MAX_BYTES, Job, LINT_STEP, MERGE_GROUP_JOB, MERGE_GROUP_SKIP_OUTPUT,
+    CI_RUN_LABEL, CargoCommand, Concurrency, CronExpr, EMPTY_PACKAGE_MAP, FilterRef,
+    JSON_UNIT_MAX_BYTES, Job, LINT_STEP, MERGE_GROUP_JOB, MERGE_GROUP_SKIP_OUTPUT,
     MERGE_GROUP_STEP, PermissionScope, Permissions, PlanRef, PrRun, PullRequestCancel,
     PullRequestType, REUSE_OUTPUT, REUSE_RUN_MAX_BYTES, REUSE_RUN_OUTPUT, REUSE_STEP,
     REUSED_OUTPUT, Step, TEST_STEP, TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT,
@@ -103,13 +106,12 @@ pub use repo::{
     CacheDebug, CancelSupersededPush, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror,
     CustomHarness, DenyCheck, DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun,
     GitRepository, InputKey, InputOwner, InputRule, JobAuthorityRouting, LaneFeatures, LocalPatch,
-    LocalPatches, MbxRemote, MbxStore, MemberDependency, OnMain, PRIVATE_CACHE_RECHECK_HELPER,
-    PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PackageDependency, PolicyTable, PolicyTools,
-    PrCi, PrivateHandoff, PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts, RepoView,
-    RepositoryIdentity, RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember, RustMetadata,
-    RustPackage, RustRoot, SHARED_RUNS_HELPER, SelfHostedPools, SetupPhase, SpeedBudget, Target,
-    TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain,
-    UnownedPackage, WorkspaceGroup, private_saves_allowed,
+    LocalPatches, MbxRemote, MbxStore, MemberDependency, OnMain, PackageDependency, PolicyTable,
+    PolicyTools, PrCi, PrivateHandoff, PrivateSources, PublicSources, PushAfterMergeGroup,
+    RepoFacts, RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict, RustCiConfig,
+    RustMember, RustMetadata, RustPackage, RustRoot, SelfHostedPools, SetupPhase, SpeedBudget,
+    Target, TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain,
+    UnownedPackage, WorkspaceGroup,
 };
 pub use repo_findings::{Unread, Weakening};
 pub use reuse::{Reuse, ReuseStep, no_run};
@@ -137,10 +139,7 @@ pub use test_group::{
     ARTIFACT_RETENTION_DEFAULT, ArtifactWhen, GroupArtifact, GroupEvent, GroupRoot, NoTests,
     TestGroup, TestNeed,
 };
-pub use test_lane::{
-    APART_LANE_HELPER, APART_WASTE_HELPER, LaneJob, LaneKeysWritten, LaneRunner, LaneScope,
-    ParallelLane, TestLane,
-};
+pub use test_lane::{LaneJob, LaneKeysWritten, LaneRunner, LaneScope, ParallelLane, TestLane};
 pub use token_permission::{
     token_permission_accesses, token_permission_accesses_prose, token_permission_scopes,
 };

@@ -159,7 +159,7 @@ fn preview_tap_permissions_preflight_confinement_and_revoke() -> TestResult {
 
 #[test]
 fn two_binary_preview_tap_custom_secrets_order_and_release_byte_identity() -> TestResult {
-    let floor = format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2);
+    let floor = format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch());
     let tap = "[tap]\nrepo = \"acme/homebrew-tools\"\napp_id_secret = \"CUSTOM_TAP_ID\"\napp_key_secret = \"CUSTOM_TAP_KEY\"\n";
     let extra_with = format!("[preview]\nkeep = 7\n{tap}");
     let bins = [("app", "app"), ("tools", "tools")];
@@ -180,7 +180,7 @@ fn two_binary_preview_tap_custom_secrets_order_and_release_byte_identity() -> Te
 
 #[test]
 fn tap_without_preview_and_preview_without_tap_emit_only_configured_jobs() -> TestResult {
-    let floor = format!("0.1.{}", velnor_gen::PREVIEW_HELPER.2);
+    let floor = format!("0.1.{}", velnor_model::helper_gates::PREVIEW_HELPER.patch());
     let tap_only = preview_tap_view(
         &[APP],
         "family_tag = \"tools-v{{ version }}\"\nfamily_trigger = \"tag_push\"\nattest = true\n[[binaries]]\npackage = \"app\"\n[tap]\nrepo = \"acme/homebrew-tools\"\n",

@@ -5,7 +5,8 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 use velnor_gen::expected_traced;
-use velnor_model::{PRIVATE_HANDOFF_HELPER, RELEASE_WORKFLOW_PATH, WORKFLOW_PATH};
+use velnor_model::helper_gates::PRIVATE_HANDOFF_HELPER;
+use velnor_model::{RELEASE_WORKFLOW_PATH, WORKFLOW_PATH};
 use velnor_render::IMAGE_WORKFLOW_PATH;
 
 use crate::facts::{TestResult, lock_pinned_tools};
@@ -98,7 +99,7 @@ fn a_renderer_change_to_a_token_job_fails_naming_the_step_and_the_field() -> Tes
 }
 
 fn helper_pinned() -> Result<Vec<(String, Rendered)>, Box<dyn Error>> {
-    let (major, minor, patch) = PRIVATE_HANDOFF_HELPER;
+    let (major, minor, patch) = PRIVATE_HANDOFF_HELPER.first();
     let pins = [
         APP_MINT_FLOOR.to_owned(),
         format!("0.1.{}", gate_patch("release_app_slug")?),

@@ -4,7 +4,70 @@
 use std::fmt::{self, Display};
 
 use velnor_model::HelperVersion;
+use velnor_model::helper_gates::{PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER};
 use velnor_render::RuleViolation;
+
+pub(super) fn fmt_private_sources_floor(
+    f: &mut fmt::Formatter<'_>,
+    version: &HelperVersion,
+) -> fmt::Result {
+    let (major, minor, patch) = PRIVATE_SOURCES_HELPER.first();
+    write!(
+        f,
+        "[private_sources] requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned: older helpers run repository code before the private App key is used; pin a newer release with velnor-gen pin-helper"
+    )
+}
+
+pub(super) fn fmt_private_handoff_floor(
+    f: &mut fmt::Formatter<'_>,
+    version: &HelperVersion,
+) -> fmt::Result {
+    let (major, minor, patch) = PRIVATE_HANDOFF_HELPER.first();
+    write!(
+        f,
+        "the sealed private-sources hand-off requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned; pin a newer release with velnor-gen pin-helper"
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrivateSourcesRefusal {
+    HandoffKeys(HelperVersion),
+    TrustedRunner,
+    CratesMirror,
+    DuplicateJobName(String),
+    RecipientCycle(Vec<String>),
+    ProducerNotHosted { label: String, source: &'static str },
+}
+
+impl fmt::Display for PrivateSourcesRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::HandoffKeys(version) => write!(
+                f,
+                "velnor-ci {version} seals the private sources of each job, so [private_sources] needs `environment` and `signing_public_key`"
+            ),
+            Self::DuplicateJobName(name) => write!(
+                f,
+                "two jobs that compile private sources can be named `{name}` in one run: the sealed hand-off finds each job by its name, so give them different names"
+            ),
+            Self::RecipientCycle(jobs) => write!(
+                f,
+                "[private_sources] creates a dependency cycle through recipient jobs: {}",
+                jobs.join(" -> ")
+            ),
+            Self::ProducerNotHosted { label, source } => write!(
+                f,
+                "the private-sources job runs on the GitHub-hosted label {label}, but {source} declares {label} self-hosted (`hosted = false`): it would hold the App key and the signing key on that pool; use another label for the self-hosted runner, declare it `hosted = true`, or set [private_sources] `runner` to a label whose runners are ephemeral"
+            ),
+            Self::CratesMirror => f.write_str(
+                "[private_sources] with the sealed hand-off cannot be combined with [crates_mirror]: the private-sources job would fetch from crates.io while the compiling job reads the mirror",
+            ),
+            Self::TrustedRunner => f.write_str(
+                "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job does not run on a trusted pool",
+            ),
+        }
+    }
+}
 
 pub(super) fn fmt_rules(f: &mut fmt::Formatter<'_>, violations: &[RuleViolation]) -> fmt::Result {
     f.write_str("the generated workflow breaks the YAML rules:")?;
@@ -20,7 +83,6 @@ pub(super) fn fmt_homebrew_floor(
 ) -> fmt::Result {
     write!(
         f,
-        // helper-gate: first in tools-v0.1.132 via 2ba384d716dfb775b80d33d360f42dc73fa436a4
         "update-formula.yml and formula-check.yml require velnor-ci 0.1.132 or newer, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
     )
 }

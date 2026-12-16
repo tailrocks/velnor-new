@@ -75,7 +75,7 @@ fn every_single_value_change_in_the_job_and_the_triggers_is_a_gap() -> TestResul
 #[test]
 fn editing_or_adding_another_job_does_not_change_the_verdict() -> TestResult {
     let text = committed()?;
-    let site = "bash scripts/test-helper-gates-merge-queue.sh";
+    let site = "bash scripts/install-secret-scanners.sh \"$RUNNER_TEMP/secret-scanners\"";
     assert!(text.contains(site));
     let edited = text.replacen(site, &format!("{site} --verbose"), 1);
     let added = format!("{text}  extra:\n    runs-on: ubuntu-26.04\n    steps:\n      - run: true\n");

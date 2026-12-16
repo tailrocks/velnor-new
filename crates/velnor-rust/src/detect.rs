@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use velnor_model::helper_gates::PATCH_CONSUMERS_HELPER;
 use velnor_model::{
     CompileInputs, DenyChecks, DenyLane, HOMEBREW_CONFIG_PATH, HelperRelease, InputOwner,
     JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, PackageName, PolicyTools, RELEASE_CONFIG_PATH,
@@ -15,6 +16,7 @@ use crate::config_ci::parse;
 use crate::detect_checks::{check_build_targets, check_nextest_harnesses, check_setup_files};
 use crate::embedded::{add_embedded_inputs, is_rust_source, locked_inputs};
 use crate::error::{DetectError, Reason};
+use crate::helper_registry;
 use crate::lock::{LOCK_PATH, parse_lock};
 use crate::mise::{MISE_CONFIGS, MISE_LOCK};
 use crate::policy::{deny_configs, policy_tools};
@@ -28,8 +30,6 @@ use crate::weaken::{is_nextest_config, weakenings};
 
 pub(crate) const HELPER_PACKAGE: &str = "velnor-ci";
 pub(crate) const GENERATOR_PACKAGE: &str = "velnor-gen";
-// helper-gate: first in tools-v0.1.128 via 1ad4169a74
-const PATCH_CONSUMERS_HELPER: (u64, u64, u64) = (0, 1, 128);
 const CARGO_MANIFEST: &str = "Cargo.toml";
 
 #[must_use]
@@ -321,10 +321,11 @@ fn unknown_owner<'p>(
 
 pub(crate) fn config(view: &RepoView) -> Result<RustCiConfig, DetectError> {
     let runners = crate::lock::release_runners_of(view);
-    let config = view.files.get(&CONFIG_PATH).map_or_else(
+    let mut config = view.files.get(&CONFIG_PATH).map_or_else(
         || Ok(RustCiConfig::default_for(runners)),
         |bytes| parse(bytes, runners),
     )?;
+    helper_registry::add_helper_gates(view, &mut config)?;
     let manifests: Vec<&RepoPath> = tracked_manifests(&view.tracked_paths).collect();
     match config
         .exclude

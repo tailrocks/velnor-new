@@ -10,7 +10,7 @@ use velnor_model::{
 
 use crate::detect_checks::generator_root;
 use crate::lane::PLAN_JOB;
-use crate::lint_tools::{ALINT, JACTIONLINT, NODE, RUST, SHELLCHECK, usable};
+use crate::lint_tools::{ALINT, JACTIONLINT, NODE, RUST, SHELLCHECK, helper_gates, usable};
 use crate::mbx_pin::MBX_TOOL;
 use crate::plan::{CHECKOUT_DEPTH, job, mbx, quick, step};
 use crate::plan_tools::{mirror_step, tools_save, tools_tree};
@@ -92,6 +92,12 @@ fn install(facts: &RepoFacts, lint: &LintJob) -> Vec<Step> {
     if matches!(lint.kind, LintKind::GeneratedCheck { .. }) {
         return Vec::new();
     }
+    if helper_gates(lint) {
+        return vec![
+            step(StepKind::InstallMiseIsolated),
+            step(StepKind::Lint(LintCommand::HelperGatesBun)),
+        ];
+    }
     match tool_install(facts, lint) {
         ToolInstall::All => vec![step(StepKind::InstallMise)],
         ToolInstall::These(names) if names.is_empty() => Vec::new(),
@@ -116,6 +122,9 @@ fn commands(facts: &RepoFacts, lint: &LintJob) -> Vec<LintCommand> {
         })
         .chain(probe.iter().cloned().map(LintCommand::Probe))
         .collect(),
+        LintKind::MiseTask { .. } if helper_gates(lint) => {
+            vec![LintCommand::HelperGates, LintCommand::HelperGateTests]
+        }
         LintKind::MiseTask { task, .. } => vec![LintCommand::MiseTask(task.clone())],
         LintKind::GeneratedCheck { .. } => Vec::new(),
         LintKind::SecretPatterns { allow } => vec![LintCommand::SecretScan {

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
-import { MANIFEST_PATH, REGISTRY_PATH, parseRegistry } from "./helper-gates-rules";
+import { MANIFEST_PATH, REGISTRY_PATH, parseRegistry, testOnlyModules } from "./helper-gates-rules";
 import type { Commit, Gate, GateId, Git, Registry } from "./helper-gates-rules";
 
 export type Run = { readonly code: number; readonly out: string };
@@ -52,7 +52,9 @@ const NOT_CODE = 1;
 const RAW_OPEN = /b?r(#*)"/y;
 const CHAR_LITERAL = /'(?:\\u\{[0-9a-fA-F_]+\}|\\x[0-9a-fA-F]{2}|\\.|[^\\'])'/y;
 
-function showFiles(gitDir: string, rev: string, paths: readonly string[]): string[] {
+type Blob = { readonly path: string; readonly text: string };
+
+function showFiles(gitDir: string, rev: string, paths: readonly string[]): Blob[] {
   const child = Bun.spawnSync(["git", `--git-dir=${gitDir}`, "cat-file", "--batch"], {
     env: withoutGitVariables(process.env),
     stdin: Buffer.from(paths.map((path) => `${rev}:${path}\n`).join("")),
@@ -61,19 +63,19 @@ function showFiles(gitDir: string, rev: string, paths: readonly string[]): strin
   });
   if (child.exitCode !== 0) throw new Error(`cannot read helper gates from ${rev}`);
   const output = child.stdout;
-  const texts: string[] = [];
+  const blobs: Blob[] = [];
   let offset = 0;
-  while (offset < output.length) {
+  for (const path of paths) {
     const end = output.indexOf(10, offset);
     if (end < 0) break;
     const header = output.subarray(offset, end).toString().split(" ");
     offset = end + 1;
     const size = header[1] === "blob" ? Number(header[2]) : -1;
     if (size < 0) continue;
-    texts.push(output.subarray(offset, offset + size).toString());
+    blobs.push({ path, text: output.subarray(offset, offset + size).toString() });
     offset += size + 1;
   }
-  return texts;
+  return blobs;
 }
 
 function patchOf(tuple: string | undefined, name: string | undefined, consts: ReadonlyMap<string, number>): number | null {
@@ -204,12 +206,34 @@ function collectPatches(production: Production, consts: ReadonlyMap<string, numb
   }
 }
 
+const SOURCES = ":(glob)crates/*/src/**/*.rs";
+
+function listPaths(gitDir: string, rev: string, pattern: string, what: string): string[] {
+  const listed = grep(gitDir, ["-l", "-E", pattern, rev, "--", SOURCES], `${what} in ${rev}`);
+  return listed.split("\n").filter((item) => item !== "").map((line) => (line.startsWith(`${rev}:`) ? line.slice(rev.length + 1) : line));
+}
+
+function testOnlyFiles(gitDir: string, rev: string): ReadonlySet<string> {
+  const excluded = new Set<string>();
+  let pending = showFiles(gitDir, rev, listPaths(gitDir, rev, "cfg\\s*\\(\\s*test\\s*\\)", "test modules")).flatMap((blob) => {
+    return testOnlyModules(blob.path, blob.text, classify(blob.text), false);
+  });
+  while (pending.length > 0) {
+    const fresh = [...new Set(pending)].filter((path) => !excluded.has(path));
+    for (const path of fresh) excluded.add(path);
+    pending = showFiles(gitDir, rev, fresh).flatMap((blob) => {
+      return testOnlyModules(blob.path, blob.text, classify(blob.text), true);
+    });
+  }
+  return excluded;
+}
+
 function legacyRegistry(gitDir: string, rev: string): Registry {
-  const listed = grep(gitDir, ["-l", "-E", "const [A-Z][A-Z0-9_]*|gate(_value|_filled|_untagged)?\\(", rev, "--", ":(glob)crates/*/src/**/*.rs"], `helper gates in ${rev}`);
+  const testOnly = testOnlyFiles(gitDir, rev);
   const texts: Production[] = [];
   const consts = new Map<string, number>();
-  const paths = listed.split("\n").filter((item) => item !== "").map((line) => (line.startsWith(`${rev}:`) ? line.slice(rev.length + 1) : line));
-  for (const text of showFiles(gitDir, rev, paths)) {
+  const paths = listPaths(gitDir, rev, "const [A-Z][A-Z0-9_]*|gate(_value|_filled|_untagged)?\\(", "helper gates").filter((path) => !testOnly.has(path));
+  for (const { text } of showFiles(gitDir, rev, paths)) {
     const production = productionCode(text);
     texts.push(production);
     for (const match of codeMatches(production, /const\s+([A-Z][A-Z0-9_]*)\s*:[^=\n]*=\s*\(\s*0\s*,\s*1\s*,\s*(\d+)\s*\)/g)) {

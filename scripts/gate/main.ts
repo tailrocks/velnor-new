@@ -45,17 +45,41 @@ const allowedEnvironmentReasons = {
   DOCKER_CONFIG: "locates the Docker context store",
   DOCKER_TLS_VERIFY: "requires TLS for the selected Docker daemon",
   DOCKER_CERT_PATH: "locates the TLS certificates of the selected Docker daemon",
+  VELNOR_HELPER_GATES_CI: "carries the base-owned helper-gate validator to the local helper-gate step",
+  VELNOR_HELPER_GATES_BASE: "carries the resolved comparison base to the local helper-gate step",
+  VELNOR_HELPER_GATES_BUN: "carries the base-locked Bun installer to the local helper-gate step",
+  VELNOR_HELPER_GATES_EVENT: "tells the Bun installer the local run has no workflow event",
+  VELNOR_HELPER_GATES_BASE_REF: "carries the pull request base branch the installer reads, empty locally",
+  VELNOR_HELPER_GATES_MERGE_BASE_REF: "carries the merge group base branch the installer reads, empty locally",
+  VELNOR_HELPER_GATES_PUSH_BEFORE: "carries the push before commit the installer reads, empty locally",
 } satisfies Record<string, string>
 
 export function sanitizedEnvironment(source: NodeJS.ProcessEnv, additions: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const result: NodeJS.ProcessEnv = {}
   for (const [name, value] of Object.entries(source)) {
-    if (value !== undefined && Object.hasOwn(allowedEnvironmentReasons, name)) result[name] = value
+    if (name !== "VELNOR_HELPER_GATES_BASE" && value !== undefined && Object.hasOwn(allowedEnvironmentReasons, name)) result[name] = value
   }
   for (const [name, value] of Object.entries(additions)) {
     if (value !== undefined && Object.hasOwn(allowedEnvironmentReasons, name)) result[name] = value
   }
   return result
+}
+
+export function usesHelperBase(env: Record<string, string> | undefined): boolean {
+  return env?.VELNOR_HELPER_GATES_CI !== undefined || env?.VELNOR_HELPER_GATES_BUN !== undefined
+}
+
+export function helperGateEnvironment(env: Record<string, string> | undefined, base: string): NodeJS.ProcessEnv {
+  if (env?.VELNOR_HELPER_GATES_BUN !== undefined) {
+    return {
+      VELNOR_HELPER_GATES_BASE: base,
+      VELNOR_HELPER_GATES_EVENT: "local",
+      VELNOR_HELPER_GATES_BASE_REF: "",
+      VELNOR_HELPER_GATES_MERGE_BASE_REF: "",
+      VELNOR_HELPER_GATES_PUSH_BEFORE: "",
+    }
+  }
+  return env?.VELNOR_HELPER_GATES_CI === undefined ? {} : { VELNOR_HELPER_GATES_BASE: base }
 }
 
 export function stepEnvironment(source: NodeJS.ProcessEnv, job: string, filter?: string): NodeJS.ProcessEnv {
@@ -208,8 +232,9 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
   }
   const placeholder = "origin/${BASE_REF#refs/heads/}"
   const needsPlan = chosen.some((entry) => entry.command?.includes("$TEST_FILTER") || entry.guard || entry.needsMode)
+  const needsHelperBase = chosen.some((entry) => usesHelperBase(entry.env))
   const executing = !opts.json && (!opts.list || opts.dryRun)
-  if (executing && (needsPlan || chosen.some((entry) => entry.command?.includes(placeholder)))) {
+  if (executing && (needsPlan || needsHelperBase || chosen.some((entry) => entry.command?.includes(placeholder)))) {
     opts.base = await resolveBase(opts.base)
   }
   const mergeBase = executing && needsPlan ? await hasMergeBase(opts.base) : true
@@ -258,11 +283,13 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
       if (opts.list) console.log(`${entry.job}: ${command}`)
       else {
         console.log(`${entry.job}: ${command}`)
-        const child = spawnSanitized(shellCommand(entry.shell, command), {
+        const environment = stepEnvironment({ ...runnerEnv, ...entry.env, PATH: path, GITHUB_PATH: githubPath }, entry.job, planned?.filter)
+        Object.assign(environment, helperGateEnvironment(entry.env, opts.base))
+        const child = Bun.spawn(shellCommand(entry.shell, command), {
           stdin: "inherit",
           stdout: "inherit",
           stderr: "inherit",
-          env: stepEnvironment({ ...runnerEnv, PATH: path, GITHUB_PATH: githubPath }, entry.job, planned?.filter),
+          env: environment,
         })
         if (await child.exited !== 0) throw new Error(`gate command failed: ${entry.job}: ${entry.step}`)
         path = await pathAfterStep(path, githubPath)

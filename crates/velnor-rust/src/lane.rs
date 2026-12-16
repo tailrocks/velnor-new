@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
+use velnor_model::helper_gates::{LANE_JOB_FIXES_HELPER, PR_LANE_PACKAGES_HELPER};
 
 use velnor_model::{
     CargoCommand, Gate, GateNeed, HelperCommand, Job, JobId, LaneFeatures, PackageName, PlanFrom,
@@ -15,13 +16,6 @@ pub(crate) mod cover;
 
 pub(crate) const PLAN_JOB: JobId = JobId::from_static("rust-plan");
 pub(crate) const POLICY_JOB: JobId = JobId::from_static("policy");
-// helper-gate: first in tools-v0.1.110 via 9c258dd24a
-pub(crate) const EARLY_POLICY_HELPER: (u64, u64, u64) = (0, 1, 110);
-// helper-gate: first in tools-v0.1.111 via 68c167d71e
-const LANE_JOB_FIXES_HELPER: (u64, u64, u64) = (0, 1, 111);
-
-// helper-gate: first in tools-v0.1.126 via 951a585bd7
-const PR_LANE_PACKAGES_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 pub(crate) fn pr_lane_packages(facts: &RepoFacts) -> bool {
     facts

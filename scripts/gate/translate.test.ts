@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from "bun:test"
 import { entries, type Guard, packageGuard, packageGuardAllows, shellCommand, translate, type Workflow } from "./translate.ts"
-import { spawnSanitized } from "./main.ts"
+import { spawnSanitized, stepEnvironment } from "./main.ts"
 
 const withoutHelperVersion = (value: unknown): unknown => JSON.parse(JSON.stringify(value).replace(/velnor-ci \d+\.\d+\.\d+/g, "velnor-ci"))
 
@@ -18,6 +18,31 @@ describe("workflow translation", () => {
     expect(translate(jsonFormat)).toBe("cargo check --locked")
     expect(translate("cargo run --locked --target host-tuple --package velnor-gen --bin velnor-gen -- generate", "aarch64-apple-darwin"))
       .toBe("target/aarch64-apple-darwin/debug/velnor-gen  generate")
+  })
+
+  test("preserves and executes the helper-gate payload", async () => {
+    const marker = "helper-gate-payload-ran"
+    const payload = `console.log("${marker}")`
+    const workflow: Workflow = {
+      jobs: {
+        "lint-helper-gates": {
+          steps: [{
+            name: "base-owned helper gates",
+            run: 'bun --no-env-file --config=/dev/null -e "$VELNOR_HELPER_GATES_CI"',
+            env: { VELNOR_HELPER_GATES_CI: payload, UNLISTED_ENV: "discard" },
+          }],
+        },
+      },
+    }
+    const entry = entries(workflow, "ci.yml", "linux", false)[0]!
+    expect(entry.env?.VELNOR_HELPER_GATES_CI).toBe(payload)
+    const environment = stepEnvironment({ PATH: process.env.PATH, ...entry.env }, entry.job)
+    expect(environment.VELNOR_HELPER_GATES_CI).toBe(payload)
+    expect(environment.UNLISTED_ENV).toBeUndefined()
+    const child = spawnSanitized(shellCommand(entry.shell, entry.command!), { env: environment, stdout: "pipe", stderr: "pipe" })
+    const stdout = await new Response(child.stdout).text()
+    expect(await child.exited).toBe(0)
+    expect(stdout).toContain(marker)
   })
 
   test("excludes every skipped step category and reports why", () => {
