@@ -38,7 +38,7 @@ describe("rule 5: the helper gates block Required", () => {
     expect(run.startsWith('"$RUNNER_TEMP/helper-gates-bun/bun" --no-env-file --config=/dev/null')).toBe(true);
     expect(run).not.toContain("mise");
     expect(run).not.toContain("bun@1.");
-    expect(job?.steps[tests]?.run?.startsWith('"$RUNNER_TEMP/helper-gates-bun/bun" --no-env-file --config=/dev/null')).toBe(true);
+    expect(job?.steps[tests]?.run?.startsWith('PATH="$RUNNER_TEMP/helper-gates-bun:$PATH" "$RUNNER_TEMP/helper-gates-bun/bun" --no-env-file --config=/dev/null')).toBe(true);
     expect(job?.steps[tests]?.run).toContain("test ./scripts/*helper-gates*.test.ts");
   });
 

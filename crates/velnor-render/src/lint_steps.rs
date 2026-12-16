@@ -91,7 +91,7 @@ pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
         LintCommand::HelperGateTests => RenderedStep {
             name: "Run the helper-gate regression suites".to_owned(),
             run: Some(format!(
-                "{HELPER_GATES_BUN} --no-env-file --config=/dev/null test ./scripts/*helper-gates*.test.ts"
+                "PATH=\"$RUNNER_TEMP/helper-gates-bun:$PATH\" {HELPER_GATES_BUN} --no-env-file --config=/dev/null test ./scripts/*helper-gates*.test.ts"
             )),
             ..RenderedStep::generated()
         },

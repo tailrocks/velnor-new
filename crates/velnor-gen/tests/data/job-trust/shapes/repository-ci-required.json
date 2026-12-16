@@ -488,7 +488,7 @@
         },
         {
           "name": "Run the helper-gate regression suites",
-          "run": "\"$RUNNER_TEMP/helper-gates-bun/bun\" --no-env-file --config=/dev/null test ./scripts/*helper-gates*.test.ts"
+          "run": "PATH=\"$RUNNER_TEMP/helper-gates-bun:$PATH\" \"$RUNNER_TEMP/helper-gates-bun/bun\" --no-env-file --config=/dev/null test ./scripts/*helper-gates*.test.ts"
         }
       ],
       "timeout-minutes": 15

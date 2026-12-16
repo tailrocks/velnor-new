@@ -14,15 +14,22 @@ const ROOT = join(import.meta.dir, "..");
 export const PR_ENV = { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "main" };
 export const TRIVIAL_SUITE = 'import { expect, test } from "bun:test";\ntest("ok", () => expect(1).toBe(1));\n';
 
-type Step = { run?: string; env?: Record<string, string> };
+type Step = { name?: string; run?: string; env?: Record<string, string> };
 type Job = { steps: Step[] };
 
-export function ciInvocation(): { run: string; env: Record<string, string> } {
+function helperGatesStep(pick: (step: Step & { name?: string }) => boolean): { run: string; env: Record<string, string> } {
   const workflow = Bun.YAML.parse(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8")) as { jobs: Record<string, Job> };
-  const steps = workflow.jobs["lint-helper-gates"]?.steps ?? [];
-  const step = steps.find((candidate) => candidate.env?.VELNOR_HELPER_GATES_CI !== undefined);
-  if (step?.run === undefined) throw new Error("the Helper gates job has no run step");
+  const step = (workflow.jobs["lint-helper-gates"]?.steps ?? []).find(pick);
+  if (step?.run === undefined) throw new Error("the Helper gates job has no such run step");
   return { run: step.run, env: step.env ?? {} };
+}
+
+export function ciInvocation(): { run: string; env: Record<string, string> } {
+  return helperGatesStep((candidate) => candidate.env?.VELNOR_HELPER_GATES_CI !== undefined);
+}
+
+export function suitesInvocation(): { run: string; env: Record<string, string> } {
+  return helperGatesStep((candidate) => candidate.name === "Run the helper-gate regression suites");
 }
 
 export type EntryRepo = { readonly repo: Repo; readonly base: string };

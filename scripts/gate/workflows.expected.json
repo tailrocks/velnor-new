@@ -1462,7 +1462,7 @@
   {
     "job": "lint-helper-gates",
     "step": "Run the helper-gate regression suites",
-    "command": "\"$RUNNER_TEMP/helper-gates-bun/bun\" --no-env-file --config=/dev/null test ./scripts/*helper-gates*.test.ts",
+    "command": "PATH=\"$RUNNER_TEMP/helper-gates-bun:$PATH\" \"$RUNNER_TEMP/helper-gates-bun/bun\" --no-env-file --config=/dev/null test ./scripts/*helper-gates*.test.ts",
     "shell": "bash -p -e -o pipefail {0}"
   },
   {

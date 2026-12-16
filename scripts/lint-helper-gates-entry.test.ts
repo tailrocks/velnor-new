@@ -5,7 +5,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { disposeAll } from "./helper-gates-harness.testlib";
-import { ENV_FILES, entryRepo, expectNeedsVia, lowerWithoutVia, plantForgedMirror, runEntry } from "./helper-gates-entry.testlib";
+import { ENV_FILES, entryRepo, expectNeedsVia, lowerWithoutVia, plantForgedMirror, runEntry, suitesInvocation } from "./helper-gates-entry.testlib";
 
 setDefaultTimeout(180_000);
 afterAll(disposeAll);
@@ -164,6 +164,15 @@ describe("decision 1: the command that CI runs for the Helper gates job cannot b
     lowerWithoutVia(bad.repo);
     bad.repo.commit("lower TAP_HELPER");
     expectNeedsVia(runEntry(bad.repo, { PATH: "/usr/bin:/bin" }));
+  });
+
+  test("E-10 the regression suites find the verified Bun by name, with no bun on PATH", () => {
+    const { repo } = entryRepo();
+    repo.write("scripts/probe-helper-gates.test.ts", 'import { expect, test } from "bun:test";\ntest("bun is on PATH", () => {\n  const child = Bun.spawnSync(["bun", "--version"], { stdout: "pipe" });\n  expect(child.exitCode).toBe(0);\n  expect(child.stdout.toString().trim()).toBe(Bun.version);\n});\n');
+    repo.commit("add a suite that starts bun by name");
+    const outcome = runEntry(repo, { PATH: "/usr/bin:/bin" }, suitesInvocation());
+    expect(outcome.code, outcome.stdout + outcome.stderr).toBe(0);
+    expect(outcome.stdout + outcome.stderr).toContain("bun is on PATH");
   });
 
   test("E-7 local execution uses its explicit base and CI ignores an ambient override", () => {

@@ -59,10 +59,11 @@ fn helper_gates_isolate_bun_and_run_the_base_verdict_before_candidate_tests() ->
     let commands = commands(job);
     assert_eq!(commands.len(), 3, "{commands:?}");
     assert!(commands[1].contains("$VELNOR_HELPER_GATES_CI"));
+    assert!(commands[2].starts_with("PATH=\"$RUNNER_TEMP/helper-gates-bun:$PATH\" "));
     assert!(commands[2].contains("test ./scripts/*helper-gates*.test.ts"));
     for command in &commands[1..] {
         assert!(
-            command.starts_with("\"$RUNNER_TEMP/helper-gates-bun/bun\" --no-env-file --config=/dev/null "),
+            command.contains("\"$RUNNER_TEMP/helper-gates-bun/bun\" --no-env-file --config=/dev/null "),
             "{command}"
         );
         assert!(!command.contains("mise"), "{command}");
