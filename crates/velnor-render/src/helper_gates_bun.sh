@@ -8,30 +8,34 @@ fetch_branch() {
   git fetch --no-tags --force --quiet --depth=1 origin "+refs/heads/$1:refs/remotes/origin/$1" || fail "cannot fetch the base branch $1"
   printf 'refs/remotes/origin/%s' "$1"
 }
-case "$EVENT" in
+case "$VELNOR_HELPER_GATES_EVENT" in
   schedule | workflow_dispatch)
     source=HEAD
     ;;
+  local)
+    [ -n "${VELNOR_HELPER_GATES_BASE:-}" ] || fail "a local run needs VELNOR_HELPER_GATES_BASE"
+    source=$VELNOR_HELPER_GATES_BASE
+    ;;
   pull_request)
-    [ -n "$BASE_REF" ] || fail "the pull request names no base branch"
-    source=$(fetch_branch "$BASE_REF")
+    [ -n "$VELNOR_HELPER_GATES_BASE_REF" ] || fail "the pull request names no base branch"
+    source=$(fetch_branch "$VELNOR_HELPER_GATES_BASE_REF")
     ;;
   merge_group)
-    branch=${MERGE_BASE_REF#refs/heads/}
-    { [ "$branch" != "$MERGE_BASE_REF" ] && [ -n "$branch" ]; } || fail "the merge group event has no base_ref"
+    branch=${VELNOR_HELPER_GATES_MERGE_BASE_REF#refs/heads/}
+    { [ "$branch" != "$VELNOR_HELPER_GATES_MERGE_BASE_REF" ] && [ -n "$branch" ]; } || fail "the merge group event has no base_ref"
     source=$(fetch_branch "$branch")
     ;;
   push)
-    [[ "$PUSH_BEFORE" =~ ^[0-9a-f]{40}$ ]] || fail "the push event has no before commit"
-    if [[ "$PUSH_BEFORE" =~ ^0+$ ]]; then
+    [[ "$VELNOR_HELPER_GATES_PUSH_BEFORE" =~ ^[0-9a-f]{40}$ ]] || fail "the push event has no before commit"
+    if [[ "$VELNOR_HELPER_GATES_PUSH_BEFORE" =~ ^0+$ ]]; then
       source=HEAD
     else
-      git fetch --no-tags --force --quiet --depth=1 origin "$PUSH_BEFORE" || fail "cannot fetch the commit before the push"
-      source=$PUSH_BEFORE
+      git fetch --no-tags --force --quiet --depth=1 origin "$VELNOR_HELPER_GATES_PUSH_BEFORE" || fail "cannot fetch the commit before the push"
+      source=$VELNOR_HELPER_GATES_PUSH_BEFORE
     fi
     ;;
   *)
-    fail "unsupported event $EVENT"
+    fail "unsupported event $VELNOR_HELPER_GATES_EVENT"
     ;;
 esac
 commit=$(git rev-parse --verify -q "$source^{commit}") || fail "cannot resolve $source"

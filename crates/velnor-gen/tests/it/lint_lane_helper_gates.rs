@@ -141,7 +141,12 @@ fn the_helper_gates_install_bun_from_the_base_lock_with_checksums_enforced() -> 
         assert!(run.contains(needle), "{needle}");
     }
     assert!(!run.contains("${{"), "{run}");
-    for name in ["EVENT", "BASE_REF", "MERGE_BASE_REF", "PUSH_BEFORE"] {
+    for name in [
+        "VELNOR_HELPER_GATES_EVENT",
+        "VELNOR_HELPER_GATES_BASE_REF",
+        "VELNOR_HELPER_GATES_MERGE_BASE_REF",
+        "VELNOR_HELPER_GATES_PUSH_BEFORE",
+    ] {
         assert!(step["env"][name].as_str().is_some_and(|value| value.starts_with("${{")), "{name}");
     }
     Ok(())

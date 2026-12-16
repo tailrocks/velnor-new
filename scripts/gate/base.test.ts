@@ -107,6 +107,49 @@ jobs:
     }
   })
 
+  test("runs the base-locked Bun installer locally with the resolved base and no workflow event", async () => {
+    const root = await mkdtemp(join(tmpdir(), "gate-helper-bun-"))
+    try {
+      await git(root, "init", "--quiet")
+      await git(root, "config", "user.email", "gate@example.invalid")
+      await git(root, "config", "user.name", "Gate Test")
+      await Bun.write(join(root, "a"), "a")
+      await git(root, "add", ".")
+      await git(root, "commit", "--quiet", "-m", "a")
+      await Bun.write(join(root, ".github/workflows/ci.yml"), `defaults:
+  run:
+    shell: bash
+jobs:
+  lint-helper-gates:
+    steps:
+      - name: install bun
+        run: bash --noprofile --norc -e -o pipefail -c "$VELNOR_HELPER_GATES_BUN"
+        env:
+          VELNOR_HELPER_GATES_BUN: echo "event=$VELNOR_HELPER_GATES_EVENT base=$VELNOR_HELPER_GATES_BASE pr=$VELNOR_HELPER_GATES_BASE_REF mg=$VELNOR_HELPER_GATES_MERGE_BASE_REF push=$VELNOR_HELPER_GATES_PUSH_BEFORE"
+          VELNOR_HELPER_GATES_EVENT: \${{ github.event_name }}
+          VELNOR_HELPER_GATES_BASE_REF: \${{ github.base_ref }}
+          VELNOR_HELPER_GATES_MERGE_BASE_REF: \${{ github.event.merge_group.base_ref }}
+          VELNOR_HELPER_GATES_PUSH_BEFORE: \${{ github.event.before }}
+`)
+      await Bun.write(join(root, ".github/workflows/repository-checks.yml"), "jobs: {}\n")
+      const gate = Bun.spawn([process.execPath, "--no-env-file", fileURLToPath(new URL("./main.ts", import.meta.url)), "--job", "lint-helper-gates", "--base", "HEAD", "--full-history"], {
+        cwd: root,
+        env: { PATH: process.env.PATH, VELNOR_HELPER_GATES_BASE: "ambient-base-must-not-leak" },
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const [stdout, stderr] = await Promise.all([new Response(gate.stdout).text(), new Response(gate.stderr).text()])
+      expect(await gate.exited, stderr).toBe(0)
+      const head = Bun.spawn(["git", "rev-parse", "HEAD"], { cwd: root, stdout: "pipe" })
+      const sha = (await new Response(head.stdout).text()).trim()
+      expect(await head.exited).toBe(0)
+      expect(stdout).toContain(`event=local base=${sha} pr= mg= push=\n`)
+      expect(stdout).not.toContain("ambient-base-must-not-leak")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test("reports an invalid base before any build and with a selected job", async () => {
     const root = await mkdtemp(join(tmpdir(), "gate-early-base-"))
     try {

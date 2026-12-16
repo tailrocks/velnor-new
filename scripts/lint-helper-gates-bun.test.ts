@@ -29,8 +29,8 @@ function lexists(path: string): boolean {
   }
 }
 
-function lock(version: string, checksum: string): string {
-  return `[[tools.bun]]\nversion = "${version}"\nbackend = "core:bun"\n\n[tools.bun."platforms.linux-x64"]\nchecksum = "sha256:${checksum}"\nurl = "https://example.invalid/bun.zip"\n`;
+function lock(version: string, checksum: string, platform = "linux-x64"): string {
+  return `[[tools.bun]]\nversion = "${version}"\nbackend = "core:bun"\n\n[tools.bun."platforms.${platform}"]\nchecksum = "sha256:${checksum}"\nurl = "https://example.invalid/bun.zip"\n`;
 }
 
 const BASE_LOCK = lock("1.4.5", "a".repeat(64));
@@ -65,10 +65,10 @@ function run(s: Setup, env: Record<string, string>, real = false): { code: numbe
       PATH: real ? (process.env.PATH ?? "") : `${s.bin}:${process.env.PATH ?? ""}`,
       HOME: s.temp,
       RUNNER_TEMP: runnerTemp,
-      EVENT: "pull_request",
-      BASE_REF: "main",
-      MERGE_BASE_REF: "",
-      PUSH_BEFORE: "",
+      VELNOR_HELPER_GATES_EVENT: "pull_request",
+      VELNOR_HELPER_GATES_BASE_REF: "main",
+      VELNOR_HELPER_GATES_MERGE_BASE_REF: "",
+      VELNOR_HELPER_GATES_PUSH_BEFORE: "",
       ...Object.fromEntries(Object.entries(env).filter(([name]) => name !== "FAKE_MISE_FAILS")),
     },
     stdout: "pipe",
@@ -153,39 +153,53 @@ describe("F1: the Bun the helper gates run is the one the base commit locks, wit
 
   test("B-5 every event names its base, and what it cannot name is refused", () => {
     const s = setup();
-    const merged = run(s, { EVENT: "merge_group", MERGE_BASE_REF: "refs/heads/main", BASE_REF: "" });
+    const merged = run(s, { VELNOR_HELPER_GATES_EVENT: "merge_group", VELNOR_HELPER_GATES_MERGE_BASE_REF: "refs/heads/main", VELNOR_HELPER_GATES_BASE_REF: "" });
     expect(merged.code).toBe(0);
     expect(merged.stdout).toContain(s.base);
-    refused(run(setup(), { EVENT: "merge_group", MERGE_BASE_REF: "main" }), "no base_ref");
-    refused(run(setup(), { EVENT: "pull_request", BASE_REF: "" }), "names no base branch");
-    refused(run(setup(), { BASE_REF: "a..b" }), "not a valid ref");
-    refused(run(setup(), { EVENT: "pull_request_target" }), "unsupported event");
-    refused(run(setup(), { EVENT: "push", PUSH_BEFORE: "not-a-sha" }), "no before commit");
+    refused(run(setup(), { VELNOR_HELPER_GATES_EVENT: "merge_group", VELNOR_HELPER_GATES_MERGE_BASE_REF: "main" }), "no base_ref");
+    refused(run(setup(), { VELNOR_HELPER_GATES_EVENT: "pull_request", VELNOR_HELPER_GATES_BASE_REF: "" }), "names no base branch");
+    refused(run(setup(), { VELNOR_HELPER_GATES_BASE_REF: "a..b" }), "not a valid ref");
+    refused(run(setup(), { VELNOR_HELPER_GATES_EVENT: "pull_request_target" }), "unsupported event");
+    refused(run(setup(), { VELNOR_HELPER_GATES_EVENT: "push", VELNOR_HELPER_GATES_PUSH_BEFORE: "not-a-sha" }), "no before commit");
     for (const event of ["schedule", "workflow_dispatch"]) {
       const head = setup();
-      const outcome = run(head, { EVENT: event });
+      const outcome = run(head, { VELNOR_HELPER_GATES_EVENT: event });
       expect(outcome.code, event).toBe(0);
       expect(outcome.mise, event).toContain("bun@9.9.9");
     }
-    const created = run(setup(), { EVENT: "push", PUSH_BEFORE: "0".repeat(40) });
+    const local = run(s, { VELNOR_HELPER_GATES_EVENT: "local", VELNOR_HELPER_GATES_BASE: s.base });
+    expect(local.code, local.stderr).toBe(0);
+    expect(local.mise).toContain("bun@1.4.5");
+    expect(local.stdout).toContain(s.base);
+    refused(run(setup(), { VELNOR_HELPER_GATES_EVENT: "local" }), "needs VELNOR_HELPER_GATES_BASE");
+    const created = run(setup(), { VELNOR_HELPER_GATES_EVENT: "push", VELNOR_HELPER_GATES_PUSH_BEFORE: "0".repeat(40) });
     expect(created.code).toBe(0);
     expect(created.mise).toContain("bun@9.9.9");
     const pushed = setup();
     const before = pushed.base;
-    const outcome = run(pushed, { EVENT: "push", PUSH_BEFORE: before });
+    const outcome = run(pushed, { VELNOR_HELPER_GATES_EVENT: "push", VELNOR_HELPER_GATES_PUSH_BEFORE: before });
     expect(outcome.code, outcome.stderr).toBe(0);
     expect(outcome.mise).toContain("bun@1.4.5");
   });
 });
 
-const online = await fetch("https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip", { method: "HEAD", signal: AbortSignal.timeout(5000) })
-  .then((response) => response.ok || response.status === 302)
-  .catch(() => false);
-const hasMise = Bun.spawnSync(["mise", "--version"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
-const real = test.skipIf(!online || !hasMise);
+describe("F1 against the real mise in locked mode", () => {
+  test("B-6 an install the base lock cannot verify for this platform is refused before any download", () => {
+    const hasMise = Bun.spawnSync(["mise", "--version"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
+    expect(hasMise).toBe(true);
+    const s = setup(lock("1.4.5", "a".repeat(64), "windows-x64"));
+    const outcome = run(s, { HTTPS_PROXY: "http://127.0.0.1:9" }, true);
+    expect(outcome.code).not.toBe(0);
+    expect(outcome.stderr).toContain("cannot install Bun 1.4.5 from the mise.lock of");
+    expect(outcome.stderr + outcome.stdout).toContain("No lockfile URL found for bun@1.4.5");
+    expect(outcome.linked).toBe(false);
+  });
+});
 
-describe("F1 against the real mise", () => {
-  real("B-6 the pinned checksum installs Bun, and a tampered checksum fails the install and exports nothing", () => {
+const liveMise = test.skipIf(process.env.VELNOR_LIVE_MISE_TESTS !== "1");
+
+describe("F1 against the real mise and the real Bun release", () => {
+  liveMise("B-7 the pinned checksum installs Bun, and a tampered checksum fails the install and links nothing", () => {
     const good = setup(REAL_LOCK);
     const installed = run(good, {}, true);
     expect(installed.code, installed.stderr).toBe(0);
@@ -197,6 +211,6 @@ describe("F1 against the real mise", () => {
     const refusedInstall = run(tampered, {}, true);
     expect(refusedInstall.code).not.toBe(0);
     expect(refusedInstall.linked).toBe(false);
-    expect(refusedInstall.stderr).toContain("cannot install Bun");
+    expect(refusedInstall.stderr + refusedInstall.stdout).toContain("Checksum mismatch");
   });
 });
