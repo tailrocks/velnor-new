@@ -80,7 +80,10 @@ pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
                     "VELNOR_HELPER_GATES_MERGE_BASE_REF",
                     "${{ github.event.merge_group.base_ref }}",
                 ),
-                ("VELNOR_HELPER_GATES_PUSH_BEFORE", "${{ github.event.before }}"),
+                (
+                    "VELNOR_HELPER_GATES_PUSH_BEFORE",
+                    "${{ github.event.before }}",
+                ),
             ]
             .map(|(name, value)| (name.to_owned(), Value::Expr(value.to_owned())))
             .into_iter()

@@ -185,7 +185,7 @@ const CASES: readonly Case[] = [
     name: "a root workspace dependency of velnor-model with a path key",
     path: "Cargo.toml",
     fragments: ["sha2", "plain registry dependency"],
-    apply: (tree) => edit(tree.repo, "Cargo.toml", (text) => text.replace('sha2 = { version = "=0.11.1" }', 'sha2 = { version = "=0.11.1", path = "crates/evil" }')),
+    apply: (tree) => edit(tree.repo, "Cargo.toml", (text) => text.replace(/^sha2 = \{ version = "(=[^"]+)" \}/m, (_line, version: string) => `sha2 = { version = "${version}", path = "crates/evil" }`)),
   },
   {
     name: "a root workspace dependency of velnor-model with a git key",
