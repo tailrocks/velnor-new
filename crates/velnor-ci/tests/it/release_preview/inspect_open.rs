@@ -204,6 +204,81 @@ fn open_preview_fails_naming_the_tag_when_the_draft_is_never_listed() {
 }
 
 #[test]
+fn open_preview_does_not_take_another_draft_with_the_tag_for_its_own() {
+    let r = repo();
+    let lagging = FakePreviewApi::new("acme/widget", "main", COMMIT_A);
+    {
+        let mut st = lagging.state();
+        st.stale_lists_after_create = usize::MAX;
+        st.inject_on_ref_lookup = Some(FakeRelease {
+            id: 500,
+            tag_name: tag_of(COMMIT_A),
+            name: Some(version_a().to_string()),
+            draft: true,
+            prerelease: true,
+            created_at: "2026-12-01T00:00:00Z".to_owned(),
+            published_at: None,
+            author_login: Some("github-actions[bot]".to_owned()),
+            author_type: Some("Bot".to_owned()),
+            assets: Vec::new(),
+        });
+    }
+    let error = open_preview(
+        &lagging,
+        &lagging,
+        &lagging,
+        &r,
+        COMMIT_A,
+        &version_a(),
+        &archives(),
+    )
+    .expect_err("only another draft with the tag is listed");
+    assert!(error.to_string().contains(&tag_of(COMMIT_A)), "{error}");
+    let left: Vec<u64> = lagging
+        .state()
+        .releases
+        .iter()
+        .map(|release| release.id)
+        .collect();
+    assert_eq!(left, vec![500]);
+}
+
+#[test]
+fn open_preview_reports_both_failures_when_the_unlisted_draft_cannot_be_deleted() {
+    let r = repo();
+    let lagging = FakePreviewApi::new("acme/widget", "main", COMMIT_A);
+    {
+        let mut st = lagging.state();
+        st.stale_lists_after_create = usize::MAX;
+        st.refuse_release_delete = Some("http status: 403".to_owned());
+    }
+    let error = open_preview(
+        &lagging,
+        &lagging,
+        &lagging,
+        &r,
+        COMMIT_A,
+        &version_a(),
+        &archives(),
+    )
+    .expect_err("an unlisted draft that cannot be deleted");
+    let left: Vec<u64> = lagging
+        .state()
+        .releases
+        .iter()
+        .map(|release| release.id)
+        .collect();
+    let [id] = left.as_slice() else {
+        unreachable!("the draft stays: {left:?}");
+    };
+    let text = error.to_string();
+    assert!(text.contains(&tag_of(COMMIT_A)), "{text}");
+    assert!(text.contains(&format!("({id})")), "{text}");
+    assert!(text.contains("deleting draft"), "{text}");
+    assert!(text.contains("http status: 403"), "{text}");
+}
+
+#[test]
 fn inspect_superseded_encodes_branch_with_fragment_and_hashes() {
     let r = repo();
     let superseded = FakePreviewApi::new("acme/widget", "release#canary", COMMIT_B);

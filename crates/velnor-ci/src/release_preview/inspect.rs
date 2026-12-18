@@ -157,7 +157,7 @@ pub fn open_preview(
             )?,
             "created release",
         )?;
-        if let Err(unlisted) = await_listed_draft(github, repo, &inspected.tag) {
+        if let Err(unlisted) = await_listed_draft(github, repo, &inspected.tag, created.id) {
             return Err(
                 match github.delete(&format!("/repos/{repo}/releases/{}", created.id)) {
                     Ok(()) => unlisted,
@@ -176,11 +176,12 @@ fn await_listed_draft(
     github: &dyn PreviewApi,
     repo: &Repo,
     tag: &PlainName,
+    created_id: u64,
 ) -> Result<(), CiError> {
     for attempt in 1..=DRAFT_LISTING_ATTEMPTS {
         let listed = list_releases(github, repo)?
             .iter()
-            .any(|release| release.draft && release.tag_name == tag.as_str());
+            .any(|release| release.id == created_id && release.draft);
         if listed {
             return Ok(());
         }
@@ -189,7 +190,7 @@ fn await_listed_draft(
         }
     }
     Err(CiError::new(format!(
-        "the draft release {tag} was created but the release listing did not show it after {DRAFT_LISTING_ATTEMPTS} attempts"
+        "the draft release {tag} ({created_id}) was created but the release listing did not show it after {DRAFT_LISTING_ATTEMPTS} attempts"
     )))
 }
 

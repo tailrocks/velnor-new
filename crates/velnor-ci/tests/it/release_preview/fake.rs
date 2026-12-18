@@ -84,6 +84,7 @@ pub(super) struct FakePreviewState {
     pub(super) hidden_release: Option<(u64, usize)>,
     pub(super) draft_listed: bool,
     pub(super) waited: Duration,
+    pub(super) refuse_release_delete: Option<String>,
 }
 
 impl Default for FakePreviewState {
@@ -111,6 +112,7 @@ impl Default for FakePreviewState {
             hidden_release: None,
             draft_listed: false,
             waited: Duration::ZERO,
+            refuse_release_delete: None,
         }
     }
 }

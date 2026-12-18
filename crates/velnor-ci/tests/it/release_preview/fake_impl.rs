@@ -227,6 +227,9 @@ impl GitHubWrite for FakePreviewApi {
             .strip_prefix(&prefix)
             .ok_or_else(|| CiError::missing(format!("DELETE {path}: http status: 404")))?;
         if let Some(id_text) = rest.strip_prefix("/releases/") {
+            if let Some(ref message) = st.refuse_release_delete {
+                return Err(CiError::new(message.clone()));
+            }
             let id: u64 = id_text
                 .parse()
                 .map_err(|_| CiError::missing(format!("DELETE {path}: http status: 404")))?;
