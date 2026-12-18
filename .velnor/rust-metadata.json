@@ -295,7 +295,7 @@
         },
         {
           "name": "velnor-ci",
-          "version": "0.1.135",
+          "version": "0.1.136",
           "manifest": "crates/velnor-ci/Cargo.toml",
           "dependencies": [
             {
@@ -531,7 +531,7 @@
         },
         {
           "name": "velnor-gen",
-          "version": "0.1.135",
+          "version": "0.1.136",
           "manifest": "crates/velnor-gen/Cargo.toml",
           "dependencies": [
             {
@@ -2742,15 +2742,15 @@
     "Cargo.toml": "8ec85c1f5f7c74d29a3d772d0db9501dafc90cd7b147bcfb55eb543750f0e616",
     "crates/velnor-archive-guard/Cargo.toml": "3219fa52cd68e081e3637fb4c4ee5c361fa5fbb995df81170c3683e6e3b59bf6",
     "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
-    "crates/velnor-ci/Cargo.toml": "2bc9592713d864474ebca75b516d407f90eb66fa18df600e34efddfef9c31d4f",
-    "crates/velnor-gen/Cargo.toml": "555acfd4b1c2a103317322a235a83944006e9248016d1363e68b31bc3ab8095d",
+    "crates/velnor-ci/Cargo.toml": "6223afc8c85227a03dc2d320281aaaaf8645ac336fba67856ec8efdb6032c6c4",
+    "crates/velnor-gen/Cargo.toml": "bfc30923630808340cf19906fea5af54d38fb600318972c9a0fab39bab5fce80",
     "crates/velnor-local/Cargo.toml": "516d4ddca0be7ea271a5ac86323a01b9ca6edbd40ae931156c9d07dee3a2f73d",
     "crates/velnor-model/Cargo.toml": "8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8",
     "crates/velnor-release/Cargo.toml": "dca29d0f14443af5811f5454770fce6193056a6e8e3c0c72ae1729399b176459",
     "crates/velnor-render/Cargo.toml": "71bb93bc3b049d7f387be28e8442b37c36c902ce9295e39d56aa38abeb66d46d",
     "crates/velnor-resource-probe/Cargo.toml": "43762b2c9ad022824a51e68c9327ae656032950d30c029baeaa18032f11c452e",
     "crates/velnor-runner-attestation/Cargo.toml": "6505f3684fb4afe14fe84045c0e616dad82ff9b51fdcea3e170a8bd456dc1376",
-    "crates/velnor-runner-cli/Cargo.toml": "2673646bed5094e42528161257b30f0c8ac598512bab531277a8e746f3a25aaa",
+    "crates/velnor-runner-cli/Cargo.toml": "7c2b44be6ca9e3da7574d6c6e12ddef6f1b3909f452bf0728664385d9b2c0a8c",
     "crates/velnor-runner-core/Cargo.toml": "840a5d400de507934a9977b52967e0e593e2e48ca5eadc248fae44cbca6f005e",
     "crates/velnor-runner-github/Cargo.toml": "1e596798a4f74d18059b3b3f30f596a40e5ab2351d439035435dd11649db0175",
     "crates/velnor-runner-host/Cargo.toml": "359cf3bdb6262fecfe38361892cfbf1581ec8db37e8a8bf4aa10d286707df6e8",
