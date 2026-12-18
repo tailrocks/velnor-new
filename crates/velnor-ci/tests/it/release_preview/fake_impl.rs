@@ -76,6 +76,21 @@ fn get_releases(st: &mut FakePreviewState, query: &str) -> Result<String, CiErro
     {
         release.tag_name = new_tag;
     }
+    if let Some((hidden_id, left)) = st.hidden_release
+        && left > 0
+    {
+        st.hidden_release = Some((hidden_id, left - 1));
+        let visible: Vec<FakeRelease> = st
+            .releases
+            .iter()
+            .filter(|release| release.id != hidden_id)
+            .cloned()
+            .collect();
+        return paginate(&visible, query, release_json);
+    }
+    if let Some((hidden_id, 0)) = st.hidden_release.take() {
+        st.draft_listed = st.releases.iter().any(|release| release.id == hidden_id);
+    }
     paginate(&st.releases, query, release_json)
 }
 
@@ -181,6 +196,9 @@ impl GitHubPost for FakePreviewApi {
                 author_type: Some("Bot".to_owned()),
                 assets: Vec::new(),
             });
+            if st.stale_lists_after_create > 0 {
+                st.hidden_release = Some((id, st.stale_lists_after_create));
+            }
             return Ok(json!({ "id": id }).to_string());
         }
         Err(CiError::new(format!("unexpected POST {path}")))
@@ -188,7 +206,9 @@ impl GitHubPost for FakePreviewApi {
 }
 
 impl GitHubWrite for FakePreviewApi {
-    fn wait(&self, _: Duration) {}
+    fn wait(&self, duration: Duration) {
+        self.state().waited += duration;
+    }
 
     fn upload(&self, _: &str, _: &[u8]) -> Result<String, CiError> {
         Err(CiError::new("unexpected upload"))

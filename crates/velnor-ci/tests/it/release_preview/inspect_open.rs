@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_ci::github::Repo;
+use std::time::Duration;
+
+use velnor_ci::github::{GitHub, Repo};
 use velnor_ci::release::PlainName;
 use velnor_ci::release_preview::{
     PreviewState, inspect_preview, open_preview, preview_commit, preview_tag, preview_version,
@@ -115,6 +117,71 @@ fn open_preview_writes_ref_then_draft_reuses_draft() {
         .is_err()
     );
     assert_eq!(ref_err_api.state().posts.len(), 1);
+}
+
+fn listed_drafts(api: &FakePreviewApi) -> Vec<String> {
+    let body = api
+        .get("/repos/acme/widget/releases?per_page=100&page=1")
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let listed: Vec<serde_json::Value> =
+        serde_json::from_str(&body).unwrap_or_else(|e| unreachable!("{e}"));
+    listed
+        .iter()
+        .filter(|release| release["draft"] == true)
+        .filter_map(|release| release["tag_name"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn open_preview_reports_open_only_once_the_draft_is_listed() {
+    let r = repo();
+    let lagging = FakePreviewApi::new("acme/widget", "main", COMMIT_A);
+    lagging.state().stale_lists_after_create = 5;
+    let opened = open_preview(
+        &lagging,
+        &lagging,
+        &lagging,
+        &r,
+        COMMIT_A,
+        &version_a(),
+        &archives(),
+    )
+    .expect("open after the listing catches up");
+    assert_eq!(opened.state, PreviewState::Open);
+    assert!(lagging.state().draft_listed);
+    assert_eq!(listed_drafts(&lagging), vec![tag_of(COMMIT_A)]);
+    assert_eq!(
+        lagging
+            .state()
+            .posts
+            .iter()
+            .filter(|(path, _)| path.ends_with("/releases"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn open_preview_fails_naming_the_tag_when_the_draft_is_never_listed() {
+    let r = repo();
+    let lagging = FakePreviewApi::new("acme/widget", "main", COMMIT_A);
+    lagging.state().stale_lists_after_create = usize::MAX;
+    let error = open_preview(
+        &lagging,
+        &lagging,
+        &lagging,
+        &r,
+        COMMIT_A,
+        &version_a(),
+        &archives(),
+    )
+    .expect_err("a draft that is never listed");
+    assert!(error.to_string().contains(&tag_of(COMMIT_A)), "{error}");
+    let waited = lagging.state().waited;
+    assert!(
+        waited >= Duration::from_secs(30) && waited <= Duration::from_secs(60),
+        "{waited:?}"
+    );
 }
 
 #[test]

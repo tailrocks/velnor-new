@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::Duration;
+
 use serde::Deserialize;
 use velnor_release::PreviewVersion;
 
@@ -15,6 +17,8 @@ use crate::release::PlainName;
 use crate::release_commit::full_sha;
 
 const GITHUB_ACTIONS_BOT: &str = "github-actions[bot]";
+const DRAFT_LISTING_ATTEMPTS: u32 = 30;
+const DRAFT_LISTING_PAUSE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Deserialize)]
 struct PreviewAsset {
@@ -145,8 +149,30 @@ pub fn open_preview(
             })
             .to_string(),
         )?;
+        await_listed_draft(github, repo, &inspected.tag)?;
     }
     Ok(inspected)
+}
+
+fn await_listed_draft(
+    github: &dyn PreviewApi,
+    repo: &Repo,
+    tag: &PlainName,
+) -> Result<(), CiError> {
+    for attempt in 1..=DRAFT_LISTING_ATTEMPTS {
+        let listed = list_releases(github, repo)?
+            .iter()
+            .any(|release| release.draft && release.tag_name == tag.as_str());
+        if listed {
+            return Ok(());
+        }
+        if attempt < DRAFT_LISTING_ATTEMPTS {
+            github.wait(DRAFT_LISTING_PAUSE);
+        }
+    }
+    Err(CiError::new(format!(
+        "the draft release {tag} was created but the release listing did not show it after {DRAFT_LISTING_ATTEMPTS} attempts"
+    )))
 }
 
 fn validate_matching(
