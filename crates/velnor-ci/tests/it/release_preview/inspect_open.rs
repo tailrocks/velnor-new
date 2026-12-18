@@ -182,6 +182,25 @@ fn open_preview_fails_naming_the_tag_when_the_draft_is_never_listed() {
         waited >= Duration::from_secs(30) && waited <= Duration::from_secs(60),
         "{waited:?}"
     );
+    assert!(lagging.state().releases.is_empty());
+
+    {
+        let mut st = lagging.state();
+        st.stale_lists_after_create = 0;
+        st.hidden_release = None;
+    }
+    let reopened = open_preview(
+        &lagging,
+        &lagging,
+        &lagging,
+        &r,
+        COMMIT_A,
+        &version_a(),
+        &archives(),
+    )
+    .expect("open once the listing has caught up");
+    assert_eq!(reopened.state, PreviewState::Open);
+    assert_eq!(listed_drafts(&lagging), vec![tag_of(COMMIT_A)]);
 }
 
 #[test]

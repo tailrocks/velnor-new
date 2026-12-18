@@ -28,6 +28,11 @@ struct PreviewAsset {
 }
 
 #[derive(Debug, Deserialize)]
+struct ApiCreated {
+    id: u64,
+}
+
+#[derive(Debug, Deserialize)]
 struct ApiRef {
     #[serde(rename = "ref")]
     name: String,
@@ -137,19 +142,32 @@ pub fn open_preview(
         )));
     }
     if !inspected.has_draft {
-        github.post(
-            &format!("/repos/{repo}/releases"),
-            &serde_json::json!({
-                "tag_name": tag_name,
-                "target_commitish": commit,
-                "name": version.to_string(),
-                "body": format!("Built from {commit}."),
-                "draft": true,
-                "prerelease": true,
-            })
-            .to_string(),
+        let created: ApiCreated = parse(
+            &github.post(
+                &format!("/repos/{repo}/releases"),
+                &serde_json::json!({
+                    "tag_name": tag_name,
+                    "target_commitish": commit,
+                    "name": version.to_string(),
+                    "body": format!("Built from {commit}."),
+                    "draft": true,
+                    "prerelease": true,
+                })
+                .to_string(),
+            )?,
+            "created release",
         )?;
-        await_listed_draft(github, repo, &inspected.tag)?;
+        if let Err(unlisted) = await_listed_draft(github, repo, &inspected.tag) {
+            return Err(
+                match github.delete(&format!("/repos/{repo}/releases/{}", created.id)) {
+                    Ok(()) => unlisted,
+                    Err(failed) => CiError::new(format!(
+                        "{unlisted}; deleting draft {} failed too: {failed}",
+                        created.id
+                    )),
+                },
+            );
+        }
     }
     Ok(inspected)
 }
