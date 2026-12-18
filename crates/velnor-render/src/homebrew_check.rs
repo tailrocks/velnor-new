@@ -281,7 +281,10 @@ fn cask_gates(config: &HomebrewConfig, cask: &CaskConfig) -> Vec<RenderedStep> {
         ),
         gate(
             format!("Audit cask {name}"),
-            format!("brew audit --strict --cask \"$TAP/{name}\""),
+            format!(
+                "brew audit --strict --cask --os={} \"$TAP/{name}\"",
+                cask.audit_os().codename()
+            ),
         ),
     ]);
     steps
