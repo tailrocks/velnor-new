@@ -14,7 +14,7 @@ use super::{
     Channel, FormulaName, HomebrewError, IdentityProblem, PlatformProblem, SourceRepo, TagForm,
     VERSION_PLACEHOLDER,
 };
-use crate::ReleaseTarget;
+use crate::{MacosRelease, ReleaseTarget};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppBundle(String);
@@ -70,6 +70,13 @@ pub struct CaskConfig {
     pub conflicts_with: Vec<FormulaName>,
     pub caveats: Option<String>,
     pub assets: BTreeMap<ReleaseTarget, String>,
+}
+
+impl CaskConfig {
+    #[must_use]
+    pub fn audit_os(&self) -> MacosRelease {
+        MacosRelease::of_target(&self.macos_deployment_target).unwrap_or(MacosRelease::NEWEST)
+    }
 }
 
 #[derive(Deserialize)]

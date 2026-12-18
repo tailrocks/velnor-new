@@ -75,7 +75,7 @@ pub use homebrew::{
     parse_config, render_cask, valid_asset_template, valid_cask_asset_template,
 };
 pub use macos_version::{
-    MacosDeploymentTargetError, MacosVersion, validate_macos_deployment_target,
+    MacosDeploymentTargetError, MacosRelease, MacosVersion, validate_macos_deployment_target,
 };
 pub use members::{check_release_manifests, root_publishes_to_crates_io};
 pub use plan::{

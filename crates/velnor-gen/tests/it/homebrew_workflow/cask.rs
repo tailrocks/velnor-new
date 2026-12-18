@@ -93,13 +93,13 @@ fn step_with_pos<'a>(
         .ok_or_else(|| format!("missing step {name:?}").into())
 }
 
-fn assert_cask_gates(steps: &[Value], casks: &[(&str, &[&str])]) -> TestResult {
+fn assert_cask_gates(steps: &[Value], casks: &[(&str, &str, &[&str])]) -> TestResult {
     let (detect_idx, _) = step_with_pos(steps, "Check the detected versions")?;
     let tail = &steps[detect_idx + 1..];
-    let total_expected: usize = casks.iter().map(|(_, peers)| 3 + peers.len()).sum();
+    let total_expected: usize = casks.iter().map(|(_, _, peers)| 3 + peers.len()).sum();
     assert_eq!(tail.len(), total_expected);
     let mut cursor = 0;
-    for (name, peers) in casks {
+    for (name, os, peers) in casks {
         let len = 3 + peers.len();
         let group = &tail[cursor..cursor + len];
         cursor += len;
@@ -126,7 +126,7 @@ fn assert_cask_gates(steps: &[Value], casks: &[(&str, &[&str])]) -> TestResult {
             ),
             (
                 format!("Audit cask {name}"),
-                format!("brew audit --strict --cask \"$TAP/{name}\""),
+                format!("brew audit --strict --cask --os={os} \"$TAP/{name}\""),
             ),
         ]);
         for (step, (step_name, command)) in group.iter().zip(expected_steps) {
@@ -163,8 +163,8 @@ fn cask_only_check_workflow_emits_only_linux_safe_cask_gates() -> TestResult {
     assert_cask_gates(
         steps,
         &[
-            ("widget", &["widget-preview"][..]),
-            ("widget-preview", &["widget"][..]),
+            ("widget", "ventura", &["widget-preview"][..]),
+            ("widget-preview", "golden_gate", &["widget"][..]),
         ],
     )?;
 
@@ -182,15 +182,15 @@ fn cask_only_check_workflow_emits_only_linux_safe_cask_gates() -> TestResult {
 fn cask_trust_covers_the_conflict_component() -> TestResult {
     let mut view = load(&samples().join("homebrew-tap-cask"))?;
     let mut cfg = String::from("schema = 1\nbot_app = \"acme-tap-bot\"\n");
-    for (name, conflicts) in [
-        ("alpha", "\"beta\""),
-        ("beta", "\"alpha\", \"gamma\""),
-        ("gamma", "\"beta\""),
-        ("delta", ""),
+    for (name, conflicts, target) in [
+        ("alpha", "\"beta\"", "11.0"),
+        ("beta", "\"alpha\", \"gamma\"", "11.0"),
+        ("gamma", "\"beta\"", "11.0"),
+        ("delta", "", "15.0"),
     ] {
         let _ = write!(
             cfg,
-            "\n[[cask]]\nname = \"{name}\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{{{ version }}}}\"\napp = \"Widget.app\"\nconflicts_with = [{conflicts}]\ndesc = \"Widget\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"{name}-{{{{ version }}}}.zip\"\n"
+            "\n[[cask]]\nname = \"{name}\"\nsource = \"acme/widget\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{{{ version }}}}\"\napp = \"Widget.app\"\nconflicts_with = [{conflicts}]\nmacos_deployment_target = \"{target}\"\ndesc = \"Widget\"\nhomepage = \"https://acme.example\"\n\n[cask.platforms]\nmacos-arm64 = \"{name}-{{{{ version }}}}.zip\"\n"
         );
     }
     view.files.insert(HOMEBREW_CONFIG_PATH, cfg.into_bytes());
@@ -200,10 +200,10 @@ fn cask_trust_covers_the_conflict_component() -> TestResult {
     assert_cask_gates(
         steps,
         &[
-            ("alpha", &["beta", "gamma"]),
-            ("beta", &["alpha", "gamma"]),
-            ("gamma", &["alpha", "beta"]),
-            ("delta", &[]),
+            ("alpha", "golden_gate", &["beta", "gamma"]),
+            ("beta", "golden_gate", &["alpha", "gamma"]),
+            ("gamma", "golden_gate", &["alpha", "beta"]),
+            ("delta", "sequoia", &[]),
         ],
     )
 }
