@@ -185,8 +185,8 @@ fn remove_package_units(repo: &Repo, package: &str) -> ResultTest {
     for line in raw.lines() {
         let invocation: velnor_ci::telemetry::Invocation = serde_json::from_str(line)?;
         for artifact in invocation.artifacts {
-            if !velnor_ci::cargo_package::PackageIdentity::parse(&artifact.package_id)
-                .is_some_and(|identity| identity.name == package)
+            if velnor_ci::cargo_package::PackageIdentity::parse(&artifact.package_id)
+                .is_none_or(|identity| identity.name != package)
             {
                 continue;
             }
@@ -215,7 +215,11 @@ fn remove_package_units(repo: &Repo, package: &str) -> ResultTest {
                 if let Some(unit) = unit
                     && unit.exists()
                 {
-                    assert!(unit.canonicalize()?.starts_with(&target), "{unit:?}");
+                    assert!(
+                        unit.canonicalize()?.starts_with(&target),
+                        "{}",
+                        unit.display()
+                    );
                     fs::remove_dir_all(unit)?;
                     removed = true;
                 }
@@ -241,8 +245,8 @@ fn full_schedule_after_partial_push_does_not_report_new_graph_units_as_waste() -
                 && event.unchanged
                 && event.graph_coverage == velnor_ci::telemetry::GraphCoverage::NewUnit)
     );
-    assert!(waste(&metrics).is_empty(), "{:?}", waste(&metrics));
-    assert!(velnor_ci::report::check(&[metrics.clone()]).is_ok());
+    assert_eq!(waste(&metrics), Vec::<String>::new());
+    assert!(velnor_ci::report::check(std::slice::from_ref(&metrics)).is_ok());
     assert!(
         velnor_ci::report::restore_notices(&[metrics])
             .contains("other v0.1.0 compiled because the saved run used a different Cargo graph")
@@ -282,7 +286,7 @@ fn full_schedule_after_partial_push_does_not_report_new_graph_units_as_waste() -
             .iter()
             .all(|inv| inv.compilations.is_empty())
     );
-    assert!(waste(&warm).is_empty());
+    assert_eq!(waste(&warm), Vec::<String>::new());
     assert!(!velnor_ci::report::restore_notices(&[warm]).contains("different Cargo graph"));
     Ok(())
 }
