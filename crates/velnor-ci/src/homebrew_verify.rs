@@ -34,6 +34,7 @@ use crate::homebrew::{
 const FORMULA_DIRECTORY: &str = "Formula";
 const CASK_DIRECTORY: &str = "Casks";
 const GUARDED_ROOTS: [&str; 2] = [".velnor/", ".github/"];
+const GUARDED_FILES: [&str; 2] = ["mise.toml", "mise.lock"];
 const ALLOWED_FILES: [&str; 3] = ["README.md", "LICENSE", ".gitignore"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,8 +67,12 @@ fn entry_name(
         })
 }
 
+fn is_guarded(path: &str) -> bool {
+    GUARDED_ROOTS.iter().any(|root| path.starts_with(root)) || GUARDED_FILES.contains(&path)
+}
+
 fn allowed_elsewhere(path: &str) -> bool {
-    GUARDED_ROOTS.iter().any(|root| path.starts_with(root))
+    is_guarded(path)
         || ALLOWED_FILES.contains(&path)
         || (path.starts_with("docs/") && path.to_ascii_lowercase().strip_suffix(".rb").is_none())
 }
@@ -97,10 +102,7 @@ pub fn classify(changes: &[Change]) -> Result<Classification, HomebrewVerifyErro
                 path: change.path.clone(),
             });
         }
-        if GUARDED_ROOTS
-            .iter()
-            .any(|root| change.path.starts_with(root))
-        {
+        if is_guarded(&change.path) {
             guarded.insert(change.path.clone());
         }
     }
