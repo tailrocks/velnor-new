@@ -134,10 +134,18 @@ fn report_with_key(
     run: &str,
     key: &str,
 ) -> Result<LaneMetrics, Box<dyn std::error::Error>> {
+    report_with_command(repo, &mut command(repo, event, run), key)
+}
+
+fn report_with_command(
+    repo: &Repo,
+    process: &mut Command,
+    key: &str,
+) -> Result<LaneMetrics, Box<dyn std::error::Error>> {
     let plans = json!([{"family":"target","root":".","restore_step":"restore","save_step":"save"}]);
     let steps = json!({"restore":{"outcome":"success","outputs":{"cache-primary-key":"new-key","cache-matched-key":key,"cache-hit":"false"}}});
     succeed(
-        command(repo, event, run)
+        process
             .arg("report")
             .env("VELNOR_REPORT_CACHES", plans.to_string())
             .env("VELNOR_REPORT_STEPS", steps.to_string()),
@@ -307,6 +315,65 @@ fn a_previously_used_unit_is_waste_even_when_the_schedule_expands_the_graph() ->
             .any(|event| event.package == "other"
                 && event.graph_coverage == velnor_ci::telemetry::GraphCoverage::NewUnit)
     );
+    Ok(())
+}
+
+fn expanded_graph() -> Result<Repo, Box<dyn std::error::Error>> {
+    let repo = partial_cache()?;
+    restore(&repo, "schedule", "3")?;
+    cargo_check(&repo, "schedule", "3", &["--workspace"])?;
+    Ok(repo)
+}
+
+#[test]
+fn a_schedule_on_another_branch_reports_waste() -> ResultTest {
+    let repo = expanded_graph()?;
+    let metrics = report_with_command(
+        &repo,
+        command(&repo, "schedule", "3").env("GITHUB_REF", "refs/heads/other"),
+        &format!("target-{}-2", head(&repo)?),
+    )?;
+    assert_waste(&metrics, "other");
+    assert!(velnor_ci::report::check(&[metrics]).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_parseable_graph_with_a_mismatched_digest_reports_waste() -> ResultTest {
+    let repo = expanded_graph()?;
+    let graph = repo
+        .root()
+        .join("target/.velnor/restored-producer-graph.json");
+    let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&graph)?)?;
+    let units = record["graph"]["units"]
+        .as_array_mut()
+        .ok_or("graph units")?;
+    let unrelated_unit = json!("0000000000000000");
+    assert!(!units.contains(&unrelated_unit));
+    assert!(!hashes(&captured(&repo)?, "other").contains("0000000000000000"));
+    units.push(unrelated_unit);
+    fs::write(graph, serde_json::to_vec(&record)?)?;
+
+    let metrics = report_schedule(&repo, "schedule", "3", "2")?;
+    assert_waste(&metrics, "other");
+    assert!(velnor_ci::report::check(&[metrics]).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_manual_full_run_recognizes_a_new_graph_unit() -> ResultTest {
+    let repo = expanded_graph()?;
+    let metrics = report_schedule(&repo, "workflow_dispatch", "3", "2")?;
+    assert!(
+        metrics
+            .invocations
+            .iter()
+            .flat_map(|inv| &inv.compilations)
+            .any(|event| event.package == "other"
+                && event.graph_coverage == velnor_ci::telemetry::GraphCoverage::NewUnit)
+    );
+    assert!(waste(&metrics).is_empty());
+    assert!(velnor_ci::report::check(&[metrics]).is_ok());
     Ok(())
 }
 
