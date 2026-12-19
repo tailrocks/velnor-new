@@ -148,6 +148,61 @@ fn pruned_doc_and_executable_outputs_are_not_workspace_waste() {
 }
 
 #[test]
+fn normalized_root_package_keeps_pruned_outputs_distinct_from_retained_units() {
+    use std::path::Path;
+    use velnor_ci::observed_units::normalize;
+
+    let checkout = Path::new("/checkout/app");
+    let target = checkout.join("target");
+    let package_id = "path+file:///checkout/app#1.0.0";
+    let doc = artifact(package_id, false, &["target/doc/app/index.html"]);
+    let executable = artifact(package_id, false, &["target/debug/app"]);
+    let retained = [
+        artifact(
+            package_id,
+            false,
+            &["target/debug/deps/libapp-aaaaaaaaaaaaaaaa.rmeta"],
+        ),
+        artifact(
+            package_id,
+            false,
+            &["target/debug/deps/libapp-bbbbbbbbbbbbbbbb.rlib"],
+        ),
+        artifact_kind(
+            package_id,
+            false,
+            &["custom-build"],
+            &["target/debug/build/app-aaaaaaaaaaaaaaaa/build_script_build-aaaaaaaaaaaaaaaa"],
+        ),
+    ];
+    for (artifacts, expected) in [
+        (json!([doc]), false),
+        (json!([executable]), false),
+        (json!([doc, executable, retained[0]]), true),
+        (json!([doc, executable, retained[1]]), true),
+        (json!([doc, executable, retained[2]]), true),
+    ] {
+        let mut metrics = metrics(workspace_app(artifacts, None));
+        normalize(&mut metrics.invocations[0], checkout, &target);
+        let violations = waste(&metrics);
+        if expected {
+            assert_eq!(
+                violations,
+                [".: app v1.0.0 compiled despite usable restored inputs"]
+            );
+        } else {
+            assert!(violations.is_empty(), "{violations:?}");
+        }
+        assert!(
+            metrics.invocations[0]
+                .artifacts
+                .iter()
+                .all(|artifact| artifact.package_id == "path+file://checkout#app@1.0.0")
+        );
+    }
+}
+
+#[test]
 fn pruned_output_classification_keeps_real_library_rebuilds() {
     let waste_line = [".: app v1.0.0 compiled despite usable restored inputs"];
     let under_doc_checkout = workspace_app(
