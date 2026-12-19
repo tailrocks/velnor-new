@@ -52,7 +52,9 @@ fn legacy_units(repo: &Repo, invocation: &mut Value) -> Vec<Unit> {
             let fingerprint = fingerprints.join(format!("{LAYOUT_PACKAGE}-{hash}"));
             let actual = package_fingerprint_path(repo, LAYOUT_PACKAGE, hash)
                 .unwrap_or_else(|| unreachable!("no fingerprint for {target} {hash}"));
-            if actual != fingerprint {
+            if actual == fingerprint {
+                assert_eq!(metadata.parent(), Some(deps.as_path()));
+            } else {
                 let unit = actual.parent().unwrap_or_else(|| unreachable!());
                 let out = unit.join("out");
                 assert_eq!(metadata.parent(), Some(out.as_path()));
@@ -65,8 +67,6 @@ fn legacy_units(repo: &Repo, invocation: &mut Value) -> Vec<Unit> {
                 fs::remove_dir(&out).unwrap_or_else(|error| unreachable!("{error}"));
                 fs::remove_dir(unit).unwrap_or_else(|error| unreachable!("{error}"));
                 assert!(!unit.exists());
-            } else {
-                assert_eq!(metadata.parent(), Some(deps.as_path()));
             }
             let filenames = artifact["filenames"]
                 .as_array_mut()
