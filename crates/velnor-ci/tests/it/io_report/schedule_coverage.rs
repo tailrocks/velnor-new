@@ -3,7 +3,9 @@
 
 use super::provenance_run_boundary::toolchain_binary;
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 use velnor_ci::report::waste;
+use velnor_ci::telemetry::Invocation;
 
 fn fixture_workspace() -> Result<Repo, Box<dyn std::error::Error>> {
     let repo = fixture("schedule-coverage")?;
@@ -13,6 +15,12 @@ fn fixture_workspace() -> Result<Repo, Box<dyn std::error::Error>> {
         ("other/src/lib.rs", "pub fn value() {}\n"),
         ("Cargo.lock", "version = 4\n[[package]]\nname='demo'\nversion='0.1.0'\n[[package]]\nname='other'\nversion='0.1.0'\n"),
     ]);
+    commit_workspace(&repo)?;
+    fs::create_dir_all(repo.root().join("run-temp"))?;
+    Ok(repo)
+}
+
+fn commit_workspace(repo: &Repo) -> ResultTest {
     velnor_gen::io::write_metadata(repo.root())?;
     repo.git(&["add", "--all"]);
     repo.git(&[
@@ -24,8 +32,7 @@ fn fixture_workspace() -> Result<Repo, Box<dyn std::error::Error>> {
         "-qm",
         "fixture",
     ]);
-    fs::create_dir_all(repo.root().join("run-temp"))?;
-    Ok(repo)
+    Ok(())
 }
 
 fn head(repo: &Repo) -> Result<String, Box<dyn std::error::Error>> {
@@ -40,7 +47,9 @@ fn head(repo: &Repo) -> Result<String, Box<dyn std::error::Error>> {
 fn command(repo: &Repo, event: &str, run: &str) -> Command {
     let mut process = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
     process
+        .env_clear()
         .current_dir(repo.root())
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("RUNNER_TEMP", repo.root().join("run-temp"))
         .env("GITHUB_JOB", "rust")
         .env("GITHUB_EVENT_NAME", event)
@@ -51,9 +60,15 @@ fn command(repo: &Repo, event: &str, run: &str) -> Command {
         .env("CARGO_INCREMENTAL", "0")
         .env("CARGO_HOME", repo.root().join("cargo-home"))
         .env("HOME", repo.root())
-        .env_remove("GITHUB_TOKEN")
-        .env_remove("CARGO_TARGET_DIR")
-        .env_remove("RUSTC_WRAPPER");
+        .env(
+            velnor_ci::setup::RUSTUP_AUTO_INSTALL.0,
+            velnor_ci::setup::RUSTUP_AUTO_INSTALL.1,
+        );
+    for setting in ["RUSTUP_HOME", "RUSTUP_TOOLCHAIN"] {
+        if let Some(value) = std::env::var_os(setting) {
+            process.env(setting, value);
+        }
+    }
     process
 }
 
@@ -64,38 +79,60 @@ fn succeed(process: &mut Command) -> Result<Output, Box<dyn std::error::Error>> 
 }
 
 fn cargo_check(repo: &Repo, event: &str, run: &str, selection: &[&str]) -> ResultTest {
-    cargo_check_with_flags(repo, event, run, selection, None)
+    cargo_check_with_setting(repo, event, run, selection, None)
 }
 
-fn cargo_check_with_flags(
+fn cargo_check_with_setting(
     repo: &Repo,
     event: &str,
     run: &str,
     selection: &[&str],
-    flags: Option<&str>,
+    setting: Option<(&str, &str)>,
 ) -> ResultTest {
-    for file in ["velnor-run.log", "velnor-invocations.jsonl"] {
-        fs::write(repo.root().join("run-temp").join(file), "")?;
-    }
     let cargo = toolchain_binary("cargo")?;
     let mut process = command(repo, event, run);
-    process.env("CARGO_TARGET_DIR", repo.root().join("target"));
-    if let Some(flags) = flags {
-        process.env("RUSTFLAGS", flags);
+    if let Some((name, value)) = setting {
+        process.env(name, value);
     }
+    prepare_cargo_check(repo, &mut process, &cargo, selection)?;
+    succeed(&mut process)?;
+    Ok(())
+}
+
+fn prepare_cargo_check(
+    repo: &Repo,
+    process: &mut Command,
+    cargo: &str,
+    selection: &[&str],
+) -> ResultTest {
+    prepare_cargo(repo, process, cargo)?;
+    check_args(process, selection);
+    Ok(())
+}
+
+fn check_args(process: &mut Command, selection: &[&str]) {
     process
         .args([
-            "run",
-            "--",
-            &cargo,
             "check",
             "--locked",
             "--offline",
             "--message-format=json-render-diagnostics",
         ])
         .args(selection);
-    succeed(&mut process)?;
+}
+
+fn prepare_cargo(repo: &Repo, process: &mut Command, cargo: &str) -> ResultTest {
+    for file in ["velnor-run.log", "velnor-invocations.jsonl"] {
+        fs::write(repo.root().join("run-temp").join(file), "")?;
+    }
+    cargo_args(repo, process, cargo);
     Ok(())
+}
+
+fn cargo_args(repo: &Repo, process: &mut Command, cargo: &str) {
+    process
+        .env("CARGO_TARGET_DIR", repo.root().join("target"))
+        .args(["run", "--", cargo]);
 }
 
 fn save(repo: &Repo, event: &str, run: &str) -> ResultTest {
@@ -150,8 +187,9 @@ fn report_with_command(
             .env("VELNOR_REPORT_CACHES", plans.to_string())
             .env("VELNOR_REPORT_STEPS", steps.to_string()),
     )?;
-    let metrics: LaneMetrics =
-        serde_json::from_slice(&fs::read(repo.root().join("run-temp/ci-metrics.json"))?)?;
+    let json = fs::read_to_string(repo.root().join("run-temp/ci-metrics.json"))?;
+    assert!(!json.contains("\"graph_environment\":"));
+    let metrics: LaneMetrics = serde_json::from_str(&json)?;
     assert!(metrics.caches[0].usable_same_lock);
     assert!(
         metrics.verification_errors.is_empty(),
@@ -372,7 +410,7 @@ fn a_manual_full_run_recognizes_a_new_graph_unit() -> ResultTest {
             .any(|event| event.package == "other"
                 && event.graph_coverage == velnor_ci::telemetry::GraphCoverage::NewUnit)
     );
-    assert!(waste(&metrics).is_empty());
+    assert_eq!(waste(&metrics), Vec::<String>::new());
     assert!(velnor_ci::report::check(&[metrics]).is_ok());
     Ok(())
 }
@@ -385,20 +423,20 @@ fn a_command_already_run_by_the_producer_cannot_use_the_new_graph_exemption() ->
     cargo_check(&repo, "schedule", "3", &["-p", "demo", "--all-targets"])?;
     let metrics = report_schedule(&repo, "schedule", "3", "2")?;
     assert_waste(&metrics, "demo");
-    cargo_check_with_flags(
+    cargo_check_with_setting(
         &repo,
         "schedule",
         "3",
         &["-p", "demo", "--all-targets"],
-        Some("--cfg graph_changed"),
+        Some(("RUSTFLAGS", "--cfg graph_changed")),
     )?;
     assert_waste(&report_schedule(&repo, "schedule", "3", "2")?, "demo");
-    cargo_check_with_flags(
+    cargo_check_with_setting(
         &repo,
         "schedule",
         "3",
         &["--workspace"],
-        Some("--cfg graph_changed_again"),
+        Some(("RUSTFLAGS", "--cfg graph_changed_again")),
     )?;
     assert_waste(&report_schedule(&repo, "schedule", "3", "2")?, "other");
 
@@ -449,15 +487,12 @@ fn linked_target_restores_without_new_graph_evidence() -> ResultTest {
     Ok(())
 }
 
-fn captured(repo: &Repo) -> Result<velnor_ci::telemetry::Invocation, Box<dyn std::error::Error>> {
+fn captured(repo: &Repo) -> Result<Invocation, Box<dyn std::error::Error>> {
     let text = fs::read_to_string(repo.root().join("run-temp/velnor-invocations.jsonl"))?;
     Ok(serde_json::from_str(text.trim())?)
 }
 
-fn hashes(
-    invocation: &velnor_ci::telemetry::Invocation,
-    package: &str,
-) -> std::collections::BTreeSet<String> {
+fn hashes(invocation: &Invocation, package: &str) -> std::collections::BTreeSet<String> {
     invocation
         .artifacts
         .iter()
@@ -469,6 +504,255 @@ fn hashes(
         .filter_map(|file| velnor_ci::cache_prune::artifact_hash(file))
         .map(str::to_owned)
         .collect()
+}
+
+fn assert_changed_demo_command(replayed: &Invocation, producer: &Invocation) {
+    let old_units = hashes(producer, "demo");
+    let new_units = hashes(replayed, "demo");
+    assert_ne!(replayed.argv, producer.argv);
+    assert_eq!(replayed.execution, producer.execution);
+    assert!(!old_units.is_empty() && !new_units.is_empty());
+    assert!(old_units.is_disjoint(&new_units));
+}
+
+#[test]
+fn a_changed_cargo_home_config_leaves_the_expanded_command_strict() -> ResultTest {
+    let repo = partial_cache()?;
+    let producer = captured(&repo)?;
+    restore(&repo, "schedule", "3")?;
+    fs::write(
+        repo.root().join("cargo-home/config.toml"),
+        "[profile.dev]\nopt-level = 1\n",
+    )?;
+    cargo_check(&repo, "schedule", "3", &["--workspace"])?;
+    assert_changed_demo_command(&captured(&repo)?, &producer);
+    assert_waste(&report_schedule(&repo, "schedule", "3", "2")?, "demo");
+    Ok(())
+}
+
+#[test]
+fn a_cargo_build_rustflags_override_leaves_the_expanded_command_strict() -> ResultTest {
+    let repo = partial_cache()?;
+    let producer = captured(&repo)?;
+    restore(&repo, "schedule", "3")?;
+    cargo_check_with_setting(
+        &repo,
+        "schedule",
+        "3",
+        &["--workspace"],
+        Some(("CARGO_BUILD_RUSTFLAGS", "--cfg graph_changed")),
+    )?;
+    assert_changed_demo_command(&captured(&repo)?, &producer);
+    assert_waste(&report_schedule(&repo, "schedule", "3", "2")?, "demo");
+    Ok(())
+}
+
+#[test]
+fn a_cargo_home_config_change_during_the_command_leaves_the_report_strict() -> ResultTest {
+    let repo = partial_cache()?;
+    restore(&repo, "schedule", "3")?;
+    let cargo = repo.root().join("cargo");
+    fs::write(
+        &cargo,
+        "#!/bin/sh\nset -eu\n\"$REAL_CARGO\" \"$@\"\nprintf '[profile.dev]\\nopt-level = 1\\n' > \"$CARGO_HOME/config.toml\"\n",
+    )?;
+    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755))?;
+    let mut process = command(&repo, "schedule", "3");
+    process.env("REAL_CARGO", toolchain_binary("cargo")?);
+    prepare_cargo_check(
+        &repo,
+        &mut process,
+        cargo.to_str().ok_or("cargo path")?,
+        &["--workspace"],
+    )?;
+    succeed(&mut process)?;
+
+    assert_waste(&report_schedule(&repo, "schedule", "3", "2")?, "other");
+    Ok(())
+}
+
+#[test]
+fn rustdoc_only_inline_flags_preserve_evidence_of_new_library_units() -> ResultTest {
+    let repo = fixture_workspace()?;
+    repo.write_all(&[
+        ("Cargo.toml", "[package]\nname='demo'\nversion='0.1.0'\nedition='2024'\n[workspace]\nmembers=['other','extra']\nresolver='2'\n"),
+        ("other/Cargo.toml", "[package]\nname='other'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nextra={path='../extra'}\n"),
+        ("extra/Cargo.toml", "[package]\nname='extra'\nversion='0.1.0'\nedition='2024'\n"),
+        ("extra/src/lib.rs", "pub fn value() {}\n"),
+        ("Cargo.lock", "version = 4\n[[package]]\nname='demo'\nversion='0.1.0'\n[[package]]\nname='extra'\nversion='0.1.0'\n[[package]]\nname='other'\nversion='0.1.0'\ndependencies=['extra']\n"),
+    ]);
+    commit_workspace(&repo)?;
+    cargo_check(&repo, "push", "2", &["-p", "demo"])?;
+    save(&repo, "push", "2")?;
+    restore(&repo, "schedule", "3")?;
+    let mut process = command(&repo, "schedule", "3");
+    prepare_cargo(&repo, &mut process, &toolchain_binary("cargo")?)?;
+    succeed(process.args([
+        "doc",
+        "--workspace",
+        "--no-deps",
+        "--locked",
+        "--offline",
+        "--message-format=json-render-diagnostics",
+        "--config",
+        "build.rustdocflags=[\"-D\",\"warnings\"]",
+    ]))?;
+    let recorded = captured(&repo)?;
+    assert!(recorded.artifacts.iter().any(|artifact| {
+        !artifact.fresh
+            && artifact.filenames.iter().any(|file| {
+                let path = std::path::Path::new(file);
+                path.extension().is_some_and(|ext| ext == "rmeta")
+                    && path
+                        .file_stem()
+                        .and_then(std::ffi::OsStr::to_str)
+                        .is_some_and(|name| name.starts_with("libextra-"))
+            })
+    }));
+    let metrics = report_schedule(&repo, "schedule", "3", "2")?;
+    assert!(
+        metrics
+            .invocations
+            .iter()
+            .flat_map(|inv| &inv.compilations)
+            .any(|event| event.package == "extra"
+                && event.graph_coverage == velnor_ci::telemetry::GraphCoverage::NewUnit)
+    );
+    assert!(velnor_ci::report::check(&[metrics]).is_ok());
+    Ok(())
+}
+
+#[test]
+fn an_inline_profile_change_leaves_the_expanded_command_strict() -> ResultTest {
+    let repo = partial_cache()?;
+    let producer = captured(&repo)?;
+    restore(&repo, "schedule", "3")?;
+    cargo_check(
+        &repo,
+        "schedule",
+        "3",
+        &["--workspace", "--config", "profile.dev.opt-level=1"],
+    )?;
+    let consumer = captured(&repo)?;
+    let previous = hashes(&producer, "demo");
+    let current = hashes(&consumer, "demo");
+    assert!(!previous.is_empty() && !current.is_empty());
+    assert!(previous.is_disjoint(&current));
+    assert_waste(&report_schedule(&repo, "schedule", "3", "2")?, "demo");
+    Ok(())
+}
+
+fn formatted_partial() -> Result<Repo, Box<dyn std::error::Error>> {
+    let repo = fixture_workspace()?;
+    let formatter = toolchain_binary("cargo-fmt")?;
+    let bin = std::path::Path::new(&formatter)
+        .parent()
+        .ok_or("toolchain bin")?;
+    let inherited_path = std::env::var_os("PATH").unwrap_or_default();
+    let paths = std::iter::once(bin.to_path_buf()).chain(std::env::split_paths(&inherited_path));
+    let mut format = command(&repo, "push", "2");
+    prepare_cargo(&repo, &mut format, &formatter)?;
+    succeed(
+        format
+            .env("PATH", std::env::join_paths(paths)?)
+            .env_remove("CARGO_TARGET_DIR")
+            .args(["--all", "--check"]),
+    )?;
+    let mut check = command(&repo, "push", "2");
+    cargo_args(&repo, &mut check, &toolchain_binary("cargo")?);
+    check_args(&mut check, &["-p", "demo", "--all-targets"]);
+    succeed(&mut check)?;
+    Ok(repo)
+}
+
+fn fixture_records(repo: &Repo) -> Result<Vec<serde_json::Value>, Box<dyn std::error::Error>> {
+    let text = fs::read_to_string(repo.root().join("run-temp/velnor-invocations.jsonl"))?;
+    Ok(text
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?)
+}
+
+fn write_records(repo: &Repo, records: &[serde_json::Value]) -> ResultTest {
+    let lines = records
+        .iter()
+        .map(serde_json::to_string)
+        .collect::<Result<Vec<_>, _>>()?;
+    fs::write(
+        repo.root().join("run-temp/velnor-invocations.jsonl"),
+        format!("{}\n", lines.join("\n")),
+    )?;
+    Ok(())
+}
+
+#[test]
+fn targetless_formatter_does_not_discard_real_cargo_graph_evidence() -> ResultTest {
+    let repo = formatted_partial()?;
+    let records = fixture_records(&repo)?;
+    assert_eq!(records.len(), 2);
+    assert!(records[0]["target_directory"].is_null());
+    assert!(records[1]["target_directory"].is_string());
+    save(&repo, "push", "2")?;
+    assert!(
+        repo.root()
+            .join("target/.velnor/producer-graph.json")
+            .is_file()
+    );
+    restore(&repo, "schedule", "3")?;
+    cargo_check(&repo, "schedule", "3", &["--workspace"])?;
+    let metrics = report_schedule(&repo, "schedule", "3", "2")?;
+    assert!(
+        metrics
+            .invocations
+            .iter()
+            .flat_map(|inv| &inv.compilations)
+            .any(|event| event.package == "other"
+                && event.graph_coverage == velnor_ci::telemetry::GraphCoverage::NewUnit)
+    );
+    assert!(velnor_ci::report::check(&[metrics]).is_ok());
+    Ok(())
+}
+
+#[test]
+fn unbound_compilation_record_prevents_a_producer_graph() -> ResultTest {
+    let repo = partial_cache()?;
+    let mut check = command(&repo, "push", "2");
+    cargo_args(&repo, &mut check, &toolchain_binary("cargo")?);
+    check_args(&mut check, &["--workspace"]);
+    succeed(&mut check)?;
+    save(&repo, "push", "2")?;
+    let graph = repo.root().join("target/.velnor/producer-graph.json");
+    assert!(graph.is_file());
+    let mut records = fixture_records(&repo)?;
+    assert_eq!(records.len(), 2);
+    assert!(records[0]["target_directory"].is_string());
+    assert!(records[1]["target_directory"].is_string());
+    records[1]["target_directory"] = serde_json::Value::Null;
+    write_records(&repo, &records)?;
+    save(&repo, "push", "2")?;
+    assert!(!graph.exists());
+    Ok(())
+}
+
+#[test]
+fn formatter_record_with_a_build_artifact_prevents_a_producer_graph() -> ResultTest {
+    let repo = formatted_partial()?;
+    let mut records = fixture_records(&repo)?;
+    assert_eq!(records.len(), 2);
+    let artifact = records[1]["artifacts"]
+        .get(0)
+        .ok_or("real compiler artifact")?
+        .clone();
+    records[0]["artifacts"] = json!([artifact]);
+    write_records(&repo, &records)?;
+    save(&repo, "push", "2")?;
+    assert!(
+        !repo
+            .root()
+            .join("target/.velnor/producer-graph.json")
+            .exists()
+    );
+    Ok(())
 }
 
 #[test]
