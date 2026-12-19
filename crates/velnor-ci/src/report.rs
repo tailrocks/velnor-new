@@ -124,6 +124,7 @@ pub fn waste(metrics: &LaneMetrics) -> Vec<String> {
             let workspace_waste = warm
                 && event.workspace
                 && event.unchanged
+                && event.graph_coverage != crate::telemetry::GraphCoverage::NewUnit
                 && event
                     .dependencies
                     .iter()
@@ -226,6 +227,11 @@ pub fn restore_notices(lanes: &[LaneMetrics]) -> String {
                 .map(|gap| ("notice", gap)),
         );
         notices.extend(crate::restored_units::unknown_restores(lane));
+        notices.extend(lane.invocations.iter().flat_map(|invocation| {
+            invocation.compilations.iter().filter(|event| event.graph_coverage == crate::telemetry::GraphCoverage::NewUnit).map(|event| {
+                ("notice", format!("{}: {} v{} compiled because the saved run used a different Cargo graph", invocation.root, event.package, event.version))
+            })
+        }));
     }
     notices.sort();
     notices.dedup();
