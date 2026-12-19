@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-pub(super) fn capture(cwd: &Path) -> Option<(String, PathBuf)> {
+pub(super) fn capture(cwd: &Path, include: impl Fn(&str) -> bool) -> Option<(String, PathBuf)> {
     if !supported_overrides() {
         return None;
     }
     let mut projection = BTreeMap::new();
     for (key, value) in std::env::vars_os() {
         let key = key.into_string().ok()?;
-        if key.starts_with("CARGO_") || key.starts_with("RUST") {
+        if (key.starts_with("CARGO_") || key.starts_with("RUST")) && include(&key) {
             projection.insert(key, value.into_string().ok()?);
         }
     }

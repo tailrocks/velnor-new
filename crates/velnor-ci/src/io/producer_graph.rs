@@ -7,6 +7,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::cache_prune::{artifact_hash, is_hash};
+use crate::cargo_artifacts::{CargoProgress, ProgressKind};
 use crate::cargo_package::PackageIdentity;
 use crate::error::CiError;
 use crate::report::Cache;
@@ -59,7 +60,7 @@ fn environment_digest(invocation: &Invocation) -> Option<String> {
         .iter()
         .filter(|(name, _)| name.as_str() != "cargo-config-arguments")
         .collect();
-    digest(&settings)
+    digest(&(settings, invocation.graph_environment.as_ref()?))
 }
 
 fn artifact_units(artifact: &crate::cargo_artifacts::CargoArtifact) -> BTreeSet<&str> {
@@ -68,6 +69,33 @@ fn artifact_units(artifact: &crate::cargo_artifacts::CargoArtifact) -> BTreeSet<
         .iter()
         .filter_map(|file| artifact_hash(file))
         .collect()
+}
+
+fn compilation_progress(progress: &[CargoProgress]) -> bool {
+    progress.iter().any(|event| {
+        matches!(
+            event.kind,
+            ProgressKind::Compiling | ProgressKind::Checking | ProgressKind::Documenting
+        )
+    })
+}
+
+fn formatter_only(invocation: &Invocation) -> bool {
+    invocation
+        .argv
+        .split_first()
+        .is_some_and(|(program, args)| {
+            Path::new(program)
+                .file_name()
+                .is_some_and(|name| name == "cargo-fmt")
+                && args == ["--all", "--check"]
+        })
+        && invocation.artifacts.is_empty()
+        && invocation.build_scripts.is_empty()
+        && invocation
+            .progress
+            .as_deref()
+            .is_some_and(|progress| !compilation_progress(progress))
 }
 
 impl Graph {
@@ -86,6 +114,9 @@ impl Graph {
             if !invocation.capture_complete || invocation.rejected != 0 {
                 return None;
             }
+            if formatter_only(invocation) {
+                continue;
+            }
             let directory = Path::new(invocation.target_directory.as_deref()?)
                 .canonicalize()
                 .ok()?;
@@ -95,14 +126,7 @@ impl Graph {
             graph.commands.insert(command_digest(invocation)?);
             graph.environments.insert(environment_digest(invocation)?);
             if invocation.artifacts.is_empty()
-                && invocation.progress.as_ref()?.iter().any(|event| {
-                    matches!(
-                        event.kind,
-                        crate::cargo_artifacts::ProgressKind::Compiling
-                            | crate::cargo_artifacts::ProgressKind::Checking
-                            | crate::cargo_artifacts::ProgressKind::Documenting
-                    )
-                })
+                && compilation_progress(invocation.progress.as_deref()?)
             {
                 return None;
             }
