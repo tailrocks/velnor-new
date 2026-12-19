@@ -4,7 +4,7 @@
 min_version = "2026.10.18"
 
 [tools]
-"mr-boxington" = "v2.1.0"
+"mr-boxington" = "v2.4.0"
 "github:jdx/jactionlint" = "v2.7.2"
 shellcheck = "0.12.0"
 
