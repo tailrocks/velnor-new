@@ -9,28 +9,42 @@ use serde_json::Value;
 use super::Repo;
 
 pub(super) fn fingerprint_path(repo: &Repo, hash: &str) -> Option<PathBuf> {
-    fs::read_dir(repo.root().join("owned-target/debug/build/bin"))
-        .ok()?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .find(|path| path.file_name().is_some_and(|name| name == hash))
-        .map(|path| path.join("fingerprint"))
-        .filter(|path| path.is_dir())
+    package_fingerprint_path(repo, "bin", hash)
+}
+
+pub(super) fn package_fingerprint_path(repo: &Repo, package: &str, hash: &str) -> Option<PathBuf> {
+    let profile = repo.root().join("owned-target/debug");
+    [
+        profile
+            .join("build")
+            .join(package)
+            .join(hash)
+            .join("fingerprint"),
+        profile
+            .join(".fingerprint")
+            .join(format!("{package}-{hash}")),
+    ]
+    .into_iter()
+    .find(|path| path.is_dir())
 }
 
 pub(super) fn dep_info_paths(repo: &Repo, hash: &str) -> Vec<PathBuf> {
-    let Some(unit) =
-        fingerprint_path(repo, hash).and_then(|path| path.parent().map(Path::to_path_buf))
-    else {
-        return Vec::new();
-    };
-    fs::read_dir(unit.join("out"))
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "d"))
-        .collect()
+    let profile = repo.root().join("owned-target/debug");
+    [
+        profile.join("build/bin").join(hash).join("out"),
+        profile.join("deps"),
+    ]
+    .into_iter()
+    .flat_map(|directory| fs::read_dir(directory).into_iter().flatten())
+    .filter_map(Result::ok)
+    .map(|entry| entry.path())
+    .filter(|path| path.extension().is_some_and(|extension| extension == "d"))
+    .filter(|path| {
+        path.to_str()
+            .and_then(velnor_ci::cache_prune::artifact_hash)
+            == Some(hash)
+    })
+    .collect()
 }
 
 pub(super) fn leaf_bin_artifacts(record: &str) -> Vec<Value> {

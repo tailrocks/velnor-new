@@ -76,7 +76,8 @@ fn nested_workspace_records_retain_both_binary_units() {
                 .iter()
                 .find(|(name, _)| *name == package)
                 .unwrap_or_else(|| unreachable!("grouped binary metadata is missing"));
-            target.join(package).join(hash).join("fingerprint")
+            super::evidence::package_fingerprint_path(&repo, package, hash)
+                .unwrap_or_else(|| unreachable!("missing fingerprint for {package} {hash}"))
         })
         .collect();
     assert!(fingerprints.iter().all(|path| path.is_dir()));
