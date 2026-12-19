@@ -19,7 +19,7 @@ use crate::release_gate::gate;
 use crate::release_outputs::{commit_outputs, output_collisions};
 use crate::release_source::{Source, source_of};
 use crate::release_steps::{
-    APP_TOKEN_OUTPUT, RECORD_GROUPS_HELPER, RECORD_RECOVERY_HELPER, TOOLCHAIN, app_token, checkout,
+    APP_TOKEN_OUTPUT, RECORD_GROUPS_HELPER, RECORD_RECOVERY_HELPER, app_token, checkout,
     expression, install_release_plz, join, label, permissions, refuse_commands,
     release_plz_arguments, release_plz_step, require_app_token_helper, revoke_app_token,
     shell_word, variables,
@@ -195,7 +195,7 @@ fn release_pr(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
     steps.push(checkout(VERIFIED_COMMIT, 0));
     steps.push(newest_check());
     steps.push(on_the_default_branch());
-    steps.push(refuse_commands(&plan.roots, false));
+    steps.push(refuse_commands(&plan.roots, false, &plan.rust_toolchain));
     steps.push(app_token(&[
         ("contents", "write"),
         ("pull-requests", "write"),
@@ -204,6 +204,7 @@ fn release_pr(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
         release_plz_step(
             format!("Open the release pull request of {}", label(root)),
             &format!("release-plz release-pr {}", release_plz_arguments(root)),
+            &plan.rust_toolchain,
         )
     }));
     only_while_newest(&mut steps);
@@ -237,7 +238,7 @@ fn tag(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
     steps.push(install_helper(helper));
     steps.push(checkout(VERIFIED_COMMIT, 0));
     steps.push(newest_check());
-    steps.push(refuse_commands(&plan.roots, true));
+    steps.push(refuse_commands(&plan.roots, true, &plan.rust_toolchain));
     steps.push(source_preflight(plan));
     steps.push(app_token(&[
         ("contents", "write"),
@@ -253,6 +254,7 @@ fn tag(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
                 "release-plz release {} -o json > {file}",
                 release_plz_arguments(root)
             ),
+            &plan.rust_toolchain,
         )
     }));
     steps.push(record(plan, helper, &files));
@@ -326,7 +328,7 @@ fn record(plan: &ReleasePlan, helper: &HelperRelease, files: &[String]) -> Rende
     if recovers {
         env.push((
             "RUSTUP_TOOLCHAIN".to_owned(),
-            Value::Text(TOOLCHAIN.to_owned()),
+            Value::Text(plan.rust_toolchain.clone()),
         ));
         run = format!("{run} --app={} {}", plan.app_slug(), record_configs(plan));
         if plan.app_slug() != DEFAULT_RELEASE_APP_SLUG {

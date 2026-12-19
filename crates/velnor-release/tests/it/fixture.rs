@@ -35,6 +35,7 @@ pub(crate) fn locked(key: &str, version: &str) -> String {
 
 pub(crate) fn files() -> ReleaseFiles {
     ReleaseFiles {
+        rust_toolchain: Some("1.100.0".to_owned()),
         runners: ReleaseRunners::default(),
         release_toml: None,
         release_plz_toml: [(".".to_owned(), PLZ.to_owned())].into(),

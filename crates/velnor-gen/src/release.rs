@@ -283,7 +283,19 @@ fn release_files(
         }
     }
     let workflows = reality.map(|known| all_workflows(view, known.generated));
+    let rust_toolchain = if let Some(known) = reality {
+        known
+            .facts
+            .toolchain
+            .as_ref()
+            .and_then(|toolchain| toolchain.channel.clone())
+    } else {
+        velnor_rust::toolchain(&view.files)
+            .map_err(GenerateError::Detect)?
+            .and_then(|toolchain| toolchain.channel)
+    };
     Ok(ReleaseFiles {
+        rust_toolchain,
         runners,
         release_toml: text(&RELEASE_CONFIG_PATH)?,
         release_plz_toml,

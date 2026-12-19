@@ -20,3 +20,4 @@ crates/velnor-runner/Cargo.toml
 crates/velnor-rust/Cargo.toml
 crates/velnor-test-support/Cargo.toml
 crates/velnor-workflows/Cargo.toml
+rust-toolchain.toml

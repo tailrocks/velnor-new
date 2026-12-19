@@ -74,6 +74,7 @@ fn release_yml_quotes_a_root_with_a_space_in_the_build_commands() -> TestResult 
             CONFIG_STEP,
             LOCK_STEP,
             INSTALL_STEP,
+            "rustup toolchain install 1.99.1 --profile minimal --no-self-update",
             executed(ZIGBUILD_REQUESTS, "rustup target add x86_64-unknown-linux-musl").as_str(),
             executed(ZIGBUILD_REQUESTS, "cargo zigbuild --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target").as_str(),
             "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf tools-x86_64-unknown-linux-musl.tar.gz -C 'my tools/target/x86_64-unknown-linux-musl/release' tools",

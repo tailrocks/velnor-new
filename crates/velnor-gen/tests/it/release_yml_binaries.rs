@@ -11,6 +11,8 @@ use crate::release_fixture::{
     APP, Root, TOOLS, TWO_BINARIES, ZIGBUILD_REQUESTS, executed, CONFIG_STEP, EMPTY_STEP, FOLDER_STEP, INSTALL_STEP, LOCK_STEP, jobs, render, steps,
     two_binaries, two_roots, uses,
 };
+use crate::release_unguarded::expected_release;
+use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
 use crate::yaml_tree::Node;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -64,6 +66,77 @@ fn release_yml_has_one_build_job_per_binary_and_platform_then_sums_and_publish()
             .iter()
             .all(|(id, _)| matches!(*id, "gate" | "release-pr" | "tag" | "finalize"))
     );
+    Ok(())
+}
+
+#[test]
+fn release_toolchain_uses_the_exact_repository_pin_and_refuses_missing_or_floating_pins()
+-> TestResult {
+    let mut view = crate::release_fixture::release_view(&[APP, TOOLS], Some(TWO_BINARIES))?;
+    for path in ["mise.toml", "mise.lock"] {
+        let path = RepoPath::new(path)?;
+        let text = String::from_utf8(
+            view.files
+                .get(&path)
+                .ok_or("no mise toolchain file")?
+                .clone(),
+        )?
+        .replace("1.99.1", "1.98.7");
+        view.files.insert(path, text.into_bytes());
+    }
+    view.files.insert(
+        RepoPath::new("rust-toolchain.toml")?,
+        b"[toolchain]\nchannel = \"1.98.7\"\n".to_vec(),
+    );
+    let workflow = expected_release(&view)?
+        .remove(&RELEASE_WORKFLOW_PATH)
+        .ok_or("no release workflow")?;
+    let tree = crate::yaml_tree::parse(&workflow)?;
+    let tag = job(&tree, "tag")?;
+    assert!(steps(tag).iter().any(|step| {
+        step.get("run").and_then(Node::text)
+            == Some("rustup toolchain install 1.98.7 --profile minimal --no-self-update")
+    }));
+    let build = job(&tree, "build-app-linux-x64")?;
+    let build_steps = steps(build);
+    let install = build_steps
+        .iter()
+        .position(|step| {
+            step.get("run").and_then(Node::text)
+                == Some("rustup toolchain install 1.98.7 --profile minimal --no-self-update")
+        })
+        .ok_or("no pinned Rust toolchain install step")?;
+    let target = build_steps
+        .iter()
+        .position(|step| {
+            step.get("name").and_then(Node::text)
+                == Some("Add the x86_64-unknown-linux-musl target")
+        })
+        .ok_or("no Rust target setup step")?;
+    assert!(install < target);
+    assert_eq!(
+        build_steps[target]
+            .at(&["env", "RUSTUP_TOOLCHAIN"])
+            .and_then(Node::text),
+        Some("1.98.7")
+    );
+
+    for pin in [None, Some("stable")] {
+        let mut view = crate::release_fixture::release_view(&[APP, TOOLS], Some(TWO_BINARIES))?;
+        match pin {
+            Some(pin) => {
+                view.files.insert(
+                    RepoPath::new("rust-toolchain.toml")?,
+                    format!("[toolchain]\nchannel = \"{pin}\"\n").into_bytes(),
+                );
+            }
+            None => {
+                view.files.remove(&RepoPath::new("rust-toolchain.toml")?);
+            }
+        }
+        let error = expected_release(&view).expect_err("release generation must refuse the pin");
+        assert!(error.to_string().contains("toolchain"), "{error}");
+    }
     Ok(())
 }
 
@@ -173,6 +246,7 @@ fn release_yml_build_packs_the_named_bin_and_uploads_exactly_that_file() -> Test
             CONFIG_STEP,
             LOCK_STEP,
             INSTALL_STEP,
+            "rustup toolchain install 1.99.1 --profile minimal --no-self-update",
             executed(ZIGBUILD_REQUESTS, "rustup target add aarch64-unknown-linux-musl").as_str(),
             executed(ZIGBUILD_REQUESTS, "cargo zigbuild --release --locked --manifest-path Cargo.toml --package app --bin rg --target aarch64-unknown-linux-musl --target-dir target").as_str(),
             "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf rg-aarch64-unknown-linux-musl.tar.gz -C target/aarch64-unknown-linux-musl/release rg",
@@ -212,7 +286,7 @@ fn release_yml_builds_a_root_package_from_its_own_manifest_and_target_directory(
         .ok_or("no target installation step")?;
     assert_eq!(
         target.at(&["env", "RUSTUP_TOOLCHAIN"]).and_then(Node::text),
-        Some("stable")
+        Some("1.99.1")
     );
     assert_eq!(
         runs(build),
@@ -224,6 +298,7 @@ fn release_yml_builds_a_root_package_from_its_own_manifest_and_target_directory(
             CONFIG_STEP,
             LOCK_STEP,
             INSTALL_STEP,
+            "rustup toolchain install 1.99.1 --profile minimal --no-self-update",
             executed(ZIGBUILD_REQUESTS, "rustup target add x86_64-unknown-linux-musl").as_str(),
             executed(ZIGBUILD_REQUESTS, "cargo zigbuild --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target").as_str(),
             "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf tools-x86_64-unknown-linux-musl.tar.gz -C tools/target/x86_64-unknown-linux-musl/release tools",

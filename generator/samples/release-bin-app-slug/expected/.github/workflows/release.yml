@@ -74,7 +74,7 @@ jobs:
           sha256-linux-arm64: a5d66effbe6557b97541ca466c24abcde731043508d3db6e1336edf2d6d0117a
           sha256-macos-arm64: '3ec8b464d1ffb7a479ec295ef7bcf978696b9fe9f5363177d665d0aa479ce6a4'
       - name: Install the Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal --no-self-update
+        run: rustup toolchain install 1.99.1 --profile minimal --no-self-update
       - name: Make the versions folder
         run: mkdir family-versions
       - name: Install mise
@@ -110,7 +110,7 @@ jobs:
         run: 'mise -C "$RUNNER_TEMP/mise-release" --no-env --no-hooks install --locked'
       - name: Read the versions of the binaries of .
         env:
-          RUSTUP_TOOLCHAIN: '1.100.0'
+          RUSTUP_TOOLCHAIN: '1.99.1'
         run: 'mise --no-config --no-env --no-hooks exec ''rust[mr_boxington=true]@1.99.1'' ''mr-boxington[workflow=release.yml@refs/heads/main]@v1.30.0'' -- cargo metadata --no-deps --locked --format-version 1 --manifest-path Cargo.toml > family-versions/family-0.json'
       - name: Upload family-versions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -234,9 +234,11 @@ jobs:
           MISE_SYSTEM_CONFIG_FILE: '${{ runner.temp }}/mise-release/empty.toml'
           MISE_CEILING_PATHS: '${{ runner.temp }}'
         run: 'mise -C "$RUNNER_TEMP/mise-release" --no-env --no-hooks install --locked'
+      - name: Install the Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --no-self-update
       - name: Add the x86_64-unknown-linux-musl target
         env:
-          RUSTUP_TOOLCHAIN: stable
+          RUSTUP_TOOLCHAIN: 1.99.1
         run: 'mise --no-config --no-env --no-hooks exec ''rust[mr_boxington=true]@1.99.1'' ''mr-boxington[workflow=release.yml@refs/heads/main]@v1.30.0'' ''zig@0.17.1'' ''aqua:rust-cross/cargo-zigbuild@0.24.1'' -- rustup target add x86_64-unknown-linux-musl'
       - name: Build app for linux-x64
         env:
@@ -313,9 +315,11 @@ jobs:
           MISE_SYSTEM_CONFIG_FILE: '${{ runner.temp }}/mise-release/empty.toml'
           MISE_CEILING_PATHS: '${{ runner.temp }}'
         run: 'mise -C "$RUNNER_TEMP/mise-release" --no-env --no-hooks install --locked'
+      - name: Install the Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --no-self-update
       - name: Add the aarch64-unknown-linux-musl target
         env:
-          RUSTUP_TOOLCHAIN: stable
+          RUSTUP_TOOLCHAIN: 1.99.1
         run: 'mise --no-config --no-env --no-hooks exec ''rust[mr_boxington=true]@1.99.1'' ''mr-boxington[workflow=release.yml@refs/heads/main]@v1.30.0'' ''zig@0.17.1'' ''aqua:rust-cross/cargo-zigbuild@0.24.1'' -- rustup target add aarch64-unknown-linux-musl'
       - name: Build app for linux-arm64
         env:

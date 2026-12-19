@@ -55,6 +55,7 @@ pub struct ReleaseFiles {
     pub mise_lock: String,
     pub mbx_opt_out: bool,
     pub runners: ReleaseRunners,
+    pub rust_toolchain: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,6 +109,7 @@ pub struct ReleasePlan {
     pub release_plz_version: String,
     pub release_plz_url: String,
     pub release_plz_sha256: String,
+    pub rust_toolchain: String,
     /// The repository declares MBX as its cargo wrapper, so every release
     /// job that runs cargo sets up the mise tools first.
     pub mbx: bool,
@@ -317,6 +319,12 @@ impl ReleasePlan {
         {
             toolchain_path(file, text)?;
         }
+        let rust_toolchain = files
+            .rust_toolchain
+            .as_deref()
+            .filter(|version| crate::is_exact_version(version))
+            .ok_or(ReleaseError::RustToolchainNotPinned)?
+            .to_owned();
         let (family, binaries) = plan_binaries_and_family(&config, &configs, files)?;
         if let Some(metadata) = &files.rust_metadata {
             check_shipped(&config.binaries, &configs, metadata)?;
@@ -334,6 +342,7 @@ impl ReleasePlan {
             release_plz_version: release_plz.version,
             release_plz_url: release_plz.url,
             release_plz_sha256: release_plz.sha256,
+            rust_toolchain,
             mbx: !files.mbx_opt_out && mise::declares_mbx(&files.mise_tomls),
             zigbuild_tools,
             runners: files.runners,

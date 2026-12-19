@@ -123,6 +123,7 @@ fn release_record_accepts_a_tag_with_build_metadata() {
 #[test]
 fn every_tag_the_plan_renders_is_a_tag_the_recorder_accepts() -> Result<(), String> {
     let files = velnor_release::ReleaseFiles {
+        rust_toolchain: Some("1.100.0".to_owned()),
         release_toml: None,
         release_plz_toml: [(
             ".".to_owned(),

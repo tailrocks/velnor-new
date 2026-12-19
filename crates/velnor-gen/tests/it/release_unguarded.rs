@@ -73,6 +73,9 @@ pub(crate) fn expected_release_nested(
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
     let helper = helper(view).map_err(|_| GenerateError::HelperNotPinned)?;
     let files = ReleaseFiles {
+        rust_toolchain: velnor_rust::toolchain(&view.files)
+            .map_err(GenerateError::Detect)?
+            .and_then(|toolchain| toolchain.channel),
         runners: velnor_rust::release_runners_for(&helper),
         ..release_files(view)
     };

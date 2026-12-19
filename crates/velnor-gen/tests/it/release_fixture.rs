@@ -106,6 +106,10 @@ pub(crate) fn release_view(
     };
     let refs: Vec<&str> = manifests.iter().map(String::as_str).collect();
     let mut view = view(&refs, Some(b"full_run = \"off\"\n"))?;
+    view.files.insert(
+        RepoPath::new("rust-toolchain.toml")?,
+        b"[toolchain]\nchannel = \"1.99.1\"\n".to_vec(),
+    );
     for (root, manifest) in roots.iter().zip(&manifests) {
         let metadata = view
             .rust_metadata

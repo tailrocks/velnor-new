@@ -32,6 +32,7 @@ mod refusals;
 mod registry;
 mod release_plz_keys;
 mod release_versions;
+mod rust_toolchain;
 mod shipped_crates;
 mod sources;
 mod symlinks;

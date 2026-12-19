@@ -1,2 +1,3 @@
 Cargo.lock
 Cargo.toml
+rust-toolchain.toml

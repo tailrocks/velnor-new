@@ -1,3 +1,4 @@
 Cargo.lock
 Cargo.toml
 ci/native-libs.sh
+rust-toolchain.toml

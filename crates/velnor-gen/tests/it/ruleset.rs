@@ -105,6 +105,15 @@ fn ruleset_needs_a_release_config_and_a_valid_plan() -> TestResult {
 }
 
 #[test]
+fn public_ruleset_entry_points_accept_a_configured_repository_with_its_toolchain_pin()
+-> TestResult {
+    let view = release_view(&[APP], Some(""))?;
+    assert!(release_ruleset(&view).is_ok());
+    assert!(release_ruleset_drift(&view, "[]").is_ok());
+    Ok(())
+}
+
+#[test]
 fn ruleset_refuses_a_published_package_that_names_another_registry() -> TestResult {
     let root = Root {
         publishes: true,

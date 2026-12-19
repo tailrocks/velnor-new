@@ -63,6 +63,7 @@ fn raw_format_publishes_the_bare_binary_with_a_checksum_and_provenance_per_platf
             CONFIG_STEP.to_owned(),
             LOCK_STEP.to_owned(),
             INSTALL_STEP.to_owned(),
+            "rustup toolchain install 1.99.1 --profile minimal --no-self-update".to_owned(),
             executed(MBX_REQUESTS, "rustup target add x86_64-unknown-linux-gnu"),
             executed(MBX_REQUESTS, "cargo build --release --locked --manifest-path Cargo.toml --package app --bin rg --target x86_64-unknown-linux-gnu --target-dir target"),
             "cp target/x86_64-unknown-linux-gnu/release/rg rg-linux-x64".to_owned(),

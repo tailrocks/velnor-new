@@ -57,6 +57,7 @@ pub(crate) fn binary_jobs(
                         plan.mbx,
                         tools,
                         plan.runners,
+                        &plan.rust_toolchain,
                     )
                 })
                 .collect();
@@ -104,6 +105,7 @@ fn build(
     mbx: bool,
     tools: &BuildTools,
     runners: ReleaseRunners,
+    rust_toolchain: &str,
 ) -> RenderedJob {
     let runner = binary.runner(platform, runners);
     RenderedJob {
@@ -123,6 +125,7 @@ fn build(
                 mbx,
                 tools,
                 runner,
+                rust_toolchain,
             },
         ),
         ..behind_the_gate(build_id(&binary.package, platform), binary, Vec::new())
@@ -143,6 +146,7 @@ pub(crate) fn build_steps(
         mbx,
         tools,
         runner,
+        rust_toolchain,
     } = context;
     let triple = platform.triple(binary.libc);
     let suffix = platform.file_suffix();
@@ -179,13 +183,20 @@ pub(crate) fn build_steps(
         steps.extend(private_steps(binary, private));
     }
     steps.extend(tool_steps(tools, zigbuild, runner));
+    steps.push(command(
+        "Install the Rust toolchain".to_owned(),
+        format!(
+            "rustup toolchain install {} --profile minimal --no-self-update",
+            shell_word(rust_toolchain)
+        ),
+    ));
     let mut target_step = command(
         format!("Add the {triple} target"),
         exec(&requests, &format!("rustup target add {triple}")),
     );
     target_step.env = vec![(
         "RUSTUP_TOOLCHAIN".to_owned(),
-        Value::Text("stable".to_owned()),
+        Value::Text(rust_toolchain.to_owned()),
     )];
     steps.push(target_step);
     if let Some(script) = binary

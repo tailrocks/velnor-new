@@ -8,6 +8,10 @@ use crate::error::{ReleaseError, subject};
 impl fmt::Display for ReleaseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::RustToolchainNotPinned => write!(
+                f,
+                "rust-toolchain.toml must pin the release Rust toolchain to an exact MAJOR.MINOR.PATCH version"
+            ),
             Self::InvalidToml { file, message } => write!(f, "{file} is not valid: {message}"),
             Self::MissingReleasePlzToml { root } => {
                 write!(f, "root {root} has no release-plz.toml")

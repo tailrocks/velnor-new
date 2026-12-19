@@ -14,7 +14,7 @@ use crate::release_family_publish::{publish, sums, verify};
 use crate::release_optional::is_optional;
 use crate::release_source::{Source, source_of};
 use crate::release_steps::{
-    TOOLCHAIN, app_token, checkout, expression, join, permissions, shell_word, variables,
+    app_token, checkout, expression, join, permissions, shell_word, variables,
 };
 use crate::release_tools::{exec, isolation_env, tool_steps};
 use crate::rules::{RenderedJob, RenderedStep, Value};
@@ -44,7 +44,18 @@ pub(crate) fn family_jobs(
         binary
             .platforms
             .iter()
-            .map(|platform| build(binary, *platform, helper, private, &source, plan.mbx, tools))
+            .map(|platform| {
+                build(
+                    binary,
+                    *platform,
+                    helper,
+                    private,
+                    &source,
+                    plan.mbx,
+                    tools,
+                    &plan.rust_toolchain,
+                )
+            })
     }));
     jobs.push(sums(plan, family, &source));
     if family.attest {
@@ -103,7 +114,10 @@ fn versions_job(
     steps.extend([
         command(
             "Install the Rust toolchain".to_owned(),
-            format!("rustup toolchain install {TOOLCHAIN} --profile minimal --no-self-update"),
+            format!(
+                "rustup toolchain install {} --profile minimal --no-self-update",
+                shell_word(&plan.rust_toolchain)
+            ),
         ),
         command(
             "Make the versions folder".to_owned(),
@@ -121,7 +135,7 @@ fn versions_job(
             .map(|(root, file)| RenderedStep {
                 env: vec![(
                     "RUSTUP_TOOLCHAIN".to_owned(),
-                    Value::Text(TOOLCHAIN.to_owned()),
+                    Value::Text(plan.rust_toolchain.clone()),
                 )],
                 ..command(
                     format!("Read the versions of the binaries of {root}"),
@@ -244,6 +258,7 @@ fn build(
     source: &Source,
     mbx: bool,
     tools: &BuildTools,
+    rust_toolchain: &str,
 ) -> RenderedJob {
     let runner = binary.runner(platform, source.runners);
     let reference = format!("refs/tags/${{{{ {TAG_OUTPUT} }}}}");
@@ -278,6 +293,7 @@ fn build(
                 mbx,
                 tools,
                 runner,
+                rust_toolchain,
             },
         ),
         ..after_the_family(

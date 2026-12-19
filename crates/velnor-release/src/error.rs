@@ -3,6 +3,7 @@
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReleaseError {
+    RustToolchainNotPinned,
     InvalidToml {
         file: String,
         message: String,

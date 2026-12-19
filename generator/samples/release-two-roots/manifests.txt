@@ -1,4 +1,5 @@
 Cargo.lock
 Cargo.toml
 app/Cargo.toml
+rust-toolchain.toml
 tools/Cargo.toml

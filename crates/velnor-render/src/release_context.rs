@@ -20,6 +20,7 @@ pub(crate) struct BuildContext<'a> {
     pub(crate) mbx: bool,
     pub(crate) tools: &'a BuildTools,
     pub(crate) runner: &'a str,
+    pub(crate) rust_toolchain: &'a str,
 }
 
 pub(crate) fn package_tag(binary: &BinaryPlan) -> String {
