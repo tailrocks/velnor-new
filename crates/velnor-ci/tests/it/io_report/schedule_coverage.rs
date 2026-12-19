@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use super::provenance_run_boundary::toolchain_binary;
 use super::*;
 use velnor_ci::report::waste;
 
@@ -76,9 +77,7 @@ fn cargo_check_with_flags(
     for file in ["velnor-run.log", "velnor-invocations.jsonl"] {
         fs::write(repo.root().join("run-temp").join(file), "")?;
     }
-    let output = Command::new("rustup").args(["which", "cargo"]).output()?;
-    assert!(output.status.success(), "{output:?}");
-    let cargo = String::from_utf8(output.stdout)?;
+    let cargo = toolchain_binary("cargo")?;
     let mut process = command(repo, event, run);
     process.env("CARGO_TARGET_DIR", repo.root().join("target"));
     if let Some(flags) = flags {
@@ -88,7 +87,7 @@ fn cargo_check_with_flags(
         .args([
             "run",
             "--",
-            cargo.trim(),
+            &cargo,
             "check",
             "--locked",
             "--offline",
