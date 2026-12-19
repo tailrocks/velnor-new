@@ -13,6 +13,7 @@ mod envdep;
 mod evidence;
 mod fixture;
 mod grouped;
+mod legacy_layout;
 mod negative;
 mod single_package;
 

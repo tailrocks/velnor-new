@@ -10,7 +10,7 @@ use super::binary::prune_binary_fixture;
 use super::evidence::fingerprint_path;
 use super::fixture::{SECRET, binary_fixture, cargo_command};
 
-fn tree_contains(directory: &Path, needle: &str) -> bool {
+pub(super) fn tree_contains(directory: &Path, needle: &str) -> bool {
     fs::read_dir(directory)
         .into_iter()
         .flatten()

@@ -179,7 +179,6 @@ fn keep_binary_metadata(
             )
         })
         || script_ids.contains(artifact.package_id.as_str())
-        || !dep_info::is_public(artifact, clippy)
     {
         return false;
     }
@@ -219,7 +218,9 @@ fn keep_binary_metadata(
                     })
             })
     });
-    targets.next().is_some() && targets.next().is_none()
+    targets.next().is_some()
+        && targets.next().is_none()
+        && dep_info::is_public(artifact, member.name.as_str(), clippy)
 }
 
 fn keep_build_script(package_id: &str, kept_path_ids: &BTreeSet<&str>) -> bool {
