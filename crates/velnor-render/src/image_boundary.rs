@@ -160,17 +160,8 @@ fn check_job_boundary(job: &RenderedJob, oci: bool, found: &mut Vec<RuleViolatio
     };
     let first_code = job.steps.iter().position(code_step);
     check_environment_boundary(job, oci, first_code, code_step, found);
-    if job.environment.is_none()
-        && let Some(at) = job
-            .steps
-            .iter()
-            .position(|step| is_login_action(step) && !is_hub_pull_login(step))
-    {
-        found.push(violation(
-            job,
-            at,
-            "a registry login sits in a job that has no environment",
-        ));
+    if job.environment.is_none() {
+        check_login_without_environment(job, found);
     }
     if oci && first_code.is_none() && job_env_or_container_has_secret(job) {
         found.push(violation(
@@ -183,6 +174,38 @@ fn check_job_boundary(job: &RenderedJob, oci: bool, found: &mut Vec<RuleViolatio
         return;
     };
     check_code_job_boundary(job, oci, first, found);
+}
+
+fn check_login_without_environment(job: &RenderedJob, found: &mut Vec<RuleViolation>) {
+    let push_only = runs_only_on_a_branch_push(job);
+    for (at, step) in job.steps.iter().enumerate() {
+        if !is_login_action(step) || (push_only && is_hub_pull_login(step)) {
+            continue;
+        }
+        let why = if is_hub_pull_login(step) {
+            "the Docker Hub pull login sits in a job that does not require a push to a branch"
+        } else {
+            "a registry login sits in a job that has no environment"
+        };
+        found.push(violation(job, at, why));
+    }
+}
+
+fn runs_only_on_a_branch_push(job: &RenderedJob) -> bool {
+    let Some(condition) = job
+        .condition
+        .as_deref()
+        .and_then(|text| text.strip_prefix("${{ "))
+        .and_then(|text| text.strip_suffix(" }}"))
+        .filter(|text| !text.contains("||") && !text.contains('('))
+    else {
+        return false;
+    };
+    let terms: Vec<&str> = condition.split("&&").map(str::trim).collect();
+    terms.contains(&"github.event_name == 'push'")
+        && terms
+            .iter()
+            .any(|term| term.starts_with("github.ref == 'refs/heads/"))
 }
 
 fn check_environment_boundary(

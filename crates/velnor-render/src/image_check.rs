@@ -4,9 +4,9 @@
 use velnor_model::ImagePrBuild;
 
 use crate::image::{Events, ImageBuild, ImageWorkflow};
-use crate::image_build::{artifact, job_id, labels, setup_buildx, staged};
+use crate::image_build::{artifact, job_id, labels, setup_buildx_through_mirror, staged};
 use crate::image_changes::{CHANGES_JOB, fail_when, failed, selected, selective};
-use crate::image_publish::{host_guard, hub_pull_login, restore_modes, sparse_checkout};
+use crate::image_publish::{host_guard, restore_modes, sparse_checkout};
 use crate::image_stage::verify_step;
 use crate::install_steps::install_helper;
 use crate::pinned_actions::DOCKER_BUILD_PUSH;
@@ -43,9 +43,8 @@ pub(crate) fn check_job(
         verify_step(compile, image),
         restore_modes(image),
     ]);
-    steps.extend(hub_pull_login(image));
     steps.extend([
-        setup_buildx(),
+        setup_buildx_through_mirror(),
         RenderedStep {
             with: vec![
                 ("context".to_owned(), Value::Text(image.context.clone())),

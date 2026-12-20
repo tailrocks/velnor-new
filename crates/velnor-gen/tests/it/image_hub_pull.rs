@@ -14,8 +14,15 @@ use crate::image_workflow::{SAMPLES, edited, image, jobs, rendered, step_named, 
 const PULL: &str = "Log in to docker.io to pull";
 const BUILDX: &str = "docker/setup-buildx-action";
 const LOGIN: &str = "docker/login-action";
-const TABLE: &str =
-    "\n[image.docker_hub_pull]\nusername = \"vars.PULL_USERNAME\"\ntoken = \"secrets.PULL_TOKEN\"\n";
+const TABLE: &str = "\n[image.docker_hub_pull]\nusername = \"vars.PULL_USERNAME\"\ntoken = \"secrets.PULL_TOKEN\"\nrunner = { labels = [\"ubuntu-26.04-scale-set\"], ephemeral = true }\n";
+const BOTH_POOLS: &str = "\n[image.docker_hub_pull]\nusername = \"vars.PULL_USERNAME\"\ntoken = \"secrets.PULL_TOKEN\"\nrunner = { labels = [\"ubuntu-26.04-scale-set\", \"ubuntu-26.04-scale-set-publish\"], ephemeral = true }\n";
+const BARE_TABLE: &str = "\n[image.docker_hub_pull]\nusername = \"vars.PULL_USERNAME\"\ntoken = \"secrets.PULL_TOKEN\"\n";
+const DECLARATION: &str = "runner = { labels = [\"ubuntu-26.04-scale-set\"], ephemeral = true }\n";
+const DIRECT_BUILDKIT: &str = "image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c";
+const MIRRORED_BUILDKIT: &str = "image=mirror.gcr.io/moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c";
+const MIRROR_CONFIG: &str = "[registry.\"docker.io\"]\n  mirrors = [\"mirror.gcr.io\"]\n";
+const DEFAULT_BRANCH: &str = "github.ref == 'refs/heads/main'";
+const PUSH_ONLY: &str = "${{ needs.c.outputs.live == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'a/b' }}";
 const READS_THE_TABLE: &str = "0.1.139";
 const HUB_ENTRY: &str =
     "host = \"docker.io\"\nrepository = \"acme/plain-svc\"\nusername = \"secrets.DOCKERHUB_USERNAME\"\ntoken = \"secrets.DOCKERHUB_TOKEN\"\n";
@@ -47,7 +54,7 @@ fn position(job: &Value, action: &str) -> Option<usize> {
 }
 
 fn table(username: &str, token: &str) -> String {
-    format!("\n[image.docker_hub_pull]\nusername = \"{username}\"\ntoken = \"{token}\"\n")
+    format!("\n[image.docker_hub_pull]\nusername = \"{username}\"\ntoken = \"{token}\"\n{DECLARATION}")
 }
 
 fn refusal(change: impl FnOnce(String) -> String) -> Result<String, Box<dyn std::error::Error>> {
@@ -55,6 +62,68 @@ fn refusal(change: impl FnOnce(String) -> String) -> Result<String, Box<dyn std:
         Ok(_) => Err("generation accepted the config".into()),
         Err(error) => Ok(error.to_string()),
     }
+}
+
+fn push_only(condition: &str) -> bool {
+    !condition.contains("||")
+        && condition
+            .trim_start_matches("${{ ")
+            .trim_end_matches(" }}")
+            .split("&&")
+            .any(|term| term.trim() == "github.event_name == 'push'")
+}
+
+fn reached_by_a_pull_request(workflow: &Value) -> Result<Vec<(&str, &Value)>, Box<dyn std::error::Error>> {
+    let all = jobs(workflow)?;
+    let mut skipped: Vec<&str> = Vec::new();
+    loop {
+        let before = skipped.len();
+        for (id, job) in &all {
+            let skips = match job["if"].as_str() {
+                Some(condition) => push_only(condition),
+                None => job["needs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|need| need.as_str().is_some_and(|need| skipped.contains(&need))),
+            };
+            if skips && !skipped.contains(&id.as_str()) {
+                skipped.push(id.as_str());
+            }
+        }
+        if skipped.len() == before {
+            break;
+        }
+    }
+    Ok(all
+        .into_iter()
+        .filter(|(id, _)| !skipped.contains(&id.as_str()))
+        .map(|(id, job)| (id.as_str(), job))
+        .collect())
+}
+
+fn buildx_inputs(job: &Value) -> Option<&Value> {
+    position(job, BUILDX).map(|at| &steps(job)[at]["with"])
+}
+
+fn variants() -> Result<Vec<(&'static str, Value)>, Box<dyn std::error::Error>> {
+    let mut found = Vec::new();
+    for name in SAMPLES {
+        found.push((name, rendered(name)?));
+    }
+    found.push(("docker.io with the table", with_pull()?));
+    found.push((
+        "ghcr.io with the table",
+        generated(|text| format!("{}{BOTH_POOLS}", text.replace(HUB_ENTRY, GHCR_ENTRY)))?,
+    ));
+    let mut two = edited("image-workspace", |text| {
+        let mut images = text.split("\n[[image]]\n");
+        let head = images.next().unwrap_or_default().to_owned();
+        images.fold(head, |out, one| format!("{out}\n[[image]]\n{one}{TABLE}"))
+    })?;
+    repin(&mut two, READS_THE_TABLE)?;
+    found.push(("two images with the table", image(&two)?));
+    Ok(found)
 }
 
 #[test]
@@ -74,23 +143,78 @@ fn every_registry_login_comes_before_buildx_pulls_its_image() -> TestResult {
 }
 
 #[test]
-fn the_jobs_that_only_build_log_in_with_the_pull_token_alone() -> TestResult {
+fn no_job_that_a_pull_request_reaches_logs_in_to_a_registry() -> TestResult {
+    for (name, workflow) in variants()? {
+        let mut building = 0;
+        for (id, job) in reached_by_a_pull_request(&workflow)? {
+            assert_eq!(position(job, LOGIN), None, "{name} {id}");
+            let text = job.to_string();
+            for credential in ["PULL_TOKEN", "PULL_USERNAME", "DOCKERHUB_"] {
+                assert!(!text.contains(credential), "{name} {id}: {credential}");
+            }
+            building += usize::from(buildx_inputs(job).is_some());
+        }
+        assert!(building > 0, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn every_build_a_pull_request_reaches_pulls_through_the_mirror() -> TestResult {
+    for (name, workflow) in variants()? {
+        let mut building = 0;
+        for (id, job) in reached_by_a_pull_request(&workflow)? {
+            if let Some(inputs) = buildx_inputs(job) {
+                assert_eq!(inputs["driver-opts"], MIRRORED_BUILDKIT, "{name} {id}");
+                assert_eq!(inputs["buildkitd-config-inline"], MIRROR_CONFIG, "{name} {id}");
+                building += 1;
+            }
+        }
+        assert!(building > 0, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn only_the_jobs_a_pull_request_reaches_pull_through_the_mirror() -> TestResult {
+    for (name, workflow) in variants()? {
+        let reached: Vec<&str> = reached_by_a_pull_request(&workflow)?.into_iter().map(|(id, _)| id).collect();
+        let mut building = 0;
+        for (id, job) in jobs(&workflow)? {
+            if reached.contains(&id.as_str()) {
+                continue;
+            }
+            if let Some(inputs) = buildx_inputs(job) {
+                assert_eq!(inputs["driver-opts"], DIRECT_BUILDKIT, "{name} {id}");
+                assert!(inputs.get("buildkitd-config-inline").is_none(), "{name} {id}");
+                building += 1;
+            }
+        }
+        assert!(building > 0, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_jobs_that_build_the_default_branch_log_in_with_the_pull_token_alone() -> TestResult {
     let workflow = with_pull()?;
     let mut checked = Vec::new();
     for (id, job) in jobs(&workflow)? {
-        if job.get("environment").is_some() || position(job, BUILDX).is_none() {
+        if job.get("environment").is_some() || position(job, LOGIN).is_none() {
             continue;
         }
         let login = step_named(job, PULL)?;
-        assert_eq!(login["if"], "${{ env.VELNOR_HUB_PULL_TOKEN != '' }}", "{id}");
-        assert_eq!(login["env"]["VELNOR_HUB_PULL_TOKEN"], "${{ secrets.PULL_TOKEN }}", "{id}");
-        assert_eq!(login["with"]["username"], "${{ vars.PULL_USERNAME }}", "{id}");
-        assert_eq!(login["with"]["password"], "${{ secrets.PULL_TOKEN }}", "{id}");
+        assert_eq!(login["if"], GUARD, "{id}");
+        assert_eq!(login["env"]["VELNOR_HUB_PULL_TOKEN"], TOKEN, "{id}");
+        assert_eq!(login["with"]["username"], USER, "{id}");
+        assert_eq!(login["with"]["password"], TOKEN, "{id}");
         assert!(position(job, LOGIN) < position(job, BUILDX), "{id}");
         assert!(!job.to_string().contains("DOCKERHUB_TOKEN"), "{id}");
+        let condition = job["if"].as_str().unwrap_or_default();
+        assert!(push_only(condition) && condition.contains(DEFAULT_BRANCH), "{id}: {condition}");
         checked.push(id.as_str());
     }
-    assert!(checked.iter().any(|id| id.ends_with("-check")), "{checked:?}");
+    assert!(checked.iter().any(|id| id.ends_with("-oci")), "{checked:?}");
     Ok(())
 }
 
@@ -152,8 +276,8 @@ fn the_pull_login_refuses_every_other_credential() -> TestResult {
 fn the_pull_login_may_share_the_account_name_of_the_push_login() -> TestResult {
     let shared = table("secrets.DOCKERHUB_USERNAME", "secrets.dockerhub_pull_token");
     let workflow = generated(|text| format!("{text}{shared}"))?;
-    let check = &workflow["jobs"]["image-plain-svc-check"];
-    let login = step_named(check, PULL)?;
+    let oci = &workflow["jobs"]["image-plain-svc-oci"];
+    let login = step_named(oci, PULL)?;
     assert_eq!(login["with"]["username"], "${{ secrets.DOCKERHUB_USERNAME }}");
     assert_eq!(login["with"]["password"], "${{ secrets.dockerhub_pull_token }}");
     Ok(())
@@ -210,9 +334,10 @@ fn build_step() -> RenderedStep {
     }
 }
 
-fn refused_steps(steps: Vec<RenderedStep>) -> Vec<usize> {
+fn refused_in(condition: Option<&str>, steps: Vec<RenderedStep>) -> Vec<usize> {
     let job = RenderedJob {
         id: "image-x-oci".to_owned(),
+        condition: condition.map(str::to_owned),
         permissions: vec![("contents".to_owned(), "read".to_owned())],
         steps,
         ..RenderedJob::default()
@@ -222,6 +347,10 @@ fn refused_steps(steps: Vec<RenderedStep>) -> Vec<usize> {
         .filter(|violation| matches!(violation.rule, Rule::ImageBoundary(_)))
         .map(|violation| violation.step)
         .collect()
+}
+
+fn refused_steps(steps: Vec<RenderedStep>) -> Vec<usize> {
+    refused_in(Some(PUSH_ONLY), steps)
 }
 
 #[test]
@@ -257,14 +386,80 @@ fn a_build_job_may_hold_the_pull_login_and_nothing_like_it() {
 }
 
 #[test]
+fn the_pull_login_is_refused_in_a_job_that_does_not_require_a_branch_push() {
+    for condition in [
+        None,
+        Some("${{ github.event_name == 'pull_request' }}"),
+        Some("${{ github.event_name == 'merge_group' }}"),
+        Some("${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'merge_group' }}"),
+        Some("${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}"),
+        Some("${{ github.event_name == 'push' }}"),
+        Some("${{ github.ref == 'refs/heads/main' }}"),
+        Some("${{ github.event_name != 'push' && github.ref == 'refs/heads/main' }}"),
+        Some("${{ github.event_name == 'push' && github.ref == 'refs/tags/v1' }}"),
+        Some("${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') }}"),
+    ] {
+        assert_eq!(
+            refused_in(condition, vec![pull_login(USER, TOKEN), build_step()]),
+            vec![0],
+            "{condition:?}"
+        );
+    }
+}
+
+fn plain_on(pool: &str, tail: &str) -> impl FnOnce(String) -> String {
+    let runner = format!("runner = \"{pool}\"\n");
+    let tail = tail.to_owned();
+    move |text| format!("{}{tail}", text.replace(BUILD_POOL, &runner))
+}
+
+#[test]
 fn a_pull_login_does_not_narrow_the_labels_the_build_pool_may_have() -> TestResult {
-    let workflow = generated(|text| {
-        format!("{}{TABLE}", text.replace(BUILD_POOL, "runner = \"velnor-box\"\n"))
-    })?;
-    let check = &workflow["jobs"]["image-plain-svc-check"];
-    step_named(check, PULL)?;
-    let runs_on = check["runs-on"].to_string();
+    let declared = BARE_TABLE.to_owned() + "runner = { labels = [\"velnor-box\"], ephemeral = true }\n";
+    let workflow = generated(plain_on("velnor-box", &declared))?;
+    let oci = &workflow["jobs"]["image-plain-svc-oci"];
+    step_named(oci, PULL)?;
+    let runs_on = oci["runs-on"].to_string();
     assert!(runs_on.contains("velnor-box"), "{runs_on}");
+    let message = refusal(plain_on("velnor-box", BARE_TABLE))?;
+    assert!(message.contains("image.docker_hub_pull.runner") && message.contains("velnor-box"), "{message}");
+    Ok(())
+}
+
+#[test]
+fn a_self_hosted_pool_with_the_pull_login_must_be_declared_one_job_per_runner() -> TestResult {
+    for declaration in [
+        "",
+        "runner = \"ubuntu-26.04-scale-set\"\n",
+        "runner = { labels = [\"ubuntu-26.04-scale-set\"] }\n",
+        "runner = { labels = [\"ubuntu-26.04-scale-set\"], ephemeral = false }\n",
+        "runner = { labels = [\"another-pool\"], ephemeral = true }\n",
+    ] {
+        let message = refusal(|text| format!("{text}{BARE_TABLE}{declaration}"))?;
+        assert!(message.contains("image.docker_hub_pull.runner"), "{declaration:?}: {message}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_publish_pool_is_declared_only_when_it_runs_the_pull_login() -> TestResult {
+    generated(|text| format!("{text}{TABLE}"))?;
+    let message = refusal(|text| format!("{}{TABLE}", text.replace(HUB_ENTRY, GHCR_ENTRY)))?;
+    assert!(
+        message.contains("image.docker_hub_pull.runner") && message.contains("ubuntu-26.04-scale-set-publish"),
+        "{message}"
+    );
+    generated(|text| format!("{}{BOTH_POOLS}", text.replace(HUB_ENTRY, GHCR_ENTRY)))?;
+    Ok(())
+}
+
+#[test]
+fn a_hosted_pool_needs_no_declaration_for_the_pull_login() -> TestResult {
+    let workflow = generated(|text| {
+        let text = text.replace("hosted = false", "hosted = true");
+        plain_on("ubuntu-26.04", BARE_TABLE)(text)
+    })?;
+    step_named(&workflow["jobs"]["image-plain-svc-oci"], PULL)?;
     Ok(())
 }
 
@@ -290,22 +485,22 @@ fn a_pinned_image_build_logs_in_with_the_pull_token() -> TestResult {
     assert_eq!(login["with"]["password"], TOKEN);
     assert!(position(job, LOGIN) < position(job, BUILDX));
     assert!(!job.to_string().contains("DOCKERHUB_TOKEN"));
+    assert!(job["if"].as_str().is_some_and(|condition| push_only(condition) && condition.contains(DEFAULT_BRANCH)));
     Ok(())
 }
 
 #[test]
 fn an_image_that_pushes_only_to_ghcr_logs_in_to_docker_hub_to_pull() -> TestResult {
-    let workflow = generated(|text| format!("{}{TABLE}", text.replace(HUB_ENTRY, GHCR_ENTRY)))?;
-    let mut credentialed = 0;
-    for (id, job) in jobs(&workflow)? {
+    let workflow = generated(|text| format!("{}{BOTH_POOLS}", text.replace(HUB_ENTRY, GHCR_ENTRY)))?;
+    for kind in ["oci", "publish", "advance", "promote"] {
+        let job = &workflow["jobs"][format!("image-plain-svc-{kind}").as_str()];
         if position(job, BUILDX).is_none() {
+            assert_eq!(kind, "publish", "{kind} sets up no Buildx");
             continue;
         }
         step_named(job, PULL)?;
-        assert!(position(job, LOGIN) < position(job, BUILDX), "{id}");
-        credentialed += usize::from(job.get("environment").is_some());
+        assert!(position(job, LOGIN) < position(job, BUILDX), "{kind}");
     }
-    assert!(credentialed > 0);
     Ok(())
 }
 

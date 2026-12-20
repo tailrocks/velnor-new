@@ -69,6 +69,7 @@ pub(super) const RUST_CI: &[KeyRow] = &[
     gate(RustCi, "image.control_runner", 116),
     gate(RustCi, "image.default_features", 116),
     gate(RustCi, "image.docker_hub_pull", 139),
+    gate(RustCi, "image.docker_hub_pull.runner", 139),
     gate(RustCi, "image.docker_hub_pull.token", 139),
     gate(RustCi, "image.docker_hub_pull.username", 139),
     gate(RustCi, "image.dockerfile", 116),

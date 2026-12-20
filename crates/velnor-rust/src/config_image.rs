@@ -136,6 +136,7 @@ fn image(raw: RawImage) -> Result<ImageConfig, Reason> {
         }
         inputs.push(input);
     }
+    let (hub_pull, hub_pull_runners) = hub_pull(raw.docker_hub_pull)?;
     Ok(ImageConfig {
         bins: bins(&raw.bins)?,
         package: optional_word(raw.package, "image.package")?,
@@ -157,7 +158,8 @@ fn image(raw: RawImage) -> Result<ImageConfig, Reason> {
         control_runner: label(raw.control_runner, "image.control_runner")?,
         publish_runner: label(raw.publish_runner, "image.publish_runner")?,
         registries: registries(raw.registry)?,
-        hub_pull: hub_pull(raw.docker_hub_pull)?,
+        hub_pull,
+        hub_pull_runners,
         pinned: pinned(raw.pinned)?,
         name: raw.name,
         context,

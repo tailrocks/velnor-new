@@ -19,3 +19,4 @@ token = "secrets.DOCKERHUB_TOKEN"
 [image.docker_hub_pull]
 username = "secrets.DOCKERHUB_USERNAME"
 token = "secrets.HUB_PULL_TOKEN"
+runner = { labels = ["ubuntu-26.04-scale-set"], ephemeral = true }
