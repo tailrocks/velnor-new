@@ -114,6 +114,7 @@ export function translate(command: string, hostTriple = "host-tuple"): string {
   if (launcher.test(result)) result = result.replace(launcher, "")
   else if (helper.test(result)) result = result.replace(helper, "target/debug/velnor-ci ")
   if (result.startsWith("velnor-ci")) result = result.replace(/^velnor-ci/, "target/debug/velnor-ci")
+  result = result.replace(/(^| )cargo-nextest nextest /, "$1cargo nextest ")
   result = result.replace(/ --(?:message-format|cargo-message-format)=json-render-diagnostics/g, "")
   return result.replace(
     /^cargo run --locked --target host-tuple --package velnor-gen --bin velnor-gen --/,

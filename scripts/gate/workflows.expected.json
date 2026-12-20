@@ -7,7 +7,7 @@
   },
   {
     "job": "rust-merge-group",
-    "step": "Install velnor-ci 0.1.135",
+    "step": "Install velnor-ci 0.1.136",
     "reason": "action step",
     "shell": "bash -p -e -o pipefail {0}"
   },
@@ -37,7 +37,7 @@
   },
   {
     "job": "rust-plan",
-    "step": "Install velnor-ci 0.1.135",
+    "step": "Install velnor-ci 0.1.136",
     "reason": "action step",
     "shell": "bash -p -e -o pipefail {0}"
   },
@@ -85,7 +85,7 @@
   },
   {
     "job": "rust",
-    "step": "Install velnor-ci 0.1.135",
+    "step": "Install velnor-ci 0.1.136",
     "reason": "action step",
     "shell": "bash -p -e -o pipefail {0}"
   },
@@ -598,7 +598,7 @@
   {
     "job": "rust",
     "step": "Test",
-    "command": "target/debug/velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --features 'local-mode,test-support' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and not (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=pass",
+    "command": "target/debug/velnor-ci inputs build -- cargo nextest run --workspace --locked --features 'local-mode,test-support' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and not (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=pass",
     "needsMode": true,
     "env": {
       "TEST_FILTER": "${{ steps.replan.outputs.rust_root_test_filter || needs.rust-plan.outputs.rust_root_test_filter }}"
@@ -710,7 +710,7 @@
   },
   {
     "job": "rust-lane-local-mode",
-    "step": "Install velnor-ci 0.1.135",
+    "step": "Install velnor-ci 0.1.136",
     "reason": "action step",
     "shell": "bash -p -e -o pipefail {0}"
   },
@@ -933,7 +933,7 @@
   {
     "job": "rust-lane-local-mode",
     "step": "Test (features: local-mode)",
-    "command": "target/debug/velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --features 'local-mode' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=fail",
+    "command": "target/debug/velnor-ci inputs build -- cargo nextest run --workspace --locked --features 'local-mode' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=fail",
     "guard": {
       "kind": "any",
       "tokens": [
@@ -1109,7 +1109,7 @@
   },
   {
     "job": "policy",
-    "step": "Install velnor-ci 0.1.135",
+    "step": "Install velnor-ci 0.1.136",
     "reason": "action step",
     "shell": "bash -p -e -o pipefail {0}"
   },
@@ -1479,7 +1479,7 @@
   },
   {
     "job": "lint-generated-check",
-    "step": "Install velnor-ci 0.1.135",
+    "step": "Install velnor-ci 0.1.136",
     "reason": "action step",
     "shell": "bash -p -e -o pipefail {0}"
   },
@@ -1641,7 +1641,7 @@
   },
   {
     "job": "rust-trim",
-    "step": "Install velnor-ci 0.1.135",
+    "step": "Install velnor-ci 0.1.136",
     "reason": "action step",
     "shell": "bash -p -e -o pipefail {0}"
   },
@@ -1743,7 +1743,7 @@
   },
   {
     "job": "required",
-    "step": "Install velnor-ci 0.1.135",
+    "step": "Install velnor-ci 0.1.136",
     "reason": "action step",
     "shell": "bash -p -e -o pipefail {0}"
   },
@@ -1785,7 +1785,7 @@
   },
   {
     "job": "rust-budget",
-    "step": "Install velnor-ci 0.1.135",
+    "step": "Install velnor-ci 0.1.136",
     "reason": "action step",
     "shell": "bash -p -e -o pipefail {0}"
   },
@@ -1815,7 +1815,7 @@
   },
   {
     "job": "cache",
-    "step": "Install velnor-ci 0.1.135",
+    "step": "Install velnor-ci 0.1.136",
     "reason": "action step",
     "shell": "bash -p -e -o pipefail {0}"
   },

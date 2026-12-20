@@ -221,7 +221,7 @@ runs:
               echo "Downloading $RELEASES/$tag/$archive"
               rc=0
               status="$(curl --fail --silent --show-error --location --retry 3 --retry-connrefused --max-time 600 --retry-max-time 900 --max-filesize "$MAX_BYTES" --write-out '%{http_code}' --output "$file" "$RELEASES/$tag/$archive")" || rc=$?
-              if [ "$rc" -eq 0 ]; then
+              if [ "$rc" -eq 0 ] && [ -s "$file" ]; then
                 downloaded=1
                 break
               fi
@@ -229,6 +229,7 @@ runs:
               status="${status##*[!0-9]}"
               [ "$status" = 000 ] && status=
               reason="curl exit $rc, last HTTP status ${status:-none}"
+              if [ "$rc" -eq 0 ]; then reason="$reason, no bytes received"; fi
               if [ "$rc" -eq 63 ]; then reason="$reason, the file is larger than $MAX_BYTES bytes"; fi
               failures="$failures${failures:+; }$tag from $host: $reason"
             done
