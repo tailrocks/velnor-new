@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::outside_reads::{APP_DEPS, Fixture, SOMEWHERE, fake_dependency_listing, lock, units};
+use super::outside_fixture::{APP_DEPS, Fixture, SOMEWHERE, fake_dependency_listing, units};
+use super::outside_reads::lock;
 use super::{unit, velnor_ci};
 use crate::io::Repo;
 
