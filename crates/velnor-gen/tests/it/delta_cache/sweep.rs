@@ -24,17 +24,12 @@ fn trims(job: &Value) -> Vec<String> {
         .flatten()
         .filter_map(|step| step["run"].as_str())
         .filter(|run| run.contains("cache trim-deltas"))
-        .map(|run| {
-            run.rsplit_once("trim-deltas ")
-                .map_or(run, |(_, args)| args)
-                .to_owned()
-        })
+        .map(|run| run.rsplit_once("trim-deltas ").map_or(run, |(_, args)| args).to_owned())
         .collect()
 }
 
 #[test]
-fn a_helper_with_the_delta_sweep_renders_no_cleanup_workflow_and_a_helper_before_it_keeps_it()
--> TestResult {
+fn a_helper_with_the_delta_sweep_renders_no_cleanup_workflow_and_a_helper_before_it_keeps_it() -> TestResult {
     let before = expected_files(&pinned("0.1.130", "")?)?;
     assert!(before.contains_key(&velnor_render::DELTA_CLEANUP_PATH));
     let swept = expected_files(&pinned("0.1.131", "")?)?;
@@ -102,8 +97,7 @@ fn the_cache_budget_runs_after_a_failed_sweep_only_where_there_is_a_sweep() -> T
 }
 
 #[test]
-fn cache_maintenance_sweeps_the_delta_caches_only_for_a_helper_with_the_delta_sweep() -> TestResult
-{
+fn cache_maintenance_sweeps_the_delta_caches_only_for_a_helper_with_the_delta_sweep() -> TestResult {
     let swept = render("0.1.131")?;
     let maintenance = &swept["jobs"][MAINTENANCE_JOB];
     assert_eq!(maintenance["name"], "Cache maintenance");

@@ -65,14 +65,10 @@ fn the_inventory_omits_the_grant_job_and_the_compiling_jobs_wait_for_it() -> Tes
 
 #[test]
 fn every_inventory_edge_to_an_omitted_job_is_one_reviewed_target() -> TestResult {
-    let live =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.velnor/job-authority-inventory.json");
+    let live = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.velnor/job-authority-inventory.json");
     let inventory: Value = serde_json::from_str(&fs::read_to_string(live)?)?;
     let found = unlisted_needs(&inventory, CI);
     let allowed: BTreeSet<String> = OMITTED_NEEDS.map(str::to_owned).into();
-    assert!(
-        found.is_subset(&allowed),
-        "a new edge to an omitted job: {found:?}"
-    );
+    assert!(found.is_subset(&allowed), "a new edge to an omitted job: {found:?}");
     Ok(())
 }

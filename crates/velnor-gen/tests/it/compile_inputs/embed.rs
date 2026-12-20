@@ -105,10 +105,7 @@ pub(super) fn unresolved(source: &str, evidence: Evidence) -> TestResult {
     }
     assert_eq!(
         selected(&view, "docs/other.md")?,
-        [(
-            "c".to_owned(),
-            "unresolved-include crates/c/src/lib.rs".to_owned()
-        )],
+        [("c".to_owned(), "unresolved-include crates/c/src/lib.rs".to_owned())],
         "{source}"
     );
     Ok(())
@@ -178,10 +175,7 @@ fn an_included_file_the_view_cannot_read_fails_closed() -> TestResult {
     view.tracked_paths.insert(path("crates/app/src/body.inc"));
     assert_eq!(
         selected(&view, "docs/other.md")?,
-        [(
-            "app".to_owned(),
-            "unresolved-include crates/app/src/lib.rs".to_owned()
-        )]
+        [("app".to_owned(), "unresolved-include crates/app/src/lib.rs".to_owned())]
     );
     Ok(())
 }

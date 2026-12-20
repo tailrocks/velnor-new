@@ -17,11 +17,8 @@ pub(crate) fn repin(view: &mut velnor_model::RepoView, pin: &str) -> TestResult 
         .to_owned();
     view.files.insert(
         LOCK_PATH,
-        lock.replace(
-            &format!("version = \"{current}\""),
-            &format!("version = \"{pin}\""),
-        )
-        .into_bytes(),
+        lock.replace(&format!("version = \"{current}\""), &format!("version = \"{pin}\""))
+            .into_bytes(),
     );
     Ok(())
 }

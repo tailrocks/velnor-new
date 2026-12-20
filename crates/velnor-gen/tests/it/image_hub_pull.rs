@@ -10,9 +10,11 @@ use crate::image_workflow::{SAMPLES, edited, image, jobs, rendered, step_named, 
 const PULL: &str = "Log in to docker.io to pull";
 const BUILDX: &str = "docker/setup-buildx-action";
 const LOGIN: &str = "docker/login-action";
-const TABLE: &str = "\n[image.docker_hub_pull]\nusername = \"vars.PULL_USERNAME\"\ntoken = \"secrets.PULL_TOKEN\"\n";
+const TABLE: &str =
+    "\n[image.docker_hub_pull]\nusername = \"vars.PULL_USERNAME\"\ntoken = \"secrets.PULL_TOKEN\"\n";
 const READS_THE_TABLE: &str = "0.1.139";
-const HUB_ENTRY: &str = "host = \"docker.io\"\nrepository = \"acme/plain-svc\"\nusername = \"secrets.DOCKERHUB_USERNAME\"\ntoken = \"secrets.DOCKERHUB_TOKEN\"\n";
+const HUB_ENTRY: &str =
+    "host = \"docker.io\"\nrepository = \"acme/plain-svc\"\nusername = \"secrets.DOCKERHUB_USERNAME\"\ntoken = \"secrets.DOCKERHUB_TOKEN\"\n";
 const GHCR_ENTRY: &str = "host = \"ghcr.io\"\nrepository = \"acme/plain-svc\"\n";
 
 fn generated(change: impl FnOnce(String) -> String) -> Result<Value, Box<dyn std::error::Error>> {
@@ -48,10 +50,7 @@ fn every_registry_login_comes_before_buildx_pulls_its_image() -> TestResult {
             let (Some(login), Some(buildx)) = (position(job, LOGIN), position(job, BUILDX)) else {
                 continue;
             };
-            assert!(
-                login < buildx,
-                "{name} {id}: login {login}, buildx {buildx}"
-            );
+            assert!(login < buildx, "{name} {id}: login {login}, buildx {buildx}");
             logged_in += 1;
         }
     }
@@ -68,30 +67,15 @@ fn the_jobs_that_only_build_log_in_with_the_pull_token_alone() -> TestResult {
             continue;
         }
         let login = step_named(job, PULL)?;
-        assert_eq!(
-            login["if"], "${{ env.VELNOR_HUB_PULL_TOKEN != '' }}",
-            "{id}"
-        );
-        assert_eq!(
-            login["env"]["VELNOR_HUB_PULL_TOKEN"], "${{ secrets.PULL_TOKEN }}",
-            "{id}"
-        );
-        assert_eq!(
-            login["with"]["username"], "${{ vars.PULL_USERNAME }}",
-            "{id}"
-        );
-        assert_eq!(
-            login["with"]["password"], "${{ secrets.PULL_TOKEN }}",
-            "{id}"
-        );
+        assert_eq!(login["if"], "${{ env.VELNOR_HUB_PULL_TOKEN != '' }}", "{id}");
+        assert_eq!(login["env"]["VELNOR_HUB_PULL_TOKEN"], "${{ secrets.PULL_TOKEN }}", "{id}");
+        assert_eq!(login["with"]["username"], "${{ vars.PULL_USERNAME }}", "{id}");
+        assert_eq!(login["with"]["password"], "${{ secrets.PULL_TOKEN }}", "{id}");
         assert!(position(job, LOGIN) < position(job, BUILDX), "{id}");
         assert!(!job.to_string().contains("DOCKERHUB_TOKEN"), "{id}");
         checked.push(id.as_str());
     }
-    assert!(
-        checked.iter().any(|id| id.ends_with("-check")),
-        "{checked:?}"
-    );
+    assert!(checked.iter().any(|id| id.ends_with("-check")), "{checked:?}");
     Ok(())
 }
 
@@ -122,10 +106,7 @@ fn a_push_token_is_refused_as_the_pull_token() -> TestResult {
     for token in ["secrets.DOCKERHUB_TOKEN", "secrets.dockerhub_token"] {
         let table = TABLE.replace("secrets.PULL_TOKEN", token);
         let message = refusal(|text| format!("{text}{table}"))?;
-        assert!(
-            message.contains("image.docker_hub_pull.token"),
-            "{token}: {message}"
-        );
+        assert!(message.contains("image.docker_hub_pull.token"), "{token}: {message}");
     }
     Ok(())
 }

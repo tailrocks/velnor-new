@@ -345,21 +345,10 @@ fn a_hold_uses_the_tighter_policy_limit() -> Result<(), Box<dyn std::error::Erro
         base("o")
     );
     assert_eq!(
-        check(
-            "x",
-            &table(&format!("{hold}expires = \"2026-12-12\""))?,
-            &limits
-        ),
+        check("x", &table(&format!("{hold}expires = \"2026-12-12\""))?, &limits),
         Ok(())
     );
-    assert!(
-        check(
-            "x",
-            &table(&format!("{hold}expires = \"2026-12-13\""))?,
-            &limits
-        )
-        .is_err()
-    );
+    assert!(check("x", &table(&format!("{hold}expires = \"2026-12-13\""))?, &limits).is_err());
     Ok(())
 }
 
@@ -369,10 +358,7 @@ fn a_hold_expiry_cannot_precede_its_grant() {
     let result = verdict(&format!(
         "{hold}granted = \"2026-12-10\"\nexpires = \"2026-12-09\"\n"
     ));
-    assert_eq!(
-        result,
-        Err("[exemptions.x] expires before it was granted".into())
-    );
+    assert_eq!(result, Err("[exemptions.x] expires before it was granted".into()));
 }
 
 #[test]

@@ -9,10 +9,7 @@ pub(super) const FLAGGED: &[Case] = &[
         "mod no_programs;",
         &[
             ("it/no_programs.rs", GUARD_LOAD),
-            (
-                "guard/git_scan.rs",
-                "static S: std::sync::LazyLock<()> = std::sync::LazyLock::new(|| {\n    std::process::Command::new(\"/usr/bin/git\").status().ok();\n});",
-            ),
+            ("guard/git_scan.rs", "static S: std::sync::LazyLock<()> = std::sync::LazyLock::new(|| {\n    std::process::Command::new(\"/usr/bin/git\").status().ok();\n});"),
         ],
     ),
     (
@@ -120,10 +117,7 @@ pub(super) const CLEAN: &[Case] = &[
         "mod no_programs;",
         &[
             ("it/no_programs.rs", GUARD_LOAD),
-            (
-                "guard/git_scan.rs",
-                "#[path = \"other/walk.rs\"]\nmod walk;",
-            ),
+            ("guard/git_scan.rs", "#[path = \"other/walk.rs\"]\nmod walk;"),
             ("guard/other/walk.rs", ""),
         ],
     ),

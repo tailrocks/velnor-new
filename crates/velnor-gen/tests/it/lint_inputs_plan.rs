@@ -334,10 +334,7 @@ fn an_empty_change_list_on_a_pull_request_runs_the_lint() -> TestResult {
 
 #[test]
 fn a_change_to_only_the_file_that_provides_the_lint_task_selects_the_lint() -> TestResult {
-    let at = |task: &str,
-              provider: &str,
-              changed_path: &str|
-     -> Result<bool, Box<dyn std::error::Error>> {
+    let at = |task: &str, provider: &str, changed_path: &str| -> Result<bool, Box<dyn std::error::Error>> {
         let config = format!(
             "[[lint]]\nkind = 'mise-task'\nid = 'hk'\ntask = '{task}'\ninputs = ['hk.pkl']\n"
         );

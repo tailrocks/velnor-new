@@ -193,10 +193,7 @@ fn helper_arguments(job: &Value, flag: &str) -> BTreeSet<String> {
                 .flat_map(|pair| {
                     let argument = pair[1].trim_matches('\'');
                     if argument == "$CARGO_TARGET_DIR" {
-                        targets
-                            .iter()
-                            .map(|target| from_workspace(target))
-                            .collect()
+                        targets.iter().map(|target| from_workspace(target)).collect()
                     } else {
                         vec![argument.to_owned()]
                     }

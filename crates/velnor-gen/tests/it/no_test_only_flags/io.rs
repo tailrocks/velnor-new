@@ -38,9 +38,10 @@ fn files_below(root: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> 
 #[test]
 fn a_symbolic_link_in_a_scanned_root_fails_the_scan() -> TestResult {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    let root = ScratchDir::new(
-        std::env::temp_dir().join(format!("velnor-flag-scan-{}-{nanos}", std::process::id())),
-    );
+    let root = ScratchDir::new(std::env::temp_dir().join(format!(
+        "velnor-flag-scan-{}-{nanos}",
+        std::process::id()
+    )));
     fs::create_dir_all(root.path().join("view"))?;
     fs::write(root.path().join("view/a.txt"), "plain")?;
     assert_eq!(files_below(root.path())?.len(), 1);
@@ -55,9 +56,10 @@ fn a_symbolic_link_in_a_scanned_root_fails_the_scan() -> TestResult {
 #[test]
 fn a_symbolic_link_as_a_scan_root_fails_the_scan() -> TestResult {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    let root = ScratchDir::new(
-        std::env::temp_dir().join(format!("velnor-flag-root-{}-{nanos}", std::process::id())),
-    );
+    let root = ScratchDir::new(std::env::temp_dir().join(format!(
+        "velnor-flag-root-{}-{nanos}",
+        std::process::id()
+    )));
     fs::create_dir_all(root.path().join("real"))?;
     fs::write(root.path().join("real/a.txt"), "plain")?;
     assert_eq!(files_below(&root.path().join("real"))?.len(), 1);
@@ -69,9 +71,10 @@ fn a_symbolic_link_as_a_scan_root_fails_the_scan() -> TestResult {
 #[test]
 fn a_file_that_is_not_utf8_text_fails_the_scan() -> TestResult {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    let root = ScratchDir::new(
-        std::env::temp_dir().join(format!("velnor-flag-text-{}-{nanos}", std::process::id())),
-    );
+    let root = ScratchDir::new(std::env::temp_dir().join(format!(
+        "velnor-flag-text-{}-{nanos}",
+        std::process::id()
+    )));
     fs::write(root.path().join("text.txt"), "plain")?;
     fs::write(root.path().join("binary.bin"), [0xff, 0xfe, 0x00])?;
     assert_eq!(read_text(&root.path().join("text.txt"))?, "plain");

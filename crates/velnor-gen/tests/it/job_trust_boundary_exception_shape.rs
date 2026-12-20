@@ -21,10 +21,7 @@ fn expected_shape(entry: &Exception) -> Option<Value> {
 fn needs(job: &Value) -> Vec<String> {
     match &job["needs"] {
         Value::String(one) => vec![one.clone()],
-        Value::Array(many) => many
-            .iter()
-            .filter_map(|need| need.as_str().map(str::to_owned))
-            .collect(),
+        Value::Array(many) => many.iter().filter_map(|need| need.as_str().map(str::to_owned)).collect(),
         _ => Vec::new(),
     }
 }
@@ -44,27 +41,15 @@ pub(crate) fn producers_of(workflow: &Value, job: &str) -> Map<String, Value> {
 }
 
 fn script_digests(job: &Value, root: &Path) -> Map<String, Value> {
-    let words = job["steps"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|step| step["run"].as_str())
-        .flat_map(str::split_whitespace);
+    let words = job["steps"].as_array().into_iter().flatten().filter_map(|step| step["run"].as_str()).flat_map(str::split_whitespace);
     words
         .map(|word| word.trim_matches(['"', '\'', ';']))
-        .filter(|word| {
-            Path::new(word)
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("sh"))
-        })
+        .filter(|word| Path::new(word).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("sh")))
         .map(|word| {
             let digest = if word.contains('$') {
                 "unresolvable".to_owned()
             } else {
-                fs::read(root.join(word.trim_start_matches("./"))).map_or_else(
-                    |_| "missing".to_owned(),
-                    |bytes| velnor_model::sha256_hex(&bytes),
-                )
+                fs::read(root.join(word.trim_start_matches("./"))).map_or_else(|_| "missing".to_owned(), |bytes| velnor_model::sha256_hex(&bytes))
             };
             (word.to_owned(), Value::String(digest))
         })

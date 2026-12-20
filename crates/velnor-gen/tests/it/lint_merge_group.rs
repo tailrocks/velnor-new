@@ -109,12 +109,7 @@ fn a_single_job_workflow_folds_its_lints_into_the_rust_job_and_skips_them_after_
         .filter(|step| {
             matches!(
                 step["name"].as_str(),
-                Some(
-                    "Check out"
-                        | "Install tools"
-                        | "Run alint"
-                        | "Run scripts/alint-line-cap-probe.sh"
-                )
+                Some("Check out" | "Install tools" | "Run alint" | "Run scripts/alint-line-cap-probe.sh")
             )
         })
         .collect();

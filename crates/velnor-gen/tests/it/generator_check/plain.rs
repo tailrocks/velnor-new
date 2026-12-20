@@ -68,10 +68,7 @@ fn a_source_whose_scan_returns_a_read_is_never_plain() -> TestResult {
         assert!(!plain(source)?, "a source with a read is plain: {source}");
     }
     for source in MODULES {
-        assert!(
-            !plain(source)?,
-            "a module declaration can reach a read: {source}"
-        );
+        assert!(!plain(source)?, "a module declaration can reach a read: {source}");
     }
     for source in PLAIN {
         assert!(!reads_of(source)?, "{source}");

@@ -39,13 +39,13 @@ fn helper_gates_isolate_bun_and_run_the_base_verdict_before_candidate_tests() ->
     for key in ["cache", "env", "export_path", "add_shims_to_path"] {
         assert_eq!(install["with"][key], false, "{key}");
     }
-    assert_eq!(install["with"]["working_directory"], "${{ runner.temp }}");
+    assert_eq!(
+        install["with"]["working_directory"],
+        "${{ runner.temp }}"
+    );
     assert_eq!(install["env"]["MISE_NO_CONFIG"], "1");
     let steps = job["steps"].as_array().ok_or("steps")?;
-    let names: Vec<_> = steps
-        .iter()
-        .filter_map(|step| step["name"].as_str())
-        .collect();
+    let names: Vec<_> = steps.iter().filter_map(|step| step["name"].as_str()).collect();
     assert_eq!(
         names,
         [
@@ -63,9 +63,7 @@ fn helper_gates_isolate_bun_and_run_the_base_verdict_before_candidate_tests() ->
     assert!(commands[2].contains("test ./scripts/*helper-gates*.test.ts"));
     for command in &commands[1..] {
         assert!(
-            command.contains(
-                "\"$RUNNER_TEMP/helper-gates-bun/bun\" --no-env-file --config=/dev/null "
-            ),
+            command.contains("\"$RUNNER_TEMP/helper-gates-bun/bun\" --no-env-file --config=/dev/null "),
             "{command}"
         );
         assert!(!command.contains("mise"), "{command}");
@@ -84,11 +82,7 @@ fn a_tracked_registry_adds_the_helper_gates_job_without_any_lint_entry() -> Test
     let mut repo = helper_gate_repo("runner = 'ubuntu-26.04'\nhosted = true\n")?;
     repo.tracked_paths
         .insert(RepoPath::new("crates/velnor-gen/helper-gates.tsv")?);
-    let lock = String::from_utf8(
-        repo.files
-            .remove(&velnor_rust::LOCK_PATH)
-            .ok_or("no helper lock")?,
-    )?;
+    let lock = String::from_utf8(repo.files.remove(&velnor_rust::LOCK_PATH).ok_or("no helper lock")?)?;
     repo.files.insert(
         velnor_rust::LOCK_PATH,
         lock.replace("0.1.99", "0.1.132").into_bytes(),
@@ -115,9 +109,7 @@ fn a_registry_removed_while_the_gate_sources_remain_is_refused() -> TestResult {
         error
             .as_deref()
             .is_some_and(|text| text.contains("crates/velnor-gen/helper-gates.tsv")
-                && text.contains(
-                    "is required while crates/velnor-model/src/helper_gate.rs is tracked"
-                )),
+                && text.contains("is required while crates/velnor-model/src/helper_gate.rs is tracked")),
         "{error:?}"
     );
     Ok(())
@@ -137,9 +129,7 @@ fn the_helper_gates_install_bun_from_the_base_lock_with_checksums_enforced() -> 
         step["run"],
         "bash --noprofile --norc -e -o pipefail -c \"$VELNOR_HELPER_GATES_BUN\""
     );
-    let run = step["env"]["VELNOR_HELPER_GATES_BUN"]
-        .as_str()
-        .ok_or("script")?;
+    let run = step["env"]["VELNOR_HELPER_GATES_BUN"].as_str().ok_or("script")?;
     for needle in [
         "git show \"$commit:mise.lock\"",
         "MISE_LOCKED=1",
@@ -157,12 +147,7 @@ fn the_helper_gates_install_bun_from_the_base_lock_with_checksums_enforced() -> 
         "VELNOR_HELPER_GATES_MERGE_BASE_REF",
         "VELNOR_HELPER_GATES_PUSH_BEFORE",
     ] {
-        assert!(
-            step["env"][name]
-                .as_str()
-                .is_some_and(|value| value.starts_with("${{")),
-            "{name}"
-        );
+        assert!(step["env"][name].as_str().is_some_and(|value| value.starts_with("${{")), "{name}");
     }
     Ok(())
 }
@@ -183,10 +168,7 @@ fn the_bun_pin_of_the_candidate_does_not_change_the_helper_gates_job() -> TestRe
     };
     let held = rendered("1.4.5")?;
     assert_eq!(held, rendered("1.4.6")?);
-    assert_eq!(
-        held,
-        rendered("path:/home/runner/work/velnor-new/velnor-new/payload")?
-    );
+    assert_eq!(held, rendered("path:/home/runner/work/velnor-new/velnor-new/payload")?);
     assert!(!held.contains("bun@1."), "{held}");
     Ok(())
 }

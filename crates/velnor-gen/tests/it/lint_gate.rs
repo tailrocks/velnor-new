@@ -8,9 +8,7 @@ use velnor_render::{ALLOWED_ACTIONS, RenderedJob, RenderedStep, RenderedWorkflow
 use velnor_rust::{Need, decide};
 
 use crate::facts::TestResult;
-use crate::lint_lane::{
-    IDS, LINT_OWN, all_install_args, commands, install_step, rendered, repo, steps_mentioning,
-};
+use crate::lint_lane::{IDS, LINT_OWN, all_install_args, commands, install_step, rendered, repo, steps_mentioning};
 use crate::pipeline::{pin_helper, workflow};
 
 pub(crate) fn spec(text: &str) -> Result<VerdictSpec, String> {
@@ -240,9 +238,7 @@ fn alint_tools_rejects_a_helper_below_its_specific_floor() -> TestResult {
     let config = "[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\ntools = ['jactionlint']\n";
     let mut repo = repo(config)?;
     pin_helper(&mut repo, "0.1.125")?;
-    let error = workflow(&repo)
-        .err()
-        .ok_or("accepted Alint tools at 0.1.125")?;
+    let error = workflow(&repo).err().ok_or("accepted Alint tools at 0.1.125")?;
     assert!(
         error.to_string().contains("lint.tools")
             && error.to_string().contains("0.1.126")
@@ -284,16 +280,12 @@ fn alint_without_tools_renders_identically_at_the_older_helper_pin() -> TestResu
     pin_helper(&mut old, "0.1.125")?;
     let mut current = repo(config)?;
     pin_helper(&mut current, "0.1.126")?;
-    let old = steps_mentioning(
-        &crate::yaml_tree::document(&workflow(&old)?)?["jobs"]["rust"],
-        "alint",
-    );
+    let old = steps_mentioning(&crate::yaml_tree::document(&workflow(&old)?)?["jobs"]["rust"], "alint");
     let current = steps_mentioning(
         &crate::yaml_tree::document(&workflow(&current)?)?["jobs"]["rust"],
         "alint",
     );
-    assert_ne!(old, Vec::<serde_json::Value>::new());
-    assert_eq!(old, current);
+    assert_ne!(old, Vec::<serde_json::Value>::new());    assert_eq!(old, current);
     Ok(())
 }
 

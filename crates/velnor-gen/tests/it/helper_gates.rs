@@ -24,9 +24,7 @@ fn root() -> std::path::PathBuf {
 fn id_is_well_formed(id: &str) -> bool {
     let name = id.split_once(':').is_none()
         && id.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-        && id
-            .chars()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        && id.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
     let config = id
         .strip_prefix("rust-ci:")
         .or_else(|| id.strip_prefix("release:"))
@@ -61,9 +59,7 @@ fn dump_problems(dump: &str) -> Vec<String> {
         }
         let hex = *via == "-"
             || ((7..=40).contains(&via.len())
-                && via
-                    .chars()
-                    .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)));
+                && via.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)));
         if !hex {
             problems.push(format!("line {}: bad via {via}", number + 1));
         }
@@ -87,17 +83,12 @@ fn table(text: &str) -> BTreeMap<String, (u64, String)> {
 }
 
 fn compiled() -> Vec<HelperGate> {
-    ALL.iter()
-        .copied()
-        .chain(key_gates().map(|row| row.gate))
-        .collect()
+    ALL.iter().copied().chain(key_gates().map(|row| row.gate)).collect()
 }
 
 #[test]
 fn dump_rejects_a_duplicate_and_a_malformed_row() {
-    let problems = dump_problems(
-        "A_HELPER\t1\t-\nA_HELPER\t2\t-\nlower\t3\t-\nB_HELPER\t4\tABCDEF1\nC_HELPER\t5\n",
-    );
+    let problems = dump_problems("A_HELPER\t1\t-\nA_HELPER\t2\t-\nlower\t3\t-\nB_HELPER\t4\tABCDEF1\nC_HELPER\t5\n");
     assert_eq!(
         problems,
         [
@@ -126,16 +117,10 @@ fn compiled_values_equal_the_tsv() -> TestResult {
     let ids: Vec<String> = gates.iter().map(|gate| gate.id().to_string()).collect();
     let unique: BTreeSet<&String> = ids.iter().collect();
     assert_eq!(unique.len(), ids.len(), "a gate id is compiled twice");
-    assert_eq!(
-        unique.into_iter().cloned().collect::<Vec<_>>(),
-        expected.keys().cloned().collect::<Vec<_>>()
-    );
+    assert_eq!(unique.into_iter().cloned().collect::<Vec<_>>(), expected.keys().cloned().collect::<Vec<_>>());
     for gate in gates {
         let id = gate.id().to_string();
-        let via = gate
-            .commit()
-            .map_or("-", |commit| commit.as_str())
-            .to_owned();
+        let via = gate.commit().map_or("-", |commit| commit.as_str()).to_owned();
         assert_eq!(expected.get(&id), Some(&(gate.patch(), via)), "{id}");
     }
     Ok(())
@@ -143,10 +128,7 @@ fn compiled_values_equal_the_tsv() -> TestResult {
 
 #[test]
 fn version_and_first_print_the_tsv_patch() -> TestResult {
-    let (patch, _) = table(&committed()?)
-        .get("TAP_HELPER")
-        .cloned()
-        .ok_or("TAP_HELPER is not in the TSV")?;
+    let (patch, _) = table(&committed()?).get("TAP_HELPER").cloned().ok_or("TAP_HELPER is not in the TSV")?;
     assert_eq!(TAP_HELPER.version(), format!("0.1.{patch}"));
     assert_eq!(TAP_HELPER.first(), (0, 1, patch));
     Ok(())
@@ -155,17 +137,8 @@ fn version_and_first_print_the_tsv_patch() -> TestResult {
 #[test]
 fn both_lint_tools_rows_have_distinct_ids() -> TestResult {
     let tsv = committed()?;
-    let rows: Vec<&str> = tsv
-        .lines()
-        .filter(|line| line.contains("lint.tools"))
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            "rust-ci:lint.tools\t89\t-",
-            "rust-ci:lint.tools@alint\t126\tf45d50ee6c"
-        ]
-    );
+    let rows: Vec<&str> = tsv.lines().filter(|line| line.contains("lint.tools")).collect();
+    assert_eq!(rows, ["rust-ci:lint.tools\t89\t-", "rust-ci:lint.tools@alint\t126\tf45d50ee6c"]);
     Ok(())
 }
 
@@ -204,20 +177,11 @@ fn census_ignores_what_is_not_a_gate() -> TestResult {
 
 #[test]
 fn census_walks_every_rs_path() -> TestResult {
-    let scratch = ScratchDir::new(
-        std::env::temp_dir().join(format!("helper-gate-census-{}", std::process::id())),
-    );
+    let scratch = ScratchDir::new(std::env::temp_dir().join(format!("helper-gate-census-{}", std::process::id())));
     for relative in ["a b/tap gate.rs", "caf\u{e9}/\u{3b4}.rs", "plain/ok.rs"] {
         let path = scratch.path().join(relative);
         fs::create_dir_all(path.parent().ok_or("no parent")?)?;
-        fs::write(
-            &path,
-            if relative.starts_with("plain") {
-                "fn f() {}\n"
-            } else {
-                "const A: (u64, u64, u64) = (0, 1, 5);\n"
-            },
-        )?;
+        fs::write(&path, if relative.starts_with("plain") { "fn f() {}\n" } else { "const A: (u64, u64, u64) = (0, 1, 5);\n" })?;
     }
     let hits = tree_census(scratch.path())?;
     assert_eq!(hits.len(), 2, "{hits:?}");

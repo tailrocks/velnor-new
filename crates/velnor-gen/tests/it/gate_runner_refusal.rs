@@ -36,9 +36,7 @@ fn accepted(config: &str) -> TestResult {
 
 #[test]
 fn a_plain_gate_runner_is_refused_naming_the_table_form() -> TestResult {
-    undeclared(&format!(
-        "runner = '{SCALE_SET}'\ngate_runner = '{GATE_SET}'\n"
-    ))
+    undeclared(&format!("runner = '{SCALE_SET}'\ngate_runner = '{GATE_SET}'\n"))
 }
 
 #[test]
@@ -63,10 +61,7 @@ fn an_undeclared_gate_runner_is_refused_whatever_trusted_and_self_hosted_only_sa
 
 #[test]
 fn a_gate_runner_equal_to_runner_is_refused() -> TestResult {
-    assert_eq!(
-        shares(&format!("runner = '{SCALE_SET}'\n{}", declared(SCALE_SET)))?,
-        "runner"
-    );
+    assert_eq!(shares(&format!("runner = '{SCALE_SET}'\n{}", declared(SCALE_SET)))?, "runner");
     Ok(())
 }
 
@@ -125,13 +120,7 @@ fn a_gate_runner_on_a_label_of_unknown_platform_is_refused() -> TestResult {
     let config = format!("runner = 'velnor-box'\n{}", declared("velnor-gate"));
     let reason = refusal(&config)?;
     assert!(
-        matches!(
-            reason,
-            Reason::InvalidValue {
-                key: "gate_runner",
-                ..
-            }
-        ),
+        matches!(reason, Reason::InvalidValue { key: "gate_runner", .. }),
         "{reason}"
     );
     Ok(())
@@ -172,9 +161,7 @@ fn sample_shares(
     let path = RepoPath::new(".velnor/rust-ci.toml")?;
     let text = String::from_utf8(view.files.get(&path).ok_or("no rust-ci.toml")?.clone())?;
     view.files.insert(path, text.replace(from, to).into_bytes());
-    let error = expected_files(&view)
-        .err()
-        .ok_or_else(|| format!("{name} accepted"))?;
+    let error = expected_files(&view).err().ok_or_else(|| format!("{name} accepted"))?;
     shared_key(reason_of(error)?)
 }
 

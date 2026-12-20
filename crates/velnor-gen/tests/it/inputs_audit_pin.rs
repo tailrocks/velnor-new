@@ -34,10 +34,7 @@ fn nested_target_declarations_are_read_from_config_by_the_generated_audit() -> T
         b"nested_target_dirs = [\"tests/trybuild\"]\n".to_vec(),
     );
     let text = crate::archive::plain_invocations(&workflow(&repo)?);
-    assert!(
-        text.contains("run: velnor-ci inputs audit --root .\n"),
-        "{text}"
-    );
+    assert!(text.contains("run: velnor-ci inputs audit --root .\n"), "{text}");
     assert!(!text.contains("--nested-target-dirs"), "{text}");
     Ok(())
 }

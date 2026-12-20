@@ -79,10 +79,7 @@ pub(crate) fn declared(label: &str) -> String {
     format!("gate_runner = {{ labels = ['{label}'], ephemeral = true }}\n")
 }
 
-pub(crate) fn repinned(
-    mut view: RepoView,
-    prefix: Option<String>,
-) -> Result<RepoView, Box<dyn Error>> {
+pub(crate) fn repinned(mut view: RepoView, prefix: Option<String>) -> Result<RepoView, Box<dyn Error>> {
     let path = RepoPath::new(CONFIG)?;
     if let Some(line) = prefix {
         let mut config = line.into_bytes();
@@ -111,14 +108,8 @@ fn required_and_cache_jobs_run_on_the_gate_runner_and_builds_keep_the_runner() -
     let config = format!("runner = '{SCALE_SET}'\n{}", declared(GATE_SET));
     let generated = files(GATE, &config)?;
     let workflow = WORKFLOW_PATH;
-    assert_eq!(
-        runs_on(&generated, &workflow, "required")?,
-        fenced(GATE_SET)
-    );
-    assert_eq!(
-        runs_on(&generated, &workflow, "rust-trim")?,
-        fenced(GATE_SET)
-    );
+    assert_eq!(runs_on(&generated, &workflow, "required")?, fenced(GATE_SET));
+    assert_eq!(runs_on(&generated, &workflow, "rust-trim")?, fenced(GATE_SET));
     let text = generated.get(&workflow).ok_or("no ci workflow")?;
     let parsed = document(text)?;
     let builds = parsed["jobs"]
@@ -128,9 +119,9 @@ fn required_and_cache_jobs_run_on_the_gate_runner_and_builds_keep_the_runner() -
         .filter(|(id, _)| !matches!(id.as_str(), "required" | "rust-trim" | "rust-trim-closed"));
     assert!(builds.clone().count() > 0, "{text}");
     assert!(
-        builds.clone().all(|(_, job)| !job["runs-on"]
-            .as_str()
-            .is_some_and(|on| on.contains(GATE_SET))),
+        builds
+            .clone()
+            .all(|(_, job)| !job["runs-on"].as_str().is_some_and(|on| on.contains(GATE_SET))),
         "{text}"
     );
     let scale_set = fenced(SCALE_SET);
@@ -150,10 +141,7 @@ fn cleanup_runner_is_ignored_once_the_sweep_replaces_the_workflow() -> TestResul
         declared(GATE_SET)
     );
     let generated = files(SWEEP, &config)?;
-    assert_eq!(
-        runs_on(&generated, &WORKFLOW_PATH, "required")?,
-        fenced(GATE_SET)
-    );
+    assert_eq!(runs_on(&generated, &WORKFLOW_PATH, "required")?, fenced(GATE_SET));
     assert!(!generated.contains_key(&DELTA_CLEANUP_PATH));
     assert!(!runs_on(&generated, &WORKFLOW_PATH, "rust-trim-closed")?.contains("velnor-box"));
     Ok(())
@@ -180,9 +168,7 @@ fn a_persistent_build_pool_needs_an_ephemeral_gate_for_immediate_closed_cleanup(
             .as_array()
             .into_iter()
             .flatten()
-            .any(|step| step["run"]
-                .as_str()
-                .is_some_and(|run| run.contains("trim-deltas --sweep")))
+            .any(|step| step["run"].as_str().is_some_and(|run| run.contains("trim-deltas --sweep")))
     );
     Ok(())
 }
@@ -191,10 +177,7 @@ fn a_persistent_build_pool_needs_an_ephemeral_gate_for_immediate_closed_cleanup(
 fn an_unset_gate_runner_keeps_required_on_the_runner() -> TestResult {
     let config = format!("runner = '{SCALE_SET}'\n");
     let generated = files(GATE, &config)?;
-    assert_eq!(
-        runs_on(&generated, &WORKFLOW_PATH, "required")?,
-        fenced(SCALE_SET)
-    );
+    assert_eq!(runs_on(&generated, &WORKFLOW_PATH, "required")?, fenced(SCALE_SET));
     Ok(())
 }
 
@@ -230,16 +213,15 @@ fn a_self_hosted_gate_runner_is_accepted_when_hosted_is_false() -> TestResult {
         declared(GATE_SET)
     );
     let generated = files(GATE, &config)?;
-    assert_eq!(
-        runs_on(&generated, &WORKFLOW_PATH, "required")?,
-        fenced(GATE_SET)
-    );
+    assert_eq!(runs_on(&generated, &WORKFLOW_PATH, "required")?, fenced(GATE_SET));
     Ok(())
 }
 
 #[test]
 fn the_key_is_refused_by_a_helper_pin_below_its_gate() -> TestResult {
-    let error = run(BELOW, &declared(GATE_SET))?.err().ok_or("accepted")?;
+    let error = run(BELOW, &declared(GATE_SET))?
+        .err()
+        .ok_or("accepted")?;
     let GenerateError::ConfigKeyHelperTooOld { key, first, .. } = &error else {
         return Err(format!("unexpected error: {error}").into());
     };
@@ -274,10 +256,7 @@ fn an_invalid_gate_runner_value_is_refused() -> TestResult {
 
 #[test]
 fn a_gate_runner_equal_to_the_trusted_pool_is_refused() -> TestResult {
-    let config = format!(
-        "runner = '{SCALE_SET}'\ntrusted_runner = '{GATE_SET}'\n{}",
-        declared(GATE_SET)
-    );
+    let config = format!("runner = '{SCALE_SET}'\ntrusted_runner = '{GATE_SET}'\n{}", declared(GATE_SET));
     assert_eq!(shared_key(refusal(&config)?)?, "trusted_runner");
     Ok(())
 }
@@ -290,13 +269,7 @@ fn a_gate_runner_on_another_platform_than_the_runner_is_refused() -> TestResult 
     );
     let reason = refusal(&config)?;
     assert!(
-        matches!(
-            reason,
-            Reason::InvalidValue {
-                key: "gate_runner",
-                ..
-            }
-        ),
+        matches!(reason, Reason::InvalidValue { key: "gate_runner", .. }),
         "{reason}"
     );
     Ok(())
@@ -344,6 +317,7 @@ fn a_hosted_gate_runner_is_refused_under_self_hosted_only_for_every_spelling() -
     Ok(())
 }
 
+
 fn gate_step_allowed(kind: &StepKind) -> bool {
     matches!(
         kind,
@@ -372,18 +346,10 @@ fn gate_jobs_run_only_allowlisted_steps_in_every_sample() -> TestResult {
         let view = repinned(load(&sample)?, Some(declared(GATE_SET)))?;
         let facts = velnor_rust::detect(&view).map_err(|error| format!("{name}: {error}"))?;
         let gate = facts.config.gate_runner.clone();
-        for job in velnor_rust::plan(&facts)
-            .jobs
-            .iter()
-            .filter(|job| job.runs_on == gate)
-        {
+        for job in velnor_rust::plan(&facts).jobs.iter().filter(|job| job.runs_on == gate) {
             checked += 1;
             if let Some(step) = job.steps.iter().find(|step| !gate_step_allowed(&step.kind)) {
-                return Err(format!(
-                    "{name} {:?}: {:?} is not an allowlisted gate step",
-                    job.id, step.kind
-                )
-                .into());
+                return Err(format!("{name} {:?}: {:?} is not an allowlisted gate step", job.id, step.kind).into());
             }
         }
     }

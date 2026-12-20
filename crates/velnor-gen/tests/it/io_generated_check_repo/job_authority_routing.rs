@@ -10,8 +10,8 @@ use velnor_test_support::gh_expr::{Value as Expr, evaluate};
 
 use super::job_authority_inventory::{CI, enabled_at, generated};
 use super::job_authority_routed::{
-    HELPER, HOSTED, MAC, ROUTED, cells, declared, is_plain, jobs_of, mixed_view, public_view,
-    reads_a_secret, route, routed_view,
+    HELPER, HOSTED, MAC, ROUTED, cells, declared, is_plain, jobs_of, mixed_view, public_view, reads_a_secret, route,
+    routed_view,
 };
 use crate::facts::TestResult;
 use crate::private_sources_handoff::HANDOFF_SECTION;

@@ -32,12 +32,8 @@ pub(crate) fn hub_pull(
     let Some(raw) = raw else {
         return Ok(None);
     };
-    let username = credential(&raw.username, &["secrets", "vars"]).ok_or_else(|| {
-        invalid(
-            "image.docker_hub_pull.username",
-            "secrets.NAME or vars.NAME",
-        )
-    })?;
+    let username = credential(&raw.username, &["secrets", "vars"])
+        .ok_or_else(|| invalid("image.docker_hub_pull.username", "secrets.NAME or vars.NAME"))?;
     let token = credential(&raw.token, &["secrets"])
         .ok_or_else(|| invalid("image.docker_hub_pull.token", "secrets.NAME"))?;
     Ok(Some((username, token)))

@@ -12,10 +12,7 @@ fn nothing() -> Vec<(String, String)> {
 }
 
 fn unresolved() -> Vec<(String, String)> {
-    vec![(
-        "app".to_owned(),
-        "unresolved-include crates/app/src/lib.rs".to_owned(),
-    )]
+    vec![("app".to_owned(), "unresolved-include crates/app/src/lib.rs".to_owned())]
 }
 
 fn reader(source: &str, tracked: &[&str]) -> Result<RepoView, Box<dyn std::error::Error>> {

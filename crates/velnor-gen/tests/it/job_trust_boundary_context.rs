@@ -52,9 +52,10 @@ pub(crate) fn unsafe_execution_context(step: &Value, job: &Value, workflow: &Val
             shell.as_str(),
             Some("bash" | "sh" | "bash -p {0}" | velnor_render::PRIVILEGED_SHELL)
         )
-    }) || [step, job, workflow]
-        .iter()
-        .any(|value| !value["env"]["VELNOR_EXEC"].is_null())
+    })
+        || [step, job, workflow]
+            .iter()
+            .any(|value| !value["env"]["VELNOR_EXEC"].is_null())
 }
 
 fn helper_override(step: &Value, job: &Value, workflow: &Value) -> bool {

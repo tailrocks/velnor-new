@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    BaseScope, BuildRecord, CacheKey, CacheRoot, Concurrency, Host, Job, JobId, LaneFeatures,
-    Permissions, PrRun, PullRequestType, RepoPath, RootSlug, RunnerLabel, SetupOrder,
-    SourcesRegistry, Step, StepKind, ToolsAnchor, ToolsTree, Triggers, WORKFLOW_PATH, When,
-    WorkflowPlan,
+    BaseScope, SourcesRegistry, BuildRecord, CacheKey, CacheRoot, Concurrency, Host, Job, JobId, LaneFeatures,
+    Permissions, PrRun, PullRequestType, RepoPath, RootSlug, RunnerLabel, SetupOrder, Step,
+    StepKind, ToolsAnchor, ToolsTree, Triggers, WORKFLOW_PATH, When, WorkflowPlan,
 };
 use velnor_render::{RenderedKey, render, render_key, render_key_with_mise};
 

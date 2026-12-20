@@ -59,7 +59,11 @@ pub(super) const FLAGGED: &[Case] = &[
         r#"fn f() { let v = vec!["git"; 1]; }"#,
         &[],
     ),
-    ("a module in a folder", "mod a;", &[("it/a/mod.rs", SPAWN)]),
+    (
+        "a module in a folder",
+        "mod a;",
+        &[("it/a/mod.rs", SPAWN)],
+    ),
     (
         "a submodule of a file module",
         "mod a;",
@@ -115,11 +119,7 @@ pub(super) const FLAGGED: &[Case] = &[
         "#[path = \"../../x.rs\"]\nmod x;",
         &[],
     ),
-    (
-        "an absolute path attribute",
-        "#[path = \"/tmp/x.rs\"]\nmod x;",
-        &[],
-    ),
+    ("an absolute path attribute", "#[path = \"/tmp/x.rs\"]\nmod x;", &[]),
     (
         "a path that climbs out after descending",
         "#[path = \"x/../../y.rs\"]\nmod x;",
@@ -148,11 +148,7 @@ pub(super) const FLAGGED: &[Case] = &[
         "/* a /* b */ c */ #[path = \"../guard/x.rs\"] mod x;",
         &[("guard/x.rs", "")],
     ),
-    (
-        "a path that is not a literal",
-        "#[path = concat!(\"a\", \".rs\")]\nmod x;",
-        &[("it/x.rs", "")],
-    ),
+    ("a path that is not a literal", "#[path = concat!(\"a\", \".rs\")]\nmod x;", &[("it/x.rs", "")]),
     (
         "a cfg_attr path that is not a literal",
         "#[cfg_attr(unix, path = concat!(\"a\", \".rs\"))]\nmod x;",
@@ -207,20 +203,13 @@ pub(super) const FLAGGED: &[Case] = &[
         "use crate::r#io_git::git;",
         &[],
     ),
-    (
-        "a raw identifier helper call",
-        "fn f() { r#git(&dir); }",
-        &[],
-    ),
+    ("a raw identifier helper call", "fn f() { r#git(&dir); }", &[]),
     ("a c string", "fn f() { run(c\"git\"); }", &[]),
     (
         "an io module path-loaded from outside the tree",
         "mod no_programs;",
         &[
-            (
-                "it/no_programs.rs",
-                "#[path = \"../guard/io_x.rs\"]\nmod io_x;",
-            ),
+            ("it/no_programs.rs", "#[path = \"../guard/io_x.rs\"]\nmod io_x;"),
             ("guard/io_x.rs", SPAWN),
         ],
     ),
@@ -235,10 +224,7 @@ pub(super) const CLEAN: &[Case] = &[
     (
         "a folder of an io module",
         "mod io_dir;",
-        &[
-            ("it/io_dir/mod.rs", "mod inner;"),
-            ("it/io_dir/inner.rs", SPAWN),
-        ],
+        &[("it/io_dir/mod.rs", "mod inner;"), ("it/io_dir/inner.rs", SPAWN)],
     ),
     (
         "an io file loaded under another name",

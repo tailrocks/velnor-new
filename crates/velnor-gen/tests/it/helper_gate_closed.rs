@@ -22,10 +22,7 @@ struct Fixture {
 const NEGATIVE: &[Fixture] = &[
     Fixture {
         name: "named from a sibling module",
-        files: &[(
-            "src/fx_named.rs",
-            "pub const X: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::named(\"X\", 1);\n",
-        )],
+        files: &[("src/fx_named.rs", "pub const X: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::named(\"X\", 1);\n")],
         declare: &["fx_named"],
         appends: &[],
         watch: "src/fx_named.rs",
@@ -34,10 +31,7 @@ const NEGATIVE: &[Fixture] = &[
     },
     Fixture {
         name: "config from a sibling module",
-        files: &[(
-            "src/fx_config.rs",
-            "pub const X: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::config(\"rust-ci\", \"k\", None, false, 1);\n",
-        )],
+        files: &[("src/fx_config.rs", "pub const X: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::config(\"rust-ci\", \"k\", None, false, 1);\n")],
         declare: &["fx_config"],
         appends: &[],
         watch: "src/fx_config.rs",
@@ -46,10 +40,7 @@ const NEGATIVE: &[Fixture] = &[
     },
     Fixture {
         name: "scoped on a registered gate",
-        files: &[(
-            "src/fx_scoped.rs",
-            "pub const fn f(g: crate::helper_gate::HelperGate) -> crate::helper_gate::HelperGate { g.scoped(\"a\") }\n",
-        )],
+        files: &[("src/fx_scoped.rs", "pub const fn f(g: crate::helper_gate::HelperGate) -> crate::helper_gate::HelperGate { g.scoped(\"a\") }\n")],
         declare: &["fx_scoped"],
         appends: &[],
         watch: "src/fx_scoped.rs",
@@ -58,10 +49,7 @@ const NEGATIVE: &[Fixture] = &[
     },
     Fixture {
         name: "via on a registered gate",
-        files: &[(
-            "src/fx_via.rs",
-            "pub const fn f(g: crate::helper_gate::HelperGate) -> crate::helper_gate::HelperGate { g.via(\"0123456\") }\n",
-        )],
+        files: &[("src/fx_via.rs", "pub const fn f(g: crate::helper_gate::HelperGate) -> crate::helper_gate::HelperGate { g.via(\"0123456\") }\n")],
         declare: &["fx_via"],
         appends: &[],
         watch: "src/fx_via.rs",
@@ -70,10 +58,7 @@ const NEGATIVE: &[Fixture] = &[
     },
     Fixture {
         name: "qualified path",
-        files: &[(
-            "src/fx_qualified.rs",
-            "pub const X: crate::helper_gate::HelperGate = <crate::helper_gate::HelperGate>::named(\"X\", 1);\n",
-        )],
+        files: &[("src/fx_qualified.rs", "pub const X: crate::helper_gate::HelperGate = <crate::helper_gate::HelperGate>::named(\"X\", 1);\n")],
         declare: &["fx_qualified"],
         appends: &[],
         watch: "src/fx_qualified.rs",
@@ -82,10 +67,7 @@ const NEGATIVE: &[Fixture] = &[
     },
     Fixture {
         name: "type alias",
-        files: &[(
-            "src/fx_alias.rs",
-            "type G = crate::helper_gate::HelperGate;\npub const X: G = G::named(\"X\", 1);\n",
-        )],
+        files: &[("src/fx_alias.rs", "type G = crate::helper_gate::HelperGate;\npub const X: G = G::named(\"X\", 1);\n")],
         declare: &["fx_alias"],
         appends: &[],
         watch: "src/fx_alias.rs",
@@ -94,10 +76,7 @@ const NEGATIVE: &[Fixture] = &[
     },
     Fixture {
         name: "use as",
-        files: &[(
-            "src/fx_use_as.rs",
-            "use crate::helper_gate::HelperGate as G;\npub const X: G = G::named(\"X\", 1);\n",
-        )],
+        files: &[("src/fx_use_as.rs", "use crate::helper_gate::HelperGate as G;\npub const X: G = G::named(\"X\", 1);\n")],
         declare: &["fx_use_as"],
         appends: &[],
         watch: "src/fx_use_as.rs",
@@ -106,10 +85,7 @@ const NEGATIVE: &[Fixture] = &[
     },
     Fixture {
         name: "macro defined in a sibling module",
-        files: &[(
-            "src/fx_macro.rs",
-            "macro_rules! make { () => { crate::helper_gate::HelperGate::named(\"X\", 1) }; }\npub const X: crate::helper_gate::HelperGate = make!();\n",
-        )],
+        files: &[("src/fx_macro.rs", "macro_rules! make { () => { crate::helper_gate::HelperGate::named(\"X\", 1) }; }\npub const X: crate::helper_gate::HelperGate = make!();\n")],
         declare: &["fx_macro"],
         appends: &[],
         watch: "src/fx_macro.rs",
@@ -120,10 +96,7 @@ const NEGATIVE: &[Fixture] = &[
         name: "include! of a file",
         files: &[
             ("src/fx_include.rs", "include!(\"fx_included.rs\");\n"),
-            (
-                "src/fx_included.rs",
-                "pub const X: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::named(\"X\", 1);\n",
-            ),
+            ("src/fx_included.rs", "pub const X: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::named(\"X\", 1);\n"),
         ],
         declare: &["fx_include"],
         appends: &[],
@@ -133,15 +106,9 @@ const NEGATIVE: &[Fixture] = &[
     },
     Fixture {
         name: "#[path] module",
-        files: &[(
-            "src/fx_pathed.rs",
-            "pub const X: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::named(\"X\", 1);\n",
-        )],
+        files: &[("src/fx_pathed.rs", "pub const X: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::named(\"X\", 1);\n")],
         declare: &[],
-        appends: &[(
-            "src/lib.rs",
-            "#[path = \"fx_pathed.rs\"]\nmod fx_pathed_mod;\n",
-        )],
+        appends: &[("src/lib.rs", "#[path = \"fx_pathed.rs\"]\nmod fx_pathed_mod;\n")],
         watch: "src/fx_pathed.rs",
         code: Some("E0624"),
         marker: "named",
@@ -150,10 +117,7 @@ const NEGATIVE: &[Fixture] = &[
         name: "an unlisted gate declared in key_gates/rust_ci.rs",
         files: &[],
         declare: &[],
-        appends: &[(
-            "src/key_gates/rust_ci.rs",
-            "\npub const ROGUE: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::config(\"rust-ci\", \"rogue\", None, false, 1);\n",
-        )],
+        appends: &[("src/key_gates/rust_ci.rs", "\npub const ROGUE: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::config(\"rust-ci\", \"rogue\", None, false, 1);\n")],
         watch: "src/key_gates/rust_ci.rs",
         code: Some("E0624"),
         marker: "config",
@@ -162,36 +126,29 @@ const NEGATIVE: &[Fixture] = &[
         name: "an unlisted gate declared in key_gates/release.rs",
         files: &[],
         declare: &[],
-        appends: &[(
-            "src/key_gates/release.rs",
-            "\npub const ROGUE: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::named(\"ROGUE\", 1);\n",
-        )],
+        appends: &[("src/key_gates/release.rs", "\npub const ROGUE: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate::named(\"ROGUE\", 1);\n")],
         watch: "src/key_gates/release.rs",
         code: Some("E0624"),
         marker: "named",
     },
 ];
 
-const FIELDS: &[Fixture] = &[Fixture {
-    name: "a struct literal",
-    files: &[(
-        "src/fx_literal.rs",
-        "pub const X: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate { id: crate::helper_gate::GateId::Name(\"X\"), patch: 1, via: None };\n",
-    )],
-    declare: &["fx_literal"],
-    appends: &[],
-    watch: "src/fx_literal.rs",
-    code: Some("E0451"),
-    marker: "patch",
-}];
+const FIELDS: &[Fixture] = &[
+    Fixture {
+        name: "a struct literal",
+        files: &[("src/fx_literal.rs", "pub const X: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate { id: crate::helper_gate::GateId::Name(\"X\"), patch: 1, via: None };\n")],
+        declare: &["fx_literal"],
+        appends: &[],
+        watch: "src/fx_literal.rs",
+        code: Some("E0451"),
+        marker: "patch",
+    },
+];
 
 const CONTROL: &[Fixture] = &[
     Fixture {
         name: "reading registered gates",
-        files: &[(
-            "src/fx_read.rs",
-            "use crate::helper_gates::{ALL, CARRY_VERDICT_HELPER};\nuse crate::key_gates::key_gates;\npub fn f() -> u64 {\n    CARRY_VERDICT_HELPER.patch() + ALL.len() as u64 + key_gates().count() as u64 + CARRY_VERDICT_HELPER.id().to_string().len() as u64\n}\n",
-        )],
+        files: &[("src/fx_read.rs", "use crate::helper_gates::{ALL, CARRY_VERDICT_HELPER};\nuse crate::key_gates::key_gates;\npub fn f() -> u64 {\n    CARRY_VERDICT_HELPER.patch() + ALL.len() as u64 + key_gates().count() as u64 + CARRY_VERDICT_HELPER.id().to_string().len() as u64\n}\n")],
         declare: &["fx_read"],
         appends: &[],
         watch: "src/fx_read.rs",
@@ -202,10 +159,7 @@ const CONTROL: &[Fixture] = &[
         name: "building a gate inside the helper_gate module",
         files: &[],
         declare: &[],
-        appends: &[(
-            "src/helper_gate.rs",
-            "\n#[allow(dead_code)]\nconst FIXTURE: HelperGate = HelperGate::named(\"FIXTURE\", 1);\n",
-        )],
+        appends: &[("src/helper_gate.rs", "\n#[allow(dead_code)]\nconst FIXTURE: HelperGate = HelperGate::named(\"FIXTURE\", 1);\n")],
         watch: "src/helper_gate.rs",
         code: None,
         marker: "",
@@ -214,10 +168,7 @@ const CONTROL: &[Fixture] = &[
         name: "building a gate inside the generated helper_gates module",
         files: &[],
         declare: &[],
-        appends: &[(
-            "src/helper_gate/helper_gates.rs",
-            "\n#[allow(dead_code)]\nconst FIXTURE: HelperGate = HelperGate::named(\"FIXTURE\", 1);\n",
-        )],
+        appends: &[("src/helper_gate/helper_gates.rs", "\n#[allow(dead_code)]\nconst FIXTURE: HelperGate = HelperGate::named(\"FIXTURE\", 1);\n")],
         watch: "src/helper_gate/helper_gates.rs",
         code: None,
         marker: "",
@@ -258,16 +209,13 @@ fn manifest(root: &Path) -> Result<String, Box<dyn Error>> {
         .and_then(|package| package.get("edition"))
         .and_then(toml::Value::as_str)
         .ok_or("no workspace edition")?;
-    let shared =
-        table_at(&workspace, &["workspace", "dependencies"]).ok_or("no workspace dependencies")?;
+    let shared = table_at(&workspace, &["workspace", "dependencies"]).ok_or("no workspace dependencies")?;
     let own = table_at(&model, &["dependencies"]).ok_or("velnor-model has no dependencies")?;
     let mut text = format!(
         "[package]\nname = \"velnor-model\"\nversion = \"0.0.0\"\nedition = \"{edition}\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\ndoctest = false\n\n[workspace]\n\n[dependencies]\n"
     );
     for name in own.keys() {
-        let spec = shared
-            .get(name)
-            .ok_or_else(|| format!("{name} is not a workspace dependency"))?;
+        let spec = shared.get(name).ok_or_else(|| format!("{name} is not a workspace dependency"))?;
         writeln!(text, "{name} = {spec}")?;
     }
     Ok(text)
@@ -289,16 +237,11 @@ impl Drop for Scratch {
 }
 
 fn prepare(name: &str, fixtures: &[Fixture]) -> Result<Scratch, Box<dyn Error>> {
-    let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join("helper-gate-closed")
-        .join(name);
+    let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("helper-gate-closed").join(name);
     if scratch.exists() {
         fs::remove_dir_all(&scratch)?;
     }
-    copy_tree(
-        &root().join("crates/velnor-model/src"),
-        &scratch.join("src"),
-    )?;
+    copy_tree(&root().join("crates/velnor-model/src"), &scratch.join("src"))?;
     fs::write(scratch.join("Cargo.toml"), manifest(&root())?)?;
     fs::copy(root().join("Cargo.lock"), scratch.join("Cargo.lock"))?;
     for fixture in fixtures {
@@ -323,9 +266,7 @@ struct Diagnostic {
 
 fn rustup_rustc() -> Option<PathBuf> {
     let home = std::env::var_os("RUSTUP_HOME")?;
-    let toolchain = std::env::var_os("RUSTUP_TOOLCHAIN")?
-        .to_string_lossy()
-        .into_owned();
+    let toolchain = std::env::var_os("RUSTUP_TOOLCHAIN")?.to_string_lossy().into_owned();
     fs::read_dir(Path::new(&home).join("toolchains"))
         .ok()?
         .filter_map(Result::ok)
@@ -350,12 +291,7 @@ fn check(scratch: &Scratch) -> Result<(bool, Vec<Diagnostic>, String), Box<dyn E
         })
         .ok_or("rustc is not on PATH")?;
     let rustc_dir = rustc.parent().ok_or("rustc executable has no parent")?;
-    let search_path = std::env::join_paths([
-        cargo_dir,
-        rustc_dir,
-        Path::new("/usr/bin"),
-        Path::new("/bin"),
-    ])?;
+    let search_path = std::env::join_paths([cargo_dir, rustc_dir, Path::new("/usr/bin"), Path::new("/bin")])?;
     let mirror = std::env::var_os("VELNOR_CARGO_CONFIG").filter(|path| !path.is_empty());
     let mut command = Command::new(&cargo);
     velnor_test_support::clean_cargo_env(&mut command);
@@ -365,12 +301,7 @@ fn check(scratch: &Scratch) -> Result<(bool, Vec<Diagnostic>, String), Box<dyn E
         command.arg("--config").arg(config);
     }
     let output = command
-        .args([
-            "check",
-            "--offline",
-            "--message-format=json",
-            "--manifest-path",
-        ])
+        .args(["check", "--offline", "--message-format=json", "--manifest-path"])
         .arg(scratch.join("Cargo.toml"))
         .current_dir(scratch)
         .output()?;
@@ -394,11 +325,7 @@ fn check(scratch: &Scratch) -> Result<(bool, Vec<Diagnostic>, String), Box<dyn E
             }
         }
     }
-    Ok((
-        output.status.success(),
-        found,
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    ))
+    Ok((output.status.success(), found, String::from_utf8_lossy(&output.stderr).into_owned()))
 }
 
 fn verdicts(fixtures: &[Fixture], found: &[Diagnostic]) -> Vec<String> {
@@ -414,18 +341,14 @@ fn verdicts(fixtures: &[Fixture], found: &[Diagnostic]) -> Vec<String> {
             )),
             Some(code) => {
                 let right = !here.is_empty()
-                    && here
-                        .iter()
-                        .all(|d| d.code == code && d.line.contains(fixture.marker));
+                    && here.iter().all(|d| d.code == code && d.line.contains(fixture.marker));
                 if !right {
                     failures.push(format!(
                         "{}: expected only {code} on a line with `{}` in {}, got {:?}",
                         fixture.name,
                         fixture.marker,
                         fixture.watch,
-                        here.iter()
-                            .map(|d| (d.code.as_str(), d.line.trim()))
-                            .collect::<Vec<_>>()
+                        here.iter().map(|d| (d.code.as_str(), d.line.trim())).collect::<Vec<_>>()
                     ));
                 }
             }
@@ -434,12 +357,7 @@ fn verdicts(fixtures: &[Fixture], found: &[Diagnostic]) -> Vec<String> {
     }
     let watched: Vec<&str> = fixtures.iter().map(|f| f.watch).collect();
     for d in found.iter().filter(|d| !watched.contains(&d.file.as_str())) {
-        failures.push(format!(
-            "unexpected {} in {}: {}",
-            d.code,
-            d.file,
-            d.line.trim()
-        ));
+        failures.push(format!("unexpected {} in {}: {}", d.code, d.file, d.line.trim()));
     }
     failures
 }
@@ -467,10 +385,6 @@ fn reading_gates_and_building_one_inside_the_module_compile() -> TestResult {
     let scratch = prepare("control", CONTROL)?;
     let (success, found, stderr) = check(&scratch)?;
     let failures = verdicts(CONTROL, &found);
-    assert!(
-        success && failures.is_empty(),
-        "{}\n{stderr}",
-        failures.join("\n")
-    );
+    assert!(success && failures.is_empty(), "{}\n{stderr}", failures.join("\n"));
     Ok(())
 }

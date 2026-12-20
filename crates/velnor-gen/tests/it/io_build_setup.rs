@@ -28,10 +28,7 @@ fn ruleset_of(repo: &Path) -> Result<(Option<i32>, String), Box<dyn Error>> {
 fn assert_refused(repo: &Path, what: &str) -> TestResult {
     let (code, stderr) = ruleset_of(repo)?;
     assert_eq!(code, Some(2), "{what}: {stderr}");
-    assert!(
-        stderr.contains("which is not a tracked regular file"),
-        "{what}: {stderr}"
-    );
+    assert!(stderr.contains("which is not a tracked regular file"), "{what}: {stderr}");
     Ok(())
 }
 
@@ -54,8 +51,10 @@ fn commit(repo: &Path) -> TestResult {
 }
 
 fn staged(name: &str) -> Result<(Scratch, PathBuf), Box<dyn Error>> {
-    let repo =
-        Scratch(std::env::temp_dir().join(format!("velnor-gen-{name}-{}", std::process::id())));
+    let repo = Scratch(std::env::temp_dir().join(format!(
+        "velnor-gen-{name}-{}",
+        std::process::id()
+    )));
     fs::remove_dir_all(&repo.0).ok();
     copy_tree(&samples().join(SAMPLE).join("view"), &repo.0)?;
     fs::remove_file(repo.0.join("Cargo.toml"))?;

@@ -155,19 +155,9 @@ fn a_control_or_publish_runner_must_name_linux_x64_even_when_os_is_declared() ->
     for (os, key, label, refused) in [
         ("", "control_runner", "build-pool", true),
         ("os = \"linux\"\n", "control_runner", "build-pool", true),
-        (
-            "os = \"linux\"\n",
-            "control_runner",
-            "ubuntu-ampere-pool",
-            true,
-        ),
+        ("os = \"linux\"\n", "control_runner", "ubuntu-ampere-pool", true),
         ("os = \"linux\"\n", "publish_runner", "build-pool", true),
-        (
-            "os = \"linux\"\n",
-            "control_runner",
-            "ubuntu-x64-control-pool",
-            false,
-        ),
+        ("os = \"linux\"\n", "control_runner", "ubuntu-x64-control-pool", false),
         ("", "control_runner", "linux-pool", true),
         ("os = \"linux\"\n", "control_runner", "linux-pool", true),
         ("", "control_runner", "ubuntu-m1-pool", true),
@@ -177,28 +167,14 @@ fn a_control_or_publish_runner_must_name_linux_x64_even_when_os_is_declared() ->
         let view = edited("image-plain", |text| {
             let text = text.replace("hosted = false\n", &format!("hosted = false\n{os}"));
             if key == "publish_runner" {
-                text.replace(
-                    "publish_runner = \"ubuntu-26.04-scale-set-publish\"",
-                    &format!("publish_runner = \"{label}\""),
-                )
+                text.replace("publish_runner = \"ubuntu-26.04-scale-set-publish\"", &format!("publish_runner = \"{label}\""))
             } else {
-                text.replace(
-                    "attestations = false\n",
-                    &format!("attestations = false\n{key} = \"{label}\"\n"),
-                )
+                text.replace("attestations = false\n", &format!("attestations = false\n{key} = \"{label}\"\n"))
             }
         })?;
         let result = expected_files(&view);
-        let not_linux = matches!(
-            result,
-            Err(GenerateError::Image(ImageError::NotLinuxRunner { .. }))
-        );
-        assert_eq!(
-            not_linux,
-            refused,
-            "{os}{key} = {label}: {:?}",
-            result.err()
-        );
+        let not_linux = matches!(result, Err(GenerateError::Image(ImageError::NotLinuxRunner { .. })));
+        assert_eq!(not_linux, refused, "{os}{key} = {label}: {:?}", result.err());
         if !refused {
             assert!(result.is_ok(), "{key} = {label}: {:?}", result.err());
         }

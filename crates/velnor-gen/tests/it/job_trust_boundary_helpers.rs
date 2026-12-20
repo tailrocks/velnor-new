@@ -7,9 +7,7 @@ use serde_json::Value;
 use velnor_model::MBX_GRANT_JOB;
 
 use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
-use crate::job_trust_boundary_mise::{
-    is_mise_action, may_bring_a_mise_config, mise_reads_repository_config,
-};
+use crate::job_trust_boundary_mise::{is_mise_action, may_bring_a_mise_config, mise_reads_repository_config};
 use crate::release_plz_run::{refused_configs, release_plz_configs};
 
 const TOKEN_MARKERS: &[&str] = &[
@@ -33,10 +31,7 @@ pub(crate) fn token_text(text: &str) -> bool {
         .chars()
         .filter(|character| !character.is_whitespace())
         .collect();
-    TOKEN_MARKERS
-        .iter()
-        .any(|marker| normalized.contains(marker))
-        || names_the_github_context(text)
+    TOKEN_MARKERS.iter().any(|marker| normalized.contains(marker)) || names_the_github_context(text)
 }
 
 fn names_the_github_context(text: &str) -> bool {
@@ -68,13 +63,11 @@ fn outside_of_literals(after: &str) -> (String, &str) {
 }
 
 fn bare_github(outside: &str) -> bool {
-    let is_id =
-        |character: char| character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.');
+    let is_id = |character: char| character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.');
     outside.match_indices("github").any(|(at, word)| {
         let before = outside[..at].chars().next_back();
         let after = outside[at + word.len()..].trim_start().chars().next();
-        !before.is_some_and(is_id)
-            && !after.is_some_and(|character| is_id(character) || character == '[')
+        !before.is_some_and(is_id) && !after.is_some_and(|character| is_id(character) || character == '[')
     })
 }
 
@@ -100,17 +93,9 @@ const EXPORT_MARKERS: &[&str] = &["exportvariable", "github_env"];
 const CREDENTIAL_MARKERS: &[&str] = &["token", "secret", "password"];
 
 pub(crate) fn exports_a_credential(job_id: &str, step: &Value) -> bool {
-    let written = ["env", "with", "run"]
-        .iter()
-        .map(|key| text(&step[*key]))
-        .collect::<String>()
-        .to_ascii_lowercase();
+    let written = ["env", "with", "run"].iter().map(|key| text(&step[*key])).collect::<String>().to_ascii_lowercase();
     (EXPORT_MARKERS.iter().any(|marker| written.contains(marker))
-        && (token_reference(step)
-            || field_references_secret(step)
-            || CREDENTIAL_MARKERS
-                .iter()
-                .any(|marker| written.contains(marker))))
+        && (token_reference(step) || field_references_secret(step) || CREDENTIAL_MARKERS.iter().any(|marker| written.contains(marker))))
         || crate::job_trust_boundary_exports::writes_the_job_environment_unreviewed(job_id, step)
 }
 
@@ -175,11 +160,7 @@ fn command_layer_runs_repository_code(step: &Value) -> bool {
     let uses = step["uses"].as_str().unwrap_or_default();
     (!run.is_empty() && !safe_run(step))
         || uses.starts_with("./")
-        || uses.split('@').next().is_some_and(|name| {
-            name.trim()
-                .trim_end_matches('/')
-                .eq_ignore_ascii_case("docker/build-push-action")
-        })
+        || uses.split('@').next().is_some_and(|name| name.trim().trim_end_matches('/').eq_ignore_ascii_case("docker/build-push-action"))
 }
 
 pub(crate) fn runs_repository_code(step: &Value) -> bool {
@@ -204,8 +185,7 @@ fn is_grant_setup(step: &Value) -> bool {
 }
 
 pub(crate) fn runs_repository_code_in_job(job_id: &str, step: &Value) -> bool {
-    if job_id == MBX_GRANT_JOB.as_str() && step["continue-on-error"] == true && is_grant_setup(step)
-    {
+    if job_id == MBX_GRANT_JOB.as_str() && step["continue-on-error"] == true && is_grant_setup(step) {
         let mut normalized = step.clone();
         if let Some(fields) = normalized.as_object_mut() {
             drop(fields.remove("continue-on-error"));
@@ -274,7 +254,10 @@ pub(crate) fn needs_a_clean_job(
     inherited_token: bool,
     inherited_secret: bool,
 ) -> Option<&'static str> {
-    if token_reference(step) || inherited_token || field_references_secret(step) || inherited_secret
+    if token_reference(step)
+        || inherited_token
+        || field_references_secret(step)
+        || inherited_secret
     {
         return Some("carries a token");
     }
@@ -291,11 +274,7 @@ fn leaves_the_workspace_alone(step: &Value) -> bool {
             || crate::job_trust_boundary_scripts::safe_read_only_test(run))
 }
 
-pub(crate) fn steps_with_code<'a>(
-    job_id: &str,
-    job: &'a Value,
-    workflow: &Value,
-) -> Vec<(&'a Value, bool)> {
+pub(crate) fn steps_with_code<'a>(job_id: &str, job: &'a Value, workflow: &Value) -> Vec<(&'a Value, bool)> {
     let mut refused: Vec<(String, Value)> = Vec::new();
     let mut steps = Vec::new();
     let mut workspace_written = false;
@@ -304,9 +283,7 @@ pub(crate) fn steps_with_code<'a>(
         steps.push((
             step,
             runs_repository_code_in_job(job_id, step)
-                || (workspace_written
-                    && is_mise_action(step)
-                    && mise_reads_repository_config(step))
+                || (workspace_written && is_mise_action(step) && mise_reads_repository_config(step))
                 || crate::job_trust_boundary_context::unsafe_execution_context(step, job, workflow)
                 || runs_unrefused_release_plz(step, &refused, moved)
                 || fetch_with_the_signing_key(job, step, workflow),

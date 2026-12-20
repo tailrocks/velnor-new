@@ -92,8 +92,7 @@ fn a_release_repository_refuses_every_mise_wrapper_but_the_mbx_cargo_one() -> Te
 }
 
 #[test]
-fn a_release_repository_refuses_a_cargo_wrapper_that_is_more_than_the_exact_mbx_one() -> TestResult
-{
+fn a_release_repository_refuses_a_cargo_wrapper_that_is_more_than_the_exact_mbx_one() -> TestResult {
     let mise = RepoPath::new("mise.toml")?;
     let clean = release()?;
     let base = String::from_utf8(clean.files.get(&mise).cloned().unwrap_or_default())?;

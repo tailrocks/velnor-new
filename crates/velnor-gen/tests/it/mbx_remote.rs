@@ -32,14 +32,8 @@ fn pinned_at_helper(
 #[test]
 fn the_action_pin_changes_at_helper_0_1_126() -> TestResult {
     for (helper, pin) in [
-        (
-            "0.1.125",
-            "88acf2bb50552c7c508cbac13e5f8c576b95b1de  # v1.7.3",
-        ),
-        (
-            "0.1.132",
-            "b3ef673bd77c5426927fe8836c6185cdae04c2dd  # v1.7.4",
-        ),
+        ("0.1.125", "88acf2bb50552c7c508cbac13e5f8c576b95b1de  # v1.7.3"),
+        ("0.1.132", "b3ef673bd77c5426927fe8836c6185cdae04c2dd  # v1.7.4"),
     ] {
         let text = workflow(&pinned_at_helper(&["Cargo.toml"], Some(ON), helper)?)?;
         assert!(
@@ -303,11 +297,7 @@ fn a_folded_policy_adds_no_remote_cache_step_and_does_not_widen_the_lane_one() -
     let remote: Vec<usize> = steps
         .iter()
         .enumerate()
-        .filter(|(_, step)| {
-            step["uses"]
-                .as_str()
-                .is_some_and(|uses| uses.starts_with(ACTION))
-        })
+        .filter(|(_, step)| step["uses"].as_str().is_some_and(|uses| uses.starts_with(ACTION)))
         .map(|(at, _)| at)
         .collect();
     assert_eq!(remote.len(), 1, "{steps:?}");

@@ -94,7 +94,8 @@ fn release(helper: &str) -> Result<String, Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn a_release_build_mints_with_the_helper_before_the_tools_install() -> TestResult {
+fn a_release_build_mints_with_the_helper_before_the_tools_install() -> TestResult
+{
     let text = release(APP_MINT_FLOOR)?;
     let mut mints = 0;
     for job in jobs(&text)? {

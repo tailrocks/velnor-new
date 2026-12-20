@@ -125,21 +125,17 @@ fn the_image_changes_job_selects_an_image_by_a_declared_input_file_and_the_docke
 #[test]
 fn a_commit_that_is_no_longer_the_tip_says_so_and_never_moves_the_branch_tag() -> TestResult {
     let ghcr = rendered("image-ghcr")?;
-    let tags =
-        step_named(&ghcr["jobs"]["image-cluster-svc-publish"], "Build and push")?["with"]["tags"]
-            .as_str()
-            .ok_or("no tags")?
-            .to_owned();
+    let tags = step_named(&ghcr["jobs"]["image-cluster-svc-publish"], "Build and push")?["with"]["tags"]
+        .as_str()
+        .ok_or("no tags")?
+        .to_owned();
     assert!(!tags.contains(":main"), "image-ghcr: {tags}");
     let plain = rendered("image-plain")?;
     let push = step_named(&plain["jobs"]["image-plain-svc-publish"], "Push the")?["run"]
         .as_str()
         .ok_or("no run")?
         .to_owned();
-    assert!(
-        push.contains("--tag \"sha-$COMMIT\"") && !push.contains(":main"),
-        "{push}"
-    );
+    assert!(push.contains("--tag \"sha-$COMMIT\"") && !push.contains(":main"), "{push}");
     for (name, advance) in [
         ("image-plain", "image-plain-svc-advance"),
         ("image-ghcr", "image-cluster-svc-advance"),

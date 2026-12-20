@@ -93,12 +93,7 @@ fn the_per_package_steps_and_the_archive_build_follow_the_packages_the_plan_sele
 fn conditional_forward_to_transitive_feature_on_gated_harness_is_rejected() -> TestResult {
     let manifest_a = "[package]\nname = \"a\"\n[features]\nx = [\"y\"]\ny = []\n[[test]]\nname = \"gated\"\nharness = false\nrequired-features = [\"y\"]\n";
     let manifest_b = "[package]\nname = \"b\"\n[features]\ndefault = [\"a/x\"]\n[target.'cfg(unix)'.dependencies]\na = { path = \"../a\" }\n";
-    let a = package(
-        "a",
-        "a/Cargo.toml",
-        &[],
-        &[("gated", TargetKind::Test, true)],
-    )?;
+    let a = package("a", "a/Cargo.toml", &[], &[("gated", TargetKind::Test, true)])?;
     let b = package(
         "b",
         "b/Cargo.toml",
@@ -121,12 +116,7 @@ fn conditional_forward_to_transitive_feature_on_gated_harness_is_rejected() -> T
 fn conditional_forward_for_unconditionally_enabled_harness_feature_is_allowed() -> TestResult {
     let manifest_a = "[package]\nname = \"a\"\n[features]\ndefault = [\"x\"]\nx = []\n[[test]]\nname = \"gated\"\nharness = false\nrequired-features = [\"x\"]\n";
     let manifest_b = "[package]\nname = \"b\"\n[features]\ndefault = [\"a/x\"]\n[target.'cfg(unix)'.dependencies]\na = { path = \"../a\" }\n";
-    let a = package(
-        "a",
-        "a/Cargo.toml",
-        &[],
-        &[("gated", TargetKind::Test, true)],
-    )?;
+    let a = package("a", "a/Cargo.toml", &[], &[("gated", TargetKind::Test, true)])?;
     let b = package(
         "b",
         "b/Cargo.toml",
@@ -177,12 +167,7 @@ fn conditional_forward_for_non_test_target_harness_is_allowed() -> TestResult {
 fn conditional_forward_to_partial_harness_requirements_is_allowed() -> TestResult {
     let manifest_a = "[package]\nname = \"a\"\n[features]\nx = []\ny = []\n[[test]]\nname = \"gated\"\nharness = false\nrequired-features = [\"x\", \"y\"]\n";
     let manifest_b = "[package]\nname = \"b\"\n[features]\ndefault = [\"a/x\"]\n[target.'cfg(unix)'.dependencies]\na = { path = \"../a\" }\n";
-    let a = package(
-        "a",
-        "a/Cargo.toml",
-        &[],
-        &[("gated", TargetKind::Test, true)],
-    )?;
+    let a = package("a", "a/Cargo.toml", &[], &[("gated", TargetKind::Test, true)])?;
     let b = package(
         "b",
         "b/Cargo.toml",
@@ -206,12 +191,7 @@ fn resolver_v1_unifies_target_table_forward_into_harness_invocation() -> TestRes
     let workspace = "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"1\"\n";
     let manifest_a = "[package]\nname = \"a\"\n[features]\nx = []\n[[test]]\nname = \"gated\"\nharness = false\nrequired-features = [\"x\"]\n";
     let manifest_b = "[package]\nname = \"b\"\n[features]\ndefault = [\"a/x\"]\n[target.'cfg(windows)'.dependencies]\na = { path = \"../a\" }\n";
-    let a = package(
-        "a",
-        "a/Cargo.toml",
-        &[],
-        &[("gated", TargetKind::Test, true)],
-    )?;
+    let a = package("a", "a/Cargo.toml", &[], &[("gated", TargetKind::Test, true)])?;
     let b = package(
         "b",
         "b/Cargo.toml",
@@ -236,12 +216,7 @@ fn chained_conditional_forwards_to_gated_harness_are_rejected() -> TestResult {
     let manifest_a = "[package]\nname = \"a\"\n[features]\ny = []\n[[test]]\nname = \"gated\"\nharness = false\nrequired-features = [\"y\"]\n";
     let manifest_b = "[package]\nname = \"b\"\n[features]\ndefault = [\"c/x\"]\n[target.'cfg(unix)'.dependencies]\nc = { path = \"../c\" }\n";
     let manifest_c = "[package]\nname = \"c\"\n[features]\nx = [\"a/y\"]\n[target.'cfg(unix)'.dependencies]\na = { path = \"../a\" }\n";
-    let a = package(
-        "a",
-        "a/Cargo.toml",
-        &[],
-        &[("gated", TargetKind::Test, true)],
-    )?;
+    let a = package("a", "a/Cargo.toml", &[], &[("gated", TargetKind::Test, true)])?;
     let b = package(
         "b",
         "b/Cargo.toml",
@@ -322,12 +297,7 @@ fn mutually_exclusive_target_forwards_to_two_feature_harness_are_allowed() -> Te
     let manifest_a = "[package]\nname = \"a\"\n[features]\nx = []\ny = []\n[[test]]\nname = \"gated\"\nharness = false\nrequired-features = [\"x\", \"y\"]\n";
     let manifest_b = "[package]\nname = \"b\"\n[features]\ndefault = [\"a/x\"]\n[target.'cfg(unix)'.dependencies]\na = { path = \"../a\" }\n";
     let manifest_c = "[package]\nname = \"c\"\n[features]\ndefault = [\"a/y\"]\n[target.'cfg(not(unix))'.dependencies]\na = { path = \"../a\" }\n";
-    let a = package(
-        "a",
-        "a/Cargo.toml",
-        &[],
-        &[("gated", TargetKind::Test, true)],
-    )?;
+    let a = package("a", "a/Cargo.toml", &[], &[("gated", TargetKind::Test, true)])?;
     let b = package(
         "b",
         "b/Cargo.toml",
@@ -359,12 +329,7 @@ fn unix_and_windows_forwards_to_a_two_feature_harness_are_allowed() -> TestResul
     let manifest_a = "[package]\nname = \"a\"\n[features]\nx = []\ny = []\n[[test]]\nname = \"gated\"\nharness = false\nrequired-features = [\"x\", \"y\"]\n";
     let manifest_b = "[package]\nname = \"b\"\n[features]\ndefault = [\"a/x\"]\n[target.'cfg(unix)'.dependencies]\na = { path = \"../a\" }\n";
     let manifest_c = "[package]\nname = \"c\"\n[features]\ndefault = [\"a/y\"]\n[target.'cfg(windows)'.dependencies]\na = { path = \"../a\" }\n";
-    let a = package(
-        "a",
-        "a/Cargo.toml",
-        &[],
-        &[("gated", TargetKind::Test, true)],
-    )?;
+    let a = package("a", "a/Cargo.toml", &[], &[("gated", TargetKind::Test, true)])?;
     let b = package(
         "b",
         "b/Cargo.toml",

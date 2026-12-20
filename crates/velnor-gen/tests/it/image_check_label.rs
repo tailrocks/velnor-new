@@ -60,11 +60,7 @@ fn image_check_label_an_unrelated_label_neither_builds_nor_cancels_the_run_in_pr
     assert_eq!(started(&tree, &unrelated)?, Vec::<String>::new());
     let running = expanded(&tree, "/concurrency/group", &pull(false, &["image-check"]))?;
     assert_eq!(
-        expanded(
-            &tree,
-            "/concurrency/group",
-            &labeled("image-check", &["image-check"])
-        )?,
+        expanded(&tree, "/concurrency/group", &labeled("image-check", &["image-check"]))?,
         running
     );
     assert_ne!(expanded(&tree, "/concurrency/group", &unrelated)?, running);
@@ -73,11 +69,7 @@ fn image_check_label_an_unrelated_label_neither_builds_nor_cancels_the_run_in_pr
         "false"
     );
     assert_eq!(
-        expanded(
-            &tree,
-            "/concurrency/cancel-in-progress",
-            &pull(false, &["image-check"])
-        )?,
+        expanded(&tree, "/concurrency/cancel-in-progress", &pull(false, &["image-check"]))?,
         "true"
     );
     Ok(())

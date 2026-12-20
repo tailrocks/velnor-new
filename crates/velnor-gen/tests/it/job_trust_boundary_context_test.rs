@@ -76,10 +76,7 @@ fn installer_launcher_must_match_the_generated_payload() -> TestResult {
             .find(|step| step["run"] == "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"")
             .cloned()
             .ok_or("installer")?;
-        assert_eq!(
-            violations(&guarded(&step).to_string())?,
-            Vec::<String>::new()
-        );
+        assert_eq!(violations(&guarded(&step).to_string())?, Vec::<String>::new());
         for variable in ["VELNOR_HELPER_LAUNCHER", "VELNOR_HELPER_SHA256"] {
             let mut changed = step.clone();
             changed["env"][variable] = json!("make test");
@@ -114,8 +111,7 @@ fn helper_option_values_and_tar_members_fail_closed() -> TestResult {
         ];
         for run in safe {
             assert!(
-                violations(&guarded(&json!({"name": "helper", "run": run})).to_string())?
-                    .is_empty(),
+                violations(&guarded(&json!({"name": "helper", "run": run})).to_string())?.is_empty(),
                 "{run}"
             );
         }
@@ -159,19 +155,9 @@ fn tar_options_at_any_scope_make_generated_extraction_repository_code() -> TestR
 }
 
 #[test]
-fn startup_and_loader_variables_at_job_or_workflow_scope_are_unreviewed_env_of_a_token_job()
--> TestResult {
+fn startup_and_loader_variables_at_job_or_workflow_scope_are_unreviewed_env_of_a_token_job() -> TestResult {
     let base = guarded(&json!({"name": "helper", "run": ". \"$VELNOR_EXEC\" plan"}));
-    for key in [
-        "BASH_ENV",
-        "PATH",
-        "ENV",
-        "LD_PRELOAD",
-        "DYLD_INSERT_LIBRARIES",
-        "NODE_OPTIONS",
-        "PERL5OPT",
-        "PERL5LIB",
-    ] {
+    for key in ["BASH_ENV", "PATH", "ENV", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "PERL5OPT", "PERL5LIB"] {
         for scope in ["workflow", "job"] {
             let mut changed = base.clone();
             match scope {
@@ -179,12 +165,8 @@ fn startup_and_loader_variables_at_job_or_workflow_scope_are_unreviewed_env_of_a
                 _ => changed["jobs"]["j"]["env"] = json!({(key): "./injected"}),
             }
             assert_eq!(
-                crate::job_trust_boundary_credential::credential_env_violations(
-                    &changed.to_string()
-                )?,
-                vec![format!(
-                    "j: env {key}=./injected is not a reviewed credentialed-job env"
-                )],
+                crate::job_trust_boundary_credential::credential_env_violations(&changed.to_string())?,
+                vec![format!("j: env {key}=./injected is not a reviewed credentialed-job env")],
                 "{scope} {key}"
             );
         }

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{GENERATOR_BINARY_RELEASE};
 use std::error::Error;
-use velnor_model::helper_gates::GENERATOR_BINARY_RELEASE;
 
 use velnor_rust::{binary_sums_url, lists_binary_sums, pin_lock, release_version};
 

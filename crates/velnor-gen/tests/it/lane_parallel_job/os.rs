@@ -80,7 +80,10 @@ fn a_lane_on_another_os_that_is_not_exclusive_is_accepted() -> TestResult {
 fn an_unknown_os_is_refused_naming_its_key() -> TestResult {
     for (config, key) in [
         ("os = 'solaris'\n".to_owned(), "os"),
-        (format!("{BASE}os = 'solaris'\n"), "test_lane.os"),
+        (
+            format!("{BASE}os = 'solaris'\n"),
+            "test_lane.os",
+        ),
     ] {
         assert!(
             matches!(reason(&config)?, Reason::InvalidValue { key: found, .. } if found == key),

@@ -122,10 +122,7 @@ fn a_provenance_job_uses_only_download_artifact_and_attest() -> TestResult {
         ("checkout", ""),
         ("upload-artifact", "with = { path = \"dist\" }"),
         ("cache-restore", "with = { path = \"x\", key = \"k\" }"),
-        (
-            "github-script",
-            "with = { script = \"console.log('one')\" }",
-        ),
+        ("github-script", "with = { script = \"console.log('one')\" }"),
         ("docker-build-push", "with = { push = \"false\" }"),
         ("mise", ""),
     ];
@@ -211,10 +208,7 @@ fn an_interpolated_value_of_a_provenance_job_holds_no_control_character() -> Tes
     ] {
         refusal(&single_job(PROVENANCE, &attest(value)))?;
     }
-    rendered(&single_job(
-        PROVENANCE,
-        &attest("dist/${{ github.run_id }}"),
-    ))?;
+    rendered(&single_job(PROVENANCE, &attest("dist/${{ github.run_id }}")))?;
     Ok(())
 }
 

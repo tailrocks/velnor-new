@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_gen::{GenerateError, expected_files};
-use velnor_model::HOMEBREW_CONFIG_PATH;
 use velnor_model::helper_gates::TAP_HELPER;
+use velnor_model::HOMEBREW_CONFIG_PATH;
 
 use super::checks::{assert_token_and_secret_placement, steps_of};
 use super::formula_check::{assert_formula_gates, assert_tap_named_formula};

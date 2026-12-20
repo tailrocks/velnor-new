@@ -7,7 +7,9 @@ use serde_json::Value;
 use velnor_model::RepoView;
 
 use super::job_authority_inventory::{CI, enabled_at, generated};
-use super::job_authority_routed::{HELPER, HOSTED, MAC, ROUTED, cells, jobs_of, route, rust_ci};
+use super::job_authority_routed::{
+    HELPER, HOSTED, MAC, ROUTED, cells, jobs_of, route, rust_ci,
+};
 use crate::facts::TestResult;
 use crate::trusted_events::runs_on;
 
@@ -89,11 +91,7 @@ fn routing_a_fenced_job_never_picks_the_trusted_pool_off_the_admitted_events() -
     let jobs = jobs_of(&files, ROUTED)?;
     let expression = expression_of(jobs.get("check").ok_or("no check job")?)?;
     for (label, event, fenced) in cells() {
-        let want = if label == "push" {
-            TRUSTED_POOL
-        } else {
-            fenced
-        };
+        let want = if label == "push" { TRUSTED_POOL } else { fenced };
         assert_eq!(runs_on(expression, &event, &[])?, want, "{label}");
     }
     Ok(())

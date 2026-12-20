@@ -30,12 +30,9 @@ fn violations(config: &str) -> Result<Option<Vec<Rule>>, Box<dyn std::error::Err
     pin_at_least(&mut view, "0.1.112")?;
     match expected_files(&view) {
         Ok(_) => Ok(None),
-        Err(GenerateError::Rules(violations)) => Ok(Some(
-            violations
-                .into_iter()
-                .map(|violation| violation.rule)
-                .collect(),
-        )),
+        Err(GenerateError::Rules(violations)) => {
+            Ok(Some(violations.into_iter().map(|violation| violation.rule).collect()))
+        }
         Err(other) => Err(other.to_string().into()),
     }
 }

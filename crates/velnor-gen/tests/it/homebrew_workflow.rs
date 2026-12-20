@@ -1,15 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{TAP_HELPER};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::Write as _;
-use velnor_model::helper_gates::TAP_HELPER;
 
 use velnor_gen::{Drift, GenerateError, expected_files, expected_over, plan_generate};
 use velnor_model::{
-    HOMEBREW_CHECK_WORKFLOW_PATH, HOMEBREW_CONFIG_PATH, HOMEBREW_WORKFLOW_PATH, Owner, RepoPath,
-    RepoView, owner_of, seal,
+    HOMEBREW_CHECK_WORKFLOW_PATH,
+    HOMEBREW_CONFIG_PATH,
+    HOMEBREW_WORKFLOW_PATH,
+    Owner,
+    RepoPath,
+    RepoView,
+    owner_of,
+    seal,
 };
 use velnor_release::{HomebrewError, parse_config};
 use velnor_rust::LOCK_PATH;
@@ -52,11 +58,7 @@ fn render_check_sample(name: &str) -> Result<(String, serde_json::Value), Box<dy
 }
 
 fn relock(view: &mut RepoView, patch: u64) -> TestResult {
-    let lock = String::from_utf8(
-        view.files
-            .remove(&LOCK_PATH)
-            .ok_or("the sample has no lock")?,
-    )?;
+    let lock = String::from_utf8(view.files.remove(&LOCK_PATH).ok_or("the sample has no lock")?)?;
     let (_, rest) = lock.split_once('\n').ok_or("the lock is one line")?;
     view.files.insert(
         LOCK_PATH,
@@ -269,19 +271,12 @@ fn formula_check_matches_contract_for_both_samples() -> TestResult {
         ("homebrew-tap", &[("widget", &[][..])][..], false),
         (
             "homebrew-tap-multi",
-            &[
-                ("widget", &[][..]),
-                ("gadget", &[][..]),
-                ("widget-2", &[][..]),
-            ][..],
+            &[("widget", &[][..]), ("gadget", &[][..]), ("widget-2", &[][..])][..],
             true,
         ),
         (
             "homebrew-tap-preview",
-            &[
-                ("widget", &["widget-preview"][..]),
-                ("widget-preview", &["widget"][..]),
-            ][..],
+            &[("widget", &["widget-preview"][..]), ("widget-preview", &["widget"][..])][..],
             false,
         ),
     ];
@@ -316,18 +311,11 @@ fn trust_comes_before_every_brew_gate() -> TestResult {
         ("homebrew-tap", &[("widget", &[][..])][..]),
         (
             "homebrew-tap-multi",
-            &[
-                ("widget", &[][..]),
-                ("gadget", &[][..]),
-                ("widget-2", &[][..]),
-            ][..],
+            &[("widget", &[][..]), ("gadget", &[][..]), ("widget-2", &[][..])][..],
         ),
         (
             "homebrew-tap-preview",
-            &[
-                ("widget", &["widget-preview"][..]),
-                ("widget-preview", &["widget"][..]),
-            ][..],
+            &[("widget", &["widget-preview"][..]), ("widget-preview", &["widget"][..])][..],
         ),
     ] {
         let (_, doc) = render_check_sample(sample)?;

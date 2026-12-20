@@ -4,9 +4,7 @@
 
 use super::{ConfigFile::RustCi, KeyRow, gate, gate_value};
 
-pub const LINT_TOOLS_ALINT: KeyRow = gate(RustCi, "lint.tools", 126)
-    .via("f45d50ee6c")
-    .scoped("alint");
+pub const LINT_TOOLS_ALINT: KeyRow = gate(RustCi, "lint.tools", 126).via("f45d50ee6c").scoped("alint");
 
 pub(super) const RUST_CI: &[KeyRow] = &[
     gate(RustCi, "budget", 92).via("1605e9c34d"),
