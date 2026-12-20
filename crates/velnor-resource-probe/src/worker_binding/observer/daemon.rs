@@ -64,7 +64,6 @@ pub(super) fn observe_selected_daemon(
         };
         match observe_candidate(pid, executable_before, docker_root_path) {
             Ok(candidate) => candidates.extend(candidate),
-            // A candidate that exited during these reads is no candidate.
             Err(error) => {
                 if daemon_executable_identity(pid)?.is_some() {
                     return Err(error);
