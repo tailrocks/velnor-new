@@ -10,7 +10,7 @@ use std::{
 use super::{
     super::CleanupObserverRequest,
     helpers::{
-        add_issue, expired, io_vanished, linux_device, live_process_namespace, namespace_identity,
+        add_issue, expired, linux_device, live_process_namespace, namespace_identity,
         namespace_link, numeric_name, observe_descriptor, process_start_ticks, read_bounded,
         vanished,
     },
@@ -20,6 +20,7 @@ use crate::cleanup_observer_wire::{
     descriptor_has_owned_tmpfs, observer_outside_pair_namespaces, observer_runtime_tmpfs_devices,
     owned_mountinfo_projection,
 };
+use crate::proc_vanished::io_vanished;
 
 const PROC: &str = "/proc";
 use crate::mountinfo_io::MOUNTINFO_LIMIT;

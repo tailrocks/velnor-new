@@ -5,6 +5,8 @@ mod host;
 mod online;
 mod pid;
 mod process;
+#[cfg(target_os = "linux")]
+mod record;
 
 use std::io;
 use std::net::SocketAddr;
