@@ -2100,7 +2100,6 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
-      "image-plain-svc-check",
       "image-plain-svc-oci",
       "image-plain-svc-promote",
       "image-plain-svc-publish",
@@ -3082,7 +3081,6 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
-      "image-plain-svc-check",
       "image-plain-svc-oci",
       "image-plain-svc-promote",
       "image-plain-svc-publish",
@@ -3111,7 +3109,6 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
-      "image-plain-svc-check",
       "image-plain-svc-oci",
       "image-plain-svc-promote",
       "image-plain-svc-publish",
@@ -3137,7 +3134,6 @@
       "image-ops-job-advance",
       "image-ops-job-promote",
       "image-plain-svc-advance",
-      "image-plain-svc-check",
       "image-plain-svc-oci",
       "image-plain-svc-promote"
     ],
@@ -4220,7 +4216,6 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
-      "image-plain-svc-check",
       "image-plain-svc-oci",
       "image-plain-svc-promote",
       "image-plain-svc-publish",
@@ -5428,7 +5423,6 @@
   {
     "jobs": [
       "image-plain-svc-advance",
-      "image-plain-svc-check",
       "image-plain-svc-oci",
       "image-plain-svc-promote",
       "image-plain-svc-publish"
@@ -5449,20 +5443,6 @@
   },
   {
     "jobs": [
-      "image-plain-svc-check"
-    ],
-    "regions": [
-      "plain"
-    ],
-    "step": {
-      "if": "${{ needs.image-plain-svc-build.result == 'failure' }}",
-      "name": "Fail because a job that this check needs failed",
-      "run": "false"
-    }
-  },
-  {
-    "jobs": [
-      "image-plain-svc-check",
       "image-plain-svc-oci"
     ],
     "regions": [
@@ -5482,7 +5462,6 @@
   },
   {
     "jobs": [
-      "image-plain-svc-check",
       "image-plain-svc-oci"
     ],
     "regions": [
@@ -5499,7 +5478,6 @@
   },
   {
     "jobs": [
-      "image-plain-svc-check",
       "image-plain-svc-oci"
     ],
     "regions": [
@@ -5515,7 +5493,6 @@
   },
   {
     "jobs": [
-      "image-plain-svc-check",
       "image-plain-svc-oci"
     ],
     "regions": [
@@ -5528,7 +5505,6 @@
   },
   {
     "jobs": [
-      "image-plain-svc-check",
       "image-plain-svc-oci"
     ],
     "regions": [
@@ -5544,27 +5520,6 @@
       "with": {
         "password": "${{ secrets.HUB_PULL_TOKEN }}",
         "username": "${{ secrets.DOCKERHUB_USERNAME }}"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "image-plain-svc-check"
-    ],
-    "regions": [
-      "plain"
-    ],
-    "step": {
-      "name": "Build the plain-svc image without pushing",
-      "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
-      "with": {
-        "context": ".",
-        "file": "Dockerfile",
-        "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
-        "platforms": "linux/amd64",
-        "provenance": false,
-        "push": false,
-        "sbom": false
       }
     }
   },

@@ -250,22 +250,6 @@
   },
   {
     "mints": false,
-    "name": "image-plain-svc-check",
-    "shape": {
-      "cache-mode": "read",
-      "if": "${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'image-check') && !((github.event.action == 'edited' && github.event.changes.base == null) || (github.event.action == 'labeled' && github.event.label.name != 'image-check'))) || (github.event_name == 'merge_group' && github.repository == 'image-hub-pull')) && needs.image-plain-svc-build.result != 'skipped' }}",
-      "needs": [
-        "image-plain-svc-build"
-      ],
-      "permissions": {
-        "contents": "read"
-      },
-      "runs-on": "ubuntu-26.04-scale-set",
-      "timeout-minutes": 30
-    }
-  },
-  {
-    "mints": false,
     "name": "image-plain-svc-oci",
     "shape": {
       "cache-mode": "read",
