@@ -8,7 +8,7 @@ use velnor_model::ImageConfig;
 use crate::image::{Events, IMAGE_ENVIRONMENT, ImageBuild, ImageWorkflow};
 use crate::image_build::{job_id, setup_buildx};
 use crate::image_gate::{GATE_JOB, GateOptions, gate_scopes, gate_step};
-use crate::image_publish::{login, registry_scopes};
+use crate::image_publish::{logins, registry_scopes};
 use crate::install_steps::install_helper;
 use crate::release_steps::{expression, shell_word, variables};
 use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value};
@@ -101,8 +101,8 @@ pub(crate) fn promote_job(workflow: &ImageWorkflow<'_>, build: &ImageBuild<'_>) 
     let image = build.image;
     let mut steps = vec![install_helper(workflow.helper)];
     steps.extend(crate::image_publish::host_guard());
+    steps.extend(logins(image));
     steps.push(setup_buildx());
-    steps.extend(image.registries.iter().map(login));
     let mut images = String::new();
     for registry in &image.registries {
         let _ = write!(images, " --image={}", shell_word(&registry.reference()));

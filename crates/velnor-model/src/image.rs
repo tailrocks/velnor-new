@@ -102,6 +102,7 @@ pub struct ImageConfig {
     pub control_runner: Option<RunnerLabel>,
     pub publish_runner: Option<RunnerLabel>,
     pub registries: Vec<ImageRegistry>,
+    pub hub_pull: Option<(ImageCredential, ImageCredential)>,
     pub pinned: Option<PinnedImage>,
 }
 

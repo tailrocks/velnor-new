@@ -6,7 +6,8 @@ mod secrets;
 use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation};
 
 use secrets::{
-    carries_a_secret, carries_early_oci_secret, is_login_action, job_env_or_container_has_secret,
+    carries_a_secret, carries_early_oci_secret, is_hub_pull_login, is_login_action,
+    job_env_or_container_has_secret,
 };
 
 const METACHARS: &[&str] = &[";", "&", "|", "$(", "`", "<(", ">(", "\n", "\r"];
@@ -160,7 +161,10 @@ fn check_job_boundary(job: &RenderedJob, oci: bool, found: &mut Vec<RuleViolatio
     let first_code = job.steps.iter().position(code_step);
     check_environment_boundary(job, oci, first_code, code_step, found);
     if job.environment.is_none()
-        && let Some(at) = job.steps.iter().position(is_login_action)
+        && let Some(at) = job
+            .steps
+            .iter()
+            .position(|step| is_login_action(step) && !is_hub_pull_login(step))
     {
         found.push(violation(
             job,
@@ -254,7 +258,7 @@ fn check_code_job_boundary(
         let forbidden = if index >= first {
             carries_a_secret(step)
         } else {
-            oci && carries_early_oci_secret(step, !has_build_push)
+            oci && !is_hub_pull_login(step) && carries_early_oci_secret(step, !has_build_push)
         };
         if forbidden {
             found.push(violation(

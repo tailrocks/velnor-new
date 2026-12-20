@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::Deserialize;
-use velnor_model::{ImageCredential, ImageHost, ImageRegistry, ImageVisibility};
+use velnor_model::{ImageConfig, ImageCredential, ImageHost, ImageRegistry, ImageVisibility};
 
 use crate::config_image::invalid;
 use crate::error::Reason;
@@ -17,6 +17,47 @@ pub(crate) struct RawRegistry {
     username: Option<String>,
     token: Option<String>,
     visibility: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawHubPull {
+    username: String,
+    token: String,
+}
+
+pub(crate) fn hub_pull(
+    raw: Option<RawHubPull>,
+) -> Result<Option<(ImageCredential, ImageCredential)>, Reason> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let username = credential(&raw.username, &["secrets", "vars"])
+        .ok_or_else(|| invalid("image.docker_hub_pull.username", "secrets.NAME or vars.NAME"))?;
+    let token = credential(&raw.token, &["secrets"])
+        .ok_or_else(|| invalid("image.docker_hub_pull.token", "secrets.NAME"))?;
+    Ok(Some((username, token)))
+}
+
+pub(crate) fn refuse_push_token_as_pull_token(images: &[ImageConfig]) -> Result<(), Reason> {
+    let pushes = |name: &str| {
+        images
+            .iter()
+            .flat_map(|image| &image.registries)
+            .filter_map(|registry| registry.token.as_ref())
+            .any(|token| token.name.eq_ignore_ascii_case(name))
+    };
+    let reused = images
+        .iter()
+        .filter_map(|image| image.hub_pull.as_ref())
+        .any(|(_, token)| pushes(&token.name));
+    if reused {
+        return Err(invalid(
+            "image.docker_hub_pull.token",
+            "a push token; build jobs run repository code, so declare a read-only token",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn registries(raw: Vec<RawRegistry>) -> Result<Vec<ImageRegistry>, Reason> {

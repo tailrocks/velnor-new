@@ -11,8 +11,8 @@ use crate::image_build::{
 };
 use crate::image_gate::GATE_JOB;
 use crate::image_publish::{
-    DIGEST_OUTPUT, PUBLISH_TIMEOUT_MINUTES, PUSH_STEP, ghcr_preflight, host_guard, preflight,
-    private_hub, registry_scopes, report, restore_modes, sparse_checkout,
+    DIGEST_OUTPUT, PUBLISH_TIMEOUT_MINUTES, PUSH_STEP, ghcr_preflight, host_guard, hub_pull_login,
+    preflight, private_hub, registry_scopes, report, restore_modes, sparse_checkout,
 };
 use crate::image_stage::verify_step;
 use crate::install_steps::install_helper;
@@ -193,6 +193,9 @@ pub(crate) fn oci_job(
         download_to(artifact(image), &staged(image)),
         verify_step(compile, image),
         restore_modes(image),
+    ]);
+    steps.extend(hub_pull_login(image));
+    steps.extend([
         setup_buildx(),
         build_oci_step(image, None),
         oci_upload(oci_artifact(image, false)),

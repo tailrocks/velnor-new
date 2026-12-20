@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::image_publish::{HUB_PULL_TOKEN_ENV, hub_pull_guard};
+use crate::pinned_actions::DOCKER_LOGIN;
 use crate::rules::{RenderedContainer, RenderedJob, RenderedStep, Value};
 
 use super::{action_name, is_action};
@@ -86,6 +88,33 @@ fn carries_named_pair(name: &str, raw: &str, allow_github_token: bool) -> bool {
 
 pub(super) fn is_login_action(step: &RenderedStep) -> bool {
     action_name(step).is_some_and(|name| name.to_ascii_lowercase().contains("login-action"))
+}
+
+fn is_one_secret(expression: &str) -> bool {
+    expression
+        .strip_prefix("${{ secrets.")
+        .and_then(|rest| rest.strip_suffix(" }}"))
+        .is_some_and(|name| {
+            !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+}
+
+pub(super) fn is_hub_pull_login(step: &RenderedStep) -> bool {
+    let pinned = format!("{}@{}", DOCKER_LOGIN.action, DOCKER_LOGIN.commit);
+    let [(env, Value::Expr(token))] = step.env.as_slice() else {
+        return false;
+    };
+    let [(username, _), (password, Value::Expr(secret))] = step.with.as_slice() else {
+        return false;
+    };
+    step.uses.as_deref() == Some(pinned.as_str())
+        && step.run.is_none()
+        && step.condition == Some(hub_pull_guard())
+        && env == HUB_PULL_TOKEN_ENV
+        && username == "username"
+        && password == "password"
+        && secret == token
+        && is_one_secret(token)
 }
 
 fn carries_action_login(step: &RenderedStep) -> bool {

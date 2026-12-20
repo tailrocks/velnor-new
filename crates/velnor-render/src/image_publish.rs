@@ -139,6 +139,40 @@ pub(crate) fn preflight(hub: &Hub<'_>) -> RenderedStep {
     }
 }
 
+pub(crate) const HUB_PULL_TOKEN_ENV: &str = "VELNOR_HUB_PULL_TOKEN";
+
+pub(crate) fn hub_pull_guard() -> String {
+    expression(&format!("env.{HUB_PULL_TOKEN_ENV} != ''"))
+}
+
+pub(crate) fn hub_pull_login(image: &ImageConfig) -> Option<RenderedStep> {
+    let (username, token) = image.hub_pull.as_ref()?;
+    Some(RenderedStep {
+        condition: Some(hub_pull_guard()),
+        env: vec![(
+            HUB_PULL_TOKEN_ENV.to_owned(),
+            Value::Expr(token.expression()),
+        )],
+        with: vec![
+            ("username".to_owned(), Value::Expr(username.expression())),
+            ("password".to_owned(), Value::Expr(token.expression())),
+        ],
+        ..DOCKER_LOGIN.step("Log in to docker.io to pull".to_owned(), Trust::Generated)
+    })
+}
+
+pub(crate) fn logins(image: &ImageConfig) -> Vec<RenderedStep> {
+    let pushes_to_hub = image
+        .registries
+        .iter()
+        .any(|registry| registry.host == ImageHost::DockerHub);
+    hub_pull_login(image)
+        .filter(|_| !pushes_to_hub)
+        .into_iter()
+        .chain(image.registries.iter().map(login))
+        .collect()
+}
+
 pub(crate) fn login(registry: &ImageRegistry) -> RenderedStep {
     let name = format!("Log in to {}", registry.host.name());
     let step = DOCKER_LOGIN.step(name, Trust::Generated);
@@ -296,8 +330,8 @@ pub(crate) fn publish_job(
             .map(ghcr_preflight),
     );
     steps.push(restore_modes(image));
+    steps.extend(logins(image));
     steps.push(setup_buildx());
-    steps.extend(image.registries.iter().map(login));
     steps.push(push(image));
     for registry in &image.registries {
         steps.extend(report(registry));
