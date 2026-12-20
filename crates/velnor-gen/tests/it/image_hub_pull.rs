@@ -68,11 +68,7 @@ fn the_jobs_that_only_build_log_in_with_the_pull_token_alone() -> TestResult {
         }
         let login = step_named(job, PULL)?;
         assert_eq!(login["if"], "${{ env.VELNOR_HUB_PULL_TOKEN != '' }}", "{id}");
-        assert_eq!(
-            login["env"]["VELNOR_HUB_PULL_TOKEN"],
-            "${{ secrets.PULL_TOKEN }}",
-            "{id}"
-        );
+        assert_eq!(login["env"]["VELNOR_HUB_PULL_TOKEN"], "${{ secrets.PULL_TOKEN }}", "{id}");
         assert_eq!(login["with"]["username"], "${{ vars.PULL_USERNAME }}", "{id}");
         assert_eq!(login["with"]["password"], "${{ secrets.PULL_TOKEN }}", "{id}");
         assert!(position(job, LOGIN) < position(job, BUILDX), "{id}");
