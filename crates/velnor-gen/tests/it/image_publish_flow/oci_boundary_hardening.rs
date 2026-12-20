@@ -5,7 +5,9 @@ use velnor_render::{
     RenderedContainer, RenderedJob, RenderedStep, Value, check_oci_image_boundary,
 };
 
-use super::oci_boundary::{CHECKOUT_SHA, clean_advance_job, clean_oci_job, clean_private_sources_job};
+use super::oci_boundary::{
+    CHECKOUT_SHA, clean_advance_job, clean_oci_job, clean_private_sources_job,
+};
 
 fn clean_build_job() -> RenderedJob {
     RenderedJob {
@@ -62,7 +64,10 @@ fn oci_boundary_hardens_early_checkout_and_expressions() {
     for (label, with) in [
         (
             "checkout token",
-            vec![("token".to_owned(), Value::Expr("${{ github.token }}".to_owned()))],
+            vec![(
+                "token".to_owned(),
+                Value::Expr("${{ github.token }}".to_owned()),
+            )],
         ),
         (
             "checkout ssh-key",
@@ -157,7 +162,10 @@ fn oci_boundary_hardens_github_token_containers_and_step_fields() {
             image: "postgres".to_owned(),
             ports: Vec::new(),
             options: None,
-            env: vec![("DB_PASSWORD".to_owned(), "${{ secrets.DB_PASS }}".to_owned())],
+            env: vec![(
+                "DB_PASSWORD".to_owned(),
+                "${{ secrets.DB_PASS }}".to_owned(),
+            )],
         },
     ));
     cases.push(("service env secret", no_code_env_secret));

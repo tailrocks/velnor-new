@@ -195,7 +195,10 @@ fn a_root_reads_its_own_sources_its_members_and_what_its_packages_read_but_not_a
         ),
     ]);
     let tracked: BTreeSet<_> = TRACKED.iter().copied().map(path).collect();
-    let view = RepoView { tracked_paths: tracked, ..RepoView::default() };
+    let view = RepoView {
+        tracked_paths: tracked,
+        ..RepoView::default()
+    };
     let sources = |index: usize| -> Vec<String> {
         root_sources(&facts, &facts.rust_roots[index], &view)
             .unwrap_or_default()
@@ -247,7 +250,10 @@ fn a_package_that_reads_the_whole_repository_reads_no_file_and_runs_both_steps()
         BTreeSet::from([velnor_model::InputOwner::named(name("a"))]),
     )]);
     let tracked: BTreeSet<_> = ["a/src/lib.rs", "logo.png"].into_iter().map(path).collect();
-    let view = RepoView { tracked_paths: tracked, ..RepoView::default() };
+    let view = RepoView {
+        tracked_paths: tracked,
+        ..RepoView::default()
+    };
     let root = &facts.rust_roots[0];
     assert_eq!(root_sources(&facts, root, &view), None);
     let steps = optional_steps(root, &BTreeMap::new(), true);
@@ -266,7 +272,10 @@ fn a_target_source_the_checkout_cannot_show_reads_no_file_and_runs_both_steps() 
         .into_iter()
         .map(path)
         .collect();
-    let view = RepoView { tracked_paths: tracked, ..RepoView::default() };
+    let view = RepoView {
+        tracked_paths: tracked,
+        ..RepoView::default()
+    };
     for source in [None, Some(path("generated/lib.rs"))] {
         let mut member = library(true);
         member.targets[0].source = source;
@@ -282,7 +291,10 @@ fn a_missing_source_of_a_target_the_documentation_commands_never_select_is_not_a
         .into_iter()
         .map(path)
         .collect();
-    let view = RepoView { tracked_paths: tracked, ..RepoView::default() };
+    let view = RepoView {
+        tracked_paths: tracked,
+        ..RepoView::default()
+    };
     for kind in [TargetKind::Test, TargetKind::Bench, TargetKind::Example] {
         let mut member = library(true);
         member

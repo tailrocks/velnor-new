@@ -125,6 +125,9 @@ fn only_io_test_modules_start_git() -> Result<(), Box<dyn std::error::Error>> {
     }
     assert!(unreached.is_empty(), "never compiled: {unreached:?}");
     let found = offenders(&walked);
-    assert!(found.is_empty(), "tests start git outside an io module: {found:?}");
+    assert!(
+        found.is_empty(),
+        "tests start git outside an io module: {found:?}"
+    );
     Ok(())
 }

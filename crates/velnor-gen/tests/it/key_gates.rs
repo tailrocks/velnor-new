@@ -338,9 +338,10 @@ fn pr_only_checks_key_gate_and_generator_agree_at_0_1_81() -> Result<(), Box<dyn
         ),
         "{refused:?}"
     );
-    release
-        .files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", APP_MINT_FLOOR).into_bytes());
+    release.files.insert(
+        LOCK_PATH,
+        LOCK.replace("0.1.81", APP_MINT_FLOOR).into_bytes(),
+    );
     let accepted = expected_files(&release);
     assert!(accepted.is_ok(), "{:?}", accepted.as_ref().err());
     Ok(())

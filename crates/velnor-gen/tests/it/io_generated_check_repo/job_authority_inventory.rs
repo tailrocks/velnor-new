@@ -6,9 +6,7 @@ use std::error::Error;
 
 use serde_json::Value;
 use velnor_gen::{Drift, drift, expected_over, expected_with_notes};
-use velnor_model::{
-    JOB_AUTHORITY_CONFIG_PATH, JOB_AUTHORITY_INVENTORY_PATH, RepoPath, RepoView,
-};
+use velnor_model::{JOB_AUTHORITY_CONFIG_PATH, JOB_AUTHORITY_INVENTORY_PATH, RepoPath, RepoView};
 use velnor_rust::{LOCK_PATH, sha256_hex};
 
 use crate::facts::TestResult;

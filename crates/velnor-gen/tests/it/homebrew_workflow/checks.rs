@@ -11,8 +11,7 @@ const SETUP_VELNOR: &str =
     "tailrocks/velnor-new/actions/setup-velnor@4652dfef59d5f2a3e2a8e963067e4df98aa0bafd";
 const MISE: &str = "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92";
 const CHECKOUT: &str = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
-const UPLOAD_ARTIFACT: &str =
-    "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
+const UPLOAD_ARTIFACT: &str = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 const DOWNLOAD_ARTIFACT: &str =
     "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333";
 const BOTH_CMD: &str = "velnor-ci homebrew update --formula=\"$FORMULA\" --cask=\"$CASK\"";
@@ -22,7 +21,8 @@ const MINT_CMD: &str = "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$R
 const PROPOSE_CMD: &str =
     "velnor-ci homebrew propose --candidate-dir=\"$RUNNER_TEMP/velnor-homebrew-candidate\"";
 pub(super) const STATE_CMD: &str = "gh api \"repos/$GITHUB_REPOSITORY/actions/workflows/update-formula.yml\" --jq '\"state=\\(.state)\"' >> \"$GITHUB_OUTPUT\"";
-pub(super) const ENABLE_CMD: &str = "gh api --method PUT \"repos/$GITHUB_REPOSITORY/actions/workflows/update-formula.yml/enable\"";
+pub(super) const ENABLE_CMD: &str =
+    "gh api --method PUT \"repos/$GITHUB_REPOSITORY/actions/workflows/update-formula.yml/enable\"";
 
 pub(super) fn steps_of<'a>(doc: &'a Value, job: &str) -> Result<&'a [Value], Box<dyn Error>> {
     doc["jobs"][job]["steps"]
@@ -41,7 +41,10 @@ pub(super) fn assert_permissions_and_environments(doc: &Value) -> TestResult {
         jobs["update"]["permissions"],
         json!({ "contents": "read", "attestations": "read" })
     );
-    assert_eq!(jobs["propose"]["permissions"], json!({ "contents": "read" }));
+    assert_eq!(
+        jobs["propose"]["permissions"],
+        json!({ "contents": "read" })
+    );
     assert_eq!(
         jobs["keep-alive"]["permissions"],
         json!({ "actions": "write" })
@@ -205,7 +208,10 @@ pub(super) fn assert_long_gated_and_mixed_case(
     doc: &Value,
     expected_names: &[String],
 ) -> TestResult {
-    assert!(!text.contains("Acme"), "mixed-case repo leaked into workflow");
+    assert!(
+        !text.contains("Acme"),
+        "mixed-case repo leaked into workflow"
+    );
     let steps = steps_of(doc, "formula-checks")?;
     let verify = steps
         .iter()

@@ -79,10 +79,7 @@ pub(crate) fn mismatches(
         .collect()
 }
 
-pub(crate) fn rewrite(
-    expected_dir: &Path,
-    generated: &BTreeMap<RepoPath, String>,
-) -> TestResult {
+pub(crate) fn rewrite(expected_dir: &Path, generated: &BTreeMap<RepoPath, String>) -> TestResult {
     if expected_dir.exists() {
         fs::remove_dir_all(expected_dir)?;
     }
@@ -97,7 +94,11 @@ pub(crate) fn rewrite(
 pub(crate) fn check_sample(sample: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let generated = expected_with_notes(&load(sample)?).map(|(files, _)| files)?;
     let name = sample.file_name().unwrap_or_default().to_string_lossy();
-    Ok(mismatches(&name, &generated, &files_under(&sample.join("expected"))?))
+    Ok(mismatches(
+        &name,
+        &generated,
+        &files_under(&sample.join("expected"))?,
+    ))
 }
 
 #[test]

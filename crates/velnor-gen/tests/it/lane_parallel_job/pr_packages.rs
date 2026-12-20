@@ -25,7 +25,10 @@ struct Plan {
 const PLANS: [(Plan, bool); 9] = [
     (plan("pull_request", "some", "-p package-1"), false),
     (plan("pull_request", "some", "-p package-0"), true),
-    (plan("pull_request", "some", "-p package-1 -p package-0"), true),
+    (
+        plan("pull_request", "some", "-p package-1 -p package-0"),
+        true,
+    ),
     (plan("pull_request", "some", "-p package-00"), false),
     (plan("pull_request", "all", "--workspace"), true),
     (plan("pull_request", "none", ""), false),
@@ -229,7 +232,12 @@ fn a_pin_before_0_1_126_keeps_the_lane_job_on_the_root_selection_alone() -> Test
 
 #[test]
 fn a_lane_condition_with_a_bad_package_name_is_not_a_job_condition() {
-    for text in ["packages:root:", "packages:root:a,,b", "packages:root", "packages::a"] {
+    for text in [
+        "packages:root:",
+        "packages:root:a,,b",
+        "packages:root",
+        "packages::a",
+    ] {
         assert!(JobCondition::parse(text).is_err(), "{text}");
     }
     let parsed = JobCondition::parse("packages:root:a,b").map(|c| c.to_string());
@@ -266,9 +274,10 @@ fn a_lane_with_no_lint_or_doc_is_gated_on_its_packages_alone() -> TestResult {
 
 #[test]
 fn a_lane_of_two_packages_runs_when_either_is_selected() -> TestResult {
-    let lane = FILTERED
-        .replace("lint = true\ndoc = true\n", "")
-        .replace("packages = ['package-0']", "packages = ['package-0', 'package-3']");
+    let lane = FILTERED.replace("lint = true\ndoc = true\n", "").replace(
+        "packages = ['package-0']",
+        "packages = ['package-0', 'package-3']",
+    );
     let jobs = jobs_in_workspace(&lane)?;
     assert_rows(
         &jobs,

@@ -61,10 +61,14 @@ pub(crate) fn listed_and_allowed(
     let mut allowed = BTreeSet::new();
     for entry in entries().filter(|entry| entry.class == class) {
         let key = job_key(entry.workflow, entry.job);
-        let (workflows, file) = crate::job_trust_boundary_view::workflow_location(entry.workflow).ok_or("exception workflow")?;
+        let (workflows, file) = crate::job_trust_boundary_view::workflow_location(entry.workflow)
+            .ok_or("exception workflow")?;
         let workflow = crate::yaml_tree::document(&fs::read_to_string(workflows.join(file))?)?;
         assert_ne!(entry.reason, "");
-        assert!(listed.insert(key.clone()), "duplicate exception: {key} {class:?}");
+        assert!(
+            listed.insert(key.clone()),
+            "duplicate exception: {key} {class:?}"
+        );
         if guard(&workflow, entry, &workflows) {
             allowed.insert(key);
         }
@@ -74,16 +78,33 @@ pub(crate) fn listed_and_allowed(
 
 type Scan = fn(&str) -> Result<Vec<String>, Box<dyn std::error::Error>>;
 
-pub(crate) fn workflow_verdict(rel: &str, workflow: &Value, workflows: &Path) -> Result<(), String> {
+pub(crate) fn workflow_verdict(
+    rel: &str,
+    workflow: &Value,
+    workflows: &Path,
+) -> Result<(), String> {
     let text = workflow.to_string();
-    crate::job_trust_boundary_location::in_workflow(rel, || verdict_of_text(rel, workflow, workflows, &text))
+    crate::job_trust_boundary_location::in_workflow(rel, || {
+        verdict_of_text(rel, workflow, workflows, &text)
+    })
 }
 
-fn verdict_of_text(rel: &str, workflow: &Value, workflows: &Path, text: &str) -> Result<(), String> {
+fn verdict_of_text(
+    rel: &str,
+    workflow: &Value,
+    workflows: &Path,
+    text: &str,
+) -> Result<(), String> {
     let scans: [(Class, Scan); 3] = [
         (Class::Token, crate::job_trust_boundary::violations),
-        (Class::Secret, crate::job_trust_boundary::secret_job_violations),
-        (Class::Write, crate::job_trust_boundary_credential::write_job_violations),
+        (
+            Class::Secret,
+            crate::job_trust_boundary::secret_job_violations,
+        ),
+        (
+            Class::Write,
+            crate::job_trust_boundary_credential::write_job_violations,
+        ),
     ];
     for (class, scan) in scans {
         let found = found_jobs(rel, &scan(text).map_err(|error| error.to_string())?);
@@ -95,7 +116,8 @@ fn verdict_of_text(rel: &str, workflow: &Value, workflows: &Path, text: &str) ->
                 allowed.insert(key);
             }
         }
-        crate::job_trust_boundary::exception_verdict(&found, &listed, &allowed).map_err(|error| format!("{class:?}: {error}"))?;
+        crate::job_trust_boundary::exception_verdict(&found, &listed, &allowed)
+            .map_err(|error| format!("{class:?}: {error}"))?;
     }
     Ok(())
 }

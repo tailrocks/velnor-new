@@ -19,13 +19,20 @@ const BINARY: &str =
     "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\", \"macos-arm64\"]\n";
 const OTHER_POOL: &str = "velnor-box";
 
-fn gated(release_toml: &str, workflows: Option<&str>) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
+fn gated(
+    release_toml: &str,
+    workflows: Option<&str>,
+) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
     let mut view = release_view(&[APP], Some(release_toml))?;
     view.files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", GATE).into_bytes());
     view.files.insert(
         RepoPath::new(".velnor/rust-ci.toml")?,
-        format!("full_run = \"off\"\nrunner = '{SCALE_SET}'\n{}", declared(GATE_SET)).into_bytes(),
+        format!(
+            "full_run = \"off\"\nrunner = '{SCALE_SET}'\n{}",
+            declared(GATE_SET)
+        )
+        .into_bytes(),
     );
     if let Some(text) = workflows {
         view.files.insert(
@@ -37,7 +44,9 @@ fn gated(release_toml: &str, workflows: Option<&str>) -> Result<velnor_model::Re
 }
 
 fn check(label: &str) -> String {
-    format!("{BINARY}\n[[checks]]\nname = \"Lint\"\nrun = \"bash scripts/lint.sh\"\nruns_on = \"{label}\"\n")
+    format!(
+        "{BINARY}\n[[checks]]\nname = \"Lint\"\nrun = \"bash scripts/lint.sh\"\nruns_on = \"{label}\"\n"
+    )
 }
 
 fn declared_workflow(label: &str) -> String {
@@ -94,8 +103,14 @@ fn runner_keys_lists_every_runner_label_the_parser_accepts() -> TestResult {
         let facts = velnor_rust::detect(&view).map_err(|error| error.to_string())?;
         keys.extend(facts.config.runner_keys().map(|(key, _)| key));
     }
-    for accepted in velnor_rust::KEYS.iter().filter(|key| key.ends_with("runner")) {
-        assert!(keys.contains(accepted), "{accepted} is not in runner_keys(): {keys:?}");
+    for accepted in velnor_rust::KEYS
+        .iter()
+        .filter(|key| key.ends_with("runner"))
+    {
+        assert!(
+            keys.contains(accepted),
+            "{accepted} is not in runner_keys(): {keys:?}"
+        );
     }
     for nested in [
         "crates_mirror.runner",
@@ -106,7 +121,10 @@ fn runner_keys_lists_every_runner_label_the_parser_accepts() -> TestResult {
         "image.control_runner",
         "image.publish_runner",
     ] {
-        assert!(keys.contains(nested), "{nested} is not in runner_keys(): {keys:?}");
+        assert!(
+            keys.contains(nested),
+            "{nested} is not in runner_keys(): {keys:?}"
+        );
     }
     Ok(())
 }

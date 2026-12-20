@@ -164,9 +164,11 @@ fn each_lint_job_runs_its_tool_as_one_command_or_one_pinned_action() -> TestResu
         ]
     );
     let install = install_step(&jobs["lint-alint"]);
-    assert!(install["with"]["install_args"]
-        .as_str()
-        .is_some_and(|tools| tools.contains("alint")));
+    assert!(
+        install["with"]["install_args"]
+            .as_str()
+            .is_some_and(|tools| tools.contains("alint"))
+    );
     assert_eq!(
         commands(&jobs["lint-lint-generator-samples"]),
         ["mise run --force --skip-tools lint-generator-samples"]

@@ -130,7 +130,8 @@ fn a_gated_policy_job_waits_for_the_plan_job_and_is_skipped_by_its_job_condition
 }
 
 #[test]
-fn a_policy_without_the_key_runs_in_the_rust_job_and_allocates_no_runner_of_its_own() -> TestResult {
+fn a_policy_without_the_key_runs_in_the_rust_job_and_allocates_no_runner_of_its_own() -> TestResult
+{
     let text = workflow(&policy_repo(None, FIRST)?)?;
     assert!(job(&text, "policy").is_err());
     assert!(job(&text, "rust-plan").is_err());

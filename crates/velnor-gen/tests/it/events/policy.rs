@@ -78,7 +78,10 @@ fn the_policy_lane_exists_only_for_a_deny_config_or_a_pinned_machete() -> TestRe
         unpinned.is_err_and(|error| error.to_string().contains("cargo-deny is not pinned")),
         "a deny.toml without a pinned cargo-deny must be refused"
     );
-    let deny = with(&[("deny.toml", ""), ("mise.toml", DENY_MISE)], Some(LINT_TEST))?;
+    let deny = with(
+        &[("deny.toml", ""), ("mise.toml", DENY_MISE)],
+        Some(LINT_TEST),
+    )?;
     assert!(deny.contains("  policy:\n"), "{deny}");
     assert!(
         deny.contains("cargo-deny --config ''deny.toml'' --locked check"),

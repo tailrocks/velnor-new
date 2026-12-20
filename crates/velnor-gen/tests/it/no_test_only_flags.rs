@@ -19,7 +19,10 @@ fn token_char(character: char) -> bool {
 
 fn has_flag_token(line: &str, flag: &str) -> bool {
     line.match_indices(flag).any(|(at, _)| {
-        line[..at].chars().next_back().is_none_or(|before| !token_char(before))
+        line[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|before| !token_char(before))
             && line[at + flag.len()..]
                 .chars()
                 .next()
@@ -32,13 +35,19 @@ fn invokes_velnor_ci(line: &str) -> bool {
 }
 
 fn text_carries_test_only_flag(text: &str) -> bool {
-    text.lines()
-        .any(|line| TEST_ONLY_FLAGS.iter().any(|flag| has_flag_token(line, flag)))
+    text.lines().any(|line| {
+        TEST_ONLY_FLAGS
+            .iter()
+            .any(|flag| has_flag_token(line, flag))
+    })
 }
 
 fn source_carries_test_only_flag(text: &str) -> bool {
     text.lines().any(|line| {
-        invokes_velnor_ci(line) && TEST_ONLY_FLAGS.iter().any(|flag| has_flag_token(line, flag))
+        invokes_velnor_ci(line)
+            && TEST_ONLY_FLAGS
+                .iter()
+                .any(|flag| has_flag_token(line, flag))
     })
 }
 
@@ -61,7 +70,9 @@ fn leaks<'a>(texts: impl IntoIterator<Item = (String, &'a str)>) -> Vec<String> 
 #[test]
 fn a_workflow_carries_a_test_only_flag_wherever_the_token_stands() {
     for flag in TEST_ONLY_FLAGS {
-        assert!(text_carries_test_only_flag(&format!("        run: velnor-ci fetch {flag} /tmp")));
+        assert!(text_carries_test_only_flag(&format!(
+            "        run: velnor-ci fetch {flag} /tmp"
+        )));
         assert!(text_carries_test_only_flag(&format!(
             "        run: \"$VELNOR_CI_BIN\" fetch {flag} /tmp"
         )));
@@ -86,12 +97,18 @@ fn a_workflow_carries_a_test_only_flag_wherever_the_token_stands() {
 #[test]
 fn a_rust_source_carries_a_test_only_flag_only_in_a_velnor_ci_command() {
     for flag in TEST_ONLY_FLAGS {
-        assert!(source_carries_test_only_flag(&format!("velnor-ci fetch {flag} /tmp")));
+        assert!(source_carries_test_only_flag(&format!(
+            "velnor-ci fetch {flag} /tmp"
+        )));
         assert!(source_carries_test_only_flag(&format!(
             ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml {flag} /tmp"
         )));
-        assert!(!source_carries_test_only_flag(&format!("velnor-ci fetch {flag}-dir /tmp")));
-        assert!(!source_carries_test_only_flag(&format!("bwrap {flag} /tmp")));
+        assert!(!source_carries_test_only_flag(&format!(
+            "velnor-ci fetch {flag}-dir /tmp"
+        )));
+        assert!(!source_carries_test_only_flag(&format!(
+            "bwrap {flag} /tmp"
+        )));
         assert!(!source_carries_test_only_flag(&format!(
             ".args([\"{flag}\", \"/tmp\"])"
         )));
@@ -110,17 +127,33 @@ fn the_flag_predicate_is_chosen_by_file_type() {
     let in_command = format!("run: velnor-ci fetch {} /tmp", TEST_ONLY_FLAGS[2]);
     let cases = [
         (".github/workflows/ci.yml", bare, true),
-        ("generator/samples/x/expected/.github/workflows/release.yaml", bare, true),
+        (
+            "generator/samples/x/expected/.github/workflows/release.yaml",
+            bare,
+            true,
+        ),
         (".github/dependabot.yml", bare, true),
         ("generator/samples/x/view/ci/pipeline.yaml", bare, true),
         ("generator/samples/x/view/scripts/run.sh", bare, true),
         ("generator/samples/x/view/README.md", bare, true),
         ("generator/samples/x/view/crates/a/src/cli.rs", bare, false),
-        ("generator/samples/x/view/crates/a/src/cli.rs", &in_command, true),
-        ("generator/samples/x/view/ci/pipeline.yaml", "run: prog --home-dir /tmp", false),
+        (
+            "generator/samples/x/view/crates/a/src/cli.rs",
+            &in_command,
+            true,
+        ),
+        (
+            "generator/samples/x/view/ci/pipeline.yaml",
+            "run: prog --home-dir /tmp",
+            false,
+        ),
     ];
     for (path, text, expected) in cases {
-        assert_eq!(carries_test_only_flag(Path::new(path), text), expected, "{path}: {text}");
+        assert_eq!(
+            carries_test_only_flag(Path::new(path), text),
+            expected,
+            "{path}: {text}"
+        );
     }
 }
 
@@ -163,9 +196,10 @@ fn no_private_sources_workflow_carries_the_test_only_fetch_flags() -> TestResult
         CONFIG_PATH,
         format!("full_run = \"off\"\n{SECTION}").into_bytes(),
     );
-    release
-        .files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", APP_MINT_FLOOR).into_bytes());
+    release.files.insert(
+        LOCK_PATH,
+        LOCK.replace("0.1.81", APP_MINT_FLOOR).into_bytes(),
+    );
     let files = expected_files(&release)?;
     let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
     assert!(

@@ -16,7 +16,12 @@ fn alone_steps(workflow: &Value) -> Vec<(String, String)> {
         return Vec::new();
     };
     jobs.values()
-        .flat_map(|job| job.get("steps").and_then(Value::as_array).into_iter().flatten())
+        .flat_map(|job| {
+            job.get("steps")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+        })
         .filter_map(|step| {
             let name = step.get("name")?.as_str()?;
             let package = name.strip_prefix("Check ")?.strip_suffix(" alone")?;

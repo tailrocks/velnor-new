@@ -67,8 +67,14 @@ const INTEGRATION_FILTER: &str = "package(=velnor-ci) and binary(=it)";
 const INTEGRATION_PLATFORM: &str = "cfg(all(target_os = \"macos\", target_arch = \"aarch64\"))";
 const SLOW_PROFILE_FILTER: &str =
     "test(=audit::bounds::limit_env::a_tree_above_100000_entries_passes_under_the_default_limit)";
-const NEXTEST: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.config/nextest.toml"));
-const CI_TESTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/velnor-ci/tests/it");
+const NEXTEST: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../.config/nextest.toml"
+));
+const CI_TESTS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/velnor-ci/tests/it"
+);
 fn overrides(profile: &str) -> Result<Vec<toml::Table>, Box<dyn std::error::Error>> {
     overrides_in(&toml::from_str(NEXTEST)?, profile)
 }

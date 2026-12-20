@@ -7,14 +7,14 @@ use std::fmt::Write as _;
 use serde_json::{Value, json};
 use velnor_gen::{Drift, expected_files, expected_over, plan_generate};
 use velnor_model::helper_gates::TAP_HELPER;
-use velnor_model::{
-    HOMEBREW_CHECK_WORKFLOW_PATH, HOMEBREW_CONFIG_PATH, HOMEBREW_WORKFLOW_PATH,
-};
+use velnor_model::{HOMEBREW_CHECK_WORKFLOW_PATH, HOMEBREW_CONFIG_PATH, HOMEBREW_WORKFLOW_PATH};
 
 use super::checks::{
     TestResult, assert_permissions_and_environments, assert_token_and_secret_placement, steps_of,
 };
-use super::wiring::{assert_artifact_handoff_and_steps, assert_concurrency_and_expressions, eval_bool};
+use super::wiring::{
+    assert_artifact_handoff_and_steps, assert_concurrency_and_expressions, eval_bool,
+};
 use super::{check_workflow, on_disk, relock, render_check_sample, render_sample, taken, tap};
 use crate::golden::{load, samples};
 use crate::step_refs::{Callees, dangling_refs};
@@ -82,10 +82,7 @@ fn homebrew_tap_cask_update_workflow_supports_cask_and_concurrency() -> TestResu
     Ok(())
 }
 
-fn step_with_pos<'a>(
-    steps: &'a [Value],
-    name: &str,
-) -> Result<(usize, &'a Value), Box<dyn Error>> {
+fn step_with_pos<'a>(steps: &'a [Value], name: &str) -> Result<(usize, &'a Value), Box<dyn Error>> {
     steps
         .iter()
         .enumerate()
@@ -233,7 +230,10 @@ fn shared_token_check_workflow_emits_distinct_formula_and_cask_gates() -> TestRe
     let (c_style_idx, c_style) = step_with_pos(steps, "Style cask widget")?;
     assert!(f_trust_idx < f_style_idx);
     assert!(c_trust_idx < c_style_idx);
-    assert_eq!(f_trust["run"], json!("brew trust --formula \"$TAP/widget\""));
+    assert_eq!(
+        f_trust["run"],
+        json!("brew trust --formula \"$TAP/widget\"")
+    );
     assert_eq!(c_trust["run"], json!("brew trust --cask \"$TAP/widget\""));
     let f_if = f_trust["if"].as_str().ok_or("missing formula if")?;
     let c_if = c_trust["if"].as_str().ok_or("missing cask if")?;
@@ -253,7 +253,10 @@ fn shared_token_check_workflow_emits_distinct_formula_and_cask_gates() -> TestRe
     assert!(eval_bool(c_if, &c_only)? && !eval_bool(f_if, &c_only)?);
 
     let (_, f_install) = step_with_pos(steps, "Install widget")?;
-    assert_eq!(f_install["run"], json!("brew install --formula \"$TAP/widget\""));
+    assert_eq!(
+        f_install["run"],
+        json!("brew install --formula \"$TAP/widget\"")
+    );
     assert_eq!(f_install["if"], f_style["if"]);
     Ok(())
 }
@@ -279,7 +282,12 @@ fn cask_tap_preserves_taken_foreign_drift_and_helper_floor() -> TestResult {
             Some(taken(&path)),
             "{path}"
         );
-        let (_, drifts) = plan_generate(&view, &on_disk(&path, b"name: mine\n"), false, &mut Vec::new())?;
+        let (_, drifts) = plan_generate(
+            &view,
+            &on_disk(&path, b"name: mine\n"),
+            false,
+            &mut Vec::new(),
+        )?;
         assert!(drifts.contains(&Drift::Foreign(path.clone())), "{path}");
     }
     let _: Value = json!({});

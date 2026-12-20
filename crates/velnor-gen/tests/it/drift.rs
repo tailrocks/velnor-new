@@ -318,8 +318,15 @@ fn the_pinned_generator_runs_for_generator_inputs_and_merge_group() -> TestResul
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let workflow = fs::read_to_string(root.join(".github/workflows/repository-checks.yml"))?;
     let inputs = fs::read_to_string(root.join(".velnor/rust-inputs.lock"))?;
-    assert!(inputs.lines().any(|line| line.starts_with(".config/nextest.toml\t")));
-    assert_eq!(pinned_generator_gaps(&document(&workflow)?), Vec::<String>::new());
+    assert!(
+        inputs
+            .lines()
+            .any(|line| line.starts_with(".config/nextest.toml\t"))
+    );
+    assert_eq!(
+        pinned_generator_gaps(&document(&workflow)?),
+        Vec::<String>::new()
+    );
     Ok(())
 }
 

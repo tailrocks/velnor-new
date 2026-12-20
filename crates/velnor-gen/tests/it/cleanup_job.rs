@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::legacy_label::legacy;
 use crate::base_save::pinned;
 use crate::facts::TestResult;
+use crate::legacy_label::legacy;
 use velnor_gen::expected_files;
 use velnor_test_support::gh_expr::{Value, evaluate};
 
@@ -37,7 +37,10 @@ fn the_cleanup_job_runs_on_the_configured_runner_and_hosted_only_when_nothing_is
         configured.contains("    runs-on: ubuntu-26.04-scale-set\n"),
         "{configured}"
     );
-    assert!(!configured.contains("runs-on: ubuntu-26.04\n"), "{configured}");
+    assert!(
+        !configured.contains("runs-on: ubuntu-26.04\n"),
+        "{configured}"
+    );
     let default = cleanup("")?;
     assert!(
         default.contains(&legacy("    runs-on: ubuntu-26.04\n")),
@@ -80,7 +83,11 @@ fn the_cleanup_job_starts_after_a_finished_pull_request_run_but_not_after_a_canc
         ("success", "2", false),
     ] {
         assert_eq!(
-            evaluate(condition, &completed_run(conclusion, head_repository, "100"))?.truthy(),
+            evaluate(
+                condition,
+                &completed_run(conclusion, head_repository, "100")
+            )?
+            .truthy(),
             starts,
             "{conclusion} from repository {head_repository}: {condition}"
         );

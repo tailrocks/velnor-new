@@ -253,16 +253,19 @@ impl Items<'_, '_> {
                 Some(relative) => self.scope.dir.join(relative),
                 None => self.scope.dir.clone(),
             };
-            found |= self
-                .walker
-                .load_module(&base.join(format!("{name}.rs")), child, Some(name.to_string()));
+            found |= self.walker.load_module(
+                &base.join(format!("{name}.rs")),
+                child,
+                Some(name.to_string()),
+            );
             found |= self
                 .walker
                 .load_module(&base.join(name).join("mod.rs"), child, None);
         }
         if !found {
             let file = self.scope.file.display();
-            self.walker.problem(format!("{file}: mod {name} has no file"));
+            self.walker
+                .problem(format!("{file}: mod {name} has no file"));
         }
     }
 }

@@ -1,16 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::helper_gates::{MACHO_HELPER};
 use std::error::Error;
+use velnor_model::helper_gates::MACHO_HELPER;
 
 use velnor_gen::{
-    ConfigFile,
-    GenerateError,
-    check_config_keys,
-    expected_files,
-    key_gates,
-    required_helper,
+    ConfigFile, GenerateError, check_config_keys, expected_files, key_gates, required_helper,
 };
 use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
@@ -73,7 +68,11 @@ fn all_four_macos_key_gates_use_macho_helper() {
             .filter(|row| row.file == ConfigFile::Release && row.key == key && row.value == value)
             .collect();
         assert_eq!(rows.len(), 1, "{key} {value:?}");
-        assert_eq!(rows[0].gate.patch(), MACHO_HELPER.patch(), "{key} {value:?}");
+        assert_eq!(
+            rows[0].gate.patch(),
+            MACHO_HELPER.patch(),
+            "{key} {value:?}"
+        );
     }
 }
 
@@ -90,7 +89,11 @@ fn a_value_gate_matches_a_string_inside_a_terminal_array() -> TestResult {
     let intel = required_helper(&config("[\"linux-x64\", \"macos-x64\"]")?);
     assert_eq!(intel, Some(MACHO_HELPER.first()));
     for other in ["[\"linux-x64\", \"macos-arm64\"]", "[\"linux-x64\"]"] {
-        assert_ne!(required_helper(&config(other)?), Some(MACHO_HELPER.first()), "{other}");
+        assert_ne!(
+            required_helper(&config(other)?),
+            Some(MACHO_HELPER.first()),
+            "{other}"
+        );
     }
     Ok(())
 }
@@ -160,8 +163,7 @@ fn an_archive_with_a_macos_target_needs_the_macho_helper() -> TestResult {
     Ok(())
 }
 
-const NATIVE_RAW: &str =
-    "[[binaries]]\npackage = \"app\"\nformat = \"raw\"\nplatforms = [\"macos-arm64\"]\nmacos_runner = true\n";
+const NATIVE_RAW: &str = "[[binaries]]\npackage = \"app\"\nformat = \"raw\"\nplatforms = [\"macos-arm64\"]\nmacos_runner = true\n";
 
 fn native_raw(private: bool, digest: bool) -> Result<RepoView, Box<dyn Error>> {
     let mut repo = release_view(&[APP], Some(NATIVE_RAW))?;
@@ -189,7 +191,9 @@ fn release_tree(repo: &RepoView) -> Result<Node, Box<dyn Error>> {
 }
 
 fn installs(tree: &Node) -> Result<Vec<usize>, Box<dyn Error>> {
-    let build = tree.at(&["jobs", "build-app-macos-arm64"]).ok_or("no build job")?;
+    let build = tree
+        .at(&["jobs", "build-app-macos-arm64"])
+        .ok_or("no build job")?;
     Ok(build
         .get("steps")
         .map_or(&[][..], Node::items)
@@ -224,7 +228,9 @@ fn a_native_raw_job_installs_the_helper_once_before_its_mach_o_check() -> TestRe
     let at = installs(&tree)?;
     assert_eq!(at.len(), 1);
     assert!(at[0] < first_helper_command(&tree)?);
-    let build = tree.at(&["jobs", "build-app-macos-arm64"]).ok_or("no build job")?;
+    let build = tree
+        .at(&["jobs", "build-app-macos-arm64"])
+        .ok_or("no build job")?;
     assert!(
         runs(build)
             .iter()
@@ -263,7 +269,10 @@ fn the_macos_keys_are_refused_one_patch_below_the_gate_and_accepted_at_it() -> T
             matches!(&refused, Some(GenerateError::ConfigKeyHelperTooOld { first, .. }) if *first == MACHO_HELPER.first()),
             "{config}: {refused:?}"
         );
-        assert!(check_config_keys(&repo, &HelperVersion::new(at())?).is_ok(), "{config}");
+        assert!(
+            check_config_keys(&repo, &HelperVersion::new(at())?).is_ok(),
+            "{config}"
+        );
     }
     Ok(())
 }

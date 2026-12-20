@@ -236,10 +236,7 @@ fn assert_apt_steps(
     Ok(())
 }
 
-pub(super) fn assert_formula_gates(
-    steps: &[Value],
-    formulas: &[(&str, &[&str])],
-) -> TestResult {
+pub(super) fn assert_formula_gates(steps: &[Value], formulas: &[(&str, &[&str])]) -> TestResult {
     let (detect_idx, _) = step_at(steps, "Check the detected versions")?;
     let tail = &steps[detect_idx + 1..];
     let total_expected: usize = formulas.iter().map(|(_, peers)| 6 + peers.len()).sum();

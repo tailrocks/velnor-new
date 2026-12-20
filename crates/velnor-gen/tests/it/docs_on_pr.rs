@@ -13,7 +13,9 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 fn rust_ci_workflow() -> Result<String, Box<dyn Error>> {
     let sample = samples().join("velnor-new");
-    Ok(fs::read_to_string(sample.join("expected").join(WORKFLOW_PATH.as_str()))?)
+    Ok(fs::read_to_string(
+        sample.join("expected").join(WORKFLOW_PATH.as_str()),
+    )?)
 }
 
 fn resolve(event: &'static str) -> impl Fn(&str) -> Result<Value, String> {

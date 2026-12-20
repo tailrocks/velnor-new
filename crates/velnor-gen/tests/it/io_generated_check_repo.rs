@@ -14,8 +14,8 @@ use crate::generated_check::CHECK;
 use crate::generated_check::CHECK_HELPER;
 use crate::golden::samples;
 use crate::io::unique_id;
-use crate::lock_archive::archive_lock_at;
 use crate::io_git::git;
+use crate::lock_archive::archive_lock_at;
 
 mod job_authority_crlf;
 mod job_authority_fallback;

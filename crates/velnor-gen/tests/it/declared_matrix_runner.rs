@@ -5,8 +5,8 @@
 //! declared in `runner_labels`, and the job is open to fork pull requests only when every
 //! one of them is declared `hosted = true`.
 
-use crate::legacy_label::legacy;
 use crate::declared_fixture::{TestResult, job, refusal, rendered, workflow};
+use crate::legacy_label::legacy;
 use crate::yaml_tree::Node;
 
 const ON_PULL_REQUEST: &str = "[workflow.on.pull_request]\ntypes = [\"opened\"]\n";

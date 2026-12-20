@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{BaseScope, SourcesRegistry, CacheKey, CacheRoot, Host, JobId, RepoPath, RepoView, ToolsAnchor, ToolsTree};
+use velnor_model::{
+    BaseScope, CacheKey, CacheRoot, Host, JobId, RepoPath, RepoView, SourcesRegistry, ToolsAnchor,
+    ToolsTree,
+};
 use velnor_render::render_key;
 
 use crate::facts::TestResult;

@@ -187,27 +187,27 @@ fn only_the_generated_release_plz_archive_unpack_is_safe() -> TestResult {
 fn a_generated_release_workflow_without_its_config_refusal_hands_the_app_token_to_release_plz()
 -> TestResult {
     crate::job_trust_boundary_location::in_workflow("release-bin/release.yml", || -> TestResult {
-    let path = samples().join("release-bin/expected/.github/workflows/release.yml");
-    let original = fs::read_to_string(path)?;
-    assert_eq!(violations(&original)?, Vec::<String>::new());
-    for unguarded in [
-        original.replace(
-            "velnor-ci release check-config",
-            "velnor-ci release preflight",
-        ),
-        original.replace(
-            "velnor-ci release check-config release-plz.toml",
-            "velnor-ci release check-config other.toml",
-        ),
-    ] {
-        let found = violations(&unguarded)?;
-        for step in [
-            "release-pr: \"Open the release pull request of the repository root\" carries a token",
-            "tag: \"Tag the releases of the repository root\" carries a token",
+        let path = samples().join("release-bin/expected/.github/workflows/release.yml");
+        let original = fs::read_to_string(path)?;
+        assert_eq!(violations(&original)?, Vec::<String>::new());
+        for unguarded in [
+            original.replace(
+                "velnor-ci release check-config",
+                "velnor-ci release preflight",
+            ),
+            original.replace(
+                "velnor-ci release check-config release-plz.toml",
+                "velnor-ci release check-config other.toml",
+            ),
         ] {
-            assert!(found.iter().any(|line| line == step), "{step}: {found:?}");
+            let found = violations(&unguarded)?;
+            for step in [
+                "release-pr: \"Open the release pull request of the repository root\" carries a token",
+                "tag: \"Tag the releases of the repository root\" carries a token",
+            ] {
+                assert!(found.iter().any(|line| line == step), "{step}: {found:?}");
+            }
         }
-    }
         Ok(())
     })
 }

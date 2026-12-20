@@ -214,8 +214,16 @@ fn the_pushed_image_carries_the_commit_tags_the_source_labels_and_the_declared_a
     ] {
         let workflow = rendered(name)?;
         let legacy = name == "image-ghcr";
-        let job_name = format!("image-{}-{}", name_of(name), if legacy { "publish" } else { "oci" });
-        let step_name = if legacy { "Build and push" } else { "OCI archive" };
+        let job_name = format!(
+            "image-{}-{}",
+            name_of(name),
+            if legacy { "publish" } else { "oci" }
+        );
+        let step_name = if legacy {
+            "Build and push"
+        } else {
+            "OCI archive"
+        };
         let with = &step_named(&workflow["jobs"][&job_name], step_name)?["with"];
         assert_eq!(with["platforms"], "linux/amd64");
         if legacy {
@@ -227,8 +235,12 @@ fn the_pushed_image_carries_the_commit_tags_the_source_labels_and_the_declared_a
             assert_eq!(with["push"], false);
             assert_eq!(with["outputs"], "type=oci,dest=${{ runner.temp }}/oci.tar");
             let publish = &workflow["jobs"][format!("image-{}-publish", name_of(name))];
-            let run = step_named(publish, "Push the")?["run"].as_str().ok_or("no run")?;
-            assert!(run.contains("--tag \"sha-$COMMIT\"") && run.contains("--attestations") == attested);
+            let run = step_named(publish, "Push the")?["run"]
+                .as_str()
+                .ok_or("no run")?;
+            assert!(
+                run.contains("--tag \"sha-$COMMIT\"") && run.contains("--attestations") == attested
+            );
         }
         let labels = with["labels"].as_str().ok_or("no labels")?;
         assert!(labels.contains(

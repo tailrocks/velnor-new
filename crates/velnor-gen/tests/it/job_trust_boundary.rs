@@ -12,7 +12,7 @@ use crate::job_trust_boundary_credential::{WRITE_VIOLATION, write_job_violations
 use crate::job_trust_boundary_exceptions::{Class, found_jobs, listed_and_allowed};
 use crate::job_trust_boundary_helpers::*;
 use crate::job_trust_boundary_prelude::code_before_steps;
-use crate::job_trust_boundary_taint::{bearing_outputs, Minted, tainted_reads};
+use crate::job_trust_boundary_taint::{Minted, bearing_outputs, tainted_reads};
 
 pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let parsed: Value = crate::yaml_tree::document(workflow)?;
@@ -33,7 +33,8 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
             || value_references_secret(&job["container"])
             || (calls_repository_workflow(job) && value_references_secret(&job["with"]))
             || job["secrets"] == "inherit";
-        let mut executed = calls_repository_workflow(job) || !code_before_steps(id, job, &parsed).is_empty();
+        let mut executed =
+            calls_repository_workflow(job) || !code_before_steps(id, job, &parsed).is_empty();
         if calls_repository_workflow(job) && reusable_workflow_has_credentials(job) {
             found.push(format!("{id}: reusable workflow carries a token"));
         }
@@ -41,7 +42,11 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
         let mut exported = false;
         for (step, runs_code) in steps_with_code(id, job, &parsed) {
             if (executed || runs_code)
-                && let Some(why) = needs_a_clean_job(step, inherited || exported || minted.read_by(step), inherited_secret)
+                && let Some(why) = needs_a_clean_job(
+                    step,
+                    inherited || exported || minted.read_by(step),
+                    inherited_secret,
+                )
             {
                 found.push(format!("{id}: {} {why}", step["name"]));
             }
@@ -50,7 +55,9 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
         }
         if executed {
             for producer in tainted_reads(job, &bearing) {
-                found.push(format!("{id}: reads a credential-bearing output of {producer} and runs repository code"));
+                found.push(format!(
+                    "{id}: reads a credential-bearing output of {producer} and runs repository code"
+                ));
             }
         }
     }
@@ -141,13 +148,22 @@ pub(crate) fn exception_verdict(
 
 type Scan = fn(&str) -> Result<Vec<String>, Box<dyn std::error::Error>>;
 
-fn found_in_every_workflow(scan: Scan) -> Result<BTreeMap<String, Vec<String>>, Box<dyn std::error::Error>> {
+fn found_in_every_workflow(
+    scan: Scan,
+) -> Result<BTreeMap<String, Vec<String>>, Box<dyn std::error::Error>> {
     let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
-        let lines = crate::job_trust_boundary_location::in_workflow(&id, || scan(&fs::read_to_string(&path)?))?;
+        let lines = crate::job_trust_boundary_location::in_workflow(&id, || {
+            scan(&fs::read_to_string(&path)?)
+        })?;
         for key in found_jobs(&id, &lines) {
             let prefix = format!("{}: ", key.rsplit(": ").next().unwrap_or_default());
-            found.entry(key).or_default().extend(lines.iter().filter(|line| line.starts_with(&prefix)).cloned());
+            found.entry(key).or_default().extend(
+                lines
+                    .iter()
+                    .filter(|line| line.starts_with(&prefix))
+                    .cloned(),
+            );
         }
     }
     Ok(found)
@@ -158,7 +174,10 @@ fn the_verdict_of(class: Class, scan: Scan) -> TestResult {
     let (listed, allowed) = listed_and_allowed(class)?;
     let keys: BTreeSet<String> = found.keys().cloned().collect();
     exception_verdict(&keys, &listed, &allowed).map_err(|error| {
-        let details: Vec<_> = found.iter().filter(|(key, _)| !allowed.contains(*key)).collect();
+        let details: Vec<_> = found
+            .iter()
+            .filter(|(key, _)| !allowed.contains(*key))
+            .collect();
         format!("{error}\nthe violations of the unlisted jobs: {details:#?}")
     })?;
     Ok(())
@@ -266,7 +285,10 @@ fn a_build_step_injected_into_a_generated_attest_job_is_a_violation() -> TestRes
         &format!("      - name: Build\n        run: cargo build\n{marker}"),
         1,
     );
-    assert_eq!(write_job_violations(&injected)?, vec![format!("sums-app: \"Build\" {WRITE_VIOLATION}")]);
+    assert_eq!(
+        write_job_violations(&injected)?,
+        vec![format!("sums-app: \"Build\" {WRITE_VIOLATION}")]
+    );
     Ok(())
 }
 
@@ -318,14 +340,19 @@ fn reusable_workflow_calls_with_explicit_credentials_are_token_holders() -> Test
 
 #[test]
 fn no_job_that_holds_a_write_permission_runs_repository_code() -> TestResult {
-    the_verdict_of(Class::Write, crate::job_trust_boundary_credential::write_job_violations)
+    the_verdict_of(
+        Class::Write,
+        crate::job_trust_boundary_credential::write_job_violations,
+    )
 }
 
 #[test]
 fn no_credentialed_job_has_an_unreviewed_env() -> TestResult {
     let mut found = BTreeSet::new();
     for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
-        for violation in crate::job_trust_boundary_credential::credential_env_violations(&fs::read_to_string(&path)?)? {
+        for violation in crate::job_trust_boundary_credential::credential_env_violations(
+            &fs::read_to_string(&path)?,
+        )? {
             found.insert(format!("{id}: {violation}"));
         }
     }

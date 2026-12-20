@@ -19,7 +19,10 @@ fn markdown_only_change_selects_nothing() {
         (&["ci-helper/docs/report.md"], none()),
         (&["images/runner/README.MD"], none()),
         (&["site/content/guide.mdx"], none()),
-        (&["generator/CONFIG.md", "site/guide.mdx", "renovate.json"], none()),
+        (
+            &["generator/CONFIG.md", "site/guide.mdx", "renovate.json"],
+            none(),
+        ),
     ];
     assert_selects(&two_roots(), nothing);
 }
@@ -54,7 +57,10 @@ fn a_prose_file_inside_a_package_or_a_nested_root_keeps_selecting_it() {
         vec![
             (
                 &["app/guide.mdx"],
-                vec![some(&[("app", changed("app/guide.mdx"))]), RustSelection::None],
+                vec![
+                    some(&[("app", changed("app/guide.mdx"))]),
+                    RustSelection::None,
+                ],
             ),
             (
                 &["helper/guide.mdx"],
@@ -79,13 +85,22 @@ fn included_markdown_selects_its_crate() {
         vec![
             (
                 &["site/guide.md"],
-                vec![some(&[("app", reason("site/guide.md"))]), RustSelection::None],
+                vec![
+                    some(&[("app", reason("site/guide.md"))]),
+                    RustSelection::None,
+                ],
             ),
             (
                 &["site/guide.mdx"],
-                vec![some(&[("app", reason("site/guide.mdx"))]), RustSelection::None],
+                vec![
+                    some(&[("app", reason("site/guide.mdx"))]),
+                    RustSelection::None,
+                ],
             ),
-            (&["site/other.md"], vec![RustSelection::None, RustSelection::None]),
+            (
+                &["site/other.md"],
+                vec![RustSelection::None, RustSelection::None],
+            ),
         ],
     );
 }

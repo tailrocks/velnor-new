@@ -85,20 +85,16 @@ fn split_audit_needs_its_lint_reads_producer_and_runs_after_lint_failure_or_skip
             })
             && step["run"]
                 .as_str()
-                .is_some_and(|run: &str| {
-                    run.contains(". \"$VELNOR_EXEC\" validate-artifact-id")
-                })
+                .is_some_and(|run: &str| run.contains(". \"$VELNOR_EXEC\" validate-artifact-id"))
     }));
     let validate = steps
         .iter()
         .position(|step: &serde_json::Value| {
             step["env"]["VELNOR_EVIDENCE_ARTIFACT_ID"].as_str()
                 == Some("${{ needs.rust-lint.outputs.lint_reads_artifact_id }}")
-                && step["run"]
-                    .as_str()
-                    .is_some_and(|run: &str| {
-                        run.contains(". \"$VELNOR_EXEC\" validate-artifact-id")
-                    })
+                && step["run"].as_str().is_some_and(|run: &str| {
+                    run.contains(". \"$VELNOR_EXEC\" validate-artifact-id")
+                })
         })
         .ok_or("validate-artifact-id step missing")?;
     let download = steps

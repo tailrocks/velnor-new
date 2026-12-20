@@ -118,7 +118,8 @@ fn a_dependency_on_both_a_dev_and_a_normal_edge_still_reaches_the_generated_chec
 }
 
 #[test]
-fn a_platform_scoped_or_optional_normal_dependency_still_reaches_the_generated_check() -> TestResult {
+fn a_platform_scoped_or_optional_normal_dependency_still_reaches_the_generated_check() -> TestResult
+{
     let scoped = Edge {
         platform: Some("cfg(unix)"),
         ..edge(DependencyKind::Normal)

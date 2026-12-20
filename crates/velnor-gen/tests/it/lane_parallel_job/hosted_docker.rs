@@ -3,9 +3,9 @@
 
 use serde_json::Value;
 
-use crate::legacy_label::legacy;
 use crate::facts::TestResult;
 use crate::feature_lanes::lane_view;
+use crate::legacy_label::legacy;
 use crate::pipeline::workflow;
 use crate::test_group_partitions::{group, rendered_with};
 

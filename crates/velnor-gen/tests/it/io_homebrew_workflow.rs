@@ -24,10 +24,9 @@ const ORIGIN: &str = "https://github.com/acme/widget-tap.git";
 const SHELL: &str = "/bin/sh";
 
 fn checkout(name: &str, origin: &str) -> Result<Scratch, Box<dyn Error>> {
-    let repo = Scratch(std::env::temp_dir().join(format!(
-        "velnor-gen-homebrew-{name}-{}",
-        std::process::id()
-    )));
+    let repo = Scratch(
+        std::env::temp_dir().join(format!("velnor-gen-homebrew-{name}-{}", std::process::id())),
+    );
     fs::remove_dir_all(&repo.0).ok();
     copy_tree(&samples().join("homebrew-tap/view"), &repo.0)?;
     git(&repo.0, &["init", "--quiet"])?;
@@ -91,9 +90,7 @@ fn cli_generates_in_a_real_checkout() -> TestResult {
         workflow["on"]["schedule"],
         json!([{ "cron": "17 */6 * * *" }])
     );
-    let input = |description: &str| {
-        json!({ "description": description, "required": false, "type": "string" })
-    };
+    let input = |description: &str| json!({ "description": description, "required": false, "type": "string" });
     assert_eq!(
         workflow["on"]["workflow_dispatch"]["inputs"],
         json!({
@@ -102,7 +99,10 @@ fn cli_generates_in_a_real_checkout() -> TestResult {
             "tag": input("The tag of the release to publish; empty takes the newest release of the tag form"),
         })
     );
-    assert_eq!(workflow["on"].as_object().map(serde_json::Map::len), Some(2));
+    assert_eq!(
+        workflow["on"].as_object().map(serde_json::Map::len),
+        Some(2)
+    );
     assert_eq!(workflow["permissions"], json!({}));
     assert_eq!(
         workflow["concurrency"],
@@ -112,7 +112,10 @@ fn cli_generates_in_a_real_checkout() -> TestResult {
             "queue": "max",
         })
     );
-    assert_eq!(workflow["jobs"].as_object().map(serde_json::Map::len), Some(3));
+    assert_eq!(
+        workflow["jobs"].as_object().map(serde_json::Map::len),
+        Some(3)
+    );
     assert!(workflow["jobs"]["propose"].is_object());
     assert!(workflow["jobs"]["keep-alive"].is_object());
     let job = &workflow["jobs"]["update"];
@@ -123,7 +126,10 @@ fn cli_generates_in_a_real_checkout() -> TestResult {
     );
     assert_eq!(job["runs-on"], "ubuntu-26.04");
     assert_eq!(job["timeout-minutes"], 30);
-    assert_eq!(job["if"], "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}");
+    assert_eq!(
+        job["if"],
+        "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}"
+    );
     let check_workflow = document(&generated_check(&repo)?)?;
     assert_eq!(check_workflow["name"], "Check formulas");
     assert_eq!(check_workflow["on"], json!({ "pull_request": {} }));

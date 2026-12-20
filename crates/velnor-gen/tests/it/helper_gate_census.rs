@@ -55,7 +55,9 @@ fn integer(part: &[TokenTree]) -> Option<u64> {
         Some(rest) => (rest, 16),
         None => (text.as_str(), 10),
     };
-    let end = digits.find(|c: char| !c.is_digit(radix)).unwrap_or(digits.len());
+    let end = digits
+        .find(|c: char| !c.is_digit(radix))
+        .unwrap_or(digits.len());
     u64::from_str_radix(&digits[..end], radix).ok()
 }
 
@@ -80,7 +82,8 @@ pub(crate) fn rust_files(root: &Path) -> Result<Vec<PathBuf>, String> {
 pub(crate) fn tree_census(root: &Path) -> Result<Vec<String>, String> {
     let mut hits = Vec::new();
     for file in rust_files(root)? {
-        let text = fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        let text =
+            fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         for hit in census(&text).map_err(|error| format!("{}: {error}", file.display()))? {
             hits.push(format!("{}: {hit}", file.display()));
         }

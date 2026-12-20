@@ -78,8 +78,8 @@ fn a_one_job_workflow_runs_its_policy_and_short_lints_as_steps_of_the_rust_job()
             run.starts_with("bash scripts/alint-line-cap-probe.sh")
                 || run.starts_with("alint --format")
         }) && !step["with"]["install_args"]
-                .as_str()
-                .is_some_and(|tools| tools.contains("alint"))
+            .as_str()
+            .is_some_and(|tools| tools.contains("alint"))
     }));
     let last_cargo = rust
         .iter()

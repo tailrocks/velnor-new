@@ -33,11 +33,17 @@ pub(super) fn assert_concurrency_and_expressions(doc: &Value) -> TestResult {
         json!({ "group": wf_group, "cancel-in-progress": false, "queue": "max" })
     );
     assert_eq!(
-        eval_text(wf_group, &[("inputs.formula", "widget"), ("inputs.cask", "")])?,
+        eval_text(
+            wf_group,
+            &[("inputs.formula", "widget"), ("inputs.cask", "")]
+        )?,
         ExprValue::Str("update-formula-formula-widget".to_owned())
     );
     assert_eq!(
-        eval_text(wf_group, &[("inputs.formula", ""), ("inputs.cask", "widget-cask")])?,
+        eval_text(
+            wf_group,
+            &[("inputs.formula", ""), ("inputs.cask", "widget-cask")]
+        )?,
         ExprValue::Str("update-formula-cask-widget-cask".to_owned())
     );
     assert_eq!(
@@ -72,7 +78,10 @@ pub(super) fn assert_concurrency_and_expressions(doc: &Value) -> TestResult {
         json!({ "group": "update-formula-propose", "cancel-in-progress": false, "queue": "max" })
     );
     let propose_if = propose["if"].as_str().ok_or("propose has no if")?;
-    assert_eq!(propose_if, "${{ needs.update.outputs.any_changed == 'true' }}");
+    assert_eq!(
+        propose_if,
+        "${{ needs.update.outputs.any_changed == 'true' }}"
+    );
     assert!(eval_bool(
         propose_if,
         &[("needs.update.outputs.any_changed", "true")]
@@ -110,10 +119,7 @@ pub(super) fn assert_artifact_handoff_and_steps(doc: &Value) -> TestResult {
         json!("${{ inputs.formula != '' && inputs.cask != '' }}")
     );
     assert_eq!(update_steps[5]["id"], "update");
-    assert_eq!(
-        update_steps[5]["if"],
-        json!("${{ inputs.cask == '' }}")
-    );
+    assert_eq!(update_steps[5]["if"], json!("${{ inputs.cask == '' }}"));
     assert_eq!(
         update_steps[5]["env"],
         json!({
@@ -212,7 +218,10 @@ fn assert_propose_steps(doc: &Value) -> TestResult {
     );
     let propose_if = steps[4]["if"].as_str().ok_or("propose step has no if")?;
     assert_eq!(propose_if, "${{ steps.app.outputs.token != '' }}");
-    assert!(eval_bool(propose_if, &[("steps.app.outputs.token", "tok")])?);
+    assert!(eval_bool(
+        propose_if,
+        &[("steps.app.outputs.token", "tok")]
+    )?);
     assert!(!eval_bool(propose_if, &[("steps.app.outputs.token", "")])?);
     assert_eq!(
         steps[4]["env"],
@@ -224,7 +233,10 @@ fn assert_propose_steps(doc: &Value) -> TestResult {
             .is_some_and(|r| r.contains(CANDIDATE_DIR_ENV))
     );
     let revoke_if = steps[5]["if"].as_str().ok_or("revoke has no if")?;
-    assert_eq!(revoke_if, "${{ always() && steps.app.outputs.token != '' }}");
+    assert_eq!(
+        revoke_if,
+        "${{ always() && steps.app.outputs.token != '' }}"
+    );
     assert!(eval_bool(revoke_if, &[("steps.app.outputs.token", "tok")])?);
     assert!(!eval_bool(revoke_if, &[("steps.app.outputs.token", "")])?);
     assert_eq!(steps[5]["continue-on-error"], json!(true));
@@ -268,10 +280,16 @@ pub(super) fn assert_keep_alive(doc: &Value) -> TestResult {
     assert_eq!(steps[0]["id"], "state");
     assert_eq!(steps[0]["name"], "Read the workflow state");
     assert!(steps[0].get("if").is_none());
-    assert_eq!(steps[0]["env"], json!({ "GH_TOKEN": "${{ github.token }}" }));
+    assert_eq!(
+        steps[0]["env"],
+        json!({ "GH_TOKEN": "${{ github.token }}" })
+    );
     assert_eq!(steps[0]["run"], STATE_CMD);
     assert_eq!(steps[1]["name"], "Keep the schedule alive");
-    assert_eq!(steps[1]["env"], json!({ "GH_TOKEN": "${{ github.token }}" }));
+    assert_eq!(
+        steps[1]["env"],
+        json!({ "GH_TOKEN": "${{ github.token }}" })
+    );
     assert_eq!(steps[1]["run"], ENABLE_CMD);
     let enable_if = steps[1]["if"].as_str().ok_or("enable step has no if")?;
     assert_eq!(

@@ -110,7 +110,9 @@ pub(crate) fn safe_generated_invocation(step: &Value) -> bool {
         || (run == INSTALL_LAUNCHER_RUN
             && step["env"]["VELNOR_HELPER_INSTALL_LAUNCHER"]
                 .as_str()
-                .is_some_and(|script| [INSTALL_LAUNCHER, INSTALL_LAUNCHER_UNIQUE].contains(&script))
+                .is_some_and(|script| {
+                    [INSTALL_LAUNCHER, INSTALL_LAUNCHER_UNIQUE].contains(&script)
+                })
             && step["env"]["VELNOR_HELPER_LAUNCHER"] == LAUNCHER
             && step["env"]["VELNOR_HELPER_SHA256"]
                 .as_str()

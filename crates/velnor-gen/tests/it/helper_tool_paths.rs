@@ -89,14 +89,13 @@ fn setup_records_non_default_tools_and_rendered_calls_use_them() -> TestResult {
             if step["name"] == "velnor-ci plan" {
                 fs::write(fixture.work.join("tools-used"), "")?;
             }
-            let output =
-                execute_environment(
-                    step,
-                    &temp,
-                    &fixture.work.join("tools"),
-                    digest,
-                    &helper_bindings,
-                )?;
+            let output = execute_environment(
+                step,
+                &temp,
+                &fixture.work.join("tools"),
+                digest,
+                &helper_bindings,
+            )?;
             assert!(
                 output.status.success(),
                 "{step:?}: {}",

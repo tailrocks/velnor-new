@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::PRIVATE_SOURCES_JOB_NAME;
-use velnor_render::{RenderedJob, RenderedStep, Value, check_image_boundary, check_oci_image_boundary};
+use velnor_render::{
+    RenderedJob, RenderedStep, Value, check_image_boundary, check_oci_image_boundary,
+};
 
 use crate::facts::TestResult;
 use crate::image_workflow::{image, rendered, sample, uses_of};
@@ -79,7 +81,11 @@ pub(super) fn clean_private_sources_job() -> RenderedJob {
 
 #[test]
 fn oci_boundary_allows_split_jobs_advance_and_private_sources_handoff() {
-    let jobs = [clean_oci_job(), clean_advance_job(), clean_private_sources_job()];
+    let jobs = [
+        clean_oci_job(),
+        clean_advance_job(),
+        clean_private_sources_job(),
+    ];
     assert_eq!(check_oci_image_boundary(&jobs), Vec::new());
 }
 

@@ -24,7 +24,10 @@ fn budget_job(version: &str, required_check: &str) -> Result<Json, Box<dyn Error
 }
 
 fn steps(job: &Json) -> impl Iterator<Item = &Json> {
-    job.get("steps").and_then(Json::as_array).into_iter().flatten()
+    job.get("steps")
+        .and_then(Json::as_array)
+        .into_iter()
+        .flatten()
 }
 
 fn env_of(holder: &Json) -> BTreeMap<String, String> {

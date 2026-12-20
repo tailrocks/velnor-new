@@ -5,8 +5,8 @@ use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Expr, ExprCall, ExprLit, ExprMethodCall, Ident, ItemConst, ItemMod, ItemStatic,
-    Lit, Macro, Token,
+    Attribute, Expr, ExprCall, ExprLit, ExprMethodCall, Ident, ItemConst, ItemMod, ItemStatic, Lit,
+    Macro, Token,
 };
 
 const PROGRAM: &str = "git";

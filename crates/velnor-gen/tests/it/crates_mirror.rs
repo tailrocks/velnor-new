@@ -149,10 +149,7 @@ fn assert_mirror_before_tools(steps: &[serde_json::Value], mirror: Option<usize>
 
 #[test]
 fn machete_runs_through_cargo_with_and_without_the_mirror() -> TestResult {
-    for (runner, mirror_runner) in [
-        ("mirror-box", "mirror-box"),
-        ("ubuntu-26.04", "mirror-box"),
-    ] {
+    for (runner, mirror_runner) in [("mirror-box", "mirror-box"), ("ubuntu-26.04", "mirror-box")] {
         let text = workflow(&mirrored_repo(runner, mirror_runner, "")?)?;
         let mirrored = text.contains("\"$VELNOR_EXEC\" crates-mirror");
         assert_eq!(mirrored, runner == "mirror-box", "{text}");

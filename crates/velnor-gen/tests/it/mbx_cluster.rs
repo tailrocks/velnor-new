@@ -86,7 +86,10 @@ fn context(
 }
 
 fn count(text: &str, needles: &[&str]) -> usize {
-    needles.iter().map(|needle| text.matches(needle).count()).sum()
+    needles
+        .iter()
+        .map(|needle| text.matches(needle).count())
+        .sum()
 }
 
 #[test]
@@ -126,7 +129,10 @@ fn the_grant_job_is_hosted_has_no_checkout_and_runs_only_the_setup_and_the_grant
         let jobs = jobs(Some(&config(shape)))?;
         let grant = &jobs[GRANT];
         assert_eq!(grant["runs-on"], "ubuntu-26.04", "{shape}");
-        assert_eq!(grant["permissions"], serde_json::json!({"id-token": "write"}));
+        assert_eq!(
+            grant["permissions"],
+            serde_json::json!({"id-token": "write"})
+        );
         assert!(grant["needs"].is_null(), "{shape}");
         assert_eq!(
             grant["outputs"],
@@ -184,7 +190,15 @@ fn a_job_redeems_exactly_when_it_needs_the_grant_and_the_verdict_waits_for_it() 
             ["rust-lint", "rust-test"].map(str::to_owned).into()
         };
         assert_eq!(redeemers, expected, "{shape}");
-        assert_eq!(waiters, expected.iter().cloned().chain([String::from("required")]).collect(), "{shape}");
+        assert_eq!(
+            waiters,
+            expected
+                .iter()
+                .cloned()
+                .chain([String::from("required")])
+                .collect(),
+            "{shape}"
+        );
         assert!(jobs[GRANT].is_object(), "{shape}");
     }
     Ok(())
@@ -222,7 +236,7 @@ fn the_redeem_step_follows_the_helper_install_and_carries_only_the_ticket() -> T
                         "Private mbx store",
                         "Keep mbx build-script outputs in target",
                     ]
-                        .contains(&name)
+                    .contains(&name)
                         || name.starts_with("Install velnor-ci")
                         || before["id"] == "plan",
                     "{shape} {id}: {name} runs before the redeem"
@@ -242,7 +256,13 @@ fn the_redeem_step_follows_the_helper_install_and_carries_only_the_ticket() -> T
 
 #[test]
 fn no_github_token_or_secret_reaches_any_step_the_key_adds() -> TestResult {
-    let markers = ["github.token", "secrets.", "GITHUB_TOKEN", "MBX_RUN_PROOF", "run_proof"];
+    let markers = [
+        "github.token",
+        "secrets.",
+        "GITHUB_TOKEN",
+        "MBX_RUN_PROOF",
+        "run_proof",
+    ];
     for shape in SHAPES {
         let off = generated(Some(shape.as_bytes()), FIRST)?;
         let on = generated(Some(&config(shape)), FIRST)?;
@@ -294,7 +314,11 @@ fn the_redeem_runs_on_a_self_hosted_runner_with_a_ticket_and_the_grant_on_truste
             FIRST,
         )?)?;
         let results = simulate(&tree, &pull(false, &[]), &[])?;
-        let consumer = if shape.is_empty() { "rust" } else { "rust-lint" };
+        let consumer = if shape.is_empty() {
+            "rust"
+        } else {
+            "rust-lint"
+        };
         for id in [GRANT, consumer] {
             assert_eq!(state(&results, id), "success", "{shape} {id}");
         }
@@ -307,10 +331,21 @@ fn the_workflow_decides_no_mode_and_names_no_branch() -> TestResult {
     for shape in SHAPES {
         let off = generated(Some(shape.as_bytes()), FIRST)?;
         let on = generated(Some(&config(shape)), FIRST)?;
-        let needles = ["default_branch", "read-write", "read-only", "MBX_MODE", "MBX_REMOTE"];
+        let needles = [
+            "default_branch",
+            "read-write",
+            "read-only",
+            "MBX_MODE",
+            "MBX_REMOTE",
+        ];
         assert_eq!(count(&on, &needles), count(&off, &needles), "{shape}");
         let jobs = document(&on)?["jobs"].clone();
-        for step in jobs.as_object().into_iter().flatten().filter_map(|(_, job)| redeem_step(job)) {
+        for step in jobs
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, job)| redeem_step(job))
+        {
             assert_eq!(step["env"].as_object().map(serde_json::Map::len), Some(1));
         }
     }
@@ -359,13 +394,22 @@ fn cluster_conflicts_with_mbx_off_and_each_is_accepted_alone() {
 fn a_private_dependency_refuses_cluster_as_it_refuses_github_actions() -> TestResult {
     for (config, helper) in [
         (ON, FIRST),
-        (b"[cache]\nmbx_remote = \"github-actions\"\n".as_slice(), "0.1.88"),
+        (
+            b"[cache]\nmbx_remote = \"github-actions\"\n".as_slice(),
+            "0.1.88",
+        ),
     ] {
         let mut repo = view(&["Cargo.toml"], Some(config))?;
         pin_helper(&mut repo, helper)?;
-        repo.files.insert(RepoPath::new("Cargo.lock")?, GIT_LOCK.to_vec());
-        let text = workflow(&repo).expect_err("private sources and the remote cache").to_string();
-        assert!(text.contains("cache.mbx_remote") && text.contains("shared-lib"), "{text}");
+        repo.files
+            .insert(RepoPath::new("Cargo.lock")?, GIT_LOCK.to_vec());
+        let text = workflow(&repo)
+            .expect_err("private sources and the remote cache")
+            .to_string();
+        assert!(
+            text.contains("cache.mbx_remote") && text.contains("shared-lib"),
+            "{text}"
+        );
     }
     Ok(())
 }

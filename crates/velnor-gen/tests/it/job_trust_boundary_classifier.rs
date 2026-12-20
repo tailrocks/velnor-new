@@ -272,10 +272,8 @@ fn docker_builds_with_a_local_context_are_repository_code() -> TestResult {
 #[test]
 fn local_actions_are_repository_code_but_external_actions_are_not() -> TestResult {
     crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
-        let local =
-            json!({"name": "build", "uses": "./.github/actions/build", "env": {"GITHUB_TOKEN": TOKEN}});
-        let external =
-            json!({"name": "build", "uses": "actions/setup-node@sha", "env": {"GITHUB_TOKEN": TOKEN}});
+        let local = json!({"name": "build", "uses": "./.github/actions/build", "env": {"GITHUB_TOKEN": TOKEN}});
+        let external = json!({"name": "build", "uses": "actions/setup-node@sha", "env": {"GITHUB_TOKEN": TOKEN}});
         assert_eq!(
             violations(&workflow(local))?,
             vec![EXPECTED_TOKEN.to_owned()]
