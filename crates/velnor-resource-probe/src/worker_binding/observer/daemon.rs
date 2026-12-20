@@ -10,6 +10,7 @@ use rustix::fs::{
 use crate::{
     ProbeError,
     filesystem::DOCKER_ROOT,
+    proc_vanished::io_vanished,
     worker_binding::{DockerRootObjectIdentity, ProcessWitness, StorageAttachmentObservation},
 };
 
@@ -120,7 +121,7 @@ fn daemon_executable_identity(pid: u32) -> Result<Option<ExecutableIdentity>, Pr
     let path = format!("{PROC_ROOT}/{pid}/comm");
     let bytes = match read_bounded(&path, PROC_FILE_LIMIT, "proc_comm") {
         Ok(bytes) => bytes,
-        Err(ProbeError::Read(_, error)) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(ProbeError::Read(_, error)) if io_vanished(&error) => {
             return Ok(None);
         }
         Err(error) => return Err(error),
@@ -130,7 +131,7 @@ fn daemon_executable_identity(pid: u32) -> Result<Option<ExecutableIdentity>, Pr
     }
     let executable = match fs::read_link(format!("{PROC_ROOT}/{pid}/exe")) {
         Ok(path) => path,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if io_vanished(&error) => return Ok(None),
         Err(error) => return Err(ProbeError::Read("proc_executable", error)),
     };
     let executable = executable.to_string_lossy();
