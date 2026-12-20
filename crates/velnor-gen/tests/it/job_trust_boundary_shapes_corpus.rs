@@ -27,6 +27,8 @@ pub(crate) const BAD_HOLE_VALUES: [&str; 8] = [
     "a|b",
 ];
 
+const WORKERS: usize = 4;
+
 pub(crate) const GUARDED_BY_ITS_JOB: &str = "\"$RUNNER_TEMP/release-plz\"";
 
 pub(crate) struct Corpus {
@@ -96,17 +98,32 @@ pub(crate) fn rejected(step: &Value) -> Result<bool, Box<dyn Error>> {
     Ok(reported(step)? == [REPORTED])
 }
 
+fn missed_in(mutants: &[(String, Value)]) -> Result<Vec<String>, String> {
+    let mut missed = Vec::new();
+    for (label, mutant) in mutants {
+        if !rejected(mutant).map_err(|error| format!("{label}: {error}"))? {
+            missed.push(format!("{label}: {mutant}"));
+        }
+    }
+    Ok(missed)
+}
+
 pub(crate) fn assert_every_mutant_is_rejected(
     what: &str,
     mutants: &[(String, Value)],
 ) -> Result<(), Box<dyn Error>> {
     assert!(!mutants.is_empty(), "{what}: the corpus produced no mutants");
-    let mut missed = Vec::new();
-    for (label, mutant) in mutants {
-        if !rejected(mutant)? {
-            missed.push(format!("{label}: {mutant}"));
-        }
-    }
+    let missed = std::thread::scope(|scope| {
+        let workers: Vec<_> = mutants
+            .chunks(mutants.len().div_ceil(WORKERS))
+            .map(|mine| scope.spawn(move || missed_in(mine)))
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap_or_else(|_| Err("a worker panicked".to_owned())))
+            .collect::<Result<Vec<_>, _>>()
+    })?
+    .concat();
     assert!(
         missed.is_empty(),
         "{what}: {} of {} mutants were accepted as plumbing; the first ones:\n{:#?}",
