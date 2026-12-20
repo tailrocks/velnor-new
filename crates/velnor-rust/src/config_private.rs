@@ -3,7 +3,7 @@
 
 use crate::error::Reason;
 use serde::Deserialize;
-use velnor_model::{PrivateSources, reserved_for_pull_login};
+use velnor_model::{ImageCredential, PrivateSources};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,7 +25,7 @@ pub(crate) fn private_sources(raw: &RawPrivateSources) -> Result<PrivateSources,
     let app_id = context_name(&raw.app_id, "vars")
         .ok_or_else(|| invalid("private_sources.app_id", raw.app_id.clone()))?;
     let private_key = context_name(&raw.private_key, "secrets")
-        .filter(|name| !reserved_for_pull_login(name))
+        .filter(|name| !ImageCredential::reserved_for_pull_login(name))
         .ok_or_else(|| invalid("private_sources.private_key", raw.private_key.clone()))?;
     let environment = raw
         .environment

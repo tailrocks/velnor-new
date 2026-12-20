@@ -330,3 +330,4 @@ tailrocks/velnor-new/actions/setup-velnor@7b632110e179d9ac0998f1be13fd4af3aa34e5
 tailrocks/velnor-new/actions/setup-velnor@7b632110e179d9ac0998f1be13fd4af3aa34e586	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
 tailrocks/velnor-new/actions/setup-velnor@ba989796a036028e6371f0c10baf0ec5a7b2cb59	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
 tailrocks/velnor-new/actions/setup-velnor@ba989796a036028e6371f0c10baf0ec5a7b2cb59	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
+docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550	env:VELNOR_HUB_PULL_TOKEN,if,uses,with:password,with:username

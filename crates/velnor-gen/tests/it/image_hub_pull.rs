@@ -226,7 +226,10 @@ fn refused_steps(steps: Vec<RenderedStep>) -> Vec<usize> {
 
 #[test]
 fn a_build_job_may_hold_the_pull_login_and_nothing_like_it() {
-    assert!(refused_steps(vec![pull_login(USER, TOKEN), build_step()]).is_empty());
+    assert_eq!(
+        refused_steps(vec![pull_login(USER, TOKEN), build_step()]),
+        Vec::<usize>::new()
+    );
 
     let mut always = pull_login(USER, TOKEN);
     always.condition = Some("${{ always() }}".to_owned());

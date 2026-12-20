@@ -79,31 +79,28 @@ impl ImageCredential {
 
     #[must_use]
     pub fn may_be_pull_token(&self) -> bool {
-        self.context == "secrets" && names_pull_token(&self.name)
+        self.context == "secrets" && Self::names_pull_token(&self.name)
     }
 
     #[must_use]
     pub fn may_be_pull_username(&self) -> bool {
-        self.context == "vars" || names_pull_username(&self.name)
+        self.context == "vars" || Self::names_pull_username(&self.name)
     }
-}
 
-const PULL_TOKEN_SUFFIX: &str = "PULL_TOKEN";
-const PULL_USERNAME_SUFFIX: &str = "USERNAME";
+    #[must_use]
+    pub fn names_pull_token(secret: &str) -> bool {
+        secret.to_ascii_uppercase().ends_with("PULL_TOKEN")
+    }
 
-#[must_use]
-pub fn names_pull_token(secret: &str) -> bool {
-    secret.to_ascii_uppercase().ends_with(PULL_TOKEN_SUFFIX)
-}
+    #[must_use]
+    pub fn names_pull_username(secret: &str) -> bool {
+        secret.to_ascii_uppercase().ends_with("USERNAME")
+    }
 
-#[must_use]
-pub fn names_pull_username(secret: &str) -> bool {
-    secret.to_ascii_uppercase().ends_with(PULL_USERNAME_SUFFIX)
-}
-
-#[must_use]
-pub fn reserved_for_pull_login(secret: &str) -> bool {
-    names_pull_token(secret) || names_pull_username(secret)
+    #[must_use]
+    pub fn reserved_for_pull_login(secret: &str) -> bool {
+        Self::names_pull_token(secret) || Self::names_pull_username(secret)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

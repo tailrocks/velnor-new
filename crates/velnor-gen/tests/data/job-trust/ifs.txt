@@ -198,3 +198,5 @@ ${{ steps.{id}.outputs.state == 'published' && !cancelled() && steps.{id}.outcom
 ${{ steps.{id}.outputs.state == 'published' }}
 ${{ steps.{id}.outputs.token != '' }}
 ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true && !((github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)))) }}
+${{ env.VELNOR_HUB_PULL_TOKEN != '' }}
+${{ github.event_name == 'pull_request' && !(github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) }}

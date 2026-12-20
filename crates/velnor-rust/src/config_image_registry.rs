@@ -2,10 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::Deserialize;
-use velnor_model::{
-    ImageCredential, ImageHost, ImageRegistry, ImageVisibility, names_pull_token,
-    reserved_for_pull_login,
-};
+use velnor_model::{ImageCredential, ImageHost, ImageRegistry, ImageVisibility};
 
 use crate::config_image::invalid;
 use crate::error::Reason;
@@ -85,7 +82,9 @@ fn registry(raw: RawRegistry) -> Result<ImageRegistry, Reason> {
                 .username
                 .as_deref()
                 .and_then(|value| credential(value, &["secrets", "vars"]))
-                .filter(|username| username.context == "vars" || !names_pull_token(&username.name))
+                .filter(|username| {
+                    username.context == "vars" || !ImageCredential::names_pull_token(&username.name)
+                })
                 .ok_or_else(|| {
                     invalid(
                         "image.registry.username",
@@ -96,7 +95,7 @@ fn registry(raw: RawRegistry) -> Result<ImageRegistry, Reason> {
                 .token
                 .as_deref()
                 .and_then(|value| credential(value, &["secrets"]))
-                .filter(|token| !reserved_for_pull_login(&token.name))
+                .filter(|token| !ImageCredential::reserved_for_pull_login(&token.name))
                 .ok_or_else(|| {
                     invalid(
                         "image.registry.token",

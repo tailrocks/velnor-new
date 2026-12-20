@@ -7,6 +7,7 @@ const QUALIFICATION: &str = "Accepted qualification: https://github.com/tailrock
 const QUALIFICATION_WRITE: &str = "Accepted qualification: a manual workflow_dispatch qualification job that holds actions write or id-token write runs the committed qualification scripts by design; no release or publish path; the whole job, its workflow header and its needs are tied to the committed view";
 const IMAGE_BUILD_TOKEN: &str = "Accepted generated image build job (R10): the second tip gate runs with the read-only job token after the mise step that must read the repository config to build it; no secret and no write permission; the whole job is tied to the committed view";
 const IMAGE_BUILD_SECRET: &str = "Accepted generated image build job (R4): the App key is read by one helper step, the minted token is revoked by the fetch step before the unisolated mise step, and no other step names the key; the whole job is tied to the committed view, which pins that order";
+const IMAGE_PULL_LOGIN: &str = "Accepted generated image build job: it logs in to Docker Hub with the read-only pull token that [image.docker_hub_pull] declares, so BuildKit and FROM pulls are authenticated while the Dockerfile builds; RUN steps get neither the step env nor the client configuration; the whole job and its producers are pinned: https://github.com/tailrocks/velnor-new/pull/3985";
 const IMAGE_PUBLISH_WRITE: &str = "Accepted class 1 guarded exception: the publish job holds packages write to push the image and runs the pinned build-push step by design; build/push split tracked in #3722; the whole job is tied to the committed view";
 const RULESET: &str = "Accepted ruleset check: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532551438";
 const IMAGE_PUBLISH: &str = concat!(
@@ -79,6 +80,9 @@ pub(crate) const JOB_EXCEPTIONS: &[Exception] = &[
     job("image-plain/image.yml", "image-plain-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "image-plain-image-image-plain-svc-build.json"),
     job("cancel-superseded-push/image.yml", "image-plain-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "cancel-superseded-push-image-image-plain-svc-build.json"),
     job("image-workspace/image.yml", "image-multi-bin-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "image-workspace-image-image-multi-bin-svc-build.json"),
+    job("image-hub-pull/image.yml", "image-plain-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "image-hub-pull-image-image-plain-svc-build.json"),
+    job("image-hub-pull/image.yml", "image-plain-svc-check", Class::Secret, IMAGE_PULL_LOGIN, "image-hub-pull-image-image-plain-svc-check.json"),
+    job("image-hub-pull/image.yml", "image-plain-svc-oci", Class::Secret, IMAGE_PULL_LOGIN, "image-hub-pull-image-image-plain-svc-oci.json"),
     job("image-ghcr/ci.yml", "rust", Class::Secret, IMAGE_BUILD_SECRET, "image-ghcr-ci-rust.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-build", Class::Secret, IMAGE_BUILD_SECRET, "image-ghcr-image-image-cluster-svc-build.json"),
     job("declared-workflows/release-checks.yml", "assets", Class::Write, REUSABLE, "declared-workflows-release-checks-assets.json"),
