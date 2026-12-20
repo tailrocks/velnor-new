@@ -193,10 +193,10 @@ fn generator_path(ran: &Ran) -> Result<String, std::io::Error> {
 
 #[test]
 fn the_action_installs_the_whole_archive_after_a_cut_off_download() -> TestResult {
-    let ran = action("retry-cut", &["cut", "ok"], None)?;
+    let ran = action("retry-cut", &["cut", "cut", "ok"], None)?;
     assert!(ran.success, "{}", ran.output);
     assert_eq!(ran.install.installed()?, ran.install.binary);
-    assert_eq!((ran.calls, ran.waits), (2, vec![1]));
+    assert_eq!((ran.calls, ran.waits), (3, vec![1, 2]));
     Ok(())
 }
 
@@ -267,13 +267,13 @@ fn the_generator_install_succeeds_when_a_later_attempt_downloads_the_archive() -
 fn the_generator_install_reports_a_download_that_fails_four_times() -> TestResult {
     let ran = generator("generator-404", &["404"], None)?;
     assert!(!ran.success);
-    assert_eq!((ran.calls, &ran.waits), (4, &vec![1, 2, 4]));
     assert!(
         ran.output
             .contains("::error title=velnor-gen::downloading velnor-gen.tar.gz failed"),
         "{}",
         ran.output
     );
+    assert_eq!((ran.calls, &ran.waits), (4, &vec![1, 2, 4]));
     assert_eq!(generator_path(&ran)?, "");
     Ok(())
 }
@@ -296,12 +296,12 @@ fn the_generator_install_refuses_an_archive_with_another_digest() -> TestResult 
 fn the_scanner_install_reports_a_download_that_fails_four_times() -> TestResult {
     let ran = scanners("scanners-404", &["404"])?;
     assert!(!ran.success);
-    assert_eq!((ran.calls, &ran.waits), (4, &vec![1, 2, 4]));
     assert!(
         ran.output.contains("download failed for gitleaks"),
         "{}",
         ran.output
     );
+    assert_eq!((ran.calls, &ran.waits), (4, &vec![1, 2, 4]));
     assert_eq!(installed_scanners(&ran)?, 0);
     Ok(())
 }
