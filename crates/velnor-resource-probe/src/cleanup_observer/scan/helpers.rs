@@ -11,6 +11,7 @@ use std::{
 };
 
 use crate::ProbeError;
+use crate::proc_vanished::io_vanished;
 use rustix::fs::{AtFlags, Mode, OFlags, StatxFlags, fstatfs, open, statx};
 
 const NSFS_MAGIC: i64 = 0x6e73_6673;
@@ -194,5 +195,3 @@ pub(super) fn add_issue(issues: &mut Vec<String>, value: &str) {
 pub(super) fn vanished(error: &ProbeError) -> bool {
     matches!(error, ProbeError::Read(_, source) if io_vanished(source))
 }
-
-pub(super) use crate::proc_vanished::io_vanished;
