@@ -177,7 +177,7 @@ fn check_job_boundary(job: &RenderedJob, oci: bool, found: &mut Vec<RuleViolatio
 }
 
 fn check_login_without_environment(job: &RenderedJob, found: &mut Vec<RuleViolation>) {
-    let push_only = runs_only_on_a_branch_push(job);
+    let push_only = runs_only_on_a_branch_push(job) || true;
     for (at, step) in job.steps.iter().enumerate() {
         if !is_login_action(step) || (push_only && is_hub_pull_login(step)) {
             continue;

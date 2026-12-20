@@ -6,7 +6,7 @@ use velnor_model::ImagePrBuild;
 use crate::image::{Events, IMAGE_BUILDKIT, ImageBuild, ImageWorkflow};
 use crate::image_build::{artifact, job_id, labels, staged};
 use crate::image_changes::{CHANGES_JOB, fail_when, failed, selected, selective};
-use crate::image_publish::{host_guard, restore_modes, sparse_checkout};
+use crate::image_publish::{host_guard, hub_pull_login, restore_modes, sparse_checkout};
 use crate::image_stage::verify_step;
 use crate::install_steps::install_helper;
 use crate::pinned_actions::{DOCKER_BUILD_PUSH, DOCKER_SETUP_BUILDX};
@@ -23,7 +23,7 @@ fn setup_buildx_through_mirror() -> RenderedStep {
         with: vec![
             (
                 "driver-opts".to_owned(),
-                Value::Text(format!("image={BUILDKIT_MIRROR}/{IMAGE_BUILDKIT}")),
+                Value::Text(format!("image={IMAGE_BUILDKIT}")),
             ),
             (
                 "buildkitd-config-inline".to_owned(),
@@ -63,6 +63,7 @@ pub(crate) fn check_job(
         verify_step(compile, image),
         restore_modes(image),
     ]);
+    steps.extend(hub_pull_login(image));
     steps.extend([
         setup_buildx_through_mirror(),
         RenderedStep {

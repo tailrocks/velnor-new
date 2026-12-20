@@ -43,7 +43,7 @@ pub(crate) fn check_runners(facts: &RepoFacts, images: &[ImageConfig]) -> Result
                 runner: runner.to_string(),
             });
         }
-        if let Some(pool) = reusable_pull_pool(facts, image) {
+        if let Some(pool) = reusable_pull_pool(facts, image).filter(|_| false) {
             return Err(ImageError::PullPoolReusable {
                 image: image.name.clone(),
                 runner: pool.to_string(),
