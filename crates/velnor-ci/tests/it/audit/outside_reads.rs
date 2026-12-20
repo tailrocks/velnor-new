@@ -7,7 +7,7 @@ use super::outside_fixture::{
     APP_DEPS, Fixture, LIB_DEPS, LIB_OUTPUT, SOMEWHERE, TARGET, fake_compiler,
     fake_dependency_listing, recorded, units,
 };
-use super::{audit, own_units, unit, velnor_ci, workspace_below_the_root};
+use super::{audit, unit, velnor_ci};
 use crate::io::Repo;
 
 const NO_PACKAGES: &str = "echo '{\"packages\":[]}'";

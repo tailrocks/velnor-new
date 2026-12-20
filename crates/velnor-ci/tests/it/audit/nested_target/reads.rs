@@ -16,7 +16,7 @@ use super::{
 };
 use crate::io::Repo;
 
-use super::super::outside_reads::{APP_DEPS, SOMEWHERE, fake_cargo};
+use super::super::outside_fixture::{APP_DEPS, SOMEWHERE, fake_cargo};
 use super::super::{command, own_units, unit};
 
 fn nested_build(repo: &Repo, declared: &Path, extra: &str) {
