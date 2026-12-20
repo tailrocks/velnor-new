@@ -3,7 +3,9 @@
 
 use super::*;
 
-fn formatted_partial() -> Result<Repo, Box<dyn std::error::Error>> {
+const GROUPED: [&str; 4] = ["--manifest-path", "Cargo.toml", "--all", "--check"];
+
+fn formatted_partial(arguments: &[&str]) -> Result<Repo, Box<dyn std::error::Error>> {
     let repo = fixture_workspace()?;
     let formatter = toolchain_binary("cargo-fmt")?;
     let bin = std::path::Path::new(&formatter)
@@ -17,7 +19,7 @@ fn formatted_partial() -> Result<Repo, Box<dyn std::error::Error>> {
         format
             .env("PATH", std::env::join_paths(paths)?)
             .env_remove("CARGO_TARGET_DIR")
-            .args(["--all", "--check"]),
+            .args(arguments),
     )?;
     let mut check = command(&repo, "push", "2");
     cargo_args(&repo, &mut check, &toolchain_binary("cargo")?);
@@ -48,7 +50,16 @@ fn write_records(repo: &Repo, records: &[serde_json::Value]) -> ResultTest {
 
 #[test]
 fn targetless_formatter_does_not_discard_real_cargo_graph_evidence() -> ResultTest {
-    let repo = formatted_partial()?;
+    assert_formatter_keeps_graph_evidence(&["--all", "--check"])
+}
+
+#[test]
+fn a_grouped_workspace_formatter_does_not_discard_real_cargo_graph_evidence() -> ResultTest {
+    assert_formatter_keeps_graph_evidence(&GROUPED)
+}
+
+fn assert_formatter_keeps_graph_evidence(arguments: &[&str]) -> ResultTest {
+    let repo = formatted_partial(arguments)?;
     let records = fixture_records(&repo)?;
     assert_eq!(records.len(), 2);
     assert!(records[0]["target_directory"].is_null());
@@ -97,7 +108,7 @@ fn unbound_compilation_record_prevents_a_producer_graph() -> ResultTest {
 
 #[test]
 fn formatter_record_with_a_build_artifact_prevents_a_producer_graph() -> ResultTest {
-    let repo = formatted_partial()?;
+    let repo = formatted_partial(&GROUPED)?;
     let mut records = fixture_records(&repo)?;
     assert_eq!(records.len(), 2);
     let artifact = records[1]["artifacts"]
@@ -113,5 +124,46 @@ fn formatter_record_with_a_build_artifact_prevents_a_producer_graph() -> ResultT
             .join("target/.velnor/producer-graph.json")
             .exists()
     );
+    Ok(())
+}
+
+#[test]
+fn a_targetless_record_outside_the_generated_formatter_forms_prevents_a_producer_graph()
+-> ResultTest {
+    let repo = formatted_partial(&GROUPED)?;
+    let graph = repo.root().join("target/.velnor/producer-graph.json");
+    let mut records = fixture_records(&repo)?;
+    for argv in [
+        &[
+            "cargo",
+            "build",
+            "--manifest-path",
+            "Cargo.toml",
+            "--all",
+            "--check",
+        ][..],
+        &["cargo-fmt", "--manifest-path", "Cargo.toml", "--all"],
+        &[
+            "cargo-fmt",
+            "--manifest-path",
+            "other.toml",
+            "--all",
+            "--check",
+        ],
+        &["cargo-fmt", "--manifest-path", "--all", "--check"],
+        &["cargo-fmt", "--all", "--check", "--", "--emit=files"],
+        &[
+            "cargo-fmt",
+            "--config-path",
+            "Cargo.toml",
+            "--all",
+            "--check",
+        ],
+    ] {
+        records[0]["argv"] = json!(argv);
+        write_records(&repo, &records)?;
+        save(&repo, "push", "2")?;
+        assert!(!graph.exists(), "{argv:?}");
+    }
     Ok(())
 }

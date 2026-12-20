@@ -80,6 +80,21 @@ fn compilation_progress(progress: &[CargoProgress]) -> bool {
     })
 }
 
+fn formatter_check_arguments(args: &[String]) -> bool {
+    match args {
+        [all, check] => all == "--all" && check == "--check",
+        [flag, manifest, all, check] => {
+            flag == "--manifest-path"
+                && Path::new(manifest)
+                    .file_name()
+                    .is_some_and(|name| name == "Cargo.toml")
+                && all == "--all"
+                && check == "--check"
+        }
+        _ => false,
+    }
+}
+
 fn formatter_only(invocation: &Invocation) -> bool {
     invocation
         .argv
@@ -88,7 +103,7 @@ fn formatter_only(invocation: &Invocation) -> bool {
             Path::new(program)
                 .file_name()
                 .is_some_and(|name| name == "cargo-fmt")
-                && args == ["--all", "--check"]
+                && formatter_check_arguments(args)
         })
         && invocation.artifacts.is_empty()
         && invocation.build_scripts.is_empty()
