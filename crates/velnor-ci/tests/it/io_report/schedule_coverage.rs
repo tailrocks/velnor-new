@@ -7,6 +7,7 @@ use velnor_ci::report::waste;
 use velnor_ci::telemetry::Invocation;
 
 mod command_changes;
+mod dependency_excuses;
 mod graph_units;
 mod producer_records;
 

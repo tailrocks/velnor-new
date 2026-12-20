@@ -98,38 +98,16 @@ pub fn waste(metrics: &LaneMetrics) -> Vec<String> {
         ));
     }
     for invocation in &metrics.invocations {
-        let warm = invocation.restored_target_usable != Some(false)
-            && metrics.caches.iter().any(|cache| {
-                cache.family == "target"
-                    && cache.root.as_deref() == Some(&invocation.root)
-                    && cache.usable
-            });
         let same_lock = invocation.restored_target_usable != Some(false)
             && metrics.caches.iter().any(|cache| {
                 cache.family == "target"
                     && cache.root.as_deref() == Some(&invocation.root)
                     && cache.usable_same_lock
             });
-        let compiled: BTreeSet<&str> = metrics
-            .invocations
-            .iter()
-            .filter(|other| {
-                other.root == invocation.root && other.configuration == invocation.configuration
-            })
-            .flat_map(|other| &other.compilations)
-            .filter(|event| event.workspace)
-            .map(|event| event.package.as_str())
-            .collect();
         for event in &invocation.compilations {
-            let workspace_waste = warm
-                && event.workspace
-                && event.unchanged
-                && event.graph_coverage != crate::telemetry::GraphCoverage::NewUnit
-                && event
-                    .dependencies
-                    .iter()
-                    .all(|dependency| !compiled.contains(dependency.as_str()))
-                && !crate::report_prune::outputs_only(invocation, &event.package, &event.version);
+            let workspace_waste = event.unchanged
+                && accountable(metrics, invocation, event)
+                && !rebuild_explained(metrics, invocation, event);
             if (same_lock && !event.workspace && event.restored == Some(true)) || workspace_waste {
                 violations.push(format!(
                     "{}: {} v{} compiled despite usable restored inputs{}",
@@ -165,6 +143,37 @@ pub fn waste(metrics: &LaneMetrics) -> Vec<String> {
     );
     violations.extend(crate::waste_evidence::waste(metrics));
     violations
+}
+
+fn accountable(metrics: &LaneMetrics, invocation: &Invocation, event: &Compilation) -> bool {
+    event.workspace
+        && event.graph_coverage != crate::telemetry::GraphCoverage::NewUnit
+        && invocation.restored_target_usable != Some(false)
+        && metrics.caches.iter().any(|cache| {
+            cache.family == "target"
+                && cache.root.as_deref() == Some(&invocation.root)
+                && cache.usable
+        })
+        && !crate::report_prune::outputs_only(invocation, &event.package, &event.version)
+}
+
+fn rebuild_explained(
+    metrics: &LaneMetrics,
+    invocation: &Invocation,
+    dependent: &Compilation,
+) -> bool {
+    metrics
+        .invocations
+        .iter()
+        .filter(|other| {
+            other.root == invocation.root && other.configuration == invocation.configuration
+        })
+        .any(|other| {
+            other.compilations.iter().any(|cause| {
+                dependent.dependencies.contains(&cause.package)
+                    && accountable(metrics, other, cause)
+            })
+        })
 }
 
 fn git_waste(metrics: &LaneMetrics, invocation: &Invocation) -> Option<String> {
