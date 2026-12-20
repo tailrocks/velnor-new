@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use crate::generated_check::{CHECK, job, rendered};
-use crate::setup_action::{Install, TestResult, program};
+use crate::setup_action::{Install, TestResult, pack, program};
 
 const CURL: &str = r#"#!/bin/sh
 dir=$(dirname "$0")
@@ -136,16 +136,7 @@ fn generator(name: &str, plan: &[&str], digest: Option<&str>) -> Result<Ran, Box
     fs::create_dir_all(&packed)?;
     fs::write(packed.join("velnor-gen"), b"#!/bin/sh\n")?;
     let packed_archive = shims.join("payload");
-    let tar = Command::new(program("tar"))
-        .arg("-czf")
-        .arg(&packed_archive)
-        .arg("-C")
-        .arg(&packed)
-        .arg("velnor-gen")
-        .status()?;
-    if !tar.success() {
-        return Err("tar could not pack the fixture generator".into());
-    }
+    pack(&packed_archive, &packed, "velnor-gen")?;
     let actual = Command::new(program("shasum"))
         .args(["-a", "256"])
         .arg(&packed_archive)
