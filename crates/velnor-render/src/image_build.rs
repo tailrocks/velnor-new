@@ -59,26 +59,6 @@ pub(crate) fn setup_buildx() -> RenderedStep {
     }
 }
 
-const BUILDKIT_MIRROR: &str = "mirror.gcr.io";
-
-pub(crate) fn setup_buildx_through_mirror() -> RenderedStep {
-    RenderedStep {
-        with: vec![
-            (
-                "driver-opts".to_owned(),
-                Value::Text(format!("image={BUILDKIT_MIRROR}/{IMAGE_BUILDKIT}")),
-            ),
-            (
-                "buildkitd-config-inline".to_owned(),
-                Value::Text(format!(
-                    "[registry.\"docker.io\"]\n  mirrors = [\"{BUILDKIT_MIRROR}\"]\n"
-                )),
-            ),
-        ],
-        ..DOCKER_SETUP_BUILDX.step("Set up Docker Buildx".to_owned(), Trust::Generated)
-    }
-}
-
 pub(crate) fn checkout() -> RenderedStep {
     RenderedStep {
         name: "Check out".to_owned(),

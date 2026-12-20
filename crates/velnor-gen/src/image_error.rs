@@ -143,10 +143,8 @@ impl fmt::Display for ImageError {
             | Self::BinFeaturesUnrecorded { .. }
             | Self::PublishPoolShared { .. }
             | Self::PullPoolReusable { .. }
-            | Self::ControlRunnerDiffers { .. } => self.feature_or_runner(f),
-            Self::Unhosted => f.write_str(
-                "[[image]] needs a repository on GitHub: the generated workflow names the repository it may publish from, and this checkout has no origin remote that names one",
-            ),
+            | Self::ControlRunnerDiffers { .. }
+            | Self::Unhosted => self.feature_or_runner(f),
             Self::WorkflowTaken => f.write_str(
                 ".github/workflows/image.yml is written by [[image]]; remove the declared workflow that writes it",
             ),
@@ -293,6 +291,9 @@ impl ImageError {
             Self::PullPoolReusable { image, runner } => write!(
                 f,
                 "image {image}: `{runner}` is a self-hosted runner and would run a job that holds the Docker Hub pull login, which stays in the runner user's Docker configuration; set image.docker_hub_pull.runner = {{ labels = [\"{runner}\"], ephemeral = true }} only when every runner of that label takes one job on a fresh runner and is destroyed after it (generation cannot verify that), or remove the table"
+            ),
+            Self::Unhosted => f.write_str(
+                "[[image]] needs a repository on GitHub: the generated workflow names the repository it may publish from, and this checkout has no origin remote that names one",
             ),
             Self::ControlRunnerDiffers { first, second } => write!(
                 f,

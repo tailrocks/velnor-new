@@ -139,7 +139,7 @@ mod image_check_label;
 mod image_config;
 mod image_config_checks;
 mod image_follow_ups;
-mod image_hub_pull;
+mod image_hub_pull; mod image_hub_pull_boundary; mod image_hub_pull_config;
 mod image_publish_flow;
 mod image_runner_gate;
 mod image_workflow;

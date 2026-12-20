@@ -3,18 +3,38 @@
 
 use velnor_model::ImagePrBuild;
 
-use crate::image::{Events, ImageBuild, ImageWorkflow};
-use crate::image_build::{artifact, job_id, labels, setup_buildx_through_mirror, staged};
+use crate::image::{Events, IMAGE_BUILDKIT, ImageBuild, ImageWorkflow};
+use crate::image_build::{artifact, job_id, labels, staged};
 use crate::image_changes::{CHANGES_JOB, fail_when, failed, selected, selective};
 use crate::image_publish::{host_guard, restore_modes, sparse_checkout};
 use crate::image_stage::verify_step;
 use crate::install_steps::install_helper;
-use crate::pinned_actions::DOCKER_BUILD_PUSH;
+use crate::pinned_actions::{DOCKER_BUILD_PUSH, DOCKER_SETUP_BUILDX};
 use crate::release_binaries::download_to;
 use crate::release_steps::{expression, permissions};
 use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 
 const CHECK_TIMEOUT_MINUTES: u16 = 30;
+
+const BUILDKIT_MIRROR: &str = "mirror.gcr.io";
+
+fn setup_buildx_through_mirror() -> RenderedStep {
+    RenderedStep {
+        with: vec![
+            (
+                "driver-opts".to_owned(),
+                Value::Text(format!("image={BUILDKIT_MIRROR}/{IMAGE_BUILDKIT}")),
+            ),
+            (
+                "buildkitd-config-inline".to_owned(),
+                Value::Text(format!(
+                    "[registry.\"docker.io\"]\n  mirrors = [\"{BUILDKIT_MIRROR}\"]\n"
+                )),
+            ),
+        ],
+        ..DOCKER_SETUP_BUILDX.step("Set up Docker Buildx".to_owned(), Trust::Generated)
+    }
+}
 
 pub(crate) fn check_job(
     workflow: &ImageWorkflow<'_>,
