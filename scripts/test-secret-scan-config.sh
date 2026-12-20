@@ -7,6 +7,14 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 for scanner in gitleaks betterleaks; do
   command -v "$scanner" >/dev/null 2>&1 || fail "$scanner is not on PATH"
 done
+installer="$root/scripts/install-secret-scanners.sh"
+for scanner in gitleaks betterleaks kingfisher; do
+  name=$(printf '%s' "$scanner" | tr '[:lower:]' '[:upper:]')
+  ci=$(sed -n "s/^${name}_VERSION=//p" "$installer")
+  local=$(sed -n "s/^$scanner = \"v\{0,1\}\([^\"]*\)\"\$/\\1/p" "$root/mise.toml")
+  [ -n "$ci" ] || fail "no ${name}_VERSION in $installer"
+  [ "$local" = "$ci" ] || fail "$scanner is ${local:-not pinned} in mise.toml and $ci in scripts/install-secret-scanners.sh; change both pins together, with the scan configs and baselines that the new version needs"
+done
 for cfg in .gitleaks.toml .betterleaks.toml; do
   [ -f "$root/$cfg" ] || fail "missing $root/$cfg"
 done
@@ -57,6 +65,9 @@ print("\n".join(sorted({f["File"] for f in findings or []})))
   betterleaks dir . --no-banner --redact -c ../.betterleaks.toml \
     --report-format json --report-path ../betterleaks.json >../betterleaks.log 2>&1 || true
 )
+for scanner in gitleaks betterleaks; do
+  [ -f "$scanner.json" ] || { cat "$scanner.log" >&2; fail "$scanner wrote no report"; }
+done
 files_of gitleaks.json >gitleaks.files
 files_of betterleaks.json >betterleaks.files
 
