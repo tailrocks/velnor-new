@@ -148,6 +148,7 @@ mod inputs_order;
 mod inputs_pin;
 mod inputs_spec;
 mod install_guard;
+mod install_retry;
 mod io;
 mod io_build_setup;
 mod io_config_reference;
