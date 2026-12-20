@@ -83,6 +83,7 @@ pub(crate) const JOB_EXCEPTIONS: &[Exception] = &[
     job("image-hub-pull/image.yml", "image-plain-svc-build", Class::Token, IMAGE_BUILD_TOKEN, "image-hub-pull-image-image-plain-svc-build.json"),
     job("image-hub-pull/image.yml", "image-plain-svc-check", Class::Secret, IMAGE_PULL_LOGIN, "image-hub-pull-image-image-plain-svc-check.json"),
     job("image-hub-pull/image.yml", "image-plain-svc-oci", Class::Secret, IMAGE_PULL_LOGIN, "image-hub-pull-image-image-plain-svc-oci.json"),
+    job("image-hub-pull/ci.yml", "required", Class::Token, REQUIRED, "image-hub-pull-ci-required.json"),
     job("image-ghcr/ci.yml", "rust", Class::Secret, IMAGE_BUILD_SECRET, "image-ghcr-ci-rust.json"),
     job("image-ghcr/image.yml", "image-cluster-svc-build", Class::Secret, IMAGE_BUILD_SECRET, "image-ghcr-image-image-cluster-svc-build.json"),
     job("declared-workflows/release-checks.yml", "assets", Class::Write, REUSABLE, "declared-workflows-release-checks-assets.json"),
