@@ -5,9 +5,7 @@ use serde::Deserialize;
 use velnor_model::{ImageConfig, ImageOpenssl, ImagePrBuild, PinnedImage};
 
 use crate::config::TIMEOUT_RANGE;
-use crate::config_image_registry::{
-    RawHubPull, RawRegistry, hub_pull, refuse_push_token_as_pull_token, registries,
-};
+use crate::config_image_registry::{RawHubPull, RawRegistry, hub_pull, registries};
 use crate::config_image_runner::label;
 use crate::error::Reason;
 
@@ -115,7 +113,6 @@ pub(crate) fn parse(raw: Vec<RawImage>) -> Result<Vec<ImageConfig>, Reason> {
         }
         images.push(image);
     }
-    refuse_push_token_as_pull_token(&images)?;
     Ok(images)
 }
 

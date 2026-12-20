@@ -77,7 +77,7 @@ pub use ids::{
 };
 pub use image::{
     ImageConfig, ImageCredential, ImageHost, ImageOpenssl, ImagePrBuild, ImageRegistry,
-    ImageVisibility, PinnedImage,
+    ImageVisibility, PinnedImage, names_pull_token, names_pull_username, reserved_for_pull_login,
 };
 pub use job_authority_limit::JobAuthorityLimit;
 pub use lint::{LintCommand, LintJob, LintKind, LintPlacement};

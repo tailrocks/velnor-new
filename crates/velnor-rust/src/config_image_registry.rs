@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::Deserialize;
-use velnor_model::{ImageConfig, ImageCredential, ImageHost, ImageRegistry, ImageVisibility};
+use velnor_model::{
+    ImageCredential, ImageHost, ImageRegistry, ImageVisibility, names_pull_token,
+    reserved_for_pull_login,
+};
 
 use crate::config_image::invalid;
 use crate::error::Reason;
@@ -32,36 +35,24 @@ pub(crate) fn hub_pull(
     let Some(raw) = raw else {
         return Ok(None);
     };
-    let username = credential(&raw.username, &["secrets", "vars"]).ok_or_else(|| {
-        invalid(
-            "image.docker_hub_pull.username",
-            "secrets.NAME or vars.NAME",
-        )
-    })?;
+    let username = credential(&raw.username, &["secrets", "vars"])
+        .filter(ImageCredential::may_be_pull_username)
+        .ok_or_else(|| {
+            invalid(
+                "image.docker_hub_pull.username",
+                "vars.NAME, or secrets.NAME where NAME ends in USERNAME",
+            )
+        })?;
     let token = credential(&raw.token, &["secrets"])
-        .ok_or_else(|| invalid("image.docker_hub_pull.token", "secrets.NAME"))?;
+        .filter(ImageCredential::may_be_pull_token)
+        .ok_or_else(|| {
+            invalid(
+                "image.docker_hub_pull.token",
+                "secrets.NAME where NAME ends in PULL_TOKEN; build jobs run repository code, so \
+                 no other secret may reach them",
+            )
+        })?;
     Ok(Some((username, token)))
-}
-
-pub(crate) fn refuse_push_token_as_pull_token(images: &[ImageConfig]) -> Result<(), Reason> {
-    let pushes = |name: &str| {
-        images
-            .iter()
-            .flat_map(|image| &image.registries)
-            .filter_map(|registry| registry.token.as_ref())
-            .any(|token| token.name.eq_ignore_ascii_case(name))
-    };
-    let reused = images
-        .iter()
-        .filter_map(|image| image.hub_pull.as_ref())
-        .any(|(_, token)| pushes(&token.name));
-    if reused {
-        return Err(invalid(
-            "image.docker_hub_pull.token",
-            "a push token; build jobs run repository code, so declare a read-only token",
-        ));
-    }
-    Ok(())
 }
 
 pub(crate) fn registries(raw: Vec<RawRegistry>) -> Result<Vec<ImageRegistry>, Reason> {
@@ -94,12 +85,24 @@ fn registry(raw: RawRegistry) -> Result<ImageRegistry, Reason> {
                 .username
                 .as_deref()
                 .and_then(|value| credential(value, &["secrets", "vars"]))
-                .ok_or_else(|| invalid("image.registry.username", "secrets.NAME or vars.NAME"))?;
+                .filter(|username| username.context == "vars" || !names_pull_token(&username.name))
+                .ok_or_else(|| {
+                    invalid(
+                        "image.registry.username",
+                        "secrets.NAME or vars.NAME, not a secret ending in PULL_TOKEN",
+                    )
+                })?;
             let token = raw
                 .token
                 .as_deref()
                 .and_then(|value| credential(value, &["secrets"]))
-                .ok_or_else(|| invalid("image.registry.token", "secrets.NAME"))?;
+                .filter(|token| !reserved_for_pull_login(&token.name))
+                .ok_or_else(|| {
+                    invalid(
+                        "image.registry.token",
+                        "secrets.NAME, not ending in PULL_TOKEN or USERNAME",
+                    )
+                })?;
             (Some(username), Some(token))
         }
         ImageHost::Ghcr => {

@@ -5,9 +5,9 @@ mod secrets;
 
 use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation};
 
+pub(crate) use secrets::is_hub_pull_login;
 use secrets::{
-    carries_a_secret, carries_early_oci_secret, is_hub_pull_login, is_login_action,
-    job_env_or_container_has_secret,
+    carries_a_secret, carries_early_oci_secret, is_login_action, job_env_or_container_has_secret,
 };
 
 const METACHARS: &[&str] = &[";", "&", "|", "$(", "`", "<(", ">(", "\n", "\r"];

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{RenderedJob, RenderedStep, Rule, RuleViolation, Value};
+use crate::image_boundary::is_hub_pull_login;
 use velnor_model::MisePlatform;
 
 const APP_KEY_ENV: &str = "VELNOR_APP_PRIVATE_KEY";
@@ -55,6 +56,7 @@ fn holds_registry_secret(job: &RenderedJob) -> bool {
         step.uses
             .as_deref()
             .is_some_and(|uses| uses.contains("login-action"))
+            && !is_hub_pull_login(step)
             || step
                 .env
                 .iter()

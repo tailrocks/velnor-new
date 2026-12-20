@@ -82,7 +82,7 @@ impl fmt::Display for TapError {
             ),
             Self::InvalidSecretName { key, value } => write!(
                 f,
-                ".velnor/release.toml: [tap] {key} {value:?} must start with an upper-case letter or _ and contain only upper-case letters, digits and _, without the GITHUB_ prefix"
+                ".velnor/release.toml: [tap] {key} {value:?} must start with an upper-case letter or _ and contain only upper-case letters, digits and _, without the GITHUB_ prefix, and not end in PULL_TOKEN or USERNAME (those names are for [image.docker_hub_pull])"
             ),
             Self::SecretsMatch => write!(
                 f,
