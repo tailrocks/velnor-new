@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::outside_reads::{APP_DEPS, Fixture, SOMEWHERE, fake_cargo, lock, units};
+use super::outside_reads::{APP_DEPS, Fixture, SOMEWHERE, fake_dependency_listing, lock, units};
 use super::{unit, velnor_ci};
 use crate::io::Repo;
 
@@ -50,7 +50,7 @@ fn reading(registry_directory: &str) -> Fixture {
 fn a_read_of_a_locked_registry_package_is_still_accepted() {
     let repo = reading("dep-1.0.0");
     let both = lists(&[DEP, OWN]);
-    let cargo = fake_cargo(&repo, &listing(&both, &both));
+    let cargo = fake_dependency_listing(&repo, &listing(&both, &both));
     let result = with_cargo(&repo, &cargo);
     assert!(result.status.success(), "{result:?}");
     assert!(!lock(&repo).unwrap_or_default().contains("dep-1.0.0"));
@@ -65,7 +65,7 @@ fn a_file_linked_into_the_registry_outside_a_locked_package_refuses_the_audit() 
         &format!("out.d: app/src/lib.rs {SOMEWHERE}/cargo-home/registry/src/x/payload.txt\n"),
     );
     let both = lists(&[DEP, OWN]);
-    let cargo = fake_cargo(&repo, &listing(&both, &both));
+    let cargo = fake_dependency_listing(&repo, &listing(&both, &both));
     let refused = with_cargo(&repo, &cargo);
     let message = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(1), "{message}");
@@ -77,7 +77,7 @@ fn a_file_linked_into_the_registry_outside_a_locked_package_refuses_the_audit() 
 fn a_failing_metadata_listing_refuses_an_outside_read() {
     let repo = reading("dep-1.0.0");
     let broken = fails("broken");
-    let cargo = fake_cargo(&repo, &listing(&broken, &broken));
+    let cargo = fake_dependency_listing(&repo, &listing(&broken, &broken));
     let refused = with_cargo(&repo, &cargo);
     let message = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(1), "{message}");
@@ -91,7 +91,7 @@ fn a_failing_metadata_listing_refuses_an_outside_read() {
 #[test]
 fn a_read_of_an_optional_dependency_enabled_by_the_build_is_accepted() {
     let repo = reading("dep-1.0.0");
-    let cargo = fake_cargo(&repo, &listing(&lists(&[]), &lists(&[DEP])));
+    let cargo = fake_dependency_listing(&repo, &listing(&lists(&[]), &lists(&[DEP])));
     let result = with_cargo(&repo, &cargo);
     assert!(result.status.success(), "{result:?}");
 }
@@ -99,7 +99,7 @@ fn a_read_of_an_optional_dependency_enabled_by_the_build_is_accepted() {
 #[test]
 fn a_read_of_a_locked_package_is_accepted_when_the_all_features_listing_fails() {
     let repo = reading("dep-1.0.0");
-    let cargo = fake_cargo(&repo, &listing(&lists(&[DEP]), &fails("offline")));
+    let cargo = fake_dependency_listing(&repo, &listing(&lists(&[DEP]), &fails("offline")));
     let result = with_cargo(&repo, &cargo);
     assert!(result.status.success(), "{result:?}");
     assert!(!lock(&repo).unwrap_or_default().contains("dep-1.0.0"));
@@ -108,7 +108,8 @@ fn a_read_of_a_locked_package_is_accepted_when_the_all_features_listing_fails() 
 #[test]
 fn a_failing_default_listing_refuses_an_outside_read_even_when_the_all_features_listing_works() {
     let repo = reading("dep-1.0.0");
-    let cargo = fake_cargo(&repo, &listing(&fails("lock out of date"), &lists(&[DEP])));
+    let cargo =
+        fake_dependency_listing(&repo, &listing(&fails("lock out of date"), &lists(&[DEP])));
     let refused = with_cargo(&repo, &cargo);
     let message = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(1), "{message}");
@@ -122,7 +123,7 @@ fn a_failing_default_listing_refuses_an_outside_read_even_when_the_all_features_
 #[test]
 fn a_read_that_only_the_failed_all_features_listing_would_name_is_refused() {
     let repo = reading("optional-2.0.0");
-    let cargo = fake_cargo(&repo, &listing(&lists(&[DEP]), &fails("offline")));
+    let cargo = fake_dependency_listing(&repo, &listing(&lists(&[DEP]), &fails("offline")));
     let refused = with_cargo(&repo, &cargo);
     let message = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(1), "{message}");
@@ -150,7 +151,7 @@ esac",
         unlocked = lists(&[DEP, OPTIONAL, OWN]),
         base = lists(&[OWN]),
     );
-    let cargo = fake_cargo(&repo, &all_features);
+    let cargo = fake_dependency_listing(&repo, &all_features);
     let refused = with_cargo(&repo, &cargo);
     let message = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(1), "{message}");

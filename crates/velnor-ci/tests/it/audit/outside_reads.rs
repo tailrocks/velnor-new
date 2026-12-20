@@ -75,6 +75,14 @@ pub(super) fn fake_cargo(repo: &Repo, body: &str) -> std::path::PathBuf {
     fake_script(repo, "cargo.sh", body)
 }
 
+pub(super) fn fake_dependency_listing(repo: &Repo, body: &str) -> std::path::PathBuf {
+    let workspace_query = format!(
+        "case \" $* \" in\n*\" --no-deps \"*) unset CARGO; exec '{}' \"$@\";;\nesac",
+        velnor_test_support::real_cargo_str()
+    );
+    fake_cargo(repo, &format!("{workspace_query}\n{body}"))
+}
+
 const NO_PACKAGES: &str = "echo '{\"packages\":[]}'";
 
 pub(super) fn lock(repo: &Repo) -> Option<String> {
@@ -299,7 +307,7 @@ fn a_sysroot_the_compiler_does_not_print_never_makes_a_read_explained() {
             .current_dir(repo.root())
             .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
             .env("RUSTC", &compiler)
-            .env("CARGO", fake_cargo(&repo, NO_PACKAGES))
+            .env("CARGO", fake_dependency_listing(&repo, NO_PACKAGES))
             .env_remove("CARGO_PKG_NAME")
             .args(["inputs", "audit", "--write"])
             .output()
@@ -346,7 +354,7 @@ fn the_sysroot_is_computed_once_per_audit() {
         .current_dir(repo.root())
         .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
         .env("RUSTC", &compiler)
-        .env("CARGO", fake_cargo(&repo, NO_PACKAGES))
+        .env("CARGO", fake_dependency_listing(&repo, NO_PACKAGES))
         .env_remove("CARGO_PKG_NAME")
         .args(["inputs", "audit", "--write"])
         .output()
@@ -373,7 +381,7 @@ fn a_sysroot_naming_a_parent_directory_never_makes_a_read_explained() {
         .current_dir(repo.root())
         .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
         .env("RUSTC", &compiler)
-        .env("CARGO", fake_cargo(&repo, NO_PACKAGES))
+        .env("CARGO", fake_dependency_listing(&repo, NO_PACKAGES))
         .env_remove("CARGO_PKG_NAME")
         .args(["inputs", "audit", "--write"])
         .output()
