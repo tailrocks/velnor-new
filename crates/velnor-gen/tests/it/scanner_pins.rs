@@ -7,7 +7,11 @@ use std::path::Path;
 
 use crate::setup_action::TestResult;
 
-const SCANNERS: [&str; 3] = ["gitleaks", "betterleaks", "kingfisher"];
+const SCANNERS: [(&str, &str); 3] = [
+    ("gitleaks", "gitleaks/gitleaks"),
+    ("betterleaks", "betterleaks/betterleaks"),
+    ("kingfisher", "mongodb/kingfisher"),
+];
 const PLATFORMS: [(&str, &str); 2] = [("x64", "linux-x64"), ("arm64", "linux-arm64")];
 const INSTALLER: &str = "scripts/install-secret-scanners.sh";
 
@@ -68,6 +72,43 @@ fn names(key: &str, tool: &str) -> bool {
     key.rsplit([':', '/']).next() == Some(tool)
 }
 
+fn foreign_assets(entry: &toml::Value, repository: &str, version: &str) -> Vec<String> {
+    let release = format!("https://github.com/{repository}/releases/download/v{version}/");
+    let api = format!("https://api.github.com/repos/{repository}/releases/assets/");
+    let file = |name: &str| {
+        !name.starts_with('.')
+            && !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    };
+    let mut found = Vec::new();
+    for (key, asset) in entry.as_table().into_iter().flatten() {
+        if key == "platforms" {
+            found.push("must write each platform as one \"platforms.<name>\" key".to_owned());
+        }
+        if !key.starts_with("platforms.") {
+            continue;
+        }
+        let url = asset.get("url").and_then(toml::Value::as_str);
+        if !url
+            .and_then(|url| url.strip_prefix(&release))
+            .is_some_and(file)
+        {
+            found.push(format!("{key} is not from release {version}: {url:?}"));
+        }
+        if let Some(value) = asset.get("url_api")
+            && !value
+                .as_str()
+                .and_then(|url| url.strip_prefix(&api))
+                .is_some_and(file)
+        {
+            found.push(format!("{key} is not from {repository}: {value}"));
+        }
+    }
+    found
+}
+
 fn differences(pins: &Pins) -> Result<Vec<String>, Box<dyn Error>> {
     let mise: toml::Table = toml::from_str(&pins.mise)?;
     let lock: toml::Table = toml::from_str(&pins.lock)?;
@@ -75,16 +116,20 @@ fn differences(pins: &Pins) -> Result<Vec<String>, Box<dyn Error>> {
     let locked = lock["tools"].as_table().ok_or("mise.lock has no tools")?;
     let bare = |version: &str| version.trim_start_matches('v').to_owned();
     let mut found = Vec::new();
-    for tool in SCANNERS {
+    for (tool, repository) in SCANNERS {
         let version = pins.version(tool)?;
         let keys: Vec<&String> = declared.keys().filter(|key| names(key, tool)).collect();
         if keys != [tool] {
-            found.push(format!("mise.toml must pin {tool} once, as {tool}: {keys:?}"));
+            found.push(format!(
+                "mise.toml must pin {tool} once, as {tool}: {keys:?}"
+            ));
             continue;
         }
         let pin = declared[tool].as_str().map(bare);
         if pin.as_deref() != Some(version) {
-            found.push(format!("mise.toml pins {tool} {pin:?}, {INSTALLER} {version}"));
+            found.push(format!(
+                "mise.toml pins {tool} {pin:?}, {INSTALLER} {version}"
+            ));
         }
         let entries = locked.get(tool).and_then(toml::Value::as_array);
         let Some([entry]) = entries.map(Vec::as_slice) else {
@@ -93,17 +138,15 @@ fn differences(pins: &Pins) -> Result<Vec<String>, Box<dyn Error>> {
         };
         let resolved = entry.get("version").and_then(toml::Value::as_str).map(bare);
         if resolved.as_deref() != Some(version) {
-            found.push(format!("mise.lock holds {tool} {resolved:?}, {INSTALLER} {version}"));
+            found.push(format!(
+                "mise.lock holds {tool} {resolved:?}, {INSTALLER} {version}"
+            ));
         }
-        let release = format!("/download/v{version}/");
-        for (key, asset) in entry.as_table().into_iter().flatten() {
-            let url = asset.get("url").and_then(toml::Value::as_str);
-            if key.starts_with("platforms.") && !url.is_some_and(|url| url.contains(&release)) {
-                found.push(format!(
-                    "mise.lock {tool} {key} is not from release {version}: {url:?}"
-                ));
-            }
-        }
+        found.extend(
+            foreign_assets(entry, repository, version)
+                .into_iter()
+                .map(|fault| format!("mise.lock {tool} {fault}")),
+        );
         for (arch, platform) in PLATFORMS {
             let installed = format!("sha256:{}", pins.checksum(tool, arch)?);
             let local = entry
@@ -214,6 +257,40 @@ fn moved_archives(pins: &Pins) -> Result<Vec<Case>, String> {
                 &pins.lock,
                 &macos,
                 "/download/v0.0.1/kingfisher-darwin-arm64.tgz",
+            ),
+            ..pins.clone()
+        },
+    ));
+    let github = format!("https://github.com/mongodb/kingfisher/releases{macos}");
+    for (case, moved) in [
+        (
+            "a macOS entry on another host",
+            format!("https://example.invalid/releases{macos}"),
+        ),
+        (
+            "a macOS entry that leaves its release",
+            format!(
+                "https://github.com/mongodb/kingfisher/releases/download/v{version}/../v0.0.1/x"
+            ),
+        ),
+    ] {
+        cases.push((
+            case,
+            "macos-arm64",
+            Pins {
+                lock: replaced(&pins.lock, &github, &moved),
+                ..pins.clone()
+            },
+        ));
+    }
+    cases.push((
+        "a nested platform table in mise.lock",
+        "one \"platforms.<name>\" key",
+        Pins {
+            lock: replaced(
+                &pins.lock,
+                "[[tools.kingfisher]]\n",
+                "[[tools.kingfisher]]\nplatforms = {}\n",
             ),
             ..pins.clone()
         },
