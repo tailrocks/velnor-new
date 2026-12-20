@@ -2100,7 +2100,10 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
+      "image-plain-svc-check",
+      "image-plain-svc-oci",
       "image-plain-svc-promote",
+      "image-plain-svc-publish",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4",
       "private-sources",
@@ -3079,7 +3082,10 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
+      "image-plain-svc-check",
+      "image-plain-svc-oci",
       "image-plain-svc-promote",
+      "image-plain-svc-publish",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -3105,7 +3111,10 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
+      "image-plain-svc-check",
+      "image-plain-svc-oci",
       "image-plain-svc-promote",
+      "image-plain-svc-publish",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -3128,6 +3137,8 @@
       "image-ops-job-advance",
       "image-ops-job-promote",
       "image-plain-svc-advance",
+      "image-plain-svc-check",
+      "image-plain-svc-oci",
       "image-plain-svc-promote"
     ],
     "regions": [
@@ -3453,6 +3464,7 @@
   },
   {
     "jobs": [
+      "image-plain-svc-publish",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -3472,6 +3484,7 @@
   },
   {
     "jobs": [
+      "image-plain-svc-publish",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -4207,7 +4220,10 @@
       "image-ops-job-promote",
       "image-ops-job-publish-2",
       "image-plain-svc-advance",
+      "image-plain-svc-check",
+      "image-plain-svc-oci",
       "image-plain-svc-promote",
+      "image-plain-svc-publish",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4",
       "private-sources",
@@ -4229,6 +4245,7 @@
   },
   {
     "jobs": [
+      "image-plain-svc-publish",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -4246,6 +4263,7 @@
   },
   {
     "jobs": [
+      "image-plain-svc-publish",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -4263,6 +4281,7 @@
   },
   {
     "jobs": [
+      "image-plain-svc-publish",
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4"
     ],
@@ -5404,6 +5423,189 @@
       "if": "${{ always() && steps.release-assets-token.outputs.token != '' }}",
       "name": "Fetch the release assets, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch-assets --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-advance",
+      "image-plain-svc-check",
+      "image-plain-svc-oci",
+      "image-plain-svc-promote",
+      "image-plain-svc-publish"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.139",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+      "with": {
+        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+        "version": "0.1.139"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-check"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "if": "${{ needs.image-plain-svc-build.result == 'failure' }}",
+      "name": "Fail because a job that this check needs failed",
+      "run": "false"
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-check",
+      "image-plain-svc-oci"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Check out the Dockerfile and its inputs",
+      "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "with": {
+        "fetch-depth": 1,
+        "persist-credentials": false,
+        "ref": "${{ github.sha }}",
+        "sparse-checkout": "/Dockerfile\n/Dockerfile.dockerignore\n/.dockerignore\n",
+        "sparse-checkout-cone-mode": false
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-check",
+      "image-plain-svc-oci"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Download image-plain-svc",
+      "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "with": {
+        "name": "image-plain-svc",
+        "path": "dist"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-check",
+      "image-plain-svc-oci"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "SUMS": "${{ needs.image-plain-svc-build.outputs.sums-plain-svc }}"
+      },
+      "name": "Check that the downloaded binaries are the ones that were staged",
+      "run": ". \"$VELNOR_EXEC\" image verify --dir dist --sums \"$SUMS\""
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-check",
+      "image-plain-svc-oci"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Restore the executable bits of the staged binaries",
+      "run": "chmod 0755 dist/plain-svc"
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-check",
+      "image-plain-svc-oci"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "env": {
+        "VELNOR_HUB_PULL_TOKEN": "${{ secrets.HUB_PULL_TOKEN }}"
+      },
+      "if": "${{ env.VELNOR_HUB_PULL_TOKEN != '' }}",
+      "name": "Log in to docker.io to pull",
+      "uses": "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550",
+      "with": {
+        "password": "${{ secrets.HUB_PULL_TOKEN }}",
+        "username": "${{ secrets.DOCKERHUB_USERNAME }}"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-check"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Build the plain-svc image without pushing",
+      "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+      "with": {
+        "context": ".",
+        "file": "Dockerfile",
+        "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
+        "platforms": "linux/amd64",
+        "provenance": false,
+        "push": false,
+        "sbom": false
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-oci"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Build the plain-svc OCI archive",
+      "uses": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+      "with": {
+        "context": ".",
+        "file": "Dockerfile",
+        "labels": "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}\norg.opencontainers.image.revision=${{ github.sha }}\n",
+        "outputs": "type=oci,dest=${{ runner.temp }}/oci.tar",
+        "platforms": "linux/amd64",
+        "provenance": false,
+        "push": false,
+        "sbom": false
+      }
+    }
+  },
+  {
+    "jobs": [
+      "image-plain-svc-oci"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Upload oci-image-plain-svc",
+      "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "with": {
+        "if-no-files-found": "error",
+        "name": "oci-image-plain-svc",
+        "path": "${{ runner.temp }}/oci.tar",
+        "retention-days": 7
+      }
     }
   }
 ]
