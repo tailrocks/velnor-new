@@ -95,6 +95,15 @@ fn differences(pins: &Pins) -> Result<Vec<String>, Box<dyn Error>> {
         if resolved.as_deref() != Some(version) {
             found.push(format!("mise.lock holds {tool} {resolved:?}, {INSTALLER} {version}"));
         }
+        let release = format!("/download/v{version}/");
+        for (key, asset) in entry.as_table().into_iter().flatten() {
+            let url = asset.get("url").and_then(toml::Value::as_str);
+            if key.starts_with("platforms.") && !url.is_some_and(|url| url.contains(&release)) {
+                found.push(format!(
+                    "mise.lock {tool} {key} is not from release {version}: {url:?}"
+                ));
+            }
+        }
         for (arch, platform) in PLATFORMS {
             let installed = format!("sha256:{}", pins.checksum(tool, arch)?);
             let local = entry
@@ -195,6 +204,20 @@ fn moved_archives(pins: &Pins) -> Result<Vec<Case>, String> {
             },
         ));
     }
+    let version = pins.version("kingfisher")?;
+    let macos = format!("/download/v{version}/kingfisher-darwin-arm64.tgz");
+    cases.push((
+        "a stale macOS entry in mise.lock",
+        "macos-arm64",
+        Pins {
+            lock: replaced(
+                &pins.lock,
+                &macos,
+                "/download/v0.0.1/kingfisher-darwin-arm64.tgz",
+            ),
+            ..pins.clone()
+        },
+    ));
     Ok(cases)
 }
 
