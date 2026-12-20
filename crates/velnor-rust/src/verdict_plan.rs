@@ -110,6 +110,7 @@ impl PlanOutput {
                     JobCondition::ScheduleOrPush => event_is(event, &[SCHEDULE, PUSH])?,
                     JobCondition::DefaultBranchPush => event_is(event, &[PUSH])?,
                     JobCondition::MergeGroupNotPassed => !merge_group_ran,
+                    JobCondition::NeededBy(_) => true,
                 };
             }
             planned.insert(job.id.clone(), holds);
@@ -131,19 +132,50 @@ impl PlanOutput {
                 }
             }
         }
+        require_consumers(spec, &mut planned)?;
         test_lanes.retain(|_, jobs| !merge_group_ran && !jobs.is_empty());
-        let run = outputs.get(REUSE_RUN_OUTPUT).map_or("", String::as_str);
         Ok(Self {
             planned,
             test_lanes,
             reused_lanes,
             reused_jobs,
-            reuse_notes: reused
-                .iter()
-                .map(|id| format!("reused: {id} passed in {run}"))
-                .collect(),
+            reuse_notes: reuse_notes(outputs, &reused),
         })
     }
+}
+
+fn reuse_notes(outputs: &BTreeMap<String, String>, reused: &BTreeSet<&str>) -> Vec<String> {
+    let run = outputs.get(REUSE_RUN_OUTPUT).map_or("", String::as_str);
+    reused
+        .iter()
+        .map(|id| format!("reused: {id} passed in {run}"))
+        .collect()
+}
+
+fn require_consumers(
+    spec: &VerdictSpec,
+    planned: &mut BTreeMap<JobId, bool>,
+) -> Result<(), String> {
+    for job in &spec.jobs {
+        for condition in &job.when {
+            let JobCondition::NeededBy(consumers) = condition else {
+                continue;
+            };
+            let mut needed = false;
+            for consumer in consumers {
+                needed |= *planned.get(consumer).ok_or_else(|| {
+                    format!(
+                        "{} is needed by {consumer}, which the gate does not know",
+                        job.id
+                    )
+                })?;
+            }
+            if !needed {
+                planned.insert(job.id.clone(), false);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn pull_request_packages(

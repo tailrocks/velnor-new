@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
-use velnor_model::helper_gates::{CARRY_VERDICT_HELPER, EDIT_CARRY_HELPER};
+use velnor_model::helper_gates::{
+    CARRY_VERDICT_HELPER, EDIT_CARRY_HELPER, PRODUCER_NEEDED_BY_HELPER,
+};
 
 use velnor_model::{
     Access, GateNeed, Job, JobCondition, JobId, PermissionScope, Permissions, PrCi, PrRun,
@@ -132,15 +134,29 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
     gate.into_iter().chain(when).chain(skip).collect()
 }
 
-pub(crate) fn spec(plan: JobId, jobs: &[Job]) -> VerdictSpec {
+fn needed_by(job: &Job) -> Option<JobCondition> {
+    job.producer
+        .as_ref()
+        .map(|producer| JobCondition::NeededBy(producer.recipients.clone()))
+}
+
+pub(crate) fn spec(facts: &RepoFacts, plan: JobId, jobs: &[Job]) -> VerdictSpec {
+    let by_consumers = facts
+        .helper
+        .as_ref()
+        .is_some_and(|release| release.version().at_least(PRODUCER_NEEDED_BY_HELPER));
     VerdictSpec {
         plan,
         jobs: jobs
             .iter()
-            .map(|job| VerdictJob {
-                reusable: job.reuse.is_some(),
-                reusable_tests: reusable_tests(job),
-                ..VerdictJob::new(job.id.clone(), conditions(job), tests_lane(job))
+            .map(|job| {
+                let mut when = conditions(job);
+                when.extend(needed_by(job).filter(|_| by_consumers));
+                VerdictJob {
+                    reusable: job.reuse.is_some(),
+                    reusable_tests: reusable_tests(job),
+                    ..VerdictJob::new(job.id.clone(), when, tests_lane(job))
+                }
             })
             .collect(),
     }
@@ -219,7 +235,7 @@ pub(crate) fn verdict_job(
         .chain([Step {
             pr: strict,
             ..step(StepKind::Verdict {
-                spec: spec(plan, jobs),
+                spec: spec(facts, plan, jobs),
                 needs_max_bytes: needs_max_bytes(facts, jobs),
             })
         }])
