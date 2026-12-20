@@ -75,6 +75,12 @@
       "enabled": false
     },
     {
+      "description": "The secret scanner pins move together with the versions and checksums in scripts/install-secret-scanners.sh, which no manager updates, so Renovate leaves them alone.",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["gitleaks", "betterleaks", "kingfisher"],
+      "enabled": false
+    },
+    {
       "description": "A bump of a Mise pin is a reviewed change: mise.lock, .velnor/mise.lock and the version policy are refreshed by hand in the same pull request (docs/implemented/update-procedure.md).",
       "matchManagers": ["mise", "custom.regex"],
       "labels": ["dependencies", "needs-lock-refresh"]

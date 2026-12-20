@@ -183,6 +183,7 @@ mod mise_binary_pin;
 mod mise_safety;
 mod resolve_links;
 mod rules_render;
+mod scanner_pins;
 mod detect_private;
 mod detect_private_lock;
 mod fold_authority;
