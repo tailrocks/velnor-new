@@ -74,6 +74,13 @@ fn collect_root(
             cache.usable_same_lock = cache.usable && same_lock;
         }
     }
+    let producer_graph = restored_units.as_ref().and_then(|restored| {
+        metrics
+            .caches
+            .iter()
+            .find(|cache| cache.family == "target" && cache.root.as_deref() == Some(root_text))
+            .and_then(|cache| super::producer_graph::for_report(checkout, &target, cache, restored))
+    });
     collect_invocations(
         metrics,
         &RootInputs {
@@ -88,6 +95,7 @@ fn collect_root(
             unchanged: &unchanged,
             saved_witness: saved_witness.as_deref(),
             restored_units: restored_units.as_ref(),
+            producer_graph: producer_graph.as_ref(),
             manifest,
         },
     )
@@ -103,6 +111,7 @@ struct RootInputs<'a> {
     unchanged: &'a BTreeSet<String>,
     saved_witness: Option<&'a str>,
     restored_units: Option<&'a crate::restored_units::RestoredUnits>,
+    producer_graph: Option<&'a super::producer_graph::Graph>,
     manifest: crate::restored_units::Manifest,
     symlink_lock: bool,
     unverifiable_links: bool,
@@ -163,6 +172,11 @@ fn collect_invocations(metrics: &mut LaneMetrics, inputs: &RootInputs<'_>) -> Re
                 .as_deref()
                 .is_none_or(|actual| same_directory(Path::new(actual), &target));
         invocation.restored_target_usable = Some(warm);
+        if warm
+            && let (Some(graph), Some(restored)) = (inputs.producer_graph, inputs.restored_units)
+        {
+            graph.classify(invocation, restored);
+        }
         if warm && inputs.symlink_lock && !invocation.compilations.is_empty() {
             metrics.verification_errors.push(format!(
                 "{}: a tracked Cargo.lock symlink prevents compilation input verification",

@@ -356,6 +356,7 @@ mod provenance;
 mod provenance_run_boundary;
 mod saved_key;
 mod saved_key_failure;
+mod schedule_coverage;
 mod target_identity;
 mod waste;
 mod waste_mbx;

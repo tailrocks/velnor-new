@@ -80,7 +80,7 @@ fn successful_locked_check_records_proof_only_when_supported_config_is_stable() 
     Ok(())
 }
 
-fn toolchain_binary(name: &str) -> TestResult<String> {
+pub(super) fn toolchain_binary(name: &str) -> TestResult<String> {
     let output = Command::new("rustup").args(["which", name]).output()?;
     assert!(
         output.status.success(),

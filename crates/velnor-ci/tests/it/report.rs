@@ -6,6 +6,7 @@ use velnor_ci::report::{LaneMetrics, check, restore_notices, waste};
 use velnor_ci::telemetry::configuration;
 
 mod fallback;
+mod pruned_outputs;
 mod restored_units;
 
 pub(crate) fn lane() -> Value {
@@ -93,110 +94,6 @@ pub(crate) fn workspace_app(artifacts: Value, target_directory: Option<&str>) ->
         value["invocations"][0]["target_directory"] = json!(directory);
     }
     value
-}
-
-#[test]
-fn pruned_doc_and_executable_outputs_are_not_workspace_waste() {
-    let mut value = lane();
-    value["invocations"][0]["compilations"][0]["package"] = json!("app");
-    value["invocations"][0]["compilations"][0]["workspace"] = json!(true);
-    value["invocations"][0]["compilations"][0]["unchanged"] = json!(true);
-    value["invocations"][0]["artifacts"] = json!([
-        artifact(
-            "path+file:///checkout/app#1.0.0",
-            false,
-            &["target/doc/app/index.html"]
-        ),
-        artifact(
-            "path+file:///checkout/app#1.0.0",
-            false,
-            &["target/debug/app"]
-        ),
-        artifact(
-            "path+file:///checkout/app#1.0.0",
-            false,
-            &["target/debug/build/app/aaaaaaaaaaaaaaaa/out/app-aaaaaaaaaaaaaaaa"]
-        ),
-        artifact(
-            "path+file:///checkout/app#1.0.0",
-            true,
-            &["target/debug/deps/libapp-bbbbbbbbbbbbbbbb.rlib"]
-        ),
-    ]);
-    assert_eq!(waste(&metrics(value)), [] as [&str; 0]);
-
-    let mut value = lane();
-    value["invocations"][0]["compilations"][0]["package"] = json!("app");
-    value["invocations"][0]["compilations"][0]["workspace"] = json!(true);
-    value["invocations"][0]["compilations"][0]["unchanged"] = json!(true);
-    value["invocations"][0]["artifacts"] = json!([
-        artifact(
-            "path+file:///checkout/app#1.0.0",
-            false,
-            &["target/doc/app/index.html"]
-        ),
-        artifact(
-            "path+file:///checkout/app#1.0.0",
-            false,
-            &["target/debug/deps/libapp-aaaaaaaaaaaaaaaa.rlib"]
-        ),
-    ]);
-    assert_eq!(
-        waste(&metrics(value)),
-        [".: app v1.0.0 compiled despite usable restored inputs"]
-    );
-}
-
-#[test]
-fn pruned_output_classification_keeps_real_library_rebuilds() {
-    let waste_line = [".: app v1.0.0 compiled despite usable restored inputs"];
-    let under_doc_checkout = workspace_app(
-        json!([artifact(
-            "path+file:///srv/doc/project/app#1.0.0",
-            false,
-            &["/srv/doc/project/target/debug/deps/libapp-aaaaaaaaaaaaaaaa.rlib"]
-        )]),
-        Some("/srv/doc/project/target"),
-    );
-    assert_eq!(waste(&metrics(under_doc_checkout)), waste_line);
-
-    let windows_doc = workspace_app(
-        json!([artifact(
-            "path+file:///D:/a/repo/app#1.0.0",
-            false,
-            &["D:\\a\\repo\\target\\doc\\app\\index.html"]
-        )]),
-        Some("D:\\a\\repo\\target"),
-    );
-    assert_eq!(waste(&metrics(windows_doc)), [] as [&str; 0]);
-
-    let build_script = workspace_app(
-        json!([artifact_kind(
-            "path+file:///checkout/app#1.0.0",
-            false,
-            &["custom-build"],
-            &["target/debug/build/app-aaaaaaaaaaaaaaaa/build_script_build-aaaaaaaaaaaaaaaa"]
-        )]),
-        None,
-    );
-    assert_eq!(waste(&metrics(build_script)), waste_line);
-
-    let same_name = workspace_app(
-        json!([
-            artifact(
-                "path+file:///checkout/app#1.0.0",
-                false,
-                &["target/debug/app"]
-            ),
-            artifact(
-                "registry+https://github.com/rust-lang/crates.io-index#app@1.0.0",
-                false,
-                &["target/debug/deps/libapp-aaaaaaaaaaaaaaaa.rlib"]
-            )
-        ]),
-        None,
-    );
-    assert_eq!(waste(&metrics(same_name)), [] as [&str; 0]);
 }
 
 #[test]

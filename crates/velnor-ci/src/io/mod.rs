@@ -78,6 +78,7 @@ mod plan;
 mod plan_request;
 mod private_check;
 mod private_repo;
+mod producer_graph;
 mod public_repo;
 mod public_sources;
 pub mod pump;

@@ -38,6 +38,8 @@ pub struct Invocation {
     pub rejected: u64,
     #[serde(default)]
     pub execution: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) graph_environment: Option<String>,
     #[serde(default)]
     pub target_directory: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -62,6 +64,22 @@ pub struct Compilation {
     pub dirty: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub missing_input: bool,
+    #[serde(default, skip_serializing_if = "GraphCoverage::is_unproven")]
+    pub graph_coverage: GraphCoverage,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphCoverage {
+    #[default]
+    Unproven,
+    NewUnit,
+}
+
+impl GraphCoverage {
+    fn is_unproven(&self) -> bool {
+        *self == Self::Unproven
+    }
 }
 
 #[must_use]

@@ -286,7 +286,7 @@ pub(super) fn run_decide(args: &crate::cli_cache::DecideArgs) -> Result<String, 
         let counts = super::activity::activity(recorded.as_deref())?
             .unwrap_or_else(|| crate::logscan::scan(&String::from_utf8_lossy(&log)));
         let used = recorded.as_deref().and_then(UsedUnits::from_invocations);
-        let decision = decide_counts(
+        let mut decision = decide_counts(
             &counts,
             &target,
             archive.as_deref(),
@@ -294,6 +294,11 @@ pub(super) fn run_decide(args: &crate::cli_cache::DecideArgs) -> Result<String, 
             budget_limit()?,
             used.as_ref(),
         )?;
+        if let Some(notice) =
+            super::producer_graph::save(&root, &target, recorded.as_deref(), decision.save)?
+        {
+            decision.report.push_str(&command_line("notice", &notice));
+        }
         match &leak {
             Some(why) => Decision {
                 report: format!(
