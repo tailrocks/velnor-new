@@ -3,6 +3,8 @@
 
 use std::io;
 
+#[cfg(target_os = "linux")]
+use super::record::command_line;
 use nix::errno::Errno;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -33,26 +35,7 @@ pub(super) fn send(pid: &str, signal: Signal) -> io::Result<()> {
 #[cfg(target_os = "linux")]
 pub(super) async fn command_of(pid: &str) -> io::Result<Option<String>> {
     let number = pid_number(pid)?;
-    match fs::read(format!("/proc/{number}/cmdline")).await {
-        Ok(bytes) => {
-            let bytes = bytes.strip_suffix(&[0]).unwrap_or(&bytes);
-            let args: Vec<_> = bytes
-                .split(|byte| *byte == 0)
-                .map(String::from_utf8_lossy)
-                .collect();
-            Ok(Some(args.join(" ")))
-        }
-        Err(error) if exited(&error) => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-/// Whether reading a process's `/proc` record failed because the process is
-/// gone: it has no entry, or it was reaped between the open and the read, which
-/// the kernel reports as `ESRCH`.
-#[cfg(target_os = "linux")]
-fn exited(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(Errno::ESRCH as i32)
+    command_line(fs::read(format!("/proc/{number}/cmdline")).await)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -74,26 +57,4 @@ pub(super) async fn command_of(pid: &str) -> io::Result<Option<String>> {
         "ps -p {pid} -o command=: {}",
         error.trim()
     )))
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    use std::io::Read;
-    use std::process::Command;
-
-    #[test]
-    fn a_process_reaped_between_the_open_and_the_read_has_exited() {
-        let mut child = Command::new("/usr/bin/sleep")
-            .arg("60")
-            .spawn()
-            .unwrap_or_else(|e| unreachable!("{e}"));
-        let mut record = std::fs::File::open(format!("/proc/{}/cmdline", child.id()))
-            .unwrap_or_else(|e| unreachable!("{e}"));
-        child.kill().unwrap_or_else(|e| unreachable!("{e}"));
-        child.wait().unwrap_or_else(|e| unreachable!("{e}"));
-        let Err(error) = record.read_to_end(&mut Vec::new()) else {
-            unreachable!("the record of a reaped process was read");
-        };
-        assert!(super::exited(&error), "{error}");
-    }
 }
