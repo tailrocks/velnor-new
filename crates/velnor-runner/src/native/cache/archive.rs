@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{
-    AtFlags, CWD, Dir, FileType, Mode, OFlags, RawMode, Stat, fstat, openat, readlinkat, statat,
+    AtFlags, Dir, FileType, Mode, OFlags, RawMode, Stat, fstat, openat, readlinkat, statat,
 };
 use rustix::io::Errno;
 use tar::{Builder, EntryType, Header};
@@ -282,21 +282,32 @@ impl<'a, W: Write> Packer<'a, W> {
     }
 }
 
-fn refuse_nested(roots: &[PathBuf]) -> Result<()> {
+fn refuse_nested(roots: &[PathBuf], job: &JobRoots) -> Result<()> {
     let nesting = Nesting::new(roots);
     for (index, inner) in roots.iter().enumerate() {
         if let Some((outer, below)) = nesting.below(roots, index)? {
-            refuse_through_links(&roots[outer], &below, inner)?;
+            refuse_through_links(job, &roots[outer], &below, inner)?;
         }
     }
     Ok(())
 }
 
-fn refuse_through_links(root: &Path, below: &[OsString], inner: &Path) -> Result<()> {
+fn refuse_through_links(
+    job: &JobRoots,
+    root: &Path,
+    below: &[OsString],
+    inner: &Path,
+) -> Result<()> {
     let mut at = root.to_path_buf();
     for part in std::iter::once(None).chain(below.iter().map(Some)) {
         at.extend(part);
-        match statat(CWD, &at, AtFlags::SYMLINK_NOFOLLOW) {
+        let Some(slot) = job
+            .slot(&at, false)
+            .with_context(|| format!("archive {}", at.display()))?
+        else {
+            break;
+        };
+        match statat(&slot.parent, &slot.name, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(seen) => ensure!(
                 FileType::from_raw_mode(seen.st_mode) == FileType::Directory,
                 "cache restore never writes through a link: {} is a link or file, so {} below it could not be restored",
@@ -333,7 +344,7 @@ fn pack_within<W: Write>(
         cancel,
     );
     packer.builder.follow_symlinks(false);
-    refuse_nested(roots)?;
+    refuse_nested(roots, job)?;
     let mut archived = 0;
     for (index, root) in roots.iter().enumerate() {
         let Some(slot) = job

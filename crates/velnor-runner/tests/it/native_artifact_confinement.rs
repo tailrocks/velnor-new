@@ -17,6 +17,7 @@ enum Before {
     File,
     DirLink,
     FileLink,
+    DotDotLink,
 }
 
 struct Variant {
@@ -51,6 +52,10 @@ fn prepare(layout: &Layout, before: Before) -> Result<()> {
                 layout.outside.join("marker.txt"),
                 layout.workspace.join("secret-link"),
             )?;
+        }
+        Before::DotDotLink => {
+            symlink(&layout.outside, layout.workspace.join("data"))?;
+            symlink("data/..", layout.workspace.join("dotdot-link"))?;
         }
     }
     Ok(())
@@ -98,6 +103,12 @@ async fn upload_refuses_a_path_outside_the_job_roots() -> Result<()> {
             "{outside}/marker.txt",
         ),
         variant(
+            "missing outside",
+            Before::Nothing,
+            "{outside}/missing",
+            "{outside}/missing",
+        ),
+        variant(
             "outside glob",
             Before::Nothing,
             "{outside}/*",
@@ -110,6 +121,12 @@ async fn upload_refuses_a_path_outside_the_job_roots() -> Result<()> {
             "{outside}/marker.txt",
         ),
         variant("directory link", Before::DirLink, "exit-link", "exit-link"),
+        variant(
+            "missing below link",
+            Before::DirLink,
+            "exit-link/missing",
+            "exit-link/missing",
+        ),
         variant("file link", Before::FileLink, "secret-link", "secret-link"),
         variant(
             "directory link met by a glob",
@@ -126,6 +143,15 @@ async fn upload_refuses_a_path_outside_the_job_roots() -> Result<()> {
         Variant {
             job_home: true,
             ..variant("job home", Before::Nothing, "~/marker.txt", "~/marker.txt")
+        },
+        Variant {
+            job_home: true,
+            ..variant(
+                "missing job home",
+                Before::Nothing,
+                "~/missing",
+                "~/missing",
+            )
         },
     ];
     let mut problems = Vec::new();
@@ -171,6 +197,18 @@ async fn download_refuses_a_destination_outside_the_job_roots() -> Result<()> {
             "exit-link/new",
         ),
         variant("a link", Before::DirLink, "exit-link", "exit-link"),
+        variant(
+            "link with dotdot",
+            Before::DotDotLink,
+            "dotdot-link/outside/new",
+            "dotdot-link/outside/new",
+        ),
+        variant(
+            "dotdot after link",
+            Before::DotDotLink,
+            "data/../outside/new",
+            "data/../outside/new",
+        ),
         Variant {
             job_home: true,
             ..variant("job home", Before::Nothing, "~/new", "~/new")
@@ -200,6 +238,9 @@ async fn download_refuses_a_destination_outside_the_job_roots() -> Result<()> {
             item.job_home,
         )?;
         problems.extend(layout.refusal_problems(&ran, item.tag, &declared)?);
+        if !fake.calls("ListArtifacts")?.is_empty() {
+            problems.push(format!("{}: ListArtifacts was called", item.tag));
+        }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     Ok(())

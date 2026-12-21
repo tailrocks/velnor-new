@@ -9,7 +9,7 @@ use super::inputs::{CacheInputs, invalid};
 use super::scope::{self, CacheAccess};
 use crate::broker::cache::{CacheOwner, sha256_hex};
 use crate::exec::{ExecError, StepContext};
-use crate::job_path::{JobRoots, lexical};
+use crate::job_path::{JobRoots, clean_cur};
 use crate::native::Umask;
 
 pub(super) struct Plan {
@@ -31,7 +31,7 @@ fn resolve(path: &str, workspace: &Path, home: Option<&str>) -> Result<PathBuf, 
         }
         _ => PathBuf::from(path),
     };
-    Ok(lexical(&workspace.join(expanded)))
+    Ok(clean_cur(&workspace.join(expanded)))
 }
 
 fn portable(path: &str, temp: &Path, workspace: &Path) -> String {
@@ -85,5 +85,18 @@ impl Plan {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn has_existing_root(&self) -> Result<bool, String> {
+        for (declared, path) in self.inputs.paths.iter().zip(&self.roots) {
+            match self.job.exists(path) {
+                Ok(true) => return Ok(true),
+                Ok(false) => {}
+                Err(error) => {
+                    return Err(format!("the path input '{declared}' reaches {error}"));
+                }
+            }
+        }
+        Ok(false)
     }
 }

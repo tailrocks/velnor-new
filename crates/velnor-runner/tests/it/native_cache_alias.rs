@@ -245,9 +245,9 @@ fn refused_through_dotdot(link: &str) -> Result<()> {
     const PATHS: &str = "data\ndata2/sub";
     let store = Store::new()?;
     saved_as(&store, PATHS, DOTDOT_SCRIPT)?;
-    let (restored, victim) = attempted_over(&store, PATHS, |workspace, victim| {
-        fs::create_dir(victim.join("deep"))?;
-        symlink("../victim/deep", workspace.join("data"))?;
+    let (restored, _) = attempted_over(&store, PATHS, |workspace, _| {
+        fs::create_dir_all(workspace.join("victim/deep"))?;
+        symlink("victim/deep", workspace.join("data"))?;
         symlink(link, workspace.join("data2"))?;
         Ok(())
     })?;
@@ -260,8 +260,8 @@ fn refused_through_dotdot(link: &str) -> Result<()> {
         "{}",
         restored.ran.stdout
     );
-    assert_empty(&victim.join("deep"))?;
-    assert!(!victim.join("sub").exists());
+    assert_empty(&restored.workspace_file("victim/deep"))?;
+    assert!(!restored.workspace_file("victim/sub").exists());
     Ok(())
 }
 

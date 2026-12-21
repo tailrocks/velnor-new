@@ -12,6 +12,9 @@ use std::os::fd::OwnedFd;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use rustix::fs::{AtFlags, statat};
+use rustix::io::Errno;
+
 use crate::broker::safe_fs::search_path;
 use crate::exec::StepContext;
 use reach::{Last, Reached};
@@ -31,6 +34,7 @@ struct Root {
 pub(crate) struct Slot {
     pub(crate) parent: OwnedFd,
     pub(crate) name: OsString,
+    pub(crate) real: PathBuf,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -63,6 +67,16 @@ pub(crate) enum PathError {
         #[source]
         source: io::Error,
     },
+}
+
+pub(crate) fn clean_cur(path: &Path) -> PathBuf {
+    let mut cleaned = PathBuf::new();
+    for component in path.components() {
+        if component != Component::CurDir {
+            cleaned.push(component);
+        }
+    }
+    cleaned
 }
 
 pub(crate) fn lexical(path: &Path) -> PathBuf {
@@ -155,6 +169,27 @@ impl JobRoots {
             Some(Reached::Slot(slot)) => Some(slot),
             _ => None,
         })
+    }
+
+    pub(crate) fn resolve(&self, path: &Path) -> Result<Option<Slot>, PathError> {
+        Ok(match self.reach(path, false, Last::Target)? {
+            Some(Reached::Slot(slot)) => Some(slot),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn exists(&self, path: &Path) -> Result<bool, PathError> {
+        let Some(slot) = self.slot(path, false)? else {
+            return Ok(false);
+        };
+        match statat(&slot.parent, &slot.name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(_) => Ok(true),
+            Err(Errno::NOENT) => Ok(false),
+            Err(error) => Err(PathError::Io {
+                path: slot.real,
+                source: error.into(),
+            }),
+        }
     }
 
     pub(crate) fn file(&self, path: &Path) -> Result<File, PathError> {

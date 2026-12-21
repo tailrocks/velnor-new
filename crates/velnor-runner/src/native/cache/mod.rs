@@ -16,7 +16,6 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-use std::fs;
 use std::sync::Arc;
 
 use anyhow::{Context, anyhow, bail};
@@ -26,11 +25,16 @@ use crate::broker::{Request, Response, StoreWriter};
 use crate::exec::{
     DeclaredInputs, ExecError, JobCancel, StepAdapter, StepContext, StepFuture, StepResult,
 };
+use crate::job_path::PathError;
 use crate::native::{Umask, escape};
 use crate::store::store_root;
 use inputs::{CacheInputs, CacheKind, invalid};
 use plan::Plan;
 use scope::CacheMode;
+
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct Confined(String);
 
 #[derive(Default)]
 struct Done {
@@ -154,6 +158,13 @@ async fn publish(
             return Err(error);
         }
         Err(error) => {
+            if error
+                .chain()
+                .any(<dyn std::error::Error + 'static>::is::<PathError>)
+            {
+                upload.abort().await;
+                return Err(Confined(format!("{error:#}")).into());
+            }
             return Ok(match upload.abort().await {
                 Response::Failed { message } => saving(&message),
                 _ => saving(&format!("{error:#}")),
@@ -190,11 +201,7 @@ async fn save(store: &StoreWriter, plan: &Plan, cancel: Option<JobCancel>) -> an
         .and_then(|facts| facts.cache_write_scope().err())
     {
         saving(&format!("cache write denied: {denied}"))
-    } else if !plan
-        .roots
-        .iter()
-        .any(|root| fs::symlink_metadata(root).is_ok())
-    {
+    } else if !plan.has_existing_root().map_err(Confined)? {
         "[warning]Path Validation Error: Path(s) specified in the action for caching do(es) not exist, hence no cache is being saved.".to_owned()
     } else if store::exists(
         &plan.root,
@@ -285,6 +292,10 @@ async fn cache_step(
     let done = match outcome {
         Ok(done) => done,
         Err(error) if error.is::<archive::Cancelled>() => return Ok(StepResult::Cancelled),
+        Err(error) if error.is::<Confined>() => {
+            ctx.log(&format!("::error::{}", escape(&error.to_string())));
+            return Ok(StepResult::Failed);
+        }
         Err(error) => return Err(invalid(format!("{error:#}"))),
     };
     for line in &done.lines {

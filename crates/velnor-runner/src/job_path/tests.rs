@@ -24,7 +24,15 @@ pub(super) fn before_component(at: &Path) {
     }
 }
 
-fn on_first(at: PathBuf, swap: impl FnOnce() + 'static) {
+struct HookGuard;
+
+impl Drop for HookGuard {
+    fn drop(&mut self) {
+        HOOK.with(|slot| slot.borrow_mut().take());
+    }
+}
+
+fn on_first(at: PathBuf, swap: impl FnOnce() + 'static) -> HookGuard {
     let mut swap = Some(swap);
     let hook: Hook = Box::new(move |reached| {
         if reached == at
@@ -34,6 +42,7 @@ fn on_first(at: PathBuf, swap: impl FnOnce() + 'static) {
         }
     });
     HOOK.with(|slot| *slot.borrow_mut() = Some(hook));
+    HookGuard
 }
 
 struct Tree {
@@ -76,9 +85,8 @@ fn a_link_swapped_in_during_the_walk_is_not_followed_out() -> Result<()> {
     let tree = tree()?;
     let roots = JobRoots::only(&tree.root);
     let a = tree.root.join("a");
-    on_first(a.clone(), swap_for_link(a, tree.outside.clone()));
+    let _guard = on_first(a.clone(), swap_for_link(a, tree.outside.clone()));
     let reached = roots.directory(&tree.root.join("a/b"), false);
-    HOOK.with(|slot| slot.borrow_mut().take());
     assert!(
         matches!(reached, Err(PathError::Outside { .. })),
         "{:?}",
@@ -93,20 +101,54 @@ fn a_link_swapped_in_during_the_walk_that_stays_inside_is_followed() -> Result<(
     let tree = tree()?;
     let roots = JobRoots::only(&tree.root);
     let a = tree.root.join("a");
-    on_first(a.clone(), swap_for_link(a, tree.root.join("other")));
+    let _guard = on_first(a.clone(), swap_for_link(a, tree.root.join("other")));
     let reached = roots.directory(&tree.root.join("a/b"), false);
-    HOOK.with(|slot| slot.borrow_mut().take());
     let (_, real) = reached?.expect("the directory exists");
     assert_eq!(real, tree.root.join("other/b"));
     Ok(())
 }
 
 #[test]
-fn a_climb_and_a_link_loop_are_refused() -> Result<()> {
+fn a_link_swapped_in_during_file_open_is_not_followed_out() -> Result<()> {
+    let tree = tree()?;
+    fs::write(tree.root.join("a/b/file.txt"), b"inside")?;
+    fs::write(tree.outside.join("secret.txt"), b"secret")?;
+    let roots = JobRoots::only(&tree.root);
+    let file = tree.root.join("a/b/file.txt");
+    let outside = tree.outside.join("secret.txt");
+    let _guard = on_first(file.clone(), move || {
+        fs::remove_file(&file).expect("remove inside file");
+        symlink(&outside, &file).expect("link outside file");
+    });
+    let opened = roots.file(&tree.root.join("a/b/file.txt"));
+    assert!(
+        matches!(opened, Err(PathError::Outside { .. })),
+        "{opened:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_climb_dotdot_link_and_link_loop_are_refused() -> Result<()> {
     let tree = tree()?;
     let roots = JobRoots::only(&tree.root);
     let climb = roots.directory(&tree.root.join("../outside/b"), false);
     assert!(matches!(climb, Err(PathError::Outside { .. })));
+    symlink(tree.outside.join("b"), tree.root.join("out"))?;
+    symlink("out/..", tree.root.join("via"))?;
+    assert!(matches!(
+        roots.directory(&tree.root.join("via"), false),
+        Err(PathError::Outside { .. })
+    ));
+    assert!(matches!(
+        roots.directory(&tree.root.join("out/../b"), false),
+        Err(PathError::Outside { .. })
+    ));
+    symlink("missing", tree.root.join("dangling"))?;
+    assert!(matches!(
+        roots.directory(&tree.root.join("dangling/sub"), true),
+        Err(PathError::BehindLink { .. })
+    ));
     symlink(tree.root.join("loop"), tree.root.join("loop"))?;
     let looped = roots.directory(&tree.root.join("loop/x"), false);
     assert!(matches!(looped, Err(PathError::Links { .. })));

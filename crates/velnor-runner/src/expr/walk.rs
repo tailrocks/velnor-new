@@ -141,9 +141,6 @@ impl<'a> Walk<'a> {
         name: Option<&String>,
     ) -> Result<Option<(PathBuf, Child)>, GlobError> {
         let (Some(parent), Some(name)) = (searched.parent(), name) else {
-            if let Some(roots) = self.options.within {
-                return follow::locate(roots, searched.to_path_buf());
-            }
             let child = Child {
                 anchor: Anchor::root(self.root()?),
                 name: OsString::from("."),
@@ -155,9 +152,6 @@ impl<'a> Walk<'a> {
         else {
             return Ok(None);
         };
-        if let Some(roots) = self.options.within {
-            return follow::locate(roots, real.join(name));
-        }
         let Ok(inside) = real.strip_prefix(self.workspace) else {
             return Ok(None);
         };
@@ -180,6 +174,12 @@ impl<'a> Walk<'a> {
         let searched = relative
             .iter()
             .fold(self.workspace.to_path_buf(), |path, name| path.join(name));
+        if let Some(roots) = self.options.within {
+            let Some((path, child)) = follow::locate(roots, &searched)? else {
+                return Ok(None);
+            };
+            return self.classify(index, root.to_vec(), path, child, true);
+        }
         if skip_missing(operation::LSTAT, fs::symlink_metadata(&searched), &searched)?.is_none() {
             return Ok(None);
         }
@@ -275,7 +275,7 @@ impl<'a> Walk<'a> {
             FileType::Directory => {
                 if visit.partial {
                     if self.options.links == DirLinks::Follow {
-                        let Some(real) = self.canonical(&visit.path)? else {
+                        let Some(real) = self.real_directory(&visit.path)? else {
                             return Ok(None);
                         };
                         if visit.reals.contains(&real) {

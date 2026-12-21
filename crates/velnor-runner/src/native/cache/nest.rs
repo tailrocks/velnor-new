@@ -147,14 +147,13 @@ impl Nesting {
         index: usize,
         job: &JobRoots,
     ) -> Result<Link> {
-        Ok(match self.below(declared, index)? {
-            Some((outer, below)) => Link::Below { outer, below },
-            None => {
-                let slot = job
-                    .slot(&declared[index], true)?
-                    .context("open the parent of a declared path")?;
-                Link::Free(slot.parent, slot.name)
-            }
+        Ok(if let Some((outer, below)) = self.below(declared, index)? {
+            Link::Below { outer, below }
+        } else {
+            let slot = job
+                .slot(&declared[index], true)?
+                .context("open the parent of a declared path")?;
+            Link::Free(slot.parent, slot.name)
         })
     }
 }

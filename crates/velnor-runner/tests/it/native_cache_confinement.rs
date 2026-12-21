@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::time::Instant;
 
 use anyhow::Result;
@@ -83,6 +84,51 @@ fn restore_refuses_a_path_outside_the_job_roots_before_the_lookup() -> Result<()
             home,
         )?;
         problems.extend(layout.refusal_problems(&run.ran, tag, &declared)?);
+        if run.ran.stdout.contains("Cache not found") || run.ran.stdout.contains("Cache restored") {
+            problems.push(format!("{tag}: cache lookup ran despite refusal"));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    Ok(())
+}
+
+#[test]
+fn save_and_restore_refuse_paths_through_links_and_dotdot_links_pointing_out() -> Result<()> {
+    let cases = [
+        ("below link", "exit-link/marker.txt"),
+        ("dotdot link", "dotdot-link/outside/marker.txt"),
+        ("dotdot after link", "out-link/../outside/marker.txt"),
+        ("mixed lines", "ok.txt\nexit-link/marker.txt"),
+    ];
+    let mut problems = Vec::new();
+    for (tag, declared) in cases {
+        for fixture in ["cache-save", "cache-restore-exact"] {
+            let store = Store::new()?;
+            let work = Scratch::new()?;
+            let layout = Layout::of(&work)?;
+            fs::write(layout.workspace.join("ok.txt"), b"ok")?;
+            fs::create_dir_all(layout.workspace.join("outside"))?;
+            fs::write(layout.workspace.join("outside/marker.txt"), b"inside")?;
+            layout.link_out("exit-link")?;
+            symlink(&layout.outside, layout.workspace.join("out-link"))?;
+            symlink("out-link/..", layout.workspace.join("dotdot-link"))?;
+            let run = run_cache(
+                work,
+                fixture,
+                &store,
+                &[("path", declared), ("script", "true")],
+                None,
+            )?;
+            let expected = declared.lines().last().unwrap_or(declared);
+            problems.extend(layout.refusal_problems(
+                &run.ran,
+                &format!("{fixture}/{tag}"),
+                expected,
+            )?);
+            if !store.entries()?.is_empty() {
+                problems.push(format!("{fixture}/{tag}: the store holds an entry"));
+            }
+        }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     Ok(())

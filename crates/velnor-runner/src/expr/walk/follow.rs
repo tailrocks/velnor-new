@@ -3,13 +3,12 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/executor.rs
 
 use std::ffi::OsString;
-use std::fs::{self, File};
-use std::io;
+use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use rustix::fs::{FileType, Mode, openat};
+use rustix::fs::{AtFlags, FileType, Mode, openat, statat};
 use rustix::io::Errno;
 
 use super::Walk;
@@ -19,7 +18,7 @@ use crate::expr::pattern::{GlobError, operation};
 use crate::expr::walk_entry::{Child, Found, Hint, Visit, kind_of};
 use crate::job_path::{JobRoots, PathError};
 
-type Opened = Option<(Rc<OwnedFd>, OsString)>;
+type Opened = Option<(Rc<OwnedFd>, OsString, PathBuf)>;
 
 fn refused(error: &PathError) -> GlobError {
     GlobError::Outside(error.to_string())
@@ -27,61 +26,63 @@ fn refused(error: &PathError) -> GlobError {
 
 pub(super) fn locate(
     roots: &JobRoots,
-    candidate: PathBuf,
+    candidate: &Path,
 ) -> Result<Option<(PathBuf, Child)>, GlobError> {
-    match roots.slot(&candidate, false) {
-        Ok(Some(slot)) => Ok(Some((
-            candidate,
+    let slot = match roots.slot(candidate, false) {
+        Ok(Some(slot)) => slot,
+        Ok(None) => return Ok(None),
+        Err(error) => return Err(refused(&error)),
+    };
+    match statat(&slot.parent, &slot.name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(_) => Ok(Some((
+            slot.real,
             Child {
                 anchor: Anchor::root(Rc::new(slot.parent)),
                 name: slot.name,
                 hint: Hint::Unknown,
             },
         ))),
-        Ok(None) => Ok(None),
-        Err(error) => Err(refused(&error)),
+        Err(Errno::NOENT) => Ok(None),
+        Err(error) => Err(GlobError::io(operation::LSTAT, &slot.real, error.into())),
     }
 }
 
 impl Walk<'_> {
-    fn reads(&self, visit: &Visit, real: &Path) -> bool {
-        match fs::metadata(real) {
-            Ok(meta) if meta.is_dir() => self.enters_links(visit),
-            Ok(meta) => visit.matched && meta.is_file(),
-            Err(_) => false,
+    pub(super) fn real_directory(&self, path: &Path) -> Result<Option<PathBuf>, GlobError> {
+        let Some(roots) = self.options.within else {
+            return self.canonical(path);
+        };
+        match roots.directory(path, false) {
+            Ok(Some((_, real))) => Ok(Some(real)),
+            Ok(None) => Ok(None),
+            Err(error) => Err(refused(&error)),
         }
     }
 
-    fn open_within(
-        &self,
-        roots: &JobRoots,
-        visit: &Visit,
-        real: &Path,
-    ) -> Result<Opened, GlobError> {
-        match roots.slot(real, false) {
-            Ok(Some(slot)) => Ok(Some((Rc::new(slot.parent), slot.name))),
-            Ok(None) if self.lenient() => Ok(None),
-            Ok(None) => Err(GlobError::io(
-                operation::OPENAT,
-                real,
-                io::ErrorKind::NotFound.into(),
-            )),
-            Err(PathError::Outside { reached, roots, .. }) if self.reads(visit, real) => {
+    fn resolve_within(&self, roots: &JobRoots, visit: &Visit) -> Result<Opened, GlobError> {
+        match roots.resolve(&visit.path) {
+            Ok(Some(slot)) => Ok(Some((Rc::new(slot.parent), slot.name, slot.real))),
+            Err(PathError::Outside { reached, roots, .. })
+                if visit.matched || self.enters_links(visit) =>
+            {
                 Err(refused(&PathError::Outside {
                     path: visit.path.clone(),
                     reached,
                     roots,
                 }))
             }
-            Err(PathError::Outside { .. }) => Ok(None),
+            Ok(None) | Err(PathError::Outside { .. }) => Ok(None),
             Err(error) => Err(refused(&error)),
         }
     }
 
-    fn open_parent(&mut self, visit: &Visit, real: &Path) -> Result<Opened, GlobError> {
+    fn resolve_target(&mut self, visit: &Visit) -> Result<Opened, GlobError> {
         if let Some(roots) = self.options.within {
-            return self.open_within(roots, visit, real);
+            return self.resolve_within(roots, visit);
         }
+        let Some(real) = self.canonical(&visit.path)? else {
+            return Ok(None);
+        };
         let Ok(inside) = real.strip_prefix(self.workspace) else {
             return Ok(None);
         };
@@ -90,17 +91,14 @@ impl Walk<'_> {
         };
         let top = self.root()?;
         match open_directory_below(&top, directory.iter()) {
-            Ok(parent) => Ok(Some((parent, name.to_owned()))),
+            Ok(parent) => Ok(Some((parent, name.to_owned(), real))),
             Err((Errno::NOENT, _)) if self.lenient() => Ok(None),
             Err((error, walked)) => Err(self.below_error(error, &walked)),
         }
     }
 
     pub(super) fn follow(&mut self, visit: &Visit) -> Result<Option<Found>, GlobError> {
-        let Some(real) = self.canonical(&visit.path)? else {
-            return Ok(None);
-        };
-        let Some((parent, name)) = self.open_parent(visit, &real)? else {
+        let Some((parent, name, real)) = self.resolve_target(visit)? else {
             return Ok(None);
         };
         self.seam.before_open(&real);

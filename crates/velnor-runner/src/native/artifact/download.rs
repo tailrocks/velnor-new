@@ -14,7 +14,7 @@ use super::twirp::{Client, Listed};
 use super::zip::{MAX_DOWNLOAD_BYTES, TempZip, install};
 use super::{Blocking, client, failed, search, validate_download_name, validate_name};
 use crate::exec::{ExecError, StepContext, StepResult};
-use crate::job_path::{JobRoots, lexical};
+use crate::job_path::{JobRoots, clean_cur, lexical};
 
 const PARALLEL_DOWNLOADS: usize = 5;
 
@@ -55,7 +55,7 @@ async fn download(
 ) -> Result<StepResult, ExecError> {
     let home = ctx.env.get("HOME").map(PathBuf::from);
     let declared = inputs.path.as_deref().unwrap_or_default();
-    let destination = lexical(&search::resolve(
+    let destination = clean_cur(&search::resolve(
         ctx.workspace,
         home.as_deref(),
         &search::with_home_prefix(home.as_deref(), declared),
@@ -123,7 +123,7 @@ async fn download(
         "Total of {} artifact(s) downloaded",
         artifacts.len()
     ));
-    ctx.set_output("download-path", destination.to_string_lossy());
+    ctx.set_output("download-path", lexical(&destination).to_string_lossy());
     Ok(StepResult::Succeeded)
 }
 

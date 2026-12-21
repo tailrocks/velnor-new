@@ -251,6 +251,7 @@ pub(crate) fn spawn(
     edits: &[(&str, &str)],
     message: &Message<'_>,
 ) -> Result<Child> {
+    fs::create_dir_all(home_of(work))?;
     let job = patched(fixture, work, edits)?;
     patch_message(&job, message)?;
     let mut command = command(&job, work, store);

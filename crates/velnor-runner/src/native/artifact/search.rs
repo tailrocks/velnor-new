@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,16 +23,15 @@ struct Root {
 }
 
 impl Root {
-    fn of(components: &[String]) -> Self {
+    fn of(components: &[String], within: &JobRoots) -> Self {
         let lexical = components
             .iter()
             .fold(PathBuf::from("/"), |path, name| path.join(name));
-        let real = match (lexical.parent(), lexical.file_name()) {
-            (Some(parent), Some(name)) => {
-                fs::canonicalize(parent).map_or_else(|_| lexical.clone(), |real| real.join(name))
-            }
-            _ => lexical.clone(),
-        };
+        let real = within
+            .slot(&lexical, false)
+            .ok()
+            .flatten()
+            .map_or_else(|| lexical.clone(), |slot| slot.real);
         Self { lexical, real }
     }
 
@@ -110,7 +108,11 @@ pub(super) fn find(
     let invalid = |error: &dyn std::fmt::Display| ExecError::Invalid(error.to_string());
     let patterns = PatternSet::new(Path::new("/"), home, lines.iter().map(String::as_str))
         .map_err(|error| invalid(&error))?;
-    let roots: Vec<Root> = patterns.roots().iter().map(|root| Root::of(root)).collect();
+    let roots: Vec<Root> = patterns
+        .roots()
+        .iter()
+        .map(|root| Root::of(root, within))
+        .collect();
     let options = WalkOptions {
         links: DirLinks::Follow,
         hidden: Hidden::Skip,
