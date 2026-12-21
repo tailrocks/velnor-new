@@ -63,12 +63,13 @@ fn a_declared_path_below_an_alias_of_another_declared_path_is_restored_below_it(
         PATHS,
         "mkdir -p data/sub && printf x > data/sub/f && ln -s data alias",
     )?;
-    let (restored, victim) = restored_over(&store, PATHS, |workspace, _| {
-        symlink("../victim", workspace.join("data"))?;
+    let (restored, _) = restored_over(&store, PATHS, |workspace, _| {
+        fs::create_dir(workspace.join("victim"))?;
+        symlink("victim", workspace.join("data"))?;
         symlink("data", workspace.join("alias"))?;
         Ok(())
     })?;
-    assert_empty(&victim)?;
+    assert_empty(&restored.workspace_file("victim"))?;
     assert_restored_below_the_outer_root(&restored, "sub/f")
 }
 
@@ -81,13 +82,13 @@ fn an_alias_that_points_below_the_outer_root_keeps_that_distance() -> Result<()>
         PATHS,
         "mkdir -p data/mid/sub && printf x > data/mid/sub/f && ln -s data/mid alias",
     )?;
-    let (restored, victim) = restored_over(&store, PATHS, |workspace, victim| {
-        fs::create_dir(victim.join("mid"))?;
-        symlink("../victim", workspace.join("data"))?;
+    let (restored, _) = restored_over(&store, PATHS, |workspace, _| {
+        fs::create_dir_all(workspace.join("victim/mid"))?;
+        symlink("victim", workspace.join("data"))?;
         symlink("data/mid", workspace.join("alias"))?;
         Ok(())
     })?;
-    assert_empty(&victim.join("mid"))?;
+    assert_empty(&restored.workspace_file("victim/mid"))?;
     assert!(!restored.workspace_file("data/sub").exists());
     assert_restored_below_the_outer_root(&restored, "mid/sub/f")
 }
@@ -100,11 +101,12 @@ fn a_declared_path_below_its_own_case_alias_is_restored_below_it() -> Result<()>
     }
     let store = Store::new()?;
     saved_as(&store, PATHS, "mkdir -p data/sub && printf x > data/sub/f")?;
-    let (restored, victim) = restored_over(&store, PATHS, |workspace, _| {
-        symlink("../victim", workspace.join("data"))?;
+    let (restored, _) = restored_over(&store, PATHS, |workspace, _| {
+        fs::create_dir(workspace.join("victim"))?;
+        symlink("victim", workspace.join("data"))?;
         Ok(())
     })?;
-    assert_empty(&victim)?;
+    assert_empty(&restored.workspace_file("victim"))?;
     assert_restored_below_the_outer_root(&restored, "sub/f")
 }
 

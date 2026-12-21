@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use futures_util::future::try_join_all;
 
@@ -13,6 +14,7 @@ use super::twirp::{Client, Listed};
 use super::zip::{MAX_DOWNLOAD_BYTES, TempZip, install};
 use super::{Blocking, client, failed, search, validate_download_name, validate_name};
 use crate::exec::{ExecError, StepContext, StepResult};
+use crate::job_path::{JobRoots, lexical};
 
 const PARALLEL_DOWNLOADS: usize = 5;
 
@@ -38,20 +40,6 @@ async fn fetch(client: &Client, artifact: &Listed, temp: &Path) -> Result<Fetche
         .map_err(|error| failed(&error))
 }
 
-fn lexical(path: &Path) -> PathBuf {
-    let mut resolved = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::ParentDir => {
-                resolved.pop();
-            }
-            Component::CurDir => {}
-            other => resolved.push(other),
-        }
-    }
-    resolved
-}
-
 fn digest_matches(expected: Option<&str>, actual: &str) -> bool {
     expected.is_none_or(|expected| {
         expected
@@ -66,11 +54,18 @@ async fn download(
     blocking: &Blocking,
 ) -> Result<StepResult, ExecError> {
     let home = ctx.env.get("HOME").map(PathBuf::from);
+    let declared = inputs.path.as_deref().unwrap_or_default();
     let destination = lexical(&search::resolve(
         ctx.workspace,
         home.as_deref(),
-        &search::with_home_prefix(home.as_deref(), inputs.path.as_deref().unwrap_or_default()),
+        &search::with_home_prefix(home.as_deref(), declared),
     ));
+    let roots = JobRoots::for_step(ctx);
+    if let Err(error) = roots.directory(&destination, false) {
+        return Err(ExecError::Invalid(format!(
+            "the path input '{declared}' reaches {error}"
+        )));
+    }
     let client = client(ctx)?;
     let listed = client.list(None).await;
     client.drain_notes(ctx);
@@ -111,8 +106,9 @@ async fn download(
                 destination.join(&artifact.name)
             };
             let archive = temp.path().to_path_buf();
+            let roots = Arc::clone(&roots);
             blocking
-                .run(move |stop| install(&archive, &target, raw_name.as_deref(), stop))
+                .run(move |stop| install(&archive, &roots, &target, raw_name.as_deref(), stop))
                 .await?
                 .map_err(|error| failed(&error))?;
         }

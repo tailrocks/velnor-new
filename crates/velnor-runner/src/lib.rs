@@ -11,6 +11,7 @@ pub mod expr;
 #[cfg(target_os = "linux")]
 mod hardening;
 pub mod job_message;
+mod job_path;
 pub mod lifecycle;
 mod native;
 pub mod protocol;

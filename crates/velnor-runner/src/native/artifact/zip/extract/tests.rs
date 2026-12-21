@@ -10,6 +10,7 @@ use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
 use super::{AFTER_ENTER, extract};
+use crate::job_path::JobRoots;
 
 struct Scratch(PathBuf);
 
@@ -67,7 +68,8 @@ fn a_directory_replaced_between_two_components_cannot_redirect_a_write() -> Resu
         }));
     });
 
-    let result = extract(&archive, &destination, &AtomicBool::new(false));
+    let roots = JobRoots::only(&scratch.0);
+    let result = extract(&archive, &roots, &destination, &AtomicBool::new(false));
 
     AFTER_ENTER.with_borrow_mut(|hook| *hook = None);
     result?;

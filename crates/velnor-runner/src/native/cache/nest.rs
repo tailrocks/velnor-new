@@ -4,59 +4,22 @@
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::ErrorKind;
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
+use crate::job_path::JobRoots;
 use anyhow::{Context, Result, ensure};
-use rustix::fs::{CWD, Mode, OFlags, openat};
-
-use super::descent::enter;
 
 pub(super) enum Parent {
     Unresolved,
     Resolving,
-    Ready(OwnedFd),
+    Ready(OwnedFd, OsString),
 }
 
 pub(super) enum Link {
-    Free(OwnedFd),
+    Free(OwnedFd, OsString),
     Below { outer: usize, below: Vec<OsString> },
-}
-
-fn open_parent(path: &Path) -> Result<OwnedFd> {
-    let parent = path
-        .parent()
-        .context("find the parent of a declared path")?;
-    let mut existing = parent;
-    let mut missing = Vec::new();
-    let base = loop {
-        match fs::canonicalize(existing) {
-            Ok(base) => break base,
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                let (Some(above), Some(part)) = (existing.parent(), existing.file_name()) else {
-                    return Err(error).with_context(|| format!("resolve {}", path.display()));
-                };
-                missing.push(part);
-                existing = above;
-            }
-            Err(error) => {
-                return Err(error).with_context(|| format!("resolve {}", path.display()));
-            }
-        }
-    };
-    let mut directory = openat(
-        CWD,
-        &base,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .with_context(|| format!("open {}", base.display()))?;
-    for part in missing.into_iter().rev() {
-        directory = enter(directory.as_fd(), part)?;
-    }
-    Ok(directory)
 }
 
 type Identity = (u64, u64);
@@ -178,10 +141,20 @@ impl Nesting {
         Ok(Some((outer, below)))
     }
 
-    pub(super) fn resolve(&self, declared: &[PathBuf], index: usize) -> Result<Link> {
+    pub(super) fn resolve(
+        &self,
+        declared: &[PathBuf],
+        index: usize,
+        job: &JobRoots,
+    ) -> Result<Link> {
         Ok(match self.below(declared, index)? {
             Some((outer, below)) => Link::Below { outer, below },
-            None => Link::Free(open_parent(&declared[index])?),
+            None => {
+                let slot = job
+                    .slot(&declared[index], true)?
+                    .context("open the parent of a declared path")?;
+                Link::Free(slot.parent, slot.name)
+            }
         })
     }
 }

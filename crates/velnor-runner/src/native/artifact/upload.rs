@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use jiff::{Span, Timestamp};
 use time::OffsetDateTime;
@@ -12,8 +13,10 @@ use super::js_text;
 use super::transfer::put_blob;
 use super::twirp::{Client, TwirpFailure};
 use super::tz;
-use super::{Blocking, client, escape, failed, search, validate_name, validate_path, zip};
+use super::{Blocking, client, failed, search, validate_name, validate_path, zip};
 use crate::exec::{ExecError, StepContext, StepResult};
+use crate::job_path::JobRoots;
+use crate::native::escape;
 
 const ENTRY_NOT_SUPPORTED: [&str; 2] = [
     "::warning::A non-blocking warning has occurred during artifact zip creation: ENTRYNOTSUPPORTED",
@@ -138,9 +141,11 @@ pub(super) async fn run(
         StepResult::Failed
     };
     let home = ctx.env.get("HOME").map(PathBuf::from);
+    let roots = JobRoots::for_step(ctx);
+    let within = Arc::clone(&roots);
     let (workspace, text) = (ctx.workspace.to_path_buf(), inputs.path.clone());
     let found = blocking
-        .run(move |stop| search::find(&workspace, home.as_deref(), &text, stop))
+        .run(move |stop| search::find(&workspace, home.as_deref(), &text, &within, stop))
         .await??;
     if found.files.is_empty() && found.skipped == 0 {
         return Ok(report_no_files(ctx, &inputs, outcome));
@@ -169,7 +174,7 @@ pub(super) async fn run(
     let temp = zip::TempZip::new(ctx.temp);
     let destination = temp.path().to_path_buf();
     let archive = blocking
-        .run(move |stop| zip::write(&destination, &entries, stop))
+        .run(move |stop| zip::write(&destination, &entries, &roots, stop))
         .await?
         .map_err(|error| failed(&error))?;
     let created = client.create(&inputs.name, expires_at.as_deref()).await;

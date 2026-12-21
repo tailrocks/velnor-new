@@ -11,8 +11,15 @@ use std::time::{Duration, Instant};
 use tar::{EntryType, Header};
 
 use super::*;
+use crate::job_path::JobRoots;
 use crate::native::Umask;
 use crate::native::cache::archive::{Cancelled, pack};
+
+mod nested;
+
+fn job() -> JobRoots {
+    JobRoots::only(&std::env::temp_dir())
+}
 
 const HUGE: u64 = 4 << 30;
 
@@ -56,7 +63,7 @@ fn a_restore_stops_inside_a_large_file_once_the_job_is_cancelled() -> Result<()>
             std::thread::sleep(Duration::from_millis(20));
             cancel.cancel();
         });
-        unpack(&archive, &[root], Umask::read(), Some(&cancel))
+        unpack(&archive, &[root], &job(), Umask::read(), Some(&cancel))
     });
     let elapsed = started.elapsed();
     fs::remove_dir_all(&dir)?;
@@ -97,7 +104,7 @@ fn unpacked(members: &[(&str, EntryType, Option<&str>)]) -> Result<(Result<u64>,
     fs::write(dir.join("outside"), "outside")?;
     let archive = dir.join("in.tar");
     write_tar(&archive, members)?;
-    let result = unpack(&archive, &[root], Umask::read(), None);
+    let result = unpack(&archive, &[root], &job(), Umask::read(), None);
     Ok((result, dir))
 }
 
@@ -148,9 +155,9 @@ fn overlapping_roots_with_a_hard_linked_file_round_trip() -> Result<()> {
     fs::hard_link(data.join("sub/a"), data.join("sub/b"))?;
     let roots = [data.clone(), data.join("sub")];
     let archive = dir.join("in.tar");
-    pack(&roots, File::create(&archive)?, None)?;
+    pack(&roots, &job(), File::create(&archive)?, None)?;
     fs::remove_dir_all(&data)?;
-    unpack(&archive, &roots, Umask::read(), None)?;
+    unpack(&archive, &roots, &job(), Umask::read(), None)?;
     let names = (
         fs::read_to_string(data.join("sub/a")).ok(),
         fs::read_to_string(data.join("sub/b")).ok(),
@@ -171,7 +178,8 @@ fn finalizing_the_directories_stops_once_the_job_is_cancelled() -> Result<()> {
     let _cleanup = Cleanup(dir.clone());
     let root = dir.join("dest");
     fs::create_dir_all(&root)?;
-    let mut restore = Restore::new(std::slice::from_ref(&root), Umask::read());
+    let job = job();
+    let mut restore = Restore::new(std::slice::from_ref(&root), &job, Umask::read());
     restore.open(0)?;
     for index in 0..DIRECTORIES {
         let name = format!("d{index}");
@@ -205,72 +213,6 @@ fn finalizing_the_directories_stops_once_the_job_is_cancelled() -> Result<()> {
 }
 
 #[test]
-fn a_nested_root_is_restored_below_its_outer_root_after_the_outer_replaced_a_link() -> Result<()> {
-    let dir = std::env::temp_dir().join(format!("velnor-restore-{}", uuid::Uuid::new_v4()));
-    let _cleanup = Cleanup(dir.clone());
-    let source = dir.join("source/data");
-    fs::create_dir_all(source.join("sub"))?;
-    fs::write(source.join("sub/f"), "inner")?;
-    fs::write(source.join("top"), "outer")?;
-    let archive = dir.join("in.tar");
-    pack(
-        &[source.clone(), source.join("sub")],
-        File::create(&archive)?,
-        None,
-    )?;
-    let workspace = dir.join("workspace");
-    let outside = dir.join("outside");
-    fs::create_dir_all(&workspace)?;
-    fs::create_dir(&outside)?;
-    std::os::unix::fs::symlink(&outside, workspace.join("data"))?;
-    let data = workspace.join("data");
-    unpack(
-        &archive,
-        &[data.clone(), data.join("sub")],
-        Umask::read(),
-        None,
-    )?;
-    let restored = fs::read_to_string(data.join("sub/f")).ok();
-    let leaked = fs::read_dir(&outside)?.count();
-    assert!(fs::symlink_metadata(&data)?.is_dir());
-    assert_eq!(restored.as_deref(), Some("inner"));
-    assert_eq!(leaked, 0);
-    Ok(())
-}
-
-#[test]
-fn a_nested_root_under_an_outer_root_restored_as_a_file_is_refused() -> Result<()> {
-    let dir = std::env::temp_dir().join(format!("velnor-restore-{}", uuid::Uuid::new_v4()));
-    let _cleanup = Cleanup(dir.clone());
-    let workspace = dir.join("workspace");
-    fs::create_dir_all(&workspace)?;
-    let archive = dir.join("in.tar");
-    write_tar(
-        &archive,
-        &[
-            ("0", EntryType::Regular, None),
-            ("1/", EntryType::Directory, None),
-        ],
-    )?;
-    let data = workspace.join("data");
-    let result = unpack(
-        &archive,
-        &[data.clone(), data.join("sub")],
-        Umask::read(),
-        None,
-    );
-    let error = result.err().map(|error| format!("{error:#}"));
-    assert!(
-        error
-            .as_deref()
-            .is_some_and(|text| text.contains("was restored as a link or file")),
-        "{error:?}"
-    );
-    assert!(fs::symlink_metadata(&data)?.is_file());
-    Ok(())
-}
-
-#[test]
 fn a_root_replaced_by_a_link_is_never_written_through_by_a_declared_path_aliasing_it() -> Result<()>
 {
     let dir = std::env::temp_dir().join(format!("velnor-restore-{}", uuid::Uuid::new_v4()));
@@ -292,6 +234,7 @@ fn a_root_replaced_by_a_link_is_never_written_through_by_a_declared_path_aliasin
     let result = unpack(
         &archive,
         &[workspace.join("hop"), workspace.join("h2/z")],
+        &job(),
         Umask::read(),
         None,
     );
@@ -322,7 +265,13 @@ fn directories_created_implicitly_take_the_mode_gnu_tar_gives_them_under_the_uma
     )?;
     let root = workspace.join("a/b");
     let previous = rustix::process::umask(rustix::fs::Mode::from_bits_truncate(0o002));
-    let result = unpack(&archive, std::slice::from_ref(&root), Umask::read(), None);
+    let result = unpack(
+        &archive,
+        std::slice::from_ref(&root),
+        &job(),
+        Umask::read(),
+        None,
+    );
     rustix::process::umask(previous);
     result?;
     let mode = |path: PathBuf| fs::metadata(path).map(|meta| meta.mode() & 0o7777);
@@ -343,7 +292,13 @@ fn declared_paths_that_each_resolve_below_the_other_are_refused() -> Result<()> 
     let inner = middle.join("lnk/d");
     let archive = dir.join("in.tar");
     write_tar(&archive, &[("0/", EntryType::Directory, None)])?;
-    let result = unpack(&archive, &[outer, middle, inner], Umask::read(), None);
+    let result = unpack(
+        &archive,
+        &[outer, middle, inner],
+        &job(),
+        Umask::read(),
+        None,
+    );
     let error = result.err().map(|error| format!("{error:#}"));
     assert!(
         error
@@ -382,7 +337,7 @@ fn four_thousand_declared_paths_restore_within_a_bounded_time() -> Result<()> {
             }
             cancel.cancel();
         });
-        let restored = unpack(&archive, &roots, Umask::read(), Some(&cancel));
+        let restored = unpack(&archive, &roots, &job(), Umask::read(), Some(&cancel));
         finished.store(true, Ordering::SeqCst);
         restored
     });

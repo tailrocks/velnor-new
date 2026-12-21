@@ -18,6 +18,27 @@ use rustix::path::Arg;
 
 const OPEN_LEVELS: usize = 32;
 
+#[cfg(target_os = "linux")]
+const HANDLE: OFlags = OFlags::PATH;
+#[cfg(target_os = "macos")]
+const HANDLE: OFlags = OFlags::from_bits_retain(libc::O_SEARCH as u32);
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+const HANDLE: OFlags = OFlags::RDONLY;
+
+pub(crate) const SEARCH_DIRECTORY: OFlags = HANDLE
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
+
+pub(crate) fn search_path(path: &Path) -> rustix::io::Result<OwnedFd> {
+    openat(
+        CWD,
+        path,
+        HANDLE | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+}
+
 pub(crate) fn uninterrupted<T>(
     mut call: impl FnMut() -> rustix::io::Result<T>,
 ) -> rustix::io::Result<T> {

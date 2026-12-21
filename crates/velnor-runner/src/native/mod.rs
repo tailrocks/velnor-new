@@ -24,6 +24,12 @@ use std::sync::Arc;
 use crate::broker::StoreWriter;
 use crate::exec::{AdapterRegistry, ExecError};
 
+pub(crate) fn escape(text: &str) -> String {
+    text.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
+
 pub(crate) fn names_action(name: &str, action: &str) -> bool {
     let split = |value: &str| {
         let mut parts = value.splitn(3, '/');

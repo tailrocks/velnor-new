@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/executor.rs
 
-use super::pattern::{GlobError, Pattern, Seg, align, components_of};
+pub(crate) use super::pattern::GlobError;
+use super::pattern::{Pattern, Seg, align, components_of};
 use super::seam::Seam;
 use super::walk::Walk;
+use crate::job_path::JobRoots;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -30,6 +32,7 @@ pub(crate) struct WalkOptions<'a> {
     pub(crate) links: DirLinks,
     pub(crate) hidden: Hidden,
     pub(crate) stop: Option<&'a AtomicBool>,
+    pub(crate) within: Option<&'a JobRoots>,
 }
 
 impl WalkOptions<'static> {
@@ -37,6 +40,7 @@ impl WalkOptions<'static> {
         links: DirLinks::Ignore,
         hidden: Hidden::Include,
         stop: None,
+        within: None,
     };
 }
 

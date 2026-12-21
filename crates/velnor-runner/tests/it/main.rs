@@ -93,6 +93,7 @@ mod followup;
 #[path = "exec_hardening.rs"]
 mod hardening;
 mod job_message;
+mod job_roots_support;
 #[path = "exec_late.rs"]
 mod late;
 mod lifecycle;
@@ -134,6 +135,7 @@ mod native_artifact;
 mod native_artifact_admission;
 mod native_artifact_blobs;
 mod native_artifact_cases;
+mod native_artifact_confinement;
 mod native_artifact_disposition;
 mod native_artifact_fs;
 mod native_artifact_header_wait;
@@ -156,6 +158,7 @@ mod native_artifact_zones;
 mod native_cache;
 mod native_cache_access;
 mod native_cache_alias;
+mod native_cache_confinement;
 mod native_cache_expressions;
 mod native_cache_fidelity;
 mod native_cache_ids;

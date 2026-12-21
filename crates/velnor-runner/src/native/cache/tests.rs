@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 
 use anyhow::Result;
 use velnor_cache_rules::{Access, Scope};
 
+use super::scope::CacheAccess;
 use super::*;
 use crate::broker::TrustedFacts;
-use crate::broker::cache::{DATA, MARKER, entry_dir};
+use crate::broker::cache::{DATA, MARKER, entry_dir, sha256_hex};
+use crate::job_path::JobRoots;
 
 const FACTS: &str = r#"{"repository_id": 4242, "repository": "tailrocks/velnor-new",
     "server_url": "https://github.com", "default_branch": "main",
@@ -29,6 +32,7 @@ fn plan(root: PathBuf) -> Result<Plan> {
             mode: CacheMode::Read,
         },
         roots: vec![std::env::temp_dir().join("velnor-never-restored")],
+        job: Arc::new(JobRoots::only(&std::env::temp_dir())),
         umask: Umask::read(),
         version: sha256_hex("paths"),
         inputs: CacheInputs {

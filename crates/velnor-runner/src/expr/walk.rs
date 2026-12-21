@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/executor.rs
 
+mod follow;
+
 use super::anchor::{Anchor, READ_DIRECTORY, READ_ENTRY, open_directory_below};
 use super::glob::{DirLinks, Hidden, PatternSet, WalkOptions};
 use super::pattern::{GlobError, operation};
@@ -139,6 +141,9 @@ impl<'a> Walk<'a> {
         name: Option<&String>,
     ) -> Result<Option<(PathBuf, Child)>, GlobError> {
         let (Some(parent), Some(name)) = (searched.parent(), name) else {
+            if let Some(roots) = self.options.within {
+                return follow::locate(roots, searched.to_path_buf());
+            }
             let child = Child {
                 anchor: Anchor::root(self.root()?),
                 name: OsString::from("."),
@@ -150,6 +155,9 @@ impl<'a> Walk<'a> {
         else {
             return Ok(None);
         };
+        if let Some(roots) = self.options.within {
+            return follow::locate(roots, real.join(name));
+        }
         let Ok(inside) = real.strip_prefix(self.workspace) else {
             return Ok(None);
         };
@@ -286,62 +294,6 @@ impl<'a> Walk<'a> {
             })),
             _ if !visit.matched => Ok(None),
             _ => self.not_regular_file(&visit.path),
-        }
-    }
-
-    fn follow(&mut self, visit: &Visit) -> Result<Option<Found>, GlobError> {
-        let Some(real) = self.canonical(&visit.path)? else {
-            return Ok(None);
-        };
-        let Ok(inside) = real.strip_prefix(self.workspace) else {
-            return Ok(None);
-        };
-        let (Some(name), Some(directory)) = (inside.file_name(), inside.parent()) else {
-            return Ok(None);
-        };
-        let top = self.root()?;
-        let parent = match open_directory_below(&top, directory.iter()) {
-            Ok(parent) => parent,
-            Err((Errno::NOENT, _)) if self.lenient() => return Ok(None),
-            Err((error, walked)) => return Err(self.below_error(error, &walked)),
-        };
-        self.seam.before_open(&real);
-        let fd = match openat(&*parent, name, READ_ENTRY, Mode::empty()) {
-            Ok(fd) => fd,
-            Err(Errno::NOENT) if self.lenient() => return Ok(None),
-            Err(Errno::NXIO | Errno::OPNOTSUPP) => return self.not_regular_file(&real),
-            Err(error) => return Err(GlobError::io(operation::OPENAT, &real, error.into())),
-        };
-        match kind_of(&fd, &real)? {
-            FileType::Directory if self.enters_links(visit) && !visit.reals.contains(&real) => {
-                let mut reals = visit.reals.clone();
-                reals.push(real.clone());
-                let entered = Visit {
-                    root: visit.root,
-                    path: visit.path.clone(),
-                    reals,
-                    comps: visit.comps.clone(),
-                    anchor: Anchor::root(parent),
-                    name: name.to_owned(),
-                    hint: Hint::Directory,
-                    matched: visit.matched,
-                    partial: true,
-                    missing_ok: false,
-                };
-                self.push_children(&entered, fd)?;
-                Ok(None)
-            }
-            FileType::Directory => Ok(None),
-            _ if !visit.matched => Ok(None),
-            FileType::RegularFile => Ok(Some(Found {
-                root: visit.root,
-                path: match self.options.links {
-                    DirLinks::Follow => visit.path.clone(),
-                    DirLinks::Ignore => real,
-                },
-                file: File::from(fd),
-            })),
-            _ => self.not_regular_file(&real),
         }
     }
 

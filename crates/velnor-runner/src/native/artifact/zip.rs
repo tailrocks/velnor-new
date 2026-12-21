@@ -19,6 +19,7 @@ mod extract;
 pub(super) use self::extract::install;
 
 use super::mtime::dos_time;
+use crate::job_path::JobRoots;
 use zip::DateTime;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
@@ -149,6 +150,7 @@ impl Seek for Capped {
 pub(super) fn write(
     destination: &Path,
     files: &[(PathBuf, String)],
+    roots: &JobRoots,
     stop: &AtomicBool,
 ) -> Result<Written> {
     if files.len() > MAX_MEMBERS {
@@ -159,8 +161,12 @@ pub(super) fn write(
     }
     let mut announced = 0_u64;
     for (source, _) in files {
-        let metadata =
-            fs::metadata(source).with_context(|| format!("stat {}", source.display()))?;
+        let opened = roots
+            .file(source)
+            .with_context(|| format!("open {}", source.display()))?;
+        let metadata = opened
+            .metadata()
+            .with_context(|| format!("stat {}", source.display()))?;
         announced = announced.saturating_add(metadata.len());
     }
     let files_limit = limit_of(FILES_LIMIT_ENV, MAX_EXTRACTED_BYTES);
@@ -185,7 +191,7 @@ pub(super) fn write(
         limit,
         exceeded: Arc::clone(&exceeded),
     };
-    let written = build(output, files, files_limit, stop);
+    let written = build(output, files, roots, files_limit, stop);
     if exceeded.load(Ordering::Relaxed) {
         bail!(
             "artifact is larger than the {limit}-byte upload limit; split it into smaller uploads"
@@ -197,13 +203,16 @@ pub(super) fn write(
 fn build(
     output: Capped,
     files: &[(PathBuf, String)],
+    roots: &JobRoots,
     files_limit: u64,
     stop: &AtomicBool,
 ) -> Result<Written> {
     let mut zip = ZipWriter::new(output);
     let mut remaining = files_limit;
     for (source, entry) in files {
-        let mut input = File::open(source).with_context(|| format!("open {}", source.display()))?;
+        let mut input = roots
+            .file(source)
+            .with_context(|| format!("open {}", source.display()))?;
         let metadata = input
             .metadata()
             .with_context(|| format!("stat {}", source.display()))?;

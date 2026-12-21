@@ -8,6 +8,7 @@ mod guard;
 mod inputs;
 mod nest;
 mod place;
+mod plan;
 mod restore;
 mod scope;
 mod stamp;
@@ -16,91 +17,26 @@ mod store;
 mod tests;
 
 use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, anyhow, bail};
 
-use crate::broker::cache::{CacheOwner, sha256_hex};
+use crate::broker::cache::CacheOwner;
 use crate::broker::{Request, Response, StoreWriter};
 use crate::exec::{
     DeclaredInputs, ExecError, JobCancel, StepAdapter, StepContext, StepFuture, StepResult,
 };
-use crate::native::Umask;
+use crate::native::{Umask, escape};
 use crate::store::store_root;
 use inputs::{CacheInputs, CacheKind, invalid};
-use scope::{CacheAccess, CacheMode};
-
-struct Plan {
-    root: PathBuf,
-    owner: CacheOwner,
-    access: CacheAccess,
-    roots: Vec<PathBuf>,
-    umask: Umask,
-    version: String,
-    inputs: CacheInputs,
-}
+use plan::Plan;
+use scope::CacheMode;
 
 #[derive(Default)]
 struct Done {
     lines: Vec<String>,
     outputs: Vec<(&'static str, String)>,
     hit: Option<store::CacheEntry>,
-}
-
-fn resolve(path: &str, workspace: &Path, home: Option<&str>) -> Result<PathBuf, ExecError> {
-    let expanded = match path.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            let home = home.ok_or_else(|| invalid("cannot expand '~' without HOME"))?;
-            PathBuf::from(format!("{home}{rest}"))
-        }
-        _ => PathBuf::from(path),
-    };
-    Ok(archive::normalize(&workspace.join(expanded)))
-}
-
-fn portable(path: &str, temp: &Path, workspace: &Path) -> String {
-    for (base, marker) in [(temp, "\0runner.temp"), (workspace, "\0workspace")] {
-        if let Ok(rest) = Path::new(path).strip_prefix(base) {
-            return format!("{marker}/{}", rest.display());
-        }
-    }
-    path.to_owned()
-}
-
-impl Plan {
-    fn new(
-        root: PathBuf,
-        owner: CacheOwner,
-        umask: Umask,
-        ctx: &StepContext<'_>,
-        inputs: CacheInputs,
-    ) -> Result<Self, ExecError> {
-        let home = ctx
-            .env
-            .get("HOME")
-            .cloned()
-            .or_else(|| std::env::var("HOME").ok());
-        let roots = inputs
-            .paths
-            .iter()
-            .map(|path| resolve(path, ctx.workspace, home.as_deref()))
-            .collect::<Result<Vec<_>, _>>()?;
-        let declared: Vec<String> = inputs
-            .paths
-            .iter()
-            .map(|path| portable(path, ctx.temp, ctx.workspace))
-            .collect();
-        Ok(Self {
-            root,
-            owner,
-            access: scope::cache_access(ctx.job)?,
-            roots,
-            umask,
-            version: sha256_hex(&declared.join("\n")),
-            inputs,
-        })
-    }
 }
 
 fn read_denied(mode: CacheMode, inputs: &CacheInputs) -> Done {
@@ -156,7 +92,8 @@ fn restore_hit(
             hit.key
         ));
     } else {
-        let members = match restore::unpack(&hit.data(), &plan.roots, plan.umask, cancel) {
+        let members = match restore::unpack(&hit.data(), &plan.roots, &plan.job, plan.umask, cancel)
+        {
             Err(error) if error.is::<restore::Vanished>() => {
                 done.lines.push(format!(
                     "::warning::Failed to restore: the cache entry for key {} vanished before it was opened",
@@ -204,10 +141,10 @@ async fn publish(
         Err(other) => bail!("the store broker answered a cache upload with {other:?}"),
     };
     let writer = upload.take_writer().context("the cache pipe is missing")?;
-    let roots = plan.roots.clone();
+    let (roots, job) = (plan.roots.clone(), Arc::clone(&plan.job));
     let watch = cancel.clone();
     let packed =
-        tokio::task::spawn_blocking(move || archive::pack(&roots, writer, cancel.as_ref()))
+        tokio::task::spawn_blocking(move || archive::pack(&roots, &job, writer, cancel.as_ref()))
             .await
             .context("pack task failed")?;
     let bytes = match packed {
@@ -330,6 +267,10 @@ async fn cache_step(
         Ok(plan) => plan,
         Err(error) => return failed_to_save(kind, ctx, error),
     };
+    if let Err(message) = plan.confine() {
+        ctx.log(&format!("::error::{}", escape(&message)));
+        return Ok(StepResult::Failed);
+    }
     let cancel = ctx.cancel.clone();
     let outcome = match kind {
         CacheKind::Restore => {

@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::js_text;
 use crate::exec::ExecError;
-use crate::expr::glob::{DirLinks, Hidden, PatternSet, WalkOptions};
+use crate::expr::glob::{DirLinks, GlobError, Hidden, PatternSet, WalkOptions};
+use crate::job_path::JobRoots;
 
 #[derive(Debug)]
 pub(super) struct Found {
@@ -94,12 +95,16 @@ pub(super) fn find(
     workspace: &Path,
     home: Option<&Path>,
     input: &str,
+    within: &JobRoots,
     stop: &AtomicBool,
 ) -> Result<Found, ExecError> {
-    let lines: Vec<String> = input
+    let declared: Vec<&str> = input
         .lines()
         .map(js_text::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    let lines: Vec<String> = declared
+        .iter()
         .map(|line| anchored(workspace, home, line))
         .collect::<Result<_, _>>()?;
     let invalid = |error: &dyn std::fmt::Display| ExecError::Invalid(error.to_string());
@@ -110,11 +115,18 @@ pub(super) fn find(
         links: DirLinks::Follow,
         hidden: Hidden::Skip,
         stop: Some(stop),
+        within: Some(within),
     };
     let mut named = BTreeMap::new();
     let mut walk = patterns.walk_following(Path::new("/"), options);
     for file in walk.by_ref() {
-        let walked = file.map_err(|error| invalid(&error))?;
+        let walked = file.map_err(|error| match error {
+            GlobError::Outside(reason) => ExecError::Invalid(format!(
+                "the path input '{}' reaches {reason}",
+                declared.join("', '")
+            )),
+            other => invalid(&other),
+        })?;
         named.insert(roots[walked.root].named(&walked.path), walked.path);
     }
     if stop.load(Ordering::Relaxed) {

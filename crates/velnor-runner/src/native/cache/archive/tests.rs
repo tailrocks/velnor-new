@@ -6,6 +6,11 @@ use std::os::unix::fs::symlink;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
+use crate::job_path::JobRoots;
+
+fn job() -> JobRoots {
+    JobRoots::only(&std::env::temp_dir())
+}
 use crate::broker::safe_fs::open_path;
 
 #[test]
@@ -16,7 +21,12 @@ fn pack_stops_at_the_first_member_once_the_job_is_cancelled() -> Result<()> {
     let cancel = JobCancel::new();
     cancel.cancel();
     let out = dir.join("out.tar");
-    let result = pack(&[dir.join("tree")], File::create(&out)?, Some(&cancel));
+    let result = pack(
+        &[dir.join("tree")],
+        &job(),
+        File::create(&out)?,
+        Some(&cancel),
+    );
     let written = fs::metadata(&out).map(|meta| meta.len());
     fs::remove_dir_all(&dir)?;
     assert!(result.is_err_and(|error| error.is::<Cancelled>()));
@@ -50,7 +60,7 @@ fn pack_witnessed(
         });
         let packed = File::create(out)
             .map_err(Into::into)
-            .and_then(|out| pack(&[file.to_path_buf()], out, Some(cancel)).map(drop));
+            .and_then(|out| pack(&[file.to_path_buf()], &job(), out, Some(cancel)).map(drop));
         returned.store(true, Ordering::SeqCst);
         packed
     });
@@ -111,7 +121,7 @@ fn pack_refuses_a_file_overwritten_in_place_without_changing_size() -> Result<()
 fn pack_refuses_a_file_over_the_entry_limit_without_copying_it() -> Result<()> {
     let (dir, file) = sparse_file("huge", MAX_DATA_BYTES + 1)?;
     let started = std::time::Instant::now();
-    let result = pack(&[file], File::create("/dev/null")?, None);
+    let result = pack(&[file], &job(), File::create("/dev/null")?, None);
     let elapsed = started.elapsed();
     fs::remove_dir_all(&dir)?;
     assert!(result.is_err_and(|error| format!("{error:#}").contains("10GB limit")));
@@ -125,6 +135,7 @@ fn pack_refuses_an_archive_that_holds_none_of_the_declared_paths() -> Result<()>
     fs::create_dir_all(&dir)?;
     let result = pack(
         &[dir.join("gone")],
+        &job(),
         File::create(dir.join("out.tar"))?,
         None,
     );
@@ -141,8 +152,14 @@ fn headers_and_padding_count_toward_the_archive_limit() -> Result<()> {
         fs::write(dir.join(format!("tree/f{index}")), "")?;
     }
     let out = dir.join("out.tar");
-    let within = pack_within(&[dir.join("tree")], File::create(&out)?, None, 1 << 20);
-    let over = pack_within(&[dir.join("tree")], File::create(&out)?, None, 4096);
+    let within = pack_within(
+        &[dir.join("tree")],
+        &job(),
+        File::create(&out)?,
+        None,
+        1 << 20,
+    );
+    let over = pack_within(&[dir.join("tree")], &job(), File::create(&out)?, None, 4096);
     fs::remove_dir_all(&dir)?;
     within?;
     assert!(over.is_err_and(|error| format!("{error:#}").contains("10GB limit")));
@@ -167,7 +184,7 @@ fn a_tree_of_many_nested_directories_packs_without_holding_a_descriptor_per_leve
             maximum: limit.maximum,
         },
     )?;
-    let packed = pack(&[dir.join("tree")], File::create(&out)?, None);
+    let packed = pack(&[dir.join("tree")], &job(), File::create(&out)?, None);
     rustix::process::setrlimit(rustix::process::Resource::Nofile, limit)?;
     let names = tar::Archive::new(File::open(&out)?).entries()?.count();
     fs::remove_dir_all(&dir)?;
@@ -196,9 +213,9 @@ fn the_archive_cap_counts_every_write_and_is_inclusive_over_a_multi_megabyte_tre
     }
     let roots = [dir.join("tree")];
     let mut whole = Vec::new();
-    let size = pack_within(&roots, &mut whole, None, u64::MAX)?;
-    let exact = pack_within(&roots, io::sink(), None, size);
-    let short = pack_within(&roots, io::sink(), None, size - 1);
+    let size = pack_within(&roots, &job(), &mut whole, None, u64::MAX)?;
+    let exact = pack_within(&roots, &job(), io::sink(), None, size);
+    let short = pack_within(&roots, &job(), io::sink(), None, size - 1);
     fs::remove_dir_all(&dir)?;
     assert!(size > 1 << 20);
     assert_eq!(size, whole.len() as u64);
@@ -252,7 +269,7 @@ fn hard_links_are_stored_once_and_named_after_the_first_member_like_gnu_tar() ->
     fs::hard_link(dir.join("tree/a"), dir.join("tree/b"))?;
     fs::write(dir.join("tree/other"), "o")?;
     let mut archive = Vec::new();
-    pack(&[dir.join("tree")], &mut archive, None)?;
+    pack(&[dir.join("tree")], &job(), &mut archive, None)?;
     fs::remove_dir_all(&dir)?;
     let mut tar = tar::Archive::new(archive.as_slice());
     let mut regular = Vec::new();
@@ -290,6 +307,7 @@ fn a_nested_root_below_a_link_inside_another_root_is_refused_at_save() -> Result
     symlink("../elsewhere", dir.join("data/link"))?;
     let result = pack(
         &[dir.join("data"), dir.join("data/link/subdir")],
+        &job(),
         std::io::sink(),
         None,
     );
@@ -313,6 +331,7 @@ fn a_nested_root_reached_through_an_alias_of_another_root_is_refused_at_save() -
     symlink("data", dir.join("alias"))?;
     let result = pack(
         &[dir.join("data"), dir.join("alias/link/subdir")],
+        &job(),
         std::io::sink(),
         None,
     );
@@ -333,6 +352,7 @@ fn a_nested_root_below_real_directories_inside_another_root_packs() -> Result<()
     fs::create_dir_all(dir.join("data/real/subdir"))?;
     let packed = pack(
         &[dir.join("data"), dir.join("data/real/subdir")],
+        &job(),
         std::io::sink(),
         None,
     );

@@ -27,6 +27,7 @@ use tokio::sync::mpsc::error::TryRecvError;
 
 use self::inputs::{DOWNLOAD, DOWNLOAD_INPUTS, UPLOAD, UPLOAD_INPUTS};
 use crate::exec::{ExecError, StepAdapter, StepContext, StepFuture, StepResult, Stuck};
+use crate::native::escape;
 
 #[derive(Debug, Clone, Copy)]
 enum Action {
@@ -124,12 +125,6 @@ fn validate_name(name: &str) -> Result<(), ExecError> {
         ))),
         None => Ok(()),
     }
-}
-
-fn escape(text: &str) -> String {
-    text.replace('%', "%25")
-        .replace('\r', "%0D")
-        .replace('\n', "%0A")
 }
 
 fn client(ctx: &StepContext<'_>) -> Result<twirp::Client, ExecError> {

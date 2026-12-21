@@ -44,6 +44,8 @@ pub(crate) enum GlobError {
     },
     #[error("{0}: replaced during the walk")]
     ReplacedDuringWalk(String),
+    #[error("{0}")]
+    Outside(String),
 }
 
 pub(super) mod operation {
