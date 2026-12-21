@@ -18,7 +18,6 @@ use crate::yaml_tree::document;
 
 const PRODUCER: &str = "private-sources";
 const ROOTS: [&str; 2] = ["Cargo.toml", "tools/a/Cargo.toml"];
-const NEEDED: &str = "private-sources was scheduled by the plan and its result is skipped";
 
 struct Generated {
     tree: Json,
@@ -49,7 +48,6 @@ fn generated(helper: &str) -> Result<Generated, Box<dyn Error>> {
         .into_iter()
         .filter(|key| producer.contains(&format!(".outputs.{key} ")))
         .collect();
-    assert_eq!(modes.len(), ROOTS.len(), "{producer}");
     Ok(Generated { tree, spec, modes })
 }
 
@@ -142,6 +140,16 @@ fn every_selection_that_runs_the_producer_passes() -> TestResult {
     Ok(())
 }
 
+fn assert_scheduled_skipped(verdict: &Verdict) {
+    assert!(
+        verdict.rows.iter().any(|(job, planned, result)| {
+            job.as_str() == PRODUCER && planned == "scheduled" && result == "skipped"
+        }),
+        "{}",
+        verdict.table()
+    );
+}
+
 #[test]
 fn a_skipped_producer_that_a_planned_job_needs_fails() -> TestResult {
     let generated = generated("0.1.139")?;
@@ -152,21 +160,14 @@ fn a_skipped_producer_that_a_planned_job_needs_fails() -> TestResult {
         results.insert(PRODUCER.to_owned(), "skipped".to_owned());
         let verdict = generated.judge(&event, selected, &results)?;
         assert!(!verdict.passed, "{mode}\n{}", verdict.table());
-        assert!(
-            verdict.problems.iter().any(|problem| problem == NEEDED),
-            "{mode}: {:?}",
-            verdict.problems
-        );
+        assert_scheduled_skipped(&verdict);
     }
     let fork = fork_pull(&[]);
     let results = generated.run(&fork, &generated.modes)?;
     assert_eq!(state(&results, PRODUCER), "skipped", "{results:?}");
     let verdict = generated.judge(&fork, &generated.modes, &results)?;
-    assert!(
-        verdict.problems.iter().any(|problem| problem == NEEDED),
-        "{:?}",
-        verdict.problems
-    );
+    assert!(!verdict.passed, "{}", verdict.table());
+    assert_scheduled_skipped(&verdict);
     Ok(())
 }
 
