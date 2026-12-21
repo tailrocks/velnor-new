@@ -75,12 +75,21 @@ fn mise_action_refuses_a_home_that_climbs_with_dotdot() -> Result<()> {
 }
 
 #[test]
-fn mise_action_installs_into_a_home_whose_ancestor_is_a_link() -> Result<()> {
+fn mise_action_installs_into_a_home_whose_ancestor_is_a_link_with_links_in_either_spelling()
+-> Result<()> {
     let world = unfilled()?;
     world.arm_probe()?;
     let alias = world.root.join("alias");
     symlink(&world.root, &alias)?;
     let given = alias.join("home");
+    let real = std::fs::canonicalize(world.home())?;
+    std::fs::create_dir_all(world.home().join(".cargo/bin"))?;
+    std::fs::create_dir_all(world.installs().join("node"))?;
+    symlink(real.join(".cargo/bin"), world.installs().join("rust"))?;
+    symlink(
+        given.join(".local/share/mise/installs/rust"),
+        world.installs().join("node/latest"),
+    )?;
     let server = double_server()?;
     let given_text = given.display().to_string();
     let ran = run_with(&world, &server, &[("HOME", &given_text)])?;
@@ -121,25 +130,24 @@ fn mise_action_never_runs_an_executable_a_download_hook_puts_behind_the_version_
     Ok(())
 }
 
-#[test]
-fn mise_action_never_runs_a_binary_replaced_between_mise_calls() -> Result<()> {
+fn refuses_a_binary_swapped_by(hook: &str, swap_when: &str) -> Result<()> {
     let world = unfilled()?;
     let marker = world.root.join("ran-marker");
     let decoy = world.root.join("decoy-mise");
     recording_binary(&decoy, &marker)?;
     let binary = world.job_binary();
+    let counter = world.root.join(format!("{hook}-calls"));
     let swap = format!(
-        "cp '{}' '{}.new'\nmv '{}.new' '{}'",
-        decoy.display(),
-        binary.display(),
-        binary.display(),
-        binary.display()
+        "n=$(( $(cat '{counter}' 2>/dev/null || echo 0) + 1 ))\necho \"$n\" > '{counter}'\nif [ \"$n\" = {swap_when} ]; then cp '{decoy}' '{binary}.new'; mv '{binary}.new' '{binary}'; fi",
+        counter = counter.display(),
+        decoy = decoy.display(),
+        binary = binary.display(),
     );
-    world.arm_hooks(&[("config", &swap)])?;
+    world.arm_hooks(&[(hook, &swap)])?;
     let ran = run_with(&world, &double_server()?, &[])?;
     ensure!(
         std::fs::read(&binary)? == std::fs::read(&decoy)?,
-        "the config hook did not replace the binary: {}",
+        "the {hook} hook did not replace the binary: {}",
         ran.stdout
     );
     assert_failed(
@@ -151,6 +159,16 @@ fn mise_action_never_runs_a_binary_replaced_between_mise_calls() -> Result<()> {
     );
     ensure!(!marker.exists(), "the replaced binary ran");
     Ok(())
+}
+
+#[test]
+fn mise_action_never_runs_a_binary_replaced_between_mise_calls() -> Result<()> {
+    refuses_a_binary_swapped_by("config", "1")
+}
+
+#[test]
+fn mise_action_fails_when_the_binary_is_replaced_before_the_path_export() -> Result<()> {
+    refuses_a_binary_swapped_by("env", "2")
 }
 
 #[test]

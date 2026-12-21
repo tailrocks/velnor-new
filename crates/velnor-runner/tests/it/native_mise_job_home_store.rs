@@ -7,20 +7,20 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 
 use crate::exec_support::Ran;
-use crate::mise_job_home::{double_bytes, escape_refusal, tree, unfilled};
+use crate::mise_job_home::{double_bytes, escape_refusal, link_refusal, tree, unfilled};
 use crate::mise_server::{Reply, Server};
 use crate::mise_world::{World, assert_failed, job_fixture};
 
-fn double_server() -> Result<Server> {
+pub(crate) fn double_server() -> Result<Server> {
     Server::serve(Reply::Body(double_bytes()?))
 }
 
-fn run_job(world: &World, server: &Server) -> Result<Ran> {
+pub(crate) fn run_job(world: &World, server: &Server) -> Result<Ran> {
     let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
     world.run_downloading(&job, server)
 }
 
-fn plant(link: &Path, target: impl AsRef<Path>) -> Result<()> {
+pub(crate) fn plant(link: &Path, target: impl AsRef<Path>) -> Result<()> {
     std::fs::create_dir_all(link.parent().context("a link has a parent")?)?;
     symlink(target, link).with_context(|| format!("link {}", link.display()))
 }
@@ -126,9 +126,15 @@ fn chain_of_two_links(world: &World) -> Result<Vec<PathBuf>> {
     Ok(vec![first, second])
 }
 
+fn loop_of_one_link(world: &World) -> Result<Vec<PathBuf>> {
+    let link = world.installs().join("loop");
+    plant(&link, "loop/x")?;
+    Ok(vec![link])
+}
+
 #[test]
 fn mise_action_refuses_a_link_below_a_store_root_that_leads_out() -> Result<()> {
-    let cases: [(&str, Planter); 9] = [
+    let cases: [(&str, Planter); 10] = [
         ("rustup toolchains", rustup_toolchains_to_outside),
         ("installs/rust", installs_rust_climbing_out),
         (
@@ -141,6 +147,7 @@ fn mise_action_refuses_a_link_below_a_store_root_that_leads_out() -> Result<()> 
         ("dangling absolute", dangling_absolute_outside),
         ("dangling relative", dangling_relative_that_climbs),
         ("chain", chain_of_two_links),
+        ("loop", loop_of_one_link),
     ];
     for (name, planter) in cases {
         let world = unfilled()?;
@@ -219,4 +226,37 @@ fn mise_action_refuses_an_installs_link_planted_after_the_first_check() -> Resul
     );
     ensure!(!outside.join("probe").exists(), "the probe left the store");
     refused_and_untouched(&world, &ran, &[world.installs()])
+}
+
+#[test]
+fn mise_action_refuses_a_store_root_swapped_for_a_link_after_the_first_check() -> Result<()> {
+    let world = unfilled()?;
+    let outside = world.outside()?;
+    let rustup = world.home().join(".rustup");
+    let swap = format!(
+        "mv \"$MISE_RUSTUP_HOME\" \"$HOME/.rustup-old\"\nln -s '{}' \"$MISE_RUSTUP_HOME\"",
+        outside.display()
+    );
+    world.arm_hooks(&[
+        ("config", &swap),
+        ("install", ": > \"$MISE_RUSTUP_HOME/probe\""),
+    ])?;
+    let ran = run_job(&world, &double_server()?)?;
+    ensure!(
+        std::fs::symlink_metadata(&rustup)?.is_symlink(),
+        "the config hook did not swap the root: {}",
+        ran.stdout
+    );
+    assert_failed(&ran, &link_refusal(&rustup));
+    ensure!(
+        !world.install_ran(),
+        "mise install ran: {:?}",
+        world.mise_calls()
+    );
+    ensure!(
+        tree(&outside)?.len() == 1,
+        "the outside directory changed: {:?}",
+        tree(&outside)?
+    );
+    Ok(())
 }

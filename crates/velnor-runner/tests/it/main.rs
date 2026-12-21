@@ -222,6 +222,7 @@ mod native_mise_job_home;
 mod native_mise_job_home_binary;
 mod native_mise_job_home_links;
 mod native_mise_job_home_lock;
+mod native_mise_job_home_reach;
 mod native_mise_job_home_store;
 mod native_mise_later_step;
 mod native_mise_links;

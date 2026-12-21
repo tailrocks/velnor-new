@@ -5,10 +5,11 @@
 use std::path::Path;
 
 use super::cargo_shim;
+use super::child::Mise;
+use super::env_command;
 use super::forward::{is_forwarded, is_later_step_mise};
 use super::paths::require_confined;
 use super::source::ToolsSource;
-use super::{Mise, env_command};
 use crate::exec::{ExecError, StepContext, append};
 use crate::native::mise_mbx::CargoRoute;
 
@@ -45,15 +46,12 @@ async fn managed_paths(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
 ) -> Result<Option<Vec<String>>, ExecError> {
-    match mise.capture(ctx, &["env", "--paths"]).await {
-        Err(ExecError::Cancelled) => Err(ExecError::Cancelled),
-        output => Ok(output.ok().map(|text| {
-            text.lines()
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-                .collect()
-        })),
-    }
+    Ok(mise.attempt(ctx, &["env", "--paths"]).await?.map(|text| {
+        text.lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }))
 }
 
 pub(super) async fn export(
@@ -86,7 +84,7 @@ pub(super) async fn export(
         if name == "PATH" {
             let mut added = managed
                 .clone()
-                .unwrap_or_else(|| path_additions(value, &mise.inherited_path, &dir));
+                .unwrap_or_else(|| path_additions(value, mise.inherited_path(), &dir));
             require_confined(&added, &install.store.directories()).await?;
             added.reverse();
             paths.extend(added);

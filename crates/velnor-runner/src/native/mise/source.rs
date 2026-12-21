@@ -113,7 +113,14 @@ impl Install {
             self.store.rustup_home.as_path(),
             self.store.cargo_home.as_path(),
         ];
-        JobStore::create(&job_home().await?, roots, &self.binary, digest).await
+        JobStore::create(
+            &job_home().await?,
+            roots,
+            &self.store.shims,
+            &self.binary,
+            digest,
+        )
+        .await
     }
 }
 

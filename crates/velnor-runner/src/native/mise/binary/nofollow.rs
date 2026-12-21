@@ -24,8 +24,13 @@ pub(in crate::native::mise) fn linked(path: &Path) -> ExecError {
     ))
 }
 
-fn open_base(base: &Path) -> Result<OwnedFd, ExecError> {
-    match open(base, directory(), Mode::empty()) {
+fn open_base(base: &Path, unlinked: bool) -> Result<OwnedFd, ExecError> {
+    let flags = if unlinked {
+        directory()
+    } else {
+        directory() - OFlags::NOFOLLOW
+    };
+    match open(base, flags, Mode::empty()) {
         Ok(opened) => Ok(opened),
         Err(Errno::LOOP | Errno::NOTDIR) => Err(linked(base)),
         Err(error) => Err(ExecError::io(
@@ -35,8 +40,8 @@ fn open_base(base: &Path) -> Result<OwnedFd, ExecError> {
     }
 }
 
-fn walk(base: &Path, relative: &Path, mode: Mode) -> Result<OwnedFd, ExecError> {
-    let mut current = open_base(base)?;
+fn walk(base: &Path, relative: &Path, mode: Mode, unlinked: bool) -> Result<OwnedFd, ExecError> {
+    let mut current = open_base(base, unlinked)?;
     let mut reached = base.to_path_buf();
     for component in relative.components() {
         let Component::Normal(name) = component else {
@@ -75,6 +80,23 @@ pub(in crate::native::mise) async fn create_below(
     directory: &Path,
     mode: Mode,
 ) -> Result<OwnedFd, ExecError> {
+    create(base, directory, mode, false).await
+}
+
+pub(in crate::native::mise) async fn create_below_unlinked(
+    base: &Path,
+    directory: &Path,
+    mode: Mode,
+) -> Result<OwnedFd, ExecError> {
+    create(base, directory, mode, true).await
+}
+
+async fn create(
+    base: &Path,
+    directory: &Path,
+    mode: Mode,
+    unlinked: bool,
+) -> Result<OwnedFd, ExecError> {
     let relative = directory.strip_prefix(base).map_err(|_| {
         ExecError::Invalid(format!(
             "mise policy: {} is outside {}",
@@ -83,7 +105,7 @@ pub(in crate::native::mise) async fn create_below(
         ))
     })?;
     let (base, relative) = (base.to_path_buf(), relative.to_path_buf());
-    tokio::task::spawn_blocking(move || walk(&base, &relative, mode))
+    tokio::task::spawn_blocking(move || walk(&base, &relative, mode, unlinked))
         .await
         .map_err(|error| ExecError::Invalid(format!("mise install directory task: {error}")))?
 }

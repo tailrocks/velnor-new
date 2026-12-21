@@ -4,11 +4,11 @@
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{FileType, Mode, OFlags, fstat, open};
+use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, open, statat};
 use rustix::io::Errno;
 
-use super::binary::nofollow::{create_below, linked, open_file};
-use super::binary::sha256_hex;
+use super::binary::nofollow::{create_below, create_below_unlinked, linked, open_file};
+use super::binary::{PARTIAL_PREFIX, sha256_hex};
 use crate::exec::ExecError;
 
 mod escape;
@@ -16,6 +16,8 @@ mod escape;
 pub(super) struct JobStore {
     home: PathBuf,
     roots: Vec<(PathBuf, OwnedFd)>,
+    shims: (PathBuf, OwnedFd),
+    canonical: Vec<PathBuf>,
     binary: PathBuf,
     digest: String,
 }
@@ -48,36 +50,87 @@ fn same_directory(path: &Path, held: &OwnedFd) -> Result<(), ExecError> {
     }
 }
 
+fn runnable(directory: &OwnedFd, name: &std::ffi::CStr) -> Result<bool, Errno> {
+    let stat = statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    Ok(match FileType::from_raw_mode(stat.st_mode) {
+        FileType::Symlink => true,
+        FileType::RegularFile => stat.st_mode & 0o111 != 0,
+        _ => false,
+    })
+}
+
+fn only_binary(directory: &OwnedFd, parent: &Path, binary: &str) -> Result<(), ExecError> {
+    let unreadable =
+        |errno: Errno| ExecError::io(format!("read {}", parent.display()), errno.into());
+    for entry in Dir::read_from(directory).map_err(unreadable)? {
+        let entry = entry.map_err(unreadable)?;
+        let name = entry.file_name().to_bytes();
+        let expected = matches!(name, b"." | b"..")
+            || name == binary.as_bytes()
+            || name.starts_with(PARTIAL_PREFIX.as_bytes());
+        if !expected && runnable(directory, entry.file_name()).map_err(unreadable)? {
+            return Err(ExecError::Invalid(format!(
+                "mise policy: {} holds {} next to the verified mise binary; refusing to run mise with it on the PATH",
+                parent.display(),
+                String::from_utf8_lossy(name)
+            )));
+        }
+    }
+    Ok(())
+}
+
 impl JobStore {
     pub(super) async fn create(
         home: &Path,
         roots: [&Path; 3],
+        shims: &Path,
         binary: &Path,
         digest: String,
     ) -> Result<Self, ExecError> {
         let mode = Mode::from_raw_mode(0o755);
         let mut held = Vec::with_capacity(roots.len());
+        let mut canonical = Vec::with_capacity(roots.len());
         for root in roots {
-            held.push((root.to_path_buf(), create_below(home, root, mode).await?));
+            held.push((
+                root.to_path_buf(),
+                create_below_unlinked(home, root, mode).await?,
+            ));
+            canonical.push(
+                tokio::fs::canonicalize(root).await.map_err(|source| {
+                    ExecError::io(format!("resolve {}", root.display()), source)
+                })?,
+            );
         }
-        Ok(Self {
+        let temp = shims.parent().unwrap_or(shims);
+        let store = Self {
             home: home.to_path_buf(),
             roots: held,
+            shims: (shims.to_path_buf(), create_below(temp, shims, mode).await?),
+            canonical,
             binary: binary.to_path_buf(),
             digest,
-        })
+        };
+        store.same_roots()?;
+        Ok(store)
     }
 
-    pub(super) fn try_clone(&self) -> Result<Self, ExecError> {
+    fn try_clone(&self) -> Result<Self, ExecError> {
         let roots = self
             .roots
             .iter()
             .map(|(path, held)| held.try_clone().map(|held| (path.clone(), held)))
             .collect::<std::io::Result<_>>()
             .map_err(|source| ExecError::io("duplicate a job store directory", source))?;
+        let shims = self
+            .shims
+            .1
+            .try_clone()
+            .map_err(|source| ExecError::io("duplicate the mise shims directory", source))?;
         Ok(Self {
             home: self.home.clone(),
             roots,
+            shims: (self.shims.0.clone(), shims),
+            canonical: self.canonical.clone(),
             binary: self.binary.clone(),
             digest: self.digest.clone(),
         })
@@ -86,6 +139,7 @@ impl JobStore {
     fn same_roots(&self) -> Result<(), ExecError> {
         self.roots
             .iter()
+            .chain(std::iter::once(&self.shims))
             .try_for_each(|(path, held)| same_directory(path, held))
     }
 
@@ -94,7 +148,7 @@ impl JobStore {
         tokio::task::spawn_blocking(move || {
             store.same_roots()?;
             let roots: Vec<PathBuf> = store.roots.iter().map(|(path, _)| path.clone()).collect();
-            escape::refuse_escapes(&roots)
+            escape::refuse_escapes(&roots, &store.canonical)
         })
         .await
         .map_err(|error| task_failed(&error))?
@@ -113,7 +167,9 @@ impl JobStore {
             .parent()
             .zip(self.binary.file_name().and_then(|name| name.to_str()))
             .ok_or_else(not_verified)?;
-        let directory = create_below(&self.home, parent, Mode::from_raw_mode(0o755)).await?;
+        let directory =
+            create_below_unlinked(&self.home, parent, Mode::from_raw_mode(0o755)).await?;
+        only_binary(&directory, parent, name)?;
         let file = open_file(&directory, name).ok_or_else(not_verified)?;
         let regular = fstat(&file)
             .is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile);

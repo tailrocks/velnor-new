@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -15,6 +16,7 @@ struct Cursor {
     parts: Vec<OsString>,
 }
 
+#[derive(Clone)]
 enum Reached {
     Directory(Cursor),
     Missing,
@@ -23,8 +25,10 @@ enum Reached {
 
 struct Resolver<'a> {
     roots: &'a [PathBuf],
+    canonical: &'a [PathBuf],
     link: &'a Path,
     hops: usize,
+    resolved: &'a mut HashMap<PathBuf, Reached>,
 }
 
 fn read_failed(path: &Path) -> impl FnOnce(std::io::Error) -> ExecError + '_ {
@@ -49,6 +53,7 @@ impl Resolver<'_> {
         self.roots
             .iter()
             .enumerate()
+            .chain(self.canonical.iter().enumerate())
             .find_map(|(index, root)| target.strip_prefix(root).ok().map(|rest| (index, rest)))
     }
 
@@ -99,8 +104,7 @@ impl Resolver<'_> {
             if kind.is_dir() {
                 cursor.parts.push(name.to_os_string());
             } else if kind.is_symlink() {
-                let text = std::fs::read_link(&next).map_err(read_failed(&next))?;
-                match self.follow(cursor, &text)? {
+                match self.through(cursor, next)? {
                     Reached::Directory(found) => cursor = found,
                     Reached::Missing => return self.missing(&parts[index + 1..]),
                     Reached::Other => return Ok(Reached::Other),
@@ -111,9 +115,20 @@ impl Resolver<'_> {
         }
         Ok(Reached::Directory(cursor))
     }
+
+    fn through(&mut self, from: Cursor, link: PathBuf) -> Result<Reached, ExecError> {
+        if let Some(reached) = self.resolved.get(&link) {
+            return Ok(reached.clone());
+        }
+        let text = std::fs::read_link(&link).map_err(read_failed(&link))?;
+        let reached = self.follow(from, &text)?;
+        self.resolved.insert(link, reached.clone());
+        Ok(reached)
+    }
 }
 
-pub(super) fn refuse_escapes(roots: &[PathBuf]) -> Result<(), ExecError> {
+pub(super) fn refuse_escapes(roots: &[PathBuf], canonical: &[PathBuf]) -> Result<(), ExecError> {
+    let mut known = HashMap::new();
     for (root, base) in roots.iter().enumerate() {
         let mut pending = vec![Vec::<OsString>::new()];
         while let Some(parts) = pending.pop() {
@@ -129,17 +144,18 @@ pub(super) fn refuse_escapes(roots: &[PathBuf]) -> Result<(), ExecError> {
                     pending.push(child);
                 } else if kind.is_symlink() {
                     let link = entry.path();
-                    let text = std::fs::read_link(&link).map_err(read_failed(&link))?;
                     let mut resolver = Resolver {
                         roots,
+                        canonical,
                         link: &link,
                         hops: 0,
+                        resolved: &mut known,
                     };
                     let from = Cursor {
                         root,
                         parts: parts.clone(),
                     };
-                    resolver.follow(from, &text)?;
+                    resolver.through(from, link.clone())?;
                 }
             }
         }

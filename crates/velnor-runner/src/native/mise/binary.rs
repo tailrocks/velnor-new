@@ -87,7 +87,7 @@ const RELEASES: &str = "https://github.com/jdx/mise/releases/download";
 const BASE_URL_VARIABLE: &str = "VELNOR_TEST_MISE_BASE_URL";
 const SHA256_VARIABLE: &str = "VELNOR_TEST_MISE_SHA256";
 const MAX_BYTES: u64 = 268_435_456;
-const PARTIAL_PREFIX: &str = ".mise-download-";
+pub(super) const PARTIAL_PREFIX: &str = ".mise-download-";
 const LOCK_POLL: Duration = Duration::from_millis(50);
 const MAX_REDIRECTS: usize = 5;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -292,7 +292,8 @@ pub(super) async fn fetch_verified(
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
         .ok_or_else(|| ExecError::Invalid(format!("{} has no file name", destination.display())))?;
-    let directory = nofollow::create_below(home, parent, Mode::from_raw_mode(0o755)).await?;
+    let directory =
+        nofollow::create_below_unlinked(home, parent, Mode::from_raw_mode(0o755)).await?;
     if !acquire(&directory, parent, cancel, contended).await? {
         return Ok(Fetched::Cancelled);
     }
