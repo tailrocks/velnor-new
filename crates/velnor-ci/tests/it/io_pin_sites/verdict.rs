@@ -8,6 +8,8 @@ use super::forms::{Site, Tool, UNCLASSIFIED_FORM, logical};
 use super::keywords::all_sites;
 use super::toml_forms::toml_sites;
 
+const WORKERS: usize = 4;
+
 pub(super) struct Expected {
     pub(super) rust: String,
     pub(super) mbx: String,
@@ -90,6 +92,57 @@ fn describe(sites: &[(&Site, &str, &str)]) -> String {
         .join("; ")
 }
 
+struct Found {
+    sites: Vec<Site>,
+    toml_error: Option<String>,
+}
+
+fn found_in(path: &str, content: &Content) -> Found {
+    let Content::Text(text) = content else {
+        return Found {
+            sites: Vec::new(),
+            toml_error: None,
+        };
+    };
+    let mut sites = all_sites(path, text);
+    let toml_error = match toml_sites(path, text) {
+        Ok(found) => {
+            sites.extend(found);
+            None
+        }
+        Err(error) => Some(error),
+    };
+    Found { sites, toml_error }
+}
+
+fn found_in_all(files: &[(String, Content)]) -> Vec<Found> {
+    let mut found: Vec<(usize, Found)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..WORKERS)
+            .map(|worker| {
+                scope.spawn(move || {
+                    files
+                        .iter()
+                        .enumerate()
+                        .skip(worker)
+                        .step_by(WORKERS)
+                        .map(|(index, (path, content))| (index, found_in(path, content)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|_| unreachable!("worker panicked"))
+            })
+            .collect()
+    });
+    found.sort_by_key(|(index, _)| *index);
+    found.into_iter().map(|(_, found)| found).collect()
+}
+
 struct Scan<'a> {
     expected: &'a Expected,
     rules: &'a Rules<'a>,
@@ -117,7 +170,7 @@ impl Scan<'_> {
         }
     }
 
-    fn file(&mut self, path: &str, content: &Content) {
+    fn file(&mut self, path: &str, content: &Content, found: Found) {
         let text = match content {
             Content::Text(text) => text,
             Content::NotRegular => return self.unscanned(path, "is not a regular file"),
@@ -126,12 +179,10 @@ impl Scan<'_> {
                 return self.problems.push(format!("{path}: {error}"));
             }
         };
-        let mut sites = all_sites(path, text);
-        match toml_sites(path, text) {
-            Ok(found) => sites.extend(found),
-            Err(error) => self
-                .problems
-                .push(format!("{path}: not valid TOML: {error}")),
+        let Found { sites, toml_error } = found;
+        if let Some(error) = toml_error {
+            self.problems
+                .push(format!("{path}: not valid TOML: {error}"));
         }
         let pins = || sites.iter().filter(|site| site.form != UNCLASSIFIED_FORM);
         let forms: BTreeSet<&'static str> = pins().map(|site| site.form).collect();
@@ -152,6 +203,12 @@ impl Scan<'_> {
     }
 
     fn judge(&mut self, path: &str, text: &str, sites: &[Site]) {
+        if sites
+            .iter()
+            .all(|site| site.value == self.expected.value(path, site.tool))
+        {
+            return;
+        }
         let lines: BTreeMap<usize, String> = logical(text)
             .into_iter()
             .map(|line| (line.number, line.text))
@@ -280,8 +337,8 @@ pub(super) fn verdict(
     if expected.samples.is_empty() {
         scan.problems.push("no generator sample".to_owned());
     }
-    for (path, content) in files {
-        scan.file(path, content);
+    for ((path, content), found) in files.iter().zip(found_in_all(files)) {
+        scan.file(path, content, found);
     }
     scan.stale_entries();
     scan.requirements();

@@ -37,6 +37,33 @@ pub(crate) fn program(name: &str) -> String {
         .unwrap_or_else(|| name.to_owned())
 }
 
+pub(crate) fn pack(archive: &Path, directory: &Path, member: &str) -> TestResult {
+    let status = std::process::Command::new(program("tar"))
+        .arg("--create")
+        .arg(format!("--use-compress-program={}", program("gzip")))
+        .arg("--file")
+        .arg(archive)
+        .arg("--directory")
+        .arg(directory)
+        .arg(member)
+        .status()?;
+    if !status.success() {
+        return Err(format!("tar could not pack {member}").into());
+    }
+    Ok(())
+}
+
+fn path_that_does_not_wait(work: &Path) -> Result<String, std::io::Error> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let clock = work.join("clock");
+    fs::create_dir_all(&clock)?;
+    let sleep = clock.join("sleep");
+    fs::write(&sleep, "#!/bin/sh\ncase \"$1\" in *.*) exec /bin/sleep \"$1\" ;; esac\n")?;
+    fs::set_permissions(&sleep, fs::Permissions::from_mode(0o755))?;
+    Ok(format!("{}:{TOOLS}", clock.display()))
+}
+
 fn indented_keys(text: &str, parent: &str, indent: usize) -> BTreeSet<String> {
     let pad = " ".repeat(indent);
     let header = format!("{pad}{parent}:");
@@ -115,18 +142,7 @@ fn the_binary_on_path_is_a_private_copy_that_a_change_to_the_tool_cache_cannot_r
     let packed = work.join("packed");
     fs::create_dir_all(&packed)?;
     fs::write(packed.join("velnor-ci"), binary)?;
-    assert!(
-        Command::new(program("tar"))
-            .arg("--create")
-            .arg(format!("--use-compress-program={}", program("gzip")))
-            .arg("--file")
-            .arg(release.join(ARCHIVE))
-            .arg("--directory")
-            .arg(&packed)
-            .arg("velnor-ci")
-            .status()?
-            .success()
-    );
+    pack(&release.join(ARCHIVE), &packed, "velnor-ci")?;
     let digest = Command::new(program("shasum"))
         .args(["-a", "256"])
         .arg(release.join(ARCHIVE))
@@ -151,7 +167,7 @@ fn the_binary_on_path_is_a_private_copy_that_a_change_to_the_tool_cache_cannot_r
         .env("RUNNER_TEMP", &temp)
         .env("GITHUB_PATH", &path_file)
         .env("GITHUB_ENV", work.join("env"))
-        .env("PATH", TOOLS)
+        .env("PATH", path_that_does_not_wait(&work)?)
         .status()?;
     assert!(status.success());
     let on_path = fs::read_to_string(&path_file)?;
@@ -197,18 +213,7 @@ impl Install {
         let packed = work.join("packed");
         fs::create_dir_all(&packed)?;
         fs::write(packed.join("velnor-ci"), Self::BINARY)?;
-        let status = std::process::Command::new(program("tar"))
-            .arg("--create")
-            .arg(format!("--use-compress-program={}", program("gzip")))
-            .arg("--file")
-            .arg(release.join(ARCHIVE))
-            .arg("--directory")
-            .arg(&packed)
-            .arg("velnor-ci")
-            .status()?;
-        if !status.success() {
-            return Err("tar could not pack the fixture archive".into());
-        }
+        pack(&release.join(ARCHIVE), &packed, "velnor-ci")?;
         Ok(Self {
             work,
             binary: Self::BINARY,
@@ -272,13 +277,14 @@ impl Install {
             .env("RUNNER_TEMP", self.work.join("temp"))
             .env("GITHUB_PATH", self.work.join("path"))
             .env("GITHUB_ENV", self.work.join("env"))
-            .env("PATH", TOOLS)
+            .env("PATH", path_that_does_not_wait(&self.work)?)
             .env_remove("RUNNER_TOOL_CACHE");
         if let Some(cache) = cache {
             command.env("RUNNER_TOOL_CACHE", cache);
         }
         if let Some(shims) = shim_dir {
-            command.env("PATH", format!("{}:{TOOLS}", shims.display()));
+            let path = path_that_does_not_wait(&self.work)?;
+            command.env("PATH", format!("{}:{path}", shims.display()));
         }
         configure(&mut command);
         Running::start(command, &self.work, std::time::Duration::from_secs(120))

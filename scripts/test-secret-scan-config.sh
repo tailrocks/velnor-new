@@ -57,6 +57,9 @@ print("\n".join(sorted({f["File"] for f in findings or []})))
   betterleaks dir . --no-banner --redact -c ../.betterleaks.toml \
     --report-format json --report-path ../betterleaks.json >../betterleaks.log 2>&1 || true
 )
+for scanner in gitleaks betterleaks; do
+  [ -f "$scanner.json" ] || { cat "$scanner.log" >&2; fail "$scanner wrote no report"; }
+done
 files_of gitleaks.json >gitleaks.files
 files_of betterleaks.json >betterleaks.files
 

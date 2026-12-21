@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
@@ -75,6 +76,12 @@ struct Listed {
     path: PathBuf,
 }
 
+fn is_script(binary: &Path) -> bool {
+    let mut head = [0; 2];
+    std::fs::File::open(binary).is_ok_and(|mut file| file.read_exact(&mut head).is_ok())
+        && head == *b"#!"
+}
+
 fn version_of(binary: &Path, world: &World) -> Result<String> {
     let output = Command::new(binary)
         .arg("--version")
@@ -99,6 +106,10 @@ pub(crate) fn real_mise(world: &World) -> Result<RealMise> {
         .filter(|candidate| is_executable(candidate));
     for candidate in candidates {
         let binary = std::fs::canonicalize(&candidate).context("resolve the real mise binary")?;
+        if is_script(&binary) {
+            seen.push(format!("{} is a script", binary.display()));
+            continue;
+        }
         let version = version_of(&binary, world)?;
         if version.split(' ').next() == Some(VERSION) {
             return Ok(RealMise { binary, version });
