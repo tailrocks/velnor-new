@@ -5,7 +5,6 @@ use std::path::Path;
 
 use crate::cache_credential_scrub_worktrees::{Home, SAVED, SECRET};
 
-pub(crate) const REFUSED: &str = "save=true\nsources=false\n";
 const CACHE: &str = ".cargo/registry/cache/index.example-1";
 const DATABASE: &str = ".cargo/git/db/shared-1";
 const INDEX: &str = ".cargo/registry/index/index.example-1";
@@ -31,7 +30,7 @@ fn intact(directory: &Path) -> bool {
     OUTSIDE.iter().all(|name| directory.join(name).is_file())
 }
 
-fn link_rows(token: &str) -> Vec<(&'static str, String, String)> {
+fn git_file_rows(token: &str) -> Vec<(&'static str, String, String)> {
     vec![
         (
             "cache",
@@ -89,6 +88,11 @@ fn link_rows(token: &str) -> Vec<(&'static str, String, String)> {
             format!("{CACHE}/super/vendor/.git"),
             "gitdir: ../.git/modules/vendor\n".into(),
         ),
+    ]
+}
+
+fn commondir_rows(token: &str) -> Vec<(&'static str, String, String)> {
+    vec![
         (
             "commondir",
             format!("{CACHE}/topic/commondir"),
@@ -120,11 +124,27 @@ fn link_rows(token: &str) -> Vec<(&'static str, String, String)> {
             token.to_owned(),
         ),
         (
+            "commondir-standalone",
+            format!("{CACHE}/standalone/commondir"),
+            "../main\n".into(),
+        ),
+        (
+            "commondir-index-case",
+            format!("{INDEX}/.cache/co/mm/CommonDir"),
+            "../main\n".into(),
+        ),
+        (
             "commondir-index-with-head",
             format!("{INDEX}/.cache/co/mm/commondir"),
             "../main\n".into(),
         ),
     ]
+}
+
+fn link_rows(token: &str) -> Vec<(&'static str, String, String)> {
+    let mut rows = git_file_rows(token);
+    rows.extend(commondir_rows(token));
+    rows
 }
 
 #[test]
@@ -151,11 +171,13 @@ fn a_git_link_or_commondir_file_anywhere_in_the_saved_paths_stops_the_sources_sa
             .write_unstaged(&format!("home/{DATABASE}/topic/HEAD"), HEAD);
         home.repo
             .write_unstaged(&format!("home/{DATABASE}/refs/heads/x/HEAD"), HEAD);
-        home.repo
-            .write_unstaged(&format!("home/{INDEX}/.cache/co/mm/HEAD"), HEAD);
+        if label == "commondir-index-with-head" {
+            home.repo
+                .write_unstaged(&format!("home/{INDEX}/.cache/co/mm/HEAD"), HEAD);
+        }
         let content = content.replace("{outside}", &outside.display().to_string());
         home.repo.write_unstaged(&format!("home/{link}"), &content);
-        if home.decide(label) != REFUSED || !intact(&outside) || !home.at(&link).is_file() {
+        if !home.refused_as_git_link(label) || !intact(&outside) || !home.at(&link).is_file() {
             wrong.push(label);
         }
     }
@@ -185,8 +207,9 @@ fn a_git_directory_and_an_index_entry_named_commondir_are_still_saved() {
         for (path, content) in &files {
             home.repo.write_unstaged(&format!("home/{path}"), content);
         }
+        let (written, _) = home.decide(label);
         let kept = files.iter().all(|(path, _)| home.at(path).is_file());
-        if home.decide(label) != SAVED || !kept {
+        if written != SAVED || !kept {
             wrong.push(label);
         }
     }

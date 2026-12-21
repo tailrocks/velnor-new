@@ -5,12 +5,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use crate::cache_credential_scrub_links::REFUSED;
 use crate::cache_private_repo::{GIT_LOCK, decide_with, private_checkout};
 use crate::io::Repo;
 
 pub(crate) const SECRET: &str = concat!("ghs_", "0123456789abcdefghijklmnopqrstuvwxyzAB");
 pub(crate) const SAVED: &str = "save=true\nsources=true\n";
+pub(crate) const REFUSED: &str = "save=true\nsources=false\n";
 
 pub(crate) struct Home {
     pub(crate) repo: Repo,
@@ -27,10 +27,18 @@ impl Home {
         self.repo.root().join("home").join(relative)
     }
 
-    pub(crate) fn decide(&self, label: &str) -> String {
+    pub(crate) fn decide(&self, label: &str) -> (String, String) {
         let (output, written) = decide_with(&self.repo, Some("true"));
         assert!(output.status.success(), "{label}: {output:?}");
-        written
+        (
+            written,
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+        )
+    }
+
+    pub(crate) fn refused_as_git_link(&self, label: &str) -> bool {
+        let (written, stdout) = self.decide(label);
+        written == REFUSED && stdout.contains("unchecked git link")
     }
 }
 
@@ -115,7 +123,7 @@ fn a_linked_worktree_whose_reflog_holds_a_token_stops_the_sources_save() {
         let worktree = main.with_file_name("topic");
         let admin = linked(&main, &worktree);
         assert!(admin.join("logs/HEAD").is_file(), "{label}");
-        if home.decide(label) != REFUSED {
+        if !home.refused_as_git_link(label) {
             wrong.push(label);
         }
     }
@@ -136,8 +144,7 @@ fn a_worktree_whose_main_repository_lies_outside_the_saved_paths_is_refused_and_
         fs::create_dir_all(main.join(".git/hooks")).unwrap_or_else(|e| unreachable!("{e}"));
         fs::write(main.join(".git/hooks/post-checkout"), "exit 0\n")
             .unwrap_or_else(|e| unreachable!("{e}"));
-        let written = home.decide(label);
-        if written != REFUSED
+        if !home.refused_as_git_link(label)
             || !admin.join("logs/HEAD").is_file()
             || !main.join(".git/logs/HEAD").is_file()
             || !main.join(".git/hooks/post-checkout").is_file()
