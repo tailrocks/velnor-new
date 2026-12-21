@@ -77,6 +77,7 @@ pub const PRIVATE_HANDOFF_HELPER: HelperGate = HelperGate::named("PRIVATE_HANDOF
 pub const PRIVATE_PREFIX_HELPER: HelperGate = HelperGate::named("PRIVATE_PREFIX_HELPER", 112);
 pub const PRIVATE_PURGE_HELPER: HelperGate = HelperGate::named("PRIVATE_PURGE_HELPER", 112).via("81eb49accb");
 pub const PRIVATE_SOURCES_HELPER: HelperGate = HelperGate::named("PRIVATE_SOURCES_HELPER", 112);
+pub const PRODUCER_NEEDED_BY_HELPER: HelperGate = HelperGate::named("PRODUCER_NEEDED_BY_HELPER", 139);
 pub const PR_LANE_PACKAGES_HELPER: HelperGate = HelperGate::named("PR_LANE_PACKAGES_HELPER", 126).via("951a585bd7");
 pub const PUBLIC_PROBE_FAILS_HELPER: HelperGate = HelperGate::named("PUBLIC_PROBE_FAILS_HELPER", 114).via("c9dfb11d50b1cbbf55273621878dd949d4a7c5f9");
 pub const PULL_REQUEST_AUDIT_HELPER: HelperGate = HelperGate::named("PULL_REQUEST_AUDIT_HELPER", 117).via("9433bccbaa317039437f9a05c670c400529ad63b");
@@ -188,6 +189,7 @@ pub const ALL: &[HelperGate] = &[
     PRIVATE_PREFIX_HELPER,
     PRIVATE_PURGE_HELPER,
     PRIVATE_SOURCES_HELPER,
+    PRODUCER_NEEDED_BY_HELPER,
     PR_LANE_PACKAGES_HELPER,
     PUBLIC_PROBE_FAILS_HELPER,
     PULL_REQUEST_AUDIT_HELPER,

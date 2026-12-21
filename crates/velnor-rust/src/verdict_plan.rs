@@ -110,6 +110,7 @@ impl PlanOutput {
                     JobCondition::ScheduleOrPush => event_is(event, &[SCHEDULE, PUSH])?,
                     JobCondition::DefaultBranchPush => event_is(event, &[PUSH])?,
                     JobCondition::MergeGroupNotPassed => !merge_group_ran,
+                    JobCondition::NeededBy(_) => true,
                 };
             }
             planned.insert(job.id.clone(), holds);
@@ -131,6 +132,7 @@ impl PlanOutput {
                 }
             }
         }
+        require_consumers(spec, &mut planned)?;
         test_lanes.retain(|_, jobs| !merge_group_ran && !jobs.is_empty());
         let run = outputs.get(REUSE_RUN_OUTPUT).map_or("", String::as_str);
         Ok(Self {
@@ -144,6 +146,32 @@ impl PlanOutput {
                 .collect(),
         })
     }
+}
+
+fn require_consumers(
+    spec: &VerdictSpec,
+    planned: &mut BTreeMap<JobId, bool>,
+) -> Result<(), String> {
+    for job in &spec.jobs {
+        for condition in &job.when {
+            let JobCondition::NeededBy(consumers) = condition else {
+                continue;
+            };
+            let mut needed = false;
+            for consumer in consumers {
+                needed |= *planned.get(consumer).ok_or_else(|| {
+                    format!(
+                        "{} is needed by {consumer}, which the gate does not know",
+                        job.id
+                    )
+                })?;
+            }
+            if !needed {
+                planned.insert(job.id.clone(), false);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn pull_request_packages(
@@ -206,5 +234,31 @@ mod tests {
         assert!(!planned("true", "push"));
         assert!(planned("false", "push"));
         assert!(planned("true", "pull_request"));
+    }
+
+    #[test]
+    fn a_private_producer_is_needed_exactly_when_a_recipient_is_planned() {
+        let spec = VerdictSpec::from_text(
+            "--plan rust-plan --job private-sources=needed-by:rust,policy --job rust=lane:root --job policy=policy",
+        )
+        .expect("the producer condition parses");
+        let producer = JobId::from_static("private-sources");
+        let outputs = BTreeMap::from([
+            ("rust_root_mode".to_owned(), "none".to_owned()),
+            ("rust_deny".to_owned(), "skip".to_owned()),
+            ("rust_machete".to_owned(), "skip".to_owned()),
+        ]);
+        let plan = PlanOutput::resolve(&spec, &outputs, Some("pull_request"))
+            .expect("the docs-only plan resolves");
+        assert!(!plan.planned[&producer]);
+
+        let outputs = BTreeMap::from([
+            ("rust_root_mode".to_owned(), "some".to_owned()),
+            ("rust_deny".to_owned(), "skip".to_owned()),
+            ("rust_machete".to_owned(), "skip".to_owned()),
+        ]);
+        let plan = PlanOutput::resolve(&spec, &outputs, Some("pull_request"))
+            .expect("the selected plan resolves");
+        assert!(plan.planned[&producer]);
     }
 }
