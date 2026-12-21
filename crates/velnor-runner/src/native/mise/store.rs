@@ -25,6 +25,7 @@ pub(super) struct JobStore {
     shims: (PathBuf, OwnedFd),
     canonical: Vec<PathBuf>,
     binary: PathBuf,
+    canonical_binary: PathBuf,
     digest: String,
 }
 
@@ -101,18 +102,23 @@ fn only_binary(directory: &OwnedFd, parent: &Path, binary: &str) -> Result<(), E
     Ok(())
 }
 
-async fn canonical_verified(path: &Path, held: &OwnedFd) -> Result<PathBuf, ExecError> {
-    let canon = tokio::fs::canonicalize(path)
-        .await
-        .map_err(|source| ExecError::io(format!("resolve {}", path.display()), source))?;
+async fn verify_same_directory(path: PathBuf, held: &OwnedFd) -> Result<(), ExecError> {
     let dup = held
         .try_clone()
         .map_err(|source| ExecError::io(format!("duplicate {}", path.display()), source))?;
-    let checked = canon.clone();
-    tokio::task::spawn_blocking(move || same_directory(&checked, &dup).map(|_| ()))
+    tokio::task::spawn_blocking(move || same_directory(&path, &dup).map(|_| ()))
         .await
-        .map_err(|error| task_failed(&error))??;
-    Ok(canon)
+        .map_err(|error| task_failed(&error))?
+}
+
+fn strip_home<'a>(home: &Path, path: &'a Path) -> Result<&'a Path, ExecError> {
+    path.strip_prefix(home).map_err(|_| {
+        ExecError::Invalid(format!(
+            "mise policy: {} is outside {}",
+            path.display(),
+            home.display()
+        ))
+    })
 }
 
 impl JobStore {
@@ -129,16 +135,22 @@ impl JobStore {
             tokio::task::spawn_blocking(move || open_below_unlinked(&home_path, &home_path))
                 .await
                 .map_err(|error| task_failed(&error))??;
+        let canonical_home = tokio::fs::canonicalize(home)
+            .await
+            .map_err(|source| ExecError::io(format!("resolve {}", home.display()), source))?;
+        verify_same_directory(canonical_home.clone(), &home_fd).await?;
         let mut held = Vec::with_capacity(roots.len());
-        let mut canonical = Vec::with_capacity(roots.len() + 1);
+        let mut canonical = Vec::with_capacity(roots.len());
         for root in roots {
             let fd = create_below_unlinked(home, root, mode).await?;
-            canonical.push(canonical_verified(root, &fd).await?);
+            let canon = canonical_home.join(strip_home(home, root)?);
+            verify_same_directory(canon.clone(), &fd).await?;
+            canonical.push(canon);
             held.push((root.to_path_buf(), fd));
         }
+        let canonical_binary = canonical_home.join(strip_home(home, binary)?);
         let temp = shims.parent().unwrap_or(shims);
         let shims_fd = create_below(temp, shims, mode).await?;
-        canonical.push(canonical_verified(shims, &shims_fd).await?);
         let store = Self {
             home: home.to_path_buf(),
             home_fd,
@@ -146,6 +158,7 @@ impl JobStore {
             shims: (shims.to_path_buf(), shims_fd),
             canonical,
             binary: binary.to_path_buf(),
+            canonical_binary,
             digest,
         };
         let check = store.try_clone()?;
@@ -178,20 +191,21 @@ impl JobStore {
             shims: (self.shims.0.clone(), shims),
             canonical: self.canonical.clone(),
             binary: self.binary.clone(),
+            canonical_binary: self.canonical_binary.clone(),
             digest: self.digest.clone(),
         })
     }
 
-    fn same_roots(&self) -> Result<Vec<OwnedFd>, ExecError> {
+    fn same_roots(&self) -> Result<(Vec<OwnedFd>, OwnedFd), ExecError> {
         let _ = same_directory(&self.home, &self.home_fd)?;
-        let mut opened = Vec::with_capacity(self.roots.len() + 1);
+        let mut opened = Vec::with_capacity(self.roots.len());
         for (path, held) in &self.roots {
             let dir = open_below_unlinked(&self.home, path)?;
             same_inode_fd(path, held, &dir)?;
             opened.push(dir);
         }
-        opened.push(same_directory(&self.shims.0, &self.shims.1)?);
-        Ok(opened)
+        let shims = same_directory(&self.shims.0, &self.shims.1)?;
+        Ok((opened, shims))
     }
 
     pub(super) async fn refuse_escapes(&self) -> Result<(), ExecError> {
@@ -199,14 +213,22 @@ impl JobStore {
         let cancelled = Arc::new(AtomicBool::new(false));
         let _guard = CancelOnDrop(Arc::clone(&cancelled));
         tokio::task::spawn_blocking(move || {
-            let (roots, descriptors, canonical) = {
-                let descriptors = store.same_roots()?;
-                let mut roots: Vec<PathBuf> =
+            let (roots, descriptors, canonical, shims_path, shims_fd, allowed_binaries) = {
+                let (descriptors, shims_fd) = store.same_roots()?;
+                let roots: Vec<PathBuf> =
                     store.roots.iter().map(|(path, _)| path.clone()).collect();
-                roots.push(store.shims.0.clone());
-                (roots, descriptors, store.canonical)
+                let allowed_binaries = vec![store.binary, store.canonical_binary];
+                (
+                    roots,
+                    descriptors,
+                    store.canonical,
+                    store.shims.0,
+                    shims_fd,
+                    allowed_binaries,
+                )
             };
-            escape::refuse_escapes(&roots, &descriptors, &canonical, &cancelled)
+            escape::refuse_escapes(&roots, &descriptors, &canonical, &cancelled)?;
+            escape::refuse_shims_escapes(&shims_path, &shims_fd, &allowed_binaries, &cancelled)
         })
         .await
         .map_err(|error| task_failed(&error))?

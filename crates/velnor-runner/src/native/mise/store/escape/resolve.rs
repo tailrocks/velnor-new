@@ -37,7 +37,7 @@ pub(super) enum Reached {
     Other,
 }
 
-pub(super) enum Opened {
+enum Opened {
     Directory(OwnedFd),
     Missing,
 }
@@ -66,7 +66,7 @@ fn work_budget(link: &Path) -> ExecError {
     ))
 }
 
-pub(super) fn open_cursor(
+fn open_cursor(
     root: &OwnedFd,
     base: &Path,
     parts: &[OsString],

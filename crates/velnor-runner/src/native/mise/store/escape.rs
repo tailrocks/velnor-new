@@ -8,10 +8,10 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, openat, statat};
+use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, openat, readlinkat, statat};
 use rustix::io::Errno;
 
-use self::resolve::{Cursor, Opened, Reached, Resolver, open_cursor};
+use self::resolve::{Cursor, Reached, Resolver};
 use crate::exec::ExecError;
 
 mod resolve;
@@ -60,78 +60,66 @@ struct Entries {
     links: Vec<(OsString, PathBuf)>,
 }
 
-struct Scan<'a> {
-    roots: &'a [PathBuf],
-    descriptors: &'a [OwnedFd],
-    canonical: &'a [PathBuf],
-    known: &'a mut HashMap<PathBuf, (Reached, usize)>,
-    reopens: &'a mut usize,
-    cancelled: &'a AtomicBool,
+fn read_entries(
+    dir_path: &Path,
+    parts: &[OsString],
+    directory: &OwnedFd,
+    cancelled: &AtomicBool,
+) -> Result<Entries, ExecError> {
+    check_cancelled(cancelled)?;
+    let mut children = Vec::new();
+    let mut links = Vec::new();
+    for entry in Dir::read_from(directory).map_err(read_failed(dir_path))? {
+        check_cancelled(cancelled)?;
+        let entry = entry.map_err(read_failed(dir_path))?;
+        let name = entry.file_name();
+        if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        let os_name = OsStr::from_bytes(name.to_bytes());
+        let entry_path = dir_path.join(os_name);
+        let kind = match entry.file_type() {
+            FileType::Unknown => statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)
+                .map(|stat| FileType::from_raw_mode(stat.st_mode))
+                .map_err(read_failed(&entry_path))?,
+            known => known,
+        };
+        match kind {
+            FileType::Directory => {
+                if parts.len() >= MAX_DEPTH {
+                    return Err(too_deep(&entry_path));
+                }
+                children.push(name.to_owned());
+            }
+            FileType::Symlink => links.push((os_name.to_os_string(), entry_path)),
+            _ => {}
+        }
+    }
+    Ok(Entries { children, links })
 }
 
-impl Scan<'_> {
-    fn read_entries(
-        &self,
-        dir_path: &Path,
-        parts: &[OsString],
-        directory: &OwnedFd,
-    ) -> Result<Entries, ExecError> {
-        check_cancelled(self.cancelled)?;
-        let mut children = Vec::new();
-        let mut links = Vec::new();
-        for entry in Dir::read_from(directory).map_err(read_failed(dir_path))? {
-            check_cancelled(self.cancelled)?;
-            let entry = entry.map_err(read_failed(dir_path))?;
-            let name = entry.file_name();
-            if matches!(name.to_bytes(), b"." | b"..") {
-                continue;
-            }
-            let os_name = OsStr::from_bytes(name.to_bytes());
-            let entry_path = dir_path.join(os_name);
-            let kind = match entry.file_type() {
-                FileType::Unknown => statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)
-                    .map(|stat| FileType::from_raw_mode(stat.st_mode))
-                    .map_err(read_failed(&entry_path))?,
-                known => known,
-            };
-            match kind {
-                FileType::Directory => {
-                    if parts.len() >= MAX_DEPTH {
-                        return Err(too_deep(&entry_path));
-                    }
-                    children.push(name.to_owned());
-                }
-                FileType::Symlink => links.push((os_name.to_os_string(), entry_path)),
-                _ => {}
-            }
-        }
-        Ok(Entries { children, links })
+fn open_frame_dir(
+    root: &OwnedFd,
+    base: &Path,
+    parts: &[OsString],
+    child_path: &Path,
+    cancelled: &AtomicBool,
+) -> Result<OwnedFd, ExecError> {
+    check_cancelled(cancelled)?;
+    let mut current = root
+        .try_clone()
+        .map_err(|source| ExecError::io(format!("duplicate {}", base.display()), source))?;
+    let mut reached = base.to_path_buf();
+    for part in parts {
+        check_cancelled(cancelled)?;
+        reached.push(part);
+        current = match openat(&current, part.as_os_str(), dir_flags(), Mode::empty()) {
+            Ok(next) => next,
+            Err(Errno::NOENT | Errno::LOOP | Errno::NOTDIR) => return Err(escapes(child_path)),
+            Err(errno) => return Err(read_failed(&reached)(errno)),
+        };
     }
-
-    fn directory(
-        &mut self,
-        root: usize,
-        parts: &[OsString],
-        directory: &OwnedFd,
-    ) -> Result<Vec<CString>, ExecError> {
-        let mut dir_path = self.roots[root].clone();
-        dir_path.extend(parts);
-        let Entries { children, links } = self.read_entries(&dir_path, parts, directory)?;
-        for (name, link_path) in links {
-            let mut resolver = Resolver::new(
-                self.roots,
-                self.descriptors,
-                self.canonical,
-                &link_path,
-                self.known,
-                self.reopens,
-                self.cancelled,
-            );
-            let from = Cursor::new(root, parts.to_vec());
-            resolver.through(from, directory, &name, link_path.clone())?;
-        }
-        Ok(children)
-    }
+    Ok(current)
 }
 
 fn evict_oldest(frames: &mut [Frame]) {
@@ -147,77 +135,124 @@ fn evict_oldest(frames: &mut [Frame]) {
     }
 }
 
+fn walk_tree(
+    base: &Path,
+    base_fd: &OwnedFd,
+    cancelled: &AtomicBool,
+    mut visit: impl FnMut(&[OsString], &OwnedFd, Vec<(OsString, PathBuf)>) -> Result<(), ExecError>,
+) -> Result<(), ExecError> {
+    let Entries {
+        children: initial,
+        links,
+    } = read_entries(base, &[], base_fd, cancelled)?;
+    visit(&[], base_fd, links)?;
+    if initial.is_empty() {
+        return Ok(());
+    }
+    let cloned = base_fd
+        .try_clone()
+        .map_err(|source| ExecError::io(format!("duplicate {}", base.display()), source))?;
+    let mut frames = vec![Frame {
+        parts: Vec::new(),
+        directory: Some(cloned),
+        children: initial,
+    }];
+    while let Some(top) = frames.last_mut() {
+        check_cancelled(cancelled)?;
+        let Some(child_name) = top.children.pop() else {
+            frames.pop();
+            continue;
+        };
+        let mut child_parts = top.parts.clone();
+        child_parts.push(OsString::from_vec(child_name.as_bytes().to_vec()));
+        let mut child_path = base.to_path_buf();
+        child_path.extend(&child_parts);
+        let parent_fd = match top.directory.as_ref() {
+            Some(fd) => fd,
+            None => top.directory.insert(open_frame_dir(
+                base_fd,
+                base,
+                &top.parts,
+                &child_path,
+                cancelled,
+            )?),
+        };
+        let child_fd = match openat(parent_fd, child_name.as_c_str(), dir_flags(), Mode::empty()) {
+            Ok(fd) => fd,
+            Err(Errno::LOOP | Errno::NOTDIR) => return Err(escapes(&child_path)),
+            Err(errno) => return Err(read_failed(&child_path)(errno)),
+        };
+        let Entries {
+            children: next_children,
+            links,
+        } = read_entries(&child_path, &child_parts, &child_fd, cancelled)?;
+        visit(&child_parts, &child_fd, links)?;
+        if !next_children.is_empty() {
+            evict_oldest(&mut frames);
+            frames.push(Frame {
+                parts: child_parts,
+                directory: Some(child_fd),
+                children: next_children,
+            });
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn refuse_escapes(
     roots: &[PathBuf],
     descriptors: &[OwnedFd],
     canonical: &[PathBuf],
     cancelled: &AtomicBool,
 ) -> Result<(), ExecError> {
-    let mut known = HashMap::new();
+    let mut known: HashMap<PathBuf, (Reached, usize)> = HashMap::new();
     let mut reopens = 0;
-    let mut scan = Scan {
-        roots,
-        descriptors,
-        canonical,
-        known: &mut known,
-        reopens: &mut reopens,
-        cancelled,
-    };
     for (root, base_fd) in descriptors.iter().enumerate() {
-        let initial = scan.directory(root, &[], base_fd)?;
-        if initial.is_empty() {
-            continue;
-        }
-        let cloned = base_fd.try_clone().map_err(|source| {
-            ExecError::io(format!("duplicate {}", roots[root].display()), source)
-        })?;
-        let mut frames = vec![Frame {
-            parts: Vec::new(),
-            directory: Some(cloned),
-            children: initial,
-        }];
-        while let Some(top) = frames.last_mut() {
-            check_cancelled(cancelled)?;
-            let Some(child_name) = top.children.pop() else {
-                frames.pop();
-                continue;
-            };
-            let mut child_parts = top.parts.clone();
-            child_parts.push(OsString::from_vec(child_name.as_bytes().to_vec()));
-            let mut child_path = roots[root].clone();
-            child_path.extend(&child_parts);
-            let parent_fd = match top.directory.as_ref() {
-                Some(fd) => fd,
-                None => match open_cursor(
-                    base_fd,
-                    &roots[root],
-                    &top.parts,
-                    &child_path,
-                    scan.reopens,
-                    cancelled,
-                )? {
-                    Opened::Directory(fd) => top.directory.insert(fd),
-                    Opened::Missing => return Err(escapes(&child_path)),
-                },
-            };
-            let child_fd =
-                match openat(parent_fd, child_name.as_c_str(), dir_flags(), Mode::empty()) {
-                    Ok(fd) => fd,
-                    Err(Errno::LOOP | Errno::NOTDIR) => return Err(escapes(&child_path)),
-                    Err(errno) => return Err(read_failed(&child_path)(errno)),
-                };
-            let next_children = scan.directory(root, &child_parts, &child_fd)?;
-            if !next_children.is_empty() {
-                evict_oldest(&mut frames);
-                frames.push(Frame {
-                    parts: child_parts,
-                    directory: Some(child_fd),
-                    children: next_children,
-                });
-            }
-        }
+        walk_tree(
+            &roots[root],
+            base_fd,
+            cancelled,
+            |parts, directory, links| {
+                for (name, link_path) in links {
+                    let mut resolver = Resolver::new(
+                        roots,
+                        descriptors,
+                        canonical,
+                        &link_path,
+                        &mut known,
+                        &mut reopens,
+                        cancelled,
+                    );
+                    let from = Cursor::new(root, parts.to_vec());
+                    resolver.through(from, directory, &name, link_path.clone())?;
+                }
+                Ok(())
+            },
+        )?;
     }
     Ok(())
+}
+
+pub(super) fn refuse_shims_escapes(
+    shims: &Path,
+    shims_fd: &OwnedFd,
+    allowed_binaries: &[PathBuf],
+    cancelled: &AtomicBool,
+) -> Result<(), ExecError> {
+    walk_tree(shims, shims_fd, cancelled, |parts, directory, links| {
+        for (name, link_path) in links {
+            check_cancelled(cancelled)?;
+            if !parts.is_empty() {
+                return Err(escapes(&link_path));
+            }
+            let raw = readlinkat(directory, &name, Vec::new()).map_err(read_failed(&link_path))?;
+            let target = PathBuf::from(OsString::from_vec(raw.into_bytes()));
+            if !allowed_binaries.contains(&target) {
+                return Err(escapes(&link_path));
+            }
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]

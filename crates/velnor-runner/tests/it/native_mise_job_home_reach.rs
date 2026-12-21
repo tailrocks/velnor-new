@@ -1,15 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, ensure};
 
 use crate::exec_support::Ran;
 use crate::mise_double::each_row;
-use crate::mise_job_home::{escape_refusal, link_refusal, tree, unfilled};
-use crate::mise_world::{World, assert_failed};
+use crate::mise_job_home::{
+    BASE_URL, DIGEST, double_digest, escape_refusal, link_refusal, tree, unfilled,
+};
+use crate::mise_world::{VERSION, World, assert_failed, job_fixture};
 use crate::native_mise_job_home_store::{double_server, plant, run_job};
 
 fn untouched(world: &World, ran: &Ran) -> Result<()> {
@@ -41,21 +43,82 @@ fn mise_action_refuses_a_shims_directory_planted_as_a_link() -> Result<()> {
 }
 
 #[test]
-fn mise_action_refuses_a_link_planted_inside_the_shims_directory() -> Result<()> {
+fn mise_action_accepts_mise_binary_shim_symlinks() -> Result<()> {
     let world = unfilled()?;
-    let outside = world.outside()?;
+    world.arm_probe()?;
+    let alias = world.root.join("alias");
+    symlink(&world.root, &alias)?;
+    let given_home = alias.join("home");
+    let raw_binary = given_home
+        .join(".local/share/velnor/mise")
+        .join(VERSION)
+        .join("mise");
+    let canonical_binary = std::fs::canonicalize(world.home())?
+        .join(".local/share/velnor/mise")
+        .join(VERSION)
+        .join("mise");
+    ensure!(raw_binary != canonical_binary, "spellings did not differ");
     let shims = world.temp().join("mise-shims");
-    let link = shims.join("tool");
-    plant(&link, outside.join("probe"))?;
-    world.arm_hooks(&[("install", ": > \"$MISE_SHIMS_DIR/tool\"")])?;
-    let ran = run_job(&world, &double_server()?)?;
-    assert_failed(&ran, &escape_refusal(&link));
-    ensure!(
-        world.mise_calls().is_empty(),
-        "mise ran: {:?}",
-        world.mise_calls()
-    );
-    untouched(&world, &ran)
+    plant(&shims.join("node"), &raw_binary)?;
+    plant(&shims.join("npm"), &canonical_binary)?;
+    let server = double_server()?;
+    let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
+    let digest = double_digest()?;
+    let base = server.base();
+    let home_text = given_home.display().to_string();
+    let ran = world.run(
+        &job,
+        &[
+            (BASE_URL, base.as_str()),
+            (DIGEST, digest.as_str()),
+            ("HOME", home_text.as_str()),
+        ],
+    )?;
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    Ok(())
+}
+
+#[test]
+fn mise_action_refuses_a_link_planted_inside_the_shims_directory() -> Result<()> {
+    let cases = ["outside", "nested", "sibling", "store-to-shims"];
+    each_row(&cases, |case| {
+        let world = unfilled()?;
+        let outside = world.outside()?;
+        let shims = world.temp().join("mise-shims");
+        world.arm_hooks(&[("install", ": > \"$MISE_SHIMS_DIR/tool\"")])?;
+        let link = match case {
+            "outside" => {
+                let link = shims.join("tool");
+                plant(&link, outside.join("probe"))?;
+                link
+            }
+            "nested" => {
+                let link = shims.join("sub/node");
+                plant(&link, world.job_binary())?;
+                link
+            }
+            "sibling" => {
+                let link = shims.join("other");
+                plant(&link, world.job_binary_dir().join("double.conf"))?;
+                link
+            }
+            "store-to-shims" => {
+                std::fs::create_dir_all(&shims)?;
+                let link = world.installs().join("escape-to-shims");
+                plant(&link, &shims)?;
+                link
+            }
+            other => anyhow::bail!("unexpected case {other}"),
+        };
+        let ran = run_job(&world, &double_server()?)?;
+        assert_failed(&ran, &escape_refusal(&link));
+        ensure!(
+            world.mise_calls().is_empty(),
+            "{case}: mise ran: {:?}",
+            world.mise_calls()
+        );
+        untouched(&world, &ran)
+    })
 }
 
 #[test]
