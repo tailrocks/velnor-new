@@ -31,10 +31,8 @@ fn intact(directory: &Path) -> bool {
     OUTSIDE.iter().all(|name| directory.join(name).is_file())
 }
 
-#[test]
-fn a_git_link_or_commondir_file_anywhere_in_the_saved_paths_stops_the_sources_save() {
-    let token = format!("https://x-access-token:{SECRET}@github.com/acme/x\n");
-    let rows: Vec<(&str, String, String)> = vec![
+fn link_rows(token: &str) -> Vec<(&'static str, String, String)> {
+    vec![
         (
             "cache",
             format!("{CACHE}/topic/.git"),
@@ -119,11 +117,21 @@ fn a_git_link_or_commondir_file_anywhere_in_the_saved_paths_stops_the_sources_sa
         (
             "commondir-token",
             format!("{DATABASE}/commondir"),
-            token.clone(),
+            token.to_owned(),
         ),
-    ];
+        (
+            "commondir-index-with-head",
+            format!("{INDEX}/.cache/co/mm/commondir"),
+            "../main\n".into(),
+        ),
+    ]
+}
+
+#[test]
+fn a_git_link_or_commondir_file_anywhere_in_the_saved_paths_stops_the_sources_save() {
+    let token = format!("https://x-access-token:{SECRET}@github.com/acme/x\n");
     let mut wrong = Vec::new();
-    for (label, link, content) in rows {
+    for (label, link, content) in link_rows(&token) {
         let home = Home::new(&format!("links-{label}"));
         plant_outside(&home);
         let outside = home.repo.root().join("outside/main");
@@ -143,6 +151,8 @@ fn a_git_link_or_commondir_file_anywhere_in_the_saved_paths_stops_the_sources_sa
             .write_unstaged(&format!("home/{DATABASE}/topic/HEAD"), HEAD);
         home.repo
             .write_unstaged(&format!("home/{DATABASE}/refs/heads/x/HEAD"), HEAD);
+        home.repo
+            .write_unstaged(&format!("home/{INDEX}/.cache/co/mm/HEAD"), HEAD);
         let content = content.replace("{outside}", &outside.display().to_string());
         home.repo.write_unstaged(&format!("home/{link}"), &content);
         if home.decide(label) != REFUSED || !intact(&outside) || !home.at(&link).is_file() {

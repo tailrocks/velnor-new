@@ -208,6 +208,7 @@ fn walk(
     } else {
         context
     };
+    let has_head = has_entry(&listed, HEAD, false);
     let mut subdirectories: Vec<(PathBuf, Context, Option<Identity>)> = Vec::new();
     for entry in listed {
         let path = entry.path();
@@ -222,7 +223,7 @@ fn walk(
             ));
         }
         let indexed = context == Context::Index && is_index_entry(&path, depth);
-        if kind.is_file() && GIT_LINKS.contains(&name.as_str()) && !indexed {
+        if kind.is_file() && GIT_LINKS.contains(&name.as_str()) && (!indexed || has_head) {
             return Some(format!("{} is an unchecked git link", shown(&path)));
         }
         let git = context.git() && !context.names_refs();
