@@ -134,18 +134,22 @@ impl PlanOutput {
         }
         require_consumers(spec, &mut planned)?;
         test_lanes.retain(|_, jobs| !merge_group_ran && !jobs.is_empty());
-        let run = outputs.get(REUSE_RUN_OUTPUT).map_or("", String::as_str);
         Ok(Self {
             planned,
             test_lanes,
             reused_lanes,
             reused_jobs,
-            reuse_notes: reused
-                .iter()
-                .map(|id| format!("reused: {id} passed in {run}"))
-                .collect(),
+            reuse_notes: reuse_notes(outputs, &reused),
         })
     }
+}
+
+fn reuse_notes(outputs: &BTreeMap<String, String>, reused: &BTreeSet<&str>) -> Vec<String> {
+    let run = outputs.get(REUSE_RUN_OUTPUT).map_or("", String::as_str);
+    reused
+        .iter()
+        .map(|id| format!("reused: {id} passed in {run}"))
+        .collect()
 }
 
 fn require_consumers(
