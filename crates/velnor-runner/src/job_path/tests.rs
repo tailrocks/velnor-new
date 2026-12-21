@@ -149,6 +149,22 @@ fn a_climb_dotdot_link_and_link_loop_are_refused() -> Result<()> {
         roots.directory(&tree.root.join("dangling/sub"), true),
         Err(PathError::BehindLink { .. })
     ));
+    symlink(tree.root.join("a"), tree.root.join("abs_in"))?;
+    symlink("abs_in/missing", tree.root.join("chained"))?;
+    assert!(matches!(
+        roots.directory(&tree.root.join("chained/sub"), true),
+        Err(PathError::BehindLink { .. })
+    ));
+    assert!(!tree.root.join("a/missing").exists());
+    assert!(matches!(
+        roots.directory(&tree.root.join("no_such/../../outside/b"), false),
+        Err(PathError::Outside { .. })
+    ));
+    assert!(matches!(
+        roots.directory(&tree.root.join("no_such/../../outside/b"), true),
+        Err(PathError::Outside { .. })
+    ));
+    assert!(!tree.root.join("no_such").exists());
     symlink(tree.root.join("loop"), tree.root.join("loop"))?;
     let looped = roots.directory(&tree.root.join("loop/x"), false);
     assert!(matches!(looped, Err(PathError::Links { .. })));

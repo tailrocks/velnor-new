@@ -4,13 +4,18 @@
 use std::ffi::{OsStr, OsString};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 
 use crate::broker::safe_fs::enter_directory;
 
 const RETAINED: usize = 32;
 
 pub(super) fn enter(parent: BorrowedFd<'_>, name: &OsStr) -> Result<OwnedFd> {
+    ensure!(
+        name != "." && name != "..",
+        "cache restore never leaves a declared path through {}",
+        name.display()
+    );
     enter_directory(parent, name).with_context(|| {
         format!(
             "cache restore never writes through a link: {} is not a directory",

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::VecDeque;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
@@ -11,7 +11,8 @@ use std::path::{Component, Path, PathBuf};
 use rustix::fs::{Mode, OFlags, mkdirat, openat, readlinkat};
 use rustix::io::Errno;
 
-use super::{JobRoots, PathError, Root, Slot, lexical};
+use super::anchor::remaining_path;
+use super::{JobRoots, PathError, Root, Slot};
 use crate::broker::safe_fs::{SEARCH_DIRECTORY, is_regular_mode, uninterrupted};
 
 const LINK_LIMIT: usize = 40;
@@ -32,7 +33,7 @@ pub(super) enum Reached {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-enum Step {
+pub(super) enum Step {
     Name(OsString),
     Parent,
 }
@@ -58,27 +59,16 @@ fn steps_of(path: &Path) -> Vec<Step> {
         .collect()
 }
 
-fn remaining_path(base: &Path, queue: &VecDeque<Step>) -> PathBuf {
-    let mut joined = base.to_path_buf();
-    for step in queue {
-        match step {
-            Step::Name(name) => joined.push(name),
-            Step::Parent => joined.push(".."),
-        }
-    }
-    lexical(&joined)
-}
-
-struct Cursor {
-    handle: OwnedFd,
-    ancestors: Vec<OwnedFd>,
-    real: PathBuf,
-    queue: VecDeque<Step>,
-    linked: usize,
+pub(super) struct Cursor {
+    pub(super) handle: OwnedFd,
+    pub(super) ancestors: Vec<OwnedFd>,
+    pub(super) real: PathBuf,
+    pub(super) queue: VecDeque<Step>,
+    pub(super) linked: usize,
 }
 
 impl Cursor {
-    fn at_root(
+    pub(super) fn at_root(
         root: &Root,
         asked: &Path,
         queue: VecDeque<Step>,
@@ -134,93 +124,6 @@ fn open_regular_file(opened: OwnedFd, at: PathBuf) -> Result<Reached, PathError>
 }
 
 impl JobRoots {
-    fn anchor(&self, path: &Path) -> Option<(&Root, VecDeque<Step>)> {
-        let mut best: Option<(&Root, usize, VecDeque<Step>)> = None;
-        if !path.is_absolute() {
-            return None;
-        }
-        for root in &self.roots {
-            for spelling in &root.spellings {
-                let Ok(rest) = path.strip_prefix(spelling) else {
-                    continue;
-                };
-                let depth = spelling.components().count();
-                if best.as_ref().is_none_or(|(_, deepest, _)| depth > *deepest) {
-                    let tail = rest
-                        .iter()
-                        .map(|name| Step::Name(OsStr::to_owned(name)))
-                        .collect();
-                    best = Some((root, depth, tail));
-                }
-            }
-        }
-        best.map(|(root, _, rest)| (root, rest))
-    }
-
-    fn is_root_ancestor(&self, path: &Path) -> bool {
-        self.roots
-            .iter()
-            .flat_map(|root| &root.spellings)
-            .any(|spelling| spelling != path && spelling.starts_with(path))
-    }
-
-    fn outside(&self, asked: &Path, reached: PathBuf) -> PathError {
-        PathError::Outside {
-            path: asked.to_path_buf(),
-            reached,
-            roots: self.listing(),
-        }
-    }
-
-    fn cursor(&self, asked: &Path, at: &Path) -> Result<Cursor, PathError> {
-        if !at.is_absolute() {
-            return Err(self.outside(asked, lexical(at)));
-        }
-        let mut prefix = PathBuf::new();
-        let mut rest = VecDeque::new();
-        for component in at.components() {
-            match component {
-                Component::RootDir | Component::Prefix(_) | Component::Normal(_)
-                    if rest.is_empty() =>
-                {
-                    prefix.push(component);
-                }
-                Component::Normal(name) => rest.push_back(Step::Name(name.to_owned())),
-                Component::ParentDir => rest.push_back(Step::Parent),
-                Component::CurDir | Component::RootDir | Component::Prefix(_) => {}
-            }
-        }
-        let Some((root, mut queue)) = self.anchor(&prefix) else {
-            return Err(self.outside(asked, lexical(at)));
-        };
-        queue.extend(rest);
-        Cursor::at_root(root, asked, queue, 0)
-    }
-
-    fn reenter(&self, asked: &Path, mut cursor: Cursor) -> Result<Cursor, PathError> {
-        let mut at = cursor.real;
-        loop {
-            if let Some((root, mut tail)) = self.anchor(&at) {
-                tail.extend(cursor.queue);
-                return Cursor::at_root(root, asked, tail, cursor.linked);
-            }
-            if cursor.queue.front() == Some(&Step::Parent) {
-                cursor.queue.pop_front();
-                cursor.linked = cursor.linked.saturating_sub(1);
-                at.pop();
-                continue;
-            }
-            if self.is_root_ancestor(&at)
-                && let Some(Step::Name(name)) = cursor.queue.pop_front()
-            {
-                cursor.linked = cursor.linked.saturating_sub(1);
-                at.push(name);
-                continue;
-            }
-            return Err(self.outside(asked, remaining_path(&at, &cursor.queue)));
-        }
-    }
-
     fn read_non_dir(
         cursor: Cursor,
         asked: &Path,
@@ -270,11 +173,26 @@ impl JobRoots {
             let mut next = self.cursor(asked, target)?;
             let target_len = next.queue.len();
             next.queue.extend(tail);
-            next.linked = target_len;
+            next.linked = target_len.saturating_add(cursor.linked);
             return Ok(next);
         }
         cursor.prepend(steps_of(target));
         Ok(cursor)
+    }
+
+    fn check_climb(
+        &self,
+        asked: &Path,
+        at: &Path,
+        queue: &VecDeque<Step>,
+    ) -> Result<(), PathError> {
+        if queue.contains(&Step::Parent) {
+            let target = remaining_path(at, queue);
+            if self.anchor(&target).is_none() {
+                return Err(self.outside(asked, target));
+            }
+        }
+        Ok(())
     }
 
     fn create_dir(
@@ -364,9 +282,13 @@ impl JobRoots {
                     });
                 }
                 Err(Errno::NOENT) if create && !wants_file => {
+                    self.check_climb(path, &at, &cursor.queue)?;
                     Self::create_dir(&mut cursor, name, &at, &mut retries)?;
                 }
-                Err(Errno::NOENT) => return Ok(None),
+                Err(Errno::NOENT) => {
+                    self.check_climb(path, &at, &cursor.queue)?;
+                    return Ok(None);
+                }
                 Err(Errno::LOOP | Errno::NOTDIR | Errno::MLINK) => {
                     match Self::read_non_dir(cursor, path, name, at, last, final_step)? {
                         FollowOutcome::Done(reached) => return Ok(Some(reached)),

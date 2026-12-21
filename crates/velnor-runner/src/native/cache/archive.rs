@@ -283,9 +283,9 @@ impl<'a, W: Write> Packer<'a, W> {
 }
 
 fn refuse_nested(roots: &[PathBuf], job: &JobRoots) -> Result<()> {
-    let nesting = Nesting::new(roots);
+    let nesting = Nesting::new(roots, job)?;
     for (index, inner) in roots.iter().enumerate() {
-        if let Some((outer, below)) = nesting.below(roots, index)? {
+        if let Some((outer, below)) = nesting.below(roots, index, job)? {
             refuse_through_links(job, &roots[outer], &below, inner)?;
         }
     }

@@ -128,6 +128,11 @@ fn save_and_restore_refuse_paths_through_links_and_dotdot_links_pointing_out() -
             if !store.entries()?.is_empty() {
                 problems.push(format!("{fixture}/{tag}: the store holds an entry"));
             }
+            if run.ran.stdout.contains("Cache not found")
+                || run.ran.stdout.contains("Cache restored")
+            {
+                problems.push(format!("{fixture}/{tag}: cache lookup ran despite refusal"));
+            }
         }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));

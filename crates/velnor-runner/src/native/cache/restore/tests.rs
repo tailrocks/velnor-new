@@ -179,7 +179,7 @@ fn finalizing_the_directories_stops_once_the_job_is_cancelled() -> Result<()> {
     let root = dir.join("dest");
     fs::create_dir_all(&root)?;
     let job = job();
-    let mut restore = Restore::new(std::slice::from_ref(&root), &job, Umask::read());
+    let mut restore = Restore::new(std::slice::from_ref(&root), &job, Umask::read())?;
     restore.open(0)?;
     for index in 0..DIRECTORIES {
         let name = format!("d{index}");

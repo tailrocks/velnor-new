@@ -1,15 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::os::fd::OwnedFd;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
-use crate::job_path::JobRoots;
 use anyhow::{Context, Result, ensure};
+
+use crate::job_path::{JobRoots, PathError};
 
 pub(super) enum Parent {
     Unresolved,
@@ -22,13 +21,12 @@ pub(super) enum Link {
     Below { outer: usize, below: Vec<OsString> },
 }
 
-type Identity = (u64, u64);
+type Identity = (i128, i128);
 
 const LINK_LIMIT: usize = 40;
 
-fn identity(path: &Path) -> Option<Identity> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    Some((meta.dev(), meta.ino()))
+fn identity(job: &JobRoots, path: &Path) -> Result<Option<Identity>, PathError> {
+    Ok(job.inspect(path)?.map(|entry| entry.dev_ino))
 }
 
 fn names(path: &Path) -> impl DoubleEndedIterator<Item = OsString> + '_ {
@@ -45,28 +43,44 @@ pub(super) struct Nesting {
 }
 
 impl Nesting {
-    pub(super) fn new(declared: &[PathBuf]) -> Self {
+    pub(super) fn new(declared: &[PathBuf], job: &JobRoots) -> Result<Self> {
         let mut nesting = Self {
             texts: declared.iter().cloned().zip(0..).collect(),
             identities: HashMap::new(),
         };
         for index in 0..declared.len() {
-            nesting.note(declared, index);
+            nesting.note(declared, index, job)?;
         }
-        nesting
+        Ok(nesting)
     }
 
-    pub(super) fn note(&mut self, declared: &[PathBuf], index: usize) {
-        if let Some(here) = identity(&declared[index]) {
+    pub(super) fn note(
+        &mut self,
+        declared: &[PathBuf],
+        index: usize,
+        job: &JobRoots,
+    ) -> Result<()> {
+        if let Some(here) = identity(job, &declared[index])? {
             self.identities.insert(here, index);
         }
+        Ok(())
     }
 
-    fn root_at(&self, declared: &[PathBuf], here: Identity, index: usize) -> Option<usize> {
-        self.identities
-            .get(&here)
-            .copied()
-            .filter(|&outer| outer != index && identity(&declared[outer]) == Some(here))
+    fn root_at(
+        &self,
+        declared: &[PathBuf],
+        here: Identity,
+        index: usize,
+        job: &JobRoots,
+    ) -> Result<Option<usize>> {
+        let Some(&outer) = self.identities.get(&here) else {
+            return Ok(None);
+        };
+        if outer != index && identity(job, &declared[outer])? == Some(here) {
+            Ok(Some(outer))
+        } else {
+            Ok(None)
+        }
     }
 
     fn outer_of(&self, path: &Path) -> Option<usize> {
@@ -75,24 +89,39 @@ impl Nesting {
             .find_map(|ancestor| self.texts.get(ancestor).copied())
     }
 
-    fn walk(&self, declared: &[PathBuf], index: usize) -> Result<Option<(usize, Vec<OsString>)>> {
+    fn walk(
+        &self,
+        declared: &[PathBuf],
+        index: usize,
+        job: &JobRoots,
+    ) -> Result<Option<(usize, Vec<OsString>)>> {
         let path = &declared[index];
+        if let Ok((_, rest)) = job.anchor_names(path, path)
+            && rest.is_empty()
+        {
+            return Ok(None);
+        }
         let Some(parent) = path.parent() else {
             return Ok(None);
         };
-        let mut at = PathBuf::from("/");
-        let mut queue: VecDeque<OsString> = names(parent).collect();
+        let (mut at, mut queue) = job.anchor_names(path, parent)?;
         let mut links = 0;
         while let Some(part) = queue.pop_front() {
             if part == ".." {
                 at.pop();
+                at = job.step_above(path, at, &mut queue)?;
                 continue;
             }
             let next = at.join(&part);
-            let Some(here) = identity(&next) else {
+            let Some(entry) = job.inspect(&next)? else {
                 return Ok(None);
             };
-            if let Some(outer) = self.root_at(declared, here, index) {
+            if links == 0 && entry.link.is_none() && queue.front().is_some_and(|step| step == "..")
+            {
+                queue.pop_front();
+                continue;
+            }
+            if let Some(outer) = self.root_at(declared, entry.dev_ino, index, job)? {
                 let below: Vec<OsString> = queue.into_iter().collect();
                 ensure!(
                     below.iter().all(|name| name != ".."),
@@ -101,22 +130,25 @@ impl Nesting {
                 );
                 return Ok(Some((outer, below)));
             }
-            match fs::read_link(&next) {
-                Ok(target) => {
-                    links += 1;
-                    ensure!(
-                        links <= LINK_LIMIT,
-                        "resolve {}: too many links",
-                        path.display()
-                    );
-                    if target.is_absolute() {
-                        at = PathBuf::from("/");
-                    }
+            if let Some(target) = entry.link {
+                links += 1;
+                ensure!(
+                    links <= LINK_LIMIT,
+                    "resolve {}: too many links",
+                    path.display()
+                );
+                if target.is_absolute() {
+                    let (root, mut target_queue) = job.anchor_names(path, &target)?;
+                    target_queue.extend(queue);
+                    at = root;
+                    queue = target_queue;
+                } else {
                     for name in names(&target).rev() {
                         queue.push_front(name);
                     }
                 }
-                Err(_) => at = next,
+            } else {
+                at = next;
             }
         }
         Ok(None)
@@ -126,10 +158,20 @@ impl Nesting {
         &self,
         declared: &[PathBuf],
         index: usize,
+        job: &JobRoots,
     ) -> Result<Option<(usize, Vec<OsString>)>> {
         let path = &declared[index];
+        if path.file_name().is_none() {
+            return Ok(None);
+        }
+        let has_parent = path
+            .components()
+            .any(|component| component == Component::ParentDir);
+        if has_parent {
+            return self.walk(declared, index, job);
+        }
         let Some(outer) = self.outer_of(path) else {
-            return self.walk(declared, index);
+            return self.walk(declared, index, job);
         };
         let below = path
             .parent()
@@ -147,13 +189,15 @@ impl Nesting {
         index: usize,
         job: &JobRoots,
     ) -> Result<Link> {
-        Ok(if let Some((outer, below)) = self.below(declared, index)? {
-            Link::Below { outer, below }
-        } else {
-            let slot = job
-                .slot(&declared[index], true)?
-                .context("open the parent of a declared path")?;
-            Link::Free(slot.parent, slot.name)
-        })
+        Ok(
+            if let Some((outer, below)) = self.below(declared, index, job)? {
+                Link::Below { outer, below }
+            } else {
+                let slot = job
+                    .slot(&declared[index], true)?
+                    .context("open the parent of a declared path")?;
+                Link::Free(slot.parent, slot.name)
+            },
+        )
     }
 }

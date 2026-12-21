@@ -101,18 +101,18 @@ fn open_root(parent: BorrowedFd<'_>, name: &OsStr) -> Result<OwnedFd> {
 }
 
 impl<'a> Restore<'a> {
-    fn new(declared: &[PathBuf], job: &'a JobRoots, umask: Umask) -> Self {
-        Self {
+    fn new(declared: &[PathBuf], job: &'a JobRoots, umask: Umask) -> Result<Self> {
+        Ok(Self {
             job,
             paths: declared.to_vec(),
-            nesting: Nesting::new(declared),
+            nesting: Nesting::new(declared, job)?,
             parents: declared.iter().map(|_| Parent::Unresolved).collect(),
             roots: declared.iter().map(|_| Root::Fresh).collect(),
             current: None,
             descent: Descent::default(),
             pending: Vec::new(),
             umask,
-        }
+        })
     }
 
     fn name(&mut self, index: usize) -> Result<OsString> {
@@ -169,7 +169,7 @@ impl<'a> Restore<'a> {
         let name = self.name(index)?;
         let root = open_root(self.parent(index)?, &name)?;
         self.roots[index] = Root::Open(root);
-        self.nesting.note(&self.paths, index);
+        self.nesting.note(&self.paths, index, self.job)?;
         Ok(())
     }
 
@@ -198,7 +198,7 @@ impl<'a> Restore<'a> {
         let umask = self.umask;
         place(self.parent(index)?, &name, entry, stamp, umask, cancel)?;
         self.roots[index] = Root::Closed;
-        self.nesting.note(&self.paths, index);
+        self.nesting.note(&self.paths, index, self.job)?;
         Ok(())
     }
 
@@ -246,7 +246,7 @@ impl<'a> Restore<'a> {
         link_file(source.as_fd(), &from, parent.as_fd(), &name)?;
         if rest.is_empty() {
             self.roots[index] = Root::Closed;
-            self.nesting.note(&self.paths, index);
+            self.nesting.note(&self.paths, index, self.job)?;
         }
         Ok(())
     }
@@ -285,7 +285,7 @@ pub(super) fn unpack(
         }
     };
     let mut tar = Archive::new(BufReader::with_capacity(BUFFER, file));
-    let mut restore = Restore::new(roots, job, umask);
+    let mut restore = Restore::new(roots, job, umask)?;
     let mut members = 0_u64;
     for entry in tar.entries().context("read the cache archive")? {
         checkpoint(cancel)?;

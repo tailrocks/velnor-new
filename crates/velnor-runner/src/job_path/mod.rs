@@ -1,18 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod anchor;
 mod reach;
 #[cfg(test)]
 mod tests;
 
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io;
 use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use rustix::fs::{AtFlags, statat};
+use rustix::fs::{AtFlags, FileType, readlinkat, statat};
 use rustix::io::Errno;
 
 use crate::broker::safe_fs::search_path;
@@ -35,6 +38,11 @@ pub(crate) struct Slot {
     pub(crate) parent: OwnedFd,
     pub(crate) name: OsString,
     pub(crate) real: PathBuf,
+}
+
+pub(crate) struct Entry {
+    pub(crate) dev_ino: (i128, i128),
+    pub(crate) link: Option<PathBuf>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -190,6 +198,54 @@ impl JobRoots {
                 source: error.into(),
             }),
         }
+    }
+
+    pub(crate) fn inspect(&self, path: &Path) -> Result<Option<Entry>, PathError> {
+        let Some(slot) = self.slot(path, false)? else {
+            return Ok(None);
+        };
+        let stat = match statat(&slot.parent, &slot.name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(stat) => stat,
+            Err(Errno::NOENT) => return Ok(None),
+            Err(error) => {
+                return Err(PathError::Io {
+                    path: slot.real,
+                    source: error.into(),
+                });
+            }
+        };
+        let link = if FileType::from_raw_mode(stat.st_mode) == FileType::Symlink {
+            let target = readlinkat(&slot.parent, &slot.name, Vec::new()).map_err(|error| {
+                PathError::Io {
+                    path: slot.real.clone(),
+                    source: error.into(),
+                }
+            })?;
+            Some(PathBuf::from(OsString::from_vec(target.into_bytes())))
+        } else {
+            None
+        };
+        Ok(Some(Entry {
+            dev_ino: (i128::from(stat.st_dev), i128::from(stat.st_ino)),
+            link,
+        }))
+    }
+
+    pub(crate) fn anchor_names(
+        &self,
+        asked: &Path,
+        at: &Path,
+    ) -> Result<(PathBuf, VecDeque<OsString>), PathError> {
+        self.split_names(asked, at)
+    }
+
+    pub(crate) fn step_above(
+        &self,
+        asked: &Path,
+        at: PathBuf,
+        queue: &mut VecDeque<OsString>,
+    ) -> Result<PathBuf, PathError> {
+        self.reenter_names(asked, at, queue)
     }
 
     pub(crate) fn file(&self, path: &Path) -> Result<File, PathError> {

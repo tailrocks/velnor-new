@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use futures_util::future::try_join_all;
@@ -46,6 +46,21 @@ fn digest_matches(expected: Option<&str>, actual: &str) -> bool {
             .strip_prefix("sha256:")
             .is_some_and(|hex| hex.eq_ignore_ascii_case(actual))
     })
+}
+
+fn reported_path(roots: &JobRoots, destination: PathBuf) -> PathBuf {
+    if destination
+        .components()
+        .any(|component| component == Component::ParentDir)
+    {
+        roots
+            .directory(&destination, false)
+            .ok()
+            .flatten()
+            .map_or_else(|| lexical(&destination), |(_, real)| real)
+    } else {
+        destination
+    }
 }
 
 async fn download(
@@ -123,7 +138,10 @@ async fn download(
         "Total of {} artifact(s) downloaded",
         artifacts.len()
     ));
-    ctx.set_output("download-path", lexical(&destination).to_string_lossy());
+    ctx.set_output(
+        "download-path",
+        reported_path(&roots, destination).to_string_lossy(),
+    );
     Ok(StepResult::Succeeded)
 }
 

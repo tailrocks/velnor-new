@@ -71,3 +71,56 @@ fn a_nested_root_under_an_outer_root_restored_as_a_file_is_refused() -> Result<(
     assert!(fs::symlink_metadata(&data)?.is_file());
     Ok(())
 }
+
+#[test]
+fn a_sibling_spelled_with_dotdot_does_not_nest_under_a_regular_root_or_descend_parent() -> Result<()>
+{
+    let dir = std::env::temp_dir().join(format!("velnor-restore-{}", uuid::Uuid::new_v4()));
+    let _cleanup = Cleanup(dir.clone());
+    let workspace = dir.join("workspace");
+    fs::create_dir_all(workspace.join("data"))?;
+    let archive = dir.join("in.tar");
+    write_tar(
+        &archive,
+        &[
+            ("0/", EntryType::Directory, None),
+            ("1/", EntryType::Directory, None),
+            ("1/f", EntryType::Regular, None),
+        ],
+    )?;
+    let data = workspace.join("data");
+    let other = data.join("../other");
+    unpack(&archive, &[data, other], &job(), Umask::read(), None)?;
+    assert_eq!(fs::read_to_string(workspace.join("other/f"))?, "data");
+
+    let linked_ws = dir.join("linked");
+    fs::create_dir_all(linked_ws.join("sub/deep"))?;
+    std::os::unix::fs::symlink("sub/deep", linked_ws.join("data"))?;
+    let linked_archive = dir.join("linked.tar");
+    write_tar(
+        &linked_archive,
+        &[
+            ("1/", EntryType::Directory, None),
+            ("1/f", EntryType::Regular, None),
+            ("0/", EntryType::Directory, None),
+        ],
+    )?;
+    let linked_data = linked_ws.join("data");
+    let linked_other = linked_data.join("../other");
+    let refused = unpack(
+        &linked_archive,
+        &[linked_data, linked_other],
+        &job(),
+        Umask::read(),
+        None,
+    );
+    let error = refused.err().map(|error| format!("{error:#}"));
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|text| text.contains("leaves another declared path through a link")),
+        "{error:?}"
+    );
+    assert!(!linked_ws.join("sub/other").exists());
+    Ok(())
+}
