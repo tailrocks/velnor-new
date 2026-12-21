@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs::File;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Component, Path};
 
 use rustix::fs::{
-    AtFlags, CWD, Dir, FileType, FlockOperation, Mode, OFlags, flock, mkdirat, open, openat,
+    AtFlags, CWD, Dir, FileType, FlockOperation, Mode, OFlags, flock, fstat, mkdirat, open, openat,
     renameat, statat, unlinkat,
 };
 use rustix::io::Errno;
@@ -17,13 +17,26 @@ fn directory() -> OFlags {
     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
 }
 
+pub(in crate::native::mise) fn linked(path: &Path) -> ExecError {
+    ExecError::Invalid(format!(
+        "mise policy: {} is a link or not a directory; refusing to install through it",
+        path.display()
+    ))
+}
+
+fn open_base(base: &Path) -> Result<OwnedFd, ExecError> {
+    match open(base, directory(), Mode::empty()) {
+        Ok(opened) => Ok(opened),
+        Err(Errno::LOOP | Errno::NOTDIR) => Err(linked(base)),
+        Err(error) => Err(ExecError::io(
+            format!("open {}", base.display()),
+            error.into(),
+        )),
+    }
+}
+
 fn walk(base: &Path, relative: &Path, mode: Mode) -> Result<OwnedFd, ExecError> {
-    let mut current: OwnedFd = open(
-        base,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map_err(|error| ExecError::io(format!("open {}", base.display()), error.into()))?;
+    let mut current = open_base(base)?;
     let mut reached = base.to_path_buf();
     for component in relative.components() {
         let Component::Normal(name) = component else {
@@ -45,12 +58,7 @@ fn walk(base: &Path, relative: &Path, mode: Mode) -> Result<OwnedFd, ExecError> 
         }
         current = match openat(&current, name, directory(), Mode::empty()) {
             Ok(next) => next,
-            Err(Errno::LOOP | Errno::NOTDIR) => {
-                return Err(ExecError::Invalid(format!(
-                    "mise policy: {} is a link or not a directory; refusing to install through it",
-                    reached.display()
-                )));
-            }
+            Err(Errno::LOOP | Errno::NOTDIR) => return Err(linked(&reached)),
             Err(error) => {
                 return Err(ExecError::io(
                     format!("open {}", reached.display()),
@@ -165,6 +173,38 @@ pub(in crate::native::mise) fn remove_prefixed(
             }
             Err(errno) => return Err(failed(&shown, errno)),
         }
+    }
+    Ok(())
+}
+
+fn same_inode(directory: &OwnedFd, name: &str, written: &rustix::fs::Stat) -> bool {
+    statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)
+        .is_ok_and(|stat| stat.st_dev == written.st_dev && stat.st_ino == written.st_ino)
+}
+
+fn planted(name: &str) -> ExecError {
+    ExecError::Invalid(format!(
+        "mise policy: {name} is a link or not the verified file; refusing to install through it"
+    ))
+}
+
+pub(in crate::native::mise) fn replace_file(
+    directory: &OwnedFd,
+    from: &str,
+    to: &str,
+    source: impl AsFd,
+) -> Result<(), ExecError> {
+    let written =
+        fstat(source).map_err(|errno| ExecError::io(format!("stat {from}"), errno.into()))?;
+    if !same_inode(directory, from, &written) {
+        remove_file(directory, from);
+        return Err(planted(to));
+    }
+    rename_within(directory, from, to)
+        .map_err(|errno| ExecError::io(format!("install {to}"), errno.into()))?;
+    if !same_inode(directory, to, &written) {
+        remove_file(directory, to);
+        return Err(planted(to));
     }
     Ok(())
 }

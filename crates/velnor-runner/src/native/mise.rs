@@ -23,6 +23,7 @@ mod paths;
 mod pin;
 mod readonly;
 mod source;
+mod store;
 #[cfg(test)]
 mod testing;
 mod tools;
@@ -36,6 +37,7 @@ use self::isolation::Isolation;
 use self::key::ToolsKey;
 use self::pin::require_pinned_revision;
 use self::source::{Install, ToolsSource, select};
+use self::store::JobStore;
 use self::tools::resolve;
 use super::composite::SetupVelnor;
 use super::mise_committed::read_key_files;
@@ -77,10 +79,11 @@ struct Mise {
     cwd: PathBuf,
     env: Vec<(String, String)>,
     inherited_path: String,
+    store: Option<JobStore>,
 }
 
 impl Mise {
-    fn new(install: &Install, isolation: &Isolation) -> Self {
+    fn new(install: &Install, isolation: &Isolation, store: Option<JobStore>) -> Self {
         let env = isolation.env(&install.store);
         let inherited_path = env
             .iter()
@@ -91,10 +94,26 @@ impl Mise {
             cwd: isolation.config_dir(),
             env,
             inherited_path,
+            store,
+        }
+    }
+
+    async fn guard(&self) -> Result<(), ExecError> {
+        match &self.store {
+            Some(store) => store.refuse_escapes().await,
+            None => Ok(()),
+        }
+    }
+
+    async fn prepare(&self) -> Result<(), ExecError> {
+        match &self.store {
+            Some(store) => store.confirm().await,
+            None => Ok(()),
         }
     }
 
     async fn capture(&self, ctx: &mut StepContext<'_>, args: &[&str]) -> Result<String, ExecError> {
+        self.prepare().await?;
         let words: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
         let bytes = ctx
             .capture_bytes((&self.program, &words, &self.cwd, &self.env), false)
@@ -134,6 +153,8 @@ async fn install_into_job(
     if routed && args.len() > 2 && !args.iter().any(|arg| arg == MBX_TOOL) {
         args.push(MBX_TOOL.to_owned());
     }
+    mise.guard().await?;
+    mise.prepare().await?;
     let spec = (
         mise.program.as_str(),
         args.as_slice(),
@@ -172,19 +193,24 @@ async fn mise_action(
     if let Some(directory) = &inputs.binary_only {
         require_runner_temp(directory, ctx)?;
     }
-    if let ToolsSource::Job(install) = &source {
-        let verified = verify_inputs(inputs)?;
-        install.create_homes().await?;
-        let fetched = provision(ctx, inputs, &verified, &install.binary).await?;
-        if fetched == Fetched::Cancelled {
-            return Ok(StepResult::Cancelled);
+    let store = match &source {
+        ToolsSource::Job(install) => {
+            let verified = verify_inputs(inputs)?;
+            let store = install.create_homes(verified.digest()).await?;
+            let fetched = provision(ctx, inputs, &verified, &install.binary).await?;
+            if fetched == Fetched::Cancelled {
+                return Ok(StepResult::Cancelled);
+            }
+            Some(store)
         }
-    }
+        ToolsSource::Host(_) => None,
+    };
     let Some(accepted) = &accepted else {
         return binary_only(ctx, source.install()).await;
     };
     let isolation = Isolation::create(ctx.temp, accepted).await?;
-    let mise = Mise::new(source.install(), &isolation);
+    let mise = Mise::new(source.install(), &isolation, store);
+    mise.guard().await?;
     let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;
     require_sole_config(&isolation.config_file(), &loaded)?;
     match &source {

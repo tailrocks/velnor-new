@@ -118,3 +118,57 @@ impl World {
         self.run(job, &[(BASE_URL, &server.base())])
     }
 }
+
+pub(crate) fn escape_refusal(link: &Path) -> String {
+    format!(
+        "mise policy: {} leads out of the job's tools store; refusing to install through it",
+        link.display()
+    )
+}
+
+pub(crate) fn link_refusal(path: &Path) -> String {
+    format!(
+        "mise policy: {} is a link or not a directory; refusing to install through it",
+        path.display()
+    )
+}
+
+impl World {
+    pub(crate) fn installs(&self) -> PathBuf {
+        self.home().join(".local/share/mise/installs")
+    }
+
+    pub(crate) fn outside(&self) -> Result<PathBuf> {
+        let outside = self.root.join("outside");
+        std::fs::create_dir_all(&outside).context("create the outside directory")?;
+        Ok(outside)
+    }
+
+    pub(crate) fn arm_hooks(&self, hooks: &[(&str, &str)]) -> Result<()> {
+        let mut settings = Vec::new();
+        for (subcommand, body) in hooks {
+            let script = self.root.join(format!("hook-{subcommand}.sh"));
+            std::fs::write(&script, format!("#!/bin/sh\nset -e\n{body}\n"))
+                .context("write a mise double hook")?;
+            settings.push((format!("HOOK_{subcommand}"), script.display().to_string()));
+        }
+        let pairs: Vec<(&str, &str)> = settings
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        self.configure_job_double(&pairs)
+    }
+
+    pub(crate) fn arm_probe(&self) -> Result<()> {
+        self.arm_hooks(&[(
+            "install",
+            "mkdir -p \"$MISE_DATA_DIR/installs\"\n: > \"$MISE_DATA_DIR/installs/probe\"",
+        )])
+    }
+
+    pub(crate) fn install_ran(&self) -> bool {
+        self.calls()
+            .iter()
+            .any(|call| call.argv.starts_with("install"))
+    }
+}
