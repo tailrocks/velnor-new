@@ -11,12 +11,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, openat, statat};
 use rustix::io::Errno;
 
-use self::resolve::{Cursor, Reached, Resolver};
+use self::resolve::{Cursor, Opened, Reached, Resolver, open_cursor};
 use crate::exec::ExecError;
 
 mod resolve;
 
 const MAX_DEPTH: usize = 128;
+const FRAME_FD_LIMIT: usize = 8;
 
 fn dir_flags() -> OFlags {
     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC
@@ -50,32 +51,37 @@ fn check_cancelled(cancelled: &AtomicBool) -> Result<(), ExecError> {
 
 struct Frame {
     parts: Vec<OsString>,
-    directory: OwnedFd,
+    directory: Option<OwnedFd>,
     children: Vec<CString>,
+}
+
+struct Entries {
+    children: Vec<CString>,
+    links: Vec<(OsString, PathBuf)>,
 }
 
 struct Scan<'a> {
     roots: &'a [PathBuf],
     descriptors: &'a [OwnedFd],
     canonical: &'a [PathBuf],
-    known: &'a mut HashMap<PathBuf, Reached>,
+    known: &'a mut HashMap<PathBuf, (Reached, usize)>,
+    reopens: &'a mut usize,
     cancelled: &'a AtomicBool,
 }
 
 impl Scan<'_> {
-    fn directory(
-        &mut self,
-        root: usize,
+    fn read_entries(
+        &self,
+        dir_path: &Path,
         parts: &[OsString],
         directory: &OwnedFd,
-    ) -> Result<Vec<CString>, ExecError> {
+    ) -> Result<Entries, ExecError> {
         check_cancelled(self.cancelled)?;
-        let mut dir_path = self.roots[root].clone();
-        dir_path.extend(parts);
         let mut children = Vec::new();
-        for entry in Dir::read_from(directory).map_err(read_failed(&dir_path))? {
+        let mut links = Vec::new();
+        for entry in Dir::read_from(directory).map_err(read_failed(dir_path))? {
             check_cancelled(self.cancelled)?;
-            let entry = entry.map_err(read_failed(&dir_path))?;
+            let entry = entry.map_err(read_failed(dir_path))?;
             let name = entry.file_name();
             if matches!(name.to_bytes(), b"." | b"..") {
                 continue;
@@ -95,22 +101,49 @@ impl Scan<'_> {
                     }
                     children.push(name.to_owned());
                 }
-                FileType::Symlink => {
-                    let mut resolver = Resolver::new(
-                        self.roots,
-                        self.descriptors,
-                        self.canonical,
-                        &entry_path,
-                        self.known,
-                        self.cancelled,
-                    );
-                    let from = Cursor::new(root, parts.to_vec());
-                    resolver.through(from, directory, os_name, entry_path.clone())?;
-                }
+                FileType::Symlink => links.push((os_name.to_os_string(), entry_path)),
                 _ => {}
             }
         }
+        Ok(Entries { children, links })
+    }
+
+    fn directory(
+        &mut self,
+        root: usize,
+        parts: &[OsString],
+        directory: &OwnedFd,
+    ) -> Result<Vec<CString>, ExecError> {
+        let mut dir_path = self.roots[root].clone();
+        dir_path.extend(parts);
+        let Entries { children, links } = self.read_entries(&dir_path, parts, directory)?;
+        for (name, link_path) in links {
+            let mut resolver = Resolver::new(
+                self.roots,
+                self.descriptors,
+                self.canonical,
+                &link_path,
+                self.known,
+                self.reopens,
+                self.cancelled,
+            );
+            let from = Cursor::new(root, parts.to_vec());
+            resolver.through(from, directory, &name, link_path.clone())?;
+        }
         Ok(children)
+    }
+}
+
+fn evict_oldest(frames: &mut [Frame]) {
+    let open_count = frames
+        .iter()
+        .filter(|frame| frame.directory.is_some())
+        .count();
+    if open_count < FRAME_FD_LIMIT {
+        return;
+    }
+    if let Some(frame) = frames.iter_mut().find(|frame| frame.directory.is_some()) {
+        frame.directory = None;
     }
 }
 
@@ -121,11 +154,13 @@ pub(super) fn refuse_escapes(
     cancelled: &AtomicBool,
 ) -> Result<(), ExecError> {
     let mut known = HashMap::new();
+    let mut reopens = 0;
     let mut scan = Scan {
         roots,
         descriptors,
         canonical,
         known: &mut known,
+        reopens: &mut reopens,
         cancelled,
     };
     for (root, base_fd) in descriptors.iter().enumerate() {
@@ -138,7 +173,7 @@ pub(super) fn refuse_escapes(
         })?;
         let mut frames = vec![Frame {
             parts: Vec::new(),
-            directory: cloned,
+            directory: Some(cloned),
             children: initial,
         }];
         while let Some(top) = frames.last_mut() {
@@ -151,21 +186,32 @@ pub(super) fn refuse_escapes(
             child_parts.push(OsString::from_vec(child_name.as_bytes().to_vec()));
             let mut child_path = roots[root].clone();
             child_path.extend(&child_parts);
-            let child_fd = match openat(
-                &top.directory,
-                child_name.as_c_str(),
-                dir_flags(),
-                Mode::empty(),
-            ) {
-                Ok(fd) => fd,
-                Err(Errno::LOOP | Errno::NOTDIR) => return Err(escapes(&child_path)),
-                Err(errno) => return Err(read_failed(&child_path)(errno)),
+            let parent_fd = match top.directory.as_ref() {
+                Some(fd) => fd,
+                None => match open_cursor(
+                    base_fd,
+                    &roots[root],
+                    &top.parts,
+                    &child_path,
+                    scan.reopens,
+                    cancelled,
+                )? {
+                    Opened::Directory(fd) => top.directory.insert(fd),
+                    Opened::Missing => return Err(escapes(&child_path)),
+                },
             };
+            let child_fd =
+                match openat(parent_fd, child_name.as_c_str(), dir_flags(), Mode::empty()) {
+                    Ok(fd) => fd,
+                    Err(Errno::LOOP | Errno::NOTDIR) => return Err(escapes(&child_path)),
+                    Err(errno) => return Err(read_failed(&child_path)(errno)),
+                };
             let next_children = scan.directory(root, &child_parts, &child_fd)?;
             if !next_children.is_empty() {
+                evict_oldest(&mut frames);
                 frames.push(Frame {
                     parts: child_parts,
-                    directory: child_fd,
+                    directory: Some(child_fd),
                     children: next_children,
                 });
             }

@@ -162,7 +162,7 @@ impl Drop for Partial {
 }
 
 async fn matches_existing(directory: &OwnedFd, name: &str, expected: &str) -> bool {
-    let Some(file) = nofollow::open_file(directory, name) else {
+    let Ok(file) = nofollow::open_file(directory, name) else {
         return false;
     };
     let executable = file
@@ -238,8 +238,14 @@ async fn download(
     file.set_permissions(std::fs::Permissions::from_mode(0o755))
         .await
         .map_err(|source| io("chmod", source))?;
-    nofollow::replace_file(directory, partial, destination, &file)?;
-    drop(file);
+    let dir = directory
+        .try_clone()
+        .map_err(|source| io("duplicate the directory for", source))?;
+    let std_file = file.into_std().await;
+    let (from, to) = (partial.to_owned(), destination.to_owned());
+    tokio::task::spawn_blocking(move || nofollow::replace_file(&dir, &from, &to, &std_file))
+        .await
+        .map_err(|error| ExecError::Invalid(format!("mise install file task: {error}")))??;
     Ok(())
 }
 

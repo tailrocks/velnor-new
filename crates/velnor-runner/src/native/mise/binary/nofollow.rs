@@ -40,7 +40,13 @@ fn open_base(base: &Path, unlinked: bool) -> Result<OwnedFd, ExecError> {
     }
 }
 
-fn walk(base: &Path, relative: &Path, mode: Mode, unlinked: bool) -> Result<OwnedFd, ExecError> {
+fn walk(
+    base: &Path,
+    relative: &Path,
+    mode: Mode,
+    unlinked: bool,
+    create: bool,
+) -> Result<OwnedFd, ExecError> {
     let mut current = open_base(base, unlinked)?;
     let mut reached = base.to_path_buf();
     for component in relative.components() {
@@ -52,18 +58,21 @@ fn walk(base: &Path, relative: &Path, mode: Mode, unlinked: bool) -> Result<Owne
             )));
         };
         reached.push(name);
-        match mkdirat(&current, name, mode) {
-            Ok(()) | Err(Errno::EXIST) => {}
-            Err(error) => {
-                return Err(ExecError::io(
-                    format!("create {}", reached.display()),
-                    error.into(),
-                ));
+        if create {
+            match mkdirat(&current, name, mode) {
+                Ok(()) | Err(Errno::EXIST) => {}
+                Err(error) => {
+                    return Err(ExecError::io(
+                        format!("create {}", reached.display()),
+                        error.into(),
+                    ));
+                }
             }
         }
         current = match openat(&current, name, directory(), Mode::empty()) {
             Ok(next) => next,
             Err(Errno::LOOP | Errno::NOTDIR) => return Err(linked(&reached)),
+            Err(Errno::NOENT) if !create => return Err(linked(&reached)),
             Err(error) => {
                 return Err(ExecError::io(
                     format!("open {}", reached.display()),
@@ -73,6 +82,20 @@ fn walk(base: &Path, relative: &Path, mode: Mode, unlinked: bool) -> Result<Owne
         };
     }
     Ok(current)
+}
+
+pub(in crate::native::mise) fn open_below_unlinked(
+    base: &Path,
+    directory: &Path,
+) -> Result<OwnedFd, ExecError> {
+    let relative = directory.strip_prefix(base).map_err(|_| {
+        ExecError::Invalid(format!(
+            "mise policy: {} is outside {}",
+            directory.display(),
+            base.display()
+        ))
+    })?;
+    walk(base, relative, Mode::empty(), true, false)
 }
 
 pub(in crate::native::mise) async fn create_below(
@@ -105,7 +128,7 @@ async fn create(
         ))
     })?;
     let (base, relative) = (base.to_path_buf(), relative.to_path_buf());
-    tokio::task::spawn_blocking(move || walk(&base, &relative, mode, unlinked))
+    tokio::task::spawn_blocking(move || walk(&base, &relative, mode, unlinked, true))
         .await
         .map_err(|error| ExecError::Invalid(format!("mise install directory task: {error}")))?
 }
@@ -115,14 +138,13 @@ pub(in crate::native::mise) fn make_private(path: &Path) -> Result<(), ExecError
         .map_err(|error| ExecError::io(format!("create {}", path.display()), error.into()))
 }
 
-pub(in crate::native::mise) fn open_file(directory: &OwnedFd, name: &str) -> Option<File> {
+pub(in crate::native::mise) fn open_file(directory: &OwnedFd, name: &str) -> Result<File, Errno> {
     openat(
         directory,
         name,
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
         Mode::empty(),
     )
-    .ok()
     .map(File::from)
 }
 
@@ -199,9 +221,12 @@ pub(in crate::native::mise) fn remove_prefixed(
     Ok(())
 }
 
-fn same_inode(directory: &OwnedFd, name: &str, written: &rustix::fs::Stat) -> bool {
-    statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)
-        .is_ok_and(|stat| stat.st_dev == written.st_dev && stat.st_ino == written.st_ino)
+fn same_inode(directory: &OwnedFd, name: &str, written: &rustix::fs::Stat) -> Result<bool, Errno> {
+    match statat(directory, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(stat) => Ok(stat.st_dev == written.st_dev && stat.st_ino == written.st_ino),
+        Err(Errno::NOENT) => Ok(false),
+        Err(errno) => Err(errno),
+    }
 }
 
 fn planted(name: &str) -> ExecError {
@@ -218,13 +243,17 @@ pub(in crate::native::mise) fn replace_file(
 ) -> Result<(), ExecError> {
     let written =
         fstat(source).map_err(|errno| ExecError::io(format!("stat {from}"), errno.into()))?;
-    if !same_inode(directory, from, &written) {
+    if !same_inode(directory, from, &written)
+        .map_err(|errno| ExecError::io(format!("stat {from}"), errno.into()))?
+    {
         remove_file(directory, from);
         return Err(planted(to));
     }
     rename_within(directory, from, to)
         .map_err(|errno| ExecError::io(format!("install {to}"), errno.into()))?;
-    if !same_inode(directory, to, &written) {
+    if !same_inode(directory, to, &written)
+        .map_err(|errno| ExecError::io(format!("stat {to}"), errno.into()))?
+    {
         remove_file(directory, to);
         return Err(planted(to));
     }

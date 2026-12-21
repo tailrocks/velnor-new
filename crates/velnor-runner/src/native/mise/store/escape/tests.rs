@@ -8,6 +8,7 @@ use std::time::Duration;
 use rustix::fs::open;
 
 use super::super::super::testing::Scratch;
+use super::resolve::{HOPS, MAX_REOPENS};
 use super::*;
 
 fn open_root(path: &Path) -> (Vec<PathBuf>, Vec<OwnedFd>, Vec<PathBuf>) {
@@ -102,4 +103,63 @@ fn refuse_escapes_handles_a_fifo_and_a_link_to_it_without_blocking() {
         panic!("refuse_escapes blocked on a FIFO inside the store");
     }
     assert!(matches!(decided, Ok(Ok(()))), "{decided:?}");
+}
+
+#[test]
+fn refuse_escapes_enforces_the_hop_limit_regardless_of_visit_order() {
+    let scratch = Scratch::new("escape-hops");
+    let root = scratch.0.join("store");
+    let sub = root.join("sub");
+    std::fs::create_dir_all(&sub).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(root.join("ok"), "").unwrap_or_else(|error| panic!("{error}"));
+    for index in 1..=HOPS {
+        let target = if index == HOPS {
+            "ok".to_owned()
+        } else {
+            format!("l{}", index + 1)
+        };
+        symlink(target, root.join(format!("l{index}")))
+            .unwrap_or_else(|error| panic!("link l{index}: {error}"));
+    }
+    let cancelled = AtomicBool::new(false);
+
+    symlink("../l2", sub.join("l0")).unwrap_or_else(|error| panic!("{error}"));
+    let (roots, descriptors, canonical) = open_root(&root);
+    let at_limit = refuse_escapes(&roots, &descriptors, &canonical, &cancelled);
+    assert!(at_limit.is_ok(), "{at_limit:?}");
+
+    std::fs::remove_file(sub.join("l0")).unwrap_or_else(|error| panic!("{error}"));
+    symlink("../l1", sub.join("l0")).unwrap_or_else(|error| panic!("{error}"));
+    let (roots, descriptors, canonical) = open_root(&root);
+    let over_limit = refuse_escapes(&roots, &descriptors, &canonical, &cancelled);
+    assert!(
+        matches!(&over_limit, Err(ExecError::Invalid(message)) if message.contains("leads out")),
+        "{over_limit:?}"
+    );
+}
+
+#[test]
+fn refuse_escapes_enforces_the_reopen_work_budget() {
+    let scratch = Scratch::new("escape-budget");
+    let root = scratch.0.join("store");
+    let sub = root.join("sub");
+    std::fs::create_dir_all(&sub).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(root.join("ok"), "").unwrap_or_else(|error| panic!("{error}"));
+    for index in 0..MAX_REOPENS {
+        symlink("../ok", sub.join(format!("s{index}")))
+            .unwrap_or_else(|error| panic!("link s{index}: {error}"));
+    }
+    let cancelled = AtomicBool::new(false);
+
+    let (roots, descriptors, canonical) = open_root(&root);
+    let at_budget = refuse_escapes(&roots, &descriptors, &canonical, &cancelled);
+    assert!(at_budget.is_ok(), "{at_budget:?}");
+
+    symlink("../ok", sub.join("extra")).unwrap_or_else(|error| panic!("{error}"));
+    let (roots, descriptors, canonical) = open_root(&root);
+    let over_budget = refuse_escapes(&roots, &descriptors, &canonical, &cancelled);
+    assert!(
+        matches!(&over_budget, Err(ExecError::Invalid(message)) if message.contains("work budget")),
+        "{over_budget:?}"
+    );
 }

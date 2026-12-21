@@ -45,7 +45,6 @@ fn io(action: &str, path: &Path) -> impl FnOnce(std::io::Error) -> ExecError {
     move |source| ExecError::io(context, source)
 }
 
-#[cfg(feature = "test-support")]
 fn one_component(name: &str) -> bool {
     if name.is_empty() || name.contains('/') || name.contains('\0') {
         return false;
@@ -56,24 +55,26 @@ fn one_component(name: &str) -> bool {
 }
 
 #[cfg(feature = "test-support")]
-fn declared_name() -> Result<Option<String>, ExecError> {
-    match std::env::var("VELNOR_TEST_ISOLATION_NAME") {
-        Err(_) => Ok(None),
-        Ok(name) if one_component(&name) => Ok(Some(name)),
-        Ok(_) => Err(ExecError::Invalid(
-            "mise policy: isolation name must be one path component".to_owned(),
-        )),
-    }
+fn declared_name() -> Option<String> {
+    std::env::var("VELNOR_TEST_ISOLATION_NAME").ok()
 }
 
 #[cfg(not(feature = "test-support"))]
-fn declared_name() -> Result<Option<String>, ExecError> {
-    Ok(None)
+fn declared_name() -> Option<String> {
+    None
 }
 
 impl Isolation {
     pub(super) async fn create(temp: &Path, accepted: &AcceptedConfig) -> Result<Self, ExecError> {
-        let name = declared_name()?.unwrap_or_else(|| format!("velnor-mise-{}", Uuid::new_v4()));
+        let name = match declared_name() {
+            Some(name) if one_component(&name) => name,
+            Some(_) => {
+                return Err(ExecError::Invalid(
+                    "mise policy: isolation name must be one path component".to_owned(),
+                ));
+            }
+            None => format!("velnor-mise-{}", Uuid::new_v4()),
+        };
         let candidate = temp.join(name);
         make_private(&candidate)?;
         let mut isolation = Self { root: candidate };

@@ -14,8 +14,9 @@ use rustix::io::Errno;
 use super::{check_cancelled, dir_flags, escapes, read_failed};
 use crate::exec::ExecError;
 
-const HOPS: usize = 40;
-const PUSHED_LIMIT: usize = 16;
+pub(super) const HOPS: usize = 40;
+const PUSHED_LIMIT: usize = 8;
+pub(super) const MAX_REOPENS: usize = 4_096;
 
 #[derive(Clone)]
 pub(super) struct Cursor {
@@ -36,14 +37,14 @@ pub(super) enum Reached {
     Other,
 }
 
-enum Opened {
+pub(super) enum Opened {
     Directory(OwnedFd),
     Missing,
 }
 
 struct State {
     cursor: Cursor,
-    current: OwnedFd,
+    current: Option<OwnedFd>,
     pushed: VecDeque<OwnedFd>,
 }
 
@@ -53,21 +54,37 @@ pub(super) struct Resolver<'a> {
     canonical: &'a [PathBuf],
     link: &'a Path,
     hops: usize,
-    resolved: &'a mut HashMap<PathBuf, Reached>,
+    resolved: &'a mut HashMap<PathBuf, (Reached, usize)>,
+    reopens: &'a mut usize,
     cancelled: &'a AtomicBool,
 }
 
-fn open_cursor(
+fn work_budget(link: &Path) -> ExecError {
+    ExecError::Invalid(format!(
+        "mise policy: {} exceeded the symlink resolution work budget; refusing to scan",
+        link.display()
+    ))
+}
+
+pub(super) fn open_cursor(
     root: &OwnedFd,
     base: &Path,
     parts: &[OsString],
     link: &Path,
+    reopens: &mut usize,
+    cancelled: &AtomicBool,
 ) -> Result<Opened, ExecError> {
+    check_cancelled(cancelled)?;
+    *reopens += 1;
+    if *reopens > MAX_REOPENS {
+        return Err(work_budget(link));
+    }
     let mut current = root
         .try_clone()
         .map_err(|source| ExecError::io(format!("duplicate {}", base.display()), source))?;
     let mut reached = base.to_path_buf();
     for part in parts {
+        check_cancelled(cancelled)?;
         reached.push(part);
         current = match openat(&current, part.as_os_str(), dir_flags(), Mode::empty()) {
             Ok(next) => next,
@@ -85,7 +102,8 @@ impl<'a> Resolver<'a> {
         descriptors: &'a [OwnedFd],
         canonical: &'a [PathBuf],
         link: &'a Path,
-        resolved: &'a mut HashMap<PathBuf, Reached>,
+        resolved: &'a mut HashMap<PathBuf, (Reached, usize)>,
+        reopens: &'a mut usize,
         cancelled: &'a AtomicBool,
     ) -> Self {
         Self {
@@ -95,6 +113,7 @@ impl<'a> Resolver<'a> {
             link,
             hops: 0,
             resolved,
+            reopens,
             cancelled,
         }
     }
@@ -121,28 +140,31 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    fn reopen(&self, cursor: &Cursor) -> Result<Opened, ExecError> {
+    fn reopen(&mut self, cursor: &Cursor) -> Result<Opened, ExecError> {
         open_cursor(
             &self.descriptors[cursor.root],
             &self.roots[cursor.root],
             &cursor.parts,
             self.link,
+            self.reopens,
+            self.cancelled,
         )
     }
 
     fn ascend(
-        &self,
+        &mut self,
         state: &mut State,
         tail: &[Component<'_>],
     ) -> Result<Option<Reached>, ExecError> {
         state.cursor.parts.pop().ok_or_else(|| escapes(self.link))?;
         if let Some(parent) = state.pushed.pop_back() {
-            state.current = parent;
+            state.current = Some(parent);
             return Ok(None);
         }
+        state.current = None;
         match self.reopen(&state.cursor)? {
             Opened::Directory(fd) => {
-                state.current = fd;
+                state.current = Some(fd);
                 Ok(None)
             }
             Opened::Missing => Ok(Some(self.missing(tail)?)),
@@ -160,18 +182,21 @@ impl<'a> Resolver<'a> {
         if tail.is_empty() {
             return Ok(Some(Reached::Directory(state.cursor.clone())));
         }
-        let next_fd = match openat(&state.current, name, dir_flags(), Mode::empty()) {
+        if state.pushed.len() == PUSHED_LIMIT {
+            state.pushed.pop_front();
+        }
+        let Some(current) = state.current.as_ref() else {
+            return Err(escapes(self.link));
+        };
+        let next_fd = match openat(current, name, dir_flags(), Mode::empty()) {
             Ok(fd) => fd,
             Err(Errno::NOENT) => return Ok(Some(self.missing(tail)?)),
             Err(Errno::LOOP | Errno::NOTDIR) => return Err(escapes(self.link)),
             Err(errno) => return Err(read_failed(next)(errno)),
         };
-        if state.pushed.len() == PUSHED_LIMIT {
-            state.pushed.pop_front();
+        if let Some(previous) = state.current.replace(next_fd) {
+            state.pushed.push_back(previous);
         }
-        state
-            .pushed
-            .push_back(std::mem::replace(&mut state.current, next_fd));
         Ok(None)
     }
 
@@ -183,7 +208,26 @@ impl<'a> Resolver<'a> {
         tail: &[Component<'_>],
     ) -> Result<Option<Reached>, ExecError> {
         state.pushed.clear();
-        match self.through(state.cursor.clone(), &state.current, name, next)? {
+        let reached = if let Some((cached, height)) = self.resolved.get(&next) {
+            if self.hops + *height > HOPS {
+                return Err(escapes(self.link));
+            }
+            self.hops += *height;
+            cached.clone()
+        } else {
+            let Some(current) = state.current.as_ref() else {
+                return Err(escapes(self.link));
+            };
+            let raw = readlinkat(current, name, Vec::new()).map_err(read_failed(&next))?;
+            let text = PathBuf::from(OsString::from_vec(raw.into_bytes()));
+            state.current = None;
+            let before = self.hops;
+            let reached = self.follow(state.cursor.clone(), None, &text)?;
+            self.resolved
+                .insert(next, (reached.clone(), self.hops - before));
+            reached
+        };
+        match reached {
             Reached::Directory(found) => {
                 state.cursor = found;
                 if tail.is_empty() {
@@ -191,7 +235,7 @@ impl<'a> Resolver<'a> {
                 }
                 match self.reopen(&state.cursor)? {
                     Opened::Directory(fd) => {
-                        state.current = fd;
+                        state.current = Some(fd);
                         Ok(None)
                     }
                     Opened::Missing => Ok(Some(self.missing(tail)?)),
@@ -202,10 +246,27 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    fn initial_fd(
+        &mut self,
+        cursor: &Cursor,
+        start_fd: Option<&OwnedFd>,
+        parts: &[Component<'_>],
+    ) -> Result<Result<OwnedFd, Reached>, ExecError> {
+        match start_fd {
+            Some(fd) => fd.try_clone().map(Ok).map_err(|source| {
+                ExecError::io(format!("duplicate {}", self.path(cursor).display()), source)
+            }),
+            None => match self.reopen(cursor)? {
+                Opened::Directory(fd) => Ok(Ok(fd)),
+                Opened::Missing => Ok(Err(self.missing(parts)?)),
+            },
+        }
+    }
+
     fn follow(
         &mut self,
         from: Cursor,
-        from_fd: &OwnedFd,
+        from_fd: Option<&OwnedFd>,
         target: &Path,
     ) -> Result<Reached, ExecError> {
         check_cancelled(self.cancelled)?;
@@ -215,7 +276,11 @@ impl<'a> Resolver<'a> {
         }
         let (cursor, start_fd, rest) = if target.is_absolute() {
             let (root, rest) = self.rooted(target).ok_or_else(|| escapes(self.link))?;
-            (Cursor::new(root, Vec::new()), &self.descriptors[root], rest)
+            (
+                Cursor::new(root, Vec::new()),
+                Some(&self.descriptors[root]),
+                rest,
+            )
         } else {
             (from, from_fd, target)
         };
@@ -223,15 +288,13 @@ impl<'a> Resolver<'a> {
         if parts.is_empty() {
             return Ok(Reached::Directory(cursor));
         }
-        let current = start_fd.try_clone().map_err(|source| {
-            ExecError::io(
-                format!("duplicate {}", self.path(&cursor).display()),
-                source,
-            )
-        })?;
+        let current = match self.initial_fd(&cursor, start_fd, &parts)? {
+            Ok(fd) => fd,
+            Err(reached) => return Ok(reached),
+        };
         let mut state = State {
             cursor,
-            current,
+            current: Some(current),
             pushed: VecDeque::new(),
         };
         for (index, component) in parts.iter().enumerate() {
@@ -249,7 +312,10 @@ impl<'a> Resolver<'a> {
                 Component::RootDir | Component::Prefix(_) => return Err(escapes(self.link)),
             };
             let next = self.path(&state.cursor).join(name);
-            let kind = match statat(&state.current, name, AtFlags::SYMLINK_NOFOLLOW) {
+            let Some(current) = state.current.as_ref() else {
+                return Err(escapes(self.link));
+            };
+            let kind = match statat(current, name, AtFlags::SYMLINK_NOFOLLOW) {
                 Ok(stat) => FileType::from_raw_mode(stat.st_mode),
                 Err(Errno::NOENT) => return self.missing(tail),
                 Err(errno) => return Err(read_failed(&next)(errno)),
@@ -274,13 +340,19 @@ impl<'a> Resolver<'a> {
         link: PathBuf,
     ) -> Result<Reached, ExecError> {
         check_cancelled(self.cancelled)?;
-        if let Some(reached) = self.resolved.get(&link) {
+        if let Some((reached, height)) = self.resolved.get(&link) {
+            if self.hops + *height > HOPS {
+                return Err(escapes(self.link));
+            }
+            self.hops += *height;
             return Ok(reached.clone());
         }
         let raw = readlinkat(from_fd, name, Vec::new()).map_err(read_failed(&link))?;
         let text = PathBuf::from(OsString::from_vec(raw.into_bytes()));
-        let reached = self.follow(from, from_fd, &text)?;
-        self.resolved.insert(link, reached.clone());
+        let before = self.hops;
+        let reached = self.follow(from, Some(from_fd), &text)?;
+        self.resolved
+            .insert(link, (reached.clone(), self.hops - before));
         Ok(reached)
     }
 }

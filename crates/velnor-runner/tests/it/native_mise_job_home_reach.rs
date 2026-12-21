@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, ensure};
 
 use crate::exec_support::Ran;
-use crate::mise_job_home::{link_refusal, tree, unfilled};
+use crate::mise_double::each_row;
+use crate::mise_job_home::{escape_refusal, link_refusal, tree, unfilled};
 use crate::mise_world::{World, assert_failed};
 use crate::native_mise_job_home_store::{double_server, plant, run_job};
 
@@ -36,6 +37,24 @@ fn mise_action_refuses_a_shims_directory_planted_as_a_link() -> Result<()> {
     world.arm_hooks(&[("install", ": > \"$MISE_SHIMS_DIR/probe\"")])?;
     let ran = run_job(&world, &double_server()?)?;
     assert_failed(&ran, &link_refusal(&shims));
+    untouched(&world, &ran)
+}
+
+#[test]
+fn mise_action_refuses_a_link_planted_inside_the_shims_directory() -> Result<()> {
+    let world = unfilled()?;
+    let outside = world.outside()?;
+    let shims = world.temp().join("mise-shims");
+    let link = shims.join("tool");
+    plant(&link, outside.join("probe"))?;
+    world.arm_hooks(&[("install", ": > \"$MISE_SHIMS_DIR/tool\"")])?;
+    let ran = run_job(&world, &double_server()?)?;
+    assert_failed(&ran, &escape_refusal(&link));
+    ensure!(
+        world.mise_calls().is_empty(),
+        "mise ran: {:?}",
+        world.mise_calls()
+    );
     untouched(&world, &ran)
 }
 
@@ -72,8 +91,8 @@ fn beside_refusal(world: &World, name: &str) -> String {
 #[test]
 fn mise_action_refuses_an_executable_planted_next_to_the_job_mise_binary() -> Result<()> {
     let world = unfilled()?;
+    world.configure_job_double(&[])?;
     let planted = world.job_binary_dir().join("git");
-    std::fs::create_dir_all(world.job_binary_dir())?;
     std::fs::write(&planted, "#!/bin/sh\n")?;
     std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755))?;
     let ran = run_job(&world, &double_server()?)?;
@@ -89,15 +108,43 @@ fn mise_action_refuses_an_executable_planted_next_to_the_job_mise_binary() -> Re
 #[test]
 fn mise_action_refuses_an_executable_planted_next_to_the_job_mise_binary_between_calls()
 -> Result<()> {
+    const UUID_PARTIAL: &str = ".mise-download-00000000-0000-4000-8000-000000000000";
+    let cases = [
+        ("git", false),
+        (".mise-download-git", false),
+        (UUID_PARTIAL, true),
+    ];
+    each_row(&cases, |(name, as_link)| {
+        let world = unfilled()?;
+        let path = world.job_binary_dir().join(name);
+        let plant_script = if as_link {
+            format!("ln -s double.conf '{}'", path.display())
+        } else {
+            format!(
+                "printf '#!/bin/sh\\n' > '{p}'\nchmod 755 '{p}'",
+                p = path.display()
+            )
+        };
+        world.arm_hooks(&[("config", &plant_script)])?;
+        let ran = run_job(&world, &double_server()?)?;
+        assert_failed(&ran, &beside_refusal(&world, name));
+        untouched(&world, &ran)
+    })
+}
+
+#[test]
+fn mise_action_accepts_a_uuid_partial_file_next_to_the_job_mise_binary() -> Result<()> {
+    const UUID_PARTIAL: &str = ".mise-download-00000000-0000-4000-8000-000000000000";
     let world = unfilled()?;
-    let plant_git = format!(
-        "printf '#!/bin/sh\\n' > '{git}'\nchmod 755 '{git}'",
-        git = world.job_binary_dir().join("git").display()
+    let partial = world.job_binary_dir().join(UUID_PARTIAL);
+    let plant_partial = format!(
+        "printf '#!/bin/sh\\n' > '{p}'\nchmod 755 '{p}'",
+        p = partial.display()
     );
-    world.arm_hooks(&[("config", &plant_git)])?;
+    world.arm_hooks(&[("config", &plant_partial)])?;
     let ran = run_job(&world, &double_server()?)?;
-    assert_failed(&ran, &beside_refusal(&world, "git"));
-    untouched(&world, &ran)
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    Ok(())
 }
 
 const CHAIN: usize = 30;
