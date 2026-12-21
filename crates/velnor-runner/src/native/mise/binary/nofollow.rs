@@ -230,3 +230,6 @@ pub(in crate::native::mise) fn replace_file(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

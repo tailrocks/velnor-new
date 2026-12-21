@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 
 use crate::exec_support::Ran;
+use crate::mise_double::each_row;
 use crate::mise_job_home::{double_bytes, escape_refusal, link_refusal, tree, unfilled};
 use crate::mise_server::{Reply, Server};
 use crate::mise_world::{World, assert_failed, job_fixture};
@@ -149,15 +150,14 @@ fn mise_action_refuses_a_link_below_a_store_root_that_leads_out() -> Result<()> 
         ("chain", chain_of_two_links),
         ("loop", loop_of_one_link),
     ];
-    for (name, planter) in cases {
+    each_row(&cases, |(name, planter)| {
         let world = unfilled()?;
         world.arm_probe()?;
         std::fs::create_dir_all(world.installs())?;
         let links = planter(&world)?;
         let ran = run_job(&world, &double_server()?)?;
-        refused_and_untouched(&world, &ran, &links).with_context(|| name.to_owned())?;
-    }
-    Ok(())
+        refused_and_untouched(&world, &ran, &links).with_context(|| name.to_owned())
+    })
 }
 
 #[test]
@@ -187,7 +187,8 @@ fn mise_action_accepts_the_links_mise_and_rustup_make_inside_the_store() -> Resu
 #[test]
 fn mise_action_refuses_an_installs_link_planted_during_download() -> Result<()> {
     let world = unfilled()?;
-    world.arm_probe()?;
+    let probe = ": > \"$MISE_DATA_DIR/installs/probe\"";
+    world.arm_hooks(&[("config", probe), ("install", probe)])?;
     let outside = world.outside()?;
     let proof = world.root.join("hook-planted");
     let (link, target, planted) = (world.installs(), outside.clone(), proof.clone());
@@ -201,6 +202,11 @@ fn mise_action_refuses_an_installs_link_planted_during_download() -> Result<()> 
     })?;
     let ran = run_job(&world, &server)?;
     ensure!(proof.is_file(), "the download hook planted nothing");
+    ensure!(
+        world.mise_calls().is_empty(),
+        "mise ran after the link was planted: {:?}",
+        world.mise_calls()
+    );
     ensure!(!outside.join("probe").exists(), "the probe left the store");
     refused_and_untouched(&world, &ran, &[world.installs()])
 }

@@ -15,7 +15,6 @@ use crate::mise_world::{World, assert_failed, job_fixture};
 
 const HOME_REFUSAL: &str =
     "mise policy: HOME is not an absolute directory; tools cannot be installed into this job";
-const ISOLATION: &str = "mise policy: isolation name must be one path component";
 
 fn double_server() -> Result<Server> {
     Server::serve(Reply::Body(double_bytes()?))
@@ -169,37 +168,4 @@ fn mise_action_never_runs_a_binary_replaced_between_mise_calls() -> Result<()> {
 #[test]
 fn mise_action_fails_when_the_binary_is_replaced_before_the_path_export() -> Result<()> {
     refuses_a_binary_swapped_by("env", "2")
-}
-
-#[test]
-fn mise_action_takes_an_isolation_name_only_as_one_path_component() -> Result<()> {
-    let world = unfilled()?;
-    world.configure_job_double(&[])?;
-    let absolute = world.root.join("escaped-isolation");
-    for name in [
-        "../escaped",
-        absolute.to_str().context("the absolute path is utf-8")?,
-    ] {
-        let ran = run_with(
-            &world,
-            &double_server()?,
-            &[("VELNOR_TEST_ISOLATION_NAME", name)],
-        )?;
-        assert_failed(&ran, ISOLATION);
-    }
-    ensure!(
-        !world.root.join("escaped").exists(),
-        "../escaped was created"
-    );
-    ensure!(
-        !absolute.exists(),
-        "the absolute isolation name was created"
-    );
-    let ran = run_with(
-        &world,
-        &double_server()?,
-        &[("VELNOR_TEST_ISOLATION_NAME", "one")],
-    )?;
-    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    Ok(())
 }

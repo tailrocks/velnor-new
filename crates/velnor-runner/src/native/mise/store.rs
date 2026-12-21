@@ -3,6 +3,8 @@
 
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, open, statat};
 use rustix::io::Errno;
@@ -22,11 +24,19 @@ pub(super) struct JobStore {
     digest: String,
 }
 
+struct CancelOnDrop(Arc<AtomicBool>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 fn task_failed(error: &tokio::task::JoinError) -> ExecError {
     ExecError::Invalid(format!("mise job store check task: {error}"))
 }
 
-fn same_directory(path: &Path, held: &OwnedFd) -> Result<(), ExecError> {
+fn same_directory(path: &Path, held: &OwnedFd) -> Result<OwnedFd, ExecError> {
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let opened = match open(path, flags, Mode::empty()) {
         Ok(opened) => opened,
@@ -44,7 +54,7 @@ fn same_directory(path: &Path, held: &OwnedFd) -> Result<(), ExecError> {
             .map_err(|error| ExecError::io(format!("stat {}", path.display()), error.into()))
     };
     if stat(held)? == stat(&opened)? {
-        Ok(())
+        Ok(opened)
     } else {
         Err(linked(path))
     }
@@ -110,7 +120,7 @@ impl JobStore {
             binary: binary.to_path_buf(),
             digest,
         };
-        store.same_roots()?;
+        let _ = store.same_roots()?;
         Ok(store)
     }
 
@@ -136,26 +146,30 @@ impl JobStore {
         })
     }
 
-    fn same_roots(&self) -> Result<(), ExecError> {
-        self.roots
-            .iter()
-            .chain(std::iter::once(&self.shims))
-            .try_for_each(|(path, held)| same_directory(path, held))
+    fn same_roots(&self) -> Result<Vec<OwnedFd>, ExecError> {
+        let mut opened = Vec::with_capacity(self.roots.len());
+        for (path, held) in &self.roots {
+            opened.push(same_directory(path, held)?);
+        }
+        let _ = same_directory(&self.shims.0, &self.shims.1)?;
+        Ok(opened)
     }
 
     pub(super) async fn refuse_escapes(&self) -> Result<(), ExecError> {
         let store = self.try_clone()?;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let _guard = CancelOnDrop(Arc::clone(&cancelled));
         tokio::task::spawn_blocking(move || {
-            store.same_roots()?;
+            let descriptors = store.same_roots()?;
             let roots: Vec<PathBuf> = store.roots.iter().map(|(path, _)| path.clone()).collect();
-            escape::refuse_escapes(&roots, &store.canonical)
+            escape::refuse_escapes(&roots, &descriptors, &store.canonical, &cancelled)
         })
         .await
         .map_err(|error| task_failed(&error))?
     }
 
     pub(super) async fn confirm(&self) -> Result<(), ExecError> {
-        self.same_roots()?;
+        let _ = self.same_roots()?;
         let not_verified = || {
             ExecError::Invalid(format!(
                 "mise policy: {} is not the verified mise binary",
