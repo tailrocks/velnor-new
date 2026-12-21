@@ -26,6 +26,7 @@ const CREDENTIAL_FILES: &[&str] = &[
     "hosts.yml",
 ];
 const GIT_CREDENTIAL_FILES: &[&str] = &["credentials"];
+const GIT_LINKS: &[&str] = &[GIT_DIRECTORY, "commondir"];
 const GIT_CONFIGS: &[&str] = &["config", "config.worktree", ".gitconfig", "config.bak"];
 const LEFT_OUT_TREES: &[&str] = &["hooks", "logs", "remotes", "branches"];
 const LEFT_OUT_FILES: &[&str] = &["fetch_head", "http-alternates"];
@@ -220,9 +221,12 @@ fn walk(
                 shown(&path)
             ));
         }
+        let indexed = context == Context::Index && is_index_entry(&path, depth);
+        if kind.is_file() && GIT_LINKS.contains(&name.as_str()) && !indexed {
+            return Some(format!("{} is an unchecked git link", shown(&path)));
+        }
         let git = context.git() && !context.names_refs();
-        if (CREDENTIAL_FILES.contains(&name.as_str())
-            && !(context == Context::Index && is_index_entry(&path, depth)))
+        if (CREDENTIAL_FILES.contains(&name.as_str()) && !indexed)
             || (git && GIT_CREDENTIAL_FILES.contains(&name.as_str()))
         {
             return Some(format!("{} is a credential file", shown(&path)));
