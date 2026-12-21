@@ -87,8 +87,13 @@ impl JobRoots {
         let mut at = cursor.real;
         loop {
             if let Some((root, mut tail)) = self.anchor(&at) {
+                let linked = if cursor.linked > 0 {
+                    tail.len().saturating_add(cursor.linked)
+                } else {
+                    0
+                };
                 tail.extend(cursor.queue);
-                return Cursor::at_root(root, asked, tail, cursor.linked);
+                return Cursor::at_root(root, asked, tail, linked);
             }
             if cursor.queue.front() == Some(&Step::Parent) {
                 cursor.queue.pop_front();

@@ -164,7 +164,20 @@ fn a_climb_dotdot_link_and_link_loop_are_refused() -> Result<()> {
         roots.directory(&tree.root.join("no_such/../../outside/b"), true),
         Err(PathError::Outside { .. })
     ));
+    assert!(matches!(
+        roots.directory(&tree.root.join("no_such/../../outside/../root"), false),
+        Err(PathError::Outside { .. })
+    ));
     assert!(!tree.root.join("no_such").exists());
+    let nested_home = tree.root.join("a/b/home");
+    fs::create_dir_all(&nested_home)?;
+    symlink("../missing", nested_home.join("lnk"))?;
+    let nested_roots = JobRoots::open(&tree.root, &nested_home, &nested_home);
+    assert!(matches!(
+        nested_roots.directory(&nested_home.join("lnk/sub"), true),
+        Err(PathError::BehindLink { .. })
+    ));
+    assert!(!tree.root.join("a/b/missing").exists());
     symlink(tree.root.join("loop"), tree.root.join("loop"))?;
     let looped = roots.directory(&tree.root.join("loop/x"), false);
     assert!(matches!(looped, Err(PathError::Links { .. })));

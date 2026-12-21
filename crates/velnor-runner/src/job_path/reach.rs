@@ -186,10 +186,33 @@ impl JobRoots {
         at: &Path,
         queue: &VecDeque<Step>,
     ) -> Result<(), PathError> {
-        if queue.contains(&Step::Parent) {
-            let target = remaining_path(at, queue);
-            if self.anchor(&target).is_none() {
-                return Err(self.outside(asked, target));
+        if !queue.contains(&Step::Parent) {
+            return Ok(());
+        }
+        let mut cur = at.to_path_buf();
+        let mut pending = queue.clone();
+        while let Some(step) = pending.pop_front() {
+            match step {
+                Step::Name(name) => cur.push(name),
+                Step::Parent => {
+                    cur.pop();
+                    if self.anchor(&cur).is_some() {
+                        continue;
+                    }
+                    while pending.front() == Some(&Step::Parent) {
+                        pending.pop_front();
+                        cur.pop();
+                    }
+                    while self.anchor(&cur).is_none() && self.is_root_ancestor(&cur) {
+                        let Some(Step::Name(name)) = pending.pop_front() else {
+                            break;
+                        };
+                        cur.push(name);
+                    }
+                    if self.anchor(&cur).is_none() {
+                        return Err(self.outside(asked, remaining_path(&cur, &pending)));
+                    }
+                }
             }
         }
         Ok(())

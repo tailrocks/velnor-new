@@ -48,19 +48,26 @@ fn digest_matches(expected: Option<&str>, actual: &str) -> bool {
     })
 }
 
-fn reported_path(roots: &JobRoots, destination: PathBuf) -> PathBuf {
-    if destination
+fn reported_path(roots: &JobRoots, destination: PathBuf) -> Result<PathBuf, ExecError> {
+    if !destination
         .components()
         .any(|component| component == Component::ParentDir)
     {
-        roots
-            .directory(&destination, false)
-            .ok()
-            .flatten()
-            .map_or_else(|| lexical(&destination), |(_, real)| real)
-    } else {
-        destination
+        return Ok(destination);
     }
+    if let Some((_, real)) = roots
+        .directory(&destination, false)
+        .map_err(|error| failed(&error))?
+    {
+        return Ok(real);
+    }
+    if let Some(slot) = roots
+        .slot(&destination, false)
+        .map_err(|error| failed(&error))?
+    {
+        return Ok(slot.real);
+    }
+    Ok(lexical(&destination))
 }
 
 async fn download(
@@ -138,10 +145,8 @@ async fn download(
         "Total of {} artifact(s) downloaded",
         artifacts.len()
     ));
-    ctx.set_output(
-        "download-path",
-        reported_path(&roots, destination).to_string_lossy(),
-    );
+    let reported = reported_path(&roots, destination)?;
+    ctx.set_output("download-path", reported.to_string_lossy());
     Ok(StepResult::Succeeded)
 }
 

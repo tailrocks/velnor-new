@@ -94,6 +94,7 @@ impl Nesting {
         declared: &[PathBuf],
         index: usize,
         job: &JobRoots,
+        prefix: &Path,
     ) -> Result<Option<(usize, Vec<OsString>)>> {
         let path = &declared[index];
         if let Ok((_, rest)) = job.anchor_names(path, path)
@@ -101,10 +102,7 @@ impl Nesting {
         {
             return Ok(None);
         }
-        let Some(parent) = path.parent() else {
-            return Ok(None);
-        };
-        let (mut at, mut queue) = job.anchor_names(path, parent)?;
+        let (mut at, mut queue) = job.anchor_names(path, prefix)?;
         let mut links = 0;
         while let Some(part) = queue.pop_front() {
             if part == ".." {
@@ -161,21 +159,26 @@ impl Nesting {
         job: &JobRoots,
     ) -> Result<Option<(usize, Vec<OsString>)>> {
         let path = &declared[index];
-        if path.file_name().is_none() {
-            return Ok(None);
-        }
         let has_parent = path
             .components()
             .any(|component| component == Component::ParentDir);
+        if path.file_name().is_none() {
+            if has_parent {
+                self.walk(declared, index, job, path)?;
+            }
+            return Ok(None);
+        }
+        let Some(parent) = path.parent() else {
+            return Ok(None);
+        };
         if has_parent {
-            return self.walk(declared, index, job);
+            return self.walk(declared, index, job, parent);
         }
         let Some(outer) = self.outer_of(path) else {
-            return self.walk(declared, index, job);
+            return self.walk(declared, index, job, parent);
         };
-        let below = path
-            .parent()
-            .and_then(|parent| parent.strip_prefix(&declared[outer]).ok())
+        let below = parent
+            .strip_prefix(&declared[outer])
             .context("place a declared path under another declared path")?
             .iter()
             .map(OsStr::to_owned)
