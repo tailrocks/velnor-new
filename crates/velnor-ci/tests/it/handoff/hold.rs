@@ -68,8 +68,25 @@ fn handoff_hold_fails_at_once_on_any_other_conclusion() -> TestResult {
             message.contains("Test B") && !message.contains("Test A"),
             "{message}"
         );
-        assert_eq!(world.server.count("jobs") - before, 1, "{conclusion:?}");
+        let listings = if conclusion.is_none() { 2 } else { 1 };
+        assert_eq!(
+            world.server.count("jobs") - before,
+            listings,
+            "{conclusion:?}"
+        );
     }
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_lists_once_more_before_it_fails_on_a_missing_conclusion() -> TestResult {
+    let world = World::new("handoff-hold-late-conclusion");
+    ended(&world, "Test A", Some("success"));
+    ended(&world, "Test B", Some("success"));
+    world.server.conclude_job_from_call("Test B", 2);
+    let output = hold(&world, &two(), "5")?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(world.server.count("jobs"), 2);
     Ok(())
 }
 

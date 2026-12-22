@@ -35,7 +35,7 @@ pub(super) struct Bound {
 
 impl Bound {
     fn divided(self, divisor: u32) -> Self {
-        let floor = |budget: Duration| (budget / divisor).max(Duration::from_millis(1));
+        let floor = |budget: Duration| (budget / divisor.max(1)).max(Duration::from_millis(1));
         Self {
             timeout: floor(self.timeout),
             download_timeout: floor(self.download_timeout),

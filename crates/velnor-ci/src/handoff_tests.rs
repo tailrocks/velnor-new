@@ -20,23 +20,15 @@ fn no_two_field_tuples_encode_alike() {
 
 #[test]
 fn a_long_deadline_cannot_price_a_run_out_of_the_hourly_budget() {
-    assert_eq!(required_requests(&[360], 0), 2 * (83 + 1) + 32);
+    assert_eq!(required_requests(&[360]), 2 * (83 + 1) + 32);
 }
 
 #[test]
-fn the_budget_prices_each_poll_of_the_hold_within_one_hour() {
-    let polls = |seconds| polls_within(seconds) + 1;
-    assert_eq!(
-        required_requests(&[20], 20),
-        2 * (polls(35 * 60) + 41) + 32,
-        "both waits fit in the hour"
-    );
-    assert_eq!(
-        required_requests(&[360], 340),
-        2 * (polls(0) + 121) + 32,
-        "a long hold is clamped to the hour and leaves none for the seal"
-    );
-    assert!(hold_delay(0.0) >= Duration::from_secs(30));
+fn the_hold_is_priced_at_one_poll_a_minute_for_at_most_one_hour() {
+    assert_eq!(hold_requests(0), 0);
+    assert_eq!(hold_requests(20), 2 * 21);
+    assert_eq!(hold_requests(340), 2 * 61);
+    assert!(hold_delay(0.0) >= Duration::from_secs(60));
 }
 
 #[test]

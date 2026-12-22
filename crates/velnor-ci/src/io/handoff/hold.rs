@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::api::{JobEntry, RunApi};
+use super::api::{JobEntry, NO_CONCLUSION, RunApi};
 use crate::cli::SourcesHoldArgs;
 use crate::error::CiError;
 use crate::escape::{command_line, stderr_line};
@@ -20,6 +20,14 @@ fn settled(jobs: &[JobEntry], recipient: &Recipient) -> Settled {
         .map(|job| &job.state)
         .collect();
     judge_recipient(&states)
+}
+
+fn list(api: &RunApi, pending: &[Recipient]) -> Result<Vec<JobEntry>, CiError> {
+    let jobs = api.jobs()?;
+    let unclear = pending.iter().any(|recipient| {
+        matches!(settled(&jobs, recipient), Settled::Failed(conclusion) if conclusion == NO_CONCLUSION)
+    });
+    if unclear { api.jobs() } else { Ok(jobs) }
 }
 
 fn drop_settled(pending: &mut Vec<Recipient>, jobs: &[JobEntry]) -> Result<(), CiError> {
@@ -63,7 +71,7 @@ pub(super) fn run(args: &SourcesHoldArgs) -> Result<String, CiError> {
     let started = Instant::now();
     let limit = Duration::from_secs(u64::from(args.minutes) * 60);
     loop {
-        match api.jobs() {
+        match list(&api, &pending) {
             Ok(jobs) => drop_settled(&mut pending, &jobs)?,
             Err(why) => eprintln!(
                 "{}",

@@ -88,7 +88,7 @@ pub struct SourcesBudgetArgs {
         long,
         value_name = "MINUTES",
         default_value_t = 0,
-        help = "The --minutes that a later sources hold gets; its polls are priced too"
+        help = "The --minutes that a later sources hold gets; when the remaining requests do not cover its polls too, this warns and never fails"
     )]
     pub hold_minutes: u32,
 }

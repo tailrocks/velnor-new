@@ -18,7 +18,7 @@ const BUDGET_WINDOW_MINUTES: u64 = 60;
 const REQUESTS_PER_POLL: u64 = 2;
 pub const PRODUCER_CHECK_EVERY: u32 = 4;
 const DOWNLOAD_REQUESTS: u64 = 3;
-const HOLD_POLL_SECONDS: u32 = 30;
+const HOLD_POLL_SECONDS: u32 = 60;
 const HOLD_JITTER_SECONDS: f64 = 5.0;
 const NAME_LIMIT: usize = 200;
 pub(crate) const MAX_BLOB_BYTES: u64 = 5000 << 20;
@@ -122,24 +122,25 @@ pub fn hold_delay(jitter: f64) -> Duration {
         + Duration::from_secs_f64(HOLD_JITTER_SECONDS * jitter.clamp(0.0, 1.0))
 }
 
-fn hold_polls(minutes: u64) -> u64 {
+#[must_use]
+pub fn hold_requests(minutes: u32) -> u64 {
     if minutes == 0 {
         0
     } else {
-        minutes * 60 / u64::from(HOLD_POLL_SECONDS) + 1
+        let seconds = u64::from(minutes).min(BUDGET_WINDOW_MINUTES) * 60;
+        REQUESTS_PER_POLL * (seconds / u64::from(HOLD_POLL_SECONDS) + 1)
     }
 }
 
 #[must_use]
-pub fn required_requests(timeouts: &[u32], hold_minutes: u32) -> u64 {
-    let hold = u64::from(hold_minutes).min(BUDGET_WINDOW_MINUTES);
+pub fn required_requests(timeouts: &[u32]) -> u64 {
     let longest = timeouts
         .iter()
         .map(|minutes| u64::from(minutes + KEY_WAIT_MINUTES))
         .max()
         .unwrap_or(0)
-        .min(BUDGET_WINDOW_MINUTES - hold);
-    REQUESTS_PER_POLL * (polls_within(longest * 60) + 1 + hold_polls(hold))
+        .min(BUDGET_WINDOW_MINUTES);
+    REQUESTS_PER_POLL * (polls_within(longest * 60) + 1)
         + consumer_requests() * timeouts.len() as u64
 }
 

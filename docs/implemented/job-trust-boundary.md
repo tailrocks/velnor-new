@@ -710,15 +710,18 @@ code can read its own job's private key and decrypt its own copy, which it
 already holds in plaintext, and cannot decrypt another job's copy or another
 run's. Nothing secret travels through a job output or an expression.
 
-Request count. Backoff from 5 seconds doubling to 60 seconds gives about 17
-polls in 15 minutes. A compiling job issues about 17 list requests plus one
-download. `private-sources` issues about 17 polls of at most two requests
-each (the jobs API, a second page for a run of more than 100 jobs). A run with N expected jobs therefore costs at most about 34 + 18 N
-requests against the 1000 per hour per repository of the run token, and a
-typical wait of under a minute costs about 4 requests per job. The first step of
-`private-sources` reads `GET /rate_limit` and fails fast, naming the cause,
-when the remaining budget is below that figure for the jobs the plan selected,
-before it mints any token. There is no fixed cap on jobs.
+Request count. Backoff from 5 seconds doubling to 60 seconds, with a factor of
+0.75 to 1, gives at most 23 polls in 15 minutes. A typical wait of under a
+minute costs few of them. The first step of `private-sources` reads `GET
+/rate_limit` before it mints any token. It fails, naming the cause, when the
+requests that remain do not cover the worst case of the seal and of the
+compiling jobs: 2 requests (the jobs API, a second page for a run of more than
+100 jobs) for each poll of the longest deadline, counted for at most 60 minutes,
+and 32 per selected job. So the generator sets no cap on jobs, but the budget
+does. With all of the 1000 requests per hour and repository of the run token, a
+run with a deadline of an hour or more can select 26 jobs, and fewer when other
+runs have used requests. The later hold is not part of that limit: when only its
+polls do not fit, the step warns and the run goes on.
 
 Cost of a long-lived producer. Because the deadline follows each job's queue
 time, `private-sources` can stay alive for up to the longest
@@ -726,10 +729,8 @@ time, `private-sources` can stay alive for up to the longest
 serialized pool. From helper 0.1.142 it then also stays until the jobs that got
 a copy have ended (see "Re-runs"). It holds one runner for that time (a hosted one by default,
 which counts against the account's hosted concurrency and bills its minutes), and it polls about once
-a minute at the backoff ceiling, at most two requests per poll. The budget check
-prices that worst case: 2 requests per minute of the longest deadline, plus 18
-per selected job. The hold polls about every 30 seconds, which is about 240
-requests in an hour, and the budget check prices it too.
+a minute, both at the backoff ceiling and in the hold, at most two requests per
+poll. That is at most about 120 requests in an hour of the hold.
 
 Re-runs. A re-run of a compiling job generates a new key pair, and the copy
 sealed in the earlier attempt is not sealed to it. The re-run therefore needs
@@ -738,8 +739,9 @@ only when it failed. From helper 0.1.142 the step after the seal, `velnor-ci
 sources hold --recipients-env <name> --minutes <n>`, makes it fail when a job
 that got a copy failed:
 
-- It lists the jobs of the attempt about every 30 seconds. `success`, `skipped`
-  and `neutral` count as done. Any other conclusion fails the step at once. A
+- It lists the jobs of the attempt about every 60 seconds. `success`, `skipped`
+  and `neutral` count as done. Any other conclusion fails the step at once; a
+  completed job without a conclusion is listed once more before it counts. A
   job that is not listed yet and an API error are waited for.
 - It holds no signing key, and its `ACTIONS_RUNTIME_TOKEN` is empty.
 - A job with `continue-on-error` gets a copy but is not in the list of the hold,

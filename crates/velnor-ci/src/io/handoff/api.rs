@@ -9,7 +9,8 @@ use serde::Deserialize;
 use super::RunContext;
 use crate::cli::SourcesBudgetArgs;
 use crate::error::CiError;
-use crate::handoff::{JobState, required_requests};
+use crate::escape::command_line;
+use crate::handoff::{JobState, hold_requests, required_requests};
 use crate::io::artifact_api::{ArtifactApi, Bound};
 use crate::reports::Listed;
 use crate::time::parse_utc;
@@ -17,6 +18,8 @@ use crate::time::parse_utc;
 const JOB_PAGE: usize = 100;
 const JOB_PAGES: usize = 20;
 pub(super) const COPY_LIMIT: u64 = crate::handoff::MAX_COPY_BYTES;
+
+pub(super) const NO_CONCLUSION: &str = "no conclusion";
 
 #[derive(Debug)]
 pub(super) struct RunApi {
@@ -80,7 +83,7 @@ fn state_of(job: &Job) -> JobState {
             conclusion: job
                 .conclusion
                 .clone()
-                .unwrap_or_else(|| "no conclusion".to_owned()),
+                .unwrap_or_else(|| NO_CONCLUSION.to_owned()),
         },
         "in_progress" => job
             .started_at
@@ -176,14 +179,23 @@ pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
         .iter()
         .map(|recipient| recipient.timeout_minutes)
         .collect();
-    let needed = required_requests(&timeouts, args.hold_minutes);
+    let needed = required_requests(&timeouts);
     if remaining < needed {
         return Err(CiError::new(format!(
-            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} recipients (2 requests for each poll that the minimum backoff allows in the longest wait, at most 60 minutes, plus one more listing, plus the 15-minute wait of each job as a consumer, plus 2 requests for each poll of the hold); wait for the hourly reset or run fewer jobs",
+            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} recipients (2 requests for each poll that the minimum backoff allows in the longest wait, at most 60 minutes, plus one more listing, plus the 15-minute wait of each job as a consumer); wait for the hourly reset or run fewer jobs",
             recipients.len()
         )));
     }
+    let with_hold = needed + hold_requests(args.hold_minutes);
+    if remaining < with_hold {
+        return Ok(command_line(
+            "warning",
+            &format!(
+                "{remaining} API requests remain: enough for the {needed} of the private-sources hand-off, but {with_hold} are needed with the later wait for the jobs that get a copy; if that wait runs out of requests and one of them fails, use Re-run all jobs"
+            ),
+        ));
+    }
     Ok(format!(
-        "{remaining} API requests remain; the hand-off needs at most {needed}\n"
+        "{remaining} API requests remain; the hand-off needs at most {with_hold}\n"
     ))
 }
