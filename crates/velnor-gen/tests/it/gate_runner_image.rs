@@ -34,6 +34,45 @@ fn no_image_job_takes_the_gate_runner() -> TestResult {
 }
 
 const SMALL: &str = "ubuntu-26.04-scale-set-small";
+const ACTIONS: [&str; 2] = [
+    "tailrocks/velnor-new/actions/setup-velnor@",
+    "actions/upload-artifact@",
+];
+const FIXED: [&str; 3] = [
+    "eval \"$VELNOR_HELPER_INSTALL_TOOLS\"",
+    "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"",
+    "false",
+];
+const COMMANDS: [&str; 4] = [
+    ". \"$VELNOR_EXEC\" image ",
+    "echo \"::error title=Image::",
+    "[[ \"$REF_NAME\" =~ ^plain-svc-v",
+    "echo \"version=${REF_NAME#plain-svc-v}\" >> \"$GITHUB_OUTPUT\"",
+];
+const SEPARATORS: [&str; 6] = [";", "&", "|", "$(", "`", "\n"];
+
+fn allowed(step: &serde_json::Value) -> bool {
+    match (step["uses"].as_str(), step["run"].as_str()) {
+        (Some(uses), None) => ACTIONS.iter().any(|action| uses.starts_with(action)),
+        (None, Some(run)) if FIXED.contains(&run) => true,
+        (None, Some(run)) => {
+            COMMANDS.iter().any(|command| run.starts_with(command))
+                && !SEPARATORS.iter().any(|separator| run.contains(separator))
+        }
+        _ => false,
+    }
+}
+
+fn pinned_image() -> String {
+    format!(
+        "[image.pinned]\nsource_sha = \"{}\"\ncheckout_sha = \"{}\"\ntree_sha = \"{}\"\npull_request = 192\nimage_run = 123\nci_run = 124\nartifact_id = 125\nartifact_sha256 = \"{}\"\nbinary_sha256 = \"{}\"\n\n[[image.registry]]",
+        "1".repeat(40),
+        "2".repeat(40),
+        "3".repeat(40),
+        "a".repeat(64),
+        "b".repeat(64)
+    )
+}
 
 fn shared_with_control(
     pin: &str,
@@ -41,11 +80,13 @@ fn shared_with_control(
     let mut view = repinned(load(&samples().join("image-plain"))?, Some(declared(SMALL)))?;
     let path = RepoPath::new(".velnor/rust-ci.toml")?;
     let text = String::from_utf8(view.files.get(&path).ok_or("no rust-ci.toml")?.clone())?;
-    let shared = text.replace(
-        "pr_build = \"always\"",
-        &format!("pr_build = \"inputs\"\ncontrol_runner = \"{SMALL}\""),
-    );
-    assert_ne!(text, shared);
+    let shared = text
+        .replace(
+            "pr_build = \"always\"",
+            &format!("pr_build = \"inputs\"\ncontrol_runner = \"{SMALL}\""),
+        )
+        .replace("attestations = false", "attestations = true")
+        .replace("[[image.registry]]", &pinned_image());
     view.files.insert(path, shared.into_bytes());
     view.files.insert(
         LOCK_PATH,
@@ -72,19 +113,18 @@ fn the_gate_shares_the_control_runner_whose_jobs_run_no_repository_code() -> Tes
         }
         on_small.push(id.as_str());
         for step in job["steps"].as_array().ok_or("no steps")? {
-            let uses = step["uses"].as_str().unwrap_or_default();
-            assert!(
-                uses.is_empty() || uses.starts_with("tailrocks/velnor-new/actions/setup-velnor@"),
-                "{id}: {uses}"
-            );
-            let run = step["run"].as_str().unwrap_or_default();
-            assert!(!run.contains("cargo") && !run.contains("docker"), "{id}: {run}");
+            assert!(allowed(step), "{id}: {step}");
         }
     }
     on_small.sort_unstable();
     assert_eq!(
         on_small,
-        ["image-changes", "image-gate", "image-plain-svc-authority"]
+        [
+            "image-changes",
+            "image-gate",
+            "image-plain-svc-authority",
+            "image-plain-svc-pinned-verify"
+        ]
     );
     Ok(())
 }
