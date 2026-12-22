@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
-use velnor_ci::mbx_report::parse;
+use velnor_ci::mbx_report::{Unread, parse};
 use velnor_ci::waste_evidence::{MbxCompilerWork, MbxSession};
 
 fn markers(repo: &super::Repo) -> usize {
@@ -293,9 +293,22 @@ fn the_reader_maps_a_real_mbx_report_and_names_what_it_cannot_read() {
         Ok(Some(session(u64::MAX, u64::MAX, u64::MAX)))
     );
     assert_eq!(parse(report_json(5, 0, 0, 0).as_bytes()), Ok(None));
-    assert!(parse(br#"{"version":5,"hits":1}"#).is_err_and(|e| e.contains("without its counts")));
-    assert!(parse(br#"{"hits":1}"#).is_err_and(|e| e.contains("no numeric version")));
-    assert!(parse(b"{").is_err_and(|e| e.contains("not JSON")));
+    assert!(matches!(
+        parse(br#"{"version":5,"hits":1}"#),
+        Err(Unread::Broken(reason)) if reason.contains("without its counts")
+    ));
+    assert!(matches!(
+        parse(br#"{"hits":1}"#),
+        Err(Unread::Broken(reason)) if reason.contains("no numeric version")
+    ));
+    assert!(matches!(
+        parse(b"{"),
+        Err(Unread::Broken(reason)) if reason.contains("not JSON")
+    ));
+    assert_eq!(
+        parse(report_json(8, 1, 0, 0).as_bytes()),
+        Err(Unread::UnknownVersion(8))
+    );
 }
 
 #[test]

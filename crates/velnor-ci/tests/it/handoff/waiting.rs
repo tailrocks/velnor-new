@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use velnor_ci::handoff::rfc3339_utc;
 use velnor_ci::handoff_recipients::encode_public;
 
-use super::world::{TestResult, World, recipients, run, stderr};
+use super::world::{SIGNING_SEED, TestResult, World, public_hex, recipients, run, stderr};
 use super::{assert_untouched, fixture};
 
 pub(super) fn minutes_ago(minutes: i64) -> String {
@@ -91,6 +91,36 @@ fn handoff_open_stops_waiting_when_private_sources_failed() -> TestResult {
     );
     assert!(!f.a.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&f.a);
+    Ok(())
+}
+
+#[test]
+fn handoff_a_rerun_of_failed_jobs_says_to_rerun_all_jobs() -> TestResult {
+    for (conclusion, attempt, advised) in [
+        ("success", "2", true),
+        ("success", "1", false),
+        ("failure", "2", false),
+    ] {
+        let f = fixture(&format!("handoff-rerun-{conclusion}-{attempt}"))?;
+        f.world
+            .server
+            .set_job("private-sources", "completed", Some(conclusion), None);
+        let mut command = f.world.base(&f.a);
+        command
+            .env("GITHUB_RUN_ATTEMPT", attempt)
+            .args(["sources", "open", "--from"])
+            .arg(f.a.dir.join("from"))
+            .args(["--public-key", &public_hex(SIGNING_SEED)])
+            .args(["--job-key", "test-a", "--asset", &f.asset]);
+        let output = run(&mut command)?;
+        assert!(!output.status.success());
+        let message = stderr(&output);
+        assert!(
+            message.contains(&format!("private-sources ended with {conclusion}")),
+            "{message}"
+        );
+        assert_eq!(message.contains("re-run all jobs"), advised, "{message}");
+    }
     Ok(())
 }
 

@@ -733,8 +733,10 @@ Re-runs. A re-run of a compiling job generates a new key pair, and the copy
 sealed in the earlier attempt is not sealed to it. The re-run therefore needs
 `private-sources` to run again. A compiling job that re-runs alone times out
 after 15 minutes with the message "re-run all jobs: private-sources must run
-again to seal to this job's new key". The same holds after the artifacts'
-retention expires.
+again to seal to this job's new key". From the second attempt on, when
+`private-sources` ended with success and sealed no copy, the consumer says so at
+once and names "re-run all jobs", because "Re-run failed jobs" does not run a
+job that passed. The same holds after the artifacts' retention expires.
 
 ### The jobs that compile
 

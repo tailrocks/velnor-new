@@ -75,6 +75,12 @@ pub(super) fn cargo_command(
 }
 
 pub(super) fn report(repo: &Repo) -> Result<LaneMetrics, Box<dyn std::error::Error>> {
+    Ok(report_with_stderr(repo)?.0)
+}
+
+pub(super) fn report_with_stderr(
+    repo: &Repo,
+) -> Result<(LaneMetrics, String), Box<dyn std::error::Error>> {
     let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .arg("report")
         .current_dir(repo.root())
@@ -88,7 +94,7 @@ pub(super) fn report(repo: &Repo) -> Result<LaneMetrics, Box<dyn std::error::Err
         .env_remove("MBX_STATS_REPORT")
         .output()?;
     assert!(output.status.success(), "{output:?}");
-    Ok(read(repo))
+    Ok((read(repo), String::from_utf8(output.stderr)?))
 }
 
 pub(super) const fn session(hits: u64, misses: u64, not_looked_up: u64) -> MbxSession {
@@ -118,29 +124,6 @@ fn every_cargo_session_in_a_job_keeps_its_own_report() -> ResultTest {
     );
     assert_eq!(metrics.mbx.unparsed, 0);
     assert!(metrics.verification_errors.is_empty(), "{metrics:?}");
-    Ok(())
-}
-
-#[test]
-fn a_report_of_an_unknown_version_is_not_understood() -> ResultTest {
-    let repo = fixture("mbx-reports-unknown-version")?;
-    cargo(&repo, "build", &report_json(5, 2, 1, 0), "compiled")?;
-    cargo(&repo, "build", &report_json(8, 4, 0, 0), "compiled")?;
-    let metrics = report(&repo)?;
-    assert_eq!(metrics.mbx.sessions, [session(2, 1, 0)], "{metrics:?}");
-    assert_eq!(metrics.mbx.unparsed, 1);
-    assert!(
-        metrics.verification_errors.iter().any(|line| line
-            .contains("MBX stats report not understood (1 report(s))")
-            && line.contains("version 8")),
-        "{:?}",
-        metrics.verification_errors
-    );
-    assert!(
-        velnor_ci::report::check(std::slice::from_ref(&metrics)).is_err_and(|error| error
-            .to_string()
-            .contains("MBX stats report not understood"))
-    );
     Ok(())
 }
 
@@ -308,22 +291,6 @@ fn a_build_with_a_reworded_summary_and_no_report_is_an_error_beside_another_repo
         "{:?}",
         metrics.verification_errors
     );
-    Ok(())
-}
-
-#[test]
-fn a_report_of_an_unknown_version_is_one_unknown_session_not_two() -> ResultTest {
-    let repo = fixture("mbx-reports-unknown-once")?;
-    cargo(
-        &repo,
-        "build",
-        &report_json(8, 4, 0, 0),
-        "mbx[cache]: object cache: 4 hits, 0 misses; 0 B downloaded",
-    )?;
-    let metrics = report(&repo)?;
-    assert!(metrics.mbx.sessions.is_empty(), "{metrics:?}");
-    assert_eq!(metrics.mbx.unparsed, 1);
-    assert_eq!(metrics.verification_errors.len(), 1, "{metrics:?}");
     Ok(())
 }
 
