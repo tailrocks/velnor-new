@@ -14,8 +14,8 @@ use velnor_model::{
     RepoFacts, RepoPath, RepoView, RepositoryIdentity, RustRoot,
 };
 use velnor_render::{
-    IMAGE_WAKE_WORKFLOW_PATH, IMAGE_WORKFLOW_PATH, ImageBuild, ImageMbx, ImageWorkflow,
-    render_image_with_mise, trusted_image_steps, trusted_wake_steps,
+    IMAGE_WORKFLOW_PATH, ImageBuild, ImageMbx, ImageWorkflow, render_image_with_mise,
+    trusted_image_steps,
 };
 
 use crate::{GenerateError, Generated, ImageError};
@@ -33,7 +33,7 @@ pub(crate) fn image_workflow(
     if images.is_empty() {
         return Ok(Generated::default());
     }
-    if taken.contains_key(&IMAGE_WORKFLOW_PATH) || taken.contains_key(&IMAGE_WAKE_WORKFLOW_PATH) {
+    if taken.contains_key(&IMAGE_WORKFLOW_PATH) {
         return Err(ImageError::WorkflowTaken.into());
     }
     let RepositoryIdentity::Named(repository) = &view.repository else {
@@ -94,14 +94,10 @@ pub(crate) fn image_workflow(
     };
     let files = render_image_with_mise(&workflow, mise).map_err(GenerateError::Rules)?;
     let trusted = trusted_image_steps(&workflow, mise).map_err(GenerateError::Rules)?;
-    let mut trusted = BTreeMap::from([(IMAGE_WORKFLOW_PATH, trusted)]);
-    if let Some(wake) = trusted_wake_steps(&workflow, mise).map_err(GenerateError::Rules)? {
-        trusted.insert(IMAGE_WAKE_WORKFLOW_PATH, wake);
-    }
     Ok(Generated {
         files,
         notes: Vec::new(),
-        trusted,
+        trusted: BTreeMap::from([(IMAGE_WORKFLOW_PATH, trusted)]),
     })
 }
 

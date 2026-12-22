@@ -36,7 +36,6 @@ const TRUSTED_HELPER_SUBCOMMANDS: &[&str] = &[
     "image sysroot",
     "image verify",
     "image verify-pinned",
-    "image wake",
 ];
 const CODE_JOB_SCOPES: &[(&str, &str)] = &[
     ("actions", "read"),

@@ -233,7 +233,7 @@ pub enum ImageCommand {
     )]
     Gate(ImageGateArgs),
     #[command(
-        about = "After CI of a commit ended green, restart the image-gate job of that commit's image.yml push run on the default branch when it failed because it asked too early. A gate that has not asked yet is left alone, a gate that asked and is still running is waited for, and nothing is restarted unless the gate is the only job that failed. Reads GITHUB_TOKEN, which needs actions: write"
+        about = "After the required job of a commit passed, restart the image-gate job of that commit's image.yml push run on the default branch when it failed because it asked too early. A gate that has not asked yet is left alone, a gate that asked and is still running is waited for, and nothing is restarted unless the gate is the only job that failed. Reads GITHUB_TOKEN, which needs actions: write"
     )]
     Wake(ImageWakeArgs),
     #[command(

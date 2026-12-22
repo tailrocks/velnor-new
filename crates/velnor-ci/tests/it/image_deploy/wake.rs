@@ -227,5 +227,5 @@ fn a_run_that_never_ends_fails_the_waker_after_a_bounded_wait() {
     )]);
     assert!(done.posted.is_empty());
     assert!(done.report.is_err());
-    assert_eq!(done.waited, Duration::from_secs(20 * 60));
+    assert_eq!(done.waited, Duration::from_secs(5 * 60));
 }

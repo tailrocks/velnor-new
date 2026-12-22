@@ -10,7 +10,7 @@ use crate::facts::TestResult;
 use crate::image_workflow::{image, jobs, sample, steps};
 use crate::yaml_tree::document;
 
-const WAKE: &str = ".github/workflows/image-wake.yml";
+const CI: &str = ".github/workflows/ci.yml";
 const SAMPLES: [&str; 3] = ["image-plain", "image-workspace", "image-private-handoff"];
 
 fn woken_view(name: &str) -> Result<RepoView, Box<dyn std::error::Error>> {
@@ -24,11 +24,9 @@ fn woken_view(name: &str) -> Result<RepoView, Box<dyn std::error::Error>> {
     Ok(view)
 }
 
-fn wake(name: &str) -> Result<Value, Box<dyn std::error::Error>> {
-    let mut files = expected_files(&woken_view(name)?)?;
-    let text = files
-        .remove(&RepoPath::new(WAKE)?)
-        .ok_or("no wake workflow")?;
+fn ci(view: &RepoView) -> Result<Value, Box<dyn std::error::Error>> {
+    let mut files = expected_files(view)?;
+    let text = files.remove(&RepoPath::new(CI)?).ok_or("no CI workflow")?;
     Ok(document(&text)?)
 }
 
@@ -37,40 +35,44 @@ fn condition(job: &Value) -> &str {
 }
 
 #[test]
-fn the_waker_runs_only_for_a_green_push_run_of_the_default_branch_of_this_repository()
--> TestResult {
+fn the_waker_follows_a_passed_required_job_of_a_push_to_the_default_branch() -> TestResult {
     for name in SAMPLES {
-        let workflow = wake(name)?;
-        assert_eq!(
-            workflow["on"],
-            json!({"workflow_run": {"workflows": ["CI"], "types": ["completed"], "branches": ["main"]}}),
-            "{name}"
-        );
+        let workflow = ci(&woken_view(name)?)?;
         let job = &workflow["jobs"]["image-wake"];
+        assert_eq!(job["needs"], json!(["required"]), "{name}");
         for part in [
-            "github.event.workflow_run.conclusion == 'success'",
-            "github.event.workflow_run.event == 'push'",
-            "github.event.workflow_run.head_branch == 'main'",
-            "github.event.workflow_run.head_repository.id == github.event.repository.id",
+            "!cancelled()",
+            "needs.required.result == 'success'",
+            "github.event_name == 'push'",
+            "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
         ] {
             assert!(condition(job).contains(part), "{name}: {part}");
         }
-        assert!(!condition(job).contains("||"), "{name}");
     }
     Ok(())
 }
 
 #[test]
-fn the_waker_may_only_restart_runs_and_reads_no_secret_no_checkout_and_no_event_text()
--> TestResult {
+fn the_required_job_never_waits_for_the_waker() -> TestResult {
     for name in SAMPLES {
-        let workflow = wake(name)?;
-        assert_eq!(workflow["permissions"], json!({}), "{name}");
-        assert_eq!(workflow["jobs"].as_object().map(serde_json::Map::len), Some(1));
+        let workflow = ci(&woken_view(name)?)?;
+        for (id, job) in jobs(&workflow)? {
+            let needs = serde_json::to_string(&job["needs"])?;
+            assert!(!needs.contains("image-wake"), "{name}: {id}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_waker_may_only_restart_runs_and_reads_no_secret_no_checkout_and_no_event_text() -> TestResult
+{
+    for name in SAMPLES {
+        let workflow = ci(&woken_view(name)?)?;
         let job = &workflow["jobs"]["image-wake"];
         assert_eq!(job["permissions"], json!({"actions": "write"}), "{name}");
         assert!(job.get("environment").is_none(), "{name}");
-        let text = serde_json::to_string(&workflow)?;
+        let text = serde_json::to_string(job)?;
         assert!(!text.contains("secrets."), "{name}");
         assert!(!text.contains("actions/checkout"), "{name}");
         for step in steps(job) {
@@ -82,13 +84,24 @@ fn the_waker_may_only_restart_runs_and_reads_no_secret_no_checkout_and_no_event_
 }
 
 #[test]
+fn an_older_pin_gets_no_waker() -> TestResult {
+    for name in SAMPLES {
+        assert!(ci(&sample(name)?)?["jobs"].get("image-wake").is_none(), "{name}");
+    }
+    Ok(())
+}
+
+#[test]
 fn the_gate_asks_once_after_the_builds_and_publish_needs_its_yes() -> TestResult {
     for name in SAMPLES {
         let workflow = image(&woken_view(name)?)?;
         let all = jobs(&workflow)?;
         let gate = &all["image-gate"];
         let needs = gate["needs"].as_array().ok_or("no needs")?;
-        for id in all.keys().filter(|id| id.ends_with("-build") || id.ends_with("-oci")) {
+        for id in all
+            .keys()
+            .filter(|id| id.ends_with("-build") || id.ends_with("-oci"))
+        {
             assert!(needs.contains(&json!(id)), "{name}: {id}");
         }
         let text = serde_json::to_string(gate)?;
@@ -116,7 +129,9 @@ fn the_gate_asks_once_after_the_builds_and_publish_needs_its_yes() -> TestResult
 fn every_commit_keeps_its_run_and_its_image_when_main_has_moved_on() -> TestResult {
     for name in SAMPLES {
         let workflow = image(&woken_view(name)?)?;
-        let group = workflow["concurrency"]["group"].as_str().ok_or("no group")?;
+        let group = workflow["concurrency"]["group"]
+            .as_str()
+            .ok_or("no group")?;
         assert!(
             group.contains("format('push-{0}-{1}', github.ref, github.sha)"),
             "{name}: {group}"
@@ -138,7 +153,10 @@ fn no_job_of_the_image_workflow_gains_a_permission() -> TestResult {
         let before = image(&sample(name)?)?;
         let after = image(&woken_view(name)?)?;
         for (id, job) in jobs(&after)? {
-            assert_eq!(job["permissions"], before["jobs"][id]["permissions"], "{name}: {id}");
+            assert_eq!(
+                job["permissions"], before["jobs"][id]["permissions"],
+                "{name}: {id}"
+            );
         }
     }
     Ok(())

@@ -131,7 +131,7 @@ pub struct ImageGateArgs {
 pub struct ImageWakeArgs {
     #[arg(long, help = "Repository as owner/name")]
     pub repo: String,
-    #[arg(long, help = "Full SHA of the commit whose CI run ended green")]
+    #[arg(long, help = "Full SHA of the commit whose required job passed")]
     pub sha: String,
 }
 

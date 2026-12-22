@@ -13,7 +13,7 @@ use crate::release_family::GitHubPost;
 
 const IMAGE_WORKFLOW: &str = ".github/workflows/image.yml";
 const GATE_JOB: &str = "image-gate";
-const LONGEST_WAIT: Duration = Duration::from_secs(20 * 60);
+const LONGEST_WAIT: Duration = Duration::from_secs(5 * 60);
 const PAUSE: Duration = Duration::from_secs(20);
 const PER_PAGE: usize = 100;
 

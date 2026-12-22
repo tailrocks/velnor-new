@@ -30,6 +30,7 @@ mod helper_steps;
 mod homebrew;
 mod image;
 mod image_advance;
+mod image_after_ci;
 mod image_boundary;
 mod image_build;
 mod image_changes;
@@ -41,8 +42,6 @@ mod image_paths;
 mod image_publish;
 mod image_release;
 mod image_stage;
-mod image_wake;
-pub use image_wake::trusted_wake_steps;
 mod inputs_reads_steps;
 mod install_steps;
 mod job_helper;
@@ -117,9 +116,8 @@ pub use crate::helper_integrity::{
 pub use crate::helper_steps::MBX_PRIVATE_RUN;
 pub use crate::homebrew::{HOMEBREW_HEADER, render_homebrew};
 pub use crate::image::{
-    IMAGE_BUILDKIT, IMAGE_ENVIRONMENT, IMAGE_SYSROOT_LOCK, IMAGE_TARGET, IMAGE_WAKE_WORKFLOW_PATH,
-    IMAGE_WORKFLOW_PATH, ImageBuild, ImageMbx, ImageWorkflow, render_image, render_image_with_mise,
-    trusted_image_steps,
+    IMAGE_BUILDKIT, IMAGE_ENVIRONMENT, IMAGE_SYSROOT_LOCK, IMAGE_TARGET, IMAGE_WORKFLOW_PATH,
+    ImageBuild, ImageMbx, ImageWorkflow, render_image, render_image_with_mise, trusted_image_steps,
 };
 pub use crate::image_boundary::{check_image_boundary, check_oci_image_boundary};
 pub use crate::mise_digest::mise_sha256_input;

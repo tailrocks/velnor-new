@@ -6,6 +6,7 @@ use std::fmt::Write;
 use velnor_model::{ImageConfig, ImageCredential, ImageHost, PinnedImage};
 
 use crate::image::{Events, IMAGE_ENVIRONMENT, ImageBuild, ImageWorkflow};
+use crate::image_after_ci::after_gate;
 use crate::image_build::{
     ARTIFACT_RETENTION_DAYS, LIVE_OUTPUT, artifact, job_id, labels, setup_buildx, staged,
 };
@@ -15,7 +16,6 @@ use crate::image_publish::{
     private_hub, registry_scopes, report, restore_modes, sparse_checkout,
 };
 use crate::image_stage::verify_step;
-use crate::image_wake::after_gate;
 use crate::install_steps::install_helper;
 use crate::pinned_actions::DOCKER_BUILD_PUSH;
 use crate::release_binaries::{download_to, upload};

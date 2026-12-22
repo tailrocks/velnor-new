@@ -4,6 +4,7 @@
 use velnor_model::{ImageConfig, ImageHost, ImageRegistry, PinnedImage};
 
 use crate::image::{Events, IMAGE_ENVIRONMENT, ImageBuild, ImageWorkflow};
+use crate::image_after_ci::after_gate;
 use crate::image_build::{ARTIFACT_RETENTION_DAYS, artifact, job_id, setup_buildx, staged};
 use crate::image_gate::GATE_JOB;
 use crate::image_oci::{
@@ -14,7 +15,6 @@ use crate::image_publish::{
     preflight, private_hub, private_source_guard, push, registry_scopes, restore_modes,
     sparse_checkout, tip,
 };
-use crate::image_wake::after_gate;
 use crate::install_steps::install_helper;
 use crate::release_binaries::{download_to, upload};
 use crate::release_steps::{expression, permissions, shell_word, variables};
