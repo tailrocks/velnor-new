@@ -4,6 +4,7 @@
 use velnor_model::{ImageConfig, ImageHost, ImageRegistry, PinnedImage};
 
 use crate::image::{Events, IMAGE_ENVIRONMENT, ImageBuild, ImageWorkflow};
+use crate::image_after_ci::after_gate;
 use crate::image_build::{ARTIFACT_RETENTION_DAYS, artifact, job_id, setup_buildx, staged};
 use crate::image_gate::GATE_JOB;
 use crate::image_oci::{
@@ -87,7 +88,8 @@ pub(crate) fn pinned_verify_job(
         id: job_id(image, "pinned-verify"),
         needs: vec![GATE_JOB.to_owned()],
         condition: Some(expression(&format!(
-            "needs.{GATE_JOB}.outputs.ready == 'true' && ({})",
+            "{}needs.{GATE_JOB}.outputs.ready == 'true' && ({})",
+            after_gate(workflow, &[]),
             events.branch_push()
         ))),
         permissions: permissions(&[
@@ -212,7 +214,8 @@ pub(crate) fn pinned_publish_job(
         )],
         needs: vec![GATE_JOB.to_owned(), job_id(image, "pinned-verify")],
         condition: Some(expression(&format!(
-            "needs.{GATE_JOB}.outputs.ready == 'true' && ({})",
+            "{}needs.{GATE_JOB}.outputs.ready == 'true' && ({})",
+            after_gate(workflow, &[job_id(image, "pinned-verify")]),
             events.branch_push()
         ))),
         environment: Some(IMAGE_ENVIRONMENT.to_owned()),
@@ -250,7 +253,11 @@ pub(crate) fn pinned_oci_job(
             queue: None,
         }),
         needs: vec![job_id(image, "pinned-verify")],
-        condition: Some(expression(&events.branch_push())),
+        condition: Some(expression(&format!(
+            "{}{}",
+            after_gate(workflow, &[job_id(image, "pinned-verify")]),
+            events.branch_push()
+        ))),
         permissions: permissions(&[("contents", "read")]),
         runs_on: workflow.runner.to_string(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
@@ -293,7 +300,8 @@ pub(crate) fn pinned_oci_publish_job(
         )],
         needs: vec![job_id(image, "pinned-oci"), GATE_JOB.to_owned()],
         condition: Some(expression(&format!(
-            "needs.{GATE_JOB}.outputs.ready == 'true' && ({})",
+            "{}needs.{GATE_JOB}.outputs.ready == 'true' && ({})",
+            after_gate(workflow, &[job_id(image, "pinned-oci")]),
             events.branch_push()
         ))),
         environment: Some(IMAGE_ENVIRONMENT.to_owned()),

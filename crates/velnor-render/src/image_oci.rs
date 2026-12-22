@@ -6,6 +6,7 @@ use std::fmt::Write;
 use velnor_model::{ImageConfig, ImageCredential, ImageHost, PinnedImage};
 
 use crate::image::{Events, IMAGE_ENVIRONMENT, ImageBuild, ImageWorkflow};
+use crate::image_after_ci::after_gate;
 use crate::image_build::{
     ARTIFACT_RETENTION_DAYS, LIVE_OUTPUT, artifact, job_id, labels, setup_buildx, staged,
 };
@@ -206,7 +207,12 @@ pub(crate) fn oci_job(
         id: job_id(image, "oci"),
         needs: vec![compile.to_owned()],
         condition: Some(expression(&format!(
-            "needs.{compile}.outputs.{LIVE_OUTPUT} == 'true' && {}{}",
+            "{}{}{}",
+            if workflow.woken() {
+                String::new()
+            } else {
+                format!("needs.{compile}.outputs.{LIVE_OUTPUT} == 'true' && ")
+            },
             events.branch_push(),
             if image.pinned.is_some() {
                 " && false"
@@ -259,7 +265,8 @@ pub(crate) fn oci_publish_job(
         )],
         needs: vec![job_id(image, "oci"), GATE_JOB.to_owned()],
         condition: Some(expression(&format!(
-            "needs.{GATE_JOB}.outputs.ready == 'true' && {}{}",
+            "{}needs.{GATE_JOB}.outputs.ready == 'true' && {}{}",
+            after_gate(workflow, &[job_id(image, "oci")]),
             events.branch_push(),
             if image.pinned.is_some() {
                 " && false"

@@ -13,3 +13,4 @@ pub mod lock;
 pub mod promote;
 pub mod stage;
 pub mod verify_pinned;
+pub mod wake;

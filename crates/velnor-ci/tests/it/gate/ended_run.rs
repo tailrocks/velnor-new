@@ -112,6 +112,7 @@ fn request<'a>(ignore: &'a [String], tip: bool, published: Option<&'a str>) -> R
         verify_exemptions: false,
         ignore_jobs: ignore,
         require_published: published,
+        ask_once_until: None,
     }
 }
 

@@ -100,6 +100,27 @@ pub fn verify_exemptions(
     ))
 }
 
+pub fn push_job_passed(
+    github: &dyn GitHub,
+    repo: &Repo,
+    sha: &str,
+    name: &str,
+    current_run_id: Option<u64>,
+    mode: GateMode<'_>,
+) -> Result<bool, CiError> {
+    let ApiRepo { id, default_branch } = parse(&github.get(&repo_path(repo))?, "repository")?;
+    let push = push_evidence(
+        github,
+        repo,
+        sha,
+        id,
+        &default_branch,
+        (current_run_id, mode.ignore_jobs),
+    )?;
+    let check = judge(name, &push.jobs, push.awaiting(mode), &default_branch);
+    Ok(matches!(check, Check::Passed))
+}
+
 pub fn release_gate_with(
     github: &dyn GitHub,
     repo: &Repo,

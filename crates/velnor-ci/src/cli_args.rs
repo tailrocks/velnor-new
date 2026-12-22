@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use crate::cli_image::{
     ImageAdvanceArgs, ImageAuthorizeArgs, ImageChangesArgs, ImageGateArgs, ImageGhcrArgs,
     ImagePreflightArgs, ImagePromoteArgs, ImagePublishArgs, ImageStageArgs, ImageSysrootArgs,
-    ImageVerifyArgs, ImageVerifyPinnedArgs,
+    ImageVerifyArgs, ImageVerifyPinnedArgs, ImageWakeArgs,
 };
 use crate::cli_image_oci::{ImagePushOciArgs, ImageSealArgs};
 use clap::{Args, Subcommand, ValueEnum};
@@ -232,6 +232,10 @@ pub enum ImageCommand {
         about = "Wait until every required check of the commit has passed, as release-gate judges them, then write ready=true to $GITHUB_OUTPUT. Exit 1 when a check failed, when the checks were not green within --wait-seconds, or at once when the newest ci.yml push run of the commit ended without success and no push run is left to report a missing check. With --require-tip, write ready=false and exit 0 when the commit is no longer the tip of the default branch. Reads GITHUB_TOKEN, which needs actions: read, contents: read and statuses: read"
     )]
     Gate(ImageGateArgs),
+    #[command(
+        about = "After the required job of a commit passed, restart the image-gate job of that commit's image.yml push run on the default branch when it failed because it asked too early. A gate that has not asked yet is left alone, a gate that asked and is still running is waited for, and nothing is restarted unless the gate is the only job that failed. Reads GITHUB_TOKEN, which needs actions: write"
+    )]
+    Wake(ImageWakeArgs),
     #[command(
         about = "Write IMAGE=true or IMAGE=false to $GITHUB_OUTPUT for each image named by --match: on a pull_request event an image is true when a file of the pull request, or the path it was renamed from, matches one of its globs; any other event, and a pull request of more than 3000 files, select every image. Reads GITHUB_TOKEN, which needs pull-requests: read"
     )]

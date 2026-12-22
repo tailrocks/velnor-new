@@ -125,6 +125,19 @@ pub struct ImageGateArgs {
         help = "A job of the push run of the commit on the default branch, such as image-<name>-publish, that must have succeeded before the gate is ready; the wait covers a job that is still running, and a cancelled, skipped or failed job refuses"
     )]
     pub require_published: Option<String>,
+    #[arg(
+        long,
+        help = "A job of the push run of the commit: while it has not passed, fail at once; after it passed, wait up to --wait-seconds for the other required checks"
+    )]
+    pub ask_once_until: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ImageWakeArgs {
+    #[arg(long, help = "Repository as owner/name")]
+    pub repo: String,
+    #[arg(long, help = "Full SHA of the commit whose required job passed")]
+    pub sha: String,
 }
 
 #[derive(Debug, Args)]

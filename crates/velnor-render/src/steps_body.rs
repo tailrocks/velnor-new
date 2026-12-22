@@ -154,6 +154,7 @@ fn dispatch_body(
         | StepKind::SayDraftFailed
         | StepKind::FailOnDraftRun
         | StepKind::ClearRunLabel
+        | StepKind::WakeImage
         | StepKind::CarryRequiredVerdict(_)
         | StepKind::UploadCargoLog
         | StepKind::Verdict { .. }
@@ -242,6 +243,7 @@ fn step_body_rest(
         | StepKind::SayDraftFailed
         | StepKind::FailOnDraftRun
         | StepKind::ClearRunLabel
+        | StepKind::WakeImage
         | StepKind::CarryRequiredVerdict(_)
         | StepKind::UploadCargoLog
         | StepKind::Verdict { .. }

@@ -97,6 +97,7 @@ pub(super) fn request(total: u64, tip: bool, pr_only: &[String]) -> Request<'_> 
         verify_exemptions: false,
         ignore_jobs: &[],
         require_published: None,
+        ask_once_until: None,
     }
 }
 
@@ -318,6 +319,7 @@ fn the_last_pause_never_runs_past_the_wait() {
         verify_exemptions: false,
         ignore_jobs: &[],
         require_published: None,
+        ask_once_until: None,
     };
     let run = wait(&running(), &running(), &request, 99);
     assert!(run.outcome.is_err());
@@ -357,6 +359,7 @@ fn time_spent_in_the_api_requests_counts_against_the_wait() {
         verify_exemptions: false,
         ignore_jobs: &[],
         require_published: None,
+        ask_once_until: None,
     };
     let run = drive_on(&github, &request, &|_| {}, &clock);
     assert!(run.outcome.is_err());

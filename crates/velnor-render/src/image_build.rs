@@ -190,23 +190,15 @@ pub(crate) fn build_job(
             cancel_in_progress: true,
             queue: None,
         }),
-        outputs: [(
-            LIVE_OUTPUT.to_owned(),
-            format!(
-                "${{{{ github.run_attempt != 1 || (steps.{TIP_STEP}.outputs.ready == 'true' && steps.{RECHECK_STEP}.outputs.ready == 'true') }}}}"
-            ),
-        )]
-        .into_iter()
-        .chain(group.members.iter().map(|build| {
-            (
-                sums_output(build.image),
-                format!(
-                    "${{{{ steps.{}.outputs.sums }}}}",
-                    stage_step(build.image)
-                ),
-            )
-        }))
-        .collect(),
+        outputs: live_output(workflow)
+            .into_iter()
+            .chain(group.members.iter().map(|build| {
+                (
+                    sums_output(build.image),
+                    format!("${{{{ steps.{}.outputs.sums }}}}", stage_step(build.image)),
+                )
+            }))
+            .collect(),
         id,
         condition: Some(expression(&reached)),
         needs: if selective && !reaching.is_empty() {
@@ -225,6 +217,17 @@ pub(crate) fn build_job(
         steps: build_steps(workflow, group),
         ..RenderedJob::default()
     }
+}
+
+fn live_output(workflow: &ImageWorkflow<'_>) -> Option<(String, String)> {
+    (!workflow.woken()).then(|| {
+        (
+            LIVE_OUTPUT.to_owned(),
+            format!(
+                "${{{{ github.run_attempt != 1 || (steps.{TIP_STEP}.outputs.ready == 'true' && steps.{RECHECK_STEP}.outputs.ready == 'true') }}}}"
+            ),
+        )
+    })
 }
 
 fn build_scopes(workflow: &ImageWorkflow<'_>) -> Vec<(&'static str, &'static str)> {
@@ -258,7 +261,10 @@ pub(crate) fn producer_head(workflow: &ImageWorkflow<'_>) -> (Vec<RenderedStep>,
 
 fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<RenderedStep> {
     let first = group.members[0];
-    let mut steps = vec![checkout(), install_helper(workflow.helper), stands_down()];
+    let mut steps = vec![checkout(), install_helper(workflow.helper)];
+    if !workflow.woken() {
+        steps.push(stands_down());
+    }
     let handoff = workflow
         .private
         .and_then(velnor_model::PrivateSources::handoff);
@@ -315,6 +321,9 @@ fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<Rendere
     steps.push(compile(workflow, group));
     for build in &group.members {
         steps.extend(member_steps(workflow, build));
+    }
+    if workflow.woken() {
+        return steps;
     }
     let after = steps.split_off(before_compile);
     let between = steps.split_off(unconditional);
