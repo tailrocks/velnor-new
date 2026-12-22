@@ -132,7 +132,7 @@ fn a_gate_that_has_not_asked_yet_is_left_to_ask() {
         vec![build(), gate("queued", None)],
     ] {
         let done = woken(vec![(run("in_progress"), jobs)]);
-        assert!(done.posted.is_empty());
+        assert_eq!(done.posted, Vec::<String>::new());
         assert_eq!(done.waited, Duration::ZERO);
     }
 }
@@ -160,7 +160,7 @@ fn a_gate_that_succeeds_late_is_not_restarted() {
             vec![build(), gate("completed", Some("success"))],
         ),
     ]);
-    assert!(done.posted.is_empty());
+    assert_eq!(done.posted, Vec::<String>::new());
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn a_second_wake_after_a_published_attempt_restarts_nothing() {
             job(3, "image-svc-publish", "completed", Some("failure")),
         ],
     )]);
-    assert!(done.posted.is_empty());
+    assert_eq!(done.posted, Vec::<String>::new());
     assert!(done.report.is_ok());
 }
 
@@ -186,7 +186,7 @@ fn another_failed_job_keeps_the_run_as_it_is() {
             gate("completed", Some("failure")),
         ],
     )]);
-    assert!(done.posted.is_empty());
+    assert_eq!(done.posted, Vec::<String>::new());
     assert!(
         done.report
             .as_ref()
@@ -209,13 +209,12 @@ fn only_the_push_run_of_this_commit_on_the_default_branch_of_this_repository_cou
         changed("path", json!(".github/workflows/ci.yml")),
     ] {
         let done = woken_from(listed(&[other]), vec![failed_gate()]);
-        assert!(done.posted.is_empty());
+        assert_eq!(done.posted, Vec::<String>::new());
         assert!(done.report.is_ok());
     }
-    assert!(
-        woken_from(listed(&[]), vec![failed_gate()])
-            .posted
-            .is_empty()
+    assert_eq!(
+        woken_from(listed(&[]), vec![failed_gate()]).posted,
+        Vec::<String>::new()
     );
 }
 
@@ -225,7 +224,7 @@ fn a_run_that_never_ends_fails_the_waker_after_a_bounded_wait() {
         run("in_progress"),
         vec![build(), gate("in_progress", None)],
     )]);
-    assert!(done.posted.is_empty());
+    assert_eq!(done.posted, Vec::<String>::new());
     assert!(done.report.is_err());
     assert_eq!(done.waited, Duration::from_mins(5));
 }
