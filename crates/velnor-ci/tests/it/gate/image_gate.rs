@@ -26,10 +26,10 @@ impl GitHub for Live {
     }
 }
 
-struct Moving<'a> {
-    live: &'a Live,
-    later: &'a BTreeMap<String, Value>,
-    reads: &'a Cell<u32>,
+pub(super) struct Moving<'a> {
+    pub(super) live: &'a Live,
+    pub(super) later: &'a BTreeMap<String, Value>,
+    pub(super) reads: &'a Cell<u32>,
 }
 
 impl GitHub for Moving<'_> {

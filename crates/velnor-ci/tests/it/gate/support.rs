@@ -139,6 +139,7 @@ pub(super) fn verdict(ready: bool, sha: &str, checks: &str) -> Verdict {
     Verdict {
         ready,
         report: format!("commit {sha} is on main\n{checks}ready={ready}\n"),
+        ended: None,
     }
 }
 
