@@ -371,7 +371,7 @@ pub fn read_limited(reader: impl Read, limit: u64) -> Result<Vec<u8>, CiError> {
     reader
         .take(limit + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| CiError::new(e.to_string()))?;
+        .map_err(|e| CiError::transient(e.to_string()))?;
     if bytes.len() as u64 > limit {
         return Err(CiError::new(format!(
             "response is larger than {limit} bytes"

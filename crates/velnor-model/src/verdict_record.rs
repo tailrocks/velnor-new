@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-pub const CARRY_JOB_MINUTES: u16 = 360;
+pub const CARRY_JOB_MINUTES: u16 = 200;
 pub const NO_PULL_REQUEST_RECORD: &str = "Record a verdict of no pull request";
 
 const REAL: &str = "Record the verdict for pull request ";
@@ -42,7 +42,7 @@ impl<'a> VerdictRecord<'a> {
             .into_iter()
             .find_map(|kind| {
                 let (number, base_ref) = step.strip_prefix(kind.prefix())?.split_once(INTO)?;
-                (!base_ref.is_empty()).then_some(Self {
+                (!base_ref.is_empty() && !base_ref.contains('*')).then_some(Self {
                     kind,
                     number: number.parse().ok()?,
                     base_ref,

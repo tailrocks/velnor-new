@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{RecordKind, VerdictRecord};
@@ -10,11 +11,11 @@ use crate::github::{ApiPage, GitHub, Repo, parse, run_jobs_path};
 use crate::job_pages::{JobPages, list_jobs};
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
-use crate::verdict_runs::{PullRun, REAL_RUN_ADVICE, RunJob, latest_start_first};
+use crate::verdict_runs::{PullRun, REAL_RUN_ADVICE, RunJob, check_start_times};
 use crate::verdict_target::{CarryTarget, HeadRepository};
 
 pub const DEFAULT_POLL_SECONDS: u64 = 15;
-pub const DEFAULT_MAX_POLLS: u64 = 170;
+pub const DEFAULT_MAX_POLLS: u64 = 90;
 
 const RUN_PAGES: u32 = 10;
 
@@ -39,6 +40,17 @@ pub enum Carry {
     Success(String),
     Running(String),
     Unsettled(CiError),
+}
+
+fn waits_to_carry(job: &JobEvidence, jobs: &[JobEvidence]) -> bool {
+    let mut others = jobs
+        .iter()
+        .filter(|other| other.name != job.name)
+        .peekable();
+    job.steps.is_empty()
+        && matches!(job.conclusion.as_deref(), None | Some("cancelled"))
+        && others.peek().is_some()
+        && others.all(|other| other.conclusion.as_deref() == Some("skipped"))
 }
 
 fn record_of(job: &JobEvidence) -> Option<VerdictRecord<'_>> {
@@ -160,10 +172,10 @@ impl<'a> Carrier<'a> {
         let record = job.and_then(record_of);
         let ignored = match record {
             Some(record) => record.kind == RecordKind::Carried || !self.target.owns(&record),
-            None => {
-                run.finished()
-                    && job.is_some_and(|job| job.conclusion.as_deref() == Some("skipped"))
-            }
+            None => job.is_some_and(|job| {
+                waits_to_carry(job, &jobs)
+                    || run.finished() && job.conclusion.as_deref() == Some("skipped")
+            }),
         };
         let kind = if ignored {
             Kind::Ignored
@@ -171,7 +183,12 @@ impl<'a> Carrier<'a> {
             let recorded = record.is_some() && repository == HeadRepository::Same;
             Kind::Real(self.verdict(run, &jobs, recorded))
         };
-        if run.finished() && !matches!(kind, Kind::Real(Verdict::Unfinished)) {
+        let settled = match kind {
+            Kind::Ignored => record.is_some() || run.finished(),
+            Kind::Real(Verdict::Unfinished) => false,
+            Kind::Real(_) => true,
+        };
+        if settled {
             self.classified.insert(key, kind.clone());
         }
         Ok(kind)
@@ -209,7 +226,9 @@ impl<'a> Carrier<'a> {
             ))));
         }
         let own = self.own;
-        let others = latest_start_first(of_head.into_iter().filter(|run| run.id != own).collect())?;
+        let mut others: Vec<&PullRun> = of_head.into_iter().filter(|run| run.id != own).collect();
+        check_start_times(&others)?;
+        others.sort_by_key(|run| Reverse(run.id));
         let verdicts = self.deciding(&others)?;
         if let Some((url, _)) = verdicts
             .iter()

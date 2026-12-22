@@ -89,6 +89,29 @@ fn a_dropped_connection_is_transient() {
 }
 
 #[test]
+fn a_connection_that_breaks_inside_the_body_is_transient() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let address = listener.local_addr().expect("addr");
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.expect("stream");
+            let mut request = [0_u8; 1024];
+            let _ = stream.read(&mut request).expect("request");
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{\"total_count\":")
+                .expect("answer");
+        }
+    });
+    let api = HttpGitHub::new(
+        format!("http://{address}"),
+        "test-token".to_owned(),
+        Duration::from_secs(5),
+    );
+    let error = api.get("/x").expect_err("failure");
+    assert!(error.is_transient(), "{error}");
+}
+
+#[test]
 fn actions_artifact_uses_api_media_type_and_does_not_forward_credentials() {
     let storage = TcpListener::bind("127.0.0.1:0").expect("storage");
     let storage_address = storage.local_addr().expect("storage address");

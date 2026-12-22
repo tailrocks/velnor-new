@@ -117,6 +117,18 @@ fn a_red_run_of_another_pull_request_or_base_does_not_hide_the_green_run_of_this
 }
 
 #[test]
+fn a_red_run_whose_record_was_masked_is_not_taken_for_a_run_of_another_base() {
+    for record in [
+        "Record the verdict for pull request 7 into ***",
+        "Record the verdict for pull request *** into main",
+    ] {
+        let carried = over_green(real_of(record, Some("failure")));
+        assert!(carried.failed(), "{record}: {}", carried.output);
+        assert!(carried.output.contains("runs/11"), "{}", carried.output);
+    }
+}
+
+#[test]
 fn a_green_run_of_another_pull_request_or_a_carry_does_not_hide_the_red_run_of_this_one() {
     for newer in [
         real_of(

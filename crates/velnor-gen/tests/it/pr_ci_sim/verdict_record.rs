@@ -77,7 +77,7 @@ fn the_required_job_records_first_whether_it_carries_and_for_which_pull_request_
             let minutes = value_of(&job["timeout-minutes"], &event)?;
             let carried = name == CARRIED;
             assert!(carried || name == REAL, "{config}: {name}");
-            assert_eq!(minutes, if carried { "360" } else { "30" }, "{config}");
+            assert_eq!(minutes, if carried { "200" } else { "30" }, "{config}");
             if ran(CARRY_VERDICT_STEP) {
                 seen.0 += 1;
                 assert!(carried, "{config}: {name}");

@@ -65,6 +65,28 @@ fn a_run_whose_carry_step_is_running_is_a_carry_run_that_is_skipped_not_waited_f
 }
 
 #[test]
+fn a_run_that_only_waits_for_a_runner_to_carry_is_not_waited_for() {
+    let queued =
+        |plan: Option<&str>| jobs(&[job("rust-plan", plan, &[]), job("Required", None, &[])]);
+    for id in [11, 21] {
+        let over_green = |body: String| {
+            scene(
+                vec![runs(&[run(10, "completed"), run(id, "queued")])],
+                vec![one(10, real(Some("success"))), one(id, body)],
+            )
+        };
+        let carried = over_green(queued(Some("skipped")));
+        assert_eq!(carried.code, Some(0), "{id}: {}", carried.output);
+        assert_eq!(carried.calls(&runs_route()), 1, "{id}");
+        for plan in [Some("success"), None] {
+            let real = over_green(queued(plan));
+            assert!(real.failed(), "{id}: {}", real.output);
+            assert!(real.output.contains("still running"), "{}", real.output);
+        }
+    }
+}
+
+#[test]
 fn a_run_with_a_carry_step_that_has_not_started_is_waited_for() {
     let carried = scene(
         vec![runs(&[run(10, "completed"), run(21, "in_progress")])],

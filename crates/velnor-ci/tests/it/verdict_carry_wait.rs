@@ -355,7 +355,7 @@ fn the_default_wait_outlasts_a_long_real_run_and_ends_before_the_limit_of_the_jo
     let polls = usize::try_from(DEFAULT_MAX_POLLS).unwrap_or(usize::MAX);
     let minutes = delays(DEFAULT_POLL_SECONDS).take(polls).sum::<u64>() / 60;
     let limit = u64::from(velnor_model::CARRY_JOB_MINUTES);
-    assert!(minutes >= 300, "{minutes}");
+    assert!(minutes >= 170, "{minutes}");
     assert!(minutes + 15 <= limit, "{minutes} of {limit}");
     assert!(delays(0).take(10).all(|wait| wait == 0));
 }

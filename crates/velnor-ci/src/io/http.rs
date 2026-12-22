@@ -126,8 +126,15 @@ fn body(
     if is_failure(response.status()) {
         return Err(status_error(what, &mut response, secrets));
     }
-    let bytes = super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
-        .map_err(|e| CiError::new(redact_and_clean(&format!("{what}: {e}"), secrets)))?;
+    let bytes =
+        super::read_limited(response.body_mut().as_reader(), BODY_LIMIT).map_err(|error| {
+            let message = redact_and_clean(&format!("{what}: {error}"), secrets);
+            if error.is_transient() {
+                CiError::transient(message)
+            } else {
+                CiError::new(message)
+            }
+        })?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 

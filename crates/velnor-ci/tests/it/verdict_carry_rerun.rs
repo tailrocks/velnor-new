@@ -96,19 +96,20 @@ fn a_green_re_run_supersedes_an_older_red_run_and_a_red_one_an_older_green_run()
 
 #[test]
 fn a_green_run_that_is_re_run_red_during_the_wait_is_read_again() {
-    let waiting = with(
-        run(9, "in_progress"),
-        "run_started_at",
-        json!(started_at(20)),
-    );
-    let finished = with(run(9, "completed"), "run_started_at", json!(started_at(20)));
+    let nine = |status: &str| {
+        again(with(
+            run(9, status),
+            "run_started_at",
+            json!(started_at(20)),
+        ))
+    };
     let carried = scene_with(
         vec![
-            runs(&[waiting.clone(), run(10, "completed")]),
-            runs(&[finished, rerun(10)]),
+            runs(&[nine("in_progress"), run(10, "completed")]),
+            runs(&[nine("completed"), rerun(10)]),
         ],
         vec![
-            (9, vec![real_running(true), real(Some("success"))]),
+            (9, vec![real_running(true), after_a_re_run("success")]),
             (10, vec![real(Some("success")), after_a_re_run("failure")]),
         ],
         &MORE_POLLS,

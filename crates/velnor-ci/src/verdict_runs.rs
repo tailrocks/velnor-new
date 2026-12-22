@@ -82,11 +82,12 @@ impl PullRun {
 
     pub(crate) fn surely_newer_than(&self, other: &Self) -> bool {
         self.id > other.id
-            && match (&self.run_started_at, &other.run_started_at) {
-                (None, started) => started.is_some(),
-                (Some(_), None) => false,
-                (Some(own), Some(started)) => own > started,
-            }
+            && (other.run_attempt == 1
+                || match (&self.run_started_at, &other.run_started_at) {
+                    (None, started) => started.is_some(),
+                    (Some(_), None) => false,
+                    (Some(own), Some(started)) => own > started,
+                })
     }
 
     pub(crate) fn required_stands(&self, jobs: &[JobEvidence], required: &JobEvidence) -> bool {
@@ -121,25 +122,19 @@ fn utc_time(text: &str) -> bool {
 
 pub(crate) const REAL_RUN_ADVICE: &str = "push a commit, close and reopen the pull request, or add the ci:run label again under pr_ci = \"label\", for a real run";
 
-pub(crate) fn latest_start_first(mut runs: Vec<&PullRun>) -> Result<Vec<&PullRun>, CiError> {
-    if let Some(run) = runs.iter().find(|run| {
-        run.run_started_at
-            .as_deref()
-            .is_some_and(|at| !utc_time(at))
-    }) {
-        return Err(CiError::new(format!(
-            "run {} has a start time that is not a UTC time, so the newest run cannot be told",
-            run.id
-        )));
-    }
-    runs.sort_by_key(|run| {
-        Reverse((
-            run.run_started_at.is_none(),
-            run.run_started_at.clone(),
-            run.id,
-        ))
-    });
-    Ok(runs)
+pub(crate) fn check_start_times(runs: &[&PullRun]) -> Result<(), CiError> {
+    runs.iter()
+        .find(|run| {
+            run.run_started_at
+                .as_deref()
+                .is_some_and(|at| !utc_time(at))
+        })
+        .map_or(Ok(()), |run| {
+            Err(CiError::new(format!(
+                "run {} has a start time that is not a UTC time, so the newest run cannot be told",
+                run.id
+            )))
+        })
 }
 
 pub(crate) fn newest_first<'a>(
@@ -154,7 +149,7 @@ pub(crate) fn newest_first<'a>(
             page.items.len()
         )));
     }
-    let runs: Vec<&PullRun> = page
+    let mut runs: Vec<&PullRun> = page
         .items
         .iter()
         .filter(|run| {
@@ -169,7 +164,14 @@ pub(crate) fn newest_first<'a>(
             run.html_url.as_deref().unwrap_or_default()
         )));
     }
-    let runs = latest_start_first(runs)?;
+    check_start_times(&runs)?;
+    runs.sort_by_key(|run| {
+        Reverse((
+            run.run_started_at.is_none(),
+            run.run_started_at.clone(),
+            run.id,
+        ))
+    });
     if let Some(pair) = runs
         .windows(2)
         .find(|pair| pair[0].run_started_at == pair[1].run_started_at)

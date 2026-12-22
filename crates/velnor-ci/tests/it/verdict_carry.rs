@@ -79,19 +79,21 @@ fn a_run_that_met_a_transient_error_leaves_no_verdict_behind() {
 }
 
 #[test]
-fn a_carry_cancelled_before_its_step_started_fails_closed_and_is_not_skipped() {
-    let cancelled = jobs(&[
-        job("rust-plan", Some("skipped"), &[]),
-        job("Required", Some("cancelled"), &[]),
-    ]);
-    let carried = carried_over_success(cancelled);
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(
-        carried.output.contains("was cancelled"),
-        "{}",
-        carried.output
-    );
-    assert!(carried.output.contains("re-run"), "{}", carried.output);
+fn a_run_cancelled_before_required_started_counts_only_when_another_job_was_to_run() {
+    let cancelled = |plan: &str| {
+        jobs(&[
+            job("rust-plan", Some(plan), &[]),
+            job("Required", Some("cancelled"), &[]),
+        ])
+    };
+    let carried = carried_over_success(cancelled("skipped"));
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    for plan in ["cancelled", "success"] {
+        let real = carried_over_success(cancelled(plan));
+        assert!(real.failed(), "{}", real.output);
+        assert!(real.output.contains("was cancelled"), "{}", real.output);
+        assert!(real.output.contains("re-run"), "{}", real.output);
+    }
 }
 
 #[test]
@@ -150,27 +152,34 @@ fn pair(first: (u64, u64, &str), second: (u64, u64, &str)) -> Carried {
 }
 
 #[test]
-fn runs_whose_order_cannot_be_told_are_carried_only_when_all_are_green() {
-    for (first, second) in [(5, 3), (4, 4)] {
-        assert!(pair((10, first, "success"), (11, second, "failure")).failed());
-        assert!(pair((10, first, "failure"), (11, second, "success")).failed());
-        let green = pair((10, first, "success"), (11, second, "success"));
-        assert_eq!(green.code, Some(0), "{}", green.output);
-    }
+fn of_two_first_attempts_that_started_in_the_same_second_the_later_id_decides() {
+    let green = pair((10, 4, "failure"), (11, 4, "success"));
+    assert_eq!(green.code, Some(0), "{}", green.output);
+    assert!(green.output.contains("runs/11"), "{}", green.output);
+    assert!(pair((10, 4, "success"), (11, 4, "failure")).failed());
 }
 
 #[test]
-fn a_red_re_run_of_an_older_run_beside_a_green_run_is_refused() {
-    let again = with(started(10, 5), "run_attempt", json!(2));
-    let carried = scene(
-        vec![runs(&[again, started(30, 3)])],
-        vec![
-            one(10, after_a_re_run("failure")),
-            one(30, real(Some("success"))),
-        ],
-    );
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(carried.output.contains("is failure"), "{}", carried.output);
+fn a_re_run_that_started_after_a_newer_run_is_carried_only_when_both_are_green() {
+    for (minute, again, newer, green) in [
+        (5, "failure", "success", false),
+        (5, "success", "failure", false),
+        (3, "failure", "success", false),
+        (5, "success", "success", true),
+        (2, "failure", "success", true),
+    ] {
+        let rerun = with(started(10, minute), "run_attempt", json!(2));
+        let carried = scene(
+            vec![runs(&[rerun, started(30, 3)])],
+            vec![one(10, after_a_re_run(again)), one(30, real(Some(newer)))],
+        );
+        assert_eq!(
+            carried.code == Some(0),
+            green,
+            "{minute}: {}",
+            carried.output
+        );
+    }
 }
 
 #[test]
