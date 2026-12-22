@@ -3,6 +3,7 @@
 
 use velnor_model::{PrivateSources, ReleaseAsset, ReleaseAssetPart};
 
+use super::hold::Hold;
 use super::{RECIPIENTS, SIGNING_SECRET, api_env, recipients};
 use crate::gate::{ON_DEFAULT_BRANCH, SAVING_EVENTS};
 use crate::pinned_actions::GITHUB_SCRIPT;
@@ -25,6 +26,7 @@ pub(crate) struct Candidate {
     pub fetches: Vec<RenderedStep>,
     pub cached: bool,
     pub assets: bool,
+    pub optional: bool,
 }
 
 pub(crate) fn any_selected(candidates: &[Candidate]) -> Option<String> {
@@ -41,20 +43,11 @@ pub(crate) fn any_selected(candidates: &[Candidate]) -> Option<String> {
     Some(format!("({})", groups.join(" || ")))
 }
 
-pub(crate) fn timeout_minutes(candidates: &[Candidate]) -> u16 {
-    candidates
-        .iter()
-        .map(|candidate| candidate.timeout_minutes)
-        .max()
-        .map_or(0, |longest| {
-            longest.saturating_add(super::recipients::KEY_WAIT_MINUTES)
-        })
-}
-
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Guards {
     pub(crate) checked: bool,
     pub(crate) saves: bool,
+    pub(crate) hold: Option<Hold>,
 }
 
 pub(crate) fn steps(
@@ -65,13 +58,14 @@ pub(crate) fn steps(
     guards: Guards,
 ) -> Vec<RenderedStep> {
     let recipients = recipients::value(candidates, assets.len());
-    let mut steps = vec![budget(&recipients)];
+    let mut steps = vec![budget(&recipients, guards.hold)];
     steps.extend(asset_phase(sources, assets, guards.saves));
     for candidate in candidates {
         steps.extend(candidate_steps(sources, candidate, restore, guards.checked));
     }
     steps.push(runtime_env());
     steps.push(seal(&recipients, assets));
+    steps.extend(guards.hold.map(|hold| hold.step(candidates, assets.len())));
     steps
 }
 
@@ -242,14 +236,15 @@ fn redirected(
     }
 }
 
-fn budget(recipients: &Value) -> RenderedStep {
+fn budget(recipients: &Value, hold: Option<Hold>) -> RenderedStep {
     let mut env = api_env();
     env.push((RECIPIENTS.to_owned(), recipients.clone()));
     RenderedStep {
         name: "Check the request budget of the hand-off".to_owned(),
         env,
         run: Some(format!(
-            "velnor-ci sources budget --recipients-env {RECIPIENTS}"
+            "velnor-ci sources budget --recipients-env {RECIPIENTS}{}",
+            hold.map_or_else(String::new, Hold::budget_argument)
         )),
         ..RenderedStep::generated()
     }
@@ -325,6 +320,7 @@ mod tests {
             fetches: Vec::new(),
             cached: false,
             assets: true,
+            optional: false,
         }];
 
         let rendered = steps(
@@ -335,6 +331,7 @@ mod tests {
             Guards {
                 checked: false,
                 saves: true,
+                hold: None,
             },
         );
 

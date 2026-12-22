@@ -50,6 +50,7 @@ struct Step {
 pub(super) struct JobEntry {
     pub(super) name: String,
     pub(super) state: JobState,
+    pub(super) started_at: Option<i64>,
     pub(super) steps: Vec<String>,
 }
 
@@ -66,6 +67,11 @@ struct Resources {
 #[derive(Deserialize)]
 struct Core {
     remaining: u64,
+}
+
+#[derive(Deserialize)]
+struct Attempt {
+    run_started_at: Option<String>,
 }
 
 fn state_of(job: &Job) -> JobState {
@@ -89,10 +95,32 @@ fn state_of(job: &Job) -> JobState {
 
 impl RunApi {
     pub(super) fn from_env() -> Result<Self, CiError> {
+        Self::bounded(Bound::SEALED)
+    }
+
+    pub(super) fn single_try_from_env() -> Result<Self, CiError> {
+        Self::bounded(Bound::REUSE)
+    }
+
+    fn bounded(bound: Bound) -> Result<Self, CiError> {
         Ok(Self {
-            api: ArtifactApi::new(crate::io::api_url(), crate::io::token()?, Bound::SEALED),
+            api: ArtifactApi::new(crate::io::api_url(), crate::io::token()?, bound),
             ctx: RunContext::from_env()?,
         })
+    }
+
+    fn attempt_path(&self) -> String {
+        format!(
+            "/repos/{}/actions/runs/{}/attempts/{}",
+            self.ctx.repo, self.ctx.run_id, self.ctx.attempt
+        )
+    }
+
+    pub(super) fn attempt_started_at(&self) -> Result<Option<i64>, CiError> {
+        let path = self.attempt_path();
+        let parsed: Attempt = serde_json::from_slice(&self.api.json(&path)?)
+            .map_err(|e| CiError::new(format!("GET {path}: not a run attempt: {e}")))?;
+        Ok(parsed.run_started_at.as_deref().and_then(parse_utc))
     }
 
     pub(super) fn artifacts(&self, name: Option<&str>) -> Result<Vec<Listed>, CiError> {
@@ -103,8 +131,8 @@ impl RunApi {
         let mut entries = Vec::new();
         for page in 1..=JOB_PAGES {
             let path = format!(
-                "/repos/{}/actions/runs/{}/attempts/{}/jobs?per_page={JOB_PAGE}&page={page}",
-                self.ctx.repo, self.ctx.run_id, self.ctx.attempt
+                "{}/jobs?per_page={JOB_PAGE}&page={page}",
+                self.attempt_path()
             );
             let parsed: Jobs = serde_json::from_slice(&self.api.json(&path)?)
                 .map_err(|e| CiError::new(format!("GET {path}: not a job listing: {e}")))?;
@@ -113,6 +141,7 @@ impl RunApi {
                 JobEntry {
                     name: job.name.clone(),
                     state: state_of(job),
+                    started_at: job.started_at.as_deref().and_then(parse_utc),
                     steps: job
                         .steps
                         .iter()
@@ -147,10 +176,10 @@ pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
         .iter()
         .map(|recipient| recipient.timeout_minutes)
         .collect();
-    let needed = required_requests(&timeouts);
+    let needed = required_requests(&timeouts, args.hold_minutes);
     if remaining < needed {
         return Err(CiError::new(format!(
-            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} recipients (2 requests for each poll that the minimum backoff allows in the longest wait, at most 60 minutes, plus one more listing, plus the 15-minute wait of each job as a consumer); wait for the hourly reset or run fewer jobs",
+            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} recipients (2 requests for each poll that the minimum backoff allows in the longest wait, at most 60 minutes, plus one more listing, plus the 15-minute wait of each job as a consumer, plus 2 requests for each poll of the hold); wait for the hourly reset or run fewer jobs",
             recipients.len()
         )));
     }

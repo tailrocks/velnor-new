@@ -62,7 +62,8 @@ fn handoff_a_skipped_job_stops_being_waited_for() -> TestResult {
 }
 
 #[test]
-fn handoff_a_completed_job_gets_one_more_jobs_listing_before_it_is_given_up() -> TestResult {
+fn handoff_a_completed_job_gets_one_more_jobs_listing_and_no_copy_when_it_shows_a_key() -> TestResult
+{
     let f = fixture("handoff-relist")?;
     let key = encode_public(&f.public);
     f.world
@@ -72,7 +73,8 @@ fn handoff_a_completed_job_gets_one_more_jobs_listing_before_it_is_given_up() ->
         .server
         .set_steps("test-a", &[&format!("velnor-key {key}")], 2);
     f.sealed()?;
-    assert!(f.world.server.has_artifact("velnor-sources-test-a-1"));
+    assert_eq!(f.world.server.count("jobs"), 2);
+    assert!(!f.world.server.has_artifact("velnor-sources-test-a-1"));
     Ok(())
 }
 
@@ -149,6 +151,7 @@ fn budget(
     world: &World,
     remaining: u64,
     entries: &[(&str, &str, u32, &[usize])],
+    hold_minutes: &str,
 ) -> Result<std::process::Output, Box<dyn std::error::Error>> {
     world.server.set_remaining(remaining);
     let sealer = world.job("budget")?;
@@ -160,6 +163,8 @@ fn budget(
             "budget",
             "--recipients-env",
             "VELNOR_SOURCES_RECIPIENTS",
+            "--hold-minutes",
+            hold_minutes,
         ]);
     run(&mut command)
 }
@@ -172,6 +177,7 @@ fn handoff_a_budget_too_low_for_the_expected_jobs_is_refused_and_a_long_timeout_
         &world,
         100,
         &[("test-a", "test-a", 30, &[]), ("test-b", "test-b", 30, &[])],
+        "0",
     )?;
     assert!(!low.status.success());
     assert!(
@@ -179,7 +185,23 @@ fn handoff_a_budget_too_low_for_the_expected_jobs_is_refused_and_a_long_timeout_
         "{}",
         stderr(&low)
     );
-    let clamped = budget(&world, 260, &[("test-a", "test-a", 360, &[])])?;
+    let clamped = budget(&world, 260, &[("test-a", "test-a", 360, &[])], "0")?;
     assert!(clamped.status.success(), "{}", stderr(&clamped));
+    Ok(())
+}
+
+#[test]
+fn handoff_the_budget_refuses_a_hold_that_the_remaining_requests_do_not_cover() -> TestResult {
+    let world = World::new("handoff-budget-hold");
+    let jobs: &[(&str, &str, u32, &[usize])] = &[("test-a", "test-a", 30, &[])];
+    let without = budget(&world, 200, jobs, "0")?;
+    assert!(without.status.success(), "{}", stderr(&without));
+    let with = budget(&world, 200, jobs, "30")?;
+    assert!(!with.status.success());
+    assert!(
+        stderr(&with).contains("200 requests remain"),
+        "{}",
+        stderr(&with)
+    );
     Ok(())
 }

@@ -723,18 +723,49 @@ before it mints any token. There is no fixed cap on jobs.
 Cost of a long-lived producer. Because the deadline follows each job's queue
 time, `private-sources` can stay alive for up to the longest
 `timeout-minutes` of a selected job plus 15 minutes, for example on a
-serialized pool. It holds one runner for that time (a hosted one by default,
+serialized pool. From helper 0.1.142 it then also stays until the jobs that got
+a copy have ended (see "Re-runs"). It holds one runner for that time (a hosted one by default,
 which counts against the account's hosted concurrency and bills its minutes), and it polls about once
 a minute at the backoff ceiling, at most two requests per poll. The budget check
 prices that worst case: 2 requests per minute of the longest deadline, plus 18
-per selected job.
+per selected job. The hold polls about every 30 seconds, which is about 240
+requests in an hour, and the budget check prices it too.
 
 Re-runs. A re-run of a compiling job generates a new key pair, and the copy
 sealed in the earlier attempt is not sealed to it. The re-run therefore needs
-`private-sources` to run again. A compiling job that re-runs alone times out
-after 15 minutes with the message "re-run all jobs: private-sources must run
-again to seal to this job's new key". The same holds after the artifacts'
-retention expires.
+`private-sources` to run again, and GitHub's "Re-run failed jobs" runs it again
+only when it failed. From helper 0.1.142 the step after the seal, `velnor-ci
+sources hold --recipients-env <name> --minutes <n>`, makes it fail when a job
+that got a copy failed:
+
+- It lists the jobs of the attempt about every 30 seconds. `success`, `skipped`
+  and `neutral` count as done. Any other conclusion fails the step at once. A
+  job that is not listed yet and an API error are waited for.
+- It holds no signing key, and its `ACTIONS_RUNTIME_TOKEN` is empty.
+- A job with `continue-on-error` gets a copy but is not in the list of the hold,
+  because its failure must not fail the run.
+- The timeout of `private-sources` is the longest recipient timeout (with its
+  wait for earlier jobs) twice, plus 15 minutes for the key and 10 for the fetch
+  and the uploads, and at most 360 minutes. `--minutes` is what is left after the longest possible seal, so the
+  hold ends before the job timeout. At that limit it passes with a warning that
+  names the unfinished jobs.
+- There is no hold when no time is left for one, as on `ubuntu-slim`, whose jobs
+  end after 15 minutes, or with a longest recipient timeout of 335 minutes or
+  more. There is none in `preview.yml` either, because its attempt guard refuses
+  a partial re-run.
+
+In the new attempt the jobs API also lists the jobs that did not run again, with
+their old steps and conclusions. `sources seal` makes no copy for a job that
+already succeeded with a key.
+
+"Re-run all jobs" is still needed in these cases: a recipient fails after the
+limit of the hold, there is no hold, one job is re-run alone, a job with
+`continue-on-error` is re-run without a failed required recipient, or the
+artifacts' retention has expired. When the result of `private-sources` comes
+from an earlier attempt, `sources open` fails at once, says that
+`private-sources` did not run in this attempt, and names "Re-run all jobs". In
+every other case without a copy it stops after 15 minutes with the message
+"re-run all jobs: private-sources must run again to seal to this job's new key".
 
 ### The jobs that compile
 

@@ -9,6 +9,7 @@ use crate::yaml::{Yaml, entry, text};
 
 pub(crate) mod ci;
 pub(crate) mod derived;
+pub(crate) mod hold;
 pub(crate) mod producer;
 pub(crate) mod recipients;
 

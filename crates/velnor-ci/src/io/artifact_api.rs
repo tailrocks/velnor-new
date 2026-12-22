@@ -35,7 +35,7 @@ pub(super) struct Bound {
 
 impl Bound {
     fn divided(self, divisor: u32) -> Self {
-        let floor = |budget: Duration| (budget / divisor.max(1)).max(Duration::from_millis(1));
+        let floor = |budget: Duration| (budget / divisor).max(Duration::from_millis(1));
         Self {
             timeout: floor(self.timeout),
             download_timeout: floor(self.download_timeout),
@@ -68,6 +68,14 @@ impl Bound {
     };
 }
 
+pub(super) fn harness_divisor() -> u32 {
+    std::env::var(SCALE_VARIABLE)
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1)
+        .max(1)
+}
+
 #[derive(Clone)]
 pub(super) struct ArtifactApi {
     agent: ureq::Agent,
@@ -87,11 +95,7 @@ impl std::fmt::Debug for ArtifactApi {
 
 impl ArtifactApi {
     pub(super) fn new(api: String, token: String, bound: Bound) -> Self {
-        let divisor = std::env::var(SCALE_VARIABLE)
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(1);
-        let bound = bound.divided(divisor);
+        let bound = bound.divided(harness_divisor());
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(bound.timeout))
             .timeout_connect(Some(bound.connect_timeout))

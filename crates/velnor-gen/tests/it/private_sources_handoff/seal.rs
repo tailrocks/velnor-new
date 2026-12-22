@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use super::hold::{BEFORE_HOLD, HOLD, producer_trees};
 use super::{ASSET, HANDOFF_SECTION, PRODUCER, ci, image_with_assets, position, release, steps};
 use crate::facts::{TestResult, path};
 use crate::lint_lane::MISE;
@@ -44,17 +45,23 @@ fn the_seal_step_is_given_the_artifact_service_by_the_step_before_it() -> TestRe
 
 #[test]
 fn nothing_runs_after_the_seal_step_in_the_producer_job() -> TestResult {
-    let config = format!("{HANDOFF_SECTION}{ASSET}");
-    let trees = [
-        ci(&["Cargo.toml", "tools/Cargo.toml"], &config)?,
-        release(&config)?,
-        image_with_assets()?,
-    ];
-    for tree in &trees {
-        let producer = &tree["jobs"][PRODUCER];
-        let seal = position(producer, "sources seal ")?;
-        let after = &steps(producer)[seal + 1..];
-        assert!(after.is_empty(), "steps follow the seal step: {after:?}");
+    for (helper, holds) in [(BEFORE_HOLD, 0), (HOLD, 1)] {
+        for (name, tree) in producer_trees(helper, "")? {
+            let producer = &tree["jobs"][PRODUCER];
+            let seal = position(producer, "sources seal ")?;
+            let after = &steps(producer)[seal + 1..];
+            assert_eq!(after.len(), holds, "{name} {helper}: {after:?}");
+            for step in after {
+                assert!(
+                    step["uses"].is_null()
+                        && step["run"].as_str().is_some_and(|run| {
+                            run.starts_with(". \"$VELNOR_EXEC\" sources hold --recipients-env ")
+                                || run.starts_with("velnor-ci sources hold --recipients-env ")
+                        }),
+                    "{name}: {step}"
+                );
+            }
+        }
     }
     Ok(())
 }

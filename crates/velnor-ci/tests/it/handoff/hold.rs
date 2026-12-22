@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::error::Error;
+use std::process::Output;
+
+use super::world::{TestResult, World, recipients, run, stderr};
+
+const FAST_POLLS: &str = "30";
+
+pub(super) fn hold(
+    world: &World,
+    recipients: &str,
+    minutes: &str,
+) -> Result<Output, Box<dyn Error>> {
+    let job = world.job("holder")?;
+    let mut command = world.base(&job);
+    command
+        .env("ACTIONS_RUNTIME_TOKEN", "")
+        .env("VELNOR_CI_TIMEOUT_DIVISOR", FAST_POLLS)
+        .env("VELNOR_SOURCES_RECIPIENTS", recipients)
+        .args(["sources", "hold", "--recipients-env"])
+        .args(["VELNOR_SOURCES_RECIPIENTS", "--minutes", minutes]);
+    run(&mut command)
+}
+
+fn two() -> String {
+    recipients(&[("a", "Test A", 30, &[]), ("b", "Test B", 30, &[])])
+}
+
+fn ended(world: &World, name: &str, conclusion: Option<&str>) {
+    world.server.set_job(name, "completed", conclusion, None);
+}
+
+#[test]
+fn handoff_hold_ends_green_when_every_recipient_ended_without_a_failure() -> TestResult {
+    let world = World::new("handoff-hold-green");
+    for conclusion in ["success", "skipped", "neutral"] {
+        ended(&world, "Test A", Some("success"));
+        ended(&world, "Test B", Some(conclusion));
+        ended(&world, "Another job", Some("failure"));
+        let output = hold(&world, &two(), "5")?;
+        assert!(output.status.success(), "{conclusion}: {}", stderr(&output));
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("::warning"));
+    }
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_fails_at_once_on_any_other_conclusion() -> TestResult {
+    let world = World::new("handoff-hold-red");
+    world
+        .server
+        .set_job("Test A", "in_progress", None, Some("2026-01-01T00:00:00Z"));
+    for conclusion in [
+        Some("failure"),
+        Some("cancelled"),
+        Some("timed_out"),
+        Some("action_required"),
+        None,
+    ] {
+        ended(&world, "Test B", conclusion);
+        let before = world.server.count("jobs");
+        let output = hold(&world, &two(), "5")?;
+        assert_eq!(output.status.code(), Some(1), "{conclusion:?}");
+        let message = stderr(&output);
+        assert!(
+            message.contains("Test B") && !message.contains("Test A"),
+            "{message}"
+        );
+        assert_eq!(world.server.count("jobs") - before, 1, "{conclusion:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_waits_for_a_recipient_that_is_not_listed_yet() -> TestResult {
+    let world = World::new("handoff-hold-unlisted");
+    ended(&world, "Test A", Some("success"));
+    ended(&world, "Test B", Some("failure"));
+    world.server.list_job_from_call("Test B", 3);
+    let output = hold(&world, &two(), "5")?;
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(world.server.count("jobs") >= 3);
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_outlasts_an_api_error_and_still_sees_the_failure() -> TestResult {
+    let world = World::new("handoff-hold-api-error");
+    ended(&world, "Test A", Some("success"));
+    ended(&world, "Test B", Some("failure"));
+    world.server.fail_jobs_calls(1..=2);
+    let output = hold(&world, &two(), "5")?;
+    assert_eq!(output.status.code(), Some(1));
+    let message = stderr(&output);
+    assert!(message.contains("Test B ended with failure"), "{message}");
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_at_its_limit_warns_with_the_unfinished_jobs_and_ends_green() -> TestResult {
+    let world = World::new("handoff-hold-limit");
+    ended(&world, "Test A", Some("success"));
+    world
+        .server
+        .set_job("Test B", "in_progress", None, Some("2026-01-01T00:00:00Z"));
+    let output = hold(&world, &two(), "0")?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(text.starts_with("::warning::"), "{text}");
+    assert!(
+        text.contains("Test B") && !text.contains("Test A"),
+        "{text}"
+    );
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_with_no_selected_recipient_ends_green_without_a_request() -> TestResult {
+    let world = World::new("handoff-hold-empty");
+    let output = hold(&world, "[]", "5")?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(world.server.count("jobs"), 0);
+    Ok(())
+}
