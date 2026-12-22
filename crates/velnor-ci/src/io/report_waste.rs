@@ -86,6 +86,15 @@ fn sessions(metrics: &mut LaneMetrics, log: &[u8], runner_temp: &Path) -> (Vec<M
             crate::escape::escape(first, false)
         ));
     }
+    if let Some(first) = reports.unknown_version.first() {
+        let line = format!(
+            "MBX stats report not read ({} report(s)); first: {}. Cache waste is not judged for these sessions. Update the MBX report reader (crates/velnor-ci/src/mbx_report.rs).",
+            reports.unknown_version.len(),
+            crate::escape::escape(first, false)
+        );
+        eprintln!("::warning::{line}");
+        metrics.diagnostics.push(line);
+    }
     if reports.unlisted > 0 {
         metrics.verification_errors.push(format!(
             "MBX stats directory or entry could not be read ({} failure(s)); the MBX session counts are incomplete.",
@@ -93,8 +102,10 @@ fn sessions(metrics: &mut LaneMetrics, log: &[u8], runner_temp: &Path) -> (Vec<M
         ));
     }
     let (text, unparsed) = summaries(metrics, &unassigned);
-    let unknown =
-        u64::try_from(reports.unreadable.len() + missing + reports.unlisted).unwrap_or(u64::MAX);
+    let unknown = u64::try_from(
+        reports.unreadable.len() + reports.unknown_version.len() + missing + reports.unlisted,
+    )
+    .unwrap_or(u64::MAX);
     (
         reports.sessions.into_iter().chain(text).collect(),
         unparsed

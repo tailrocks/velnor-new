@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use super::mbx_reports::{cargo, report_json};
 use super::waste::{primed_store, with_store};
 use super::{ResultTest, fixture};
+use crate::io::Repo;
 use serde_json::json;
 use std::fs;
 
@@ -50,6 +52,11 @@ pub(super) fn lane_with_mbx_log(
     if primed {
         primed_store(&repo)?;
     }
+    write_compiled_lane(&repo, log)?;
+    with_store(&repo, primed)
+}
+
+pub(super) fn write_compiled_lane(repo: &Repo, log: &str) -> ResultTest {
     let root = fs::canonicalize(repo.root())?;
     let mut invocation = crate::report::lane()["invocations"][0].clone();
     invocation["root"] = json!(root);
@@ -65,7 +72,7 @@ pub(super) fn lane_with_mbx_log(
         repo.root().join("velnor-invocations.jsonl"),
         format!("{invocation}\n"),
     )?;
-    with_store(&repo, primed)
+    Ok(())
 }
 
 fn unparsed_warning(metrics: &velnor_ci::report::LaneMetrics, first: &str) -> bool {
@@ -386,5 +393,31 @@ fn a_lane_whose_only_mbx_reports_are_probes_still_compiled_without_mbx() -> Resu
         r#"{"version":5,"hits":0,"misses":3,"unconsulted":0,"bypasses":{"compiler-query":2}}"#;
     let real = lane_with_mbx_report("report-mbx-probe-and-compile", compiled)?;
     assert!(waste_gates(&real).is_empty(), "{:?}", real.violations);
+    Ok(())
+}
+
+#[test]
+fn a_report_of_an_unknown_version_leaves_the_zero_hit_gate_without_a_verdict() -> ResultTest {
+    let lane = |name: &str, versions: &[u64]| -> Result<_, Box<dyn std::error::Error>> {
+        let repo = fixture(name)?;
+        primed_store(&repo)?;
+        for version in versions {
+            cargo(&repo, "build", &report_json(*version, 0, 5, 0), "compiled")?;
+        }
+        write_compiled_lane(&repo, "compiled\n")?;
+        with_store(&repo, true)
+    };
+    let fires = |metrics: &velnor_ci::report::LaneMetrics| {
+        metrics
+            .violations
+            .iter()
+            .any(|line| line.contains("MBX object cache: 0 hits"))
+    };
+    let known = lane("report-mbx-zero-hit-known", &[5])?;
+    assert!(fires(&known), "{:?}", known.violations);
+    let beside_unknown = lane("report-mbx-zero-hit-unknown", &[5, 8])?;
+    assert_eq!(beside_unknown.mbx.unparsed, 1, "{beside_unknown:?}");
+    assert!(!fires(&beside_unknown), "{:?}", beside_unknown.violations);
+    velnor_ci::report::check(std::slice::from_ref(&beside_unknown))?;
     Ok(())
 }

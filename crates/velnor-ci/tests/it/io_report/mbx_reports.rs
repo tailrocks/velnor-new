@@ -75,6 +75,10 @@ pub(super) fn cargo_command(
 }
 
 pub(super) fn report(repo: &Repo) -> Result<LaneMetrics, Box<dyn std::error::Error>> {
+    Ok(report_with_stderr(repo)?.0)
+}
+
+fn report_with_stderr(repo: &Repo) -> Result<(LaneMetrics, String), Box<dyn std::error::Error>> {
     let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .arg("report")
         .current_dir(repo.root())
@@ -88,7 +92,7 @@ pub(super) fn report(repo: &Repo) -> Result<LaneMetrics, Box<dyn std::error::Err
         .env_remove("MBX_STATS_REPORT")
         .output()?;
     assert!(output.status.success(), "{output:?}");
-    Ok(read(repo))
+    Ok((read(repo), String::from_utf8(output.stderr)?))
 }
 
 pub(super) const fn session(hits: u64, misses: u64, not_looked_up: u64) -> MbxSession {
@@ -122,25 +126,62 @@ fn every_cargo_session_in_a_job_keeps_its_own_report() -> ResultTest {
 }
 
 #[test]
-fn a_report_of_an_unknown_version_is_not_understood() -> ResultTest {
+fn a_report_of_an_unknown_version_is_a_warning_and_never_a_failed_check() -> ResultTest {
     let repo = fixture("mbx-reports-unknown-version")?;
     cargo(&repo, "build", &report_json(5, 2, 1, 0), "compiled")?;
     cargo(&repo, "build", &report_json(8, 4, 0, 0), "compiled")?;
-    let metrics = report(&repo)?;
+    let (metrics, stderr) = report_with_stderr(&repo)?;
     assert_eq!(metrics.mbx.sessions, [session(2, 1, 0)], "{metrics:?}");
     assert_eq!(metrics.mbx.unparsed, 1);
+    assert!(metrics.verification_errors.is_empty(), "{metrics:?}");
     assert!(
-        metrics.verification_errors.iter().any(|line| line
-            .contains("MBX stats report not understood (1 report(s))")
+        metrics.diagnostics.iter().any(|line| line
+            .contains("MBX stats report not read (1 report(s))")
             && line.contains("version 8")),
         "{:?}",
-        metrics.verification_errors
+        metrics.diagnostics
     );
+    let warnings: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("::warning::"))
+        .collect();
     assert!(
-        velnor_ci::report::check(std::slice::from_ref(&metrics)).is_err_and(|error| error
-            .to_string()
-            .contains("MBX stats report not understood"))
+        matches!(warnings.as_slice(), [line] if line.contains("version 8")),
+        "{stderr}"
     );
+    velnor_ci::report::check(std::slice::from_ref(&metrics))?;
+    Ok(())
+}
+
+#[test]
+fn a_broken_report_fails_the_check_also_beside_an_unknown_version() -> ResultTest {
+    for (name, broken, reason) in [
+        ("mbx-reports-not-json", "{", "not JSON"),
+        (
+            "mbx-reports-no-version",
+            r#"{"hits":1}"#,
+            "no numeric version",
+        ),
+        (
+            "mbx-reports-no-counts",
+            r#"{"version":5,"hits":1}"#,
+            "without its counts",
+        ),
+    ] {
+        let repo = fixture(name)?;
+        cargo(&repo, "build", broken, "compiled")?;
+        cargo(&repo, "build", &report_json(8, 4, 0, 0), "compiled")?;
+        let metrics = report(&repo)?;
+        assert_eq!(metrics.mbx.unparsed, 2, "{metrics:?}");
+        assert!(
+            velnor_ci::report::check(std::slice::from_ref(&metrics)).is_err_and(|error| {
+                let error = error.to_string();
+                error.contains("MBX stats report not understood (1 report(s))")
+                    && error.contains(reason)
+            }),
+            "{metrics:?}"
+        );
+    }
     Ok(())
 }
 
@@ -323,7 +364,16 @@ fn a_report_of_an_unknown_version_is_one_unknown_session_not_two() -> ResultTest
     let metrics = report(&repo)?;
     assert!(metrics.mbx.sessions.is_empty(), "{metrics:?}");
     assert_eq!(metrics.mbx.unparsed, 1);
-    assert_eq!(metrics.verification_errors.len(), 1, "{metrics:?}");
+    assert!(metrics.verification_errors.is_empty(), "{metrics:?}");
+    assert_eq!(
+        metrics
+            .diagnostics
+            .iter()
+            .filter(|line| line.contains("MBX stats report"))
+            .count(),
+        1,
+        "{metrics:?}"
+    );
     Ok(())
 }
 

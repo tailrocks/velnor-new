@@ -5,6 +5,7 @@ use crate::waste_evidence::{MbxCompilerWork, MbxSession};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
@@ -35,6 +36,24 @@ struct Counts {
     bypasses: BTreeMap<String, u64>,
     #[serde(default)]
     compiler: Map<String, Value>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unread {
+    UnknownVersion(u64),
+    Broken(String),
+}
+
+impl fmt::Display for Unread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownVersion(version) => write!(
+                f,
+                "version {version}, while this reader knows {KNOWN_VERSIONS:?}"
+            ),
+            Self::Broken(reason) => f.write_str(reason),
+        }
+    }
 }
 
 #[must_use]
@@ -117,20 +136,19 @@ fn lists(words: &[String]) -> bool {
     words.first().is_some_and(|word| word == "list")
 }
 
-pub fn parse(report: &[u8]) -> Result<Option<MbxSession>, String> {
-    let value: Value =
-        serde_json::from_slice(report).map_err(|error| format!("not JSON ({error})"))?;
+pub fn parse(report: &[u8]) -> Result<Option<MbxSession>, Unread> {
+    let value: Value = serde_json::from_slice(report)
+        .map_err(|error| Unread::Broken(format!("not JSON ({error})")))?;
     let version = value
         .get("version")
         .and_then(Value::as_u64)
-        .ok_or_else(|| "no numeric version".to_owned())?;
+        .ok_or_else(|| Unread::Broken("no numeric version".to_owned()))?;
     if !KNOWN_VERSIONS.contains(&version) {
-        return Err(format!(
-            "version {version}, while this reader knows {KNOWN_VERSIONS:?}"
-        ));
+        return Err(Unread::UnknownVersion(version));
     }
-    let counts: Counts = serde_json::from_value(value)
-        .map_err(|error| format!("version {version} without its counts ({error})"))?;
+    let counts: Counts = serde_json::from_value(value).map_err(|error| {
+        Unread::Broken(format!("version {version} without its counts ({error})"))
+    })?;
     let mut bypassed = 0_u64;
     for (reason, count) in &counts.bypasses {
         if !ROUTINE_PROBES.contains(&reason.as_str()) {
@@ -139,8 +157,11 @@ pub fn parse(report: &[u8]) -> Result<Option<MbxSession>, String> {
     }
     let mut compiler = BTreeMap::new();
     for (outcome, work) in counts.compiler {
-        let work = serde_json::from_value::<MbxCompilerWork>(work)
-            .map_err(|error| format!("compiler work `{outcome}` not understood ({error})"))?;
+        let work = serde_json::from_value::<MbxCompilerWork>(work).map_err(|error| {
+            Unread::Broken(format!(
+                "compiler work `{outcome}` not understood ({error})"
+            ))
+        })?;
         compiler.insert(outcome, work);
     }
     let not_looked_up = counts
