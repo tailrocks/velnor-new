@@ -14,7 +14,6 @@ use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value}
 
 const GATE_WAIT_SECONDS: u32 = 2400;
 const GATE_TIMEOUT_MINUTES: u16 = 50;
-const ASKING_GATE_TIMEOUT_MINUTES: u16 = 10;
 const NOT_GREEN: &str = "The required check of this commit is not green. If CI has not ended, this run is started again when it is green";
 const EXEMPTIONS_TIMEOUT_MINUTES: u16 = 10;
 pub(crate) const GATE_STEP: &str = "gate";
@@ -38,6 +37,7 @@ pub(crate) struct GateOptions<'a> {
     pub(crate) verify: bool,
     pub(crate) ignore: &'a [String],
     pub(crate) published: Option<&'a str>,
+    pub(crate) ask_once_until: Option<&'a str>,
 }
 
 pub(crate) fn gate_step(options: &GateOptions<'_>) -> RenderedStep {
@@ -48,6 +48,7 @@ pub(crate) fn gate_step(options: &GateOptions<'_>) -> RenderedStep {
         verify,
         ignore,
         published,
+        ask_once_until,
     } = options;
     let wait = *wait;
     let mut flags = if *tip {
@@ -67,10 +68,13 @@ pub(crate) fn gate_step(options: &GateOptions<'_>) -> RenderedStep {
     if let Some(job) = published {
         let _ = write!(flags, " --require-published={}", shell_word(job));
     }
+    if let Some(job) = ask_once_until {
+        let _ = write!(flags, " --ask-once-until={}", shell_word(job));
+    }
     RenderedStep {
         id: Some(GATE_STEP.to_owned()),
-        name: if wait == 0 {
-            "Ask once for every required check of the commit".to_owned()
+        name: if ask_once_until.is_some() {
+            "Ask for every required check of the commit".to_owned()
         } else {
             "Wait for every required check of the commit".to_owned()
         },
@@ -168,12 +172,13 @@ pub(crate) fn gate_job(workflow: &ImageWorkflow<'_>, events: &Events<'_>) -> Ren
     let exemptions = (!pr_only.is_empty()).then(|| EXEMPTIONS_JOB.to_owned());
     let ignore = gate_ignored(workflow);
     let ask = gate_step(&GateOptions {
-        wait: if woken { 0 } else { GATE_WAIT_SECONDS },
+        wait: GATE_WAIT_SECONDS,
         tip: false,
         pr_only: &pr_only,
         verify: false,
         ignore: &ignore,
         published: None,
+        ask_once_until: woken.then_some(workflow.required_check),
     });
     let mut steps = vec![install_helper(workflow.helper)];
     let condition = if woken {
@@ -211,11 +216,7 @@ pub(crate) fn gate_job(workflow: &ImageWorkflow<'_>, events: &Events<'_>) -> Ren
             format!("${{{{ steps.{GATE_STEP}.outputs.ready }}}}"),
         )],
         runs_on: workflow.control_runner(),
-        timeout_minutes: if woken {
-            ASKING_GATE_TIMEOUT_MINUTES
-        } else {
-            GATE_TIMEOUT_MINUTES
-        },
+        timeout_minutes: GATE_TIMEOUT_MINUTES,
         steps,
         ..RenderedJob::default()
     }

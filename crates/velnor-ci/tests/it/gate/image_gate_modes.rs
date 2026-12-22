@@ -28,6 +28,7 @@ fn request(pr_only: &[String], total: u64, verify: bool) -> Request<'_> {
         verify_exemptions: verify,
         ignore_jobs: &[],
         require_published: None,
+        ask_once_until: None,
     }
 }
 
@@ -84,6 +85,33 @@ fn an_unfinished_suite_of_another_app_makes_the_gate_wait_and_never_fails_it() {
         "{message}"
     );
     assert!(message.contains("unfinished check suite 9"), "{message}");
+}
+
+#[test]
+fn a_gate_that_asks_once_waits_only_after_the_named_job_passed() {
+    let names = [DCO.to_owned()];
+    let early = Live(RefCell::new(pending_suite().0));
+    let mut asked = request(&names, 600, false);
+    asked.ask_once_until = Some("a job that has not passed");
+    let run = drive_on(&early, &asked, &|_| {}, &Cell::new(Duration::ZERO));
+    assert!(run.outcome.is_err());
+    assert_eq!(run.pauses, Vec::<u64>::new());
+
+    let late = Live(RefCell::new(pending_suite().0));
+    let mut asked = request(&names, 600, false);
+    asked.ask_once_until = Some("Required");
+    let run = drive_on(
+        &late,
+        &asked,
+        &|count| {
+            if count >= 3 {
+                *late.0.borrow_mut() = at_tip(protected(), GREEN).0;
+            }
+        },
+        &Cell::new(Duration::ZERO),
+    );
+    assert!(run.outcome.is_ok_and(|outcome| outcome.ready));
+    assert_eq!(run.pauses.len(), 3);
 }
 
 #[test]

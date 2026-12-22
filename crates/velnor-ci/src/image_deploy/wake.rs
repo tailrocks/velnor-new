@@ -53,7 +53,7 @@ fn image_run(
 
 enum Next {
     Nothing(String),
-    Wait,
+    Wait { gate_asking: bool },
     Restart,
 }
 
@@ -79,7 +79,9 @@ fn next(run: &ApiWorkflowRun, jobs: &[ApiRunJob]) -> Result<Next, CiError> {
         ));
     }
     if !ended {
-        return Ok(Next::Wait);
+        return Ok(Next::Wait {
+            gate_asking: gate.status == "in_progress",
+        });
     }
     if conclusion != Some("failure") {
         return Ok(Next::Nothing(format!(
@@ -134,8 +136,14 @@ pub fn wake(
                     run.id
                 ));
             }
-            Next::Wait => {
+            Next::Wait { gate_asking } => {
                 if (clock.now)().saturating_sub(started) >= LONGEST_WAIT {
+                    if gate_asking {
+                        return Ok(format!(
+                            "run {}: the gate is waiting for the other required checks itself\n",
+                            run.id
+                        ));
+                    }
                     return Err(CiError::new(format!(
                         "run {} did not end within {} seconds; re-run its failed jobs when it has",
                         run.id,

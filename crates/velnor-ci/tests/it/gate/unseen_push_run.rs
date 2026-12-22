@@ -49,6 +49,7 @@ fn drive(first: &Recorded, then: &Recorded, total: u64, after: usize) -> Run {
         verify_exemptions: false,
         ignore_jobs: &ignore,
         require_published: None,
+        ask_once_until: None,
     };
     drive_on(
         &live,

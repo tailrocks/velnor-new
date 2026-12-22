@@ -222,9 +222,20 @@ fn only_the_push_run_of_this_commit_on_the_default_branch_of_this_repository_cou
 fn a_run_that_never_ends_fails_the_waker_after_a_bounded_wait() {
     let done = woken(vec![(
         run("in_progress"),
-        vec![build(), gate("in_progress", None)],
+        vec![build(), gate("completed", Some("failure"))],
     )]);
     assert_eq!(done.posted, Vec::<String>::new());
     assert!(done.report.is_err());
+    assert_eq!(done.waited, Duration::from_mins(5));
+}
+
+#[test]
+fn a_gate_that_is_still_waiting_for_other_checks_is_left_to_finish() {
+    let done = woken(vec![(
+        run("in_progress"),
+        vec![build(), gate("in_progress", None)],
+    )]);
+    assert_eq!(done.posted, Vec::<String>::new());
+    assert!(done.report.is_ok());
     assert_eq!(done.waited, Duration::from_mins(5));
 }

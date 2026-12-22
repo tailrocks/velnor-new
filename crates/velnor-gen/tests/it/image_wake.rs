@@ -92,7 +92,7 @@ fn an_older_pin_gets_no_waker() -> TestResult {
 }
 
 #[test]
-fn the_gate_asks_once_after_the_builds_and_publish_needs_its_yes() -> TestResult {
+fn the_gate_asks_after_the_builds_and_publish_needs_its_yes() -> TestResult {
     for name in SAMPLES {
         let workflow = image(&woken_view(name)?)?;
         let all = jobs(&workflow)?;
@@ -105,7 +105,7 @@ fn the_gate_asks_once_after_the_builds_and_publish_needs_its_yes() -> TestResult
             assert!(needs.contains(&json!(id)), "{name}: {id}");
         }
         let text = serde_json::to_string(gate)?;
-        assert!(text.contains("--wait-seconds=0"), "{name}");
+        assert!(text.contains("--ask-once-until=Required"), "{name}");
         assert!(!text.contains("--only=tip"), "{name}");
         assert!(condition(gate).contains("!cancelled()"), "{name}");
         for (id, job) in all {

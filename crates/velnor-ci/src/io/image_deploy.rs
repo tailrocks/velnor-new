@@ -227,6 +227,7 @@ fn gate(args: &ImageGateArgs) -> Result<String, CiError> {
                 verify_exemptions: args.verify_exemptions,
                 ignore_jobs: &args.ignore_jobs,
                 require_published: args.require_published.as_deref(),
+                ask_once_until: args.ask_once_until.as_deref(),
             },
             &clock,
         )?

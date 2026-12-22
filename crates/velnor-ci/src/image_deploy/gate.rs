@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use crate::error::CiError;
-use crate::gate::{GateMode, release_gate_with, verify_exemptions};
+use crate::gate::{GateMode, push_job_passed, release_gate_with, verify_exemptions};
 use crate::github::{ApiRepo, GitHub, Repo, branch_path, parse, repo_path};
 
 const NOT_YET: Duration = Duration::from_secs(90);
@@ -47,6 +47,7 @@ pub struct Request<'a> {
     pub verify_exemptions: bool,
     pub ignore_jobs: &'a [String],
     pub require_published: Option<&'a str>,
+    pub ask_once_until: Option<&'a str>,
 }
 
 #[derive(Deserialize)]
@@ -145,20 +146,29 @@ fn attempt(github: &dyn GitHub, repo: &Repo, request: &Request<'_>) -> Result<At
             report,
         }));
     }
+    let mode = GateMode {
+        verify_exemptions: request.verify_exemptions,
+        wait_for_unfinished: true,
+        ignore_jobs: request.ignore_jobs,
+        require_published: request.require_published,
+    };
     let verdict = release_gate_with(
         github,
         repo,
         sha,
         request.pr_only_checks,
         request.run_id,
-        GateMode {
-            verify_exemptions: request.verify_exemptions,
-            wait_for_unfinished: true,
-            ignore_jobs: request.ignore_jobs,
-            require_published: request.require_published,
-        },
+        mode,
     )?;
     if !verdict.ready && verdict.ended.is_none() {
+        if let Some(job) = request.ask_once_until
+            && !push_job_passed(github, repo, sha, job, request.run_id, mode)?
+        {
+            return Ok(Attempt::Ended(format!(
+                "the job {job} of commit {sha} has not passed, so the gate does not wait\n{}",
+                verdict.report
+            )));
+        }
         return Ok(Attempt::Waiting(verdict.report));
     }
     if request.require_tip
