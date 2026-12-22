@@ -132,6 +132,7 @@ enum Attempt {
     Ready(Outcome),
     Superseded(Outcome),
     Waiting(String),
+    Ended(String),
 }
 
 fn attempt(github: &dyn GitHub, repo: &Repo, request: &Request<'_>) -> Result<Attempt, CiError> {
@@ -157,7 +158,7 @@ fn attempt(github: &dyn GitHub, repo: &Repo, request: &Request<'_>) -> Result<At
             require_published: request.require_published,
         },
     )?;
-    if !verdict.ready {
+    if !verdict.ready && verdict.ended.is_none() {
         return Ok(Attempt::Waiting(verdict.report));
     }
     if request.require_tip
@@ -167,6 +168,9 @@ fn attempt(github: &dyn GitHub, repo: &Repo, request: &Request<'_>) -> Result<At
             ready: false,
             report,
         }));
+    }
+    if let Some(ended) = verdict.ended {
+        return Ok(Attempt::Ended(format!("{ended}\n{}", verdict.report)));
     }
     Ok(Attempt::Ready(Outcome {
         ready: true,
@@ -194,6 +198,7 @@ pub fn wait_for_required(
         };
         match result {
             Ok(Attempt::Ready(outcome) | Attempt::Superseded(outcome)) => return Ok(outcome),
+            Ok(Attempt::Ended(reason)) => return Err(CiError::new(reason)),
             Ok(Attempt::Waiting(report)) if elapsed >= total => {
                 return Err(CiError::new(format!(
                     "the required checks of {} were not all green after {} seconds\n{report}",

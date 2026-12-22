@@ -207,6 +207,10 @@ pub struct ApiWorkflowRun {
     pub head_branch: Option<String>,
     pub head_sha: String,
     pub head_repository: Option<ApiRepoId>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub conclusion: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

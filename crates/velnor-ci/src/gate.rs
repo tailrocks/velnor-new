@@ -9,6 +9,7 @@ use crate::github::{
     ApiCommitStatus, ApiCompare, ApiRepo, ApiRunJob, ApiWorkflowRun, GitHub, Repo, compare_path,
     parse, repo_path, run_jobs_path, runs_path, statuses_path,
 };
+use crate::image_publish::checks::CI_WORKFLOW;
 
 mod exemptions;
 mod pages;
@@ -22,27 +23,32 @@ use required::required_checks;
 pub struct Verdict {
     pub ready: bool,
     pub report: String,
+    pub ended: Option<String>,
 }
 
 enum Check {
     Passed,
     Waiting(String),
     Failed(String),
+    Ended,
 }
 
 struct PushEvidence {
     jobs: Vec<ApiRunJob>,
     names: BTreeSet<String>,
     running: bool,
+    ci_ended: Option<String>,
 }
 
 /// What a missing or unfinished job means: `running` is a push run on the branch that has not completed;
 /// `missing` (wait mode) is that a job no push run lists yet may still be listed, so it is awaited for the
-/// whole wait window instead of failing after the short grace.
+/// whole wait window instead of failing after the short grace. `ci_ended` is that the newest CI push run on
+/// the branch completed without success: once no run is unfinished, a job none lists cannot come.
 #[derive(Clone, Copy)]
 struct Awaiting {
     running: bool,
     missing: bool,
+    ci_ended: bool,
 }
 
 impl PushEvidence {
@@ -50,7 +56,20 @@ impl PushEvidence {
         Awaiting {
             running: self.running,
             missing: mode.wait_for_unfinished,
+            ci_ended: self.ci_ended.is_some(),
         }
+    }
+
+    fn ended_message(&self, sha: &str, branch: &str, checks: &[String]) -> Option<String> {
+        let conclusion = self.ci_ended.as_ref().filter(|_| !checks.is_empty())?;
+        Some(format!(
+            "the CI run of commit {sha} ended ({conclusion}) without the required check {}, so \
+             it cannot come. A newer merge can cancel a waiting CI run; the next run on {branch} \
+             then includes this commit. To publish this commit itself, wait until no newer run \
+             on {branch} is waiting, because a re-run would cancel it, then re-run the CI of this \
+             commit and this workflow after it",
+            checks.join(", ")
+        ))
     }
 }
 
@@ -163,21 +182,17 @@ pub fn release_gate_with(
         current_run_id,
         mode.wait_for_unfinished,
     )?;
-    let check_names = found.names;
     let mut report = Vec::new();
     let mut failures = Vec::new();
-    if matches!(compare.status.as_str(), "identical" | "behind") {
-        report.push(format!("commit {sha} is on {default_branch}"));
-    } else {
-        failures.push(format!(
-            "commit {sha} is not on the default branch {default_branch} (comparison: {})",
-            compare.status
-        ));
+    match on_branch(&compare, sha, &default_branch) {
+        Ok(line) => report.push(line),
+        Err(failure) => failures.push(failure),
     }
     let mut ready = true;
+    let mut ended = Vec::new();
     for name in &required.names {
         if pr_only_checks.contains(name) {
-            ensure_pr_only(name, sha, &push, &check_names, &statuses)?;
+            ensure_pr_only(name, sha, &push, &found.names, &statuses)?;
             report.push(format!(
                 "check {} is explicitly PR-only",
                 escape(name, false)
@@ -196,6 +211,11 @@ pub fn release_gate_with(
             Check::Failed(reason) => failures.push(format!(
                 "check {name} did not pass on commit {sha}: {reason}"
             )),
+            Check::Ended => {
+                ready = false;
+                report.push(format!("check {} cannot come", escape(name, false)));
+                ended.push(escape(name, false));
+            }
         }
     }
     if let Some(job) = mode.require_published {
@@ -215,10 +235,23 @@ pub fn release_gate_with(
         report.push(message.clone());
     }
     report.push(format!("ready={ready}"));
+    let ended = push.ended_message(sha, &default_branch, &ended);
     Ok(Verdict {
         ready,
         report: report.join("\n") + "\n",
+        ended,
     })
+}
+
+fn on_branch(compare: &ApiCompare, sha: &str, branch: &str) -> Result<String, String> {
+    if matches!(compare.status.as_str(), "identical" | "behind") {
+        Ok(format!("commit {sha} is on {branch}"))
+    } else {
+        Err(format!(
+            "commit {sha} is not on the default branch {branch} (comparison: {})",
+            compare.status
+        ))
+    }
 }
 
 fn named_states<'a>(statuses: &'a [ApiCommitStatus], name: &str) -> Vec<&'a str> {
@@ -254,11 +287,18 @@ fn published(
     mode: GateMode<'_>,
     branch: &str,
 ) -> Result<(bool, String), String> {
-    match judge(job, &push.jobs, push.awaiting(mode), branch) {
+    let awaiting = Awaiting {
+        ci_ended: false,
+        ..push.awaiting(mode)
+    };
+    match judge(job, &push.jobs, awaiting, branch) {
         Check::Passed => Ok((true, format!("the push run published through {job}"))),
         Check::Waiting(state) => Ok((false, format!("the publish job {job} {state}"))),
         Check::Failed(reason) => Err(format!(
             "the image of commit {sha} was not published: {job}: {reason}; re-run the push workflow of that commit"
+        )),
+        Check::Ended => Err(format!(
+            "the image of commit {sha} was not published: {job} cannot come; re-run the push workflow of that commit"
         )),
     }
 }
@@ -294,6 +334,7 @@ fn push_evidence(
         jobs: Vec::new(),
         names: BTreeSet::new(),
         running: false,
+        ci_ended: ci_ended(&runs, branch),
     };
     for run in &runs {
         let mut jobs = list_jobs::<ApiRunJob>(github, run.id, JobPages::All, |page| {
@@ -314,6 +355,21 @@ fn push_evidence(
         }
     }
     Ok(push)
+}
+
+fn ci_ended(runs: &[ApiWorkflowRun], branch: &str) -> Option<String> {
+    runs.iter()
+        .filter(|run| run.head_branch.as_deref() == Some(branch))
+        .filter(|run| {
+            run.path.as_deref().and_then(|path| path.split('@').next()) == Some(CI_WORKFLOW)
+        })
+        .max_by_key(|run| run.id)
+        .filter(|run| run.status == "completed" && run.conclusion.as_deref() != Some("success"))
+        .map(|run| {
+            run.conclusion
+                .clone()
+                .unwrap_or_else(|| "without a result".to_owned())
+        })
 }
 
 pub fn check_tag(version: &str, tag: &str) -> Result<String, CiError> {
@@ -351,7 +407,9 @@ fn judge(name: &str, jobs: &[ApiRunJob], awaiting: Awaiting, branch: &str) -> Ch
         .collect();
     if ours.is_empty() {
         let listed = jobs.iter().any(|job| job.name == name);
-        return if awaiting.running || (awaiting.missing && !listed) {
+        return if !listed && awaiting.missing && !awaiting.running && awaiting.ci_ended {
+            Check::Ended
+        } else if awaiting.running || (awaiting.missing && !listed) {
             Check::Waiting("has not started".to_owned())
         } else if listed {
             Check::Failed("it concluded skipped".to_owned())

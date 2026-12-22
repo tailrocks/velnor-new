@@ -229,7 +229,7 @@ pub enum ImageCommand {
     )]
     Stage(ImageStageArgs),
     #[command(
-        about = "Wait until every required check of the commit has passed, as release-gate judges them, then write ready=true to $GITHUB_OUTPUT. Exit 1 when a check failed or the checks were not green within --wait-seconds. With --require-tip, write ready=false and exit 0 when the commit is no longer the tip of the default branch. Reads GITHUB_TOKEN, which needs actions: read, contents: read and statuses: read"
+        about = "Wait until every required check of the commit has passed, as release-gate judges them, then write ready=true to $GITHUB_OUTPUT. Exit 1 when a check failed, when the checks were not green within --wait-seconds, or at once when the newest ci.yml push run of the commit ended without success and no push run is left to report a missing check. With --require-tip, write ready=false and exit 0 when the commit is no longer the tip of the default branch. Reads GITHUB_TOKEN, which needs actions: read, contents: read and statuses: read"
     )]
     Gate(ImageGateArgs),
     #[command(
