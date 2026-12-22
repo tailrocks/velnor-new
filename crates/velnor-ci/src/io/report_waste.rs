@@ -88,7 +88,7 @@ fn sessions(metrics: &mut LaneMetrics, log: &[u8], runner_temp: &Path) -> (Vec<M
     }
     if let Some(first) = reports.unknown_version.first() {
         let line = format!(
-            "MBX stats report not read ({} report(s)); first: {}. Cache waste is not judged for these sessions. Update the MBX report reader (crates/velnor-ci/src/mbx_report.rs).",
+            "MBX stats report not read ({} report(s)); first: {}. The MBX cache gates give no verdict for this lane. Update the MBX report reader (crates/velnor-ci/src/mbx_report.rs).",
             reports.unknown_version.len(),
             crate::escape::escape(first, false)
         );
