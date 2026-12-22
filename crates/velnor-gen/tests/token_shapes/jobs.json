@@ -250,6 +250,51 @@
   },
   {
     "mints": false,
+    "name": "image-plain-svc-oci",
+    "shape": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": true,
+        "group": "image-plain-svc-oci-${{ github.sha }}"
+      },
+      "if": "${{ needs.image-plain-svc-build.outputs.live == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-hub-pull' }}",
+      "needs": [
+        "image-plain-svc-build"
+      ],
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04-scale-set",
+      "timeout-minutes": 30
+    }
+  },
+  {
+    "mints": false,
+    "name": "image-plain-svc-publish",
+    "shape": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-plain-svc-publish-${{ github.sha }}"
+      },
+      "environment": "images",
+      "if": "${{ needs.image-gate.outputs.ready == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-hub-pull' }}",
+      "needs": [
+        "image-plain-svc-oci",
+        "image-gate"
+      ],
+      "outputs": {
+        "digest": "${{ steps.push.outputs.digest }}"
+      },
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
+      "timeout-minutes": 30
+    }
+  },
+  {
+    "mints": false,
     "name": "image-plain-svc-publish-4",
     "shape": {
       "cache-mode": "read",

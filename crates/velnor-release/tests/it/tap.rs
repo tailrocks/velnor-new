@@ -225,6 +225,21 @@ fn tap_refuses_invalid_formulas_and_binary_shapes() {
 }
 
 #[test]
+fn tap_secrets_may_not_take_a_name_the_image_pull_login_accepts() {
+    for key in ["app_id_secret", "app_key_secret"] {
+        for name in ["TAP_PULL_TOKEN", "TAP_USERNAME"] {
+            assert_eq!(
+                tap_refusal(&format!("{key} = \"{name}\"\n")),
+                Some(ReleaseError::Tap(TapError::InvalidSecretName {
+                    key,
+                    value: name.to_owned()
+                }))
+            );
+        }
+    }
+}
+
+#[test]
 fn tap_refuses_bad_secrets_and_family_options() {
     for bad in ["lower_case", "GITHUB_X", "1APP"] {
         assert_eq!(

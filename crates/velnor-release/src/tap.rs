@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::Deserialize;
+use velnor_model::ImageCredential;
 
 use crate::error::ReleaseError;
 use crate::error_family::FamilyError;
@@ -318,7 +319,7 @@ fn check_binary(name: &str, binary: &BinaryPlan, tag_form: &TagForm) -> Result<(
 
 fn secret_name(key: &'static str, value: Option<&str>, default: &str) -> Result<String, TapError> {
     let resolved = value.unwrap_or(default);
-    if !valid_secret_name(resolved) {
+    if !valid_secret_name(resolved) || ImageCredential::reserved_for_pull_login(resolved) {
         return Err(TapError::InvalidSecretName {
             key,
             value: resolved.to_owned(),

@@ -10,8 +10,8 @@ use crate::image_oci::{
     build_oci_step, oci_artifact, oci_download, oci_upload, push_oci_step, seal_step,
 };
 use crate::image_publish::{
-    DIGEST_OUTPUT, PUBLISH_TIMEOUT_MINUTES, PUSH_STEP, ghcr_preflight, host_guard, login,
-    preflight, private_hub, private_source_guard, push, registry_scopes, restore_modes,
+    DIGEST_OUTPUT, PUBLISH_TIMEOUT_MINUTES, PUSH_STEP, ghcr_preflight, host_guard, hub_pull_login,
+    logins, preflight, private_hub, private_source_guard, push, registry_scopes, restore_modes,
     sparse_checkout, tip,
 };
 use crate::install_steps::install_helper;
@@ -173,8 +173,8 @@ pub(crate) fn pinned_publish_job(
     steps.push(verify_pinned_binary(image, pin));
     steps.extend(pinned_preflights(image, pin));
     steps.push(restore_modes(image));
+    steps.extend(logins(image));
     steps.push(setup_buildx());
-    steps.extend(image.registries.iter().map(login));
     let mut publish = push(image);
     if let Some((_, value)) = publish.with.iter_mut().find(|(name, _)| name == "tags") {
         *value = Value::Text(
@@ -238,6 +238,9 @@ pub(crate) fn pinned_oci_job(
         download_to(format!("pinned-{}", image.name), &staged(image)),
         verify_pinned_binary(image, pin),
         restore_modes(image),
+    ]);
+    steps.extend(hub_pull_login(image));
+    steps.extend([
         setup_buildx(),
         build_oci_step(image, Some(pin)),
         oci_upload(oci_artifact(image, true)),

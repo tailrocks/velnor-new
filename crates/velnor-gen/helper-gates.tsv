@@ -228,6 +228,10 @@ rust-ci:image.bins	116	-
 rust-ci:image.context	116	-
 rust-ci:image.control_runner	116	-
 rust-ci:image.default_features	116	-
+rust-ci:image.docker_hub_pull	139	-
+rust-ci:image.docker_hub_pull.runner	139	-
+rust-ci:image.docker_hub_pull.token	139	-
+rust-ci:image.docker_hub_pull.username	139	-
 rust-ci:image.dockerfile	116	-
 rust-ci:image.features	116	-
 rust-ci:image.glibc	116	-

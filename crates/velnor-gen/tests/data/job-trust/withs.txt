@@ -448,3 +448,4 @@ tailrocks/velnor-new/actions/setup-velnor.sha256-macos-arm64={n}b{n}f{n}f{n}a{n}
 tailrocks/velnor-new/actions/setup-velnor.sha256-linux-arm64=ecbf{n}f{n}d{n}b{n}f{n}f{n}c{n}fd{n}b{n}cf{n}f{n}dd{n}a{n}aeb{n}c{n}a{n}f
 tailrocks/velnor-new/actions/setup-velnor.sha256-linux-x64={n}a{n}b{n}caf{n}f{n}d{n}bd{n}c{n}ef{n}c{n}d{n}cacda{n}e{n}fdb{n}b{n}dcfa{n}da
 tailrocks/velnor-new/actions/setup-velnor.sha256-macos-arm64=c{n}cbcc{n}c{n}c{n}f{n}f{n}e{n}f{n}ff{n}bc{n}df{n}cbcb{n}b{n}e{n}ad{n}a{n}
+docker/login-action.password=${{ secrets.HUB_PULL_TOKEN }}

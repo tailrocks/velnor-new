@@ -23,6 +23,15 @@ pub(crate) struct RawDeclared {
     ephemeral: Option<bool>,
 }
 
+impl RawGate {
+    pub(crate) fn ephemeral_labels(self) -> Option<Vec<String>> {
+        match self {
+            Self::Declared(declared) if declared.ephemeral == Some(true) => Some(declared.labels),
+            Self::Declared(_) | Self::Label(_) => None,
+        }
+    }
+}
+
 const TRUSTED_DISTINCT_FROM: [&str; 6] = [
     "runner",
     "fork_runner",

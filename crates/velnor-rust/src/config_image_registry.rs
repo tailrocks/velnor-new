@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::Deserialize;
-use velnor_model::{ImageCredential, ImageHost, ImageRegistry, ImageVisibility};
+use velnor_model::{ImageCredential, ImageHost, ImageRegistry, ImageVisibility, RunnerLabel};
 
+use crate::config_gate::RawGate;
 use crate::config_image::invalid;
 use crate::error::Reason;
 
@@ -17,6 +18,57 @@ pub(crate) struct RawRegistry {
     username: Option<String>,
     token: Option<String>,
     visibility: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawHubPull {
+    username: String,
+    token: String,
+    runner: Option<RawGate>,
+}
+
+type HubPull = (Option<(ImageCredential, ImageCredential)>, Vec<RunnerLabel>);
+
+pub(crate) fn hub_pull(raw: Option<RawHubPull>) -> Result<HubPull, Reason> {
+    let Some(raw) = raw else {
+        return Ok((None, Vec::new()));
+    };
+    let username = credential(&raw.username, &["secrets", "vars"])
+        .filter(ImageCredential::may_be_pull_username)
+        .ok_or_else(|| {
+            invalid(
+                "image.docker_hub_pull.username",
+                "vars.NAME, or secrets.NAME where NAME ends in USERNAME",
+            )
+        })?;
+    let token = credential(&raw.token, &["secrets"])
+        .filter(ImageCredential::may_be_pull_token)
+        .ok_or_else(|| {
+            invalid(
+                "image.docker_hub_pull.token",
+                "secrets.NAME where NAME ends in PULL_TOKEN; build jobs run repository code, so \
+                 no other secret may reach them",
+            )
+        })?;
+    Ok((Some((username, token)), ephemeral_pools(raw.runner)?))
+}
+
+fn ephemeral_pools(raw: Option<RawGate>) -> Result<Vec<RunnerLabel>, Reason> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let labels = raw.ephemeral_labels().ok_or_else(|| {
+        invalid(
+            "image.docker_hub_pull.runner",
+            "{ labels = [\"..\"], ephemeral = true }, only when every runner of those labels takes \
+             one job on a fresh runner and is destroyed after it",
+        )
+    })?;
+    labels
+        .into_iter()
+        .map(|label| crate::config_runner::label("image.docker_hub_pull.runner", label))
+        .collect()
 }
 
 pub(crate) fn registries(raw: Vec<RawRegistry>) -> Result<Vec<ImageRegistry>, Reason> {
@@ -49,12 +101,26 @@ fn registry(raw: RawRegistry) -> Result<ImageRegistry, Reason> {
                 .username
                 .as_deref()
                 .and_then(|value| credential(value, &["secrets", "vars"]))
-                .ok_or_else(|| invalid("image.registry.username", "secrets.NAME or vars.NAME"))?;
+                .filter(|username| {
+                    username.context == "vars" || !ImageCredential::names_pull_token(&username.name)
+                })
+                .ok_or_else(|| {
+                    invalid(
+                        "image.registry.username",
+                        "secrets.NAME or vars.NAME, not a secret ending in PULL_TOKEN",
+                    )
+                })?;
             let token = raw
                 .token
                 .as_deref()
                 .and_then(|value| credential(value, &["secrets"]))
-                .ok_or_else(|| invalid("image.registry.token", "secrets.NAME"))?;
+                .filter(|token| !ImageCredential::reserved_for_pull_login(&token.name))
+                .ok_or_else(|| {
+                    invalid(
+                        "image.registry.token",
+                        "secrets.NAME, not ending in PULL_TOKEN or USERNAME",
+                    )
+                })?;
             (Some(username), Some(token))
         }
         ImageHost::Ghcr => {
