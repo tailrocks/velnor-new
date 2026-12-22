@@ -32,6 +32,13 @@ pub(crate) struct Pull {
     pub(crate) action: &'static str,
     pub(crate) label: &'static str,
     pub(crate) base_changed: bool,
+    pub(crate) state: PullState,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum PullState {
+    Open,
+    Closed,
 }
 
 pub(crate) fn pull(draft: bool, labels: &[&'static str]) -> Event {
@@ -46,6 +53,7 @@ pub(crate) fn pull(draft: bool, labels: &[&'static str]) -> Event {
             action: "synchronize",
             label: "",
             base_changed: false,
+            state: PullState::Open,
         }),
     }
 }
@@ -143,7 +151,12 @@ pub(crate) fn context_in_mode(
                 .filter(|pull| pull.action == "labeled")
                 .map_or(Value::Null, |pull| text(pull.label)),
             "github.event.repository.default_branch" => text(event.default_branch),
-            "github.event.pull_request.state" => pull.map_or(Value::Null, |_| text("open")),
+            "github.event.pull_request.state" => pull.map_or(Value::Null, |pull| {
+                text(match pull.state {
+                    PullState::Open => "open",
+                    PullState::Closed => "closed",
+                })
+            }),
             "github.event.pull_request.draft" => {
                 pull.map_or(Value::Null, |pull| Value::Bool(pull.draft))
             }
