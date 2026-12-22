@@ -11,6 +11,7 @@ use crate::error::CiError;
 use crate::github::{GitHub, GitHubGraphql, GitHubWrite};
 use crate::release_family::GitHubPost;
 
+mod download;
 mod graphql_url;
 mod strict;
 mod verdict;
@@ -348,41 +349,6 @@ impl GitHubWrite for HttpGitHub {
 }
 
 impl HttpGitHub {
-    /// Open the content of a release asset. The API answers with a redirect to signed storage,
-    /// and the agent drops the `Authorization` header when it follows it.
-    pub(super) fn open_asset(&self, path: &str) -> Result<Box<dyn Read + Send>, CiError> {
-        self.open_download(path, "application/octet-stream")
-    }
-
-    pub(super) fn open_actions_artifact(
-        &self,
-        path: &str,
-    ) -> Result<Box<dyn Read + Send>, CiError> {
-        self.open_download(path, "application/vnd.github+json")
-    }
-
-    fn open_download(&self, path: &str, accept: &str) -> Result<Box<dyn Read + Send>, CiError> {
-        let url = format!("{}{path}", self.api);
-        let what = format!("GET {path}");
-        let secrets = self.all_secrets();
-        let mut response = self
-            .agent
-            .get(&url)
-            .config()
-            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
-            .build()
-            .header("Authorization", format!("Bearer {}", self.token))
-            .header("Accept", accept)
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("User-Agent", "velnor-ci")
-            .call()
-            .map_err(|e| transport_error(&what, &e, &secrets))?;
-        if !response.status().is_success() {
-            return Err(status_error(&what, &mut response, &secrets));
-        }
-        Ok(Box::new(response.into_body().into_reader()))
-    }
-
     /// The body of a GET of `path`, `None` on any failure or a body over `limit` bytes.
     pub(super) fn get_bytes(&self, path: &str, limit: u64) -> Option<Vec<u8>> {
         let url = format!("{}{path}", self.api);

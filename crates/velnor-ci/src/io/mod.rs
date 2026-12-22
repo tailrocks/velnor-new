@@ -83,6 +83,7 @@ mod public_repo;
 mod public_sources;
 pub mod pump;
 mod qualification;
+mod ranged;
 mod recording;
 mod registry;
 mod release;
