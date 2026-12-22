@@ -14,7 +14,7 @@ use super::{AHEAD, GREEN, GREEN_CI};
 use crate::support::repo;
 
 const OWN: u64 = 777;
-const OTHER: u64 = 888;
+const OTHER: u64 = GREEN_CI + 1_000;
 const NEWER_CI: u64 = GREEN_CI + 1;
 const CI: &str = ".github/workflows/ci.yml";
 const IMAGE: &str = ".github/workflows/image.yml";
