@@ -8,12 +8,11 @@ use super::{api_url, http, required, variable};
 use crate::error::CiError;
 use crate::github::Repo;
 use crate::merge_group::{commit, workflow_file};
-use crate::verdict_carry::{Carrier, Carry, delays};
-use crate::verdict_pull::PullIdentity;
+use crate::verdict_carry::{Carrier, Carry, DEFAULT_MAX_POLLS, DEFAULT_POLL_SECONDS, delays};
+use crate::verdict_target::CarryTarget;
 
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(30);
-const DEFAULT_POLL_SECONDS: u64 = 15;
-const DEFAULT_MAX_POLLS: u64 = 21;
+const UNSETTLED_POLLS: u64 = 4;
 
 fn number(name: &str, default: u64) -> Result<u64, CiError> {
     match variable(name).as_str() {
@@ -33,11 +32,11 @@ fn head_sha() -> Result<String, CiError> {
     }
 }
 
-fn pull(head: &str) -> Result<PullIdentity, CiError> {
+fn target(head: &str) -> Result<CarryTarget, CiError> {
     let path = required("GITHUB_EVENT_PATH")?;
     let payload = std::fs::read(&path)
         .map_err(|error| CiError::new(format!("cannot read GITHUB_EVENT_PATH {path}: {error}")))?;
-    PullIdentity::from_event(&payload, head)
+    CarryTarget::from_event(&payload, head)
 }
 
 pub(super) fn run() -> Result<String, CiError> {
@@ -54,25 +53,37 @@ pub(super) fn run() -> Result<String, CiError> {
         .parse()
         .map_err(|e| CiError::new(format!("GITHUB_RUN_ID is not a number: {e}")))?;
     let head = head_sha()?;
-    let pull = pull(&head)?;
+    let target = target(&head)?;
     let initial = number("VELNOR_CARRY_POLL_SECONDS", DEFAULT_POLL_SECONDS)?;
     let max_polls = number("VELNOR_CARRY_MAX_POLLS", DEFAULT_MAX_POLLS)?;
     let github = http::HttpGitHub::new(api_url(), required("GITHUB_TOKEN")?, LOOKUP_TIMEOUT);
-    let mut carrier = Carrier::new(&github, repo, file, head, pull, check.clone(), own);
+    let mut carrier = Carrier::new(&github, repo, file, head, target, check.clone(), own);
     let mut waits = delays(initial);
     let mut polls = 0;
+    let mut unsettled = 0;
     loop {
-        match carrier.step()? {
-            Carry::Success(note) => return Ok(note),
-            Carry::Running(url) if polls >= max_polls => {
-                return Err(CiError::new(format!(
+        let waiting = match carrier.step() {
+            Ok(Carry::Success(note)) => return Ok(note),
+            Ok(Carry::Running(url)) => {
+                unsettled = 0;
+                CiError::new(format!(
                     "a {check} run of this commit ({url}) was still running after {polls} polls, so no verdict is carried"
-                )));
+                ))
             }
-            Carry::Running(_) => {
-                polls += 1;
-                thread::sleep(Duration::from_secs(waits.next().unwrap_or(initial)));
+            Ok(Carry::Unsettled(reason)) => {
+                if unsettled >= UNSETTLED_POLLS {
+                    return Err(reason);
+                }
+                unsettled += 1;
+                reason
             }
+            Err(error) if error.is_transient() => error,
+            Err(error) => return Err(error),
+        };
+        if polls >= max_polls {
+            return Err(waiting);
         }
+        polls += 1;
+        thread::sleep(Duration::from_secs(waits.next().unwrap_or(initial)));
     }
 }

@@ -3,18 +3,10 @@
 
 use serde_json::{Value, json};
 
-use crate::verdict_carry_rerun::{after_a_re_run, rerun};
-use crate::verdict_carry_world::ok;
 use crate::verdict_carry_world::{
-    BASE, CARRY, Carried, PULL, REPOSITORY, carry, carry_for, event, job, jobs, jobs_route, linked,
-    one, real, run, runs, runs_route, scene, started_at, with,
+    BASE, Carried, PULL, RECORD, REPOSITORY, carry, carry_for, event, job, jobs, jobs_route, ok,
+    one, real, real_of, required, run, runs, runs_route, scene, with,
 };
-
-const OTHER_BASE: &str = "4444444444444444444444444444444444444444";
-
-fn on(run: Value, pull: u64, base: &str) -> Value {
-    with(run, "pull_requests", json!([linked(pull, base)]))
-}
 
 fn from(run: Value, repository: &str) -> Value {
     with(run, "head_repository", json!({"full_name": repository}))
@@ -31,50 +23,6 @@ fn carried_for(payload: &str, listing: &[Value], jobs: Vec<(u64, Vec<String>)>) 
 
 fn ours() -> String {
     event(PULL, REPOSITORY, BASE)
-}
-
-#[test]
-fn a_green_run_of_another_pull_request_on_the_same_head_is_not_carried() {
-    let carried = scene(
-        vec![runs(&[on(run(10, "completed"), PULL + 1, BASE)])],
-        vec![one(10, real(Some("success")))],
-    );
-    assert!(carried.failed(), "{}", carried.output);
-}
-
-#[test]
-fn a_newer_real_run_of_another_pull_request_does_not_hide_an_older_green_run_of_this_one() {
-    let carried = scene(
-        vec![runs(&[
-            run(10, "completed"),
-            on(run(11, "completed"), PULL + 1, BASE),
-        ])],
-        vec![
-            one(10, real(Some("success"))),
-            one(11, real(Some("failure"))),
-        ],
-    );
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
-}
-
-#[test]
-fn a_green_run_on_another_base_is_not_carried() {
-    let carried = scene(
-        vec![runs(&[on(run(10, "completed"), PULL, OTHER_BASE)])],
-        vec![one(10, real(Some("success")))],
-    );
-    assert!(carried.failed(), "{}", carried.output);
-}
-
-#[test]
-fn a_run_that_names_no_base_or_no_pull_request_is_not_carried() {
-    for linked in [json!([]), json!([{"number": PULL}])] {
-        let carried = scene(
-            vec![runs(&[with(run(10, "completed"), "pull_requests", linked)])],
-            vec![one(10, real(Some("success")))],
-        );
-        assert!(carried.failed(), "{}", carried.output);
-    }
 }
 
 #[test]
@@ -112,12 +60,15 @@ fn a_run_that_names_no_head_repository_is_not_carried() {
 #[test]
 fn an_unlabeled_run_with_no_real_predecessor_of_its_own_fails_closed() {
     let carried = scene(
-        vec![runs(&[
-            on(run(10, "completed"), PULL + 1, BASE),
-            run(11, "completed"),
-        ])],
+        vec![runs(&[run(10, "completed"), run(11, "completed")])],
         vec![
-            one(10, real(Some("success"))),
+            one(
+                10,
+                real_of(
+                    "Record the verdict for pull request 8 into main",
+                    Some("success"),
+                ),
+            ),
             one(11, carry(Some("success"), Some("success"))),
         ],
     );
@@ -190,80 +141,12 @@ fn an_event_that_names_no_pull_request_head_or_base_is_refused_before_any_reques
 }
 
 #[test]
-fn a_newer_run_with_a_null_pull_request_list_fails_closed_over_an_older_green_run() {
-    let nulled = with(run(11, "completed"), "pull_requests", json!(null));
-    let carried = scene(
-        vec![runs(&[run(10, "completed"), nulled.clone()])],
-        vec![
-            one(10, real(Some("success"))),
-            one(11, real(Some("failure"))),
-        ],
-    );
-    assert!(carried.failed(), "{}", carried.output);
-    let carried = scene(vec![runs(&[nulled])], vec![one(11, real(Some("success")))]);
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(
-        carried.output.contains("push a commit"),
-        "{}",
-        carried.output
-    );
-}
-
-#[test]
-fn a_run_that_lists_this_pull_request_and_a_sibling_on_another_base_is_not_carried() {
-    let sibling = || linked(PULL + 1, OTHER_BASE);
-    for listed in [
-        json!([linked(PULL, BASE), sibling()]),
-        json!([sibling(), linked(PULL, BASE)]),
-    ] {
-        let both = with(run(10, "completed"), "pull_requests", listed);
-        let carried = scene(vec![runs(&[both])], vec![one(10, real(Some("success")))]);
-        assert!(carried.failed(), "{}", carried.output);
-    }
-}
-
-#[test]
-fn a_green_re_run_is_not_carried_over_an_older_red_run() {
-    let carried = scene(
-        vec![runs(&[run(10, "completed"), rerun(11)])],
-        vec![
-            one(10, real(Some("failure"))),
-            one(11, after_a_re_run("success")),
-        ],
-    );
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(carried.output.contains("re-run"), "{}", carried.output);
-}
-
-#[test]
-fn a_newer_run_that_lists_a_sibling_pull_request_is_not_skipped_in_favour_of_an_older_green_run() {
-    let ambiguous = with(
-        run(11, "completed"),
-        "pull_requests",
-        json!([linked(PULL, BASE), linked(PULL + 1, OTHER_BASE)]),
-    );
-    let carried = scene(
-        vec![runs(&[run(10, "completed"), ambiguous])],
-        vec![
-            one(10, real(Some("success"))),
-            one(11, real(Some("failure"))),
-        ],
-    );
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(
-        carried.output.contains("does not list this pull request"),
-        "{}",
-        carried.output
-    );
-}
-
-#[test]
 fn a_run_with_two_required_jobs_is_refused_whatever_their_order() {
     for pair in [["success", "failure"], ["failure", "success"]] {
         let doubled = jobs(&[
             job("rust-plan", Some("success"), &[]),
-            job("Required", Some(pair[0]), &[(CARRY, Some("skipped"))]),
-            job("Required", Some(pair[1]), &[(CARRY, Some("skipped"))]),
+            required(RECORD, Some(pair[0]), Some("skipped")),
+            required(RECORD, Some(pair[1]), Some("skipped")),
         ]);
         let carried = scene(vec![runs(&[run(10, "completed")])], vec![one(10, doubled)]);
         assert!(carried.failed(), "{pair:?}: {}", carried.output);
@@ -273,25 +156,6 @@ fn a_run_with_two_required_jobs_is_refused_whatever_their_order() {
             carried.output
         );
     }
-}
-
-#[test]
-fn a_re_run_anywhere_in_the_listing_fails_closed_because_the_order_cannot_be_proven() {
-    let stale = with(
-        with(run(10, "completed"), "run_attempt", json!(2)),
-        "run_started_at",
-        json!(started_at(1)),
-    );
-    let green = with(run(11, "completed"), "run_started_at", json!(started_at(5)));
-    let carried = scene(
-        vec![runs(&[stale, green])],
-        vec![
-            one(10, after_a_re_run("failure")),
-            one(11, real(Some("success"))),
-        ],
-    );
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(carried.output.contains("re-run"), "{}", carried.output);
 }
 
 #[test]

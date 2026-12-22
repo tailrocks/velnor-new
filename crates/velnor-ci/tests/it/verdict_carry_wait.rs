@@ -1,15 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_ci::verdict_carry::delays;
+use velnor_ci::verdict_carry::{DEFAULT_MAX_POLLS, DEFAULT_POLL_SECONDS, delays};
 use velnor_model::DRAFT_GUARD_STEP;
 
 use crate::verdict_carry_world::{
-    CARRY, OWN, alone, carry, job, jobs, jobs_route, one, real, real_running, run, runs,
+    MORE_POLLS, OWN, carry, job, jobs, jobs_route, one, real, real_running, run, runs, runs_of,
     runs_route, scene, scene_with, with,
 };
-
-const MORE_POLLS: [(&str, &str); 1] = [("VELNOR_CARRY_MAX_POLLS", "5")];
 
 #[test]
 fn a_real_run_without_a_required_job_yet_is_waited_for_and_its_result_carried() {
@@ -281,27 +279,45 @@ fn no_real_run_fails_closed_and_names_the_ci_run_label() {
     }
 }
 
-fn carries_then_real(count: u64) -> crate::verdict_carry_world::Carried {
-    let mut listed = vec![run(10, "completed")];
-    let mut bodies = vec![one(10, real(Some("success")))];
-    for id in 11..11 + count {
-        listed.push(run(id, "completed"));
-        bodies.push(one(id, alone(Some("failure"), Some("failure"))));
+#[test]
+fn the_real_run_below_more_carries_than_one_page_lists_is_carried() {
+    let mut listed: Vec<_> = (11..131).rev().map(|id| run(id, "completed")).collect();
+    listed.push(run(10, "completed"));
+    for (conclusion, green) in [("success", true), ("failure", false)] {
+        let mut bodies = vec![one(10, real(Some(conclusion)))];
+        bodies.extend((11..131).map(|id| one(id, carry(Some("failure"), Some("failure")))));
+        let carried = scene_with(
+            vec![runs_of(121, &listed[..100]), runs_of(121, &listed[100..])],
+            bodies,
+            &[("GITHUB_RUN_ID", "200")],
+        );
+        assert_eq!(carried.code == Some(0), green, "{}", carried.output);
+        assert!(carried.output.contains("runs/10"), "{}", carried.output);
     }
-    scene_with(vec![runs(&listed)], bodies, &[("GITHUB_RUN_ID", "100")])
 }
 
 #[test]
-fn thirty_carry_runs_are_skipped_and_the_next_run_is_examined() {
-    let carried = carries_then_real(30);
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
+fn a_real_run_that_is_not_listed_yet_is_waited_for() {
+    let cancelled = real(Some("cancelled"));
+    for (first, bodies) in [
+        (vec![], vec![]),
+        (vec![run(10, "completed")], vec![one(10, cancelled)]),
+    ] {
+        let mut then = first.clone();
+        then.push(run(11, "completed"));
+        let mut bodies = bodies;
+        bodies.push(one(11, real(Some("success"))));
+        let carried = scene_with(vec![runs(&first), runs(&then)], bodies, &MORE_POLLS);
+        assert_eq!(carried.code, Some(0), "{}", carried.output);
+        assert_eq!(carried.calls(&runs_route()), 2);
+    }
 }
 
 #[test]
-fn a_thirty_first_carry_run_ends_the_search_closed() {
-    let carried = carries_then_real(31);
+fn a_commit_without_a_real_run_is_refused_long_before_the_poll_cap() {
+    let carried = scene_with(vec![runs(&[])], vec![], &[("VELNOR_CARRY_MAX_POLLS", "50")]);
     assert!(carried.failed(), "{}", carried.output);
-    assert!(carried.output.contains("30"), "{}", carried.output);
+    assert!(carried.calls(&runs_route()) < 10, "{}", carried.output);
 }
 
 #[test]
@@ -335,42 +351,11 @@ fn completed_runs_are_classified_once_across_polls() {
 }
 
 #[test]
-fn an_older_carry_run_in_progress_is_read_on_every_poll_until_it_completes() {
-    let carry_running = || {
-        jobs(&[
-            job("rust-plan", Some("skipped"), &[]),
-            job("Required", None, &[(CARRY, None)]),
-        ])
-    };
-    let carried = scene_with(
-        vec![
-            runs(&[run(10, "completed"), run(11, "in_progress")]),
-            runs(&[run(10, "completed"), run(11, "in_progress")]),
-            runs(&[run(10, "completed"), run(11, "completed")]),
-        ],
-        vec![
-            one(10, real(Some("success"))),
-            (
-                11,
-                vec![
-                    carry_running(),
-                    carry_running(),
-                    carry(Some("success"), Some("success")),
-                ],
-            ),
-        ],
-        &MORE_POLLS,
-    );
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
-    assert_eq!(carried.calls(&runs_route()), 3);
-    assert_eq!(carried.calls(&jobs_route(11)), 3);
-    assert_eq!(carried.calls(&jobs_route(10)), 1);
-}
-
-#[test]
-fn the_delay_between_polls_doubles_up_to_four_times_the_base_and_stays_within_twenty_minutes() {
-    assert_eq!(delays(15).take(5).collect::<Vec<_>>(), [15, 30, 60, 60, 60]);
-    assert!(delays(15).take(21).sum::<u64>() <= 1200);
-    assert!(delays(15).take(100).all(|wait| wait <= 60));
+fn the_default_wait_outlasts_a_long_real_run_and_ends_before_the_limit_of_the_job() {
+    let polls = usize::try_from(DEFAULT_MAX_POLLS).unwrap_or(usize::MAX);
+    let minutes = delays(DEFAULT_POLL_SECONDS).take(polls).sum::<u64>() / 60;
+    let limit = u64::from(velnor_model::CARRY_JOB_MINUTES);
+    assert!(minutes >= 300, "{minutes}");
+    assert!(minutes + 15 <= limit, "{minutes} of {limit}");
     assert!(delays(0).take(10).all(|wait| wait == 0));
 }

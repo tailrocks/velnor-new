@@ -105,6 +105,7 @@ pub(crate) fn rendered_job(
         trusted_runner: crate::workflow::trusted_runner(job, plan),
         permissions: permission_pairs(&job.permissions),
         timeout_minutes: job.timeout_minutes,
+        timeout_expression: crate::carry_steps::job_limit(job),
         outputs: job
             .plan_outputs
             .iter()

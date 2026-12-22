@@ -5,14 +5,21 @@ use serde_json::json;
 use velnor_model::DRAFT_GUARD_STEP;
 
 use crate::verdict_carry_world::{
-    CARRY, job, jobs, jobs_route, one, real, run, runs, runs_route, scene, scene_with,
+    CARRIED, CARRY, MORE_POLLS, job, jobs, jobs_route, one, real, run, runs, runs_route, scene,
+    scene_with,
 };
 
-const MORE_POLLS: [(&str, &str); 1] = [("VELNOR_CARRY_MAX_POLLS", "5")];
-
 fn carry_step_running() -> String {
-    let mut required = job("Required", None, &[(DRAFT_GUARD_STEP, None), (CARRY, None)]);
-    required["steps"][1]["status"] = json!("in_progress");
+    let mut required = job(
+        "Required",
+        None,
+        &[
+            (CARRIED, Some("success")),
+            (DRAFT_GUARD_STEP, None),
+            (CARRY, None),
+        ],
+    );
+    required["steps"][2]["status"] = json!("in_progress");
     jobs(&[job("rust-plan", Some("skipped"), &[]), required])
 }
 

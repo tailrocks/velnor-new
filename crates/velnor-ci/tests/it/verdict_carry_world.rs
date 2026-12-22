@@ -137,6 +137,7 @@ fn serve(stream: TcpStream, routes: &mut Routes, log: &Mutex<Vec<Request>>) -> s
         200 => "OK",
         403 => "Forbidden",
         404 => "Not Found",
+        429 => "Too Many Requests",
         _ => "Internal Server Error",
     };
     let mut stream = stream;
@@ -157,17 +158,12 @@ pub(crate) const BASE: &str = "3333333333333333333333333333333333333333";
 pub(crate) const PULL: u64 = 7;
 pub(crate) const REPOSITORY: &str = "owner/repo";
 pub(crate) const CARRY: &str = velnor_model::CARRY_VERDICT_STEP;
+pub(crate) const MORE_POLLS: [(&str, &str); 1] = [("VELNOR_CARRY_MAX_POLLS", "9")];
+pub(crate) const RECORD: &str = "Record the verdict for pull request 7 into main";
+pub(crate) const CARRIED: &str = "Record a carried verdict for pull request 7 into main";
 
 pub(crate) fn runs_route() -> String {
     "/repos/owner/repo/actions/workflows/ci.yml/runs".to_owned()
-}
-
-pub(crate) fn base_route() -> String {
-    "/repos/owner/repo/git/ref/heads/main".to_owned()
-}
-
-pub(crate) fn base_tip(sha: &str) -> String {
-    json!({"ref": "refs/heads/main", "object": {"sha": sha, "type": "commit"}}).to_string()
 }
 
 pub(crate) fn jobs_route(run: u64) -> String {
@@ -193,13 +189,8 @@ pub(crate) fn run(id: u64, status: &str) -> Value {
 }
 
 pub(crate) fn linked(number: u64, base: &str) -> Value {
-    linked_in(number, base, REPOSITORY)
-}
-
-pub(crate) fn linked_in(number: u64, base: &str, repository: &str) -> Value {
-    let (_, name) = repository.split_once('/').unwrap_or_default();
     json!({"number": number, "base": {"ref": "main", "sha": base, "repo": {
-        "id": 1, "name": name, "url": format!("https://api.github.com/repos/{repository}")}}})
+        "id": 1, "name": "repo", "url": format!("https://api.github.com/repos/{REPOSITORY}")}}})
 }
 
 pub(crate) fn event_value(number: u64, head_repository: &str, base: &str) -> Value {
@@ -273,34 +264,42 @@ pub(crate) fn jobs(jobs: &[Value]) -> String {
     jobs_of(jobs.len(), jobs)
 }
 
-pub(crate) fn real(required: Option<&str>) -> String {
+pub(crate) fn required(record: &str, conclusion: Option<&str>, carry: Option<&str>) -> Value {
+    job(
+        "Required",
+        conclusion,
+        &[(record, Some("success")), (CARRY, carry)],
+    )
+}
+
+pub(crate) fn real_of(record: &str, conclusion: Option<&str>) -> String {
     jobs(&[
         job("rust-plan", Some("success"), &[]),
-        job("Required", required, &[(CARRY, Some("skipped"))]),
+        required(record, conclusion, Some("skipped")),
     ])
+}
+
+pub(crate) fn real(conclusion: Option<&str>) -> String {
+    real_of(RECORD, conclusion)
 }
 
 pub(crate) fn real_running(with_required: bool) -> String {
     if with_required {
         jobs(&[
             job("rust-plan", Some("success"), &[]),
-            job("Required", None, &[(CARRY, None)]),
+            required(RECORD, None, None),
         ])
     } else {
         jobs(&[job("rust-plan", None, &[])])
     }
 }
 
-pub(crate) fn carry(required: Option<&str>, step: Option<&str>) -> String {
+pub(crate) fn carry(conclusion: Option<&str>, step: Option<&str>) -> String {
     jobs(&[
         job("rust-plan", Some("skipped"), &[]),
         job("rust-lint", Some("skipped"), &[]),
-        job("Required", required, &[(CARRY, step)]),
+        required(CARRIED, conclusion, step),
     ])
-}
-
-pub(crate) fn alone(required: Option<&str>, step: Option<&str>) -> String {
-    jobs(&[job("Required", required, &[(CARRY, step)])])
 }
 
 pub(crate) struct Carried {
@@ -330,14 +329,11 @@ pub(crate) fn carry_with(
 }
 
 pub(crate) fn carry_for(
-    mut routes: Vec<(String, Vec<Response>)>,
+    routes: Vec<(String, Vec<Response>)>,
     payload: &str,
     settings: &[(&str, &str)],
 ) -> Carried {
     let event = event_file(payload);
-    if routes.iter().all(|(path, _)| *path != base_route()) {
-        routes.push((base_route(), vec![ok(base_tip(BASE))]));
-    }
     let server = Server::start(routes).unwrap_or_else(|e| unreachable!("{e}"));
     let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .args(["verdict", "carry"])

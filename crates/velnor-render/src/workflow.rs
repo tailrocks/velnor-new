@@ -90,7 +90,10 @@ pub(crate) fn yaml_job(job: &RenderedJob, marks: ShellcheckMarks) -> Yaml {
     } else {
         items.push(entry(
             "timeout-minutes",
-            Yaml::Int(u64::from(job.timeout_minutes)),
+            job.timeout_expression.as_ref().map_or_else(
+                || Yaml::Int(u64::from(job.timeout_minutes)),
+                |expression| Yaml::Expr(expression.clone()),
+            ),
         ));
         if job.continue_on_error {
             items.push(entry("continue-on-error", Yaml::Bool(true)));

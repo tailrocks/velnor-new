@@ -5,22 +5,18 @@ use serde_json::json;
 
 use crate::verdict_carry_world::ok;
 use crate::verdict_carry_world::{
-    HEAD, MERGE, carry_with, job, jobs_of, jobs_route, one, real, real_running, run, runs, runs_of,
-    runs_route, scene, scene_with, status, with,
+    HEAD, MERGE, MORE_POLLS, RECORD, carry_with, job, jobs_of, jobs_route, one, real, required,
+    run, runs, runs_of, runs_route, scene, scene_with, status, with,
 };
 
 #[test]
-fn a_listing_longer_than_one_page_of_runs_fails_closed() {
+fn a_listing_of_runs_that_stays_incomplete_fails_closed() {
     let carried = scene(
-        vec![runs_of(5, &[run(10, "completed")])],
+        vec![runs_of(5, &[run(10, "completed")]), runs_of(5, &[])],
         vec![one(10, real(Some("success")))],
     );
     assert!(carried.failed(), "{}", carried.output);
-    assert!(
-        carried.output.contains("one page lists"),
-        "{}",
-        carried.output
-    );
+    assert_eq!(carried.calls(&jobs_route(10)), 0);
 }
 
 #[test]
@@ -40,7 +36,7 @@ fn a_listing_longer_than_one_page_of_jobs_fails_closed() {
 
 #[test]
 fn a_full_carry_page_needs_an_empty_terminal_page() {
-    let mut jobs = vec![job("Required", Some("success"), &[])];
+    let mut jobs = vec![required(RECORD, Some("success"), Some("skipped"))];
     jobs.extend((1..100).map(|index| job(&format!("job-{index}"), Some("success"), &[])));
     let first = jobs_of(100, &jobs);
     let complete = scene(
@@ -79,7 +75,7 @@ fn a_denied_or_missing_listing_never_carries_a_verdict_even_with_a_green_body() 
             &[],
         );
         assert!(carried.failed(), "{code}: {}", carried.output);
-        assert_eq!(carried.requests.len(), 3, "{code}");
+        assert_eq!(carried.requests.len(), 2, "{code}");
     }
 }
 
@@ -102,33 +98,22 @@ fn a_server_error_on_either_listing_never_carries_a_verdict() {
 }
 
 #[test]
-fn an_error_during_a_poll_fails_closed_on_either_listing() {
-    let waiting = runs(&[run(10, "in_progress")]);
-    let more = [("VELNOR_CARRY_MAX_POLLS", "5")];
-    let carried = carry_with(
-        vec![
-            (
-                runs_route(),
-                vec![ok(waiting.clone()), status(500, "{}".to_owned())],
-            ),
-            (jobs_route(10), vec![ok(real_running(false))]),
-        ],
-        &more,
-    );
-    assert!(carried.failed(), "{}", carried.output);
-    assert_eq!(carried.calls(&runs_route()), 2);
-    let carried = carry_with(
-        vec![
-            (runs_route(), vec![ok(waiting)]),
-            (
-                jobs_route(10),
-                vec![ok(real_running(false)), status(500, "{}".to_owned())],
-            ),
-        ],
-        &more,
-    );
-    assert!(carried.failed(), "{}", carried.output);
-    assert_eq!(carried.calls(&jobs_route(10)), 2);
+fn a_passing_server_error_on_either_listing_only_costs_a_poll() {
+    let listing = runs(&[run(10, "completed")]);
+    for code in [500, 429] {
+        for (conclusion, green) in [("success", true), ("failure", false)] {
+            let broken = || status(code, "{}".to_owned());
+            let carried = carry_with(
+                vec![
+                    (runs_route(), vec![broken(), ok(listing.clone())]),
+                    (jobs_route(10), vec![broken(), ok(real(Some(conclusion)))]),
+                ],
+                &MORE_POLLS,
+            );
+            assert_eq!(carried.code == Some(0), green, "{code}: {}", carried.output);
+            assert!(carried.output.contains("runs/10"), "{}", carried.output);
+        }
+    }
 }
 
 #[test]

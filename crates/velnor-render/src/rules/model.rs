@@ -160,6 +160,7 @@ pub struct RenderedJob {
     pub trusted_runner: Option<RenderedTrusted>,
     pub fence: crate::routed::Fence,
     pub timeout_minutes: u16,
+    pub timeout_expression: Option<String>,
     pub continue_on_error: bool,
     pub env: Vec<(String, Value)>,
     pub cache_mode: Option<String>,

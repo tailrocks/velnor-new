@@ -4,7 +4,8 @@
 use serde_json::{Value, json};
 
 use crate::verdict_carry_world::{
-    CARRY, carry, job, jobs, one, real, run, runs, scene, started_at, with,
+    MORE_POLLS, RECORD, carry, job, jobs, jobs_route, one, real, real_running, required, run, runs,
+    scene, scene_with, started_at, with,
 };
 
 fn again(value: Value) -> Value {
@@ -15,10 +16,10 @@ pub(crate) fn rerun(id: u64) -> Value {
     again(run(id, "completed"))
 }
 
-pub(crate) fn after_a_re_run(required: &str) -> String {
+pub(crate) fn after_a_re_run(conclusion: &str) -> String {
     jobs(&[
         again(job("rust-plan", Some("success"), &[])),
-        again(job("Required", Some(required), &[(CARRY, Some("skipped"))])),
+        again(required(RECORD, Some(conclusion), Some("skipped"))),
     ])
 }
 
@@ -46,25 +47,22 @@ fn a_re_run_whose_required_job_failed_stays_failed() {
 fn a_partial_re_run_leaves_the_jobs_it_skipped_at_their_first_attempt() {
     let partial = jobs(&[
         job("rust-plan", Some("success"), &[]),
-        again(job(
-            "Required",
-            Some("success"),
-            &[(CARRY, Some("skipped"))],
-        )),
+        again(required(RECORD, Some("success"), Some("skipped"))),
     ]);
     let carried = scene(vec![runs(&[rerun(10)])], vec![one(10, partial)]);
     assert_eq!(carried.code, Some(0), "{}", carried.output);
 }
 
 #[test]
-fn a_re_run_whose_required_job_is_of_an_older_attempt_is_not_carried() {
-    let stale = jobs(&[
-        again(job("rust-plan", Some("success"), &[])),
-        job("Required", Some("success"), &[(CARRY, Some("skipped"))]),
-    ]);
-    let carried = scene(vec![runs(&[rerun(10)])], vec![one(10, stale)]);
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(carried.output.contains("attempt"), "{}", carried.output);
+fn a_verdict_of_an_older_attempt_stands_only_when_every_job_run_again_passed() {
+    for (again_job, stands) in [("success", true), ("failure", false), ("cancelled", false)] {
+        let mixed = jobs(&[
+            again(job("Cache", Some(again_job), &[])),
+            required(RECORD, Some("success"), Some("skipped")),
+        ]);
+        let carried = scene(vec![runs(&[rerun(10)])], vec![one(10, mixed)]);
+        assert_eq!(carried.code == Some(0), stands, "{}", carried.output);
+    }
 }
 
 #[test]
@@ -86,14 +84,48 @@ fn carries_that_followed_a_re_run_do_not_hide_it() {
 }
 
 #[test]
-fn a_re_run_beside_an_older_real_run_is_refused_because_the_order_cannot_be_proven() {
-    let carried = scene(
-        vec![runs(&[run(9, "completed"), rerun(10)])],
+fn a_green_re_run_supersedes_an_older_red_run_and_a_red_one_an_older_green_run() {
+    for (older, newer, green) in [("failure", "success", true), ("success", "failure", false)] {
+        let carried = scene(
+            vec![runs(&[run(9, "completed"), rerun(10)])],
+            vec![one(9, real(Some(older))), one(10, after_a_re_run(newer))],
+        );
+        assert_eq!(carried.code == Some(0), green, "{}", carried.output);
+    }
+}
+
+#[test]
+fn a_green_run_that_is_re_run_red_during_the_wait_is_read_again() {
+    let waiting = with(
+        run(9, "in_progress"),
+        "run_started_at",
+        json!(started_at(20)),
+    );
+    let finished = with(run(9, "completed"), "run_started_at", json!(started_at(20)));
+    let carried = scene_with(
         vec![
-            one(9, real(Some("failure"))),
-            one(10, after_a_re_run("success")),
+            runs(&[waiting.clone(), run(10, "completed")]),
+            runs(&[finished, rerun(10)]),
         ],
+        vec![
+            (9, vec![real_running(true), real(Some("success"))]),
+            (10, vec![real(Some("success")), after_a_re_run("failure")]),
+        ],
+        &MORE_POLLS,
     );
     assert!(carried.failed(), "{}", carried.output);
-    assert!(carried.output.contains("re-run"), "{}", carried.output);
+    assert!(carried.output.contains("runs/10"), "{}", carried.output);
+    assert_eq!(carried.calls(&jobs_route(10)), 2);
+}
+
+#[test]
+fn a_re_run_that_starts_between_the_two_listings_is_waited_for() {
+    let started = jobs(&[again(job("rust-plan", None, &[]))]);
+    let carried = scene_with(
+        vec![runs(&[run(10, "completed")]), runs(&[rerun(10)])],
+        vec![(10, vec![started, after_a_re_run("success")])],
+        &MORE_POLLS,
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert_eq!(carried.calls(&jobs_route(10)), 2);
 }

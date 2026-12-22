@@ -37,6 +37,7 @@ pub(super) fn step_body_tail(
         StepKind::FailOnDraftRun => crate::draft_steps::fail_on_draft(),
         StepKind::ClearRunLabel => crate::draft_steps::clear_run_label(),
         StepKind::WakeImage => crate::image_after_ci::wake_step(),
+        StepKind::RecordPullRequest { carried } => crate::carry_steps::record(*carried),
         StepKind::CarryRequiredVerdict(check) => crate::carry_steps::carry_required_verdict(check),
         StepKind::UploadCargoLog => upload_cargo_log(),
         StepKind::Verdict {
