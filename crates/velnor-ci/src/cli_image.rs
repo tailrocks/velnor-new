@@ -128,6 +128,14 @@ pub struct ImageGateArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct ImageWakeArgs {
+    #[arg(long, help = "Repository as owner/name")]
+    pub repo: String,
+    #[arg(long, help = "Full SHA of the commit whose CI run ended green")]
+    pub sha: String,
+}
+
+#[derive(Debug, Args)]
 pub struct ImagePreflightArgs {
     #[arg(long, help = "The Docker Hub repository as namespace/name")]
     pub repository: String,

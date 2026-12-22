@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::helper_gates::IMAGE_OCI_HELPER;
+use velnor_model::helper_gates::{IMAGE_OCI_HELPER, IMAGE_WAKE_HELPER};
 
 use std::collections::BTreeMap;
 
@@ -27,6 +27,7 @@ use crate::image_oci::{oci_job, oci_publish_job};
 pub(crate) use crate::image_paths::image_paths;
 use crate::image_publish::publish_job;
 use crate::image_release::{authority_job, promote_job};
+use crate::image_wake::{insert_gate, wake_job, wake_workflow};
 use crate::release_steps::{require_app_token_helper, revoke_app_token};
 use crate::rules::{RenderedJob, RuleViolation, check_rules};
 use crate::workflow::{ShellcheckMarks, yaml_job};
@@ -36,6 +37,8 @@ use pinned::pinned_jobs;
 pub use trusted::trusted_image_steps;
 
 pub const IMAGE_WORKFLOW_PATH: RepoPath = RepoPath::from_static(".github/workflows/image.yml");
+pub const IMAGE_WAKE_WORKFLOW_PATH: RepoPath =
+    RepoPath::from_static(".github/workflows/image-wake.yml");
 pub const IMAGE_ENVIRONMENT: &str = "images";
 pub const IMAGE_BUILDKIT: &str =
     "moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c";
@@ -84,6 +87,10 @@ impl ImageWorkflow<'_> {
 
     pub(crate) fn publish_runner(&self, build: &ImageBuild<'_>) -> String {
         build.publish_runner.unwrap_or(self.runner).to_string()
+    }
+
+    pub(crate) fn woken(&self) -> bool {
+        self.helper.version().at_least(IMAGE_WAKE_HELPER)
     }
 
     pub(crate) fn pr_only_checks(&self) -> Vec<String> {
@@ -178,7 +185,9 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
     if !workflow.pr_only_checks().is_empty() {
         jobs.push(exemptions_job(workflow, &events));
     }
-    jobs.push(gate_job(workflow, &events));
+    if !workflow.woken() {
+        jobs.push(gate_job(workflow, &events));
+    }
     jobs.extend(changes_job(workflow, &events));
     let split_oci = workflow.helper.version().at_least(IMAGE_OCI_HELPER);
     for group in compile_groups(&workflow.images) {
@@ -202,6 +211,9 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
             jobs.push(authority_job(workflow, build, &events));
             jobs.push(promote_job(workflow, build));
         }
+    }
+    if workflow.woken() {
+        insert_gate(&mut jobs, gate_job(workflow, &events), workflow);
     }
     if let Some(sources) = workflow.private {
         let (head, restore) = crate::image_build::producer_head(workflow);
@@ -279,7 +291,8 @@ pub fn render_image_with_mise(
                 entry(
                     "group",
                     Yaml::Expr(
-                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ (%U%) && format('-unrelated-{0}', github.run_id) || '' }}"
+                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && %P% || format('rerun-{0}', github.run_id)) || github.ref }}${{ (%U%) && format('-unrelated-{0}', github.run_id) || '' }}"
+                            .replace("%P%", push_group(workflow))
                             .replace("%U%", &unrelated_event()),
                     ),
                 ),
@@ -318,7 +331,12 @@ pub fn render_image_with_mise(
             &file,
         )]);
     }
-    Ok(BTreeMap::from([(IMAGE_WORKFLOW_PATH, file)]))
+    let mut files = BTreeMap::from([(IMAGE_WORKFLOW_PATH, file)]);
+    if workflow.woken() {
+        let wake = wake_job(workflow, mise)?;
+        files.insert(IMAGE_WAKE_WORKFLOW_PATH, wake_workflow(workflow, &wake)?);
+    }
+    Ok(files)
 }
 
 fn names(items: &[String]) -> Yaml {
@@ -375,12 +393,25 @@ fn triggers(workflow: &ImageWorkflow<'_>) -> Yaml {
     Yaml::Map(events)
 }
 
+fn push_group(workflow: &ImageWorkflow<'_>) -> &'static str {
+    if workflow.woken() {
+        "format('push-{0}-{1}', github.ref, github.sha)"
+    } else {
+        "format('push-{0}', github.ref)"
+    }
+}
+
 fn cancel_in_progress(workflow: &ImageWorkflow<'_>) -> String {
     let pull_request = format!(
         "github.event_name == 'pull_request' && !({})",
         unrelated_event()
     );
-    match workflow.cancel_superseded_push {
+    let superseded = if workflow.woken() {
+        CancelSupersededPush::Off
+    } else {
+        workflow.cancel_superseded_push
+    };
+    match superseded {
         CancelSupersededPush::Off => format!("${{{{ {pull_request} }}}}"),
         CancelSupersededPush::On => format!(
             "${{{{ {pull_request} || github.event_name == 'push' && github.run_attempt == 1 && github.ref == format('refs/heads/{{0}}', github.event.repository.default_branch) }}}}"

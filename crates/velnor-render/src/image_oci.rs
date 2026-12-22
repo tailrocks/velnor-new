@@ -15,6 +15,7 @@ use crate::image_publish::{
     private_hub, registry_scopes, report, restore_modes, sparse_checkout,
 };
 use crate::image_stage::verify_step;
+use crate::image_wake::after_gate;
 use crate::install_steps::install_helper;
 use crate::pinned_actions::DOCKER_BUILD_PUSH;
 use crate::release_binaries::{download_to, upload};
@@ -206,7 +207,12 @@ pub(crate) fn oci_job(
         id: job_id(image, "oci"),
         needs: vec![compile.to_owned()],
         condition: Some(expression(&format!(
-            "needs.{compile}.outputs.{LIVE_OUTPUT} == 'true' && {}{}",
+            "{}{}{}",
+            if workflow.woken() {
+                String::new()
+            } else {
+                format!("needs.{compile}.outputs.{LIVE_OUTPUT} == 'true' && ")
+            },
             events.branch_push(),
             if image.pinned.is_some() {
                 " && false"
@@ -259,7 +265,8 @@ pub(crate) fn oci_publish_job(
         )],
         needs: vec![job_id(image, "oci"), GATE_JOB.to_owned()],
         condition: Some(expression(&format!(
-            "needs.{GATE_JOB}.outputs.ready == 'true' && {}{}",
+            "{}needs.{GATE_JOB}.outputs.ready == 'true' && {}{}",
+            after_gate(workflow, &[job_id(image, "oci")]),
             events.branch_push(),
             if image.pinned.is_some() {
                 " && false"
