@@ -218,7 +218,7 @@ impl ArtifactApi {
         )))
     }
 
-    /// Downloads the archive into `scratch`, an unlinked file, so no archive is held in memory.
+    /// Streams the archive into `scratch`, an unlinked file, so no archive is held in memory.
     pub(super) fn download(&self, repo: &Repo, id: u64, scratch: &Path) -> Result<File, CiError> {
         self.download_limited(repo, id, scratch, ARCHIVE_LIMIT)
     }
@@ -235,8 +235,6 @@ impl ArtifactApi {
     }
 }
 
-/// The API refused the archive with `status`. A 404 can be a listed artifact that is not
-/// readable yet; a 410 says it has expired for good.
 fn refused(status: u16) -> CiError {
     let message = format!("http status: {status}");
     if status == 410 {

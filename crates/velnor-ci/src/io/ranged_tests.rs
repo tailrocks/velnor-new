@@ -1,14 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! An API that redirects to range storage, both on localhost, with the faults of a slow and
-//! unreliable store.
-
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::Read;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Duration;
 
 use ureq::http::Response;
@@ -17,146 +12,16 @@ use ureq::tls::RootCerts;
 use super::{Policy, Request, download, unlinked};
 use crate::error::CiError;
 
-const SIZE: usize = 8000;
+#[path = "ranged/fixture.rs"]
+mod fixture;
+
+use fixture::{
+    Reply, SIZE, Server, api_for, cut, data, first_of_second_part, partial, ranges, redirect,
+    serve, status,
+};
+
 const TOKEN: &str = "secret-token";
 const SIGNATURE: &str = "secret-signature";
-
-#[derive(Clone, Debug)]
-struct Seen {
-    target: String,
-    headers: String,
-    /// The `Range` header as `first-last`.
-    range: Option<(usize, usize)>,
-}
-
-enum Reply {
-    /// Headers and the whole body.
-    Full(String, Vec<u8>),
-    /// Headers, some of the body, then silence on an open connection.
-    Stall(String, Vec<u8>),
-    /// Headers, then one byte every 50 ms.
-    Trickle(String, Vec<u8>),
-    /// Close without answering.
-    Drop,
-}
-
-struct Server {
-    url: String,
-    seen: Arc<Mutex<Vec<Seen>>>,
-}
-
-impl Server {
-    fn seen(&self) -> Vec<Seen> {
-        self.seen.lock().expect("log").clone()
-    }
-}
-
-fn serve(handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static) -> Server {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let url = format!("http://{}", listener.local_addr().expect("address"));
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let (log, handler) = (Arc::clone(&seen), Arc::new(handler));
-    thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let (log, handler) = (Arc::clone(&log), Arc::clone(&handler));
-            thread::spawn(move || answer(stream, &log, &*handler));
-        }
-    });
-    Server { url, seen }
-}
-
-fn answer(mut stream: TcpStream, log: &Mutex<Vec<Seen>>, handler: &dyn Fn(&Seen) -> Reply) {
-    let mut reader = BufReader::new(&stream);
-    let mut lines = Vec::new();
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-            break;
-        }
-        lines.push(line.to_ascii_lowercase());
-    }
-    let Some(first) = lines.first() else { return };
-    let seen = Seen {
-        target: first.split(' ').nth(1).unwrap_or_default().to_owned(),
-        headers: lines.concat(),
-        range: lines.iter().find_map(|line| {
-            let (a, b) = line.strip_prefix("range: bytes=")?.trim().split_once('-')?;
-            Some((a.parse().ok()?, b.parse().ok()?))
-        }),
-    };
-    log.lock().expect("log").push(seen.clone());
-    let head = |head: String| format!("HTTP/1.1 {head}Connection: close\r\n\r\n").into_bytes();
-    match handler(&seen) {
-        Reply::Full(headers, body) => {
-            drop(stream.write_all(&head(headers)));
-            drop(stream.write_all(&body));
-        }
-        Reply::Stall(headers, body) => {
-            drop(stream.write_all(&head(headers)));
-            drop(stream.write_all(&body));
-            thread::sleep(Duration::from_secs(5));
-        }
-        Reply::Trickle(headers, body) => {
-            drop(stream.write_all(&head(headers)));
-            for byte in body.iter().take(100) {
-                if stream.write_all(&[*byte]).is_err() {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(50));
-            }
-        }
-        Reply::Drop => {}
-    }
-}
-
-fn data() -> Vec<u8> {
-    (0..SIZE)
-        .map(|i| u8::try_from(i % 251).expect("byte"))
-        .collect()
-}
-
-fn status(line: &str) -> Reply {
-    Reply::Full(format!("{line}\r\nContent-Length: 0\r\n"), Vec::new())
-}
-
-fn redirect(to: &str) -> Reply {
-    Reply::Full(
-        format!("302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\n"),
-        Vec::new(),
-    )
-}
-
-/// The headers of a 206 for `first..=last` of `total`, and its bytes.
-fn partial(first: usize, last: usize, total: usize) -> (String, Vec<u8>) {
-    let headers = format!(
-        "206 Partial Content\r\nContent-Range: bytes {first}-{last}/{total}\r\nContent-Length: {}\r\n",
-        last - first + 1
-    );
-    (headers, data()[first..=last].to_vec())
-}
-
-fn ranges(seen: &Seen) -> Reply {
-    let (first, last) = seen.range.expect("range");
-    let (headers, body) = partial(first, last.min(SIZE - 1), SIZE);
-    Reply::Full(headers, body)
-}
-
-/// A 206 that promises the whole range and sends `sent` bytes of it.
-fn cut(seen: &Seen, sent: usize) -> Reply {
-    let (first, last) = seen.range.expect("range");
-    let (headers, body) = partial(first, last, SIZE);
-    Reply::Full(headers, body[..sent].to_vec())
-}
-
-/// Whether this is the first request of the part that starts at byte 2000.
-fn first_of_second_part(seen: &Seen, done: &AtomicU32) -> bool {
-    seen.range == Some((2000, 3999)) && done.fetch_add(1, Ordering::SeqCst) == 0
-}
-
-fn api_for(storage: &str) -> Server {
-    let location = format!("{storage}/blob?sig={SIGNATURE}");
-    serve(move |_| redirect(&location))
-}
 
 fn policy() -> Policy {
     let mut policy = Policy::new(Duration::from_secs(20), Duration::from_secs(5), 3);
@@ -330,13 +195,19 @@ fn a_part_with_another_total_or_another_range_fails() {
 
 #[test]
 fn an_expired_signed_url_is_replaced_by_a_fresh_one() {
+    for refusal in ["403 Forbidden", "618 jwt:expired"] {
+        expires_with(refusal);
+    }
+}
+
+fn expires_with(refusal: &'static str) {
     let cut_once = AtomicU32::new(0);
     let storage = serve(move |seen| {
         let old = seen.target.ends_with("sig=1");
         if old && first_of_second_part(seen, &cut_once) {
             cut(seen, 500)
         } else if old && cut_once.load(Ordering::SeqCst) > 0 && seen.range == Some((2500, 3999)) {
-            status("403 Forbidden")
+            status(refusal)
         } else {
             ranges(seen)
         }
@@ -356,7 +227,6 @@ fn an_expired_signed_url_is_replaced_by_a_fresh_one() {
 
 #[test]
 fn parts_that_keep_failing_end_without_naming_the_url_or_the_token() {
-    // No progress at all, a byte of progress each time, and a refusal after the URL served.
     for fault in ["500", "one byte", "403"] {
         let storage = serve(move |seen| match (seen.range, fault) {
             (Some((0, 0)), _) => ranges(seen),
@@ -441,4 +311,36 @@ fn redirects_are_followed_without_the_token_and_with_the_other_headers() {
         assert!(!seen.headers.contains("authorization:"), "{seen:?}");
         assert!(seen.headers.contains("accept: application/octet-stream"));
     }
+}
+
+#[test]
+fn a_slow_single_stream_that_keeps_moving_is_not_dropped() {
+    let storage = serve(|_| {
+        let headers = format!("200 OK\r\nContent-Length: {SIZE}\r\n");
+        Reply::Slow(headers, data())
+    });
+    let mut strict = policy();
+    strict.stall_bytes = 1 << 20;
+    assert_eq!(
+        fetch(&api_for(&storage.url), strict, 1 << 20).expect("download"),
+        data()
+    );
+    assert_eq!(storage.seen().len(), 1);
+}
+
+#[test]
+fn a_shorter_ranged_answer_after_a_cut_stream_leaves_no_stale_bytes() {
+    let tries = AtomicU32::new(0);
+    let storage = serve(move |seen| {
+        if tries.fetch_add(1, Ordering::SeqCst) == 0 {
+            let headers = format!("200 OK\r\nContent-Length: {SIZE}\r\n");
+            Reply::Full(headers, data()[..6000].to_vec())
+        } else {
+            let (first, last) = seen.range.expect("range");
+            let (headers, body) = partial(first, last.min(3999), 4000);
+            Reply::Full(headers, body)
+        }
+    });
+    let bytes = fetch(&api_for(&storage.url), policy(), 1 << 20).expect("download");
+    assert_eq!(bytes, data()[..4000]);
 }

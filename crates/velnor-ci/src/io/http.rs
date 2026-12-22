@@ -353,9 +353,8 @@ impl GitHubWrite for HttpGitHub {
 }
 
 impl HttpGitHub {
-    /// Open the content of a small release asset. The API answers with a redirect to signed
-    /// storage, and the agent drops the `Authorization` header when it follows it. A large one
-    /// goes through `download`.
+    /// Open the content of a release asset. The API answers with a redirect to signed storage,
+    /// and the agent drops the `Authorization` header when it follows it.
     pub(super) fn open_asset(&self, path: &str) -> Result<Box<dyn Read + Send>, CiError> {
         let url = format!("{}{path}", self.api);
         let what = format!("GET {path}");
@@ -378,7 +377,6 @@ impl HttpGitHub {
         Ok(Box::new(response.into_body().into_reader()))
     }
 
-    /// Download a release asset or an Actions artifact of at most `limit` bytes into `file`.
     pub(super) fn download(
         &self,
         path: &str,

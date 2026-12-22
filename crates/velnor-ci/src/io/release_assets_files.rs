@@ -103,7 +103,7 @@ impl Placement {
         &self.file
     }
 
-    /// Copy `reader` into a new file beside the target, check its digest with `check`, and
+    /// Stream `reader` into a new file beside the target, check its digest with `check`, and
     /// only then move it into place; any failure removes the partial file.
     pub(super) fn store(
         &self,
@@ -125,7 +125,6 @@ impl Placement {
         )
     }
 
-    /// Like `store`, for content that `fill` writes into the new file itself.
     pub(super) fn store_with(
         &self,
         fill: impl FnOnce(&fs::File) -> Result<(), CiError>,
