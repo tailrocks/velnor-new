@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom};
+use std::fs::File;
 use std::path::Path;
 use std::time::Duration;
 
 use ureq::http::Response;
+use ureq::tls::RootCerts;
 
 use super::http::DEFAULT_TIMEOUT;
+use super::ranged::{self, Policy};
 use crate::error::CiError;
 use crate::github::Repo;
 use crate::reports::{Listed, ListedPage};
@@ -137,25 +138,28 @@ impl ArtifactApi {
     }
 
     fn fetch_to_file(&self, path: &str, limit: u64, scratch: &Path) -> Result<File, CiError> {
-        let mut response = self.get(path, self.bound.download_timeout)?;
-        let context = |e: &dyn std::fmt::Display| CiError::new(format!("GET {path}: {e}"));
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(scratch)
-            .map_err(|e| context(&format!("cannot create {}: {e}", scratch.display())))?;
-        fs::remove_file(scratch)
-            .map_err(|e| context(&format!("cannot unlink {}: {e}", scratch.display())))?;
-        let copied = io::copy(
-            &mut response.body_mut().as_reader().take(limit + 1),
-            &mut file,
-        )
-        .map_err(|e| context(&e))?;
-        if copied > limit {
-            return Err(context(&format!("response is larger than {limit} bytes")));
-        }
-        file.seek(SeekFrom::Start(0)).map_err(|e| context(&e))?;
+        let file = super::ranged::unlinked(scratch)
+            .map_err(|e| CiError::new(format!("GET {path}: {e}")))?;
+        let refused = |response: &mut Response<ureq::Body>| refused(response.status().as_u16());
+        let request = ranged::Request {
+            url: format!("{}{path}", self.api),
+            headers: vec![
+                ("Authorization", format!("Bearer {}", self.token)),
+                ("Accept", "application/vnd.github+json".to_owned()),
+                ("X-GitHub-Api-Version", "2022-11-28".to_owned()),
+            ],
+            what: format!("GET {path}"),
+            roots: RootCerts::WebPki,
+            refused: &refused,
+        };
+        let bound = self.bound;
+        let mut policy = Policy::new(
+            bound.download_timeout,
+            bound.connect_timeout,
+            bound.attempts,
+        );
+        policy.stall_window = policy.stall_window.min(bound.read_timeout);
+        ranged::download(&request, policy, limit, &file)?;
         Ok(file)
     }
 
@@ -214,7 +218,7 @@ impl ArtifactApi {
         )))
     }
 
-    /// Streams the archive into `scratch`, an unlinked file, so no archive is held in memory.
+    /// Downloads the archive into `scratch`, an unlinked file, so no archive is held in memory.
     pub(super) fn download(&self, repo: &Repo, id: u64, scratch: &Path) -> Result<File, CiError> {
         self.download_limited(repo, id, scratch, ARCHIVE_LIMIT)
     }
@@ -227,7 +231,18 @@ impl ArtifactApi {
         limit: u64,
     ) -> Result<File, CiError> {
         let path = format!("/repos/{repo}/actions/artifacts/{id}/zip");
-        Self::retrying(self.bound, || self.fetch_to_file(&path, limit, scratch))
+        self.fetch_to_file(&path, limit, scratch)
+    }
+}
+
+/// The API refused the archive with `status`. A 404 can be a listed artifact that is not
+/// readable yet; a 410 says it has expired for good.
+fn refused(status: u16) -> CiError {
+    let message = format!("http status: {status}");
+    if status == 410 {
+        CiError::missing(message)
+    } else {
+        CiError::new(message)
     }
 }
 

@@ -123,12 +123,19 @@ fn actions_artifact_uses_api_media_type_and_does_not_forward_credentials() {
         "test-token".into(),
         Duration::from_secs(5),
     );
-    let mut body = String::new();
+    let scratch = std::env::temp_dir().join(crate::io::handoff::unique(".velnor-artifact"));
+    let mut file = crate::io::ranged::unlinked(&scratch).expect("scratch");
     github
-        .open_actions_artifact("/actions/artifacts/1/zip")
-        .expect("download")
-        .read_to_string(&mut body)
-        .expect("body");
+        .download(
+            "/actions/artifacts/1/zip",
+            "application/vnd.github+json",
+            1024,
+            Duration::from_secs(5),
+            &file,
+        )
+        .expect("download");
+    let mut body = String::new();
+    file.read_to_string(&mut body).expect("body");
     assert_eq!(body, "archive");
     api_thread.join().expect("API thread");
     storage_thread.join().expect("storage thread");

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs::File;
 use std::io::Read;
 use std::time::Duration;
 
@@ -11,12 +12,16 @@ use crate::error::CiError;
 use crate::github::{GitHub, GitHubGraphql, GitHubWrite};
 use crate::release_family::GitHubPost;
 
+use super::ranged::{self, Policy};
+
 mod graphql_url;
 mod strict;
 mod verdict;
 pub(super) use strict::{StrictGitHub, same_origin, trusted_api};
 pub(super) use verdict::{Route, verdict_agent};
 pub(super) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
+const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+const DOWNLOAD_ATTEMPTS: u32 = 3;
 const BODY_LIMIT: u64 = 512 * 1024 * 1024;
 const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 const DETAIL_LIMIT: usize = 500;
@@ -348,20 +353,10 @@ impl GitHubWrite for HttpGitHub {
 }
 
 impl HttpGitHub {
-    /// Open the content of a release asset. The API answers with a redirect to signed storage,
-    /// and the agent drops the `Authorization` header when it follows it.
+    /// Open the content of a small release asset. The API answers with a redirect to signed
+    /// storage, and the agent drops the `Authorization` header when it follows it. A large one
+    /// goes through `download`.
     pub(super) fn open_asset(&self, path: &str) -> Result<Box<dyn Read + Send>, CiError> {
-        self.open_download(path, "application/octet-stream")
-    }
-
-    pub(super) fn open_actions_artifact(
-        &self,
-        path: &str,
-    ) -> Result<Box<dyn Read + Send>, CiError> {
-        self.open_download(path, "application/vnd.github+json")
-    }
-
-    fn open_download(&self, path: &str, accept: &str) -> Result<Box<dyn Read + Send>, CiError> {
         let url = format!("{}{path}", self.api);
         let what = format!("GET {path}");
         let secrets = self.all_secrets();
@@ -372,7 +367,7 @@ impl HttpGitHub {
             .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
             .build()
             .header("Authorization", format!("Bearer {}", self.token))
-            .header("Accept", accept)
+            .header("Accept", "application/octet-stream")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "velnor-ci")
             .call()
@@ -381,6 +376,33 @@ impl HttpGitHub {
             return Err(status_error(&what, &mut response, &secrets));
         }
         Ok(Box::new(response.into_body().into_reader()))
+    }
+
+    /// Download a release asset or an Actions artifact of at most `limit` bytes into `file`.
+    pub(super) fn download(
+        &self,
+        path: &str,
+        accept: &str,
+        limit: u64,
+        timeout: Duration,
+        file: &File,
+    ) -> Result<(), CiError> {
+        let what = format!("GET {path}");
+        let secrets = self.all_secrets();
+        let refused = |response: &mut Response<ureq::Body>| status_error(&what, response, &secrets);
+        let request = ranged::Request {
+            url: format!("{}{path}", self.api),
+            headers: vec![
+                ("Authorization", format!("Bearer {}", self.token)),
+                ("Accept", accept.to_owned()),
+                ("X-GitHub-Api-Version", "2022-11-28".to_owned()),
+            ],
+            what: what.clone(),
+            roots: crate::trusted_roots::configured_roots(),
+            refused: &refused,
+        };
+        let policy = Policy::new(timeout, DOWNLOAD_CONNECT_TIMEOUT, DOWNLOAD_ATTEMPTS);
+        ranged::download(&request, policy, limit, file).map(drop)
     }
 
     /// The body of a GET of `path`, `None` on any failure or a body over `limit` bytes.

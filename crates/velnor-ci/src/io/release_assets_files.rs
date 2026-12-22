@@ -2,18 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-
-use sha2::{Digest, Sha256};
 
 use velnor_model::ReleaseAsset;
 
 use crate::error::CiError;
 
-use super::release_assets::hex;
+use super::release_assets::hash_file;
 
-const MAX_ASSET_BYTES: u64 = 4 << 30;
+pub(super) const MAX_ASSET_BYTES: u64 = 4 << 30;
 
 /// One `--asset` argument, checked before anything runs.
 pub(super) struct Entry(ReleaseAsset);
@@ -105,17 +103,38 @@ impl Placement {
         &self.file
     }
 
-    /// Stream `reader` into a new file beside the target, check its digest with `check`, and
+    /// Copy `reader` into a new file beside the target, check its digest with `check`, and
     /// only then move it into place; any failure removes the partial file.
     pub(super) fn store(
         &self,
-        mut reader: impl Read,
+        reader: impl Read,
+        check: impl FnOnce(&str) -> Result<(), CiError>,
+    ) -> Result<(), CiError> {
+        self.store_with(
+            |mut out| {
+                let copied = std::io::copy(&mut reader.take(MAX_ASSET_BYTES + 1), &mut out)
+                    .map_err(|e| CiError::new(format!("cannot write the asset: {e}")))?;
+                if copied > MAX_ASSET_BYTES {
+                    return Err(CiError::new(format!(
+                        "the asset is larger than {MAX_ASSET_BYTES} bytes"
+                    )));
+                }
+                Ok(())
+            },
+            check,
+        )
+    }
+
+    /// Like `store`, for content that `fill` writes into the new file itself.
+    pub(super) fn store_with(
+        &self,
+        fill: impl FnOnce(&fs::File) -> Result<(), CiError>,
         check: impl FnOnce(&str) -> Result<(), CiError>,
     ) -> Result<(), CiError> {
         let partial = self
             .folder
             .join(format!(".velnor-partial-{}", std::process::id()));
-        let result = self.write(&partial, &mut reader, check);
+        let result = self.write(&partial, fill, check);
         if result.is_err() {
             drop(fs::remove_file(&partial));
         }
@@ -125,39 +144,21 @@ impl Placement {
     fn write(
         &self,
         partial: &Path,
-        reader: &mut impl Read,
+        fill: impl FnOnce(&fs::File) -> Result<(), CiError>,
         check: impl FnOnce(&str) -> Result<(), CiError>,
     ) -> Result<(), CiError> {
         let fail = |what: &str, e: std::io::Error| CiError::new(format!("{what}: {e}"));
-        let mut out = fs::OpenOptions::new()
+        let out = fs::OpenOptions::new()
+            .read(true)
             .write(true)
             .create_new(true)
             .open(partial)
             .map_err(|e| fail(&format!("cannot create {}", partial.display()), e))?;
-        let mut hasher = Sha256::new();
-        let mut buffer = vec![0_u8; 1 << 16];
-        let mut total = 0_u64;
-        loop {
-            let read = reader
-                .read(&mut buffer)
-                .map_err(|e| fail("the download failed", e))?;
-            if read == 0 {
-                break;
-            }
-            total += read as u64;
-            if total > MAX_ASSET_BYTES {
-                return Err(CiError::new(format!(
-                    "the asset is larger than {MAX_ASSET_BYTES} bytes"
-                )));
-            }
-            hasher.update(&buffer[..read]);
-            out.write_all(&buffer[..read])
-                .map_err(|e| fail("cannot write the asset", e))?;
-        }
+        fill(&out)?;
         out.sync_all()
             .map_err(|e| fail("cannot write the asset", e))?;
         drop(out);
-        check(&hex(&hasher.finalize()))?;
+        check(&hash_file(partial)?)?;
         fs::rename(partial, &self.file).map_err(|e| {
             fail(
                 &format!("cannot move the asset to {}", self.file.display()),

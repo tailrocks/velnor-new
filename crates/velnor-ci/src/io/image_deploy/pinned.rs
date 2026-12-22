@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::super::{api_url, http, read_limited, token};
+use super::super::handoff::unique;
+use super::super::{api_url, http, ranged, read_limited, token};
 use crate::cli_image::ImageVerifyPinnedArgs;
 use crate::error::CiError;
 use crate::image_deploy::verify_pinned::verify as verify_evidence;
@@ -13,11 +14,19 @@ use std::path::Path;
 pub(super) fn verify(args: &ImageVerifyPinnedArgs) -> Result<String, CiError> {
     let github = http::HttpGitHub::new(api_url(), token()?, http::DEFAULT_TIMEOUT);
     let bytes = verify_evidence(&github, args, |size| {
-        let mut response = github.open_actions_artifact(&format!(
-            "/repos/{}/actions/artifacts/{}/zip",
-            args.repo, args.artifact_id
-        ))?;
-        read_limited(&mut response, size)
+        let scratch = std::env::temp_dir().join(unique(".velnor-pinned"));
+        let file = ranged::unlinked(&scratch).map_err(CiError::new)?;
+        github.download(
+            &format!(
+                "/repos/{}/actions/artifacts/{}/zip",
+                args.repo, args.artifact_id
+            ),
+            "application/vnd.github+json",
+            size,
+            http::DEFAULT_TIMEOUT,
+            &file,
+        )?;
+        read_limited(file, size)
             .map_err(|error| CiError::new(format!("cannot read pinned artifact: {error}")))
     })?;
     stage(&args.out, &args.binary, &bytes)?;
