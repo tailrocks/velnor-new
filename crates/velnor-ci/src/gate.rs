@@ -6,17 +6,17 @@ use std::collections::BTreeSet;
 use crate::error::CiError;
 use crate::escape::escape;
 use crate::github::{
-    ApiCommitStatus, ApiCompare, ApiRepo, ApiRunJob, ApiWorkflowRun, GitHub, Repo, compare_path,
-    parse, repo_path, run_jobs_path, runs_path, statuses_path,
+    ApiCommitStatus, ApiCompare, ApiRepo, ApiRunJob, GitHub, Repo, compare_path, parse, repo_path,
+    statuses_path,
 };
-use crate::image_publish::checks::CI_WORKFLOW;
 
 mod exemptions;
 mod pages;
+mod push;
 mod required;
 
-use crate::job_pages::{JobPages, list_jobs};
 use pages::{EmptyPage, all_pages, pages};
+use push::{PushEvidence, push_evidence};
 use required::required_checks;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,13 +33,6 @@ enum Check {
     Ended,
 }
 
-struct PushEvidence {
-    jobs: Vec<ApiRunJob>,
-    names: BTreeSet<String>,
-    running: bool,
-    ci_ended: Option<String>,
-}
-
 /// What a missing or unfinished job means: `running` is a push run on the branch that has not completed;
 /// `missing` (wait mode) is that a job no push run lists yet may still be listed, so it is awaited for the
 /// whole wait window instead of failing after the short grace. `ci_ended` is that the newest CI push run on
@@ -49,28 +42,6 @@ struct Awaiting {
     running: bool,
     missing: bool,
     ci_ended: bool,
-}
-
-impl PushEvidence {
-    fn awaiting(&self, mode: GateMode<'_>) -> Awaiting {
-        Awaiting {
-            running: self.running,
-            missing: mode.wait_for_unfinished,
-            ci_ended: self.ci_ended.is_some(),
-        }
-    }
-
-    fn ended_message(&self, sha: &str, branch: &str, checks: &[String]) -> Option<String> {
-        let conclusion = self.ci_ended.as_ref().filter(|_| !checks.is_empty())?;
-        Some(format!(
-            "the CI run of commit {sha} ended ({conclusion}) without the required check {}, so \
-             it cannot come. A newer merge can cancel a waiting CI run; the next run on {branch} \
-             then includes this commit. To publish this commit itself, wait until no newer run \
-             on {branch} is waiting, because a re-run would cancel it, then re-run the CI of this \
-             commit and this workflow after it",
-            checks.join(", ")
-        ))
-    }
 }
 
 fn refuse_blank_pr_only(pr_only_checks: &[String]) -> Result<(), CiError> {
@@ -301,75 +272,6 @@ fn published(
             "the image of commit {sha} was not published: {job} cannot come; re-run the push workflow of that commit"
         )),
     }
-}
-
-fn push_evidence(
-    github: &dyn GitHub,
-    repo: &Repo,
-    sha: &str,
-    repository_id: u64,
-    branch: &str,
-    (current_run_id, ignore_jobs): (Option<u64>, &[String]),
-) -> Result<PushEvidence, CiError> {
-    let mut runs: Vec<ApiWorkflowRun> =
-        all_pages(github, "workflow runs", |page| runs_path(repo, sha, page))?;
-    let own_workflow = current_run_id
-        .and_then(|id| runs.iter().find(|run| run.id == id))
-        .and_then(|run| run.workflow_id);
-    let keep_own = !ignore_jobs.is_empty();
-    runs.retain(|run| {
-        keep_own
-            || (Some(run.id) != current_run_id
-                && own_workflow.is_none_or(|workflow| run.workflow_id != Some(workflow)))
-    });
-    runs.retain(|run| {
-        run.event == "push"
-            && run.head_sha == sha
-            && run
-                .head_repository
-                .as_ref()
-                .is_some_and(|head| head.id == repository_id)
-    });
-    let mut push = PushEvidence {
-        jobs: Vec::new(),
-        names: BTreeSet::new(),
-        running: false,
-        ci_ended: ci_ended(&runs, branch),
-    };
-    for run in &runs {
-        let mut jobs = list_jobs::<ApiRunJob>(github, run.id, JobPages::All, |page| {
-            run_jobs_path(repo, run.id, page)
-        })?;
-        let own = keep_own && own_workflow.is_some() && run.workflow_id == own_workflow;
-        if own {
-            jobs.retain(|job| !ignore_jobs.contains(&job.name));
-        }
-        push.names.extend(jobs.iter().map(|job| job.name.clone()));
-        if run.head_branch.as_deref() == Some(branch) {
-            push.running |= if own {
-                jobs.iter().any(|job| job.status != "completed")
-            } else {
-                run.status != "completed"
-            };
-            push.jobs.extend(jobs);
-        }
-    }
-    Ok(push)
-}
-
-fn ci_ended(runs: &[ApiWorkflowRun], branch: &str) -> Option<String> {
-    runs.iter()
-        .filter(|run| run.head_branch.as_deref() == Some(branch))
-        .filter(|run| {
-            run.path.as_deref().and_then(|path| path.split('@').next()) == Some(CI_WORKFLOW)
-        })
-        .max_by_key(|run| run.id)
-        .filter(|run| run.status == "completed" && run.conclusion.as_deref() != Some("success"))
-        .map(|run| {
-            run.conclusion
-                .clone()
-                .unwrap_or_else(|| "without a result".to_owned())
-        })
 }
 
 pub fn check_tag(version: &str, tag: &str) -> Result<String, CiError> {
