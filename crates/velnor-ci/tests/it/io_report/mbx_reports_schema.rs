@@ -71,8 +71,21 @@ const VERSION_6_REPORT: &str = r#"{
 
 #[test]
 fn a_version_6_report_from_mbx_2_is_understood() -> ResultTest {
-    let repo = fixture("mbx-reports-schema-6")?;
-    cargo(&repo, "build", VERSION_6_REPORT, "compiled")?;
+    understood("mbx-reports-schema-6", VERSION_6_REPORT)
+}
+
+#[test]
+fn a_version_7_report_from_mbx_2_3_is_understood() -> ResultTest {
+    let version_7 = VERSION_6_REPORT.replace(
+        "\"version\": 6,",
+        "\"version\": 7,\n  \"remote_absent_blobs\": 0,",
+    );
+    understood("mbx-reports-schema-7", &version_7)
+}
+
+fn understood(name: &str, body: &str) -> ResultTest {
+    let repo = fixture(name)?;
+    cargo(&repo, "build", body, "compiled")?;
     let metrics = report(&repo)?;
     let expected = MbxSession {
         bypasses: BTreeMap::from([
