@@ -14,7 +14,7 @@ pub(super) struct PushEvidence {
     pub(super) jobs: Vec<ApiRunJob>,
     pub(super) names: BTreeSet<String>,
     pub(super) running: bool,
-    pub(super) ci_ended: Option<String>,
+    pub(super) newest_ci_unsuccessful: Option<String>,
 }
 
 impl PushEvidence {
@@ -22,7 +22,7 @@ impl PushEvidence {
         Awaiting {
             running: self.running,
             missing: mode.wait_for_unfinished,
-            ci_ended: self.ci_ended.is_some(),
+            newest_ci_unsuccessful: self.newest_ci_unsuccessful.is_some(),
         }
     }
 
@@ -32,13 +32,15 @@ impl PushEvidence {
         branch: &str,
         checks: &[String],
     ) -> Option<String> {
-        let conclusion = self.ci_ended.as_ref().filter(|_| !checks.is_empty())?;
+        let conclusion = self
+            .newest_ci_unsuccessful
+            .as_ref()
+            .filter(|_| !checks.is_empty())?;
         Some(format!(
             "the CI run of commit {sha} ended ({conclusion}) without the required check {}, so \
              it cannot come. A newer merge can cancel a waiting CI run; the next run on {branch} \
-             then includes this commit. To publish this commit itself, wait until no newer run \
-             on {branch} is waiting, because a re-run would cancel it, then re-run the CI of this \
-             commit and this workflow after it",
+             then includes this commit. To publish this commit itself, re-run its CI and, once that \
+             is green, this workflow",
             checks.join(", ")
         ))
     }
@@ -75,7 +77,7 @@ pub(super) fn push_evidence(
         jobs: Vec::new(),
         names: BTreeSet::new(),
         running: false,
-        ci_ended: ci_ended(&runs, branch),
+        newest_ci_unsuccessful: newest_ci_unsuccessful(&runs, branch),
     };
     for run in &runs {
         let mut jobs = list_jobs::<ApiRunJob>(github, run.id, JobPages::All, |page| {
@@ -98,7 +100,7 @@ pub(super) fn push_evidence(
     Ok(push)
 }
 
-fn ci_ended(runs: &[ApiWorkflowRun], branch: &str) -> Option<String> {
+fn newest_ci_unsuccessful(runs: &[ApiWorkflowRun], branch: &str) -> Option<String> {
     runs.iter()
         .filter(|run| run.head_branch.as_deref() == Some(branch))
         .filter(|run| {

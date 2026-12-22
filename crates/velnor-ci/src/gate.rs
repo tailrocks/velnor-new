@@ -33,15 +33,11 @@ enum Check {
     Ended,
 }
 
-/// What a missing or unfinished job means: `running` is a push run on the branch that has not completed;
-/// `missing` (wait mode) is that a job no push run lists yet may still be listed, so it is awaited for the
-/// whole wait window instead of failing after the short grace. `ci_ended` is that the newest CI push run on
-/// the branch completed without success: once no run is unfinished, a job none lists cannot come.
 #[derive(Clone, Copy)]
 struct Awaiting {
     running: bool,
     missing: bool,
-    ci_ended: bool,
+    newest_ci_unsuccessful: bool,
 }
 
 fn refuse_blank_pr_only(pr_only_checks: &[String]) -> Result<(), CiError> {
@@ -259,7 +255,7 @@ fn published(
     branch: &str,
 ) -> Result<(bool, String), String> {
     let awaiting = Awaiting {
-        ci_ended: false,
+        newest_ci_unsuccessful: false,
         ..push.awaiting(mode)
     };
     match judge(job, &push.jobs, awaiting, branch) {
@@ -309,7 +305,11 @@ fn judge(name: &str, jobs: &[ApiRunJob], awaiting: Awaiting, branch: &str) -> Ch
         .collect();
     if ours.is_empty() {
         let listed = jobs.iter().any(|job| job.name == name);
-        return if !listed && awaiting.missing && !awaiting.running && awaiting.ci_ended {
+        return if !listed
+            && awaiting.missing
+            && !awaiting.running
+            && awaiting.newest_ci_unsuccessful
+        {
             Check::Ended
         } else if awaiting.running || (awaiting.missing && !listed) {
             Check::Waiting("has not started".to_owned())
