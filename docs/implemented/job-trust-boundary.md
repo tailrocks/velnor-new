@@ -731,7 +731,7 @@ a copy have ended (see "Re-runs"). It holds one runner for that time (a hosted o
 which counts against the account's hosted concurrency and bills its minutes). At the backoff ceiling
 it polls about once a minute, at most two requests per poll. In the hold it reads
 `GET /rate_limit`, which costs no request, and keeps a reserve: what the budget
-step asks for the same jobs plus 100, at least 400. Below the reserve it polls
+step asks for the same jobs plus 100, at least 400 and at most 600. Below the reserve it polls
 every 5 minutes, with 300 requests more than the reserve every 15 to 20 seconds,
 and every minute between. Holds slow down but do not stop, so many of them at
 once, or a much larger run beside them, can still find too few requests; the
@@ -769,7 +769,8 @@ that got a copy failed:
 - There is no hold when no time is left for one, as on `ubuntu-slim`, whose jobs
   end after 15 minutes. When the timeouts are so long that the longest seal would
   use the whole 360 minutes, `--minutes` is 0 and only `--until-job-minute`, 355,
-  counts. There is none in `preview.yml` either, because its attempt guard refuses
+  counts. Until a listing shows when the job started, the hold then goes on for 4
+  minutes. There is none in `preview.yml` either, because its attempt guard refuses
   a partial re-run.
 
 In the new attempt the jobs API also lists the jobs that did not run again, with
