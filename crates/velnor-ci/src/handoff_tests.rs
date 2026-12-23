@@ -19,6 +19,33 @@ fn no_two_field_tuples_encode_alike() {
 }
 
 #[test]
+fn a_short_job_is_priced_for_the_time_it_may_wait_for_a_runner() {
+    assert_eq!(required_requests(&[5]), required_requests(&[360]));
+}
+
+#[test]
+fn a_copy_has_the_whole_wait_from_the_start_of_its_producer() {
+    let minutes = |count: u64| Duration::from_secs(count * 60);
+    assert_eq!(copy_wait_left(1_000, 1_000), minutes(15));
+    assert_eq!(copy_wait_left(1_000, 1_000 + 4 * 60), minutes(11));
+    assert_eq!(copy_wait_left(1_000, 1_000 + 16 * 60), Duration::ZERO);
+    assert_eq!(copy_wait_left(1_000, 900), minutes(15));
+}
+
+#[test]
+fn a_queued_producer_is_seen_soon_and_long_waits_leave_requests_for_others() {
+    assert!(queued_poll_delay(0, 1.0) <= Duration::from_secs(10));
+    let mut waited = Duration::ZERO;
+    let looks = (0..1_000)
+        .take_while(|look| {
+            waited += queued_poll_delay(*look, 0.0);
+            waited < Duration::from_hours(1)
+        })
+        .count();
+    assert!(looks * 20 <= 700, "{looks}");
+}
+
+#[test]
 fn a_long_deadline_cannot_price_a_run_out_of_the_hourly_budget() {
     assert_eq!(required_requests(&[360]), 2 * (83 + 1) + 32);
 }

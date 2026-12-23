@@ -3,8 +3,8 @@
 
 use std::fmt::{self, Display};
 
-use velnor_model::HelperVersion;
 use velnor_model::helper_gates::{PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER};
+use velnor_model::{HelperVersion, RepoPath};
 use velnor_render::RuleViolation;
 
 pub(super) fn fmt_private_sources_floor(
@@ -36,7 +36,15 @@ pub enum PrivateSourcesRefusal {
     CratesMirror,
     DuplicateJobName(String),
     RecipientCycle(Vec<String>),
-    ProducerNotHosted { label: String, source: &'static str },
+    ProducerNotHosted {
+        label: String,
+        source: &'static str,
+    },
+    ProducerSharesPool {
+        workflow: RepoPath,
+        job: String,
+        label: String,
+    },
 }
 
 impl fmt::Display for PrivateSourcesRefusal {
@@ -58,6 +66,10 @@ impl fmt::Display for PrivateSourcesRefusal {
             Self::ProducerNotHosted { label, source } => write!(
                 f,
                 "the private-sources job runs on the GitHub-hosted label {label}, but {source} declares {label} self-hosted (`hosted = false`): it would hold the App key and the signing key on that pool; use another label for the self-hosted runner, declare it `hosted = true`, or set [private_sources] `runner` to a label whose runners are ephemeral"
+            ),
+            Self::ProducerSharesPool { workflow, job, label } => write!(
+                f,
+                "job {job} of {workflow} waits for its private sources on {label}, the self-hosted label that the private-sources job needs too: when such jobs fill the pool, each waits for a job that cannot start; set [private_sources] `runner` to a label that no job with private sources uses"
             ),
             Self::CratesMirror => f.write_str(
                 "[private_sources] with the sealed hand-off cannot be combined with [crates_mirror]: the private-sources job would fetch from crates.io while the compiling job reads the mirror",

@@ -10,10 +10,14 @@ use super::world::{SIGNING_SEED, TestResult, World, public_hex, recipients, run,
 use super::{assert_untouched, fixture};
 
 pub(super) fn minutes_ago(minutes: i64) -> String {
+    seconds_ago(minutes * 60)
+}
+
+pub(super) fn seconds_ago(seconds: i64) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0));
-    rfc3339_utc(now - minutes * 60)
+    rfc3339_utc(now - seconds)
 }
 
 #[test]
@@ -62,7 +66,8 @@ fn handoff_a_skipped_job_stops_being_waited_for() -> TestResult {
 }
 
 #[test]
-fn handoff_a_completed_job_gets_one_more_jobs_listing_before_it_is_given_up() -> TestResult {
+fn handoff_a_completed_job_gets_one_more_jobs_listing_and_no_copy_when_it_shows_a_key() -> TestResult
+{
     let f = fixture("handoff-relist")?;
     let key = encode_public(&f.public);
     f.world
@@ -72,7 +77,8 @@ fn handoff_a_completed_job_gets_one_more_jobs_listing_before_it_is_given_up() ->
         .server
         .set_steps("test-a", &[&format!("velnor-key {key}")], 2);
     f.sealed()?;
-    assert!(f.world.server.has_artifact("velnor-sources-test-a-1"));
+    assert_eq!(f.world.server.count("jobs"), 2);
+    assert!(!f.world.server.has_artifact("velnor-sources-test-a-1"));
     Ok(())
 }
 
@@ -102,6 +108,9 @@ fn handoff_a_rerun_of_failed_jobs_says_to_rerun_all_jobs() -> TestResult {
         ("failure", "2", false),
     ] {
         let f = fixture(&format!("handoff-rerun-{conclusion}-{attempt}"))?;
+        if attempt == "2" {
+            f.world.server.rerun(&[], &minutes_ago(5));
+        }
         f.world
             .server
             .set_job("private-sources", "completed", Some(conclusion), None);
@@ -136,6 +145,12 @@ fn handoff_open_checks_the_producer_only_on_the_rounds_the_budget_prices() -> Te
     f.world
         .server
         .put_artifact_from_listing("velnor-sources-test-a-1", copy, 3);
+    f.world.server.set_job(
+        "private-sources",
+        "in_progress",
+        None,
+        Some(&minutes_ago(1)),
+    );
     let (lists, jobs) = (f.world.server.count("list"), f.world.server.count("jobs"));
     let output = f.open_a()?;
     assert!(output.status.success(), "{}", stderr(&output));
@@ -179,8 +194,9 @@ fn budget(
     world: &World,
     remaining: u64,
     entries: &[(&str, &str, u32, &[usize])],
+    hold_minutes: &str,
 ) -> Result<std::process::Output, Box<dyn std::error::Error>> {
-    world.server.set_remaining(remaining);
+    world.server.set_remaining(Some(remaining));
     let sealer = world.job("budget")?;
     let mut command = world.base(&sealer);
     command
@@ -190,6 +206,8 @@ fn budget(
             "budget",
             "--recipients-env",
             "VELNOR_SOURCES_RECIPIENTS",
+            "--hold-minutes",
+            hold_minutes,
         ]);
     run(&mut command)
 }
@@ -202,6 +220,7 @@ fn handoff_a_budget_too_low_for_the_expected_jobs_is_refused_and_a_long_timeout_
         &world,
         100,
         &[("test-a", "test-a", 30, &[]), ("test-b", "test-b", 30, &[])],
+        "0",
     )?;
     assert!(!low.status.success());
     assert!(
@@ -209,7 +228,24 @@ fn handoff_a_budget_too_low_for_the_expected_jobs_is_refused_and_a_long_timeout_
         "{}",
         stderr(&low)
     );
-    let clamped = budget(&world, 260, &[("test-a", "test-a", 360, &[])])?;
+    let clamped = budget(&world, 260, &[("test-a", "test-a", 360, &[])], "0")?;
     assert!(clamped.status.success(), "{}", stderr(&clamped));
+    Ok(())
+}
+
+#[test]
+fn handoff_the_budget_only_warns_when_the_remaining_requests_do_not_cover_the_hold() -> TestResult {
+    let world = World::new("handoff-budget-hold");
+    let jobs: &[(&str, &str, u32, &[usize])] = &[("test-a", "test-a", 30, &[])];
+    for (remaining, hold_minutes, warns) in
+        [(200, "0", false), (200, "30", true), (214, "30", false)]
+    {
+        let output = budget(&world, remaining, jobs, hold_minutes)?;
+        assert!(output.status.success(), "{}", stderr(&output));
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert_eq!(text.starts_with("::warning::"), warns, "{text}");
+    }
+    let too_low = budget(&world, 100, jobs, "30")?;
+    assert!(!too_low.status.success());
     Ok(())
 }

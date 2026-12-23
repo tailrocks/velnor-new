@@ -110,7 +110,12 @@ pub(super) fn rendered_release(
         None => tools.map_or_else(Vec::new, |tools| binary_jobs(plan, helper, private, tools)),
     });
     if let Some(sources) = private {
-        crate::private_handoff::derived::release(&mut jobs, sources, (source.verified, helper));
+        crate::private_handoff::derived::release(
+            &mut jobs,
+            sources,
+            (source.verified, helper),
+            crate::private_handoff::hold::Reruns::FailedJobs,
+        );
     }
     jobs.extend(publish_stage(plan));
     jobs.extend(finalize_job(plan, helper));

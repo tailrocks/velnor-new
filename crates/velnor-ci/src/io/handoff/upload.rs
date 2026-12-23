@@ -11,11 +11,12 @@ use serde_json::{Value, json};
 
 use crate::error::CiError;
 use crate::handoff::{blob_refusal, rfc3339_utc};
-use crate::io::artifact_api::TRANSFER_TIMEOUT;
+use crate::io::artifact_api::{READ_TIMEOUT, TRANSFER_TIMEOUT, harness_divisor};
 
 const SERVICE: &str = "twirp/github.actions.results.api.v1.ArtifactService";
 const SCOPE_PREFIX: &str = "Actions.Results:";
 const ATTEMPTS: u32 = 3;
+const NO_PROGRESS: Duration = READ_TIMEOUT;
 const RETENTION_SECONDS: i64 = 86_400;
 
 pub(super) struct Uploader {
@@ -56,8 +57,13 @@ impl Uploader {
         }
         let token = super::required("ACTIONS_RUNTIME_TOKEN")?;
         let (run, job) = backend_ids(&token)?;
+        let no_progress = NO_PROGRESS / harness_divisor();
         let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(TRANSFER_TIMEOUT))
+            .timeout_global(Some(TRANSFER_TIMEOUT / harness_divisor()))
+            .timeout_connect(Some(no_progress))
+            .timeout_per_write(Some(no_progress))
+            .timeout_per_read(Some(no_progress))
+            .timeout_recv_response(Some(no_progress))
             .http_status_as_error(false)
             .tls_config(
                 ureq::tls::TlsConfig::builder()
@@ -184,12 +190,17 @@ fn retrying<T>(what: &str, mut once: impl FnMut() -> Result<T, Attempt>) -> Resu
         match once() {
             Ok(value) => return Ok(value),
             Err(Attempt::Transient(why)) if attempt < ATTEMPTS => {
-                std::thread::sleep(Duration::from_secs(u64::from(attempt)));
+                eprintln!(
+                    "{}",
+                    crate::escape::stderr_line(&format!("{what}: {why}, trying again"))
+                );
+                std::thread::sleep(Duration::from_secs(u64::from(attempt)) / harness_divisor());
                 attempt += 1;
-                drop(why);
             }
             Err(Attempt::Transient(why) | Attempt::Fatal(why)) => {
-                return Err(CiError::new(format!("{what} failed: {why}")));
+                return Err(CiError::new(format!(
+                    "{what} failed after {attempt} attempts: {why}"
+                )));
             }
         }
     }

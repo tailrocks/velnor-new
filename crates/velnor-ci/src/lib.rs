@@ -38,6 +38,7 @@ pub mod gate;
 pub mod github;
 pub mod handoff;
 pub mod handoff_crypto;
+pub mod handoff_hold;
 pub mod handoff_recipients;
 pub mod homebrew;
 pub mod homebrew_dispatch;

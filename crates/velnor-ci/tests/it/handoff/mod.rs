@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod derived;
+mod hold;
 mod isolation;
 mod keys;
+mod queued;
 mod refusals;
+mod rerun;
 mod roundtrip;
 mod server;
+mod stalled_upload;
 mod waiting;
 mod world;
 mod zip64_refusals;

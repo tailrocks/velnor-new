@@ -106,6 +106,14 @@ fn traced_over(
     if facts.config.self_hosted_pools().is_some() {
         crate::self_hosted::require_no_hosted_runner(&files)?;
     }
+    if let Some(helper) = helper.filter(|helper| {
+        helper
+            .version()
+            .at_least(velnor_model::helper_gates::SOURCES_QUEUE_HELPER)
+    }) {
+        let labels = crate::reusable::self_hosted_labels(view, helper, &facts.config)?;
+        crate::self_hosted::require_own_producer_pool(&files, &facts.config, &labels)?;
+    }
     let mut notes = crate::advice::expected_notes(&facts);
     notes.extend(facts.private_suggestion);
     notes.extend(release_notes);

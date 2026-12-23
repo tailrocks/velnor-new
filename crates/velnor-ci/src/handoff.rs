@@ -7,6 +7,7 @@ use std::time::Duration;
 pub const DOMAIN_TAG: &str = "velnor-private-sources-v1";
 pub const PRIVATE_SOURCES_JOB: &str = velnor_model::PRIVATE_SOURCES_JOB_NAME;
 pub const KEY_WAIT_MINUTES: u32 = 15;
+pub const QUEUE_WAIT_MINUTES: u32 = 120;
 pub const SEALED_FILE: &str = "sources.sealed";
 pub const SIGNATURE_FILE: &str = "sources.sig";
 pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"];
@@ -14,8 +15,11 @@ pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"
 const BASE_DELAY_SECONDS: u64 = 5;
 const CEILING_SECONDS: u64 = 60;
 const MIN_JITTER: f64 = 0.75;
-const BUDGET_WINDOW_MINUTES: u64 = 60;
-const REQUESTS_PER_POLL: u64 = 2;
+const FIRST_QUEUED_POLL: Duration = Duration::from_secs(5);
+const MAX_QUEUED_POLL: Duration = Duration::from_mins(2);
+const QUEUED_JITTER: f64 = 0.2;
+pub(crate) const BUDGET_WINDOW_MINUTES: u64 = 60;
+pub(crate) const REQUESTS_PER_POLL: u64 = 2;
 pub const PRODUCER_CHECK_EVERY: u32 = 4;
 const DOWNLOAD_REQUESTS: u64 = 3;
 const NAME_LIMIT: usize = 200;
@@ -115,10 +119,25 @@ pub fn poll_delay(round: u32, jitter: f64) -> Duration {
 }
 
 #[must_use]
+pub fn queued_poll_delay(look: u32, jitter: f64) -> Duration {
+    let delay = FIRST_QUEUED_POLL
+        .saturating_mul(2_u32.saturating_pow(look))
+        .min(MAX_QUEUED_POLL);
+    delay.mul_f64(1.0 + QUEUED_JITTER * jitter.clamp(0.0, 1.0))
+}
+
+#[must_use]
+pub fn copy_wait_left(producer_started_at: i64, now: i64) -> Duration {
+    let running = u64::try_from(now - producer_started_at).unwrap_or(0);
+    Duration::from_secs(u64::from(KEY_WAIT_MINUTES) * 60)
+        .saturating_sub(Duration::from_secs(running))
+}
+
+#[must_use]
 pub fn required_requests(timeouts: &[u32]) -> u64 {
     let longest = timeouts
         .iter()
-        .map(|minutes| u64::from(minutes + KEY_WAIT_MINUTES))
+        .map(|minutes| u64::from(queue_wait_minutes(*minutes) + KEY_WAIT_MINUTES))
         .max()
         .unwrap_or(0)
         .min(BUDGET_WINDOW_MINUTES);
@@ -166,6 +185,11 @@ pub enum Wait {
 }
 
 #[must_use]
+pub fn queue_wait_minutes(timeout_minutes: u32) -> u32 {
+    timeout_minutes.max(QUEUE_WAIT_MINUTES)
+}
+
+#[must_use]
 pub fn judge_consumer(
     state: &JobState,
     timeout_minutes: u32,
@@ -183,9 +207,14 @@ pub fn judge_consumer(
                 "no public key {KEY_WAIT_MINUTES} minutes after the job started"
             ))
         }
-        JobState::Queued if waited_seconds >= i64::from(timeout_minutes) * 60 => Wait::Lost(
-            format!("the job was still queued at its timeout-minutes of {timeout_minutes}"),
-        ),
+        JobState::Queued
+            if waited_seconds >= i64::from(queue_wait_minutes(timeout_minutes)) * 60 =>
+        {
+            Wait::Lost(format!(
+                "the job had no runner after {} minutes",
+                queue_wait_minutes(timeout_minutes)
+            ))
+        }
         _ => Wait::Keep,
     }
 }

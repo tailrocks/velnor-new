@@ -222,6 +222,8 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
                 head,
                 restore,
                 checked: true,
+                helper: workflow.helper,
+                reruns: crate::private_handoff::hold::Reruns::FailedJobs,
             },
         );
     }

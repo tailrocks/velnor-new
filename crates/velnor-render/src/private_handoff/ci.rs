@@ -7,9 +7,8 @@ use velnor_model::{
     CacheKey, HandoffStep, Job, PlanFrom, PrivateProducer, Step, StepKind, When, WorkflowPlan,
 };
 
-use super::producer::{
-    Candidate, Guards, Name, any_selected, steps as producer_steps, timeout_minutes,
-};
+use super::hold::{Hold, Reruns, timeout_minutes};
+use super::producer::{Candidate, Guards, Name, any_selected, steps as producer_steps};
 use super::recipients::escape;
 use crate::event_gate::event_gate;
 use crate::gate::{
@@ -96,6 +95,15 @@ pub(crate) fn job_condition(candidates: &[Candidate], job: &Job, plan: &Workflow
     format!("${{{{ {} }}}}", parts.join(" && "))
 }
 
+fn hold(job: &Job, plan: &WorkflowPlan, candidates: &[Candidate]) -> Option<Hold> {
+    Hold::of(
+        candidates,
+        job.runs_on.as_str(),
+        crate::job_helper::release_of(job, plan),
+        Reruns::FailedJobs,
+    )
+}
+
 pub(crate) fn with_producer(
     job: &Job,
     plan: &WorkflowPlan,
@@ -111,10 +119,11 @@ pub(crate) fn with_producer(
         }
         _ => None,
     });
+    let candidates = candidates(producer, plan, budgets);
     steps.extend(producer_steps(
         &producer.sources,
         &producer.assets,
-        &candidates(producer, plan, budgets),
+        &candidates,
         restore.as_deref(),
         Guards {
             checked: true,
@@ -123,6 +132,7 @@ pub(crate) fn with_producer(
                     .version()
                     .at_least(velnor_model::helper_gates::PRIVATE_CACHE_RECHECK_HELPER)
             }),
+            hold: hold(job, plan, &candidates),
         },
     ));
     steps
@@ -145,7 +155,11 @@ pub(crate) fn shaped(
     rendered.no_deployment = true;
     rendered.fork_runner = None;
     rendered.trusted_runner = None;
-    rendered.timeout_minutes = timeout_minutes(&candidates);
+    rendered.timeout_minutes = timeout_minutes(
+        &candidates,
+        crate::job_helper::release_of(job, plan),
+        hold(job, plan, &candidates),
+    );
     if !producer.assets.is_empty() {
         rendered.cache_mode = Some("write".to_owned());
     }
@@ -179,6 +193,7 @@ fn candidate(job: &Job, producer: &PrivateProducer, budgets: &QueueBudgets) -> C
         fetches: fetch.unwrap_or_default(),
         cached,
         assets: assets && !producer.assets.is_empty(),
+        optional: false,
     }
 }
 

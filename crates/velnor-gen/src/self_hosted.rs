@@ -4,10 +4,12 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use velnor_model::{RepoPath, names_known_github_runner};
+use velnor_model::{
+    PRIVATE_SOURCES_JOB, RepoPath, RustCiConfig, looks_github_hosted, names_known_github_runner,
+};
 
-use crate::GenerateError;
 use crate::workflow_triggers::parse_workflow;
+use crate::{GenerateError, PrivateSourcesRefusal};
 
 pub(crate) fn require_no_written_label<'a>(
     written: impl IntoIterator<Item = (&'static str, &'a str)>,
@@ -65,14 +67,86 @@ pub(crate) fn require_no_hosted_runner(
     Ok(())
 }
 
+pub(crate) fn require_own_producer_pool(
+    files: &BTreeMap<RepoPath, String>,
+    config: &RustCiConfig,
+    workflow_labels: &[String],
+) -> Result<(), GenerateError> {
+    let Some(sources) = config
+        .private_sources
+        .as_ref()
+        .filter(|sources| sources.handoff().is_some())
+    else {
+        return Ok(());
+    };
+    let producer = sources.producer_runner();
+    let label = producer.as_str();
+    let declared_self_hosted = config.hosted_runners.declares_self_hosted(label)
+        || workflow_labels
+            .iter()
+            .any(|declared| declared.eq_ignore_ascii_case(label));
+    let hosted = config.hosted_runners.contains(&producer) || looks_github_hosted(label);
+    if hosted && !declared_self_hosted {
+        return Ok(());
+    }
+    for (path, text) in files
+        .iter()
+        .filter(|(path, _)| path.as_str().starts_with(".github/workflows/"))
+    {
+        let Some(document) = parse_workflow(text) else {
+            continue;
+        };
+        let jobs = document["jobs"].as_object();
+        if !jobs.is_some_and(|jobs| jobs.contains_key(PRIVATE_SOURCES_JOB.as_str())) {
+            continue;
+        }
+        for (id, job) in jobs.into_iter().flatten() {
+            if opens_sources(job) && names(&job["runs-on"], label) {
+                return Err(GenerateError::PrivateSources(
+                    PrivateSourcesRefusal::ProducerSharesPool {
+                        workflow: path.clone(),
+                        job: id.clone(),
+                        label: label.to_owned(),
+                    },
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn opens_sources(job: &Value) -> bool {
+    job["steps"].as_array().into_iter().flatten().any(|step| {
+        step["run"]
+            .as_str()
+            .is_some_and(|run| run.contains(" sources open "))
+    })
+}
+
+fn labels_in(runs_on: &str) -> Vec<&str> {
+    if runs_on.contains("${{") {
+        runs_on.split('\'').skip(1).step_by(2).collect()
+    } else {
+        vec![runs_on]
+    }
+}
+
+fn names(value: &Value, label: &str) -> bool {
+    match value {
+        Value::String(text) => labels_in(text)
+            .iter()
+            .any(|named| named.eq_ignore_ascii_case(label)),
+        Value::Array(items) => items.iter().any(|item| names(item, label)),
+        Value::Object(entries) => entries.values().any(|entry| names(entry, label)),
+        _ => false,
+    }
+}
+
 fn hosted_label(value: &Value) -> Option<&str> {
     match value {
-        Value::String(text) if text.contains("${{") => text
-            .split('\'')
-            .skip(1)
-            .step_by(2)
-            .find(|literal| names_known_github_runner(literal)),
-        Value::String(text) => Some(text.as_str()).filter(|label| names_known_github_runner(label)),
+        Value::String(text) => labels_in(text)
+            .into_iter()
+            .find(|label| names_known_github_runner(label)),
         Value::Array(items) => items.iter().find_map(hosted_label),
         Value::Object(entries) => entries.values().find_map(hosted_label),
         _ => None,

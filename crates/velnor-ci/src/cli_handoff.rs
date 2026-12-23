@@ -84,4 +84,34 @@ pub struct SourcesBudgetArgs {
         help = "The environment variable that holds the recipients, as seal reads them"
     )]
     pub recipients_env: String,
+    #[arg(
+        long,
+        value_name = "MINUTES",
+        default_value_t = 0,
+        help = "The --minutes that a later sources hold gets; when the remaining requests do not cover its polls too, this warns and never fails"
+    )]
+    pub hold_minutes: u32,
+}
+
+#[derive(Debug, Args)]
+pub struct SourcesHoldArgs {
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "The environment variable that holds the jobs to wait for, in the form seal reads; an empty list ends at once"
+    )]
+    pub recipients_env: String,
+    #[arg(
+        long,
+        value_name = "MINUTES",
+        help = "Wait for at least this many minutes before giving up with a warning and exit code 0"
+    )]
+    pub minutes: u32,
+    #[arg(
+        long,
+        value_name = "MINUTE",
+        default_value_t = 0,
+        help = "Go on waiting until this minute of the private-sources job, counted from its started_at, when that is later than --minutes"
+    )]
+    pub until_job_minute: u32,
 }

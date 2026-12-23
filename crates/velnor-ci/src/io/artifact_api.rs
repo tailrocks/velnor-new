@@ -21,7 +21,7 @@ const ARCHIVE_LIMIT: u64 = 256 << 20;
 const SCALE_VARIABLE: &str = "VELNOR_CI_TIMEOUT_DIVISOR";
 const REUSE_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-const READ_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const READ_TIMEOUT: Duration = Duration::from_secs(60);
 pub(super) const TRANSFER_TIMEOUT: Duration = Duration::from_mins(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +68,14 @@ impl Bound {
     };
 }
 
+pub(super) fn harness_divisor() -> u32 {
+    std::env::var(SCALE_VARIABLE)
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1)
+        .max(1)
+}
+
 #[derive(Clone)]
 pub(super) struct ArtifactApi {
     agent: ureq::Agent,
@@ -87,11 +95,7 @@ impl std::fmt::Debug for ArtifactApi {
 
 impl ArtifactApi {
     pub(super) fn new(api: String, token: String, bound: Bound) -> Self {
-        let divisor = std::env::var(SCALE_VARIABLE)
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(1);
-        let bound = bound.divided(divisor);
+        let bound = bound.divided(harness_divisor());
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(bound.timeout))
             .timeout_connect(Some(bound.connect_timeout))

@@ -32,6 +32,7 @@ fn producer_asset_rechecks_fail_closed_when_visibility_is_unavailable() {
         Guards {
             checked: false,
             saves: true,
+            hold: None,
         },
     );
     let recheck = rendered
