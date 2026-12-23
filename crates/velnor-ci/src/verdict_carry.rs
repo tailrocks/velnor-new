@@ -4,6 +4,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+use velnor_model::helper_gates::VERDICT_RECORD_HELPER;
 use velnor_model::{RecordKind, VerdictRecord};
 
 use crate::error::CiError;
@@ -268,9 +269,12 @@ impl<'a> Carrier<'a> {
                     "the {check} job of the newest real run of this commit is {conclusion}: {url}"
                 )
             }
-            Verdict::Unrecorded => format!(
-                "a run of this commit does not record the pull request and the base branch that it tested, so no verdict is carried; {REAL_RUN_ADVICE}: {url}"
-            ),
+            Verdict::Unrecorded => {
+                let (major, minor, patch) = VERDICT_RECORD_HELPER.first();
+                format!(
+                    "a run of this commit does not record the pull request and the base branch that it tested, so no verdict is carried; {REAL_RUN_ADVICE}; if that run records nothing either, render the workflow again with velnor-gen {major}.{minor}.{patch} or later: {url}"
+                )
+            }
             Verdict::Missing => {
                 format!("the newest real run of this commit has no {check} job: {url}")
             }

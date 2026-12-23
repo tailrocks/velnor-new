@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde_json::{Value, json};
+use velnor_model::helper_gates::VERDICT_RECORD_HELPER;
 
 use crate::verdict_carry_world::{
     BASE, Carried, MORE_POLLS, PULL, RECORD, REPOSITORY, carry_for, event, event_value, job, jobs,
@@ -148,6 +149,8 @@ fn a_green_run_of_another_pull_request_or_a_carry_does_not_hide_the_red_run_of_t
 
 #[test]
 fn a_green_run_without_exactly_one_record_is_not_carried_and_names_the_way_out() {
+    let (major, minor, patch) = VERDICT_RECORD_HELPER.first();
+    let generator = format!("velnor-gen {major}.{minor}.{patch} or later");
     let of = |steps: &[(&str, Option<&str>)]| {
         jobs(&[
             job("rust-plan", Some("success"), &[]),
@@ -167,6 +170,7 @@ fn a_green_run_without_exactly_one_record_is_not_carried_and_names_the_way_out()
             "{}",
             carried.output
         );
+        assert!(carried.output.contains(&generator), "{}", carried.output);
     }
 }
 
