@@ -55,8 +55,14 @@ fn a_partial_re_run_leaves_the_jobs_it_skipped_at_their_first_attempt() {
 
 #[test]
 fn a_verdict_of_an_older_attempt_stands_only_when_every_job_run_again_passed() {
-    for (again_job, stands) in [("success", true), ("failure", false), ("cancelled", false)] {
+    for (again_job, stands) in [
+        ("success", true),
+        ("skipped", true),
+        ("failure", false),
+        ("cancelled", false),
+    ] {
         let mixed = jobs(&[
+            job("Advisory", Some("failure"), &[]),
             again(job("Cache", Some(again_job), &[])),
             required(RECORD, Some("success"), Some("skipped")),
         ]);
@@ -117,6 +123,21 @@ fn a_green_run_that_is_re_run_red_during_the_wait_is_read_again() {
     assert!(carried.failed(), "{}", carried.output);
     assert!(carried.output.contains("runs/10"), "{}", carried.output);
     assert_eq!(carried.calls(&jobs_route(10)), 2);
+}
+
+#[test]
+fn a_re_run_that_has_no_start_time_yet_is_waited_for_beside_a_newer_green_run() {
+    let queued = again(with(run(9, "queued"), "run_started_at", json!(null)));
+    let carried = scene(
+        vec![runs(&[queued, run(10, "completed")])],
+        vec![one(9, real_running(false)), one(10, real(Some("success")))],
+    );
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried.output.contains("still running"),
+        "{}",
+        carried.output
+    );
 }
 
 #[test]

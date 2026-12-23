@@ -229,3 +229,21 @@ fn a_workflow_that_is_not_of_this_repository_is_refused_before_any_request() {
         )]);
     }
 }
+
+#[test]
+fn a_run_listed_on_two_pages_does_not_hide_a_newer_red_run() {
+    let (ten, eleven) = (run(10, "completed"), run(11, "completed"));
+    let carried = scene(
+        vec![
+            runs_of(3, &[eleven.clone(), ten.clone()]),
+            runs_of(3, std::slice::from_ref(&ten)),
+            runs(&[run(12, "completed"), eleven, ten]),
+        ],
+        vec![
+            one(10, real(Some("success"))),
+            one(11, real(Some("success"))),
+            one(12, real(Some("failure"))),
+        ],
+    );
+    assert!(carried.failed(), "{}", carried.output);
+}

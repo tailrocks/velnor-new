@@ -225,3 +225,15 @@ fn an_event_without_a_base_ref_is_refused_before_any_request() {
         assert!(carried.requests.is_empty());
     }
 }
+
+#[test]
+fn another_pull_request_of_the_same_head_into_another_base_does_not_block_the_carry() {
+    let sibling = json!({"number": PULL + 1, "base": {"ref": "release", "sha": LATER}});
+    let shared = with(
+        run(10, "completed"),
+        "pull_requests",
+        json!([sibling, linked(PULL, BASE)]),
+    );
+    let carried = scene(vec![runs(&[shared])], vec![one(10, real(Some("success")))]);
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+}

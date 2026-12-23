@@ -5,8 +5,8 @@ use serde_json::json;
 use velnor_model::DRAFT_GUARD_STEP;
 
 use crate::verdict_carry_world::{
-    CARRIED, CARRY, MORE_POLLS, job, jobs, jobs_route, one, real, run, runs, runs_route, scene,
-    scene_with,
+    CARRIED, CARRY, MORE_POLLS, job, jobs, jobs_route, one, real, real_running, run, runs,
+    runs_route, scene, scene_with,
 };
 
 fn carry_step_running() -> String {
@@ -84,6 +84,27 @@ fn a_run_that_only_waits_for_a_runner_to_carry_is_not_waited_for() {
             assert!(real.output.contains("still running"), "{}", real.output);
         }
     }
+}
+
+#[test]
+fn a_run_that_looked_like_a_waiting_carry_and_ends_red_is_read_again() {
+    let queued = jobs(&[
+        job("rust-plan", Some("skipped"), &[]),
+        job("Required", None, &[]),
+    ]);
+    let carried = scene_with(
+        vec![
+            runs(&[run(10, "in_progress"), run(21, "queued")]),
+            runs(&[run(10, "completed"), run(21, "completed")]),
+        ],
+        vec![
+            (10, vec![real_running(true), real(Some("success"))]),
+            (21, vec![queued, draft_gate()]),
+        ],
+        &MORE_POLLS,
+    );
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("runs/21"), "{}", carried.output);
 }
 
 #[test]

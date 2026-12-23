@@ -364,3 +364,22 @@ fn the_default_wait_stays_within_twenty_minutes() {
     assert!((1140..=1200).contains(&seconds), "{seconds}");
     assert!(delays(0).take(10).all(|wait| wait == 0));
 }
+
+#[test]
+fn listings_that_change_now_and_then_during_a_long_wait_do_not_add_up_to_a_refusal() {
+    let mut listings = Vec::new();
+    for _ in 0..6 {
+        listings.push(runs_of(3, &[run(10, "in_progress")]));
+        listings.push(runs_of(3, &[]));
+        listings.push(runs(&[run(10, "in_progress")]));
+    }
+    listings.push(runs(&[run(10, "completed")]));
+    let mut bodies = vec![real_running(true); 6];
+    bodies.push(real(Some("success")));
+    let carried = scene_with(
+        listings,
+        vec![(10, bodies)],
+        &[("VELNOR_CARRY_MAX_POLLS", "50")],
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+}

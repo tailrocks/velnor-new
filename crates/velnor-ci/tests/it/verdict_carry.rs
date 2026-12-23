@@ -97,6 +97,22 @@ fn a_run_cancelled_before_required_started_counts_only_when_another_job_was_to_r
 }
 
 #[test]
+fn a_required_job_that_failed_without_a_step_is_not_taken_for_a_waiting_carry() {
+    let carried = carried_over_success(jobs(&[
+        job("rust-plan", Some("skipped"), &[]),
+        job("Required", Some("failure"), &[]),
+    ]));
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("runs/11"), "{}", carried.output);
+}
+
+#[test]
+fn a_newer_run_whose_required_job_was_skipped_does_not_hide_the_green_run() {
+    let carried = carried_over_success(jobs(&[job("Required", Some("skipped"), &[])]));
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+}
+
+#[test]
 fn a_required_job_listed_alone_and_cancelled_is_a_real_run_and_fails_closed() {
     let alone_cancelled = jobs(&[job("Required", Some("cancelled"), &[])]);
     let carried = carried_over_success(alone_cancelled);
