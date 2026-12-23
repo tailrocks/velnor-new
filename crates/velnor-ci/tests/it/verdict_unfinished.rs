@@ -165,5 +165,4 @@ fn an_unfinished_run_is_read_on_every_poll_and_fails_closed_once_it_is_the_draft
     assert!(carried.output.contains("is failure"), "{}", carried.output);
     assert!(!carried.output.contains("runs/10"), "{}", carried.output);
     assert_eq!(carried.calls(&jobs_route(21)), 2);
-    assert_eq!(carried.calls(&jobs_route(10)), 0);
 }

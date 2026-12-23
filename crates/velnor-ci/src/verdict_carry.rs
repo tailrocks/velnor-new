@@ -25,15 +25,29 @@ const RUN_PAGES: u32 = 10;
 #[derive(Debug, Clone)]
 enum Verdict {
     Unfinished,
+    LaterAttempt,
     Unrecorded,
     Behind(&'static str),
     Done(String),
+}
+
+impl Verdict {
+    fn is_awaited(&self) -> bool {
+        matches!(self, Self::Unfinished | Self::LaterAttempt)
+    }
 }
 
 #[derive(Debug, Clone)]
 enum Kind {
     Ignored,
     Real(Verdict),
+}
+
+#[derive(Debug)]
+struct Reading {
+    poll: u64,
+    settled: bool,
+    kind: Kind,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -52,6 +66,13 @@ fn waits_to_carry(job: &JobEvidence, jobs: &[JobEvidence]) -> bool {
         && matches!(job.conclusion.as_deref(), None | Some("cancelled"))
         && others.peek().is_some()
         && others.all(|other| other.conclusion.as_deref() == Some("skipped"))
+}
+
+fn waits(carry: &Result<Carry, CiError>) -> bool {
+    match carry {
+        Ok(carry) => matches!(carry, Carry::Running(_)),
+        Err(error) => error.is_transient(),
+    }
 }
 
 fn record_of(job: &JobEvidence) -> Option<VerdictRecord<'_>> {
@@ -74,7 +95,9 @@ pub struct Carrier<'a> {
     target: CarryTarget,
     check: String,
     own: u64,
-    classified: BTreeMap<(u64, u32), Kind>,
+    passed_over: BTreeSet<u64>,
+    readings: BTreeMap<(u64, u32), Reading>,
+    poll: u64,
 }
 
 impl std::fmt::Debug for Carrier<'_> {
@@ -105,7 +128,9 @@ impl<'a> Carrier<'a> {
             target,
             check,
             own,
-            classified: BTreeMap::new(),
+            passed_over: BTreeSet::new(),
+            readings: BTreeMap::new(),
+            poll: 0,
         }
     }
 
@@ -131,7 +156,10 @@ impl<'a> Carrier<'a> {
     }
 
     fn verdict(&self, run: &PullRun, jobs: &[JobEvidence], recorded: bool) -> Verdict {
-        if !run.finished() || jobs.iter().any(|job| job.attempt > run.run_attempt) {
+        if jobs.iter().any(|job| job.attempt > run.run_attempt) {
+            return Verdict::LaterAttempt;
+        }
+        if !run.finished() {
             return Verdict::Unfinished;
         }
         let Some(job) = jobs.iter().find(|job| job.name == self.check) else {
@@ -151,12 +179,14 @@ impl<'a> Carrier<'a> {
 
     fn kind(&mut self, run: &PullRun) -> Result<Kind, CiError> {
         let repository = self.target.head_repository(run.head_repository.as_ref());
-        if repository == HeadRepository::Other {
+        if repository == HeadRepository::Other || self.passed_over.contains(&run.id) {
             return Ok(Kind::Ignored);
         }
         let key = (run.id, run.run_attempt);
-        if let Some(kind) = self.classified.get(&key) {
-            return Ok(kind.clone());
+        if let Some(reading) = self.readings.get(&key)
+            && (reading.settled || reading.poll == self.poll)
+        {
+            return Ok(reading.kind.clone());
         }
         let jobs = list_jobs::<RunJob>(self.github, run.id, JobPages::Carry, |page| {
             run_jobs_path(&self.repo, run.id, page)
@@ -180,20 +210,26 @@ impl<'a> Carrier<'a> {
                         || run.finished() && job.conclusion.as_deref() == Some("skipped"))
             }),
         };
+        if ignored && record.is_some() {
+            self.passed_over.insert(run.id);
+            return Ok(Kind::Ignored);
+        }
         let kind = if ignored {
             Kind::Ignored
         } else {
             let recorded = record.is_some() && repository == HeadRepository::Same;
             Kind::Real(self.verdict(run, &jobs, recorded))
         };
-        let settled = match kind {
-            Kind::Ignored => record.is_some() || run.finished(),
-            Kind::Real(Verdict::Unfinished | Verdict::Behind(_)) => false,
-            Kind::Real(_) => true,
+        let settled = match &kind {
+            Kind::Ignored => run.finished(),
+            Kind::Real(verdict) => !verdict.is_awaited() && !matches!(verdict, Verdict::Behind(_)),
         };
-        if settled {
-            self.classified.insert(key, kind.clone());
-        }
+        let reading = Reading {
+            poll: self.poll,
+            settled,
+            kind: kind.clone(),
+        };
+        self.readings.insert(key, reading);
         Ok(kind)
     }
 
@@ -201,14 +237,16 @@ impl<'a> Carrier<'a> {
         let mut newest: Vec<&PullRun> = Vec::new();
         let mut verdicts = Vec::new();
         for &run in runs {
-            if newest.iter().any(|newer| newer.surely_newer_than(run)) {
+            let Kind::Real(verdict) = self.kind(run)? else {
+                continue;
+            };
+            let superseded = newest.iter().any(|newer| newer.surely_newer_than(run));
+            if superseded && !matches!(verdict, Verdict::LaterAttempt) {
                 continue;
             }
-            if let Kind::Real(verdict) = self.kind(run)? {
-                let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
-                newest.push(run);
-                verdicts.push((url, verdict));
-            }
+            let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
+            newest.push(run);
+            verdicts.push((url, verdict));
         }
         Ok(verdicts)
     }
@@ -232,11 +270,22 @@ impl<'a> Carrier<'a> {
         let mut others: Vec<&PullRun> = of_head.into_iter().filter(|run| run.id != own).collect();
         check_start_times(&others)?;
         others.sort_by_key(|run| Reverse(run.id));
-        let verdicts = self.deciding(&others)?;
-        if let Some((url, _)) = verdicts
-            .iter()
-            .find(|(_, verdict)| matches!(verdict, Verdict::Unfinished))
-        {
+        self.poll += 1;
+        let carry = self.decide(&others);
+        if waits(&carry) {
+            return carry;
+        }
+        let (poll, read) = (self.poll, self.readings.len());
+        self.readings.retain(|_, reading| reading.poll == poll);
+        if self.readings.len() == read {
+            return carry;
+        }
+        self.decide(&others)
+    }
+
+    fn decide(&mut self, others: &[&PullRun]) -> Result<Carry, CiError> {
+        let verdicts = self.deciding(others)?;
+        if let Some((url, _)) = verdicts.iter().find(|(_, verdict)| verdict.is_awaited()) {
             return Ok(Carry::Running(url.clone()));
         }
         let Some((newest, _)) = verdicts.first() else {
@@ -260,7 +309,9 @@ impl<'a> Carrier<'a> {
         let check = &self.check;
         let refused = match verdict {
             Verdict::Done(conclusion) if conclusion == "success" => return None,
-            Verdict::Unfinished => return Some(Ok(Carry::Running(url.to_owned()))),
+            Verdict::Unfinished | Verdict::LaterAttempt => {
+                return Some(Ok(Carry::Running(url.to_owned())));
+            }
             Verdict::Done(conclusion) if conclusion == "cancelled" => {
                 return Some(Ok(Carry::Unsettled(CiError::new(format!(
                     "the {check} job of the newest real run of this commit was cancelled, so no verdict is carried; re-run it: {url}"

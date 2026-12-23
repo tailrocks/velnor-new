@@ -25,7 +25,6 @@ fn a_real_run_without_a_required_job_yet_is_waited_for_and_its_result_carried() 
     assert_eq!(carried.code, Some(0), "{}", carried.output);
     assert_eq!(carried.calls(&runs_route()), 2);
     assert_eq!(carried.calls(&jobs_route(11)), 2);
-    assert_eq!(carried.calls(&jobs_route(10)), 0);
 }
 
 #[test]
@@ -102,7 +101,6 @@ fn an_unfinished_run_is_never_the_draft_gate_newer_or_older_than_this_run() {
         );
         assert_eq!(carried.calls(&runs_route()), 4, "{id}");
         assert_eq!(carried.calls(&jobs_route(id)), 4, "{id}");
-        assert_eq!(carried.calls(&jobs_route(10)), 0, "{id}");
     }
 }
 

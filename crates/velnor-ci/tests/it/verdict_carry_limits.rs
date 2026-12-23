@@ -3,12 +3,14 @@
 
 use std::time::Duration;
 
+use serde_json::json;
 use velnor_ci::verdict_carry::MAX_REQUESTS;
 
+use crate::verdict_carry_rerun::after_a_re_run;
 use crate::verdict_carry_server::{hanging, ok};
 use crate::verdict_carry_world::{
     Carried, carry, carry_with, jobs_route, one, real, real_running, run, runs, runs_of,
-    runs_route, scene_with,
+    runs_route, scene_with, started_at, with,
 };
 
 #[test]
@@ -33,6 +35,46 @@ fn the_request_budget_covers_all_polls_of_a_wait() {
         &[("VELNOR_CARRY_MAX_POLLS", "500")],
     );
     refused_by_the_budget(&carried);
+}
+
+#[test]
+fn a_long_wait_beside_many_completed_runs_stays_within_the_request_budget() {
+    let started_last = |status: &str| {
+        with(
+            with(run(9, status), "run_attempt", json!(2)),
+            "run_started_at",
+            json!(started_at(30)),
+        )
+    };
+    for (row, awaited, completed, green) in [
+        (
+            "older runs",
+            [run(19, "in_progress"), run(19, "completed")],
+            10..19,
+            real(Some("success")),
+        ),
+        (
+            "newer runs",
+            [started_last("in_progress"), started_last("completed")],
+            10..18,
+            after_a_re_run("success"),
+        ),
+    ] {
+        let id = awaited[0]["id"].as_u64().unwrap_or_default();
+        let [open, ended] = awaited.map(|awaited| {
+            let mut listed: Vec<_> = completed.clone().map(|id| run(id, "completed")).collect();
+            listed.push(awaited);
+            runs(&listed)
+        });
+        let mut listings = vec![open; 21];
+        listings.push(ended);
+        let mut reads = vec![real_running(true); 21];
+        reads.push(green);
+        let mut bodies = vec![(id, reads)];
+        bodies.extend(completed.map(|id| one(id, real(Some("success")))));
+        let carried = scene_with(listings, bodies, &[("VELNOR_CARRY_MAX_POLLS", "21")]);
+        assert_eq!(carried.code, Some(0), "{row}: {}", carried.output);
+    }
 }
 
 fn refused_by_the_budget(carried: &Carried) {
