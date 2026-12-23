@@ -321,6 +321,18 @@ fn a_real_run_that_is_not_listed_yet_is_waited_for() {
 }
 
 #[test]
+fn a_first_attempt_that_ended_before_its_required_job_is_listed_is_read_again() {
+    let behind = jobs(&[job("rust-plan", Some("success"), &[])]);
+    let carried = scene_with(
+        vec![runs(&[run(10, "completed")])],
+        vec![(10, vec![behind, real(Some("success"))])],
+        &MORE_POLLS,
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert_eq!(carried.calls(&jobs_route(10)), 2);
+}
+
+#[test]
 fn a_commit_without_a_real_run_is_refused_long_before_the_poll_cap() {
     let carried = scene_with(vec![runs(&[])], vec![], &[("VELNOR_CARRY_MAX_POLLS", "50")]);
     assert!(carried.failed(), "{}", carried.output);

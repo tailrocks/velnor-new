@@ -5,7 +5,7 @@ use serde_json::json;
 use velnor_model::DRAFT_GUARD_STEP;
 
 use crate::verdict_carry_world::{
-    CARRIED, CARRY, MORE_POLLS, job, jobs, jobs_route, one, real, real_running, run, runs,
+    CARRIED, CARRY, MORE_POLLS, carry, job, jobs, jobs_route, one, real, real_running, run, runs,
     runs_route, scene, scene_with,
 };
 
@@ -105,6 +105,33 @@ fn a_run_that_looked_like_a_waiting_carry_and_ends_red_is_read_again() {
     );
     assert!(carried.failed(), "{}", carried.output);
     assert!(carried.output.contains("runs/21"), "{}", carried.output);
+}
+
+#[test]
+fn a_finished_run_listed_like_a_waiting_carry_is_read_again() {
+    for (row, ending, decides, green) in [
+        ("draft gate", draft_gate(), "runs/21", false),
+        (
+            "carry",
+            carry(Some("success"), Some("success")),
+            "runs/10",
+            true,
+        ),
+    ] {
+        let behind = jobs(&[
+            job("rust-plan", Some("skipped"), &[]),
+            job("Required", None, &[]),
+        ]);
+        let carried = scene_with(
+            vec![runs(&[run(10, "completed"), run(21, "completed")])],
+            vec![one(10, real(Some("success"))), (21, vec![behind, ending])],
+            &MORE_POLLS,
+        );
+        let output = &carried.output;
+        assert_eq!(carried.code == Some(0), green, "{row}: {output}");
+        assert!(output.contains(decides), "{row}: {output}");
+        assert_eq!(carried.calls(&jobs_route(21)), 2, "{row}");
+    }
 }
 
 #[test]

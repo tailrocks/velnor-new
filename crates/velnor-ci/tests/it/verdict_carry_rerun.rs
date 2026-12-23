@@ -54,6 +54,17 @@ fn beside_a_job_run_again(older: &str) -> String {
     ])
 }
 
+fn without_its_required_job() -> String {
+    jobs(&[again(job("rust-plan", Some("success"), &[]))])
+}
+
+fn with_an_open_required_job() -> String {
+    jobs(&[
+        again(job("rust-plan", Some("success"), &[])),
+        again(job("Required", None, &[])),
+    ])
+}
+
 #[test]
 fn a_required_job_of_the_newest_attempt_decides_whatever_the_other_jobs_show() {
     let partial = jobs(&[
@@ -68,7 +79,7 @@ fn a_required_job_of_the_newest_attempt_decides_whatever_the_other_jobs_show() {
 }
 
 #[test]
-fn a_required_job_of_an_older_attempt_is_never_carried() {
+fn a_finished_run_whose_required_job_stays_behind_is_never_carried() {
     for (row, conclusion, listed) in [
         ("red run", "failure", beside_a_job_run_again("success")),
         ("green run", "success", beside_a_job_run_again("success")),
@@ -78,6 +89,8 @@ fn a_required_job_of_an_older_attempt_is_never_carried() {
             beside_a_job_run_again("success"),
         ),
         ("no job run again", "success", real(Some("success"))),
+        ("no Required", "success", without_its_required_job()),
+        ("open Required", "success", with_an_open_required_job()),
     ] {
         let carried = scene_with(
             vec![runs(&[ended(rerun(10), conclusion)])],
@@ -119,6 +132,26 @@ fn a_re_run_whose_own_jobs_are_listed_late_is_decided_by_them() {
         (
             "no job run again, then green",
             real(Some("success")),
+            "success",
+        ),
+        (
+            "no Required, then red",
+            without_its_required_job(),
+            "failure",
+        ),
+        (
+            "no Required, then green",
+            without_its_required_job(),
+            "success",
+        ),
+        (
+            "open Required, then red",
+            with_an_open_required_job(),
+            "failure",
+        ),
+        (
+            "open Required, then green",
+            with_an_open_required_job(),
             "success",
         ),
     ] {

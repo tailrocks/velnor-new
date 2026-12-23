@@ -26,9 +26,7 @@ const RUN_PAGES: u32 = 10;
 enum Verdict {
     Unfinished,
     Unrecorded,
-    Missing,
-    Open,
-    Late,
+    Behind(&'static str),
     Done(String),
 }
 
@@ -137,13 +135,13 @@ impl<'a> Carrier<'a> {
             return Verdict::Unfinished;
         }
         let Some(job) = jobs.iter().find(|job| job.name == self.check) else {
-            return Verdict::Missing;
+            return Verdict::Behind("is not listed");
         };
         if job.attempt != run.run_attempt {
-            return Verdict::Late;
+            return Verdict::Behind("is still listed with an older attempt");
         }
         let Some(conclusion) = &job.conclusion else {
-            return Verdict::Open;
+            return Verdict::Behind("is listed without a conclusion");
         };
         if conclusion == "success" && !recorded {
             return Verdict::Unrecorded;
@@ -177,6 +175,7 @@ impl<'a> Carrier<'a> {
             Some(record) => record.kind == RecordKind::Carried || !self.target.owns(&record),
             None => job.is_some_and(|job| {
                 job.attempt >= run.run_attempt
+                    && (!run.finished() || job.conclusion.is_some())
                     && (waits_to_carry(job, &jobs)
                         || run.finished() && job.conclusion.as_deref() == Some("skipped"))
             }),
@@ -189,7 +188,7 @@ impl<'a> Carrier<'a> {
         };
         let settled = match kind {
             Kind::Ignored => record.is_some() || run.finished(),
-            Kind::Real(Verdict::Unfinished | Verdict::Late) => false,
+            Kind::Real(Verdict::Unfinished | Verdict::Behind(_)) => false,
             Kind::Real(_) => true,
         };
         if settled {
@@ -267,9 +266,9 @@ impl<'a> Carrier<'a> {
                     "the {check} job of the newest real run of this commit was cancelled, so no verdict is carried; re-run it: {url}"
                 )))));
             }
-            Verdict::Late => {
+            Verdict::Behind(listed) => {
                 return Some(Ok(Carry::Unsettled(CiError::new(format!(
-                    "the newest real run of this commit was run again and its {check} job is still listed with an older attempt, so no verdict is carried; re-run all jobs: {url}"
+                    "the newest real run of this commit has ended, but its {check} job {listed}, so no verdict is carried; re-run all jobs: {url}"
                 )))));
             }
             Verdict::Done(conclusion) => {
@@ -282,12 +281,6 @@ impl<'a> Carrier<'a> {
                 format!(
                     "a run of this commit does not record the pull request and the base branch that it tested, so no verdict is carried; {REAL_RUN_ADVICE}; if that run records nothing either, render the workflow again with velnor-gen {major}.{minor}.{patch} or later: {url}"
                 )
-            }
-            Verdict::Missing => {
-                format!("the newest real run of this commit has no {check} job: {url}")
-            }
-            Verdict::Open => {
-                format!("the {check} job of the newest real run has no conclusion: {url}")
             }
         };
         Some(Err(CiError::new(refused)))
