@@ -44,6 +44,7 @@ struct Progress {
 
 enum Outcome {
     Waiting(JobState),
+    CarriedOver,
     Failed(String),
     Ready([u8; 32]),
 }
@@ -109,9 +110,14 @@ fn locate(jobs: &[JobEntry], recipient: &Recipient) -> Outcome {
     match named.as_slice() {
         [] => Outcome::Waiting(JobState::Queued),
         [job] => {
+            let succeeded = matches!(
+                &job.state,
+                JobState::Finished { conclusion } if conclusion == "success"
+            );
             let steps: Vec<&str> = job.steps.iter().map(String::as_str).collect();
             match key_from_steps(&steps) {
                 Err(why) => Outcome::Failed(why),
+                Ok(Some(_)) if succeeded => Outcome::CarriedOver,
                 Ok(Some(key)) => Outcome::Ready(key),
                 Ok(None) => Outcome::Waiting(job.state.clone()),
             }
@@ -205,6 +211,10 @@ impl Sealer {
                     {
                         lost.push((recipient.job.clone(), reason));
                     }
+                    continue;
+                }
+                Outcome::CarriedOver => {
+                    progress.pending.remove(&recipient.job);
                     continue;
                 }
                 Outcome::Failed(why) => Err(why),

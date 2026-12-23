@@ -6,11 +6,12 @@ use std::error::Error;
 use serde_json::{Value, json};
 use velnor_gen::expected_traced;
 use velnor_model::helper_gates::PRIVATE_HANDOFF_HELPER;
-use velnor_model::{RELEASE_WORKFLOW_PATH, WORKFLOW_PATH};
+use velnor_model::{RELEASE_WORKFLOW_PATH, RepoView, WORKFLOW_PATH};
 use velnor_render::IMAGE_WORKFLOW_PATH;
 
 use crate::facts::{TestResult, lock_pinned_tools};
 use crate::golden::{load, sample_dirs, samples};
+use crate::private_sources_handoff::hold::{HOLD, pinned};
 use crate::private_sources_handoff::{ASSET, HANDOFF_SECTION, ci_view, image_assets_view, release_repo};
 use crate::release_fixture::APP_MINT_FLOOR;
 use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job;
@@ -24,10 +25,14 @@ use crate::release_yml_private::rendered_release_at;
 use crate::token_identity::mints_a_token;
 use crate::token_shapes::STEPS_FILE;
 
-pub(crate) fn handoff() -> Result<Rendered, Box<dyn Error>> {
+fn handoff_view() -> Result<RepoView, Box<dyn Error>> {
     let mut view = ci_view(&["Cargo.toml", "tools/Cargo.toml"], &format!("{HANDOFF_SECTION}{ASSET}"))?;
     lock_pinned_tools(&mut view)?;
-    rendered_view(&view, &WORKFLOW_PATH)
+    Ok(view)
+}
+
+pub(crate) fn handoff() -> Result<Rendered, Box<dyn Error>> {
+    rendered_view(&handoff_view()?, &WORKFLOW_PATH)
 }
 
 pub(crate) fn release() -> Result<Rendered, Box<dyn Error>> {
@@ -44,6 +49,8 @@ pub(crate) fn every_rendering() -> Result<Vec<(String, Rendered)>, Box<dyn Error
     }
     all.push((String::from("handoff ci"), handoff()?));
     all.push((String::from("handoff image"), rendered_view(&image_assets_view()?, &IMAGE_WORKFLOW_PATH)?));
+    all.push((String::from("handoff ci with a hold"), rendered_view(&pinned(handoff_view()?, HOLD)?, &WORKFLOW_PATH)?));
+    all.push((String::from("handoff image with a hold"), rendered_view(&pinned(image_assets_view()?, HOLD)?, &IMAGE_WORKFLOW_PATH)?));
     all.push((String::from("release"), release()?));
     all.push((String::from("release without private sources"), rendered_release_at(APP_MINT_FLOOR, false)?));
     all.extend(helper_pinned()?);
@@ -112,6 +119,7 @@ fn helper_pinned() -> Result<Vec<(String, Rendered)>, Box<dyn Error>> {
     }
     let config = format!("{HANDOFF_SECTION}{ASSET}");
     all.push((String::from("release with assets"), rendered_view(&release_repo(&config)?, &RELEASE_WORKFLOW_PATH)?));
+    all.push((String::from("release with assets and a hold"), rendered_view(&pinned(release_repo(&config)?, HOLD)?, &RELEASE_WORKFLOW_PATH)?));
     Ok(all)
 }
 

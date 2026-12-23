@@ -18,6 +18,7 @@ const TRUSTED_HELPER_SUBCOMMANDS: &[&str] = &[
     "private-token-allowed",
     "revoke-token",
     "sources budget",
+    "sources hold",
     "sources keygen",
     "sources open",
     "sources seal",

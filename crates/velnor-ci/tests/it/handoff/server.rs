@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod jobs;
+
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
+
+use jobs::{FakeJob, attempt_route};
 
 pub(crate) const REPOSITORY: &str = "acme/app";
 pub(crate) const RUN: u64 = 7;
@@ -18,26 +23,17 @@ struct Stored {
     visible_after: usize,
 }
 
-#[derive(Debug, Clone)]
-struct FakeJob {
-    name: String,
-    status: String,
-    conclusion: Option<String>,
-    started: Option<String>,
-    steps: Vec<String>,
-    early_steps: Vec<String>,
-    steps_after: usize,
-}
-
 #[derive(Debug, Default)]
 struct State {
     artifacts: BTreeMap<String, Stored>,
     uploading: BTreeMap<String, Vec<u8>>,
     jobs: Vec<FakeJob>,
     job_calls: usize,
-    jobs_fail_from: Option<usize>,
+    jobs_fail: Option<RangeInclusive<usize>>,
+    attempt: u32,
+    attempt_started: String,
     counts: BTreeMap<&'static str, usize>,
-    remaining: u64,
+    remaining: Option<u64>,
     listings: usize,
     next_id: u64,
     download_pace: (Duration, bool),
@@ -63,8 +59,9 @@ impl Server {
                 .unwrap_or_else(|e| unreachable!("{e}"))
         );
         let state = Arc::new(Mutex::new(State {
-            remaining: 5000,
+            remaining: Some(5000),
             next_id: 100,
+            attempt: 1,
             ..State::default()
         }));
         let (base, shared) = (url.clone(), Arc::clone(&state));
@@ -106,60 +103,6 @@ impl Server {
         lock(&self.state).artifacts.contains_key(name)
     }
 
-    pub(crate) fn set_job(
-        &self,
-        name: &str,
-        status: &str,
-        conclusion: Option<&str>,
-        started: Option<&str>,
-    ) {
-        lock(&self.state).jobs.retain(|job| job.name != name);
-        self.add_job(name, status, conclusion, started);
-    }
-
-    pub(crate) fn add_job(
-        &self,
-        name: &str,
-        status: &str,
-        conclusion: Option<&str>,
-        started: Option<&str>,
-    ) {
-        lock(&self.state).jobs.push(FakeJob {
-            name: name.to_owned(),
-            status: status.to_owned(),
-            conclusion: conclusion.map(str::to_owned),
-            started: started.map(str::to_owned),
-            steps: Vec::new(),
-            early_steps: Vec::new(),
-            steps_after: 0,
-        });
-    }
-
-    pub(crate) fn set_steps(&self, name: &str, steps: &[&str], visible_after_call: usize) {
-        for job in lock(&self.state)
-            .jobs
-            .iter_mut()
-            .filter(|job| job.name == name)
-        {
-            job.steps = steps.iter().map(|step| (*step).to_owned()).collect();
-            job.steps_after = visible_after_call;
-        }
-    }
-
-    pub(crate) fn set_early_steps(&self, name: &str, steps: &[&str]) {
-        for job in lock(&self.state)
-            .jobs
-            .iter_mut()
-            .filter(|job| job.name == name)
-        {
-            job.early_steps = steps.iter().map(|step| (*step).to_owned()).collect();
-        }
-    }
-
-    pub(crate) fn fail_jobs_from_call(&self, call: usize) {
-        lock(&self.state).jobs_fail_from = Some(call);
-    }
-
     pub(crate) fn count(&self, kind: &str) -> usize {
         lock(&self.state).counts.get(kind).copied().unwrap_or(0)
     }
@@ -171,7 +114,7 @@ impl Server {
         }
     }
 
-    pub(crate) fn set_remaining(&self, remaining: u64) {
+    pub(crate) fn set_remaining(&self, remaining: Option<u64>) {
         lock(&self.state).remaining = remaining;
     }
 }
@@ -231,20 +174,20 @@ fn answer(mut stream: TcpStream, base: &str, state: &Mutex<State>) {
     let (route, query) = path.split_once('?').unwrap_or((path.as_str(), ""));
     let runs = format!("/repos/{REPOSITORY}/actions/runs/{RUN}");
     let (status, payload) = match (method.as_str(), route) {
-        ("GET", "/rate_limit") => {
-            let remaining = lock(state).remaining;
-            (
-                200,
-                format!(r#"{{"resources":{{"core":{{"remaining":{remaining}}}}}}}"#).into_bytes(),
-            )
-        }
+        ("GET", "/rate_limit") => lock(state).remaining.map_or_else(
+            || (500, br#"{"message":"rate limit is unavailable"}"#.to_vec()),
+            |remaining| {
+                let body =
+                    serde_json::json!({ "resources": { "core": { "remaining": remaining } } });
+                (200, body.to_string().into_bytes())
+            },
+        ),
         ("GET", route) if route == format!("{runs}/artifacts") => {
             count(state, "list");
             list(state, query)
         }
         ("GET", route) if route.starts_with(&format!("{runs}/attempts/")) => {
-            count(state, "jobs");
-            jobs(state)
+            attempt_route(state, &route[runs.len() + "/attempts/".len()..])
         }
         ("GET", route) if route.starts_with(&format!("/repos/{REPOSITORY}/actions/artifacts/")) => {
             count(state, "download");
@@ -301,50 +244,6 @@ fn list(state: &Mutex<State>, query: &str) -> (u16, Vec<u8>) {
             page.join(",")
         )
         .into_bytes(),
-    )
-}
-
-fn jobs(state: &Mutex<State>) -> (u16, Vec<u8>) {
-    let mut state = lock(state);
-    state.job_calls += 1;
-    let calls = state.job_calls;
-    if state.jobs_fail_from.is_some_and(|from| calls >= from) {
-        return (500, br#"{"message":"jobs are unavailable"}"#.to_vec());
-    }
-    let items: Vec<serde_json::Value> = state
-        .jobs
-        .iter()
-        .map(|job| {
-            let listed = if calls >= job.steps_after {
-                &job.steps
-            } else {
-                &job.early_steps
-            };
-            let steps: Vec<serde_json::Value> = listed
-                .iter()
-                .map(|name| match name.strip_prefix("pending:") {
-                    Some(pending) => serde_json::json!({
-                        "name": pending, "status": "pending", "conclusion": null
-                    }),
-                    None => serde_json::json!({
-                        "name": name, "status": "completed", "conclusion": "success"
-                    }),
-                })
-                .collect();
-            serde_json::json!({
-                "name": job.name,
-                "status": job.status,
-                "conclusion": job.conclusion,
-                "started_at": job.started,
-                "steps": steps,
-            })
-        })
-        .collect();
-    (
-        200,
-        serde_json::json!({ "total_count": items.len(), "jobs": items })
-            .to_string()
-            .into_bytes(),
     )
 }
 

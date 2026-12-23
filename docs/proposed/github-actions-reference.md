@@ -271,6 +271,16 @@ Observed from public repositories with `Accept: application/vnd.github+json` and
 | `pull_requests[]` of a run | 5 | `number`, `head.ref`, `head.sha`, `head.repo.id`, `base.ref`, `base.sha`, `base.repo.id` | `head.repo` and `base.repo` hold `id`, `url`, `name` only, never `full_name`. The array is empty for a run of a pull request from a fork. |
 | `GET /repos/{owner}/{repo}/pulls/{number}` | 48 | `number`, `state`, `merged`, `merge_commit_sha`, `head`, `base` | `head` and `base` hold `label`, `ref`, `repo`, `sha`, `user`; `repo` is a full repository of 81 keys that includes `default_branch`. |
 
+### Jobs of a re-run attempt
+
+Observed with `GET /repos/{owner}/{repo}/actions/runs/{run}/attempts/{attempt}` and its `/jobs` for two public runs with re-run failed jobs: [actions/runner 49826174361](https://github.com/actions/runner/actions/runs/49826174361) (attempt 2) and [actions/runner 49822152930](https://github.com/actions/runner/actions/runs/49822152930) (attempts 2 and 3). GitHub does not document this.
+
+- The listing of the new attempt also holds the jobs that did not run again. Each has a new `id`, the new `run_attempt` and a new `created_at`, but the `started_at`, `completed_at`, `conclusion` and `steps` of the attempt in which it ran. The listing of the earlier attempt keeps its own entries.
+- These entries do not all appear at once. In the first run their `created_at` spans 10 seconds (15:18:11 to 15:18:21), in attempt 3 of the second 8 seconds, and in its attempt 2 they share one second. A job that is missing from the listing can therefore still appear.
+- `run_started_at` of an attempt is the start of that attempt, not of the run: 15:18:06 for attempt 2 of the first run, whose attempt 1 started at 14:57:30. A job whose `started_at` is before it did not run in that attempt.
+
+`velnor-ci sources seal`, `hold` and `open` rely on all three.
+
 ### Root and referenced workflow paths
 
 `path` of a workflow run is ambiguous when GitHub appends the revision: with a branch `release.yml`, `.github/workflows/approved.yml@release.yml` is the file `approved.yml` plus the appended `@release.yml`, or the file `approved.yml@release.yml` with nothing appended. The host therefore never derives an identity from it.
@@ -801,12 +811,13 @@ Each fact comes from the GitHub REST documentation: [pull request files](https:/
 The [workflow-jobs REST contract](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
 provides the attempt-specific endpoint
 `GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs`.
-The job response includes `run_id`, `head_sha`, and `head_branch`; it does not
-include a `run_attempt` property. Velnor binds the attempt through that endpoint,
+The job response includes `run_id`, `head_sha`, and `head_branch`. It also
+carries `run_attempt` (see "Jobs of a re-run attempt"), which Velnor does not
+read here. Velnor binds the attempt through that endpoint,
 checks those returned identities and the single successful `Required` job, then
 re-fetches the latest workflow run and rejects a changed run ID or attempt.
-Executable API fixtures omit the nonexistent job property so they cannot conceal
-an incompatibility with the upstream response shape.
+Executable API fixtures omit that job property, so that no check can come to
+depend on it.
 
 The [repository REST contract](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository)
 provides `GET /repos/{owner}/{repo}/immutable-releases` with `enabled` and

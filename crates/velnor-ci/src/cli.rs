@@ -26,7 +26,8 @@ pub use crate::cli_args::{
 };
 pub use crate::cli_cache::{CacheCommand, DecideArgs, DeleteEntryArgs, TrimArgs};
 pub use crate::cli_handoff::{
-    SourcesBudgetArgs, SourcesKeygenArgs, SourcesOpenArgs, SourcesSealArgs, SourcesStageArgs,
+    SourcesBudgetArgs, SourcesHoldArgs, SourcesKeygenArgs, SourcesOpenArgs, SourcesSealArgs,
+    SourcesStageArgs,
 };
 pub use crate::cli_homebrew::{
     CheckDetectedArgs, DispatchArgs, HomebrewCommand, ProposeArgs, UpdateArgs, VerifyArgs,
@@ -291,15 +292,19 @@ pub enum SourcesCommand {
     )]
     Stage(SourcesStageArgs),
     #[command(
-        about = "Run in the private-sources job, which runs no repository code: for each recipient of the JSON list in --recipients-env, wait with exponential backoff and jitter (5 seconds doubling to 60) for the job named job_name to show one completed, successful step named velnor-key <public key> in the jobs API of this run attempt, and as each key arrives bundle that job's stage directory (git/db, registry/index and registry/cache under $RUNNER_TEMP/velnor-sources/<job_key>; a link fails) and the --asset files it lists, encrypt the bundle to the key (X25519, HKDF-SHA256, AES-256-GCM in 64 KiB STREAM chunks), sign the ciphertext with the Ed25519 key in VELNOR_SOURCES_SIGNING_KEY over the domain tag, job key, run id, run attempt and ciphertext digest, write --into/velnor-sources-<job key>-<run_attempt>/ and upload it with retention-days 1. Two jobs of that name, no key step or two, or an invalid or low-order key fails only that job's copy, as does a job that was skipped, cancelled or completed without a key or whose deadline passed; the command then fails naming those jobs"
+        about = "Run in the private-sources job, which runs no repository code: for each recipient of the JSON list in --recipients-env, wait with exponential backoff and jitter (5 seconds doubling to 60) for the job named job_name to show one completed, successful step named velnor-key <public key> in the jobs API of this run attempt, and as each key arrives bundle that job's stage directory (git/db, registry/index and registry/cache under $RUNNER_TEMP/velnor-sources/<job_key>; a link fails) and the --asset files it lists, encrypt the bundle to the key (X25519, HKDF-SHA256, AES-256-GCM in 64 KiB STREAM chunks), sign the ciphertext with the Ed25519 key in VELNOR_SOURCES_SIGNING_KEY over the domain tag, job key, run id, run attempt and ciphertext digest, write --into/velnor-sources-<job key>-<run_attempt>/ and upload it with retention-days 1. A job that already ended with success and a key was carried over into this re-run and gets no copy. Two jobs of that name, no key step or two, or an invalid or low-order key fails only that job's copy, as does a job that was skipped, cancelled or completed without a key or whose deadline passed; the command then fails naming those jobs"
     )]
     Seal(SourcesSealArgs),
+    #[command(
+        about = "Run right after seal in the private-sources job, so that this job fails when a recipient failed and Re-run failed jobs runs it again: look at the jobs of this run attempt until each recipient in --recipients-env has ended. success, skipped and neutral are done; any other conclusion exits 1 at once, naming the job. A job that is not listed yet, a completed job without a conclusion (once) and an API error are waited for. It keeps a reserve of the requests that budget asks for these recipients plus 100, at least 400 and at most 600: it looks every 5 minutes while GET /rate_limit shows fewer, every 15 to 20 seconds with 300 more than that, and every minute between or when that answer fails. After --minutes, or at --until-job-minute of this job when that is later, it exits 0 with a warning that names the unfinished jobs. It needs GITHUB_TOKEN with actions: read, and no key. VELNOR_CI_TIMEOUT_DIVISOR, which exists for the test harness, also divides these delays"
+    )]
+    Hold(SourcesHoldArgs),
     #[command(
         about = "Run in a job that compiles, after keygen: wait for at most 15 minutes for this job's sealed copy (and stop early when private-sources ended without one), download it into --from, verify its signature against --public-key and this job's key, run id and attempt before it decrypts anything, decrypt it with the job's private key, check every entry, then replace $CARGO_HOME/git/db, registry/index and registry/cache, refuse a registry or git directory that is a link, remove any restored registry/src and git/checkouts, and place each --asset. It reads VELNOR_CI_TIMEOUT_DIVISOR, which exists for the test harness: a positive integer that divides the per-request, download, connect and per-read stall budgets of the artifact API calls (not the upload budget or the key wait, never below 1 ms) and so only shortens them. A wrong key, a changed byte, a truncated file, a link, a device file, an absolute or .. path, an entry outside those trees and assets/<index>/, a declared asset the bundle lacks or a digest mismatch fails and leaves no file at the destinations; an empty bundle succeeds when no asset is declared"
     )]
     Open(SourcesOpenArgs),
     #[command(
-        about = "Run first in the private-sources job: read GET /rate_limit and fail, naming the cause, when the remaining requests are below the polls that the shortest backoff allows in the longest wait (the longest timeout_minutes of --recipients-env plus 15, at most 60 minutes) at 2 requests each, plus 2, plus the 15-minute wait of each recipient as a consumer (one artifact listing per poll, a jobs listing on every 4th poll, the download)"
+        about = "Run first in the private-sources job: read GET /rate_limit and fail, naming the cause, when the remaining requests are below the polls that the shortest backoff allows in the longest wait (the longest timeout_minutes of --recipients-env plus 15, at most 60 minutes) at 2 requests each, plus 2, plus the 15-minute wait of each recipient as a consumer (one artifact listing per poll, a jobs listing on every 4th poll, the download). When they cover that but not also the polls of the hold that --hold-minutes gives, it only warns"
     )]
     Budget(SourcesBudgetArgs),
 }

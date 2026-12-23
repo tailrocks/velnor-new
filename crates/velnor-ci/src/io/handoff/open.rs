@@ -25,6 +25,7 @@ use crate::io::release_assets_files::Entry;
 
 const RERUN_MESSAGE: &str =
     "re-run all jobs: private-sources must run again to seal to this job's new key";
+const CARRIED_OVER: &str = "private-sources did not run in this attempt, its result is from an earlier one, so it cannot seal to this job's new key: use Re-run all jobs";
 const SIGNATURE_LENGTH: u64 = 64;
 const DISCARDED: &str = ".velnor-discarded-";
 const DERIVED_TREES: [&str; 2] = ["registry/src", "git/checkouts"];
@@ -75,13 +76,17 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
             api.jobs()?
                 .iter()
                 .find(|job| job.name == PRIVATE_SOURCES_JOB)
-                .and_then(|job| producer_ended(&job.state, api.ctx.attempt))
+                .and_then(|job| {
+                    producer_ended(&job.state, api.ctx.attempt)
+                        .map(|reason| (reason, job.started_at))
+                })
         } else {
             None
         };
-        if let Some(reason) = ended {
+        if let Some((reason, started_at)) = ended {
             return match find(api, &name)? {
                 Some(found) => fetch_into(api, found, from, temp),
+                None if carried_over(api, started_at) => Err(CiError::new(CARRIED_OVER)),
                 None => Err(CiError::new(reason)),
             };
         }
@@ -92,6 +97,13 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
         std::thread::sleep(poll_delay(round, super::jitter()).min(remaining));
     }
     Err(CiError::new(RERUN_MESSAGE))
+}
+
+fn carried_over(api: &RunApi, producer_started_at: Option<i64>) -> bool {
+    api.ctx.attempt > 1
+        && producer_started_at.is_some_and(
+            |producer| matches!(api.attempt_started_at(), Ok(Some(attempt)) if producer < attempt),
+        )
 }
 
 fn find(api: &RunApi, name: &str) -> Result<Option<u64>, CiError> {

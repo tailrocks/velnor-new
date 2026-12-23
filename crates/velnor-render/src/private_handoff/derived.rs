@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::PrivateSources;
+use velnor_model::{HelperRelease, PrivateSources};
 
 use super::KEY_STEP;
-use super::producer::{Candidate, Guards, Name, any_selected, steps, timeout_minutes, tokened};
+use super::hold::{Hold, Reruns, timeout_minutes};
+use super::producer::{Candidate, Guards, Name, any_selected, steps, tokened};
 use crate::rules::{RenderedJob, RenderedStep};
 
 pub(crate) struct Derived<'a> {
@@ -12,6 +13,8 @@ pub(crate) struct Derived<'a> {
     pub(crate) head: Vec<RenderedStep>,
     pub(crate) restore: Option<String>,
     pub(crate) checked: bool,
+    pub(crate) helper: &'a HelperRelease,
+    pub(crate) reruns: Reruns,
 }
 
 fn bare(condition: &str) -> String {
@@ -48,6 +51,7 @@ fn candidate(job: &RenderedJob, cached: bool) -> Candidate {
             .collect(),
         cached,
         assets: false,
+        optional: job.continue_on_error,
     }
 }
 
@@ -73,6 +77,13 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
             needs.push(need.clone());
         }
     }
+    let runner = derived.sources.producer_runner();
+    let hold = Hold::of(
+        &candidates,
+        runner.as_str(),
+        Some(derived.helper),
+        derived.reruns,
+    );
     let mut all = derived.head;
     all.extend(steps(
         derived.sources,
@@ -81,6 +92,7 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
         derived.restore.as_deref(),
         Guards {
             checked: derived.checked,
+            hold,
             ..Guards::default()
         },
     ));
@@ -95,8 +107,8 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
             ("contents".to_owned(), "read".to_owned()),
             ("pull-requests".to_owned(), "read".to_owned()),
         ],
-        runs_on: derived.sources.producer_runner().to_string(),
-        timeout_minutes: timeout_minutes(&candidates),
+        runs_on: runner.to_string(),
+        timeout_minutes: timeout_minutes(&candidates, hold),
         steps: all,
         ..RenderedJob::default()
     };
@@ -106,7 +118,8 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
 pub(crate) fn release(
     jobs: &mut Vec<RenderedJob>,
     sources: &PrivateSources,
-    (verified, helper): (&str, &velnor_model::HelperRelease),
+    (verified, helper): (&str, &HelperRelease),
+    reruns: Reruns,
 ) {
     insert(
         jobs,
@@ -118,6 +131,8 @@ pub(crate) fn release(
             ],
             restore: None,
             checked: false,
+            helper,
+            reruns,
         },
     );
 }
