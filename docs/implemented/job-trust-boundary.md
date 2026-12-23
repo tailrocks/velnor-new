@@ -760,8 +760,8 @@ that got a copy failed:
 - A job with `continue-on-error` gets a copy but is not in the list of the hold,
   because its failure must not fail the run.
 - The timeout of `private-sources` is the longest recipient timeout (with its
-  wait for earlier jobs) twice, plus 15 minutes for the key and 10 for the fetch
-  and the uploads, and at most 360 minutes. `--minutes` is what is left after the longest possible seal, so the
+  wait for earlier jobs) twice, plus 15 minutes for the key, 10 for the fetch
+  and the uploads and 5 to spare, and at most 360 minutes. `--minutes` is what is left after the longest possible seal, so the
   hold ends before the job timeout. A seal is usually short, so the hold goes on
   to `--until-job-minute`, 5 minutes before that timeout and counted from the
   start of the job. At that limit it passes with a warning that

@@ -894,7 +894,7 @@
   },
   {
     "mints": true,
-    "name": "private-sources-3",
+    "name": "private-sources-10",
     "shape": {
       "cache-mode": "write",
       "environment": {
@@ -911,7 +911,7 @@
         "pull-requests": "read"
       },
       "runs-on": "ubuntu-26.04",
-      "timeout-minutes": 145
+      "timeout-minutes": 150
     }
   },
   {
@@ -964,7 +964,7 @@
   },
   {
     "mints": true,
-    "name": "private-sources-8",
+    "name": "private-sources-11",
     "shape": {
       "cache-mode": "read",
       "environment": {
@@ -981,7 +981,7 @@
         "pull-requests": "read"
       },
       "runs-on": "ubuntu-26.04",
-      "timeout-minutes": 145
+      "timeout-minutes": 150
     }
   },
   {
@@ -1171,7 +1171,7 @@
   },
   {
     "mints": true,
-    "name": "private-sources-9",
+    "name": "private-sources-12",
     "shape": {
       "cache-mode": "read",
       "environment": {
@@ -1189,7 +1189,7 @@
         "pull-requests": "read"
       },
       "runs-on": "ubuntu-26.04",
-      "timeout-minutes": 145
+      "timeout-minutes": 150
     }
   }
 ]

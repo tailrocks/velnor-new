@@ -206,8 +206,8 @@
   },
   {
     "jobs": [
-      "private-sources-4",
-      "private-sources-9"
+      "private-sources-12",
+      "private-sources-4"
     ],
     "label": "checkout",
     "regions": [
@@ -245,11 +245,11 @@
     "jobs": [
       "image-cluster-svc-build-2",
       "private-sources",
+      "private-sources-10",
+      "private-sources-11",
       "private-sources-2",
-      "private-sources-3",
       "private-sources-6",
-      "private-sources-7",
-      "private-sources-8"
+      "private-sources-7"
     ],
     "label": "checkout",
     "regions": [
@@ -473,11 +473,11 @@
   {
     "jobs": [
       "private-sources",
+      "private-sources-10",
+      "private-sources-11",
       "private-sources-2",
-      "private-sources-3",
       "private-sources-6",
-      "private-sources-7",
-      "private-sources-8"
+      "private-sources-7"
     ],
     "regions": [
       "before"
@@ -496,8 +496,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -516,8 +516,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -677,8 +677,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -722,8 +722,8 @@
   },
   {
     "jobs": [
-      "private-sources-4",
-      "private-sources-9"
+      "private-sources-12",
+      "private-sources-4"
     ],
     "regions": [
       "window"
@@ -765,8 +765,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -808,8 +808,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -872,8 +872,8 @@
   },
   {
     "jobs": [
-      "private-sources-7",
-      "private-sources-8"
+      "private-sources-11",
+      "private-sources-7"
     ],
     "regions": [
       "window"
@@ -1389,8 +1389,8 @@
   {
     "jobs": [
       "private-sources",
-      "private-sources-7",
-      "private-sources-8"
+      "private-sources-11",
+      "private-sources-7"
     ],
     "regions": [
       "before"
@@ -1406,8 +1406,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -2120,11 +2120,11 @@
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4",
       "private-sources",
+      "private-sources-10",
+      "private-sources-11",
       "private-sources-2",
-      "private-sources-3",
       "private-sources-6",
       "private-sources-7",
-      "private-sources-8",
       "rust-3"
     ],
     "regions": [
@@ -2160,8 +2160,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -2217,8 +2217,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -2238,9 +2238,9 @@
   {
     "jobs": [
       "private-sources",
+      "private-sources-11",
       "private-sources-6",
-      "private-sources-7",
-      "private-sources-8"
+      "private-sources-7"
     ],
     "regions": [
       "before"
@@ -2505,8 +2505,8 @@
   },
   {
     "jobs": [
-      "private-sources-4",
-      "private-sources-9"
+      "private-sources-12",
+      "private-sources-4"
     ],
     "regions": [
       "exported"
@@ -2577,8 +2577,8 @@
   },
   {
     "jobs": [
-      "private-sources-4",
-      "private-sources-9"
+      "private-sources-12",
+      "private-sources-4"
     ],
     "regions": [
       "window"
@@ -3527,14 +3527,14 @@
   {
     "jobs": [
       "private-sources",
+      "private-sources-10",
+      "private-sources-11",
+      "private-sources-12",
       "private-sources-2",
-      "private-sources-3",
       "private-sources-4",
       "private-sources-5",
       "private-sources-6",
-      "private-sources-7",
-      "private-sources-8",
-      "private-sources-9"
+      "private-sources-7"
     ],
     "regions": [
       "exported"
@@ -3778,8 +3778,8 @@
   },
   {
     "jobs": [
-      "private-sources-7",
-      "private-sources-8"
+      "private-sources-11",
+      "private-sources-7"
     ],
     "regions": [
       "window"
@@ -3819,9 +3819,9 @@
   },
   {
     "jobs": [
+      "private-sources-12",
       "private-sources-4",
-      "private-sources-5",
-      "private-sources-9"
+      "private-sources-5"
     ],
     "regions": [
       "window"
@@ -3874,8 +3874,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "between"
@@ -3953,8 +3953,8 @@
   },
   {
     "jobs": [
-      "private-sources-7",
-      "private-sources-8"
+      "private-sources-11",
+      "private-sources-7"
     ],
     "regions": [
       "window"
@@ -3974,8 +3974,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -3995,8 +3995,8 @@
   },
   {
     "jobs": [
+      "private-sources-10",
       "private-sources-2",
-      "private-sources-3",
       "private-sources-6"
     ],
     "regions": [
@@ -4017,8 +4017,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -4061,9 +4061,9 @@
   },
   {
     "jobs": [
+      "private-sources-12",
       "private-sources-4",
-      "private-sources-5",
-      "private-sources-9"
+      "private-sources-5"
     ],
     "regions": [
       "window"
@@ -4261,8 +4261,8 @@
       "image-plain-svc-publish-3",
       "image-plain-svc-publish-4",
       "private-sources",
-      "private-sources-7",
-      "private-sources-8"
+      "private-sources-11",
+      "private-sources-7"
     ],
     "regions": [
       "plain",
@@ -4476,8 +4476,8 @@
   },
   {
     "jobs": [
-      "private-sources-7",
-      "private-sources-8"
+      "private-sources-11",
+      "private-sources-7"
     ],
     "regions": [
       "window"
@@ -4490,8 +4490,8 @@
   },
   {
     "jobs": [
-      "private-sources-7",
-      "private-sources-8"
+      "private-sources-11",
+      "private-sources-7"
     ],
     "regions": [
       "exported"
@@ -5291,8 +5291,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -5326,8 +5326,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "between"
@@ -5345,8 +5345,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "between"
@@ -5364,8 +5364,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -5378,8 +5378,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -5399,8 +5399,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -5413,8 +5413,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -5434,8 +5434,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "exported"
@@ -5454,8 +5454,8 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-3"
+      "private-sources-10",
+      "private-sources-2"
     ],
     "regions": [
       "window"
@@ -5473,8 +5473,8 @@
   },
   {
     "jobs": [
-      "private-sources-3",
-      "private-sources-9",
+      "private-sources-10",
+      "private-sources-12",
       "release-pr",
       "tag"
     ],
@@ -5494,7 +5494,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-10"
     ],
     "regions": [
       "before"
@@ -5516,7 +5516,7 @@
       "image-cluster-svc-promote",
       "image-cluster-svc-publish-2",
       "image-exemptions-2",
-      "private-sources-8"
+      "private-sources-11"
     ],
     "regions": [
       "plain",
@@ -5535,7 +5535,7 @@
   },
   {
     "jobs": [
-      "private-sources-8"
+      "private-sources-11"
     ],
     "regions": [
       "before"
@@ -5552,7 +5552,7 @@
   },
   {
     "jobs": [
-      "private-sources-9"
+      "private-sources-12"
     ],
     "regions": [
       "before"
@@ -5569,7 +5569,7 @@
   },
   {
     "jobs": [
-      "private-sources-3"
+      "private-sources-10"
     ],
     "regions": [
       "exported"
@@ -5582,12 +5582,12 @@
         "VELNOR_SOURCES_RECIPIENTS": "[${{ ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_root_mode != 'none') && '{\"job_key\":\"rust-root\",\"job_name\":\"rust-root\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}${{ ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_tools_mode != 'none') && (((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_root_mode != 'none')) && ',' || '' }}${{ ((github.event.action != 'edited' || github.event.changes.base != null || github.event.pull_request.head.repo.full_name != github.repository) && needs.rust-plan.outputs.rust_tools_mode != 'none') && '{\"job_key\":\"rust-tools\",\"job_name\":\"rust-tools\",\"timeout_minutes\":60,\"assets\":[0]}' || '' }}]"
       },
       "name": "Fail when a job that got a copy fails, so that a re-run seals again",
-      "run": ". \"$VELNOR_EXEC\" sources hold --recipients-env VELNOR_SOURCES_RECIPIENTS --minutes 60 --until-job-minute 140"
+      "run": ". \"$VELNOR_EXEC\" sources hold --recipients-env VELNOR_SOURCES_RECIPIENTS --minutes 60 --until-job-minute 145"
     }
   },
   {
     "jobs": [
-      "private-sources-8"
+      "private-sources-11"
     ],
     "regions": [
       "exported"
@@ -5600,12 +5600,12 @@
         "VELNOR_SOURCES_RECIPIENTS": "[${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && contains(github.event.pull_request.labels.*.name, 'image-check') && !((github.event.action == 'edited' && github.event.changes.base == null) || (github.event.action == 'labeled' && github.event.label.name != 'image-check'))) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure')))) && '{\"job_key\":\"image-cluster-svc-build\",\"job_name\":\"image-cluster-svc-build\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"
       },
       "name": "Fail when a job that got a copy fails, so that a re-run seals again",
-      "run": ". \"$VELNOR_EXEC\" sources hold --recipients-env VELNOR_SOURCES_RECIPIENTS --minutes 60 --until-job-minute 140"
+      "run": ". \"$VELNOR_EXEC\" sources hold --recipients-env VELNOR_SOURCES_RECIPIENTS --minutes 60 --until-job-minute 145"
     }
   },
   {
     "jobs": [
-      "private-sources-9"
+      "private-sources-12"
     ],
     "regions": [
       "exported"
@@ -5618,7 +5618,7 @@
         "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"
       },
       "name": "Fail when a job that got a copy fails, so that a re-run seals again",
-      "run": "velnor-ci sources hold --recipients-env VELNOR_SOURCES_RECIPIENTS --minutes 60 --until-job-minute 140"
+      "run": "velnor-ci sources hold --recipients-env VELNOR_SOURCES_RECIPIENTS --minutes 60 --until-job-minute 145"
     }
   }
 ]
