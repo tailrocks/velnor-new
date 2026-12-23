@@ -123,7 +123,7 @@ fn the_hold_ends_before_the_job_timeout_even_after_the_longest_seal() -> TestRes
             let timeout = producer["timeout-minutes"].as_u64().ok_or("no timeout")?;
             let longest = longest_recipient(running(producer, "sources seal ").ok_or("no seal")?)?;
             let case = format!("{name} {ci_head}: {minutes} of {timeout}, longest {longest}");
-            assert_eq!(argument(budget, "--hold-minutes")?, minutes, "{case}");
+            assert_eq!(argument(budget, "--hold-minutes")?, longest, "{case}");
             assert!(
                 minutes > 0 && longest + KEY_WAIT + minutes < timeout,
                 "{case}"
@@ -140,6 +140,21 @@ fn the_hold_ends_before_the_job_timeout_even_after_the_longest_seal() -> TestRes
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn job_timeouts_too_long_for_the_longest_seal_still_get_a_hold_after_a_short_one() -> TestResult {
+    let mut long = 0;
+    for (name, tree) in producer_trees(HOLD, "timeout_minutes = 180\n")? {
+        let producer = &tree["jobs"][PRODUCER];
+        let hold = running(producer, "sources hold ").ok_or_else(|| format!("{name}: no hold"))?;
+        let timeout = producer["timeout-minutes"].as_u64().ok_or("no timeout")?;
+        let until = argument(hold, "--until-job-minute")?;
+        assert_eq!(until, timeout.min(HOSTED_LIMIT) - 5, "{name}");
+        long += usize::from(argument(hold, "--minutes")? == 0);
+    }
+    assert!(long > 0, "no producer has a timeout that leaves no time after the longest seal");
     Ok(())
 }
 

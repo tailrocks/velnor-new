@@ -8,9 +8,8 @@ use super::api::{JobEntry, NO_CONCLUSION, RunApi};
 use crate::cli::SourcesHoldArgs;
 use crate::error::CiError;
 use crate::escape::{command_line, stderr_line};
-use crate::handoff::{
-    JobState, PRIVATE_SOURCES_JOB, Settled, hold_delay, hold_ends_in, judge_recipient,
-};
+use crate::handoff::{JobState, PRIVATE_SOURCES_JOB};
+use crate::handoff_hold::{Settled, hold_delay, hold_ends_in, hold_reserve, judge_recipient};
 use crate::handoff_recipients::Recipient;
 use crate::io::artifact_api::harness_divisor;
 
@@ -81,6 +80,11 @@ pub(super) fn run(args: &SourcesHoldArgs) -> Result<String, CiError> {
         return Ok("No job to wait for\n".to_owned());
     }
     let mut pending = super::recipients(&args.recipients_env, usize::MAX)?;
+    let timeouts: Vec<u32> = pending
+        .iter()
+        .map(|recipient| recipient.timeout_minutes)
+        .collect();
+    let reserve = hold_reserve(&timeouts);
     let api = RunApi::single_try_from_env()?;
     let started = Instant::now();
     let mut unclear = BTreeSet::new();
@@ -108,7 +112,7 @@ pub(super) fn run(args: &SourcesHoldArgs) -> Result<String, CiError> {
         if left.is_zero() {
             return Ok(limit_warning(&pending, started.elapsed()));
         }
-        let delay = hold_delay(api.remaining_requests().ok(), super::jitter());
+        let delay = hold_delay(api.remaining_requests().ok(), reserve, super::jitter());
         std::thread::sleep((delay / harness_divisor()).min(left));
     }
 }

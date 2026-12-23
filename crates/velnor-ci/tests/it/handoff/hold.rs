@@ -5,7 +5,7 @@ use std::error::Error;
 use std::process::Output;
 use std::time::{Duration, Instant};
 
-use super::waiting::minutes_ago;
+use super::waiting::{minutes_ago, seconds_ago};
 use super::world::{TestResult, World, recipients, run, stderr};
 
 const FAST_POLLS: &str = "30";
@@ -177,13 +177,50 @@ fn handoff_hold_after_a_short_seal_waits_until_the_given_minute_of_its_job() -> 
 #[test]
 fn handoff_hold_slows_down_when_few_requests_remain() -> TestResult {
     let world = World::new("handoff-hold-low-budget");
-    world.server.set_remaining(100);
+    world.server.set_remaining(Some(100));
     ended(&world, "Test A", Some("success"));
     ended(&world, "Test B", Some("success"));
-    world.server.list_job_from_call("Test B", 3);
+    world.server.list_job_from_call("Test B", 2);
     let started = Instant::now();
-    let output = hold_until(&world, &two(), ["5", "0"], "200")?;
+    let output = hold_until(&world, &two(), ["5", "0"], "60")?;
     assert!(output.status.success(), "{}", stderr(&output));
-    assert!(started.elapsed() >= Duration::from_secs(3));
+    assert!(started.elapsed() >= Duration::from_secs(4));
+    Ok(())
+}
+
+#[test]
+fn handoff_a_running_hold_ends_when_the_given_minute_of_its_job_arrives() -> TestResult {
+    let world = World::new("handoff-hold-minute-arrives");
+    world.server.set_job(
+        "private-sources",
+        "in_progress",
+        None,
+        Some(&seconds_ago(60 * 60 - 3)),
+    );
+    ended(&world, "Test A", Some("success"));
+    world
+        .server
+        .set_job("Test B", "in_progress", None, Some(&minutes_ago(5)));
+    let output = hold_until(&world, &two(), ["0", "60"], FAST_POLLS)?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        text.starts_with("::warning::") && text.contains("Test B"),
+        "{text}"
+    );
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_goes_on_when_the_remaining_requests_are_unknown() -> TestResult {
+    let world = World::new("handoff-hold-unknown-budget");
+    world.server.set_remaining(None);
+    ended(&world, "Test A", Some("success"));
+    ended(&world, "Test B", Some("failure"));
+    world.server.list_job_from_call("Test B", 2);
+    let output = hold(&world, &two(), "5")?;
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let message = stderr(&output);
+    assert!(message.contains("Test B ended with failure"), "{message}");
     Ok(())
 }

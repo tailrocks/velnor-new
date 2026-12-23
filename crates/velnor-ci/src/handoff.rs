@@ -15,16 +15,10 @@ pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"
 const BASE_DELAY_SECONDS: u64 = 5;
 const CEILING_SECONDS: u64 = 60;
 const MIN_JITTER: f64 = 0.75;
-const BUDGET_WINDOW_MINUTES: u64 = 60;
-const REQUESTS_PER_POLL: u64 = 2;
+pub(crate) const BUDGET_WINDOW_MINUTES: u64 = 60;
+pub(crate) const REQUESTS_PER_POLL: u64 = 2;
 pub const PRODUCER_CHECK_EVERY: u32 = 4;
 const DOWNLOAD_REQUESTS: u64 = 3;
-const HOLD_FAST_SECONDS: u64 = 15;
-const HOLD_USUAL_SECONDS: u64 = 60;
-const HOLD_SLOW_SECONDS: u64 = 300;
-const HOLD_FAST_ABOVE: u64 = 700;
-const HOLD_SLOW_BELOW: u64 = 400;
-const HOLD_JITTER_SECONDS: f64 = 5.0;
 const NAME_LIMIT: usize = 200;
 pub(crate) const MAX_BLOB_BYTES: u64 = 5000 << 20;
 pub const MAX_COPY_BYTES: u64 = MAX_BLOB_BYTES + (64 << 20);
@@ -122,41 +116,6 @@ pub fn poll_delay(round: u32, jitter: f64) -> Duration {
 }
 
 #[must_use]
-pub fn hold_delay(remaining_requests: Option<u64>, jitter: f64) -> Duration {
-    let seconds = match remaining_requests {
-        Some(remaining) if remaining > HOLD_FAST_ABOVE => HOLD_FAST_SECONDS,
-        Some(remaining) if remaining < HOLD_SLOW_BELOW => HOLD_SLOW_SECONDS,
-        _ => HOLD_USUAL_SECONDS,
-    };
-    Duration::from_secs(seconds)
-        + Duration::from_secs_f64(HOLD_JITTER_SECONDS * jitter.clamp(0.0, 1.0))
-}
-
-#[must_use]
-pub fn hold_ends_in(
-    minutes: u32,
-    until_job_minute: u32,
-    waited: Duration,
-    job_age: Option<Duration>,
-) -> Duration {
-    let own = Duration::from_secs(u64::from(minutes) * 60).saturating_sub(waited);
-    let of_job = job_age.map_or(Duration::ZERO, |age| {
-        Duration::from_secs(u64::from(until_job_minute) * 60).saturating_sub(age)
-    });
-    own.max(of_job)
-}
-
-#[must_use]
-pub fn hold_requests(minutes: u32) -> u64 {
-    if minutes == 0 {
-        0
-    } else {
-        let seconds = u64::from(minutes).min(BUDGET_WINDOW_MINUTES) * 60;
-        REQUESTS_PER_POLL * (seconds / HOLD_SLOW_SECONDS + 1)
-    }
-}
-
-#[must_use]
 pub fn required_requests(timeouts: &[u32]) -> u64 {
     let longest = timeouts
         .iter()
@@ -239,31 +198,6 @@ pub fn judge_consumer(
             ))
         }
         _ => Wait::Keep,
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Settled {
-    NotYet,
-    Done,
-    Failed(String),
-}
-
-#[must_use]
-pub fn judge_recipient(states: &[&JobState]) -> Settled {
-    let failed = states.iter().find_map(|state| match state {
-        JobState::Finished { conclusion }
-            if !matches!(conclusion.as_str(), "success" | "skipped" | "neutral") =>
-        {
-            Some(conclusion.clone())
-        }
-        _ => None,
-    });
-    let finished = |state: &&JobState| matches!(state, JobState::Finished { .. });
-    match failed {
-        Some(conclusion) => Settled::Failed(conclusion),
-        None if !states.is_empty() && states.iter().all(finished) => Settled::Done,
-        None => Settled::NotYet,
     }
 }
 
