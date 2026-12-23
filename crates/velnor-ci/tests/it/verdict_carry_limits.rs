@@ -60,13 +60,13 @@ fn an_answer_that_never_comes_ends_with_the_time_limit() {
             ("VELNOR_CARRY_MAX_POLLS", "50"),
         ],
     );
+    assert!(carried.took < Duration::from_secs(20), "{:?}", carried.took);
     assert!(carried.failed(), "{}", carried.output);
     assert!(
         carried.output.contains("within 1 seconds"),
         "{}",
         carried.output
     );
-    assert!(carried.took < Duration::from_secs(20), "{:?}", carried.took);
 }
 
 #[test]
@@ -79,6 +79,7 @@ fn no_wait_starts_that_would_pass_the_time_limit() {
             ("VELNOR_CARRY_POLL_SECONDS", "30"),
         ],
     );
+    assert!(carried.took < Duration::from_secs(20), "{:?}", carried.took);
     assert!(carried.failed(), "{}", carried.output);
     assert!(
         carried
@@ -87,5 +88,4 @@ fn no_wait_starts_that_would_pass_the_time_limit() {
         "{}",
         carried.output
     );
-    assert!(carried.took < Duration::from_secs(20), "{:?}", carried.took);
 }
