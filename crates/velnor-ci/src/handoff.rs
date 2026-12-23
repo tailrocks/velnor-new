@@ -15,7 +15,8 @@ pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"
 const BASE_DELAY_SECONDS: u64 = 5;
 const CEILING_SECONDS: u64 = 60;
 const MIN_JITTER: f64 = 0.75;
-const QUEUED_POLL: Duration = Duration::from_mins(2);
+const FIRST_QUEUED_POLL: Duration = Duration::from_secs(5);
+const MAX_QUEUED_POLL: Duration = Duration::from_mins(2);
 const QUEUED_JITTER: f64 = 0.2;
 pub(crate) const BUDGET_WINDOW_MINUTES: u64 = 60;
 pub(crate) const REQUESTS_PER_POLL: u64 = 2;
@@ -118,8 +119,11 @@ pub fn poll_delay(round: u32, jitter: f64) -> Duration {
 }
 
 #[must_use]
-pub fn queued_poll_delay(jitter: f64) -> Duration {
-    QUEUED_POLL.mul_f64(1.0 + QUEUED_JITTER * jitter.clamp(0.0, 1.0))
+pub fn queued_poll_delay(look: u32, jitter: f64) -> Duration {
+    let delay = FIRST_QUEUED_POLL
+        .saturating_mul(2_u32.saturating_pow(look))
+        .min(MAX_QUEUED_POLL);
+    delay.mul_f64(1.0 + QUEUED_JITTER * jitter.clamp(0.0, 1.0))
 }
 
 #[must_use]

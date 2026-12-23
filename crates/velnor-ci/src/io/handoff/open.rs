@@ -101,12 +101,15 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
         }
         std::thread::sleep((poll_delay(round, super::jitter()) / harness_divisor()).min(remaining));
     }
-    Err(CiError::new(RERUN_MESSAGE))
+    match find(api, &name)? {
+        Some(found) => fetch_into(api, found, from, temp),
+        None => Err(CiError::new(RERUN_MESSAGE)),
+    }
 }
 
 fn started_producer(api: &RunApi) -> Result<JobEntry, CiError> {
     let mut waits = false;
-    loop {
+    for look in 0_u32.. {
         match api.jobs() {
             Ok(jobs) => {
                 let started = jobs
@@ -123,7 +126,7 @@ fn started_producer(api: &RunApi) -> Result<JobEntry, CiError> {
             ),
             Err(why) => return Err(why),
         }
-        std::thread::sleep(queued_poll_delay(super::jitter()) / harness_divisor());
+        std::thread::sleep(queued_poll_delay(look, super::jitter()) / harness_divisor());
     }
 }
 

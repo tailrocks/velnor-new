@@ -11,7 +11,7 @@ use super::{Fixture, assert_untouched, fixture};
 
 const DIVISOR: &str = "120";
 const LISTING_PAST_THE_WAIT: usize = 45;
-const CALLS_PAST_THE_WAIT: usize = 10;
+const CALLS_PAST_THE_WAIT: usize = 15;
 
 fn open_a_copy(f: &Fixture, from_listing: usize) -> Result<Output, Box<dyn std::error::Error>> {
     let copy = f
@@ -107,6 +107,24 @@ fn handoff_open_still_gives_up_on_a_private_sources_that_runs_and_seals_nothing(
     assert!(f.world.server.count("list") < LISTING_PAST_THE_WAIT);
     assert_untouched(&f.a);
     Ok(())
+}
+
+#[test]
+fn handoff_open_looks_for_a_copy_once_more_after_an_outage_longer_than_the_wait() -> TestResult {
+    let (f, before) = sealed_by_a_running_producer("handoff-producer-queued-outage")?;
+    f.world.server.set_job(
+        "private-sources",
+        "in_progress",
+        None,
+        Some(&minutes_ago(20)),
+    );
+    f.world
+        .server
+        .start_job_from_call("private-sources", before + 2);
+    f.world
+        .server
+        .fail_jobs_calls(before + 2..=before + CALLS_PAST_THE_WAIT);
+    assert_opened_after_the_start(&f)
 }
 
 #[test]

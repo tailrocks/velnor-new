@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use velnor_model::{PRIVATE_SOURCES_JOB, RepoPath, RustCiConfig, names_known_github_runner};
+use velnor_model::{
+    PRIVATE_SOURCES_JOB, RepoPath, RustCiConfig, looks_github_hosted, names_known_github_runner,
+};
 
 use crate::workflow_triggers::parse_workflow;
 use crate::{GenerateError, PrivateSourcesRefusal};
@@ -83,7 +85,8 @@ pub(crate) fn require_own_producer_pool(
         || workflow_labels
             .iter()
             .any(|declared| declared.eq_ignore_ascii_case(label));
-    if names_known_github_runner(label) && !declared_self_hosted {
+    let hosted = config.hosted_runners.contains(&producer) || looks_github_hosted(label);
+    if hosted && !declared_self_hosted {
         return Ok(());
     }
     for (path, text) in files

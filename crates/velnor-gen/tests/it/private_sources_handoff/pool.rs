@@ -71,12 +71,17 @@ fn a_producer_on_the_self_hosted_pool_of_a_waiting_job_is_refused() -> TestResul
 
 #[test]
 fn the_declaration_and_not_the_spelling_of_a_label_decides() -> TestResult {
-    for named in ["ubuntu-26.04", "ubuntu-26.04-8core"] {
+    for named in ["ubuntu-26.04", "ubuntu-26.04-8core", "ubuntu-26.04-big"] {
         let shared = config("", named).replace(&format!("runner = '{POOL}'"), &format!("runner = '{named}'"));
         assert_refused(ci(&shared)?, named)?;
         let hosted = shared.replace("hosted = false", "hosted = true");
         generated(ci(&hosted)?, QUEUE)??;
     }
+    let undeclared = config("", "ubuntu-26.04-8core").replace(
+        &format!("runner = '{POOL}'\nhosted = false\n"),
+        "runner = 'ubuntu-26.04-8core'\n",
+    );
+    assert_refused(ci(&undeclared)?, "ubuntu-26.04-8core")?;
     Ok(())
 }
 

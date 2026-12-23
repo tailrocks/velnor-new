@@ -33,9 +33,16 @@ fn a_copy_has_the_whole_wait_from_the_start_of_its_producer() {
 }
 
 #[test]
-fn many_jobs_that_wait_for_a_queued_producer_leave_requests_for_others() {
-    let each = Duration::from_hours(1).as_secs() / queued_poll_delay(0.0).as_secs();
-    assert!(each * 20 <= 600, "{each}");
+fn a_queued_producer_is_seen_soon_and_long_waits_leave_requests_for_others() {
+    assert!(queued_poll_delay(0, 1.0) <= Duration::from_secs(10));
+    let mut waited = Duration::ZERO;
+    let looks = (0..)
+        .take_while(|look| {
+            waited += queued_poll_delay(*look, 0.0);
+            waited < Duration::from_hours(1)
+        })
+        .count();
+    assert!(looks * 20 <= 700, "{looks}");
 }
 
 #[test]

@@ -683,8 +683,8 @@ sealed copies are signed, so a compiling job can trust only what
    minutes, and downloads it. From helper 0.1.144 the 15 minutes start when
    `private-sources` has its runner: while that job is queued, or not listed yet
    because the jobs it needs still run, the compiling job looks only at the jobs
-   API, every 2 minutes, and a failed listing does not end the wait. It stops
-   waiting when the jobs API shows `private-sources` finished without its copy,
+   API, after 5 seconds and then at growing intervals up to 2 minutes, and a
+   failed listing does not end the wait. It stops waiting when the jobs API shows `private-sources` finished without its copy,
    which it checks on every 4th poll. The download is a zip of two files, untrusted until the signature
    verifies, so preflight and archive indexing together read at most 256 KiB
    from it, and a zip with more than two entries is refused before the
@@ -767,8 +767,7 @@ that got a copy failed:
 - The timeout of `private-sources` is the longest recipient timeout (with its
   wait for earlier jobs) twice, plus 15 minutes for the key, 10 for the fetch
   and the uploads and 5 to spare, and at most 360 minutes unless the longest recipient
-  timeout plus 15 is more. From helper 0.1.144
-  the first of the two counts as at least 120 minutes. `--minutes` is what is
+  timeout plus 15 is more. From helper 0.1.144 the first of the two counts as at least 120 minutes. `--minutes` is what is
   left after the longest possible seal, so the
   hold ends before the job timeout. A seal is usually short, so the hold goes on
   to `--until-job-minute`, 5 minutes before that timeout and counted from the
@@ -947,7 +946,8 @@ preconditions that generation cannot check:
   every producer. From helper 0.1.144 only the first form is accepted:
   generation refuses a self-hosted label that a job which opens a copy uses
   too. What `rust-ci.toml` and `workflows.toml` declare decides, not the
-  spelling of the label. Two labels of one pool are not visible to generation.
+  spelling of the label; without a declaration only the exact label of a
+  GitHub-hosted runner counts as hosted. Two labels of one pool are not visible to generation.
   When such jobs fill a shared pool, each holds a runner and waits for a
   job that cannot start, and no size of the pool rules that out for every load.
 
