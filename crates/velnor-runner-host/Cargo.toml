@@ -112,17 +112,17 @@ bytes = { version = "=1.12.2" }
 flate2 = { workspace = true }
 futures-util = { version = "=0.3.34" }
 getrandom = { workspace = true }
-httpdate = "=1.0.3"
+httpdate = "=1.0.4"
 http-body-util = "=0.1.5"
-hyper = { version = "=1.13.0", features = ["client", "http1"] }
-hyper-util = { version = "=0.1.21", features = ["tokio"] }
-libc = { version = "=0.2.191" }
+hyper = { version = "=1.13.1", features = ["client", "http1"] }
+hyper-util = { version = "=0.1.22", features = ["tokio"] }
+libc = { version = "=0.2.192" }
 reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls", "system-proxy", "stream"] }
 rustix = { workspace = true, features = ["process"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-tar = { version = "=0.4.46" }
+tar = { version = "=0.4.47" }
 tempfile = { version = "=3.27.0" }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["fs"] }
