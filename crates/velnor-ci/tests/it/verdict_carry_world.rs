@@ -170,7 +170,7 @@ pub(crate) struct Carried {
     pub(crate) took: Duration,
 }
 
-const KILLED_AFTER: Duration = Duration::from_secs(60);
+const KILLED_AFTER: Duration = Duration::from_secs(40);
 
 impl Carried {
     pub(crate) fn failed(&self) -> bool {
