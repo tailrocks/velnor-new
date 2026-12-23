@@ -46,17 +46,26 @@ fn a_long_wait_beside_many_completed_runs_stays_within_the_request_budget() {
             json!(started_at(30)),
         )
     };
-    for (row, awaited, completed, green) in [
+    for (row, awaited, completed, conclusion, green) in [
         (
             "older runs",
             [run(19, "in_progress"), run(19, "completed")],
             10..19,
+            "success",
+            real(Some("success")),
+        ),
+        (
+            "older cancelled runs",
+            [run(19, "in_progress"), run(19, "completed")],
+            10..19,
+            "cancelled",
             real(Some("success")),
         ),
         (
             "newer runs",
             [started_last("in_progress"), started_last("completed")],
             10..18,
+            "success",
             after_a_re_run("success"),
         ),
     ] {
@@ -71,7 +80,7 @@ fn a_long_wait_beside_many_completed_runs_stays_within_the_request_budget() {
         let mut reads = vec![real_running(true); 21];
         reads.push(green);
         let mut bodies = vec![(id, reads)];
-        bodies.extend(completed.map(|id| one(id, real(Some("success")))));
+        bodies.extend(completed.map(|id| one(id, real(Some(conclusion)))));
         let carried = scene_with(listings, bodies, &[("VELNOR_CARRY_MAX_POLLS", "21")]);
         assert_eq!(carried.code, Some(0), "{row}: {}", carried.output);
     }

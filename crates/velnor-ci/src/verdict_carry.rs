@@ -37,10 +37,26 @@ enum Kind {
     Real(Verdict),
 }
 
+impl Kind {
+    fn is_awaited(&self) -> bool {
+        matches!(
+            self,
+            Self::Real(Verdict::Unfinished | Verdict::LaterAttempt)
+        )
+    }
+
+    fn is_settled(&self) -> bool {
+        match self {
+            Self::Real(Verdict::Done(conclusion)) => conclusion != "cancelled",
+            Self::Real(Verdict::Unrecorded) => true,
+            Self::Ignored | Self::Real(_) => false,
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Reading {
     poll: u64,
-    settled: bool,
     kind: Kind,
 }
 
@@ -52,16 +68,13 @@ pub enum Carry {
 }
 
 fn tested_nothing(job: &JobEvidence, jobs: &[JobEvidence]) -> bool {
-    let first_attempt = jobs.iter().all(|job| job.attempt == 1);
     let mut others = jobs
         .iter()
         .filter(|other| other.name != job.name)
         .peekable();
-    job.steps.is_empty()
-        && match job.conclusion.as_deref() {
-            None => true,
-            Some(conclusion) => conclusion == "cancelled" && first_attempt,
-        }
+    jobs.iter().all(|job| job.attempt == 1)
+        && job.steps.is_empty()
+        && matches!(job.conclusion.as_deref(), None | Some("cancelled"))
         && others.peek().is_some()
         && others.all(|other| other.conclusion.as_deref() == Some("skipped"))
 }
@@ -175,7 +188,7 @@ impl<'a> Carrier<'a> {
         }
         let key = (run.id, run.run_attempt);
         if let Some(reading) = self.readings.get(&key)
-            && (reading.settled || reading.poll == self.poll)
+            && (reading.poll == self.poll || !reading.kind.is_awaited())
         {
             return Ok(reading.kind.clone());
         }
@@ -211,14 +224,8 @@ impl<'a> Carrier<'a> {
             let recorded = record.is_some() && repository == HeadRepository::Same;
             Kind::Real(self.verdict(run, &jobs, recorded))
         };
-        let settled = match &kind {
-            Kind::Real(Verdict::Done(conclusion)) => conclusion != "cancelled",
-            Kind::Real(Verdict::Unrecorded) => true,
-            Kind::Ignored | Kind::Real(_) => false,
-        };
         let reading = Reading {
             poll: self.poll,
-            settled,
             kind: kind.clone(),
         };
         self.readings.insert(key, reading);
@@ -263,18 +270,22 @@ impl<'a> Carrier<'a> {
         check_start_times(&others)?;
         others.sort_by_key(|run| Reverse(run.id));
         self.poll += 1;
-        let verdicts = self.deciding(&others)?;
-        let carry = self.decide(&verdicts);
-        if matches!(carry, Ok(Carry::Running(_) | Carry::Unsettled(_))) {
-            return carry;
+        loop {
+            let verdicts = self.deciding(&others)?;
+            let carry = self.decide(&verdicts);
+            let unsettled = match &carry {
+                Ok(Carry::Running(_)) => return carry,
+                Ok(Carry::Unsettled(_)) => true,
+                Ok(Carry::Success(_)) | Err(_) => false,
+            };
+            let (poll, read) = (self.poll, self.readings.len());
+            self.readings.retain(|_, reading| {
+                reading.poll == poll || unsettled && reading.kind.is_settled()
+            });
+            if self.readings.len() == read {
+                return carry;
+            }
         }
-        let (poll, read) = (self.poll, self.readings.len());
-        self.readings.retain(|_, reading| reading.poll == poll);
-        if self.readings.len() == read {
-            return carry;
-        }
-        let verdicts = self.deciding(&others)?;
-        self.decide(&verdicts)
     }
 
     fn decide(&self, verdicts: &[(String, Verdict)]) -> Result<Carry, CiError> {

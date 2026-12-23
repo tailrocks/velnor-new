@@ -352,6 +352,24 @@ fn a_re_run_that_only_its_jobs_show_is_not_hidden_by_a_newer_green_run() {
 }
 
 #[test]
+fn a_re_run_that_has_not_started_a_job_is_waited_for_above_an_older_green_run() {
+    let not_started = jobs(&[
+        again(job("rust-plan", Some("skipped"), &[])),
+        again(job("Required", None, &[])),
+    ]);
+    let carried = scene(
+        vec![runs(&[run(9, "completed"), again(run(10, "in_progress"))])],
+        vec![one(9, real(Some("success"))), one(10, not_started)],
+    );
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried.output.contains("still running"),
+        "{}",
+        carried.output
+    );
+}
+
+#[test]
 fn a_red_run_ends_the_wait_for_an_older_run_that_is_re_run() {
     let open = started_last(again(run(9, "in_progress")));
     let carried = scene(
