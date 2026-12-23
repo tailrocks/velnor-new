@@ -17,6 +17,7 @@ use crate::yaml_tree::document;
 
 pub(super) const BEFORE_HOLD: &str = "0.1.142";
 pub(crate) const HOLD: &str = "0.1.143";
+pub(super) const QUEUE: &str = "0.1.144";
 const RECIPIENTS: &str = "VELNOR_SOURCES_RECIPIENTS";
 const KEY_WAIT: u64 = 15;
 const HOSTED_LIMIT: u64 = 360;
@@ -109,12 +110,14 @@ fn the_hold_step_sees_neither_the_signing_key_nor_the_artifact_token() -> TestRe
 
 #[test]
 fn the_hold_ends_before_the_job_timeout_even_after_the_longest_seal() -> TestResult {
-    for ci_head in [
-        "timeout_minutes = 5\n",
-        "timeout_minutes = 90\n",
-        "timeout_minutes = 160\n",
+    for (helper, ci_head) in [
+        (HOLD, "timeout_minutes = 5\n"),
+        (HOLD, "timeout_minutes = 90\n"),
+        (HOLD, "timeout_minutes = 160\n"),
+        (QUEUE, "timeout_minutes = 5\n"),
+        (QUEUE, "timeout_minutes = 90\n"),
     ] {
-        for (name, tree) in producer_trees(HOLD, ci_head)? {
+        for (name, tree) in producer_trees(helper, ci_head)? {
             let producer = &tree["jobs"][PRODUCER];
             let hold = running(producer, "sources hold ")
                 .ok_or_else(|| format!("{name} {ci_head}: no hold in {producer}"))?;
@@ -122,7 +125,7 @@ fn the_hold_ends_before_the_job_timeout_even_after_the_longest_seal() -> TestRes
             let minutes = argument(hold, "--minutes")?;
             let timeout = producer["timeout-minutes"].as_u64().ok_or("no timeout")?;
             let longest = longest_recipient(running(producer, "sources seal ").ok_or("no seal")?)?;
-            let case = format!("{name} {ci_head}: {minutes} of {timeout}, longest {longest}");
+            let case = format!("{helper} {name} {ci_head}: {minutes} of {timeout}, longest {longest}");
             assert_eq!(argument(budget, "--hold-minutes")?, longest, "{case}");
             assert!(
                 minutes > 0 && longest + KEY_WAIT + minutes < timeout,

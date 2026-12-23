@@ -98,9 +98,7 @@ pub(crate) fn require_own_producer_pool(
             continue;
         }
         for (id, job) in jobs.into_iter().flatten() {
-            if opens_sources(job)
-                && (names(&job["runs-on"], label) || names(&job["strategy"]["matrix"], label))
-            {
+            if opens_sources(job) && names(&job["runs-on"], label) {
                 return Err(GenerateError::PrivateSources(
                     PrivateSourcesRefusal::ProducerSharesPool {
                         workflow: path.clone(),
@@ -122,14 +120,19 @@ fn opens_sources(job: &Value) -> bool {
     })
 }
 
+fn labels_in(runs_on: &str) -> Vec<&str> {
+    if runs_on.contains("${{") {
+        runs_on.split('\'').skip(1).step_by(2).collect()
+    } else {
+        vec![runs_on]
+    }
+}
+
 fn names(value: &Value, label: &str) -> bool {
     match value {
-        Value::String(text) if text.contains("${{") => text
-            .split('\'')
-            .skip(1)
-            .step_by(2)
-            .any(|literal| literal.eq_ignore_ascii_case(label)),
-        Value::String(text) => text.eq_ignore_ascii_case(label),
+        Value::String(text) => labels_in(text)
+            .iter()
+            .any(|named| named.eq_ignore_ascii_case(label)),
         Value::Array(items) => items.iter().any(|item| names(item, label)),
         Value::Object(entries) => entries.values().any(|entry| names(entry, label)),
         _ => false,
@@ -138,12 +141,9 @@ fn names(value: &Value, label: &str) -> bool {
 
 fn hosted_label(value: &Value) -> Option<&str> {
     match value {
-        Value::String(text) if text.contains("${{") => text
-            .split('\'')
-            .skip(1)
-            .step_by(2)
-            .find(|literal| names_known_github_runner(literal)),
-        Value::String(text) => Some(text.as_str()).filter(|label| names_known_github_runner(label)),
+        Value::String(text) => labels_in(text)
+            .into_iter()
+            .find(|label| names_known_github_runner(label)),
         Value::Array(items) => items.iter().find_map(hosted_label),
         Value::Object(entries) => entries.values().find_map(hosted_label),
         _ => None,

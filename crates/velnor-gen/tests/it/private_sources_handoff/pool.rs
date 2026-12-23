@@ -7,12 +7,11 @@ use std::error::Error;
 use velnor_gen::{GenerateError, PrivateSourcesRefusal, expected_files};
 use velnor_model::{RepoPath, RepoView, WORKFLOW_PATH};
 
-use super::hold::{HOLD, pinned};
+use super::hold::{HOLD, QUEUE, pinned};
 use super::{HANDOFF_SECTION, PRODUCER, ci_view, release_repo};
 use crate::facts::TestResult;
 use crate::yaml_tree::document;
 
-const QUEUE: &str = "0.1.144";
 const POOL: &str = "ubuntu-26.04-scale-set";
 const LANE_POOL: &str = "ubuntu-26.04-scale-set-lane";
 const PRODUCER_POOL: &str = "ubuntu-26.04-scale-set-small";
