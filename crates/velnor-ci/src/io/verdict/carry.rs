@@ -67,7 +67,7 @@ pub(super) fn run() -> Result<String, CiError> {
             Ok(Carry::Running(url)) => {
                 unsettled = 0;
                 CiError::new(format!(
-                    "a {check} run of this commit ({url}) was still running after {polls} polls, so no verdict is carried"
+                    "a {check} run of this commit ({url}) was still running after {polls} polls, so no verdict is carried; run again when the real run has ended"
                 ))
             }
             Ok(Carry::Unsettled(reason)) => {

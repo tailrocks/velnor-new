@@ -74,10 +74,8 @@ fn the_required_job_records_first_whether_it_carries_and_for_which_pull_request_
             let (_, verdict) = outcome(&tree, &event, &[])?;
             let ran = |name: &str| verdict.steps.iter().any(|step| step == name);
             let name = value_of(&record["name"], &event)?;
-            let minutes = value_of(&job["timeout-minutes"], &event)?;
             let carried = name == CARRIED;
             assert!(carried || name == REAL, "{config}: {name}");
-            assert_eq!(minutes, if carried { "200" } else { "30" }, "{config}");
             if ran(CARRY_VERDICT_STEP) {
                 seen.0 += 1;
                 assert!(carried, "{config}: {name}");
@@ -93,7 +91,6 @@ fn the_required_job_records_first_whether_it_carries_and_for_which_pull_request_
             other("merge_group", "refs/heads/gh-readonly-queue/main/pr-7"),
         ] {
             assert_eq!(value_of(&record["name"], &event)?, NEITHER, "{config}");
-            assert_eq!(value_of(&job["timeout-minutes"], &event)?, "30", "{config}");
         }
     }
     Ok(())
@@ -108,7 +105,6 @@ fn below_the_helper_gate_nothing_is_recorded_and_the_rest_of_the_job_is_the_same
             .pointer_mut("/jobs/required")
             .and_then(Json::as_object_mut)
             .ok_or("no required job")?;
-        job.insert("timeout-minutes".to_owned(), json!(30));
         job.get_mut("steps")
             .and_then(Json::as_array_mut)
             .ok_or("no steps")?

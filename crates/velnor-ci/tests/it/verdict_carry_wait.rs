@@ -58,6 +58,13 @@ fn a_real_run_that_never_finishes_fails_after_the_poll_cap_without_asking_for_a_
         "{}",
         carried.output
     );
+    assert!(
+        carried
+            .output
+            .contains("run again when the real run has ended"),
+        "{}",
+        carried.output
+    );
     assert!(!carried.output.contains("ci:run"), "{}", carried.output);
 }
 
@@ -351,11 +358,9 @@ fn completed_runs_are_classified_once_across_polls() {
 }
 
 #[test]
-fn the_default_wait_outlasts_a_long_real_run_and_ends_before_the_limit_of_the_job() {
+fn the_default_wait_stays_within_twenty_minutes() {
     let polls = usize::try_from(DEFAULT_MAX_POLLS).unwrap_or(usize::MAX);
-    let minutes = delays(DEFAULT_POLL_SECONDS).take(polls).sum::<u64>() / 60;
-    let limit = u64::from(velnor_model::CARRY_JOB_MINUTES);
-    assert!(minutes >= 170, "{minutes}");
-    assert!(minutes + 15 <= limit, "{minutes} of {limit}");
+    let seconds = delays(DEFAULT_POLL_SECONDS).take(polls).sum::<u64>();
+    assert!((1140..=1200).contains(&seconds), "{seconds}");
     assert!(delays(0).take(10).all(|wait| wait == 0));
 }

@@ -15,7 +15,7 @@ use crate::verdict_runs::{PullRun, REAL_RUN_ADVICE, RunJob, check_start_times};
 use crate::verdict_target::{CarryTarget, HeadRepository};
 
 pub const DEFAULT_POLL_SECONDS: u64 = 15;
-pub const DEFAULT_MAX_POLLS: u64 = 90;
+pub const DEFAULT_MAX_POLLS: u64 = 21;
 
 const RUN_PAGES: u32 = 10;
 
@@ -62,7 +62,7 @@ fn record_of(job: &JobEvidence) -> Option<VerdictRecord<'_>> {
 }
 
 pub fn delays(initial: u64) -> impl Iterator<Item = u64> {
-    (0_u32..).map(move |poll| initial.saturating_mul(1_u64 << poll.min(3)))
+    (0_u32..).map(move |poll| initial.saturating_mul(1_u64 << poll.min(2)))
 }
 
 pub struct Carrier<'a> {

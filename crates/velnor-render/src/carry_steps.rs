@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{
-    CARRY_JOB_MINUTES, CARRY_VERDICT_STEP, Job, NO_PULL_REQUEST_RECORD, PrRun, RecordKind, StepKind,
-};
+use velnor_model::{CARRY_VERDICT_STEP, NO_PULL_REQUEST_RECORD, PrRun, RecordKind};
 
 use crate::gate::{IS_PULL_REQUEST, pr_parts};
 use crate::rules::{RenderedStep, Value};
@@ -31,18 +29,6 @@ pub(crate) fn record(carried: PrRun) -> RenderedStep {
         run: Some("true".to_owned()),
         ..RenderedStep::generated()
     }
-}
-
-pub(crate) fn job_limit(job: &Job) -> Option<String> {
-    job.steps.iter().find_map(|step| match &step.kind {
-        StepKind::RecordPullRequest { carried } => Some(format!(
-            "${{{{ {} && {} || {} }}}}",
-            carried_event(*carried),
-            CARRY_JOB_MINUTES.max(job.timeout_minutes),
-            job.timeout_minutes
-        )),
-        _ => None,
-    })
 }
 
 pub(crate) fn carry_required_verdict(check: &str) -> RenderedStep {

@@ -147,4 +147,4 @@ pub use token_permission::{
 pub use tools_store::TOOLS_KEY_LOCK_STALE_AFTER;
 pub use trusted::{TRUSTED_EVENT, TrustedRunners};
 pub use verdict::{DRAFT_GUARD_STEP, JobCondition, VerdictJob, VerdictSpec};
-pub use verdict_record::{CARRY_JOB_MINUTES, NO_PULL_REQUEST_RECORD, RecordKind, VerdictRecord};
+pub use verdict_record::{NO_PULL_REQUEST_RECORD, RecordKind, VerdictRecord};
