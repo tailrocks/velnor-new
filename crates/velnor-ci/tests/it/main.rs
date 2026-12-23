@@ -313,6 +313,7 @@ mod unowned;
 mod verdict;
 mod verdict_bound;
 mod verdict_carry;
+mod verdict_carry_attempts;
 mod verdict_carry_base;
 mod verdict_carry_fail;
 mod verdict_carry_identity;
