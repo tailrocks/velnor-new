@@ -106,8 +106,8 @@ reviewed = "2026-09-28"
 # jdx/mr-boxington-action v1.8.0 (published 2026-12-04) and v1.9.0 (published 2026-12-07) are newer releases.
 [[actions]]
 name = "jdx/mr-boxington-action"
-version = "v1.7.4"
-sha = "b3ef673bd77c5426927fe8836c6185cdae04c2dd"
+version = "v1.10.0"
+sha = "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6"
 reviewed = "2026-12-08"
 eligible_on = "2026-12-18"
 
