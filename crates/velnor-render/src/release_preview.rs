@@ -107,7 +107,6 @@ pub(crate) fn render_preview(
             &mut rendered_jobs,
             sources,
             (PUSHED_COMMIT, helper),
-            crate::private_handoff::hold::Reruns::AllJobsOnly,
         );
         if let Some(producer) = rendered_jobs
             .iter_mut()

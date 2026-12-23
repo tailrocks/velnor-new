@@ -124,13 +124,9 @@ impl World {
     }
 
     pub(crate) fn job(&self, name: &str) -> Result<Job, Box<dyn Error>> {
-        self.job_named(name, name)
-    }
-
-    pub(crate) fn job_named(&self, name: &str, directory: &str) -> Result<Job, Box<dyn Error>> {
         let job = Job {
             name: name.to_owned(),
-            dir: self.repo.root().join(directory),
+            dir: self.repo.root().join(name),
         };
         for dir in [job.temp(), job.cargo(), job.work()] {
             fs::create_dir_all(dir)?;
@@ -145,7 +141,7 @@ impl World {
             .env_clear()
             .env("GITHUB_REPOSITORY", REPOSITORY)
             .env("GITHUB_RUN_ID", RUN.to_string())
-            .env("GITHUB_RUN_ATTEMPT", self.server.attempt().to_string())
+            .env("GITHUB_RUN_ATTEMPT", "1")
             .env("GITHUB_TOKEN", "token")
             .env("GITHUB_API_URL", &self.server.url)
             .env("ACTIONS_RESULTS_URL", format!("{}/", self.server.url))

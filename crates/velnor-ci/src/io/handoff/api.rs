@@ -9,9 +9,7 @@ use serde::Deserialize;
 use super::RunContext;
 use crate::cli::SourcesBudgetArgs;
 use crate::error::CiError;
-use crate::escape::command_line;
 use crate::handoff::{JobState, required_requests};
-use crate::handoff_hold::hold_requests;
 use crate::io::artifact_api::{ArtifactApi, Bound};
 use crate::reports::Listed;
 use crate::time::parse_utc;
@@ -19,8 +17,6 @@ use crate::time::parse_utc;
 const JOB_PAGE: usize = 100;
 const JOB_PAGES: usize = 20;
 pub(super) const COPY_LIMIT: u64 = crate::handoff::MAX_COPY_BYTES;
-
-pub(super) const NO_CONCLUSION: &str = "no conclusion";
 
 #[derive(Debug)]
 pub(super) struct RunApi {
@@ -54,7 +50,6 @@ struct Step {
 pub(super) struct JobEntry {
     pub(super) name: String,
     pub(super) state: JobState,
-    pub(super) started_at: Option<i64>,
     pub(super) steps: Vec<String>,
 }
 
@@ -73,18 +68,13 @@ struct Core {
     remaining: u64,
 }
 
-#[derive(Deserialize)]
-struct Attempt {
-    run_started_at: Option<String>,
-}
-
 fn state_of(job: &Job) -> JobState {
     match job.status.as_str() {
         "completed" => JobState::Finished {
             conclusion: job
                 .conclusion
                 .clone()
-                .unwrap_or_else(|| NO_CONCLUSION.to_owned()),
+                .unwrap_or_else(|| "no conclusion".to_owned()),
         },
         "in_progress" => job
             .started_at
@@ -99,36 +89,10 @@ fn state_of(job: &Job) -> JobState {
 
 impl RunApi {
     pub(super) fn from_env() -> Result<Self, CiError> {
-        Self::bounded(Bound::SEALED)
-    }
-
-    pub(super) fn single_try_from_env() -> Result<Self, CiError> {
-        Self::bounded(Bound::REUSE)
-    }
-
-    fn bounded(bound: Bound) -> Result<Self, CiError> {
         Ok(Self {
-            api: ArtifactApi::new(crate::io::api_url(), crate::io::token()?, bound),
+            api: ArtifactApi::new(crate::io::api_url(), crate::io::token()?, Bound::SEALED),
             ctx: RunContext::from_env()?,
         })
-    }
-
-    fn attempt_path(&self) -> String {
-        format!(
-            "/repos/{}/actions/runs/{}/attempts/{}",
-            self.ctx.repo, self.ctx.run_id, self.ctx.attempt
-        )
-    }
-
-    pub(super) fn attempt_started_at(&self) -> Result<Option<i64>, CiError> {
-        let path = self.attempt_path();
-        let parsed: Attempt = serde_json::from_slice(&self.api.json(&path)?)
-            .map_err(|e| CiError::new(format!("GET {path}: not a run attempt: {e}")))?;
-        Ok(parsed.run_started_at.as_deref().and_then(parse_utc))
-    }
-
-    pub(super) fn remaining_requests(&self) -> Result<u64, CiError> {
-        remaining_requests(&self.api)
     }
 
     pub(super) fn artifacts(&self, name: Option<&str>) -> Result<Vec<Listed>, CiError> {
@@ -139,8 +103,8 @@ impl RunApi {
         let mut entries = Vec::new();
         for page in 1..=JOB_PAGES {
             let path = format!(
-                "{}/jobs?per_page={JOB_PAGE}&page={page}",
-                self.attempt_path()
+                "/repos/{}/actions/runs/{}/attempts/{}/jobs?per_page={JOB_PAGE}&page={page}",
+                self.ctx.repo, self.ctx.run_id, self.ctx.attempt
             );
             let parsed: Jobs = serde_json::from_slice(&self.api.json(&path)?)
                 .map_err(|e| CiError::new(format!("GET {path}: not a job listing: {e}")))?;
@@ -149,7 +113,6 @@ impl RunApi {
                 JobEntry {
                     name: job.name.clone(),
                     state: state_of(job),
-                    started_at: job.started_at.as_deref().and_then(parse_utc),
                     steps: job
                         .steps
                         .iter()
@@ -174,15 +137,11 @@ impl RunApi {
     }
 }
 
-fn remaining_requests(api: &ArtifactApi) -> Result<u64, CiError> {
-    let limits: RateLimit = serde_json::from_slice(&api.json("/rate_limit")?)
-        .map_err(|e| CiError::new(format!("GET /rate_limit: not a rate limit: {e}")))?;
-    Ok(limits.resources.core.remaining)
-}
-
 pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
     let api = ArtifactApi::new(crate::io::api_url(), crate::io::token()?, Bound::DEFAULT);
-    let remaining = remaining_requests(&api)?;
+    let limits: RateLimit = serde_json::from_slice(&api.json("/rate_limit")?)
+        .map_err(|e| CiError::new(format!("GET /rate_limit: not a rate limit: {e}")))?;
+    let remaining = limits.resources.core.remaining;
     let recipients = super::recipients(&args.recipients_env, usize::MAX)?;
     let timeouts: Vec<u32> = recipients
         .iter()
@@ -195,16 +154,7 @@ pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
             recipients.len()
         )));
     }
-    let with_hold = needed + hold_requests(args.hold_minutes);
-    if remaining < with_hold {
-        return Ok(command_line(
-            "warning",
-            &format!(
-                "{remaining} API requests remain: enough for the {needed} of the private-sources hand-off, but {with_hold} are needed with the later wait for the jobs that get a copy; if that wait runs out of requests and one of them fails, use Re-run all jobs"
-            ),
-        ));
-    }
     Ok(format!(
-        "{remaining} API requests remain; the hand-off needs at most {with_hold}\n"
+        "{remaining} API requests remain; the hand-off needs at most {needed}\n"
     ))
 }

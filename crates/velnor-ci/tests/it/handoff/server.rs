@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use jobs::{FakeJob, attempt_route};
+use jobs::{FakeJob, jobs};
 
 pub(crate) const REPOSITORY: &str = "acme/app";
 pub(crate) const RUN: u64 = 7;
@@ -40,10 +40,8 @@ struct State {
     jobs: Vec<FakeJob>,
     job_calls: usize,
     jobs_fail: Option<RangeInclusive<usize>>,
-    attempt: u32,
-    attempt_started: String,
     counts: BTreeMap<&'static str, usize>,
-    remaining: Option<u64>,
+    remaining: u64,
     listings: usize,
     next_id: u64,
     download_pace: (Duration, bool),
@@ -70,9 +68,8 @@ impl Server {
                 .unwrap_or_else(|e| unreachable!("{e}"))
         );
         let state = Arc::new(Mutex::new(State {
-            remaining: Some(5000),
+            remaining: 5000,
             next_id: 100,
-            attempt: 1,
             ..State::default()
         }));
         let (base, shared) = (url.clone(), Arc::clone(&state));
@@ -129,7 +126,7 @@ impl Server {
         }
     }
 
-    pub(crate) fn set_remaining(&self, remaining: Option<u64>) {
+    pub(crate) fn set_remaining(&self, remaining: u64) {
         lock(&self.state).remaining = remaining;
     }
 }
@@ -213,21 +210,18 @@ fn answer(mut stream: TcpStream, base: &str, state: &Mutex<State>) {
     let (route, query) = path.split_once('?').unwrap_or((path.as_str(), ""));
     let runs = format!("/repos/{REPOSITORY}/actions/runs/{RUN}");
     let (status, payload) = match (method.as_str(), route) {
-        ("GET", "/rate_limit") => lock(state).remaining.map_or_else(
-            || (500, br#"{"message":"rate limit is unavailable"}"#.to_vec()),
-            |remaining| {
-                let body =
-                    serde_json::json!({ "resources": { "core": { "remaining": remaining } } });
-                (200, body.to_string().into_bytes())
-            },
-        ),
+        ("GET", "/rate_limit") => {
+            let remaining = lock(state).remaining;
+            (
+                200,
+                format!(r#"{{"resources":{{"core":{{"remaining":{remaining}}}}}}}"#).into_bytes(),
+            )
+        }
         ("GET", route) if route == format!("{runs}/artifacts") => {
             count(state, "list");
             list(state, query)
         }
-        ("GET", route) if route.starts_with(&format!("{runs}/attempts/")) => {
-            attempt_route(state, &route[runs.len() + "/attempts/".len()..])
-        }
+        ("GET", route) if route.starts_with(&format!("{runs}/attempts/")) => jobs(state),
         ("GET", route) if route.starts_with(&format!("/repos/{REPOSITORY}/actions/artifacts/")) => {
             count(state, "download");
             download(state, route)

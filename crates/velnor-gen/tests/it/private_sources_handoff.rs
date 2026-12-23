@@ -17,7 +17,6 @@ use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
 mod fetch_only;
-pub(crate) mod hold;
 mod pool;
 mod roots;
 mod runner;

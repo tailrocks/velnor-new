@@ -6,18 +6,20 @@ use std::error::Error;
 
 use velnor_gen::{GenerateError, PrivateSourcesRefusal, expected_files};
 use velnor_model::{RepoPath, RepoView, WORKFLOW_PATH};
+use velnor_rust::LOCK_PATH;
 
-use super::hold::{HOLD, QUEUE, pinned};
 use super::{HANDOFF_SECTION, PRODUCER, ci_view, release_repo};
 use crate::facts::TestResult;
 use crate::yaml_tree::document;
 
+const BEFORE_QUEUE: &str = "0.1.142";
+const QUEUE: &str = "0.1.143";
 const POOL: &str = "ubuntu-26.04-scale-set";
 const LANE_POOL: &str = "ubuntu-26.04-scale-set-lane";
 const PRODUCER_POOL: &str = "ubuntu-26.04-scale-set-small";
 const KEY_WAIT: u64 = 15;
 const QUEUE_WAIT: u64 = 120;
-const FETCH_UPLOAD_AND_MARGIN: u64 = 10 + 5;
+const FETCH_AND_UPLOAD: u64 = 10;
 
 type Files = BTreeMap<RepoPath, String>;
 
@@ -37,6 +39,17 @@ fn lane() -> String {
 
 fn ci(config: &str) -> Result<RepoView, Box<dyn Error>> {
     ci_view(&["Cargo.toml"], config)
+}
+
+fn pinned(mut view: RepoView, helper: &str) -> Result<RepoView, Box<dyn Error>> {
+    let lock = String::from_utf8(view.files.remove(&LOCK_PATH).ok_or("no lock")?)?;
+    let older = lock
+        .strip_prefix("version = \"")
+        .and_then(|rest| rest.split('"').next())
+        .ok_or("no pinned version")?;
+    view.files
+        .insert(LOCK_PATH, lock.replace(older, helper).into_bytes());
+    Ok(view)
 }
 
 fn generated(view: RepoView, helper: &str) -> Result<Result<Files, GenerateError>, Box<dyn Error>> {
@@ -100,7 +113,7 @@ fn a_producer_with_a_pool_of_its_own_or_on_a_hosted_label_is_accepted() -> TestR
 
 #[test]
 fn below_the_helper_that_waits_for_a_queued_producer_a_shared_pool_is_still_accepted() -> TestResult {
-    generated(ci(&config("", POOL))?, HOLD)??;
+    generated(ci(&config("", POOL))?, BEFORE_QUEUE)??;
     Ok(())
 }
 
@@ -113,9 +126,8 @@ fn the_producer_may_run_as_long_as_a_short_job_may_wait_for_a_runner() -> TestRe
             .as_u64()
             .ok_or_else(|| "no timeout".into())
     };
-    let (before, after) = (timeout(HOLD)?, timeout(QUEUE)?);
-    let recipient = (before - KEY_WAIT - FETCH_UPLOAD_AND_MARGIN) / 2;
-    assert!(recipient < QUEUE_WAIT, "{before}");
-    assert_eq!(after, QUEUE_WAIT + KEY_WAIT + recipient + FETCH_UPLOAD_AND_MARGIN);
+    let before = timeout(BEFORE_QUEUE)?;
+    assert!(before - KEY_WAIT < QUEUE_WAIT, "{before}");
+    assert_eq!(timeout(QUEUE)?, QUEUE_WAIT + KEY_WAIT + FETCH_AND_UPLOAD);
     Ok(())
 }

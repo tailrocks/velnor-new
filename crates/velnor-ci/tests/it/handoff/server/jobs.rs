@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use super::{Server, State, count, lock};
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(super) struct FakeJob {
     name: String,
     status: String,
@@ -16,7 +16,6 @@ pub(super) struct FakeJob {
     early_steps: Vec<String>,
     steps_after: usize,
     listed_from: usize,
-    concluded_from: usize,
     starts_from: usize,
 }
 
@@ -48,7 +47,6 @@ impl Server {
             early_steps: Vec::new(),
             steps_after: 0,
             listed_from: 0,
-            concluded_from: 0,
             starts_from: 0,
         });
     }
@@ -92,16 +90,6 @@ impl Server {
         }
     }
 
-    pub(crate) fn conclude_job_from_call(&self, name: &str, call: usize) {
-        for job in lock(&self.state)
-            .jobs
-            .iter_mut()
-            .filter(|job| job.name == name)
-        {
-            job.concluded_from = call;
-        }
-    }
-
     pub(crate) fn start_job_from_call(&self, name: &str, call: usize) {
         for job in lock(&self.state)
             .jobs
@@ -111,61 +99,10 @@ impl Server {
             job.starts_from = call;
         }
     }
-
-    pub(crate) fn finish_job(&self, name: &str, conclusion: &str) {
-        for job in lock(&self.state)
-            .jobs
-            .iter_mut()
-            .filter(|job| job.name == name)
-        {
-            "completed".clone_into(&mut job.status);
-            job.conclusion = Some(conclusion.to_owned());
-        }
-    }
-
-    pub(crate) fn attempt(&self) -> u32 {
-        lock(&self.state).attempt
-    }
-
-    pub(crate) fn rerun(&self, names: &[&str], started: &str) {
-        let mut state = lock(&self.state);
-        state.attempt += 1;
-        started.clone_into(&mut state.attempt_started);
-        for job in state
-            .jobs
-            .iter_mut()
-            .filter(|job| names.contains(&job.name.as_str()))
-        {
-            *job = FakeJob {
-                name: job.name.clone(),
-                status: "queued".to_owned(),
-                ..FakeJob::default()
-            };
-        }
-    }
 }
 
-pub(super) fn attempt_route(state: &Mutex<State>, rest: &str) -> (u16, Vec<u8>) {
-    let (attempt, started) = {
-        let state = lock(state);
-        (state.attempt.to_string(), state.attempt_started.clone())
-    };
-    match rest.split_once('/') {
-        Some((asked, "jobs")) if asked == attempt => {
-            count(state, "jobs");
-            jobs(state)
-        }
-        None if rest == attempt => (
-            200,
-            serde_json::json!({ "run_attempt": attempt, "run_started_at": started })
-                .to_string()
-                .into_bytes(),
-        ),
-        _ => (404, br#"{"message":"no such attempt"}"#.to_vec()),
-    }
-}
-
-fn jobs(state: &Mutex<State>) -> (u16, Vec<u8>) {
+pub(super) fn jobs(state: &Mutex<State>) -> (u16, Vec<u8>) {
+    count(state, "jobs");
     let mut state = lock(state);
     state.job_calls += 1;
     let calls = state.job_calls;
@@ -201,7 +138,7 @@ fn jobs(state: &Mutex<State>) -> (u16, Vec<u8>) {
             serde_json::json!({
                 "name": job.name,
                 "status": if started { job.status.as_str() } else { "queued" },
-                "conclusion": job.conclusion.as_ref().filter(|_| calls >= job.concluded_from),
+                "conclusion": job.conclusion,
                 "started_at": job.started.as_ref().filter(|_| started),
                 "steps": steps,
             })

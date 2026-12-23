@@ -79,7 +79,6 @@
 . "$VELNOR_EXEC" sources	continue-on-error,env:CARGO_LOG,if,run
 . "$VELNOR_EXEC" sources	continue-on-error,env:CARGO_NET_OFFLINE,if,run
 . "$VELNOR_EXEC" sources	continue-on-error,if,run
-. "$VELNOR_EXEC" sources	env:ACTIONS_RUNTIME_TOKEN,env:GITHUB_TOKEN,env:VELNOR_API_URL,env:VELNOR_SOURCES_RECIPIENTS,run
 . "$VELNOR_EXEC" sources	env:GITHUB_TOKEN,env:VELNOR_API_URL,env:VELNOR_SOURCES_RECIPIENTS,env:VELNOR_SOURCES_SIGNING_KEY,if,run
 . "$VELNOR_EXEC" sources	env:GITHUB_TOKEN,env:VELNOR_API_URL,env:VELNOR_SOURCES_RECIPIENTS,run
 . "$VELNOR_EXEC" sources	env:GITHUB_TOKEN,env:VELNOR_API_URL,if,run

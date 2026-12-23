@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{PrivateSources, ReleaseAsset, ReleaseAssetPart};
+use velnor_model::helper_gates::SOURCES_QUEUE_HELPER;
+use velnor_model::{HelperRelease, PrivateSources, ReleaseAsset, ReleaseAssetPart};
 
-use super::hold::Hold;
 use super::{RECIPIENTS, SIGNING_SECRET, api_env, recipients};
 use crate::gate::{ON_DEFAULT_BRANCH, SAVING_EVENTS};
 use crate::pinned_actions::GITHUB_SCRIPT;
@@ -17,6 +17,9 @@ pub(crate) enum Name {
     Expression(String),
 }
 
+const QUEUE_WAIT_MINUTES: u16 = 120;
+const FETCH_AND_UPLOAD_MINUTES: u16 = 10;
+
 #[derive(Clone)]
 pub(crate) struct Candidate {
     pub key: String,
@@ -26,7 +29,6 @@ pub(crate) struct Candidate {
     pub fetches: Vec<RenderedStep>,
     pub cached: bool,
     pub assets: bool,
-    pub optional: bool,
 }
 
 pub(crate) fn any_selected(candidates: &[Candidate]) -> Option<String> {
@@ -43,11 +45,30 @@ pub(crate) fn any_selected(candidates: &[Candidate]) -> Option<String> {
     Some(format!("({})", groups.join(" || ")))
 }
 
+pub(crate) fn timeout_minutes(candidates: &[Candidate], helper: Option<&HelperRelease>) -> u16 {
+    let waits_for_queue =
+        helper.is_some_and(|helper| helper.version().at_least(SOURCES_QUEUE_HELPER));
+    let (queue, transfers) = if waits_for_queue {
+        (QUEUE_WAIT_MINUTES, FETCH_AND_UPLOAD_MINUTES)
+    } else {
+        (0, 0)
+    };
+    candidates
+        .iter()
+        .map(|candidate| candidate.timeout_minutes)
+        .max()
+        .map_or(0, |longest| {
+            longest
+                .max(queue)
+                .saturating_add(super::recipients::KEY_WAIT_MINUTES)
+                .saturating_add(transfers)
+        })
+}
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Guards {
     pub(crate) checked: bool,
     pub(crate) saves: bool,
-    pub(crate) hold: Option<Hold>,
 }
 
 pub(crate) fn steps(
@@ -58,14 +79,13 @@ pub(crate) fn steps(
     guards: Guards,
 ) -> Vec<RenderedStep> {
     let recipients = recipients::value(candidates, assets.len());
-    let mut steps = vec![budget(&recipients, guards.hold)];
+    let mut steps = vec![budget(&recipients)];
     steps.extend(asset_phase(sources, assets, guards.saves));
     for candidate in candidates {
         steps.extend(candidate_steps(sources, candidate, restore, guards.checked));
     }
     steps.push(runtime_env());
     steps.push(seal(&recipients, assets));
-    steps.extend(guards.hold.map(|hold| hold.step(candidates, assets.len())));
     steps
 }
 
@@ -236,15 +256,14 @@ fn redirected(
     }
 }
 
-fn budget(recipients: &Value, hold: Option<Hold>) -> RenderedStep {
+fn budget(recipients: &Value) -> RenderedStep {
     let mut env = api_env();
     env.push((RECIPIENTS.to_owned(), recipients.clone()));
     RenderedStep {
         name: "Check the request budget of the hand-off".to_owned(),
         env,
         run: Some(format!(
-            "velnor-ci sources budget --recipients-env {RECIPIENTS}{}",
-            hold.map_or_else(String::new, Hold::budget_argument)
+            "velnor-ci sources budget --recipients-env {RECIPIENTS}"
         )),
         ..RenderedStep::generated()
     }
@@ -320,7 +339,6 @@ mod tests {
             fetches: Vec::new(),
             cached: false,
             assets: true,
-            optional: false,
         }];
 
         let rendered = steps(
@@ -331,7 +349,6 @@ mod tests {
             Guards {
                 checked: false,
                 saves: true,
-                hold: None,
             },
         );
 

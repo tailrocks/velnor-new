@@ -281,7 +281,6 @@ mod job_trust_boundary_credential;
 mod job_trust_boundary_credential_env_test;
 mod job_trust_boundary_credential_write_test;
 mod job_trust_boundary_export_test;
-mod job_trust_boundary_hold_test;
 mod job_trust_boundary_mise;
 mod job_trust_boundary_mise_test;
 mod job_trust_boundary_probe;
