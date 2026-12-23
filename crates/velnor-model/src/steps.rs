@@ -122,6 +122,7 @@ pub enum StepKind {
     ToolsComponents,
     InputsAuditRoot(Option<RepoPath>),
     InputsAuditRootWithLintReads {
+        lint_job: JobId,
         directory: Option<RepoPath>,
         file: RepoPath,
     },

@@ -38,6 +38,23 @@ pub(crate) fn apply(
         setup_roots,
         after_merge,
     );
+    if !single && crate::audit_job::audit_when(facts) == Some(When::FullAuditOrPullRequest) {
+        for step in jobs.iter_mut().flat_map(|job| &mut job.steps) {
+            if passes_lint_reads(&step.kind) {
+                step.skip_after_merge_group = Some(PlanFrom::Job(PLAN_JOB));
+            }
+        }
+    }
+}
+
+const fn passes_lint_reads(kind: &StepKind) -> bool {
+    matches!(
+        kind,
+        StepKind::InputsReadsExport { .. }
+            | StepKind::UploadInputsReads { .. }
+            | StepKind::DownloadInputsReads { .. }
+            | StepKind::InputsAuditRootWithLintReads { .. }
+    )
 }
 
 fn mark(
