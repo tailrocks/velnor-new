@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use velnor_rust::LOCK_PATH;
 
 use crate::facts::TestResult;
-use crate::image_workflow::{edited, image, jobs, rendered, sample, step_named, steps, uses_of};
+use crate::image_workflow::{edited, image, jobs, pinned_plain, rendered, sample, step_named, steps, uses_of};
 
 const POOL: &str = "ubuntu-26.04-scale-set";
 const PUBLISH_POOL: &str = "ubuntu-26.04-scale-set-publish";
@@ -191,17 +191,7 @@ fn pinned_flow_at_0_1_132_builds_uncredentialed_oci_before_publish() -> TestResu
     let source = "1111111111111111111111111111111111111111";
     let checkout = "2222222222222222222222222222222222222222";
     let tree = "3333333333333333333333333333333333333333";
-    let view = edited("image-plain", |text| {
-        text.replace("attestations = false", "attestations = true").replace(
-            "[[image.registry]]",
-            &format!(
-                "[image.pinned]\nsource_sha = \"{source}\"\ncheckout_sha = \"{checkout}\"\ntree_sha = \"{tree}\"\npull_request = 192\nimage_run = 123\nci_run = 124\nartifact_id = 125\nartifact_sha256 = \"{}\"\nbinary_sha256 = \"{}\"\n\n[[image.registry]]",
-                "a".repeat(64),
-                "b".repeat(64)
-            ),
-        )
-    })?;
-    let workflow = image(&view)?;
+    let workflow = image(&pinned_plain()?)?;
     for suffix in ["oci", "publish"] {
         assert!(
             workflow["jobs"][format!("image-plain-svc-{suffix}")]["if"]

@@ -53,7 +53,7 @@ pub(crate) fn setup_buildx() -> RenderedStep {
     RenderedStep {
         with: vec![(
             "driver-opts".to_owned(),
-            Value::Text(format!("image={IMAGE_BUILDKIT}")),
+            Value::Text(format!("image={IMAGE_BUILDKIT},provenance-add-gha=false")),
         )],
         ..DOCKER_SETUP_BUILDX.step("Set up Docker Buildx".to_owned(), Trust::Generated)
     }

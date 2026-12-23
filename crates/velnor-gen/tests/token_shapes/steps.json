@@ -3134,29 +3134,6 @@
       "plain"
     ],
     "step": {
-      "name": "Set up Docker Buildx",
-      "uses": "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069",
-      "with": {
-        "driver-opts": "image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "image-cluster-svc-advance",
-      "image-cluster-svc-promote",
-      "image-cluster-svc-publish",
-      "image-multi-bin-svc-advance",
-      "image-multi-bin-svc-promote",
-      "image-ops-job-advance",
-      "image-ops-job-promote",
-      "image-plain-svc-advance",
-      "image-plain-svc-promote"
-    ],
-    "regions": [
-      "plain"
-    ],
-    "step": {
       "name": "Log in to docker.io",
       "uses": "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550",
       "with": {
@@ -5404,6 +5381,29 @@
       "if": "${{ always() && steps.release-assets-token.outputs.token != '' }}",
       "name": "Fetch the release assets, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch-assets --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
+    }
+  },
+  {
+    "jobs": [
+      "image-cluster-svc-advance",
+      "image-cluster-svc-promote",
+      "image-cluster-svc-publish",
+      "image-multi-bin-svc-advance",
+      "image-multi-bin-svc-promote",
+      "image-ops-job-advance",
+      "image-ops-job-promote",
+      "image-plain-svc-advance",
+      "image-plain-svc-promote"
+    ],
+    "regions": [
+      "plain"
+    ],
+    "step": {
+      "name": "Set up Docker Buildx",
+      "uses": "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069",
+      "with": {
+        "driver-opts": "image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c,provenance-add-gha=false"
+      }
     }
   }
 ]

@@ -40,6 +40,32 @@ pub(crate) fn rendered(name: &str) -> Result<Value, Box<dyn std::error::Error>> 
     image(&sample(name)?)
 }
 
+pub(crate) fn pinned_plain() -> Result<RepoView, Box<dyn std::error::Error>> {
+    let pin = format!(
+        "[image.pinned]\nsource_sha = \"{}\"\ncheckout_sha = \"{}\"\ntree_sha = \"{}\"\npull_request = 192\nimage_run = 123\nci_run = 124\nartifact_id = 125\nartifact_sha256 = \"{}\"\nbinary_sha256 = \"{}\"\n\n[[image.registry]]",
+        "1".repeat(40),
+        "2".repeat(40),
+        "3".repeat(40),
+        "a".repeat(64),
+        "b".repeat(64)
+    );
+    edited("image-plain", |text| {
+        text.replace("attestations = false", "attestations = true")
+            .replace("[[image.registry]]", &pin)
+    })
+}
+
+pub(crate) fn pinned_plain_with_older_helper() -> Result<RepoView, Box<dyn std::error::Error>> {
+    let mut view = pinned_plain()?;
+    let lock = RepoPath::new(".velnor/rust-ci.lock")?;
+    let original = String::from_utf8(view.files.remove(&lock).ok_or("no lock")?)?;
+    view.files.insert(
+        lock,
+        original.replacen("0.1.132", "0.1.121", 1).into_bytes(),
+    );
+    Ok(view)
+}
+
 pub(crate) fn jobs(
     workflow: &Value,
 ) -> Result<&serde_json::Map<String, Value>, Box<dyn std::error::Error>> {
@@ -243,6 +269,35 @@ fn the_pushed_image_carries_the_commit_tags_the_source_labels_and_the_declared_a
             assert_eq!(with["sbom"], false);
         }
         assert!(with.get("cache-from").is_none() && with.get("cache-to").is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn no_builder_records_the_github_event_in_the_provenance_of_an_image() -> TestResult {
+    let mut workflows = vec![
+        ("image-plain-svc-pinned-oci", image(&pinned_plain()?)?),
+        ("image-plain-svc-pinned-publish", image(&pinned_plain_with_older_helper()?)?),
+    ];
+    for (name, job) in [
+        ("image-plain", "image-plain-svc-oci"),
+        ("image-ghcr", "image-cluster-svc-publish"),
+        ("image-workspace", "image-multi-bin-svc-oci"),
+    ] {
+        workflows.push((job, rendered(name)?));
+    }
+    for (building_job, workflow) in workflows {
+        let builders = |job: &Value| uses_of(job, "docker/setup-buildx-action").len();
+        assert_eq!(builders(&workflow["jobs"][building_job]), 1, "{building_job}");
+        for (id, job) in jobs(&workflow)? {
+            for builder in uses_of(job, "docker/setup-buildx-action") {
+                let options = builder["with"]["driver-opts"].as_str().ok_or("no driver options")?;
+                assert!(
+                    options.split(',').any(|option| option == "provenance-add-gha=false"),
+                    "{id}: {options}"
+                );
+            }
+        }
     }
     Ok(())
 }

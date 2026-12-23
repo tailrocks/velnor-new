@@ -4,7 +4,7 @@
 use velnor_model::RepoPath;
 
 use crate::facts::TestResult;
-use crate::image_workflow::{CONFIG, edited, image, rendered, step_named, steps};
+use crate::image_workflow::{CONFIG, edited, image, pinned_plain_with_older_helper, rendered, step_named, steps};
 use serde_json::Value;
 
 fn assert_private_guard(job: &Value, upload_name: &str) -> TestResult {
@@ -41,15 +41,7 @@ fn pinned_publication_uses_only_reviewed_source_and_main_authority() -> TestResu
     let source = "1111111111111111111111111111111111111111";
     let checkout = "2222222222222222222222222222222222222222";
     let tree = "3333333333333333333333333333333333333333";
-    let mut view = edited("image-plain", |text| {
-        text.replace("attestations = false", "attestations = true").replace("[[image.registry]]", &format!("[image.pinned]\nsource_sha = \"{source}\"\ncheckout_sha = \"{checkout}\"\ntree_sha = \"{tree}\"\npull_request = 192\nimage_run = 123\nci_run = 124\nartifact_id = 125\nartifact_sha256 = \"{}\"\nbinary_sha256 = \"{}\"\n\n[[image.registry]]", "a".repeat(64), "b".repeat(64)))
-    })?;
-    let lock = RepoPath::new(".velnor/rust-ci.lock")?;
-    let original = String::from_utf8(view.files.remove(&lock).ok_or("no lock")?)?;
-    view.files.insert(
-        lock,
-        original.replacen("0.1.132", "0.1.121", 1).into_bytes(),
-    );
+    let mut view = pinned_plain_with_older_helper()?;
     let workflow = image(&view)?;
     assert!(
         workflow["jobs"]["image-plain-svc-publish"]["if"]

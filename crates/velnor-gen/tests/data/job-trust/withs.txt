@@ -366,7 +366,7 @@ docker/login-action.password=${{ secrets.DOCKERHUB_TOKEN }}
 docker/login-action.registry=ghcr.io
 docker/login-action.username=${{ github.actor }}
 docker/login-action.username=${{ secrets.DOCKERHUB_USERNAME }}
-docker/setup-buildx-action.driver-opts=image=moby/buildkit@sha{n}:baf{n}eb{n}c{n}c{n}c{n}fba{n}e{n}ebb{n}ba{n}eaf{n}d{n}ef{n}a{n}d{n}b{n}c
+docker/setup-buildx-action.driver-opts=image=moby/buildkit@sha{n}:baf{n}eb{n}c{n}c{n}c{n}fba{n}e{n}ebb{n}ba{n}eaf{n}d{n}ef{n}a{n}d{n}b{n}c,provenance-add-gha=false
 jdx/mise-action.add_shims_to_path=false
 jdx/mise-action.cache=false
 jdx/mise-action.cache_save=false
