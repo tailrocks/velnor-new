@@ -106,12 +106,16 @@ fn a_head_sha_in_capitals_is_the_same_commit() {
 
 #[test]
 fn a_run_of_the_same_number_in_another_base_repository_is_refused() {
-    let mut world = World::new();
-    let mut other = listed(100, 1, &json!([linked(7)]));
-    other["pull_requests"][0]["base"]["repo"]["url"] =
-        json!("https://api.github.com/repos/evil/other");
-    serve(&mut world, &[other]);
-    refused(&world, "does not list this pull request");
+    for url in [
+        "https://api.github.com/repos/evil/other".to_owned(),
+        format!("https://api.github.com/users/{REPOSITORY}"),
+    ] {
+        let mut world = World::new();
+        let mut other = listed(100, 1, &json!([linked(7)]));
+        other["pull_requests"][0]["base"]["repo"]["url"] = json!(url);
+        serve(&mut world, &[other]);
+        refused(&world, "does not list this pull request");
+    }
 }
 
 #[test]

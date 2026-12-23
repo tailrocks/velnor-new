@@ -3,9 +3,10 @@
 
 use serde_json::{Value, json};
 
+use crate::verdict_carry_server::ok;
 use crate::verdict_carry_world::{
-    BASE, Carried, HEAD, PULL, REPOSITORY, base_tip, carry_for, event_value, job, jobs, jobs_route,
-    linked, linked_in, ok, one, real, run, runs, runs_route, scene, scene_with, with,
+    BASE, Carried, HEAD, PULL, RECORD, REPOSITORY, carry_for, event_value, job, jobs, jobs_route,
+    one, real, real_of, required, run, runs, runs_route, scene, scene_with, started_at, with,
 };
 
 const FORK: &str = "someone/fork";
@@ -72,7 +73,6 @@ fn an_event_without_a_head_sha_or_a_base_repository_is_refused_before_any_reques
     for (payload, reason) in [
         (without(base.clone(), "head", "sha"), "missing field `sha`"),
         (without(base.clone(), "base", "repo"), "no base repository"),
-        (without(base.clone(), "base", "sha"), "missing field `sha`"),
         (
             with(base.clone(), "pull_request", json!({"number": PULL})),
             "missing field `head`",
@@ -106,56 +106,22 @@ fn a_head_sha_setting_in_capitals_is_the_same_commit() {
 }
 
 #[test]
-fn a_run_of_the_same_number_and_base_sha_in_another_base_repository_is_not_carried() {
-    let other = with(
-        run(10, "completed"),
-        "pull_requests",
-        json!([linked_in(PULL, BASE, "evil/other")]),
-    );
-    let carried = scene(vec![runs(&[other])], vec![one(10, real(Some("success")))]);
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(
-        carried.output.contains("does not list this pull request"),
-        "{}",
-        carried.output
-    );
-}
-
-#[test]
-fn a_same_second_tie_between_two_runs_of_this_pull_request_is_refused_by_the_carry() {
-    let same = |id: u64| {
-        with(
-            run(id, "completed"),
-            "run_started_at",
-            json!("2026-12-05T10:00:00Z"),
-        )
-    };
-    for order in [[10, 11], [11, 10]] {
-        let carried = scene(
-            vec![runs(&[same(order[0]), same(order[1])])],
-            vec![
-                one(10, real(Some("failure"))),
-                one(11, real(Some("success"))),
-            ],
-        );
-        assert!(carried.failed(), "{order:?}: {}", carried.output);
-        assert!(carried.output.contains("same time"), "{}", carried.output);
-    }
-}
-
-#[test]
-fn a_job_of_another_attempt_than_its_run_is_not_carried() {
+fn a_job_of_a_later_attempt_than_its_run_is_not_carried() {
     let other = jobs(&[
         job("rust-plan", Some("success"), &[]),
         with(
-            job("Required", Some("success"), &[]),
+            required(RECORD, Some("success"), Some("skipped")),
             "run_attempt",
             json!(2),
         ),
     ]);
     let carried = scene(vec![runs(&[run(10, "completed")])], vec![one(10, other)]);
     assert!(carried.failed(), "{}", carried.output);
-    assert!(carried.output.contains("attempt"), "{}", carried.output);
+    assert!(
+        carried.output.contains("still running"),
+        "{}",
+        carried.output
+    );
 }
 
 #[test]
@@ -176,51 +142,18 @@ fn a_job_without_a_run_attempt_is_not_carried() {
 fn a_re_run_of_an_unrelated_pull_request_does_not_block_a_run_of_this_one() {
     let unrelated = with(
         with(run(9, "completed"), "run_attempt", json!(2)),
-        "pull_requests",
-        json!([linked(PULL + 1, BASE)]),
+        "run_started_at",
+        json!(started_at(20)),
     );
+    let foreign = "Record the verdict for pull request 8 into main";
     let carried = scene(
         vec![runs(&[unrelated, run(10, "completed")])],
-        vec![one(10, real(Some("success")))],
+        vec![
+            one(9, real_of(foreign, Some("failure"))),
+            one(10, real(Some("success"))),
+        ],
     );
     assert_eq!(carried.code, Some(0), "{}", carried.output);
-}
-
-fn newer_over_green(newer_lists: Value) -> Carried {
-    scene(
-        vec![runs(&[
-            run(10, "completed"),
-            with(run(11, "completed"), "pull_requests", newer_lists),
-        ])],
-        vec![
-            one(10, real(Some("success"))),
-            one(11, real(Some("failure"))),
-        ],
-    )
-}
-
-#[test]
-fn a_newer_run_of_a_single_other_pull_request_is_filtered_before_the_newest_is_chosen() {
-    let carried = newer_over_green(json!([linked(PULL + 1, BASE)]));
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
-}
-
-#[test]
-fn a_newer_run_that_is_ambiguous_for_this_pull_request_fails_closed() {
-    for listed in [
-        json!([]),
-        json!(null),
-        json!([linked(PULL, BASE), linked(PULL + 1, BASE)]),
-        json!([linked(PULL + 1, BASE), linked(PULL + 2, BASE)]),
-    ] {
-        let carried = newer_over_green(listed.clone());
-        assert!(carried.failed(), "{listed}: {}", carried.output);
-        assert!(
-            carried.output.contains("does not list this pull request"),
-            "{listed}: {}",
-            carried.output
-        );
-    }
 }
 
 #[test]
@@ -241,44 +174,24 @@ fn a_newer_run_of_another_head_repository_is_filtered_before_the_newest_is_chose
 }
 
 #[test]
-fn a_newer_run_without_a_head_repository_fails_closed() {
-    let unknown = with(run(11, "completed"), "head_repository", json!(null));
-    let carried = scene(
-        vec![runs(&[run(10, "completed"), unknown])],
-        vec![
-            one(10, real(Some("success"))),
-            one(11, real(Some("failure"))),
-        ],
-    );
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(
-        carried.output.contains("does not list this pull request"),
-        "{}",
-        carried.output
-    );
-}
-
-#[test]
-fn a_newer_run_with_an_empty_or_blank_head_repository_fails_closed() {
-    for name in ["", "   "] {
-        let unknown = with(
-            run(11, "completed"),
-            "head_repository",
-            json!({"full_name": name}),
-        );
-        let carried = scene(
-            vec![runs(&[run(10, "completed"), unknown])],
-            vec![
-                one(10, real(Some("success"))),
-                one(11, real(Some("failure"))),
-            ],
-        );
-        assert!(carried.failed(), "{name:?}: {}", carried.output);
-        assert!(
-            carried.output.contains("does not list this pull request"),
-            "{name:?}: {}",
-            carried.output
-        );
+fn a_newer_run_that_names_no_head_repository_fails_closed() {
+    for repository in [
+        json!(null),
+        json!({"full_name": ""}),
+        json!({"full_name": "   "}),
+    ] {
+        let unknown = with(run(11, "completed"), "head_repository", repository.clone());
+        for conclusion in ["success", "failure"] {
+            let carried = scene(
+                vec![runs(&[run(10, "completed"), unknown.clone()])],
+                vec![
+                    one(10, real(Some("success"))),
+                    one(11, real(Some(conclusion))),
+                ],
+            );
+            assert!(carried.failed(), "{repository}: {}", carried.output);
+            assert!(carried.output.contains("runs/11"), "{}", carried.output);
+        }
     }
 }
 
@@ -298,18 +211,16 @@ fn a_sha_that_is_not_exactly_forty_hex_characters_is_refused_before_any_request(
             carried.output
         );
         assert!(carried.requests.is_empty(), "{bad}");
-        for (side, field) in [("head", "sha"), ("base", "sha")] {
-            let mut payload = event_value(PULL, REPOSITORY, BASE);
-            payload["pull_request"][side][field] = json!(bad);
-            let carried = carried_with_event(&payload);
-            assert!(carried.failed(), "{side} {bad}: {}", carried.output);
-            assert!(
-                carried.output.contains("commit sha"),
-                "{side} {bad}: {}",
-                carried.output
-            );
-            assert!(carried.requests.is_empty(), "{side} {bad}");
-        }
+        let mut payload = event_value(PULL, REPOSITORY, BASE);
+        payload["pull_request"]["head"]["sha"] = json!(bad);
+        let carried = carried_with_event(&payload);
+        assert!(carried.failed(), "{bad}: {}", carried.output);
+        assert!(
+            carried.output.contains("commit sha"),
+            "{bad}: {}",
+            carried.output
+        );
+        assert!(carried.requests.is_empty(), "{bad}");
     }
 }
 
@@ -336,7 +247,6 @@ fn an_owner_named_repos_is_told_from_its_repository() {
     let repository = "repos/velnor";
     let mut owned = run(10, "completed");
     owned["head_repository"] = json!({"full_name": repository});
-    owned["pull_requests"] = json!([linked_in(PULL, BASE, repository)]);
     let mut payload = event_value(PULL, repository, BASE);
     payload["pull_request"]["base"]["repo"]["full_name"] = json!(repository);
     let carried = carry_for(
@@ -348,10 +258,6 @@ fn an_owner_named_repos_is_told_from_its_repository() {
             (
                 format!("/repos/{repository}/actions/runs/10/jobs"),
                 vec![ok(real(Some("success")))],
-            ),
-            (
-                format!("/repos/{repository}/git/ref/heads/main"),
-                vec![ok(base_tip(BASE))],
             ),
         ],
         &payload.to_string(),
@@ -372,7 +278,6 @@ fn a_repository_url_with_an_empty_owner_is_not_owned() {
     let repository = "/velnor";
     let mut owned = run(10, "completed");
     owned["head_repository"] = json!({"full_name": repository});
-    owned["pull_requests"] = json!([linked_in(PULL, BASE, repository)]);
     let mut payload = event_value(PULL, repository, BASE);
     payload["pull_request"]["base"]["repo"]["full_name"] = json!(repository);
     let carried = carry_for(

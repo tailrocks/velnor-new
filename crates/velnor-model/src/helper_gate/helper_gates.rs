@@ -115,6 +115,7 @@ pub const TOOLS_SAVE_TIMEOUT_HELPER: HelperGate = HelperGate::named("TOOLS_SAVE_
 pub const TOOLS_VERIFY_HELPER: HelperGate = HelperGate::named("TOOLS_VERIFY_HELPER", 109).via("984afb1ed5");
 pub const UBUNTU_2604_HELPER: HelperGate = HelperGate::named("UBUNTU_2604_HELPER", 125).via("7ee22a983b");
 pub const UNIQUE_INSTALL_DIR_HELPER: HelperGate = HelperGate::named("UNIQUE_INSTALL_DIR_HELPER", 132);
+pub const VERDICT_RECORD_HELPER: HelperGate = HelperGate::named("VERDICT_RECORD_HELPER", 143);
 pub const VERSION_GROUPS_HELPER: HelperGate = HelperGate::named("VERSION_GROUPS_HELPER", 97);
 
 pub const ALL: &[HelperGate] = &[
@@ -229,5 +230,6 @@ pub const ALL: &[HelperGate] = &[
     TOOLS_VERIFY_HELPER,
     UBUNTU_2604_HELPER,
     UNIQUE_INSTALL_DIR_HELPER,
+    VERDICT_RECORD_HELPER,
     VERSION_GROUPS_HELPER,
 ];
