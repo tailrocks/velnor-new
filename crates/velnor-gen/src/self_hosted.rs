@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use velnor_model::{PRIVATE_SOURCES_JOB, RepoPath, names_known_github_runner};
+use velnor_model::{PRIVATE_SOURCES_JOB, RepoPath, RustCiConfig, names_known_github_runner};
 
 use crate::workflow_triggers::parse_workflow;
 use crate::{GenerateError, PrivateSourcesRefusal};
@@ -67,7 +67,25 @@ pub(crate) fn require_no_hosted_runner(
 
 pub(crate) fn require_own_producer_pool(
     files: &BTreeMap<RepoPath, String>,
+    config: &RustCiConfig,
+    workflow_labels: &[String],
 ) -> Result<(), GenerateError> {
+    let Some(sources) = config
+        .private_sources
+        .as_ref()
+        .filter(|sources| sources.handoff().is_some())
+    else {
+        return Ok(());
+    };
+    let producer = sources.producer_runner();
+    let label = producer.as_str();
+    let declared_self_hosted = config.hosted_runners.declares_self_hosted(label)
+        || workflow_labels
+            .iter()
+            .any(|declared| declared.eq_ignore_ascii_case(label));
+    if names_known_github_runner(label) && !declared_self_hosted {
+        return Ok(());
+    }
     for (path, text) in files
         .iter()
         .filter(|(path, _)| path.as_str().starts_with(".github/workflows/"))
@@ -75,13 +93,11 @@ pub(crate) fn require_own_producer_pool(
         let Some(document) = parse_workflow(text) else {
             continue;
         };
-        let Some(label) = document["jobs"][PRIVATE_SOURCES_JOB.as_str()]["runs-on"]
-            .as_str()
-            .filter(|label| !names_known_github_runner(label))
-        else {
+        let jobs = document["jobs"].as_object();
+        if !jobs.is_some_and(|jobs| jobs.contains_key(PRIVATE_SOURCES_JOB.as_str())) {
             continue;
-        };
-        for (id, job) in document["jobs"].as_object().into_iter().flatten() {
+        }
+        for (id, job) in jobs.into_iter().flatten() {
             if opens_sources(job)
                 && (names(&job["runs-on"], label) || names(&job["strategy"]["matrix"], label))
             {

@@ -11,19 +11,17 @@ use super::{Fixture, assert_untouched, fixture};
 
 const DIVISOR: &str = "120";
 const LISTING_PAST_THE_WAIT: usize = 45;
+const CALLS_PAST_THE_WAIT: usize = 10;
 
-fn open_a_late_copy(f: &Fixture) -> Result<Output, Box<dyn std::error::Error>> {
-    f.sealed()?;
+fn open_a_copy(f: &Fixture, from_listing: usize) -> Result<Output, Box<dyn std::error::Error>> {
     let copy = f
         .world
         .server
         .artifact("velnor-sources-test-a-1")
         .ok_or("no copy")?;
-    f.world.server.put_artifact_from_listing(
-        "velnor-sources-test-a-1",
-        copy,
-        LISTING_PAST_THE_WAIT,
-    );
+    f.world
+        .server
+        .put_artifact_from_listing("velnor-sources-test-a-1", copy, from_listing);
     let mut command = f.world.base(&f.a);
     command
         .env("VELNOR_CI_TIMEOUT_DIVISOR", DIVISOR)
@@ -34,28 +32,72 @@ fn open_a_late_copy(f: &Fixture) -> Result<Output, Box<dyn std::error::Error>> {
     run(&mut command)
 }
 
-#[test]
-fn handoff_open_does_not_count_the_time_private_sources_waits_for_a_runner() -> TestResult {
-    let f = fixture("handoff-producer-queued")?;
-    f.world
-        .server
-        .set_job("private-sources", "queued", None, None);
-    let output = open_a_late_copy(&f)?;
+fn sealed_by_a_running_producer(
+    name: &str,
+) -> Result<(Fixture, usize), Box<dyn std::error::Error>> {
+    let f = fixture(name)?;
+    f.sealed()?;
+    f.world.server.set_job(
+        "private-sources",
+        "in_progress",
+        None,
+        Some(&minutes_ago(0)),
+    );
+    let listings = f.world.server.count("jobs");
+    Ok((f, listings))
+}
+
+fn assert_opened_after_the_start(f: &Fixture) -> TestResult {
+    let lists = f.world.server.count("list");
+    let output = open_a_copy(f, 2)?;
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(f.a.cargo().join("git/db/dep-1/HEAD").is_file());
+    assert!(
+        f.world.server.count("list") - lists <= 3,
+        "no artifact listing while no copy can exist"
+    );
     Ok(())
+}
+
+#[test]
+fn handoff_open_does_not_count_the_time_private_sources_waits_for_a_runner() -> TestResult {
+    let (f, before) = sealed_by_a_running_producer("handoff-producer-queued")?;
+    f.world
+        .server
+        .start_job_from_call("private-sources", before + CALLS_PAST_THE_WAIT);
+    assert_opened_after_the_start(&f)
+}
+
+#[test]
+fn handoff_open_does_not_count_the_time_before_private_sources_is_listed() -> TestResult {
+    let (f, before) = sealed_by_a_running_producer("handoff-producer-unlisted")?;
+    f.world
+        .server
+        .list_job_from_call("private-sources", before + CALLS_PAST_THE_WAIT);
+    assert_opened_after_the_start(&f)
+}
+
+#[test]
+fn handoff_open_outlasts_a_failed_listing_while_private_sources_is_queued() -> TestResult {
+    let (f, before) = sealed_by_a_running_producer("handoff-producer-queued-error")?;
+    f.world
+        .server
+        .start_job_from_call("private-sources", before + 5);
+    f.world.server.fail_jobs_calls(before + 2..=before + 4);
+    assert_opened_after_the_start(&f)
 }
 
 #[test]
 fn handoff_open_still_gives_up_on_a_private_sources_that_runs_and_seals_nothing() -> TestResult {
     let f = fixture("handoff-producer-silent")?;
+    f.sealed()?;
     f.world.server.set_job(
         "private-sources",
         "in_progress",
         None,
         Some(&minutes_ago(1)),
     );
-    let output = open_a_late_copy(&f)?;
+    let output = open_a_copy(&f, LISTING_PAST_THE_WAIT)?;
     assert!(!output.status.success());
     assert!(
         stderr(&output).contains("private-sources must run again"),
@@ -63,6 +105,23 @@ fn handoff_open_still_gives_up_on_a_private_sources_that_runs_and_seals_nothing(
         stderr(&output)
     );
     assert!(f.world.server.count("list") < LISTING_PAST_THE_WAIT);
+    assert_untouched(&f.a);
+    Ok(())
+}
+
+#[test]
+fn handoff_open_gives_up_when_a_queued_private_sources_starts_and_seals_nothing() -> TestResult {
+    let (f, before) = sealed_by_a_running_producer("handoff-producer-queued-silent")?;
+    f.world
+        .server
+        .start_job_from_call("private-sources", before + 3);
+    let output = open_a_copy(&f, LISTING_PAST_THE_WAIT)?;
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("private-sources must run again"),
+        "{}",
+        stderr(&output)
+    );
     assert_untouched(&f.a);
     Ok(())
 }

@@ -17,6 +17,7 @@ pub(super) struct FakeJob {
     steps_after: usize,
     listed_from: usize,
     concluded_from: usize,
+    starts_from: usize,
 }
 
 impl Server {
@@ -48,6 +49,7 @@ impl Server {
             steps_after: 0,
             listed_from: 0,
             concluded_from: 0,
+            starts_from: 0,
         });
     }
 
@@ -97,6 +99,16 @@ impl Server {
             .filter(|job| job.name == name)
         {
             job.concluded_from = call;
+        }
+    }
+
+    pub(crate) fn start_job_from_call(&self, name: &str, call: usize) {
+        for job in lock(&self.state)
+            .jobs
+            .iter_mut()
+            .filter(|job| job.name == name)
+        {
+            job.starts_from = call;
         }
     }
 
@@ -185,11 +197,12 @@ fn jobs(state: &Mutex<State>) -> (u16, Vec<u8>) {
                     }),
                 })
                 .collect();
+            let started = calls >= job.starts_from;
             serde_json::json!({
                 "name": job.name,
-                "status": job.status,
+                "status": if started { job.status.as_str() } else { "queued" },
                 "conclusion": job.conclusion.as_ref().filter(|_| calls >= job.concluded_from),
-                "started_at": job.started,
+                "started_at": job.started.as_ref().filter(|_| started),
                 "steps": steps,
             })
         })

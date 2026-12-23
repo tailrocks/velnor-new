@@ -15,6 +15,8 @@ pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"
 const BASE_DELAY_SECONDS: u64 = 5;
 const CEILING_SECONDS: u64 = 60;
 const MIN_JITTER: f64 = 0.75;
+const QUEUED_POLL: Duration = Duration::from_mins(2);
+const QUEUED_JITTER: f64 = 0.2;
 pub(crate) const BUDGET_WINDOW_MINUTES: u64 = 60;
 pub(crate) const REQUESTS_PER_POLL: u64 = 2;
 pub const PRODUCER_CHECK_EVERY: u32 = 4;
@@ -116,10 +118,22 @@ pub fn poll_delay(round: u32, jitter: f64) -> Duration {
 }
 
 #[must_use]
+pub fn queued_poll_delay(jitter: f64) -> Duration {
+    QUEUED_POLL.mul_f64(1.0 + QUEUED_JITTER * jitter.clamp(0.0, 1.0))
+}
+
+#[must_use]
+pub fn copy_wait_left(producer_started_at: i64, now: i64) -> Duration {
+    let running = u64::try_from(now - producer_started_at).unwrap_or(0);
+    Duration::from_secs(u64::from(KEY_WAIT_MINUTES) * 60)
+        .saturating_sub(Duration::from_secs(running))
+}
+
+#[must_use]
 pub fn required_requests(timeouts: &[u32]) -> u64 {
     let longest = timeouts
         .iter()
-        .map(|minutes| u64::from(minutes + KEY_WAIT_MINUTES))
+        .map(|minutes| u64::from(queue_wait_minutes(*minutes) + KEY_WAIT_MINUTES))
         .max()
         .unwrap_or(0)
         .min(BUDGET_WINDOW_MINUTES);

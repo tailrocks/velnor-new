@@ -23,6 +23,16 @@ struct Stored {
     visible_after: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UploadFault {
+    TakesNothing,
+    NeverAnswers,
+    TakesSlowly,
+}
+
+const SLOW_PARTS: usize = 8;
+const SLOW_GAP: Duration = Duration::from_millis(700);
+
 #[derive(Debug, Default)]
 struct State {
     artifacts: BTreeMap<String, Stored>,
@@ -37,7 +47,7 @@ struct State {
     listings: usize,
     next_id: u64,
     download_pace: (Duration, bool),
-    stalled_uploads: usize,
+    faulty_uploads: Option<(UploadFault, usize)>,
 }
 
 #[derive(Debug, Clone)]
@@ -93,8 +103,8 @@ impl Server {
         lock(&self.state).download_pace = (gap, stall);
     }
 
-    pub(crate) fn stall_uploads(&self, times: usize) {
-        lock(&self.state).stalled_uploads = times;
+    pub(crate) fn fault_uploads(&self, fault: UploadFault, times: usize) {
+        lock(&self.state).faulty_uploads = Some((fault, times));
     }
 
     pub(crate) fn artifact(&self, name: &str) -> Option<Vec<u8>> {
@@ -136,18 +146,10 @@ fn read_request(stream: &mut TcpStream, state: &Mutex<State>) -> Option<(String,
     let text = String::from_utf8_lossy(&head).into_owned();
     let mut first = text.lines().next()?.split_whitespace();
     let (method, path) = (first.next()?.to_owned(), first.next()?.to_owned());
-    if method == "PUT" {
-        count(state, "upload");
-        let stalls = {
-            let mut state = lock(state);
-            let stalls = state.stalled_uploads > 0;
-            state.stalled_uploads = state.stalled_uploads.saturating_sub(1);
-            stalls
-        };
-        if stalls {
-            thread::sleep(Duration::from_mins(5));
-            return None;
-        }
+    let fault = (method == "PUT").then(|| next_upload(state)).flatten();
+    if fault == Some(UploadFault::TakesNothing) {
+        thread::sleep(Duration::from_mins(5));
+        return None;
     }
     let length = text
         .lines()
@@ -159,8 +161,27 @@ fn read_request(stream: &mut TcpStream, state: &Mutex<State>) -> Option<(String,
         .and_then(|value| value.trim().parse::<usize>().ok())
         .unwrap_or(0);
     let mut body = vec![0_u8; length];
-    stream.read_exact(&mut body).ok()?;
+    if fault == Some(UploadFault::TakesSlowly) {
+        for part in body.chunks_mut(length.div_ceil(SLOW_PARTS).max(1)) {
+            thread::sleep(SLOW_GAP);
+            stream.read_exact(part).ok()?;
+        }
+    } else {
+        stream.read_exact(&mut body).ok()?;
+    }
+    if fault == Some(UploadFault::NeverAnswers) {
+        thread::sleep(Duration::from_mins(5));
+        return None;
+    }
     Some((method, path, body))
+}
+
+fn next_upload(state: &Mutex<State>) -> Option<UploadFault> {
+    count(state, "upload");
+    let mut state = lock(state);
+    let (fault, left) = state.faulty_uploads?;
+    state.faulty_uploads = left.checked_sub(1).map(|left| (fault, left));
+    (left > 0).then_some(fault)
 }
 
 const TRICKLE: usize = 24;

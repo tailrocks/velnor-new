@@ -10,15 +10,17 @@ use std::time::{Duration, Instant};
 use x25519_dalek::StaticSecret;
 
 use super::MAX_ARCHIVE_ENTRIES;
-use super::api::{COPY_LIMIT, RunApi};
+use super::api::{COPY_LIMIT, JobEntry, RunApi};
 use super::bundle::{extract, sha256_file, sha256_reader, staged_path};
 use super::install::replace_tree;
 use super::zip_index::{IndexBudget, MAX_INDEX_BYTES, check_archive_directory};
 use crate::cli::SourcesOpenArgs;
 use crate::error::CiError;
+use crate::escape::stderr_line;
 use crate::handoff::{
     CARGO_TREES, JobKey, JobState, KEY_WAIT_MINUTES, PRIVATE_SOURCES_JOB, SEALED_FILE,
-    SIGNATURE_FILE, Target, poll_delay, producer_due, producer_ended, signing_message,
+    SIGNATURE_FILE, Target, copy_wait_left, poll_delay, producer_due, producer_ended,
+    queued_poll_delay, signing_message,
 };
 use crate::handoff_crypto::{OpenReader, verify};
 use crate::io::artifact_api::harness_divisor;
@@ -70,21 +72,13 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
     let name = job.sources_artifact(api.ctx.attempt);
     let wait = Duration::from_secs(u64::from(KEY_WAIT_MINUTES) * 60) / harness_divisor();
     let mut deadline = Instant::now() + wait;
+    let mut start_seen = None;
     for round in 0_u32.. {
         if let Some(found) = find(api, &name)? {
             return fetch_into(api, found, from, temp);
         }
-        let producer = if producer_due(round) {
-            api.jobs()?
-                .into_iter()
-                .find(|job| job.name == PRIVATE_SOURCES_JOB)
-        } else {
-            None
-        };
-        if let Some(producer) = producer {
-            if producer.state == JobState::Queued {
-                deadline = Instant::now() + wait;
-            }
+        if producer_due(round) {
+            let producer = started_producer(api)?;
             if let Some(reason) = producer_ended(&producer.state, api.ctx.attempt) {
                 return match find(api, &name)? {
                     Some(found) => fetch_into(api, found, from, temp),
@@ -94,6 +88,12 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
                     None => Err(CiError::new(reason)),
                 };
             }
+            if let JobState::Running { started_at } = producer.state
+                && start_seen.replace(started_at) != Some(started_at)
+            {
+                let left = copy_wait_left(started_at, super::now_epoch()) / harness_divisor();
+                deadline = deadline.max(Instant::now() + left);
+            }
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -102,6 +102,29 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
         std::thread::sleep((poll_delay(round, super::jitter()) / harness_divisor()).min(remaining));
     }
     Err(CiError::new(RERUN_MESSAGE))
+}
+
+fn started_producer(api: &RunApi) -> Result<JobEntry, CiError> {
+    let mut waits = false;
+    loop {
+        match api.jobs() {
+            Ok(jobs) => {
+                let started = jobs
+                    .into_iter()
+                    .find(|job| job.name == PRIVATE_SOURCES_JOB && job.state != JobState::Queued);
+                if let Some(producer) = started {
+                    return Ok(producer);
+                }
+                waits = true;
+            }
+            Err(why) if waits => eprintln!(
+                "{}",
+                stderr_line(&format!("cannot list the jobs, trying again: {why}"))
+            ),
+            Err(why) => return Err(why),
+        }
+        std::thread::sleep(queued_poll_delay(super::jitter()) / harness_divisor());
+    }
 }
 
 fn carried_over(api: &RunApi, producer_started_at: Option<i64>) -> bool {

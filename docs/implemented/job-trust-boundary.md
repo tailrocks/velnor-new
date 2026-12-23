@@ -680,9 +680,12 @@ sealed copies are signed, so a compiling job can trust only what
    today (see "One bundle per job"). On a trusted event where the token is
    withheld and nothing was fetched it seals an empty bundle.
 4. A compiling job polls for its own copy, with the same backoff, for at most 15
-   minutes, and downloads it. It stops waiting as soon as the jobs API shows
-   `private-sources` finished without its copy, which it checks on every 4th
-   poll. The download is a zip of two files, untrusted until the signature
+   minutes, and downloads it. From helper 0.1.144 the 15 minutes start when
+   `private-sources` has its runner: while that job is queued, or not listed yet
+   because the jobs it needs still run, the compiling job looks only at the jobs
+   API, every 2 minutes, and a failed listing does not end the wait. It stops
+   waiting when the jobs API shows `private-sources` finished without its copy,
+   which it checks on every 4th poll. The download is a zip of two files, untrusted until the signature
    verifies, so preflight and archive indexing together read at most 256 KiB
    from it, and a zip with more than two entries is refused before the
    signature is looked at. `velnor-ci sources
@@ -899,8 +902,8 @@ by this decision.
   `[private_sources].signing_public_key`, and `doctor` checks that the two match
   where it can.
 - The environment has no custom protection rules and no required reviewers: a
-  job that waits for approval would hold `private-sources` past the compiling
-  jobs' wait. Any deployment branch policy must admit the refs the workflow
+  `private-sources` that waits for approval counts as queued, so the compiling
+  jobs would wait for it up to their own `timeout-minutes`. Any deployment branch policy must admit the refs the workflow
   runs on, `refs/pull/*/merge` and `gh-readonly-queue/*` included.
 - Delete any repository or organization secret named `private_key` or
   `sources_signing_key`: it would be
@@ -941,7 +944,9 @@ preconditions that generation cannot check:
   run in progress, or the shared pool is large enough for every waiting job and
   every producer. From helper 0.1.144 only the first form is accepted:
   generation refuses a self-hosted label that a job which opens a copy uses
-  too. When such jobs fill a shared pool, each holds a runner and waits for a
+  too. What `rust-ci.toml` and `workflows.toml` declare decides, not the
+  spelling of the label. Two labels of one pool are not visible to generation.
+  When such jobs fill a shared pool, each holds a runner and waits for a
   job that cannot start, and no size of the pool rules that out for every load.
 
 The risk that remains is that an ephemeral self-hosted runner is weaker

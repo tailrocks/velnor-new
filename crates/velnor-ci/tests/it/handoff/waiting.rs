@@ -145,6 +145,12 @@ fn handoff_open_checks_the_producer_only_on_the_rounds_the_budget_prices() -> Te
     f.world
         .server
         .put_artifact_from_listing("velnor-sources-test-a-1", copy, 3);
+    f.world.server.set_job(
+        "private-sources",
+        "in_progress",
+        None,
+        Some(&minutes_ago(1)),
+    );
     let (lists, jobs) = (f.world.server.count("list"), f.world.server.count("jobs"));
     let output = f.open_a()?;
     assert!(output.status.success(), "{}", stderr(&output));
@@ -232,7 +238,7 @@ fn handoff_the_budget_only_warns_when_the_remaining_requests_do_not_cover_the_ho
     let world = World::new("handoff-budget-hold");
     let jobs: &[(&str, &str, u32, &[usize])] = &[("test-a", "test-a", 30, &[])];
     for (remaining, hold_minutes, warns) in
-        [(165, "0", false), (165, "30", true), (200, "30", false)]
+        [(200, "0", false), (200, "30", true), (214, "30", false)]
     {
         let output = budget(&world, remaining, jobs, hold_minutes)?;
         assert!(output.status.success(), "{}", stderr(&output));
