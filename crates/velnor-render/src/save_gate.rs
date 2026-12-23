@@ -304,10 +304,12 @@ mod tests {
                 file: RepoPath::from_static("lint-reads"),
             }),
             step(StepKind::InputsAuditRootWithLintReads {
+                lint_job: velnor_model::JobId::from_static("lint"),
                 directory: root_a,
                 file: RepoPath::from_static("lint-reads"),
             }),
             step(StepKind::InputsAuditRootWithLintReads {
+                lint_job: velnor_model::JobId::from_static("lint"),
                 directory: root_b,
                 file: RepoPath::from_static("lint-reads"),
             }),
