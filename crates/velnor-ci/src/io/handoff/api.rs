@@ -126,6 +126,10 @@ impl RunApi {
         Ok(parsed.run_started_at.as_deref().and_then(parse_utc))
     }
 
+    pub(super) fn remaining_requests(&self) -> Result<u64, CiError> {
+        remaining_requests(&self.api)
+    }
+
     pub(super) fn artifacts(&self, name: Option<&str>) -> Result<Vec<Listed>, CiError> {
         self.api.list_named(&self.ctx.repo, self.ctx.run_id, name)
     }
@@ -169,11 +173,15 @@ impl RunApi {
     }
 }
 
-pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
-    let api = ArtifactApi::new(crate::io::api_url(), crate::io::token()?, Bound::DEFAULT);
+fn remaining_requests(api: &ArtifactApi) -> Result<u64, CiError> {
     let limits: RateLimit = serde_json::from_slice(&api.json("/rate_limit")?)
         .map_err(|e| CiError::new(format!("GET /rate_limit: not a rate limit: {e}")))?;
-    let remaining = limits.resources.core.remaining;
+    Ok(limits.resources.core.remaining)
+}
+
+pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
+    let api = ArtifactApi::new(crate::io::api_url(), crate::io::token()?, Bound::DEFAULT);
+    let remaining = remaining_requests(&api)?;
     let recipients = super::recipients(&args.recipients_env, usize::MAX)?;
     let timeouts: Vec<u32> = recipients
         .iter()

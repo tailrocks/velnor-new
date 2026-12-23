@@ -75,7 +75,7 @@ fn a_producer_with_a_hold_passes_every_job_guard() -> TestResult {
 #[test]
 fn a_hold_or_budget_step_that_differs_from_the_rendered_one_is_reported() -> TestResult {
     let mut mutants = Vec::new();
-    for (command, argument) in [("sources hold ", "--minutes "), ("sources budget ", "--hold-minutes ")] {
+    for (command, argument) in [("sources hold ", "--minutes "), ("sources hold ", "--until-job-minute "), ("sources budget ", "--hold-minutes ")] {
         for step in steps_running(command)? {
             let run = step["run"].as_str().ok_or("no run")?;
             let (head, minutes) = run.rsplit_once(argument).ok_or("no minutes")?;

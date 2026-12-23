@@ -228,7 +228,7 @@ fn handoff_the_budget_only_warns_when_the_remaining_requests_do_not_cover_the_ho
     let world = World::new("handoff-budget-hold");
     let jobs: &[(&str, &str, u32, &[usize])] = &[("test-a", "test-a", 30, &[])];
     for (remaining, hold_minutes, warns) in
-        [(200, "0", false), (200, "30", true), (300, "30", false)]
+        [(165, "0", false), (165, "30", true), (200, "30", false)]
     {
         let output = budget(&world, remaining, jobs, hold_minutes)?;
         assert!(output.status.success(), "{}", stderr(&output));

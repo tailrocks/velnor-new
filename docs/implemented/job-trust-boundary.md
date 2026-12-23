@@ -728,28 +728,40 @@ time, `private-sources` can stay alive for up to the longest
 `timeout-minutes` of a selected job plus 15 minutes, for example on a
 serialized pool. From helper 0.1.143 it then also stays until the jobs that got
 a copy have ended (see "Re-runs"). It holds one runner for that time (a hosted one by default,
-which counts against the account's hosted concurrency and bills its minutes), and it polls about once
-a minute, both at the backoff ceiling and in the hold, at most two requests per
-poll. That is at most about 120 requests in an hour of the hold.
+which counts against the account's hosted concurrency and bills its minutes). At the backoff ceiling
+it polls about once a minute, at most two requests per poll. In the hold it reads
+`GET /rate_limit`, which costs no request, and polls every 15 to 20 seconds while
+more than 700 requests remain, every 5 minutes below 400, and every minute
+between. So parallel holds leave the requests that the hand-off of another run
+needs. `Required` waits for `private-sources` too, so the hold adds the time to
+its next poll to the critical path of a run: at most about 20 seconds with a full
+budget, a minute with a used one, and 5 minutes when it is nearly spent.
 
 Re-runs. A re-run of a compiling job generates a new key pair, and the copy
 sealed in the earlier attempt is not sealed to it. The re-run therefore needs
 `private-sources` to run again, and GitHub's "Re-run failed jobs" runs it again
 only when it failed. From helper 0.1.143 the step after the seal, `velnor-ci
-sources hold --recipients-env <name> --minutes <n>`, makes it fail when a job
+sources hold --recipients-env <name> --minutes <n> --until-job-minute <m>`, makes it fail when a job
 that got a copy failed:
 
-- It lists the jobs of the attempt about every 60 seconds. `success`, `skipped`
+- It lists the jobs of the attempt again and again. `success`, `skipped`
   and `neutral` count as done. Any other conclusion fails the step at once; a
-  completed job without a conclusion is listed once more before it counts. A
+  completed job without a conclusion counts only when the next listing still has none. A
   job that is not listed yet and an API error are waited for.
-- It holds no signing key, and its `ACTIONS_RUNTIME_TOKEN` is empty.
+- The step holds no signing key, and its `ACTIONS_RUNTIME_TOKEN` is empty. The
+  job still holds more than the step: the runner keeps the App key and the
+  signing key in memory until the job ends, and the staged sources stay on its
+  disk. The hold makes that time overlap with the repository code of the
+  compiling jobs. On a GitHub-hosted runner no other job shares the machine; for
+  a self-hosted one see "A self-hosted producer".
 - A job with `continue-on-error` gets a copy but is not in the list of the hold,
   because its failure must not fail the run.
 - The timeout of `private-sources` is the longest recipient timeout (with its
   wait for earlier jobs) twice, plus 15 minutes for the key and 10 for the fetch
   and the uploads, and at most 360 minutes. `--minutes` is what is left after the longest possible seal, so the
-  hold ends before the job timeout. At that limit it passes with a warning that
+  hold ends before the job timeout. A seal is usually short, so the hold goes on
+  to `--until-job-minute`, 5 minutes before that timeout and counted from the
+  start of the job. At that limit it passes with a warning that
   names the unfinished jobs.
 - There is no hold when no time is left for one, as on `ubuntu-slim`, whose jobs
   end after 15 minutes, or with a longest recipient timeout of 335 minutes or
@@ -766,7 +778,9 @@ limit of the hold, there is no hold, one job is re-run alone, a job with
 artifacts' retention has expired. When the result of `private-sources` comes
 from an earlier attempt, `sources open` fails at once, says that
 `private-sources` did not run in this attempt, and names "Re-run all jobs". In
-every other case without a copy it stops after 15 minutes with the message
+every other case without a copy it fails as soon as `private-sources` has ended,
+and while `private-sources` has not ended it stops after 15 minutes with the
+message
 "re-run all jobs: private-sources must run again to seal to this job's new key".
 
 ### The jobs that compile
@@ -926,8 +940,13 @@ isolation than a fresh GitHub-hosted virtual machine:
   runs jobs that execute repository code and dependency build scripts. A
   container escape, a privileged pod (Docker-in-Docker is one), a mounted
   container socket or a host path lets such a job read the App key and the
-  signing key of a producer on the same node. A node pool of its own for the
-  producer's label narrows this.
+  signing key of a producer on the same node. Without a hold the producer ends
+  soon after its last copy, and a compiling job opens its copy before it runs
+  repository code, so the two hardly overlap in a run with one compiling job.
+  With a hold (helper 0.1.143) the producer is alive for as long as the compiling
+  jobs run, so assume that such a job can always meet a producer's keys on its
+  node. A node pool of its own for the producer's label removes this; without
+  one, the isolation between pods of one node is all that protects the keys.
 - GitHub sends the job, with its secrets, to any runner that holds the label.
   Whoever can register such a runner for the repository receives the App key.
 - The fresh runner is only as clean as its image and its volumes. A tool cache

@@ -166,7 +166,7 @@ pub(crate) const EXACT_HELPER_INVOCATIONS: &[&str] = &[
     ". \"$VELNOR_EXEC\" sources fetch --roots . ./tools/gen",
     ". \"$VELNOR_EXEC\" sources fetch --roots . ./xtask",
     ". \"$VELNOR_EXEC\" sources fetch --roots ./backend-rust",
-    ". \"$VELNOR_EXEC\" sources hold --recipients-env VELNOR_SOURCES_RECIPIENTS --minutes 60",
+    ". \"$VELNOR_EXEC\" sources hold --recipients-env VELNOR_SOURCES_RECIPIENTS --minutes 60 --until-job-minute 140",
     ". \"$VELNOR_EXEC\" sources keygen",
     ". \"$VELNOR_EXEC\" sources open --from \"$RUNNER_TEMP/velnor-handoff\" --public-key d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a --job-key image-cluster-svc-build",
     ". \"$VELNOR_EXEC\" sources open --from \"$RUNNER_TEMP/velnor-handoff\" --public-key d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a --job-key rust",

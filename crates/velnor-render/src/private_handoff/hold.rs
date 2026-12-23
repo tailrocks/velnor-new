@@ -10,6 +10,7 @@ use super::{RECIPIENTS, api_env};
 use crate::rules::{RenderedStep, Value};
 
 const FETCH_AND_UPLOAD_MINUTES: u16 = 10;
+const END_MARGIN_MINUTES: u16 = 5;
 const JOB_LIMIT_MINUTES: u16 = 360;
 const SLIM_LABEL: &str = "ubuntu-slim";
 const SLIM_LIMIT_MINUTES: u16 = 15;
@@ -23,6 +24,7 @@ pub(crate) enum Reruns {
 #[derive(Clone, Copy)]
 pub(crate) struct Hold {
     minutes: u16,
+    until_job_minute: u16,
 }
 
 fn longest<'a>(candidates: impl Iterator<Item = &'a Candidate>) -> Option<u16> {
@@ -53,11 +55,14 @@ impl Hold {
             return None;
         }
         let wanted = longest(candidates.iter().filter(|candidate| !candidate.optional))?;
-        let room = job_limit(runner)
-            .saturating_sub(seal_minutes(candidates))
-            .saturating_sub(FETCH_AND_UPLOAD_MINUTES);
-        let minutes = wanted.min(room);
-        (minutes > 0).then_some(Self { minutes })
+        let seal = seal_minutes(candidates).saturating_add(FETCH_AND_UPLOAD_MINUTES);
+        let minutes = wanted.min(job_limit(runner).saturating_sub(seal));
+        (minutes > 0).then(|| Self {
+            minutes,
+            until_job_minute: seal
+                .saturating_add(minutes)
+                .saturating_sub(END_MARGIN_MINUTES),
+        })
     }
 
     pub(super) fn budget_argument(self) -> String {
@@ -85,8 +90,8 @@ impl Hold {
             name: "Fail when a job that got a copy fails, so that a re-run seals again".to_owned(),
             env,
             run: Some(format!(
-                "velnor-ci sources hold --recipients-env {RECIPIENTS} --minutes {}",
-                self.minutes
+                "velnor-ci sources hold --recipients-env {RECIPIENTS} --minutes {} --until-job-minute {}",
+                self.minutes, self.until_job_minute
             )),
             ..RenderedStep::generated()
         }
