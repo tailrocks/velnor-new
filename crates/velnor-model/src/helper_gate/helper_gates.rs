@@ -37,6 +37,7 @@ pub const FILE_TASK_HELPER: HelperGate = HelperGate::named("FILE_TASK_HELPER", 1
 pub const FIRST_ARCHIVE_RELEASE: HelperGate = HelperGate::named("FIRST_ARCHIVE_RELEASE", 94);
 pub const FIRST_TOOLS_TAG: HelperGate = HelperGate::named("FIRST_TOOLS_TAG", 85);
 pub const GATE_RUNNER_HELPER: HelperGate = HelperGate::named("GATE_RUNNER_HELPER", 130);
+pub const GATE_SHARES_CONTROL_HELPER: HelperGate = HelperGate::named("GATE_SHARES_CONTROL_HELPER", 142);
 pub const GENERATOR_BINARY_RELEASE: HelperGate = HelperGate::named("GENERATOR_BINARY_RELEASE", 111).via("1e48e76705");
 pub const GROUP_HELPER: HelperGate = HelperGate::named("GROUP_HELPER", 96).via("61067c17fc");
 pub const HELPER_MINIMUM: HelperGate = HelperGate::named("HELPER_MINIMUM", 81);
@@ -150,6 +151,7 @@ pub const ALL: &[HelperGate] = &[
     FIRST_ARCHIVE_RELEASE,
     FIRST_TOOLS_TAG,
     GATE_RUNNER_HELPER,
+    GATE_SHARES_CONTROL_HELPER,
     GENERATOR_BINARY_RELEASE,
     GROUP_HELPER,
     HELPER_MINIMUM,
