@@ -128,6 +128,11 @@ fn the_hold_ends_before_the_job_timeout_even_after_the_longest_seal() -> TestRes
                 minutes > 0 && longest + KEY_WAIT + minutes < timeout,
                 "{case}"
             );
+            let until = argument(hold, "--until-job-minute")?;
+            assert!(
+                (longest + KEY_WAIT..timeout).contains(&until),
+                "a short seal leaves time for the longest recipient: {until}, {case}"
+            );
             assert!(timeout <= HOSTED_LIMIT, "{case}");
             assert!(
                 timeout >= (longest * 2 + KEY_WAIT).min(HOSTED_LIMIT),

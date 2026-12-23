@@ -104,7 +104,14 @@ pub struct SourcesHoldArgs {
     #[arg(
         long,
         value_name = "MINUTES",
-        help = "Stop waiting after this many minutes, with a warning and exit code 0; 0 looks once"
+        help = "Wait for at least this many minutes before giving up with a warning and exit code 0"
     )]
     pub minutes: u32,
+    #[arg(
+        long,
+        value_name = "MINUTE",
+        default_value_t = 0,
+        help = "Go on waiting until this minute of the private-sources job, counted from its started_at, when that is later than --minutes"
+    )]
+    pub until_job_minute: u32,
 }

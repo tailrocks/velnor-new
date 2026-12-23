@@ -3,7 +3,9 @@
 
 use std::error::Error;
 use std::process::Output;
+use std::time::{Duration, Instant};
 
+use super::waiting::minutes_ago;
 use super::world::{TestResult, World, recipients, run, stderr};
 
 const FAST_POLLS: &str = "30";
@@ -13,14 +15,24 @@ pub(super) fn hold(
     recipients: &str,
     minutes: &str,
 ) -> Result<Output, Box<dyn Error>> {
+    hold_until(world, recipients, [minutes, "0"], FAST_POLLS)
+}
+
+fn hold_until(
+    world: &World,
+    recipients: &str,
+    [minutes, until_job_minute]: [&str; 2],
+    divisor: &str,
+) -> Result<Output, Box<dyn Error>> {
     let job = world.job("holder")?;
     let mut command = world.base(&job);
     command
         .env("ACTIONS_RUNTIME_TOKEN", "")
-        .env("VELNOR_CI_TIMEOUT_DIVISOR", FAST_POLLS)
+        .env("VELNOR_CI_TIMEOUT_DIVISOR", divisor)
         .env("VELNOR_SOURCES_RECIPIENTS", recipients)
         .args(["sources", "hold", "--recipients-env"])
-        .args(["VELNOR_SOURCES_RECIPIENTS", "--minutes", minutes]);
+        .args(["VELNOR_SOURCES_RECIPIENTS", "--minutes", minutes])
+        .args(["--until-job-minute", until_job_minute]);
     run(&mut command)
 }
 
@@ -139,5 +151,39 @@ fn handoff_hold_with_no_selected_recipient_ends_green_without_a_request() -> Tes
     let output = hold(&world, "[]", "5")?;
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(world.server.count("jobs"), 0);
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_after_a_short_seal_waits_until_the_given_minute_of_its_job() -> TestResult {
+    for (started, code, listings) in [(5, 1, 3), (90, 0, 1)] {
+        let world = World::new(&format!("handoff-hold-job-minute-{started}"));
+        world.server.set_job(
+            "private-sources",
+            "in_progress",
+            None,
+            Some(&minutes_ago(started)),
+        );
+        ended(&world, "Test A", Some("success"));
+        ended(&world, "Test B", Some("failure"));
+        world.server.list_job_from_call("Test B", 3);
+        let output = hold_until(&world, &two(), ["0", "60"], FAST_POLLS)?;
+        assert_eq!(output.status.code(), Some(code), "{}", stderr(&output));
+        assert_eq!(world.server.count("jobs"), listings, "{started}");
+    }
+    Ok(())
+}
+
+#[test]
+fn handoff_hold_slows_down_when_few_requests_remain() -> TestResult {
+    let world = World::new("handoff-hold-low-budget");
+    world.server.set_remaining(100);
+    ended(&world, "Test A", Some("success"));
+    ended(&world, "Test B", Some("success"));
+    world.server.list_job_from_call("Test B", 3);
+    let started = Instant::now();
+    let output = hold_until(&world, &two(), ["5", "0"], "200")?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(started.elapsed() >= Duration::from_secs(3));
     Ok(())
 }

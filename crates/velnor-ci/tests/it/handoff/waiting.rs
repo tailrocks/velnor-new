@@ -104,6 +104,9 @@ fn handoff_a_rerun_of_failed_jobs_says_to_rerun_all_jobs() -> TestResult {
         ("failure", "2", false),
     ] {
         let f = fixture(&format!("handoff-rerun-{conclusion}-{attempt}"))?;
+        if attempt == "2" {
+            f.world.server.rerun(&[], &minutes_ago(5));
+        }
         f.world
             .server
             .set_job("private-sources", "completed", Some(conclusion), None);
@@ -225,7 +228,7 @@ fn handoff_the_budget_only_warns_when_the_remaining_requests_do_not_cover_the_ho
     let world = World::new("handoff-budget-hold");
     let jobs: &[(&str, &str, u32, &[usize])] = &[("test-a", "test-a", 30, &[])];
     for (remaining, hold_minutes, warns) in
-        [(200, "0", false), (200, "30", true), (300, "30", false)]
+        [(165, "0", false), (165, "30", true), (200, "30", false)]
     {
         let output = budget(&world, remaining, jobs, hold_minutes)?;
         assert!(output.status.success(), "{}", stderr(&output));

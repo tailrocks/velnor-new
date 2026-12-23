@@ -296,7 +296,7 @@ pub enum SourcesCommand {
     )]
     Seal(SourcesSealArgs),
     #[command(
-        about = "Run right after seal in the private-sources job, so that this job fails when a recipient failed and Re-run failed jobs runs it again: look at the jobs of this run attempt about every 60 seconds until each recipient in --recipients-env has ended. success, skipped and neutral are done; any other conclusion exits 1 at once, naming the job. A job that is not listed yet and an API error are waited for. After --minutes it exits 0 with a warning that names the unfinished jobs. It needs GITHUB_TOKEN with actions: read, and no key. VELNOR_CI_TIMEOUT_DIVISOR, which exists for the test harness, also divides the 60 seconds"
+        about = "Run right after seal in the private-sources job, so that this job fails when a recipient failed and Re-run failed jobs runs it again: look at the jobs of this run attempt until each recipient in --recipients-env has ended. success, skipped and neutral are done; any other conclusion exits 1 at once, naming the job. A job that is not listed yet, a completed job without a conclusion (once) and an API error are waited for. It looks every 15 to 20 seconds while GET /rate_limit shows more than 700 remaining requests, every 5 minutes below 400, and every minute between or when that answer fails. After --minutes, or at --until-job-minute of this job when that is later, it exits 0 with a warning that names the unfinished jobs. It needs GITHUB_TOKEN with actions: read, and no key. VELNOR_CI_TIMEOUT_DIVISOR, which exists for the test harness, also divides these delays"
     )]
     Hold(SourcesHoldArgs),
     #[command(

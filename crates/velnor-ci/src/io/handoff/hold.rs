@@ -1,13 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use super::api::{JobEntry, NO_CONCLUSION, RunApi};
 use crate::cli::SourcesHoldArgs;
 use crate::error::CiError;
 use crate::escape::{command_line, stderr_line};
-use crate::handoff::{JobState, Settled, hold_delay, judge_recipient};
+use crate::handoff::{
+    JobState, PRIVATE_SOURCES_JOB, Settled, hold_delay, hold_ends_in, judge_recipient,
+};
 use crate::handoff_recipients::Recipient;
 use crate::io::artifact_api::harness_divisor;
 
@@ -22,19 +25,20 @@ fn settled(jobs: &[JobEntry], recipient: &Recipient) -> Settled {
     judge_recipient(&states)
 }
 
-fn list(api: &RunApi, pending: &[Recipient]) -> Result<Vec<JobEntry>, CiError> {
-    let jobs = api.jobs()?;
-    let unclear = pending.iter().any(|recipient| {
-        matches!(settled(&jobs, recipient), Settled::Failed(conclusion) if conclusion == NO_CONCLUSION)
-    });
-    if unclear { api.jobs() } else { Ok(jobs) }
-}
-
-fn drop_settled(pending: &mut Vec<Recipient>, jobs: &[JobEntry]) -> Result<(), CiError> {
+fn drop_settled(
+    pending: &mut Vec<Recipient>,
+    unclear: &mut BTreeSet<String>,
+    jobs: &[JobEntry],
+) -> Result<(), CiError> {
     let mut failed = Vec::new();
     pending.retain(|recipient| match settled(jobs, recipient) {
         Settled::NotYet => true,
         Settled::Done => false,
+        Settled::Failed(conclusion)
+            if conclusion == NO_CONCLUSION && unclear.insert(recipient.job_name.clone()) =>
+        {
+            true
+        }
         Settled::Failed(conclusion) => {
             failed.push(format!("{} ended with {conclusion}", recipient.job_name));
             false
@@ -50,13 +54,23 @@ fn drop_settled(pending: &mut Vec<Recipient>, jobs: &[JobEntry]) -> Result<(), C
     }
 }
 
-fn limit_warning(pending: &[Recipient], minutes: u32) -> String {
+fn job_age(jobs: &[JobEntry]) -> Option<Duration> {
+    let started_at = jobs
+        .iter()
+        .find(|job| job.name == PRIVATE_SOURCES_JOB)?
+        .started_at?;
+    let seconds = u64::try_from(super::now_epoch() - started_at).ok()?;
+    Some(Duration::from_secs(seconds))
+}
+
+fn limit_warning(pending: &[Recipient], waited: Duration) -> String {
     let names: Vec<&str> = pending
         .iter()
         .map(|recipient| recipient.job_name.as_str())
         .collect();
     let message = format!(
-        "not finished after {minutes} minutes: {}; if one of them fails, use Re-run all jobs",
+        "not finished after a wait of {} minutes: {}; if one of them fails, use Re-run all jobs",
+        waited.as_secs() / 60,
         names.join(", ")
     );
     command_line("warning", &message)
@@ -69,10 +83,14 @@ pub(super) fn run(args: &SourcesHoldArgs) -> Result<String, CiError> {
     let mut pending = super::recipients(&args.recipients_env, usize::MAX)?;
     let api = RunApi::single_try_from_env()?;
     let started = Instant::now();
-    let limit = Duration::from_secs(u64::from(args.minutes) * 60);
+    let mut unclear = BTreeSet::new();
+    let mut job_seen: Option<(Duration, Instant)> = None;
     loop {
-        match list(&api, &pending) {
-            Ok(jobs) => drop_settled(&mut pending, &jobs)?,
+        match api.jobs() {
+            Ok(jobs) => {
+                job_seen = job_seen.or_else(|| Some((job_age(&jobs)?, Instant::now())));
+                drop_settled(&mut pending, &mut unclear, &jobs)?;
+            }
             Err(why) => eprintln!(
                 "{}",
                 stderr_line(&format!("cannot list the jobs, trying again: {why}"))
@@ -81,10 +99,16 @@ pub(super) fn run(args: &SourcesHoldArgs) -> Result<String, CiError> {
         if pending.is_empty() {
             return Ok("Every job that got a copy has ended without a failure\n".to_owned());
         }
-        let remaining = limit.saturating_sub(started.elapsed());
-        if remaining.is_zero() {
-            return Ok(limit_warning(&pending, args.minutes));
+        let left = hold_ends_in(
+            args.minutes,
+            args.until_job_minute,
+            started.elapsed(),
+            job_seen.map(|(age, seen)| age + seen.elapsed()),
+        );
+        if left.is_zero() {
+            return Ok(limit_warning(&pending, started.elapsed()));
         }
-        std::thread::sleep((hold_delay(super::jitter()) / harness_divisor()).min(remaining));
+        let delay = hold_delay(api.remaining_requests().ok(), super::jitter());
+        std::thread::sleep((delay / harness_divisor()).min(left));
     }
 }
