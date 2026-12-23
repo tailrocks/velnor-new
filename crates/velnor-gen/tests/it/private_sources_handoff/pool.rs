@@ -17,7 +17,7 @@ const LANE_POOL: &str = "ubuntu-26.04-scale-set-lane";
 const PRODUCER_POOL: &str = "ubuntu-26.04-scale-set-small";
 const KEY_WAIT: u64 = 15;
 const QUEUE_WAIT: u64 = 120;
-const FETCH_AND_UPLOAD: u64 = 10;
+const FETCH_UPLOAD_AND_MARGIN: u64 = 10 + 5;
 
 type Files = BTreeMap<RepoPath, String>;
 
@@ -109,8 +109,8 @@ fn the_producer_may_run_as_long_as_a_short_job_may_wait_for_a_runner() -> TestRe
             .ok_or_else(|| "no timeout".into())
     };
     let (before, after) = (timeout(HOLD)?, timeout(QUEUE)?);
-    let recipient = (before - KEY_WAIT - FETCH_AND_UPLOAD) / 2;
+    let recipient = (before - KEY_WAIT - FETCH_UPLOAD_AND_MARGIN) / 2;
     assert!(recipient < QUEUE_WAIT, "{before}");
-    assert_eq!(after, QUEUE_WAIT + KEY_WAIT + recipient + FETCH_AND_UPLOAD);
+    assert_eq!(after, QUEUE_WAIT + KEY_WAIT + recipient + FETCH_UPLOAD_AND_MARGIN);
     Ok(())
 }

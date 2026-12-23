@@ -57,11 +57,12 @@ impl Hold {
         }
         let longest = longest(candidates.iter().filter(|candidate| !candidate.optional))?;
         let seal = seal_minutes(candidates, helper).saturating_add(FETCH_AND_UPLOAD_MINUTES);
-        let minutes = longest.min(JOB_LIMIT_MINUTES.saturating_sub(seal));
+        let reserved = seal.saturating_add(END_MARGIN_MINUTES);
+        let minutes = longest.min(JOB_LIMIT_MINUTES.saturating_sub(reserved));
         Some(Self {
             longest,
             minutes,
-            timeout: seal.saturating_add(minutes).min(JOB_LIMIT_MINUTES),
+            timeout: reserved.saturating_add(minutes).min(JOB_LIMIT_MINUTES),
         })
     }
 

@@ -20,6 +20,7 @@ pub(crate) const HOLD: &str = "0.1.143";
 pub(super) const QUEUE: &str = "0.1.144";
 const RECIPIENTS: &str = "VELNOR_SOURCES_RECIPIENTS";
 const KEY_WAIT: u64 = 15;
+const FETCH_AND_UPLOAD: u64 = 10;
 const HOSTED_LIMIT: u64 = 360;
 const FAMILY: &str = "family_tag = \"tools-v{{ version }}\"\nattest = true\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\n";
 
@@ -128,7 +129,7 @@ fn the_hold_ends_before_the_job_timeout_even_after_the_longest_seal() -> TestRes
             let case = format!("{helper} {name} {ci_head}: {minutes} of {timeout}, longest {longest}");
             assert_eq!(argument(budget, "--hold-minutes")?, longest, "{case}");
             assert!(
-                minutes > 0 && longest + KEY_WAIT + minutes < timeout,
+                minutes > 0 && longest + KEY_WAIT + FETCH_AND_UPLOAD + minutes < timeout,
                 "{case}"
             );
             let until = argument(hold, "--until-job-minute")?;

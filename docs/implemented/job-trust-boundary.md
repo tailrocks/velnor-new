@@ -765,16 +765,18 @@ that got a copy failed:
 - A job with `continue-on-error` gets a copy but is not in the list of the hold,
   because its failure must not fail the run.
 - The timeout of `private-sources` is the longest recipient timeout (with its
-  wait for earlier jobs) twice, plus 15 minutes for the key and 10 for the fetch
-  and the uploads, and at most 360 minutes. From helper 0.1.144 the first of the
-  two counts as at least 120 minutes. `--minutes` is what is left after the longest possible seal, so the
+  wait for earlier jobs) twice, plus 15 minutes for the key, 10 for the fetch
+  and the uploads and 5 to spare, and at most 360 minutes unless the longest recipient
+  timeout plus 15 is more. From helper 0.1.144
+  the first of the two counts as at least 120 minutes. `--minutes` is what is
+  left after the longest possible seal, so the
   hold ends before the job timeout. A seal is usually short, so the hold goes on
   to `--until-job-minute`, 5 minutes before that timeout and counted from the
   start of the job. At that limit it passes with a warning that
   names the unfinished jobs.
 - There is no hold when no time is left for one, as on `ubuntu-slim`, whose jobs
   end after 15 minutes. When the timeouts are so long that the longest seal would
-  use the whole 360 minutes, `--minutes` is 0 and only `--until-job-minute`, 355,
+  leave at most 5 of the 360 minutes, `--minutes` is 0 and only `--until-job-minute`, 355,
   counts. Until a listing shows when the job started, the hold then goes on for 4
   minutes. There is none in `preview.yml` either, because its attempt guard refuses
   a partial re-run.
