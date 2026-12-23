@@ -1,4 +1,4 @@
-FROM --platform=linux/amd64 ubuntu:26.04@sha256:42527649dbc4f9197a6073f426f488cbff0e9cc9f2afce32d91c383e4875634a
+FROM --platform=linux/amd64 ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 SHELL ["/bin/bash", "-e", "-u", "-o", "pipefail", "-c"]
 
