@@ -12,6 +12,8 @@ use super::{Fixture, assert_untouched, fixture};
 const DIVISOR: &str = "120";
 const LISTING_PAST_THE_WAIT: usize = 45;
 const CALLS_PAST_THE_WAIT: usize = 15;
+const LOOKS_PAST_THE_WAIT: usize = 11;
+const TRIES: usize = 3;
 
 fn open_a_copy(f: &Fixture, from_listing: usize) -> Result<Output, Box<dyn std::error::Error>> {
     let copy = f
@@ -123,7 +125,7 @@ fn handoff_open_looks_for_a_copy_once_more_after_an_outage_longer_than_the_wait(
         .start_job_from_call("private-sources", before + 2);
     f.world
         .server
-        .fail_jobs_calls(before + 2..=before + CALLS_PAST_THE_WAIT);
+        .fail_jobs_calls(before + 2..=before + 1 + LOOKS_PAST_THE_WAIT * TRIES);
     assert_opened_after_the_start(&f)
 }
 
