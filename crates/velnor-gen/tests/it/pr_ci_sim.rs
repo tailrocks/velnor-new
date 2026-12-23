@@ -8,6 +8,7 @@ use serde_json::Value as Json;
 use velnor_test_support::gh_expr::{Value, evaluate, has_status_function};
 
 mod edit_carry;
+mod verdict_record;
 
 #[derive(Clone)]
 pub(crate) struct Event {

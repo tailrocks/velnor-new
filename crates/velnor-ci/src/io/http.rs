@@ -126,8 +126,15 @@ fn body(
     if is_failure(response.status()) {
         return Err(status_error(what, &mut response, secrets));
     }
-    let bytes = super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
-        .map_err(|e| CiError::new(redact_and_clean(&format!("{what}: {e}"), secrets)))?;
+    let bytes =
+        super::read_limited(response.body_mut().as_reader(), BODY_LIMIT).map_err(|error| {
+            let message = redact_and_clean(&format!("{what}: {error}"), secrets);
+            if error.is_transient() {
+                CiError::transient(message)
+            } else {
+                CiError::new(message)
+            }
+        })?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -256,6 +263,17 @@ impl GitHub for HttpGitHub {
 }
 
 impl HttpGitHub {
+    pub(super) fn get_within(&self, path: &str, timeout: Duration) -> Result<String, CiError> {
+        let url = format!("{}{path}", self.api);
+        let request = self.agent.get(&url).config();
+        body(
+            &format!("GET {path}"),
+            &self.all_secrets(),
+            self.signed(request.timeout_global(Some(timeout)).build())
+                .call(),
+        )
+    }
+
     pub(super) fn get_page(&self, path: &str) -> Result<(String, bool), CiError> {
         let url = format!("{}{path}", self.api);
         let response = self.signed(self.agent.get(&url)).call();
