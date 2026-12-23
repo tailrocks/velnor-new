@@ -179,14 +179,14 @@ fn a_re_run_is_not_passed_over_by_the_jobs_of_its_older_attempt() {
             own(job("Required", Some("cancelled"), &[])),
         ])
     };
-    for (row, first, own, conclusion, decides, green) in [
+    for (row, first, own, conclusion, decides, said) in [
         (
             "one job run again, then red",
             cancelled(again, kept),
             after_a_re_run("failure"),
             "failure",
             "runs/10",
-            false,
+            "is failure",
         ),
         (
             "no job run again, then red",
@@ -194,15 +194,15 @@ fn a_re_run_is_not_passed_over_by_the_jobs_of_its_older_attempt() {
             after_a_re_run("failure"),
             "failure",
             "runs/10",
-            false,
+            "is failure",
         ),
         (
             "no job run again, then cancelled",
             cancelled(kept, kept),
             cancelled(again, again),
             "cancelled",
-            "runs/9",
-            true,
+            "runs/10",
+            "was cancelled",
         ),
     ] {
         let carried = scene_with(
@@ -211,10 +211,9 @@ fn a_re_run_is_not_passed_over_by_the_jobs_of_its_older_attempt() {
             &MORE_POLLS,
         );
         let output = &carried.output;
-        assert_eq!(carried.code == Some(0), green, "{row}: {output}");
+        assert!(carried.failed(), "{row}: {output}");
         assert!(output.contains(decides), "{row}: {output}");
-        assert_eq!(output.contains("is failure"), !green, "{row}: {output}");
-        assert_eq!(carried.calls(&jobs_route(10)), 2, "{row}");
+        assert!(output.contains(said), "{row}: {output}");
     }
 }
 
@@ -294,38 +293,45 @@ fn of_attempt(attempt: u32, conclusion: &str) -> String {
 
 #[test]
 fn a_re_run_that_only_its_jobs_show_is_not_hidden_by_a_newer_green_run() {
+    let cancelled = jobs(&[
+        again(job("rust-plan", Some("skipped"), &[])),
+        again(job("Required", Some("cancelled"), &[])),
+    ]);
     let third = |run| started_last(with(run, "run_attempt", json!(3)));
-    for (row, behind, attempt, caught_up, conclusion, said) in [
+    for (row, behind, caught_up, own, said) in [
         (
             "red",
             run(10, "completed"),
-            2,
             Some(started_last(rerun(10))),
-            "failure",
+            of_attempt(2, "failure"),
             "is failure",
         ),
         (
             "green",
             run(10, "completed"),
-            2,
             Some(started_last(rerun(10))),
-            "success",
+            of_attempt(2, "success"),
             "succeeded",
         ),
         (
             "never listed",
             run(10, "completed"),
-            2,
             None,
-            "success",
+            of_attempt(2, "success"),
             "still running",
+        ),
+        (
+            "cancelled before its first job",
+            run(10, "completed"),
+            Some(started_last(rerun(10))),
+            cancelled,
+            "was cancelled",
         ),
         (
             "red third attempt",
             rerun(10),
-            3,
             Some(third(run(10, "completed"))),
-            "failure",
+            of_attempt(3, "failure"),
             "is failure",
         ),
     ] {
@@ -333,13 +339,7 @@ fn a_re_run_that_only_its_jobs_show_is_not_hidden_by_a_newer_green_run() {
             .chain(caught_up)
             .map(|ten| runs(&[ten, run(11, "completed")]))
             .collect();
-        let carried = scene(
-            listings,
-            vec![
-                one(10, of_attempt(attempt, conclusion)),
-                one(11, real(Some("success"))),
-            ],
-        );
+        let carried = scene(listings, vec![one(10, own), one(11, real(Some("success")))]);
         let output = &carried.output;
         assert_eq!(carried.code == Some(0), row == "green", "{row}: {output}");
         assert!(output.contains(said), "{row}: {output}");
@@ -349,6 +349,18 @@ fn a_re_run_that_only_its_jobs_show_is_not_hidden_by_a_newer_green_run() {
             assert!(output.contains("runs/10"), "{row}: {output}");
         }
     }
+}
+
+#[test]
+fn a_red_run_ends_the_wait_for_an_older_run_that_is_re_run() {
+    let open = started_last(again(run(9, "in_progress")));
+    let carried = scene(
+        vec![runs(&[open, run(10, "completed")])],
+        vec![one(9, real_running(true)), one(10, real(Some("failure")))],
+    );
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("is failure"), "{}", carried.output);
+    assert!(carried.output.contains("runs/10"), "{}", carried.output);
 }
 
 #[test]

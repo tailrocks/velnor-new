@@ -31,12 +31,6 @@ enum Verdict {
     Done(String),
 }
 
-impl Verdict {
-    fn is_awaited(&self) -> bool {
-        matches!(self, Self::Unfinished | Self::LaterAttempt)
-    }
-}
-
 #[derive(Debug, Clone)]
 enum Kind {
     Ignored,
@@ -57,22 +51,19 @@ pub enum Carry {
     Unsettled(CiError),
 }
 
-fn waits_to_carry(job: &JobEvidence, jobs: &[JobEvidence]) -> bool {
+fn tested_nothing(job: &JobEvidence, jobs: &[JobEvidence]) -> bool {
+    let first_attempt = jobs.iter().all(|job| job.attempt == 1);
     let mut others = jobs
         .iter()
         .filter(|other| other.name != job.name)
         .peekable();
     job.steps.is_empty()
-        && matches!(job.conclusion.as_deref(), None | Some("cancelled"))
+        && match job.conclusion.as_deref() {
+            None => true,
+            Some(conclusion) => conclusion == "cancelled" && first_attempt,
+        }
         && others.peek().is_some()
         && others.all(|other| other.conclusion.as_deref() == Some("skipped"))
-}
-
-fn waits(carry: &Result<Carry, CiError>) -> bool {
-    match carry {
-        Ok(carry) => matches!(carry, Carry::Running(_)),
-        Err(error) => error.is_transient(),
-    }
 }
 
 fn record_of(job: &JobEvidence) -> Option<VerdictRecord<'_>> {
@@ -206,7 +197,7 @@ impl<'a> Carrier<'a> {
             None => job.is_some_and(|job| {
                 job.attempt >= run.run_attempt
                     && (!run.finished() || job.conclusion.is_some())
-                    && (waits_to_carry(job, &jobs)
+                    && (tested_nothing(job, &jobs)
                         || run.finished() && job.conclusion.as_deref() == Some("skipped"))
             }),
         };
@@ -221,8 +212,9 @@ impl<'a> Carrier<'a> {
             Kind::Real(self.verdict(run, &jobs, recorded))
         };
         let settled = match &kind {
-            Kind::Ignored => run.finished(),
-            Kind::Real(verdict) => !verdict.is_awaited() && !matches!(verdict, Verdict::Behind(_)),
+            Kind::Real(Verdict::Done(conclusion)) => conclusion != "cancelled",
+            Kind::Real(Verdict::Unrecorded) => true,
+            Kind::Ignored | Kind::Real(_) => false,
         };
         let reading = Reading {
             poll: self.poll,
@@ -271,8 +263,9 @@ impl<'a> Carrier<'a> {
         check_start_times(&others)?;
         others.sort_by_key(|run| Reverse(run.id));
         self.poll += 1;
-        let carry = self.decide(&others);
-        if waits(&carry) {
+        let verdicts = self.deciding(&others)?;
+        let carry = self.decide(&verdicts);
+        if matches!(carry, Ok(Carry::Running(_) | Carry::Unsettled(_))) {
             return carry;
         }
         let (poll, read) = (self.poll, self.readings.len());
@@ -280,29 +273,32 @@ impl<'a> Carrier<'a> {
         if self.readings.len() == read {
             return carry;
         }
-        self.decide(&others)
+        let verdicts = self.deciding(&others)?;
+        self.decide(&verdicts)
     }
 
-    fn decide(&mut self, others: &[&PullRun]) -> Result<Carry, CiError> {
-        let verdicts = self.deciding(others)?;
-        if let Some((url, _)) = verdicts.iter().find(|(_, verdict)| verdict.is_awaited()) {
-            return Ok(Carry::Running(url.clone()));
-        }
+    fn decide(&self, verdicts: &[(String, Verdict)]) -> Result<Carry, CiError> {
         let Some((newest, _)) = verdicts.first() else {
             return Ok(Carry::Unsettled(CiError::new(format!(
                 "no real {} run of this commit for this pull request and its base branch yet; {REAL_RUN_ADVICE}",
                 self.check
             ))));
         };
-        for (url, verdict) in &verdicts {
-            if let Some(refusal) = self.refusal(url, verdict) {
-                return refusal;
-            }
-        }
-        Ok(Carry::Success(format!(
-            "velnor: the {} job of the newest real run of this commit succeeded: {newest}\n",
-            self.check
-        )))
+        let mut refusals: Vec<_> = verdicts
+            .iter()
+            .filter_map(|(url, verdict)| self.refusal(url, verdict))
+            .collect();
+        refusals.sort_by_key(|refusal| match refusal {
+            Err(_) => 0,
+            Ok(Carry::Running(_)) => 1,
+            Ok(_) => 2,
+        });
+        refusals.into_iter().next().unwrap_or_else(|| {
+            Ok(Carry::Success(format!(
+                "velnor: the {} job of the newest real run of this commit succeeded: {newest}\n",
+                self.check
+            )))
+        })
     }
 
     fn refusal(&self, url: &str, verdict: &Verdict) -> Option<Result<Carry, CiError>> {
