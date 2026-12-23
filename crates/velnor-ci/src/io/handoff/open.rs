@@ -109,7 +109,8 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
 
 fn started_producer(api: &RunApi) -> Result<JobEntry, CiError> {
     let mut waits = false;
-    for look in 0_u32.. {
+    let mut look = 0_u32;
+    loop {
         match api.jobs() {
             Ok(jobs) => {
                 let started = jobs
@@ -127,6 +128,7 @@ fn started_producer(api: &RunApi) -> Result<JobEntry, CiError> {
             Err(why) => return Err(why),
         }
         std::thread::sleep(queued_poll_delay(look, super::jitter()) / harness_divisor());
+        look = look.saturating_add(1);
     }
 }
 
