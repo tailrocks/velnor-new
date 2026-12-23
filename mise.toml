@@ -19,10 +19,10 @@ rust = { version = "1.100.1", profile = "minimal", components = [
   "x86_64-unknown-linux-gnu",
 ], mr_boxington = true }
 mr-boxington = { version = "v2.1.0", workflow = "release.yml@refs/heads/main" }
-bun = "1.4.5"
-hk = "2.17.0"
-cargo-binstall = "1.30.0"
-"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.152"
+bun = "1.5.0"
+hk = "2.18.0"
+cargo-binstall = "1.31.0"
+"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.154"
 # Workflow linting (hard decision 10): CI reads these versions at run time,
 # and hk's check-only jactionlint step runs the same binaries locally.
 jactionlint = "v2.7.2"
@@ -31,18 +31,18 @@ minisign = { version = "2.0.1", os = ["linux", "windows", "macos/arm64"] }
 # Repository policy (.alint.yml): the generated Alint job installs this pin.
 "github:tailrocks/alint" = "v0.23.0"
 # jactionlint checks the script of every actions/github-script step with node on PATH.
-node = "26.15.0"
+node = "26.15.1"
 # Python for the unittest lint (lint-hosted-phase-measurement): CI installs this pin.
 python = "3.15.3"
 # Owner hk standard (hk.pkl): secret scanners for the pre-commit, pre-push and
 # security-audit hooks, and the tools behind the stack builtins.
-kingfisher = "v2.20.0"
+kingfisher = "v2.25.0"
 betterleaks = "v1.10.1"
 gitleaks = "8.30.1"
-rumdl = "v0.4.2"
+rumdl = "v0.4.3"
 cargo-deny = "0.22.3"
 "github:bnjbvr/cargo-machete" = "v0.10.1"
-opentofu = "1.13.11"
+opentofu = "1.13.13"
 # Release PRs and tags: release-plz.toml at the repository root (the tools and
 # runner groups); velnor-gen reads this pin when it plans releases.
 "aqua:release-plz/release-plz" = "0.4.3"
