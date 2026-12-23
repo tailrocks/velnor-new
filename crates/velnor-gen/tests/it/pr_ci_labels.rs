@@ -104,8 +104,8 @@ fn an_ignored_event_cannot_publish_a_check_named_required() -> TestResult {
     }
     let always = crate::yaml_tree::document(&render("0.1.88", "shape = \"lint-test\"\n")?)?;
     assert_eq!(
-        always.pointer("/jobs/required/name").and_then(Json::as_str),
-        Some("Required")
+        expanded(&always, "/jobs/required/name", &pull(false, &[]))?,
+        "Required"
     );
     Ok(())
 }

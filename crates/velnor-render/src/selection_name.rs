@@ -2,28 +2,42 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    BUDGET_JOB_NAME, BUDGET_STEP_NAME, GateNeed, Job, PrRun, Selection, SelectionName,
+    BUDGET_JOB_NAME, BUDGET_STEP_NAME, GateNeed, Job, PrRun, Selection, SelectionName, StepKind,
 };
 
 use crate::event_gate::event_gate;
 use crate::gate::{ACTIVE_EVENT, Setup, event_test, merge_group_skipped, pr_parts};
 
 /// The expression for the title of a job, when it needs one: the title of the
-/// job that records the selection of its run, or the title of a job whose check
-/// the pull request events may ignore.
+/// job that records the selection of its run, the title of the required check,
+/// or the title of a job whose check the pull request events may ignore.
 pub(crate) fn title(job: &Job) -> Option<String> {
     match &job.selection_name {
         Some(name) => Some(expression(name, job)),
-        None => check_name(job.name.as_ref(), job.pr),
+        None => check_name(job.name.as_ref(), job.pr, gives_verdict(job)),
     }
 }
 
-fn check_name(name: Option<&String>, pr: PrRun) -> Option<String> {
+fn gives_verdict(job: &Job) -> bool {
+    job.steps
+        .iter()
+        .any(|step| matches!(step.kind, StepKind::Verdict { .. }))
+}
+
+fn check_name(name: Option<&String>, pr: PrRun, required: bool) -> Option<String> {
     let name = name?;
-    let event = event_test(pr)?;
+    let parts: Vec<&str> = required
+        .then_some(ACTIVE_EVENT)
+        .into_iter()
+        .chain(event_test(pr))
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    let ran = parts.join(" && ");
     let quoted = name.replace('\'', "''");
     Some(format!(
-        "${{{{ {event} && '{quoted}' || '{quoted} (ignored event)' }}}}"
+        "${{{{ {ran} && '{quoted}' || '{quoted} (ignored event)' }}}}"
     ))
 }
 

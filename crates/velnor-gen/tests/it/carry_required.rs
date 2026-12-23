@@ -10,7 +10,9 @@ use velnor_test_support::gh_expr::{Value, evaluate};
 
 use crate::facts::TestResult;
 use crate::pr_ci::{DRAFT_REASON, DRAFT_STEP, LABEL_CONFIG, RESET, render};
-use crate::pr_ci_sim::{Event, context, edited, fork_pull, labeled, other, outcome, pull, state};
+use crate::pr_ci_sim::{
+    Event, PullState, context, edited, fork_pull, labeled, other, outcome, pull, state,
+};
 
 const BELOW: &str = "0.1.124";
 const AT: &str = "0.1.125";
@@ -41,6 +43,13 @@ fn carry_only() -> Vec<String> {
 fn drafted(mut event: Event) -> Event {
     if let Some(pull) = event.pull_request.as_mut() {
         pull.draft = true;
+    }
+    event
+}
+
+fn closed(mut event: Event) -> Event {
+    if let Some(pull) = event.pull_request.as_mut() {
+        pull.state = PullState::Closed;
     }
     event
 }
@@ -325,5 +334,35 @@ fn the_carry_step_receives_only_the_trusted_inputs() -> TestResult {
     assert!(!run.contains("${{"));
     let head = step["env"]["VELNOR_HEAD_SHA"].as_str().ok_or("no sha")?;
     assert_eq!(expand(head, &edited(false, &[]))?, HEAD);
+    Ok(())
+}
+
+#[test]
+fn an_event_of_a_closed_pull_request_publishes_no_check_under_the_required_name() -> TestResult {
+    let events = [
+        edited(false, &[]),
+        edited(true, &[]),
+        labeled("bug", &["bug"]),
+        labeled("ci:run", &["ci:run"]),
+    ];
+    for (version, config) in [
+        (BELOW, ALWAYS_CONFIG),
+        (EDIT_AT, ALWAYS_CONFIG),
+        (BELOW, LABEL_CONFIG),
+        (AT, LABEL_CONFIG),
+    ] {
+        let tree = workflow(version, config)?;
+        let template = tree
+            .pointer("/jobs/required/name")
+            .and_then(Json::as_str)
+            .ok_or("no name")?;
+        assert_eq!(expand(template, &pull(false, &[]))?, "Required");
+        for open in &events {
+            let event = closed(open.clone());
+            let (results, _) = outcome(&tree, &event, &[])?;
+            assert_eq!(state(&results, "required"), "skipped", "{version} {config}");
+            assert_ne!(expand(template, &event)?, "Required", "{version} {config}");
+        }
+    }
     Ok(())
 }

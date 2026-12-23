@@ -45,7 +45,7 @@ fn a_committed_timings_entry_splits_only_its_own_root_and_the_config_names_the_v
         ]
     );
     assert!(text.contains("  # lint and test jobs: the shorter build takes 10 s, longer than the 5 s a second job adds\n  rust-lint-lab:\n"), "{text}");
-    assert!(text.contains("    name: CI passed\n"), "{text}");
+    assert!(text.contains("&& ''CI passed'' || ''CI passed (ignored event)'' }}'\n"), "{text}");
     assert_eq!(text.matches("      - name: Install tools\n").count(), 4);
     assert!(!text.contains("install_args"), "{text}");
     let components: Vec<usize> = ["  rust-root:", "  rust-lint-lab:", "  rust-test-lab:"]
