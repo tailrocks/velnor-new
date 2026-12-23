@@ -87,7 +87,6 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
                 None
             });
         if let Some(producer) = producer {
-            unlisted = None;
             if let Some(reason) = producer_ended(&producer.state, api.ctx.attempt) {
                 return match find(api, &name)? {
                     Some(found) => fetch_into(api, found, from, temp),
@@ -112,7 +111,7 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
     }
     match find(api, &name)? {
         Some(found) => fetch_into(api, found, from, temp),
-        None => Err(unlisted.map_or_else(
+        None => Err(unlisted.filter(|_| start_seen.is_none()).map_or_else(
             || CiError::new(RERUN_MESSAGE),
             |why| why.context("cannot list the jobs"),
         )),

@@ -686,8 +686,10 @@ sealed copies are signed, so a compiling job can trust only what
    its new key is seen and its copy is sealed. While `private-sources` is queued,
    or not listed yet because the jobs it needs still run, the compiling job looks
    only at the jobs API, after 5 seconds and then at growing intervals up to 2
-   minutes. A failed jobs listing does not end the wait; when no listing worked
-   before the 15 minutes are over, the step fails with that error. It stops waiting when the jobs API shows `private-sources` finished without its copy,
+   minutes. A failed jobs listing does not end the wait. Once a listing has shown
+   `private-sources` queued or not listed, failed listings are tried again up to
+   the job's own `timeout-minutes`; before that, the 15 minutes go on. When they
+   are over and no listing has worked, the step fails with that error. It stops waiting when the jobs API shows `private-sources` finished without its copy,
    which it checks on every 4th poll. The download is a zip of two files, untrusted until the signature
    verifies, so preflight and archive indexing together read at most 256 KiB
    from it, and a zip with more than two entries is refused before the
@@ -797,7 +799,10 @@ every other case without a copy it fails as soon as `private-sources` has ended,
 and while `private-sources` has not ended it stops after 15 minutes, from
 helper 0.1.144 not counting the time that `private-sources` waits for a runner,
 with the message
-"re-run all jobs: private-sources must run again to seal to this job's new key".
+"re-run all jobs: private-sources must run again to seal to this job's new key",
+or with the listing error when no listing of the jobs has worked. From helper
+0.1.144 a failed listing can delay each of these ends, because `sources open`
+learns the state of `private-sources` only from a listing that worked.
 
 ### The jobs that compile
 

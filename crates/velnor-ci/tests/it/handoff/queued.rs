@@ -145,6 +145,22 @@ fn handoff_open_names_the_listing_error_when_the_jobs_never_show() -> TestResult
 }
 
 #[test]
+fn handoff_open_names_the_way_out_when_only_later_listings_fail() -> TestResult {
+    let (f, before) = sealed_by_a_running_producer("handoff-jobs-listed-once")?;
+    f.world.server.fail_jobs_from_call(before + 2);
+    let output = open_a_copy(&f, LISTING_PAST_THE_WAIT)?;
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("private-sources must run again"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(f.world.server.count("jobs") > before + TRIES);
+    assert_untouched(&f.a);
+    Ok(())
+}
+
+#[test]
 fn handoff_open_still_gives_up_on_a_private_sources_that_runs_and_seals_nothing() -> TestResult {
     let f = fixture("handoff-producer-silent")?;
     f.sealed()?;
