@@ -9,13 +9,15 @@ const HOLD_FAST_SECONDS: u64 = 15;
 const HOLD_USUAL_SECONDS: u64 = 60;
 const HOLD_SLOW_SECONDS: u64 = 300;
 const HOLD_LEAST_RESERVE: u64 = 400;
+const HOLD_MOST_RESERVE: u64 = 600;
 const HOLD_RESERVE_MARGIN: u64 = 100;
 const HOLD_FAST_MARGIN: u64 = 300;
 const HOLD_JITTER_SECONDS: f64 = 5.0;
+const HOLD_UNKNOWN_AGE_MINUTES: u64 = 4;
 
 #[must_use]
 pub fn hold_reserve(timeouts: &[u32]) -> u64 {
-    (required_requests(timeouts) + HOLD_RESERVE_MARGIN).max(HOLD_LEAST_RESERVE)
+    (required_requests(timeouts) + HOLD_RESERVE_MARGIN).clamp(HOLD_LEAST_RESERVE, HOLD_MOST_RESERVE)
 }
 
 #[must_use]
@@ -37,9 +39,11 @@ pub fn hold_ends_in(
     job_age: Option<Duration>,
 ) -> Duration {
     let own = Duration::from_secs(u64::from(minutes) * 60).saturating_sub(waited);
-    let of_job = job_age.map_or(Duration::ZERO, |age| {
-        Duration::from_secs(u64::from(until_job_minute) * 60).saturating_sub(age)
-    });
+    let of_job = match job_age {
+        _ if until_job_minute == 0 => Duration::ZERO,
+        Some(age) => Duration::from_secs(u64::from(until_job_minute) * 60).saturating_sub(age),
+        None => Duration::from_secs(HOLD_UNKNOWN_AGE_MINUTES * 60).saturating_sub(waited),
+    };
     own.max(of_job)
 }
 

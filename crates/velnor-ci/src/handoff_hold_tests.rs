@@ -25,8 +25,24 @@ fn the_hold_polls_faster_while_many_requests_remain_and_slower_when_few_do() {
 #[test]
 fn the_hold_leaves_the_requests_that_another_hand_off_of_the_same_size_needs() {
     assert_eq!(hold_reserve(&[60]), 400);
-    let twelve = [60; 12];
-    assert!(hold_reserve(&twelve) >= required_requests(&twelve) + 100);
+    let eight = [60; 8];
+    assert!(hold_reserve(&eight) >= required_requests(&eight) + 100);
+}
+
+#[test]
+fn a_full_budget_gives_the_fast_pace_to_a_run_of_any_size() {
+    assert_eq!(
+        hold_delay(Some(990), hold_reserve(&[60; 26]), 0.0),
+        Duration::from_secs(15)
+    );
+}
+
+#[test]
+fn an_unknown_start_of_the_job_leaves_a_few_minutes_to_learn_it() {
+    let minutes = |count: u64| Duration::from_secs(count * 60);
+    assert_eq!(hold_ends_in(0, 355, minutes(1), None), minutes(3));
+    assert_eq!(hold_ends_in(0, 355, minutes(4), None), Duration::ZERO);
+    assert_eq!(hold_ends_in(0, 0, minutes(0), None), Duration::ZERO);
 }
 
 #[test]

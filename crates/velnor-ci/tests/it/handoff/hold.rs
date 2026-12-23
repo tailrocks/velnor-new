@@ -224,3 +224,20 @@ fn handoff_hold_goes_on_when_the_remaining_requests_are_unknown() -> TestResult 
     assert!(message.contains("Test B ended with failure"), "{message}");
     Ok(())
 }
+
+#[test]
+fn handoff_hold_with_only_a_minute_of_its_job_outlasts_a_failed_first_listing() -> TestResult {
+    let world = World::new("handoff-hold-first-listing");
+    world.server.set_job(
+        "private-sources",
+        "in_progress",
+        None,
+        Some(&minutes_ago(5)),
+    );
+    ended(&world, "Test A", Some("success"));
+    ended(&world, "Test B", Some("failure"));
+    world.server.fail_jobs_calls(1..=1);
+    let output = hold_until(&world, &two(), ["0", "60"], FAST_POLLS)?;
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    Ok(())
+}
