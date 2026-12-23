@@ -75,12 +75,37 @@ fn a_version_6_report_from_mbx_2_is_understood() -> ResultTest {
 }
 
 #[test]
-fn a_version_7_report_from_mbx_2_3_is_understood() -> ResultTest {
-    let version_7 = VERSION_6_REPORT.replace(
-        "\"version\": 6,",
-        "\"version\": 7,\n  \"remote_absent_blobs\": 0,",
+fn a_real_version_7_report_from_mbx_2_5_is_understood() -> ResultTest {
+    let repo = fixture("mbx-reports-schema-7")?;
+    cargo(
+        &repo,
+        "build",
+        include_str!("../data/mbx_report/mbx-2.5.1.json"),
+        "compiled",
+    )?;
+    let metrics = report(&repo)?;
+    let work = |duration_ns| MbxCompilerWork {
+        invocations: 1,
+        duration_ns,
+    };
+    assert_eq!(
+        metrics.mbx.sessions,
+        [MbxSession {
+            bypasses: BTreeMap::from([
+                ("compiler-query".to_owned(), 2),
+                ("standard-input".to_owned(), 1)
+            ]),
+            compiler: BTreeMap::from([
+                ("miss".to_owned(), work(60_583_792)),
+                ("unconsulted".to_owned(), work(202_884_208)),
+            ]),
+            ..session(1, 1, 3)
+        }],
+        "{metrics:?}"
     );
-    understood("mbx-reports-schema-7", &version_7)
+    assert_eq!(metrics.mbx.unparsed, 0);
+    assert!(metrics.verification_errors.is_empty(), "{metrics:?}");
+    Ok(())
 }
 
 fn understood(name: &str, body: &str) -> ResultTest {

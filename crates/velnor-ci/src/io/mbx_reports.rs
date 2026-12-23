@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::mbx_report::{DIRECTORY, SWITCH, VARIABLE, is_socket, parse, reports_session};
+use crate::mbx_report::{DIRECTORY, SWITCH, Unread, VARIABLE, is_socket, parse, reports_session};
 use crate::waste_evidence::MbxSession;
 use nix::errno::Errno;
 use nix::sys::socket::{AddressFamily, SockFlag, SockType, UnixAddr, connect, socket};
@@ -196,6 +196,7 @@ pub(super) fn unrecorded(runner_temp: &Path) -> Result<u64, String> {
 pub(super) struct Reports {
     pub(super) sessions: Vec<MbxSession>,
     pub(super) unreadable: Vec<String>,
+    pub(super) unknown_version: Vec<String>,
     pub(super) missing: Vec<String>,
     pub(super) overflowed: bool,
     pub(super) unlisted: usize,
@@ -262,18 +263,26 @@ fn collect(entries: impl Iterator<Item = io::Result<fs::DirEntry>>) -> Option<Re
         match session.report {
             None if session.marker => reports.missing.push(name),
             None => {}
-            Some(file) => match read_regular(&file, &mut spent).and_then(|bytes| {
-                if session.marker {
-                    parse(&bytes)
-                } else {
-                    Err("no expected marker".to_owned())
-                }
-            }) {
+            Some(file) => match read_regular(&file, &mut spent)
+                .map_err(Unread::Broken)
+                .and_then(|bytes| {
+                    if session.marker {
+                        parse(&bytes)
+                    } else {
+                        Err(Unread::Broken("no expected marker".to_owned()))
+                    }
+                }) {
                 Ok(parsed) => reports.sessions.extend(parsed),
-                Err(reason) => reports.unreadable.push(format!(
-                    "{}: {reason}",
-                    file.file_name().unwrap_or_default().to_string_lossy()
-                )),
+                Err(reason) => {
+                    let line = format!(
+                        "{}: {reason}",
+                        file.file_name().unwrap_or_default().to_string_lossy()
+                    );
+                    match reason {
+                        Unread::UnknownVersion(_) => reports.unknown_version.push(line),
+                        Unread::Broken(_) => reports.unreadable.push(line),
+                    }
+                }
             },
         }
         if spent > MAX_TOTAL_BYTES {

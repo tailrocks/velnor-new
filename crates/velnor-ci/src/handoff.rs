@@ -234,13 +234,19 @@ pub fn judge_recipient(states: &[&JobState]) -> Settled {
 }
 
 #[must_use]
-pub fn producer_ended(state: &JobState) -> Option<String> {
-    match state {
-        JobState::Finished { conclusion } => Some(format!(
-            "{PRIVATE_SOURCES_JOB} ended with {conclusion} and sealed no copy for this job"
-        )),
-        _ => None,
-    }
+pub fn producer_ended(state: &JobState, attempt: u32) -> Option<String> {
+    let JobState::Finished { conclusion } = state else {
+        return None;
+    };
+    let ended =
+        format!("{PRIVATE_SOURCES_JOB} ended with {conclusion} and sealed no copy for this job");
+    Some(if attempt > 1 && conclusion == "success" {
+        format!(
+            "{ended} in attempt {attempt}. A copy is sealed for one attempt only, and 'Re-run failed jobs' does not run {PRIVATE_SOURCES_JOB} again after it passed: re-run all jobs"
+        )
+    } else {
+        ended
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

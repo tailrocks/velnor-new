@@ -726,7 +726,7 @@ polls do not fit, the step warns and the run goes on.
 Cost of a long-lived producer. Because the deadline follows each job's queue
 time, `private-sources` can stay alive for up to the longest
 `timeout-minutes` of a selected job plus 15 minutes, for example on a
-serialized pool. From helper 0.1.142 it then also stays until the jobs that got
+serialized pool. From helper 0.1.143 it then also stays until the jobs that got
 a copy have ended (see "Re-runs"). It holds one runner for that time (a hosted one by default,
 which counts against the account's hosted concurrency and bills its minutes), and it polls about once
 a minute, both at the backoff ceiling and in the hold, at most two requests per
@@ -735,7 +735,7 @@ poll. That is at most about 120 requests in an hour of the hold.
 Re-runs. A re-run of a compiling job generates a new key pair, and the copy
 sealed in the earlier attempt is not sealed to it. The re-run therefore needs
 `private-sources` to run again, and GitHub's "Re-run failed jobs" runs it again
-only when it failed. From helper 0.1.142 the step after the seal, `velnor-ci
+only when it failed. From helper 0.1.143 the step after the seal, `velnor-ci
 sources hold --recipients-env <name> --minutes <n>`, makes it fail when a job
 that got a copy failed:
 

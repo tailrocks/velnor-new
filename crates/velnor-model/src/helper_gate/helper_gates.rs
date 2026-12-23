@@ -37,6 +37,7 @@ pub const FILE_TASK_HELPER: HelperGate = HelperGate::named("FILE_TASK_HELPER", 1
 pub const FIRST_ARCHIVE_RELEASE: HelperGate = HelperGate::named("FIRST_ARCHIVE_RELEASE", 94);
 pub const FIRST_TOOLS_TAG: HelperGate = HelperGate::named("FIRST_TOOLS_TAG", 85);
 pub const GATE_RUNNER_HELPER: HelperGate = HelperGate::named("GATE_RUNNER_HELPER", 130);
+pub const GATE_SHARES_CONTROL_HELPER: HelperGate = HelperGate::named("GATE_SHARES_CONTROL_HELPER", 142);
 pub const GENERATOR_BINARY_RELEASE: HelperGate = HelperGate::named("GENERATOR_BINARY_RELEASE", 111).via("1e48e76705");
 pub const GROUP_HELPER: HelperGate = HelperGate::named("GROUP_HELPER", 96).via("61067c17fc");
 pub const HELPER_MINIMUM: HelperGate = HelperGate::named("HELPER_MINIMUM", 81);
@@ -95,7 +96,7 @@ pub const SCOPED_LOCKS_HELPER: HelperGate = HelperGate::named("SCOPED_LOCKS_HELP
 pub const SECRET_PATTERNS_HELPER: HelperGate = HelperGate::named("SECRET_PATTERNS_HELPER", 129);
 pub const SHARED_RUNS_HELPER: HelperGate = HelperGate::named("SHARED_RUNS_HELPER", 111).via("6f9fabf5e1");
 pub const SOURCES_FETCH_HELPER: HelperGate = HelperGate::named("SOURCES_FETCH_HELPER", 88);
-pub const SOURCES_HOLD_HELPER: HelperGate = HelperGate::named("SOURCES_HOLD_HELPER", 142);
+pub const SOURCES_HOLD_HELPER: HelperGate = HelperGate::named("SOURCES_HOLD_HELPER", 143);
 pub const SOURCES_RESTORED_ENV_HELPER: HelperGate = HelperGate::named("SOURCES_RESTORED_ENV_HELPER", 113).via("f5ced2b48c");
 pub const SPARSE_HINT_HELPER: HelperGate = HelperGate::named("SPARSE_HINT_HELPER", 103);
 pub const TAG_PUSH_HELPER: HelperGate = HelperGate::named("TAG_PUSH_HELPER", 98);
@@ -151,6 +152,7 @@ pub const ALL: &[HelperGate] = &[
     FIRST_ARCHIVE_RELEASE,
     FIRST_TOOLS_TAG,
     GATE_RUNNER_HELPER,
+    GATE_SHARES_CONTROL_HELPER,
     GENERATOR_BINARY_RELEASE,
     GROUP_HELPER,
     HELPER_MINIMUM,

@@ -15,8 +15,8 @@ use crate::release_fixture::APP;
 use crate::release_preview::{pin_helper, view_with};
 use crate::yaml_tree::document;
 
-pub(super) const BEFORE_HOLD: &str = "0.1.141";
-pub(crate) const HOLD: &str = "0.1.142";
+pub(super) const BEFORE_HOLD: &str = "0.1.142";
+pub(crate) const HOLD: &str = "0.1.143";
 const RECIPIENTS: &str = "VELNOR_SOURCES_RECIPIENTS";
 const KEY_WAIT: u64 = 15;
 const HOSTED_LIMIT: u64 = 360;

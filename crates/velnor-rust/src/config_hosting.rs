@@ -58,7 +58,7 @@ impl fmt::Display for HostingError {
             ),
             Self::GateShares { gate, key } => write!(
                 f,
-                "gate_runner {gate} is the same pool as {key}: the gate runs the `Required` and `Cache maintenance` jobs, so it needs a pool of its own"
+                "gate_runner {gate} is the same pool as {key}: the gate runs the `Required` and `Cache maintenance` jobs, so the only other key that may name its pool is image.control_runner"
             ),
         }
     }
