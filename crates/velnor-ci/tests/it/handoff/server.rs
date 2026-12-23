@@ -33,7 +33,7 @@ struct State {
     attempt: u32,
     attempt_started: String,
     counts: BTreeMap<&'static str, usize>,
-    remaining: u64,
+    remaining: Option<u64>,
     listings: usize,
     next_id: u64,
     download_pace: (Duration, bool),
@@ -59,7 +59,7 @@ impl Server {
                 .unwrap_or_else(|e| unreachable!("{e}"))
         );
         let state = Arc::new(Mutex::new(State {
-            remaining: 5000,
+            remaining: Some(5000),
             next_id: 100,
             attempt: 1,
             ..State::default()
@@ -114,7 +114,7 @@ impl Server {
         }
     }
 
-    pub(crate) fn set_remaining(&self, remaining: u64) {
+    pub(crate) fn set_remaining(&self, remaining: Option<u64>) {
         lock(&self.state).remaining = remaining;
     }
 }
@@ -174,13 +174,14 @@ fn answer(mut stream: TcpStream, base: &str, state: &Mutex<State>) {
     let (route, query) = path.split_once('?').unwrap_or((path.as_str(), ""));
     let runs = format!("/repos/{REPOSITORY}/actions/runs/{RUN}");
     let (status, payload) = match (method.as_str(), route) {
-        ("GET", "/rate_limit") => {
-            let remaining = lock(state).remaining;
-            (
-                200,
-                format!(r#"{{"resources":{{"core":{{"remaining":{remaining}}}}}}}"#).into_bytes(),
-            )
-        }
+        ("GET", "/rate_limit") => lock(state).remaining.map_or_else(
+            || (500, br#"{"message":"rate limit is unavailable"}"#.to_vec()),
+            |remaining| {
+                let body =
+                    serde_json::json!({ "resources": { "core": { "remaining": remaining } } });
+                (200, body.to_string().into_bytes())
+            },
+        ),
         ("GET", route) if route == format!("{runs}/artifacts") => {
             count(state, "list");
             list(state, query)

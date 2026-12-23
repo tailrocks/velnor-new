@@ -10,10 +10,14 @@ use super::world::{SIGNING_SEED, TestResult, World, public_hex, recipients, run,
 use super::{assert_untouched, fixture};
 
 pub(super) fn minutes_ago(minutes: i64) -> String {
+    seconds_ago(minutes * 60)
+}
+
+pub(super) fn seconds_ago(seconds: i64) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0));
-    rfc3339_utc(now - minutes * 60)
+    rfc3339_utc(now - seconds)
 }
 
 #[test]
@@ -186,7 +190,7 @@ fn budget(
     entries: &[(&str, &str, u32, &[usize])],
     hold_minutes: &str,
 ) -> Result<std::process::Output, Box<dyn std::error::Error>> {
-    world.server.set_remaining(remaining);
+    world.server.set_remaining(Some(remaining));
     let sealer = world.job("budget")?;
     let mut command = world.base(&sealer);
     command

@@ -730,10 +730,13 @@ serialized pool. From helper 0.1.143 it then also stays until the jobs that got
 a copy have ended (see "Re-runs"). It holds one runner for that time (a hosted one by default,
 which counts against the account's hosted concurrency and bills its minutes). At the backoff ceiling
 it polls about once a minute, at most two requests per poll. In the hold it reads
-`GET /rate_limit`, which costs no request, and polls every 15 to 20 seconds while
-more than 700 requests remain, every 5 minutes below 400, and every minute
-between. So parallel holds leave the requests that the hand-off of another run
-needs. `Required` waits for `private-sources` too, so the hold adds the time to
+`GET /rate_limit`, which costs no request, and keeps a reserve: what the budget
+step asks for the same jobs plus 100, at least 400. Below the reserve it polls
+every 5 minutes, with 300 requests more than the reserve every 15 to 20 seconds,
+and every minute between. Holds slow down but do not stop, so many of them at
+once, or a much larger run beside them, can still find too few requests; the
+budget step of that run then fails. While the API refuses every listing, a hold
+waits until its limit. `Required` waits for `private-sources` too, so the hold adds the time to
 its next poll to the critical path of a run: at most about 20 seconds with a full
 budget, a minute with a used one, and 5 minutes when it is nearly spent.
 
@@ -764,8 +767,9 @@ that got a copy failed:
   start of the job. At that limit it passes with a warning that
   names the unfinished jobs.
 - There is no hold when no time is left for one, as on `ubuntu-slim`, whose jobs
-  end after 15 minutes, or with a longest recipient timeout of 335 minutes or
-  more. There is none in `preview.yml` either, because its attempt guard refuses
+  end after 15 minutes. When the timeouts are so long that the longest seal would
+  use the whole 360 minutes, `--minutes` is 0 and only `--until-job-minute`, 355,
+  counts. There is none in `preview.yml` either, because its attempt guard refuses
   a partial re-run.
 
 In the new attempt the jobs API also lists the jobs that did not run again, with
@@ -945,7 +949,7 @@ isolation than a fresh GitHub-hosted virtual machine:
   repository code, so the two hardly overlap in a run with one compiling job.
   With a hold (helper 0.1.143) the producer is alive for as long as the compiling
   jobs run, so assume that such a job can always meet a producer's keys on its
-  node. A node pool of its own for the producer's label removes this; without
+  node. A node pool that runs nothing but producers removes this; without
   one, the isolation between pods of one node is all that protects the keys.
 - GitHub sends the job, with its secrets, to any runner that holds the label.
   Whoever can register such a runner for the repository receives the App key.

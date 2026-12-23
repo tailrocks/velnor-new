@@ -13,7 +13,6 @@ const FETCH_AND_UPLOAD_MINUTES: u16 = 10;
 const END_MARGIN_MINUTES: u16 = 5;
 const JOB_LIMIT_MINUTES: u16 = 360;
 const SLIM_LABEL: &str = "ubuntu-slim";
-const SLIM_LIMIT_MINUTES: u16 = 15;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Reruns {
@@ -23,8 +22,9 @@ pub(crate) enum Reruns {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Hold {
+    longest: u16,
     minutes: u16,
-    until_job_minute: u16,
+    timeout: u16,
 }
 
 fn longest<'a>(candidates: impl Iterator<Item = &'a Candidate>) -> Option<u16> {
@@ -35,14 +35,6 @@ fn seal_minutes(candidates: &[Candidate]) -> u16 {
     longest(candidates.iter()).map_or(0, |longest| longest.saturating_add(KEY_WAIT_MINUTES))
 }
 
-fn job_limit(runner: &str) -> u16 {
-    if runner.eq_ignore_ascii_case(SLIM_LABEL) {
-        SLIM_LIMIT_MINUTES
-    } else {
-        JOB_LIMIT_MINUTES
-    }
-}
-
 impl Hold {
     pub(crate) fn of(
         candidates: &[Candidate],
@@ -51,22 +43,22 @@ impl Hold {
         reruns: Reruns,
     ) -> Option<Self> {
         let supported = helper.is_some_and(|helper| helper.version().at_least(SOURCES_HOLD_HELPER));
-        if !supported || reruns == Reruns::AllJobsOnly {
+        let slim = runner.eq_ignore_ascii_case(SLIM_LABEL);
+        if !supported || slim || reruns == Reruns::AllJobsOnly {
             return None;
         }
-        let wanted = longest(candidates.iter().filter(|candidate| !candidate.optional))?;
+        let longest = longest(candidates.iter().filter(|candidate| !candidate.optional))?;
         let seal = seal_minutes(candidates).saturating_add(FETCH_AND_UPLOAD_MINUTES);
-        let minutes = wanted.min(job_limit(runner).saturating_sub(seal));
-        (minutes > 0).then(|| Self {
+        let minutes = longest.min(JOB_LIMIT_MINUTES.saturating_sub(seal));
+        Some(Self {
+            longest,
             minutes,
-            until_job_minute: seal
-                .saturating_add(minutes)
-                .saturating_sub(END_MARGIN_MINUTES),
+            timeout: seal.saturating_add(minutes).min(JOB_LIMIT_MINUTES),
         })
     }
 
     pub(super) fn budget_argument(self) -> String {
-        format!(" --hold-minutes {}", self.minutes)
+        format!(" --hold-minutes {}", self.longest)
     }
 
     pub(super) fn step(self, candidates: &[Candidate], asset_count: usize) -> RenderedStep {
@@ -91,7 +83,8 @@ impl Hold {
             env,
             run: Some(format!(
                 "velnor-ci sources hold --recipients-env {RECIPIENTS} --minutes {} --until-job-minute {}",
-                self.minutes, self.until_job_minute
+                self.minutes,
+                self.timeout.saturating_sub(END_MARGIN_MINUTES)
             )),
             ..RenderedStep::generated()
         }
@@ -99,7 +92,5 @@ impl Hold {
 }
 
 pub(crate) fn timeout_minutes(candidates: &[Candidate], hold: Option<Hold>) -> u16 {
-    seal_minutes(candidates).saturating_add(hold.map_or(0, |hold| {
-        hold.minutes.saturating_add(FETCH_AND_UPLOAD_MINUTES)
-    }))
+    seal_minutes(candidates).max(hold.map_or(0, |hold| hold.timeout))
 }
