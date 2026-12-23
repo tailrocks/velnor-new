@@ -3,10 +3,10 @@
 
 use serde_json::json;
 
-use crate::verdict_carry_world::ok;
+use crate::verdict_carry_server::{ok, status};
 use crate::verdict_carry_world::{
     HEAD, MERGE, MORE_POLLS, RECORD, carry_with, job, jobs_of, jobs_route, one, real, required,
-    run, runs, runs_of, runs_route, scene, scene_with, status, with,
+    run, runs, runs_of, runs_route, scene, scene_with, with,
 };
 
 #[test]
@@ -212,6 +212,7 @@ fn a_head_sha_shorter_than_forty_digits_is_refused_before_any_request() {
 fn a_poll_setting_that_is_not_a_number_is_refused_before_any_request() {
     refused_before_any_request(&[("VELNOR_CARRY_MAX_POLLS", "abc")]);
     refused_before_any_request(&[("VELNOR_CARRY_POLL_SECONDS", "abc")]);
+    refused_before_any_request(&[("VELNOR_CARRY_MAX_SECONDS", "abc")]);
 }
 
 #[test]

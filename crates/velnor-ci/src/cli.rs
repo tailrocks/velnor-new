@@ -282,7 +282,9 @@ pub enum VerdictCommand {
                  run fail. Waits while a real run is not completed, after \
                  VELNOR_CARRY_POLL_SECONDS (default 15, doubled up to four times that) for at \
                  most VELNOR_CARRY_MAX_POLLS polls (default 21, about 20 minutes), then fails: \
-                 run the job again when the real run has ended. A server error, a rate limit or \
+                 run the job again when the real run has ended. Requests and waits together \
+                 end after VELNOR_CARRY_MAX_SECONDS (default 1200), and one call sends at most \
+                 200 requests. A server error, a rate limit or \
                  a broken connection costs one poll; any other error fails. The full rules are \
                  in generator/CONFIG.md under 'How the helper reads the verdict'. Reads \
                  GITHUB_TOKEN, which needs actions: read"

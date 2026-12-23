@@ -12,11 +12,13 @@ use crate::github::{ApiPage, GitHub, Repo, parse, run_jobs_path};
 use crate::job_pages::{JobPages, list_jobs};
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
-use crate::verdict_runs::{PullRun, REAL_RUN_ADVICE, RunJob, check_start_times};
+use crate::verdict_runs::{PullRun, REAL_RUN_ADVICE, RunJob, Standing, check_start_times};
 use crate::verdict_target::{CarryTarget, HeadRepository};
 
 pub const DEFAULT_POLL_SECONDS: u64 = 15;
 pub const DEFAULT_MAX_POLLS: u64 = 21;
+pub const DEFAULT_MAX_SECONDS: u64 = 1200;
+pub const MAX_REQUESTS: u32 = 200;
 
 const RUN_PAGES: u32 = 10;
 
@@ -26,7 +28,8 @@ enum Verdict {
     Unrecorded,
     Missing,
     Open,
-    Stale,
+    Stale(String),
+    Unlisted,
     Done(String),
 }
 
@@ -141,11 +144,16 @@ impl<'a> Carrier<'a> {
             return Verdict::Open;
         };
         if conclusion == "success" && !recorded {
-            Verdict::Unrecorded
-        } else if run.required_stands(jobs, job) {
-            Verdict::Done(conclusion.clone())
-        } else {
-            Verdict::Stale
+            return Verdict::Unrecorded;
+        }
+        match run.standing(jobs, job) {
+            Standing::Stands => Verdict::Done(conclusion.clone()),
+            Standing::Stale => Verdict::Stale(
+                run.conclusion
+                    .clone()
+                    .unwrap_or_else(|| "without a conclusion".to_owned()),
+            ),
+            Standing::Unlisted => Verdict::Unlisted,
         }
     }
 
@@ -174,8 +182,9 @@ impl<'a> Carrier<'a> {
         let ignored = match record {
             Some(record) => record.kind == RecordKind::Carried || !self.target.owns(&record),
             None => job.is_some_and(|job| {
-                waits_to_carry(job, &jobs)
-                    || run.finished() && job.conclusion.as_deref() == Some("skipped")
+                run.lists_its_attempt(&jobs)
+                    && (waits_to_carry(job, &jobs)
+                        || run.finished() && job.conclusion.as_deref() == Some("skipped"))
             }),
         };
         let kind = if ignored {
@@ -186,7 +195,7 @@ impl<'a> Carrier<'a> {
         };
         let settled = match kind {
             Kind::Ignored => record.is_some() || run.finished(),
-            Kind::Real(Verdict::Unfinished) => false,
+            Kind::Real(Verdict::Unfinished | Verdict::Unlisted) => false,
             Kind::Real(_) => true,
         };
         if settled {
@@ -264,6 +273,11 @@ impl<'a> Carrier<'a> {
                     "the {check} job of the newest real run of this commit was cancelled, so no verdict is carried; re-run it: {url}"
                 )))));
             }
+            Verdict::Unlisted => {
+                return Some(Ok(Carry::Unsettled(CiError::new(format!(
+                    "the newest real run of this commit was run again and lists no job of that attempt, so its {check} job may be out of date; re-run all jobs: {url}"
+                )))));
+            }
             Verdict::Done(conclusion) => {
                 format!(
                     "the {check} job of the newest real run of this commit is {conclusion}: {url}"
@@ -281,8 +295,8 @@ impl<'a> Carrier<'a> {
             Verdict::Open => {
                 format!("the {check} job of the newest real run has no conclusion: {url}")
             }
-            Verdict::Stale => format!(
-                "the {check} job of the newest real run is of an older attempt than a job that did not succeed, so its verdict may be out of date; re-run all jobs: {url}"
+            Verdict::Stale(ended) => format!(
+                "the {check} job of the newest real run is of an older attempt and a job of the newest attempt did not pass or that attempt ended {ended}, so its verdict may be out of date; re-run all jobs: {url}"
             ),
         };
         Some(Err(CiError::new(refused)))

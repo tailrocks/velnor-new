@@ -15,6 +15,7 @@ use crate::verdict_pull::{Linked, PullIdentity, Repository, null_as_empty};
 pub(crate) struct PullRun {
     pub(crate) id: u64,
     pub(crate) status: String,
+    pub(crate) conclusion: Option<String>,
     pub(crate) event: String,
     pub(crate) head_sha: String,
     pub(crate) run_attempt: u32,
@@ -23,6 +24,13 @@ pub(crate) struct PullRun {
     #[serde(default, deserialize_with = "null_as_empty")]
     pub(crate) pull_requests: Vec<Linked>,
     pub(crate) head_repository: Option<Repository>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Standing {
+    Stands,
+    Stale,
+    Unlisted,
 }
 
 #[derive(Debug, Deserialize)]
@@ -90,12 +98,27 @@ impl PullRun {
                 })
     }
 
-    pub(crate) fn required_stands(&self, jobs: &[JobEvidence], required: &JobEvidence) -> bool {
-        required.attempt == self.run_attempt
-            || jobs
-                .iter()
-                .filter(|job| job.attempt == self.run_attempt)
-                .all(|job| matches!(job.conclusion.as_deref(), Some("success" | "skipped")))
+    pub(crate) fn lists_its_attempt(&self, jobs: &[JobEvidence]) -> bool {
+        jobs.iter().any(|job| job.attempt >= self.run_attempt)
+    }
+
+    pub(crate) fn standing(&self, jobs: &[JobEvidence], required: &JobEvidence) -> Standing {
+        if required.attempt == self.run_attempt {
+            return Standing::Stands;
+        }
+        if !self.lists_its_attempt(jobs) {
+            return Standing::Unlisted;
+        }
+        let ended = matches!(self.conclusion.as_deref(), Some("success" | "failure"));
+        let passed = jobs
+            .iter()
+            .filter(|job| job.attempt == self.run_attempt)
+            .all(|job| matches!(job.conclusion.as_deref(), Some("success" | "skipped")));
+        if ended && passed {
+            Standing::Stands
+        } else {
+            Standing::Stale
+        }
     }
 
     pub(crate) fn same_attempt(&self, jobs: &[JobEvidence]) -> Result<(), CiError> {
