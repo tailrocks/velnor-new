@@ -155,7 +155,11 @@ pub(crate) fn shaped(
     rendered.no_deployment = true;
     rendered.fork_runner = None;
     rendered.trusted_runner = None;
-    rendered.timeout_minutes = timeout_minutes(&candidates, hold(job, plan, &candidates));
+    rendered.timeout_minutes = timeout_minutes(
+        &candidates,
+        crate::job_helper::release_of(job, plan),
+        hold(job, plan, &candidates),
+    );
     if !producer.assets.is_empty() {
         rendered.cache_mode = Some("write".to_owned());
     }

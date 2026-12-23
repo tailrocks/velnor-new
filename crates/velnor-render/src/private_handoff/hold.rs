@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::HelperRelease;
-use velnor_model::helper_gates::SOURCES_HOLD_HELPER;
+use velnor_model::helper_gates::{SOURCES_HOLD_HELPER, SOURCES_QUEUE_HELPER};
 
 use super::producer::Candidate;
 use super::recipients::{self, KEY_WAIT_MINUTES};
 use super::{RECIPIENTS, api_env};
 use crate::rules::{RenderedStep, Value};
 
+const QUEUE_WAIT_MINUTES: u16 = 120;
 const FETCH_AND_UPLOAD_MINUTES: u16 = 10;
 const JOB_LIMIT_MINUTES: u16 = 360;
 const SLIM_LABEL: &str = "ubuntu-slim";
@@ -29,8 +30,15 @@ fn longest<'a>(candidates: impl Iterator<Item = &'a Candidate>) -> Option<u16> {
     candidates.map(|candidate| candidate.timeout_minutes).max()
 }
 
-fn seal_minutes(candidates: &[Candidate]) -> u16 {
-    longest(candidates.iter()).map_or(0, |longest| longest.saturating_add(KEY_WAIT_MINUTES))
+fn seal_minutes(candidates: &[Candidate], helper: Option<&HelperRelease>) -> u16 {
+    let queue = if helper.is_some_and(|helper| helper.version().at_least(SOURCES_QUEUE_HELPER)) {
+        QUEUE_WAIT_MINUTES
+    } else {
+        0
+    };
+    longest(candidates.iter()).map_or(0, |longest| {
+        longest.max(queue).saturating_add(KEY_WAIT_MINUTES)
+    })
 }
 
 fn job_limit(runner: &str) -> u16 {
@@ -54,7 +62,7 @@ impl Hold {
         }
         let wanted = longest(candidates.iter().filter(|candidate| !candidate.optional))?;
         let room = job_limit(runner)
-            .saturating_sub(seal_minutes(candidates))
+            .saturating_sub(seal_minutes(candidates, helper))
             .saturating_sub(FETCH_AND_UPLOAD_MINUTES);
         let minutes = wanted.min(room);
         (minutes > 0).then_some(Self { minutes })
@@ -93,8 +101,12 @@ impl Hold {
     }
 }
 
-pub(crate) fn timeout_minutes(candidates: &[Candidate], hold: Option<Hold>) -> u16 {
-    seal_minutes(candidates).saturating_add(hold.map_or(0, |hold| {
+pub(crate) fn timeout_minutes(
+    candidates: &[Candidate],
+    helper: Option<&HelperRelease>,
+    hold: Option<Hold>,
+) -> u16 {
+    seal_minutes(candidates, helper).saturating_add(hold.map_or(0, |hold| {
         hold.minutes.saturating_add(FETCH_AND_UPLOAD_MINUTES)
     }))
 }

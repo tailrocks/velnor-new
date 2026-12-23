@@ -634,9 +634,10 @@ sealed copies are signed, so a compiling job can trust only what
    value that is not a valid X25519 public key, fails that job's copy, and
    nothing is sealed to it. The deadline is per job, from the jobs API: while
    a selected job is queued, `private-sources` keeps waiting, up to that job's
-   `timeout-minutes` (rendered by the generator next to the job key); once the
+   `timeout-minutes` (rendered by the generator next to the job key), and from
+   helper 0.1.144 for at least 120 minutes; once the
    job runs, it gives the job 15 minutes from its `started_at` to publish its key.
-   A job that is still queued at its `timeout-minutes` is treated as lost.
+   A job that has no runner at the end of that wait is treated as lost.
    Polls back off exponentially with jitter, from 5 seconds doubling to a 60
    second ceiling. The first step of the job reads `GET /rate_limit` and fails
    fast, naming the cause, when the remaining budget cannot cover the expected
@@ -726,7 +727,8 @@ polls do not fit, the step warns and the run goes on.
 Cost of a long-lived producer. Because the deadline follows each job's queue
 time, `private-sources` can stay alive for up to the longest
 `timeout-minutes` of a selected job plus 15 minutes, for example on a
-serialized pool. From helper 0.1.143 it then also stays until the jobs that got
+serialized pool. From helper 0.1.144 the queue allowance is at least 120
+minutes, so that limit is at least 135. From helper 0.1.143 it then also stays until the jobs that got
 a copy have ended (see "Re-runs"). It holds one runner for that time (a hosted one by default,
 which counts against the account's hosted concurrency and bills its minutes), and it polls about once
 a minute, both at the backoff ceiling and in the hold, at most two requests per
@@ -748,7 +750,8 @@ that got a copy failed:
   because its failure must not fail the run.
 - The timeout of `private-sources` is the longest recipient timeout (with its
   wait for earlier jobs) twice, plus 15 minutes for the key and 10 for the fetch
-  and the uploads, and at most 360 minutes. `--minutes` is what is left after the longest possible seal, so the
+  and the uploads, and at most 360 minutes. From helper 0.1.144 the first of the
+  two counts as at least 120 minutes. `--minutes` is what is left after the longest possible seal, so the
   hold ends before the job timeout. At that limit it passes with a warning that
   names the unfinished jobs.
 - There is no hold when no time is left for one, as on `ubuntu-slim`, whose jobs
@@ -766,7 +769,8 @@ limit of the hold, there is no hold, one job is re-run alone, a job with
 artifacts' retention has expired. When the result of `private-sources` comes
 from an earlier attempt, `sources open` fails at once, says that
 `private-sources` did not run in this attempt, and names "Re-run all jobs". In
-every other case without a copy it stops after 15 minutes with the message
+every other case without a copy it stops after 15 minutes, from helper 0.1.144
+not counting the time that `private-sources` waits for a runner, with the message
 "re-run all jobs: private-sources must run again to seal to this job's new key".
 
 ### The jobs that compile
@@ -916,8 +920,10 @@ preconditions that generation cannot check:
 - A compiling job that waits for its copy cannot starve the producer's pool.
   Either the producer has a label of its own with room for one runner for each
   run in progress, or the shared pool is large enough for every waiting job and
-  every producer. A pool that is too small makes the compiling jobs fail after
-  their 15 minute wait.
+  every producer. From helper 0.1.144 only the first form is accepted:
+  generation refuses a self-hosted label that a job which opens a copy uses
+  too. When such jobs fill a shared pool, each holds a runner and waits for a
+  job that cannot start, and no size of the pool rules that out for every load.
 
 The risk that remains is that an ephemeral self-hosted runner is weaker
 isolation than a fresh GitHub-hosted virtual machine:
@@ -1307,8 +1313,10 @@ is not met in full.
   holds one).
 - Hosted concurrency is a per-account limit, not a per-job one. The producer's
   hosted runner can queue behind the compiling jobs when the account is at its
-  limit. The compiling jobs then wait out their 15 minutes and fail, and the
-  run is re-run. Separate capacity is a request, not a guarantee.
+  limit. Before helper 0.1.144 the compiling jobs then wait out their 15 minutes
+  and fail, and the run is re-run. From 0.1.144 they wait until the producer has
+  had its runner for 15 minutes, up to their own `timeout-minutes`, and hold
+  their runners for that time. Separate capacity is a request, not a guarantee.
 - A signed poisoned cache hit: on a warm hit `private-sources` seals the cached
   sources and signs them. A Sources entry that repository code saved in an
   earlier run (see the cache publication gap above) is therefore signed, and

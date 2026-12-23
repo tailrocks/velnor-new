@@ -37,6 +37,7 @@ struct State {
     listings: usize,
     next_id: u64,
     download_pace: (Duration, bool),
+    stalled_uploads: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -92,6 +93,10 @@ impl Server {
         lock(&self.state).download_pace = (gap, stall);
     }
 
+    pub(crate) fn stall_uploads(&self, times: usize) {
+        lock(&self.state).stalled_uploads = times;
+    }
+
     pub(crate) fn artifact(&self, name: &str) -> Option<Vec<u8>> {
         lock(&self.state)
             .artifacts
@@ -119,7 +124,7 @@ impl Server {
     }
 }
 
-fn read_request(stream: &mut TcpStream) -> Option<(String, String, Vec<u8>)> {
+fn read_request(stream: &mut TcpStream, state: &Mutex<State>) -> Option<(String, String, Vec<u8>)> {
     let mut head = Vec::new();
     let mut byte = [0_u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -131,6 +136,19 @@ fn read_request(stream: &mut TcpStream) -> Option<(String, String, Vec<u8>)> {
     let text = String::from_utf8_lossy(&head).into_owned();
     let mut first = text.lines().next()?.split_whitespace();
     let (method, path) = (first.next()?.to_owned(), first.next()?.to_owned());
+    if method == "PUT" {
+        count(state, "upload");
+        let stalls = {
+            let mut state = lock(state);
+            let stalls = state.stalled_uploads > 0;
+            state.stalled_uploads = state.stalled_uploads.saturating_sub(1);
+            stalls
+        };
+        if stalls {
+            thread::sleep(Duration::from_mins(5));
+            return None;
+        }
+    }
     let length = text
         .lines()
         .find_map(|line| {
@@ -168,7 +186,7 @@ fn reply(stream: &mut TcpStream, status: u16, body: &[u8], (gap, stall): (Durati
 }
 
 fn answer(mut stream: TcpStream, base: &str, state: &Mutex<State>) {
-    let Some((method, path, body)) = read_request(&mut stream) else {
+    let Some((method, path, body)) = read_request(&mut stream, state) else {
         return;
     };
     let (route, query) = path.split_once('?').unwrap_or((path.as_str(), ""));

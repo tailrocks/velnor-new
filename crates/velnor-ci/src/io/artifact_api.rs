@@ -21,7 +21,7 @@ const ARCHIVE_LIMIT: u64 = 256 << 20;
 const SCALE_VARIABLE: &str = "VELNOR_CI_TIMEOUT_DIVISOR";
 const REUSE_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-const READ_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const READ_TIMEOUT: Duration = Duration::from_secs(60);
 pub(super) const TRANSFER_TIMEOUT: Duration = Duration::from_mins(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -97,6 +97,7 @@ pub const SECRET_PATTERNS_HELPER: HelperGate = HelperGate::named("SECRET_PATTERN
 pub const SHARED_RUNS_HELPER: HelperGate = HelperGate::named("SHARED_RUNS_HELPER", 111).via("6f9fabf5e1");
 pub const SOURCES_FETCH_HELPER: HelperGate = HelperGate::named("SOURCES_FETCH_HELPER", 88);
 pub const SOURCES_HOLD_HELPER: HelperGate = HelperGate::named("SOURCES_HOLD_HELPER", 143);
+pub const SOURCES_QUEUE_HELPER: HelperGate = HelperGate::named("SOURCES_QUEUE_HELPER", 144);
 pub const SOURCES_RESTORED_ENV_HELPER: HelperGate = HelperGate::named("SOURCES_RESTORED_ENV_HELPER", 113).via("f5ced2b48c");
 pub const SPARSE_HINT_HELPER: HelperGate = HelperGate::named("SPARSE_HINT_HELPER", 103);
 pub const TAG_PUSH_HELPER: HelperGate = HelperGate::named("TAG_PUSH_HELPER", 98);
@@ -212,6 +213,7 @@ pub const ALL: &[HelperGate] = &[
     SHARED_RUNS_HELPER,
     SOURCES_FETCH_HELPER,
     SOURCES_HOLD_HELPER,
+    SOURCES_QUEUE_HELPER,
     SOURCES_RESTORED_ENV_HELPER,
     SPARSE_HINT_HELPER,
     TAG_PUSH_HELPER,

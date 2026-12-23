@@ -7,6 +7,7 @@ use std::time::Duration;
 pub const DOMAIN_TAG: &str = "velnor-private-sources-v1";
 pub const PRIVATE_SOURCES_JOB: &str = velnor_model::PRIVATE_SOURCES_JOB_NAME;
 pub const KEY_WAIT_MINUTES: u32 = 15;
+pub const QUEUE_WAIT_MINUTES: u32 = 120;
 pub const SEALED_FILE: &str = "sources.sealed";
 pub const SIGNATURE_FILE: &str = "sources.sig";
 pub const CARGO_TREES: [&str; 3] = ["git/db", "registry/index", "registry/cache"];
@@ -184,6 +185,11 @@ pub enum Wait {
 }
 
 #[must_use]
+pub fn queue_wait_minutes(timeout_minutes: u32) -> u32 {
+    timeout_minutes.max(QUEUE_WAIT_MINUTES)
+}
+
+#[must_use]
 pub fn judge_consumer(
     state: &JobState,
     timeout_minutes: u32,
@@ -201,9 +207,14 @@ pub fn judge_consumer(
                 "no public key {KEY_WAIT_MINUTES} minutes after the job started"
             ))
         }
-        JobState::Queued if waited_seconds >= i64::from(timeout_minutes) * 60 => Wait::Lost(
-            format!("the job was still queued at its timeout-minutes of {timeout_minutes}"),
-        ),
+        JobState::Queued
+            if waited_seconds >= i64::from(queue_wait_minutes(timeout_minutes)) * 60 =>
+        {
+            Wait::Lost(format!(
+                "the job had no runner after {} minutes",
+                queue_wait_minutes(timeout_minutes)
+            ))
+        }
         _ => Wait::Keep,
     }
 }

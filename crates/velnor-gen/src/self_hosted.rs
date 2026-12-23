@@ -4,10 +4,10 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use velnor_model::{RepoPath, names_known_github_runner};
+use velnor_model::{PRIVATE_SOURCES_JOB, RepoPath, names_known_github_runner};
 
-use crate::GenerateError;
 use crate::workflow_triggers::parse_workflow;
+use crate::{GenerateError, PrivateSourcesRefusal};
 
 pub(crate) fn require_no_written_label<'a>(
     written: impl IntoIterator<Item = (&'static str, &'a str)>,
@@ -63,6 +63,61 @@ pub(crate) fn require_no_hosted_runner(
         }
     }
     Ok(())
+}
+
+pub(crate) fn require_own_producer_pool(
+    files: &BTreeMap<RepoPath, String>,
+) -> Result<(), GenerateError> {
+    for (path, text) in files
+        .iter()
+        .filter(|(path, _)| path.as_str().starts_with(".github/workflows/"))
+    {
+        let Some(document) = parse_workflow(text) else {
+            continue;
+        };
+        let Some(label) = document["jobs"][PRIVATE_SOURCES_JOB.as_str()]["runs-on"]
+            .as_str()
+            .filter(|label| !names_known_github_runner(label))
+        else {
+            continue;
+        };
+        for (id, job) in document["jobs"].as_object().into_iter().flatten() {
+            if opens_sources(job)
+                && (names(&job["runs-on"], label) || names(&job["strategy"]["matrix"], label))
+            {
+                return Err(GenerateError::PrivateSources(
+                    PrivateSourcesRefusal::ProducerSharesPool {
+                        workflow: path.clone(),
+                        job: id.clone(),
+                        label: label.to_owned(),
+                    },
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn opens_sources(job: &Value) -> bool {
+    job["steps"].as_array().into_iter().flatten().any(|step| {
+        step["run"]
+            .as_str()
+            .is_some_and(|run| run.contains(" sources open "))
+    })
+}
+
+fn names(value: &Value, label: &str) -> bool {
+    match value {
+        Value::String(text) if text.contains("${{") => text
+            .split('\'')
+            .skip(1)
+            .step_by(2)
+            .any(|literal| literal.eq_ignore_ascii_case(label)),
+        Value::String(text) => text.eq_ignore_ascii_case(label),
+        Value::Array(items) => items.iter().any(|item| names(item, label)),
+        Value::Object(entries) => entries.values().any(|entry| names(entry, label)),
+        _ => false,
+    }
 }
 
 fn hosted_label(value: &Value) -> Option<&str> {

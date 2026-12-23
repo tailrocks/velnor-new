@@ -108,7 +108,7 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
             ("pull-requests".to_owned(), "read".to_owned()),
         ],
         runs_on: runner.to_string(),
-        timeout_minutes: timeout_minutes(&candidates, hold),
+        timeout_minutes: timeout_minutes(&candidates, Some(derived.helper), hold),
         steps: all,
         ..RenderedJob::default()
     };
