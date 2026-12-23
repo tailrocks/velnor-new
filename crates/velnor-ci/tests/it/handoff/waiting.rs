@@ -104,6 +104,9 @@ fn handoff_a_rerun_of_failed_jobs_says_to_rerun_all_jobs() -> TestResult {
         ("failure", "2", false),
     ] {
         let f = fixture(&format!("handoff-rerun-{conclusion}-{attempt}"))?;
+        if attempt == "2" {
+            f.world.server.rerun(&[], &minutes_ago(5));
+        }
         f.world
             .server
             .set_job("private-sources", "completed", Some(conclusion), None);
