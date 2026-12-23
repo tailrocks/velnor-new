@@ -13,8 +13,8 @@ use crate::pr_ci_sim::{
     Event, context, converted_to_draft, edited, fork_pull, forked, labeled, other, outcome, pull,
 };
 
-const BELOW: &str = "0.1.141";
-const AT: &str = "0.1.142";
+const BELOW: &str = "0.1.142";
+const AT: &str = "0.1.143";
 const REAL: &str = "Record the verdict for pull request 7 into release/1.x";
 const CARRIED: &str = "Record a carried verdict for pull request 7 into release/1.x";
 const NEITHER: &str = "Record a verdict of no pull request";
