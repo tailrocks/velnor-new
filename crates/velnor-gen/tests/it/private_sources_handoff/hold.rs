@@ -16,7 +16,7 @@ use crate::release_preview::{pin_helper, view_with};
 use crate::yaml_tree::document;
 
 pub(super) const BEFORE_HOLD: &str = "0.1.141";
-pub(super) const HOLD: &str = "0.1.142";
+pub(crate) const HOLD: &str = "0.1.142";
 const RECIPIENTS: &str = "VELNOR_SOURCES_RECIPIENTS";
 const KEY_WAIT: u64 = 15;
 const HOSTED_LIMIT: u64 = 360;
@@ -24,13 +24,14 @@ const FAMILY: &str = "family_tag = \"tools-v{{ version }}\"\nattest = true\n[[bi
 
 type Trees = Vec<(&'static str, Value)>;
 
-fn pinned(mut view: RepoView, helper: &str) -> Result<RepoView, Box<dyn Error>> {
-    let mut lock = String::from_utf8(view.files.remove(&LOCK_PATH).ok_or("no lock")?)?;
-    for older in ["0.1.132", "0.1.135"] {
-        lock = lock.replace(older, helper);
-    }
-    assert!(lock.contains(helper), "{lock}");
-    view.files.insert(LOCK_PATH, lock.into_bytes());
+pub(crate) fn pinned(mut view: RepoView, helper: &str) -> Result<RepoView, Box<dyn Error>> {
+    let lock = String::from_utf8(view.files.remove(&LOCK_PATH).ok_or("no lock")?)?;
+    let older = lock
+        .strip_prefix("version = \"")
+        .and_then(|rest| rest.split('"').next())
+        .ok_or("no pinned version")?;
+    view.files
+        .insert(LOCK_PATH, lock.replace(older, helper).into_bytes());
     Ok(view)
 }
 
