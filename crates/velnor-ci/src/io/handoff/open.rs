@@ -73,12 +73,21 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
     let wait = Duration::from_secs(u64::from(KEY_WAIT_MINUTES) * 60) / harness_divisor();
     let mut deadline = Instant::now() + wait;
     let mut start_seen = None;
+    let mut unlisted = None;
     for round in 0_u32.. {
         if let Some(found) = find(api, &name)? {
             return fetch_into(api, found, from, temp);
         }
-        if producer_due(round) {
-            let producer = started_producer(api)?;
+        let producer = producer_due(round)
+            .then(|| started_producer(api))
+            .transpose()
+            .unwrap_or_else(|why| {
+                report_unlisted(&why);
+                unlisted = Some(why);
+                None
+            });
+        if let Some(producer) = producer {
+            unlisted = None;
             if let Some(reason) = producer_ended(&producer.state, api.ctx.attempt) {
                 return match find(api, &name)? {
                     Some(found) => fetch_into(api, found, from, temp),
@@ -103,8 +112,18 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
     }
     match find(api, &name)? {
         Some(found) => fetch_into(api, found, from, temp),
-        None => Err(CiError::new(RERUN_MESSAGE)),
+        None => Err(unlisted.map_or_else(
+            || CiError::new(RERUN_MESSAGE),
+            |why| why.context("cannot list the jobs"),
+        )),
     }
+}
+
+fn report_unlisted(why: &CiError) {
+    eprintln!(
+        "{}",
+        stderr_line(&format!("cannot list the jobs, trying again: {why}"))
+    );
 }
 
 fn started_producer(api: &RunApi) -> Result<JobEntry, CiError> {
@@ -121,10 +140,7 @@ fn started_producer(api: &RunApi) -> Result<JobEntry, CiError> {
                 }
                 waits = true;
             }
-            Err(why) if waits => eprintln!(
-                "{}",
-                stderr_line(&format!("cannot list the jobs, trying again: {why}"))
-            ),
+            Err(why) if waits => report_unlisted(&why),
             Err(why) => return Err(why),
         }
         std::thread::sleep(queued_poll_delay(look, super::jitter()) / harness_divisor());

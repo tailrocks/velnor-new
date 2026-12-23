@@ -90,6 +90,61 @@ fn handoff_open_outlasts_a_failed_listing_while_private_sources_is_queued() -> T
 }
 
 #[test]
+fn handoff_open_waits_for_a_copy_after_a_long_queue() -> TestResult {
+    let (f, before) = sealed_by_a_running_producer("handoff-producer-queued-late-copy")?;
+    f.world
+        .server
+        .start_job_from_call("private-sources", before + CALLS_PAST_THE_WAIT);
+    let output = open_a_copy(&f, 4)?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    Ok(())
+}
+
+#[test]
+fn handoff_open_waits_for_a_producer_that_started_long_before_it() -> TestResult {
+    let f = fixture("handoff-producer-early")?;
+    f.sealed()?;
+    f.world.server.set_job(
+        "private-sources",
+        "in_progress",
+        None,
+        Some(&minutes_ago(60)),
+    );
+    let output = open_a_copy(&f, 5)?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    Ok(())
+}
+
+#[test]
+fn handoff_open_outlasts_a_failed_first_listing_of_the_jobs() -> TestResult {
+    let (f, before) = sealed_by_a_running_producer("handoff-first-listing-error")?;
+    f.world.server.fail_jobs_calls(before + 1..=before + TRIES);
+    f.world
+        .server
+        .start_job_from_call("private-sources", before + TRIES + 3);
+    let output = open_a_copy(&f, 6)?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(f.world.server.count("jobs") >= before + TRIES + 3);
+    Ok(())
+}
+
+#[test]
+fn handoff_open_names_the_listing_error_when_the_jobs_never_show() -> TestResult {
+    let (f, before) = sealed_by_a_running_producer("handoff-jobs-never-listed")?;
+    f.world.server.fail_jobs_from_call(before + 1);
+    let output = open_a_copy(&f, LISTING_PAST_THE_WAIT)?;
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("cannot list the jobs: failed after 3 attempts"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(f.world.server.count("jobs") > before + TRIES);
+    assert_untouched(&f.a);
+    Ok(())
+}
+
+#[test]
 fn handoff_open_still_gives_up_on_a_private_sources_that_runs_and_seals_nothing() -> TestResult {
     let f = fixture("handoff-producer-silent")?;
     f.sealed()?;

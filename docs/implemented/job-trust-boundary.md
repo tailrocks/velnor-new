@@ -680,11 +680,14 @@ sealed copies are signed, so a compiling job can trust only what
    today (see "One bundle per job"). On a trusted event where the token is
    withheld and nothing was fetched it seals an empty bundle.
 4. A compiling job polls for its own copy, with the same backoff, for at most 15
-   minutes, and downloads it. From helper 0.1.144 the 15 minutes start when
-   `private-sources` has its runner: while that job is queued, or not listed yet
-   because the jobs it needs still run, the compiling job looks only at the jobs
-   API, after 5 seconds and then at growing intervals up to 2 minutes, and a
-   failed listing does not end the wait. It stops waiting when the jobs API shows `private-sources` finished without its copy,
+   minutes, and downloads it. From helper 0.1.144 the 15 minutes start when the
+   later of the two has started, `private-sources` or this step: a compiling job
+   that got its runner long after `private-sources` still needs the time in which
+   its new key is seen and its copy is sealed. While `private-sources` is queued,
+   or not listed yet because the jobs it needs still run, the compiling job looks
+   only at the jobs API, after 5 seconds and then at growing intervals up to 2
+   minutes. A failed jobs listing does not end the wait; when no listing worked
+   before the 15 minutes are over, the step fails with that error. It stops waiting when the jobs API shows `private-sources` finished without its copy,
    which it checks on every 4th poll. The download is a zip of two files, untrusted until the signature
    verifies, so preflight and archive indexing together read at most 256 KiB
    from it, and a zip with more than two entries is refused before the
