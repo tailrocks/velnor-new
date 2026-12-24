@@ -187,6 +187,23 @@ fn secret_patterns(
     ))
 }
 
+fn workflow_linter(
+    raw: &RawLint,
+    config: Option<RepoPath>,
+    probe: Option<&RepoPath>,
+) -> Result<(LintKind, String, String), Reason> {
+    let kind = raw.kind.as_str();
+    foreign(kind, "probe", probe.is_some())?;
+    foreign(kind, "task", raw.task.is_some())?;
+    foreign(kind, "tools", raw.tools.is_some())?;
+    let (lint, name) = if kind == ARBITRE {
+        (LintKind::Arbitre { config }, "Arbitre")
+    } else {
+        (LintKind::Jactionlint { config }, "Jactionlint")
+    };
+    Ok((lint, kind.to_owned(), name.to_owned()))
+}
+
 fn lint(raw: RawLint) -> Result<LintJob, Reason> {
     let kind = raw.kind.as_str();
     if kind != SECRET_PATTERNS {
@@ -201,26 +218,7 @@ fn lint(raw: RawLint) -> Result<LintJob, Reason> {
         foreign(kind, "from_source", raw.from_source.is_some())?;
     }
     let (kind, id, name) = match kind {
-        ARBITRE => {
-            foreign(kind, "probe", probe.is_some())?;
-            foreign(kind, "task", raw.task.is_some())?;
-            foreign(kind, "tools", raw.tools.is_some())?;
-            (
-                LintKind::Arbitre { config },
-                ARBITRE.to_owned(),
-                "Arbitre".to_owned(),
-            )
-        }
-        JACTIONLINT => {
-            foreign(kind, "probe", probe.is_some())?;
-            foreign(kind, "task", raw.task.is_some())?;
-            foreign(kind, "tools", raw.tools.is_some())?;
-            (
-                LintKind::Jactionlint { config },
-                JACTIONLINT.to_owned(),
-                "Jactionlint".to_owned(),
-            )
-        }
+        ARBITRE | JACTIONLINT => workflow_linter(&raw, config, probe.as_ref())?,
         ALINT => {
             foreign(kind, "task", raw.task.is_some())?;
             let config = config.ok_or(Reason::MissingKey("lint.config"))?;

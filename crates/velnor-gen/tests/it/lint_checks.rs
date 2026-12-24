@@ -227,7 +227,11 @@ fn arbitre_runs_the_pinned_arbitre_and_needs_its_pin_and_the_first_helper_that_k
     let pins = "\"github:jdx/arbitre\" = \"v3.1.0\"\nshellcheck = \"0.12.0\"\n";
     let mut view = replacing_tools(&config, pins)?;
     let job = crate::yaml_tree::document(&workflow(&view)?)?["jobs"]["lint-arbitre"].clone();
-    assert_eq!(job["name"], "Arbitre");
+    let name = job["name"].as_str().ok_or("no job name")?;
+    assert!(
+        name.ends_with("&& 'Arbitre' || 'Arbitre (ignored event)' }}"),
+        "{name}"
+    );
     assert_eq!(
         commands(&job),
         [
