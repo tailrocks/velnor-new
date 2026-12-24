@@ -52,6 +52,9 @@ impl LintJob {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LintKind {
+    Arbitre {
+        config: Option<RepoPath>,
+    },
     Jactionlint {
         config: Option<RepoPath>,
     },
@@ -74,6 +77,10 @@ pub enum LintKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LintCommand {
+    Arbitre {
+        config: Option<RepoPath>,
+        shellcheck: bool,
+    },
     Jactionlint {
         config: Option<RepoPath>,
         shellcheck: bool,

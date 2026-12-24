@@ -111,6 +111,7 @@ pub(super) const RUST_CI: &[KeyRow] = &[
     gate(RustCi, "lint.inputs", 111).via("78cb5295bf"),
     gate(RustCi, "lint.job", 130),
     gate(RustCi, "lint.kind", 89).via("330573ef6d"),
+    gate_value(RustCi, "lint.kind", "arbitre", 143),
     gate_value(RustCi, "lint.kind", "generated-check", 110).via("ef61950555"),
     gate_value(RustCi, "lint.kind", "secret-patterns", 129),
     gate(RustCi, "lint.name", 89).via("330573ef6d"),

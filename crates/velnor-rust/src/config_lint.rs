@@ -10,7 +10,7 @@ use velnor_model::{
 
 use crate::config::rule_glob;
 use crate::error::{DetectError, Reason};
-use crate::lint_tools::{ALINT, JACTIONLINT};
+use crate::lint_tools::{ALINT, ARBITRE, JACTIONLINT};
 use crate::mise::tool_pins;
 
 const MISE_TASK: &str = "mise-task";
@@ -201,6 +201,16 @@ fn lint(raw: RawLint) -> Result<LintJob, Reason> {
         foreign(kind, "from_source", raw.from_source.is_some())?;
     }
     let (kind, id, name) = match kind {
+        ARBITRE => {
+            foreign(kind, "probe", probe.is_some())?;
+            foreign(kind, "task", raw.task.is_some())?;
+            foreign(kind, "tools", raw.tools.is_some())?;
+            (
+                LintKind::Arbitre { config },
+                ARBITRE.to_owned(),
+                "Arbitre".to_owned(),
+            )
+        }
         JACTIONLINT => {
             foreign(kind, "probe", probe.is_some())?;
             foreign(kind, "task", raw.task.is_some())?;

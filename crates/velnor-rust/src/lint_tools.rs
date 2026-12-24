@@ -11,6 +11,7 @@ use crate::error::{DetectError, Reason};
 use crate::lint_error::LintFault;
 use crate::lint_tasks::{self, Catalog};
 
+pub(crate) const ARBITRE: &str = "arbitre";
 pub(crate) const JACTIONLINT: &str = "jactionlint";
 pub(crate) const SHELLCHECK: &str = "shellcheck";
 pub(crate) const ALINT: &str = "alint";
@@ -176,8 +177,13 @@ fn check_job(
     let platform = MisePlatform::runner(config.runner.as_str());
     let check = |name: &str, need| verify(tools, platform, name, need);
     match &job.kind {
-        LintKind::Jactionlint { .. } => {
-            check(JACTIONLINT, Need::Required)?;
+        LintKind::Arbitre { .. } | LintKind::Jactionlint { .. } => {
+            let linter = if matches!(job.kind, LintKind::Arbitre { .. }) {
+                ARBITRE
+            } else {
+                JACTIONLINT
+            };
+            check(linter, Need::Required)?;
             check(SHELLCHECK, Need::Optional)?;
             if github_script {
                 check(NODE, Need::Required).map_err(|fault| match fault {

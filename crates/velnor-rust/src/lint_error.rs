@@ -153,7 +153,7 @@ impl fmt::Display for LintFault {
                 "lint runs the mise task {task}, which reaches {target} through {key}; mise expands a pattern or a tag to tasks this check cannot list, so name the tasks explicitly"
             ),
             Self::NodeRequired => f.write_str(
-                "a workflow uses actions/github-script (the private-sources hand-off renders one), and jactionlint checks its script only with node on PATH; pin node in mise.toml and run `mise lock`",
+                "a workflow uses actions/github-script (the private-sources hand-off renders one), and the workflow linter checks its script only with node on PATH; pin node in mise.toml and run `mise lock`",
             ),
         }
     }
