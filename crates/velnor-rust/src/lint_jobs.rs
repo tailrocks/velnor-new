@@ -10,7 +10,9 @@ use velnor_model::{
 
 use crate::detect_checks::generator_root;
 use crate::lane::PLAN_JOB;
-use crate::lint_tools::{ALINT, JACTIONLINT, NODE, RUST, SHELLCHECK, helper_gates, usable};
+use crate::lint_tools::{
+    ALINT, ARBITRE, JACTIONLINT, NODE, RUST, SHELLCHECK, helper_gates, usable,
+};
 use crate::mbx_pin::MBX_TOOL;
 use crate::plan::{CHECKOUT_DEPTH, job, mbx, quick, step};
 use crate::plan_tools::{mirror_step, tools_save, tools_tree};
@@ -56,7 +58,8 @@ pub(crate) enum ToolInstall {
 pub(crate) fn tool_install(facts: &RepoFacts, lint: &LintJob) -> ToolInstall {
     match &lint.kind {
         LintKind::MiseTask { tools, .. } if tools.is_empty() => ToolInstall::All,
-        LintKind::Jactionlint { .. } => ToolInstall::These(jactionlint_tools(facts)),
+        LintKind::Arbitre { .. } => ToolInstall::These(workflow_lint_tools(facts, ARBITRE)),
+        LintKind::Jactionlint { .. } => ToolInstall::These(workflow_lint_tools(facts, JACTIONLINT)),
         LintKind::Alint { tools, .. } => ToolInstall::These(
             std::iter::once(resolved(facts, ALINT))
                 .chain(tools.iter().map(|tool| resolved(facts, tool)))
@@ -81,8 +84,8 @@ pub(crate) fn lint_only_tools(facts: &RepoFacts) -> Option<BTreeSet<String>> {
     Some(names)
 }
 
-fn jactionlint_tools(facts: &RepoFacts) -> Vec<String> {
-    let mut tools = vec![resolved(facts, JACTIONLINT)];
+fn workflow_lint_tools(facts: &RepoFacts, linter: &str) -> Vec<String> {
+    let mut tools = vec![resolved(facts, linter)];
     tools.extend(available(facts, SHELLCHECK).then(|| resolved(facts, SHELLCHECK)));
     tools.extend(available(facts, NODE).then(|| resolved(facts, NODE)));
     tools
@@ -113,6 +116,10 @@ fn available(facts: &RepoFacts, name: &str) -> bool {
 
 fn commands(facts: &RepoFacts, lint: &LintJob) -> Vec<LintCommand> {
     match &lint.kind {
+        LintKind::Arbitre { config } => vec![LintCommand::Arbitre {
+            config: config.clone(),
+            shellcheck: available(facts, SHELLCHECK),
+        }],
         LintKind::Jactionlint { config } => vec![LintCommand::Jactionlint {
             config: config.clone(),
             shellcheck: available(facts, SHELLCHECK),

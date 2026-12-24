@@ -312,7 +312,10 @@ fn needs_lint_tools(facts: &RepoFacts) -> bool {
     facts.config.lint.iter().any(|lint| {
         matches!(
             lint.kind,
-            LintKind::Jactionlint { .. } | LintKind::Alint { .. } | LintKind::MiseTask { .. }
+            LintKind::Arbitre { .. }
+                | LintKind::Jactionlint { .. }
+                | LintKind::Alint { .. }
+                | LintKind::MiseTask { .. }
         )
     })
 }
