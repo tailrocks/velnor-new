@@ -30,10 +30,7 @@ const REGISTRY: &[(&str, &[&str])] = &[
         "cargo-binstall",
         &["aqua:cargo-bins/cargo-binstall", "cargo:cargo-binstall"],
     ),
-    (
-        "arbitre",
-        &["packslip:github.com/jdx/arbitre", "github:jdx/arbitre"],
-    ),
+    ("github:jdx/arbitre", &["github:jdx/arbitre"]),
     (
         "jactionlint",
         &[

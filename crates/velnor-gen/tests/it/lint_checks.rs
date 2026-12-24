@@ -240,8 +240,8 @@ fn arbitre_runs_the_pinned_arbitre_and_needs_its_pin_and_the_first_helper_that_k
     );
     crate::pipeline::pin_helper(&mut view, "0.1.142")?;
     refused(&view, "0.1.143")?;
-    refused(
+    fault_is(
         &replacing_tools(&config, "jactionlint = \"2.4.0\"\n")?,
-        "arbitre",
+        |f| matches!(f, LintFault::ToolUnpinned(tool) if tool == "arbitre"),
     )
 }
