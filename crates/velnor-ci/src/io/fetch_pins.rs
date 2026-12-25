@@ -1,22 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
 use crate::error::CiError;
-use crate::github::GitHub;
+use crate::github::{GitHub, Repo};
+
+use super::fetch_pin_files::Checkout;
 
 const OWNER_VARIABLE: &str = "GITHUB_REPOSITORY_OWNER";
 const EXCEPTIONS_FILE: &str = ".velnor/pin-exceptions.toml";
-const GITHUB_SOURCES: &[&str] = &[
-    "git+https://github.com/",
-    "git+ssh://git@github.com/",
-    "git+ssh://github.com/",
-];
+const LOCK_LIMIT: u64 = 16 * 1024 * 1024;
+const EXCEPTIONS_LIMIT: u64 = 64 * 1024;
+const COMMIT_DIGITS: usize = 40;
+const MONTHS: [u64; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const TAGS_PER_PAGE: usize = 100;
 const SECONDS_PER_DAY: u64 = 86_400;
 
@@ -24,6 +25,14 @@ const SECONDS_PER_DAY: u64 = 86_400;
 struct Lock {
     #[serde(default)]
     package: Vec<Package>,
+    #[serde(default)]
+    patch: Patch,
+}
+
+#[derive(Default, Deserialize)]
+struct Patch {
+    #[serde(default)]
+    unused: Vec<Package>,
 }
 
 #[derive(Deserialize)]
@@ -48,9 +57,14 @@ struct Exception {
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Source {
+    path: String,
+    commit: String,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Pin {
-    owner: String,
-    name: String,
+    repository: String,
     commit: String,
 }
 
@@ -69,10 +83,11 @@ struct TagCommit {
     sha: String,
 }
 
-pub(super) fn check(github: &dyn GitHub, manifests: &[PathBuf]) -> Result<(), CiError> {
-    let exceptions = exceptions()?;
-    let pins = pins(manifests)?;
-    if pins.is_empty() && exceptions.is_empty() {
+pub(super) fn check(github: &dyn GitHub, host: &str, manifests: &[PathBuf]) -> Result<(), CiError> {
+    let checkout = Checkout::current()?;
+    let exceptions = exceptions(&checkout)?;
+    let sources = sources(&checkout, host, manifests)?;
+    if sources.is_empty() && exceptions.is_empty() {
         return Ok(());
     }
     let owner = std::env::var(OWNER_VARIABLE)
@@ -83,19 +98,17 @@ pub(super) fn check(github: &dyn GitHub, manifests: &[PathBuf]) -> Result<(), Ci
                 "set {OWNER_VARIABLE}: the git pins of its repositories must be checked"
             ))
         })?;
+    let pins = pins(&sources, &owner)?;
     let today = today()?;
     let mut used = BTreeSet::new();
     let mut failures = Vec::new();
-    for pin in pins
-        .iter()
-        .filter(|pin| pin.owner.eq_ignore_ascii_case(&owner))
-    {
+    for pin in &pins {
         if kept(github, pin)? {
             continue;
         }
-        let repository = format!("{}/{}", pin.owner, pin.name);
+        let repository = &pin.repository;
         let exception = exceptions.iter().enumerate().find(|(_, exception)| {
-            exception.repository.eq_ignore_ascii_case(&repository)
+            exception.repository.eq_ignore_ascii_case(repository)
                 && exception.commit.eq_ignore_ascii_case(&pin.commit)
         });
         match exception {
@@ -136,20 +149,28 @@ pub(super) fn check(github: &dyn GitHub, manifests: &[PathBuf]) -> Result<(), Ci
 }
 
 fn kept(github: &dyn GitHub, pin: &Pin) -> Result<bool, CiError> {
-    let repository = format!("/repos/{}/{}", pin.owner, pin.name);
-    let comparison: Comparison = read(
+    let repository = format!("/repos/{}", pin.repository);
+    let comparison: Result<Comparison, CiError> = read(
         github,
         &format!("{repository}/compare/{}...HEAD?per_page=1", pin.commit),
-    )?;
-    if matches!(comparison.status.as_str(), "ahead" | "identical") {
-        return Ok(true);
+    );
+    match comparison {
+        Ok(comparison) if matches!(comparison.status.as_str(), "ahead" | "identical") => {
+            return Ok(true);
+        }
+        Ok(_) => {}
+        Err(error) if error.is_missing() => {}
+        Err(error) => return Err(error),
     }
     for page in 1.. {
         let tags: Vec<Tag> = read(
             github,
             &format!("{repository}/tags?per_page={TAGS_PER_PAGE}&page={page}"),
         )?;
-        if tags.iter().any(|tag| tag.commit.sha == pin.commit) {
+        if tags
+            .iter()
+            .any(|tag| tag.commit.sha.eq_ignore_ascii_case(&pin.commit))
+        {
             return Ok(true);
         }
         if tags.len() < TAGS_PER_PAGE {
@@ -164,40 +185,90 @@ fn read<T: serde::de::DeserializeOwned>(github: &dyn GitHub, path: &str) -> Resu
         .map_err(|error| CiError::new(format!("cannot parse the answer of {path}: {error}")))
 }
 
-fn pins(manifests: &[PathBuf]) -> Result<BTreeSet<Pin>, CiError> {
-    let locks: BTreeSet<PathBuf> = manifests.iter().filter_map(|path| lock_of(path)).collect();
-    let mut pins = BTreeSet::new();
-    for path in locks {
-        let lock: Lock = parse(&path)?;
-        pins.extend(
+fn sources(
+    checkout: &Checkout,
+    host: &str,
+    manifests: &[PathBuf],
+) -> Result<BTreeSet<Source>, CiError> {
+    let mut locks = BTreeMap::new();
+    for manifest in manifests {
+        if let Some((path, text)) = lock_of(checkout, manifest)? {
+            locks.insert(path, text);
+        }
+    }
+    let mut sources = BTreeSet::new();
+    for (path, text) in locks {
+        let lock: Lock = parse(&path, &text)?;
+        sources.extend(
             lock.package
                 .iter()
-                .filter_map(|package| pin(package.source.as_deref()?)),
+                .chain(&lock.patch.unused)
+                .filter_map(|package| source(package.source.as_deref()?, host)),
         );
     }
-    Ok(pins)
+    Ok(sources)
 }
 
-fn lock_of(manifest: &Path) -> Option<PathBuf> {
-    manifest
-        .ancestors()
-        .skip(1)
-        .map(|directory| directory.join("Cargo.lock"))
-        .find(|lock| lock.is_file())
+fn lock_of(checkout: &Checkout, manifest: &Path) -> Result<Option<(PathBuf, String)>, CiError> {
+    let manifest = checkout.relative(manifest)?;
+    for directory in manifest.ancestors().skip(1) {
+        let path = directory.join("Cargo.lock");
+        if let Some(text) = checkout.read(&path, LOCK_LIMIT)? {
+            return Ok(Some((path, text)));
+        }
+    }
+    Ok(None)
 }
 
-fn pin(source: &str) -> Option<Pin> {
-    let location = GITHUB_SOURCES
-        .iter()
-        .find_map(|prefix| strip_prefix_ignoring_case(source, prefix))?;
-    let (location, commit) = location.split_once('#')?;
-    let path = location.split_once('?').map_or(location, |(path, _)| path);
-    let (owner, name) = path.trim_end_matches('/').split_once('/')?;
-    Some(Pin {
-        owner: owner.to_owned(),
-        name: name.strip_suffix(".git").unwrap_or(name).to_owned(),
+fn source(source: &str, server: &str) -> Option<Source> {
+    let url = strip_prefix_ignoring_case(source, "git+")?;
+    let (scheme, rest) = url.split_once("://")?;
+    let (rest, commit) = rest.split_once('#').unwrap_or((rest, ""));
+    let rest = rest.split_once('?').map_or(rest, |(rest, _)| rest);
+    let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    let host = host.split(':').next().unwrap_or(host).trim_end_matches('.');
+    let ssh = scheme.eq_ignore_ascii_case("ssh");
+    let checked = host.eq_ignore_ascii_case(server)
+        || ssh
+            && strip_prefix_ignoring_case(host, "ssh.")
+                .is_some_and(|host| host.eq_ignore_ascii_case(server));
+    checked.then(|| Source {
+        path: path.trim_matches('/').to_owned(),
         commit: commit.to_owned(),
     })
+}
+
+fn pins(sources: &BTreeSet<Source>, owner: &str) -> Result<BTreeSet<Pin>, CiError> {
+    let mut pins = BTreeSet::new();
+    for source in sources {
+        let first = source.path.split('/').next().unwrap_or_default();
+        if !first.eq_ignore_ascii_case(owner) && !first.contains('%') {
+            continue;
+        }
+        let path = &source.path;
+        let path = path
+            .len()
+            .checked_sub(".git".len())
+            .and_then(|end| path.split_at_checked(end))
+            .filter(|(_, suffix)| suffix.eq_ignore_ascii_case(".git"))
+            .map_or(path.as_str(), |(path, _)| path);
+        let repository = Repo::parse(path)
+            .map_err(|error| error.context("cannot check a git pin of a Cargo.lock"))?;
+        if source.commit.len() != COMMIT_DIGITS
+            || !source.commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(CiError::new(format!(
+                "cannot check a git pin of a Cargo.lock: {repository} is not locked to a full commit, got `{}`",
+                source.commit
+            )));
+        }
+        pins.insert(Pin {
+            repository: repository.to_string(),
+            commit: source.commit.to_ascii_lowercase(),
+        });
+    }
+    Ok(pins)
 }
 
 fn strip_prefix_ignoring_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
@@ -205,12 +276,12 @@ fn strip_prefix_ignoring_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str
     head.eq_ignore_ascii_case(prefix).then_some(tail)
 }
 
-fn exceptions() -> Result<Vec<Exception>, CiError> {
+fn exceptions(checkout: &Checkout) -> Result<Vec<Exception>, CiError> {
     let path = Path::new(EXCEPTIONS_FILE);
-    if !path.is_file() {
+    let Some(text) = checkout.read(path, EXCEPTIONS_LIMIT)? else {
         return Ok(Vec::new());
-    }
-    let file: Exceptions = parse(path)?;
+    };
+    let file: Exceptions = parse(path, &text)?;
     for exception in &file.exception {
         if !is_date(&exception.expires) || exception.reason.trim().is_empty() {
             return Err(CiError::new(format!(
@@ -222,22 +293,45 @@ fn exceptions() -> Result<Vec<Exception>, CiError> {
     Ok(file.exception)
 }
 
-fn parse<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, CiError> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|error| CiError::new(format!("cannot read {}: {error}", path.display())))?;
-    toml::from_str(&text)
-        .map_err(|error| CiError::new(format!("cannot parse {}: {error}", path.display())))
+fn parse<T: serde::de::DeserializeOwned>(path: &Path, text: &str) -> Result<T, CiError> {
+    toml::from_str(text).map_err(|error| {
+        CiError::new(format!(
+            "cannot parse {}: {}",
+            path.display(),
+            error.message()
+        ))
+    })
 }
 
 fn is_date(text: &str) -> bool {
-    text.len() == 10
-        && text.bytes().enumerate().all(|(index, byte)| {
-            if matches!(index, 4 | 7) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_digit()
-            }
-        })
+    let number = |part: &str| {
+        part.bytes()
+            .all(|byte| byte.is_ascii_digit())
+            .then(|| part.parse::<u64>().ok())
+            .flatten()
+    };
+    let mut parts = text.split('-');
+    let (Some(year), Some(month), Some(day), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    let (4, 2, 2) = (year.len(), month.len(), day.len()) else {
+        return false;
+    };
+    let (Some(year), Some(month), Some(day)) = (number(year), number(month), number(day)) else {
+        return false;
+    };
+    (1..=12).contains(&month) && (1..=month_length(year, month)).contains(&day)
+}
+
+fn leap(year: u64) -> bool {
+    year.is_multiple_of(4) && !year.is_multiple_of(100) || year.is_multiple_of(400)
+}
+
+fn month_length(year: u64, month: u64) -> u64 {
+    let length = (1..).zip(MONTHS).find(|(index, _)| *index == month);
+    length.map_or(0, |(_, length)| length) + u64::from(month == 2 && leap(year))
 }
 
 fn expired(today: &str, expires: &str) -> bool {
@@ -253,9 +347,6 @@ fn today() -> Result<String, CiError> {
 }
 
 fn date_of(days_since_1970: u64) -> String {
-    const MONTHS: [u64; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    let leap =
-        |year: u64| year.is_multiple_of(4) && !year.is_multiple_of(100) || year.is_multiple_of(400);
     let mut days = days_since_1970;
     let mut year = 1970;
     while days >= 365 + u64::from(leap(year)) {
@@ -263,12 +354,8 @@ fn date_of(days_since_1970: u64) -> String {
         year += 1;
     }
     let mut month = 1;
-    for (index, length) in MONTHS.iter().enumerate() {
-        let length = length + u64::from(index == 1 && leap(year));
-        if days < length {
-            break;
-        }
-        days -= length;
+    while days >= month_length(year, month) {
+        days -= month_length(year, month);
         month += 1;
     }
     format!("{year:04}-{month:02}-{:02}", days + 1)

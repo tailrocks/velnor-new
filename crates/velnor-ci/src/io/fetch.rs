@@ -13,6 +13,7 @@ use crate::error::CiError;
 use crate::github::GitHubWrite;
 use crate::trusted_roots::BUNDLE_VARIABLE;
 
+use super::http::StrictGitHub;
 use super::revocation::Revocation;
 
 pub(super) use super::fetch_access::Access;
@@ -77,9 +78,14 @@ pub(super) fn fetch(args: &FetchArgs) -> Result<String, CiError> {
     )?;
     let outcome = fetch_with(args, access).and_then(|scratch| {
         if let Some(token) = access.token() {
-            let github = api_client(token.to_owned(), super::http::DEFAULT_TIMEOUT)?;
+            let github = StrictGitHub(super::http::HttpGitHub::strict(
+                api_url()?,
+                token.to_owned(),
+                super::http::DEFAULT_TIMEOUT,
+            ));
+            let server = Server::from_environment()?;
             let listed = super::inputs_batch::listed_manifests(args)?;
-            super::fetch_pins::check(&github, &listed)?;
+            super::fetch_pins::check(&github, server.host(), &listed)?;
         }
         Ok(scratch)
     });
@@ -198,11 +204,14 @@ pub(super) fn api_client(
     token: String,
     timeout: Duration,
 ) -> Result<super::http::HttpGitHub, CiError> {
-    let api = std::env::var(API_VARIABLE)
+    Ok(super::http::HttpGitHub::new(api_url()?, token, timeout))
+}
+
+fn api_url() -> Result<String, CiError> {
+    std::env::var(API_VARIABLE)
         .ok()
         .filter(|api| super::http::trusted_api(api))
-        .ok_or_else(|| CiError::new(format!("set {API_VARIABLE} to github.api_url")))?;
-    Ok(super::http::HttpGitHub::new(api, token, timeout))
+        .ok_or_else(|| CiError::new(format!("set {API_VARIABLE} to github.api_url")))
 }
 
 pub(super) fn api_client_or_revoke(

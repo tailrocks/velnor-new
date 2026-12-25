@@ -26,7 +26,7 @@ impl Server {
             format!("https://{authority}/"),
             format!("http://{authority}/"),
         ];
-        let host = authority.split(':').next().unwrap_or(authority);
+        let host = host_of(authority);
         forms.extend([
             format!("ssh://git@{host}/"),
             format!("ssh://{host}/"),
@@ -37,6 +37,14 @@ impl Server {
             forms,
         })
     }
+
+    pub(super) fn host(&self) -> &str {
+        host_of(&self.authority)
+    }
+}
+
+fn host_of(authority: &str) -> &str {
+    authority.split(':').next().unwrap_or(authority)
 }
 
 fn plain_authority(authority: &str) -> bool {
