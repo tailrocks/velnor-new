@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::*;
 use crate::routes::{Reply, Served, serve as route};
@@ -69,7 +70,7 @@ fn run(
 ) -> Output {
     let api = Api {
         url: served.api.clone(),
-        requests: Default::default(),
+        requests: Arc::default(),
     };
     let mut environment = vec![("GITHUB_REPOSITORY_OWNER", "acme")];
     environment.extend_from_slice(extra);
@@ -262,7 +263,7 @@ fn without_a_token_nothing_is_checked() -> TestResult {
         &[],
     );
     assert!(output.status.success(), "{output:?}");
-    assert!(served.hits().is_empty());
+    assert_eq!(served.hits(), []);
     Ok(())
 }
 
@@ -283,13 +284,19 @@ fn a_pin_cannot_be_checked_without_the_owner() -> TestResult {
     Ok(())
 }
 
+fn encoded(path: &str) -> String {
+    path.bytes()
+        .flat_map(|byte| [byte >> 4, byte & 15])
+        .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
+        .collect()
+}
+
 #[test]
 fn every_listed_lock_is_checked_and_keeps_its_exception() -> TestResult {
-    let hex = |text: &str| -> String { text.bytes().map(|byte| format!("{byte:02x}")).collect() };
     let listed = format!(
         "[[\"{}\",true],[\"{}\",false]]",
-        hex("Cargo.toml"),
-        hex("tool/Cargo.toml")
+        encoded("Cargo.toml"),
+        encoded("tool/Cargo.toml")
     );
     for (exceptions, passes) in [
         (String::new(), false),
