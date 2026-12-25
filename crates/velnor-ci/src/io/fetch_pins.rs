@@ -7,10 +7,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
+use crate::cli::FetchArgs;
 use crate::error::CiError;
 use crate::github::{GitHub, Repo};
 
+use super::fetch::{Access, api_url};
 use super::fetch_pin_files::Checkout;
+use super::fetch_server::Server;
+use super::http::{DEFAULT_TIMEOUT, HttpGitHub, StrictGitHub};
+use super::inputs_batch::listed_manifests;
 
 const OWNER_VARIABLE: &str = "GITHUB_REPOSITORY_OWNER";
 const EXCEPTIONS_FILE: &str = ".velnor/pin-exceptions.toml";
@@ -83,7 +88,20 @@ struct TagCommit {
     sha: String,
 }
 
-pub(super) fn check(github: &dyn GitHub, host: &str, manifests: &[PathBuf]) -> Result<(), CiError> {
+pub(super) fn check_listed(args: &FetchArgs, access: Access<'_>) -> Result<(), CiError> {
+    let Some(token) = access.token() else {
+        return Ok(());
+    };
+    let github = StrictGitHub(HttpGitHub::strict(
+        api_url()?,
+        token.to_owned(),
+        DEFAULT_TIMEOUT,
+    ));
+    let server = Server::from_environment()?;
+    check(&github, server.host(), &listed_manifests(args)?)
+}
+
+fn check(github: &dyn GitHub, host: &str, manifests: &[PathBuf]) -> Result<(), CiError> {
     let checkout = Checkout::current()?;
     let exceptions = exceptions(&checkout)?;
     let sources = sources(&checkout, host, manifests)?;
