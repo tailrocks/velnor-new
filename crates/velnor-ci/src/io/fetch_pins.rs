@@ -3,28 +3,26 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
+use velnor_rust::{METADATA_PATH, recorded_roots};
 
 use crate::cli::FetchArgs;
 use crate::error::CiError;
 use crate::github::{GitHub, Repo};
 
 use super::fetch::{Access, api_url};
+use super::fetch_pin_exceptions::{EXCEPTIONS_FILE, Exception, exceptions, expired, today};
 use super::fetch_pin_files::Checkout;
 use super::fetch_server::Server;
 use super::http::{DEFAULT_TIMEOUT, HttpGitHub, StrictGitHub};
 use super::inputs_batch::listed_manifests;
 
 const OWNER_VARIABLE: &str = "GITHUB_REPOSITORY_OWNER";
-const EXCEPTIONS_FILE: &str = ".velnor/pin-exceptions.toml";
 const LOCK_LIMIT: u64 = 16 * 1024 * 1024;
-const EXCEPTIONS_LIMIT: u64 = 64 * 1024;
+const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
 const COMMIT_DIGITS: usize = 40;
-const MONTHS: [u64; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const TAGS_PER_PAGE: usize = 100;
-const SECONDS_PER_DAY: u64 = 86_400;
 
 #[derive(Deserialize)]
 struct Lock {
@@ -45,22 +43,6 @@ struct Package {
     source: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Exceptions {
-    #[serde(default)]
-    exception: Vec<Exception>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Exception {
-    repository: String,
-    commit: String,
-    expires: String,
-    reason: String,
-}
-
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Source {
     path: String,
@@ -68,9 +50,19 @@ struct Source {
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct Pin {
-    repository: String,
-    commit: String,
+pub(super) struct Pin {
+    pub(super) repository: String,
+    pub(super) commit: String,
+}
+
+#[derive(Deserialize)]
+struct Installation {
+    repositories: Vec<Accessible>,
+}
+
+#[derive(Deserialize)]
+struct Accessible {
+    full_name: String,
 }
 
 #[derive(Deserialize)]
@@ -116,19 +108,26 @@ fn check(github: &dyn GitHub, host: &str, manifests: &[PathBuf]) -> Result<(), C
                 "set {OWNER_VARIABLE}: the git pins of its repositories must be checked"
             ))
         })?;
-    let pins = pins(&sources, &owner)?;
+    let elsewhere = if exceptions.is_empty() {
+        BTreeSet::new()
+    } else {
+        recorded_sources(&checkout, host)?
+    };
+    let owners = owners(github, sources.union(&elsewhere), owner)?;
+    let fetched = pins(&sources, &owners)?;
+    let others = pins(&elsewhere, &owners)?;
     let today = today()?;
     let mut used = BTreeSet::new();
     let mut failures = Vec::new();
-    for pin in &pins {
+    for pin in &fetched {
         if kept(github, pin)? {
             continue;
         }
         let repository = &pin.repository;
-        let exception = exceptions.iter().enumerate().find(|(_, exception)| {
-            exception.repository.eq_ignore_ascii_case(repository)
-                && exception.commit.eq_ignore_ascii_case(&pin.commit)
-        });
+        let exception = exceptions
+            .iter()
+            .enumerate()
+            .find(|(_, exception)| exception.names(pin));
         match exception {
             Some((index, exception)) => {
                 used.insert(index);
@@ -145,18 +144,13 @@ fn check(github: &dyn GitHub, host: &str, manifests: &[PathBuf]) -> Result<(), C
             )),
         }
     }
-    failures.extend(
-        exceptions
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| !used.contains(index))
-            .map(|(_, exception)| {
-                format!(
-                    "{} {}: no lock needs this exception; remove it from {EXCEPTIONS_FILE}",
-                    exception.repository, exception.commit
-                )
-            }),
-    );
+    let unused: Vec<&Exception> = exceptions
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !used.contains(index))
+        .map(|(_, exception)| exception)
+        .collect();
+    failures.extend(stale(&fetched, &others, &unused));
     if failures.is_empty() {
         return Ok(());
     }
@@ -164,6 +158,65 @@ fn check(github: &dyn GitHub, host: &str, manifests: &[PathBuf]) -> Result<(), C
         "Cargo.lock pins that nothing keeps (pin a commit of the default branch or of a tag):\n{}",
         failures.join("\n")
     )))
+}
+
+fn owners<'a>(
+    github: &dyn GitHub,
+    sources: impl Iterator<Item = &'a Source>,
+    consumer: String,
+) -> Result<Vec<String>, CiError> {
+    let mut owners = vec![consumer];
+    let mut sources = sources;
+    if sources.any(|source| !source.owned_by(&owners)) {
+        let path = "/installation/repositories?per_page=1";
+        let installation: Installation = read(github, path)?;
+        let private = installation
+            .repositories
+            .first()
+            .and_then(|repository| repository.full_name.split_once('/'))
+            .ok_or_else(|| {
+                CiError::new(format!(
+                    "{path} names no repository, so the owner of the private sources is unknown"
+                ))
+            })?;
+        owners.push(private.0.to_owned());
+    }
+    Ok(owners)
+}
+
+fn recorded_sources(checkout: &Checkout, host: &str) -> Result<BTreeSet<Source>, CiError> {
+    let Some(text) = checkout.read(Path::new(METADATA_PATH.as_str()), METADATA_LIMIT)? else {
+        return Ok(BTreeSet::new());
+    };
+    let roots: Vec<PathBuf> = recorded_roots(Some(text.as_bytes()))
+        .map_err(|error| CiError::new(error.to_string()))?
+        .iter()
+        .map(|root| PathBuf::from(root.as_str()))
+        .collect();
+    sources(checkout, host, &roots)
+}
+
+fn stale(fetched: &BTreeSet<Pin>, elsewhere: &BTreeSet<Pin>, unused: &[&Exception]) -> Vec<String> {
+    unused
+        .iter()
+        .filter(|exception| {
+            fetched.iter().any(|pin| exception.names(pin))
+                || !elsewhere.iter().any(|pin| exception.names(pin))
+        })
+        .map(|exception| {
+            format!(
+                "{} {}: no lock needs this exception; remove it from {EXCEPTIONS_FILE}",
+                exception.repository, exception.commit
+            )
+        })
+        .collect()
+}
+
+impl Source {
+    fn owned_by(&self, owners: &[String]) -> bool {
+        let first = self.path.split('/').next().unwrap_or_default();
+        first.contains('%') || owners.iter().any(|owner| first.eq_ignore_ascii_case(owner))
+    }
 }
 
 fn kept(github: &dyn GitHub, pin: &Pin) -> Result<bool, CiError> {
@@ -257,11 +310,10 @@ fn source(source: &str, server: &str) -> Option<Source> {
     })
 }
 
-fn pins(sources: &BTreeSet<Source>, owner: &str) -> Result<BTreeSet<Pin>, CiError> {
+fn pins(sources: &BTreeSet<Source>, owners: &[String]) -> Result<BTreeSet<Pin>, CiError> {
     let mut pins = BTreeSet::new();
     for source in sources {
-        let first = source.path.split('/').next().unwrap_or_default();
-        if !first.eq_ignore_ascii_case(owner) && !first.contains('%') {
+        if !source.owned_by(owners) {
             continue;
         }
         let path = &source.path;
@@ -294,24 +346,7 @@ fn strip_prefix_ignoring_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str
     head.eq_ignore_ascii_case(prefix).then_some(tail)
 }
 
-fn exceptions(checkout: &Checkout) -> Result<Vec<Exception>, CiError> {
-    let path = Path::new(EXCEPTIONS_FILE);
-    let Some(text) = checkout.read(path, EXCEPTIONS_LIMIT)? else {
-        return Ok(Vec::new());
-    };
-    let file: Exceptions = parse(path, &text)?;
-    for exception in &file.exception {
-        if !is_date(&exception.expires) || exception.reason.trim().is_empty() {
-            return Err(CiError::new(format!(
-                "{EXCEPTIONS_FILE}: {} {} needs a reason and an expires date written YYYY-MM-DD",
-                exception.repository, exception.commit
-            )));
-        }
-    }
-    Ok(file.exception)
-}
-
-fn parse<T: serde::de::DeserializeOwned>(path: &Path, text: &str) -> Result<T, CiError> {
+pub(super) fn parse<T: serde::de::DeserializeOwned>(path: &Path, text: &str) -> Result<T, CiError> {
     toml::from_str(text).map_err(|error| {
         CiError::new(format!(
             "cannot parse {}: {}",
@@ -319,81 +354,4 @@ fn parse<T: serde::de::DeserializeOwned>(path: &Path, text: &str) -> Result<T, C
             error.message()
         ))
     })
-}
-
-fn is_date(text: &str) -> bool {
-    let number = |part: &str| {
-        part.bytes()
-            .all(|byte| byte.is_ascii_digit())
-            .then(|| part.parse::<u64>().ok())
-            .flatten()
-    };
-    let mut parts = text.split('-');
-    let (Some(year), Some(month), Some(day), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return false;
-    };
-    let (4, 2, 2) = (year.len(), month.len(), day.len()) else {
-        return false;
-    };
-    let (Some(year), Some(month), Some(day)) = (number(year), number(month), number(day)) else {
-        return false;
-    };
-    (1..=12).contains(&month) && (1..=month_length(year, month)).contains(&day)
-}
-
-fn leap(year: u64) -> bool {
-    year.is_multiple_of(4) && !year.is_multiple_of(100) || year.is_multiple_of(400)
-}
-
-fn month_length(year: u64, month: u64) -> u64 {
-    let length = (1..).zip(MONTHS).find(|(index, _)| *index == month);
-    length.map_or(0, |(_, length)| length) + u64::from(month == 2 && leap(year))
-}
-
-fn expired(today: &str, expires: &str) -> bool {
-    today > expires
-}
-
-fn today() -> Result<String, CiError> {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| CiError::new("the system clock is before 1970"))?
-        .as_secs();
-    Ok(date_of(seconds / SECONDS_PER_DAY))
-}
-
-fn date_of(days_since_1970: u64) -> String {
-    let mut days = days_since_1970;
-    let mut year = 1970;
-    while days >= 365 + u64::from(leap(year)) {
-        days -= 365 + u64::from(leap(year));
-        year += 1;
-    }
-    let mut month = 1;
-    while days >= month_length(year, month) {
-        days -= month_length(year, month);
-        month += 1;
-    }
-    format!("{year:04}-{month:02}-{:02}", days + 1)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{date_of, expired};
-
-    #[test]
-    fn an_exception_holds_through_its_day_and_ends_the_next() {
-        for (day, date, next) in [
-            (20_819, "2027-01-01", "2027-01-02"),
-            (19_782, "2024-02-29", "2024-03-01"),
-            (20_453, "2025-12-31", "2026-01-01"),
-        ] {
-            assert_eq!(date_of(day), date);
-            assert!(!expired(&date_of(day), date));
-            assert_eq!(date_of(day + 1), next);
-            assert!(expired(&date_of(day + 1), date));
-        }
-    }
 }

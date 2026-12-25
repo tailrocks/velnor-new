@@ -37,8 +37,6 @@ fn every_listed_lock_is_checked_and_keeps_its_exception() -> TestResult {
     Ok(())
 }
 
-const NEITHER: &str = "neither the default branch";
-
 fn verdict(
     lock: &str,
     exceptions: &str,

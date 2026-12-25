@@ -7,11 +7,13 @@ use std::sync::Arc;
 use super::*;
 use crate::routes::{Reply, Served, serve as route};
 
+mod owners;
 mod sources;
 
 const GOOD: &str = "1111111111111111111111111111111111111111";
 const BAD: &str = "2222222222222222222222222222222222222222";
 const OTHER: &str = "3333333333333333333333333333333333333333";
+const NEITHER: &str = "neither the default branch";
 
 fn package(source: &str) -> String {
     format!("[[package]]\nname = \"p\"\nversion = \"0.1.0\"\nsource = \"{source}\"\n")
@@ -241,14 +243,25 @@ fn an_api_failure_fails_the_fetch_without_calling_the_pin_off_main() -> TestResu
 }
 
 #[test]
-fn other_owners_and_registries_need_no_request() -> TestResult {
+fn registries_need_no_request_and_other_owners_are_never_queried() -> TestResult {
+    let registry = package("registry+https://github.com/rust-lang/crates.io-index");
     let served = github(&[]);
-    let lock = package(&format!(
-        "git+https://github.com/elsewhere/lib?rev={BAD}#{BAD}"
-    )) + &package("registry+https://github.com/rust-lang/crates.io-index");
-    let (passed, stderr) = fetch("pins-foreign", &lock, "", &served)?;
+    let (passed, stderr) = fetch("pins-foreign", &registry, "", &served)?;
     assert!(passed, "{stderr}");
     assert_eq!(served.hits().len(), 1);
+
+    let lookup = "/installation/repositories?per_page=1";
+    let installed = vec![Reply::ok(
+        r#"{"repositories":[{"full_name":"acme/shared"}]}"#,
+    )];
+    let served = github(&[(lookup.to_owned(), installed)]);
+    let lock = package(&format!(
+        "git+https://github.com/elsewhere/lib?rev={BAD}#{BAD}"
+    )) + &registry;
+    let (passed, stderr) = fetch("pins-foreign", &lock, "", &served)?;
+    assert!(passed, "{stderr}");
+    let paths: Vec<String> = served.hits().into_iter().map(|hit| hit.path).collect();
+    assert_eq!(paths, [lookup, "/installation/token"]);
     Ok(())
 }
 
