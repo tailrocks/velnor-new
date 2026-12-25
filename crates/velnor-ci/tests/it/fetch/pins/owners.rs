@@ -94,6 +94,13 @@ fn a_fetch_of_one_root_keeps_the_exceptions_of_the_others() -> TestResult {
             exception("vendor/shared", BAD, far),
             true,
         ),
+        (
+            "listed and kept",
+            locked(GOOD),
+            locked(BAD),
+            exception("acme/shared", GOOD, far),
+            false,
+        ),
     ];
     for (case, listed, other, exceptions, passes) in cases {
         let fixture = Fixture::new("pins-roots", 0)?;
