@@ -75,7 +75,10 @@ pub(super) fn fetch(args: &FetchArgs) -> Result<String, CiError> {
             .map(|token| api_client_or_revoke(token, super::http::DEFAULT_TIMEOUT)),
         "the fetch token could not be revoked; it expires within the hour",
     )?;
-    let outcome = fetch_with(args, access);
+    let outcome = fetch_with(args, access).and_then(|scratch| {
+        super::fetch_pins::check_listed(args, access)?;
+        Ok(scratch)
+    });
     let revoked = revocation.revoke();
     let scratch = outcome?;
     revoked?;
@@ -191,11 +194,14 @@ pub(super) fn api_client(
     token: String,
     timeout: Duration,
 ) -> Result<super::http::HttpGitHub, CiError> {
-    let api = std::env::var(API_VARIABLE)
+    Ok(super::http::HttpGitHub::new(api_url()?, token, timeout))
+}
+
+pub(super) fn api_url() -> Result<String, CiError> {
+    std::env::var(API_VARIABLE)
         .ok()
         .filter(|api| super::http::trusted_api(api))
-        .ok_or_else(|| CiError::new(format!("set {API_VARIABLE} to github.api_url")))?;
-    Ok(super::http::HttpGitHub::new(api, token, timeout))
+        .ok_or_else(|| CiError::new(format!("set {API_VARIABLE} to github.api_url")))
 }
 
 pub(super) fn api_client_or_revoke(

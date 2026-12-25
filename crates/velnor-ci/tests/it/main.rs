@@ -48,6 +48,7 @@ mod io_gate;
 mod io_gate_rendered_spec;
 mod io_report_privacy;
 mod io_secret_scan;
+mod routes;
 mod run_escape;
 mod runtime_gitlink;
 
