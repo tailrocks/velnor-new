@@ -87,6 +87,17 @@ pub(super) fn fetch_manifests(args: &crate::cli::FetchArgs) -> Result<Vec<PathBu
         .collect()
 }
 
+pub(super) fn listed_manifests(args: &crate::cli::FetchArgs) -> Result<Vec<PathBuf>, CiError> {
+    let Some(variable) = &args.manifests_env else {
+        return Ok(args.manifest_path.clone());
+    };
+    let listed: Vec<(String, bool)> = read_paths(variable)?;
+    listed
+        .into_iter()
+        .map(|(path, _)| decode_path(&path))
+        .collect()
+}
+
 pub(super) fn read_paths<T: serde::de::DeserializeOwned>(variable: &str) -> Result<T, CiError> {
     let text = std::env::var(variable)
         .map_err(|error| CiError::new(format!("cannot read {variable}: {error}")))?;

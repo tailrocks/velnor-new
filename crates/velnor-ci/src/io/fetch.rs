@@ -75,7 +75,14 @@ pub(super) fn fetch(args: &FetchArgs) -> Result<String, CiError> {
             .map(|token| api_client_or_revoke(token, super::http::DEFAULT_TIMEOUT)),
         "the fetch token could not be revoked; it expires within the hour",
     )?;
-    let outcome = fetch_with(args, access);
+    let outcome = fetch_with(args, access).and_then(|scratch| {
+        if let Some(token) = access.token() {
+            let github = api_client(token.to_owned(), super::http::DEFAULT_TIMEOUT)?;
+            let listed = super::inputs_batch::listed_manifests(args)?;
+            super::fetch_pins::check(&github, &listed)?;
+        }
+        Ok(scratch)
+    });
     let revoked = revocation.revoke();
     let scratch = outcome?;
     revoked?;
