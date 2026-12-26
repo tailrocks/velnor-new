@@ -33,7 +33,7 @@ path = "tests/it/main.rs"
 
 [dependencies]
 clap = { version = "=4.6.10", features = ["derive", "env", "string"] }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157" }
 libc = "=0.2.191"
 nix = { version = "=0.32.0", default-features = false, features = ["signal", "fs", "dir", "user", "resource", "socket", "poll", "process"] }
@@ -43,7 +43,7 @@ velnor-gen = { version = "=0.1.142", path = "../velnor-gen" }
 velnor-model = { version = "=0.0.0", path = "../velnor-model" }
 velnor-release = { version = "=0.0.0", path = "../velnor-release" }
 velnor-rust = { version = "=0.0.0", path = "../velnor-rust" }
-ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls"] }
 base64 = { version = "=0.23.1" }
 ring = { version = "=0.17.14", default-features = false, features = ["alloc"] }
 rustls-pki-types = { version = "=1.16.0", default-features = false, features = ["alloc"] }
