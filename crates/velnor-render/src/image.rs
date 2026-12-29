@@ -6,8 +6,8 @@ use velnor_model::helper_gates::{IMAGE_OCI_HELPER, IMAGE_WAKE_HELPER};
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CancelSupersededPush, CratesMirror, HelperRelease, ImageConfig, ImagePrBuild, PrivateSources,
-    RepoPath, RunnerLabel, Step,
+    CancelSupersededPush, CratesMirror, HelperRelease, ImageConfig, ImagePrBuild, LintSyntax,
+    PrivateSources, RepoPath, RunnerLabel, Step,
 };
 
 use velnor_release::ReleaseRunners;
@@ -243,8 +243,9 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
 
 pub fn render_image(
     workflow: &ImageWorkflow<'_>,
+    syntax: LintSyntax,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    render_image_with_mise(workflow, None)
+    render_image_with_mise(workflow, None, syntax)
 }
 
 pub(crate) fn rendered_image(
@@ -277,6 +278,7 @@ pub(crate) fn rendered_image(
 pub fn render_image_with_mise(
     workflow: &ImageWorkflow<'_>,
     mise: Option<&velnor_model::MiseBinary>,
+    syntax: LintSyntax,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let rendered = rendered_image(workflow, mise)?;
     let document = [
@@ -314,7 +316,7 @@ pub fn render_image_with_mise(
                 rendered
                     .jobs
                     .iter()
-                    .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs)))
+                    .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs, syntax)))
                     .collect(),
             ),
         )),
@@ -322,7 +324,7 @@ pub fn render_image_with_mise(
     .into_iter()
     .flatten()
     .collect::<Vec<_>>();
-    let file = seal(GENERATED_HEADER, &emit(&document));
+    let file = seal(GENERATED_HEADER, &emit(&document, syntax));
     if file.len() > MAX_WORKFLOW_BYTES {
         return Err(vec![crate::rule_messages::size_report::too_large(
             IMAGE_WORKFLOW_PATH.as_str(),

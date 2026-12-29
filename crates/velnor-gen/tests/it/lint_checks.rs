@@ -217,3 +217,69 @@ fn a_lint_job_runs_on_every_ready_pull_request_even_when_ci_is_label_gated() -> 
     assert!(!condition.contains("pull_request.labels"), "{condition}");
     Ok(())
 }
+
+#[test]
+fn arbitre_runs_the_pinned_arbitre_and_needs_its_pin_and_the_first_helper_that_knows_it()
+-> TestResult {
+    let config = format!(
+        "{SCALE_SET}[[lint]]\njob = 'own'\nkind = 'arbitre'\nconfig = '.github/arbitre.yaml'\n"
+    );
+    let pins = "\"github:jdx/arbitre\" = \"v3.1.0\"\nshellcheck = \"0.12.0\"\n";
+    let mut view = replacing_tools(&config, pins)?;
+    let text = workflow(&view)?;
+    assert!(text.contains("# arbitre ignore="), "{text}");
+    assert!(!text.contains("# jactionlint ignore="), "{text}");
+    let job = crate::yaml_tree::document(&text)?["jobs"]["lint-arbitre"].clone();
+    let name = job["name"].as_str().ok_or("no job name")?;
+    assert!(
+        name.ends_with("&& 'Arbitre' || 'Arbitre (ignored event)' }}"),
+        "{name}"
+    );
+    assert_eq!(
+        commands(&job),
+        [
+            "arbitre --config-file .github/arbitre.yaml --format github --strict-exit --no-online --no-color --pyflakes= --shellcheck=shellcheck"
+        ]
+    );
+    assert_eq!(
+        install_args(&view, "lint-arbitre")?,
+        "github:jdx/arbitre shellcheck"
+    );
+    crate::pipeline::pin_helper(&mut view, "0.1.142")?;
+    refused(&view, "0.1.143")?;
+    fault_is(
+        &replacing_tools(&config, "jactionlint = \"2.4.0\"\n")?,
+        |f| matches!(f, LintFault::ToolUnpinned(tool) if tool == "github:jdx/arbitre"),
+    )
+}
+
+#[test]
+fn arbitre_must_be_pinned_by_the_backend_the_runner_admits() -> TestResult {
+    let config = format!("{SCALE_SET}[[lint]]\njob = 'own'\nkind = 'arbitre'\n");
+    for pins in [
+        "arbitre = \"v3.1.0\"\n",
+        "\"aqua:jdx/arbitre\" = \"v3.1.0\"\n",
+        "\"ubi:jdx/arbitre\" = \"v3.1.0\"\n",
+    ] {
+        fault_is(
+            &replacing_tools(&config, pins)?,
+            |f| matches!(f, LintFault::ToolUnpinned(tool) if tool == "github:jdx/arbitre"),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn jactionlint_keeps_its_ignore_comments_when_both_linters_are_configured() -> TestResult {
+    let config = format!(
+        "{SCALE_SET}[[lint]]\njob = 'own'\nkind = 'arbitre'\n[[lint]]\njob = 'own'\nkind = 'jactionlint'\n"
+    );
+    let view = replacing_tools(
+        &config,
+        "\"github:jdx/arbitre\" = \"v3.1.0\"\njactionlint = \"2.4.0\"\n",
+    )?;
+    let text = workflow(&view)?;
+    assert!(text.contains("# jactionlint ignore="), "{text}");
+    assert!(!text.contains("# arbitre ignore="), "{text}");
+    Ok(())
+}

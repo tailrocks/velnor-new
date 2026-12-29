@@ -117,6 +117,7 @@ pub(crate) fn release_workflow(
         )?;
     }
     require_gate_free(facts, &plan)?;
+    let syntax = facts.config.lint_syntax();
     let files = render_release_with_mise(
         &plan,
         helper,
@@ -124,6 +125,7 @@ pub(crate) fn release_workflow(
         facts.config.private_sources.as_ref(),
         (mise, facts.config.self_hosted_pools()),
         tools.as_ref(),
+        syntax,
     )
     .map_err(GenerateError::Rules)?;
     let trusted = trusted_release_steps(
@@ -132,6 +134,7 @@ pub(crate) fn release_workflow(
         facts.config.private_sources.as_ref(),
         mise,
         tools.as_ref(),
+        syntax,
     )
     .map_err(GenerateError::Rules)?;
     Ok(Generated {
