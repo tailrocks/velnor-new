@@ -15,6 +15,7 @@ use super::deferred_offer::{DeferredAuthorizedOffer, DeferredAuthorizedOffers};
 
 pub(crate) enum PositiveOfferAuthorization {
     Deferred(DeferredAuthorizedOffer),
+    OwnedInFlight(DeferredAuthorizedOffer),
     TerminalNoAcquire(KnownNoAcquire),
 }
 
@@ -118,17 +119,16 @@ where
                 .ok_or(EnsureError::Uncertain)?;
         return Ok(PositiveOfferAuthorization::TerminalNoAcquire(terminal));
     }
-    let deferred = authorize_deferred_offer(connection, scoped, pat, set_id, polled).await?;
-    Ok(PositiveOfferAuthorization::Deferred(deferred))
+    authorize_polled_offer(connection, scoped, pat, set_id, polled).await
 }
 
-pub(crate) async fn authorize_deferred_offer(
+async fn authorize_polled_offer(
     connection: &RepositoryConnection,
     scoped_journal: &ConnectionJournal,
     pat: &str,
     set_id: i64,
     polled: &Poll,
-) -> Result<DeferredAuthorizedOffer, EnsureError> {
+) -> Result<PositiveOfferAuthorization, EnsureError> {
     let (batch, request_id) =
         crate::launch::steps::assignment(polled)?.ok_or(EnsureError::AdmissionClosed)?;
     if batch.message_id < 0 || request_id <= 0 {
@@ -143,15 +143,31 @@ pub(crate) async fn authorize_deferred_offer(
     )
     .await?
     .ok_or(EnsureError::Uncertain)?;
-    DeferredAuthorizedOffer::from_poll_receipt(
+    if let Some(deferred) = DeferredAuthorizedOffer::from_poll_receipt_optional(
         connection,
         scoped_journal,
         set_id,
         polled,
         request_id,
-        source_receipt,
+        &source_receipt,
     )
-    .await
+    .await?
+    {
+        return Ok(PositiveOfferAuthorization::Deferred(deferred));
+    }
+    if let Some(inflight) = DeferredAuthorizedOffer::from_inflight_receipt(
+        connection,
+        scoped_journal,
+        set_id,
+        polled,
+        request_id,
+        &source_receipt,
+    )
+    .await?
+    {
+        return Ok(PositiveOfferAuthorization::OwnedInFlight(inflight));
+    }
+    Err(EnsureError::Uncertain)
 }
 
 pub(crate) async fn authorize_deferred_offers(

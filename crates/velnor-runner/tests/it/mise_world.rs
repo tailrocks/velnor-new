@@ -29,6 +29,7 @@ pub(crate) struct World {
     temp: PathBuf,
     pub(crate) store_mode: StoreMode,
     pub(crate) committed: Mutex<Committed>,
+    mise_write_dirs: Mutex<Vec<PathBuf>>,
 }
 
 impl World {
@@ -39,6 +40,7 @@ impl World {
         let store = root.join("store");
         std::fs::create_dir_all(&store).context("create the store")?;
         let temp = root.join("temp");
+        let calls = root.join("calls");
         Ok(Self {
             scratch,
             store,
@@ -49,7 +51,15 @@ impl World {
                 lock: Some(LOCK.as_bytes().to_vec()),
                 toolchain: None,
             }),
+            mise_write_dirs: Mutex::new(vec![calls]),
         })
+    }
+
+    pub(crate) fn allow_mise_writes(&self, path: impl Into<PathBuf>) {
+        self.mise_write_dirs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(path.into());
     }
 
     pub(crate) fn workspace(&self) -> PathBuf {
@@ -204,8 +214,18 @@ impl World {
         let mut command = self.command(job)?;
         self.seal_store()?;
         self.declare_read_only(&mut command);
+        let calls = self.root.join("calls");
+        std::fs::create_dir_all(&calls).context("create the calls directory")?;
+        let write_dirs = std::env::join_paths(
+            self.mise_write_dirs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .iter(),
+        )
+        .context("join the mise write directories")?;
         command
             .env("VELNOR_STORE_ROOT", &self.store)
+            .env("VELNOR_TEST_MISE_WRITE_DIRS", write_dirs)
             .env_remove("MISE_TRUSTED_CONFIG_PATHS")
             .env_remove("MISE_YES")
             .env_remove("CARGO_HOME")

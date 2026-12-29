@@ -6,7 +6,9 @@ mod homebrew_check;
 
 use std::collections::BTreeMap;
 
-use velnor_model::{HOMEBREW_CHECK_WORKFLOW_PATH, HOMEBREW_WORKFLOW_PATH, HelperRelease, RepoPath};
+use velnor_model::{
+    HOMEBREW_CHECK_WORKFLOW_PATH, HOMEBREW_WORKFLOW_PATH, HelperRelease, LintSyntax, RepoPath,
+};
 use velnor_release::HomebrewConfig;
 
 use crate::release_attest::GH_VERSION;
@@ -42,6 +44,7 @@ pub fn render_homebrew(
     config: &HomebrewConfig,
     helper: &HelperRelease,
     mise: Option<&velnor_model::MiseBinary>,
+    syntax: LintSyntax,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let jobs = [update_job(helper), propose_job(helper), keep_alive_job()]
         .into_iter()
@@ -69,13 +72,13 @@ pub fn render_homebrew(
                 rendered
                     .jobs
                     .iter()
-                    .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs)))
+                    .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs, syntax)))
                     .collect(),
             ),
         ),
     ];
-    let update = seal_checked(&HOMEBREW_WORKFLOW_PATH, &workflow)?;
-    let check = homebrew_check::render_check(config, helper, mise)?;
+    let update = seal_checked(&HOMEBREW_WORKFLOW_PATH, &workflow, syntax)?;
+    let check = homebrew_check::render_check(config, helper, mise, syntax)?;
     Ok(BTreeMap::from([
         (HOMEBREW_WORKFLOW_PATH, update),
         (HOMEBREW_CHECK_WORKFLOW_PATH, check),
@@ -85,8 +88,9 @@ pub fn render_homebrew(
 pub(super) fn seal_checked(
     path: &RepoPath,
     workflow: &[(String, Yaml)],
+    syntax: LintSyntax,
 ) -> Result<String, Vec<RuleViolation>> {
-    let file = crate::seal(HOMEBREW_HEADER, &emit(workflow));
+    let file = crate::seal(HOMEBREW_HEADER, &emit(workflow, syntax));
     if file.len() > MAX_WORKFLOW_BYTES {
         return Err(vec![crate::rule_messages::size_report::too_large(
             path.as_str(),

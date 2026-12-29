@@ -96,7 +96,7 @@ fn the_one_required_job_needs_every_lint_job_next_to_the_rust_lanes() -> TestRes
         .as_object()
         .ok_or("no jobs")?
         .iter()
-        .filter(|(_, job)| job["name"] == "Required")
+        .filter(|(_, job)| job["name"].as_str().is_some_and(|name| name.contains("Required")))
         .count();
     assert_eq!(required, 1);
     Ok(())

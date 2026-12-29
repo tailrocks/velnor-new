@@ -12,8 +12,7 @@ use crate::mise_server::{Reply, Server};
 use crate::mise_world::{VERSION, World, assert_failed, job_fixture};
 
 const CARGO_HOME_SCRIPT: &str = "echo \"cargo_home=${CARGO_HOME-unset}\"";
-const HOME_REFUSED: &str =
-    "mise policy: HOME is not an absolute directory; tools cannot be installed into this job";
+const HOME_REFUSED: &str = "mise policy: HOME must be an absolute directory below the root; tools cannot be installed into this job";
 
 fn installed_line(world: &World) -> String {
     format!(
@@ -189,13 +188,27 @@ fn mise_action_reports_a_failed_install_in_the_job_home() -> Result<()> {
 }
 
 #[test]
-fn mise_action_refuses_a_home_that_is_not_an_absolute_directory() -> Result<()> {
+fn mise_action_refuses_a_home_that_is_not_below_the_root() -> Result<()> {
     let world = unfilled()?;
     let file = world.root.join("home-is-a-file");
     std::fs::write(&file, "")?;
     let server = double_server()?;
     let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
-    for home in [".", &file.to_string_lossy()] {
+    let file = file.to_string_lossy().into_owned();
+    let climbing = format!("{}/../home", world.home().display());
+    for home in [
+        "/",
+        "//",
+        "/.",
+        "/./",
+        "/..",
+        "/a/..",
+        climbing.as_str(),
+        "home",
+        ".",
+        "",
+        file.as_str(),
+    ] {
         let digest = double_digest()?;
         let ran = world.run(
             &job,

@@ -51,7 +51,6 @@ pub(crate) use publication_retirement::{
 mod recover;
 mod sample;
 #[cfg(test)]
-pub(in crate::launch) use sample::permit_for_test;
 #[cfg(test)]
 pub(crate) use sample::permit_for_test_with_sample;
 
