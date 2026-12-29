@@ -168,7 +168,8 @@ async fn mise_action(
         files.rust_toolchain.as_deref().map(str::as_bytes),
     );
     let tools = resolve(&store_root().join("tools"));
-    let source = select(ctx, &tools, &key, inputs).await?;
+    let temp = ctx.roots.temp_dir()?;
+    let source = select(&temp, &tools, &key, inputs).await?;
     if let Some(directory) = &inputs.binary_only {
         require_runner_temp(directory, ctx)?;
     }
@@ -183,7 +184,7 @@ async fn mise_action(
     let Some(accepted) = &accepted else {
         return binary_only(ctx, source.install()).await;
     };
-    let isolation = Isolation::create(ctx.temp, accepted).await?;
+    let isolation = Isolation::create(&temp, accepted)?;
     let mise = Mise::new(source.install(), &isolation);
     let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;
     require_sole_config(&isolation.config_file(), &loaded)?;
@@ -203,8 +204,8 @@ async fn mise_action(
         }
     }
     source.require_read_only(false).await?;
-    export(ctx, &mise, &source, accepted.route).await?;
-    isolation.remove().await?;
+    export(ctx, &mise, &source, accepted.route, &temp).await?;
+    isolation.remove()?;
     Ok(StepResult::Succeeded)
 }
 
@@ -259,13 +260,6 @@ impl StepAdapter for MiseAction {
                 .collect();
             let (inputs, facts) = self.accepted(&ctx.reference, &given)?;
             ctx.set_output("cache-hit", "false");
-            let temp = ctx.roots.temp_dir()?;
-            if !temp.is_current() {
-                return Err(ExecError::Invalid(
-                    "the runner temp directory was replaced; refusing to run mise against it"
-                        .to_owned(),
-                ));
-            }
             mise_action(&inputs, facts, ctx).await
         }
         .boxed()

@@ -8,6 +8,7 @@ use velnor_model::{MBX_SHIM_MODE, MBX_TOOL};
 
 use super::{Install, Mise};
 use crate::exec::{ExecError, StepContext};
+use crate::job_path::PinnedTemp;
 
 mod locate;
 mod publish;
@@ -79,15 +80,16 @@ pub(super) async fn write(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
     install: &Install,
+    temp: &PinnedTemp,
 ) -> Result<PathBuf, ExecError> {
     let mbx = pinned_mbx(ctx, mise, install).await?;
-    let directory = ctx.temp.join("command-wrappers/bin");
+    let directory = temp.control_shown().join("command-wrappers/bin");
     let shim = directory.join("cargo");
     let script = format!(
         "#!/bin/sh\n{MBX_SHIM_MODE}=1 {SHIM_PATH}={} {ACTIVE_WRAPPERS}='[\"cargo\"]' exec {} \"$@\"\n",
         shell_quoted(&shim.to_string_lossy()),
         shell_quoted(&mbx.to_string_lossy()),
     );
-    publish(ctx.temp, &directory, script).await?;
+    publish(temp, &directory, script).await?;
     Ok(directory)
 }

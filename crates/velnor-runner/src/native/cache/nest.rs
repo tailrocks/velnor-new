@@ -37,11 +37,11 @@ fn names(path: &Path) -> impl DoubleEndedIterator<Item = OsString> + '_ {
     })
 }
 
-pub(super) fn nested_declaration(path: &Path, declared: &[PathBuf]) -> bool {
+fn nested_outer(path: &Path, declared: &[PathBuf]) -> Option<usize> {
     if path.components().any(|part| part == Component::ParentDir) {
-        return false;
+        return None;
     }
-    declared.iter().any(|outer| {
+    declared.iter().position(|outer| {
         outer != path
             && !outer.components().any(|part| part == Component::ParentDir)
             && path.strip_prefix(outer).is_ok_and(|rest| {
@@ -50,6 +50,20 @@ pub(super) fn nested_declaration(path: &Path, declared: &[PathBuf]) -> bool {
                         .components()
                         .all(|part| matches!(part, Component::Normal(_)))
             })
+    })
+}
+
+pub(super) fn nested_replaceable(
+    declared: &[PathBuf],
+    index: usize,
+    job: &JobRoots,
+) -> Result<bool, PathError> {
+    let Some(outer) = nested_outer(&declared[index], declared) else {
+        return Ok(false);
+    };
+    Ok(match job.inspect(&declared[outer])? {
+        None => true,
+        Some(entry) => !entry.directory,
     })
 }
 
@@ -78,8 +92,13 @@ impl Nesting {
     ) -> Result<()> {
         let here = match identity(job, &declared[index]) {
             Ok(here) => here,
-            Err(_) if nested_declaration(&declared[index], declared) => None,
-            Err(error) => return Err(error.into()),
+            Err(error) => {
+                if nested_replaceable(declared, index, job)? {
+                    None
+                } else {
+                    return Err(error.into());
+                }
+            }
         };
         if let Some(here) = here {
             self.identities.insert(here, index);

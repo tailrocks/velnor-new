@@ -279,7 +279,7 @@ fn a_nested_declared_path_that_leaves_through_its_parent_saves_and_restores() ->
 }
 
 #[test]
-fn save_refuses_a_declared_path_below_a_link_that_restore_would_refuse() -> Result<()> {
+fn save_refuses_a_declared_path_below_a_link() -> Result<()> {
     const PATHS: &str = "link\nlink/subdir";
     let store = Store::new()?;
     let saving = run(
@@ -295,7 +295,15 @@ fn save_refuses_a_declared_path_below_a_link_that_restore_would_refuse() -> Resu
         saving
             .ran
             .stdout
-            .contains("Failed to save: cache restore never writes through a link"),
+            .contains("Failed to save: cache save cannot store")
+            && saving
+                .ran
+                .stdout
+                .contains("/link/subdir below the link or file")
+            && saving
+                .ran
+                .stdout
+                .contains("/link: restore never writes through a link"),
         "{}",
         saving.ran.stdout
     );

@@ -3,14 +3,13 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/command_files.rs
 
 use std::ffi::{OsStr, OsString};
-use std::fs::File;
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
-use rustix::io::{Errno, FdFlags, fcntl_setfd};
+use rustix::io::Errno;
 use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
+use super::contexts::utf8;
 use super::env_parse::parse;
 use super::lines::split_lines;
 use super::output::Output;
@@ -22,19 +21,13 @@ const SUMMARY_DIRECTORY: &str = "step_summary";
 const FILE_LIMIT: usize = 1 << 20;
 
 #[derive(Debug)]
-struct CommandFile {
-    name: OsString,
-    handle: File,
-}
-
-#[derive(Debug)]
 pub(super) struct FileCommands {
     directory: PinnedDir,
     base: PathBuf,
-    env: CommandFile,
-    output: CommandFile,
-    path: CommandFile,
-    summary: CommandFile,
+    env: OsString,
+    output: OsString,
+    path: OsString,
+    summary: OsString,
 }
 
 #[derive(Debug, Default)]
@@ -159,42 +152,20 @@ async fn pairs(
     commands
 }
 
-fn create_file(directory: &PinnedDir, base: &Path, kind: &str) -> Result<CommandFile, ExecError> {
+fn create_file(directory: &PinnedDir, base: &Path, kind: &str) -> Result<OsString, ExecError> {
     let name = format!("{kind}_{}", Uuid::new_v4());
-    let shown = base.join(&name);
-    let handle = directory
+    directory
         .create_unique(OsStr::new(&name))
-        .map_err(|source| ExecError::io(format!("write {}", shown.display()), source))?;
-    fcntl_setfd(&handle, FdFlags::empty()).map_err(|source| {
-        ExecError::io(
-            format!("let the step inherit {}", shown.display()),
-            source.into(),
-        )
-    })?;
-    Ok(CommandFile {
-        name: OsString::from(name),
-        handle,
-    })
-}
-
-fn command_path(file: &CommandFile) -> String {
-    let descriptor = file.handle.as_raw_fd();
-    #[cfg(target_os = "linux")]
-    {
-        format!("/proc/self/fd/{descriptor}")
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        format!("/dev/fd/{descriptor}")
-    }
+        .map_err(|source| ExecError::io(format!("write {}", base.join(&name).display()), source))?;
+    Ok(OsString::from(name))
 }
 
 impl FileCommands {
     pub(super) fn create(roots: &JobRoots) -> Result<Self, ExecError> {
         let temp = roots.temp_dir()?;
-        let base = temp.shown().join(DIRECTORY);
+        let base = temp.control_shown().join(DIRECTORY);
         let directory = temp
-            .dir()
+            .control_dir()
             .open_child(DIRECTORY, true)
             .map_err(|source| ExecError::io(format!("create {}", base.display()), source))?;
         let env = create_file(&directory, &base, "env")?;
@@ -211,21 +182,25 @@ impl FileCommands {
         })
     }
 
-    pub(super) fn variables(&self) -> [(&'static str, String); 4] {
-        [
-            ("GITHUB_ENV", command_path(&self.env)),
-            ("GITHUB_OUTPUT", command_path(&self.output)),
-            ("GITHUB_PATH", command_path(&self.path)),
-            ("GITHUB_STEP_SUMMARY", command_path(&self.summary)),
-        ]
+    pub(super) fn variables(&self) -> Result<[(&'static str, String); 4], ExecError> {
+        let text = |name: &OsString| {
+            let path = self.base.join(name);
+            utf8("file command", &path).map(str::to_owned)
+        };
+        Ok([
+            ("GITHUB_ENV", text(&self.env)?),
+            ("GITHUB_OUTPUT", text(&self.output)?),
+            ("GITHUB_PATH", text(&self.path)?),
+            ("GITHUB_STEP_SUMMARY", text(&self.summary)?),
+        ])
     }
 
     pub(super) async fn collect(self) -> Collected {
         let mut failures = Vec::new();
-        let shown = |file: &CommandFile| self.base.join(&file.name);
+        let shown = |name: &OsString| self.base.join(name);
         let env = pairs(
             &self.directory,
-            &self.env.name,
+            &self.env,
             &shown(&self.env),
             "env",
             &mut failures,
@@ -233,7 +208,7 @@ impl FileCommands {
         .await;
         let outputs = pairs(
             &self.directory,
-            &self.output.name,
+            &self.output,
             &shown(&self.output),
             "output",
             &mut failures,
@@ -241,7 +216,7 @@ impl FileCommands {
         .await;
         let path = match read_text(
             &self.directory,
-            &self.path.name,
+            &self.path,
             &shown(&self.path),
             Kind::Command,
         )
@@ -258,7 +233,7 @@ impl FileCommands {
         };
         let summary = match read_raw(
             &self.directory,
-            &self.summary.name,
+            &self.summary,
             &shown(&self.summary),
             Kind::Summary,
         )

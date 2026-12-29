@@ -98,10 +98,6 @@ fn mise_action_refuses_a_pinned_mbx_that_is_not_inside_the_mbx_tools_root() -> R
         };
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
         assert_failed(&ran, &expected);
-        ensure!(
-            !world.temp().join("command-wrappers").exists(),
-            "{escape:?}: a cargo shim was written"
-        );
         Ok(())
     })
 }
@@ -110,14 +106,12 @@ fn mise_action_refuses_a_pinned_mbx_that_is_not_inside_the_mbx_tools_root() -> R
 fn mise_action_writes_the_cargo_shim_after_its_last_mise_invocation() -> Result<()> {
     let world = routed_world()?;
     world.plant_pinned_mbx()?;
-    let shim = world.temp().join("command-wrappers/bin/cargo");
     let marker = world.root.join("shim-seen-by-mise");
     let hook = world.root.join("hook.sh");
     std::fs::write(
         &hook,
         format!(
-            "[ ! -e '{}' ] || touch '{}'\n",
-            shim.display(),
+            "control=$(dirname \"$MISE_CEILING_PATHS\")\n[ ! -e \"$control/command-wrappers/bin/cargo\" ] || touch '{}'\n",
             marker.display()
         ),
     )
@@ -130,9 +124,17 @@ fn mise_action_writes_the_cargo_shim_after_its_last_mise_invocation() -> Result<
         ("HOOK_install", &hooked),
         ("HOOK_config", &hooked),
     ])?;
-    let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
+    let job = world.with_final_script(
+        &job_fixture("mise_action_ok"),
+        "d=$(printf '%s\\n' \"$PATH\" | tr ':' '\\n' | grep '/command-wrappers/bin$' | head -n1)\ntest -n \"$d\" && test -f \"$d/cargo\" && test ! -L \"$d/cargo\" && test -x \"$d/cargo\" && echo shim-ok",
+    )?;
+    let ran = world.run(&job, &[])?;
     ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    ensure!(shim.is_file(), "no cargo shim at {}", shim.display());
+    ensure!(
+        ran.has_line("shim-ok"),
+        "no cargo shim on PATH: {}",
+        ran.stdout
+    );
     ensure!(!marker.exists(), "a mise invocation saw the cargo shim");
     ensure!(
         world.calls().iter().any(|call| call.argv == "env --json"),

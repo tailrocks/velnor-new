@@ -18,6 +18,7 @@ enum Before {
     DirLink,
     FileLink,
     DotDotLink,
+    SelfLoop,
 }
 
 struct Variant {
@@ -26,6 +27,8 @@ struct Variant {
     path: String,
     declared: String,
     job_home: bool,
+    reason: Option<&'static str>,
+    absent: Option<&'static str>,
 }
 
 fn variant(tag: &'static str, before: Before, path: &str, declared: &str) -> Variant {
@@ -35,6 +38,8 @@ fn variant(tag: &'static str, before: Before, path: &str, declared: &str) -> Var
         path: path.to_owned(),
         declared: declared.to_owned(),
         job_home: false,
+        reason: None,
+        absent: None,
     }
 }
 
@@ -56,6 +61,9 @@ fn prepare(layout: &Layout, before: Before) -> Result<()> {
         Before::DotDotLink => {
             symlink(&layout.outside, layout.workspace.join("data"))?;
             symlink("data/..", layout.workspace.join("dotdot-link"))?;
+        }
+        Before::SelfLoop => {
+            symlink(layout.workspace.join("loop"), layout.workspace.join("loop"))?;
         }
     }
     Ok(())
@@ -153,6 +161,20 @@ async fn upload_refuses_a_path_outside_the_job_roots() -> Result<()> {
                 "~/missing",
             )
         },
+        Variant {
+            reason: Some("Relative pathing '.' and '..' is not allowed."),
+            absent: Some("missing"),
+            ..variant(
+                "escape and return",
+                Before::Nothing,
+                "missing/../../outside/../{workspace}/new",
+                "missing/../../outside/../{workspace}/new",
+            )
+        },
+        Variant {
+            reason: Some("too many symbolic links"),
+            ..variant("self link", Before::SelfLoop, "loop/x", "loop/x")
+        },
     ];
     let mut problems = Vec::new();
     for item in variants {
@@ -160,9 +182,8 @@ async fn upload_refuses_a_path_outside_the_job_roots() -> Result<()> {
         let scratch = Scratch::new()?;
         let layout = Layout::of(&scratch)?;
         prepare(&layout, item.before)?;
-        let outside = Layout::text(&layout.outside);
-        let path = item.path.replace("{outside}", &outside);
-        let declared = item.declared.replace("{outside}", &outside);
+        let path = layout.expanded(&item.path);
+        let declared = layout.expanded(&item.declared);
         let ran = run(
             &scratch,
             &layout,
@@ -172,6 +193,12 @@ async fn upload_refuses_a_path_outside_the_job_roots() -> Result<()> {
             item.job_home,
         )?;
         problems.extend(layout.refusal_problems(&ran, item.tag, &declared)?);
+        if let Some(reason) = item.reason {
+            problems.extend(layout.reason_problems(&ran, item.tag, reason)?);
+        }
+        if let Some(absent) = item.absent {
+            problems.extend(layout.absent_problems(item.tag, absent));
+        }
         if !fake.calls("CreateArtifact")?.is_empty() || !fake.artifacts()?.is_empty() {
             problems.push(format!("{}: an artifact was created", item.tag));
         }
@@ -213,6 +240,16 @@ async fn download_refuses_a_destination_outside_the_job_roots() -> Result<()> {
             job_home: true,
             ..variant("job home", Before::Nothing, "~/new", "~/new")
         },
+        Variant {
+            reason: Some("outside the directories a job may use"),
+            absent: Some("missing"),
+            ..variant(
+                "escape and return",
+                Before::Nothing,
+                "missing/../../outside/../{workspace}/new",
+                "missing/../../outside/../{workspace}/new",
+            )
+        },
     ];
     let mut problems = Vec::new();
     for item in variants {
@@ -226,9 +263,8 @@ async fn download_refuses_a_destination_outside_the_job_roots() -> Result<()> {
         let scratch = Scratch::new()?;
         let layout = Layout::of(&scratch)?;
         prepare(&layout, item.before)?;
-        let outside = Layout::text(&layout.outside);
-        let path = item.path.replace("{outside}", &outside);
-        let declared = item.declared.replace("{outside}", &outside);
+        let path = layout.expanded(&item.path);
+        let declared = layout.expanded(&item.declared);
         let ran = run(
             &scratch,
             &layout,
@@ -238,6 +274,12 @@ async fn download_refuses_a_destination_outside_the_job_roots() -> Result<()> {
             item.job_home,
         )?;
         problems.extend(layout.refusal_problems(&ran, item.tag, &declared)?);
+        if let Some(reason) = item.reason {
+            problems.extend(layout.reason_problems(&ran, item.tag, reason)?);
+        }
+        if let Some(absent) = item.absent {
+            problems.extend(layout.absent_problems(item.tag, absent));
+        }
         if !fake.calls("ListArtifacts")?.is_empty() {
             problems.push(format!("{}: ListArtifacts was called", item.tag));
         }

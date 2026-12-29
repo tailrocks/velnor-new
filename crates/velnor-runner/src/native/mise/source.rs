@@ -13,7 +13,8 @@ use super::isolation::StoreEnv;
 use super::key::ToolsKey;
 use super::readonly::require_read_only_store;
 use super::tools::{Tools, open_tools};
-use crate::exec::{ExecError, StepContext};
+use crate::exec::ExecError;
+use crate::job_path::PinnedTemp;
 
 const READY: &str = ".ready";
 
@@ -53,11 +54,11 @@ impl Homes {
     }
 }
 
-fn store_env(ctx: &StepContext<'_>, binary: &Path, homes: Homes) -> StoreEnv {
+fn store_env(temp: &PinnedTemp, binary: &Path, homes: Homes) -> StoreEnv {
     StoreEnv {
         bin: binary.parent().map_or_default(Path::to_path_buf),
         data: homes.data,
-        shims: ctx.temp.join("mise-shims"),
+        shims: temp.control_shown().join("mise-shims"),
         cargo_home: homes.cargo,
         rustup_home: homes.rustup,
     }
@@ -71,8 +72,8 @@ pub(super) struct Install {
 }
 
 impl Install {
-    fn new(ctx: &StepContext<'_>, tools: &Path, binary: PathBuf, homes: Homes) -> Self {
-        let store = store_env(ctx, &binary, homes);
+    fn new(temp: &PinnedTemp, tools: &Path, binary: PathBuf, homes: Homes) -> Self {
+        let store = store_env(temp, &binary, homes);
         let exports = vec![
             (
                 "MISE_DATA_DIR".to_owned(),
@@ -84,7 +85,10 @@ impl Install {
             ),
             (
                 "MISE_CACHE_DIR".to_owned(),
-                ctx.temp.join("mise-cache").to_string_lossy().into_owned(),
+                temp.control_shown()
+                    .join("mise-cache")
+                    .to_string_lossy()
+                    .into_owned(),
             ),
             ("MISE_AUTO_INSTALL".to_owned(), "false".to_owned()),
             (
@@ -197,7 +201,7 @@ async fn host_binary(
 }
 
 pub(super) async fn select(
-    ctx: &mut StepContext<'_>,
+    temp: &PinnedTemp,
     tools_root: &Path,
     key: &ToolsKey,
     inputs: &MiseInputs,
@@ -206,7 +210,7 @@ pub(super) async fn select(
     let expected = expected_digest(&inputs.version)?;
     if let Some(binary) = host_binary(opened.as_ref(), key, inputs, &expected).await? {
         let homes = Homes::host(tools_root, key);
-        let source = ToolsSource::Host(Install::new(ctx, tools_root, binary, homes));
+        let source = ToolsSource::Host(Install::new(temp, tools_root, binary, homes));
         source.require_read_only(true).await?;
         return Ok(source);
     }
@@ -217,7 +221,7 @@ pub(super) async fn select(
         .join(BINARY);
     let homes = Homes::job(&home);
     Ok(ToolsSource::Job(Install::new(
-        ctx, tools_root, binary, homes,
+        temp, tools_root, binary, homes,
     )))
 }
 

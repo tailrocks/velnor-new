@@ -113,6 +113,43 @@ impl Layout {
         assert!(problems.is_empty(), "{}", problems.join("\n"));
         Ok(())
     }
+
+    pub(crate) fn expanded(&self, text: &str) -> String {
+        let workspace = self
+            .workspace
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        text.replace("{outside}", &Self::text(&self.outside))
+            .replace("{workspace}", &workspace)
+    }
+
+    pub(crate) fn absent_problems(&self, variant: &str, absent: &str) -> Vec<String> {
+        let path = self.workspace.join(absent);
+        if fs::symlink_metadata(&path).is_ok() {
+            vec![format!("{variant}: {} exists", path.display())]
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub(crate) fn reason_problems(
+        &self,
+        ran: &Ran,
+        variant: &str,
+        reason: &str,
+    ) -> Result<Vec<String>> {
+        if error_lines(&ran.stdout)
+            .iter()
+            .any(|line| line.contains(reason))
+        {
+            return Ok(Vec::new());
+        }
+        Ok(vec![
+            format!("{variant}: no error line names {reason}"),
+            format!("{variant} output:\n{}", ran.stdout),
+        ])
+    }
 }
 
 fn listing(base: &Path, dir: &Path, found: &mut Vec<(String, Vec<u8>)>) -> Result<()> {

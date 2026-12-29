@@ -160,3 +160,58 @@ async fn a_script_step_runs_after_a_previous_step_replaces_the_temp_directory() 
     assert_eq!(layout.outside_listing()?, expected);
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_descendant_that_closes_inherited_descriptors_writes_the_command_files() -> Result<()> {
+    let scratch = Scratch::new()?;
+    let write = r#"python3 - <<'PY'
+import os, subprocess
+code = """import os
+values = {
+    'GITHUB_ENV': 'FOO=bar\\n',
+    'GITHUB_OUTPUT': 'out=value\\n',
+    'GITHUB_PATH': '/opt/closed\\n',
+    'GITHUB_STEP_SUMMARY': 'closed-summary\\n',
+}
+for name, text in values.items():
+    with open(os.environ[name], 'a') as handle:
+        handle.write(text)
+"""
+subprocess.run(['python3', '-c', code], check=True, close_fds=True)
+PY
+"#;
+    let show = "echo \"foo=$FOO\"\necho \"path=$PATH\"";
+    let mut message = job(vec![run("write", write), run("show", show)]);
+    message["JobOutputs"] = mapping(&[("out", expression("steps.write.outputs.out"))]);
+    let (finished, lines) = execute(
+        &message,
+        &scratch,
+        &AdapterRegistry::empty(),
+        JobCancel::new(),
+    )
+    .await?;
+    assert_eq!(
+        finished.result,
+        JobResult::Succeeded,
+        "{}",
+        lines.join("\n")
+    );
+    assert_eq!(
+        finished.outputs.get("out").map(String::as_str),
+        Some("value")
+    );
+    assert_eq!(
+        finished.steps[0].summary.as_deref(),
+        Some(b"closed-summary\n".as_slice())
+    );
+    assert!(lines.iter().any(|line| line == "foo=bar"), "{lines:?}");
+    let path = lines
+        .iter()
+        .find_map(|line| line.strip_prefix("path="))
+        .context("the path line")?;
+    assert!(
+        path.split(':').any(|entry| entry == "/opt/closed"),
+        "{path}"
+    );
+    Ok(())
+}

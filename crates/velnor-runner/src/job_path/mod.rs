@@ -3,9 +3,9 @@
 
 mod anchor;
 mod reach;
+#[cfg(feature = "test-support")]
+mod seam;
 mod temp;
-#[cfg(test)]
-mod tests;
 
 pub(crate) use temp::{PinnedDir, PinnedTemp};
 
@@ -17,7 +17,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
 
-use rustix::fs::{Access, AtFlags, FileType, accessat, readlinkat, statat};
+use rustix::fs::{Access, AtFlags, FileType, Mode, OFlags, accessat, open, readlinkat, statat};
 use rustix::io::Errno;
 
 use crate::broker::safe_fs::search_path;
@@ -27,6 +27,45 @@ use reach::{Last, Reached};
 pub(crate) struct JobRoots {
     roots: Vec<Root>,
     temp: usize,
+    control: Option<ControlDir>,
+}
+
+#[derive(Debug)]
+struct ControlDir {
+    parent: PinnedDir,
+    name: OsString,
+    dir: PinnedDir,
+    shown: PathBuf,
+}
+
+impl Drop for ControlDir {
+    fn drop(&mut self) {
+        let _ = crate::broker::safe_fs::purge(self.parent.as_fd(), &self.name);
+    }
+}
+
+fn control_directory(temp: &Path) -> Result<ControlDir, PathError> {
+    let parent_path = temp
+        .parent()
+        .ok_or_else(|| root_error("job control", temp, "it has no parent"))?;
+    let parent_fd = open(
+        parent_path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|source| root_error("job control", parent_path, source))?;
+    let parent = PinnedDir::new(parent_fd);
+    let text = format!(".velnor-command-{}", uuid::Uuid::new_v4());
+    let shown = parent_path.join(&text);
+    let dir = parent
+        .create_private_child(&text)
+        .map_err(|source| root_error("job control", &shown, source))?;
+    Ok(ControlDir {
+        parent,
+        name: OsString::from(text),
+        dir,
+        shown,
+    })
 }
 
 #[derive(Debug)]
@@ -47,6 +86,7 @@ pub(crate) struct Slot {
 pub(crate) struct Entry {
     pub(crate) dev_ino: (i128, i128),
     pub(crate) link: Option<PathBuf>,
+    pub(crate) directory: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -164,16 +204,22 @@ impl JobRoots {
         if let Some(home) = Root::open_optional("home", std::env::var_os("HOME")) {
             roots.push(home);
         }
+        let control = Some(control_directory(&roots[temp_index].shown)?);
         Ok(Self {
             roots,
             temp: temp_index,
+            control,
         })
     }
 
     #[cfg(test)]
     pub(crate) fn only(path: &Path) -> Self {
         let roots: Vec<Root> = Root::open("test", path.to_path_buf()).into_iter().collect();
-        Self { roots, temp: 0 }
+        Self {
+            roots,
+            temp: 0,
+            control: None,
+        }
     }
 
     pub(crate) fn temp_dir(&self) -> Result<PinnedTemp, PathError> {
@@ -189,7 +235,23 @@ impl JobRoots {
             path: root.shown.clone(),
             source,
         })?;
-        Ok(PinnedTemp::new(handle, root.shown.clone()))
+        let control = self.control.as_ref().ok_or_else(|| {
+            root_error(
+                "job control",
+                &root.shown,
+                "the job has no control directory",
+            )
+        })?;
+        let control_handle = control.dir.try_clone().map_err(|source| PathError::Io {
+            path: control.shown.clone(),
+            source,
+        })?;
+        Ok(PinnedTemp::new(
+            handle,
+            root.shown.clone(),
+            control_handle,
+            control.shown.clone(),
+        ))
     }
 
     pub(crate) fn listing(&self) -> String {
@@ -268,6 +330,7 @@ impl JobRoots {
         Ok(Some(Entry {
             dev_ino: (i128::from(stat.st_dev), i128::from(stat.st_ino)),
             link,
+            directory: FileType::from_raw_mode(stat.st_mode) == FileType::Directory,
         }))
     }
 

@@ -331,8 +331,8 @@ impl JobRoots {
                 })));
             }
             let wants_file = final_step && last == Last::File;
-            #[cfg(test)]
-            super::tests::before_component(&at);
+            #[cfg(feature = "test-support")]
+            super::seam::before_component(&at);
             let flags = if wants_file {
                 file_flags()
             } else {

@@ -67,10 +67,16 @@ impl JobContext {
             .map_err(|source| {
                 ExecError::io(format!("create {}", options.tool_cache.display()), source)
             })?;
-        let roots = Arc::new(
-            JobRoots::open(&options.workspace, &options.temp, &options.tool_cache)
-                .map_err(|error| ExecError::Invalid(error.to_string()))?,
-        );
+        let roots = JobRoots::open(&options.workspace, &options.temp, &options.tool_cache)
+            .map_err(|error| ExecError::Invalid(error.to_string()))?;
+        let event_temp = roots
+            .temp_dir()
+            .map_err(|error| ExecError::Invalid(error.to_string()))?;
+        let event_path = event_temp
+            .control_shown()
+            .join(EVENT_DIRECTORY)
+            .join("event.json");
+        let roots = Arc::new(roots);
         let contexts = message
             .materialize_context_values_ordered()
             .map_err(|error| ExecError::Invalid(format!("{error:#}")))?
@@ -81,7 +87,6 @@ impl JobContext {
                 .rfind(|(key, _)| ordinal_ignore_case_eq(key, name))
                 .map(|(_, value)| value)
         };
-        let event_path = options.temp.join(EVENT_DIRECTORY).join("event.json");
         let github = github_context(message, lookup("github"), options, &event_path)?;
         let runner = runner_context(message, options)?;
         let mut base = ExprEnv::new(options.workspace.clone());

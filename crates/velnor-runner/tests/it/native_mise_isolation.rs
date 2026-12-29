@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::mise_double::{cancel_during_paths, each_row, git_bytes, prepared, private_dirs};
 use crate::mise_job_home::{double_bytes, unfilled};
@@ -80,7 +80,10 @@ fn mise_runs_with_exactly_the_velnor_environment() -> Result<()> {
         ("MISE_DATA_DIR", format!("{}", world.data_dir().display())),
         (
             "MISE_SHIMS_DIR",
-            format!("{}/mise-shims", world.temp().display()),
+            format!(
+                "{}/mise-shims",
+                root.parent().context("the control directory")?.display()
+            ),
         ),
         ("MISE_CACHE_DIR", format!("{}/cache", root.display())),
         ("MISE_AUTO_INSTALL", "false".to_owned()),
@@ -134,11 +137,18 @@ fn mise_runs_in_a_private_copy_of_the_accepted_config() -> Result<()> {
             assert!(!call.pwd.starts_with(&canonical_workspace), "{label}");
             assert!(!call.pwd.starts_with(&workspace), "{label}");
             assert_eq!(call.pwd, call.root().join("config"), "{label}");
+            let root = call.root();
+            let control = root.parent().context("the control directory")?;
             assert!(
-                call.root().parent() == Some(canonical_temp.as_path())
-                    && call.root().to_string_lossy().contains("/velnor-mise-"),
+                control.parent() == canonical_temp.parent()
+                    && control
+                        .file_name()
+                        .is_some_and(|name| name.to_string_lossy().starts_with(".velnor-command-"))
+                    && root
+                        .file_name()
+                        .is_some_and(|name| name.to_string_lossy().starts_with("velnor-mise-")),
                 "{label}: {}",
-                call.root().display()
+                root.display()
             );
             assert_eq!(call.ls, ["mise.lock", "mise.toml"], "{label}");
             for name in ["mise.toml", "mise.lock"] {

@@ -144,11 +144,15 @@ fn mise_action_prepends_tool_dirs_in_mise_order_without_duplicating_the_inherite
     world.configure_double(&[("EXTRA_DIR", &extra.to_string_lossy())])?;
     let ran = world.run(&job, &[("PATH", "/zz-inherited:/usr/bin:/bin")])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    let shims = world
+        .calls()
+        .first()
+        .map_or_default(|call| call.env_value("MISE_SHIMS_DIR"));
     let expected = format!(
-        "path={}/tool-bin:{}:{}/mise-shims:{}:/zz-inherited:/usr/bin:/bin",
+        "path={}/tool-bin:{}:{}:{}:/zz-inherited:/usr/bin:/bin",
         directory.display(),
         extra.display(),
-        world.temp().display(),
+        shims,
         binary
             .parent()
             .map_or_else(String::new, |dir| dir.display().to_string())
@@ -236,7 +240,11 @@ fn mise_action_puts_the_job_shims_dir_on_the_path() -> Result<()> {
     world.init_workspace(true)?;
     let job = world.with_final_script(&job_fixture("mise_action_ok"), "echo \"path=$PATH\"")?;
     let ran = world.run(&job, &[])?;
-    let shims = format!("{}/mise-shims", world.temp().display());
+    let shims = world
+        .calls()
+        .first()
+        .map_or_default(|call| call.env_value("MISE_SHIMS_DIR"));
+    assert!(shims.ends_with("/mise-shims"), "{shims}");
     let path = ran
         .lines()
         .into_iter()

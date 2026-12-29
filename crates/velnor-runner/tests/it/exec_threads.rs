@@ -304,7 +304,7 @@ async fn a_summary_that_reports_zero_length_is_skipped_without_an_annotation() -
     let (run, _) = execute(
         &job(vec![run(
             "a",
-            "for file in \"$RUNNER_TEMP\"/_runner_file_commands/summary_*; do rm -f \"$file\"; : > \"$file\"; done",
+            "rm -f \"$GITHUB_STEP_SUMMARY\"\nmkfifo \"$GITHUB_STEP_SUMMARY\"",
         )]),
         &Scratch::new()?,
         &AdapterRegistry::empty(),
@@ -347,7 +347,7 @@ fn step_files_and_temp_directories_belong_to_the_owner() -> Result<()> {
     let scratch = Scratch::new()?;
     let message = job(vec![run(
         "a",
-        "ls -lL \"$0\" \"$GITHUB_OUTPUT\" \"$GITHUB_ENV\" \"$GITHUB_PATH\" \"$GITHUB_STEP_SUMMARY\" \"$RUNNER_TEMP/_github_workflow/event.json\" | cut -c1-10\nls -ld \"$RUNNER_TEMP\" \"$RUNNER_TEMP/_runner_file_commands\" \"$RUNNER_TEMP/_github_workflow\" | cut -c1-10\nls -ld \"$(dirname \"$RUNNER_TEMP\")\" | sed 's/^/root:/' | cut -c1-15",
+        "ls -lL \"$0\" \"$GITHUB_OUTPUT\" \"$GITHUB_ENV\" \"$GITHUB_PATH\" \"$GITHUB_STEP_SUMMARY\" \"$GITHUB_EVENT_PATH\" | cut -c1-10\nls -ld \"$(dirname \"$GITHUB_ENV\")\" \"$(dirname \"$GITHUB_EVENT_PATH\")\" \"$(dirname \"$(dirname \"$GITHUB_ENV\")\")\" | cut -c1-10\nls -ld \"$(dirname \"$RUNNER_TEMP\")\" | sed 's/^/root:/' | cut -c1-15",
     )]);
     let path = write_job(&scratch, &message)?;
     let inner = bounded(&scratch, &path);

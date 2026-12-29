@@ -124,12 +124,8 @@ fn artifact_step_with_a_stuck_worker_ends_the_job() -> Result<()> {
 
 #[test]
 fn a_stuck_prepare_worker_ends_the_job() -> Result<()> {
-    let running = stuck_upload(
-        &Scratch::new()?,
-        &[],
-        &[],
-        "VELNOR_TEST_ARTIFACT_PREPARE_GATE",
-    )?;
+    let scratch = Scratch::new()?;
+    let running = stuck_upload(&scratch, &[], &[], "VELNOR_TEST_ARTIFACT_PREPARE_GATE")?;
     let finished = running.finish_within(
         Duration::from_secs(3),
         "the blocked artifact prepare to finish",

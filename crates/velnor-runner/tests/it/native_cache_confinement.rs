@@ -40,9 +40,10 @@ fn run_cache(
     })
 }
 
-const REFUSED: [(&str, &str, bool); 3] = [
+const REFUSED: [(&str, &str, bool); 4] = [
     ("absolute", "{outside}", false),
     ("climb", "../outside", false),
+    ("reentry", "missing/../../outside/../{workspace}/new", false),
     ("job home", "~/marker.txt", true),
 ];
 
@@ -54,10 +55,18 @@ fn save_refuses_a_path_outside_the_job_roots() -> Result<()> {
         let work = Scratch::new()?;
         let layout = Layout::of(&work)?;
         let outside = Layout::text(&layout.outside);
-        let declared = path.replace("{outside}", &outside);
+        let declared = layout.expanded(path);
         let home = job_home.then_some(outside.as_str());
         let run = run_cache(work, "cache-save", &store, &[("path", &declared)], home)?;
         problems.extend(layout.refusal_problems(&run.ran, tag, &declared)?);
+        if tag == "reentry" {
+            problems.extend(layout.reason_problems(
+                &run.ran,
+                tag,
+                "outside the directories a job may use",
+            )?);
+            problems.extend(layout.absent_problems(tag, "missing"));
+        }
         if !store.entries()?.is_empty() {
             problems.push(format!("{tag}: the store holds an entry"));
         }
@@ -74,7 +83,7 @@ fn restore_refuses_a_path_outside_the_job_roots_before_the_lookup() -> Result<()
         let work = Scratch::new()?;
         let layout = Layout::of(&work)?;
         let outside = Layout::text(&layout.outside);
-        let declared = path.replace("{outside}", &outside);
+        let declared = layout.expanded(path);
         let home = job_home.then_some(outside.as_str());
         let run = run_cache(
             work,
@@ -84,6 +93,14 @@ fn restore_refuses_a_path_outside_the_job_roots_before_the_lookup() -> Result<()
             home,
         )?;
         problems.extend(layout.refusal_problems(&run.ran, tag, &declared)?);
+        if tag == "reentry" {
+            problems.extend(layout.reason_problems(
+                &run.ran,
+                tag,
+                "outside the directories a job may use",
+            )?);
+            problems.extend(layout.absent_problems(tag, "missing"));
+        }
         if run.ran.stdout.contains("Cache not found") || run.ran.stdout.contains("Cache restored") {
             problems.push(format!("{tag}: cache lookup ran despite refusal"));
         }
@@ -223,5 +240,33 @@ fn saving_the_workspace_directory_itself_stores_the_cache() -> Result<()> {
     )?;
     assert!(restored.succeeded(), "{}", restored.ran.stdout);
     assert_eq!(fs::read(restored.workspace_file("data/a.txt"))?, b"hello");
+    Ok(())
+}
+#[test]
+fn nested_paths_under_a_real_root_refuse_a_link_out_before_lookup() -> Result<()> {
+    let mut problems = Vec::new();
+    for fixture in ["cache-save", "cache-restore-exact"] {
+        let store = Store::new()?;
+        let work = Scratch::new()?;
+        let layout = Layout::of(&work)?;
+        fs::create_dir_all(layout.workspace.join("data"))?;
+        symlink(&layout.outside, layout.workspace.join("data/link"))?;
+        let declared = "data\ndata/link/x";
+        let run = run_cache(
+            work,
+            fixture,
+            &store,
+            &[("path", declared), ("script", "true")],
+            None,
+        )?;
+        problems.extend(layout.refusal_problems(&run.ran, fixture, "data/link/x")?);
+        if !store.entries()?.is_empty() {
+            problems.push(format!("{fixture}: the store holds an entry"));
+        }
+        if run.ran.stdout.contains("Cache not found") || run.ran.stdout.contains("Cache restored") {
+            problems.push(format!("{fixture}: cache lookup ran despite refusal"));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
     Ok(())
 }

@@ -10,6 +10,7 @@ use super::paths::require_confined;
 use super::source::ToolsSource;
 use super::{Mise, env_command};
 use crate::exec::{ExecError, StepContext, append};
+use crate::job_path::PinnedTemp;
 use crate::native::mise_mbx::CargoRoute;
 
 fn path_additions(computed: &str, current: &str, binary_dir: &str) -> Vec<String> {
@@ -61,6 +62,7 @@ pub(super) async fn export(
     mise: &Mise,
     source: &ToolsSource,
     route: CargoRoute,
+    temp: &PinnedTemp,
 ) -> Result<(), ExecError> {
     let install = source.install();
     let redacted = mise.json(ctx, &["env", "--redacted", "--json"]).await?;
@@ -95,7 +97,7 @@ pub(super) async fn export(
         }
     }
     if route == CargoRoute::PinnedMbx {
-        let shim = cargo_shim::write(ctx, mise, install).await?;
+        let shim = cargo_shim::write(ctx, mise, install, temp).await?;
         paths.push(shim.to_string_lossy().into_owned());
     }
     source.require_read_only(false).await?;

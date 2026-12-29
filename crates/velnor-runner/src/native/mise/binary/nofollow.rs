@@ -6,24 +6,24 @@ use std::os::fd::OwnedFd;
 use std::path::{Component, Path};
 
 use rustix::fs::{
-    AtFlags, CWD, Dir, FileType, FlockOperation, Mode, OFlags, flock, mkdirat, open, openat,
-    renameat, statat, unlinkat,
+    AtFlags, Dir, FileType, FlockOperation, Mode, OFlags, flock, mkdirat, open, openat, renameat,
+    statat, unlinkat,
 };
 use rustix::io::Errno;
 
 use crate::exec::ExecError;
+use crate::job_path::PinnedDir;
 
 fn directory() -> OFlags {
     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
 }
 
-fn walk(base: &Path, relative: &Path, mode: Mode) -> Result<OwnedFd, ExecError> {
-    let mut current: OwnedFd = open(
-        base,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map_err(|error| ExecError::io(format!("open {}", base.display()), error.into()))?;
+fn walk_from(
+    mut current: OwnedFd,
+    base: &Path,
+    relative: &Path,
+    mode: Mode,
+) -> Result<OwnedFd, ExecError> {
     let mut reached = base.to_path_buf();
     for component in relative.components() {
         let Component::Normal(name) = component else {
@@ -62,6 +62,15 @@ fn walk(base: &Path, relative: &Path, mode: Mode) -> Result<OwnedFd, ExecError> 
     Ok(current)
 }
 
+fn open_base(base: &Path) -> Result<OwnedFd, ExecError> {
+    open(
+        base,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|error| ExecError::io(format!("open {}", base.display()), error.into()))
+}
+
 pub(in crate::native::mise) async fn create_below(
     base: &Path,
     directory: &Path,
@@ -75,14 +84,25 @@ pub(in crate::native::mise) async fn create_below(
         ))
     })?;
     let (base, relative) = (base.to_path_buf(), relative.to_path_buf());
-    tokio::task::spawn_blocking(move || walk(&base, &relative, mode))
-        .await
-        .map_err(|error| ExecError::Invalid(format!("mise install directory task: {error}")))?
+    tokio::task::spawn_blocking(move || {
+        let current = open_base(&base)?;
+        walk_from(current, &base, &relative, mode)
+    })
+    .await
+    .map_err(|error| ExecError::Invalid(format!("mise install directory task: {error}")))?
 }
 
-pub(in crate::native::mise) fn make_private(path: &Path) -> Result<(), ExecError> {
-    mkdirat(CWD, path, Mode::from_raw_mode(0o700))
-        .map_err(|error| ExecError::io(format!("create {}", path.display()), error.into()))
+pub(in crate::native::mise) fn create_below_at(
+    base: &PinnedDir,
+    shown: &Path,
+    relative: &Path,
+    mode: Mode,
+) -> Result<OwnedFd, ExecError> {
+    let current = base
+        .as_fd()
+        .try_clone_to_owned()
+        .map_err(|error| ExecError::io(format!("open {}", shown.display()), error))?;
+    walk_from(current, shown, relative, mode)
 }
 
 pub(in crate::native::mise) fn open_file(directory: &OwnedFd, name: &str) -> Option<File> {

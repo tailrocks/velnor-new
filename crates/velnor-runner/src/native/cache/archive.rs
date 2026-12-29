@@ -310,9 +310,9 @@ fn refuse_through_links(
         match statat(&slot.parent, &slot.name, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(seen) => ensure!(
                 FileType::from_raw_mode(seen.st_mode) == FileType::Directory,
-                "cache restore never writes through a link: {} is a link or file, so {} below it could not be restored",
-                at.display(),
-                inner.display()
+                "cache save cannot store {} below the link or file {}: restore never writes through a link",
+                inner.display(),
+                at.display()
             ),
             Err(Errno::NOENT) => break,
             Err(error) => {

@@ -280,7 +280,7 @@ pub(super) fn write_event(
         .map_err(|error| ExecError::Invalid(format!("github.event: {error}")))?
         .unwrap_or_else(|| "{}".to_owned());
     let directory = temp
-        .dir()
+        .control_dir()
         .open_child(EVENT_DIRECTORY, true)
         .map_err(|source| ExecError::io(format!("create {}", path.display()), source))?;
     let mut file = directory

@@ -19,6 +19,8 @@ use crate::exec::{
 use crate::expr::{ExprEnv, ExprError, ParseErrorKind, RootContext, evaluate_template};
 use crate::store::store_root;
 
+mod scratch;
+
 const PREFIX: &str = "tailrocks/velnor-new/actions/setup-velnor";
 const ACTION_PATH: &str = "actions/setup-velnor/action.yml";
 const OWNER_REPOSITORY: &str = "tailrocks/velnor-new";
@@ -359,28 +361,15 @@ impl StepAdapter for SetupVelnor {
                 ("GITHUB_OUTPUT", "setup-velnor-output"),
                 ("GITHUB_STATE", "setup-velnor-state"),
             ];
-            let private: Vec<(String, String)> = scratch
-                .iter()
-                .map(|(variable, name)| {
-                    let path = temp.path(name.as_ref());
-                    ((*variable).to_owned(), path.to_string_lossy().into_owned())
-                })
-                .collect();
             for step in steps {
                 ctx.log(&format!("setup-velnor step: {}", step.name));
-                for (_, name) in &scratch {
-                    let path = temp.path(name.as_ref());
-                    temp.dir()
-                        .create_replacing(name.as_ref())
-                        .map_err(|source| {
-                            ExecError::io(format!("write {}", path.display()), source)
-                        })?;
-                }
-                let env = [step.env.as_slice(), private.as_slice()].concat();
+                let files = scratch::create(&temp, &scratch)?;
+                let env = [step.env.as_slice(), files.private.as_slice()].concat();
                 let result = ctx.run_script(&step.script, &step.shell, &env).await?;
+                drop(files.handles);
                 for (_, name) in &scratch {
-                    let path = temp.path(name.as_ref());
-                    reject_malformed(temp.dir(), name, &path).await?;
+                    let path = temp.control_shown().join(name);
+                    reject_malformed(temp.control_dir(), name, &path).await?;
                 }
                 if result != StepResult::Succeeded {
                     return Ok(result);

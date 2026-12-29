@@ -93,16 +93,13 @@ fn failing_file_command(setup: &str, expected: &str) -> Result<()> {
 
 #[test]
 fn a_github_env_that_links_to_a_device_fails_the_step_without_reading_it() -> Result<()> {
-    failing_file_command(
-        "for file in \"$RUNNER_TEMP\"/_runner_file_commands/env_*; do ln -sf /dev/zero \"$file\"; done",
-        "not a regular file",
-    )
+    failing_file_command("ln -sf /dev/zero \"$GITHUB_ENV\"", "not a regular file")
 }
 
 #[test]
 fn a_github_env_that_is_a_fifo_fails_the_step_instead_of_blocking() -> Result<()> {
     failing_file_command(
-        "for file in \"$RUNNER_TEMP\"/_runner_file_commands/env_*; do rm -f \"$file\"; mkfifo \"$file\"; done",
+        "rm -f \"$GITHUB_ENV\"\nmkfifo \"$GITHUB_ENV\"",
         "not a regular file",
     )
 }

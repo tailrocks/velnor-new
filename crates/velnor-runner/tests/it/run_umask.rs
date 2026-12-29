@@ -13,7 +13,7 @@ use super::support::mock_github::{Behavior, MockGithub};
 
 const EXIT_BUDGET: Duration = Duration::from_secs(30);
 const SCRIPT: &str = "echo hi > \"$RUNNER_TOOL_CACHE/said\"; { \
-    find \"$RUNNER_TEMP\" \"$GITHUB_WORKSPACE\" -exec ls -ld {} +; \
+    find \"$RUNNER_TEMP\" \"$GITHUB_WORKSPACE\" \"$(dirname \"$GITHUB_ENV\")\" -exec ls -ld {} +; \
     find \"$RUNNER_TOOL_CACHE/../..\" -type d -exec ls -ld {} +; \
     } > \"$RUNNER_TOOL_CACHE/modes\"";
 const REPLACE_SCRIPT: &str = "d=\"$RUNNER_TEMP/step_summary\"; mkdir -p \"$d\"; \
@@ -88,7 +88,7 @@ async fn a_job_runs_to_completion_under_a_umask_that_clears_an_owner_execute_bit
 
 async fn run_step_under(umask: &str) -> Result<()> {
     let script = "printf hi > \"$RUNNER_TOOL_CACHE/said\"; \
-        ls -ld \"$RUNNER_TEMP/_runner_file_commands\" > \"$RUNNER_TOOL_CACHE/modes\"; \
+        ls -ld \"$(dirname \"$GITHUB_ENV\")\" > \"$RUNNER_TOOL_CACHE/modes\"; \
         chmod 644 \"$RUNNER_TOOL_CACHE/modes\"";
     let job = fixture_job("hello", Some(script))?;
     let mock = MockGithub::start(job, Behavior::default()).await?;
