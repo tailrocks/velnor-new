@@ -3,9 +3,8 @@
 
 use std::fs::Permissions;
 use std::io::ErrorKind;
-use std::os::fd::RawFd;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use tokio::fs::{DirBuilder, File, OpenOptions};
 use tokio::io::AsyncWriteExt;
@@ -68,15 +67,4 @@ async fn write(mut file: File, path: &Path, contents: &[u8]) -> Result<(), ExecE
     file.flush()
         .await
         .map_err(|source| ExecError::io(context(), source))
-}
-
-pub(crate) fn fd_path(fd: RawFd) -> PathBuf {
-    #[cfg(target_os = "linux")]
-    {
-        PathBuf::from(format!("/proc/self/fd/{fd}"))
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        PathBuf::from(format!("/dev/fd/{fd}"))
-    }
 }

@@ -2,32 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::ffi::OsStr;
-use std::fs::File;
-use std::os::fd::AsRawFd;
 
 use crate::exec::ExecError;
-use crate::exec::private::fd_path;
 use crate::job_path::PinnedTemp;
 
-pub(super) struct Scratch {
-    pub(super) private: Vec<(String, String)>,
-    pub(super) handles: Vec<File>,
-}
-
-pub(super) fn create(temp: &PinnedTemp, scratch: &[(&str, &str)]) -> Result<Scratch, ExecError> {
-    let mut private = Vec::new();
-    let mut handles = Vec::new();
+pub(super) fn create(
+    temp: &PinnedTemp,
+    scratch: &[(&str, &str)],
+) -> Result<Vec<(String, String)>, ExecError> {
+    let mut private = Vec::with_capacity(scratch.len());
     for (variable, name) in scratch {
         let path = temp.control_shown().join(name);
-        let handle = temp
-            .control_dir()
+        temp.control_dir()
             .create_replacing(OsStr::new(name))
             .map_err(|source| ExecError::io(format!("write {}", path.display()), source))?;
-        private.push((
-            (*variable).to_owned(),
-            fd_path(handle.as_raw_fd()).to_string_lossy().into_owned(),
-        ));
-        handles.push(handle);
+        private.push(((*variable).to_owned(), path.to_string_lossy().into_owned()));
     }
-    Ok(Scratch { private, handles })
+    Ok(private)
 }

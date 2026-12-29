@@ -181,3 +181,59 @@ fn setup_velnor_rejects_malformed_scratch_output_after_temp_replacement() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn setup_velnor_scratch_files_work_for_a_descendant_that_closes_inherited_descriptors() -> Result<()>
+{
+    let embedded = [
+        "        /usr/bin/python3 - <<'PY'",
+        "        import os, subprocess, sys",
+        "        code = \"\"\"import os",
+        "        for name, text in [('GITHUB_OUTPUT', 'name=value'), ('GITHUB_STATE', 'k=v')]:",
+        "            with open(os.environ[name], 'a') as handle:",
+        "                handle.write(text + chr(10))",
+        "        \"\"\"",
+        "        subprocess.run([sys.executable, '-c', code], check=True, close_fds=True)",
+        "        print('descendant-wrote')",
+        "        PY",
+        "",
+    ]
+    .join("\n");
+    let ran = run_probe(&embedded, &[])?;
+    ensure!(
+        ran.has_line("descendant-wrote")
+            && ran.has_line("step 1 succeeded")
+            && ran.has_line("job succeeded"),
+        "{}",
+        ran.stdout
+    );
+    Ok(())
+}
+
+#[test]
+fn setup_velnor_rejects_malformed_scratch_output_written_after_descriptors_close() -> Result<()> {
+    let embedded = [
+        "        /usr/bin/python3 - <<'PY'",
+        "        import os, subprocess, sys",
+        "        code = \"\"\"import os",
+        "        with open(os.environ['GITHUB_OUTPUT'], 'a') as handle:",
+        "            handle.write('not-a-pair' + chr(10))",
+        "        \"\"\"",
+        "        subprocess.run([sys.executable, '-c', code], check=True, close_fds=True)",
+        "        print('descendant-returned')",
+        "        PY",
+        "",
+    ]
+    .join("\n");
+    let ran = run_probe(&embedded, &[json!({"type": 0, "lit": "echo after-probe"})])?;
+    ensure!(
+        ran.has_line("descendant-returned")
+            && ran.has_line("step 1 failed")
+            && ran.has_line("Invalid format 'not-a-pair'")
+            && !ran.has_line("after-probe")
+            && !ran.has_line("job succeeded"),
+        "{}",
+        ran.stdout
+    );
+    Ok(())
+}
