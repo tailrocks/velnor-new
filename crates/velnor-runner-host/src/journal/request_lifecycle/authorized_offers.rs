@@ -22,7 +22,6 @@ pub(crate) struct AuthorizedOffer {
     connection_id: ConnectionId,
     scale_set_id: i64,
     request_id: i64,
-    message_id: i64,
     policy_mode: SourcePolicyMode,
     binding_digest: String,
     source_digest: String,
@@ -44,11 +43,6 @@ impl AuthorizedOffer {
     #[must_use]
     pub(crate) const fn request_id(&self) -> i64 {
         self.request_id
-    }
-
-    #[must_use]
-    pub(crate) const fn message_id(&self) -> i64 {
-        self.message_id
     }
 
     #[must_use]
@@ -204,7 +198,6 @@ impl ConnectionJournal {
             if offer.source_json() != expected_source
                 || offer.policy_mode() != receipt.policy_mode()
                 || offer.request_id() != receipt.request_id()
-                || offer.message_id() != receipt.message_id()
             {
                 return Err(HostError::Identity);
             }
@@ -243,7 +236,6 @@ fn parse_offer(
         connection_id: connection_id.clone(),
         scale_set_id,
         request_id,
-        message_id,
         policy_mode,
         binding_digest,
         source_digest,

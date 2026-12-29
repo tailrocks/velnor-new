@@ -102,7 +102,6 @@ impl DeferredAuthorizedOffer {
         if offer.connection_id() != scoped.connection_id()
             || offer.scale_set_id() != set_id
             || offer.request_id() != request_id
-            || offer.message_id() != envelope_message_id
             || offer.binding_digest() != receipt.binding_digest()
         {
             return Err(EnsureError::Uncertain);

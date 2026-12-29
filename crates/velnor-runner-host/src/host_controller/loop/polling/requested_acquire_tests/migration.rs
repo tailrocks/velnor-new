@@ -234,7 +234,7 @@ async fn requested_v62_migration_rejects_a_foreign_auth_schema_object() -> TestR
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn requested_v63_authorized_row_with_dispatched_fence_is_rejected() -> TestResult<()> {
+async fn requested_v63_out_of_range_dispatched_fence_is_rejected() -> TestResult<()> {
     let case = seed_one(false, Some(0)).await?;
     let connection = case.world.journal().connection().await?;
     connection
@@ -242,7 +242,7 @@ async fn requested_v63_authorized_row_with_dispatched_fence_is_rejected() -> Tes
         .await?;
     let changed = connection
         .execute(
-            "UPDATE connection_request_authorizations SET acquire_state = 'authorized', acquire_response_json = NULL, acquire_response_digest = NULL, acquire_dispatched = 1 WHERE request_id = ?1",
+            "UPDATE connection_request_authorizations SET acquire_dispatched = 2 WHERE request_id = ?1",
             (REQUEST_ID,),
         )
         .await?;

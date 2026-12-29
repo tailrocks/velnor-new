@@ -67,6 +67,26 @@ impl Case {
     }
 }
 
+pub(super) async fn seed_authorized() -> TestResult<Case> {
+    let world = World::new(false).await?;
+    super::rows::insert_neighbor(&world).await?;
+    Ok(Case {
+        world,
+        requests: Vec::new(),
+    })
+}
+
+pub(super) async fn seed_acquired() -> TestResult<Case> {
+    let mut world = World::new(false).await?;
+    let outcome = world.acquire().await?;
+    let seeded = seeded(outcome, REQUEST_ID)?;
+    super::rows::insert_neighbor(&world).await?;
+    Ok(Case {
+        world,
+        requests: vec![seeded],
+    })
+}
+
 pub(super) async fn seed_one(assigned: bool, fence: Option<i64>) -> TestResult<Case> {
     let mut world = World::new(assigned).await?;
     let outcome = world.acquire().await?;
@@ -123,6 +143,22 @@ fn seeded(
         generation: acquired.authority_generation(),
         policy: acquired.authority_digest().to_owned(),
     })
+}
+
+pub(super) async fn bind_session(prepared: &mut PreparedConnection) -> TestResult<()> {
+    let nonce = "0123456789abcdef0123456789abcdef";
+    prepared.scope.prepare_session_create(nonce).await?;
+    let claim = prepared
+        .scope
+        .claim_session_create(nonce)
+        .await?
+        .ok_or("session claim")?;
+    let bound = prepared
+        .scope
+        .record_created_session(&claim, "session-test", 1)
+        .await?;
+    prepared.session_intent = bound.intent_id();
+    Ok(())
 }
 
 pub(super) fn prepared_from(

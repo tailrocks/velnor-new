@@ -18,6 +18,15 @@ pub(super) fn rerun(test: &str, mode: &str) -> TestResult<()> {
 }
 
 pub(super) fn rerun_with(test: &str, mode: &str, script: &str) -> TestResult<()> {
+    rerun_with_env(test, mode, script, &[])
+}
+
+pub(super) fn rerun_with_env(
+    test: &str,
+    mode: &str,
+    script: &str,
+    env: &[(&str, &str)],
+) -> TestResult<()> {
     let directory = tempfile::tempdir()?;
     let curl = directory.path().join("curl");
     fs::write(&curl, script)?;
@@ -29,13 +38,17 @@ pub(super) fn rerun_with(test: &str, mode: &str, script: &str) -> TestResult<()>
     let name = test
         .strip_prefix(concat!(env!("CARGO_CRATE_NAME"), "::"))
         .unwrap_or(test);
-    let output = Command::new(std::env::current_exe()?)
+    let mut command = Command::new(std::env::current_exe()?);
+    command
         .args(["--exact", name, "--nocapture"])
         .env(CHILD, directory.path())
         .env(MODE, mode)
         .env(LOG, &log)
-        .env("PATH", path)
-        .output()?;
+        .env("PATH", path);
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let output = command.output()?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stdout}\n{stderr}");

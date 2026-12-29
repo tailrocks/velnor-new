@@ -10,6 +10,7 @@ use super::fixture::{Case, NEIGHBOR, Seeded};
 use crate::launch::steps::scoped::tests::world::World;
 
 pub(super) struct Authorization {
+    pub(super) message_id: i64,
     pub(super) state: String,
     pub(super) json: Option<String>,
     pub(super) digest: Option<String>,
@@ -174,15 +175,16 @@ pub(super) async fn authorization_on(
     request_id: i64,
 ) -> TestResult<Authorization> {
     let mut rows = journal.connection().await?.query(
-        "SELECT acquire_state, acquire_response_json, acquire_response_digest, acquire_dispatched FROM connection_request_authorizations WHERE request_id = ?1",
+        "SELECT message_id, acquire_state, acquire_response_json, acquire_response_digest, acquire_dispatched FROM connection_request_authorizations WHERE request_id = ?1",
         (request_id,),
     ).await?;
     let row = rows.next().await?.ok_or("authorization")?;
     Ok(Authorization {
-        state: row.get(0)?,
-        json: row.get(1)?,
-        digest: row.get(2)?,
-        fence: row.get(3)?,
+        message_id: row.get(0)?,
+        state: row.get(1)?,
+        json: row.get(2)?,
+        digest: row.get(3)?,
+        fence: row.get(4)?,
     })
 }
 
