@@ -154,19 +154,26 @@ fn beside_refusal(world: &World, name: &str) -> String {
 
 #[test]
 fn mise_action_refuses_an_executable_planted_next_to_the_job_mise_binary() -> Result<()> {
-    let world = unfilled()?;
-    world.configure_job_double(&[])?;
-    let planted = world.job_binary_dir().join("git");
-    std::fs::write(&planted, "#!/bin/sh\n")?;
-    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755))?;
-    let ran = run_job(&world, &double_server()?)?;
-    assert_failed(&ran, &beside_refusal(&world, "git"));
-    ensure!(
-        world.mise_calls().is_empty(),
-        "mise ran: {:?}",
-        world.mise_calls()
-    );
-    Ok(())
+    let cases = ["git", "tool-bin"];
+    each_row(&cases, |name| {
+        let world = unfilled()?;
+        world.configure_job_double(&[])?;
+        let planted = world.job_binary_dir().join(name);
+        if name == "tool-bin" {
+            std::fs::create_dir(&planted)?;
+        } else {
+            std::fs::write(&planted, "#!/bin/sh\n")?;
+            std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755))?;
+        }
+        let ran = run_job(&world, &double_server()?)?;
+        assert_failed(&ran, &beside_refusal(&world, name));
+        ensure!(
+            world.mise_calls().is_empty(),
+            "{name}: mise ran: {:?}",
+            world.mise_calls()
+        );
+        Ok(())
+    })
 }
 
 #[test]
@@ -287,6 +294,31 @@ fn mise_action_refuses_an_executable_shim_created_by_env_and_exports_no_path() -
     let job = world.with_final_condition(&job_fixture("mise_action_ok"), "always()")?;
     let job = world.with_final_script(&job, "echo \"later_path=$PATH\"")?;
     let ran = world.run_downloading(&job, &double_server()?)?;
+    assert_failed(&ran, &shim_refusal(&shims.join("tool")));
+    ensure!(
+        !later_path_has_shims(&ran, &shims),
+        "the shims directory was published\n{}",
+        ran.stdout
+    );
+    Ok(())
+}
+
+#[test]
+fn mise_action_refuses_an_executable_shim_created_by_env_for_the_host_source() -> Result<()> {
+    let world = World::new()?;
+    world.install_mise()?;
+    world.init_workspace(true)?;
+    let hook = world.root.join("hook-env.sh");
+    std::fs::write(
+        &hook,
+        "printf '#!/bin/sh\\n' > \"$MISE_SHIMS_DIR/tool\"\nchmod 755 \"$MISE_SHIMS_DIR/tool\"\n",
+    )?;
+    let hooked = hook.display().to_string();
+    world.configure_double(&[("HOOK_env", &hooked)])?;
+    let shims = world.temp().join("mise-shims");
+    let job = world.with_final_condition(&job_fixture("mise_action_ok"), "always()")?;
+    let job = world.with_final_script(&job, "echo \"later_path=$PATH\"")?;
+    let ran = world.run(&job, &[])?;
     assert_failed(&ran, &shim_refusal(&shims.join("tool")));
     ensure!(
         !later_path_has_shims(&ran, &shims),

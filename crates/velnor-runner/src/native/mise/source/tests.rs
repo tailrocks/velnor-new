@@ -39,10 +39,9 @@ fn normalize_home_refuses_the_root_and_relative_paths() {
     for given in ["/", "//", "/.", "/./", "/..", "/a/..", "home", ".", ""] {
         let result = normalize_home(Path::new(given));
         assert!(
-            matches!(&result, Err(ExecError::Invalid(message)) if message == HOME_REFUSAL),
+            matches!(&result, Err(ExecError::Invalid(message)) if message == "mise policy: HOME must be an absolute directory below the root; tools cannot be installed into this job"),
             "{given:?}: {result:?}"
         );
-        assert!(!HOME_REFUSAL.to_lowercase().contains("permission denied"));
     }
     assert_eq!(
         normalize_home(Path::new("/a/b")).ok(),
