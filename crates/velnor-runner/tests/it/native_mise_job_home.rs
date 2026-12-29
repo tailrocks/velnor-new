@@ -188,13 +188,25 @@ fn mise_action_reports_a_failed_install_in_the_job_home() -> Result<()> {
 }
 
 #[test]
-fn mise_action_refuses_a_home_that_is_not_an_absolute_directory() -> Result<()> {
+fn mise_action_refuses_a_home_that_is_not_below_the_root() -> Result<()> {
     let world = unfilled()?;
     let file = world.root.join("home-is-a-file");
     std::fs::write(&file, "")?;
     let server = double_server()?;
     let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
-    for home in [".", &file.to_string_lossy()] {
+    let file = file.to_string_lossy().into_owned();
+    for home in [
+        "/",
+        "//",
+        "/.",
+        "/./",
+        "/..",
+        "/a/..",
+        "home",
+        ".",
+        "",
+        file.as_str(),
+    ] {
         let digest = double_digest()?;
         let ran = world.run(
             &job,

@@ -35,25 +35,6 @@ pub(super) fn ready(tools: &Path) -> bool {
 }
 
 #[test]
-fn normalize_home_refuses_the_root_and_relative_paths() {
-    for given in ["/", "//", "/.", "/./", "/..", "/a/..", "home", ".", ""] {
-        let result = normalize_home(Path::new(given));
-        assert!(
-            matches!(&result, Err(ExecError::Invalid(message)) if message == "mise policy: HOME must be an absolute directory below the root; tools cannot be installed into this job"),
-            "{given:?}: {result:?}"
-        );
-    }
-    assert_eq!(
-        normalize_home(Path::new("/a/b")).ok(),
-        Some(PathBuf::from("/a/b"))
-    );
-    assert_eq!(
-        normalize_home(Path::new("/a/./b")).ok(),
-        Some(PathBuf::from("/a/b"))
-    );
-}
-
-#[test]
 fn a_ready_file_selects_the_host_store() {
     let scratch = Scratch::new("ready-file");
     let tools = scratch.0.join("tools");

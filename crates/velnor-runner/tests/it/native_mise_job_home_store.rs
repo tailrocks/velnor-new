@@ -223,6 +223,29 @@ fn mise_action_accepts_the_links_mise_and_rustup_make_inside_the_store() -> Resu
 }
 
 #[test]
+fn mise_action_accepts_a_deep_store_with_sibling_directories() -> Result<()> {
+    let world = unfilled()?;
+    world.arm_probe()?;
+    let installs = world.installs();
+    for branch in ["first", "second"] {
+        let mut leaf = installs.join("tool").join(branch);
+        for level in 0..10 {
+            leaf.push(format!("d{level}"));
+        }
+        std::fs::create_dir_all(&leaf)?;
+        std::fs::write(leaf.join("target"), "")?;
+        plant(&leaf.join("link"), "target")?;
+    }
+    let ran = run_job(&world, &double_server()?)?;
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(
+        std::fs::symlink_metadata(installs.join("probe"))?.is_file(),
+        "the probe is not in the real installs directory"
+    );
+    Ok(())
+}
+
+#[test]
 fn mise_action_refuses_an_installs_link_planted_during_download() -> Result<()> {
     let world = unfilled()?;
     let probe = ": > \"$MISE_DATA_DIR/installs/probe\"";
