@@ -57,8 +57,11 @@ struct ApiPrCommit {
 
 fn repository_label(repository: Option<&ApiRepository>, fallback: &str) -> String {
     repository
-        .and_then(|repository| repository.full_name.clone())
-        .unwrap_or_else(|| fallback.to_owned())
+        .and_then(|repository| repository.full_name.as_deref())
+        .map_or_else(
+            || fallback.to_owned(),
+            |name| name.escape_debug().to_string(),
+        )
 }
 
 struct Binding<'a> {
@@ -220,7 +223,9 @@ fn validate_pull_commits(binding: &Binding<'_>, pull: &ApiPull) -> Result<(), Ci
     match compare.status.as_str() {
         "ahead" => Err(CiError::new(format!(
             "release pull request #{} has its last commit {} inside the verified commit {}, so release-plz would tag that commit and not the verified one; release PRs must be squash-merged (or merged through a merge queue with squash) so the tag names the verified commit",
-            pull.number, chosen.sha, binding.verified
+            pull.number,
+            chosen.sha.escape_debug(),
+            binding.verified
         ))),
         "behind" | "diverged" | "identical" => Ok(()),
         status => Err(CiError::new(format!(
