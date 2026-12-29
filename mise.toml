@@ -130,7 +130,7 @@ python3 scripts/hosted_phase_measurement/tests/test_report_counters.py
 [tasks.lint-reuse]
 description = "Check REUSE compliance: every file has copyright and license information. reuse installs from the hashed .config/reuse-requirements.txt; regenerate it with: uv pip compile .config/reuse-requirements.in --generate-hashes --universal --no-build -o .config/reuse-requirements.txt"
 depends = ["check-reuse-requirements"]
-tools = { uv = "0.13.15" }
+tools = { uv = "0.14.0" }
 run = '''
 set -eu
 ROOT="$(git rev-parse --show-toplevel)"
@@ -150,7 +150,7 @@ uv pip install --python "$TMP/venv/bin/python" --require-hashes --no-build -r "$
 
 [tasks.check-reuse-requirements]
 description = "Check that the compiled REUSE requirements match their input"
-tools = { uv = "0.13.15", bun = "1.4.5" }
+tools = { uv = "0.14.0", bun = "1.4.5" }
 run = "bun run scripts/check-reuse-requirements.ts \"$(git rev-parse --show-toplevel)\""
 
 [tasks.generate-helper-gates]
@@ -276,7 +276,7 @@ mise run --skip-tools --quiet tree-clean-verify
 
 [tasks."velnor-runner:install"]
 description = "macOS arm64: cross-compile a static Linux arm64 velnor-runner from HEAD and atomically install it at ~/.local/share/velnor/bin/velnor-runner (optional absolute path argument)"
-tools = { zig = "0.17.1", "aqua:rust-cross/cargo-zigbuild" = "0.25.0" }
+tools = { zig = "0.17.1", "aqua:rust-cross/cargo-zigbuild" = "0.25.1" }
 run = "bun run scripts/install-velnor-runner.ts"
 
 [tasks.test-maintenance-helpers]
