@@ -242,6 +242,7 @@ impl<'a> Resolver<'a> {
                 }
             }
             Reached::Missing => Ok(Some(self.missing(tail)?)),
+            Reached::Other if tail.contains(&Component::ParentDir) => Err(escapes(self.link)),
             Reached::Other => Ok(Some(Reached::Other)),
         }
     }

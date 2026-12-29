@@ -167,7 +167,7 @@ fn mise_action_never_runs_a_binary_replaced_between_mise_calls() -> Result<()> {
 
 #[test]
 fn mise_action_fails_when_the_binary_is_replaced_before_the_path_export() -> Result<()> {
-    refuses_a_binary_swapped_by("env", "2")
+    refuses_a_binary_swapped_by("env", "3")
 }
 
 #[cfg(target_os = "linux")]

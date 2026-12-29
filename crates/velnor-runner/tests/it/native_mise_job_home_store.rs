@@ -119,6 +119,35 @@ fn dangling_relative_that_climbs(world: &World) -> Result<Vec<PathBuf>> {
     Ok(vec![link])
 }
 
+fn dotdot_after_a_file(world: &World) -> Result<Vec<PathBuf>> {
+    let dir = world.installs().join("tool");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("ok"), "")?;
+    let link = dir.join("b");
+    plant(&link, "ok/../outside")?;
+    Ok(vec![link])
+}
+
+fn dotdot_after_a_link_to_a_file(world: &World) -> Result<Vec<PathBuf>> {
+    let dir = world.installs().join("tool");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("ok"), "")?;
+    plant(&dir.join("a"), "ok")?;
+    let link = dir.join("b");
+    plant(&link, "a/../outside")?;
+    Ok(vec![link])
+}
+
+fn deep_dotdot_after_a_link_to_a_file(world: &World) -> Result<Vec<PathBuf>> {
+    let dir = world.installs().join("tool");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("ok"), "")?;
+    plant(&dir.join("a"), "ok")?;
+    let link = dir.join("b");
+    plant(&link, "a/../../../../outside")?;
+    Ok(vec![link])
+}
+
 fn chain_of_two_links(world: &World) -> Result<Vec<PathBuf>> {
     let first = world.installs().join("a");
     let second = world.installs().join("b");
@@ -135,7 +164,7 @@ fn loop_of_one_link(world: &World) -> Result<Vec<PathBuf>> {
 
 #[test]
 fn mise_action_refuses_a_link_below_a_store_root_that_leads_out() -> Result<()> {
-    let cases: [(&str, Planter); 10] = [
+    let cases: [(&str, Planter); 13] = [
         ("rustup toolchains", rustup_toolchains_to_outside),
         ("installs/rust", installs_rust_climbing_out),
         (
@@ -147,6 +176,15 @@ fn mise_action_refuses_a_link_below_a_store_root_that_leads_out() -> Result<()> 
         ("outside file", absolute_to_an_outside_file),
         ("dangling absolute", dangling_absolute_outside),
         ("dangling relative", dangling_relative_that_climbs),
+        ("dotdot after a file", dotdot_after_a_file),
+        (
+            "dotdot after a link to a file",
+            dotdot_after_a_link_to_a_file,
+        ),
+        (
+            "deep dotdot after a link to a file",
+            deep_dotdot_after_a_link_to_a_file,
+        ),
         ("chain", chain_of_two_links),
         ("loop", loop_of_one_link),
     ];
