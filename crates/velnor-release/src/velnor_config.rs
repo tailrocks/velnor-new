@@ -142,9 +142,9 @@ struct Raw {
     release_app_slug: Option<String>,
     tap: Option<TapConfig>,
 }
-
 const MAX_APP_SLUG_LENGTH: usize = 64;
 pub const SHARED_BOT_SLUGS: &[&str] = &["github-actions", "dependabot"];
+#[must_use]
 pub fn valid_app_slug(value: &str) -> bool {
     value.len() <= MAX_APP_SLUG_LENGTH
         && !SHARED_BOT_SLUGS.contains(&value)
