@@ -26,11 +26,11 @@ fn locked(config: &str, lock: &str) -> Result<RepoView, Box<dyn std::error::Erro
     Ok(view)
 }
 
-fn rendered(config: &str) -> Result<String, Box<dyn std::error::Error>> {
+pub(crate) fn rendered(config: &str) -> Result<String, Box<dyn std::error::Error>> {
     workflow(&locked(config, &archive_lock_at(CHECK_HELPER)?)?)
 }
 
-fn job(text: &str) -> Result<Value, Box<dyn std::error::Error>> {
+pub(crate) fn job(text: &str) -> Result<Value, Box<dyn std::error::Error>> {
     Ok(crate::yaml_tree::document(text)?["jobs"][ID].clone())
 }
 

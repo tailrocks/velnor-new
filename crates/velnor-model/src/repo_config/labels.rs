@@ -40,6 +40,17 @@ impl RustCiConfig {
             .eq_ignore_ascii_case(self.runner.as_str())
     }
 
+    #[must_use]
+    pub fn gate_shares_control_runner(&self) -> bool {
+        let gate = self.gate_runner.as_str();
+        self.gate_declared()
+            && self
+                .images
+                .iter()
+                .filter_map(|image| image.control_runner.as_ref())
+                .any(|label| label.as_str().eq_ignore_ascii_case(gate))
+    }
+
     pub fn runner_labels(&self) -> impl Iterator<Item = &RunnerLabel> {
         self.runner_keys().map(|(_, label)| label)
     }

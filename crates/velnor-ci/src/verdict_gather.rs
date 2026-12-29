@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::Deserialize;
+use velnor_model::CARRY_VERDICT_STEP;
 
 use crate::error::CiError;
 use crate::github::{
@@ -13,12 +14,33 @@ use crate::private_token::parse_queue_ref;
 use crate::verdict::{
     Evidence, JobEvidence, Refusal, Reusable, Reuse, RunEvidence, VerdictMatch, decide,
 };
-use crate::verdict_carry::{MAX_CARRIED_RUNS, carried_run};
 use crate::verdict_pull::{PullIdentity, Repository};
-use crate::verdict_runs::{PullRun, Reruns, RunJob, newest_first};
+use crate::verdict_runs::{PullRun, RunJob, newest_first};
 
 const RULE_PAGES: u32 = 5;
+const MAX_CARRIED_RUNS: usize = 30;
 const NON_FAST_FORWARD: &str = "non_fast_forward";
+
+fn carried_run(jobs: &[JobEvidence], required: &str) -> bool {
+    let Some(job) = jobs.iter().find(|job| job.name == required) else {
+        return false;
+    };
+    let shaped = carry_shaped(jobs, required);
+    job.steps.iter().any(|(name, conclusion)| {
+        name == CARRY_VERDICT_STEP
+            && conclusion
+                .as_deref()
+                .is_some_and(|text| text != "skipped" && (text != "cancelled" || shaped))
+    })
+}
+
+fn carry_shaped(jobs: &[JobEvidence], required: &str) -> bool {
+    let mut others = jobs
+        .iter()
+        .filter(|other| other.name != required)
+        .peekable();
+    others.peek().is_some() && others.all(|other| other.conclusion.as_deref() == Some("skipped"))
+}
 
 #[derive(Debug)]
 pub struct Context {
@@ -134,11 +156,9 @@ fn passed_run(
         &pull_request_runs_path(repo, file, head),
         "workflow runs",
     )?;
-    let runs = newest_first(&page, head, None, pull, Reruns::Refuse).map_err(|error| {
-        Refusal::Unreadable {
-            what: "workflow runs",
-            reason: error.to_string(),
-        }
+    let runs = newest_first(&page, head, pull).map_err(|error| Refusal::Unreadable {
+        what: "workflow runs",
+        reason: error.to_string(),
     })?;
     let mut carried = 0;
     for run in runs {
