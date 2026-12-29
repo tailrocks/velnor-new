@@ -212,6 +212,41 @@ fn a_file_at_an_outer_cached_root_is_replaced_before_a_nested_root_restores() ->
 }
 
 #[test]
+fn a_broader_outer_declared_first_does_not_change_nested_restore() -> Result<()> {
+    const PATHS: &str = ".\ndata\ndata/sub";
+    let store = Store::new()?;
+    let saving = run(
+        "cache-save",
+        &store,
+        &[
+            ("path", PATHS),
+            (
+                "script",
+                "mkdir -p data/sub && printf hello > data/a.txt && printf nested > data/sub/f",
+            ),
+        ],
+    )?;
+    assert!(saving.succeeded(), "{}", saving.ran.stdout);
+    let work = Scratch::new()?;
+    let victim = empty_victim(&work)?;
+    fs::create_dir_all(work.workspace())?;
+    fs::write(work.workspace().join("data"), "in the way")?;
+    let restored = run_in(work, "cache-restore-exact", &store, &[("path", PATHS)])?;
+    assert!(restored.succeeded(), "{}", restored.ran.stdout);
+    let data = restored.workspace_file("data");
+    let metadata = fs::symlink_metadata(&data)?;
+    assert!(
+        metadata.is_dir() && !metadata.is_symlink(),
+        "{}",
+        data.display()
+    );
+    assert_eq!(fs::read_to_string(data.join("a.txt"))?, "hello");
+    assert_eq!(fs::read_to_string(data.join("sub/f"))?, "nested");
+    assert_empty(&victim)?;
+    Ok(())
+}
+
+#[test]
 fn a_declared_path_that_is_a_symlink_is_replaced_by_a_directory() -> Result<()> {
     let store = Store::new()?;
     saved(&store, "k-1", "hello")?;

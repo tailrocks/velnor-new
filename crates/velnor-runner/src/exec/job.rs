@@ -57,7 +57,9 @@ pub async fn run_job(
         outputs: BTreeMap::new(),
         environment_url: None,
         annotations: Vec::new(),
+        _control: None,
     };
+    let mut held_control = None;
     let mut masker = Masker::default();
     let loaded = mask::load(&mut masker, message);
     let mut issues = Issues::default();
@@ -74,6 +76,7 @@ pub async fn run_job(
     match started {
         Err(error) => reject(&mut out, &[error.to_string()]),
         Ok(ctx) => {
+            held_control = ctx.held_control();
             let unsupported: Vec<String> = problems(message, adapters, &ctx)
                 .into_iter()
                 .map(|problem| format!("unsupported: {problem}"))
@@ -96,6 +99,7 @@ pub async fn run_job(
         }
     }
     run.annotations = issues.into_items();
+    run._control = held_control;
     let workspace = options.workspace.to_str();
     for annotation in &mut run.annotations {
         if let Some(workspace) = workspace {

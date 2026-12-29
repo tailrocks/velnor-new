@@ -200,10 +200,6 @@ impl PinnedTemp {
         &self.dir
     }
 
-    pub(crate) fn shown(&self) -> &Path {
-        &self.shown
-    }
-
     pub(crate) fn control_dir(&self) -> &PinnedDir {
         &self.control
     }

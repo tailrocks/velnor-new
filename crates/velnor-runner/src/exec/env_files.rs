@@ -279,9 +279,9 @@ pub(super) fn save_summary(
         Summary::Text(text) => text,
     };
     let name = format!("{}.md", out.number);
-    let shown = temp.shown().join(SUMMARY_DIRECTORY).join(&name);
+    let shown = temp.control_shown().join(SUMMARY_DIRECTORY).join(&name);
     let directory = temp
-        .dir()
+        .control_dir()
         .open_child(SUMMARY_DIRECTORY, true)
         .map_err(|source| ExecError::io(format!("create {}", shown.display()), source))?;
     let body: String = summary

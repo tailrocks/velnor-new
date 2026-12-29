@@ -16,6 +16,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use rustix::fs::{Access, AtFlags, FileType, Mode, OFlags, accessat, open, readlinkat, statat};
 use rustix::io::Errno;
@@ -27,11 +28,11 @@ use reach::{Last, Reached};
 pub(crate) struct JobRoots {
     roots: Vec<Root>,
     temp: usize,
-    control: Option<ControlDir>,
+    control: Option<Arc<ControlDir>>,
 }
 
 #[derive(Debug)]
-struct ControlDir {
+pub(crate) struct ControlDir {
     parent: PinnedDir,
     name: OsString,
     dir: PinnedDir,
@@ -44,28 +45,32 @@ impl Drop for ControlDir {
     }
 }
 
-fn control_directory(temp: &Path) -> Result<ControlDir, PathError> {
+fn control_directory(temp: &Path) -> Result<Arc<ControlDir>, PathError> {
+    let parent_error = |path: &Path, reason: String| PathError::ControlParent {
+        path: path.to_path_buf(),
+        reason,
+    };
     let parent_path = temp
         .parent()
-        .ok_or_else(|| root_error("job control", temp, "it has no parent"))?;
+        .ok_or_else(|| parent_error(temp, "it has no parent".to_owned()))?;
     let parent_fd = open(
         parent_path,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )
-    .map_err(|source| root_error("job control", parent_path, source))?;
+    .map_err(|source| parent_error(parent_path, source.to_string()))?;
     let parent = PinnedDir::new(parent_fd);
     let text = format!(".velnor-command-{}", uuid::Uuid::new_v4());
     let shown = parent_path.join(&text);
     let dir = parent
         .create_private_child(&text)
-        .map_err(|source| root_error("job control", &shown, source))?;
-    Ok(ControlDir {
+        .map_err(|source| parent_error(parent_path, source.to_string()))?;
+    Ok(Arc::new(ControlDir {
         parent,
         name: OsString::from(text),
         dir,
         shown,
-    })
+    }))
 }
 
 #[derive(Debug)]
@@ -125,6 +130,11 @@ pub(crate) enum PathError {
         path: PathBuf,
         reason: String,
     },
+    #[error(
+        "the runner temp parent {} must allow a new private job control directory: {reason}",
+        path.display()
+    )]
+    ControlParent { path: PathBuf, reason: String },
 }
 
 fn root_error(label: &'static str, path: &Path, reason: impl std::fmt::Display) -> PathError {
@@ -204,7 +214,7 @@ impl JobRoots {
         if let Some(home) = Root::open_optional("home", std::env::var_os("HOME")) {
             roots.push(home);
         }
-        let control = Some(control_directory(&roots[temp_index].shown)?);
+        let control = Some(control_directory(&roots[temp_index].real)?);
         Ok(Self {
             roots,
             temp: temp_index,
@@ -220,6 +230,10 @@ impl JobRoots {
             temp: 0,
             control: None,
         }
+    }
+
+    pub(crate) fn held_control(&self) -> Option<Arc<ControlDir>> {
+        self.control.clone()
     }
 
     pub(crate) fn temp_dir(&self) -> Result<PinnedTemp, PathError> {

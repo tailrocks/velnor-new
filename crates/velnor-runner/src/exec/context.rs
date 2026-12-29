@@ -135,6 +135,10 @@ impl JobContext {
         Arc::clone(&self.roots)
     }
 
+    pub(super) fn held_control(&self) -> Option<Arc<crate::job_path::ControlDir>> {
+        self.roots.held_control()
+    }
+
     pub(super) fn tracking(&self) -> Option<Tracking> {
         self.tracking.clone()
     }

@@ -41,16 +41,21 @@ fn nested_outer(path: &Path, declared: &[PathBuf]) -> Option<usize> {
     if path.components().any(|part| part == Component::ParentDir) {
         return None;
     }
-    declared.iter().position(|outer| {
-        outer != path
-            && !outer.components().any(|part| part == Component::ParentDir)
-            && path.strip_prefix(outer).is_ok_and(|rest| {
-                !rest.as_os_str().is_empty()
-                    && rest
-                        .components()
-                        .all(|part| matches!(part, Component::Normal(_)))
-            })
-    })
+    declared
+        .iter()
+        .enumerate()
+        .filter(|(_, outer)| {
+            outer.as_path() != path
+                && !outer.components().any(|part| part == Component::ParentDir)
+                && path.strip_prefix(outer).is_ok_and(|rest| {
+                    !rest.as_os_str().is_empty()
+                        && rest
+                            .components()
+                            .all(|part| matches!(part, Component::Normal(_)))
+                })
+        })
+        .max_by_key(|(_, outer)| outer.components().count())
+        .map(|(index, _)| index)
 }
 
 pub(super) fn nested_replaceable(

@@ -13,10 +13,10 @@ use super::support::mock_github::{Behavior, MockGithub};
 
 const EXIT_BUDGET: Duration = Duration::from_secs(30);
 const SCRIPT: &str = "echo hi > \"$RUNNER_TOOL_CACHE/said\"; { \
-    find \"$RUNNER_TEMP\" \"$GITHUB_WORKSPACE\" \"$(dirname \"$GITHUB_ENV\")\" -exec ls -ld {} +; \
+    find \"$RUNNER_TEMP\" \"$GITHUB_WORKSPACE\" \"$(dirname \"$(dirname \"$GITHUB_ENV\")\")\" -exec ls -ld {} +; \
     find \"$RUNNER_TOOL_CACHE/../..\" -type d -exec ls -ld {} +; \
     } > \"$RUNNER_TOOL_CACHE/modes\"";
-const REPLACE_SCRIPT: &str = "d=\"$RUNNER_TEMP/step_summary\"; mkdir -p \"$d\"; \
+const REPLACE_SCRIPT: &str = "d=\"$(dirname \"$(dirname \"$GITHUB_ENV\")\")/step_summary\"; mkdir -p \"$d\"; \
     ls -l \"$d/1.md\" >> \"$RUNNER_TOOL_CACHE/replaced\" 2>&1 || true; \
     for n in 1 2 3; do : > \"$d/$n.md\"; chmod 666 \"$d/$n.md\"; done; \
     echo hi >> \"$GITHUB_STEP_SUMMARY\"";

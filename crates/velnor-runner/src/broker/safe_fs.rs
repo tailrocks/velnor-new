@@ -4,14 +4,18 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
+#[cfg(target_os = "linux")]
+use std::os::fd::AsRawFd;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use rustix::fs::{
-    AtFlags, CWD, Dir, FileType, Mode, OFlags, RawMode, fchmod, fstat, mkdirat, openat, renameat,
-    unlinkat,
+    AtFlags, CWD, Dir, FileType, Mode, OFlags, RawMode, chmodat, fchmod, fstat, mkdirat, openat,
+    renameat, unlinkat,
 };
 use rustix::io::Errno;
 use rustix::path::Arg;
@@ -155,8 +159,47 @@ pub(crate) fn names(fd: &OwnedFd) -> Result<Vec<OsString>> {
     Ok(out)
 }
 
+fn grant_entry(parent: BorrowedFd<'_>, name: &OsStr) -> rustix::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let entry = openat(
+            parent,
+            name,
+            OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        let path = PathBuf::from(format!("/proc/self/fd/{}", entry.as_raw_fd()));
+        chmodat(CWD, path, Mode::from_raw_mode(0o700), AtFlags::empty())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        chmodat(
+            parent,
+            name,
+            Mode::from_raw_mode(0o700),
+            AtFlags::SYMLINK_NOFOLLOW,
+        )
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (parent, name);
+        Err(Errno::ACCESS)
+    }
+}
+
+fn open_level(parent: BorrowedFd<'_>, name: &OsStr) -> rustix::io::Result<OwnedFd> {
+    let flags = directory_flags();
+    match openat(parent, name, flags, Mode::empty()) {
+        Err(Errno::ACCESS | Errno::PERM) => {
+            grant_entry(parent, name)?;
+            openat(parent, name, flags, Mode::empty())
+        }
+        other => other,
+    }
+}
+
 fn descend(parent: BorrowedFd<'_>, name: &OsStr, root: BorrowedFd<'_>, deep: bool) -> Result<Step> {
-    match openat(parent, name, directory_flags(), Mode::empty()) {
+    match open_level(parent, name) {
         Ok(_) if deep => {
             let hoisted = OsString::from(format!(".purge-{}", uuid::Uuid::new_v4()));
             renameat(parent, name, root, hoisted.as_os_str())?;
