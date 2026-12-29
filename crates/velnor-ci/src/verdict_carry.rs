@@ -248,12 +248,10 @@ impl<'a> Carrier<'a> {
             Kind::Ignored
         } else if let Some(renamed) =
             renamed_job.filter(|job| run.finished() && job.attempt >= run.run_attempt)
+            && let Some(conclusion) = &renamed.conclusion
         {
             Kind::Real(Verdict::Renamed {
-                conclusion: renamed
-                    .conclusion
-                    .clone()
-                    .unwrap_or_else(|| "without a conclusion".to_owned()),
+                conclusion: conclusion.clone(),
             })
         } else {
             let recorded = record.is_some() && repository == HeadRepository::Same;

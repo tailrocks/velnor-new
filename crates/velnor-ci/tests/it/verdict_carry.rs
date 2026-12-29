@@ -137,6 +137,29 @@ fn a_newer_renamed_required_job_that_did_not_skip_fails_closed() {
 }
 
 #[test]
+fn a_finished_run_whose_renamed_required_job_lacks_a_conclusion_is_reread() {
+    let carried = scene_with(
+        vec![
+            runs(&[run(10, "completed"), run(11, "completed")]),
+            runs(&[run(10, "completed"), run(11, "completed")]),
+        ],
+        vec![
+            one(10, real(Some("success"))),
+            (
+                11,
+                vec![
+                    jobs(&[job(RENAMED_REQUIRED, None, &[])]),
+                    jobs(&[job(RENAMED_REQUIRED, Some("skipped"), &[])]),
+                ],
+            ),
+        ],
+        &MORE_POLLS,
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert_eq!(carried.calls(&runs_route()), 2);
+}
+
+#[test]
 fn an_unfinished_run_whose_required_job_is_renamed_is_waited_for_not_settled() {
     let carried = scene_with(
         vec![
