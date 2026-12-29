@@ -60,7 +60,12 @@ fn a_pin_of_the_owner_of_the_private_sources_is_checked() -> TestResult {
 
 #[test]
 fn an_unknown_owner_of_the_private_sources_fails_the_fetch() -> TestResult {
-    for lookup in [Reply::status(500), Reply::ok(r#"{"repositories":[]}"#)] {
+    for lookup in [
+        Reply::status(500),
+        Reply::ok(r#"{"repositories":[]}"#),
+        Reply::ok(r#"{"repositories":[{"full_name":"/shared"}]}"#),
+        Reply::ok(r#"{"repositories":[{"full_name":"bad--owner/shared"}]}"#),
+    ] {
         let served = private_owner(lookup);
         let (passed, stderr) = fetch("pins-unknown", &of_vendor(BAD), "", &served)?;
         assert!(!passed, "{stderr}");

@@ -170,16 +170,23 @@ fn owners<'a>(
     if sources.any(|source| !source.owned_by(&owners)) {
         let path = "/installation/repositories?per_page=1";
         let installation: Installation = read(github, path)?;
-        let private = installation
+        let full_name = installation
             .repositories
             .first()
-            .and_then(|repository| repository.full_name.split_once('/'))
+            .map(|repository| repository.full_name.as_str())
             .ok_or_else(|| {
                 CiError::new(format!(
                     "{path} names no repository, so the owner of the private sources is unknown"
                 ))
             })?;
-        owners.push(private.0.to_owned());
+        let repository = Repo::parse(full_name).map_err(|error| error.context(path))?;
+        let repository = repository.to_string();
+        let (private, _) = repository.split_once('/').ok_or_else(|| {
+            CiError::new(format!(
+                "{path} names no repository, so the owner of the private sources is unknown"
+            ))
+        })?;
+        owners.push(private.to_owned());
     }
     Ok(owners)
 }
