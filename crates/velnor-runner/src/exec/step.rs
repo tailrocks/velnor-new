@@ -391,9 +391,15 @@ pub(super) async fn run_script(
     }
     let name = format!("{}.sh", Uuid::new_v4());
     let path = temp.path(std::ffi::OsStr::new(&name));
-    let script = temp
-        .write_unique(&name, step.script.as_bytes())
+    temp.write_unique(&name, step.script.as_bytes())
         .map_err(|source| ExecError::io(format!("write {}", path.display()), source))?;
+    let script = match temp.dir().open_read(std::ffi::OsStr::new(&name)) {
+        Ok(script) => script,
+        Err(source) => {
+            let _ = temp.remove(&name);
+            return Err(ExecError::io(format!("open {}", path.display()), source));
+        }
+    };
     #[cfg(target_os = "linux")]
     let fd_path = PathBuf::from(format!("/proc/self/fd/{}", script.as_raw_fd()));
     #[cfg(not(target_os = "linux"))]
