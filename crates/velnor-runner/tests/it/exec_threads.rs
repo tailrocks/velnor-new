@@ -304,7 +304,7 @@ async fn a_summary_that_reports_zero_length_is_skipped_without_an_annotation() -
     let (run, _) = execute(
         &job(vec![run(
             "a",
-            "rm -f \"$GITHUB_STEP_SUMMARY\"\n: > \"$GITHUB_STEP_SUMMARY\"",
+            "for file in \"$RUNNER_TEMP\"/_runner_file_commands/summary_*; do rm -f \"$file\"; : > \"$file\"; done",
         )]),
         &Scratch::new()?,
         &AdapterRegistry::empty(),

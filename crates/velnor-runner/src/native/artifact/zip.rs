@@ -175,17 +175,35 @@ impl Seek for Capped {
     }
 }
 
+#[cfg(feature = "test-support")]
+fn hold_prepare_gate(stop: &AtomicBool) -> Result<()> {
+    let Some(gate) = std::env::var_os("VELNOR_TEST_ARTIFACT_PREPARE_GATE") else {
+        return Ok(());
+    };
+    let gate = PathBuf::from(gate);
+    let mut reached = gate.clone().into_os_string();
+    reached.push(".reached");
+    std::fs::write(&reached, b"").context("mark the prepare gate")?;
+    drop(std::fs::File::open(&gate).context("open the prepare gate")?);
+    cancelled(stop)
+}
+
 pub(super) fn prepare(
     files: &[(PathBuf, String)],
     roots: &JobRoots,
+    stop: &AtomicBool,
 ) -> Result<(u64, TempZip, File)> {
-    let files_limit = announced(files, roots)?;
+    cancelled(stop)?;
+    #[cfg(feature = "test-support")]
+    hold_prepare_gate(stop)?;
+    let files_limit = announced(files, roots, stop)?;
+    cancelled(stop)?;
     let temp = TempZip::new(roots)?;
     let file = temp.file()?;
     Ok((files_limit, temp, file))
 }
 
-fn announced(files: &[(PathBuf, String)], roots: &JobRoots) -> Result<u64> {
+fn announced(files: &[(PathBuf, String)], roots: &JobRoots, stop: &AtomicBool) -> Result<u64> {
     if files.len() > MAX_MEMBERS {
         bail!(
             "artifact has {} files, exceeding the {MAX_MEMBERS}-file limit; split it into artifacts with fewer files",
@@ -194,6 +212,7 @@ fn announced(files: &[(PathBuf, String)], roots: &JobRoots) -> Result<u64> {
     }
     let mut announced = 0_u64;
     for (source, _) in files {
+        cancelled(stop)?;
         let opened = roots
             .file(source)
             .with_context(|| format!("open {}", source.display()))?;

@@ -3,13 +3,15 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/command_files.rs
 
 use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
-use rustix::io::Errno;
+use rustix::io::{Errno, FdFlags, fcntl_setfd};
 use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
-use super::contexts::utf8;
+use super::env_parse::parse;
 use super::lines::split_lines;
 use super::output::Output;
 use super::{AnnotationLevel, ExecError};
@@ -20,13 +22,19 @@ const SUMMARY_DIRECTORY: &str = "step_summary";
 const FILE_LIMIT: usize = 1 << 20;
 
 #[derive(Debug)]
+struct CommandFile {
+    name: OsString,
+    handle: File,
+}
+
+#[derive(Debug)]
 pub(super) struct FileCommands {
     directory: PinnedDir,
     base: PathBuf,
-    env: OsString,
-    output: OsString,
-    path: OsString,
-    summary: OsString,
+    env: CommandFile,
+    output: CommandFile,
+    path: CommandFile,
+    summary: CommandFile,
 }
 
 #[derive(Debug, Default)]
@@ -151,12 +159,34 @@ async fn pairs(
     commands
 }
 
-fn create_file(directory: &PinnedDir, base: &Path, kind: &str) -> Result<OsString, ExecError> {
+fn create_file(directory: &PinnedDir, base: &Path, kind: &str) -> Result<CommandFile, ExecError> {
     let name = format!("{kind}_{}", Uuid::new_v4());
-    directory
+    let shown = base.join(&name);
+    let handle = directory
         .create_unique(OsStr::new(&name))
-        .map_err(|source| ExecError::io(format!("write {}", base.join(&name).display()), source))?;
-    Ok(OsString::from(name))
+        .map_err(|source| ExecError::io(format!("write {}", shown.display()), source))?;
+    fcntl_setfd(&handle, FdFlags::empty()).map_err(|source| {
+        ExecError::io(
+            format!("let the step inherit {}", shown.display()),
+            source.into(),
+        )
+    })?;
+    Ok(CommandFile {
+        name: OsString::from(name),
+        handle,
+    })
+}
+
+fn command_path(file: &CommandFile) -> String {
+    let descriptor = file.handle.as_raw_fd();
+    #[cfg(target_os = "linux")]
+    {
+        format!("/proc/self/fd/{descriptor}")
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        format!("/dev/fd/{descriptor}")
+    }
 }
 
 impl FileCommands {
@@ -181,25 +211,21 @@ impl FileCommands {
         })
     }
 
-    pub(super) fn variables(&self) -> Result<[(&'static str, String); 4], ExecError> {
-        let text = |name: &OsString| {
-            let path = self.base.join(name);
-            utf8("file command", &path).map(str::to_owned)
-        };
-        Ok([
-            ("GITHUB_ENV", text(&self.env)?),
-            ("GITHUB_OUTPUT", text(&self.output)?),
-            ("GITHUB_PATH", text(&self.path)?),
-            ("GITHUB_STEP_SUMMARY", text(&self.summary)?),
-        ])
+    pub(super) fn variables(&self) -> [(&'static str, String); 4] {
+        [
+            ("GITHUB_ENV", command_path(&self.env)),
+            ("GITHUB_OUTPUT", command_path(&self.output)),
+            ("GITHUB_PATH", command_path(&self.path)),
+            ("GITHUB_STEP_SUMMARY", command_path(&self.summary)),
+        ]
     }
 
     pub(super) async fn collect(self) -> Collected {
         let mut failures = Vec::new();
-        let shown = |name: &OsString| self.base.join(name);
+        let shown = |file: &CommandFile| self.base.join(&file.name);
         let env = pairs(
             &self.directory,
-            &self.env,
+            &self.env.name,
             &shown(&self.env),
             "env",
             &mut failures,
@@ -207,7 +233,7 @@ impl FileCommands {
         .await;
         let outputs = pairs(
             &self.directory,
-            &self.output,
+            &self.output.name,
             &shown(&self.output),
             "output",
             &mut failures,
@@ -215,7 +241,7 @@ impl FileCommands {
         .await;
         let path = match read_text(
             &self.directory,
-            &self.path,
+            &self.path.name,
             &shown(&self.path),
             Kind::Command,
         )
@@ -232,7 +258,7 @@ impl FileCommands {
         };
         let summary = match read_raw(
             &self.directory,
-            &self.summary,
+            &self.summary.name,
             &shown(&self.summary),
             Kind::Summary,
         )
@@ -297,88 +323,4 @@ pub(super) fn save_summary(
         shown,
         body: body.into_bytes(),
     }))
-}
-
-fn entry(name: &str, value: &str, line: &str) -> Result<(String, String), ExecError> {
-    if name.is_empty() {
-        return Err(ExecError::FileCommand(format!(
-            "Invalid format '{line}'. Name must not be empty"
-        )));
-    }
-    Ok((name.to_owned(), value.to_owned()))
-}
-
-fn heredoc(
-    contents: &str,
-    index: &mut usize,
-    name: &str,
-    delimiter: &str,
-    line: &str,
-) -> Result<(String, String), ExecError> {
-    if name.is_empty() || delimiter.is_empty() {
-        return Err(ExecError::FileCommand(format!(
-            "Invalid format '{line}'. Name must not be empty and delimiter must not be empty"
-        )));
-    }
-    let start = *index;
-    let mut end = *index;
-    loop {
-        let Some((body, newline)) = read_line(contents, index) else {
-            return Err(ExecError::FileCommand(format!(
-                "Invalid value. Matching delimiter not found '{delimiter}'"
-            )));
-        };
-        if body == delimiter {
-            return Ok((name.to_owned(), contents[start..end].to_owned()));
-        }
-        if !newline {
-            return Err(ExecError::FileCommand(
-                "Invalid value. EOF marker missing new line.".to_owned(),
-            ));
-        }
-        end = *index - 1;
-    }
-}
-
-fn read_line<'a>(contents: &'a str, index: &mut usize) -> Option<(&'a str, bool)> {
-    if *index >= contents.len() {
-        return None;
-    }
-    let start = *index;
-    if let Some(offset) = contents[start..].find('\n') {
-        *index = start + offset + 1;
-        Some((&contents[start..start + offset], true))
-    } else {
-        *index = contents.len();
-        Some((&contents[start..], false))
-    }
-}
-
-fn parse(contents: &str) -> (Vec<(String, String)>, Option<ExecError>) {
-    let mut commands = Vec::new();
-    let error = parse_into(contents, &mut commands).err();
-    (commands, error)
-}
-
-fn parse_into(contents: &str, commands: &mut Vec<(String, String)>) -> Result<(), ExecError> {
-    let mut index = 0;
-    while let Some((line, _)) = read_line(contents, &mut index) {
-        if line.is_empty() {
-            continue;
-        }
-        let equals = line.find('=');
-        let marker = line.find("<<");
-        if let (Some(equals), Some(marker)) = (equals, marker)
-            && equals < marker
-        {
-            commands.push(entry(&line[..equals], &line[equals + 1..], line)?);
-        } else if let Some((name, delimiter)) = line.split_once("<<") {
-            commands.push(heredoc(contents, &mut index, name, delimiter, line)?);
-        } else if let Some((name, value)) = line.split_once('=') {
-            commands.push(entry(name, value, line)?);
-        } else {
-            return Err(ExecError::FileCommand(format!("Invalid format '{line}'")));
-        }
-    }
-    Ok(())
 }

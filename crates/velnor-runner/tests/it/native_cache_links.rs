@@ -250,6 +250,35 @@ fn save_keeps_dangling_symlinks_and_restore_recreates_them() -> Result<()> {
 }
 
 #[test]
+fn a_nested_declared_path_that_leaves_through_its_parent_saves_and_restores() -> Result<()> {
+    const PATHS: &str = "data/sub\ndata/sub/../other";
+    const SCRIPT: &str =
+        "mkdir -p data/sub && printf nested > data/sub/a.txt && printf other > data/other";
+    let store = Store::new()?;
+    let saving = run("cache-save", &store, &[("path", PATHS), ("script", SCRIPT)])?;
+    assert!(saving.succeeded(), "{}", saving.ran.stdout);
+    assert!(
+        saving.ran.has_line("Cache saved with key: k-1"),
+        "{}",
+        saving.ran.stdout
+    );
+    let work = Scratch::new()?;
+    fs::create_dir_all(work.workspace().join("data/sub"))?;
+    let restored = run_in(work, "cache-restore-exact", &store, &[("path", PATHS)])?;
+    assert!(restored.succeeded(), "{}", restored.ran.stdout);
+    assert_eq!(
+        fs::read_to_string(restored.workspace_file("data/sub/a.txt"))?,
+        "nested"
+    );
+    assert_eq!(
+        fs::read_to_string(restored.workspace_file("data/other"))?,
+        "other"
+    );
+    assert!(!restored.workspace_file("data/sub/other").exists());
+    Ok(())
+}
+
+#[test]
 fn save_refuses_a_declared_path_below_a_link_that_restore_would_refuse() -> Result<()> {
     const PATHS: &str = "link\nlink/subdir";
     let store = Store::new()?;

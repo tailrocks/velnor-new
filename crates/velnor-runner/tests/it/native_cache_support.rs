@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use crate::exec_support::{Ran, Scratch, fixture_path};
+use crate::exec_support::{Ran, Scratch, fixture_path, limited};
 
 pub(crate) const REPOSITORY_ID: u64 = 4242;
 
@@ -226,22 +226,6 @@ fn patch_message(job: &Path, message: &Message<'_>) -> Result<()> {
     }
     fs::write(job, serde_json::to_string(&value)?)?;
     Ok(())
-}
-
-fn limited(inner: &Command, prelude: &str) -> Command {
-    let mut outer = Command::new("sh");
-    outer
-        .arg("-c")
-        .arg(format!("{prelude} exec \"$0\" \"$@\""))
-        .arg(inner.get_program())
-        .args(inner.get_args());
-    for (name, value) in inner.get_envs() {
-        match value {
-            Some(value) => outer.env(name, value),
-            None => outer.env_remove(name),
-        };
-    }
-    outer
 }
 
 pub(crate) fn spawn(

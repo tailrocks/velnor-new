@@ -126,6 +126,21 @@ fn report_no_files(
     outcome
 }
 
+async fn archive(
+    blocking: &Blocking,
+    roots: Arc<crate::job_path::JobRoots>,
+    entries: Vec<(PathBuf, String)>,
+) -> Result<(zip::TempZip, zip::Written), ExecError> {
+    blocking
+        .run(move |stop| {
+            let (files_limit, temp, file) = zip::prepare(&entries, &roots, stop)?;
+            let written = zip::write(file, &entries, &roots, files_limit, stop)?;
+            Ok::<_, anyhow::Error>((temp, written))
+        })
+        .await?
+        .map_err(|error| failed(&error))
+}
+
 pub(super) async fn run(
     ctx: &mut StepContext<'_>,
     blocking: &Blocking,
@@ -170,12 +185,7 @@ pub(super) async fn run(
     let entries = entries(&found.root, found.files)?;
     let client = client?;
     let expires_at = expiry(ctx, inputs.retention_days)?;
-    let (files_limit, temp, file) =
-        zip::prepare(&entries, &roots).map_err(|error| failed(&error))?;
-    let archive = blocking
-        .run(move |stop| zip::write(file, &entries, &roots, files_limit, stop))
-        .await?
-        .map_err(|error| failed(&error))?;
+    let (temp, archive) = archive(blocking, roots, entries).await?;
     let created = client.create(&inputs.name, expires_at.as_deref()).await;
     client.drain_notes(ctx);
     let upload_url = match created {

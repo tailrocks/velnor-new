@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{HashSet, VecDeque};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
@@ -17,6 +17,7 @@ use crate::broker::safe_fs::{SEARCH_DIRECTORY, is_regular_mode, uninterrupted};
 
 const LINK_LIMIT: usize = 40;
 const CREATE_LIMIT: usize = 64;
+const ANCESTOR_LIMIT: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Last {
@@ -61,6 +62,8 @@ fn steps_of(path: &Path) -> Vec<Step> {
 
 pub(super) struct Cursor {
     pub(super) handle: OwnedFd,
+    root_handle: OwnedFd,
+    root_real: PathBuf,
     pub(super) ancestors: Vec<OwnedFd>,
     pub(super) real: PathBuf,
     pub(super) queue: VecDeque<Step>,
@@ -75,12 +78,18 @@ impl Cursor {
         queue: VecDeque<Step>,
         linked: usize,
     ) -> Result<Self, PathError> {
-        let handle = root.handle.try_clone().map_err(|source| PathError::Io {
-            path: asked.to_path_buf(),
-            source,
-        })?;
+        let duplicate = || {
+            root.handle.try_clone().map_err(|source| PathError::Io {
+                path: asked.to_path_buf(),
+                source,
+            })
+        };
+        let handle = duplicate()?;
+        let root_handle = duplicate()?;
         Ok(Self {
             handle,
+            root_handle,
+            root_real: root.real.clone(),
             ancestors: Vec::new(),
             real: root.real.clone(),
             queue,
@@ -128,21 +137,51 @@ fn open_regular_file(opened: OwnedFd, at: PathBuf) -> Result<Reached, PathError>
 impl JobRoots {
     fn climb(&self, path: &Path, mut cursor: Cursor) -> Result<Cursor, PathError> {
         let left = cursor.real.clone();
+        let at_root = left == cursor.root_real;
+        let name = left.file_name().map(OsStr::to_owned);
         cursor.real.pop();
-        match cursor.ancestors.pop() {
-            Some(parent) => {
-                if cursor.created.remove(&left)
-                    && let Some(name) = left.file_name()
-                {
-                    let _ = unlinkat(&parent, name, AtFlags::REMOVEDIR);
-                }
-                Ok(Cursor {
-                    handle: parent,
-                    ..cursor
-                })
-            }
-            None => self.reenter(path, cursor),
+        let parent = match cursor.ancestors.pop() {
+            Some(parent) => parent,
+            None if at_root => return self.reenter(path, cursor),
+            None => self.reopen_parent(path, &cursor)?,
+        };
+        if cursor.created.remove(&left)
+            && let Some(name) = name
+        {
+            let _ = unlinkat(&parent, name, AtFlags::REMOVEDIR);
         }
+        cursor.handle = parent;
+        Ok(cursor)
+    }
+
+    fn reopen_parent(&self, asked: &Path, cursor: &Cursor) -> Result<OwnedFd, PathError> {
+        let relative = cursor
+            .real
+            .strip_prefix(&cursor.root_real)
+            .map_err(|_| self.outside(asked, cursor.real.clone()))?;
+        let mut current = cursor
+            .root_handle
+            .try_clone()
+            .map_err(|source| PathError::Io {
+                path: cursor.root_real.clone(),
+                source,
+            })?;
+        let mut reached = cursor.root_real.clone();
+        for component in relative.components() {
+            let Component::Normal(name) = component else {
+                return Err(self.outside(asked, reached));
+            };
+            reached.push(name);
+            current =
+                match uninterrupted(|| openat(&current, name, SEARCH_DIRECTORY, Mode::empty())) {
+                    Ok(opened) => opened,
+                    Err(Errno::NOENT | Errno::LOOP | Errno::NOTDIR | Errno::MLINK) => {
+                        return Err(self.outside(asked, reached));
+                    }
+                    Err(error) => return Err(io_error(&reached, error)),
+                };
+        }
+        Ok(current)
     }
 
     fn read_non_dir(
@@ -278,12 +317,9 @@ impl JobRoots {
             };
             let behind_link = cursor.linked > 0;
             cursor.linked = cursor.linked.saturating_sub(1);
-            let name = match step {
-                Step::Parent => {
-                    cursor = self.climb(path, cursor)?;
-                    continue;
-                }
-                Step::Name(name) => name,
+            let Step::Name(name) = step else {
+                cursor = self.climb(path, cursor)?;
+                continue;
             };
             let at = cursor.real.join(&name);
             let final_step = cursor.queue.is_empty();
@@ -314,6 +350,9 @@ impl JobRoots {
                 Ok(opened) => {
                     retries = 0;
                     let previous = std::mem::replace(&mut cursor.handle, opened);
+                    if cursor.ancestors.len() == ANCESTOR_LIMIT {
+                        let _ = cursor.ancestors.remove(0);
+                    }
                     cursor.ancestors.push(previous);
                     cursor.real = at;
                 }

@@ -5,13 +5,14 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
+use velnor_runner::exec::{AdapterRegistry, JobCancel, JobResult, StepResult};
 
 use super::artifact_support::{Env, JOB_RUN, OLD_JOB, entries_of, read_file, run_job_env, zip_of};
-use super::exec_builder::{job, run, run_message};
+use super::exec_builder::{execute, expression, job, mapping, run};
 use super::exec_support::{Ran, Scratch};
 use super::fake_results::FakeResults;
-use super::job_roots_support::Layout;
+use super::job_roots_support::{Layout, SENTINEL};
 
 struct Writable(PathBuf);
 
@@ -105,28 +106,57 @@ async fn download_after_a_step_replaces_the_temp_directory_succeeds() -> Result<
     Ok(())
 }
 
-#[test]
-fn a_script_step_runs_after_a_previous_step_replaces_the_temp_directory() -> Result<()> {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_script_step_runs_after_a_previous_step_replaces_the_temp_directory() -> Result<()> {
     let scratch = Scratch::new()?;
-    let outside = scratch.workspace().with_file_name("outside");
-    fs::create_dir_all(&outside)?;
+    let layout = Layout::of(&scratch)?;
+    let commands = layout.outside.join("_runner_file_commands");
+    fs::create_dir_all(&commands)?;
+    fs::write(commands.join("sentinel.txt"), b"sentinel")?;
     let swap = format!(
         "mv \"$RUNNER_TEMP\" \"$RUNNER_TEMP.moved\"\nln -s '{}' \"$RUNNER_TEMP\"",
-        outside.display()
+        Layout::text(&layout.outside)
     );
-    let message = job(vec![
-        run("swap", &swap),
-        run("after", "echo second-step-ran"),
-    ]);
-    let ran = run_message(&scratch, &message)?;
+    let put = "echo FOO=bar >> \"$GITHUB_ENV\"\necho out=value >> \"$GITHUB_OUTPUT\"\necho /opt/added >> \"$GITHUB_PATH\"\necho summary-text >> \"$GITHUB_STEP_SUMMARY\"";
+    let show = "echo \"foo=$FOO\"\necho \"path=$PATH\"";
+    let mut message = job(vec![run("swap", &swap), run("put", put), run("show", show)]);
+    message["JobOutputs"] = mapping(&[("out", expression("steps.put.outputs.out"))]);
+    let (finished, lines) = execute(
+        &message,
+        &scratch,
+        &AdapterRegistry::empty(),
+        JobCancel::new(),
+    )
+    .await?;
+    assert_eq!(finished.result, JobResult::Succeeded);
+    assert_eq!(finished.steps.len(), 3);
+    for step in &finished.steps {
+        assert_eq!(step.outcome, StepResult::Succeeded, "{}", lines.join("\n"));
+        assert_eq!(step.conclusion, StepResult::Succeeded);
+    }
     assert_eq!(
-        ran.code,
-        Some(0),
-        "stdout={}\nstderr={}",
-        ran.stdout,
-        ran.stderr
+        finished.outputs.get("out").map(String::as_str),
+        Some("value")
     );
-    assert!(ran.lines().contains(&"second-step-ran"), "{}", ran.stdout);
-    assert_eq!(fs::read_dir(&outside)?.count(), 0);
+    assert_eq!(
+        finished.steps[1].summary.as_deref(),
+        Some(b"summary-text\n".as_slice())
+    );
+    assert!(finished.steps[1].summary_path.is_some());
+    assert!(lines.iter().any(|line| line == "foo=bar"), "{lines:?}");
+    let path = lines
+        .iter()
+        .find_map(|line| line.strip_prefix("path="))
+        .context("the path line")?;
+    assert!(path.split(':').any(|entry| entry == "/opt/added"), "{path}");
+    let expected = vec![
+        ("_runner_file_commands/".to_owned(), Vec::new()),
+        (
+            "_runner_file_commands/sentinel.txt".to_owned(),
+            b"sentinel".to_vec(),
+        ),
+        ("marker.txt".to_owned(), SENTINEL.to_vec()),
+    ];
+    assert_eq!(layout.outside_listing()?, expected);
     Ok(())
 }

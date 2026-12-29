@@ -9,6 +9,7 @@ mod contexts;
 mod declared;
 mod encode;
 pub(crate) mod env_files;
+mod env_parse;
 mod evaluate;
 mod execute;
 mod facts;

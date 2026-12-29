@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::os::fd::OwnedFd;
 use std::path::{Component, Path, PathBuf};
@@ -110,6 +110,35 @@ impl Nesting {
             .find_map(|ancestor| self.texts.get(ancestor).copied())
     }
 
+    fn leave_outer(
+        outer: &mut Option<usize>,
+        outer_path: &mut PathBuf,
+        anchor: &PathBuf,
+        at: &Path,
+    ) {
+        if outer.is_some() && outer_path != anchor && !at.starts_with(&*outer_path) {
+            *outer = None;
+            outer_path.clone_from(anchor);
+        }
+    }
+
+    fn absent(
+        outer: Option<usize>,
+        links: usize,
+        queue: &mut VecDeque<OsString>,
+        at: PathBuf,
+        next: PathBuf,
+    ) -> Option<PathBuf> {
+        if outer.is_some() && links == 0 {
+            if queue.front().is_some_and(|step| step == "..") {
+                queue.pop_front();
+                return Some(at);
+            }
+            return Some(next);
+        }
+        None
+    }
+
     fn walk(
         &self,
         declared: &[PathBuf],
@@ -125,7 +154,8 @@ impl Nesting {
         }
         let (mut at, mut queue) = job.anchor_names(path, prefix)?;
         let anchor = at.clone();
-        let outer = match job.inspect(&anchor)?.map(|entry| entry.dev_ino) {
+        let mut outer_path = anchor.clone();
+        let mut outer = match job.inspect(&anchor)?.map(|entry| entry.dev_ino) {
             Some(here) => self.root_at(declared, here, index, job)?,
             None => None,
         };
@@ -134,33 +164,33 @@ impl Nesting {
             if part == ".." {
                 at.pop();
                 at = job.step_above(path, at, &mut queue)?;
+                Self::leave_outer(&mut outer, &mut outer_path, &anchor, &at);
                 continue;
             }
             let next = at.join(&part);
             let Some(entry) = job.inspect(&next)? else {
-                if outer.is_some() && links == 0 {
-                    if queue.front().is_some_and(|step| step == "..") {
-                        queue.pop_front();
-                        continue;
-                    }
-                    at = next;
-                    continue;
-                }
-                return Ok(None);
+                let Some(next_at) = Self::absent(outer, links, &mut queue, at, next) else {
+                    return Ok(None);
+                };
+                at = next_at;
+                continue;
             };
             if links == 0 && entry.link.is_none() && queue.front().is_some_and(|step| step == "..")
             {
                 queue.pop_front();
                 continue;
             }
-            if let Some(outer) = self.root_at(declared, entry.dev_ino, index, job)? {
-                let below: Vec<OsString> = queue.into_iter().collect();
+            if let Some(found) = self.root_at(declared, entry.dev_ino, index, job)? {
+                if !queue.iter().any(|step| step == "..") {
+                    return Ok(Some((found, queue.into_iter().collect())));
+                }
                 ensure!(
-                    below.iter().all(|name| name != ".."),
+                    links == 0 && entry.link.is_none(),
                     "the declared path {} leaves another declared path through a link",
                     path.display()
                 );
-                return Ok(Some((outer, below)));
+                outer = Some(found);
+                outer_path.clone_from(&next);
             }
             if let Some(target) = entry.link {
                 links += 1;
@@ -174,6 +204,7 @@ impl Nesting {
                     target_queue.extend(queue);
                     at = root;
                     queue = target_queue;
+                    Self::leave_outer(&mut outer, &mut outer_path, &anchor, &at);
                 } else {
                     for name in names(&target).rev() {
                         queue.push_front(name);
@@ -186,7 +217,7 @@ impl Nesting {
         let Some(outer) = outer else {
             return Ok(None);
         };
-        let below = at.strip_prefix(&anchor).map_err(|_| {
+        let below = at.strip_prefix(&outer_path).map_err(|_| {
             anyhow::anyhow!(
                 "the declared path {} leaves another declared path through a link",
                 path.display()
