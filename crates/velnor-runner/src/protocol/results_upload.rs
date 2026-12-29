@@ -208,13 +208,6 @@ impl TwirpResultsClient {
         .await
     }
 
-    pub(super) async fn upload_summary(&self, scope: &ScopeRequest<'_>, path: &Path) -> Result<()> {
-        let content = tokio::fs::read(path)
-            .await
-            .with_context(|| format!("read {}", path.display()))?;
-        self.upload_summary_content(scope, content).await
-    }
-
     pub(super) async fn upload_summary_content(
         &self,
         scope: &ScopeRequest<'_>,
