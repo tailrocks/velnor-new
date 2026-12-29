@@ -170,10 +170,10 @@ pub(super) async fn run(
     let entries = entries(&found.root, found.files)?;
     let client = client?;
     let expires_at = expiry(ctx, inputs.retention_days)?;
-    let temp = zip::TempZip::new(&roots).map_err(|error| failed(&error))?;
-    let file = temp.file().map_err(|error| failed(&error))?;
+    let (files_limit, temp, file) =
+        zip::prepare(&entries, &roots).map_err(|error| failed(&error))?;
     let archive = blocking
-        .run(move |stop| zip::write(file, &entries, &roots, stop))
+        .run(move |stop| zip::write(file, &entries, &roots, files_limit, stop))
         .await?
         .map_err(|error| failed(&error))?;
     let created = client.create(&inputs.name, expires_at.as_deref()).await;

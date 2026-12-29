@@ -175,12 +175,17 @@ impl Seek for Capped {
     }
 }
 
-pub(super) fn write(
-    file: File,
+pub(super) fn prepare(
     files: &[(PathBuf, String)],
     roots: &JobRoots,
-    stop: &AtomicBool,
-) -> Result<Written> {
+) -> Result<(u64, TempZip, File)> {
+    let files_limit = announced(files, roots)?;
+    let temp = TempZip::new(roots)?;
+    let file = temp.file()?;
+    Ok((files_limit, temp, file))
+}
+
+fn announced(files: &[(PathBuf, String)], roots: &JobRoots) -> Result<u64> {
     if files.len() > MAX_MEMBERS {
         bail!(
             "artifact has {} files, exceeding the {MAX_MEMBERS}-file limit; split it into artifacts with fewer files",
@@ -203,6 +208,16 @@ pub(super) fn write(
             "artifact holds more than {files_limit} bytes of files, which download-artifact refuses to extract; split it into artifacts of at most that size"
         );
     }
+    Ok(files_limit)
+}
+
+pub(super) fn write(
+    file: File,
+    files: &[(PathBuf, String)],
+    roots: &JobRoots,
+    files_limit: u64,
+    stop: &AtomicBool,
+) -> Result<Written> {
     let limit = limit_of(UPLOAD_LIMIT_ENV, MAX_UPLOAD_BYTES);
     let exceeded = Arc::new(AtomicBool::new(false));
     let output = Capped {
