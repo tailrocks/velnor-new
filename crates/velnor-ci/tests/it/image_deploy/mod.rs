@@ -13,3 +13,4 @@ mod stage;
 mod sysroot;
 mod transport;
 mod verify;
+mod wake;

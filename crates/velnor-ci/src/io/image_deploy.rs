@@ -12,7 +12,7 @@ use super::{api_url, append_outputs, http, image_candidate, read_limited, token}
 use crate::cli::ImageCommand;
 use crate::cli_image::{
     GateOnly, ImageAdvanceArgs, ImageAuthorizeArgs, ImageChangesArgs, ImageGateArgs,
-    ImagePreflightArgs, ImagePromoteArgs, ImageStageArgs, OpensslMode,
+    ImagePreflightArgs, ImagePromoteArgs, ImageStageArgs, ImageWakeArgs, OpensslMode,
 };
 use crate::error::CiError;
 use crate::github::Repo;
@@ -26,6 +26,7 @@ use crate::image_deploy::gate::{
 use crate::image_deploy::hub::{HUB_URL, preflight};
 use crate::image_deploy::promote::{Promotion, live_tag_commit, promote};
 use crate::image_deploy::stage::{Glibc, Openssl, check};
+use crate::image_deploy::wake::wake;
 
 pub mod checks;
 pub mod pinned;
@@ -50,6 +51,7 @@ pub fn run(command: ImageCommand) -> Result<String, CiError> {
         ImageCommand::CpuFlags => checks::cpu_flags(),
         ImageCommand::GhcrPreflight(args) => checks::ghcr_preflight(&args),
         ImageCommand::Gate(args) => gate(&args),
+        ImageCommand::Wake(args) => wake_gate(&args),
         ImageCommand::Changes(args) => changes(&args),
         ImageCommand::Advance(args) => advance_branch(&args),
         ImageCommand::Preflight(args) => hub_preflight(&args),
@@ -225,12 +227,24 @@ fn gate(args: &ImageGateArgs) -> Result<String, CiError> {
                 verify_exemptions: args.verify_exemptions,
                 ignore_jobs: &args.ignore_jobs,
                 require_published: args.require_published.as_deref(),
+                ask_once_until: args.ask_once_until.as_deref(),
             },
             &clock,
         )?
     };
     append_outputs(&format!("ready={}\n", outcome.ready))?;
     Ok(outcome.report)
+}
+
+fn wake_gate(args: &ImageWakeArgs) -> Result<String, CiError> {
+    let repo = Repo::parse(&args.repo)?;
+    let github = http::HttpGitHub::new(api_url(), token()?, http::DEFAULT_TIMEOUT);
+    let started = Instant::now();
+    let clock = Clock {
+        now: &|| started.elapsed(),
+        sleep: &std::thread::sleep,
+    };
+    wake(&github, &repo, &args.sha, &clock)
 }
 
 fn changes(args: &ImageChangesArgs) -> Result<String, CiError> {

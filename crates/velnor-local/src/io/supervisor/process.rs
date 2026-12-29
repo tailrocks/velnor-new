@@ -3,6 +3,8 @@
 
 use std::io;
 
+#[cfg(target_os = "linux")]
+use super::record::command_line;
 use nix::errno::Errno;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -33,18 +35,7 @@ pub(super) fn send(pid: &str, signal: Signal) -> io::Result<()> {
 #[cfg(target_os = "linux")]
 pub(super) async fn command_of(pid: &str) -> io::Result<Option<String>> {
     let number = pid_number(pid)?;
-    match fs::read(format!("/proc/{number}/cmdline")).await {
-        Ok(bytes) => {
-            let bytes = bytes.strip_suffix(&[0]).unwrap_or(&bytes);
-            let args: Vec<_> = bytes
-                .split(|byte| *byte == 0)
-                .map(String::from_utf8_lossy)
-                .collect();
-            Ok(Some(args.join(" ")))
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
+    command_line(fs::read(format!("/proc/{number}/cmdline")).await)
 }
 
 #[cfg(not(target_os = "linux"))]

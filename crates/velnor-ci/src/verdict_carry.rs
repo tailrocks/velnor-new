@@ -1,76 +1,90 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Deserialize;
-use velnor_model::CARRY_VERDICT_STEP;
+use velnor_model::helper_gates::VERDICT_RECORD_HELPER;
+use velnor_model::{RecordKind, VerdictRecord};
 
 use crate::error::CiError;
-use crate::github::{ApiPage, GitHub, Repo, encode, parse, run_jobs_path};
+use crate::github::{ApiPage, GitHub, Repo, parse, run_jobs_path};
 use crate::job_pages::{JobPages, list_jobs};
-use crate::merge_group::commit;
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
-use crate::verdict_pull::PullIdentity;
-use crate::verdict_runs::{PullRun, REAL_RUN_ADVICE, Reruns, RunJob, newest_first};
+use crate::verdict_runs::{PullRun, REAL_RUN_ADVICE, RunJob, check_start_times};
+use crate::verdict_target::{CarryTarget, HeadRepository};
 
-pub const MAX_CARRIED_RUNS: usize = 30;
+pub const DEFAULT_POLL_SECONDS: u64 = 15;
+pub const DEFAULT_MAX_POLLS: u64 = 21;
+pub const DEFAULT_MAX_SECONDS: u64 = 1200;
+pub const MAX_REQUESTS: u32 = 200;
 
-#[derive(Deserialize)]
-struct BaseTip {
-    object: BaseObject,
-}
-
-#[derive(Deserialize)]
-struct BaseObject {
-    sha: String,
-}
-
-fn base_tip_path(repo: &Repo, base_ref: &str) -> String {
-    let segments: Vec<String> = base_ref.split('/').map(encode).collect();
-    format!("/repos/{repo}/git/ref/heads/{}", segments.join("/"))
-}
+const RUN_PAGES: u32 = 10;
 
 #[derive(Debug, Clone)]
 enum Verdict {
-    Missing,
-    Open,
+    Unfinished,
+    LaterAttempt,
+    Unrecorded,
+    Behind(&'static str),
     Done(String),
 }
 
 #[derive(Debug, Clone)]
 enum Kind {
-    Carry,
+    Ignored,
     Real(Verdict),
+}
+
+impl Kind {
+    fn is_awaited(&self) -> bool {
+        matches!(
+            self,
+            Self::Real(Verdict::Unfinished | Verdict::LaterAttempt)
+        )
+    }
+
+    fn is_settled(&self) -> bool {
+        match self {
+            Self::Real(Verdict::Done(conclusion)) => conclusion != "cancelled",
+            Self::Real(Verdict::Unrecorded) => true,
+            Self::Ignored | Self::Real(_) => false,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Reading {
+    poll: u64,
+    kind: Kind,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Carry {
     Success(String),
     Running(String),
+    Unsettled(CiError),
 }
 
-#[must_use]
-pub(crate) fn carried_run(jobs: &[JobEvidence], required: &str) -> bool {
-    let Some(job) = jobs.iter().find(|job| job.name == required) else {
-        return false;
-    };
-    let shaped = carry_shaped(jobs, required);
-    job.steps.iter().any(|(name, conclusion)| {
-        name == CARRY_VERDICT_STEP
-            && conclusion
-                .as_deref()
-                .is_some_and(|text| text != "skipped" && (text != "cancelled" || shaped))
-    })
-}
-
-fn carry_shaped(jobs: &[JobEvidence], required: &str) -> bool {
+fn tested_nothing(job: &JobEvidence, jobs: &[JobEvidence]) -> bool {
     let mut others = jobs
         .iter()
-        .filter(|other| other.name != required)
+        .filter(|other| other.name != job.name)
         .peekable();
-    others.peek().is_some() && others.all(|other| other.conclusion.as_deref() == Some("skipped"))
+    jobs.iter().all(|job| job.attempt == 1)
+        && job.steps.is_empty()
+        && matches!(job.conclusion.as_deref(), None | Some("cancelled"))
+        && others.peek().is_some()
+        && others.all(|other| other.conclusion.as_deref() == Some("skipped"))
+}
+
+fn record_of(job: &JobEvidence) -> Option<VerdictRecord<'_>> {
+    let mut records = job
+        .steps
+        .iter()
+        .filter_map(|(name, _)| VerdictRecord::parse(name));
+    records.next().filter(|_| records.next().is_none())
 }
 
 pub fn delays(initial: u64) -> impl Iterator<Item = u64> {
@@ -82,10 +96,12 @@ pub struct Carrier<'a> {
     repo: Repo,
     file: String,
     head: String,
-    pull: PullIdentity,
+    target: CarryTarget,
     check: String,
     own: u64,
-    classified: BTreeMap<u64, Kind>,
+    passed_over: BTreeSet<u64>,
+    readings: BTreeMap<(u64, u32), Reading>,
+    poll: u64,
 }
 
 impl std::fmt::Debug for Carrier<'_> {
@@ -104,7 +120,7 @@ impl<'a> Carrier<'a> {
         repo: Repo,
         file: String,
         head: String,
-        pull: PullIdentity,
+        target: CarryTarget,
         check: String,
         own: u64,
     ) -> Self {
@@ -113,133 +129,218 @@ impl<'a> Carrier<'a> {
             repo,
             file,
             head,
-            pull,
+            target,
             check,
             own,
-            classified: BTreeMap::new(),
+            passed_over: BTreeSet::new(),
+            readings: BTreeMap::new(),
+            poll: 0,
         }
     }
 
+    fn runs(&self) -> Result<Option<Vec<PullRun>>, CiError> {
+        let path = pull_request_runs_path(&self.repo, &self.file, &self.head);
+        let mut runs: Vec<PullRun> = Vec::new();
+        let mut seen = BTreeSet::new();
+        for page in 1..=RUN_PAGES {
+            let body = self.github.get(&format!("{path}&page={page}"))?;
+            let ApiPage { total_count, items } = parse::<ApiPage<PullRun>>(&body, "workflow runs")?;
+            let empty = items.is_empty();
+            runs.extend(items.into_iter().filter(|run| seen.insert(run.id)));
+            if runs.len() == total_count {
+                return Ok(Some(runs));
+            }
+            if empty || runs.len() > total_count {
+                return Ok(None);
+            }
+        }
+        Err(CiError::new(format!(
+            "this commit has more runs of this workflow than the {RUN_PAGES} pages that are read, so the newest real run cannot be told; push a new commit"
+        )))
+    }
+
+    fn verdict(&self, run: &PullRun, jobs: &[JobEvidence], recorded: bool) -> Verdict {
+        if jobs.iter().any(|job| job.attempt > run.run_attempt) {
+            return Verdict::LaterAttempt;
+        }
+        if !run.finished() {
+            return Verdict::Unfinished;
+        }
+        let Some(job) = jobs.iter().find(|job| job.name == self.check) else {
+            return Verdict::Behind("is not listed");
+        };
+        if job.attempt != run.run_attempt {
+            return Verdict::Behind("is still listed with an older attempt");
+        }
+        let Some(conclusion) = &job.conclusion else {
+            return Verdict::Behind("is listed without a conclusion");
+        };
+        if conclusion == "success" && !recorded {
+            return Verdict::Unrecorded;
+        }
+        Verdict::Done(conclusion.clone())
+    }
+
     fn kind(&mut self, run: &PullRun) -> Result<Kind, CiError> {
-        if let Some(kind) = self.classified.get(&run.id) {
-            return Ok(kind.clone());
+        let repository = self.target.head_repository(run.head_repository.as_ref());
+        if repository == HeadRepository::Other || self.passed_over.contains(&run.id) {
+            return Ok(Kind::Ignored);
+        }
+        let key = (run.id, run.run_attempt);
+        if let Some(reading) = self.readings.get(&key)
+            && (reading.poll == self.poll || !reading.kind.is_awaited())
+        {
+            return Ok(reading.kind.clone());
         }
         let jobs = list_jobs::<RunJob>(self.github, run.id, JobPages::Carry, |page| {
             run_jobs_path(&self.repo, run.id, page)
         })?;
         let jobs: Vec<JobEvidence> = jobs.into_iter().map(RunJob::evidence).collect();
-        run.required_attempt(&jobs, &self.check)?;
-        if jobs.iter().filter(|job| job.name == self.check).count() > 1 {
+        let mut required = jobs.iter().filter(|job| job.name == self.check);
+        let job = required.next();
+        if required.next().is_some() {
             return Err(CiError::new(format!(
                 "run {} has more than one job named {}, so its verdict cannot be told",
                 run.id, self.check
             )));
         }
-        let kind = if carried_run(&jobs, &self.check) {
-            Kind::Carry
-        } else {
-            Kind::Real(
-                jobs.iter()
-                    .find(|job| job.name == self.check)
-                    .map_or(Verdict::Missing, |job| {
-                        job.conclusion.clone().map_or(Verdict::Open, Verdict::Done)
-                    }),
-            )
+        let record = job.and_then(record_of);
+        let ignored = match record {
+            Some(record) => record.kind == RecordKind::Carried || !self.target.owns(&record),
+            None => job.is_some_and(|job| {
+                job.attempt >= run.run_attempt
+                    && (!run.finished() || job.conclusion.is_some())
+                    && (tested_nothing(job, &jobs)
+                        || run.finished() && job.conclusion.as_deref() == Some("skipped"))
+            }),
         };
-        if run.status == "completed" {
-            self.classified.insert(run.id, kind.clone());
+        if ignored && record.is_some() {
+            self.passed_over.insert(run.id);
+            return Ok(Kind::Ignored);
         }
+        let kind = if ignored {
+            Kind::Ignored
+        } else {
+            let recorded = record.is_some() && repository == HeadRepository::Same;
+            Kind::Real(self.verdict(run, &jobs, recorded))
+        };
+        let reading = Reading {
+            poll: self.poll,
+            kind: kind.clone(),
+        };
+        self.readings.insert(key, reading);
         Ok(kind)
     }
 
-    fn on_live_base(&self) -> Result<PullIdentity, CiError> {
-        let body = self
-            .github
-            .get(&base_tip_path(&self.repo, self.pull.base_ref()))?;
-        let tip: BaseTip = parse(&body, "base branch")?;
-        if !commit(&tip.object.sha) {
-            return Err(CiError::new(
-                "the tip of the base branch is not a commit sha, so no verdict is carried",
-            ));
-        }
-        Ok(self.pull.on_base(&tip.object.sha))
-    }
-
-    fn sole_real(&mut self, older: &[&PullRun]) -> Result<(), CiError> {
-        for run in older {
-            if matches!(self.kind(run)?, Kind::Real(_)) {
-                return Err(CiError::new(format!(
-                    "run {} of this commit is a re-run and another real run of this commit exists, so the newest cannot be told; {REAL_RUN_ADVICE}: {}",
-                    run.id,
-                    run.html_url.as_deref().unwrap_or_default()
-                )));
+    fn deciding(&mut self, runs: &[&PullRun]) -> Result<Vec<(String, Verdict)>, CiError> {
+        let mut newest: Vec<&PullRun> = Vec::new();
+        let mut verdicts = Vec::new();
+        for &run in runs {
+            let Kind::Real(verdict) = self.kind(run)? else {
+                continue;
+            };
+            let superseded = newest.iter().any(|newer| newer.surely_newer_than(run));
+            if superseded && !matches!(verdict, Verdict::LaterAttempt) {
+                continue;
             }
+            let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
+            newest.push(run);
+            verdicts.push((url, verdict));
         }
-        Ok(())
+        Ok(verdicts)
     }
 
     pub fn step(&mut self) -> Result<Carry, CiError> {
-        let body = self
-            .github
-            .get(&pull_request_runs_path(&self.repo, &self.file, &self.head))?;
-        let page: ApiPage<PullRun> = parse(&body, "workflow runs")?;
-        let pull = self.on_live_base()?;
-        let runs = newest_first(&page, &self.head, Some(self.own), &pull, Reruns::Allow)?;
-        let reran = runs.iter().any(|run| run.run_attempt != 1);
-        let mut skipped = 0;
-        for (at, &run) in runs.iter().enumerate() {
-            let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
-            if !pull.owns(&run.pull_requests, run.head_repository.as_ref()) {
-                return Err(CiError::new(format!(
-                    "a run of this commit does not list this pull request, head repository and the current tip of its base branch as its single pull request, so its class cannot be told and no verdict is carried; {REAL_RUN_ADVICE}: {url}"
-                )));
-            }
-            let Kind::Real(verdict) = self.kind(run)? else {
-                skipped += 1;
-                if skipped > MAX_CARRIED_RUNS {
-                    return Err(CiError::new(format!(
-                        "more than {MAX_CARRIED_RUNS} runs of this commit only carried a verdict, so no real {} run is reached; push a new commit",
-                        self.check
-                    )));
-                }
-                continue;
-            };
-            if reran {
-                self.sole_real(&runs[at + 1..])?;
-            }
-            if run.status != "completed" || run.run_started_at.is_none() {
-                return Ok(Carry::Running(url));
-            }
-            return match verdict {
-                Verdict::Missing => Err(CiError::new(format!(
-                    "the newest real run of this commit has no {} job: {url}",
-                    self.check
-                ))),
-                Verdict::Open => Err(CiError::new(format!(
-                    "the {} job of the newest real run has no conclusion: {url}",
-                    self.check
-                ))),
-                Verdict::Done(conclusion) if conclusion == "success" => {
-                    Ok(Carry::Success(format!(
-                        "velnor: the {} job of the newest real run of this commit succeeded: {url}\n",
-                        self.check
-                    )))
-                }
-                Verdict::Done(conclusion) if conclusion == "cancelled" => {
-                    Err(CiError::new(format!(
-                        "the {} job of the newest real run of this commit was cancelled, so no verdict is carried; re-run it: {url}",
-                        self.check
-                    )))
-                }
-                Verdict::Done(conclusion) => Err(CiError::new(format!(
-                    "the {} job of the newest real run of this commit is {conclusion}: {url}",
-                    self.check
-                ))),
-            };
+        let Some(runs) = self.runs()? else {
+            return Ok(Carry::Unsettled(CiError::new(
+                "the listing of the runs of this commit changed while it was read, so the newest real run cannot be told",
+            )));
+        };
+        let of_head: Vec<&PullRun> = runs.iter().filter(|run| run.tests(&self.head)).collect();
+        if let Some(base) = of_head
+            .iter()
+            .find_map(|run| self.target.moved_to(&run.pull_requests))
+        {
+            return Ok(Carry::Unsettled(CiError::new(format!(
+                "this pull request now goes into {base}, another base branch than the event of this run names, so no verdict is carried"
+            ))));
         }
-        Err(CiError::new(format!(
-            "no real {} run of this commit for this pull request, head repository and the current tip of its base branch yet; {REAL_RUN_ADVICE}",
-            self.check
-        )))
+        let own = self.own;
+        let mut others: Vec<&PullRun> = of_head.into_iter().filter(|run| run.id != own).collect();
+        check_start_times(&others)?;
+        others.sort_by_key(|run| Reverse(run.id));
+        self.poll += 1;
+        loop {
+            let verdicts = self.deciding(&others)?;
+            let carry = self.decide(&verdicts);
+            let unsettled = match &carry {
+                Ok(Carry::Running(_)) => return carry,
+                Ok(Carry::Unsettled(_)) => true,
+                Ok(Carry::Success(_)) | Err(_) => false,
+            };
+            let (poll, read) = (self.poll, self.readings.len());
+            self.readings.retain(|_, reading| {
+                reading.poll == poll || unsettled && reading.kind.is_settled()
+            });
+            if self.readings.len() == read {
+                return carry;
+            }
+        }
+    }
+
+    fn decide(&self, verdicts: &[(String, Verdict)]) -> Result<Carry, CiError> {
+        let Some((newest, _)) = verdicts.first() else {
+            return Ok(Carry::Unsettled(CiError::new(format!(
+                "no real {} run of this commit for this pull request and its base branch yet; {REAL_RUN_ADVICE}",
+                self.check
+            ))));
+        };
+        let mut refusals: Vec<_> = verdicts
+            .iter()
+            .filter_map(|(url, verdict)| self.refusal(url, verdict))
+            .collect();
+        refusals.sort_by_key(|refusal| match refusal {
+            Err(_) => 0,
+            Ok(Carry::Running(_)) => 1,
+            Ok(_) => 2,
+        });
+        refusals.into_iter().next().unwrap_or_else(|| {
+            Ok(Carry::Success(format!(
+                "velnor: the {} job of the newest real run of this commit succeeded: {newest}\n",
+                self.check
+            )))
+        })
+    }
+
+    fn refusal(&self, url: &str, verdict: &Verdict) -> Option<Result<Carry, CiError>> {
+        let check = &self.check;
+        let refused = match verdict {
+            Verdict::Done(conclusion) if conclusion == "success" => return None,
+            Verdict::Unfinished | Verdict::LaterAttempt => {
+                return Some(Ok(Carry::Running(url.to_owned())));
+            }
+            Verdict::Done(conclusion) if conclusion == "cancelled" => {
+                return Some(Ok(Carry::Unsettled(CiError::new(format!(
+                    "the {check} job of the newest real run of this commit was cancelled, so no verdict is carried; re-run it: {url}"
+                )))));
+            }
+            Verdict::Behind(listed) => {
+                return Some(Ok(Carry::Unsettled(CiError::new(format!(
+                    "the newest real run of this commit has ended, but its {check} job {listed}, so no verdict is carried; re-run all jobs: {url}"
+                )))));
+            }
+            Verdict::Done(conclusion) => {
+                format!(
+                    "the {check} job of the newest real run of this commit is {conclusion}: {url}"
+                )
+            }
+            Verdict::Unrecorded => {
+                let (major, minor, patch) = VERDICT_RECORD_HELPER.first();
+                format!(
+                    "a run of this commit does not record the pull request and the base branch that it tested, so no verdict is carried; {REAL_RUN_ADVICE}; if that run records nothing either, render the workflow again with velnor-gen {major}.{minor}.{patch} or later: {url}"
+                )
+            }
+        };
+        Some(Err(CiError::new(refused)))
     }
 }

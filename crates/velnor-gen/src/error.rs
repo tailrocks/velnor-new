@@ -3,7 +3,8 @@
 
 use std::fmt;
 use velnor_model::helper_gates::{
-    FILE_TASK_HELPER, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER, REQUIRED_CHECK_HELPER,
+    FILE_TASK_HELPER, GATE_SHARES_CONTROL_HELPER, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER,
+    REQUIRED_CHECK_HELPER,
 };
 
 use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RepoPath};
@@ -70,6 +71,7 @@ pub enum GenerateError {
     HelperTooOld(HelperVersion),
     NextestWeakeningHelperTooOld(HelperVersion),
     FileTaskHelperTooOld(HelperVersion),
+    GateSharesControlHelperTooOld(HelperVersion),
     ConfigKeyHelperTooOld {
         file: String,
         key: &'static str,
@@ -166,6 +168,7 @@ impl fmt::Display for GenerateError {
                 "does not report inherited Nextest settings or platform default-filter overrides",
                 NEXTEST_WEAKENINGS_HELPER.first(),
             ),
+            Self::GateSharesControlHelperTooOld(version) => fmt_shared_gate_floor(f, version),
             Self::FileTaskHelperTooOld(version) => write!(f, "{}", file_task_too_old(version)),
             Self::ConfigKeyHelperTooOld { file, key, value, first: (major, minor, patch), pinned } => write!(
                 f,
@@ -238,6 +241,15 @@ fn file_task_too_old(version: &HelperVersion) -> String {
 }
 mod release_tool;
 use release_tool::fmt_release_tool_error;
+fn fmt_shared_gate_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
+    fmt_helper_floor(
+        f,
+        version,
+        "refuses a gate_runner that is also the control_runner of an image",
+        GATE_SHARES_CONTROL_HELPER.first(),
+    )
+}
+
 fn fmt_helper_floor(
     f: &mut fmt::Formatter<'_>,
     version: &HelperVersion,
