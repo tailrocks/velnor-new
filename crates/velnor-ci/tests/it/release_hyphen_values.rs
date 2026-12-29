@@ -140,6 +140,7 @@ fn no_gate_record_or_preflight_option_reads_a_hyphen_value_as_a_flag() {
                 "--repo",
                 "-h",
                 VERIFIED,
+                "--app=velnor-release",
                 "--branch-prefix=x",
             ],
             vec![
@@ -148,6 +149,7 @@ fn no_gate_record_or_preflight_option_reads_a_hyphen_value_as_a_flag() {
                 "--repo=o/n",
                 "--verified-commit",
                 "-h",
+                "--app=velnor-release",
                 "--branch-prefix=x",
             ],
             vec![

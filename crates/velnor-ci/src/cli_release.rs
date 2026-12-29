@@ -13,6 +13,8 @@ use crate::error::CiError;
 use crate::macho::{MachoArch, Minos, parse_minos};
 use crate::release::PlainName;
 
+pub use crate::cli_release_preflight::PreflightArgs;
+
 #[derive(Debug, Args)]
 pub struct ReleaseGateArgs {
     #[arg(long, help = "Repository as owner/name")]
@@ -38,7 +40,7 @@ pub enum ReleaseCommand {
     )]
     Publish(PublishArgs),
     #[command(
-        about = "Read-only, before release-plz holds any publishing authority: exit 1 when release-plz release would tag a commit other than the verified one. For each associated pull request whose head branch starts with a given prefix, that commit is the last sha on the first page of GET /pulls/{n}/commits with no per_page, the request release-plz sends. Exit 1 when that sha is an ancestor of the verified commit other than the verified commit, and exit 1 when the pull requests, that page, or the comparison cannot be read. Reads GITHUB_TOKEN, which needs contents: read and pull-requests: read"
+        about = "Read-only, before release-plz holds any publishing authority: exit 1 when release-plz release would tag a commit other than the verified one. For each associated pull request whose head branch starts with a given prefix, require it to be merged with its merge commit equal to the verified commit, opened by the --app App bot account, with both its head and base repository this repository and its base branch the default branch. That commit is the last sha on the first page of GET /pulls/{n}/commits with no per_page, the request release-plz sends. Exit 1 when that sha is an ancestor of the verified commit other than the verified commit, and exit 1 when the pull requests, repository, App bot account, that page, or the comparison cannot be read. Reads GITHUB_TOKEN, which needs contents: read and pull-requests: read"
     )]
     Preflight(PreflightArgs),
     #[command(
@@ -302,27 +304,6 @@ pub struct RecordArgs {
 }
 
 #[derive(Debug, Args)]
-pub struct PreflightArgs {
-    #[arg(long, value_name = "OWNER/NAME", help = "Repository as owner/name")]
-    pub repo: String,
-    #[arg(
-        allow_hyphen_values = true,
-        long,
-        value_name = "SHA",
-        help = "Full SHA of the commit the release gate verified"
-    )]
-    pub verified_commit: String,
-    #[arg(
-        long = "branch-prefix",
-        required = true,
-        allow_hyphen_values = true,
-        value_name = "PREFIX",
-        help = "A pr_branch_prefix of a release-plz root; give one per root"
-    )]
-    pub branch_prefixes: Vec<String>,
-}
-
-#[derive(Debug, Args)]
 pub struct PublishArgs {
     #[arg(long, help = "Repository as owner/name")]
     pub repo: String,
@@ -369,7 +350,7 @@ fn tag(text: &str) -> Result<PlainName, CiError> {
     PlainName::tag(text)
 }
 
-fn app(text: &str) -> Result<PlainName, CiError> {
+pub(crate) fn app(text: &str) -> Result<PlainName, CiError> {
     if SHARED_BOT_SLUGS.contains(&text) {
         return Err(CiError::new(format!(
             "App slug {text:?} is a shared bot that any repository can act as; name the release App of the repository"
@@ -378,7 +359,7 @@ fn app(text: &str) -> Result<PlainName, CiError> {
     PlainName::new("App slug", text)
 }
 
-fn publish_app(text: &str) -> Result<PlainName, CiError> {
+pub(crate) fn publish_app(text: &str) -> Result<PlainName, CiError> {
     if text != "github-actions" && SHARED_BOT_SLUGS.contains(&text) {
         return Err(CiError::new(format!(
             "App slug {text:?} is a shared bot that any repository can act as; name the release App of the repository"
