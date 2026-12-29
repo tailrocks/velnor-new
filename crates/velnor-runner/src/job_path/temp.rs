@@ -7,13 +7,15 @@ use std::io::{self, Write};
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{AtFlags, CWD, Mode, OFlags, fchmod, fstat, mkdirat, openat, statat, unlinkat};
+use rustix::fs::{
+    AtFlags, CWD, Mode, OFlags, RawMode, fchmod, fstat, mkdirat, openat, statat, unlinkat,
+};
 use rustix::io::Errno;
 
 use crate::broker::safe_fs::SEARCH_DIRECTORY;
 
-const PRIVATE_DIR_MODE: u16 = 0o700;
-const PRIVATE_FILE_MODE: u16 = 0o600;
+const PRIVATE_DIR_MODE: RawMode = 0o700;
+const PRIVATE_FILE_MODE: RawMode = 0o600;
 
 #[derive(Debug)]
 pub(crate) struct PinnedDir {
