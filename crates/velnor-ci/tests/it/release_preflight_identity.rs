@@ -201,7 +201,7 @@ fn an_account_that_is_not_the_app_bot_is_refused() {
         ),
         (
             r#"{"id":0,"login":"velnor-release[bot]","type":"Bot"}"#,
-            "account id 0",
+            "the account for release App",
         ),
     ] {
         let mut fake = FakeGitHub::default();
