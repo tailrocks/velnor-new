@@ -62,6 +62,7 @@ fn fetch(repo: &Repo, config: &Path, index: usize) -> TestResult {
         .arg("--no-fixed-toolchain")
         .arg("--manifest-path")
         .arg(root.join(&project).join("Cargo.toml"))
+        .current_dir(root)
         .env_clear()
         .env("PATH", format!("{}:/usr/bin:/bin", trusted.display()))
         .env("VELNOR_API_URL", &api.url)

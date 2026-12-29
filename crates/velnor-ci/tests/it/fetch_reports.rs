@@ -9,11 +9,10 @@ use std::process::{Command, Output};
 
 use serde_json::{Value, json};
 
+use crate::routes::{Reply, Served, serve};
 use crate::support::fresh_dir;
-use serve::{Reply, Served, serve};
 
 mod hardening;
-mod serve;
 
 type ResultTest = Result<(), Box<dyn std::error::Error>>;
 

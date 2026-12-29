@@ -2,7 +2,7 @@
   "job": {
     "cache-mode": "read",
     "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (always()) }}",
-    "name": "Required",
+    "name": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && 'Required' || 'Required (ignored event)' }}",
     "needs": [
       "mbx-grant",
       "rust"
