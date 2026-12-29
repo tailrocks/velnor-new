@@ -8,9 +8,6 @@ use velnor_model::{
 use crate::event_gate::event_gate;
 use crate::gate::{ACTIVE_EVENT, Setup, event_test, merge_group_skipped, pr_parts};
 
-/// The expression for the title of a job, when it needs one: the title of the
-/// job that records the selection of its run, the title of the required check,
-/// or the title of a job whose check the pull request events may ignore.
 pub(crate) fn title(job: &Job) -> Option<String> {
     match &job.selection_name {
         Some(name) => Some(expression(name, job)),
