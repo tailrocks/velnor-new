@@ -9,7 +9,7 @@ use super::{
     CaskConfig, CaskMetadata, HomebrewError, HomebrewKind, MAX_FORMULA_BYTES, PREVIEW_TAG_PREFIX,
     ReleaseFacts, TagForm, ruby_string,
 };
-use crate::{MacosVersion, ReleaseTarget, TapRepo};
+use crate::{MacosRelease, ReleaseTarget, TapRepo};
 
 pub fn render_cask(
     cask: &CaskConfig,
@@ -168,17 +168,10 @@ fn tag_expression(tag_form: &TagForm, release: &ReleaseFacts) -> Result<String, 
 }
 
 fn depends_on_macos(target: &str) -> String {
-    let major = MacosVersion::parse(target).map_or(11, |version| version.major);
-    let symbol = match major {
-        12 => ":monterey",
-        13 => ":ventura",
-        14 => ":sonoma",
-        15 => ":sequoia",
-        26 => ":tahoe",
-        27 => ":golden_gate",
-        _ => return "  depends_on :macos\n".to_owned(),
-    };
-    format!("  depends_on macos: {symbol}\n")
+    MacosRelease::of_target(target).map_or_else(
+        || "  depends_on :macos\n".to_owned(),
+        |release| format!("  depends_on macos: :{}\n", release.codename()),
+    )
 }
 
 fn write_caveats(out: &mut String, text: &str) -> Result<(), HomebrewError> {

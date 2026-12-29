@@ -69,6 +69,7 @@ pub(super) fn start_invocation(argv: &[String]) -> Result<Invocation, CiError> {
         tests: Vec::new(),
         rejected: 0,
         execution,
+        graph_environment: None,
         target_directory: target_directory(argv)?,
         dirty: Vec::new(),
         restored_manifest: None,
@@ -87,6 +88,31 @@ pub(super) fn save_invocation(invocation: &Invocation) -> Result<(), CiError> {
             .map_err(|error| CiError::new(format!("cannot write invocation records: {error}")))?
     )
     .map_err(|error| CiError::new(format!("cannot write invocation records: {error}")))
+}
+
+pub(super) fn graph_environment(cwd: &Path, argv: &[String]) -> Option<String> {
+    let configs = cargo_configs(argv);
+    if configs
+        .iter()
+        .any(|config| !velnor_rust::cacheable_config(config).unwrap_or(false))
+    {
+        return None;
+    }
+    let configs: Vec<_> = configs
+        .into_iter()
+        .filter(|config| !rustdoc_only(config))
+        .collect();
+    crate::provenance::graph_environment(cwd, &configs)
+}
+
+fn rustdoc_only(config: &str) -> bool {
+    toml::from_str::<toml::Table>(config).is_ok_and(|settings| {
+        settings.len() == 1
+            && settings
+                .get("build")
+                .and_then(toml::Value::as_table)
+                .is_some_and(|build| build.len() == 1 && build.contains_key("rustdocflags"))
+    })
 }
 
 fn root(argv: &[String]) -> Result<String, CiError> {
@@ -170,18 +196,25 @@ fn execution(argv: &[String]) -> Result<BTreeMap<String, String>, CiError> {
         "host-platform".to_owned(),
         format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
     );
-    let mut words = argv.iter().take_while(|word| word.as_str() != "--");
-    let mut configs = Vec::new();
     if let Some(toolchain) = argv.get(1).filter(|word| word.starts_with('+')) {
         settings.insert("toolchain-argument".to_owned(), toolchain.clone());
     }
+    settings.insert(
+        "cargo-config-arguments".to_owned(),
+        format!("{:?}", cargo_configs(argv)),
+    );
+    Ok(settings)
+}
+
+fn cargo_configs(argv: &[String]) -> Vec<&str> {
+    let mut words = argv.iter().take_while(|word| word.as_str() != "--");
+    let mut configs = Vec::new();
     while let Some(word) = words.next() {
         if let Some(config) = word.strip_prefix("--config=") {
-            configs.push(config.to_owned());
+            configs.push(config);
         } else if word == "--config" {
-            configs.extend(words.next().cloned());
+            configs.extend(words.next().map(String::as_str));
         }
     }
-    settings.insert("cargo-config-arguments".to_owned(), format!("{configs:?}"));
-    Ok(settings)
+    configs
 }

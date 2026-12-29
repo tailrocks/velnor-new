@@ -22,6 +22,7 @@ pub enum JobCondition {
     ScheduleOrPushOrDispatch,
     DefaultBranchPush,
     MergeGroupNotPassed,
+    NeededBy(Vec<JobId>),
 }
 
 impl JobCondition {
@@ -56,6 +57,15 @@ impl JobCondition {
                     ))
                 })
                 .or_else(|| {
+                    other
+                        .strip_prefix("needed-by:")?
+                        .split(',')
+                        .map(JobId::new)
+                        .collect::<Result<Vec<_>, _>>()
+                        .ok()
+                        .map(Self::NeededBy)
+                })
+                .or_else(|| {
                     let (slug, name) = other.strip_prefix("group:")?.split_once(':')?;
                     Some(Self::Group(
                         RootSlug::new(slug).ok()?,
@@ -84,6 +94,10 @@ impl fmt::Display for JobCondition {
             Self::ScheduleOrPush => f.write_str("schedule-or-push"),
             Self::DefaultBranchPush => f.write_str("default-branch-push"),
             Self::MergeGroupNotPassed => f.write_str("not-merge-group-passed"),
+            Self::NeededBy(consumers) => {
+                let ids: Vec<&str> = consumers.iter().map(JobId::as_str).collect();
+                write!(f, "needed-by:{}", ids.join(","))
+            }
         }
     }
 }

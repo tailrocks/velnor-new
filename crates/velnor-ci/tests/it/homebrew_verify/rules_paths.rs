@@ -321,3 +321,40 @@ fn cli_a_formula_proposal_committed_as_a_gitlink_is_refused() {
     );
     harness.nothing_written();
 }
+
+#[test]
+fn root_mise_pins_classify_as_guarded_and_other_mise_paths_are_refused() {
+    let pins = classify(&[
+        change(ChangeKind::Modified, "mise.toml"),
+        change(ChangeKind::Modified, "mise.lock"),
+    ])
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    assert_eq!(
+        pins.guarded,
+        BTreeSet::from(["mise.toml".to_owned(), "mise.lock".to_owned()])
+    );
+    assert!(pins.formulas.is_empty() && pins.casks.is_empty());
+    for path in ["nested/mise.lock", ".mise.lock", "mise.toml/x", "Mise.lock"] {
+        let result = classify(&[change(ChangeKind::Modified, path)]);
+        assert!(
+            matches!(result, Err(HomebrewVerifyError::UnexpectedChange { .. })),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn a_mise_pin_bump_beside_a_formula_change_is_refused() {
+    let config = parse_config(&taskrock_config()).unwrap_or_else(|e| unreachable!("{e}"));
+    let gated = BTreeSet::from([name("taskrock")]);
+    let class = classify(&[
+        change(ChangeKind::Modified, "Formula/taskrock.rb"),
+        change(ChangeKind::Modified, "mise.lock"),
+    ])
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let result = admit(&class, &config, &gated, &BTreeSet::new());
+    assert!(
+        matches!(result, Err(HomebrewVerifyError::CoChange { .. })),
+        "{result:?}"
+    );
+}

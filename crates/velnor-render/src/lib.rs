@@ -30,6 +30,7 @@ mod helper_steps;
 mod homebrew;
 mod image;
 mod image_advance;
+mod image_after_ci;
 mod image_boundary;
 mod image_build;
 mod image_changes;

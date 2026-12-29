@@ -69,7 +69,9 @@ impl StepKind {
             | Self::SayDraftFailed { .. }
             | Self::FailOnDraftRun { .. }
             | Self::ClearRunLabel { .. }
+            | Self::WakeImage
             | Self::CarryRequiredVerdict(_)
+            | Self::RecordPullRequest { .. }
             | Self::Verdict { .. }
             | Self::UploadCargoLog { .. }
             | Self::ReportCaches { .. }

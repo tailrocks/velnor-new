@@ -98,7 +98,7 @@ impl fmt::Display for HomebrewVerifyError {
             Self::Malformed(what) => f.write_str(what),
             Self::UnexpectedChange { path } => write!(
                 f,
-                "unexpected change {path}: only Formula/<name>.rb, Casks/<name>.rb, the tap configuration, the workflows, README.md, LICENSE, .gitignore and non-Ruby files under docs may change"
+                "unexpected change {path}: only Formula/<name>.rb, Casks/<name>.rb, the tap configuration, the workflows, mise.toml, mise.lock, README.md, LICENSE, .gitignore and non-Ruby files under docs may change"
             ),
             Self::NotRegularFile { path } => write!(f, "{path} is not a regular file"),
             Self::NotUtf8 { path } => write!(f, "{path} is not UTF-8"),
@@ -124,7 +124,7 @@ impl fmt::Display for HomebrewVerifyError {
             ),
             Self::CoChange { path, kind, name } => write!(
                 f,
-                "{path} changes together with the {} {name}; change the tap configuration or the workflows in a pull request of its own",
+                "{path} changes together with the {} {name}; change the tap configuration, the workflows or the mise pins in a pull request of its own",
                 kind.label()
             ),
             Self::Differs { kind, name, tag } => write!(

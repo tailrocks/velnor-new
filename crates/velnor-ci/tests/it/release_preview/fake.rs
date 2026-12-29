@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use velnor_ci::error::CiError;
@@ -79,6 +80,11 @@ pub(super) struct FakePreviewState {
     pub(super) retag_on_recheck: Option<(u64, String)>,
     pub(super) inject_on_release_delete: Option<FakeRelease>,
     pub(super) inject_on_ref_lookup: Option<FakeRelease>,
+    pub(super) stale_lists_after_create: usize,
+    pub(super) hidden_release: Option<(u64, usize)>,
+    pub(super) draft_listed: bool,
+    pub(super) waited: Duration,
+    pub(super) refuse_release_delete: Option<String>,
 }
 
 impl Default for FakePreviewState {
@@ -102,6 +108,11 @@ impl Default for FakePreviewState {
             retag_on_recheck: None,
             inject_on_release_delete: None,
             inject_on_ref_lookup: None,
+            stale_lists_after_create: 0,
+            hidden_release: None,
+            draft_listed: false,
+            waited: Duration::ZERO,
+            refuse_release_delete: None,
         }
     }
 }

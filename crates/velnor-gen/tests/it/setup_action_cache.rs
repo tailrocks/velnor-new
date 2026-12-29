@@ -64,3 +64,19 @@ fn an_oversized_cache_entry_is_not_copied() -> TestResult {
     assert_eq!(copy?, install.binary);
     Ok(())
 }
+
+#[test]
+fn a_curl_that_exits_zero_for_a_missing_tag_still_falls_back_to_the_legacy_tag() -> TestResult {
+    let install = Install::new("curl-exits-zero")?;
+    let shims = shim(
+        &install,
+        "curl",
+        &format!("#!/bin/sh\n{} \"$@\"\nexit 0\n", program("curl")),
+    )?;
+    let status = install.run(None, Some(&shims))?;
+    let copy = install.installed();
+    fs::remove_dir_all(&install.work)?;
+    assert!(status.success());
+    assert_eq!(copy?, install.binary);
+    Ok(())
+}

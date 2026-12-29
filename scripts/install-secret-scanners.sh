@@ -36,7 +36,15 @@ mkdir -p "$dest/bin"
 
 fetch() {
   local name=$1 url=$2 sha=$3
-  curl --fail --silent --show-error --location --retry 3 --output "$work/$name.tgz" "$url"
+  local attempt=1
+  until curl --fail --silent --show-error --location --output "$work/$name.tgz" "$url"; do
+    if [ "$attempt" -ge 4 ]; then
+      echo "download failed for $name ($url) after $attempt attempts" >&2
+      exit 1
+    fi
+    sleep "$((1 << (attempt - 1)))"
+    attempt=$((attempt + 1))
+  done
   if ! printf '%s  %s\n' "$sha" "$work/$name.tgz" | sha256sum --check --status; then
     echo "sha256 mismatch for $name ($url): refusing to install" >&2
     exit 1

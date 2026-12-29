@@ -57,6 +57,25 @@ fn open_and_superseded_outputs() {
     let tag = format!("preview-{COMMIT}");
     let version = format!("0.7.0-preview.3+{}", &COMMIT[..7]);
     setup_open_routes(&api, &tag);
+    let listing = "/repos/acme/widget/releases?per_page=100&page=1";
+    api.push("GET", listing, MockReply::json(200, &json!([])));
+    api.sticky(
+        "GET",
+        listing,
+        MockReply::json(
+            200,
+            &json!([release_json(
+                77,
+                &tag,
+                &version,
+                true,
+                true,
+                "2026-01-03T00:00:00Z",
+                None,
+                ("github-actions[bot]", "Bot"),
+            )]),
+        ),
+    );
 
     let opened = run_ci(
         work.path(),
@@ -87,6 +106,16 @@ fn open_and_superseded_outputs() {
             && req.target == "/repos/acme/widget/releases"
             && req.body.contains("\"prerelease\":true")
     }));
+    let requests = api.requests();
+    let created = requests
+        .iter()
+        .position(|req| req.method == "POST" && req.target == "/repos/acme/widget/releases")
+        .unwrap_or_else(|| unreachable!("the draft is created"));
+    assert!(
+        requests[created..]
+            .iter()
+            .any(|req| req.method == "GET" && req.target == listing)
+    );
 
     api.push(
         "GET",

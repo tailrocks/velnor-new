@@ -7,6 +7,7 @@ use velnor_ci::github::{branch_path, compare_path, rules_path, run_jobs_path, ru
 use crate::support::repo;
 
 mod current_run;
+mod ended_run;
 mod external_checks;
 mod hostile_check;
 mod image_gate;

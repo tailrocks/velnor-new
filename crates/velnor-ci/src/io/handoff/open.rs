@@ -75,7 +75,7 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
             api.jobs()?
                 .iter()
                 .find(|job| job.name == PRIVATE_SOURCES_JOB)
-                .and_then(|job| producer_ended(&job.state))
+                .and_then(|job| producer_ended(&job.state, api.ctx.attempt))
         } else {
             None
         };

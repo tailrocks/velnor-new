@@ -203,6 +203,7 @@ fn from_progress(
         restored: None,
         dirty: None,
         missing_input: false,
+        graph_coverage: crate::telemetry::GraphCoverage::default(),
         package: event.package.clone(),
         version: event.version.clone(),
     }

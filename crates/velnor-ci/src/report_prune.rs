@@ -22,17 +22,23 @@ pub(crate) fn outputs_only(invocation: &Invocation, package: &str, version: &str
             continue;
         }
         saw = true;
-        if retained_build_script(artifact)
-            || artifact.filenames.is_empty()
-            || artifact
-                .filenames
-                .iter()
-                .any(|file| !pruned_output(file, invocation.target_directory.as_deref()))
-        {
+        if !artifact_pruned(artifact, invocation.target_directory.as_deref()) {
             return false;
         }
     }
     saw
+}
+
+pub(crate) fn artifact_pruned(
+    artifact: &crate::cargo_artifacts::CargoArtifact,
+    target: Option<&str>,
+) -> bool {
+    !retained_build_script(artifact)
+        && !artifact.filenames.is_empty()
+        && artifact
+            .filenames
+            .iter()
+            .all(|file| pruned_output(file, target))
 }
 
 fn retained_build_script(artifact: &crate::cargo_artifacts::CargoArtifact) -> bool {

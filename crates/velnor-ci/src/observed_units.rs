@@ -242,7 +242,8 @@ fn push_component<'a>(components: &mut Vec<Component<'a>>, component: Component<
 }
 
 fn checkout_package(package: &str, checkout: &Path) -> Option<String> {
-    let (path, fragment) = package.strip_prefix("path+file://")?.split_once('#')?;
+    let identity = crate::cargo_package::PackageIdentity::parse(package)?;
+    let (path, _) = package.strip_prefix("path+file://")?.split_once('#')?;
     if !path.starts_with('/') {
         return None;
     }
@@ -264,5 +265,8 @@ fn checkout_package(package: &str, checkout: &Path) -> Option<String> {
     } else {
         format!("/{}", relative.display())
     };
-    Some(format!("path+file://checkout{suffix}#{fragment}"))
+    Some(format!(
+        "path+file://checkout{suffix}#{}@{}",
+        identity.name, identity.version
+    ))
 }

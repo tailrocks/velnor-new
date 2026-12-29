@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::cargo_artifacts::CargoArtifact;
 
@@ -34,27 +34,37 @@ fn public_variable(line: &str, clippy: bool) -> bool {
     value.is_empty() || TOOL_VARIABLES.contains(&name) || (clippy && name == "CLIPPY_ARGS")
 }
 
-fn no_cached_diagnostics(rmeta: &str) -> bool {
-    let Some(fingerprint) = Path::new(rmeta)
-        .parent()
-        .and_then(Path::parent)
-        .map(|unit| unit.join("fingerprint"))
-    else {
+fn fingerprint_directory(rmeta: &str, package: &str) -> Option<PathBuf> {
+    let output = Path::new(rmeta).parent()?;
+    let parent = output.parent()?;
+    match output.file_name()?.to_str()? {
+        "out" if super::is_hash(parent.file_name()?.to_str()?) => Some(parent.join("fingerprint")),
+        "deps" => Some(
+            parent
+                .join(".fingerprint")
+                .join(format!("{package}-{}", super::artifact_hash(rmeta)?)),
+        ),
+        _ => None,
+    }
+}
+
+fn no_cached_diagnostics(rmeta: &str, package: &str) -> bool {
+    let Some(fingerprint) = fingerprint_directory(rmeta, package) else {
         return false;
     };
-    let Ok(entries) = std::fs::read_dir(fingerprint) else {
+    let Ok(mut entries) = std::fs::read_dir(fingerprint) else {
         return false;
     };
-    entries
-        .flatten()
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with("output-"))
-        .all(|entry| {
-            std::fs::read_to_string(entry.path()).is_ok_and(|text| {
-                text.lines().all(|line| {
-                    line.is_empty() || line.contains(r#""$message_type":"unused_extern""#)
+    entries.all(|entry| {
+        entry.is_ok_and(|entry| {
+            !entry.file_name().to_string_lossy().starts_with("output-")
+                || std::fs::read_to_string(entry.path()).is_ok_and(|text| {
+                    text.lines().all(|line| {
+                        line.is_empty() || line.contains(r#""$message_type":"unused_extern""#)
+                    })
                 })
-            })
         })
+    })
 }
 
 fn dep_info_is_public(rmeta: &str, clippy: bool) -> bool {
@@ -68,7 +78,11 @@ fn dep_info_is_public(rmeta: &str, clippy: bool) -> bool {
         return false;
     };
     let mut seen = false;
-    for path in entries.flatten().map(|entry| entry.path()) {
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return false;
+        };
+        let path = entry.path();
         let is_unit_dep_info = path.extension().is_some_and(|ext| ext == "d")
             && path.to_str().and_then(super::unit_hash) == Some(hash);
         if !is_unit_dep_info {
@@ -85,7 +99,7 @@ fn dep_info_is_public(rmeta: &str, clippy: bool) -> bool {
     seen
 }
 
-pub(super) fn is_public(artifact: &CargoArtifact, clippy: bool) -> bool {
+pub(super) fn is_public(artifact: &CargoArtifact, package: &str, clippy: bool) -> bool {
     artifact
         .filenames
         .iter()
@@ -94,5 +108,5 @@ pub(super) fn is_public(artifact: &CargoArtifact, clippy: bool) -> bool {
                 .extension()
                 .is_some_and(|ext| ext == "rmeta")
         })
-        .all(|name| dep_info_is_public(name, clippy) && no_cached_diagnostics(name))
+        .all(|name| dep_info_is_public(name, clippy) && no_cached_diagnostics(name, package))
 }

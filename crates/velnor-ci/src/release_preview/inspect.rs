@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::Duration;
+
 use serde::Deserialize;
 use velnor_release::PreviewVersion;
 
@@ -15,12 +17,19 @@ use crate::release::PlainName;
 use crate::release_commit::full_sha;
 
 const GITHUB_ACTIONS_BOT: &str = "github-actions[bot]";
+const DRAFT_LISTING_ATTEMPTS: u32 = 30;
+const DRAFT_LISTING_PAUSE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Deserialize)]
 struct PreviewAsset {
     id: u64,
     name: String,
     state: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiCreated {
+    id: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -133,20 +142,56 @@ pub fn open_preview(
         )));
     }
     if !inspected.has_draft {
-        github.post(
-            &format!("/repos/{repo}/releases"),
-            &serde_json::json!({
-                "tag_name": tag_name,
-                "target_commitish": commit,
-                "name": version.to_string(),
-                "body": format!("Built from {commit}."),
-                "draft": true,
-                "prerelease": true,
-            })
-            .to_string(),
+        let created: ApiCreated = parse(
+            &github.post(
+                &format!("/repos/{repo}/releases"),
+                &serde_json::json!({
+                    "tag_name": tag_name,
+                    "target_commitish": commit,
+                    "name": version.to_string(),
+                    "body": format!("Built from {commit}."),
+                    "draft": true,
+                    "prerelease": true,
+                })
+                .to_string(),
+            )?,
+            "created release",
         )?;
+        if let Err(unlisted) = await_listed_draft(github, repo, &inspected.tag, created.id) {
+            return Err(
+                match github.delete(&format!("/repos/{repo}/releases/{}", created.id)) {
+                    Ok(()) => unlisted,
+                    Err(failed) => CiError::new(format!(
+                        "{unlisted}; deleting draft {} failed too: {failed}",
+                        created.id
+                    )),
+                },
+            );
+        }
     }
     Ok(inspected)
+}
+
+fn await_listed_draft(
+    github: &dyn PreviewApi,
+    repo: &Repo,
+    tag: &PlainName,
+    created_id: u64,
+) -> Result<(), CiError> {
+    for attempt in 1..=DRAFT_LISTING_ATTEMPTS {
+        let listed = list_releases(github, repo)?
+            .iter()
+            .any(|release| release.id == created_id && release.draft);
+        if listed {
+            return Ok(());
+        }
+        if attempt < DRAFT_LISTING_ATTEMPTS {
+            github.wait(DRAFT_LISTING_PAUSE);
+        }
+    }
+    Err(CiError::new(format!(
+        "the draft release {tag} ({created_id}) was created but the release listing did not show it after {DRAFT_LISTING_ATTEMPTS} attempts"
+    )))
 }
 
 fn validate_matching(

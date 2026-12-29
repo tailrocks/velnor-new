@@ -96,6 +96,7 @@ pub(super) fn execute(args: &RunArgs) -> Result<u8, (u8, String)> {
     let launch_cwd = super::current_dir().map_err(|e| (2, e.to_string()))?;
     let provenance =
         crate::provenance::Pending::start(&launch_cwd, &invocation.argv, &invocation.execution);
+    let graph_environment = super::recording::graph_environment(&launch_cwd, &invocation.argv);
     let mut log =
         open_log(&path).map_err(|e| (2, format!("cannot open {}: {e}", path.display())))?;
     let write_error = |e: std::io::Error| (2, format!("cannot write {}: {e}", path.display()));
@@ -161,6 +162,9 @@ pub(super) fn execute(args: &RunArgs) -> Result<u8, (u8, String)> {
         code = 1;
     }
     code = console_exit(code, console);
+    invocation.graph_environment = graph_environment.filter(|before| {
+        super::recording::graph_environment(&launch_cwd, &invocation.argv).as_ref() == Some(before)
+    });
     if code == 0 && invocation.capture_complete {
         invocation.provenance = provenance.and_then(|pending| {
             pending.finish(&launch_cwd, &invocation.argv, &invocation.execution)

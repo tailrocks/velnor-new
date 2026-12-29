@@ -48,7 +48,7 @@ if [ -n "$STUB_REFUSE" ]; then
   exit 7
 fi
 for missing in $STUB_MISSING; do
-  case "$last" in */"$missing"/*) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;; esac
+  case "$last" in */"$missing"/*) echo "curl: (22) The requested URL returned error: 404" >&2; if [ -n "$status_format" ]; then printf 404; fi; exit 22 ;; esac
 done
 while [ $# -gt 0 ]; do
   if [ "$1" = "--output" ]; then out="$2"; fi
@@ -60,7 +60,7 @@ if [ -n "$max" ] && [ "$(wc -c < "$STUB_PAYLOAD")" -gt "$max" ]; then
   exit 63
 fi
 for missing in $STUB_MISSING; do
-  case "$*" in */"$missing"/*) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;; esac
+  case "$*" in */"$missing"/*) echo "curl: (22) The requested URL returned error: 404" >&2; if [ -n "$status_format" ]; then printf 404; fi; exit 22 ;; esac
 done
 if [ -n "$STUB_FIRST_PAYLOAD" ] && [ ! -e "$STUB_LOG.served" ]; then
   : > "$STUB_LOG.served"
@@ -68,6 +68,10 @@ if [ -n "$STUB_FIRST_PAYLOAD" ] && [ ! -e "$STUB_LOG.served" ]; then
   exit 0
 fi
 cp "$STUB_PAYLOAD" "$out"
+"""
+
+STUB_SLEEP = """#!/bin/sh
+case "$1" in *.*) exec /bin/sleep "$1" ;; esac
 """
 
 STUB_MV = """#!/bin/sh
@@ -482,7 +486,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.github_env.touch()
         self.archive = archive_bytes()
         self.payload.write_bytes(self.archive)
-        for name, body in (("curl", STUB_CURL), ("tar", STUB_TAR)):
+        for name, body in (("curl", STUB_CURL), ("tar", STUB_TAR), ("sleep", STUB_SLEEP)):
             stub = self.stub_bin / name
             stub.write_text(body)
             stub.chmod(0o755)
@@ -665,7 +669,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
         error = next(line for line in result.stdout.splitlines() if line.startswith("::error"))
         self.assertIn("tools-v0.1.79 from github.com: curl exit 7, last HTTP status none", error)
         self.assertNotIn("000", error)
-        self.assertTrue(all("--retry-connrefused" in call for call in self.curl_calls()), self.curl_calls())
+        self.assertEqual(len(self.curl_calls()), 8, self.curl_calls())
 
     def test_a_macos_arm64_archive_whose_sha256_differs_from_the_pinned_one_is_refused(self):
         result = self.install(sha256(b"some other archive"), runner=("macOS", "ARM64"))
@@ -1569,12 +1573,12 @@ class SetupVelnorInstallTests(unittest.TestCase):
         kept = [path for path in cached.parent.glob(".velnor-ci.kept.*") if path.read_bytes() == self.archive]
         self.assertTrue(kept, "the verified archive was not kept when it could not be put back at the store entry path")
 
-    def test_every_download_attempt_is_capped_at_ten_minutes_and_a_fifteen_minute_retry_window(self):
+    def test_every_download_attempt_is_capped_at_ten_minutes(self):
         result = self.install(sha256(self.archive), extra_env={"STUB_MISSING": "tools-v0.1.79"})
         self.assertEqual(result.returncode, 0, result.output)
         calls = self.curl_calls()
         self.assertEqual(len(calls), 2, calls)
-        limits = {"--max-time": 600, "--retry-max-time": 900}
+        limits = {"--max-time": 600}
         minimum = 60
         for call in calls:
             words = call.split()

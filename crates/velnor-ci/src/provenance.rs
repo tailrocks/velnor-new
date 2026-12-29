@@ -75,7 +75,7 @@ impl Pending {
         environment: &BTreeMap<String, String>,
     ) -> Option<Self> {
         parse_command(argv)?;
-        let (projection, home) = environment::capture(root)?;
+        let (projection, home) = environment::capture(root, |_| true)?;
         snapshot(root, argv, environment, &projection, &home)
     }
 
@@ -85,7 +85,7 @@ impl Pending {
         argv: &[String],
         environment: &BTreeMap<String, String>,
     ) -> Option<RunProvenance> {
-        let (projection, home) = environment::capture(root)?;
+        let (projection, home) = environment::capture(root, |_| true)?;
         let after = snapshot(root, argv, environment, &projection, &home)?;
         same_capture(&self, &after).then_some(self.proof)
     }
@@ -270,6 +270,15 @@ fn binary_manifests(
     }
     binary_manifests.sort();
     Some((closure, binary_manifests))
+}
+
+pub(crate) fn graph_environment(cwd: &Path, configs: &[&str]) -> Option<String> {
+    let (projection, home) = environment::capture(cwd, |name| {
+        !matches!(name, "CARGO_LOG" | "CARGO_TERM_COLOR" | "CARGO_TERM_QUIET")
+    })?;
+    let config = cargo_config_digest(cwd, &home)?;
+    let settings = serde_json::to_vec(&(projection, config, configs)).ok()?;
+    Some(digest(&settings))
 }
 
 fn cargo_config_digest(cwd: &Path, home: &Path) -> Option<String> {

@@ -154,6 +154,42 @@ fn assert_checkout_normalization() {
 }
 
 #[test]
+fn normalization_preserves_explicit_and_implicit_package_identity() {
+    let checkout = std::path::Path::new("/checkout/app");
+    for (package, expected) in [
+        (
+            "path+file:///checkout/app#1.0.0",
+            "path+file://checkout#app@1.0.0",
+        ),
+        (
+            "path+file:///checkout/app#other@1.0.0",
+            "path+file://checkout#other@1.0.0",
+        ),
+        (
+            "path+file:///checkout/app/crates/member#2.0.0",
+            "path+file://checkout/crates/member#member@2.0.0",
+        ),
+        (
+            "path+file:///checkout/app/crates/member#renamed@2.0.0",
+            "path+file://checkout/crates/member#renamed@2.0.0",
+        ),
+        (
+            "path+file:///outside/app#1.0.0",
+            "path+file:///outside/app#1.0.0",
+        ),
+    ] {
+        let mut invocation = invocation();
+        package.clone_into(&mut invocation.artifacts[0].package_id);
+        normalize(&mut invocation, checkout, &checkout.join("target"));
+        assert_eq!(invocation.artifacts[0].package_id, expected);
+        let before = PackageIdentity::parse(package).expect("original identity");
+        let after = PackageIdentity::parse(&invocation.artifacts[0].package_id)
+            .expect("normalized identity");
+        assert_eq!((after.name, after.version), (before.name, before.version));
+    }
+}
+
+#[test]
 fn canonical_documentation_outputs_leave_compiler_identity_unknown() {
     let mut invocation = invocation();
     invocation.artifacts[0].filenames = vec!["target/doc/app/index.html".to_owned()];
