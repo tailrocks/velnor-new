@@ -53,6 +53,21 @@ pub(super) fn root_single_package_binary_fixture() -> Repo {
     finish(repo, "solo")
 }
 
+pub(super) const LAYOUT_PACKAGE: &str = "cache-layout-probe";
+
+pub(super) fn layout_binary_fixture(binaries: &[(&str, &str)]) -> Repo {
+    let repo = Repo::new("prune binary layout");
+    repo.write(
+        "Cargo.toml",
+        &format!("[package]\nname = '{LAYOUT_PACKAGE}'\nversion = '0.1.0'\nedition = '2024'\n[features]\nlocal-mode = []\ntest-support = []\n"),
+    );
+    repo.write(".cargo/config.toml", "[net]\noffline = true\n");
+    for (name, source) in binaries {
+        repo.write(&format!("src/bin/{name}.rs"), source);
+    }
+    finish(repo, LAYOUT_PACKAGE)
+}
+
 fn finish(repo: Repo, package_name: &str) -> Repo {
     let output = Command::new(super::toolchain_binary("cargo"))
         .args(["generate-lockfile", "--offline"])

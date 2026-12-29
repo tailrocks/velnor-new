@@ -219,20 +219,31 @@ runs:
             host="${host%%/*}"
             for tag in "tools-v$VERSION" "rust-ci-v$VERSION"; do
               echo "Downloading $RELEASES/$tag/$archive"
-              rc=0
-              status="$(curl --fail --silent --show-error --location --retry 3 --retry-connrefused --max-time 600 --retry-max-time 900 --max-filesize "$MAX_BYTES" --write-out '%{http_code}' --output "$file" "$RELEASES/$tag/$archive")" || rc=$?
-              if [ "$rc" -eq 0 ]; then
+              attempt=1
+              first_attempt="$(date +%s)"
+              while :; do
+                rc=0
+                status="$(curl --fail --silent --show-error --location --max-time 600 --max-filesize "$MAX_BYTES" --write-out '%{http_code}' --output "$file" "$RELEASES/$tag/$archive")" || rc=$?
+                status="${status##*[!0-9]}"
+                [ "$status" = 000 ] && status=
+                [ "$rc" -ne 0 ] || break
+                [ "$rc" -ne 63 ] || break
+                case "$status" in 408 | 429) ;; 4??) break ;; esac
+                [ "$attempt" -lt 4 ] && [ "$(($(date +%s) - first_attempt))" -lt 900 ] || break
+                sleep "$((1 << (attempt - 1)))"
+                attempt=$((attempt + 1))
+              done
+              if [ "$rc" -eq 0 ] && [ -s "$file" ]; then
                 downloaded=1
                 break
               fi
               rm -f "$file"
-              status="${status##*[!0-9]}"
-              [ "$status" = 000 ] && status=
               reason="curl exit $rc, last HTTP status ${status:-none}"
+              if [ "$rc" -eq 0 ]; then reason="$reason, no bytes received"; fi
               if [ "$rc" -eq 63 ]; then reason="$reason, the file is larger than $MAX_BYTES bytes"; fi
               failures="$failures${failures:+; }$tag from $host: $reason"
             done
-            [ -n "$downloaded" ] || fail "downloading $archive for velnor-ci $VERSION failed after curl retries: $failures"
+            [ -n "$downloaded" ] || fail "downloading $archive for velnor-ci $VERSION failed: $failures"
             [ "$(wc -c < "$file")" -le "$MAX_BYTES" ] || fail "the $archive download for velnor-ci $VERSION is larger than $MAX_BYTES bytes"
           fi
           got="$(digest "$file")"

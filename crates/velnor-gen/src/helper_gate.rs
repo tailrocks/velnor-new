@@ -3,9 +3,9 @@
 
 use velnor_model::helper_gates::{
     APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, CHECK_ALONE_POST_MERGE_HELPER,
-    DOCS_POST_MERGE_HELPER, FILE_TASK_HELPER, HELPER_MINIMUM, INPUTS_IDENTITY_HELPER,
-    MERGE_GROUP_HELPER, NEXTEST_WEAKENINGS_HELPER, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER,
-    REQUIRED_CHECK_HELPER, SCOPED_LOCKS_HELPER,
+    DOCS_POST_MERGE_HELPER, FILE_TASK_HELPER, GATE_SHARES_CONTROL_HELPER, HELPER_MINIMUM,
+    INPUTS_IDENTITY_HELPER, MERGE_GROUP_HELPER, NEXTEST_WEAKENINGS_HELPER, PRIVATE_HANDOFF_HELPER,
+    PRIVATE_SOURCES_HELPER, REQUIRED_CHECK_HELPER, SCOPED_LOCKS_HELPER,
 };
 use velnor_model::{
     DocsRun, HOMEBREW_CONFIG_PATH, HelperRelease, HelperVersion, LintKind, MisePlatform, Platform,
@@ -110,9 +110,21 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
             release.version().clone(),
         ));
     }
+    check_shared_gate(facts, release)?;
     check_private_handoff(facts, release)?;
     require_generator_digests(facts, release)?;
     Ok(release)
+}
+
+fn check_shared_gate(facts: &RepoFacts, release: &HelperRelease) -> Result<(), GenerateError> {
+    if facts.config.gate_shares_control_runner()
+        && !release.version().at_least(GATE_SHARES_CONTROL_HELPER)
+    {
+        return Err(GenerateError::GateSharesControlHelperTooOld(
+            release.version().clone(),
+        ));
+    }
+    Ok(())
 }
 
 fn names_a_file_task(lint: &velnor_model::LintJob) -> bool {

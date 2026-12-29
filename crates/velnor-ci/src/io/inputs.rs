@@ -206,6 +206,7 @@ pub(super) fn restore_inputs_scoped(
     scans: &mut BTreeMap<PathBuf, Option<RestoredUnits>>,
 ) -> Result<String, CiError> {
     let prefix = git_prefix(root)?;
+    super::producer_graph::clear_restored(&root.join(target))?;
     remove_restored(&root.join(target).join(snapshot_file(&prefix)))?;
     remove_restored(&root.join(target).join(witness_file(&prefix)))?;
     remove_restored(&root.join(target).join(restored_units_file(&prefix)))?;
@@ -255,6 +256,7 @@ pub(super) fn restore_inputs_scoped(
     }
     let dirs = root.join(target).join(input_dirs_file(&prefix));
     super::input_dirs::restore(&top, &dirs, &text, &plan.restore)?;
+    super::producer_graph::restore(root, &units_target)?;
     Ok(format!(
         "restored the modification time of {} unchanged files; {} changed, {} new, {} deleted, {} not in the worktree, {} with a path the file cannot hold, {} submodules not checked out\n",
         plan.restore.len(),
@@ -267,7 +269,7 @@ pub(super) fn restore_inputs_scoped(
     ))
 }
 
-fn remove_restored(path: &Path) -> Result<(), CiError> {
+pub(super) fn remove_restored(path: &Path) -> Result<(), CiError> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),

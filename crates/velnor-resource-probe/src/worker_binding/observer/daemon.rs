@@ -10,6 +10,7 @@ use rustix::fs::{
 use crate::{
     ProbeError,
     filesystem::DOCKER_ROOT,
+    proc_vanished::io_vanished,
     worker_binding::{DockerRootObjectIdentity, ProcessWitness, StorageAttachmentObservation},
 };
 
@@ -61,13 +62,13 @@ pub(super) fn observe_selected_daemon(
         let Some(executable_before) = daemon_executable_identity(pid)? else {
             continue;
         };
-        let witness = observe_current_process(pid)?;
-        let candidate_root = process_docker_root(pid, docker_root_path)?;
-        if daemon_executable_identity(pid)? != Some(executable_before) {
-            return Err(ProbeError::Invalid("daemon_executable_changed"));
-        }
-        if let Some(candidate_root) = candidate_root {
-            candidates.push((witness, executable_before, candidate_root));
+        match observe_candidate(pid, executable_before, docker_root_path) {
+            Ok(candidate) => candidates.extend(candidate),
+            Err(error) => {
+                if daemon_executable_identity(pid)?.is_some() {
+                    return Err(error);
+                }
+            }
         }
     }
     let (daemon, executable_identity) = unique_candidate(candidates, &root_identity)?;
@@ -80,6 +81,19 @@ pub(super) fn observe_selected_daemon(
         return Err(ProbeError::Invalid("selected_daemon_changed"));
     }
     Ok((daemon, root_identity))
+}
+
+fn observe_candidate(
+    pid: u32,
+    executable_before: ExecutableIdentity,
+    docker_root_path: &str,
+) -> Result<Option<(ProcessWitness, ExecutableIdentity, DockerRootObjectIdentity)>, ProbeError> {
+    let witness = observe_current_process(pid)?;
+    let candidate_root = process_docker_root(pid, docker_root_path)?;
+    if daemon_executable_identity(pid)? != Some(executable_before) {
+        return Err(ProbeError::Invalid("daemon_executable_changed"));
+    }
+    Ok(candidate_root.map(|root| (witness, executable_before, root)))
 }
 
 fn unique_candidate(
@@ -120,7 +134,7 @@ fn daemon_executable_identity(pid: u32) -> Result<Option<ExecutableIdentity>, Pr
     let path = format!("{PROC_ROOT}/{pid}/comm");
     let bytes = match read_bounded(&path, PROC_FILE_LIMIT, "proc_comm") {
         Ok(bytes) => bytes,
-        Err(ProbeError::Read(_, error)) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(ProbeError::Read(_, error)) if io_vanished(&error) => {
             return Ok(None);
         }
         Err(error) => return Err(error),
@@ -130,7 +144,7 @@ fn daemon_executable_identity(pid: u32) -> Result<Option<ExecutableIdentity>, Pr
     }
     let executable = match fs::read_link(format!("{PROC_ROOT}/{pid}/exe")) {
         Ok(path) => path,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if io_vanished(&error) => return Ok(None),
         Err(error) => return Err(ProbeError::Read("proc_executable", error)),
     };
     let executable = executable.to_string_lossy();
@@ -184,7 +198,7 @@ fn process_docker_root(
         Mode::empty(),
     ) {
         Ok(process_root) => process_root,
-        Err(rustix::io::Errno::NOENT) => return Ok(None),
+        Err(rustix::io::Errno::NOENT | rustix::io::Errno::SRCH) => return Ok(None),
         Err(error) => return Err(ProbeError::Read("process_root", error.into())),
     };
     let components = docker_root_path

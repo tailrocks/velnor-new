@@ -131,6 +131,7 @@ pub(super) fn run_report(args: &ReportArgs) -> Result<String, CiError> {
     let summary = metrics.summary();
     for invocation in &mut metrics.invocations {
         invocation.provenance = None;
+        invocation.graph_environment = None;
     }
     fs::write(
         temp("ci-metrics.json"),

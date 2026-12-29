@@ -24,6 +24,45 @@ impl MacosVersion {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MacosRelease {
+    Monterey,
+    Ventura,
+    Sonoma,
+    Sequoia,
+    Tahoe,
+    GoldenGate,
+}
+
+impl MacosRelease {
+    pub const NEWEST: Self = Self::GoldenGate;
+
+    #[must_use]
+    pub fn of_target(target: &str) -> Option<Self> {
+        match MacosVersion::parse(target)?.major {
+            12 => Some(Self::Monterey),
+            13 => Some(Self::Ventura),
+            14 => Some(Self::Sonoma),
+            15 => Some(Self::Sequoia),
+            26 => Some(Self::Tahoe),
+            27 => Some(Self::GoldenGate),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn codename(self) -> &'static str {
+        match self {
+            Self::Monterey => "monterey",
+            Self::Ventura => "ventura",
+            Self::Sonoma => "sonoma",
+            Self::Sequoia => "sequoia",
+            Self::Tahoe => "tahoe",
+            Self::GoldenGate => "golden_gate",
+        }
+    }
+}
+
 fn digits(part: &str) -> Option<u32> {
     let valid = (1..=2).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit());
     valid.then(|| part.parse().ok()).flatten()
