@@ -246,7 +246,9 @@ impl<'a> Carrier<'a> {
         }
         let kind = if ignored {
             Kind::Ignored
-        } else if let Some(renamed) = renamed_job {
+        } else if let Some(renamed) =
+            renamed_job.filter(|job| run.finished() && job.attempt >= run.run_attempt)
+        {
             Kind::Real(Verdict::Renamed {
                 conclusion: renamed
                     .conclusion

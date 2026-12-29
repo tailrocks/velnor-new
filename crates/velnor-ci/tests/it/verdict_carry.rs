@@ -6,8 +6,8 @@ use serde_json::json;
 use crate::verdict_carry_rerun::after_a_re_run;
 use crate::verdict_carry_server::status;
 use crate::verdict_carry_world::{
-    CARRIED, CARRY, HEAD, RECORD, TOKEN, carry, job, jobs, one, real, required, run, runs,
-    runs_route, scene, started_at, with,
+    CARRIED, CARRY, HEAD, MORE_POLLS, RECORD, TOKEN, carry, job, jobs, one, real, required, run,
+    runs, runs_route, scene, started_at, with,
 };
 use crate::verdict_carry_world::{Carried, carry_with, scene_with};
 
@@ -134,6 +134,29 @@ fn a_newer_renamed_required_job_that_did_not_skip_fails_closed() {
         carried.output
     );
     assert!(carried.output.contains("failure"), "{}", carried.output);
+}
+
+#[test]
+fn an_unfinished_run_whose_required_job_is_renamed_is_waited_for_not_settled() {
+    let carried = scene_with(
+        vec![
+            runs(&[run(10, "completed"), run(11, "in_progress")]),
+            runs(&[run(10, "completed"), run(11, "completed")]),
+        ],
+        vec![
+            one(10, real(Some("success"))),
+            (
+                11,
+                vec![
+                    jobs(&[job(RENAMED_REQUIRED, None, &[])]),
+                    jobs(&[job(RENAMED_REQUIRED, Some("skipped"), &[])]),
+                ],
+            ),
+        ],
+        &MORE_POLLS,
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert_eq!(carried.calls(&runs_route()), 2);
 }
 
 #[test]
