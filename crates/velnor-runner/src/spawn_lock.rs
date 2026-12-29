@@ -25,24 +25,24 @@ pub(crate) fn spawn<T>(
     let _guard = guard();
     let mut handles = Vec::with_capacity(fds.len());
     for fd in fds {
-        let flags = match fcntl_getfd(*fd) {
-            Ok(flags) => flags,
-            Err(error) => {
-                let _ = restore(&handles);
-                return Err(error.into());
-            }
-        };
+        let flags = fcntl_getfd(*fd).map_err(io::Error::from)?;
         handles.push((*fd, flags));
+    }
+    for (index, (fd, _)) in handles.iter().enumerate() {
         if let Err(error) = fcntl_setfd(*fd, FdFlags::empty()) {
-            let _ = restore(&handles);
+            let _ = restore(&handles[..index]);
             return Err(error.into());
         }
     }
     let result = call();
-    if let Some(error) = restore(&handles) {
-        return Err(error);
+    let restored = restore(&handles);
+    match result {
+        Ok(value) => match restored {
+            Some(error) => Err(error),
+            None => Ok(value),
+        },
+        Err(error) => Err(error),
     }
-    result
 }
 
 fn restore(handles: &[(BorrowedFd<'_>, FdFlags)]) -> Option<io::Error> {

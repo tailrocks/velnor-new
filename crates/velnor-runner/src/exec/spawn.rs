@@ -70,6 +70,24 @@ pub(super) fn spawn(spec: &ProcessSpec<'_>) -> std::io::Result<Child> {
         .stderr(Stdio::piped())
         .process_group(0)
         .kill_on_drop(true);
-    let inherited: Vec<BorrowedFd<'_>> = spec.inherit.iter().map(|file| file.as_fd()).collect();
+    let inherited: Vec<BorrowedFd<'_>> = spec
+        .inherit
+        .iter()
+        .map(|file| file.as_fd())
+        .chain(held_fd(spec))
+        .collect();
     crate::spawn_lock::spawn(&inherited, || command.spawn())
+}
+
+#[cfg(target_os = "linux")]
+fn held_fd<'a>(spec: &ProcessSpec<'a>) -> Option<BorrowedFd<'a>> {
+    match &spec.exec {
+        ExecSpec::Confined { held, .. } => *held,
+        ExecSpec::Direct(_) => None,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn held_fd<'a>(_spec: &ProcessSpec<'a>) -> Option<BorrowedFd<'a>> {
+    None
 }
