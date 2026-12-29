@@ -64,7 +64,7 @@
       {
         "id": "mbx_cache",
         "name": "Restore MBX objects",
-        "uses": "jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de",
+        "uses": "jdx/mr-boxington-action@b3ef673bd77c5426927fe8836c6185cdae04c2dd",
         "with": {
           "cache-generation": "velnor-mbx-2.1.0-share-out-dir-disabled-v1",
           "github-cache-mode": "objects",

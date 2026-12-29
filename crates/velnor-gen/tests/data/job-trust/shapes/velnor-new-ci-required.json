@@ -28,6 +28,10 @@
     "runs-on": "${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.id == github.event.repository.id) && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
     "steps": [
       {
+        "name": "${{ (github.event_name == 'pull_request' && github.event.pull_request.draft != true && !((github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null))))) && format('Record a carried verdict for pull request {0} into {1}', github.event.pull_request.number, github.event.pull_request.base.ref) || github.event_name == 'pull_request' && format('Record the verdict for pull request {0} into {1}', github.event.pull_request.number, github.event.pull_request.base.ref) || 'Record a verdict of no pull request' }}",
+        "run": "true"
+      },
+      {
         "if": "${{ github.event.pull_request.draft == true }}",
         "name": "Say why: CI is not requested on a draft pull request",
         "run": "echo \"::error title=Draft::CI is not requested on a draft pull request, so its jobs were skipped and Required fails. Mark the pull request ready\""
@@ -47,17 +51,17 @@
       },
       {
         "if": "${{ github.event.pull_request.draft != true && (!((github.event.pull_request.head.repo.full_name != github.repository || ((github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)))) || github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name != github.repository || (github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'ci:run') || contains(github.event.pull_request.labels.*.name, 'ci:auto'))))) }}",
-        "name": "Install velnor-ci 0.1.131",
+        "name": "Install velnor-ci 0.1.143",
         "uses": "tailrocks/velnor-new/actions/setup-velnor@467bbaead682ccd497d82e5dc60e53ef50b70f03",
         "with": {
           "sha256-linux-arm64": "229490e67cf7ff0a5933458059118223b9120771534607052a42e951b20f1a77",
           "sha256-linux-x64": "bc0315e9433084d25c8a6aa024a2099f7aea84f833b5b787979041d5dbee3954",
-          "version": "0.1.131"
+          "version": "0.1.143"
         }
       },
       {
         "env": {
-          "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+          "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$VELNOR_CI_BIN/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
           "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
           "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '4f43e081108120d0300db5cd83cadc29a1e936d3d04f5ea70ae253ce3aa8ee26' || runner.os == 'Linux' && runner.arch == 'ARM64' && '615b3aadd0108aa65a435161671740c28fa1856c0984b3f117605c8441324af5' || '' }}"
         },
@@ -172,17 +176,17 @@
           "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
         },
         {
-          "name": "Install velnor-ci 0.1.131",
+          "name": "Install velnor-ci 0.1.143",
           "uses": "tailrocks/velnor-new/actions/setup-velnor@467bbaead682ccd497d82e5dc60e53ef50b70f03",
           "with": {
             "sha256-linux-arm64": "229490e67cf7ff0a5933458059118223b9120771534607052a42e951b20f1a77",
             "sha256-linux-x64": "bc0315e9433084d25c8a6aa024a2099f7aea84f833b5b787979041d5dbee3954",
-            "version": "0.1.131"
+            "version": "0.1.143"
           }
         },
         {
           "env": {
-            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$VELNOR_CI_BIN/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
             "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
             "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '4f43e081108120d0300db5cd83cadc29a1e936d3d04f5ea70ae253ce3aa8ee26' || runner.os == 'Linux' && runner.arch == 'ARM64' && '615b3aadd0108aa65a435161671740c28fa1856c0984b3f117605c8441324af5' || '' }}"
           },
@@ -660,17 +664,17 @@
           "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
         },
         {
-          "name": "Install velnor-ci 0.1.131",
+          "name": "Install velnor-ci 0.1.143",
           "uses": "tailrocks/velnor-new/actions/setup-velnor@467bbaead682ccd497d82e5dc60e53ef50b70f03",
           "with": {
             "sha256-linux-arm64": "229490e67cf7ff0a5933458059118223b9120771534607052a42e951b20f1a77",
             "sha256-linux-x64": "bc0315e9433084d25c8a6aa024a2099f7aea84f833b5b787979041d5dbee3954",
-            "version": "0.1.131"
+            "version": "0.1.143"
           }
         },
         {
           "env": {
-            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$VELNOR_CI_BIN/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
             "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
             "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '4f43e081108120d0300db5cd83cadc29a1e936d3d04f5ea70ae253ce3aa8ee26' || runner.os == 'Linux' && runner.arch == 'ARM64' && '615b3aadd0108aa65a435161671740c28fa1856c0984b3f117605c8441324af5' || '' }}"
           },
@@ -896,17 +900,17 @@
           "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
         },
         {
-          "name": "Install velnor-ci 0.1.131",
+          "name": "Install velnor-ci 0.1.143",
           "uses": "tailrocks/velnor-new/actions/setup-velnor@467bbaead682ccd497d82e5dc60e53ef50b70f03",
           "with": {
             "sha256-linux-arm64": "229490e67cf7ff0a5933458059118223b9120771534607052a42e951b20f1a77",
             "sha256-linux-x64": "bc0315e9433084d25c8a6aa024a2099f7aea84f833b5b787979041d5dbee3954",
-            "version": "0.1.131"
+            "version": "0.1.143"
           }
         },
         {
           "env": {
-            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$VELNOR_CI_BIN/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
             "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
             "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '4f43e081108120d0300db5cd83cadc29a1e936d3d04f5ea70ae253ce3aa8ee26' || runner.os == 'Linux' && runner.arch == 'ARM64' && '615b3aadd0108aa65a435161671740c28fa1856c0984b3f117605c8441324af5' || '' }}"
           },
@@ -1482,17 +1486,17 @@
           "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
         },
         {
-          "name": "Install velnor-ci 0.1.131",
+          "name": "Install velnor-ci 0.1.143",
           "uses": "tailrocks/velnor-new/actions/setup-velnor@467bbaead682ccd497d82e5dc60e53ef50b70f03",
           "with": {
             "sha256-linux-arm64": "229490e67cf7ff0a5933458059118223b9120771534607052a42e951b20f1a77",
             "sha256-linux-x64": "bc0315e9433084d25c8a6aa024a2099f7aea84f833b5b787979041d5dbee3954",
-            "version": "0.1.131"
+            "version": "0.1.143"
           }
         },
         {
           "env": {
-            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$VELNOR_CI_BIN/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
             "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
             "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '4f43e081108120d0300db5cd83cadc29a1e936d3d04f5ea70ae253ce3aa8ee26' || runner.os == 'Linux' && runner.arch == 'ARM64' && '615b3aadd0108aa65a435161671740c28fa1856c0984b3f117605c8441324af5' || '' }}"
           },
@@ -1944,17 +1948,17 @@
           "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
         },
         {
-          "name": "Install velnor-ci 0.1.131",
+          "name": "Install velnor-ci 0.1.143",
           "uses": "tailrocks/velnor-new/actions/setup-velnor@467bbaead682ccd497d82e5dc60e53ef50b70f03",
           "with": {
             "sha256-linux-arm64": "229490e67cf7ff0a5933458059118223b9120771534607052a42e951b20f1a77",
             "sha256-linux-x64": "bc0315e9433084d25c8a6aa024a2099f7aea84f833b5b787979041d5dbee3954",
-            "version": "0.1.131"
+            "version": "0.1.143"
           }
         },
         {
           "env": {
-            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$VELNOR_CI_BIN/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
             "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
             "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '4f43e081108120d0300db5cd83cadc29a1e936d3d04f5ea70ae253ce3aa8ee26' || runner.os == 'Linux' && runner.arch == 'ARM64' && '615b3aadd0108aa65a435161671740c28fa1856c0984b3f117605c8441324af5' || '' }}"
           },
@@ -2020,17 +2024,17 @@
           "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
         },
         {
-          "name": "Install velnor-ci 0.1.131",
+          "name": "Install velnor-ci 0.1.143",
           "uses": "tailrocks/velnor-new/actions/setup-velnor@467bbaead682ccd497d82e5dc60e53ef50b70f03",
           "with": {
             "sha256-linux-arm64": "229490e67cf7ff0a5933458059118223b9120771534607052a42e951b20f1a77",
             "sha256-linux-x64": "bc0315e9433084d25c8a6aa024a2099f7aea84f833b5b787979041d5dbee3954",
-            "version": "0.1.131"
+            "version": "0.1.143"
           }
         },
         {
           "env": {
-            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$VELNOR_CI_BIN/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
             "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
             "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '4f43e081108120d0300db5cd83cadc29a1e936d3d04f5ea70ae253ce3aa8ee26' || runner.os == 'Linux' && runner.arch == 'ARM64' && '615b3aadd0108aa65a435161671740c28fa1856c0984b3f117605c8441324af5' || '' }}"
           },

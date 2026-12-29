@@ -66,8 +66,7 @@
   },
   {
     "jobs": [
-      "family",
-      "family-3"
+      "family"
     ],
     "regions": [
       "window"
@@ -1525,23 +1524,6 @@
   },
   {
     "jobs": [
-      "family-3"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "name": "Install velnor-ci 0.1.124",
-      "uses": "tailrocks/velnor-new/actions/setup-velnor@4652dfef59d5f2a3e2a8e963067e4df98aa0bafd",
-      "with": {
-        "sha256-linux-arm64": "97540825bb5622ea52121cfb5f906fe209a5493900ace6f8dc9368cf95129eb7",
-        "sha256-linux-x64": "4f8f8b3e778edda3d556929696bf0f205bffe52b64f86f354907ba0069421416",
-        "version": "0.1.124"
-      }
-    }
-  },
-  {
-    "jobs": [
       "build-app-linux-x64-3",
       "build-app-linux-x64-4",
       "family",
@@ -1558,70 +1540,6 @@
         "sha256-linux-arm64": "56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6",
         "sha256-linux-x64": "10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e",
         "sha256-macos-arm64": "39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607",
-        "version": "0.1.125"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "finalize",
-      "release-pr",
-      "tag",
-      "tag-3",
-      "tag-4"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "name": "Install velnor-ci 0.1.125",
-      "uses": "tailrocks/velnor-new/actions/setup-velnor@46f7a043952f82ef1a78d8ebb63143faca8f268c",
-      "with": {
-        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
-        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
-        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
-        "version": "0.1.125"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "family",
-      "family-2",
-      "release-pr",
-      "tag-2"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "name": "Install velnor-ci 0.1.125",
-      "uses": "tailrocks/velnor-new/actions/setup-velnor@911bef6ec7c6d84f864369d6dad43b8ae1edf702",
-      "with": {
-        "sha256-linux-arm64": "a5d66effbe6557b97541ca466c24abcde731043508d3db6e1336edf2d6d0117a",
-        "sha256-linux-x64": "79357c15479702f6b9da8a7d5ec93076a8ca090c16f8e62ecdb616caf636d2a6",
-        "sha256-macos-arm64": "3ec8b464d1ffb7a479ec295ef7bcf978696b9fe9f5363177d665d0aa479ce6a4",
-        "version": "0.1.125"
-      }
-    }
-  },
-  {
-    "jobs": [
-      "gate",
-      "release-pr",
-      "tag",
-      "tag-5"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "name": "Install velnor-ci 0.1.125",
-      "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
-      "with": {
-        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
-        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
-        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
         "version": "0.1.125"
       }
     }
@@ -4576,24 +4494,6 @@
   },
   {
     "jobs": [
-      "family",
-      "notify-tap"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "name": "Install velnor-ci 0.1.132",
-      "uses": "tailrocks/velnor-new/actions/setup-velnor@467bbaead682ccd497d82e5dc60e53ef50b70f03",
-      "with": {
-        "sha256-linux-arm64": "229490e67cf7ff0a5933458059118223b9120771534607052a42e951b20f1a77",
-        "sha256-linux-x64": "bc0315e9433084d25c8a6aa024a2099f7aea84f833b5b787979041d5dbee3954",
-        "version": "0.1.132"
-      }
-    }
-  },
-  {
-    "jobs": [
       "family"
     ],
     "regions": [
@@ -4664,26 +4564,6 @@
       "if": "${{ !cancelled() && steps.app.outcome == 'success' && steps.app.outputs.token != '' }}",
       "name": "Start the update of tablerock",
       "run": "velnor-ci homebrew dispatch --tap=tailrocks/homebrew-tablerock --formula=tablerock --tag=\"$TAG\""
-    }
-  },
-  {
-    "jobs": [
-      "family",
-      "notify-tap",
-      "notify-tap-2"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "name": "Install velnor-ci 0.1.132",
-      "uses": "tailrocks/velnor-new/actions/setup-velnor@911bef6ec7c6d84f864369d6dad43b8ae1edf702",
-      "with": {
-        "sha256-linux-arm64": "a5d66effbe6557b97541ca466c24abcde731043508d3db6e1336edf2d6d0117a",
-        "sha256-linux-x64": "79357c15479702f6b9da8a7d5ec93076a8ca090c16f8e62ecdb616caf636d2a6",
-        "sha256-macos-arm64": "3ec8b464d1ffb7a479ec295ef7bcf978696b9fe9f5363177d665d0aa479ce6a4",
-        "version": "0.1.132"
-      }
     }
   },
   {
@@ -4969,23 +4849,6 @@
   },
   {
     "jobs": [
-      "family"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "name": "Install velnor-ci 0.1.131",
-      "uses": "tailrocks/velnor-new/actions/setup-velnor@467bbaead682ccd497d82e5dc60e53ef50b70f03",
-      "with": {
-        "sha256-linux-arm64": "229490e67cf7ff0a5933458059118223b9120771534607052a42e951b20f1a77",
-        "sha256-linux-x64": "bc0315e9433084d25c8a6aa024a2099f7aea84f833b5b787979041d5dbee3954",
-        "version": "0.1.131"
-      }
-    }
-  },
-  {
-    "jobs": [
       "rust-3"
     ],
     "regions": [
@@ -5022,10 +4885,7 @@
   },
   {
     "jobs": [
-      "private-sources-2",
-      "private-sources-4",
-      "release-pr",
-      "tag"
+      "private-sources-2"
     ],
     "regions": [
       "before"
@@ -5446,6 +5306,129 @@
       "if": "${{ steps.newest.outputs.newest == 'true' }}",
       "name": "Check that release-plz would tag the verified commit",
       "run": "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --branch-prefix=release-plz-app-"
+    }
+  },
+  {
+    "jobs": [
+      "gate",
+      "release-pr",
+      "tag",
+      "tag-5"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.143",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+      "with": {
+        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+        "version": "0.1.143"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "finalize",
+      "release-pr",
+      "tag",
+      "tag-3",
+      "tag-4"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.143",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@46f7a043952f82ef1a78d8ebb63143faca8f268c",
+      "with": {
+        "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+        "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+        "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+        "version": "0.1.143"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "family",
+      "family-2",
+      "notify-tap",
+      "notify-tap-2",
+      "release-pr",
+      "tag-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.143",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@911bef6ec7c6d84f864369d6dad43b8ae1edf702",
+      "with": {
+        "sha256-linux-arm64": "a5d66effbe6557b97541ca466c24abcde731043508d3db6e1336edf2d6d0117a",
+        "sha256-linux-x64": "79357c15479702f6b9da8a7d5ec93076a8ca090c16f8e62ecdb616caf636d2a6",
+        "sha256-macos-arm64": "3ec8b464d1ffb7a479ec295ef7bcf978696b9fe9f5363177d665d0aa479ce6a4",
+        "version": "0.1.143"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "family",
+      "notify-tap"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.143",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@467bbaead682ccd497d82e5dc60e53ef50b70f03",
+      "with": {
+        "sha256-linux-arm64": "229490e67cf7ff0a5933458059118223b9120771534607052a42e951b20f1a77",
+        "sha256-linux-x64": "bc0315e9433084d25c8a6aa024a2099f7aea84f833b5b787979041d5dbee3954",
+        "version": "0.1.143"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "family"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.143",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@4652dfef59d5f2a3e2a8e963067e4df98aa0bafd",
+      "with": {
+        "sha256-linux-arm64": "97540825bb5622ea52121cfb5f906fe209a5493900ace6f8dc9368cf95129eb7",
+        "sha256-linux-x64": "4f8f8b3e778edda3d556929696bf0f205bffe52b64f86f354907ba0069421416",
+        "version": "0.1.143"
+      }
+    }
+  },
+  {
+    "jobs": [
+      "family",
+      "private-sources-4",
+      "private-sources-5",
+      "release-pr",
+      "tag"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "name": "Install velnor-ci 0.1.143",
+      "uses": "tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36",
+      "with": {
+        "sha256-linux-arm64": "56d836fd2ae8135b5306f154b3287dfe81328f7a89b0528b3b912fab6e6916a6",
+        "sha256-linux-x64": "10e3511ab3d2f211366c6fd3633474f4a74ee6750b16b52c90758c0e8321dd3e",
+        "sha256-macos-arm64": "39431db3aeccf193088fa8845896c627e3da004f683d4d4699d3d697c808c607",
+        "version": "0.1.143"
+      }
     }
   }
 ]

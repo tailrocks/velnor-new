@@ -5,8 +5,8 @@ use std::error::Error;
 use std::fs;
 
 use velnor_model::RELEASE_WORKFLOW_PATH;
-use velnor_model::helper_gates::PRIVATE_HANDOFF_HELPER;
-use crate::release_fixture::APP_MINT_FLOOR;
+use velnor_model::helper_gates::{PREFLIGHT_APP_HELPER, PRIVATE_HANDOFF_HELPER};
+use crate::release_fixture::RELEASE_HELPER_FLOOR;
 use crate::step_refs_sweep::gate_patch;
 
 use super::release_tag_push_cargo_config::{
@@ -24,7 +24,7 @@ use crate::release_yml_private::rendered_release_at;
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn pin() -> Result<String, Box<dyn Error>> {
-    Ok(format!("0.1.{}", gate_patch("release_app_slug")?))
+    Ok(format!("0.1.{}", gate_patch("release_app_slug")?.max(PREFLIGHT_APP_HELPER.patch())))
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn no_job_that_holds_a_secret_or_write_permission_checks_out_or_installs_tools()
 #[test]
 fn a_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_floor_and_the_pin()
 -> TestResult {
-    token_comes_before_untrusted_steps(APP_MINT_FLOOR)?;
+    token_comes_before_untrusted_steps(RELEASE_HELPER_FLOOR)?;
     token_comes_before_untrusted_steps(&pin()?)
 }
 
@@ -62,7 +62,7 @@ fn a_release_plz_private_sources_build_job_takes_its_token_before_any_untrusted_
 
 fn handoff_pin() -> String {
     let (major, minor, patch) = PRIVATE_HANDOFF_HELPER.first();
-    format!("{major}.{minor}.{patch}")
+    format!("{major}.{}.{}", minor, patch.max(143))
 }
 
 #[test]
@@ -82,11 +82,14 @@ fn a_handoff_keyed_release_plz_release_holds_the_key_and_token_only_in_the_priva
 
 #[test]
 fn the_invariant_refuses_a_release_without_the_handoff_producer_job() -> TestResult {
-    let below = format!("0.1.{}", PRIVATE_HANDOFF_HELPER.patch() - 1);
-    let refusal =
-        handoff_holds_the_key_and_token_only_in_the_private_sources_job(&rendered_release_at(&below, true)?)
-            .err()
-            .map(|e| e.to_string());
+    let mut rendered = rendered_release_at(&handoff_pin(), true)?;
+    rendered.workflow["jobs"]
+        .as_object_mut()
+        .ok_or("no jobs")?
+        .remove("private-sources");
+    let refusal = handoff_holds_the_key_and_token_only_in_the_private_sources_job(&rendered)
+        .err()
+        .map(|e| e.to_string());
     assert_eq!(refusal.as_deref(), Some("no private-sources job"));
     Ok(())
 }

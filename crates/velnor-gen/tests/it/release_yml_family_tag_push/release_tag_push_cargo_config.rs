@@ -42,7 +42,7 @@ fn runs_release_plz(workflow: &Value) -> bool {
 fn violations(workflow: &Value, skip_builds: bool) -> Result<Vec<String>, Box<dyn Error>> {
     let mut found = Vec::new();
     for (id, job) in jobs(workflow)? {
-        if (skip_builds && id == BUILD) || !holds_authority(workflow, job) {
+        if (skip_builds && (id == BUILD || id == "private-sources")) || !holds_authority(workflow, job) {
             continue;
         }
         for step in steps(job) {

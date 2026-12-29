@@ -82,7 +82,12 @@ fn validate_verified_and_app(verified: &str, app: &str) -> Result<(), CiError> {
             verified.escape_debug()
         )));
     }
-    if app.is_empty() || SHARED_BOT_SLUGS.contains(&app) {
+    if app.is_empty() {
+        return Err(CiError::new(
+            "the release App slug is empty; name the release App of the repository",
+        ));
+    }
+    if SHARED_BOT_SLUGS.contains(&app) {
         return Err(CiError::new(format!(
             "App slug {app:?} is a shared bot that any repository can act as; name the release App of the repository"
         )));

@@ -205,6 +205,7 @@ mod job_trust_boundary_exception_shape;
 mod job_trust_boundary_exceptions;
 mod job_trust_boundary_helpers;
 mod job_trust_boundary_release_plz;
+mod job_trust_boundary_renderer_scripts;
 mod job_trust_boundary_scripts;
 mod lint_checks;
 mod lint_task_edges;

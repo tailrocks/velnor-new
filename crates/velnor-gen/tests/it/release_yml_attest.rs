@@ -4,7 +4,7 @@
 use std::error::Error;
 
 use crate::release_fixture::{
-    APP, APP_MINT_FLOOR, TOOLS, TWO_BINARIES, jobs, render, render_pinned, steps, uses,
+    APP, RELEASE_HELPER_FLOOR, TOOLS, TWO_BINARIES, jobs, render, render_pinned, steps, uses,
 };
 use crate::release_yml_binaries::{job, permissions};
 use crate::yaml_tree::Node;
@@ -77,13 +77,13 @@ fn attest_true_adds_a_pinned_provenance_step_over_the_assets_and_checksums_in_th
 
 #[test]
 fn attest_false_or_absent_leaves_the_workflow_unchanged() -> TestResult {
-    let (plain, _) = render_pinned(&[APP, TOOLS], Some(TWO_BINARIES), APP_MINT_FLOOR)?;
+    let (plain, _) = render_pinned(&[APP, TOOLS], Some(TWO_BINARIES), RELEASE_HELPER_FLOOR)?;
     let explicit = TWO_BINARIES.replacen(
         "package = \"app\"\n",
         "package = \"app\"\nattest = false\n",
         1,
     );
-    let (off, tree) = render_pinned(&[APP, TOOLS], Some(&explicit), APP_MINT_FLOOR)?;
+    let (off, tree) = render_pinned(&[APP, TOOLS], Some(&explicit), RELEASE_HELPER_FLOOR)?;
     assert_eq!(plain, off);
     assert!(!plain.contains("attest"));
     assert!(!plain.contains("id-token"));
@@ -365,6 +365,13 @@ fn verification_downloads_checks_unpacks_and_runs_the_pinned_gh() -> TestResult 
     );
     let unpack_run = all[unpack].get("run").and_then(Node::text).ok_or("no unpack")?;
     assert!(unpack_run.contains("gh_2.104.0_linux_amd64/bin/gh"), "{unpack_run}");
+    let verify_run = run_of(&all[first_verify]).ok_or("no verify command")?;
+    assert!(
+        verify_run.starts_with(
+            "\"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify "
+        ),
+        "{verify_run}"
+    );
     for step in [&all[download], &all[write], &all[digest], &all[unpack]] {
         assert!(step.get("env").is_none(), "{step:?}");
     }

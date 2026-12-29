@@ -17,7 +17,7 @@ use crate::golden_modes::copy;
 use crate::pipeline::pin_for_keys;
 use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_family_fixture::family_view;
-use crate::release_fixture::{APP, LOCK, TOOLS, release_view, steps};
+use crate::release_fixture::{APP, LOCK, RELEASE_HELPER_FLOOR, TOOLS, release_view, steps};
 use crate::release_unguarded::expected_release;
 use crate::release_yml_binaries::job;
 use crate::yaml_tree::{Node, parse};
@@ -45,7 +45,7 @@ fn package_release(config: &str, script: &str) -> Result<Node, Box<dyn Error>> {
 }
 
 fn family_release(config: &str) -> Result<Node, Box<dyn Error>> {
-    let view = family_view("0.1.81", config, false)?;
+    let view = family_view(RELEASE_HELPER_FLOOR, config, false)?;
     let mut view = tracked(view, SCRIPT)?;
     pin_for_keys(&mut view)?;
     workflow(&view)
@@ -149,7 +149,7 @@ fn a_private_source_fetch_runs_offline_before_the_repository_script_runs() -> Te
     );
     view.files.insert(
         LOCK_PATH,
-        LOCK.replace("0.1.81", "0.1.134").into_bytes(),
+        LOCK.replace("0.1.81", RELEASE_HELPER_FLOOR).into_bytes(),
     );
     pin_for_keys(&mut view)?;
     let tree = workflow(&view)?;
@@ -167,7 +167,7 @@ fn a_private_source_fetch_runs_offline_before_the_repository_script_runs() -> Te
 #[test]
 fn the_key_is_refused_below_the_helper_release_that_parses_it_and_accepted_at_it() -> TestResult {
     let view = tracked(release_view(&[APP], Some(GNU))?, SCRIPT)?;
-    for (version, accepted) in [("0.1.124", false), ("0.1.125", true)] {
+    for (version, accepted) in [("0.1.124", false), (RELEASE_HELPER_FLOOR, true)] {
         let mut pinned = view.clone();
         pinned
             .files

@@ -5,7 +5,7 @@ use std::error::Error;
 
 use velnor_model::RELEASE_WORKFLOW_PATH;
 
-use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, TOOLS, is_app_token, release_view, steps};
+use crate::release_fixture::{APP, LOCK, RELEASE_HELPER_FLOOR, TOOLS, is_app_token, release_view, steps};
 use crate::release_unguarded::expected_release;
 use crate::yaml_tree::{Node, parse};
 
@@ -54,7 +54,7 @@ fn refuse_steps(version: &str) -> Result<Vec<Step>, Box<dyn Error>> {
 #[test]
 fn a_helper_that_knows_the_flag_gets_every_pattern_the_live_repository_and_the_token() -> TestResult
 {
-    let found = refuse_steps(APP_MINT_FLOOR)?;
+    let found = refuse_steps(RELEASE_HELPER_FLOOR)?;
     assert_eq!(found.len(), 2);
     for (id, step) in found {
         let prefixes =

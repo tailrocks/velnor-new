@@ -66,7 +66,10 @@ fn sweep_job(
         Err(error)
             if matches!(
                 error.downcast_ref::<GenerateError>(),
-                Some(GenerateError::MachoHelperTooOld(_))
+                Some(
+                    GenerateError::MachoHelperTooOld(_)
+                    | GenerateError::PreflightAppHelperTooOld(_),
+                )
             ) =>
         {
             return Ok((0, Vec::new()));
@@ -267,7 +270,10 @@ fn every_steps_reference_in_the_release_workflow_names_a_step_of_its_own_job() -
             let effective = pinned(&mut repo, patch)?;
             if rendered.insert((release_toml, effective)) {
                 let files = match expected_release(&repo) {
-                    Err(GenerateError::MachoHelperTooOld(_)) => continue,
+                    Err(
+                        GenerateError::MachoHelperTooOld(_)
+                        | GenerateError::PreflightAppHelperTooOld(_),
+                    ) => continue,
                     Err(error) if below_app_mint(&error) => continue,
                     other => other?,
                 };
