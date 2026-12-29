@@ -112,8 +112,20 @@ impl World {
     }
 
     pub(crate) fn start_downloading(&self, job: &Path, server: &Server) -> Result<Child> {
+        self.start_downloading_with(job, server, &[])
+    }
+
+    pub(crate) fn start_downloading_with(
+        &self,
+        job: &Path,
+        server: &Server,
+        extra: &[(&str, &str)],
+    ) -> Result<Child> {
         let digest = double_digest()?;
-        self.start(job, &[(BASE_URL, &server.base()), (DIGEST, &digest)])
+        let base = server.base();
+        let mut env = vec![(BASE_URL, base.as_str()), (DIGEST, digest.as_str())];
+        env.extend_from_slice(extra);
+        self.start(job, &env)
     }
 
     pub(crate) fn run_with_pinned_digest(&self, job: &Path, server: &Server) -> Result<Ran> {

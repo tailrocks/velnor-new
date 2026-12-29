@@ -97,8 +97,8 @@ impl Isolation {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn root(&self) -> &Path {
-        &self.root
+    pub(super) fn write_dirs(&self) -> [PathBuf; 4] {
+        ["home", "system", "cache", "tmp"].map(|name| self.root.join(name))
     }
 
     pub(super) fn config_dir(&self) -> PathBuf {

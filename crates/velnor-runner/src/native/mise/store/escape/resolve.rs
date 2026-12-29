@@ -323,7 +323,12 @@ impl<'a> Resolver<'a> {
             let done = match kind {
                 FileType::Directory => self.descend(&mut state, name, &next, tail)?,
                 FileType::Symlink => self.jump(&mut state, name, next, tail)?,
-                _ => Some(Reached::Other),
+                _ => {
+                    if tail.contains(&Component::ParentDir) {
+                        return Err(escapes(self.link));
+                    }
+                    Some(Reached::Other)
+                }
             };
             if let Some(reached) = done {
                 return Ok(reached);

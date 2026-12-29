@@ -276,7 +276,7 @@ fn mise_action_confines_mise_writes_on_linux() -> Result<()> {
     let binary_dir = world.job_binary_dir();
     let home = world.home();
     let hook = format!(
-        "mkdir -p \"$MISE_DATA_DIR/installs\"\ntouch \"$MISE_DATA_DIR/installs/allowed\"\nln -s '{outside}/escaped' \"$MISE_DATA_DIR/installs/escape\"\nif touch \"$MISE_DATA_DIR/installs/escape\"; then touch \"$MISE_DATA_DIR/installs/leaked\"; fi\nrm -f \"$MISE_DATA_DIR/installs/escape\"\nif touch '{binary}/escape'; then touch \"$MISE_DATA_DIR/installs/binary-leaked\"; fi\nif touch '{home}/escape'; then touch \"$MISE_DATA_DIR/installs/home-leaked\"; fi\n",
+        "mkdir -p \"$MISE_DATA_DIR/installs\"\ntouch \"$MISE_DATA_DIR/installs/allowed\"\nif touch \"$HOME/ok\"; then touch \"$MISE_DATA_DIR/installs/home-allowed\"; fi\nif touch \"$MISE_SYSTEM_CONFIG_DIR/ok\"; then touch \"$MISE_DATA_DIR/installs/system-allowed\"; fi\nif touch \"$MISE_CACHE_DIR/ok\"; then touch \"$MISE_DATA_DIR/installs/cache-allowed\"; fi\nif touch \"$TMPDIR/ok\"; then touch \"$MISE_DATA_DIR/installs/tmp-allowed\"; fi\nif echo x >> \"$MISE_TRUSTED_CONFIG_PATHS/mise.toml\"; then touch \"$MISE_DATA_DIR/installs/config-leaked\"; fi\nln -s '{outside}/escaped' \"$MISE_DATA_DIR/installs/escape\"\nif touch \"$MISE_DATA_DIR/installs/escape\"; then touch \"$MISE_DATA_DIR/installs/leaked\"; fi\nrm -f \"$MISE_DATA_DIR/installs/escape\"\nif touch '{binary}/escape'; then touch \"$MISE_DATA_DIR/installs/binary-leaked\"; fi\nif touch '{home}/escape'; then touch \"$MISE_DATA_DIR/installs/home-leaked\"; fi\n",
         outside = outside.display(),
         binary = binary_dir.display(),
         home = home.display(),
@@ -288,7 +288,19 @@ fn mise_action_confines_mise_writes_on_linux() -> Result<()> {
         world.installs().join("allowed").is_file(),
         "the allowed probe was not written"
     );
-    for name in ["leaked", "binary-leaked", "home-leaked"] {
+    for name in [
+        "home-allowed",
+        "system-allowed",
+        "cache-allowed",
+        "tmp-allowed",
+    ] {
+        ensure!(
+            world.installs().join(name).is_file(),
+            "{name} was not written\n{}",
+            ran.stdout
+        );
+    }
+    for name in ["leaked", "binary-leaked", "home-leaked", "config-leaked"] {
         ensure!(
             !world.installs().join(name).exists(),
             "{name} was written\n{}",

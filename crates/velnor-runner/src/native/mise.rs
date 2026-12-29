@@ -87,7 +87,7 @@ async fn install_into_job(
     if routed && args.len() > 2 && !args.iter().any(|arg| arg == MBX_TOOL) {
         args.push(MBX_TOOL.to_owned());
     }
-    mise.guard().await?;
+    mise.guard(ctx.cancel.as_ref()).await?;
     match mise.run(ctx, &args).await? {
         ProcessOutcome::Succeeded => Ok(None),
         ProcessOutcome::Cancelled => Ok(Some(StepResult::Cancelled)),
@@ -133,6 +133,9 @@ async fn mise_action(
         ToolsSource::Host(_) => None,
     };
     let Some(accepted) = &accepted else {
+        if let Some(store) = &store {
+            store.confirm().await?;
+        }
         return binary_only(ctx, source.install()).await;
     };
     let isolation = Isolation::create(ctx.temp, accepted).await?;
@@ -140,7 +143,7 @@ async fn mise_action(
         create_shims(&source.install().store.shims).await?;
     }
     let mise = Mise::new(source.install(), &isolation, store);
-    mise.guard().await?;
+    mise.guard(ctx.cancel.as_ref()).await?;
     let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;
     require_sole_config(&isolation.config_file(), &loaded)?;
     match &source {

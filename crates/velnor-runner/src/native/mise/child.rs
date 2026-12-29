@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use super::isolation::Isolation;
 use super::source::Install;
 use super::store::{self, JobStore, VerifiedBinary};
-use crate::exec::{ExecError, ExecSpec, ProcessOutcome, StepContext};
+use crate::exec::{ExecError, ExecSpec, JobCancel, ProcessOutcome, StepContext};
 
 pub(super) struct Mise {
     program: String,
@@ -39,7 +39,8 @@ impl Mise {
         let shims = install.store.shims.clone();
         #[cfg(target_os = "linux")]
         let write_dirs = {
-            let mut directories = vec![isolation.root().to_path_buf(), shims.clone()];
+            let mut directories = isolation.write_dirs().to_vec();
+            directories.push(shims.clone());
             if let Some(store) = &store {
                 directories.extend(store.write_roots().iter().cloned());
             }
@@ -66,11 +67,15 @@ impl Mise {
         &self.inherited_path
     }
 
-    pub(super) async fn guard(&self) -> Result<(), ExecError> {
+    pub(super) async fn guard(&self, cancel: Option<&JobCancel>) -> Result<(), ExecError> {
         match &self.store {
-            Some(store) => store.refuse_escapes().await,
-            None => store::validate_shims(&self.shims, self.allowed_binaries.clone()).await,
+            Some(store) => store.refuse_escapes(cancel).await,
+            None => store::validate_shims(&self.shims, self.allowed_binaries.clone(), cancel).await,
         }
+    }
+
+    pub(super) async fn verify_binary(&self) -> Result<(), ExecError> {
+        self.prepare().await.map(drop)
     }
 
     async fn prepare(&self) -> Result<Option<VerifiedBinary>, ExecError> {

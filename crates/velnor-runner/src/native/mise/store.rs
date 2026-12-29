@@ -15,7 +15,7 @@ use rustix::io::Errno;
 use super::binary::nofollow::open_file;
 use super::binary::nofollow::{create_below, create_below_unlinked, linked, open_below_unlinked};
 use super::binary::sha256_hex;
-use crate::exec::ExecError;
+use crate::exec::{ExecError, JobCancel};
 
 mod escape;
 
@@ -206,11 +206,14 @@ impl JobStore {
         &self.canonical
     }
 
-    pub(super) async fn refuse_escapes(&self) -> Result<(), ExecError> {
+    pub(super) async fn refuse_escapes(&self, cancel: Option<&JobCancel>) -> Result<(), ExecError> {
         let store = self.try_clone()?;
         let cancelled = Arc::new(AtomicBool::new(false));
         let _guard = CancelOnDrop(Arc::clone(&cancelled));
-        tokio::task::spawn_blocking(move || {
+        let worker_cancelled = Arc::clone(&cancelled);
+        let task = tokio::task::spawn_blocking(move || {
+            #[cfg(feature = "test-support")]
+            stall_scan(&worker_cancelled)?;
             let (roots, descriptors, canonical, shims_path, shims_fd, allowed_binaries) = {
                 let (descriptors, shims_fd) = store.same_roots()?;
                 let roots: Vec<PathBuf> =
@@ -225,11 +228,15 @@ impl JobStore {
                     allowed_binaries,
                 )
             };
-            escape::refuse_escapes(&roots, &descriptors, &canonical, &cancelled)?;
-            escape::refuse_shims_escapes(&shims_path, &shims_fd, &allowed_binaries, &cancelled)
-        })
-        .await
-        .map_err(|error| task_failed(&error))?
+            escape::refuse_escapes(&roots, &descriptors, &canonical, &worker_cancelled)?;
+            escape::refuse_shims_escapes(
+                &shims_path,
+                &shims_fd,
+                &allowed_binaries,
+                &worker_cancelled,
+            )
+        });
+        scan_result(task, cancel, &cancelled).await
     }
 
     pub(super) async fn confirm(&self) -> Result<VerifiedBinary, ExecError> {
@@ -318,9 +325,18 @@ pub(super) async fn create_shims(shims: &Path) -> Result<(), ExecError> {
         .map(drop)
 }
 
-pub(super) async fn validate_shims(path: &Path, allowed: Vec<PathBuf>) -> Result<(), ExecError> {
+pub(super) async fn validate_shims(
+    path: &Path,
+    allowed: Vec<PathBuf>,
+    cancel: Option<&JobCancel>,
+) -> Result<(), ExecError> {
     let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let _guard = CancelOnDrop(Arc::clone(&cancelled));
+    let worker_cancelled = Arc::clone(&cancelled);
+    let task = tokio::task::spawn_blocking(move || {
+        #[cfg(feature = "test-support")]
+        stall_scan(&worker_cancelled)?;
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let descriptor = match open(&path, flags, Mode::empty()) {
             Ok(descriptor) => descriptor,
@@ -332,9 +348,39 @@ pub(super) async fn validate_shims(path: &Path, allowed: Vec<PathBuf>) -> Result
                 ));
             }
         };
-        let cancelled = AtomicBool::new(false);
-        escape::refuse_shims_escapes(&path, &descriptor, &allowed, &cancelled)
-    })
-    .await
-    .map_err(|error| task_failed(&error))?
+        escape::refuse_shims_escapes(&path, &descriptor, &allowed, &worker_cancelled)
+    });
+    scan_result(task, cancel, &cancelled).await
+}
+
+async fn scan_result(
+    task: tokio::task::JoinHandle<Result<(), ExecError>>,
+    cancel: Option<&JobCancel>,
+    cancelled: &AtomicBool,
+) -> Result<(), ExecError> {
+    match cancel {
+        Some(cancel) => tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                cancelled.store(true, Ordering::Relaxed);
+                Err(ExecError::Cancelled)
+            }
+            result = task => result.map_err(|error| task_failed(&error))?,
+        },
+        None => task.await.map_err(|error| task_failed(&error))?,
+    }
+}
+
+#[cfg(feature = "test-support")]
+fn stall_scan(cancelled: &AtomicBool) -> Result<(), ExecError> {
+    let Some(marker) = std::env::var_os("VELNOR_TEST_MISE_SCAN_STALL") else {
+        return Ok(());
+    };
+    let marker = PathBuf::from(marker);
+    std::fs::write(&marker, b"")
+        .map_err(|source| ExecError::io(format!("write {}", marker.display()), source))?;
+    while !cancelled.load(Ordering::Relaxed) && marker.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    Ok(())
 }
