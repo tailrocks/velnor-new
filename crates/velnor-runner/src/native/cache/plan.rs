@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::inputs::{CacheInputs, invalid};
+use super::nest::nested_declaration;
 use super::scope::{self, CacheAccess};
 use crate::broker::cache::{CacheOwner, sha256_hex};
 use crate::exec::{ExecError, StepContext};
@@ -80,6 +81,9 @@ impl Plan {
 
     pub(super) fn confine(&self) -> Result<(), String> {
         for (declared, path) in self.inputs.paths.iter().zip(&self.roots) {
+            if nested_declaration(path, &self.roots) {
+                continue;
+            }
             if let Err(error) = self.job.slot(path, false) {
                 return Err(format!("the path input '{declared}' reaches {error}"));
             }

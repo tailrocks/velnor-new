@@ -37,6 +37,22 @@ fn names(path: &Path) -> impl DoubleEndedIterator<Item = OsString> + '_ {
     })
 }
 
+pub(super) fn nested_declaration(path: &Path, declared: &[PathBuf]) -> bool {
+    if path.components().any(|part| part == Component::ParentDir) {
+        return false;
+    }
+    declared.iter().any(|outer| {
+        outer != path
+            && !outer.components().any(|part| part == Component::ParentDir)
+            && path.strip_prefix(outer).is_ok_and(|rest| {
+                !rest.as_os_str().is_empty()
+                    && rest
+                        .components()
+                        .all(|part| matches!(part, Component::Normal(_)))
+            })
+    })
+}
+
 pub(super) struct Nesting {
     texts: HashMap<PathBuf, usize>,
     identities: HashMap<Identity, usize>,
@@ -60,7 +76,12 @@ impl Nesting {
         index: usize,
         job: &JobRoots,
     ) -> Result<()> {
-        if let Some(here) = identity(job, &declared[index])? {
+        let here = match identity(job, &declared[index]) {
+            Ok(here) => here,
+            Err(_) if nested_declaration(&declared[index], declared) => None,
+            Err(error) => return Err(error.into()),
+        };
+        if let Some(here) = here {
             self.identities.insert(here, index);
         }
         Ok(())
