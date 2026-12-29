@@ -194,7 +194,7 @@ async fn upload_refuses_a_path_outside_the_job_roots() -> Result<()> {
         )?;
         problems.extend(layout.refusal_problems(&ran, item.tag, &declared)?);
         if let Some(reason) = item.reason {
-            problems.extend(layout.reason_problems(&ran, item.tag, reason)?);
+            problems.extend(Layout::reason_problems(&ran, item.tag, reason));
         }
         if let Some(absent) = item.absent {
             problems.extend(layout.absent_problems(item.tag, absent));
@@ -275,7 +275,7 @@ async fn download_refuses_a_destination_outside_the_job_roots() -> Result<()> {
         )?;
         problems.extend(layout.refusal_problems(&ran, item.tag, &declared)?);
         if let Some(reason) = item.reason {
-            problems.extend(layout.reason_problems(&ran, item.tag, reason)?);
+            problems.extend(Layout::reason_problems(&ran, item.tag, reason));
         }
         if let Some(absent) = item.absent {
             problems.extend(layout.absent_problems(item.tag, absent));

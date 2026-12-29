@@ -6,7 +6,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use crate::mise_double::{cancel_during_paths, each_row, git_bytes, prepared, private_dirs};
+use crate::mise_double::{Call, cancel_during_paths, each_row, git_bytes, prepared, private_dirs};
 use crate::mise_job_home::{double_bytes, unfilled};
 use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK};
 use crate::mise_server::{Reply, Server};
@@ -115,6 +115,85 @@ fn mise_runs_with_exactly_the_velnor_environment() -> Result<()> {
     Ok(())
 }
 
+fn assert_private_copy_call(
+    row: &str,
+    call: &Call,
+    workspace: &Path,
+    canonical_workspace: &Path,
+    canonical_temp: &Path,
+) -> Result<()> {
+    let label = format!("{row} {}", call.argv);
+    assert!(!call.pwd.starts_with(canonical_workspace), "{label}");
+    assert!(!call.pwd.starts_with(workspace), "{label}");
+    assert_eq!(call.pwd, call.root().join("config"), "{label}");
+    let root = call.root();
+    let control = root.parent().context("the control directory")?;
+    assert!(
+        control.parent() == canonical_temp.parent()
+            && control
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(".velnor-command-"))
+            && root
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("velnor-mise-")),
+        "{label}: {}",
+        root.display()
+    );
+    assert_eq!(
+        call.root().parent().and_then(Path::parent),
+        canonical_temp.parent(),
+        "{label}"
+    );
+    assert_eq!(call.ls, ["mise.lock", "mise.toml"], "{label}");
+    for name in ["mise.toml", "mise.lock"] {
+        assert_eq!(
+            call.files.get(name),
+            Some(&git_bytes(workspace, name)?),
+            "{label} {name}"
+        );
+    }
+    assert_eq!(
+        call.rootls,
+        ["cache", "config", "home", "system", "tmp"],
+        "{label}"
+    );
+    assert!(
+        call.rootmode.starts_with("drwx------"),
+        "{label}: {}",
+        call.rootmode
+    );
+    assert!(
+        call.homels.is_empty() && call.systemls.is_empty(),
+        "{label}"
+    );
+    assert_eq!(
+        call.env_value("MISE_CEILING_PATHS"),
+        root.display().to_string(),
+        "{label}"
+    );
+    assert_eq!(
+        call.env_value("MISE_TRUSTED_CONFIG_PATHS"),
+        root.join("config").display().to_string(),
+        "{label}"
+    );
+    assert_eq!(
+        call.env_value("HOME"),
+        root.join("home").display().to_string(),
+        "{label}"
+    );
+    assert_eq!(
+        call.env_value("MISE_CACHE_DIR"),
+        root.join("cache").display().to_string(),
+        "{label}"
+    );
+    assert_eq!(
+        call.env_value("MISE_SYSTEM_CONFIG_DIR"),
+        root.join("system").display().to_string(),
+        "{label}"
+    );
+    Ok(())
+}
+
 #[test]
 fn mise_runs_in_a_private_copy_of_the_accepted_config() -> Result<()> {
     each_row(&["plain", "symlinked", "symlinked_temp_ancestor"], |row| {
@@ -131,79 +210,10 @@ fn mise_runs_in_a_private_copy_of_the_accepted_config() -> Result<()> {
         world.commit_rust_toolchain(b"[toolchain]\nchannel = \"stable\"\n")?;
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
         assert!(ran.has_line("job succeeded"), "{row}\n{}", ran.stdout);
-        let calls = world.calls();
         let canonical_workspace = std::fs::canonicalize(&workspace)?;
         let canonical_temp = world.canonical_temp()?;
-        for call in &calls {
-            let label = format!("{row} {}", call.argv);
-            assert!(!call.pwd.starts_with(&canonical_workspace), "{label}");
-            assert!(!call.pwd.starts_with(&workspace), "{label}");
-            assert_eq!(call.pwd, call.root().join("config"), "{label}");
-            let root = call.root();
-            let control = root.parent().context("the control directory")?;
-            assert!(
-                control.parent() == canonical_temp.parent()
-                    && control
-                        .file_name()
-                        .is_some_and(|name| name.to_string_lossy().starts_with(".velnor-command-"))
-                    && root
-                        .file_name()
-                        .is_some_and(|name| name.to_string_lossy().starts_with("velnor-mise-")),
-                "{label}: {}",
-                root.display()
-            );
-            assert_eq!(
-                call.root().parent().and_then(Path::parent),
-                canonical_temp.parent(),
-                "{label}"
-            );
-            assert_eq!(call.ls, ["mise.lock", "mise.toml"], "{label}");
-            for name in ["mise.toml", "mise.lock"] {
-                assert_eq!(
-                    call.files.get(name),
-                    Some(&git_bytes(&workspace, name)?),
-                    "{label} {name}"
-                );
-            }
-            assert_eq!(
-                call.rootls,
-                ["cache", "config", "home", "system", "tmp"],
-                "{label}"
-            );
-            assert!(
-                call.rootmode.starts_with("drwx------"),
-                "{label}: {}",
-                call.rootmode
-            );
-            assert!(
-                call.homels.is_empty() && call.systemls.is_empty(),
-                "{label}"
-            );
-            assert_eq!(
-                call.env_value("MISE_CEILING_PATHS"),
-                root.display().to_string(),
-                "{label}"
-            );
-            assert_eq!(
-                call.env_value("MISE_TRUSTED_CONFIG_PATHS"),
-                root.join("config").display().to_string(),
-                "{label}"
-            );
-            assert_eq!(
-                call.env_value("HOME"),
-                root.join("home").display().to_string(),
-                "{label}"
-            );
-            assert_eq!(
-                call.env_value("MISE_CACHE_DIR"),
-                root.join("cache").display().to_string(),
-                "{label}"
-            );
-            assert_eq!(
-                call.env_value("MISE_SYSTEM_CONFIG_DIR"),
-                root.join("system").display().to_string(),
-                "{label}"
-            );
+        for call in &world.calls() {
+            assert_private_copy_call(row, call, &workspace, &canonical_workspace, &canonical_temp)?;
         }
         assert_eq!(private_dirs(&world)?, Vec::<String>::new(), "{row}");
         Ok(())

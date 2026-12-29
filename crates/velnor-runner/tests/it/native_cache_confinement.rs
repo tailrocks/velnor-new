@@ -60,11 +60,11 @@ fn save_refuses_a_path_outside_the_job_roots() -> Result<()> {
         let run = run_cache(work, "cache-save", &store, &[("path", &declared)], home)?;
         problems.extend(layout.refusal_problems(&run.ran, tag, &declared)?);
         if tag == "reentry" {
-            problems.extend(layout.reason_problems(
+            problems.extend(Layout::reason_problems(
                 &run.ran,
                 tag,
                 "outside the directories a job may use",
-            )?);
+            ));
             problems.extend(layout.absent_problems(tag, "missing"));
         }
         if !store.entries()?.is_empty() {
@@ -94,11 +94,11 @@ fn restore_refuses_a_path_outside_the_job_roots_before_the_lookup() -> Result<()
         )?;
         problems.extend(layout.refusal_problems(&run.ran, tag, &declared)?);
         if tag == "reentry" {
-            problems.extend(layout.reason_problems(
+            problems.extend(Layout::reason_problems(
                 &run.ran,
                 tag,
                 "outside the directories a job may use",
-            )?);
+            ));
             problems.extend(layout.absent_problems(tag, "missing"));
         }
         if run.ran.stdout.contains("Cache not found") || run.ran.stdout.contains("Cache restored") {

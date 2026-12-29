@@ -57,7 +57,7 @@ pub async fn run_job(
         outputs: BTreeMap::new(),
         environment_url: None,
         annotations: Vec::new(),
-        _control: None,
+        control: None,
     };
     let mut held_control = None;
     let mut masker = Masker::default();
@@ -99,7 +99,7 @@ pub async fn run_job(
         }
     }
     run.annotations = issues.into_items();
-    run._control = held_control;
+    run.control = held_control;
     let workspace = options.workspace.to_str();
     for annotation in &mut run.annotations {
         if let Some(workspace) = workspace {

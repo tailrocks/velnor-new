@@ -60,11 +60,11 @@ async fn a_directory_swapped_for_a_link_outside_is_refused() -> Result<()> {
     let process = process_with_swap(&layout, "a", &layout.outside)?;
     let ran = upload(&scratch, &fake.url(), "a/b/file.txt", &process)?;
     let mut problems = layout.refusal_problems(&ran, "directory swap", "a/b/file.txt")?;
-    problems.extend(layout.reason_problems(
+    problems.extend(Layout::reason_problems(
         &ran,
         "directory swap",
         "outside the directories a job may use",
-    )?);
+    ));
     if !is_symlink(&layout.workspace.join("a")) {
         problems.push("directory swap: a is not a symlink".to_owned());
     }

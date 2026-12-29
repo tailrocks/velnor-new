@@ -73,11 +73,11 @@ async fn download_refuses_destinations_behind_dangling_and_chained_links() -> Re
             .layout
             .refusal_problems(&ran, "dangling", &declared)?,
     );
-    problems.extend(dangling.layout.reason_problems(
+    problems.extend(Layout::reason_problems(
         &ran,
         "dangling",
         "is missing behind a link",
-    )?);
+    ));
     problems.extend(dangling.layout.absent_problems("dangling", "dangling/sub"));
     problems.extend(dangling.layout.absent_problems("dangling", "missing"));
     if dangling.layout.outside_listing()? != Layout::untouched() {
@@ -98,11 +98,11 @@ async fn download_refuses_destinations_behind_dangling_and_chained_links() -> Re
             .layout
             .refusal_problems(&ran, "chained", &declared)?,
     );
-    problems.extend(
-        chained
-            .layout
-            .reason_problems(&ran, "chained", "is missing behind a link")?,
-    );
+    problems.extend(Layout::reason_problems(
+        &ran,
+        "chained",
+        "is missing behind a link",
+    ));
     problems.extend(chained.layout.absent_problems("chained", "chained/sub"));
     problems.extend(chained.layout.absent_problems("chained", "a/missing"));
     if chained.layout.outside_listing()? != Layout::untouched() {
@@ -142,11 +142,11 @@ async fn a_nested_job_home_is_used_and_a_link_inside_it_cannot_escape() -> Resul
             .layout
             .refusal_problems(&ran, "nested link", &declared)?,
     );
-    problems.extend(negative.layout.reason_problems(
+    problems.extend(Layout::reason_problems(
         &ran,
         "nested link",
         "is missing behind a link",
-    )?);
+    ));
     if !error_lines(&ran.stdout)
         .iter()
         .any(|line| line.contains("a/b/missing"))

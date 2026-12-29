@@ -165,7 +165,7 @@ pub struct JobRun {
     pub outputs: BTreeMap<String, String>,
     pub environment_url: Option<String>,
     pub annotations: Vec<Annotation>,
-    pub(crate) _control: Option<std::sync::Arc<crate::job_path::ControlDir>>,
+    pub(crate) control: Option<std::sync::Arc<crate::job_path::ControlDir>>,
 }
 
 #[derive(Debug, thiserror::Error)]

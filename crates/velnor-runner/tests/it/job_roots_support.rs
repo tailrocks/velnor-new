@@ -118,8 +118,7 @@ impl Layout {
         let workspace = self
             .workspace
             .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         text.replace("{outside}", &Self::text(&self.outside))
             .replace("{workspace}", &workspace)
     }
@@ -133,22 +132,17 @@ impl Layout {
         }
     }
 
-    pub(crate) fn reason_problems(
-        &self,
-        ran: &Ran,
-        variant: &str,
-        reason: &str,
-    ) -> Result<Vec<String>> {
+    pub(crate) fn reason_problems(ran: &Ran, variant: &str, reason: &str) -> Vec<String> {
         if error_lines(&ran.stdout)
             .iter()
             .any(|line| line.contains(reason))
         {
-            return Ok(Vec::new());
+            return Vec::new();
         }
-        Ok(vec![
+        vec![
             format!("{variant}: no error line names {reason}"),
             format!("{variant} output:\n{}", ran.stdout),
-        ])
+        ]
     }
 }
 
