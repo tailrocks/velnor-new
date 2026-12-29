@@ -1,28 +1,66 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_ci::github::{commit_pulls_path, compare_path, pull_commits_path};
+use serde_json::{Value, json};
+use velnor_ci::github::{commit_pulls_path, compare_path, pull_commits_path, repo_path};
 use velnor_ci::release_preflight::check_release_source;
 
 use crate::support::{FakeGitHub, repo};
 
-const VERIFIED: &str = "1111111111111111111111111111111111111111";
-const PR_HEAD: &str = "2222222222222222222222222222222222222222";
+pub(crate) const VERIFIED: &str = "1111111111111111111111111111111111111111";
+pub(crate) const PR_HEAD: &str = "2222222222222222222222222222222222222222";
 const THIRTIETH: &str = "3333333333333333333333333333333333333333";
 const UNPAGED: &str = "/repos/tailrocks/velnor-new/pulls/7/commits";
+const APP: &str = "velnor-release";
+pub(crate) const BOT_PATH: &str = "/users/velnor-release%5Bbot%5D";
 const REFUSAL: &str = "release PRs must be squash-merged (or merged through a merge queue with squash) so the tag names the verified commit";
 
-fn pulls(fake: &mut FakeGitHub, items: &[(u64, &str, &str)]) {
-    let list: Vec<String> = items
-        .iter()
-        .map(|(number, branch, sha)| {
-            format!(r#"{{"number":{number},"head":{{"ref":"{branch}","sha":"{sha}"}}}}"#)
-        })
-        .collect();
+fn identity(fake: &mut FakeGitHub) {
+    fake.respond(repo_path(&repo()), r#"{"id":7,"default_branch":"main"}"#);
+    fake.respond(
+        BOT_PATH.to_owned(),
+        r#"{"id":42,"login":"velnor-release[bot]","type":"Bot"}"#,
+    );
+}
+
+pub(crate) fn pull(number: u64, branch: &str, sha: &str) -> Value {
+    json!({
+        "number": number,
+        "merged_at": "2026-12-01T00:00:00Z",
+        "merge_commit_sha": VERIFIED,
+        "user": {"id": 42, "login": "velnor-release[bot]", "type": "Bot"},
+        "head": {
+            "ref": branch,
+            "sha": sha,
+            "repo": {"id": 7, "full_name": "tailrocks/velnor-new"}
+        },
+        "base": {
+            "ref": "main",
+            "repo": {"id": 7, "full_name": "tailrocks/velnor-new"}
+        }
+    })
+}
+
+pub(crate) fn respond_pulls(fake: &mut FakeGitHub, items: &[Value]) {
+    identity(fake);
     fake.respond(
         commit_pulls_path(&repo(), VERIFIED),
-        &format!("[{}]", list.join(",")),
+        &Value::Array(items.to_vec()).to_string(),
     );
+}
+
+fn pulls(fake: &mut FakeGitHub, items: &[(u64, &str, &str)]) {
+    let list: Vec<Value> = items
+        .iter()
+        .map(|(number, branch, sha)| pull(*number, branch, sha))
+        .collect();
+    respond_pulls(fake, &list);
+}
+
+pub(crate) fn check_pull(pull: Value) -> Result<(), String> {
+    let mut fake = FakeGitHub::default();
+    respond_pulls(&mut fake, &[pull]);
+    check(&fake)
 }
 
 fn compare(fake: &mut FakeGitHub, sha: &str, status: &str) {
@@ -47,8 +85,8 @@ fn commits(fake: &mut FakeGitHub, number: u64, shas: &[String]) {
     fake.respond(pull_commits_path(&repo(), number), &format!("[{body}]"));
 }
 
-fn check(fake: &FakeGitHub) -> Result<(), String> {
-    check_release_source(fake, &repo(), VERIFIED, &["release-plz-".to_owned()])
+pub(crate) fn check(fake: &FakeGitHub) -> Result<(), String> {
+    check_release_source(fake, &repo(), VERIFIED, &["release-plz-".to_owned()], APP)
         .map_err(|e| e.to_string())
 }
 
@@ -151,6 +189,13 @@ fn a_pull_request_that_is_not_a_release_pr_is_not_asked_about() {
     assert_eq!(check(&fake), Ok(()));
     pulls(&mut fake, &[]);
     assert_eq!(check(&fake), Ok(()));
+    assert!(
+        fake.requests()
+            .iter()
+            .all(|path| path != &repo_path(&repo()) && path != BOT_PATH),
+        "{:?}",
+        fake.requests()
+    );
 }
 
 #[test]
@@ -180,10 +225,34 @@ fn an_api_error_fails_closed() {
     let mut missing_commits = FakeGitHub::default();
     pulls(&mut missing_commits, &[(7, "release-plz-2026", VERIFIED)]);
     assert!(check(&missing_commits).is_err());
+
+    let mut valid = FakeGitHub::default();
+    pulls(&mut valid, &[(7, "release-plz-2026", VERIFIED)]);
+    commits(&mut valid, 7, &[VERIFIED.to_owned()]);
+    assert_eq!(check(&valid), Ok(()));
+
+    let mut missing_repo = FakeGitHub::default();
+    pulls(&mut missing_repo, &[(7, "release-plz-2026", VERIFIED)]);
+    commits(&mut missing_repo, 7, &[VERIFIED.to_owned()]);
+    missing_repo.missing(repo_path(&repo()));
+    let error = check(&missing_repo).err().unwrap_or_default();
+    assert!(
+        error.contains("/repos/tailrocks/velnor-new") && error.contains("404"),
+        "{error}"
+    );
+
+    let mut missing_bot = FakeGitHub::default();
+    pulls(&mut missing_bot, &[(7, "release-plz-2026", VERIFIED)]);
+    commits(&mut missing_bot, 7, &[VERIFIED.to_owned()]);
+    missing_bot.missing(BOT_PATH.to_owned());
+    let error = check(&missing_bot).err().unwrap_or_default();
+    assert!(error.contains(BOT_PATH) && error.contains("404"), "{error}");
 }
 
 #[test]
 fn a_sha_that_is_not_forty_lowercase_hex_digits_is_refused() {
     let fake = FakeGitHub::default();
-    assert!(check_release_source(&fake, &repo(), "main", &["release-plz-".to_owned()]).is_err());
+    assert!(
+        check_release_source(&fake, &repo(), "main", &["release-plz-".to_owned()], APP).is_err()
+    );
 }

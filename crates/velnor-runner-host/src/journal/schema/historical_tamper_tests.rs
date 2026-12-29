@@ -137,7 +137,7 @@ async fn the_exact_v61_state_guard_migrates_to_the_normalized_current_guard() ->
     create_v61_with_state_guard(&path, Some(EXECUTION_DECISION_STATE_GUARD_BEFORE_ABANDON)).await?;
     drop(Journal::open(&path).await?);
     let (version, guard) = raw_version_and_state_guard(&path).await?;
-    assert_eq!(version, 62);
+    assert_eq!(version, 63);
     assert_eq!(
         normalize(&guard.ok_or("state guard missing")?),
         normalize(EXECUTION_DECISION_STATE_GUARD)

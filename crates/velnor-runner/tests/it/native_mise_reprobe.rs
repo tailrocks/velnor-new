@@ -54,6 +54,7 @@ fn run_with_table(world: &World, job: &Path, table: &Path) -> Result<Ran> {
 
 fn hooked(subcommand: &str) -> Result<(World, Ran)> {
     let world = prepared()?;
+    world.allow_mise_writes(world.root.clone());
     let table = table(&world)?;
     let hook = append_script(&world, &table, "hook.sh")?;
     let hook = hook.display().to_string();

@@ -97,3 +97,226 @@ pub(super) async fn validate(conn: &turso::Connection) -> Result<(), HostError> 
 pub(super) async fn validate_v40(conn: &turso::Connection) -> Result<(), HostError> {
     validation::validate_v40(conn).await
 }
+
+pub(super) async fn migrate_v62_to_v63(conn: &turso::Connection) -> Result<(), HostError> {
+    super::validate_persisted_schema(conn).await?;
+    let mut sql = authorization_table_sql(conn).await?;
+    let had_dispatched = sql.contains("acquire_dispatched");
+    if !had_dispatched {
+        let marker = if sql.contains("connection_intents (id), PRIMARY KEY") {
+            "connection_intents (id), PRIMARY KEY"
+        } else {
+            "connection_intents(id), PRIMARY KEY"
+        };
+        let column = sql.replacen(
+            marker,
+            "connection_intents (id), acquire_dispatched INTEGER CHECK (acquire_dispatched IS NULL OR acquire_dispatched IN (0, 1)), PRIMARY KEY",
+            1,
+        );
+        let checked = column.replacen(
+            "completed_intent_id IS NOT NULL)))))",
+            "completed_intent_id IS NOT NULL)))), CHECK (acquire_state != 'authorized' OR acquire_dispatched IS NULL))",
+            1,
+        );
+        if column == sql || checked == column || !checked.contains("acquire_dispatched") {
+            return Err(HostError::Journal);
+        }
+        sql = checked;
+    }
+    let create = sql.replacen(
+        "connection_request_authorizations",
+        "connection_request_authorizations_v63",
+        1,
+    );
+    if create == sql || !create.contains("acquire_dispatched") {
+        return Err(HostError::Journal);
+    }
+    execute(conn, create.as_str()).await?;
+    let dispatched = if had_dispatched {
+        "acquire_dispatched"
+    } else {
+        "NULL"
+    };
+    execute(
+        conn,
+        &format!(
+            "INSERT INTO connection_request_authorizations_v63 (connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_json, acquire_response_digest, started_message_id, started_event_digest, started_job_id, started_runner_id, started_runner_name, completed_message_id, completed_event_digest, completed_job_id, completed_result, completed_runner_id, completed_runner_name, completed_intent_id, acquire_dispatched) SELECT connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_json, acquire_response_digest, started_message_id, started_event_digest, started_job_id, started_runner_id, started_runner_name, completed_message_id, completed_event_digest, completed_job_id, completed_result, completed_runner_id, completed_runner_name, completed_intent_id, {dispatched} FROM connection_request_authorizations",
+        ),
+    )
+    .await?;
+    let references = suspend_schema_objects(conn).await?;
+    execute(conn, "DROP TABLE connection_request_authorizations").await?;
+    execute(
+        conn,
+        "ALTER TABLE connection_request_authorizations_v63 RENAME TO connection_request_authorizations",
+    )
+    .await?;
+    for index in [
+        "CREATE INDEX connection_request_authorization_state ON connection_request_authorizations(connection_id, scale_set_id, acquire_state, request_id)",
+        "CREATE INDEX connection_request_completion_intent ON connection_request_authorizations(connection_id, scale_set_id, completed_intent_id) WHERE completed_intent_id IS NOT NULL",
+    ] {
+        execute(conn, index).await?;
+    }
+    for sql in references {
+        execute(conn, &sql).await?;
+    }
+    execute(conn, "PRAGMA user_version = 63").await?;
+    Ok(())
+}
+
+const AUTH_DEPENDENT_SCHEMA_OBJECTS: &[(&str, &str)] = &[
+    ("trigger", "connection_request_reservations_insert_guard"),
+    ("trigger", "execution_proof_approval_auth_guard"),
+    ("trigger", "execution_proof_insert_witness_guard"),
+    (
+        "trigger",
+        "jit_conflict_metadata_claim_proof_guard_recovery_core",
+    ),
+    (
+        "trigger",
+        "jit_conflict_metadata_claim_proof_guard_recovery_detail",
+    ),
+    (
+        "trigger",
+        "jit_conflict_metadata_claim_proof_guard_remote_history",
+    ),
+    (
+        "trigger",
+        "jit_conflict_metadata_claim_proof_guard_remote_no_events",
+    ),
+    ("trigger", "local_worker_exit_insert_guard"),
+    ("trigger", "physical_attempt_current_insert_guard"),
+    ("trigger", "physical_attempt_insert_guard"),
+    (
+        "trigger",
+        "physical_attempt_jit_conflict_claim_insert_guard",
+    ),
+    (
+        "trigger",
+        "physical_attempt_jit_conflict_progress_insert_guard",
+    ),
+    (
+        "trigger",
+        "physical_attempt_jit_conflict_receipt_insert_guard",
+    ),
+    (
+        "trigger",
+        "physical_attempt_jit_conflict_settlement_insert_guard",
+    ),
+    (
+        "trigger",
+        "physical_attempt_jit_interrupted_claim_insert_guard",
+    ),
+    ("trigger", "physical_attempt_outcome_insert_guard"),
+    (
+        "trigger",
+        "physical_attempt_post_jit_retirement_claim_insert_guard",
+    ),
+    ("trigger", "reservation_network_transition"),
+    ("trigger", "unbound_current_identity_claim_guard"),
+    ("trigger", "unbound_current_identity_progress_guard"),
+    ("trigger", "unbound_current_identity_retirement_guard"),
+    ("trigger", "unbound_current_identity_target_guard"),
+    ("trigger", "unbound_initializer_abort_owner_guard"),
+    ("view", "capacity_reservation_unbound_classifications"),
+    ("view", "capacity_reservation_unbound_owners"),
+];
+
+async fn suspend_schema_objects(conn: &turso::Connection) -> Result<Vec<String>, HostError> {
+    let mut rows = conn
+        .query(
+            "SELECT rowid, type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND type IN ('trigger', 'view') ORDER BY rowid",
+            (),
+        )
+        .await
+        .map_err(|_| HostError::Journal)?;
+    let mut all = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|_| HostError::Journal)? {
+        all.push((
+            row.get::<i64>(0).map_err(|_| HostError::Journal)?,
+            row.get::<String>(1).map_err(|_| HostError::Journal)?,
+            row.get::<String>(2).map_err(|_| HostError::Journal)?,
+            row.get::<String>(3).map_err(|_| HostError::Journal)?,
+        ));
+    }
+    drop(rows);
+    let mut selected = vec![false; all.len()];
+    for (index, (_, _, _, sql)) in all.iter().enumerate() {
+        if sql
+            .to_ascii_lowercase()
+            .contains("connection_request_authorizations")
+        {
+            selected[index] = true;
+        }
+    }
+    loop {
+        let names: Vec<String> = all
+            .iter()
+            .zip(&selected)
+            .filter(|(_, chosen)| **chosen)
+            .map(|((_, _, name, _), _)| name.to_ascii_lowercase())
+            .collect();
+        let mut changed = false;
+        for (index, (_, _, _, sql)) in all.iter().enumerate() {
+            if selected[index] {
+                continue;
+            }
+            let lowered = sql.to_ascii_lowercase();
+            if names.iter().any(|name| lowered.contains(name)) {
+                selected[index] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut found: Vec<(&str, &str)> = all
+        .iter()
+        .zip(&selected)
+        .filter(|(_, chosen)| **chosen)
+        .map(|((_, kind, name, _), _)| (kind.as_str(), name.as_str()))
+        .collect();
+    found.sort_unstable();
+    let mut expected = AUTH_DEPENDENT_SCHEMA_OBJECTS.to_vec();
+    expected.sort_unstable();
+    if found != expected {
+        return Err(HostError::Journal);
+    }
+    for (_, kind, name, _) in all.iter().rev() {
+        let verb = match kind.as_str() {
+            "trigger" => "TRIGGER",
+            "view" => "VIEW",
+            _ => return Err(HostError::Journal),
+        };
+        execute(
+            conn,
+            &format!("DROP {verb} \"{}\"", name.replace('"', "\"\"")),
+        )
+        .await?;
+    }
+    Ok(all.into_iter().map(|(_, _, _, sql)| sql).collect())
+}
+
+async fn execute(conn: &turso::Connection, sql: &str) -> Result<(), HostError> {
+    conn.execute(sql, ())
+        .await
+        .map_err(|_| HostError::Journal)?;
+    Ok(())
+}
+
+async fn authorization_table_sql(conn: &turso::Connection) -> Result<String, HostError> {
+    let mut rows = conn
+        .query(
+            "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'connection_request_authorizations'",
+            (),
+        )
+        .await
+        .map_err(|_| HostError::Journal)?;
+    rows.next()
+        .await
+        .map_err(|_| HostError::Journal)?
+        .ok_or(HostError::Journal)?
+        .get(0)
+        .map_err(|_| HostError::Journal)
+}

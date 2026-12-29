@@ -142,24 +142,26 @@ struct Raw {
     release_app_slug: Option<String>,
     tap: Option<TapConfig>,
 }
-
 const MAX_APP_SLUG_LENGTH: usize = 64;
 pub const SHARED_BOT_SLUGS: &[&str] = &["github-actions", "dependabot"];
+#[must_use]
+pub fn valid_app_slug(value: &str) -> bool {
+    value.len() <= MAX_APP_SLUG_LENGTH
+        && !SHARED_BOT_SLUGS.contains(&value)
+        && value.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        })
+}
 
 fn app_slug(value: Option<String>) -> Result<String, ReleaseError> {
     let Some(value) = value else {
         return Ok(DEFAULT_RELEASE_APP_SLUG.to_owned());
     };
     refuse_expressions("release_app_slug", &[&value])?;
-    let valid = value.len() <= MAX_APP_SLUG_LENGTH
-        && !SHARED_BOT_SLUGS.contains(&value.as_str())
-        && value.split('-').all(|part| {
-            !part.is_empty()
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
-        });
-    if valid {
+    if valid_app_slug(&value) {
         Ok(value)
     } else {
         Err(ReleaseError::InvalidAppSlug { value })

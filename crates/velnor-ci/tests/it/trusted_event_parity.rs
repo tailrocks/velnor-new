@@ -4,7 +4,7 @@
 #![cfg(unix)]
 
 use velnor_ci::mbx_store::trusted_event;
-use velnor_model::{RunnerLabel, TrustedRunners, WORKFLOW_PATH};
+use velnor_model::{LintSyntax, RunnerLabel, TrustedRunners, WORKFLOW_PATH};
 use velnor_render::render;
 use velnor_test_support::gh_expr::{Value, evaluate};
 
@@ -44,8 +44,11 @@ fn label(text: &str) -> RunnerLabel {
 
 fn routing_expression() -> String {
     let trusted = TrustedRunners::new(vec![(label(NORMAL), label(TRUSTED))]);
-    let files = render(&plan(&["Cargo.toml"], NORMAL, &[NORMAL], trusted))
-        .unwrap_or_else(|e| unreachable!("{e:?}"));
+    let files = render(
+        &plan(&["Cargo.toml"], NORMAL, &[NORMAL], trusted),
+        LintSyntax::Jactionlint,
+    )
+    .unwrap_or_else(|e| unreachable!("{e:?}"));
     let text = files
         .get(&WORKFLOW_PATH)
         .unwrap_or_else(|| unreachable!("no workflow"));

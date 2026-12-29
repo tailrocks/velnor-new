@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    HelperRelease, MiseBinary, PREVIEW_WORKFLOW_PATH, PrivateSources, RepoPath, SelfHostedPools,
+    HelperRelease, LintSyntax, MiseBinary, PREVIEW_WORKFLOW_PATH, PrivateSources, RepoPath,
+    SelfHostedPools,
 };
 use velnor_release::{BuildTools, PreviewPlan, ReleasePlan};
 
@@ -28,19 +29,25 @@ use jobs::{
 
 const CONCURRENCY_GROUP: &str = "${{ github.event_name == 'push' && github.run_attempt == '1' && 'preview' || format('preview-run-{0}', github.run_id) }}";
 
+#[derive(Clone, Copy)]
+pub(crate) struct PreviewRender<'a> {
+    pub(crate) pinned: (Option<&'a MiseBinary>, Option<SelfHostedPools<'a>>),
+    pub(crate) tools: Option<&'a BuildTools>,
+    pub(crate) syntax: LintSyntax,
+}
+
 pub(crate) fn append_preview(
     files: &mut BTreeMap<RepoPath, String>,
     plan: &ReleasePlan,
     helper: &HelperRelease,
     branch: &str,
     private: Option<&PrivateSources>,
-    pinned: (Option<&MiseBinary>, Option<SelfHostedPools<'_>>),
-    tools: Option<&BuildTools>,
+    render: PreviewRender<'_>,
 ) -> Result<(), Vec<RuleViolation>> {
     if let Some(preview) = &plan.preview {
         files.insert(
             PREVIEW_WORKFLOW_PATH,
-            render_preview(plan, preview, helper, branch, private, pinned, tools)?,
+            render_preview(plan, preview, helper, branch, private, render)?,
         );
     }
     Ok(())
@@ -52,9 +59,13 @@ pub(crate) fn render_preview(
     helper: &HelperRelease,
     branch: &str,
     private: Option<&PrivateSources>,
-    (mise, self_hosted): (Option<&MiseBinary>, Option<SelfHostedPools<'_>>),
-    tools: Option<&BuildTools>,
+    render: PreviewRender<'_>,
 ) -> Result<String, Vec<RuleViolation>> {
+    let PreviewRender {
+        pinned: (mise, self_hosted),
+        tools,
+        syntax,
+    } = render;
     let collisions = dist_collisions(plan);
     if !collisions.is_empty() {
         return Err(collisions);
@@ -135,31 +146,32 @@ pub(crate) fn render_preview(
     if !isolation.is_empty() {
         return Err(isolation);
     }
-    emit_preview(branch, plan.tap.is_some(), &rendered)
+    emit_preview(branch, plan.tap.is_some(), &rendered, syntax)
 }
 
 fn emit_preview(
     branch: &str,
     has_tap: bool,
     rendered: &RenderedWorkflow,
+    syntax: LintSyntax,
 ) -> Result<String, Vec<RuleViolation>> {
     let workflow = [
         entry("name", text("Preview")),
         entry("on", preview_trigger(branch)),
         entry("permissions", Yaml::Map(Vec::new())),
-        entry("concurrency", preview_concurrency(has_tap)),
+        entry("concurrency", preview_concurrency(has_tap, syntax)),
         entry(
             "jobs",
             Yaml::Map(
                 rendered
                     .jobs
                     .iter()
-                    .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs)))
+                    .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs, syntax)))
                     .collect(),
             ),
         ),
     ];
-    let file = crate::seal(RELEASE_HEADER, &emit(&workflow));
+    let file = crate::seal(RELEASE_HEADER, &emit(&workflow, syntax));
     if file.len() > MAX_WORKFLOW_BYTES {
         return Err(vec![crate::rule_messages::size_report::too_large(
             PREVIEW_WORKFLOW_PATH.as_str(),
@@ -169,11 +181,11 @@ fn emit_preview(
     Ok(file)
 }
 
-fn preview_concurrency(has_tap: bool) -> Yaml {
+fn preview_concurrency(has_tap: bool, syntax: LintSyntax) -> Yaml {
     let cancel = Yaml::Bool(true);
     let cancel = if has_tap {
         Yaml::Noted(
-            "jactionlint ignore=concurrency-cancels-release".to_owned(),
+            syntax.ignore("concurrency-cancels-release"),
             Box::new(cancel),
         )
     } else {

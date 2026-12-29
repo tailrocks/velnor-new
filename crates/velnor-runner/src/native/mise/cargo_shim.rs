@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use velnor_model::{MBX_SHIM_MODE, MBX_TOOL};
 
-use super::{Install, Mise};
+use super::Install;
+use super::child::Mise;
 use crate::exec::{ExecError, StepContext};
 
 mod locate;
@@ -33,11 +34,7 @@ async fn captured(
     mise: &Mise,
     args: &[&str],
 ) -> Result<String, ExecError> {
-    match mise.capture(ctx, args).await {
-        Err(ExecError::Cancelled) => Err(ExecError::Cancelled),
-        Err(_) => Ok(String::new()),
-        Ok(text) => Ok(text),
-    }
+    Ok(mise.attempt(ctx, args).await?.unwrap_or_default())
 }
 
 async fn pinned_mbx(
