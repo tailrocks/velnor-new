@@ -61,6 +61,29 @@ fn a_tag_push_family_starts_on_the_family_tag_glob_and_has_no_release_plz_jobs()
 }
 
 #[test]
+fn every_tag_push_job_condition_is_bound_to_the_pushed_tag() -> TestResult {
+    let (_, tree) = generate(HELPER, &tools_like(TAG_PUSH))?;
+    let gate = job(&tree, "gate")?;
+    assert_eq!(
+        gate.get("if").and_then(Node::text),
+        Some("${{ github.ref_type == 'tag' }}")
+    );
+    for (id, member) in jobs(&tree)? {
+        let condition = member.get("if").and_then(Node::text).ok_or("no if")?;
+        assert!(
+            condition.contains("github.ref_type == 'tag'"),
+            "{id}: {condition}"
+        );
+        assert!(!condition.contains("workflow_run"), "{id}: {condition}");
+        assert!(
+            !condition.contains("head_sha == github.sha"),
+            "{id}: {condition}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn the_gate_reads_the_pushed_commit_and_requires_it_on_the_default_branch() -> TestResult {
     let (_, tree) = generate(HELPER, &tools_like(TAG_PUSH))?;
     let gate = job(&tree, "gate")?;

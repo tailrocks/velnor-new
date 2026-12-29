@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::facts::TestResult;
 use crate::job_trust_boundary_mise::{is_mise_action, mise_reads_repository_config};
-use crate::job_trust_boundary_probe::{findings, golden, insert, names, position, step};
+use crate::job_trust_boundary_probe::{findings, golden, insert, names, step};
 
 const PIN: &str = "jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92";
 
@@ -28,18 +28,34 @@ fn an_unisolated_mise_step_after_a_checkout_makes_the_token_steps_after_it_viola
         ("release-bin-app-slug", "verify-family", vec!["Verify the build provenance of app-x86_64-unknown-linux-musl.tar.gz", "Verify the build provenance of SHA256SUMS"]),
     ] {
         let base = golden(sample, "release.yml")?;
-        assert!(findings(&base)?.every().iter().all(|line| !line.starts_with(job)), "{job}: the golden has mise before any checkout and no violation");
-        let checkout = step(&golden("release-bin", "release.yml")?, "build-app-linux-arm64", "Check out")?;
+        assert!(
+            findings(&base)?.every().iter().all(|line| !line.starts_with(job)),
+            "{job}: the golden has no checkout and no violation"
+        );
+        let build = golden("release-bin", "release.yml")?;
+        let checkout = step(&build, "build-app-linux-arm64", "Check out")?;
+        let mut install = step(&build, "build-app-linux-arm64", "Install mise")?;
+        if let Some(with) = install["with"].as_object_mut() {
+            with.retain(|key, _| matches!(key.as_str(), "version" | "sha256" | "cache"));
+        }
         let mut workflow = base.clone();
         insert(&mut workflow, job, 0, checkout.clone())?;
+        insert(&mut workflow, job, 1, install.clone())?;
         let found = findings(&workflow)?.token;
         for name in &expected {
-            assert!(names(&found, job, name), "{job}: {name} must follow repository code: {found:?}");
+            assert!(
+                names(&found, job, name),
+                "{job}: {name} must follow repository code: {found:?}"
+            );
         }
         let mut late = base;
+        insert(&mut late, job, 0, install)?;
         let end = late["jobs"][job]["steps"].as_array().map_or(0, Vec::len);
         insert(&mut late, job, end, checkout)?;
-        assert!(findings(&late)?.every().iter().all(|line| !line.starts_with(job)), "{job}: a checkout after the mise step leaves it plumbing");
+        assert!(
+            findings(&late)?.every().iter().all(|line| !line.starts_with(job)),
+            "{job}: a checkout after the mise step leaves it plumbing"
+        );
     }
     Ok(())
 }
@@ -80,18 +96,27 @@ fn the_action_is_recognised_in_every_spelling_and_other_actions_are_not() {
 
 #[test]
 fn the_upper_case_spelling_stays_code_after_a_checkout_isolated_or_not() -> TestResult {
-    let checkout = step(&golden("release-bin", "release.yml")?, "build-app-linux-arm64", "Check out")?;
+    let build = golden("release-bin", "release.yml")?;
+    let checkout = step(&build, "build-app-linux-arm64", "Check out")?;
+    let install = step(&build, "build-app-linux-arm64", "Install mise")?;
     for isolated in [false, true] {
         let mut workflow = golden("release-bin-attest", "release.yml")?;
-        let at = position(&workflow, "verify-app", "Install gh@2.104.0")?;
-        let mise_step = &mut workflow["jobs"]["verify-app"]["steps"][at];
+        insert(&mut workflow, "verify-app", 0, checkout.clone())?;
+        let mut mise_step = install.clone();
         mise_step["uses"] = json!("jdx/MISE-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92");
         if isolated {
             mise_step["with"]["working_directory"] = json!("${{ runner.temp }}");
         }
-        insert(&mut workflow, "verify-app", 0, checkout.clone())?;
+        insert(&mut workflow, "verify-app", 1, mise_step)?;
         let found = findings(&workflow)?.token;
-        assert!(names(&found, "verify-app", "Verify the build provenance of SHA256SUMS"), "isolated={isolated}: fails closed on the unlisted spelling: {found:?}");
+        assert!(
+            names(
+                &found,
+                "verify-app",
+                "Verify the build provenance of SHA256SUMS"
+            ),
+            "isolated={isolated}: fails closed on the unlisted spelling: {found:?}"
+        );
     }
     Ok(())
 }

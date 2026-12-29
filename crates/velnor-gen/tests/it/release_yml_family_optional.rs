@@ -7,7 +7,7 @@ use velnor_gen::GenerateError;
 use velnor_release::{CheckProblem, FamilyError, ReleaseError};
 
 use crate::release_family_fixture::{generate, refused};
-use crate::release_fixture::{APP_MINT_FLOOR, steps};
+use crate::release_fixture::{APP_MINT_FLOOR, jobs, steps};
 use crate::release_yml_binaries::{job, runs};
 use crate::yaml_tree::Node;
 
@@ -45,6 +45,19 @@ fn step_named<'a>(job: &'a Node, name: &str) -> Result<&'a Node, Box<dyn Error>>
 
 fn continues(step: &Node) -> bool {
     step.get("continue-on-error").and_then(Node::text) == Some("true")
+}
+
+#[test]
+fn every_job_of_an_optional_release_is_bound_to_the_scheduled_commit() -> TestResult {
+    let tree = rendered()?;
+    for (id, member) in jobs(&tree)? {
+        let condition = condition(member);
+        assert!(
+            condition.contains("github.event.workflow_run.head_sha == github.sha"),
+            "{id}: {condition}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -198,7 +211,9 @@ fn the_helper_verifies_an_optional_file_that_the_checksums_list_and_a_required_o
             "{run}"
         );
         assert!(
-            run.contains(&format!("gh attestation verify dist/{file} ")),
+            run.contains(&format!(
+                "-- \"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify dist/{file} "
+            )),
             "{run}"
         );
     }
@@ -209,6 +224,41 @@ fn the_helper_verifies_an_optional_file_that_the_checksums_list_and_a_required_o
     assert!(required.get("if").is_none());
     let run = required.get("run").and_then(Node::text).unwrap_or("");
     assert!(!run.contains("verify-listed"), "{run}");
+    assert!(
+        run.starts_with(
+            "\"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify dist/app-x86_64-unknown-linux-musl.tar.gz "
+        ),
+        "{run}"
+    );
+    for name in [
+        "Download gh",
+        "Write the gh digest",
+        "Verify the gh digest",
+        "Unpack gh",
+    ] {
+        let count = steps(verify)
+            .iter()
+            .filter(|step| step.get("name").and_then(Node::text) == Some(name))
+            .count();
+        assert_eq!(count, 1, "{name}");
+    }
+    let digest = steps(verify)
+        .iter()
+        .position(|step| step.get("name").and_then(Node::text) == Some("Verify the gh digest"))
+        .ok_or("no digest step")?;
+    let first_verify = steps(verify)
+        .iter()
+        .position(|step| {
+            step.get("name")
+                .and_then(Node::text)
+                .is_some_and(|name| name.starts_with("Verify the build provenance of "))
+        })
+        .ok_or("no verification step")?;
+    assert!(digest < first_verify, "the gh digest is checked first");
+    for run in runs(verify) {
+        assert!(!run.contains("mise"), "{run}");
+        assert!(!run.contains("gh@"), "{run}");
+    }
     assert!(
         step_named(verify, &format!("Install velnor-ci {OPTIONAL_HELPER}")).is_ok(),
         "the verify job installs the helper"

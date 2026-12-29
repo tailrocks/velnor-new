@@ -60,6 +60,19 @@ fn release(private: bool) -> Result<serde_json::Value, Box<dyn Error>> {
 }
 
 #[test]
+fn every_job_of_a_private_sources_release_is_bound_to_the_scheduled_commit() -> TestResult {
+    let tree = release_at(&floor(), true)?;
+    for (id, job) in tree["jobs"].as_object().ok_or("no jobs")? {
+        let condition = job["if"].as_str().ok_or("no if")?;
+        assert!(
+            condition.contains("github.event.workflow_run.head_sha == github.sha"),
+            "{id}: {condition}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_release_plz_release_with_private_sources_needs_a_helper_that_mints_the_release_token()
 -> TestResult {
     let below = HelperVersion::new("0.1.111")?;

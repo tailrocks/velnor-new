@@ -1,5 +1,6 @@
-"$RUNNER_TEMP/release-plz" release --no-verify	env:CARGO_BUILD_RUSTC,env:CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER,env:CARGO_BUILD_RUSTC_WRAPPER,env:GITHUB_TOKEN,env:GIT_TOKEN,env:RUSTC,env:RUSTC_WORKSPACE_WRAPPER,env:RUSTC_WRAPPER,env:RUSTUP_TOOLCHAIN,if,run
-"$RUNNER_TEMP/release-plz" release-pr --forge	env:CARGO_BUILD_RUSTC,env:CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER,env:CARGO_BUILD_RUSTC_WRAPPER,env:GITHUB_TOKEN,env:GIT_TOKEN,env:RUSTC,env:RUSTC_WORKSPACE_WRAPPER,env:RUSTC_WRAPPER,env:RUSTUP_TOOLCHAIN,if,run
+"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh" attestation verify	env:GH_TOKEN,run
+"$RUNNER_TEMP/release-plz" release --no-verify	env:CARGO_BUILD_RUSTC,env:CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER,env:CARGO_BUILD_RUSTC_WRAPPER,env:GITHUB_TOKEN,env:GIT_CONFIG_COUNT,env:GIT_CONFIG_GLOBAL,env:GIT_CONFIG_KEY_0,env:GIT_CONFIG_KEY_1,env:GIT_CONFIG_KEY_2,env:GIT_CONFIG_NOSYSTEM,env:GIT_CONFIG_VALUE_0,env:GIT_CONFIG_VALUE_1,env:GIT_CONFIG_VALUE_2,env:GIT_TOKEN,env:RUSTC,env:RUSTC_WORKSPACE_WRAPPER,env:RUSTC_WRAPPER,env:RUSTUP_TOOLCHAIN,if,run
+"$RUNNER_TEMP/release-plz" release-pr --forge	env:CARGO_BUILD_RUSTC,env:CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER,env:CARGO_BUILD_RUSTC_WRAPPER,env:GITHUB_TOKEN,env:GIT_CONFIG_COUNT,env:GIT_CONFIG_GLOBAL,env:GIT_CONFIG_KEY_0,env:GIT_CONFIG_KEY_1,env:GIT_CONFIG_KEY_2,env:GIT_CONFIG_NOSYSTEM,env:GIT_CONFIG_VALUE_0,env:GIT_CONFIG_VALUE_1,env:GIT_CONFIG_VALUE_2,env:GIT_TOKEN,env:RUSTC,env:RUSTC_WORKSPACE_WRAPPER,env:RUSTC_WRAPPER,env:RUSTUP_TOOLCHAIN,if,run
 . "$VELNOR_EXEC" app-token	env:OWNER,env:REPOSITORY,env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,run
 . "$VELNOR_EXEC" app-token	env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,if,run
 . "$VELNOR_EXEC" artifacts	if,run
@@ -219,6 +220,7 @@ mise --no-config --no-env	run
 mkdir -p binary/app-x86_64-unknown-linux-musl.tar.gz	run
 mkdir -p binary/host-aarch64-apple-darwin.tar.gz	run
 mkdir -p binary/velnor-ci-x86_64-unknown-linux-musl.tar.gz	run
+printf '%s %s/gh.tar.gz\\n'	run
 printf '%s %s/release-plz.tar.gz\\n'	run
 printf 'cache-primary-key=%s\\ncache-matched-key=%s\\ncache-hit=%s\\n' "$CACHE_KEY"	env:CACHE_KEY,env:EXACT,env:MATCHED,env:NODE_HIT,if,run
 printf 'cache-primary-key=%s\\ncache-matched-key=%s\\ncache-hit=%s\\n' "$CACHE_KEY"	env:CACHE_KEY,env:EXACT,env:MATCHED,env:NODE_HIT,run
@@ -229,6 +231,7 @@ rustup component add	run,working-directory
 rustup target add	if,run
 rustup toolchain install	if,run
 rustup toolchain install	run
+sha256sum --check "$RUNNER_TEMP/gh.sha256"	run
 sha256sum --check "$RUNNER_TEMP/release-plz.sha256"	run
 sha256sum -- *.tar.gz	run,working-directory
 sha256sum app-linux-x64 app-linux-x64.sha256	run,working-directory

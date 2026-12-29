@@ -104,6 +104,10 @@ fn a_custom_app_slug_reaches_every_publishing_and_recovery_command() -> TestResu
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
+    assert_eq!(
+        app_arguments(job(&tree(CUSTOM)?, "tag")?, "release preflight"),
+        ["--app=jackin-release"]
+    );
     Ok(())
 }
 

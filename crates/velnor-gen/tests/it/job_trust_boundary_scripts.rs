@@ -20,8 +20,9 @@ const SAFE_RELEASE_PLZ_SCRIPTS: &[&str] = &[
     r#""$RUNNER_TEMP/release-plz" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml"#,
     r#""$RUNNER_TEMP/release-plz" release --no-verify --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > "$RUNNER_TEMP/release-0.json""#,
 ];
+pub(crate) const PINNED_GH_PROGRAM: &str = "$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh";
 const RELEASE_ATTESTATION_VERIFY_PREFIX: &str =
-    "mise --no-config --no-env --no-hooks exec gh@2.104.0 -- gh attestation verify ";
+    "\"$RUNNER_TEMP/gh_2.104.0_linux_amd64/bin/gh\" attestation verify ";
 const RELEASE_ATTESTATION_VERIFY_SUFFIX: &str = " --repo \"$GITHUB_REPOSITORY\" --source-digest \"$GITHUB_SHA\" --source-ref \"$GITHUB_REF\" --signer-workflow \"$GITHUB_REPOSITORY/.github/workflows/release.yml\" --signer-digest \"$GITHUB_SHA\" --deny-self-hosted-runners";
 const RELEASE_ATTESTATION_PATHS: &[&str] = &[
     "dist/BINARY-SHA256SUMS",
@@ -130,7 +131,11 @@ pub(crate) fn safe_release_helper_script(run: &str) -> bool {
         || safe_release_plz_script(run)
         || safe_release_attestation_verification(run)
         || safe_release_plz_download(run)
-        || (EXACT_DYNAMIC_SCRIPTS.contains(&run) && safe_release_plz_digest_write(run))
+        || safe_release_gh_download(run)
+        || safe_release_gh_digest_check(run)
+        || safe_release_gh_archive(run)
+        || (EXACT_DYNAMIC_SCRIPTS.contains(&run)
+            && (safe_release_plz_digest_write(run) || safe_release_gh_digest_write(run)))
 }
 
 pub(crate) fn safe_renderer_script(run: &str) -> bool {
@@ -324,6 +329,34 @@ fn safe_release_plz_download(run: &str) -> bool {
     run.strip_prefix(PREFIX)
         .and_then(|asset| asset.strip_suffix(SUFFIX))
         == Some("release-plz-x86_64-unknown-linux-gnu.tar.gz")
+}
+
+pub(crate) fn is_pinned_gh_program(program: &str) -> bool {
+    program == PINNED_GH_PROGRAM
+}
+
+fn safe_release_gh_download(run: &str) -> bool {
+    run == "curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/gh.tar.gz\" https://github.com/cli/cli/releases/download/v2.104.0/gh_2.104.0_linux_amd64.tar.gz"
+}
+
+fn safe_release_gh_digest_check(run: &str) -> bool {
+    run == "sha256sum --check \"$RUNNER_TEMP/gh.sha256\""
+}
+
+fn safe_release_gh_archive(run: &str) -> bool {
+    run == "tar --extract --gzip --file \"$RUNNER_TEMP/gh.tar.gz\" --directory \"$RUNNER_TEMP\" gh_2.104.0_linux_amd64/bin/gh"
+}
+
+fn safe_release_gh_digest_write(run: &str) -> bool {
+    const PREFIX: &str = "printf '%s  %s/gh.tar.gz\\n' ";
+    const SUFFIX: &str = " \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/gh.sha256\"";
+    let Some(digest) = run
+        .strip_prefix(PREFIX)
+        .and_then(|run| run.strip_suffix(SUFFIX))
+    else {
+        return false;
+    };
+    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn safe_release_plz_digest_write(run: &str) -> bool {

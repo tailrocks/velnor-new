@@ -36,6 +36,7 @@ pub(crate) const EXACT_DYNAMIC_SCRIPTS: &[&str] = &[
     "mkdir -p binary/app-x86_64-unknown-linux-musl.tar.gz binary/app-aarch64-unknown-linux-musl.tar.gz binary/tools-x86_64-unknown-linux-musl.tar.gz binary/tools-aarch64-unknown-linux-musl.tar.gz",
     "mkdir -p binary/host-aarch64-apple-darwin.tar.gz binary/host-x86_64-unknown-linux-musl.tar.gz binary/host-aarch64-unknown-linux-musl.tar.gz",
     "mkdir -p binary/velnor-ci-x86_64-unknown-linux-musl.tar.gz binary/velnor-ci-aarch64-unknown-linux-musl.tar.gz binary/velnor-ci-aarch64-apple-darwin.tar.gz binary/velnor-ci-x86_64-apple-darwin.tar.gz binary/velnor-gen-x86_64-unknown-linux-musl.tar.gz binary/velnor-gen-aarch64-unknown-linux-musl.tar.gz binary/velnor-gen-aarch64-apple-darwin.tar.gz binary/velnor-gen-x86_64-apple-darwin.tar.gz",
+    "printf '%s  %s/gh.tar.gz\\n' 98cb101ad87dbbd3f6b2f2bfcbd43197ccd07643140121d8a9cfaa91eadbc24e \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/gh.sha256\"",
     "printf '%s  %s/release-plz.tar.gz\\n' a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90 \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\"",
     "printf '%s  %s/release-plz.tar.gz\\n' f4b0cc404cd9a58cd1b33f49e439bba65186773f63e323ea47f3ea57e557a3d3 \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\"",
     "sha256sum -- *.tar.gz app-macos.zip COMMIT VERSION > SHA256SUMS",

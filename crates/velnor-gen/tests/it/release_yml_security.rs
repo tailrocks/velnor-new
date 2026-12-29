@@ -16,9 +16,8 @@ const TOKEN: &str = "${{ steps.app.outputs.token }}";
 
 const BASE: &str = "--forge github";
 const EXEC: &str = "\"$RUNNER_TEMP/release-plz\"";
-const PREFLIGHT: &str = "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --branch-prefix=release-plz-app- --branch-prefix=release-plz-tools-";
-const REFUSE_TAIL: &str = " --repo=\"$REPOSITORY\" --manifests";
-const REFUSE: &str = "velnor-ci release check-config release-plz.toml tools/release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --tag-pattern tools/release-plz.toml 'tools-v{{ version }}' --tag-pattern tools/release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests";
+const PREFLIGHT: &str = "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --branch-prefix=release-plz-app- --branch-prefix=release-plz-tools-";
+const REFUSE: &str = "velnor-ci release check-config release-plz.toml tools/release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --tag-pattern tools/release-plz.toml 'tools-v{{ version }}' --tag-pattern tools/release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz-app- --branch-prefix tools/release-plz.toml release-plz-tools- --repo=\"$REPOSITORY\" --manifests";
 
 const NEWEST: &str = "gh api \"repos/$REPOSITORY/git/ref/heads/$BRANCH\" --jq '\"newest=\\(.object.sha == env.COMMIT)\"' >> \"$GITHUB_OUTPUT\"";
 const SWITCH: &str = "git switch --force-create \"$BRANCH\"";
@@ -31,10 +30,7 @@ fn mint(permissions: &str) -> String {
 }
 
 fn tag_refuse() -> String {
-    format!(
-        "{} --branch-prefix release-plz.toml release-plz-app- --branch-prefix tools/release-plz.toml release-plz-tools- --repo=\"$REPOSITORY\" --manifests --released-versions",
-        REFUSE.trim_end_matches(REFUSE_TAIL)
-    )
+    format!("{REFUSE} --released-versions")
 }
 
 fn release_plz_runs(roots: &[(&str, &str)]) -> Vec<String> {

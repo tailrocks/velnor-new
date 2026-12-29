@@ -6,8 +6,7 @@ use velnor_model::{
     names_known_github_runner,
 };
 
-use crate::release_attest::{GH_LINUX_X64_SHA256_OF_GH_VERSION, GH_VERSION};
-use crate::release_steps::run_step;
+use crate::release_attest::{gh_program, pinned_gh_steps};
 use crate::rules::{
     RenderedJob, RenderedStep, Rule, RuleViolation, holds_app_token, reads_any_secret,
 };
@@ -79,44 +78,26 @@ fn bring_pinned_gh(job: &mut RenderedJob) {
             .as_deref()
             .is_some_and(|run| run.starts_with("gh "))
     };
-    if !job.steps.iter().any(calls_gh) {
+    let program = gh_program();
+    let uses_gh = job.steps.iter().any(|step| {
+        step.run
+            .as_deref()
+            .is_some_and(|run| run.starts_with("gh ") || run.contains(&program))
+    });
+    if !uses_gh {
         return;
     }
-    let name = format!("gh_{GH_VERSION}_linux_amd64");
-    let program = format!("\"$RUNNER_TEMP/{name}/bin/gh\"");
+    let has_install = job.steps.iter().any(|step| {
+        step.run
+            .as_deref()
+            .is_some_and(|run| run.contains("$RUNNER_TEMP/gh.sha256"))
+    });
     for step in job.steps.iter_mut().filter(|step| calls_gh(step)) {
         step.run = step.run.take().map(|run| run.replacen("gh", &program, 1));
     }
-    let install = [
-        (
-            "Download gh",
-            format!(
-                "curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/gh.tar.gz\" https://github.com/cli/cli/releases/download/v{GH_VERSION}/{name}.tar.gz"
-            ),
-        ),
-        (
-            "Write the gh digest",
-            format!(
-                "printf '%s  %s/gh.tar.gz\\n' {GH_LINUX_X64_SHA256_OF_GH_VERSION} \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/gh.sha256\""
-            ),
-        ),
-        (
-            "Verify the gh digest",
-            "sha256sum --check \"$RUNNER_TEMP/gh.sha256\"".to_owned(),
-        ),
-        (
-            "Unpack gh",
-            format!(
-                "tar --extract --gzip --file \"$RUNNER_TEMP/gh.tar.gz\" --directory \"$RUNNER_TEMP\" {name}/bin/gh"
-            ),
-        ),
-    ];
-    job.steps.splice(
-        0..0,
-        install
-            .into_iter()
-            .map(|(step, run)| run_step(step, run, Vec::new())),
-    );
+    if !has_install {
+        job.steps.splice(0..0, pinned_gh_steps());
+    }
 }
 
 #[cfg(test)]
@@ -200,5 +181,73 @@ mod tests {
             assert_eq!(result, Ok(()), "{name}");
             assert_eq!(jobs[0].runs_on, expected, "{name}");
         }
+    }
+
+    fn run(run: &str) -> RenderedStep {
+        RenderedStep {
+            run: Some(run.to_owned()),
+            ..RenderedStep::generated()
+        }
+    }
+
+    fn named(job: &RenderedJob, name: &str) -> usize {
+        job.steps.iter().filter(|step| step.name == name).count()
+    }
+
+    #[test]
+    fn a_job_with_an_install_and_another_gh_call_keeps_one_install_and_rewrites_the_call() {
+        let expected = format!("{} api \"repos/o/n\"", gh_program());
+        let mut job = RenderedJob {
+            steps: pinned_gh_steps()
+                .into_iter()
+                .chain([run("gh api \"repos/o/n\"")])
+                .collect(),
+            ..RenderedJob::default()
+        };
+        bring_pinned_gh(&mut job);
+        assert_eq!(named(&job, "Download gh"), 1);
+        assert_eq!(named(&job, "Verify the gh digest"), 1);
+        assert_eq!(
+            job.steps.last().and_then(|step| step.run.as_deref()),
+            Some(expected.as_str())
+        );
+    }
+
+    #[test]
+    fn a_job_with_only_pinned_verification_keeps_its_one_install() {
+        let verify = format!("{} attestation verify dist/SHA256SUMS", gh_program());
+        let mut steps = pinned_gh_steps();
+        steps.push(run(&verify));
+        let len = steps.len();
+        let mut job = RenderedJob {
+            steps,
+            ..RenderedJob::default()
+        };
+        bring_pinned_gh(&mut job);
+        assert_eq!(job.steps.len(), len);
+        assert_eq!(named(&job, "Download gh"), 1);
+        assert_eq!(named(&job, "Verify the gh digest"), 1);
+        assert_eq!(
+            job.steps.last().and_then(|step| step.run.as_deref()),
+            Some(verify.as_str())
+        );
+    }
+
+    #[test]
+    fn a_job_with_only_a_gh_call_gets_one_install_before_it() {
+        let expected = format!("{} api \"repos/o/n\"", gh_program());
+        let mut job = RenderedJob {
+            steps: vec![run("gh api \"repos/o/n\"")],
+            ..RenderedJob::default()
+        };
+        bring_pinned_gh(&mut job);
+        assert_eq!(job.steps.len(), 5);
+        assert_eq!(named(&job, "Download gh"), 1);
+        assert_eq!(named(&job, "Verify the gh digest"), 1);
+        assert_eq!(job.steps[0].name, "Download gh");
+        assert_eq!(
+            job.steps.last().and_then(|step| step.run.as_deref()),
+            Some(expected.as_str())
+        );
     }
 }

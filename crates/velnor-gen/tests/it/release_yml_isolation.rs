@@ -129,6 +129,38 @@ fn the_release_plz_steps_cancel_every_program_hook_cargo_reads_from_the_environm
 }
 
 #[test]
+fn the_release_plz_steps_cancel_every_git_configuration_hook_and_signing_setting() -> TestResult {
+    let (_, tree) = app()?;
+    for (id, all) in token_jobs(&tree)? {
+        let steps: Vec<&Node> = all
+            .iter()
+            .filter(|step| run(step).starts_with("\"$RUNNER_TEMP/release-plz\" release"))
+            .collect();
+        assert!(!steps.is_empty(), "{id}");
+        for step in steps {
+            for (key, value) in [
+                ("GIT_CONFIG_NOSYSTEM", "1"),
+                ("GIT_CONFIG_GLOBAL", "/dev/null"),
+                ("GIT_CONFIG_COUNT", "3"),
+                ("GIT_CONFIG_KEY_0", "core.hooksPath"),
+                ("GIT_CONFIG_VALUE_0", "/dev/null"),
+                ("GIT_CONFIG_KEY_1", "tag.gpgSign"),
+                ("GIT_CONFIG_VALUE_1", "false"),
+                ("GIT_CONFIG_KEY_2", "commit.gpgSign"),
+                ("GIT_CONFIG_VALUE_2", "false"),
+            ] {
+                assert_eq!(
+                    step.at(&["env", key]).and_then(Node::text),
+                    Some(value),
+                    "{id} {key}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_build_checks_that_the_tag_it_built_is_the_commit_the_gate_verified() -> TestResult {
     let (_, tree) = app()?;
     let build = tree

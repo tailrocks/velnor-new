@@ -292,6 +292,48 @@ fn cargo_proxy_and_ca_overrides_are_refused_when_publishing_to_crates_io() {
 }
 
 #[test]
+fn crates_io_source_replacement_is_refused_whatever_the_root_publishes() {
+    let git_only = edit(PLZ, "publish_no_verify = true", "git_only = true")
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    for root in [PLZ.to_owned(), git_only] {
+        for config in [
+            "[source.crates-io]\nreplace-with = \"evil\"\n[source.evil]\nregistry = \"sparse+https://example.invalid/index/\"\n",
+            "[source.crates-io]\nreplace-with = \"mirror\"\n[source.mirror]\ndirectory = \"vendor\"\n",
+            "[source.crates-io]\nreplace-with = \"local\"\n[source.local]\nlocal-registry = \"local-registry\"\n",
+            "[source.crates-io]\nregistry = \"sparse+https://example.invalid/index/\"\n",
+            "[source.crates-io]\ngit = \"https://example.invalid/crates.git\"\n",
+            "source.crates-io.replace-with = \"evil\"\n[source.evil]\nregistry = \"sparse+https://example.invalid/index/\"\n",
+            "[source.Crates-IO]\nreplace-with = \"evil\"\n[source.evil]\nregistry = \"sparse+https://example.invalid/index/\"\n",
+            "[Source]\n[source.crates-io]\nreplace-with = \"evil\"\n[source.evil]\nregistry = \"sparse+https://example.invalid/index/\"\n",
+        ] {
+            let mut files = files();
+            files.release_plz_toml.insert(".".to_owned(), root.clone());
+            files
+                .cargo_configs
+                .insert(".cargo/config.toml".to_owned(), config.to_owned());
+            assert!(
+                matches!(
+                    refusal(&files),
+                    Some(ReleaseError::CargoRedirectsCratesIo { .. })
+                ),
+                "{config}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_source_replacement_that_does_not_replace_crates_io_is_accepted_for_a_release_plz_root() {
+    let mut files = files();
+    files.cargo_configs.insert(
+        ".cargo/config.toml".to_owned(),
+        "[source.vendor]\nreplace-with = \"mirror\"\n[source.mirror]\ndirectory = \"vendor\"\n"
+            .to_owned(),
+    );
+    assert_eq!(refusal(&files), None);
+}
+
+#[test]
 fn a_non_crates_io_default_registry_is_refused_when_publishing_to_crates_io() {
     for path in [".cargo/config.toml", ".cargo/config"] {
         for config in [

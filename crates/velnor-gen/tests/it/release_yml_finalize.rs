@@ -6,7 +6,10 @@ use std::error::Error;
 use velnor_model::RELEASE_WORKFLOW_PATH;
 use velnor_rust::LOCK_PATH;
 
-use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, Root, TOOLS, is_app_token, release_view, steps};
+use crate::release_fixture::{
+    APP, APP_MINT_FLOOR, DEFAULT_BRANCH, LOCK, NOT_CANCELLED, PUSH, READY, Root, TOOLS,
+    is_app_token, release_view, steps,
+};
 use crate::release_unguarded::expected_release;
 use crate::release_yml_binaries::{job, permissions};
 use crate::yaml_tree::{Node, parse};
@@ -83,6 +86,15 @@ fn the_finalizer_runs_only_when_a_package_without_a_binary_was_released() -> Tes
     let tree = render_with(APP_MINT_FLOOR, &[APP, TOOLS], "roots = [\".\", \"tools\"]\n")?;
     let finalize = job(&tree, "finalize")?;
     let condition = finalize.get("if").and_then(Node::text).ok_or("no if")?;
+    for part in [
+        READY,
+        PUSH,
+        NOT_CANCELLED,
+        DEFAULT_BRANCH,
+        "github.event.workflow_run.head_sha == github.sha",
+    ] {
+        assert!(condition.contains(part), "{part}: {condition}");
+    }
     assert!(
         condition
             .ends_with(" && (needs.tag.outputs.app != '' || needs.tag.outputs.tools != '') }}"),

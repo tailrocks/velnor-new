@@ -317,47 +317,6 @@
   },
   {
     "jobs": [
-      "tag",
-      "tag-2",
-      "tag-3",
-      "tag-4",
-      "tag-5"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "env": {
-        "COMMIT": "${{ github.event.workflow_run.head_sha }}",
-        "GITHUB_TOKEN": "${{ github.token }}",
-        "REPOSITORY": "${{ github.repository }}"
-      },
-      "if": "${{ steps.newest.outputs.newest == 'true' }}",
-      "name": "Check that release-plz would tag the verified commit",
-      "run": "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --branch-prefix=release-plz-"
-    }
-  },
-  {
-    "jobs": [
-      "tag",
-      "tag-6"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "env": {
-        "COMMIT": "${{ github.event.workflow_run.head_sha }}",
-        "GITHUB_TOKEN": "${{ github.token }}",
-        "REPOSITORY": "${{ github.repository }}"
-      },
-      "if": "${{ steps.newest.outputs.newest == 'true' }}",
-      "name": "Check that release-plz would tag the verified commit",
-      "run": "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --branch-prefix=release-plz-app-"
-    }
-  },
-  {
-    "jobs": [
       "image-cluster-svc-build-2"
     ],
     "regions": [
@@ -596,7 +555,7 @@
       "env": {
         "GITHUB_TOKEN": "${{ github.token }}",
         "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha && needs.tag.outputs.app != '') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]"
       },
       "name": "Check the request budget of the hand-off",
       "run": "velnor-ci sources budget --recipients-env VELNOR_SOURCES_RECIPIENTS"
@@ -727,7 +686,7 @@
         "VELNOR_APP_PRIVATE_KEY": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"
       },
       "id": "private-token-build-app-linux-x64",
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha && needs.tag.outputs.app != '' }}",
       "name": "Create a read-only token for the private repositories",
       "run": "velnor-ci app-token --owner=acme --repository=shared-lib --repository=other-lib"
     },
@@ -2493,7 +2452,7 @@
       "env": {
         "GITHUB_TOKEN": "${{ github.token }}",
         "VELNOR_API_URL": "${{ github.api_url }}",
-        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]",
+        "VELNOR_SOURCES_RECIPIENTS": "[${{ (needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha && needs.tag.outputs.app != '') && '{\"job_key\":\"build-app-linux-x64\",\"job_name\":\"build-app-linux-x64\",\"timeout_minutes\":60,\"assets\":[]}' || '' }}]",
         "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}"
       },
       "if": "${{ !cancelled() }}",
@@ -2561,7 +2520,7 @@
       "window"
     ],
     "step": {
-      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha && needs.tag.outputs.app != '' }}",
       "name": "Stage the sources of build-app-linux-x64",
       "run": "velnor-ci sources stage --job-key build-app-linux-x64 --empty"
     }
@@ -4543,56 +4502,6 @@
   },
   {
     "jobs": [
-      "release-pr",
-      "release-pr-2"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "env": {
-        "CARGO_BUILD_RUSTC": "rustc",
-        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
-        "CARGO_BUILD_RUSTC_WRAPPER": "",
-        "GITHUB_TOKEN": "${{ github.token }}",
-        "REPOSITORY": "${{ github.repository }}",
-        "RUSTC": "rustc",
-        "RUSTC_WORKSPACE_WRAPPER": "",
-        "RUSTC_WRAPPER": "",
-        "RUSTUP_TOOLCHAIN": "1.100.1"
-      },
-      "if": "${{ steps.newest.outputs.newest == 'true' }}",
-      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry",
-      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests"
-    }
-  },
-  {
-    "jobs": [
-      "release-pr",
-      "release-pr-2"
-    ],
-    "regions": [
-      "window"
-    ],
-    "step": {
-      "env": {
-        "CARGO_BUILD_RUSTC": "rustc",
-        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
-        "CARGO_BUILD_RUSTC_WRAPPER": "",
-        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
-        "GIT_TOKEN": "${{ steps.app.outputs.token }}",
-        "RUSTC": "rustc",
-        "RUSTC_WORKSPACE_WRAPPER": "",
-        "RUSTC_WRAPPER": "",
-        "RUSTUP_TOOLCHAIN": "1.100.1"
-      },
-      "if": "${{ steps.newest.outputs.newest == 'true' }}",
-      "name": "Open the release pull request of the repository root",
-      "run": "\"$RUNNER_TEMP/release-plz\" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml"
-    }
-  },
-  {
-    "jobs": [
       "tag",
       "tag-3"
     ],
@@ -4630,35 +4539,6 @@
     ],
     "step": {
       "env": {
-        "CARGO_BUILD_RUSTC": "rustc",
-        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
-        "CARGO_BUILD_RUSTC_WRAPPER": "",
-        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
-        "GIT_TOKEN": "${{ steps.app.outputs.token }}",
-        "RUSTC": "rustc",
-        "RUSTC_WORKSPACE_WRAPPER": "",
-        "RUSTC_WRAPPER": "",
-        "RUSTUP_TOOLCHAIN": "1.100.1"
-      },
-      "if": "${{ steps.newest.outputs.newest == 'true' }}",
-      "name": "Tag the releases of the repository root",
-      "run": "\"$RUNNER_TEMP/release-plz\" release --no-verify --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""
-    }
-  },
-  {
-    "jobs": [
-      "tag",
-      "tag-2",
-      "tag-3",
-      "tag-4",
-      "tag-5",
-      "tag-6"
-    ],
-    "regions": [
-      "window"
-    ],
-    "step": {
-      "env": {
         "COMMIT": "${{ github.event.workflow_run.head_sha }}",
         "GITHUB_TOKEN": "${{ github.token }}",
         "REPOSITORY": "${{ github.repository }}",
@@ -4668,30 +4548,6 @@
       "if": "${{ steps.newest.outputs.newest == 'true' }}",
       "name": "Record the released packages and the commits their tags are on",
       "run": "velnor-ci release record --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --config=release-plz.toml \"$RUNNER_TEMP/release-0.json\""
-    }
-  },
-  {
-    "jobs": [
-      "release-pr"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "env": {
-        "CARGO_BUILD_RUSTC": "rustc",
-        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
-        "CARGO_BUILD_RUSTC_WRAPPER": "",
-        "GITHUB_TOKEN": "${{ github.token }}",
-        "REPOSITORY": "${{ github.repository }}",
-        "RUSTC": "rustc",
-        "RUSTC_WORKSPACE_WRAPPER": "",
-        "RUSTC_WRAPPER": "",
-        "RUSTUP_TOOLCHAIN": "1.100.1"
-      },
-      "if": "${{ steps.newest.outputs.newest == 'true' }}",
-      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry",
-      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests"
     }
   },
   {
@@ -5003,30 +4859,6 @@
   },
   {
     "jobs": [
-      "release-pr"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "env": {
-        "CARGO_BUILD_RUSTC": "rustc",
-        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
-        "CARGO_BUILD_RUSTC_WRAPPER": "",
-        "GITHUB_TOKEN": "${{ github.token }}",
-        "REPOSITORY": "${{ github.repository }}",
-        "RUSTC": "rustc",
-        "RUSTC_WORKSPACE_WRAPPER": "",
-        "RUSTC_WRAPPER": "",
-        "RUSTUP_TOOLCHAIN": "1.100.1"
-      },
-      "if": "${{ steps.newest.outputs.newest == 'true' }}",
-      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry",
-      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'host-v{{ version }}' --tag-pattern release-plz.toml 'helper-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests"
-    }
-  },
-  {
-    "jobs": [
       "tag-4"
     ],
     "regions": [
@@ -5047,30 +4879,6 @@
       "if": "${{ steps.newest.outputs.newest == 'true' }}",
       "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
       "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'host-v{{ version }}' --tag-pattern release-plz.toml 'helper-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests --released-versions"
-    }
-  },
-  {
-    "jobs": [
-      "release-pr"
-    ],
-    "regions": [
-      "before"
-    ],
-    "step": {
-      "env": {
-        "CARGO_BUILD_RUSTC": "rustc",
-        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
-        "CARGO_BUILD_RUSTC_WRAPPER": "",
-        "GITHUB_TOKEN": "${{ github.token }}",
-        "REPOSITORY": "${{ github.repository }}",
-        "RUSTC": "rustc",
-        "RUSTC_WORKSPACE_WRAPPER": "",
-        "RUSTC_WRAPPER": "",
-        "RUSTUP_TOOLCHAIN": "1.100.1"
-      },
-      "if": "${{ steps.newest.outputs.newest == 'true' }}",
-      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry",
-      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml 'tools-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests"
     }
   },
   {
@@ -5404,6 +5212,240 @@
       "if": "${{ always() && steps.release-assets-token.outputs.token != '' }}",
       "name": "Fetch the release assets, then drop the token",
       "run": ". \"$VELNOR_EXEC\" fetch-assets --asset 'acme/fixtures,fixtures-2026.11.1,dataset.tar.zst,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,tests/fixtures/dataset'"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.1"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "GIT_CONFIG_COUNT": "3",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_KEY_0": "core.hooksPath",
+        "GIT_CONFIG_KEY_1": "tag.gpgSign",
+        "GIT_CONFIG_KEY_2": "commit.gpgSign",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_VALUE_0": "/dev/null",
+        "GIT_CONFIG_VALUE_1": "false",
+        "GIT_CONFIG_VALUE_2": "false",
+        "GIT_TOKEN": "${{ steps.app.outputs.token }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.1"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Open the release pull request of the repository root",
+      "run": "\"$RUNNER_TEMP/release-plz\" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml"
+    }
+  },
+  {
+    "jobs": [
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Check that release-plz would tag the verified commit",
+      "run": "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --branch-prefix=release-plz-"
+    }
+  },
+  {
+    "jobs": [
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "GIT_CONFIG_COUNT": "3",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_KEY_0": "core.hooksPath",
+        "GIT_CONFIG_KEY_1": "tag.gpgSign",
+        "GIT_CONFIG_KEY_2": "commit.gpgSign",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_VALUE_0": "/dev/null",
+        "GIT_CONFIG_VALUE_1": "false",
+        "GIT_CONFIG_VALUE_2": "false",
+        "GIT_TOKEN": "${{ steps.app.outputs.token }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.1"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Tag the releases of the repository root",
+      "run": "\"$RUNNER_TEMP/release-plz\" release --no-verify --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""
+    }
+  },
+  {
+    "jobs": [
+      "release-pr"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.1"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.1"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'host-v{{ version }}' --tag-pattern release-plz.toml 'helper-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.1"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml 'tools-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests"
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.1"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
+      "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz-app- --repo=\"$REPOSITORY\" --manifests"
+    }
+  },
+  {
+    "jobs": [
+      "tag",
+      "tag-6"
+    ],
+    "regions": [
+      "before"
+    ],
+    "step": {
+      "env": {
+        "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+        "GITHUB_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Check that release-plz would tag the verified commit",
+      "run": "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --branch-prefix=release-plz-app-"
     }
   }
 ]

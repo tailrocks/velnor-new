@@ -114,7 +114,7 @@ fn the_tag_job_checks_the_release_source_read_only_before_the_app_token_is_minte
     assert_eq!(
         step.get("run").and_then(Node::text),
         Some(
-            "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --branch-prefix=release-plz-app- --branch-prefix=release-plz-tools-"
+            "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --branch-prefix=release-plz-app- --branch-prefix=release-plz-tools-"
         )
     );
     assert_eq!(

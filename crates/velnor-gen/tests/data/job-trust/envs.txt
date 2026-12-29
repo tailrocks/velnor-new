@@ -110,6 +110,15 @@ GITHUB_ACTOR=${{ github.actor }}
 GITHUB_TOKEN=${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
 GITHUB_TOKEN=${{ github.token }}
 GITHUB_TOKEN=${{ steps.{id}.outputs.token }}
+GIT_CONFIG_COUNT={n}
+GIT_CONFIG_GLOBAL=/dev/null
+GIT_CONFIG_KEY_0=core.hooksPath
+GIT_CONFIG_KEY_1=tag.gpgSign
+GIT_CONFIG_KEY_2=commit.gpgSign
+GIT_CONFIG_NOSYSTEM={n}
+GIT_CONFIG_VALUE_0=/dev/null
+GIT_CONFIG_VALUE_1=false
+GIT_CONFIG_VALUE_2=false
 GIT_TOKEN=${{ steps.{id}.outputs.token }}
 IMAGE=docker.io/acme/cluster-svc:sha-${{ github.sha }}
 IMAGE=docker.io/acme/multi-bin-svc:sha-${{ github.sha }}

@@ -57,13 +57,12 @@ fn a_helper_that_knows_the_flag_gets_every_pattern_the_live_repository_and_the_t
     let found = refuse_steps(APP_MINT_FLOOR)?;
     assert_eq!(found.len(), 2);
     for (id, step) in found {
-        let (prefixes, released) = if id == "tag" {
-            (
-                " --branch-prefix release-plz.toml release-plz-app- --branch-prefix tools/release-plz.toml release-plz-tools-",
-                " --released-versions",
-            )
+        let prefixes =
+            " --branch-prefix release-plz.toml release-plz-app- --branch-prefix tools/release-plz.toml release-plz-tools-";
+        let released = if id == "tag" {
+            " --released-versions"
         } else {
-            ("", "")
+            ""
         };
         assert_eq!(
             step,
