@@ -3,9 +3,8 @@
 
 use std::fs::File;
 use std::future::Future;
-use std::os::fd::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
@@ -15,17 +14,17 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
-use uuid::Uuid;
 
 use super::adapter::ProcessOutcome;
 use super::cancel::{GroupGuard, Groups, group_of, terminate};
 use super::lines::split_lines;
 use super::output::{LINE_LIMIT, Output};
-use super::shell;
 use super::timeout::{Timeout, interrupted, stop_result};
 use super::{AnnotationLevel, ExecError, JobCancel, StepResult};
 use crate::broker::isolate;
-use crate::job_path::PinnedTemp;
+
+mod script;
+pub(super) use script::{ScriptStep, run_script};
 
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
 const LINE_BUFFER: usize = 64;
@@ -47,13 +46,6 @@ pub(super) struct Limits<'a> {
     pub(super) timeout: Option<Timeout>,
     pub(super) cancel: Option<&'a JobCancel>,
     pub(super) groups: &'a Groups,
-}
-
-pub(super) struct ScriptStep {
-    pub(super) script: String,
-    pub(super) shell: String,
-    pub(super) dir: PathBuf,
-    pub(super) env: Vec<(String, String)>,
 }
 
 enum Ending {
@@ -378,46 +370,4 @@ pub(super) async fn capture(
             String::from_utf8_lossy(&stderr.bytes).trim()
         ))),
     }
-}
-
-pub(super) async fn run_script(
-    step: &ScriptStep,
-    temp: &PinnedTemp,
-    limits: &Limits<'_>,
-    out: &mut Output<'_>,
-) -> Result<StepResult, ExecError> {
-    if !shell::is_supported(&step.shell) {
-        return Err(ExecError::Unsupported(format!("shell {}", step.shell)));
-    }
-    let name = format!("{}.sh", Uuid::new_v4());
-    let path = temp.path(std::ffi::OsStr::new(&name));
-    temp.write_unique(&name, step.script.as_bytes())
-        .map_err(|source| ExecError::io(format!("write {}", path.display()), source))?;
-    let script = match temp.dir().open_read(std::ffi::OsStr::new(&name)) {
-        Ok(script) => script,
-        Err(source) => {
-            let _ = temp.remove(&name);
-            return Err(ExecError::io(format!("open {}", path.display()), source));
-        }
-    };
-    #[cfg(target_os = "linux")]
-    let fd_path = PathBuf::from(format!("/proc/self/fd/{}", script.as_raw_fd()));
-    #[cfg(not(target_os = "linux"))]
-    let fd_path = PathBuf::from(format!("/dev/fd/{}", script.as_raw_fd()));
-    let result = match shell::command(&step.shell, &fd_path) {
-        Some((program, args)) => {
-            let spec = ProcessSpec {
-                program: &program,
-                args: &args,
-                dir: &step.dir,
-                env: &step.env,
-                isolated: false,
-                inherit: Some(&script),
-            };
-            run(&spec, limits, out).await
-        }
-        None => Err(ExecError::Unsupported(format!("shell {}", step.shell))),
-    };
-    let _ = temp.remove(&name);
-    result
 }

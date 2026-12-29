@@ -3,8 +3,8 @@
 
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{self, Write};
-use std::os::fd::OwnedFd;
+use std::io::{self, Seek, SeekFrom, Write};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{
@@ -122,11 +122,18 @@ impl PinnedTemp {
         self.shown.join(name)
     }
 
-    pub(crate) fn write_unique(&self, name: &str, contents: &[u8]) -> io::Result<File> {
-        let mut file = self.dir.create_unique(OsStr::new(name))?;
-        file.write_all(contents)?;
-        file.flush()?;
-        Ok(file)
+    pub(crate) fn write_unique_readonly(&self, name: &str, contents: &[u8]) -> io::Result<File> {
+        let mut writer = self.dir.create_unique(OsStr::new(name))?;
+        writer.write_all(contents)?;
+        writer.flush()?;
+        writer.seek(SeekFrom::Start(0))?;
+        #[cfg(target_os = "linux")]
+        let path = PathBuf::from(format!("/proc/self/fd/{}", writer.as_raw_fd()));
+        #[cfg(not(target_os = "linux"))]
+        let path = PathBuf::from(format!("/dev/fd/{}", writer.as_raw_fd()));
+        let reader = File::open(path)?;
+        drop(writer);
+        Ok(reader)
     }
 
     pub(crate) fn remove(&self, name: &str) -> io::Result<()> {
