@@ -3,6 +3,7 @@
 
 use std::error::Error;
 
+use velnor_model::LintSyntax;
 use velnor_render::{PINNED_ACTIONS, RenderedJob, RenderedWorkflow, render_workflow};
 
 use crate::rules::plan;
@@ -21,8 +22,8 @@ fn every_pinned_action_renders_its_tag_as_a_trailing_comment_from_its_pin() -> T
                 ..RenderedJob::default()
             }],
         };
-        let files =
-            render_workflow(&plan(Vec::new())?, &workflow).map_err(|found| format!("{found:?}"))?;
+        let files = render_workflow(&plan(Vec::new())?, &workflow, LintSyntax::Jactionlint)
+            .map_err(|found| format!("{found:?}"))?;
         let text = files.values().next().ok_or("no workflow")?;
         assert!(
             text.contains(&format!(

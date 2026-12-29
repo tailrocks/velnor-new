@@ -6,7 +6,7 @@ use std::process::Command;
 use serde_json::json;
 use velnor_gen::{GenerateError, expected_files};
 use velnor_model::{
-    CommitSha, HelperRelease, HelperVersion, Os, PREVIEW_WORKFLOW_PATH, Platform,
+    CommitSha, HelperRelease, HelperVersion, LintSyntax, Os, PREVIEW_WORKFLOW_PATH, Platform,
     RELEASE_WORKFLOW_PATH, RepoPath, RunnerLabel, SelfHostedPools, Sha256,
 };
 use velnor_release::{ReleaseFiles, ReleasePlan};
@@ -248,6 +248,7 @@ pub(super) fn self_hosted_pools_route_preview_post_publish_jobs_to_credentials()
         None,
         (None, Some(pools)),
         tools.as_ref(),
+        LintSyntax::Jactionlint,
     )
     .map_err(GenerateError::Rules)?;
     let preview = rendered

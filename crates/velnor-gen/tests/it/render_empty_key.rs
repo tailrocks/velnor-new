@@ -3,6 +3,7 @@
 
 use std::error::Error;
 
+use velnor_model::LintSyntax;
 use velnor_render::{RenderedJob, RenderedStep, RenderedWorkflow, Value, render_workflow};
 
 use crate::rules::plan;
@@ -23,7 +24,8 @@ fn an_empty_env_key_is_emitted_quoted() -> Result<(), Box<dyn Error>> {
             ..RenderedJob::default()
         }],
     };
-    let files = render_workflow(&plan(Vec::new())?, &rendered).map_err(|v| format!("{v:?}"))?;
+    let files = render_workflow(&plan(Vec::new())?, &rendered, LintSyntax::Jactionlint)
+        .map_err(|v| format!("{v:?}"))?;
     let text = files.values().next().ok_or("workflow missing")?;
     assert!(text.contains("          '': x\n"), "{text}");
     Ok(())

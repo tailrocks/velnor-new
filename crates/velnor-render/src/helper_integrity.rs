@@ -10,8 +10,6 @@ use crate::yaml::{Yaml, entry, text};
 
 pub const PRIVILEGED_SHELL: &str = "bash -p -e -o pipefail {0}";
 
-pub(crate) const SHELLCHECK_IGNORE: &str = "jactionlint ignore=shellcheck";
-
 pub(crate) const INVOCATION_PREFIX: &str = ". \"$VELNOR_EXEC\" ";
 
 pub const RESOLVE_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_TOOLS\"";

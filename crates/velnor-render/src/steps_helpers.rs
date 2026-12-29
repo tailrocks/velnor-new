@@ -167,7 +167,15 @@ pub(super) fn extra_conditions(
     extra.extend(
         step.skip_after_merge_group
             .as_ref()
-            .map(|from| merge_group_skipped(from, setup)),
+            .map(|from| match &step.kind {
+                StepKind::DownloadInputsReads { lint_job, .. }
+                | StepKind::InputsAuditRootWithLintReads { lint_job, .. } => format!(
+                    "({} || {} != '')",
+                    merge_group_skipped(from, Setup::Restored),
+                    crate::artifact_steps::lint_reads_id(lint_job),
+                ),
+                _ => merge_group_skipped(from, setup),
+            }),
     );
     extra.extend(
         step.reuse

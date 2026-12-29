@@ -92,8 +92,9 @@ pub(crate) fn image_workflow(
         cancel_superseded_push: facts.config.cancel_superseded_push,
         runners: crate::release::release_runners(helper),
     };
-    let files = render_image_with_mise(&workflow, mise).map_err(GenerateError::Rules)?;
-    let trusted = trusted_image_steps(&workflow, mise).map_err(GenerateError::Rules)?;
+    let syntax = facts.config.lint_syntax();
+    let files = render_image_with_mise(&workflow, mise, syntax).map_err(GenerateError::Rules)?;
+    let trusted = trusted_image_steps(&workflow, mise, syntax).map_err(GenerateError::Rules)?;
     Ok(Generated {
         files,
         notes: Vec::new(),

@@ -8,34 +8,41 @@ use crate::rules::{RenderedStep, Value};
 
 const HELPER_GATES_BUN: &str = "\"$RUNNER_TEMP/helper-gates-bun/bun\"";
 
+fn workflow_lint_step(linter: &str, config: Option<&RepoPath>, shellcheck: bool) -> RenderedStep {
+    let mut words = vec![linter.to_owned()];
+    words.extend(config.map(|path| format!("--config-file {path}")));
+    words.extend(
+        [
+            "--format github",
+            "--strict-exit",
+            "--no-online",
+            "--no-color",
+            "--pyflakes=",
+        ]
+        .map(str::to_owned),
+    );
+    words.push(
+        if shellcheck {
+            "--shellcheck=shellcheck"
+        } else {
+            "--shellcheck="
+        }
+        .to_owned(),
+    );
+    RenderedStep {
+        name: "Lint the workflows".to_owned(),
+        run: Some(words.join(" ")),
+        ..RenderedStep::generated()
+    }
+}
+
 pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
     match command {
+        LintCommand::Arbitre { config, shellcheck } => {
+            workflow_lint_step("arbitre", config.as_ref(), *shellcheck)
+        }
         LintCommand::Jactionlint { config, shellcheck } => {
-            let mut words = vec!["jactionlint".to_owned()];
-            words.extend(config.iter().map(|path| format!("--config-file {path}")));
-            words.extend(
-                [
-                    "--format github",
-                    "--strict-exit",
-                    "--no-online",
-                    "--no-color",
-                    "--pyflakes=",
-                ]
-                .map(str::to_owned),
-            );
-            words.push(
-                if *shellcheck {
-                    "--shellcheck=shellcheck"
-                } else {
-                    "--shellcheck="
-                }
-                .to_owned(),
-            );
-            RenderedStep {
-                name: "Lint the workflows".to_owned(),
-                run: Some(words.join(" ")),
-                ..RenderedStep::generated()
-            }
+            workflow_lint_step("jactionlint", config.as_ref(), *shellcheck)
         }
         LintCommand::Alint { config } => RenderedStep {
             name: "Run alint".to_owned(),
