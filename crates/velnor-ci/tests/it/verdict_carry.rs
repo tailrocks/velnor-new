@@ -114,6 +114,26 @@ fn a_newer_run_whose_required_job_was_skipped_does_not_hide_the_green_run() {
 }
 
 #[test]
+fn a_newer_run_whose_renamed_required_job_was_skipped_does_not_hide_the_green_run() {
+    let carried = carried_over_success(jobs(&[job(
+        "Required (ignored event)",
+        Some("skipped"),
+        &[],
+    )]));
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+}
+
+#[test]
+fn a_newer_renamed_required_job_that_did_not_skip_fails_closed() {
+    let carried = carried_over_success(jobs(&[job(
+        "Required (ignored event)",
+        Some("failure"),
+        &[],
+    )]));
+    assert!(carried.failed(), "{}", carried.output);
+}
+
+#[test]
 fn a_required_job_listed_alone_and_cancelled_is_a_real_run_and_fails_closed() {
     let alone_cancelled = jobs(&[job("Required", Some("cancelled"), &[])]);
     let carried = carried_over_success(alone_cancelled);

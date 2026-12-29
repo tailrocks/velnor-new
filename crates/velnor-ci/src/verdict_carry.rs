@@ -204,15 +204,35 @@ impl<'a> Carrier<'a> {
                 run.id, self.check
             )));
         }
+        let ignored_name = format!("{} (ignored event)", self.check);
+        let ignored_job = if job.is_none() {
+            let mut ignored = jobs.iter().filter(|job| job.name == ignored_name);
+            let found = ignored.next();
+            if ignored.next().is_some() {
+                return Err(CiError::new(format!(
+                    "run {} has more than one job named {}, so its verdict cannot be told",
+                    run.id, ignored_name
+                )));
+            }
+            found
+        } else {
+            None
+        };
         let record = job.and_then(record_of);
         let ignored = match record {
             Some(record) => record.kind == RecordKind::Carried || !self.target.owns(&record),
-            None => job.is_some_and(|job| {
-                job.attempt >= run.run_attempt
-                    && (!run.finished() || job.conclusion.is_some())
-                    && (tested_nothing(job, &jobs)
-                        || run.finished() && job.conclusion.as_deref() == Some("skipped"))
-            }),
+            None => {
+                job.is_some_and(|job| {
+                    job.attempt >= run.run_attempt
+                        && (!run.finished() || job.conclusion.is_some())
+                        && (tested_nothing(job, &jobs)
+                            || run.finished() && job.conclusion.as_deref() == Some("skipped"))
+                }) || ignored_job.is_some_and(|job| {
+                    job.attempt >= run.run_attempt
+                        && run.finished()
+                        && job.conclusion.as_deref() == Some("skipped")
+                })
+            }
         };
         if ignored && record.is_some() {
             self.passed_over.insert(run.id);
