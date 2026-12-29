@@ -72,7 +72,6 @@ pub const PATCH_CONSUMERS_HELPER: HelperGate = HelperGate::named("PATCH_CONSUMER
 pub const PER_ROOT_AUDIT_HELPER: HelperGate = HelperGate::named("PER_ROOT_AUDIT_HELPER", 102);
 pub const PER_ROOT_SETUP_HELPER: HelperGate = HelperGate::named("PER_ROOT_SETUP_HELPER", 112).via("b465708228");
 pub const PINNED_FETCH_HELPER: HelperGate = HelperGate::named("PINNED_FETCH_HELPER", 131);
-pub const PREFLIGHT_APP_HELPER: HelperGate = HelperGate::named("PREFLIGHT_APP_HELPER", 143);
 pub const PREVIEW_HELPER: HelperGate = HelperGate::named("PREVIEW_HELPER", 132);
 pub const PRIVATE_BASE_HELPER: HelperGate = HelperGate::named("PRIVATE_BASE_HELPER", 111).via("193adc8c56");
 pub const PRIVATE_CACHE_RECHECK_HELPER: HelperGate = HelperGate::named("PRIVATE_CACHE_RECHECK_HELPER", 135);
@@ -188,7 +187,6 @@ pub const ALL: &[HelperGate] = &[
     PER_ROOT_AUDIT_HELPER,
     PER_ROOT_SETUP_HELPER,
     PINNED_FETCH_HELPER,
-    PREFLIGHT_APP_HELPER,
     PREVIEW_HELPER,
     PRIVATE_BASE_HELPER,
     PRIVATE_CACHE_RECHECK_HELPER,

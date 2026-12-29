@@ -5,7 +5,7 @@ use std::fmt::{self, Display};
 
 use velnor_model::HelperVersion;
 use velnor_model::helper_gates::{
-    PREFLIGHT_APP_HELPER, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER,
+    PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, VERDICT_RECORD_HELPER,
 };
 use velnor_render::RuleViolation;
 
@@ -35,7 +35,7 @@ pub(super) fn fmt_preflight_app_floor(
     f: &mut fmt::Formatter<'_>,
     version: &HelperVersion,
 ) -> fmt::Result {
-    let (major, minor, patch) = PREFLIGHT_APP_HELPER.first();
+    let (major, minor, patch) = VERDICT_RECORD_HELPER.first();
     write!(
         f,
         "velnor-ci {version} does not accept --app on release preflight, which the generated release workflow passes; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"

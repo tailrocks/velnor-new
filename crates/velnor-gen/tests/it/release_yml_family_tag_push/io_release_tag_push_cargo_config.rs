@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fs;
 
 use velnor_model::RELEASE_WORKFLOW_PATH;
-use velnor_model::helper_gates::{PREFLIGHT_APP_HELPER, PRIVATE_HANDOFF_HELPER};
+use velnor_model::helper_gates::{VERDICT_RECORD_HELPER, PRIVATE_HANDOFF_HELPER};
 use crate::release_fixture::RELEASE_HELPER_FLOOR;
 use crate::step_refs_sweep::gate_patch;
 
@@ -24,7 +24,7 @@ use crate::release_yml_private::rendered_release_at;
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn pin() -> Result<String, Box<dyn Error>> {
-    Ok(format!("0.1.{}", gate_patch("release_app_slug")?.max(PREFLIGHT_APP_HELPER.patch())))
+    Ok(format!("0.1.{}", gate_patch("release_app_slug")?.max(VERDICT_RECORD_HELPER.patch())))
 }
 
 #[test]

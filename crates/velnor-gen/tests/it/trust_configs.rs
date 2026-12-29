@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
-use velnor_model::helper_gates::{PREFLIGHT_APP_HELPER, PRIVATE_HANDOFF_HELPER};
+use velnor_model::helper_gates::{VERDICT_RECORD_HELPER, PRIVATE_HANDOFF_HELPER};
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
 
 use crate::golden::{sample_dirs, samples};
@@ -24,11 +24,11 @@ use crate::yaml_tree::document;
 type Tree = (String, Value);
 
 pub(crate) fn pin() -> Result<String, Box<dyn Error>> {
-    Ok(format!("0.1.{}", gate_patch("release_app_slug")?.max(PREFLIGHT_APP_HELPER.patch())))
+    Ok(format!("0.1.{}", gate_patch("release_app_slug")?.max(VERDICT_RECORD_HELPER.patch())))
 }
 
 pub(crate) fn handoff_pin() -> String {
-    format!("0.1.{}", PRIVATE_HANDOFF_HELPER.patch().max(PREFLIGHT_APP_HELPER.patch()))
+    format!("0.1.{}", PRIVATE_HANDOFF_HELPER.patch().max(VERDICT_RECORD_HELPER.patch()))
 }
 
 fn tag_push(helper: &str) -> Result<Value, Box<dyn Error>> {

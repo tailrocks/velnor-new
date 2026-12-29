@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fs;
 
 use velnor_gen::{GenerateError, expected_files, release_ruleset, release_ruleset_drift};
-use velnor_model::helper_gates::PREFLIGHT_APP_HELPER;
+use velnor_model::helper_gates::VERDICT_RECORD_HELPER;
 use velnor_model::RELEASE_WORKFLOW_PATH;
 use velnor_rust::LOCK_PATH;
 
@@ -23,7 +23,7 @@ const CUSTOM: &str = "release_app_slug = \"jackin-release\"\n";
 const RECOVERY_TOKEN: &str = "VELNOR_RELEASE_RECOVERY_TOKEN";
 
 fn pin() -> Result<String, Box<dyn Error>> {
-    Ok(format!("0.1.{}", gate_patch("release_app_slug")?.max(PREFLIGHT_APP_HELPER.patch())))
+    Ok(format!("0.1.{}", gate_patch("release_app_slug")?.max(VERDICT_RECORD_HELPER.patch())))
 }
 
 fn tree(config: &str) -> Result<Node, Box<dyn Error>> {
@@ -180,7 +180,7 @@ fn a_custom_app_slug_is_refused_below_the_helper_that_parses_it() -> TestResult 
         matches!(refused, Some(GenerateError::PreflightAppHelperTooOld(_))),
         "{refused:?}"
     );
-    let accepted = gated(PREFLIGHT_APP_HELPER.patch())?;
+    let accepted = gated(VERDICT_RECORD_HELPER.patch())?;
     assert!(accepted.is_none(), "{accepted:?}");
     Ok(())
 }

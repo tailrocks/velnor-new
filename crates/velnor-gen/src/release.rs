@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
-use velnor_model::helper_gates::{MACHO_HELPER, PREFLIGHT_APP_HELPER, VERSION_GROUPS_HELPER};
+use velnor_model::helper_gates::{MACHO_HELPER, VERDICT_RECORD_HELPER, VERSION_GROUPS_HELPER};
 
 use crate::workflow_triggers::{WorkflowFacts, workflow_facts};
 use velnor_model::{
@@ -89,7 +89,7 @@ pub(crate) fn release_workflow(
         ));
     }
     check_macho_helper(&plan, helper, facts.config.private_sources.is_some())?;
-    if !helper.version().at_least(PREFLIGHT_APP_HELPER) {
+    if !helper.version().at_least(VERDICT_RECORD_HELPER) {
         return Err(GenerateError::PreflightAppHelperTooOld(
             helper.version().clone(),
         ));
