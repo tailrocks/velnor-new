@@ -33,9 +33,6 @@ pub(crate) fn lookup<'a>(tools: &'a ToolPins, name: &str) -> Lookup<'a> {
     if let Some((key, _)) = tools.tools.get_key_value(name) {
         return Lookup::One(key);
     }
-    if name.contains(':') {
-        return Lookup::Missing;
-    }
     let mut keys: Vec<&str> = tools
         .tools
         .keys()

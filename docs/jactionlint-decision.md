@@ -12,7 +12,9 @@ actionlint or runs both. The only knob is `[workflow.lint] profile`
 opt-in; `default`; `pedantic`). Findings are fixed in the generator, never
 ignored. Contract: [workflow lint contract](proposed/workflow-lint-contract.md).
 
-**arbitre rename.** Upstream renamed jactionlint to arbitre at version 3. From
+## Arbitre rename
+
+Upstream renamed jactionlint to arbitre at version 3. From
 helper 0.1.143, `velnor-gen` accepts `[[lint]] kind = "arbitre"`, which
 requires the `github:jdx/arbitre` pin and renders `# arbitre ignore=` comments
 in generated workflows when it is the only workflow linter. It also keeps
