@@ -88,6 +88,11 @@ fn git_file_rows(token: &str) -> Vec<(&'static str, String, String)> {
             format!("{CACHE}/super/vendor/.git"),
             "gitdir: ../.git/modules/vendor\n".into(),
         ),
+        (
+            "gitdir-link",
+            format!("{CACHE}/topic/gitdir"),
+            "gitdir: ../main\n".into(),
+        ),
     ]
 }
 
@@ -114,9 +119,9 @@ fn commondir_rows(token: &str) -> Vec<(&'static str, String, String)> {
             "../main\n".into(),
         ),
         (
-            "commondir-in-refs",
+            "commondir-in-refs-admin",
             format!("{DATABASE}/refs/heads/x/commondir"),
-            format!("{}\n", "a".repeat(40)),
+            "../main\n".into(),
         ),
         (
             "commondir-token",
@@ -135,6 +140,11 @@ fn commondir_rows(token: &str) -> Vec<(&'static str, String, String)> {
         ),
         (
             "commondir-index-with-head",
+            format!("{INDEX}/.cache/co/mm/commondir"),
+            "../main\n".into(),
+        ),
+        (
+            "commondir-index-head-case",
             format!("{INDEX}/.cache/co/mm/commondir"),
             "../main\n".into(),
         ),
@@ -174,6 +184,9 @@ fn a_git_link_or_commondir_file_anywhere_in_the_saved_paths_stops_the_sources_sa
         if label == "commondir-index-with-head" {
             home.repo
                 .write_unstaged(&format!("home/{INDEX}/.cache/co/mm/HEAD"), HEAD);
+        } else if label == "commondir-index-head-case" {
+            home.repo
+                .write_unstaged(&format!("home/{INDEX}/.cache/co/mm/Head"), HEAD);
         }
         let content = content.replace("{outside}", &outside.display().to_string());
         home.repo.write_unstaged(&format!("home/{link}"), &content);
@@ -211,6 +224,28 @@ fn a_git_directory_and_an_index_entry_named_commondir_are_still_saved() {
         let kept = files.iter().all(|(path, _)| home.at(path).is_file());
         if written != SAVED || !kept {
             wrong.push(label);
+        }
+    }
+    assert_eq!(wrong, Vec::<&str>::new());
+}
+
+#[test]
+fn a_ref_named_like_a_git_link_is_saved() {
+    let mut wrong = Vec::new();
+    for name in ["commondir", "gitdir"] {
+        let home = Home::new(&format!("ref-{name}"));
+        home.repo
+            .write_unstaged(&format!("home/{DATABASE}/HEAD"), HEAD);
+        home.repo
+            .write_unstaged(&format!("home/{DATABASE}/config"), PLAIN);
+        let reference = format!("{DATABASE}/refs/heads/x/{name}");
+        home.repo.write_unstaged(
+            &format!("home/{reference}"),
+            &format!("{}\n", "a".repeat(40)),
+        );
+        let (written, _) = home.decide(name);
+        if written != SAVED || !home.at(&reference).is_file() {
+            wrong.push(name);
         }
     }
     assert_eq!(wrong, Vec::<&str>::new());

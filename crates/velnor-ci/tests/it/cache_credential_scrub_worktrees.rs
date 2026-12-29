@@ -154,3 +154,32 @@ fn a_worktree_whose_main_repository_lies_outside_the_saved_paths_is_refused_and_
     }
     assert_eq!(wrong, Vec::<&str>::new());
 }
+
+#[test]
+fn a_worktree_admin_without_link_files_keeps_outside_reflogs_out_of_the_save() {
+    let mut wrong = Vec::new();
+    for (label, main_path, bare) in [
+        ("bare-database", ".cargo/git/db/shared-1", true),
+        ("database-checkout", ".cargo/git/db/shared-2/main", false),
+    ] {
+        let home = Home::new(&format!("admin-without-links-{label}"));
+        let main = home.at(main_path);
+        repository(&home, &main, bare);
+        let outside = home.repo.root().join("outside");
+        fs::create_dir_all(&outside).unwrap_or_else(|e| unreachable!("{e}"));
+        let worktree = outside.join(format!("worktree-{label}"));
+        let admin = linked(&main, &worktree);
+        assert!(admin.join("logs/HEAD").is_file(), "{label}");
+        fs::remove_file(admin.join("commondir")).unwrap_or_else(|e| unreachable!("{e}"));
+        fs::remove_file(admin.join("gitdir")).unwrap_or_else(|e| unreachable!("{e}"));
+        let (written, stdout) = home.decide(label);
+        if written != SAVED
+            || admin.join("logs").exists()
+            || !worktree.join(".git").exists()
+            || !stdout.contains("saving")
+        {
+            wrong.push(label);
+        }
+    }
+    assert_eq!(wrong, Vec::<&str>::new());
+}

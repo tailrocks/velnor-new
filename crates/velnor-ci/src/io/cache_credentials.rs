@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use crate::escape::inert;
 use crate::io::saved_git_config::{holds_token, names_credential};
 
+mod context;
 mod prune;
 
+use context::Context;
 use prune::Identity;
 
 const SAVED_ROOT: &str = ".cargo";
@@ -26,9 +28,10 @@ const CREDENTIAL_FILES: &[&str] = &[
     "hosts.yml",
 ];
 const GIT_CREDENTIAL_FILES: &[&str] = &["credentials"];
-const GIT_LINKS: &[&str] = &[GIT_DIRECTORY, "commondir"];
+const GIT_LINKS: &[&str] = &[GIT_DIRECTORY, "commondir", "gitdir"];
 const GIT_CONFIGS: &[&str] = &["config", "config.worktree", ".gitconfig", "config.bak"];
 const LEFT_OUT_TREES: &[&str] = &["hooks", "logs", "remotes", "branches"];
+const WORKTREES: &str = "worktrees";
 const LEFT_OUT_FILES: &[&str] = &["fetch_head", "http-alternates"];
 const REGISTRY_CONFIG: &str = "config.json";
 const INDEX_CACHE: &str = ".cache";
@@ -41,44 +44,6 @@ const OBJECT_PACK: &str = "pack";
 const MAX_CONFIG_BYTES: u64 = 1 << 20;
 const MAX_DEPTH: usize = 12;
 const MAX_ENTRIES: usize = 2_000_000;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Context {
-    Outside,
-    Index,
-    Repository,
-    Declared,
-    Refs,
-    Prunable,
-}
-
-impl Context {
-    fn entering(
-        self,
-        name: &str,
-        exact_refs: bool,
-        parent_is_git_directory: bool,
-        databases: bool,
-    ) -> Self {
-        if databases || name == GIT_DIRECTORY {
-            Self::Declared
-        } else if parent_is_git_directory && exact_refs {
-            Self::Refs
-        } else if parent_is_git_directory && LEFT_OUT_TREES.contains(&name) {
-            Self::Prunable
-        } else {
-            self
-        }
-    }
-
-    fn git(self) -> bool {
-        !matches!(self, Self::Outside | Self::Index)
-    }
-
-    fn names_refs(self) -> bool {
-        self == Self::Refs
-    }
-}
 
 fn saved_root() -> Option<PathBuf> {
     std::env::var_os("HOME")
@@ -194,7 +159,7 @@ fn walk(
         Err(reason) => return Some(reason),
     };
     let databases = depth == 0 && context.git();
-    let is_git_directory = context == Context::Declared
+    let is_git_directory = matches!(context, Context::Declared | Context::Admin)
         || if context.names_refs() {
             match is_repository_in_refs(directory, &listed, budget) {
                 Ok(found) => found,
@@ -223,7 +188,12 @@ fn walk(
             ));
         }
         let indexed = context == Context::Index && is_index_entry(&path, depth);
-        if kind.is_file() && GIT_LINKS.contains(&name.as_str()) && (!indexed || has_head) {
+        let ref_link = context.names_refs() && name != GIT_DIRECTORY && is_ref_value(&path);
+        if kind.is_file()
+            && GIT_LINKS.contains(&name.as_str())
+            && !ref_link
+            && (!indexed || has_head)
+        {
             return Some(format!("{} is an unchecked git link", shown(&path)));
         }
         let git = context.git() && !context.names_refs();
@@ -377,14 +347,26 @@ fn is_index_entry(path: &Path, depth: usize) -> bool {
     else {
         return false;
     };
-    let mut entry = PathBuf::from(INDEX_CACHE);
+    let mut sparse = PathBuf::from(INDEX_CACHE);
+    let mut legacy = PathBuf::new();
     match name.len() {
-        1 | 2 => entry.push(name.len().to_string()),
-        3 => entry.extend(["3", &name[..1]]),
-        _ => entry.extend([&name[..2], &name[2..4]]),
+        1 | 2 => {
+            sparse.push(name.len().to_string());
+            legacy.push(name.len().to_string());
+        }
+        3 => {
+            sparse.extend(["3", &name[..1]]);
+            legacy.extend(["3", &name[..1]]);
+        }
+        _ => {
+            sparse.extend([&name[..2], &name[2..4]]);
+            legacy.extend([&name[..2], &name[2..4]]);
+        }
     }
-    entry.push(name);
-    depth == entry.components().count() && path.ends_with(&entry)
+    sparse.push(name);
+    legacy.push(name);
+    (depth == sparse.components().count() && path.ends_with(&sparse))
+        || (depth == legacy.components().count() && path.ends_with(&legacy))
 }
 
 fn read_small(path: &Path) -> Option<String> {
