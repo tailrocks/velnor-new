@@ -236,6 +236,22 @@ impl HelperVersion {
     pub fn at_least_version(&self, version: (u64, u64, u64)) -> bool {
         self.triple().is_some_and(|current| current >= version)
     }
+
+    #[must_use]
+    pub fn at_least_text(&self, version: &str) -> bool {
+        let mut parts = version.split('.').map(|part| part.parse::<u64>().ok());
+        let floor = (
+            parts.next().flatten(),
+            parts.next().flatten(),
+            parts.next().flatten(),
+        );
+        match (floor, parts.next()) {
+            ((Some(major), Some(minor), Some(patch)), None) => {
+                self.at_least_version((major, minor, patch))
+            }
+            _ => false,
+        }
+    }
 }
 
 const fn text(value: &[u8]) -> bool {

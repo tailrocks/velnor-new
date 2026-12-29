@@ -34,10 +34,10 @@ pub(super) fn fmt_preflight_app_floor(
     f: &mut fmt::Formatter<'_>,
     version: &HelperVersion,
 ) -> fmt::Result {
-    let (major, minor, patch) = RELEASE_PREFLIGHT_APP_FLOOR;
+    let floor = RELEASE_PREFLIGHT_APP_FLOOR;
     write!(
         f,
-        "velnor-ci {version} does not accept --app on release preflight, which the generated release workflow passes; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
+        "velnor-ci {version} does not accept --app on release preflight, which the generated release workflow passes; pin velnor-ci {floor} or later with `velnor-gen pin-helper {floor}`"
     )
 }
 

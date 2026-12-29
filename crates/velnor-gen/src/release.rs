@@ -19,7 +19,7 @@ use velnor_rust::{
 
 use crate::{GenerateError, Generated};
 
-pub(crate) const RELEASE_PREFLIGHT_APP_FLOOR: (u64, u64, u64) = (0, 1, 143);
+pub(crate) const RELEASE_PREFLIGHT_APP_FLOOR: &str = "0.1.143";
 
 pub(crate) fn release_runners(helper: &HelperRelease) -> ReleaseRunners {
     velnor_rust::release_runners_for(helper)
@@ -91,11 +91,7 @@ pub(crate) fn release_workflow(
         ));
     }
     check_macho_helper(&plan, helper, facts.config.private_sources.is_some())?;
-    if plan.runs_release_plz()
-        && !helper
-            .version()
-            .at_least_version(RELEASE_PREFLIGHT_APP_FLOOR)
-    {
+    if plan.runs_release_plz() && !helper.version().at_least_text(RELEASE_PREFLIGHT_APP_FLOOR) {
         return Err(GenerateError::PreflightAppHelperTooOld(
             helper.version().clone(),
         ));
