@@ -4,10 +4,11 @@
 use serde_json::{Value, json};
 
 use crate::verdict_carry_world::{
-    CARRY, carry, job, jobs, one, real, run, runs, scene, started_at, with,
+    MORE_POLLS, RECORD, carry, job, jobs, jobs_route, one, real, required, run, runs, runs_route,
+    scene, scene_with, started_at, with,
 };
 
-fn again(value: Value) -> Value {
+pub(crate) fn again(value: Value) -> Value {
     with(value, "run_attempt", json!(2))
 }
 
@@ -15,10 +16,14 @@ pub(crate) fn rerun(id: u64) -> Value {
     again(run(id, "completed"))
 }
 
-pub(crate) fn after_a_re_run(required: &str) -> String {
+fn ended(run: Value, conclusion: &str) -> Value {
+    with(run, "conclusion", json!(conclusion))
+}
+
+pub(crate) fn after_a_re_run(conclusion: &str) -> String {
     jobs(&[
         again(job("rust-plan", Some("success"), &[])),
-        again(job("Required", Some(required), &[(CARRY, Some("skipped"))])),
+        again(required(RECORD, Some(conclusion), Some("skipped"))),
     ])
 }
 
@@ -42,29 +47,174 @@ fn a_re_run_whose_required_job_failed_stays_failed() {
     assert!(carried.output.contains("is failure"), "{}", carried.output);
 }
 
+fn beside_a_job_run_again(older: &str) -> String {
+    jobs(&[
+        again(job("rust-plan", Some("success"), &[])),
+        required(RECORD, Some(older), Some("skipped")),
+    ])
+}
+
+fn without_its_required_job() -> String {
+    jobs(&[again(job("rust-plan", Some("success"), &[]))])
+}
+
+fn with_an_open_required_job() -> String {
+    jobs(&[
+        again(job("rust-plan", Some("success"), &[])),
+        again(job("Required", None, &[])),
+    ])
+}
+
 #[test]
-fn a_partial_re_run_leaves_the_jobs_it_skipped_at_their_first_attempt() {
+fn a_required_job_of_the_newest_attempt_decides_whatever_the_other_jobs_show() {
     let partial = jobs(&[
-        job("rust-plan", Some("success"), &[]),
-        again(job(
-            "Required",
-            Some("success"),
-            &[(CARRY, Some("skipped"))],
-        )),
+        job("Advisory", Some("failure"), &[]),
+        again(required(RECORD, Some("success"), Some("skipped"))),
     ]);
-    let carried = scene(vec![runs(&[rerun(10)])], vec![one(10, partial)]);
+    let carried = scene(
+        vec![runs(&[ended(rerun(10), "failure")])],
+        vec![one(10, partial)],
+    );
     assert_eq!(carried.code, Some(0), "{}", carried.output);
 }
 
 #[test]
-fn a_re_run_whose_required_job_is_of_an_older_attempt_is_not_carried() {
-    let stale = jobs(&[
-        again(job("rust-plan", Some("success"), &[])),
-        job("Required", Some("success"), &[(CARRY, Some("skipped"))]),
-    ]);
-    let carried = scene(vec![runs(&[rerun(10)])], vec![one(10, stale)]);
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(carried.output.contains("attempt"), "{}", carried.output);
+fn a_finished_run_whose_required_job_stays_behind_is_never_carried() {
+    for (row, conclusion, listed) in [
+        ("red run", "failure", beside_a_job_run_again("success")),
+        ("green run", "success", beside_a_job_run_again("success")),
+        (
+            "cancelled run",
+            "cancelled",
+            beside_a_job_run_again("success"),
+        ),
+        ("no job run again", "success", real(Some("success"))),
+        ("no Required", "success", without_its_required_job()),
+        ("open Required", "success", with_an_open_required_job()),
+    ] {
+        let carried = scene_with(
+            vec![runs(&[ended(rerun(10), conclusion)])],
+            vec![one(10, listed)],
+            &[("VELNOR_CARRY_MAX_POLLS", "50")],
+        );
+        assert!(carried.failed(), "{row}: {}", carried.output);
+        for named in ["re-run all jobs", "runs/10"] {
+            assert!(carried.output.contains(named), "{row}: {}", carried.output);
+        }
+        let reads = carried.calls(&runs_route());
+        assert!((2..10).contains(&reads), "{row}: {reads} reads");
+    }
+}
+
+#[test]
+fn a_re_run_whose_own_jobs_are_listed_late_is_decided_by_them() {
+    for (row, first, late) in [
+        (
+            "green, then red",
+            beside_a_job_run_again("success"),
+            "failure",
+        ),
+        (
+            "green, then green",
+            beside_a_job_run_again("success"),
+            "success",
+        ),
+        (
+            "red, then green",
+            beside_a_job_run_again("failure"),
+            "success",
+        ),
+        (
+            "no job run again, then red",
+            real(Some("success")),
+            "failure",
+        ),
+        (
+            "no job run again, then green",
+            real(Some("success")),
+            "success",
+        ),
+        (
+            "no Required, then red",
+            without_its_required_job(),
+            "failure",
+        ),
+        (
+            "no Required, then green",
+            without_its_required_job(),
+            "success",
+        ),
+        (
+            "open Required, then red",
+            with_an_open_required_job(),
+            "failure",
+        ),
+        (
+            "open Required, then green",
+            with_an_open_required_job(),
+            "success",
+        ),
+    ] {
+        let carried = scene_with(
+            vec![runs(&[ended(rerun(10), late)])],
+            vec![(10, vec![first, after_a_re_run(late)])],
+            &MORE_POLLS,
+        );
+        assert_eq!(
+            carried.code == Some(0),
+            late == "success",
+            "{row}: {}",
+            carried.output
+        );
+        assert_eq!(carried.calls(&jobs_route(10)), 2, "{row}");
+    }
+}
+
+#[test]
+fn a_re_run_is_not_passed_over_by_the_jobs_of_its_older_attempt() {
+    let kept: fn(Value) -> Value = |job| job;
+    let cancelled = |plan: fn(Value) -> Value, own: fn(Value) -> Value| {
+        jobs(&[
+            plan(job("rust-plan", Some("skipped"), &[])),
+            own(job("Required", Some("cancelled"), &[])),
+        ])
+    };
+    for (row, first, own, conclusion, decides, said) in [
+        (
+            "one job run again, then red",
+            cancelled(again, kept),
+            after_a_re_run("failure"),
+            "failure",
+            "runs/10",
+            "is failure",
+        ),
+        (
+            "no job run again, then red",
+            cancelled(kept, kept),
+            after_a_re_run("failure"),
+            "failure",
+            "runs/10",
+            "is failure",
+        ),
+        (
+            "no job run again, then cancelled",
+            cancelled(kept, kept),
+            cancelled(again, again),
+            "cancelled",
+            "runs/10",
+            "was cancelled",
+        ),
+    ] {
+        let carried = scene_with(
+            vec![runs(&[run(9, "completed"), ended(rerun(10), conclusion)])],
+            vec![one(9, real(Some("success"))), (10, vec![first, own])],
+            &MORE_POLLS,
+        );
+        let output = &carried.output;
+        assert!(carried.failed(), "{row}: {output}");
+        assert!(output.contains(decides), "{row}: {output}");
+        assert!(output.contains(said), "{row}: {output}");
+    }
 }
 
 #[test]
@@ -86,14 +236,12 @@ fn carries_that_followed_a_re_run_do_not_hide_it() {
 }
 
 #[test]
-fn a_re_run_beside_an_older_real_run_is_refused_because_the_order_cannot_be_proven() {
-    let carried = scene(
-        vec![runs(&[run(9, "completed"), rerun(10)])],
-        vec![
-            one(9, real(Some("failure"))),
-            one(10, after_a_re_run("success")),
-        ],
-    );
-    assert!(carried.failed(), "{}", carried.output);
-    assert!(carried.output.contains("re-run"), "{}", carried.output);
+fn a_green_re_run_supersedes_an_older_red_run_and_a_red_one_an_older_green_run() {
+    for (older, newer, green) in [("failure", "success", true), ("success", "failure", false)] {
+        let carried = scene(
+            vec![runs(&[run(9, "completed"), rerun(10)])],
+            vec![one(9, real(Some(older))), one(10, after_a_re_run(newer))],
+        );
+        assert_eq!(carried.code == Some(0), green, "{}", carried.output);
+    }
 }

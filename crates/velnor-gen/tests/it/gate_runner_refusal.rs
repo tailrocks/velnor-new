@@ -160,21 +160,45 @@ fn sample_shares(
     let mut view = repinned(load(&samples().join(name))?, Some(declared(label)))?;
     let path = RepoPath::new(".velnor/rust-ci.toml")?;
     let text = String::from_utf8(view.files.get(&path).ok_or("no rust-ci.toml")?.clone())?;
+    assert!(text.contains(from), "{name} lacks {from}");
     view.files.insert(path, text.replace(from, to).into_bytes());
     let error = expected_files(&view).err().ok_or_else(|| format!("{name} accepted"))?;
     shared_key(reason_of(error)?)
 }
 
 #[test]
-fn a_gate_runner_equal_to_the_image_control_runner_is_refused() -> TestResult {
-    let label = "ubuntu-26.04-control";
-    let key = sample_shares(
-        "image-private-handoff",
-        "control_runner = \"ubuntu-slim\"",
-        &format!("control_runner = \"{label}\""),
-        label,
-    )?;
-    assert_eq!(key, "image.control_runner");
+fn a_gate_and_control_pool_that_a_third_runner_names_is_refused() -> TestResult {
+    let control = "control_runner = \"ubuntu-slim\"";
+    let publish = "publish_runner = \"ubuntu-26.04-scale-set-publish\"";
+    let both = format!("{control}\n{publish}");
+    let sources = "repositories = [\"acme/shared-proto\"]\n\n[[image]]\nname = \"cluster-svc\"\n";
+    let image = "\n[[image]]\nname = \"cluster-svc\"\n";
+    let to_control = "bins = [\"cluster-svc\"]\ninputs = [\"migrations\"]\npr_only_checks = [\"DCO\"]\ntimeout_minutes = 60\n";
+    let handoff = format!("{sources}{to_control}{control}");
+    for (from, to, label, key) in [
+        (
+            control,
+            format!("control_runner = \"{SCALE_SET}\""),
+            SCALE_SET,
+            "runner",
+        ),
+        (
+            both.as_str(),
+            format!("control_runner = \"{GATE_SET}\"\npublish_runner = \"{GATE_SET}\""),
+            GATE_SET,
+            "image.publish_runner",
+        ),
+        (
+            handoff.as_str(),
+            format!(
+                "repositories = [\"acme/shared-proto\"]\nrunner = \"{GATE_SET}\"\n{image}{to_control}control_runner = \"{GATE_SET}\""
+            ),
+            GATE_SET,
+            "private_sources.runner",
+        ),
+    ] {
+        assert_eq!(sample_shares("image-private-handoff", from, &to, label)?, key);
+    }
     Ok(())
 }
 

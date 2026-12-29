@@ -40,7 +40,8 @@ fn the_default_branch_and_its_rules_are_whatever_the_repository_says() {
         recorded.gate(GREEN),
         Ok(Verdict {
             ready: true,
-            report
+            report,
+            ended: None,
         })
     );
     assert_eq!(
