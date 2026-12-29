@@ -109,7 +109,7 @@ const CORE_SOURCES: &[(&str, &[&str], &[&str])] = &[
     (
         "python",
         &["https://github.com/astral-sh/python-build-standalone/releases/download/"],
-        &["https://api.github.com/repos/astral-sh/python-build-standalone/releases/assets/"],
+        &[],
     ),
     ("zig", &["https://ziglang.org/download/"], &[]),
 ];
