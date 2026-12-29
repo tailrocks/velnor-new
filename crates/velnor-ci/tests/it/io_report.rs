@@ -349,6 +349,7 @@ mod mbx_reports_child_env;
 mod mbx_reports_followups;
 mod mbx_reports_schema;
 mod mbx_reports_sessions;
+mod mbx_reports_unknown;
 mod mbx_socket;
 mod not_generated;
 mod policy;

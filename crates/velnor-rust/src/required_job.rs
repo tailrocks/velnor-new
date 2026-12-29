@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use velnor_model::helper_gates::{
-    CARRY_VERDICT_HELPER, EDIT_CARRY_HELPER, PRODUCER_NEEDED_BY_HELPER,
+    CARRY_VERDICT_HELPER, EDIT_CARRY_HELPER, PRODUCER_NEEDED_BY_HELPER, VERDICT_RECORD_HELPER,
 };
 
 use velnor_model::{
@@ -228,8 +228,20 @@ pub(crate) fn verdict_job(
     } else {
         (None, install)
     };
-    let steps = before_guard
+    let carry_on = if on_label {
+        PrRun::Ignored
+    } else {
+        PrRun::Carried
+    };
+    let records = carries
+        && facts
+            .helper
+            .as_ref()
+            .is_some_and(|release| release.version().at_least(VERDICT_RECORD_HELPER));
+    let steps = records
+        .then(|| step(StepKind::RecordPullRequest { carried: carry_on }))
         .into_iter()
+        .chain(before_guard)
         .chain(draft_guard)
         .chain(after_guard)
         .chain([Step {
@@ -244,11 +256,7 @@ pub(crate) fn verdict_job(
             ..step(StepKind::FailWhenANeedFailed)
         }))
         .chain(carries.then(|| Step {
-            pr: if on_label {
-                PrRun::Ignored
-            } else {
-                PrRun::Carried
-            },
+            pr: carry_on,
             ..step(StepKind::CarryRequiredVerdict(
                 facts.config.required_check.clone(),
             ))
