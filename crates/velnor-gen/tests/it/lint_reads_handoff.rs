@@ -48,6 +48,10 @@ struct Run {
 }
 
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent rendered job outcome"
+)]
 struct Outcome {
     linted: bool,
     uploaded: bool,
