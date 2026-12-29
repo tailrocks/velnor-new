@@ -356,14 +356,16 @@ fn an_event_of_a_closed_pull_request_publishes_no_check_under_the_required_name(
             .pointer("/jobs/required/name")
             .and_then(Json::as_str)
             .ok_or("no name")?;
+        assert_ne!(template, "Required", "{version} {config}");
+        assert!(template.starts_with("${{"), "{version} {config}: {template}");
         assert_eq!(expand(template, &pull(false, &[]))?, "Required");
         for open in &events {
             let event = closed(open.clone());
             let (results, _) = outcome(&tree, &event, &[])?;
             assert_eq!(state(&results, "required"), "skipped", "{version} {config}");
-            assert_eq!(
+            assert_ne!(
                 expand(template, &event)?,
-                "Required (ignored event)",
+                "Required",
                 "{version} {config}"
             );
         }

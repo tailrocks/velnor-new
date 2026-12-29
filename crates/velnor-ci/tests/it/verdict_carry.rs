@@ -9,7 +9,12 @@ use crate::verdict_carry_world::{
     CARRIED, CARRY, HEAD, RECORD, TOKEN, carry, job, jobs, one, real, required, run, runs,
     runs_route, scene, started_at, with,
 };
-use crate::verdict_carry_world::{Carried, carry_with};
+use crate::verdict_carry_world::{Carried, carry_with, scene_with};
+
+const RENAMED_REQUIRED: &str = concat!(
+    "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && ",
+    "github.event.pull_request.state != 'closed')) && 'Required' || 'Required (ignored event)' }}"
+);
 
 fn success_below() -> (u64, Vec<String>) {
     one(10, real(Some("success")))
@@ -114,23 +119,45 @@ fn a_newer_run_whose_required_job_was_skipped_does_not_hide_the_green_run() {
 }
 
 #[test]
-fn a_newer_run_whose_renamed_required_job_was_skipped_does_not_hide_the_green_run() {
-    let carried = carried_over_success(jobs(&[job(
-        "Required (ignored event)",
-        Some("skipped"),
-        &[],
-    )]));
+fn a_newer_run_whose_unevaluated_required_job_name_was_skipped_does_not_hide_the_green_run() {
+    let carried = carried_over_success(jobs(&[job(RENAMED_REQUIRED, Some("skipped"), &[])]));
     assert_eq!(carried.code, Some(0), "{}", carried.output);
 }
 
 #[test]
 fn a_newer_renamed_required_job_that_did_not_skip_fails_closed() {
-    let carried = carried_over_success(jobs(&[job(
-        "Required (ignored event)",
-        Some("failure"),
-        &[],
-    )]));
+    let carried = carried_over_success(jobs(&[job(RENAMED_REQUIRED, Some("failure"), &[])]));
     assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried.output.contains("unevaluated name"),
+        "{}",
+        carried.output
+    );
+    assert!(carried.output.contains("failure"), "{}", carried.output);
+}
+
+#[test]
+fn the_unevaluated_required_name_matches_a_check_name_with_a_quote() {
+    const CUSTOM: &str = "CI's check";
+    let quoted = CUSTOM.replace('\'', "''");
+    let renamed = format!("${{{{ false && '{quoted}' || '{quoted} (ignored event)' }}}}");
+    let below = jobs(&[
+        job("rust-plan", Some("success"), &[]),
+        job(
+            CUSTOM,
+            Some("success"),
+            &[(RECORD, Some("success")), (CARRY, Some("skipped"))],
+        ),
+    ]);
+    let carried = scene_with(
+        vec![runs(&[run(10, "completed"), run(11, "completed")])],
+        vec![
+            one(10, below),
+            one(11, jobs(&[job(&renamed, Some("skipped"), &[])])),
+        ],
+        &[("VELNOR_REQUIRED_CHECK", CUSTOM)],
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
 }
 
 #[test]
