@@ -15,7 +15,6 @@ use super::twirp::{Client, TwirpFailure};
 use super::tz;
 use super::{Blocking, client, failed, search, validate_name, validate_path, zip};
 use crate::exec::{ExecError, StepContext, StepResult};
-use crate::job_path::JobRoots;
 use crate::native::escape;
 
 const ENTRY_NOT_SUPPORTED: [&str; 2] = [
@@ -141,7 +140,7 @@ pub(super) async fn run(
         StepResult::Failed
     };
     let home = ctx.env.get("HOME").map(PathBuf::from);
-    let roots = JobRoots::for_step(ctx);
+    let roots = Arc::clone(&ctx.roots);
     let within = Arc::clone(&roots);
     let (workspace, text) = (ctx.workspace.to_path_buf(), inputs.path.clone());
     let found = blocking

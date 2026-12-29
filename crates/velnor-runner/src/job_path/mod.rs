@@ -13,19 +13,19 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
 
 use rustix::fs::{AtFlags, FileType, readlinkat, statat};
 use rustix::io::Errno;
 
 use crate::broker::safe_fs::search_path;
-use crate::exec::StepContext;
 use reach::{Last, Reached};
 
+#[derive(Debug)]
 pub(crate) struct JobRoots {
     roots: Vec<Root>,
 }
 
+#[derive(Debug)]
 struct Root {
     label: &'static str,
     shown: PathBuf,
@@ -106,13 +106,12 @@ impl Root {
         if !shown.is_absolute() {
             return None;
         }
-        let configured = lexical(&shown);
-        let real = fs::canonicalize(&configured).ok()?;
+        let real = fs::canonicalize(&shown).ok()?;
         real.parent()?;
         let handle = search_path(&real).ok()?;
         let mut spellings = vec![real.clone()];
-        if configured != real {
-            spellings.push(configured);
+        if shown != real {
+            spellings.push(shown.clone());
         }
         Some(Self {
             label,
@@ -139,10 +138,6 @@ impl JobRoots {
                 .filter_map(|(label, path)| Root::open(label, path?))
                 .collect(),
         }
-    }
-
-    pub(crate) fn for_step(ctx: &StepContext<'_>) -> Arc<Self> {
-        Arc::new(Self::open(ctx.workspace, ctx.temp, ctx.tool_cache))
     }
 
     #[cfg(test)]

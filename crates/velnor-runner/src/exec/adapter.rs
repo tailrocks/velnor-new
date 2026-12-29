@@ -18,6 +18,7 @@ use super::timeout::{Timeout, interrupted, stop_result};
 use super::{AnnotationLevel, ExecError, Inputs, JobCancel, JobFacts, StepResult};
 use crate::expr::ExprEnv;
 use crate::job_message::AgentJobRequestMessage;
+use crate::job_path::JobRoots;
 use crate::secret::Secret;
 
 pub const CANCEL_GRACE: Duration = Duration::from_secs(KILL_GRACE.as_secs() + 1);
@@ -145,7 +146,7 @@ pub struct StepContext<'a> {
     pub job: &'a JobFacts,
     pub workspace: &'a Path,
     pub temp: &'a Path,
-    pub tool_cache: &'a Path,
+    pub(crate) roots: Arc<JobRoots>,
     pub github_token: Option<String>,
     pub cancel: Option<JobCancel>,
     pub(crate) expressions: ExprEnv,
@@ -324,7 +325,7 @@ pub(super) struct AdapterCall<'a> {
     pub(super) job: &'a JobFacts,
     pub(super) workspace: &'a Path,
     pub(super) temp: &'a Path,
-    pub(super) tool_cache: &'a Path,
+    pub(super) roots: Arc<JobRoots>,
     pub(super) github_token: Option<String>,
     pub(super) cancel: Option<JobCancel>,
     pub(super) expressions: ExprEnv,
@@ -353,7 +354,7 @@ pub(super) async fn invoke(
         job: call.job,
         workspace: call.workspace,
         temp: call.temp,
-        tool_cache: call.tool_cache,
+        roots: call.roots,
         github_token: call.github_token,
         cancel: Some(step_cancel.clone()),
         expressions: call.expressions,

@@ -82,7 +82,7 @@ async fn download(
         home.as_deref(),
         &search::with_home_prefix(home.as_deref(), declared),
     ));
-    let roots = JobRoots::for_step(ctx);
+    let roots = Arc::clone(&ctx.roots);
     if let Err(error) = roots.directory(&destination, false) {
         return Err(ExecError::Invalid(format!(
             "the path input '{declared}' reaches {error}"

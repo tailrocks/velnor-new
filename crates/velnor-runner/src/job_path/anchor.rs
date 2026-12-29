@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::VecDeque;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
 use super::reach::{Cursor, Step};
@@ -33,8 +33,12 @@ impl JobRoots {
                 let depth = spelling.components().count();
                 if best.as_ref().is_none_or(|(_, deepest, _)| depth > *deepest) {
                     let tail = rest
-                        .iter()
-                        .map(|name| Step::Name(OsStr::to_owned(name)))
+                        .components()
+                        .filter_map(|component| match component {
+                            Component::Normal(name) => Some(Step::Name(name.to_owned())),
+                            Component::ParentDir => Some(Step::Parent),
+                            Component::CurDir | Component::RootDir | Component::Prefix(_) => None,
+                        })
                         .collect();
                     best = Some((root, depth, tail));
                 }
@@ -62,24 +66,9 @@ impl JobRoots {
         if !at.is_absolute() {
             return Err(self.outside(asked, lexical(at)));
         }
-        let mut prefix = PathBuf::new();
-        let mut rest = VecDeque::new();
-        for component in at.components() {
-            match component {
-                Component::RootDir | Component::Prefix(_) | Component::Normal(_)
-                    if rest.is_empty() =>
-                {
-                    prefix.push(component);
-                }
-                Component::Normal(name) => rest.push_back(Step::Name(name.to_owned())),
-                Component::ParentDir => rest.push_back(Step::Parent),
-                Component::CurDir | Component::RootDir | Component::Prefix(_) => {}
-            }
-        }
-        let Some((root, mut queue)) = self.anchor(&prefix) else {
+        let Some((root, queue)) = self.anchor(at) else {
             return Err(self.outside(asked, lexical(at)));
         };
-        queue.extend(rest);
         Cursor::at_root(root, asked, queue, 0)
     }
 
@@ -138,8 +127,9 @@ impl JobRoots {
         loop {
             if let Some((root, tail)) = self.anchor(&at) {
                 for step in tail.into_iter().rev() {
-                    if let Step::Name(name) = step {
-                        queue.push_front(name);
+                    match step {
+                        Step::Name(name) => queue.push_front(name),
+                        Step::Parent => queue.push_front(OsString::from("..")),
                     }
                 }
                 return Ok(root.real.clone());

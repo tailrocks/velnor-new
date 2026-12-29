@@ -71,7 +71,7 @@ impl Plan {
             owner,
             access: scope::cache_access(ctx.job)?,
             roots,
-            job: JobRoots::for_step(ctx),
+            job: Arc::clone(&ctx.roots),
             umask,
             version: sha256_hex(&declared.join("\n")),
             inputs,

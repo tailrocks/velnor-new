@@ -152,7 +152,7 @@ impl Job<'_> {
             job: self.ctx.facts(),
             workspace: &self.options.workspace,
             temp: &self.options.temp,
-            tool_cache: &self.options.tool_cache,
+            roots: self.ctx.roots(),
             github_token: github_token(self.message),
             cancel: limits.cancel.cloned(),
             expressions: env.clone(),

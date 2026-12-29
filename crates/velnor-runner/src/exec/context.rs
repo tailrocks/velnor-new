@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::contexts::{
     EVENT_DIRECTORY, exported_variables, github_context, object, run_defaults, runner_context,
@@ -14,6 +15,7 @@ use super::{evaluate, private};
 use crate::context_value::{ContextValue, ordinal_ignore_case_eq};
 use crate::expr::{ExprEnv, JobStatus, RootContext};
 use crate::job_message::{ActionReferenceType, ActionStep, AgentJobRequestMessage};
+use crate::job_path::JobRoots;
 
 fn put(env: &mut ExprEnv, root: RootContext, value: &ContextValue) -> Result<(), ExecError> {
     env.set_context(root, value)
@@ -43,6 +45,7 @@ pub(super) struct JobContext {
     defaults: Vec<(String, String)>,
     path_prepend: Vec<String>,
     steps: Vec<(String, StepEntry)>,
+    roots: Arc<JobRoots>,
 }
 
 impl JobContext {
@@ -64,6 +67,11 @@ impl JobContext {
             .map_err(|source| {
                 ExecError::io(format!("create {}", options.tool_cache.display()), source)
             })?;
+        let roots = Arc::new(JobRoots::open(
+            &options.workspace,
+            &options.temp,
+            &options.tool_cache,
+        ));
         let contexts = message
             .materialize_context_values_ordered()
             .map_err(|error| ExecError::Invalid(format!("{error:#}")))?
@@ -115,7 +123,12 @@ impl JobContext {
             defaults,
             path_prepend: Vec::new(),
             steps: Vec::new(),
+            roots,
         })
+    }
+
+    pub(super) fn roots(&self) -> Arc<JobRoots> {
+        Arc::clone(&self.roots)
     }
 
     pub(super) fn tracking(&self) -> Option<Tracking> {
