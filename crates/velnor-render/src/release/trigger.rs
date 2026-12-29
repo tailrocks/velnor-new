@@ -1,9 +1,15 @@
+use velnor_model::LintSyntax;
 use velnor_release::ReleasePlan;
 
-use crate::release::{LINT_IGNORE, Source};
+use crate::release::Source;
 use crate::yaml::{Yaml, entry, text};
 
-pub(super) fn trigger(plan: &ReleasePlan, branch: &str, source: &Source) -> Yaml {
+pub(super) fn trigger(
+    plan: &ReleasePlan,
+    branch: &str,
+    source: &Source,
+    syntax: LintSyntax,
+) -> Yaml {
     let names = |items: &[&str]| Yaml::Seq(items.iter().map(|item| text(item)).collect());
     if let (true, Some(family)) = (source.tag_push, &plan.family) {
         let (before, after) = family.tag_affixes();
@@ -18,7 +24,7 @@ pub(super) fn trigger(plan: &ReleasePlan, branch: &str, source: &Source) -> Yaml
     Yaml::Map(vec![entry(
         "workflow_run",
         Yaml::Noted(
-            LINT_IGNORE.to_owned(),
+            syntax.ignore("dangerous-triggers"),
             Box::new(Yaml::Map(vec![
                 entry("workflows", names(&after)),
                 entry("types", names(&["completed"])),

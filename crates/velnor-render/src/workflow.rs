@@ -9,11 +9,11 @@ use crate::rules::{
 use crate::self_hosted::fork_fence;
 use crate::yaml::{Yaml, entry, text};
 use velnor_model::{
-    Job, MERGE_GROUP_SKIP_OUTPUT, TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT,
+    Job, LintSyntax, MERGE_GROUP_SKIP_OUTPUT, TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT,
     TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, WorkflowPlan,
 };
 
-/// Where the generated workflow tells jactionlint that `ShellCheck` cannot follow
+/// Where the generated workflow tells the workflow linter that `ShellCheck` cannot follow
 /// the launcher: on each launcher step, or, when that would push the file past
 /// the size GitHub accepts, once on each job that has one.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub(crate) enum ShellcheckMarks {
     Jobs,
 }
 
-pub(crate) fn yaml_job(job: &RenderedJob, marks: ShellcheckMarks) -> Yaml {
+pub(crate) fn yaml_job(job: &RenderedJob, marks: ShellcheckMarks, syntax: LintSyntax) -> Yaml {
     let mut items = Vec::new();
     if let Some(expression) = &job.check_name {
         items.push(entry("name", Yaml::Expr(expression.clone())));
@@ -103,12 +103,12 @@ pub(crate) fn yaml_job(job: &RenderedJob, marks: ShellcheckMarks) -> Yaml {
             Yaml::Seq(
                 job.steps
                     .iter()
-                    .map(|step| yaml_step(step, marks))
+                    .map(|step| yaml_step(step, marks, syntax))
                     .collect(),
             ),
         )]);
     }
-    match job_notes(job, marks) {
+    match job_notes(job, marks, syntax) {
         Some(notes) => Yaml::Noted(notes, Box::new(Yaml::Map(items))),
         None => Yaml::Map(items),
     }
@@ -215,13 +215,14 @@ fn yaml_matrix(matrix: &RenderedMatrix) -> Yaml {
     Yaml::Map(items)
 }
 
-fn job_notes(job: &RenderedJob, marks: ShellcheckMarks) -> Option<String> {
+fn job_notes(job: &RenderedJob, marks: ShellcheckMarks, syntax: LintSyntax) -> Option<String> {
     let launches_helper = marks == ShellcheckMarks::Jobs && job.steps.iter().any(launches_helper);
+    let shellcheck = launches_helper.then(|| syntax.ignore("shellcheck"));
     let notes: Vec<&str> = job
         .comment
         .as_deref()
         .into_iter()
-        .chain(launches_helper.then_some(crate::helper_integrity::SHELLCHECK_IGNORE))
+        .chain(shellcheck.as_deref())
         .collect();
     (!notes.is_empty()).then(|| notes.join("\n"))
 }
@@ -283,7 +284,7 @@ fn literal(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
-pub(crate) fn yaml_step(step: &RenderedStep, marks: ShellcheckMarks) -> Yaml {
+pub(crate) fn yaml_step(step: &RenderedStep, marks: ShellcheckMarks, syntax: LintSyntax) -> Yaml {
     let mut items = Vec::new();
     if let Some(id) = &step.id {
         items.push(entry("id", text(id)));
@@ -350,10 +351,7 @@ pub(crate) fn yaml_step(step: &RenderedStep, marks: ShellcheckMarks) -> Yaml {
     }
     let rendered = Yaml::Map(items);
     if marks == ShellcheckMarks::Steps && launches_helper(step) {
-        Yaml::Noted(
-            crate::helper_integrity::SHELLCHECK_IGNORE.to_owned(),
-            Box::new(rendered),
-        )
+        Yaml::Noted(syntax.ignore("shellcheck"), Box::new(rendered))
     } else {
         rendered
     }

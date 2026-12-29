@@ -13,7 +13,7 @@ use crate::error::CiError;
 use crate::github::GitHub;
 
 use super::fetch::{TOKEN_VARIABLE, api_client_or_revoke};
-use super::release_assets_files::{Entry, Placement};
+use super::release_assets_files::{Entry, MAX_ASSET_BYTES, Placement};
 use super::revocation::Revocation;
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_mins(30);
@@ -84,7 +84,7 @@ fn verify_cached(entry: &Entry, placement: &Placement) -> Result<(), CiError> {
     entry.expect_digest(&actual)
 }
 
-fn hash_file(file: &Path) -> Result<String, CiError> {
+pub(super) fn hash_file(file: &Path) -> Result<String, CiError> {
     let mut reader = fs::File::open(file)
         .map_err(|e| CiError::new(format!("cannot read {}: {e}", file.display())))?;
     let mut hasher = Sha256::new();
@@ -116,8 +116,18 @@ fn download(
 ) -> Result<(), CiError> {
     let release = github.get(&entry.release_path())?;
     let id = asset_id(&release, entry)?;
-    let reader = github.open_asset(&entry.asset_path(id))?;
-    placement.store(reader, |actual| entry.expect_digest(actual))
+    placement.store_with(
+        |file| {
+            github.download(
+                &entry.asset_path(id),
+                "application/octet-stream",
+                MAX_ASSET_BYTES,
+                DOWNLOAD_TIMEOUT,
+                file,
+            )
+        },
+        |actual| entry.expect_digest(actual),
+    )
 }
 
 fn asset_id(release: &str, entry: &Entry) -> Result<u64, CiError> {

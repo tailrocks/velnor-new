@@ -63,3 +63,20 @@ fn a_credential_file_inside_git_metadata_still_stops_the_sources_save() {
         ),
     ]);
 }
+
+#[test]
+fn legacy_index_entries_for_crates_named_like_git_links_do_not_stop_the_sources_save() {
+    let entry = "{\"name\":\"commondir\",\"vers\":\"1.0.0\"}\n";
+    sources_save_goes_on(&[
+        (
+            "legacy-index-commondir",
+            ".cargo/registry/index/github.com-x/co/mm/commondir",
+            entry,
+        ),
+        (
+            "legacy-index-gitdir",
+            ".cargo/registry/index/github.com-x/gi/td/gitdir",
+            entry,
+        ),
+    ]);
+}

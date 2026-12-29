@@ -120,7 +120,9 @@ where
             *acknowledgement = acknowledge(link, session, admin_base, path, queue, polled).await;
         }
     }
-    if let Some(PositiveAdmission::Deferred(receipt)) = admission {
+    if let Some(PositiveAdmission::Deferred(receipt) | PositiveAdmission::OwnedInFlight(receipt)) =
+        admission
+    {
         if !authorized_deferred_matches(receipt, polled, scoped, *set_id).await {
             return false;
         }

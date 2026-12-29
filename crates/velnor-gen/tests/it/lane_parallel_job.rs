@@ -84,7 +84,8 @@ fn the_required_job_waits_for_the_lane_job_under_its_one_check_name() -> TestRes
     let jobs = jobs_of(&with_job(FILTERED))?;
     let needs = jobs["required"]["needs"].as_array().ok_or("no needs")?;
     assert!(needs.iter().any(|need| need == LANE_ID), "{needs:?}");
-    assert_eq!(jobs["required"]["name"], "Required");
+    let name = jobs["required"]["name"].as_str().ok_or("no name")?;
+    assert!(name.contains("&& 'Required' ||"), "{name}");
     assert!(jobs[LANE_ID]["name"].is_null(), "{}", jobs[LANE_ID]);
     Ok(())
 }

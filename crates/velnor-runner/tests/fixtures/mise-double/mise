@@ -2,7 +2,13 @@
 # SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 # SPDX-License-Identifier: Apache-2.0
 bindir=$(dirname "$0")
+case "$0" in
+  /proc/self/fd/*) bindir=$(dirname "$(readlink "$0")") ;;
+esac
 conf() { sed -n "s/^$1=//p" "$bindir/double.conf" 2>/dev/null | head -n 1; }
+toolbin=$(conf TOOLBIN)
+if [ "$(conf TOOLBIN_IN_DATA)" = 1 ]; then toolbin=$MISE_DATA_DIR/tool-bin; fi
+toolbin=${toolbin:-$bindir/tool-bin}
 calls=$(conf CALLS)
 mkdir -p "$calls"
 number=$(($(ls "$calls" | wc -l) + 1))
@@ -65,7 +71,7 @@ case "$1" in
         if [ -n "$in_copy" ]; then
           printf '%s\n' "$here/bin" "$here/tbin"
         else
-          printf '%s\n' "$bindir/tool-bin" ${extra_dir:+"$extra_dir"} ${promote:+"$promote"}
+          printf '%s\n' "$toolbin" ${extra_dir:+"$extra_dir"} ${promote:+"$promote"}
         fi
         ;;
       --redacted)
@@ -96,7 +102,7 @@ case "$1" in
           extra_from=$(conf EXTRA_ENV_FROM)
           [ -z "$extra_from" ] || extra_value=$(printenv "$extra_from")
           extra_value=${extra_value:-x}
-          printf '{"PATH":"%s/tool-bin:%s%s","FOO":"bar","SECRET":"%s"%s%s}\n' "$bindir" "${extra_dir:+$extra_dir:}${promote:+$promote:}" "$inherited" "$secret" "${cargo:+,\"CARGO_HOME\":\"$cargo\"}" "${extra_name:+,\"$extra_name\":\"$extra_value\"}"
+          printf '{"PATH":"%s:%s%s","FOO":"bar","SECRET":"%s"%s%s}\n' "$toolbin" "${extra_dir:+$extra_dir:}${promote:+$promote:}" "$inherited" "$secret" "${cargo:+,\"CARGO_HOME\":\"$cargo\"}" "${extra_name:+,\"$extra_name\":\"$extra_value\"}"
         fi
         ;;
     esac

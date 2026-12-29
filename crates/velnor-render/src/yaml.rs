@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-const UNREAD_IGNORE: &str = "# jactionlint ignore=unused-job-output";
-
 use std::collections::BTreeMap;
+
+use velnor_model::LintSyntax;
 
 pub(crate) enum Yaml {
     Str(String),
@@ -26,19 +26,25 @@ struct Anchors {
     names: BTreeMap<String, String>,
 }
 
-pub(crate) fn emit(root: &[(String, Yaml)]) -> String {
+pub(crate) fn emit(root: &[(String, Yaml)], syntax: LintSyntax) -> String {
     let mut anchors = Anchors {
         counting: true,
         ..Anchors::default()
     };
-    entries(&mut String::new(), root, 0, &mut anchors);
+    entries(&mut String::new(), root, 0, &mut anchors, syntax);
     anchors.counting = false;
     let mut out = String::new();
-    entries(&mut out, root, 0, &mut anchors);
+    entries(&mut out, root, 0, &mut anchors, syntax);
     out
 }
 
-fn entries(out: &mut String, items: &[(String, Yaml)], indent: usize, shared: &mut Anchors) {
+fn entries(
+    out: &mut String,
+    items: &[(String, Yaml)],
+    indent: usize,
+    shared: &mut Anchors,
+    syntax: LintSyntax,
+) {
     for (key, value) in items {
         let value = match value {
             Yaml::Noted(note, inner) => {
@@ -47,19 +53,13 @@ fn entries(out: &mut String, items: &[(String, Yaml)], indent: usize, shared: &m
             }
             other => other,
         };
-        let ignore = match value {
-            Yaml::Unread(_) => Some(UNREAD_IGNORE),
-            _ => None,
-        };
-        if let Some(ignore) = ignore {
-            out.push_str(&" ".repeat(indent));
-            out.push_str(ignore);
-            out.push('\n');
+        if matches!(value, Yaml::Unread(_)) {
+            comment(out, &syntax.ignore("unused-job-output"), indent);
         }
         out.push_str(&" ".repeat(indent));
         out.push_str(&key_text(key));
         out.push(':');
-        nested(out, value, indent + 2, shared);
+        nested(out, value, indent + 2, shared, syntax);
     }
 }
 
@@ -72,11 +72,11 @@ fn comment(out: &mut String, note: &str, indent: usize) {
     }
 }
 
-fn nested(out: &mut String, value: &Yaml, indent: usize, shared: &mut Anchors) {
+fn nested(out: &mut String, value: &Yaml, indent: usize, shared: &mut Anchors, syntax: LintSyntax) {
     match value {
         Yaml::Map(items) if !items.is_empty() => {
             out.push('\n');
-            entries(out, items, indent, shared);
+            entries(out, items, indent, shared, syntax);
         }
         Yaml::Seq(items) if !items.is_empty() => {
             out.push('\n');
@@ -91,7 +91,7 @@ fn nested(out: &mut String, value: &Yaml, indent: usize, shared: &mut Anchors) {
                 out.push_str(&" ".repeat(indent));
                 out.push('-');
                 let mut block = String::new();
-                nested(&mut block, item, indent + 2, shared);
+                nested(&mut block, item, indent + 2, shared, syntax);
                 match block.strip_prefix('\n') {
                     Some(rest) => {
                         out.push(' ');

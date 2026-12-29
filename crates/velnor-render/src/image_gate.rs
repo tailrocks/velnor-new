@@ -14,6 +14,7 @@ use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value}
 
 const GATE_WAIT_SECONDS: u32 = 2400;
 const GATE_TIMEOUT_MINUTES: u16 = 50;
+const NOT_GREEN: &str = "The required check of this commit is not green. If CI has not ended, this run is started again when it is green";
 const EXEMPTIONS_TIMEOUT_MINUTES: u16 = 10;
 pub(crate) const GATE_STEP: &str = "gate";
 
@@ -36,6 +37,7 @@ pub(crate) struct GateOptions<'a> {
     pub(crate) verify: bool,
     pub(crate) ignore: &'a [String],
     pub(crate) published: Option<&'a str>,
+    pub(crate) ask_once_until: Option<&'a str>,
 }
 
 pub(crate) fn gate_step(options: &GateOptions<'_>) -> RenderedStep {
@@ -46,6 +48,7 @@ pub(crate) fn gate_step(options: &GateOptions<'_>) -> RenderedStep {
         verify,
         ignore,
         published,
+        ask_once_until,
     } = options;
     let wait = *wait;
     let mut flags = if *tip {
@@ -65,9 +68,16 @@ pub(crate) fn gate_step(options: &GateOptions<'_>) -> RenderedStep {
     if let Some(job) = published {
         let _ = write!(flags, " --require-published={}", shell_word(job));
     }
+    if let Some(job) = ask_once_until {
+        let _ = write!(flags, " --ask-once-until={}", shell_word(job));
+    }
     RenderedStep {
         id: Some(GATE_STEP.to_owned()),
-        name: "Wait for every required check of the commit".to_owned(),
+        name: if ask_once_until.is_some() {
+            "Ask for every required check of the commit".to_owned()
+        } else {
+            "Wait for every required check of the commit".to_owned()
+        },
         env: variables(&[
             ("GITHUB_TOKEN", "${{ github.token }}"),
             ("REPOSITORY", "${{ github.repository }}"),
@@ -157,6 +167,40 @@ pub(crate) fn gate_ignored(workflow: &ImageWorkflow<'_>) -> Vec<String> {
 }
 
 pub(crate) fn gate_job(workflow: &ImageWorkflow<'_>, events: &Events<'_>) -> RenderedJob {
+    let woken = workflow.woken();
+    let pr_only = workflow.pr_only_checks();
+    let exemptions = (!pr_only.is_empty()).then(|| EXEMPTIONS_JOB.to_owned());
+    let ignore = gate_ignored(workflow);
+    let ask = gate_step(&GateOptions {
+        wait: GATE_WAIT_SECONDS,
+        tip: false,
+        pr_only: &pr_only,
+        verify: false,
+        ignore: &ignore,
+        published: None,
+        ask_once_until: woken.then_some(workflow.required_check),
+    });
+    let mut steps = vec![install_helper(workflow.helper)];
+    let condition = if woken {
+        steps.extend([
+            ask,
+            RenderedStep {
+                condition: Some(expression("failure()")),
+                ..RenderedStep::command(
+                    "Say why nothing is published yet".to_owned(),
+                    format!("echo \"::error title=Image::{NOT_GREEN}\""),
+                    Trust::Generated,
+                )
+            },
+        ]);
+        let exempt = exemptions.as_ref().map_or_else(String::new, |job| {
+            format!(" && needs.{job}.result == 'success'")
+        });
+        format!("!cancelled() && {}{exempt}", events.branch_push())
+    } else {
+        steps.extend([stands_down(), only_live(ask)]);
+        events.branch_push()
+    };
     RenderedJob {
         concurrency: Some(RenderedConcurrency {
             group: format!("{GATE_JOB}-{}", sha_scope()),
@@ -164,31 +208,16 @@ pub(crate) fn gate_job(workflow: &ImageWorkflow<'_>, events: &Events<'_>) -> Ren
             queue: None,
         }),
         id: GATE_JOB.to_owned(),
-        condition: Some(expression(&events.branch_push())),
-        needs: if workflow.pr_only_checks().is_empty() {
-            Vec::new()
-        } else {
-            vec![EXEMPTIONS_JOB.to_owned()]
-        },
-        permissions: gate_scopes(&workflow.pr_only_checks()),
+        condition: Some(expression(&condition)),
+        needs: exemptions.into_iter().collect(),
+        permissions: gate_scopes(&pr_only),
         outputs: vec![(
             "ready".to_owned(),
             format!("${{{{ steps.{GATE_STEP}.outputs.ready }}}}"),
         )],
         runs_on: workflow.control_runner(),
         timeout_minutes: GATE_TIMEOUT_MINUTES,
-        steps: vec![
-            install_helper(workflow.helper),
-            stands_down(),
-            only_live(gate_step(&GateOptions {
-                wait: GATE_WAIT_SECONDS,
-                tip: false,
-                pr_only: &workflow.pr_only_checks(),
-                verify: false,
-                ignore: &gate_ignored(workflow),
-                published: None,
-            })),
-        ],
+        steps,
         ..RenderedJob::default()
     }
 }
