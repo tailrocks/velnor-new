@@ -87,6 +87,33 @@ async fn a_job_runs_to_completion_under_a_umask_that_clears_an_owner_execute_bit
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_job_runs_to_completion_under_a_umask_that_clears_an_owner_read_bit() -> Result<()> {
+    let job = fixture_job("hello", Some("printf hi > \"$RUNNER_TOOL_CACHE/said\""))?;
+    let mock = MockGithub::start(job, Behavior::default()).await?;
+    let scratch = Scratch::new()?;
+    let cache = scratch.work_dir().join("hosted/nested/cache");
+    let started = start_runner_with(
+        &mock,
+        &scratch,
+        Some("0400"),
+        &[("RUNNER_TOOL_CACHE", &cache)],
+    )?;
+
+    let output = tokio::time::timeout(EXIT_BUDGET, started.child.wait_with_output())
+        .await
+        .context("the runner exited")??;
+
+    ensure!(
+        output.status.code() == Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let said = std::fs::metadata(cache.join("said"))?;
+    ensure!(said.len() == 2, "the step did not run");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_job_runs_to_completion_under_a_umask_that_clears_an_owner_write_bit() -> Result<()> {
     run_under("0200").await
 }

@@ -34,8 +34,35 @@ impl PinnedDir {
     }
 
     fn open_created(&self, name: &str) -> io::Result<Self> {
-        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let child = openat(&self.handle, name, flags, Mode::empty())?;
+        let readable = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let child = match openat(&self.handle, name, SEARCH_DIRECTORY, Mode::empty()) {
+            Ok(child) => child,
+            Err(Errno::ACCESS) => match openat(&self.handle, name, readable, Mode::empty()) {
+                Ok(child) => child,
+                Err(Errno::ACCESS) => {
+                    rustix::fs::chmodat(
+                        &self.handle,
+                        name,
+                        Mode::from_raw_mode(PRIVATE_DIR_MODE),
+                        AtFlags::empty(),
+                    )?;
+                    openat(&self.handle, name, SEARCH_DIRECTORY, Mode::empty())?
+                }
+                Err(error) => return Err(error.into()),
+            },
+            Err(error) => return Err(error.into()),
+        };
+        #[cfg(target_os = "linux")]
+        {
+            let path = PathBuf::from(format!("/proc/self/fd/{}", child.as_raw_fd()));
+            rustix::fs::chmodat(
+                CWD,
+                path,
+                Mode::from_raw_mode(PRIVATE_DIR_MODE),
+                AtFlags::empty(),
+            )?;
+        }
+        #[cfg(not(target_os = "linux"))]
         fchmod(&child, Mode::from_raw_mode(PRIVATE_DIR_MODE))?;
         Ok(Self::new(child))
     }
