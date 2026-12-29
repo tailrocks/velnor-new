@@ -82,7 +82,10 @@ fn mise_runs_with_exactly_the_velnor_environment() -> Result<()> {
         ("MISE_DATA_DIR", format!("{}", world.data_dir().display())),
         (
             "MISE_SHIMS_DIR",
-            format!("{}/mise-shims", world.temp().display()),
+            format!(
+                "{}/mise-shims",
+                root.parent().context("the control directory")?.display()
+            ),
         ),
         ("MISE_CACHE_DIR", format!("{}/cache", root.display())),
         ("MISE_AUTO_INSTALL", "false".to_owned()),

@@ -124,7 +124,7 @@ async fn mise_action(
     let store = match &source {
         ToolsSource::Job(install) => {
             let verified = verify_inputs(inputs)?;
-            let store = install.create_homes(verified.digest()).await?;
+            let store = install.create_homes(&temp, verified.digest()).await?;
             let fetched = provision(ctx, inputs, &verified, &install.binary).await?;
             if fetched == Fetched::Cancelled {
                 return Ok(StepResult::Cancelled);
@@ -141,7 +141,7 @@ async fn mise_action(
     };
     let isolation = Isolation::create(&temp, accepted)?;
     if matches!(source, ToolsSource::Host(_)) {
-        create_shims(&source.install().store.shims).await?;
+        create_shims(&temp)?;
     }
     let mise = Mise::new(source.install(), &isolation, store);
     mise.guard(ctx.cancel.as_ref()).await?;

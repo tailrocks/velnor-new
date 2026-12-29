@@ -166,7 +166,7 @@ fn spawn_sandbox(
     if let Some((_, child_end)) = &link {
         command.env(BROKER_FD_ENV, child_end.as_raw_fd().to_string());
     }
-    let child = command.spawn().context("start the sandbox")?;
+    let child = crate::spawn_lock::run(|| command.spawn()).context("start the sandbox")?;
     Ok((child, link.map(|(parent_end, _)| parent_end)))
 }
 

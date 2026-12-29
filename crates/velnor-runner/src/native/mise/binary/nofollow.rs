@@ -25,13 +25,8 @@ pub(in crate::native::mise) fn linked(path: &Path) -> ExecError {
     ))
 }
 
-fn open_base(base: &Path, unlinked: bool) -> Result<OwnedFd, ExecError> {
-    let flags = if unlinked {
-        directory()
-    } else {
-        directory() - OFlags::NOFOLLOW
-    };
-    match open(base, flags, Mode::empty()) {
+fn open_base(base: &Path) -> Result<OwnedFd, ExecError> {
+    match open(base, directory(), Mode::empty()) {
         Ok(opened) => Ok(opened),
         Err(Errno::LOOP | Errno::NOTDIR) => Err(linked(base)),
         Err(error) => Err(ExecError::io(
@@ -95,26 +90,12 @@ pub(in crate::native::mise) fn open_below_unlinked(
             base.display()
         ))
     })?;
-    walk(base, relative, Mode::empty(), true, false)
+    walk(base, relative, Mode::empty(), false)
 }
 
-fn walk(
-    base: &Path,
-    relative: &Path,
-    mode: Mode,
-    unlinked: bool,
-    create: bool,
-) -> Result<OwnedFd, ExecError> {
-    let current = open_base(base, unlinked)?;
+fn walk(base: &Path, relative: &Path, mode: Mode, create: bool) -> Result<OwnedFd, ExecError> {
+    let current = open_base(base)?;
     walk_at(current, base, relative, mode, create)
-}
-
-pub(in crate::native::mise) async fn create_below(
-    base: &Path,
-    directory: &Path,
-    mode: Mode,
-) -> Result<OwnedFd, ExecError> {
-    create(base, directory, mode, false).await
 }
 
 pub(in crate::native::mise) async fn create_below_unlinked(
@@ -122,15 +103,10 @@ pub(in crate::native::mise) async fn create_below_unlinked(
     directory: &Path,
     mode: Mode,
 ) -> Result<OwnedFd, ExecError> {
-    create(base, directory, mode, true).await
+    create(base, directory, mode).await
 }
 
-async fn create(
-    base: &Path,
-    directory: &Path,
-    mode: Mode,
-    unlinked: bool,
-) -> Result<OwnedFd, ExecError> {
+async fn create(base: &Path, directory: &Path, mode: Mode) -> Result<OwnedFd, ExecError> {
     let relative = directory.strip_prefix(base).map_err(|_| {
         ExecError::Invalid(format!(
             "mise policy: {} is outside {}",
@@ -139,7 +115,7 @@ async fn create(
         ))
     })?;
     let (base, relative) = (base.to_path_buf(), relative.to_path_buf());
-    tokio::task::spawn_blocking(move || walk(&base, &relative, mode, unlinked, true))
+    tokio::task::spawn_blocking(move || walk(&base, &relative, mode, true))
         .await
         .map_err(|error| ExecError::Invalid(format!("mise install directory task: {error}")))?
 }

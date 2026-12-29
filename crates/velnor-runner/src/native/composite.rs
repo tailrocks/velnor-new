@@ -365,7 +365,10 @@ impl StepAdapter for SetupVelnor {
                 ctx.log(&format!("setup-velnor step: {}", step.name));
                 let files = scratch::create(&temp, &scratch)?;
                 let env = [step.env.as_slice(), files.private.as_slice()].concat();
-                let result = ctx.run_script(&step.script, &step.shell, &env).await?;
+                let inherited: Vec<&std::fs::File> = files.handles.iter().collect();
+                let result = ctx
+                    .run_script(&step.script, &step.shell, &env, &inherited)
+                    .await?;
                 drop(files.handles);
                 for (_, name) in &scratch {
                     let path = temp.control_shown().join(name);

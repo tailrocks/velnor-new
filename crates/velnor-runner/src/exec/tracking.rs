@@ -63,10 +63,15 @@ fn carrying(marker: &str) -> Vec<Pid> {
 
 #[cfg(not(target_os = "linux"))]
 fn carrying(marker: &str) -> Vec<Pid> {
-    let Ok(listing) = std::process::Command::new("ps")
+    let mut command = std::process::Command::new("ps");
+    command
         .args(["-axww", "-E", "-o", "pid=,command="])
-        .output()
-    else {
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let Ok(child) = crate::spawn_lock::run(|| command.spawn()) else {
+        return Vec::new();
+    };
+    let Ok(listing) = child.wait_with_output() else {
         return Vec::new();
     };
     String::from_utf8_lossy(&listing.stdout)

@@ -107,7 +107,7 @@ impl Job<'_> {
             env: process_env,
         };
         let temp = self.ctx.roots().temp_dir()?;
-        let result = run_script(&script, &temp, limits, out).await?;
+        let result = run_script(&script, &temp, limits, out, &[]).await?;
         Ok((result, Vec::new()))
     }
 

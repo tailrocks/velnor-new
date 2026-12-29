@@ -19,6 +19,7 @@ mod ref_name;
 pub mod runner_json;
 pub mod sandbox;
 pub mod secret;
+mod spawn_lock;
 pub mod started;
 mod store;
 mod tls;

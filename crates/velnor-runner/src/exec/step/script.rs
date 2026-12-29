@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 
@@ -25,6 +26,7 @@ pub(in crate::exec) async fn run_script(
     temp: &PinnedTemp,
     limits: &Limits<'_>,
     out: &mut Output<'_>,
+    inherit: &[&File],
 ) -> Result<StepResult, ExecError> {
     if !shell::is_supported(&step.shell) {
         return Err(ExecError::Unsupported(format!("shell {}", step.shell)));
@@ -45,6 +47,8 @@ pub(in crate::exec) async fn run_script(
     let fd_path = PathBuf::from(format!("/dev/fd/{}", script.as_raw_fd()));
     match shell::command(&step.shell, &fd_path) {
         Some((program, args)) => {
+            let mut inherited: Vec<&File> = inherit.to_vec();
+            inherited.push(&script);
             let spec = ProcessSpec {
                 program: &program,
                 args: &args,
@@ -52,7 +56,7 @@ pub(in crate::exec) async fn run_script(
                 env: &step.env,
                 isolated: false,
                 exec: ExecSpec::direct(),
-                inherit: Some(&script),
+                inherit: &inherited,
             };
             run(&spec, limits, out).await
         }

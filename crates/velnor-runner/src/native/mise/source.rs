@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
 use rustix::fs::{FileType, OFlags, fstat};
@@ -13,7 +12,7 @@ use super::inputs::MiseInputs;
 use super::isolation::StoreEnv;
 use super::key::ToolsKey;
 use super::readonly::require_read_only_store;
-use super::store::JobStore;
+use super::store::{JobStore, shims_dir};
 use super::tools::{Tools, open_tools};
 use crate::exec::ExecError;
 use crate::job_path::PinnedTemp;
@@ -60,7 +59,7 @@ fn store_env(temp: &PinnedTemp, binary: &Path, homes: Homes) -> StoreEnv {
     StoreEnv {
         bin: binary.parent().map_or_default(Path::to_path_buf),
         data: homes.data,
-        shims: temp.path(OsStr::new("mise-shims")),
+        shims: shims_dir(temp),
         cargo_home: homes.cargo,
         rustup_home: homes.rustup,
     }
@@ -80,16 +79,6 @@ impl Install {
             (
                 "MISE_DATA_DIR".to_owned(),
                 store.data.to_string_lossy().into_owned(),
-            ),
-            (
-                "MISE_SHIMS_DIR".to_owned(),
-                store.shims.to_string_lossy().into_owned(),
-            ),
-            (
-                "MISE_CACHE_DIR".to_owned(),
-                temp.path(OsStr::new("mise-cache"))
-                    .to_string_lossy()
-                    .into_owned(),
             ),
             ("MISE_AUTO_INSTALL".to_owned(), "false".to_owned()),
             (
@@ -111,20 +100,17 @@ impl Install {
 }
 
 impl Install {
-    pub(super) async fn create_homes(&self, digest: String) -> Result<JobStore, ExecError> {
+    pub(super) async fn create_homes(
+        &self,
+        temp: &PinnedTemp,
+        digest: String,
+    ) -> Result<JobStore, ExecError> {
         let roots = [
             self.store.data.as_path(),
             self.store.rustup_home.as_path(),
             self.store.cargo_home.as_path(),
         ];
-        JobStore::create(
-            &job_home().await?,
-            roots,
-            &self.store.shims,
-            &self.binary,
-            digest,
-        )
-        .await
+        JobStore::create(&job_home().await?, roots, temp, &self.binary, digest).await
     }
 }
 

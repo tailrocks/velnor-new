@@ -190,7 +190,7 @@ impl StepContext<'_> {
             env,
             isolated,
             exec,
-            inherit: None,
+            inherit: &[],
         };
         let limits = Limits {
             timeout: None,
@@ -214,7 +214,7 @@ impl StepContext<'_> {
             env,
             isolated,
             exec,
-            inherit: None,
+            inherit: &[],
         };
         let limits = Limits {
             timeout: None,
@@ -229,6 +229,7 @@ impl StepContext<'_> {
         script: &str,
         shell: &str,
         extra_env: &[(String, String)],
+        inherit: &[&std::fs::File],
     ) -> Result<StepResult, ExecError> {
         let step = ScriptStep {
             script: script.to_owned(),
@@ -242,7 +243,7 @@ impl StepContext<'_> {
             groups: self.groups,
         };
         let temp = self.roots.temp_dir()?;
-        run_script(&step, &temp, &limits, self.out).await
+        run_script(&step, &temp, &limits, self.out, inherit).await
     }
 
     pub(crate) fn add_mask(&mut self, value: &str) {
@@ -278,7 +279,7 @@ impl StepContext<'_> {
             env: &env,
             isolated: false,
             exec: ExecSpec::direct(),
-            inherit: None,
+            inherit: &[],
         };
         let limits = Limits {
             timeout: None,
@@ -302,7 +303,7 @@ impl StepContext<'_> {
             env: &env,
             isolated: false,
             exec: ExecSpec::direct(),
-            inherit: None,
+            inherit: &[],
         };
         let limits = Limits {
             timeout: None,

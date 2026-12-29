@@ -39,7 +39,7 @@ pub(super) struct ProcessSpec<'a> {
     pub(super) env: &'a [(String, String)],
     pub(super) isolated: bool,
     pub(super) exec: ExecSpec<'a>,
-    pub(super) inherit: Option<&'a File>,
+    pub(super) inherit: &'a [&'a File],
 }
 
 pub(super) struct Limits<'a> {
