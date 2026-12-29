@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+#[cfg(target_os = "linux")]
+use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -65,20 +69,61 @@ async fn place(
         .map_err(|error| failed(&error))
 }
 
+fn same_directory(handle: BorrowedFd<'_>, path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    let Ok(stat) = rustix::fs::fstat(handle) else {
+        return false;
+    };
+    meta.is_dir()
+        && i128::from(meta.dev()) == i128::from(stat.st_dev)
+        && i128::from(meta.ino()) == i128::from(stat.st_ino)
+}
+
+#[cfg(target_os = "linux")]
+fn fd_path(handle: BorrowedFd<'_>) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/self/fd/{}", handle.as_raw_fd())).ok()
+}
+
+#[cfg(target_vendor = "apple")]
+fn fd_path(handle: BorrowedFd<'_>) -> Option<PathBuf> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    rustix::fs::getpath(handle)
+        .ok()
+        .map(|path| PathBuf::from(OsStr::from_bytes(path.as_bytes())))
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+fn fd_path(_handle: BorrowedFd<'_>) -> Option<PathBuf> {
+    None
+}
+
 fn reported_path(roots: &JobRoots, destination: &Path) -> Result<PathBuf, ExecError> {
     let lexical_path = lexical(destination);
-    let resolved = roots
+    let Some((handle, resolved)) = roots
         .directory(destination, false)
         .map_err(|error| failed(&error))?
-        .map_or_else(|| lexical_path.clone(), |(_, real)| real);
-    let reported = match (
-        std::fs::canonicalize(&lexical_path),
-        std::fs::canonicalize(&resolved),
-    ) {
-        (Ok(lexical_real), Ok(resolved_real)) if lexical_real == resolved_real => lexical_path,
-        _ => resolved,
+    else {
+        return Ok(lexical_path);
     };
-    Ok(reported)
+    let handle = handle.as_fd();
+    if same_directory(handle, &lexical_path) {
+        return Ok(lexical_path);
+    }
+    if same_directory(handle, &resolved) {
+        return Ok(resolved);
+    }
+    if let Some(actual) = fd_path(handle)
+        && same_directory(handle, &actual)
+    {
+        return Ok(actual);
+    }
+    Err(ExecError::Invalid(format!(
+        "the downloaded directory {} has no usable path",
+        destination.display()
+    )))
 }
 
 async fn download(

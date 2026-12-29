@@ -15,8 +15,6 @@ use crate::job_path::JobRoots;
 use crate::native::Umask;
 use crate::native::cache::archive::{Cancelled, pack};
 
-mod nested;
-
 fn job() -> JobRoots {
     JobRoots::only(&std::env::temp_dir())
 }

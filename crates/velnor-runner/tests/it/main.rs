@@ -169,6 +169,7 @@ mod native_cache_inputs;
 mod native_cache_job;
 mod native_cache_links;
 mod native_cache_modes;
+mod native_cache_nested;
 mod native_cache_readers;
 mod native_cache_sequence;
 mod native_cache_support;
