@@ -259,6 +259,8 @@ fn extract(
 ) -> Result<()> {
     #[cfg(feature = "test-support")]
     crate::expr::Seam::hold_before_open(shown);
+    #[cfg(not(feature = "test-support"))]
+    let _ = shown;
     let file = archive;
     check_member_count(&file)?;
     let mut zip = ZipArchive::new(file).context("read the downloaded zip")?;

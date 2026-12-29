@@ -17,7 +17,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
 
-use rustix::fs::{AtFlags, FileType, readlinkat, statat};
+use rustix::fs::{Access, AtFlags, FileType, accessat, readlinkat, statat};
 use rustix::io::Errno;
 
 use crate::broker::safe_fs::search_path;
@@ -129,6 +129,8 @@ impl Root {
             return Err(root_error(label, &shown, "it is the filesystem root"));
         }
         let handle = search_path(&real).map_err(|source| root_error(label, &shown, source))?;
+        accessat(&handle, ".", Access::EXEC_OK, AtFlags::empty())
+            .map_err(|source| root_error(label, &shown, source))?;
         let mut spellings = vec![real.clone()];
         if shown != real {
             spellings.push(shown.clone());
