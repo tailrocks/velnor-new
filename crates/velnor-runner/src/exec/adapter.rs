@@ -4,12 +4,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 
 use super::cancel::{Groups, KILL_GRACE};
+pub(crate) use super::contexts::Stuck;
 use super::contexts::set_output;
 use super::declared::DeclaredInputs;
 use super::output::Output;
@@ -33,23 +33,6 @@ fn cancel_grace() -> Duration {
             .map_or(CANCEL_GRACE, Duration::from_millis)
     } else {
         CANCEL_GRACE
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Stuck(Arc<AtomicBool>);
-
-impl Stuck {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
-    pub(crate) fn set(&self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-
-    pub(crate) fn is_set(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
     }
 }
 
