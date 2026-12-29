@@ -1,0 +1,146 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io::{self, Write};
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
+
+use rustix::fs::{AtFlags, CWD, Mode, OFlags, fchmod, fstat, mkdirat, openat, statat, unlinkat};
+use rustix::io::Errno;
+
+use crate::broker::safe_fs::SEARCH_DIRECTORY;
+
+const PRIVATE_DIR_MODE: u16 = 0o700;
+const PRIVATE_FILE_MODE: u16 = 0o600;
+
+#[derive(Debug)]
+pub(crate) struct PinnedDir {
+    handle: OwnedFd,
+}
+
+fn private_file(handle: &OwnedFd, name: &OsStr, flags: OFlags) -> io::Result<File> {
+    let fd = openat(handle, name, flags, Mode::from_raw_mode(PRIVATE_FILE_MODE))?;
+    fchmod(&fd, Mode::from_raw_mode(PRIVATE_FILE_MODE))?;
+    Ok(File::from(fd))
+}
+
+impl PinnedDir {
+    pub(crate) fn new(handle: OwnedFd) -> Self {
+        Self { handle }
+    }
+
+    fn open_created(&self, name: &str) -> io::Result<Self> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let child = openat(&self.handle, name, flags, Mode::empty())?;
+        fchmod(&child, Mode::from_raw_mode(PRIVATE_DIR_MODE))?;
+        Ok(Self::new(child))
+    }
+
+    pub(crate) fn open_child(&self, name: &str, create: bool) -> io::Result<Self> {
+        if create {
+            match mkdirat(&self.handle, name, Mode::from_raw_mode(PRIVATE_DIR_MODE)) {
+                Ok(()) => return self.open_created(name),
+                Err(Errno::EXIST) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        openat(&self.handle, name, SEARCH_DIRECTORY, Mode::empty())
+            .map(Self::new)
+            .map_err(Into::into)
+    }
+
+    pub(crate) fn create_unique(&self, name: &OsStr) -> io::Result<File> {
+        private_file(
+            &self.handle,
+            name,
+            OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        )
+    }
+
+    pub(crate) fn create_replacing(&self, name: &OsStr) -> io::Result<File> {
+        private_file(
+            &self.handle,
+            name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        )
+    }
+
+    pub(crate) fn open_read(&self, name: &OsStr) -> io::Result<File> {
+        openat(
+            &self.handle,
+            name,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map(File::from)
+        .map_err(Into::into)
+    }
+
+    pub(crate) fn unlink(&self, name: &OsStr) -> io::Result<()> {
+        match unlinkat(&self.handle, name, AtFlags::empty()) {
+            Ok(()) | Err(Errno::NOENT) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) fn into_handle(self) -> OwnedFd {
+        self.handle
+    }
+}
+
+fn identity(stat: &rustix::fs::Stat) -> (i128, i128) {
+    (i128::from(stat.st_dev), i128::from(stat.st_ino))
+}
+
+#[derive(Debug)]
+pub(crate) struct PinnedTemp {
+    dir: PinnedDir,
+    shown: PathBuf,
+}
+
+impl PinnedTemp {
+    pub(crate) fn new(handle: OwnedFd, shown: PathBuf) -> Self {
+        Self {
+            dir: PinnedDir::new(handle),
+            shown,
+        }
+    }
+
+    pub(crate) fn dir(&self) -> &PinnedDir {
+        &self.dir
+    }
+
+    pub(crate) fn shown(&self) -> &Path {
+        &self.shown
+    }
+
+    pub(crate) fn path(&self, name: &OsStr) -> PathBuf {
+        self.shown.join(name)
+    }
+
+    pub(crate) fn write_unique(&self, name: &str, contents: &[u8]) -> io::Result<()> {
+        let mut file = self.dir.create_unique(OsStr::new(name))?;
+        file.write_all(contents)?;
+        file.flush()
+    }
+
+    pub(crate) fn remove(&self, name: &str) -> io::Result<()> {
+        self.dir.unlink(OsStr::new(name))
+    }
+
+    pub(crate) fn into_handle(self) -> OwnedFd {
+        self.dir.into_handle()
+    }
+
+    pub(crate) fn is_current(&self) -> bool {
+        let Ok(held) = fstat(&self.dir.handle) else {
+            return false;
+        };
+        let Ok(current) = statat(CWD, &self.shown, AtFlags::empty()) else {
+            return false;
+        };
+        identity(&current) == identity(&held)
+    }
+}

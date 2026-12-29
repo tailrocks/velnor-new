@@ -259,6 +259,13 @@ impl StepAdapter for MiseAction {
                 .collect();
             let (inputs, facts) = self.accepted(&ctx.reference, &given)?;
             ctx.set_output("cache-hit", "false");
+            let temp = ctx.roots.temp_dir()?;
+            if !temp.is_current() {
+                return Err(ExecError::Invalid(
+                    "the runner temp directory was replaced; refusing to run mise against it"
+                        .to_owned(),
+                ));
+            }
             mise_action(&inputs, facts, ctx).await
         }
         .boxed()

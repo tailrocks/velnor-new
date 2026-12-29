@@ -124,3 +124,40 @@ fn a_sibling_spelled_with_dotdot_does_not_nest_under_a_regular_root_or_descend_p
     assert!(!linked_ws.join("sub/other").exists());
     Ok(())
 }
+
+#[test]
+fn a_trailing_dotdot_path_does_not_follow_an_archive_link_into_another_root() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("velnor-restore-{}", uuid::Uuid::new_v4()));
+    let _cleanup = Cleanup(dir.clone());
+    let workspace = dir.join("workspace");
+    let temp = dir.join("temp");
+    fs::create_dir_all(&workspace)?;
+    fs::create_dir_all(temp.join("sub"))?;
+    let target = temp.join("sub");
+    let target_text = target.to_str().context("utf8 target")?;
+    let archive = dir.join("in.tar");
+    write_tar(
+        &archive,
+        &[
+            ("0/data", EntryType::Symlink, Some(target_text)),
+            ("1/escaped", EntryType::Regular, None),
+        ],
+    )?;
+    let job = JobRoots::open(&workspace, &temp, &temp)?;
+    let result = unpack(
+        &archive,
+        &[workspace.clone(), workspace.join("data/..")],
+        &job,
+        Umask::read(),
+        None,
+    );
+    let error = result.err().map(|error| format!("{error:#}"));
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|text| text.contains("leaves another declared path through a link")),
+        "{error:?}"
+    );
+    assert_eq!(fs::read_dir(&temp)?.count(), 1);
+    Ok(())
+}

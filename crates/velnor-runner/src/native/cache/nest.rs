@@ -103,6 +103,11 @@ impl Nesting {
             return Ok(None);
         }
         let (mut at, mut queue) = job.anchor_names(path, prefix)?;
+        let anchor = at.clone();
+        let outer = match job.inspect(&anchor)?.map(|entry| entry.dev_ino) {
+            Some(here) => self.root_at(declared, here, index, job)?,
+            None => None,
+        };
         let mut links = 0;
         while let Some(part) = queue.pop_front() {
             if part == ".." {
@@ -112,6 +117,14 @@ impl Nesting {
             }
             let next = at.join(&part);
             let Some(entry) = job.inspect(&next)? else {
+                if outer.is_some() && links == 0 {
+                    if queue.front().is_some_and(|step| step == "..") {
+                        queue.pop_front();
+                        continue;
+                    }
+                    at = next;
+                    continue;
+                }
                 return Ok(None);
             };
             if links == 0 && entry.link.is_none() && queue.front().is_some_and(|step| step == "..")
@@ -149,7 +162,16 @@ impl Nesting {
                 at = next;
             }
         }
-        Ok(None)
+        let Some(outer) = outer else {
+            return Ok(None);
+        };
+        let below = at.strip_prefix(&anchor).map_err(|_| {
+            anyhow::anyhow!(
+                "the declared path {} leaves another declared path through a link",
+                path.display()
+            )
+        })?;
+        Ok(Some((outer, below.iter().map(OsStr::to_owned).collect())))
     }
 
     pub(super) fn below(
@@ -164,7 +186,7 @@ impl Nesting {
             .any(|component| component == Component::ParentDir);
         if path.file_name().is_none() {
             if has_parent {
-                self.walk(declared, index, job, path)?;
+                return self.walk(declared, index, job, path);
             }
             return Ok(None);
         }

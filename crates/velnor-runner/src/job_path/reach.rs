@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::ffi::OsString;
 use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
 
-use rustix::fs::{Mode, OFlags, mkdirat, openat, readlinkat};
+use rustix::fs::{AtFlags, Mode, OFlags, mkdirat, openat, readlinkat, unlinkat};
 use rustix::io::Errno;
 
 use super::anchor::remaining_path;
@@ -65,6 +65,7 @@ pub(super) struct Cursor {
     pub(super) real: PathBuf,
     pub(super) queue: VecDeque<Step>,
     pub(super) linked: usize,
+    created: HashSet<PathBuf>,
 }
 
 impl Cursor {
@@ -84,6 +85,7 @@ impl Cursor {
             real: root.real.clone(),
             queue,
             linked,
+            created: HashSet::new(),
         })
     }
 
@@ -124,6 +126,25 @@ fn open_regular_file(opened: OwnedFd, at: PathBuf) -> Result<Reached, PathError>
 }
 
 impl JobRoots {
+    fn climb(&self, path: &Path, mut cursor: Cursor) -> Result<Cursor, PathError> {
+        let left = cursor.real.clone();
+        cursor.real.pop();
+        match cursor.ancestors.pop() {
+            Some(parent) => {
+                if cursor.created.remove(&left)
+                    && let Some(name) = left.file_name()
+                {
+                    let _ = unlinkat(&parent, name, AtFlags::REMOVEDIR);
+                }
+                Ok(Cursor {
+                    handle: parent,
+                    ..cursor
+                })
+            }
+            None => self.reenter(path, cursor),
+        }
+    }
+
     fn read_non_dir(
         cursor: Cursor,
         asked: &Path,
@@ -229,7 +250,12 @@ impl JobRoots {
             return Err(io_error(at, Errno::LOOP));
         }
         match mkdirat(&cursor.handle, &name, Mode::from_bits_truncate(0o777)) {
-            Ok(()) | Err(Errno::EXIST) => {
+            Ok(()) => {
+                cursor.created.insert(at.to_path_buf());
+                cursor.queue.push_front(Step::Name(name));
+                Ok(())
+            }
+            Err(Errno::EXIST) => {
                 cursor.queue.push_front(Step::Name(name));
                 Ok(())
             }
@@ -254,14 +280,7 @@ impl JobRoots {
             cursor.linked = cursor.linked.saturating_sub(1);
             let name = match step {
                 Step::Parent => {
-                    cursor.real.pop();
-                    cursor = match cursor.ancestors.pop() {
-                        Some(parent) => Cursor {
-                            handle: parent,
-                            ..cursor
-                        },
-                        None => self.reenter(path, cursor)?,
-                    };
+                    cursor = self.climb(path, cursor)?;
                     continue;
                 }
                 Step::Name(name) => name,
@@ -303,6 +322,11 @@ impl JobRoots {
                         path: path.to_path_buf(),
                         at,
                     });
+                }
+                Err(Errno::NOENT)
+                    if create && !wants_file && cursor.queue.front() == Some(&Step::Parent) =>
+                {
+                    cursor.queue.pop_front();
                 }
                 Err(Errno::NOENT) if create && !wants_file => {
                     self.check_climb(path, &at, &cursor.queue)?;

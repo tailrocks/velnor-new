@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures_util::future::try_join_all;
@@ -33,9 +33,10 @@ fn newest_per_name(listed: Vec<Listed>) -> Vec<Listed> {
     artifacts
 }
 
-async fn fetch(client: &Client, artifact: &Listed, temp: &Path) -> Result<Fetched, ExecError> {
+async fn fetch(client: &Client, artifact: &Listed, temp: &TempZip) -> Result<Fetched, ExecError> {
     let url = client.signed_url(artifact).await.map_err(|e| failed(&e))?;
-    fetch_blob(&url, temp, MAX_DOWNLOAD_BYTES)
+    let file = temp.file().map_err(|error| failed(&error))?;
+    fetch_blob(&url, &file, MAX_DOWNLOAD_BYTES)
         .await
         .map_err(|error| failed(&error))
 }
@@ -48,26 +49,20 @@ fn digest_matches(expected: Option<&str>, actual: &str) -> bool {
     })
 }
 
-fn reported_path(roots: &JobRoots, destination: PathBuf) -> Result<PathBuf, ExecError> {
-    if !destination
-        .components()
-        .any(|component| component == Component::ParentDir)
-    {
-        return Ok(destination);
-    }
-    if let Some((_, real)) = roots
-        .directory(&destination, false)
-        .map_err(|error| failed(&error))?
-    {
-        return Ok(real);
-    }
-    if let Some(slot) = roots
-        .slot(&destination, false)
-        .map_err(|error| failed(&error))?
-    {
-        return Ok(slot.real);
-    }
-    Ok(lexical(&destination))
+async fn place(
+    blocking: &Blocking,
+    roots: &Arc<JobRoots>,
+    temp: &TempZip,
+    target: PathBuf,
+    raw_name: Option<String>,
+) -> Result<(), ExecError> {
+    let archive = temp.file().map_err(|error| failed(&error))?;
+    let shown = temp.path().to_path_buf();
+    let roots = Arc::clone(roots);
+    blocking
+        .run(move |stop| install(archive, &shown, &roots, &target, raw_name.as_deref(), stop))
+        .await?
+        .map_err(|error| failed(&error))
 }
 
 async fn download(
@@ -106,12 +101,16 @@ async fn download(
     }
     let mut mismatched = Vec::new();
     for batch in artifacts.chunks(PARALLEL_DOWNLOADS) {
-        let temps: Vec<TempZip> = batch.iter().map(|_| TempZip::new(ctx.temp)).collect();
+        let temps: Vec<TempZip> = batch
+            .iter()
+            .map(|_| TempZip::new(&roots))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| failed(&error))?;
         let fetched = try_join_all(
             batch
                 .iter()
                 .zip(&temps)
-                .map(|(artifact, temp)| fetch(&client, artifact, temp.path())),
+                .map(|(artifact, temp)| fetch(&client, artifact, temp)),
         )
         .await;
         client.drain_notes(ctx);
@@ -127,12 +126,7 @@ async fn download(
             } else {
                 destination.join(&artifact.name)
             };
-            let archive = temp.path().to_path_buf();
-            let roots = Arc::clone(&roots);
-            blocking
-                .run(move |stop| install(&archive, &roots, &target, raw_name.as_deref(), stop))
-                .await?
-                .map_err(|error| failed(&error))?;
+            place(blocking, &roots, temp, target, raw_name).await?;
         }
     }
     if !mismatched.is_empty() {
@@ -145,8 +139,7 @@ async fn download(
         "Total of {} artifact(s) downloaded",
         artifacts.len()
     ));
-    let reported = reported_path(&roots, destination)?;
-    ctx.set_output("download-path", reported.to_string_lossy());
+    ctx.set_output("download-path", lexical(&destination).to_string_lossy());
     Ok(StepResult::Succeeded)
 }
 

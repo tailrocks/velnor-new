@@ -3,8 +3,11 @@
 
 mod anchor;
 mod reach;
+mod temp;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use temp::{PinnedDir, PinnedTemp};
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -23,6 +26,7 @@ use reach::{Last, Reached};
 #[derive(Debug)]
 pub(crate) struct JobRoots {
     roots: Vec<Root>,
+    temp: usize,
 }
 
 #[derive(Debug)]
@@ -75,6 +79,20 @@ pub(crate) enum PathError {
         #[source]
         source: io::Error,
     },
+    #[error("the {label} root {} cannot be opened: {reason}", path.display())]
+    RootOpen {
+        label: &'static str,
+        path: PathBuf,
+        reason: String,
+    },
+}
+
+fn root_error(label: &'static str, path: &Path, reason: impl std::fmt::Display) -> PathError {
+    PathError::RootOpen {
+        label,
+        path: path.to_path_buf(),
+        reason: reason.to_string(),
+    }
 }
 
 pub(crate) fn clean_cur(path: &Path) -> PathBuf {
@@ -102,18 +120,20 @@ pub(crate) fn lexical(path: &Path) -> PathBuf {
 }
 
 impl Root {
-    fn open(label: &'static str, shown: PathBuf) -> Option<Self> {
+    fn open(label: &'static str, shown: PathBuf) -> Result<Self, PathError> {
         if !shown.is_absolute() {
-            return None;
+            return Err(root_error(label, &shown, "it is not an absolute path"));
         }
-        let real = fs::canonicalize(&shown).ok()?;
-        real.parent()?;
-        let handle = search_path(&real).ok()?;
+        let real = fs::canonicalize(&shown).map_err(|source| root_error(label, &shown, source))?;
+        if real.parent().is_none() {
+            return Err(root_error(label, &shown, "it is the filesystem root"));
+        }
+        let handle = search_path(&real).map_err(|source| root_error(label, &shown, source))?;
         let mut spellings = vec![real.clone()];
         if shown != real {
             spellings.push(shown.clone());
         }
-        Some(Self {
+        Ok(Self {
             label,
             shown,
             spellings,
@@ -121,30 +141,53 @@ impl Root {
             handle,
         })
     }
+
+    fn open_optional(label: &'static str, path: Option<OsString>) -> Option<Self> {
+        Self::open(label, PathBuf::from(path?)).ok()
+    }
 }
 
 impl JobRoots {
-    pub(crate) fn open(workspace: &Path, temp: &Path, tool_cache: &Path) -> Self {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        let listed = [
-            ("workspace", Some(workspace.to_path_buf())),
-            ("runner temp", Some(temp.to_path_buf())),
-            ("tool cache", Some(tool_cache.to_path_buf())),
-            ("home", home),
+    pub(crate) fn open(
+        workspace: &Path,
+        temp: &Path,
+        tool_cache: &Path,
+    ) -> Result<Self, PathError> {
+        let mut roots = vec![
+            Root::open("workspace", workspace.to_path_buf())?,
+            Root::open("runner temp", temp.to_path_buf())?,
+            Root::open("tool cache", tool_cache.to_path_buf())?,
         ];
-        Self {
-            roots: listed
-                .into_iter()
-                .filter_map(|(label, path)| Root::open(label, path?))
-                .collect(),
+        let temp_index = 1;
+        if let Some(home) = Root::open_optional("home", std::env::var_os("HOME")) {
+            roots.push(home);
         }
+        Ok(Self {
+            roots,
+            temp: temp_index,
+        })
     }
 
     #[cfg(test)]
     pub(crate) fn only(path: &Path) -> Self {
-        Self {
-            roots: Root::open("test", path.to_path_buf()).into_iter().collect(),
-        }
+        let roots: Vec<Root> = Root::open("test", path.to_path_buf()).into_iter().collect();
+        Self { roots, temp: 0 }
+    }
+
+    pub(crate) fn temp_dir(&self) -> Result<PinnedTemp, PathError> {
+        let root = self
+            .roots
+            .get(self.temp)
+            .ok_or_else(|| PathError::RootOpen {
+                label: "runner temp",
+                path: PathBuf::new(),
+                reason: "the job has no pinned temp root".to_owned(),
+            })?;
+        let handle = root.handle.try_clone().map_err(|source| PathError::Io {
+            path: root.shown.clone(),
+            source,
+        })?;
+        Ok(PinnedTemp::new(handle, root.shown.clone()))
     }
 
     pub(crate) fn listing(&self) -> String {

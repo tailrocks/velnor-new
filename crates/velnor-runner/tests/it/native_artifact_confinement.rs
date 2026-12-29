@@ -311,3 +311,29 @@ async fn the_temp_and_tool_cache_roots_and_a_link_into_them_are_allowed() -> Res
     assert_eq!(read_file(layout.temp.join("down/t.txt"))?, b"temp");
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn download_through_a_cancelled_parent_does_not_create_the_missing_directory() -> Result<()> {
+    let fake = FakeResults::start().await?;
+    fake.seed(
+        "bundle",
+        JOB_RUN,
+        OLD_JOB,
+        zip_of(&[("a.txt", b"artifact")])?,
+    )?;
+    let scratch = Scratch::new()?;
+    let ran = run_job_env(
+        &scratch,
+        "artifact_download",
+        &fake.url(),
+        &[("pattern", "bundle"), ("path", "missing/../data")],
+        Env::default(),
+    )?;
+    assert_eq!(ran.code, Some(0), "{}", ran.stdout);
+    assert_eq!(
+        read_file(scratch.workspace().join("data/a.txt"))?,
+        b"artifact"
+    );
+    assert!(!scratch.workspace().join("missing").exists());
+    Ok(())
+}

@@ -302,7 +302,10 @@ fn oidc_request_variables_are_absent_without_a_generate_id_token_url() -> Result
 #[tokio::test]
 async fn a_summary_that_reports_zero_length_is_skipped_without_an_annotation() -> Result<()> {
     let (run, _) = execute(
-        &job(vec![run("a", "ln -sf /dev/zero \"$GITHUB_STEP_SUMMARY\"")]),
+        &job(vec![run(
+            "a",
+            "rm -f \"$GITHUB_STEP_SUMMARY\"\n: > \"$GITHUB_STEP_SUMMARY\"",
+        )]),
         &Scratch::new()?,
         &AdapterRegistry::empty(),
         JobCancel::new(),

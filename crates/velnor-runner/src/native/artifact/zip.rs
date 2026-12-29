@@ -2,16 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/protocol.rs
 
+use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::fs::{self, File, OpenOptions};
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail};
 use ring::digest::{Context as Sha256, SHA256};
+use rustix::fs::{AtFlags, unlinkat};
 use uuid::Uuid;
 
 mod extract;
@@ -41,21 +44,46 @@ pub(super) fn hex(bytes: &[u8]) -> String {
 }
 
 #[derive(Debug)]
-pub(super) struct TempZip(PathBuf);
+pub(super) struct TempZip {
+    directory: OwnedFd,
+    name: OsString,
+    file: File,
+    shown: PathBuf,
+}
 
 impl TempZip {
-    pub(super) fn new(directory: &Path) -> Self {
-        Self(directory.join(format!("velnor-artifact-{}.zip", Uuid::new_v4())))
+    pub(super) fn new(roots: &JobRoots) -> Result<Self> {
+        let temp = roots.temp_dir().map_err(anyhow::Error::new)?;
+        let name = OsString::from(format!("velnor-artifact-{}.zip", Uuid::new_v4()));
+        let shown = temp.path(&name);
+        let file = temp
+            .dir()
+            .create_unique(&name)
+            .with_context(|| format!("create {}", shown.display()))?;
+        let directory = temp.into_handle();
+        Ok(Self {
+            directory,
+            name,
+            file,
+            shown,
+        })
+    }
+
+    pub(super) fn file(&self) -> Result<File> {
+        let mut file = self.file.try_clone().context("open the artifact zip")?;
+        file.seek(SeekFrom::Start(0))
+            .context("rewind the artifact zip")?;
+        Ok(file)
     }
 
     pub(super) fn path(&self) -> &Path {
-        &self.0
+        &self.shown
     }
 }
 
 impl Drop for TempZip {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        let _ = unlinkat(&self.directory, &self.name, AtFlags::empty());
     }
 }
 
@@ -148,7 +176,7 @@ impl Seek for Capped {
 }
 
 pub(super) fn write(
-    destination: &Path,
+    file: File,
     files: &[(PathBuf, String)],
     roots: &JobRoots,
     stop: &AtomicBool,
@@ -175,13 +203,6 @@ pub(super) fn write(
             "artifact holds more than {files_limit} bytes of files, which download-artifact refuses to extract; split it into artifacts of at most that size"
         );
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(destination)
-        .with_context(|| format!("create {}", destination.display()))?;
     let limit = limit_of(UPLOAD_LIMIT_ENV, MAX_UPLOAD_BYTES);
     let exceeded = Arc::new(AtomicBool::new(false));
     let output = Capped {

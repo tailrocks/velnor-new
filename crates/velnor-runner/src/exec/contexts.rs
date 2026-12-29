@@ -3,10 +3,11 @@
 
 use std::path::Path;
 
-use super::{ExecError, RunOptions, evaluate, private, token};
+use super::{ExecError, RunOptions, evaluate, token};
 use crate::context_value::{ContextValue, ordinal_ignore_case_eq};
 use crate::expr::ExprEnv;
 use crate::job_message::AgentJobRequestMessage;
+use crate::job_path::PinnedTemp;
 use crate::protocol::http::runner_architecture;
 
 const GITHUB_EXPORTS: [&str; 37] = [
@@ -267,17 +268,27 @@ pub(super) fn exported_variables(
     variables
 }
 
-pub(super) async fn write_event(path: &Path, github: &ContextValue) -> Result<(), ExecError> {
+pub(super) fn write_event(
+    temp: &PinnedTemp,
+    path: &Path,
+    github: &ContextValue,
+) -> Result<(), ExecError> {
     let body = github
         .get("event")
         .map(ContextValue::to_github_json)
         .transpose()
         .map_err(|error| ExecError::Invalid(format!("github.event: {error}")))?
         .unwrap_or_else(|| "{}".to_owned());
-    if let Some(parent) = path.parent() {
-        private::create_dir(parent).await?;
-    }
-    private::write_replacing(path, body.as_bytes()).await
+    let directory = temp
+        .dir()
+        .open_child(EVENT_DIRECTORY, true)
+        .map_err(|source| ExecError::io(format!("create {}", path.display()), source))?;
+    let mut file = directory
+        .create_replacing("event.json".as_ref())
+        .map_err(|source| ExecError::io(format!("write {}", path.display()), source))?;
+    std::io::Write::write_all(&mut file, body.as_bytes())
+        .and_then(|()| std::io::Write::flush(&mut file))
+        .map_err(|source| ExecError::io(format!("write {}", path.display()), source))
 }
 
 pub(super) async fn run_defaults(

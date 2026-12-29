@@ -18,11 +18,11 @@ use super::adapter::ProcessOutcome;
 use super::cancel::{GroupGuard, Groups, group_of, terminate};
 use super::lines::split_lines;
 use super::output::{LINE_LIMIT, Output};
-use super::private;
 use super::shell;
 use super::timeout::{Timeout, interrupted, stop_result};
 use super::{AnnotationLevel, ExecError, JobCancel, StepResult};
 use crate::broker::isolate;
+use crate::job_path::PinnedTemp;
 
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
 const LINE_BUFFER: usize = 64;
@@ -369,26 +369,30 @@ pub(super) async fn capture(
 
 pub(super) async fn run_script(
     step: &ScriptStep,
-    temp: &Path,
+    temp: &PinnedTemp,
     limits: &Limits<'_>,
     out: &mut Output<'_>,
 ) -> Result<StepResult, ExecError> {
     if !shell::is_supported(&step.shell) {
         return Err(ExecError::Unsupported(format!("shell {}", step.shell)));
     }
-    let path = temp.join(format!("{}.sh", Uuid::new_v4()));
-    private::write_new(&path, step.script.as_bytes()).await?;
-    let Some((program, args)) = shell::command(&step.shell, &path) else {
-        return Err(ExecError::Unsupported(format!("shell {}", step.shell)));
+    let name = format!("{}.sh", Uuid::new_v4());
+    let path = temp.path(std::ffi::OsStr::new(&name));
+    temp.write_unique(&name, step.script.as_bytes())
+        .map_err(|source| ExecError::io(format!("write {}", path.display()), source))?;
+    let result = match shell::command(&step.shell, &path) {
+        Some((program, args)) => {
+            let spec = ProcessSpec {
+                program: &program,
+                args: &args,
+                dir: &step.dir,
+                env: &step.env,
+                isolated: false,
+            };
+            run(&spec, limits, out).await
+        }
+        None => Err(ExecError::Unsupported(format!("shell {}", step.shell))),
     };
-    let spec = ProcessSpec {
-        program: &program,
-        args: &args,
-        dir: &step.dir,
-        env: &step.env,
-        isolated: false,
-    };
-    let result = run(&spec, limits, out).await;
-    let _ = tokio::fs::remove_file(&path).await;
+    let _ = temp.remove(&name);
     result
 }

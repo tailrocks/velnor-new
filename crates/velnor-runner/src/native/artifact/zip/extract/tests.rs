@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs::File;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -69,7 +70,14 @@ fn a_directory_replaced_between_two_components_cannot_redirect_a_write() -> Resu
     });
 
     let roots = JobRoots::only(&scratch.0);
-    let result = extract(&archive, &roots, &destination, &AtomicBool::new(false));
+    let opened = File::open(&archive)?;
+    let result = extract(
+        opened,
+        &archive,
+        &roots,
+        &destination,
+        &AtomicBool::new(false),
+    );
 
     AFTER_ENTER.with_borrow_mut(|hook| *hook = None);
     result?;

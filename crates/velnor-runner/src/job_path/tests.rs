@@ -172,7 +172,7 @@ fn a_climb_dotdot_link_and_link_loop_are_refused() -> Result<()> {
     let nested_home = tree.root.join("a/b/home");
     fs::create_dir_all(&nested_home)?;
     symlink("../missing", nested_home.join("lnk"))?;
-    let nested_roots = JobRoots::open(&tree.root, &nested_home, &nested_home);
+    let nested_roots = JobRoots::open(&tree.root, &nested_home, &nested_home)?;
     assert!(matches!(
         nested_roots.directory(&nested_home.join("lnk/sub"), true),
         Err(PathError::BehindLink { .. })

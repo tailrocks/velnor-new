@@ -142,17 +142,20 @@ impl<'a> Restore<'a> {
         match self.nesting.resolve(&self.paths, index, self.job)? {
             Link::Free(fd, name) => Ok((fd, name)),
             Link::Below { outer, below } => {
-                let name = self.paths[index]
-                    .file_name()
-                    .context("name a declared path")?
-                    .to_owned();
                 if matches!(self.roots[outer], Root::Fresh) {
                     self.open(outer)?;
                 }
                 let Root::Open(base) = &self.roots[outer] else {
                     return Err(closed(&self.paths[outer]));
                 };
-                match descend(base.as_fd(), &below)? {
+                let (name, parents) = match self.paths[index].file_name() {
+                    Some(name) => (name.to_owned(), below.as_slice()),
+                    None => match below.split_last() {
+                        Some((name, parents)) => (name.clone(), parents),
+                        None => return Ok((base.try_clone()?, OsString::from("."))),
+                    },
+                };
+                match descend(base.as_fd(), parents)? {
                     Some(fd) => Ok((fd, name)),
                     None => Ok((base.try_clone()?, name)),
                 }

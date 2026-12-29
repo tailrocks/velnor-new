@@ -250,7 +250,8 @@ impl StepContext<'_> {
             cancel: self.cancel.as_ref(),
             groups: self.groups,
         };
-        run_script(&step, self.temp, &limits, self.out).await
+        let temp = self.roots.temp_dir()?;
+        run_script(&step, &temp, &limits, self.out).await
     }
 
     pub(crate) fn add_mask(&mut self, value: &str) {

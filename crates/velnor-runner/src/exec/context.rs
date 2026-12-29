@@ -67,11 +67,10 @@ impl JobContext {
             .map_err(|source| {
                 ExecError::io(format!("create {}", options.tool_cache.display()), source)
             })?;
-        let roots = Arc::new(JobRoots::open(
-            &options.workspace,
-            &options.temp,
-            &options.tool_cache,
-        ));
+        let roots = Arc::new(
+            JobRoots::open(&options.workspace, &options.temp, &options.tool_cache)
+                .map_err(|error| ExecError::Invalid(error.to_string()))?,
+        );
         let contexts = message
             .materialize_context_values_ordered()
             .map_err(|error| ExecError::Invalid(format!("{error:#}")))?
@@ -165,11 +164,12 @@ impl JobContext {
         Ok(env)
     }
 
-    pub(super) async fn begin_step(&mut self, step: &ActionStep) -> Result<(), ExecError> {
+    pub(super) fn begin_step(&mut self, step: &ActionStep) -> Result<(), ExecError> {
         self.github = self.step_github(step);
         put(&mut self.base, RootContext::Github, &self.github)?;
         self.runtime = exported_variables(&self.github, &self.runner);
-        write_event(&self.event_path, &self.github).await
+        let temp = self.roots.temp_dir()?;
+        write_event(&temp, &self.event_path, &self.github)
     }
 
     pub(super) fn facts(&self) -> &JobFacts {

@@ -213,7 +213,7 @@ impl Job<'_> {
         if already_cancelled {
             self.status = self.interrupted_status();
         }
-        let prepared = self.ctx.begin_step(step).await;
+        let prepared = self.ctx.begin_step(step);
         let step_env = match self.ctx.expr_env(self.status, &[]) {
             Ok(env) => step_environment(step, &env).await,
             Err(error) => Err(error),

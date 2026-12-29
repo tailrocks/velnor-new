@@ -191,3 +191,9 @@ impl ExecError {
         }
     }
 }
+
+impl From<crate::job_path::PathError> for ExecError {
+    fn from(error: crate::job_path::PathError) -> Self {
+        Self::Invalid(error.to_string())
+    }
+}

@@ -222,7 +222,8 @@ fn check_member_count(file: &File) -> Result<()> {
 }
 
 pub(in super::super) fn install(
-    archive: &Path,
+    archive: File,
+    shown: &Path,
     roots: &JobRoots,
     destination: &Path,
     raw_name: Option<&str>,
@@ -230,12 +231,12 @@ pub(in super::super) fn install(
 ) -> Result<()> {
     match raw_name {
         Some(name) => store(archive, roots, destination, name, stop),
-        None => extract(archive, roots, destination, stop),
+        None => extract(archive, shown, roots, destination, stop),
     }
 }
 
 fn store(
-    archive: &Path,
+    archive: File,
     roots: &JobRoots,
     destination: &Path,
     name: &str,
@@ -243,16 +244,22 @@ fn store(
 ) -> Result<()> {
     check_depth(Path::new(name))?;
     let root = open_root(roots, destination)?;
-    let mut input = File::open(archive).context("open the downloaded file")?;
+    let mut input = archive;
     let mut output = create_member(&root, Path::new(name))?;
     copy(&mut input, &mut output, stop).with_context(|| format!("write {name}"))?;
     Ok(())
 }
 
-fn extract(archive: &Path, roots: &JobRoots, destination: &Path, stop: &AtomicBool) -> Result<()> {
+fn extract(
+    archive: File,
+    shown: &Path,
+    roots: &JobRoots,
+    destination: &Path,
+    stop: &AtomicBool,
+) -> Result<()> {
     #[cfg(feature = "test-support")]
-    crate::expr::Seam::hold_before_open(archive);
-    let file = File::open(archive).context("open the downloaded zip")?;
+    crate::expr::Seam::hold_before_open(shown);
+    let file = archive;
     check_member_count(&file)?;
     let mut zip = ZipArchive::new(file).context("read the downloaded zip")?;
     let mut total = 0_u64;

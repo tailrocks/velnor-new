@@ -149,6 +149,7 @@ mod native_artifact_search;
 mod native_artifact_skips;
 mod native_artifact_stall;
 mod native_artifact_stuck;
+mod native_artifact_temp_swap;
 mod native_artifact_texts;
 mod native_artifact_toolkit;
 mod native_artifact_upstream;
