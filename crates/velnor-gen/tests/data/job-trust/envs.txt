@@ -8,6 +8,7 @@ BRANCH=main
 CACHE_KEY=${{ needs.{id}.outputs.sources_key }}
 CACHE_KEY=${{ needs.{id}.outputs.target_key }}
 CACHE_KEY=velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.{id}.outputs.hash }}
+CACHE_KEY=velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots.direct-${{ steps.{id}.outputs.hash }}
 CACHE_KEY=velnor-tgt-rust-ci_helper.ci_helper.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ hashFiles('ci-helper/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}
 CACHE_KEY=velnor-tgt-rust-crates_velnor_runner.crates_velnor_runner.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ hashFiles('crates/velnor-runner/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}
 CACHE_KEY=velnor-tgt-rust-generator.generator.${{ runner.os }}-${{ runner.arch }}-${{ steps.{id}.outputs.compat }}-${{ hashFiles('generator/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}
@@ -49,10 +50,10 @@ CARGO_HOME=${{ runner.temp }}/velnor-sources/image-cluster-svc-build
 CARGO_HOME=${{ runner.temp }}/velnor-sources/rust
 CARGO_HOME=${{ runner.temp }}/velnor-sources/rust-root
 CARGO_HOME=${{ runner.temp }}/velnor-sources/rust-xtask
-CARGO_TARGET_DIR=${{ github.workspace }}/target
-CARGO_TARGET_DIR=${{ github.workspace }}/target/velnor-roots/xtask
 CARGO_LOG=${{ vars.VELNOR_CACHE_DEBUG == '{n}' && 'cargo::compiler::fingerprint=info,cargo::core::compiler::fingerprint=info' || '' }}
 CARGO_NET_OFFLINE=true
+CARGO_TARGET_DIR=${{ github.workspace }}/target
+CARGO_TARGET_DIR=${{ github.workspace }}/target/velnor-roots/xtask
 CASK=${{ inputs.cask }}
 CHECKED_OUT=${{ steps.{id}.outputs.commit }}
 COMMIT=${{ github.event.workflow_run.head_sha }}
@@ -85,6 +86,8 @@ GATE_SPEC=--plan rust --job rust=always --job policy=always --tests rust=root
 GATE_SPEC=--plan rust --job rust=always --job policy=policy --tests rust=root
 GATE_SPEC=--plan rust --job rust=always --tests rust=backend_rust
 GATE_SPEC=--plan rust --job rust=always --tests rust=root
+GATE_SPEC=--plan rust-plan --job rust-merge-group=default-branch-push --job rust-plan=always --job rust=lane:root --job rust-lane-local-mode=packages:root:velnor-runner-host,velnor-local,velnor-runner-cli --job policy=policy+not-merge-group-passed --job lint-jactionlint=not-merge-group-passed --job lint-alint=not-merge-group-passed --job lint-generator-samples=lint:generator_samples+not-merge-group-passed --job lint-hosted-phase-measurement=lint:hosted_phase_measurement+not-merge-group-passed --job lint-mise-binary-digests=lint:mise_binary_digests+not-merge-group-passed --job lint-validate-hk=lint:validate_hk+not-merge-group-passed --job lint-test-clean-tree=lint:test_clean_tree+not-merge-group-passed --job lint-helper-gates=not-merge-group-passed --job lint-generated-check=lint:generated_check --tests rust=root --tests rust-lane-local-mode=root
+GATE_SPEC=--plan rust-plan --job rust-plan=always --job mbx-grant=always --job rust-lint=lane:root --job rust-test=lane:root --job rust-test-default=lane:root --tests rust-test-default=root
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job private-sources=always --job rust-root=lane:root --job rust-xtask=lane:xtask --tests rust-root=root --tests rust-xtask=xtask
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job private-sources=always --job rust=lane:root --tests rust=root
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-helper=lane:ci_helper --job rust-root=lane:root --job rust-ci_helper=lane:ci_helper --job rust-crates_velnor_runner=lane:crates_velnor_runner --job rust-generator=lane:generator --job rust-local=lane:local --job rust-inputs-audit=schedule-or-dispatch --tests rust-root=root --tests rust-ci_helper=ci_helper --tests rust-crates_velnor_runner=crates_velnor_runner --tests rust-generator=generator --tests rust-local=local
@@ -93,7 +96,6 @@ GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root --job rust-test-root=lane:root --job rust-test-default-root=lane:root --job rust-lint-lab=lane:lab --job rust-test-lab=lane:lab --job rust-test-default-lab=lane:lab --job rust-inputs-audit=schedule-or-dispatch --tests rust-test-default-root=root --tests rust-test-default-lab=lab
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root --job rust-test-root=lane:root --job rust-test-default-root=lane:root --job rust-test-database-root=lane:root+group:root:database --job rust-test-shell-root=lane:root --job rust-lint-lab=lane:lab --job rust-test-lab=lane:lab --job rust-test-default-lab=lane:lab --job rust-test-slow-lab=lane:lab --job rust-inputs-audit=schedule-or-dispatch --tests rust-test-default-root=root --tests rust-test-database-root=root --tests rust-test-shell-root=root --tests rust-test-default-lab=lab --tests rust-test-slow-lab=lab
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint-root=lane:root --job rust-test-root=lane:root --job rust-test-default-root=lane:root --job rust-test-database-root=lane:root+group:root:database --job rust-test-shell-root=lane:root --job rust-lint-lab=lane:lab --job rust-test-lab=lane:lab --job rust-test-default-lab=lane:lab --job rust-test-slow-lab=lane:lab --tests rust-test-default-root=root --tests rust-test-database-root=root --tests rust-test-shell-root=root --tests rust-test-default-lab=lab --tests rust-test-slow-lab=lab
-GATE_SPEC=--plan rust-plan --job rust-plan=always --job mbx-grant=always --job rust-lint=lane:root --job rust-test=lane:root --job rust-test-default=lane:root --tests rust-test-default=root
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-lint=lane:root --job rust-test=lane:root --job rust-test-default=lane:root --job rust-test-evidence=lane:root --job policy=policy --tests rust-test-default=root --tests rust-test-evidence=root
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-root=lane:root --job rust-lab=lane:lab --job rust-inputs-audit=schedule-or-dispatch --tests rust-root=root --tests rust-lab=lab
 GATE_SPEC=--plan rust-plan --job rust-plan=always --job rust-root=lane:root --job rust-tools=lane:group_tools --job rust-inputs-audit=schedule-or-dispatch --tests rust-root=root --tests rust-tools=tools_a,tools_b,tools_c
@@ -128,6 +130,7 @@ IMAGE=ghcr.io/acme/cluster-svc:sha-${{ github.sha }}
 IMAGE_TAG=sha-${{ github.sha }}
 MATCHED=${{ steps.{id}.outputs.cache-matched-key }}
 MBX_TICKET=${{ needs.{id}.outputs.ticket }}
+MISE_NO_CONFIG={n}
 NEEDS_JSON=${{ toJSON(needs) }}
 NODE_HIT=${{ steps.{id}.outputs.hit == 'true' && 'true' || '' }}
 OWNER=${{ github.repository_owner }}
@@ -233,15 +236,21 @@ VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && 'bc{n}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && 'b{n}e{n}a{n}fc{n}e{n}c{n}bc{n}c{n}e{n}d{n}ec{n}ffe{n}eee{n}d{n}cc{n}d' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}b{n}bc{n}d{n}d{n}cb{n}fbffdb{n}a{n}b{n}ebecb{n}e{n}f{n}b{n}b{n}cd{n}' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && 'd{n}fdc{n}a{n}e{n}bc{n}ae{n}b{n}e{n}dd{n}f{n}fb{n}eed{n}e' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}b{n}cb{n}f{n}efbde{n}ac{n}a{n}fec{n}c{n}f{n}d{n}af{n}c' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && 'e{n}ed{n}bc{n}bc{n}dc{n}bbbaed{n}c{n}e{n}fef{n}a{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}cc{n}fdaa{n}cf{n}de{n}f{n}cc{n}e{n}a{n}f{n}bc{n}a{n}dfed{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}a{n}d{n}bab{n}a{n}a{n}fc{n}a{n}f{n}fa{n}b{n}c{n}f{n}bff{n}dd{n}e{n}ab{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}eb{n}f{n}acf{n}a{n}bf{n}b{n}d{n}eabfddb{n}e{n}ca{n}f{n}cada{n}bb{n}b{n}f{n}' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}a{n}dac{n}dc{n}f{n}ecdb{n}fcf{n}f{n}d{n}f{n}b{n}d{n}aeace{n}dbe' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}a{n}fe{n}f{n}b{n}f{n}b{n}e{n}e{n}e{n}e{n}a{n}f{n}f{n}a{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}f{n}cd{n}f{n}f{n}ca{n}ad{n}a{n}d{n}e{n}c{n}a{n}e{n}e{n}ab{n}ab{n}e{n}fcc{n}c{n}d{n}f' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}a{n}f{n}dbc{n}cd{n}c{n}dce{n}a{n}aa{n}b{n}e{n}b{n}f{n}fa{n}a{n}ebe{n}e{n}c' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'de{n}a{n}db{n}cf{n}b{n}e{n}c{n}ba{n}a{n}ae{n}fc{n}ea{n}c{n}c' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}c{n}f{n}d{n}fda{n}e{n}f{n}ad{n}a{n}b{n}ba{n}b{n}ed{n}bf{n}d{n}' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}a{n}f{n}f{n}b{n}a{n}e{n}e{n}ddf{n}f{n}ab{n}cbefbdbea{n}ca{n}a{n}ba{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}ece{n}b{n}a{n}d{n}c{n}c{n}d{n}dd{n}ebe{n}bcdc{n}fc{n}f{n}e{n}e{n}fc' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}b{n}a{n}eff{n}f{n}f{n}b{n}ee{n}db{n}aacf{n}d{n}e{n}d{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}eecfebf{n}e{n}f{n}e{n}f{n}b{n}ecc{n}c{n}a{n}d{n}a{n}be{n}' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}cab{n}d{n}fbfbc{n}fb{n}e{n}fa{n}e{n}b{n}e{n}b{n}d{n}a{n}e{n}d' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'afb{n}fb{n}e{n}eac{n}d{n}b{n}df{n}b{n}ae{n}e{n}b{n}b{n}d{n}fdd{n}e{n}c{n}f' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}cde{n}e{n}b{n}b{n}e{n}b{n}ef{n}f{n}ea{n}d{n}a{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'd{n}fc{n}e{n}defb{n}f{n}a{n}ada{n}bdd{n}b{n}cac{n}a{n}fdd{n}adf{n}de{n}ad' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}ea{n}c{n}e{n}bd{n}da{n}e{n}ff{n}ca{n}b{n}c{n}c{n}e{n}e{n}ffb{n}a{n}db{n}' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}c{n}a{n}fdfcb{n}e{n}b{n}cee{n}a{n}d{n}f{n}f{n}fde{n}b{n}b{n}e{n}b{n}d{n}c' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}d{n}eb{n}ae{n}f{n}c{n}b{n}df{n}c{n}a{n}b{n}ca{n}b{n}ceb{n}bb{n}b{n}' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}c{n}f{n}b{n}da{n}a{n}d{n}ec{n}a{n}ca{n}c{n}f{n}e{n}ecdb{n}caf{n}d{n}a{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'a{n}d{n}effbe{n}b{n}ca{n}c{n}abcde{n}d{n}db{n}e{n}edf{n}d{n}d{n}a' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}ec{n}b{n}d{n}ffb{n}a{n}ec{n}ef{n}bcf{n}b{n}fe{n}f{n}d{n}d{n}aa{n}ce{n}a{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}d{n}cfdbd{n}f{n}b{n}e{n}e{n}d{n}a{n}bf{n}dfcceffc{n}f{n}ca{n}c{n}cd{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}c{n}d{n}e{n}ff{n}a{n}f{n}d{n}ba{n}d{n}e{n}ccf{n}eef{n}c{n}d{n}ffbd{n}a{n}ae' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}d{n}cfdbd{n}f{n}b{n}e{n}e{n}d{n}a{n}bf{n}dfcceffc{n}f{n}ca{n}c{n}cd{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}c{n}d{n}e{n}ff{n}a{n}f{n}d{n}ba{n}d{n}e{n}ccf{n}eef{n}c{n}d{n}ffbd{n}a{n}ae' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}d{n}b{n}f{n}d{n}e{n}a{n}ffb{n}a{n}feabbbde{n}adc{n}c{n}d{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}eafdab{n}fc{n}d{n}d{n}ae{n}ed{n}b{n}e{n}d{n}b{n}ec{n}aea{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}c{n}cf{n}fa{n}e{n}c{n}f{n}d{n}d{n}d{n}e{n}f{n}a{n}f{n}bc{n}' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}eb{n}a{n}ade{n}ceb{n}f{n}bdd{n}afd{n}d{n}bad{n}cddd{n}fa{n}abb{n}e{n}f{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'f{n}a{n}d{n}a{n}fc{n}bda{n}cd{n}df{n}ee{n}c{n}dfd{n}f{n}dce' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}e{n}ab{n}d{n}f{n}c{n}fd{n}f{n}a{n}ee{n}b{n}b{n}c{n}c{n}e{n}dd{n}e' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}d{n}fd{n}ae{n}b{n}f{n}b{n}dfe{n}f{n}a{n}b{n}b{n}b{n}fab{n}e{n}a{n}' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}db{n}aeccf{n}fa{n}c{n}e{n}da{n}f{n}d{n}d{n}d{n}d{n}c{n}c{n}' || '' }}
+VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}f{n}c{n}d{n}bbd{n}d{n}dc{n}fdb{n}db{n}d{n}df{n}d{n}a{n}cb{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'b{n}da{n}f{n}e{n}f{n}c{n}c{n}a{n}efca{n}f{n}a{n}b{n}a{n}af{n}dbe{n}c{n}c{n}' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}dbf{n}dfd{n}d{n}b{n}f{n}f{n}a{n}bacf{n}dcec{n}b{n}e{n}b{n}e{n}bd{n}' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}f{n}e{n}d{n}db{n}cd{n}cadc{n}a{n}e{n}d{n}d{n}f{n}ea{n}ae{n}ce{n}aa{n}ee{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}b{n}aadd{n}aa{n}a{n}c{n}fa{n}c{n}b{n}f{n}c{n}af{n}' || '' }}
 VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}f{n}e{n}f{n}f{n}c{n}ac{n}bc{n}a{n}a{n}b{n}a{n}f{n}df{n}e{n}dbabd{n}bb' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}bd{n}bd{n}ccb{n}bf{n}bf{n}bd{n}ac{n}e{n}d{n}afee{n}c{n}e{n}a{n}b{n}bdfd{n}' || '' }}
 VELNOR_HUB_TOKEN=${{ secrets.DOCKERHUB_TOKEN }}
@@ -286,8 +295,8 @@ VELNOR_REPORT_JOB_NAME=Generated workflows
 VELNOR_REPORT_JOB_STATUS=${{ job.status }}
 VELNOR_REPORT_MACHINE=ubuntu-{n}.{n}
 VELNOR_REPORT_NEEDS=${{ toJSON(needs) }}
-VELNOR_REPORT_PRODUCERS=rust-lint,rust-test,rust-test-default
 VELNOR_REPORT_PRODUCERS=rust
+VELNOR_REPORT_PRODUCERS=rust-lint,rust-test,rust-test-default
 VELNOR_REPORT_STEPS=${{ toJSON(steps) }}
 VELNOR_REPOSITORY_PRIVATE=
 VELNOR_REQUIRED_CHECK=Required
@@ -312,7 +321,3 @@ VERIFIED=${{ github.event.workflow_run.head_sha }}
 VERIFIED=${{ github.sha }}
 VERSION=${{ needs.{id}.outputs.version }}
 VERSION=${{ steps.{id}.outputs.version }}
-VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}eafdab{n}fc{n}d{n}d{n}ae{n}ed{n}b{n}e{n}d{n}b{n}ec{n}aea{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}c{n}cf{n}fa{n}e{n}c{n}f{n}d{n}d{n}d{n}e{n}f{n}a{n}f{n}bc{n}' || '' }}
-VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}a{n}d{n}bab{n}a{n}a{n}fc{n}a{n}f{n}fa{n}b{n}c{n}f{n}bff{n}dd{n}e{n}ab{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && '{n}eb{n}f{n}acf{n}a{n}bf{n}b{n}d{n}eabfddb{n}e{n}ca{n}f{n}cada{n}bb{n}b{n}f{n}' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}a{n}dac{n}dc{n}f{n}ecdb{n}fcf{n}f{n}d{n}f{n}b{n}d{n}aeace{n}dbe' || '' }}
-VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}cde{n}e{n}b{n}b{n}e{n}b{n}ef{n}f{n}ea{n}d{n}a{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'd{n}fc{n}e{n}defb{n}f{n}a{n}ada{n}bdd{n}b{n}cac{n}a{n}fdd{n}adf{n}de{n}ad' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}ea{n}c{n}e{n}bd{n}da{n}e{n}ff{n}ca{n}b{n}c{n}c{n}e{n}e{n}ffb{n}a{n}db{n}' || '' }}
-VELNOR_HELPER_SHA256=${{ runner.os == 'Linux' && runner.arch == 'X{n}' && '{n}f{n}c{n}d{n}bbd{n}d{n}dc{n}fdb{n}db{n}d{n}df{n}d{n}a{n}cb{n}' || runner.os == 'Linux' && runner.arch == 'ARM{n}' && 'b{n}da{n}f{n}e{n}f{n}c{n}c{n}a{n}efca{n}f{n}a{n}b{n}a{n}af{n}dbe{n}c{n}c{n}' || runner.os == 'macOS' && runner.arch == 'ARM{n}' && '{n}dbf{n}dfd{n}d{n}b{n}f{n}f{n}a{n}bacf{n}dcec{n}b{n}e{n}b{n}e{n}bd{n}' || '' }}

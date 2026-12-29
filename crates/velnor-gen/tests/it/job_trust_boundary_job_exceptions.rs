@@ -61,7 +61,7 @@ pub(crate) const QUALIFICATION_EXCEPTIONS: &[Exception] = qualification_jobs![
 
 pub(crate) const JOB_EXCEPTIONS: &[Exception] = &[
     job("qualification/qualification.yml", "mbx-cache-write-hosted", Class::Write, QUALIFICATION_WRITE, "qualification-mbx-cache-write-hosted.json"),
-    job("velnor-new/qualification.yml", "mbx-cache-write-hosted", Class::Write, QUALIFICATION_WRITE, "qualification-mbx-cache-write-hosted.json"),
+    job("velnor-new/qualification.yml", "mbx-cache-write-hosted", Class::Write, QUALIFICATION_WRITE, "repository-qualification-mbx-cache-write-hosted.json"),
     job("repository/qualification.yml", "mbx-cache-write-hosted", Class::Write, QUALIFICATION_WRITE, "repository-qualification-mbx-cache-write-hosted.json"),
     job("pr-ci-label-carry/ci.yml", "required", Class::Token, REQUIRED, "pr-ci-label-carry-ci-required.json"),
     job("pr-ci-label/ci.yml", "required", Class::Token, REQUIRED, "pr-ci-label-ci-required.json"),
