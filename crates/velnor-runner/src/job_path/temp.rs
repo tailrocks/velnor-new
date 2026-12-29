@@ -40,13 +40,20 @@ impl PinnedDir {
             Err(Errno::ACCESS) => match openat(&self.handle, name, readable, Mode::empty()) {
                 Ok(child) => child,
                 Err(Errno::ACCESS) => {
-                    rustix::fs::chmodat(
-                        &self.handle,
-                        name,
-                        Mode::from_raw_mode(PRIVATE_DIR_MODE),
-                        AtFlags::empty(),
-                    )?;
-                    openat(&self.handle, name, SEARCH_DIRECTORY, Mode::empty())?
+                    #[cfg(target_os = "linux")]
+                    {
+                        return Err(Errno::ACCESS.into());
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        rustix::fs::chmodat(
+                            &self.handle,
+                            name,
+                            Mode::from_raw_mode(PRIVATE_DIR_MODE),
+                            AtFlags::SYMLINK_NOFOLLOW,
+                        )?;
+                        openat(&self.handle, name, SEARCH_DIRECTORY, Mode::empty())?
+                    }
                 }
                 Err(error) => return Err(error.into()),
             },

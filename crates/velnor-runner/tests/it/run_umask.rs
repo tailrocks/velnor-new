@@ -86,8 +86,7 @@ async fn a_job_runs_to_completion_under_a_umask_that_clears_an_owner_execute_bit
     run_under("0100").await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_job_runs_to_completion_under_a_umask_that_clears_an_owner_read_bit() -> Result<()> {
+async fn run_step_under(umask: &str) -> Result<()> {
     let job = fixture_job("hello", Some("printf hi > \"$RUNNER_TOOL_CACHE/said\""))?;
     let mock = MockGithub::start(job, Behavior::default()).await?;
     let scratch = Scratch::new()?;
@@ -95,7 +94,7 @@ async fn a_job_runs_to_completion_under_a_umask_that_clears_an_owner_read_bit() 
     let started = start_runner_with(
         &mock,
         &scratch,
-        Some("0400"),
+        Some(umask),
         &[("RUNNER_TOOL_CACHE", &cache)],
     )?;
 
@@ -111,6 +110,17 @@ async fn a_job_runs_to_completion_under_a_umask_that_clears_an_owner_read_bit() 
     let said = std::fs::metadata(cache.join("said"))?;
     ensure!(said.len() == 2, "the step did not run");
     Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_job_runs_to_completion_under_a_umask_that_clears_an_owner_read_bit() -> Result<()> {
+    run_step_under("0400").await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_job_runs_to_completion_under_a_umask_that_clears_owner_read_and_execute_bits()
+-> Result<()> {
+    run_step_under("0500").await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
