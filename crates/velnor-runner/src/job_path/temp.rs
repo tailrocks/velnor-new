@@ -122,10 +122,11 @@ impl PinnedTemp {
         self.shown.join(name)
     }
 
-    pub(crate) fn write_unique(&self, name: &str, contents: &[u8]) -> io::Result<()> {
+    pub(crate) fn write_unique(&self, name: &str, contents: &[u8]) -> io::Result<File> {
         let mut file = self.dir.create_unique(OsStr::new(name))?;
         file.write_all(contents)?;
-        file.flush()
+        file.flush()?;
+        Ok(file)
     }
 
     pub(crate) fn remove(&self, name: &str) -> io::Result<()> {

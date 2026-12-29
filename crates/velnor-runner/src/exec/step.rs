@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs::File;
 use std::future::Future;
+use std::os::fd::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
+use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
 use rustix::process::Pid;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 use tokio::process::{Child, Command};
@@ -37,6 +40,7 @@ pub(super) struct ProcessSpec<'a> {
     pub(super) dir: &'a Path,
     pub(super) env: &'a [(String, String)],
     pub(super) isolated: bool,
+    pub(super) inherit: Option<&'a File>,
 }
 
 pub(super) struct Limits<'a> {
@@ -69,8 +73,17 @@ fn spawn(spec: &ProcessSpec<'_>) -> std::io::Result<Child> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
-        .kill_on_drop(true)
-        .spawn()
+        .kill_on_drop(true);
+    let Some(inherit) = spec.inherit else {
+        return command.spawn();
+    };
+    let flags = fcntl_getfd(inherit).map_err(std::io::Error::from)?;
+    fcntl_setfd(inherit, FdFlags::empty()).map_err(std::io::Error::from)?;
+    let child = command.spawn();
+    let restored = fcntl_setfd(inherit, flags).map_err(std::io::Error::from);
+    let child = child?;
+    restored?;
+    Ok(child)
 }
 
 struct Chunk {
@@ -378,9 +391,14 @@ pub(super) async fn run_script(
     }
     let name = format!("{}.sh", Uuid::new_v4());
     let path = temp.path(std::ffi::OsStr::new(&name));
-    temp.write_unique(&name, step.script.as_bytes())
+    let script = temp
+        .write_unique(&name, step.script.as_bytes())
         .map_err(|source| ExecError::io(format!("write {}", path.display()), source))?;
-    let result = match shell::command(&step.shell, &path) {
+    #[cfg(target_os = "linux")]
+    let fd_path = PathBuf::from(format!("/proc/self/fd/{}", script.as_raw_fd()));
+    #[cfg(not(target_os = "linux"))]
+    let fd_path = PathBuf::from(format!("/dev/fd/{}", script.as_raw_fd()));
+    let result = match shell::command(&step.shell, &fd_path) {
         Some((program, args)) => {
             let spec = ProcessSpec {
                 program: &program,
@@ -388,6 +406,7 @@ pub(super) async fn run_script(
                 dir: &step.dir,
                 env: &step.env,
                 isolated: false,
+                inherit: Some(&script),
             };
             run(&spec, limits, out).await
         }

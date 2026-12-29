@@ -203,6 +203,7 @@ impl StepContext<'_> {
             dir,
             env,
             isolated,
+            inherit: None,
         };
         let limits = Limits {
             timeout: None,
@@ -224,6 +225,7 @@ impl StepContext<'_> {
             dir,
             env,
             isolated,
+            inherit: None,
         };
         let limits = Limits {
             timeout: None,
@@ -286,6 +288,7 @@ impl StepContext<'_> {
             dir: self.workspace,
             env: &env,
             isolated: false,
+            inherit: None,
         };
         let limits = Limits {
             timeout: None,
@@ -308,6 +311,7 @@ impl StepContext<'_> {
             dir: self.workspace,
             env: &env,
             isolated: false,
+            inherit: None,
         };
         let limits = Limits {
             timeout: None,

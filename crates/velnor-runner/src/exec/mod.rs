@@ -116,6 +116,7 @@ pub struct StepRecord {
     pub outcome: StepResult,
     pub conclusion: StepResult,
     pub summary_path: Option<PathBuf>,
+    pub summary: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

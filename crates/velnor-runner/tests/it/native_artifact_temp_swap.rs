@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 use super::artifact_support::{Env, JOB_RUN, OLD_JOB, entries_of, read_file, run_job_env, zip_of};
+use super::exec_builder::{job, run, run_message};
 use super::exec_support::{Ran, Scratch};
 use super::fake_results::FakeResults;
 use super::job_roots_support::Layout;
@@ -101,5 +102,31 @@ async fn download_after_a_step_replaces_the_temp_directory_succeeds() -> Result<
         b"artifact"
     );
     assert_eq!(layout.outside_listing()?, Layout::untouched());
+    Ok(())
+}
+
+#[test]
+fn a_script_step_runs_after_a_previous_step_replaces_the_temp_directory() -> Result<()> {
+    let scratch = Scratch::new()?;
+    let outside = scratch.workspace().with_file_name("outside");
+    fs::create_dir_all(&outside)?;
+    let swap = format!(
+        "mv \"$RUNNER_TEMP\" \"$RUNNER_TEMP.moved\"\nln -s '{}' \"$RUNNER_TEMP\"",
+        outside.display()
+    );
+    let message = job(vec![
+        run("swap", &swap),
+        run("after", "echo second-step-ran"),
+    ]);
+    let ran = run_message(&scratch, &message)?;
+    assert_eq!(
+        ran.code,
+        Some(0),
+        "stdout={}\nstderr={}",
+        ran.stdout,
+        ran.stderr
+    );
+    assert!(ran.lines().contains(&"second-step-ran"), "{}", ran.stdout);
+    assert_eq!(fs::read_dir(&outside)?.count(), 0);
     Ok(())
 }

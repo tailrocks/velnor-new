@@ -231,6 +231,7 @@ impl Job<'_> {
             outcome: StepResult::Skipped,
             conclusion: StepResult::Skipped,
             summary_path: None,
+            summary: None,
         };
         let condition_text = step.condition.as_deref().unwrap_or_default();
         let condition = match &step_env {
@@ -260,7 +261,10 @@ impl Job<'_> {
                 }
             });
             outputs = executed.outputs;
-            record.summary_path = executed.summary;
+            if let Some(summary) = executed.summary {
+                record.summary_path = Some(summary.shown);
+                record.summary = Some(summary.body);
+            }
             record.outcome = executed.result;
             let forgiven = executed.result == StepResult::Failed
                 && !condition_failed
@@ -293,6 +297,7 @@ impl Job<'_> {
             outcome: StepResult::Skipped,
             conclusion: StepResult::Skipped,
             summary_path: None,
+            summary: None,
         };
         self.finish_step(record, Vec::new(), out)
     }

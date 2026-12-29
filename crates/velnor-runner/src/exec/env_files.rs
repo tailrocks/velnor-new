@@ -256,11 +256,16 @@ impl FileCommands {
     }
 }
 
+pub(super) struct SavedSummary {
+    pub(super) shown: PathBuf,
+    pub(super) body: Vec<u8>,
+}
+
 pub(super) fn save_summary(
     temp: &PinnedTemp,
     summary: &Summary,
     out: &mut Output<'_>,
-) -> Result<Option<PathBuf>, ExecError> {
+) -> Result<Option<SavedSummary>, ExecError> {
     let summary = match summary {
         Summary::Empty => return Ok(None),
         Summary::TooLarge => {
@@ -288,7 +293,10 @@ pub(super) fn save_summary(
     std::io::Write::write_all(&mut file, body.as_bytes())
         .and_then(|()| std::io::Write::flush(&mut file))
         .map_err(|source| ExecError::io(format!("write {}", shown.display()), source))?;
-    Ok(Some(shown))
+    Ok(Some(SavedSummary {
+        shown,
+        body: body.into_bytes(),
+    }))
 }
 
 fn entry(name: &str, value: &str, line: &str) -> Result<(String, String), ExecError> {

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use super::adapter::{AdapterCall, ResultsScope, invoke};
 use super::contexts::{github_token, set_output};
-use super::env_files::{Collected, FileCommands, failure, save_summary};
+use super::env_files::{Collected, FileCommands, SavedSummary, failure, save_summary};
 use super::evaluate;
 use super::job::Job;
 use super::output::Output;
@@ -21,7 +21,7 @@ use crate::job_message::ActionStep;
 pub(super) struct Executed {
     pub(super) result: StepResult,
     pub(super) outputs: Vec<(String, String)>,
-    pub(super) summary: Option<PathBuf>,
+    pub(super) summary: Option<SavedSummary>,
     pub(super) env: Vec<(String, String)>,
 }
 
