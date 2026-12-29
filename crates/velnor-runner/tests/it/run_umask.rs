@@ -87,7 +87,10 @@ async fn a_job_runs_to_completion_under_a_umask_that_clears_an_owner_execute_bit
 }
 
 async fn run_step_under(umask: &str) -> Result<()> {
-    let job = fixture_job("hello", Some("printf hi > \"$RUNNER_TOOL_CACHE/said\""))?;
+    let script = "printf hi > \"$RUNNER_TOOL_CACHE/said\"; \
+        ls -ld \"$RUNNER_TEMP/_runner_file_commands\" > \"$RUNNER_TOOL_CACHE/modes\"; \
+        chmod 644 \"$RUNNER_TOOL_CACHE/modes\"";
+    let job = fixture_job("hello", Some(script))?;
     let mock = MockGithub::start(job, Behavior::default()).await?;
     let scratch = Scratch::new()?;
     let cache = scratch.work_dir().join("hosted/nested/cache");
@@ -107,8 +110,13 @@ async fn run_step_under(umask: &str) -> Result<()> {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let said = std::fs::metadata(cache.join("said"))?;
+    let said = std::fs::metadata(cache.join("said")).context("the step did not run")?;
     ensure!(said.len() == 2, "the step did not run");
+    let modes = read_or_empty(&cache.join("modes"));
+    ensure!(
+        modes.starts_with("drwx"),
+        "the runner restored the command directory mode: {modes:?}"
+    );
     Ok(())
 }
 

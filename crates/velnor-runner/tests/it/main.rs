@@ -137,6 +137,7 @@ mod native_artifact_blobs;
 mod native_artifact_cases;
 mod native_artifact_confinement;
 mod native_artifact_disposition;
+mod native_artifact_download;
 mod native_artifact_fs;
 mod native_artifact_header_wait;
 mod native_artifact_inputs;
