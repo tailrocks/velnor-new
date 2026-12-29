@@ -351,11 +351,7 @@ fn tag(text: &str) -> Result<PlainName, CiError> {
 }
 
 pub(crate) fn app(text: &str) -> Result<PlainName, CiError> {
-    if SHARED_BOT_SLUGS.contains(&text) {
-        return Err(CiError::new(format!(
-            "App slug {text:?} is a shared bot that any repository can act as; name the release App of the repository"
-        )));
-    }
+    crate::release_preflight::validate_app_slug(text)?;
     PlainName::new("App slug", text)
 }
 

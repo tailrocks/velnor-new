@@ -58,3 +58,24 @@ fn a_shared_bot_app_slug_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_non_lowercase_or_malformed_app_slug_is_refused() {
+    let long = "a".repeat(65);
+    for app in [
+        "Velnor-Release",
+        "GitHub-Actions",
+        "velnor_release",
+        "velnor--release",
+        "-velnor",
+        &long,
+    ] {
+        let value = format!("--app={app}");
+        let output = preflight_raw(&[&value, "--branch-prefix=x"]);
+        assert!(!output.status.success(), "{app}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("lowercase GitHub App slug"),
+            "{app}: {output:?}"
+        );
+    }
+}

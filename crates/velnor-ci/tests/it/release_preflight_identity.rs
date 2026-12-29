@@ -228,3 +228,24 @@ fn a_repository_without_an_id_or_default_branch_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_malformed_app_slug_is_refused_before_any_github_call() {
+    for app in ["Velnor-Release", "GitHub-Actions", ""] {
+        let fake = FakeGitHub::default();
+        let error = velnor_ci::release_preflight::check_release_source(
+            &fake,
+            &repo(),
+            VERIFIED,
+            &["release-plz-".to_owned()],
+            app,
+        )
+        .err()
+        .map_or_default(|error| error.to_string());
+        assert!(
+            error.contains("lowercase GitHub App slug") || error.contains("shared bot"),
+            "{app}: {error}"
+        );
+        assert!(fake.requests().is_empty(), "{app}: GitHub was called");
+    }
+}
