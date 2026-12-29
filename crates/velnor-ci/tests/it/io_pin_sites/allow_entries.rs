@@ -372,7 +372,7 @@ pub(super) const ENTRIES: &[Entry] = &[
     recorded(
         "crates/velnor-runner/tests/",
         &["<unclassified>"],
-        32,
+        35,
         SOURCE,
     ),
     recorded("crates/velnor-rust/src/", &["<unclassified>"], 7, SOURCE),
