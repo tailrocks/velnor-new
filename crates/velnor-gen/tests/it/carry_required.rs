@@ -11,7 +11,7 @@ use velnor_test_support::gh_expr::{Value, evaluate};
 use crate::facts::TestResult;
 use crate::pr_ci::{DRAFT_REASON, DRAFT_STEP, LABEL_CONFIG, RESET, render};
 use crate::pr_ci_sim::{
-    Event, PullState, context, edited, fork_pull, labeled, other, outcome, pull, state,
+    Event, context, edited, fork_pull, labeled, other, outcome, pull, state,
 };
 
 const BELOW: &str = "0.1.124";
@@ -49,7 +49,7 @@ fn drafted(mut event: Event) -> Event {
 
 fn closed(mut event: Event) -> Event {
     if let Some(pull) = event.pull_request.as_mut() {
-        pull.state = PullState::Closed;
+        pull.state = "closed";
     }
     event
 }
