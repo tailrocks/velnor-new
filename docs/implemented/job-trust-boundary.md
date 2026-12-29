@@ -838,20 +838,44 @@ by this decision.
 
 - The `private_key` secret is an environment secret, which a private
   repository on the GitHub Free plan cannot use. Generation cannot see the
-  plan, so `doctor` checks it and the `velnor-ci app-token` step fails with a
-  message that names the cause when the secret is missing.
+  plan, and `velnor-ci` has no `doctor` command yet, so nothing checks the plan
+  beforehand; `velnor-ci app-token` fails with a message that names the cause
+  when the secret is missing.
 - `sources_signing_key` is an Ed25519 private key, an environment secret of the
   same environment. Its public half is pinned in `.velnor/rust-ci.toml` as
-  `[private_sources].signing_public_key`, and `doctor` checks that the two match
-  where it can.
+  `[private_sources].signing_public_key`. `velnor-ci` has no `doctor` command
+  yet, so nothing checks that the two match before a run; a mismatch fails when
+  a compiling job opens its sealed copy.
 - The environment has no custom protection rules and no required reviewers: a
   job that waits for approval would hold `private-sources` past the compiling
-  jobs' wait. Any deployment branch policy must admit the refs the workflow
-  runs on, `refs/pull/*/merge` and `gh-readonly-queue/*` included.
+  jobs' wait.
+- The environment has a deployment branch and tag policy. Without one, a
+  workflow on any branch can read both secrets. It admits the default branch,
+  `refs/pull/*/merge`, and `gh-readonly-queue/*/*` when the repository has a
+  merge queue. A wildcard does not match `/`, so `gh-readonly-queue/*` matches
+  no queue entry. For a `tag_push` family release, the `release` environment
+  admits the family tag pattern (for example `tools-v*`) as a tag rule, and
+  `[private_sources].environment` needs the same tag rule when the tag push
+  uses private sources.
+- The environment exists, with its policy, before a workflow names it. GitHub
+  creates a missing environment without any protection.
+- Only trusted people can push a change to `.github/workflows/*`. A push
+  ruleset restricts those paths on private and internal repositories; a public
+  repository cannot use a push ruleset, so restrict write access to trusted
+  maintainers and require review through branch rulesets. In a private
+  repository, keep fork pull-request workflows from receiving secrets (turn
+  off "Send secrets to workflows from pull requests" and leave "Run workflows
+  from fork pull requests" off or require approval), so a fork pull request
+  cannot add an environment job that reads the secrets. A `pull_request` run
+  uses the workflow file of the pull request, so the branch policy does not
+  stop a same-repository pull request that adds a job which reads the secrets.
+- The GitHub App is installed only on the repositories that the projects
+  fetch. The minted token is limited to `repositories`, but the key is not: it
+  reads every repository of the installation.
 - Delete any repository or organization secret named `private_key` or
   `sources_signing_key`: it would be
   reachable from every job that references it, outside the environment fence.
-  `doctor` warns when it finds one.
+  `velnor-ci` has no `doctor` command yet, so it does not check for them.
 
 ### Preconditions
 
@@ -966,6 +990,10 @@ isolation than a fresh GitHub-hosted virtual machine:
   service or trust one that holds an App key for its organization. Velnor is
   a generator and a helper, not a service. The hand-off is still needed,
   because repository code could otherwise request the OIDC token itself.
+- Workload federation for the GitHub App, which needs no key. A policy trusts
+  one workflow file on one exact branch, and an App has at most 10 policies. A
+  `pull_request` run has the ref `refs/pull/<number>/merge`, so no policy
+  matches it.
 - Deploy keys for each private repository. A leaked deploy key reads its
   repository until someone removes it, and it needs ssh, which the fetch
   refuses.
@@ -979,6 +1007,8 @@ isolation than a fresh GitHub-hosted virtual machine:
 - The `private-sources` job makes the critical path of a run measurably
   longer than the plan job. Then seal per Cargo root, and let each compiling
   job wait only for the roots it builds.
+- Workload federation for GitHub Apps accepts a ref pattern and more than 10
+  policies. Then mint the token from the OIDC token and delete the App key.
 - The compiling jobs wait for `private-sources` (or the reverse) past the 15
   minute bound often, for example on a busy self-hosted pool. Then raise the
   bound within the request budget, or seal per Cargo root.

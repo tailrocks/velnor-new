@@ -14,6 +14,8 @@ use crate::journal::source_authorization::created_set_matches;
 
 mod recovery;
 pub(crate) use recovery::AcquiredRecoveryCandidate;
+mod requested;
+pub(crate) use requested::RequestedAcquireEvidence;
 mod settlement;
 mod terminal;
 
@@ -213,7 +215,7 @@ pub(in crate::journal) async fn claim_request_acquire_in_transaction(
     }
     let changed = connection
         .execute(
-            "UPDATE connection_request_authorizations SET acquire_state = 'requested' WHERE connection_id = ?1 AND scale_set_id = ?2 AND request_id = ?3 AND binding_digest = ?4 AND authority_model = ?5 AND acquire_state = 'authorized' AND started_event_digest IS NULL AND completed_event_digest IS NULL",
+            "UPDATE connection_request_authorizations SET acquire_state = 'requested', acquire_dispatched = 0 WHERE connection_id = ?1 AND scale_set_id = ?2 AND request_id = ?3 AND binding_digest = ?4 AND authority_model = ?5 AND acquire_state = 'authorized' AND acquire_dispatched IS NULL AND started_event_digest IS NULL AND completed_event_digest IS NULL",
             (
                 connection_id,
                 identity.scale_set_id(),

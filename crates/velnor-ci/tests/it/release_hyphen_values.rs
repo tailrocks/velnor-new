@@ -140,6 +140,7 @@ fn no_gate_record_or_preflight_option_reads_a_hyphen_value_as_a_flag() {
                 "--repo",
                 "-h",
                 VERIFIED,
+                "--app=velnor-release",
                 "--branch-prefix=x",
             ],
             vec![
@@ -148,6 +149,7 @@ fn no_gate_record_or_preflight_option_reads_a_hyphen_value_as_a_flag() {
                 "--repo=o/n",
                 "--verified-commit",
                 "-h",
+                "--app=velnor-release",
                 "--branch-prefix=x",
             ],
             vec![
@@ -205,4 +207,28 @@ fn no_publish_option_reads_a_hyphen_value_as_a_flag() {
             ],
         ],
     );
+}
+
+#[test]
+fn a_hyphen_app_slug_is_refused_as_a_slug_not_read_as_a_flag() {
+    for app in ["-h", "--help"] {
+        let output = run(
+            "preflight-app",
+            &[
+                "release",
+                "preflight",
+                "--repo=o/n",
+                VERIFIED,
+                "--app",
+                app,
+                "--branch-prefix=x",
+            ],
+        );
+        assert!(!showed_help(&output), "{app}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains("lowercase GitHub App slug"),
+            "{app}: {output:?}"
+        );
+    }
 }

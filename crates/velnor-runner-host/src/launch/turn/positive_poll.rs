@@ -29,6 +29,8 @@ pub(crate) enum PositiveAdmission {
 
     Deferred(crate::launch::DeferredAuthorizedOffer),
 
+    OwnedInFlight(crate::launch::DeferredAuthorizedOffer),
+
     Acquired(Box<AcquiredProvisioning>),
 
     KnownNoAcquire(KnownNoAcquire),

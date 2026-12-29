@@ -102,7 +102,7 @@ where
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum AcquireDisposition {
+pub(crate) enum AcquireDisposition {
     Acquired,
     NoEffect,
     NoEffectSettled,
@@ -113,12 +113,12 @@ pub(super) enum AcquireDisposition {
     Uncertain,
 }
 
-pub(super) struct ClaimedAcquire {
+pub(crate) struct ClaimedAcquire {
     identity: AssignmentIdentity,
 }
 
 impl ClaimedAcquire {
-    pub(super) fn new(identity: AssignmentIdentity) -> Self {
+    pub(crate) fn new(identity: AssignmentIdentity) -> Self {
         Self { identity }
     }
 }
@@ -141,7 +141,7 @@ pub(super) async fn require_authorized(
     }
 }
 
-pub(super) async fn run_claimed<T>(
+pub(crate) async fn run_claimed<T>(
     lane: &mut T,
     queue_token: &str,
     scoped: &ConnectionJournal,
@@ -174,6 +174,13 @@ where
             .await
             .map_err(super::super::map_journal)?;
         return Ok(AcquireDisposition::Acquired);
+    }
+    if !scoped
+        .commit_acquire_dispatched(&identity)
+        .await
+        .map_err(super::super::map_journal)?
+    {
+        return Err(EnsureError::Uncertain);
     }
     let gate = RefreshGate::new();
     let refresh_requested = Cell::new(false);

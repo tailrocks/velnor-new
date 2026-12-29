@@ -17,7 +17,7 @@ const CALLS: [&str; 4] = [
     "env --json",
     "env --paths",
 ];
-const KEYS: [&str; 14] = [
+const KEYS: [&str; 15] = [
     "PATH",
     "HOME",
     "MISE_CEILING_PATHS",
@@ -30,6 +30,7 @@ const KEYS: [&str; 14] = [
     "MISE_CACHE_DIR",
     "MISE_AUTO_INSTALL",
     "MISE_YES",
+    "TMPDIR",
     "MISE_CARGO_HOME",
     "MISE_RUSTUP_HOME",
 ];
@@ -85,6 +86,7 @@ fn mise_runs_with_exactly_the_velnor_environment() -> Result<()> {
         ("MISE_CACHE_DIR", format!("{}/cache", root.display())),
         ("MISE_AUTO_INSTALL", "false".to_owned()),
         ("MISE_YES", "1".to_owned()),
+        ("TMPDIR", format!("{}/tmp", root.display())),
         (
             "MISE_CARGO_HOME",
             format!("{}", world.cargo_dir().display()),
@@ -150,7 +152,7 @@ fn mise_runs_in_a_private_copy_of_the_accepted_config() -> Result<()> {
             }
             assert_eq!(
                 call.rootls,
-                ["cache", "config", "home", "system"],
+                ["cache", "config", "home", "system", "tmp"],
                 "{label}"
             );
             assert!(

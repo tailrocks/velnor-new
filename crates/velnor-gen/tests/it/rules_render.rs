@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use velnor_model::{InputsCli, RepoPath, StepKind, WORKFLOW_PATH};
+use velnor_model::{InputsCli, LintSyntax, RepoPath, StepKind, WORKFLOW_PATH};
 use velnor_render::render;
 
 use crate::rules::{TestResult, plan};
@@ -23,7 +23,7 @@ fn one_command_steps_render_a_single_line_each() -> TestResult {
             cli: InputsCli::Batched,
         },
         StepKind::GeneratorCheck { from_source: false },
-    ])?)
+    ])?, LintSyntax::Jactionlint)
     .map_err(|found| format!("{found:?}"))?;
     let text = files.get(&WORKFLOW_PATH).ok_or("no workflow")?;
     for line in [

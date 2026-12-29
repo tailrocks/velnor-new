@@ -5,6 +5,8 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
+use velnor_model::LintSyntax;
+
 use velnor_render::{
     ACTIONS_CACHE, ALLOWED_ACTIONS, ATTEST_BUILD_PROVENANCE, DOCKER_BUILD_PUSH, DOCKER_LOGIN,
     DOCKER_SETUP_BUILDX, GITHUB_SCRIPT, MR_BOXINGTON, PINNED_ACTIONS, PinnedAction, RenderedJob,
@@ -326,8 +328,12 @@ fn a_rendered_new_action_carries_its_tag_in_a_trailing_comment() -> TestResult {
         Vec::new(),
     );
     rendered.uses_comment = Some(DOCKER_SETUP_BUILDX.tag.to_owned());
-    let files = render_workflow(&plan(Vec::new())?, &workflow(rendered))
-        .map_err(|found| format!("{found:?}"))?;
+    let files = render_workflow(
+        &plan(Vec::new())?,
+        &workflow(rendered),
+        LintSyntax::Jactionlint,
+    )
+    .map_err(|found| format!("{found:?}"))?;
     let text = files.values().next().ok_or("no workflow")?;
     assert!(
         text.contains(&format!(
@@ -346,6 +352,7 @@ fn no_rendered_workflow_writes_cache_mode_but_as_a_job_level_literal() -> TestRe
     let rust_ci = render_workflow(
         &plan(Vec::new())?,
         &workflow(step(&at(&ACTIONS_CACHE, ACTIONS_CACHE.commit), Vec::new())),
+        LintSyntax::Jactionlint,
     )
     .map_err(|found| format!("{found:?}"))?;
     for text in rust_ci.values() {

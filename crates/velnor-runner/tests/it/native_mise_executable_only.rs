@@ -1,8 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::os::unix::fs::PermissionsExt;
+
 use anyhow::Result;
 
+use crate::mise_job_home::{double_bytes, unfilled};
+use crate::mise_server::{Reply, Server};
 use crate::mise_store::{Dir, StoreMode};
 use crate::mise_world::{CONFIG, World, assert_failed, job_fixture};
 
@@ -137,6 +141,67 @@ fn mise_action_executable_only_mode_ignores_config_keys_the_install_policy_refus
     let job = world.only_first_step(&job)?;
     let ran = world.run(&job, &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    assert_eq!(world.mise_calls(), Vec::<String>::new());
+    Ok(())
+}
+
+fn executable_only_job(world: &World) -> Result<std::path::PathBuf> {
+    let mut job = job_fixture("mise_action_ok");
+    for name in ["install", "env", "export_path", "add_shims_to_path"] {
+        job = world.with_input(&job, name, "false")?;
+    }
+    world.with_input(&job, "working_directory", &world.temp().to_string_lossy())
+}
+
+#[test]
+fn mise_action_executable_only_job_source_exports_the_downloaded_binary() -> Result<()> {
+    let world = unfilled()?;
+    world.configure_job_double(&[])?;
+    let job = executable_only_job(&world)?;
+    let job = world.with_final_script(
+        &job,
+        "echo \"mise=$(command -v mise)\"; echo \"data=${MISE_DATA_DIR:-unset}\"",
+    )?;
+    let server = Server::serve(Reply::Body(double_bytes()?))?;
+    let ran = world.run_downloading(&job, &server)?;
+    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    assert_eq!(world.mise_calls(), Vec::<String>::new());
+    let expected_mise = format!("mise={}", world.job_binary().display());
+    assert!(
+        ran.has_line(&expected_mise),
+        "{expected_mise}\n{}",
+        ran.stdout
+    );
+    let expected_data = format!("data={}", world.home().join(".local/share/mise").display());
+    assert!(
+        ran.has_line(&expected_data),
+        "{expected_data}\n{}",
+        ran.stdout
+    );
+    Ok(())
+}
+
+#[test]
+fn mise_action_executable_only_refuses_an_executable_next_to_the_job_binary() -> Result<()> {
+    let world = unfilled()?;
+    world.configure_job_double(&[])?;
+    let marker = world.root.join("planted-ran");
+    let planted = world.job_binary_dir().join("git");
+    std::fs::write(
+        &planted,
+        format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+    )?;
+    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755))?;
+    let job = executable_only_job(&world)?;
+    let job = world.with_final_script(&job, "git")?;
+    let server = Server::serve(Reply::Body(double_bytes()?))?;
+    let ran = world.run_downloading(&job, &server)?;
+    let expected = format!(
+        "mise policy: {} holds git next to the verified mise binary; refusing to run mise with it on the PATH",
+        world.job_binary_dir().display()
+    );
+    assert_failed(&ran, &expected);
+    assert!(!marker.exists(), "the planted git ran");
     assert_eq!(world.mise_calls(), Vec::<String>::new());
     Ok(())
 }

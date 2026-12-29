@@ -113,6 +113,7 @@ fn mise_action_writes_the_cargo_shim_after_its_last_mise_invocation() -> Result<
     let shim = world.temp().join("command-wrappers/bin/cargo");
     let marker = world.root.join("shim-seen-by-mise");
     let hook = world.root.join("hook.sh");
+    world.allow_mise_writes(world.root.clone());
     std::fs::write(
         &hook,
         format!(

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{MiseBinary, RepoPath, StepKind, WORKFLOW_PATH, WorkflowPlan, seal};
+use velnor_model::{LintSyntax, MiseBinary, RepoPath, StepKind, WORKFLOW_PATH, WorkflowPlan, seal};
 
 use crate::events::{concurrency, triggers};
 use crate::permission_yaml::permissions;
@@ -22,6 +22,7 @@ pub(crate) fn document(
     rendered: &RenderedWorkflow,
     roots: &BTreeMap<String, String>,
     marks: ShellcheckMarks,
+    syntax: LintSyntax,
 ) -> String {
     let workflow: Vec<_> = [
         Some(entry("name", text(&plan.name))),
@@ -36,7 +37,7 @@ pub(crate) fn document(
                 rendered
                     .jobs
                     .iter()
-                    .map(|job| (job.id.clone(), yaml_job(job, marks)))
+                    .map(|job| (job.id.clone(), yaml_job(job, marks, syntax)))
                     .collect(),
             ),
         )),
@@ -44,19 +45,20 @@ pub(crate) fn document(
     .into_iter()
     .flatten()
     .collect();
-    seal(GENERATED_HEADER, &emit(&workflow))
+    seal(GENERATED_HEADER, &emit(&workflow, syntax))
 }
 
 pub fn render_workflow(
     plan: &WorkflowPlan,
     rendered: &RenderedWorkflow,
+    syntax: LintSyntax,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     check_rules(rendered)?;
     crate::rules::check_id_token_jobs(rendered)?;
     let roots = source_roots::workflow_roots(plan)?;
-    let mut file = document(plan, rendered, &roots, ShellcheckMarks::Steps);
+    let mut file = document(plan, rendered, &roots, ShellcheckMarks::Steps, syntax);
     if file.len() > MAX_WORKFLOW_BYTES {
-        file = document(plan, rendered, &roots, ShellcheckMarks::Jobs);
+        file = document(plan, rendered, &roots, ShellcheckMarks::Jobs, syntax);
     }
     if file.len() > MAX_WORKFLOW_BYTES {
         return Err(vec![rule_messages::size_report::too_large(
@@ -67,23 +69,28 @@ pub fn render_workflow(
     Ok(BTreeMap::from([(WORKFLOW_PATH, file)]))
 }
 
-pub fn render(plan: &WorkflowPlan) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    render_with_mise(plan, None)
+pub fn render(
+    plan: &WorkflowPlan,
+    syntax: LintSyntax,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    render_with_mise(plan, None, syntax)
 }
 
 pub fn render_with_mise(
     plan: &WorkflowPlan,
     mise: Option<&MiseBinary>,
+    syntax: LintSyntax,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    render_workflow(plan, &rendered_workflow_with_mise(plan, mise)?)
+    render_workflow(plan, &rendered_workflow_with_mise(plan, mise)?, syntax)
 }
 
 pub fn trusted_workflow_steps(
     plan: &WorkflowPlan,
     mise: Option<&MiseBinary>,
+    syntax: LintSyntax,
 ) -> Result<String, Vec<RuleViolation>> {
     rendered_workflow_with_mise(plan, mise)
-        .map(|rendered| crate::token_trust::trusted_steps(&rendered))
+        .map(|rendered| crate::token_trust::trusted_steps(&rendered, syntax))
 }
 
 pub fn rendered_workflow(plan: &WorkflowPlan) -> Result<RenderedWorkflow, Vec<RuleViolation>> {

@@ -52,6 +52,9 @@ impl LintJob {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LintKind {
+    Arbitre {
+        config: Option<RepoPath>,
+    },
     Jactionlint {
         config: Option<RepoPath>,
     },
@@ -72,8 +75,49 @@ pub enum LintKind {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LintSyntax {
+    #[default]
+    Jactionlint,
+    Arbitre,
+}
+
+impl LintSyntax {
+    #[must_use]
+    pub fn ignore(self, rule: &str) -> String {
+        let linter = match self {
+            Self::Jactionlint => "jactionlint",
+            Self::Arbitre => "arbitre",
+        };
+        format!("{linter} ignore={rule}")
+    }
+}
+
+impl crate::RustCiConfig {
+    #[must_use]
+    pub fn lint_syntax(&self) -> LintSyntax {
+        let mut arbitre = false;
+        for job in &self.lint {
+            match job.kind {
+                LintKind::Arbitre { .. } => arbitre = true,
+                LintKind::Jactionlint { .. } => return LintSyntax::Jactionlint,
+                _ => {}
+            }
+        }
+        if arbitre {
+            LintSyntax::Arbitre
+        } else {
+            LintSyntax::Jactionlint
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LintCommand {
+    Arbitre {
+        config: Option<RepoPath>,
+        shellcheck: bool,
+    },
     Jactionlint {
         config: Option<RepoPath>,
         shellcheck: bool,

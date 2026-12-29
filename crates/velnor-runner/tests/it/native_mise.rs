@@ -206,6 +206,7 @@ fn mise_action_cancelled_during_the_path_probe_cancels_the_job() -> Result<()> {
     let hung = world.temp().join("paths-hung");
     let hung_text = hung.to_string_lossy().into_owned();
     let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
+    world.allow_mise_writes(world.temp());
     world.configure_double(&[("HANG_PATHS", &hung_text)])?;
     let runner = world.start(&job, &[])?;
     let deadline = Instant::now() + Duration::from_secs(10);

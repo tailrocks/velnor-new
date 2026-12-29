@@ -22,7 +22,6 @@ pub(crate) struct AuthorizedOffer {
     connection_id: ConnectionId,
     scale_set_id: i64,
     request_id: i64,
-    message_id: i64,
     policy_mode: SourcePolicyMode,
     binding_digest: String,
     source_digest: String,
@@ -124,6 +123,21 @@ impl ConnectionJournal {
         &self,
         receipt: &AuthorizedSourceReceipt,
     ) -> Result<Option<AuthorizedOffer>, HostError> {
+        self.offer_for_receipt(receipt, false).await
+    }
+
+    pub(crate) async fn owned_inflight_offer_for_receipt(
+        &self,
+        receipt: &AuthorizedSourceReceipt,
+    ) -> Result<Option<AuthorizedOffer>, HostError> {
+        self.offer_for_receipt(receipt, true).await
+    }
+
+    async fn offer_for_receipt(
+        &self,
+        receipt: &AuthorizedSourceReceipt,
+        inflight: bool,
+    ) -> Result<Option<AuthorizedOffer>, HostError> {
         if receipt.connection_id() != self.connection_id()
             || receipt.binding_digest() != self.binding_digest()
             || receipt.request_id() <= 0
@@ -149,9 +163,14 @@ impl ConnectionJournal {
             }
             let repository_id = repository_id(connection, &connection_id).await?;
             let expected_source = encode_source_receipt(receipt, repository_id)?;
+            let query = if inflight {
+                "SELECT request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json FROM connection_request_authorizations WHERE connection_id = ?1 AND scale_set_id = ?2 AND request_id = ?3 AND binding_digest = ?4 AND authority_model = ?5 AND ((acquire_state = 'requested' AND acquire_dispatched = 0 AND acquire_response_json IS NULL AND acquire_response_digest IS NULL) OR (acquire_state = 'acquired' AND acquire_response_json IS NOT NULL AND acquire_response_digest IS NOT NULL)) AND started_event_digest IS NULL AND completed_event_digest IS NULL"
+            } else {
+                "SELECT request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json FROM connection_request_authorizations WHERE connection_id = ?1 AND scale_set_id = ?2 AND request_id = ?3 AND binding_digest = ?4 AND authority_model = ?5 AND acquire_state = 'authorized' AND started_event_digest IS NULL AND completed_event_digest IS NULL"
+            };
             let mut rows = connection
                 .query(
-                    "SELECT request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json FROM connection_request_authorizations WHERE connection_id = ?1 AND scale_set_id = ?2 AND request_id = ?3 AND binding_digest = ?4 AND authority_model = ?5 AND acquire_state = 'authorized' AND started_event_digest IS NULL AND completed_event_digest IS NULL",
+                    query,
                     (
                         connection_id.as_str(),
                         scale_set_id,
@@ -217,7 +236,6 @@ fn parse_offer(
         connection_id: connection_id.clone(),
         scale_set_id,
         request_id,
-        message_id,
         policy_mode,
         binding_digest,
         source_digest,

@@ -9,7 +9,8 @@ use std::process::{Command, Output};
 
 use serde_json::{Value, json};
 use velnor_model::{
-    CommitSha, HOMEBREW_CHECK_WORKFLOW_PATH, HelperRelease, HelperVersion, Platform, Sha256,
+    CommitSha, HOMEBREW_CHECK_WORKFLOW_PATH, HelperRelease, HelperVersion, LintSyntax, Platform,
+    Sha256,
 };
 use velnor_release::parse_config;
 use velnor_render::render_homebrew;
@@ -165,7 +166,8 @@ fn render_check_detected_step() -> RenderedDetectStep {
             .collect(),
     )
     .unwrap_or_else(|e| unreachable!("{e}"));
-    let files = render_homebrew(&config, &helper, None).unwrap_or_else(|e| unreachable!("{e:?}"));
+    let files = render_homebrew(&config, &helper, None, LintSyntax::Jactionlint)
+        .unwrap_or_else(|e| unreachable!("{e:?}"));
     let yaml = files
         .get(&HOMEBREW_CHECK_WORKFLOW_PATH)
         .unwrap_or_else(|| unreachable!("missing formula-check.yml"));

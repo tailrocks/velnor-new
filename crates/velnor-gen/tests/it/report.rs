@@ -3,7 +3,7 @@
 
 use crate::facts::TestResult;
 use crate::pipeline::{view, workflow};
-use velnor_model::{HelperRelease, HelperVersion, RepoPath, StepKind, When};
+use velnor_model::{HelperRelease, HelperVersion, LintSyntax, RepoPath, StepKind, When};
 use velnor_rust::{detect, plan};
 
 #[test]
@@ -104,7 +104,7 @@ fn reporting_is_gated_by_helper_version_and_cache_blocks_only_when_configured() 
             helper.digests().clone(),
         )?);
         let plan = plan(&facts);
-        let rendered = velnor_render::render(&plan).map_err(|errors| format!("{errors:?}"))?;
+        let rendered = velnor_render::render(&plan, LintSyntax::Jactionlint).map_err(|errors| format!("{errors:?}"))?;
         let parsed: serde_json::Value = serde_saphyr::from_str(
             &crate::archive::plain_invocations(rendered.values().next().ok_or("workflow")?),
         )?;
@@ -372,7 +372,7 @@ fn the_cache_job_waits_for_a_producer_to_run_only_from_the_helper_that_reads_it(
             helper.digests().clone(),
         )?);
         let plan = plan(&facts);
-        let rendered = velnor_render::render(&plan).map_err(|errors| format!("{errors:?}"))?;
+        let rendered = velnor_render::render(&plan, LintSyntax::Jactionlint).map_err(|errors| format!("{errors:?}"))?;
         let parsed: serde_json::Value = serde_saphyr::from_str(
             &crate::archive::plain_invocations(rendered.values().next().ok_or("workflow")?),
         )?;
