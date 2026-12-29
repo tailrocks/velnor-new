@@ -218,7 +218,7 @@ async fn acquired_row_later_envelope() -> TestResult<()> {
     assert_eq!(before.state, "acquired");
     assert!(before.json.is_some() && before.digest.is_some());
     assert_eq!(reservation_state(&case, seeded).await?, "reserved");
-    recovered(seeded, &case.world.scope()).await?;
+    recovered(seeded, case.world.scope()).await?;
     let mut prepared = case.prepared(true)?;
     bind_session(&mut prepared).await?;
     let mut connections = vec![prepared];
