@@ -240,7 +240,6 @@ impl Swap {
     }
 
     fn restore(mut self) -> Result<(), ExecError> {
-        self.done = true;
         std::fs::remove_file(&self.program).map_err(|source| {
             ExecError::io(
                 format!(
@@ -258,7 +257,9 @@ impl Swap {
                 ),
                 source,
             )
-        })
+        })?;
+        self.done = true;
+        Ok(())
     }
 }
 
