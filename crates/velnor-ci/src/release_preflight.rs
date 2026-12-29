@@ -57,8 +57,11 @@ struct ApiPrCommit {
 
 fn repository_label(repository: Option<&ApiRepository>, fallback: &str) -> String {
     repository
-        .and_then(|repository| repository.full_name.clone())
-        .unwrap_or_else(|| fallback.to_owned())
+        .and_then(|repository| repository.full_name.as_deref())
+        .map_or_else(
+            || fallback.to_owned(),
+            |name| name.escape_debug().to_string(),
+        )
 }
 
 struct Binding<'a> {
@@ -69,6 +72,21 @@ struct Binding<'a> {
     expected_login: &'a str,
     bot: &'a ApiUser,
     verified: &'a str,
+}
+
+pub(crate) fn validate_app_slug(app: &str) -> Result<(), CiError> {
+    if SHARED_BOT_SLUGS.contains(&app) {
+        return Err(CiError::new(format!(
+            "App slug {app:?} is a shared bot that any repository can act as; name the release App of the repository"
+        )));
+    }
+    if !velnor_release::valid_app_slug(app) {
+        return Err(CiError::new(format!(
+            "App slug `{}` is not a lowercase GitHub App slug (lowercase letters and digits separated by single hyphens, at most 64 characters)",
+            app.escape_debug()
+        )));
+    }
+    Ok(())
 }
 
 fn validate_verified_and_app(verified: &str, app: &str) -> Result<(), CiError> {
@@ -82,17 +100,7 @@ fn validate_verified_and_app(verified: &str, app: &str) -> Result<(), CiError> {
             verified.escape_debug()
         )));
     }
-    if app.is_empty() {
-        return Err(CiError::new(
-            "the release App slug is empty; name the release App of the repository",
-        ));
-    }
-    if SHARED_BOT_SLUGS.contains(&app) {
-        return Err(CiError::new(format!(
-            "App slug {app:?} is a shared bot that any repository can act as; name the release App of the repository"
-        )));
-    }
-    Ok(())
+    validate_app_slug(app)
 }
 
 fn release_repository(github: &dyn GitHub, repo: &Repo) -> Result<ApiRepo, CiError> {
@@ -178,13 +186,13 @@ fn validate_pull_identity(binding: &Binding<'_>, pull: &ApiPull) -> Result<(), C
         )));
     }
     if pull.merge_commit_sha.as_deref() != Some(binding.verified) {
+        let merged_as = pull.merge_commit_sha.as_deref().map_or_else(
+            || "no merge commit".to_owned(),
+            |sha| sha.escape_debug().to_string(),
+        );
         return Err(CiError::new(format!(
-            "release pull request #{} was merged as {}, not as the verified commit {}",
-            pull.number,
-            pull.merge_commit_sha
-                .as_deref()
-                .unwrap_or("no merge commit"),
-            binding.verified
+            "release pull request #{} was merged as {merged_as}, not as the verified commit {}",
+            pull.number, binding.verified
         )));
     }
     Ok(())
@@ -215,12 +223,15 @@ fn validate_pull_commits(binding: &Binding<'_>, pull: &ApiPull) -> Result<(), Ci
     match compare.status.as_str() {
         "ahead" => Err(CiError::new(format!(
             "release pull request #{} has its last commit {} inside the verified commit {}, so release-plz would tag that commit and not the verified one; release PRs must be squash-merged (or merged through a merge queue with squash) so the tag names the verified commit",
-            pull.number, chosen.sha, binding.verified
+            pull.number,
+            chosen.sha.escape_debug(),
+            binding.verified
         ))),
         "behind" | "diverged" | "identical" => Ok(()),
         status => Err(CiError::new(format!(
-            "release pull request #{} has an unknown comparison status {status}",
-            pull.number
+            "release pull request #{} has an unknown comparison status {}",
+            pull.number,
+            status.escape_debug()
         ))),
     }
 }

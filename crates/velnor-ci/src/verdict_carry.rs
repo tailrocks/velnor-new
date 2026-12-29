@@ -28,6 +28,7 @@ enum Verdict {
     LaterAttempt,
     Unrecorded,
     Behind(&'static str),
+    Renamed { conclusion: String },
     Done(String),
 }
 
@@ -48,10 +49,16 @@ impl Kind {
     fn is_settled(&self) -> bool {
         match self {
             Self::Real(Verdict::Done(conclusion)) => conclusion != "cancelled",
-            Self::Real(Verdict::Unrecorded) => true,
+            Self::Real(Verdict::Unrecorded | Verdict::Renamed { .. }) => true,
             Self::Ignored | Self::Real(_) => false,
         }
     }
+}
+
+fn renamed_required(job: &JobEvidence, check: &str) -> bool {
+    let quoted = check.replace('\'', "''");
+    let suffix = format!(" && '{quoted}' || '{quoted} (ignored event)' }}}}");
+    job.name.starts_with("${{") && job.name.ends_with(&suffix)
 }
 
 #[derive(Debug)]
@@ -204,15 +211,34 @@ impl<'a> Carrier<'a> {
                 run.id, self.check
             )));
         }
+        let renamed_job = if job.is_none() {
+            let mut renamed = jobs.iter().filter(|job| renamed_required(job, &self.check));
+            let found = renamed.next();
+            if renamed.next().is_some() {
+                return Err(CiError::new(format!(
+                    "run {} has more than one job named like the required check {}, so its verdict cannot be told",
+                    run.id, self.check
+                )));
+            }
+            found
+        } else {
+            None
+        };
         let record = job.and_then(record_of);
         let ignored = match record {
             Some(record) => record.kind == RecordKind::Carried || !self.target.owns(&record),
-            None => job.is_some_and(|job| {
-                job.attempt >= run.run_attempt
-                    && (!run.finished() || job.conclusion.is_some())
-                    && (tested_nothing(job, &jobs)
-                        || run.finished() && job.conclusion.as_deref() == Some("skipped"))
-            }),
+            None => {
+                job.is_some_and(|job| {
+                    job.attempt >= run.run_attempt
+                        && (!run.finished() || job.conclusion.is_some())
+                        && (tested_nothing(job, &jobs)
+                            || run.finished() && job.conclusion.as_deref() == Some("skipped"))
+                }) || renamed_job.is_some_and(|job| {
+                    job.attempt >= run.run_attempt
+                        && run.finished()
+                        && job.conclusion.as_deref() == Some("skipped")
+                })
+            }
         };
         if ignored && record.is_some() {
             self.passed_over.insert(run.id);
@@ -220,6 +246,13 @@ impl<'a> Carrier<'a> {
         }
         let kind = if ignored {
             Kind::Ignored
+        } else if let Some(renamed) =
+            renamed_job.filter(|job| run.finished() && job.attempt >= run.run_attempt)
+            && let Some(conclusion) = &renamed.conclusion
+        {
+            Kind::Real(Verdict::Renamed {
+                conclusion: conclusion.clone(),
+            })
         } else {
             let recorded = record.is_some() && repository == HeadRepository::Same;
             Kind::Real(self.verdict(run, &jobs, recorded))
@@ -327,6 +360,11 @@ impl<'a> Carrier<'a> {
             Verdict::Behind(listed) => {
                 return Some(Ok(Carry::Unsettled(CiError::new(format!(
                     "the newest real run of this commit has ended, but its {check} job {listed}, so no verdict is carried; re-run all jobs: {url}"
+                )))));
+            }
+            Verdict::Renamed { conclusion } => {
+                return Some(Ok(Carry::Unsettled(CiError::new(format!(
+                    "the newest real run of this commit lists its required job under an unevaluated name with conclusion {conclusion}, not under {check}, so no verdict is carried; push a new commit: {url}"
                 )))));
             }
             Verdict::Done(conclusion) => {

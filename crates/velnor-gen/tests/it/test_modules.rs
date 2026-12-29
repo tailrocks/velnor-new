@@ -208,6 +208,7 @@ mod job_trust_boundary_release_plz;
 mod job_trust_boundary_renderer_scripts;
 mod job_trust_boundary_scripts;
 mod lint_checks;
+mod lint_syntax;
 mod lint_task_edges;
 mod lint_task_files;
 mod lint_task_folders;

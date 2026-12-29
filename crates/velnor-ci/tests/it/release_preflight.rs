@@ -226,15 +226,27 @@ fn an_api_error_fails_closed() {
     pulls(&mut missing_commits, &[(7, "release-plz-2026", VERIFIED)]);
     assert!(check(&missing_commits).is_err());
 
+    let mut valid = FakeGitHub::default();
+    pulls(&mut valid, &[(7, "release-plz-2026", VERIFIED)]);
+    commits(&mut valid, 7, &[VERIFIED.to_owned()]);
+    assert_eq!(check(&valid), Ok(()));
+
     let mut missing_repo = FakeGitHub::default();
-    pulls(&mut missing_repo, &[(7, "release-plz-2026", PR_HEAD)]);
+    pulls(&mut missing_repo, &[(7, "release-plz-2026", VERIFIED)]);
+    commits(&mut missing_repo, 7, &[VERIFIED.to_owned()]);
     missing_repo.missing(repo_path(&repo()));
-    assert!(check(&missing_repo).is_err());
+    let error = check(&missing_repo).err().unwrap_or_default();
+    assert!(
+        error.contains("/repos/tailrocks/velnor-new") && error.contains("404"),
+        "{error}"
+    );
 
     let mut missing_bot = FakeGitHub::default();
-    pulls(&mut missing_bot, &[(7, "release-plz-2026", PR_HEAD)]);
+    pulls(&mut missing_bot, &[(7, "release-plz-2026", VERIFIED)]);
+    commits(&mut missing_bot, 7, &[VERIFIED.to_owned()]);
     missing_bot.missing(BOT_PATH.to_owned());
-    assert!(check(&missing_bot).is_err());
+    let error = check(&missing_bot).err().unwrap_or_default();
+    assert!(error.contains(BOT_PATH) && error.contains("404"), "{error}");
 }
 
 #[test]

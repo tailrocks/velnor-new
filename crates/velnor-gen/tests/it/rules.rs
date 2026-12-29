@@ -6,8 +6,8 @@ use std::error::Error;
 
 use velnor_model::{
     BuildRecord, CommitSha, Concurrency, HelperRelease, HelperVersion, Job, JobId, LaneFeatures,
-    Permissions, Platform, PrRun, PullRequestType, RunnerLabel, SetupOrder, Sha256, Step, StepKind,
-    Triggers, WORKFLOW_PATH, When, WorkflowPlan,
+    LintSyntax, Permissions, Platform, PrRun, PullRequestType, RunnerLabel, SetupOrder, Sha256,
+    Step, StepKind, Triggers, WORKFLOW_PATH, When, WorkflowPlan,
 };
 use velnor_render::{
     MAX_RUN_CHARACTERS, RenderedJob, RenderedStep, RenderedWorkflow, Rule, RuleViolation,
@@ -263,8 +263,8 @@ fn a_helper_release_that_could_not_work_is_refused_before_rendering() -> TestRes
 fn emitting_a_workflow_refuses_a_violating_rendered_step_and_writes_nothing() -> TestResult {
     let plan = plan(Vec::new())?;
     let accepted = workflow(run("cargo-fmt --all --check"));
-    assert!(render_workflow(&plan, &accepted).is_ok());
-    let refused = render_workflow(&plan, &workflow(run("echo a; echo b")));
+    assert!(render_workflow(&plan, &accepted, LintSyntax::Jactionlint).is_ok());
+    let refused = render_workflow(&plan, &workflow(run("echo a; echo b")), LintSyntax::Jactionlint);
     assert_eq!(
         refused,
         Err(vec![RuleViolation {
@@ -366,8 +366,11 @@ fn a_compliant_workflow_is_accepted() {
 #[test]
 fn install_helper_renders_the_pinned_uses_step_with_the_release_tag_and_every_digest() -> TestResult
 {
-    let files = render(&plan(vec![StepKind::InstallHelper(release()?)])?)
-        .map_err(|found| format!("{found:?}"))?;
+    let files = render(
+        &plan(vec![StepKind::InstallHelper(release()?)])?,
+        LintSyntax::Jactionlint,
+    )
+    .map_err(|found| format!("{found:?}"))?;
     let text = files.get(&WORKFLOW_PATH).ok_or("no workflow")?;
     let expected = format!(
         "\

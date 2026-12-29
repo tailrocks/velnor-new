@@ -2,7 +2,10 @@
 
 Velnor lints every GitHub Actions file it generates or allows with
 [jactionlint](https://github.com/jdx/jactionlint), its only workflow linter
-([hard decision 10](../jactionlint-decision.md)).
+([hard decision 10](../jactionlint-decision.md)). Upstream renamed the tool
+to [arbitre](https://arbitre.jdx.dev/v3-migration) at version 3; see
+[the arbitre rename decision](../jactionlint-decision.md#arbitre-rename) for
+the migration and the removal plan for the `jactionlint` lint kind.
 This page is the specification; the owning code is the workflow-lint adapter
 `crates/velnor-actions-actionlint` (historical crate name), the orchestrator
 (`workflow_jobs.rs`, `validate.rs`, `jactionlint_verify_step.rs`) and the

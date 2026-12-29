@@ -173,12 +173,19 @@ Rules:
   requests must be squash-merged (or merged through a merge queue with
   squash). The tag job refuses a release that release-plz would tag on another
   commit before release-plz holds any publishing authority: `velnor-ci release
-  preflight`, read-only, before the App token is minted, lists the pull
-  requests of the verified commit, and for each one whose head branch starts
-  with a `pr_branch_prefix` reads that same unpaginated commits page. It fails
-  when the last sha on the page is an ancestor of the verified commit other
-  than that commit, or when the pull requests, the commits page, or the
-  comparison cannot be read (it fails closed). `velnor-ci release record` then
+  preflight --app <slug>`, read-only, before the App token is minted, requires
+  a lowercase non-shared GitHub App slug, reads the repository identity
+  (`id` and `default_branch`) and the App bot account
+  (`/users/<slug>%5Bbot%5D`: immutable account `id`, `type == "Bot"` and exact
+  login), lists the pull requests of the verified commit, and for each one
+  whose head branch starts with a `pr_branch_prefix` requires the pull request
+  to be merged with `merge_commit_sha` equal to the verified commit, opened by
+  the App bot account id, from and into this repository id, and based on the
+  default branch, then reads that same unpaginated commits page. It fails when
+  the last sha on the page is an ancestor of the verified commit other than
+  that commit, or when the repository or bot lookup, the pull requests, the
+  commits page, or the comparison cannot be read (it fails closed). API-derived
+  values are escaped in error messages. `velnor-ci release record` then
   resolves the commit of each recorded
   tag, requires it to equal the verified commit, and exports it as
   `<package>_commit`; the build jobs compare their checkout with that output.

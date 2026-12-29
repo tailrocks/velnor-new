@@ -4,9 +4,9 @@
 use std::collections::BTreeSet;
 
 use velnor_model::{
-    BuildRecord, Concurrency, Job, JobId, LaneFeatures, Permissions, PrRun, PullRequestType,
-    RepoPath, RootSlug, RunnerLabel, SetupOrder, Step, StepKind, Triggers, WORKFLOW_PATH, When,
-    WorkflowPlan,
+    BuildRecord, Concurrency, Job, JobId, LaneFeatures, LintSyntax, Permissions, PrRun,
+    PullRequestType, RepoPath, RootSlug, RunnerLabel, SetupOrder, Step, StepKind, Triggers,
+    WORKFLOW_PATH, When, WorkflowPlan,
 };
 use velnor_render::render;
 
@@ -114,7 +114,7 @@ pub(crate) fn locks_hash(manifests: &[&str]) -> Result<String, Box<dyn std::erro
             }],
         }],
     };
-    let files = render(&plan).map_err(|found| format!("{found:?}"))?;
+    let files = render(&plan, LintSyntax::Jactionlint).map_err(|found| format!("{found:?}"))?;
     let text = files.get(&WORKFLOW_PATH).ok_or("no workflow")?;
     value(text, "SOURCES_LOCKS")
         .map(|hash| hash.replace("''", "'"))

@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use crate::broker::{Request, Response, StoreWriter, Token, git_args};
-use crate::exec::{ExecError, StepContext};
+use crate::exec::{ExecError, ExecSpec, StepContext};
 
 pub(super) async fn capture(
     ctx: &mut StepContext<'_>,
@@ -21,7 +21,7 @@ async fn capture_bytes(
     args: &[&str],
 ) -> Result<Vec<u8>, ExecError> {
     let args = git_args(git_dir, args);
-    ctx.capture_bytes(("git", &args, ctx.workspace, &[]), true)
+    ctx.capture_bytes(("git", &args, ctx.workspace, &[]), ExecSpec::direct(), true)
         .await
 }
 

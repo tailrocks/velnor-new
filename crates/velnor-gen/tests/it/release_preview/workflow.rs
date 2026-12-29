@@ -4,8 +4,8 @@
 use serde_json::Value;
 use velnor_gen::{GenerateError, expected_files};
 use velnor_model::{
-    CommitSha, HelperRelease, HelperVersion, Os, PREVIEW_WORKFLOW_PATH, Platform, RepoPath,
-    RunnerLabel, SelfHostedPools, Sha256,
+    CommitSha, HelperRelease, HelperVersion, LintSyntax, Os, PREVIEW_WORKFLOW_PATH, Platform,
+    RepoPath, RunnerLabel, SelfHostedPools, Sha256,
 };
 use velnor_release::{ReleaseFiles, ReleasePlan};
 use velnor_render::render_release_with_mise;
@@ -376,6 +376,7 @@ fn self_hosted_pools_move_eligible_preview_jobs_and_refuse_only_mode() -> TestRe
         None,
         (None, Some(pools)),
         tools.as_ref(),
+        LintSyntax::Jactionlint,
     )
     .map_err(GenerateError::Rules)?;
     let preview = rendered

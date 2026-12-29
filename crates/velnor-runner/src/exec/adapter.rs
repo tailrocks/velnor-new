@@ -13,6 +13,7 @@ use super::cancel::{Groups, KILL_GRACE};
 use super::contexts::set_output;
 use super::declared::DeclaredInputs;
 use super::output::Output;
+use super::spawn::ExecSpec;
 use super::step::{Limits, ProcessSpec, ScriptStep, capture, run, run_isolated, run_script};
 use super::timeout::{Timeout, interrupted, stop_result};
 use super::{AnnotationLevel, ExecError, Inputs, JobCancel, JobFacts, StepResult};
@@ -177,20 +178,22 @@ impl StepContext<'_> {
         spec: (&str, &[String], &Path, &[(String, String)]),
         quiet: bool,
     ) -> Result<ProcessOutcome, ExecError> {
-        self.run_spec(spec, true, quiet).await
+        self.run_spec(spec, ExecSpec::direct(), true, quiet).await
     }
 
     pub(crate) async fn run_exact(
         &mut self,
         spec: (&str, &[String], &Path, &[(String, String)]),
+        exec: ExecSpec<'_>,
         quiet: bool,
     ) -> Result<ProcessOutcome, ExecError> {
-        self.run_spec(spec, false, quiet).await
+        self.run_spec(spec, exec, false, quiet).await
     }
 
     async fn run_spec(
         &mut self,
         spec: (&str, &[String], &Path, &[(String, String)]),
+        exec: ExecSpec<'_>,
         isolated: bool,
         quiet: bool,
     ) -> Result<ProcessOutcome, ExecError> {
@@ -201,6 +204,7 @@ impl StepContext<'_> {
             dir,
             env,
             isolated,
+            exec,
         };
         let limits = Limits {
             timeout: None,
@@ -213,6 +217,7 @@ impl StepContext<'_> {
     pub(crate) async fn capture_bytes(
         &mut self,
         spec: (&str, &[String], &Path, &[(String, String)]),
+        exec: ExecSpec<'_>,
         isolated: bool,
     ) -> Result<Vec<u8>, ExecError> {
         let (program, args, dir, env) = spec;
@@ -222,6 +227,7 @@ impl StepContext<'_> {
             dir,
             env,
             isolated,
+            exec,
         };
         let limits = Limits {
             timeout: None,
@@ -283,6 +289,7 @@ impl StepContext<'_> {
             dir: self.workspace,
             env: &env,
             isolated: false,
+            exec: ExecSpec::direct(),
         };
         let limits = Limits {
             timeout: None,
@@ -305,6 +312,7 @@ impl StepContext<'_> {
             dir: self.workspace,
             env: &env,
             isolated: false,
+            exec: ExecSpec::direct(),
         };
         let limits = Limits {
             timeout: None,

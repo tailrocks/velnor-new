@@ -2,12 +2,48 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde_json::{Value, json};
-use velnor_ci::github::repo_path;
+use velnor_ci::github::{compare_path, pull_commits_path, repo_path};
 
 use crate::release_preflight::{
     BOT_PATH, PR_HEAD, VERIFIED, check, check_pull, pull, respond_pulls,
 };
 use crate::support::{FakeGitHub, repo};
+
+#[test]
+fn api_supplied_commit_shas_are_escaped_in_errors() {
+    let mut fake = FakeGitHub::default();
+    respond_pulls(&mut fake, &[pull(7, "release-plz-2026", PR_HEAD)]);
+    let hostile = "deadbeef\u{1b}[31m\nforged";
+    fake.respond(
+        pull_commits_path(&repo(), 7),
+        &json!([{"sha": hostile}]).to_string(),
+    );
+    fake.respond(
+        compare_path(&repo(), hostile, VERIFIED),
+        r#"{"status":"ahead"}"#,
+    );
+    let error = check(&fake).err().unwrap_or_default();
+    assert!(error.contains("deadbeef\\u{1b}[31m\\nforged"), "{error:?}");
+    assert!(
+        !error.contains('\u{1b}') && !error.contains('\n'),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn api_supplied_repository_names_are_escaped_in_errors() {
+    let mut fork = pull(7, "release-plz-2026", PR_HEAD);
+    fork["head"]["repo"] = json!({"id": 8, "full_name": "attacker/\u{1b}[31mred\nforged"});
+    let error = check_pull(fork).err().unwrap_or_default();
+    assert!(
+        error.contains("attacker/\\u{1b}[31mred\\nforged"),
+        "{error:?}"
+    );
+    assert!(
+        !error.contains('\u{1b}') && !error.contains('\n'),
+        "{error:?}"
+    );
+}
 
 #[test]
 fn a_release_pr_from_a_fork_is_refused() {
@@ -201,7 +237,7 @@ fn an_account_that_is_not_the_app_bot_is_refused() {
         ),
         (
             r#"{"id":0,"login":"velnor-release[bot]","type":"Bot"}"#,
-            "account id 0",
+            "the account for release App",
         ),
     ] {
         let mut fake = FakeGitHub::default();
@@ -226,5 +262,26 @@ fn a_repository_without_an_id_or_default_branch_is_refused() {
             error.contains("no id or default branch for tailrocks/velnor-new"),
             "{error}"
         );
+    }
+}
+
+#[test]
+fn a_malformed_app_slug_is_refused_before_any_github_call() {
+    for app in ["Velnor-Release", "GitHub-Actions", ""] {
+        let fake = FakeGitHub::default();
+        let error = velnor_ci::release_preflight::check_release_source(
+            &fake,
+            &repo(),
+            VERIFIED,
+            &["release-plz-".to_owned()],
+            app,
+        )
+        .err()
+        .map_or_default(|error| error.to_string());
+        assert!(
+            error.contains("lowercase GitHub App slug") || error.contains("shared bot"),
+            "{app}: {error}"
+        );
+        assert!(fake.requests().is_empty(), "{app}: GitHub was called");
     }
 }

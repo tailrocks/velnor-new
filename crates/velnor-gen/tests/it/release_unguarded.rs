@@ -10,6 +10,7 @@ use velnor_model::{
     CommitSha,
     HelperRelease,
     HelperVersion,
+    LintSyntax,
     Platform,
     RELEASE_CONFIG_PATH,
     RELEASE_WORKFLOW_PATH,
@@ -138,8 +139,15 @@ fn render_with(
     let private = facts
         .as_ref()
         .and_then(|facts| facts.config.private_sources.as_ref());
-    let mut files = render_release(&plan, &helper, branch, private, tools.as_ref())
-        .map_err(GenerateError::Rules)?;
+    let mut files = render_release(
+        &plan,
+        &helper,
+        branch,
+        private,
+        tools.as_ref(),
+        LintSyntax::Jactionlint,
+    )
+    .map_err(GenerateError::Rules)?;
     files.retain(|path, _| *path == RELEASE_WORKFLOW_PATH);
     Ok(files)
 }

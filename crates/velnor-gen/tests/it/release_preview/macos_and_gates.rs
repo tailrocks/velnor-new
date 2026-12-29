@@ -6,7 +6,7 @@ use velnor_gen::{
 };
 use velnor_model::helper_gates::PREVIEW_HELPER;
 use velnor_model::{
-    CommitSha, HelperRelease, HelperVersion, PREVIEW_WORKFLOW_PATH, Platform,
+    CommitSha, HelperRelease, HelperVersion, LintSyntax, PREVIEW_WORKFLOW_PATH, Platform,
     RELEASE_WORKFLOW_PATH, RepoPath, Sha256, Target, TargetKind, TargetName, WORKFLOWS_CONFIG_PATH,
 };
 use velnor_release::{ReleaseFiles, ReleasePlan};
@@ -137,8 +137,15 @@ fn multi_root_family_renders_multiple_metadata_steps() -> TestResult {
     };
     let plan = ReleasePlan::read(&files)?;
     let tools = plan.build_tools(&velnor_rust::tool_pins(&repo.files)?, &files.mise_lock)?;
-    let rendered = render_release(&plan, &helper, "main", None, tools.as_ref())
-        .map_err(GenerateError::Rules)?;
+    let rendered = render_release(
+        &plan,
+        &helper,
+        "main",
+        None,
+        tools.as_ref(),
+        LintSyntax::Jactionlint,
+    )
+    .map_err(GenerateError::Rules)?;
     let json = document(
         rendered
             .get(&PREVIEW_WORKFLOW_PATH)
