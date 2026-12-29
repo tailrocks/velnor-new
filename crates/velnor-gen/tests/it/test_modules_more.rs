@@ -184,6 +184,7 @@ mod source_roots_env;
 mod source_roots_limit;
 mod sparse_checkout;
 mod sparse_suggestion;
+mod lint_reads_handoff;
 mod split_audit_order;
 mod stacks;
 mod step_refs;
