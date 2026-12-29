@@ -8,8 +8,8 @@ use std::os::unix::fs::PermissionsExt;
 
 use serde_json::Value;
 use velnor_model::{
-    CargoCommand, CommitSha, CratesMirror, HelperCommand, HelperRelease, HelperVersion, Platform,
-    RunnerLabel, Sha256, StepKind, VerdictSpec, WORKFLOW_PATH, When,
+    CargoCommand, CommitSha, CratesMirror, HelperCommand, HelperRelease, HelperVersion, LintSyntax,
+    Platform, RunnerLabel, Sha256, StepKind, VerdictSpec, WORKFLOW_PATH, When,
 };
 use velnor_render::render;
 
@@ -71,7 +71,7 @@ fn workflow_text_for_version(
             kind,
             ..template.clone()
         }));
-    let files = render(&plan).map_err(|errors| format!("{errors:?}"))?;
+    let files = render(&plan, LintSyntax::Jactionlint).map_err(|errors| format!("{errors:?}"))?;
     Ok(files.get(&WORKFLOW_PATH).ok_or("no workflow")?.clone())
 }
 

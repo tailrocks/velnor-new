@@ -7,6 +7,15 @@ linter ([hard decision 10](../jactionlint-decision.md); specification:
 is the rollout procedure for one repository. The owner's instruction of
 2026-10-22 applies to every repository that uses GitHub Actions.
 
+jactionlint is called [arbitre](https://arbitre.jdx.dev/v3-migration) from
+version 3. Version 3 renames `.github/jactionlint.yaml` to
+`.github/arbitre.yaml`, `# jactionlint ignore=` to `# arbitre ignore=`, and
+`JACTIONLINT_*` environment variables to `ARBITRE_*`. Velnor 0.1.143 adds
+`[[lint]] kind = "arbitre"`; the migration of repositories is tracked in
+[issue #4008](https://github.com/tailrocks/velnor-new/issues/4008). This page
+describes the `jactionlint` kind still used until that rollout reaches a
+repository.
+
 ## What a generator upgrade changes by itself
 
 Regenerating with a Velnor release that contains the swap, and changing

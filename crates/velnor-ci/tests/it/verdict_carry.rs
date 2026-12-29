@@ -6,10 +6,15 @@ use serde_json::json;
 use crate::verdict_carry_rerun::after_a_re_run;
 use crate::verdict_carry_server::status;
 use crate::verdict_carry_world::{
-    CARRIED, CARRY, HEAD, RECORD, TOKEN, carry, job, jobs, one, real, required, run, runs,
-    runs_route, scene, started_at, with,
+    CARRIED, CARRY, HEAD, MORE_POLLS, RECORD, TOKEN, carry, job, jobs, one, real, required, run,
+    runs, runs_route, scene, started_at, with,
 };
-use crate::verdict_carry_world::{Carried, carry_with};
+use crate::verdict_carry_world::{Carried, carry_with, scene_with};
+
+const RENAMED_REQUIRED: &str = concat!(
+    "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && ",
+    "github.event.pull_request.state != 'closed')) && 'Required' || 'Required (ignored event)' }}"
+);
 
 fn success_below() -> (u64, Vec<String>) {
     one(10, real(Some("success")))
@@ -110,6 +115,94 @@ fn a_required_job_that_failed_without_a_step_is_not_taken_for_a_waiting_carry() 
 #[test]
 fn a_newer_run_whose_required_job_was_skipped_does_not_hide_the_green_run() {
     let carried = carried_over_success(jobs(&[job("Required", Some("skipped"), &[])]));
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+}
+
+#[test]
+fn a_newer_run_whose_unevaluated_required_job_name_was_skipped_does_not_hide_the_green_run() {
+    let carried = carried_over_success(jobs(&[job(RENAMED_REQUIRED, Some("skipped"), &[])]));
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+}
+
+#[test]
+fn a_newer_renamed_required_job_that_did_not_skip_fails_closed() {
+    let carried = carried_over_success(jobs(&[job(RENAMED_REQUIRED, Some("failure"), &[])]));
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(
+        carried.output.contains("unevaluated name"),
+        "{}",
+        carried.output
+    );
+    assert!(carried.output.contains("failure"), "{}", carried.output);
+}
+
+#[test]
+fn a_finished_run_whose_renamed_required_job_lacks_a_conclusion_is_reread() {
+    let carried = scene_with(
+        vec![
+            runs(&[run(10, "completed"), run(11, "completed")]),
+            runs(&[run(10, "completed"), run(11, "completed")]),
+        ],
+        vec![
+            one(10, real(Some("success"))),
+            (
+                11,
+                vec![
+                    jobs(&[job(RENAMED_REQUIRED, None, &[])]),
+                    jobs(&[job(RENAMED_REQUIRED, Some("skipped"), &[])]),
+                ],
+            ),
+        ],
+        &MORE_POLLS,
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert_eq!(carried.calls(&runs_route()), 2);
+}
+
+#[test]
+fn an_unfinished_run_whose_required_job_is_renamed_is_waited_for_not_settled() {
+    let carried = scene_with(
+        vec![
+            runs(&[run(10, "completed"), run(11, "in_progress")]),
+            runs(&[run(10, "completed"), run(11, "completed")]),
+        ],
+        vec![
+            one(10, real(Some("success"))),
+            (
+                11,
+                vec![
+                    jobs(&[job(RENAMED_REQUIRED, None, &[])]),
+                    jobs(&[job(RENAMED_REQUIRED, Some("skipped"), &[])]),
+                ],
+            ),
+        ],
+        &MORE_POLLS,
+    );
+    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert_eq!(carried.calls(&runs_route()), 2);
+}
+
+#[test]
+fn the_unevaluated_required_name_matches_a_check_name_with_a_quote() {
+    const CUSTOM: &str = "CI's check";
+    let quoted = CUSTOM.replace('\'', "''");
+    let renamed = format!("${{{{ false && '{quoted}' || '{quoted} (ignored event)' }}}}");
+    let below = jobs(&[
+        job("rust-plan", Some("success"), &[]),
+        job(
+            CUSTOM,
+            Some("success"),
+            &[(RECORD, Some("success")), (CARRY, Some("skipped"))],
+        ),
+    ]);
+    let carried = scene_with(
+        vec![runs(&[run(10, "completed"), run(11, "completed")])],
+        vec![
+            one(10, below),
+            one(11, jobs(&[job(&renamed, Some("skipped"), &[])])),
+        ],
+        &[("VELNOR_REQUIRED_CHECK", CUSTOM)],
+    );
     assert_eq!(carried.code, Some(0), "{}", carried.output);
 }
 

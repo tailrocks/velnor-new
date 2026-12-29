@@ -9,9 +9,9 @@ use std::process::Command;
 use clap::Parser;
 use velnor_ci::cli::{Cli, Command as CiCommand, SourcesCommand};
 use velnor_model::{
-    BuildRecord, Concurrency, Job, JobId, LaneFeatures, Permissions, PrRun, PullRequestType,
-    RepoPath, RootSlug, RunnerLabel, SetupOrder, Step, StepKind, Triggers, WORKFLOW_PATH, When,
-    WorkflowPlan,
+    BuildRecord, Concurrency, Job, JobId, LaneFeatures, LintSyntax, Permissions, PrRun,
+    PullRequestType, RepoPath, RootSlug, RunnerLabel, SetupOrder, Step, StepKind, Triggers,
+    WORKFLOW_PATH, When, WorkflowPlan,
 };
 use velnor_render::render;
 
@@ -104,7 +104,7 @@ fn rendered_run(manifests: &[&str]) -> String {
         &["ubuntu-26.04"],
         velnor_model::TrustedRunners::default(),
     );
-    let files = render(&plan).unwrap_or_else(|e| unreachable!("{e:?}"));
+    let files = render(&plan, LintSyntax::Jactionlint).unwrap_or_else(|e| unreachable!("{e:?}"));
     let text = files
         .get(&WORKFLOW_PATH)
         .unwrap_or_else(|| unreachable!("no workflow"));

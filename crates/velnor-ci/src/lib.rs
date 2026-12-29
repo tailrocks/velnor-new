@@ -21,6 +21,7 @@ mod cli_image;
 mod cli_image_oci;
 mod cli_inputs;
 mod cli_release;
+mod cli_release_preflight;
 mod cli_release_preview;
 mod cli_secrets;
 mod cli_test_groups;

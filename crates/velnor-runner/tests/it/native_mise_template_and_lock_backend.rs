@@ -134,11 +134,12 @@ fn mise_action_refuses_a_lock_backend_that_differs_from_its_key() -> Result<()> 
     let world = World::new()?;
     world.install_mise()?;
     let lock = format!(
-        "{}{}",
+        "{}{}{}",
+        locked("github:jdx/arbitre", &["github:jdx/arbitre"]),
         locked("jactionlint", &["github:jdx/jactionlint"]),
         locked("mr-boxington", &["github:jdx/mr-boxington"])
     );
-    let tools = "[tools]\njactionlint = \"2.6.0\"\nmr-boxington = \"1.31.0\"\n";
+    let tools = "[tools]\n\"github:jdx/arbitre\" = \"v3.1.0\"\njactionlint = \"2.6.0\"\nmr-boxington = \"1.31.0\"\n";
     world.init_workspace_with_lock(&format!("{HEAD}{tools}"), &lock)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);

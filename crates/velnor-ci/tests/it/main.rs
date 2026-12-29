@@ -220,6 +220,7 @@ mod release_manifests;
 mod release_notes;
 mod release_preflight;
 mod release_preflight_args;
+mod release_preflight_identity;
 mod release_preview;
 mod release_publish;
 mod release_publish_assetless;
