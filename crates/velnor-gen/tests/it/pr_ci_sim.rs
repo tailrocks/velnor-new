@@ -8,6 +8,7 @@ use serde_json::Value as Json;
 use velnor_test_support::gh_expr::{Value, evaluate, has_status_function};
 
 mod edit_carry;
+mod verdict_record;
 
 #[derive(Clone)]
 pub(crate) struct Event {
@@ -215,6 +216,31 @@ pub(crate) fn simulate_chain(
     failing: &[&str],
     chain: bool,
 ) -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
+    simulate_with(tree, event, failing, chain, &BTreeMap::new())
+}
+
+pub(crate) fn simulate_planned(
+    tree: &Json,
+    event: &Event,
+    outputs: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
+    simulate_with(tree, event, &[], true, outputs)
+}
+
+fn planned_output(outputs: &BTreeMap<String, String>, path: &str) -> Option<Value> {
+    match path.split('.').collect::<Vec<_>>().as_slice() {
+        ["needs", _, "outputs", key] => outputs.get(*key).map(|value| Value::Str(value.clone())),
+        _ => None,
+    }
+}
+
+fn simulate_with(
+    tree: &Json,
+    event: &Event,
+    failing: &[&str],
+    chain: bool,
+    outputs: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
     let jobs = tree
         .get("jobs")
         .and_then(Json::as_object)
@@ -242,7 +268,13 @@ pub(crate) fn simulate_chain(
             let holds = match condition {
                 _ if implicit => false,
                 None => true,
-                Some(text) => evaluate(text, &context(event, &results, &needs))?.truthy(),
+                Some(text) => {
+                    let base = context(event, &results, &needs);
+                    evaluate(text, &|path: &str| {
+                        planned_output(outputs, path).map_or_else(|| base(path), Ok)
+                    })?
+                    .truthy()
+                }
             };
             let result = match (holds, failing.contains(&id.as_str())) {
                 (false, _) => "skipped",

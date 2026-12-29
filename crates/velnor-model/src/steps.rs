@@ -6,7 +6,7 @@ use crate::cache::{CacheKey, CacheRoot};
 use crate::helper::HelperRelease;
 use crate::ids::{JobId, PackageName, RepoPath, RootSlug};
 use crate::lint::LintCommand;
-use crate::plan::CargoCommand;
+use crate::plan::{CargoCommand, PrRun};
 use crate::plan_gate::{FetchedManifest, PlanFrom};
 use crate::verdict::VerdictSpec;
 
@@ -184,7 +184,11 @@ pub enum StepKind {
     SayDraftFailed,
     FailOnDraftRun,
     ClearRunLabel,
+    WakeImage,
     CarryRequiredVerdict(String),
+    RecordPullRequest {
+        carried: PrRun,
+    },
     Verdict {
         spec: VerdictSpec,
         needs_max_bytes: usize,
@@ -309,7 +313,9 @@ impl StepKind {
             | Self::SayDraftFailed { .. }
             | Self::FailOnDraftRun { .. }
             | Self::ClearRunLabel { .. }
+            | Self::WakeImage
             | Self::CarryRequiredVerdict(_)
+            | Self::RecordPullRequest { .. }
             | Self::Verdict { .. }
             | Self::UploadCargoLog { .. }
             | Self::ReportCaches { .. }

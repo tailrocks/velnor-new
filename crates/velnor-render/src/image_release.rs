@@ -59,6 +59,7 @@ pub(crate) fn authority_job(
                 verify: !pr_only.is_empty(),
                 ignore: &[GATE_JOB.to_owned()],
                 published: Some(&job_id(image, "publish")),
+                ask_once_until: None,
             }),
             RenderedStep {
                 id: Some(VERSION_STEP.to_owned()),

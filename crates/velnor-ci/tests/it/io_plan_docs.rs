@@ -132,9 +132,11 @@ fn plan_treats_a_source_over_the_size_bound_as_possibly_holding_docs() {
 #[test]
 fn plan_treats_sources_over_the_total_size_bound_as_possibly_holding_docs() {
     let repo = plan_repo("doc-flags-total");
+    let padding = "// pad\n".repeat(140_000);
     for n in 0..70 {
-        repo.write(&format!("a/src/m{n}.rs"), &"// pad\n".repeat(140_000));
+        repo.write_unstaged(&format!("a/src/m{n}.rs"), &padding);
     }
+    repo.git(&["add", "--all"]);
     assert_eq!(
         doc_flags(&repo, None),
         "rust_root_mode=all rust_root_doctests=run rust_root_docs=run rust_tools_mode=all rust_tools_doctests=skip rust_tools_docs=run "

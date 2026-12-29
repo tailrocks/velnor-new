@@ -27,6 +27,7 @@ mod nested_roots;
 mod nested_target;
 mod new_layout;
 mod optional;
+mod outside_fixture;
 mod outside_reads;
 mod own_units;
 mod partial;
