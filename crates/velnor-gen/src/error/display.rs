@@ -3,9 +3,10 @@
 
 use std::fmt::{self, Display};
 
-use crate::release::RELEASE_PREFLIGHT_APP_FLOOR;
 use velnor_model::HelperVersion;
-use velnor_model::helper_gates::{PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER};
+use velnor_model::helper_gates::{
+    PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, VERDICT_RECORD_HELPER,
+};
 use velnor_render::RuleViolation;
 
 pub(super) fn fmt_private_sources_floor(
@@ -34,10 +35,10 @@ pub(super) fn fmt_preflight_app_floor(
     f: &mut fmt::Formatter<'_>,
     version: &HelperVersion,
 ) -> fmt::Result {
-    let floor = RELEASE_PREFLIGHT_APP_FLOOR;
+    let (major, minor, patch) = VERDICT_RECORD_HELPER.first();
     write!(
         f,
-        "velnor-ci {version} does not accept --app on release preflight, which the generated release workflow passes; pin velnor-ci {floor} or later with `velnor-gen pin-helper {floor}`"
+        "velnor-ci {version} does not accept --app on release preflight, which the generated release workflow passes; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
     )
 }
 
