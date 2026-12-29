@@ -4,6 +4,7 @@
 use crate::error::HostError;
 use crate::journal::connection::storage::{in_transaction, read_transaction};
 use crate::journal::connection::{AssignmentIdentity, AssignmentKey, ConnectionJournal};
+use crate::journal::source_authorization::created_set_matches;
 
 use super::{bound_set_id, digest, request_id, validate_scope_identity};
 
@@ -31,6 +32,8 @@ struct RequestedRow {
     started_digest: Option<String>,
     completed_digest: Option<String>,
     dispatched: Option<i64>,
+    policy_mode: String,
+    authority_model: String,
 }
 
 impl ConnectionJournal {
@@ -42,14 +45,12 @@ impl ConnectionJournal {
         read_transaction(self.journal_ref(), async |connection| {
             self.validate_scope(connection).await?;
             let scale_set_id = bound_set_id(connection, &connection_id).await?;
-            let repository_id = repository_id(connection, &connection_id, &binding_digest).await?;
             classify_requested(
                 self,
                 connection,
                 &connection_id,
                 scale_set_id,
                 &binding_digest,
-                repository_id,
             )
             .await
         })
@@ -89,18 +90,17 @@ async fn classify_requested(
     connection_id: &str,
     scale_set_id: i64,
     binding_digest: &str,
-    repository_id: i64,
 ) -> Result<Vec<RequestedAcquireEvidence>, HostError> {
     let mut rows = connection
         .query(
-            "SELECT request_id, binding_digest, source_digest, source_json, acquire_response_json, acquire_response_digest, started_event_digest, completed_event_digest, acquire_dispatched FROM connection_request_authorizations WHERE connection_id = ?1 AND scale_set_id = ?2 AND acquire_state = 'requested' AND acquire_dispatched = 0 ORDER BY request_id LIMIT ?3",
+            "SELECT request_id, binding_digest, source_digest, source_json, acquire_response_json, acquire_response_digest, started_event_digest, completed_event_digest, acquire_dispatched, policy_mode, authority_model FROM connection_request_authorizations WHERE connection_id = ?1 AND scale_set_id = ?2 AND acquire_state = 'requested' AND acquire_dispatched = 0 ORDER BY request_id LIMIT ?3",
             (connection_id, scale_set_id, MAX_REQUESTED_SCAN),
         )
         .await
         .map_err(|_| HostError::Journal)?;
-    let mut evidence = Vec::new();
+    let mut requested_rows = Vec::new();
     while let Some(row) = rows.next().await.map_err(|_| HostError::Journal)? {
-        let requested = RequestedRow {
+        requested_rows.push(RequestedRow {
             request_id: row.get(0).map_err(|_| HostError::Journal)?,
             binding_digest: row.get(1).map_err(|_| HostError::Journal)?,
             source_digest: row.get(2).map_err(|_| HostError::Journal)?,
@@ -110,7 +110,20 @@ async fn classify_requested(
             started_digest: row.get(6).map_err(|_| HostError::Journal)?,
             completed_digest: row.get(7).map_err(|_| HostError::Journal)?,
             dispatched: row.get(8).map_err(|_| HostError::Journal)?,
-        };
+            policy_mode: row.get(9).map_err(|_| HostError::Journal)?,
+            authority_model: row.get(10).map_err(|_| HostError::Journal)?,
+        });
+    }
+    if requested_rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !created_set_matches(connection, connection_id, scale_set_id, binding_digest).await? {
+        return Err(HostError::Journal);
+    }
+    let (repository_id, policy_mode) =
+        super::bound_source_identity(connection, connection_id, binding_digest).await?;
+    let mut evidence = Vec::with_capacity(requested_rows.len());
+    for requested in &requested_rows {
         evidence.push(
             classify_row(
                 scope,
@@ -118,7 +131,8 @@ async fn classify_requested(
                 scale_set_id,
                 binding_digest,
                 repository_id,
-                &requested,
+                &policy_mode,
+                requested,
             )
             .await?,
         );
@@ -132,9 +146,10 @@ async fn classify_row(
     scale_set_id: i64,
     binding_digest: &str,
     repository_id: i64,
+    policy_mode: &str,
     row: &RequestedRow,
 ) -> Result<RequestedAcquireEvidence, HostError> {
-    if !row_is_unsent(row, binding_digest) {
+    if !row_is_unsent(row, binding_digest, policy_mode) {
         return Ok(RequestedAcquireEvidence::Unknown);
     }
     let Some(reservation_id) = sole_pristine_reservation(
@@ -168,8 +183,10 @@ async fn classify_row(
     })
 }
 
-fn row_is_unsent(row: &RequestedRow, binding_digest: &str) -> bool {
+fn row_is_unsent(row: &RequestedRow, binding_digest: &str, policy_mode: &str) -> bool {
     row.binding_digest == binding_digest
+        && row.policy_mode == policy_mode
+        && row.authority_model == super::AUTHORITY_MODEL
         && digest(row.source_json.as_bytes()) == row.source_digest
         && row.response_json.is_none()
         && row.response_digest.is_none()
@@ -201,35 +218,4 @@ async fn sole_pristine_reservation(
     } else {
         Ok(Some(reservation_id))
     }
-}
-
-async fn repository_id(
-    connection: &turso::Connection,
-    connection_id: &str,
-    binding_digest: &str,
-) -> Result<i64, HostError> {
-    let mut rows = connection
-        .query(
-            "SELECT identity FROM connection_scopes WHERE connection_id = ?1",
-            [connection_id],
-        )
-        .await
-        .map_err(|_| HostError::Journal)?;
-    let identity: String = rows
-        .next()
-        .await
-        .map_err(|_| HostError::Journal)?
-        .ok_or(HostError::Journal)?
-        .get(0)
-        .map_err(|_| HostError::Journal)?;
-    if digest(identity.as_bytes()) != binding_digest {
-        return Err(HostError::Journal);
-    }
-    let value: serde_json::Value =
-        serde_json::from_str(&identity).map_err(|_| HostError::Journal)?;
-    value
-        .get("repository_id")
-        .and_then(serde_json::Value::as_i64)
-        .filter(|id| *id > 0)
-        .ok_or(HostError::Journal)
 }

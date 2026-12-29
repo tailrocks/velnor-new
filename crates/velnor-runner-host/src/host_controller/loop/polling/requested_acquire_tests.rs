@@ -9,6 +9,10 @@ mod curl;
 mod fixture;
 #[path = "requested_acquire_tests/migration.rs"]
 mod migration;
+#[path = "requested_acquire_tests/no_post.rs"]
+mod no_post;
+#[path = "requested_acquire_tests/restart_poll.rs"]
+mod restart_poll;
 #[path = "requested_acquire_tests/rows.rs"]
 mod rows;
 #[path = "requested_acquire_tests/tests.rs"]

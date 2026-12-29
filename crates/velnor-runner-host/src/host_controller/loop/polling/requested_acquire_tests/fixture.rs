@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{collections::BTreeMap, time::Instant};
+use std::{
+    collections::BTreeMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use velnor_runner_github::{
     AdminConnectionCall, Exchange, SessionRequest, Transport, TransportFail, admin_connection,
@@ -226,6 +230,39 @@ impl Transport for FakeGitHub {
 
 pub(super) async fn reopen(path: &std::path::Path) -> TestResult<(Journal, ConnectionJournal)> {
     world::open_scope(path).await
+}
+
+pub(super) async fn resume_with_context(
+    scope: &ConnectionJournal,
+    journal: &Journal,
+    prepared: &mut PreparedConnection,
+    admission_ready: bool,
+) -> TestResult<()> {
+    let config = crate::config::HostConfig::parse(world::HOST_CONFIG)?;
+    let selected_engine = world::engine_for(scope).await?;
+    let state = tempfile::tempdir()?;
+    let images =
+        VerifiedWorkerImages::for_test(&selected_engine, &"1".repeat(40), IMAGE_ID, IMAGE_ID)?;
+    let docker_dir = tempfile::tempdir()?;
+    let socket = docker_dir.path().join("docker.sock");
+    let listener = tokio::net::UnixListener::bind(&socket)?;
+    let docker = crate::docker_client::connect_unix(&socket.to_string_lossy())?;
+    let image_authority = Arc::new(crate::launch::ImageAuthority::parse("token")?);
+    let context = crate::host_controller::loop_driver::polling::PositivePollContext {
+        config: &config,
+        journal,
+        docker: &docker,
+        selected_engine: &selected_engine,
+        worker_images: &images,
+        state: state.path(),
+        image_authority: &image_authority,
+        admission_ready,
+        retirement_budget: Duration::from_secs(120),
+    };
+    crate::host_controller::loop_driver::polling::requested_acquires::resume(prepared, &context)
+        .await?;
+    drop(listener);
+    Ok(())
 }
 
 pub(super) async fn reopened_prepared(

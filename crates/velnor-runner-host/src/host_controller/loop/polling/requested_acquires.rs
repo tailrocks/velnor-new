@@ -2,11 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::error::HostError;
+use crate::host_controller::loop_driver::polling::PositivePollContext;
 use crate::host_controller::loop_driver::state::PreparedConnection;
 use crate::journal::{AssignedAcquireResult, AssignmentIdentity, RequestedAcquireEvidence};
 use crate::scale_set::EnsureError;
 
-pub(super) async fn resume(prepared: &mut PreparedConnection) -> Result<(), HostError> {
+pub(super) async fn resume(
+    prepared: &mut PreparedConnection,
+    context: &PositivePollContext<'_>,
+) -> Result<(), HostError> {
+    if !context.admission_ready {
+        return Ok(());
+    }
     let evidence = prepared.scope.requested_acquire_evidence().await?;
     for item in evidence {
         let outcome = match item {

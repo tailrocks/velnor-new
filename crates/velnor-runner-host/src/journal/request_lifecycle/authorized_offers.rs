@@ -47,6 +47,11 @@ impl AuthorizedOffer {
     }
 
     #[must_use]
+    pub(crate) const fn message_id(&self) -> i64 {
+        self.message_id
+    }
+
+    #[must_use]
     pub(crate) const fn policy_mode(&self) -> SourcePolicyMode {
         self.policy_mode
     }
@@ -124,6 +129,21 @@ impl ConnectionJournal {
         &self,
         receipt: &AuthorizedSourceReceipt,
     ) -> Result<Option<AuthorizedOffer>, HostError> {
+        self.offer_for_receipt(receipt, false).await
+    }
+
+    pub(crate) async fn owned_inflight_offer_for_receipt(
+        &self,
+        receipt: &AuthorizedSourceReceipt,
+    ) -> Result<Option<AuthorizedOffer>, HostError> {
+        self.offer_for_receipt(receipt, true).await
+    }
+
+    async fn offer_for_receipt(
+        &self,
+        receipt: &AuthorizedSourceReceipt,
+        inflight: bool,
+    ) -> Result<Option<AuthorizedOffer>, HostError> {
         if receipt.connection_id() != self.connection_id()
             || receipt.binding_digest() != self.binding_digest()
             || receipt.request_id() <= 0
@@ -149,9 +169,14 @@ impl ConnectionJournal {
             }
             let repository_id = repository_id(connection, &connection_id).await?;
             let expected_source = encode_source_receipt(receipt, repository_id)?;
+            let query = if inflight {
+                "SELECT request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json FROM connection_request_authorizations WHERE connection_id = ?1 AND scale_set_id = ?2 AND request_id = ?3 AND binding_digest = ?4 AND authority_model = ?5 AND ((acquire_state = 'requested' AND acquire_dispatched = 0 AND acquire_response_json IS NULL AND acquire_response_digest IS NULL) OR (acquire_state = 'acquired' AND acquire_response_json IS NOT NULL AND acquire_response_digest IS NOT NULL)) AND started_event_digest IS NULL AND completed_event_digest IS NULL"
+            } else {
+                "SELECT request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json FROM connection_request_authorizations WHERE connection_id = ?1 AND scale_set_id = ?2 AND request_id = ?3 AND binding_digest = ?4 AND authority_model = ?5 AND acquire_state = 'authorized' AND started_event_digest IS NULL AND completed_event_digest IS NULL"
+            };
             let mut rows = connection
                 .query(
-                    "SELECT request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json FROM connection_request_authorizations WHERE connection_id = ?1 AND scale_set_id = ?2 AND request_id = ?3 AND binding_digest = ?4 AND authority_model = ?5 AND acquire_state = 'authorized' AND started_event_digest IS NULL AND completed_event_digest IS NULL",
+                    query,
                     (
                         connection_id.as_str(),
                         scale_set_id,
@@ -179,6 +204,7 @@ impl ConnectionJournal {
             if offer.source_json() != expected_source
                 || offer.policy_mode() != receipt.policy_mode()
                 || offer.request_id() != receipt.request_id()
+                || offer.message_id() != receipt.message_id()
             {
                 return Err(HostError::Identity);
             }

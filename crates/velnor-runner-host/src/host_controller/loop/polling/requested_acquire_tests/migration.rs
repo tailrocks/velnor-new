@@ -3,7 +3,6 @@
 
 use crate::journal::Journal;
 
-use super::super::requested_acquires;
 use super::TestResult;
 use super::fixture::{REQUEST_ID, reopen, reopened_prepared, seed_one};
 use super::rows::{assert_no_evidence, authorization_on};
@@ -158,7 +157,7 @@ async fn migrated_row_stays_unretried(path: &std::path::Path) -> TestResult<()> 
     assert_eq!(row.fence, None);
     assert_no_evidence(&scope).await?;
     let mut prepared = reopened_prepared(&scope, false).await?;
-    requested_acquires::resume(&mut prepared).await?;
+    super::fixture::resume_with_context(&scope, &journal, &mut prepared, true).await?;
     let after = authorization_on(&journal, REQUEST_ID).await?;
     assert_eq!(after.state, "requested");
     assert!(after.json.is_none() && after.digest.is_none());
@@ -192,7 +191,7 @@ async fn preserved_fence_stays_unretried(path: &std::path::Path) -> TestResult<(
     assert_eq!(row.fence, Some(1));
     assert_no_evidence(&scope).await?;
     let mut prepared = reopened_prepared(&scope, false).await?;
-    requested_acquires::resume(&mut prepared).await?;
+    super::fixture::resume_with_context(&scope, &journal, &mut prepared, true).await?;
     let after = authorization_on(&journal, REQUEST_ID).await?;
     assert_eq!(after.state, "requested");
     assert_eq!(after.fence, Some(1));
@@ -200,5 +199,79 @@ async fn preserved_fence_stays_unretried(path: &std::path::Path) -> TestResult<(
     drop(prepared);
     drop(scope);
     drop(journal);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn requested_v62_migration_rejects_a_foreign_auth_schema_object() -> TestResult<()> {
+    for kind in ["trigger", "view"] {
+        let case = seed_one(false, Some(0)).await?;
+        let directory = tempfile::tempdir()?;
+        let ddl = v62_authorization_ddl(directory.path()).await?;
+        downgrade_authorization_table_to_v62(case.world.journal(), &ddl).await?;
+        let connection = case.world.journal().connection().await?;
+        let sql = match kind {
+            "trigger" => {
+                "CREATE TRIGGER attacker_after_auth AFTER UPDATE ON connection_request_authorizations BEGIN SELECT 1; END"
+            }
+            "view" => {
+                "CREATE VIEW attacker_auth_view AS SELECT request_id FROM connection_request_authorizations"
+            }
+            _ => return Err("unexpected kind".into()),
+        };
+        connection.execute(sql, ()).await?;
+        checkpoint(&connection).await?;
+        drop(connection);
+        let (path, root) = case.world.into_kept();
+        let result = Journal::open(&path).await;
+        let _ = std::fs::remove_dir_all(root);
+        assert!(
+            matches!(result, Err(crate::error::HostError::Journal)),
+            "{kind}: expected Journal error, got {result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn requested_v63_authorized_row_with_dispatched_fence_is_rejected() -> TestResult<()> {
+    let case = seed_one(false, Some(0)).await?;
+    let connection = case.world.journal().connection().await?;
+    connection
+        .execute("PRAGMA ignore_check_constraints = ON", ())
+        .await?;
+    let changed = connection
+        .execute(
+            "UPDATE connection_request_authorizations SET acquire_state = 'authorized', acquire_response_json = NULL, acquire_response_digest = NULL, acquire_dispatched = 1 WHERE request_id = ?1",
+            (REQUEST_ID,),
+        )
+        .await?;
+    connection
+        .execute("PRAGMA ignore_check_constraints = OFF", ())
+        .await?;
+    assert_eq!(changed, 1);
+    checkpoint(&connection).await?;
+    drop(connection);
+    let (path, root) = case.world.into_kept();
+    let result = Journal::open(&path).await;
+    let _ = std::fs::remove_dir_all(root);
+    assert!(matches!(result, Err(crate::error::HostError::Journal)));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn requested_v63_missing_acquire_dispatched_column_is_rejected() -> TestResult<()> {
+    let case = seed_one(false, Some(0)).await?;
+    let directory = tempfile::tempdir()?;
+    let ddl = v62_authorization_ddl(directory.path()).await?;
+    downgrade_authorization_table_to_v62(case.world.journal(), &ddl).await?;
+    let connection = case.world.journal().connection().await?;
+    connection.execute("PRAGMA user_version = 63", ()).await?;
+    checkpoint(&connection).await?;
+    drop(connection);
+    let (path, root) = case.world.into_kept();
+    let result = Journal::open(&path).await;
+    let _ = std::fs::remove_dir_all(root);
+    assert!(matches!(result, Err(crate::error::HostError::Journal)));
     Ok(())
 }

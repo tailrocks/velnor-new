@@ -164,6 +164,64 @@ pub(super) async fn migrate_v62_to_v63(conn: &turso::Connection) -> Result<(), H
     Ok(())
 }
 
+const AUTH_DEPENDENT_SCHEMA_OBJECTS: &[(&str, &str)] = &[
+    ("trigger", "connection_request_reservations_insert_guard"),
+    ("trigger", "execution_proof_approval_auth_guard"),
+    ("trigger", "execution_proof_insert_witness_guard"),
+    (
+        "trigger",
+        "jit_conflict_metadata_claim_proof_guard_recovery_core",
+    ),
+    (
+        "trigger",
+        "jit_conflict_metadata_claim_proof_guard_recovery_detail",
+    ),
+    (
+        "trigger",
+        "jit_conflict_metadata_claim_proof_guard_remote_history",
+    ),
+    (
+        "trigger",
+        "jit_conflict_metadata_claim_proof_guard_remote_no_events",
+    ),
+    ("trigger", "local_worker_exit_insert_guard"),
+    ("trigger", "physical_attempt_current_insert_guard"),
+    ("trigger", "physical_attempt_insert_guard"),
+    (
+        "trigger",
+        "physical_attempt_jit_conflict_claim_insert_guard",
+    ),
+    (
+        "trigger",
+        "physical_attempt_jit_conflict_progress_insert_guard",
+    ),
+    (
+        "trigger",
+        "physical_attempt_jit_conflict_receipt_insert_guard",
+    ),
+    (
+        "trigger",
+        "physical_attempt_jit_conflict_settlement_insert_guard",
+    ),
+    (
+        "trigger",
+        "physical_attempt_jit_interrupted_claim_insert_guard",
+    ),
+    ("trigger", "physical_attempt_outcome_insert_guard"),
+    (
+        "trigger",
+        "physical_attempt_post_jit_retirement_claim_insert_guard",
+    ),
+    ("trigger", "reservation_network_transition"),
+    ("trigger", "unbound_current_identity_claim_guard"),
+    ("trigger", "unbound_current_identity_progress_guard"),
+    ("trigger", "unbound_current_identity_retirement_guard"),
+    ("trigger", "unbound_current_identity_target_guard"),
+    ("trigger", "unbound_initializer_abort_owner_guard"),
+    ("view", "capacity_reservation_unbound_classifications"),
+    ("view", "capacity_reservation_unbound_owners"),
+];
+
 async fn suspend_schema_objects(conn: &turso::Connection) -> Result<Vec<String>, HostError> {
     let mut rows = conn
         .query(
@@ -172,9 +230,9 @@ async fn suspend_schema_objects(conn: &turso::Connection) -> Result<Vec<String>,
         )
         .await
         .map_err(|_| HostError::Journal)?;
-    let mut chosen = Vec::new();
+    let mut all = Vec::new();
     while let Some(row) = rows.next().await.map_err(|_| HostError::Journal)? {
-        chosen.push((
+        all.push((
             row.get::<i64>(0).map_err(|_| HostError::Journal)?,
             row.get::<String>(1).map_err(|_| HostError::Journal)?,
             row.get::<String>(2).map_err(|_| HostError::Journal)?,
@@ -182,7 +240,50 @@ async fn suspend_schema_objects(conn: &turso::Connection) -> Result<Vec<String>,
         ));
     }
     drop(rows);
-    for (_, kind, name, _) in chosen.iter().rev() {
+    let mut selected = vec![false; all.len()];
+    for (index, (_, _, _, sql)) in all.iter().enumerate() {
+        if sql
+            .to_ascii_lowercase()
+            .contains("connection_request_authorizations")
+        {
+            selected[index] = true;
+        }
+    }
+    loop {
+        let names: Vec<String> = all
+            .iter()
+            .zip(&selected)
+            .filter(|(_, chosen)| **chosen)
+            .map(|((_, _, name, _), _)| name.to_ascii_lowercase())
+            .collect();
+        let mut changed = false;
+        for (index, (_, _, _, sql)) in all.iter().enumerate() {
+            if selected[index] {
+                continue;
+            }
+            let lowered = sql.to_ascii_lowercase();
+            if names.iter().any(|name| lowered.contains(name)) {
+                selected[index] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut found: Vec<(&str, &str)> = all
+        .iter()
+        .zip(&selected)
+        .filter(|(_, chosen)| **chosen)
+        .map(|((_, kind, name, _), _)| (kind.as_str(), name.as_str()))
+        .collect();
+    found.sort_unstable();
+    let mut expected = AUTH_DEPENDENT_SCHEMA_OBJECTS.to_vec();
+    expected.sort_unstable();
+    if found != expected {
+        return Err(HostError::Journal);
+    }
+    for (_, kind, name, _) in all.iter().rev() {
         let verb = match kind.as_str() {
             "trigger" => "TRIGGER",
             "view" => "VIEW",
@@ -194,7 +295,7 @@ async fn suspend_schema_objects(conn: &turso::Connection) -> Result<Vec<String>,
         )
         .await?;
     }
-    Ok(chosen.into_iter().map(|(_, _, _, sql)| sql).collect())
+    Ok(all.into_iter().map(|(_, _, _, sql)| sql).collect())
 }
 
 async fn execute(conn: &turso::Connection, sql: &str) -> Result<(), HostError> {

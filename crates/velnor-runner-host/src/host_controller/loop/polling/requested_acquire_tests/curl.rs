@@ -14,9 +14,13 @@ pub(super) fn in_child() -> bool {
 }
 
 pub(super) fn rerun(test: &str, mode: &str) -> TestResult<()> {
+    rerun_with(test, mode, include_str!("acquire_curl.sh"))
+}
+
+pub(super) fn rerun_with(test: &str, mode: &str, script: &str) -> TestResult<()> {
     let directory = tempfile::tempdir()?;
     let curl = directory.path().join("curl");
-    fs::write(&curl, include_str!("acquire_curl.sh"))?;
+    fs::write(&curl, script)?;
     fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))?;
     let log = directory.path().join("calls");
     let path = std::env::join_paths(std::iter::once(directory.path().to_path_buf()).chain(
