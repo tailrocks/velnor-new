@@ -27,7 +27,7 @@ fn refused(binary: &Path, why: &str) -> ExecError {
     ))
 }
 
-async fn sha256_hex(file: std::fs::File, binary: &Path) -> Result<String, ExecError> {
+pub(super) async fn sha256_hex(file: std::fs::File, binary: &Path) -> Result<String, ExecError> {
     let io = |source| ExecError::io(format!("read {}", binary.display()), source);
     let mut file = tokio::fs::File::from_std(file);
     let mut context = digest::Context::new(&digest::SHA256);
@@ -87,7 +87,7 @@ const RELEASES: &str = "https://github.com/jdx/mise/releases/download";
 const BASE_URL_VARIABLE: &str = "VELNOR_TEST_MISE_BASE_URL";
 const SHA256_VARIABLE: &str = "VELNOR_TEST_MISE_SHA256";
 const MAX_BYTES: u64 = 268_435_456;
-const PARTIAL_PREFIX: &str = ".mise-download-";
+pub(super) const PARTIAL_PREFIX: &str = ".mise-download-";
 const LOCK_POLL: Duration = Duration::from_millis(50);
 const MAX_REDIRECTS: usize = 5;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -162,7 +162,7 @@ impl Drop for Partial {
 }
 
 async fn matches_existing(directory: &OwnedFd, name: &str, expected: &str) -> bool {
-    let Some(file) = nofollow::open_file(directory, name) else {
+    let Ok(file) = nofollow::open_file(directory, name) else {
         return false;
     };
     let executable = file
@@ -238,9 +238,15 @@ async fn download(
     file.set_permissions(std::fs::Permissions::from_mode(0o755))
         .await
         .map_err(|source| io("chmod", source))?;
-    drop(file);
-    nofollow::rename_within(directory, partial, destination)
-        .map_err(|errno| ExecError::io(format!("install {destination}"), errno.into()))
+    let dir = directory
+        .try_clone()
+        .map_err(|source| io("duplicate the directory for", source))?;
+    let std_file = file.into_std().await;
+    let (from, to) = (partial.to_owned(), destination.to_owned());
+    tokio::task::spawn_blocking(move || nofollow::replace_file(&dir, &from, &to, &std_file))
+        .await
+        .map_err(|error| ExecError::Invalid(format!("mise install file task: {error}")))??;
+    Ok(())
 }
 
 async fn acquire(
@@ -292,7 +298,8 @@ pub(super) async fn fetch_verified(
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
         .ok_or_else(|| ExecError::Invalid(format!("{} has no file name", destination.display())))?;
-    let directory = nofollow::create_below(home, parent, Mode::from_raw_mode(0o755)).await?;
+    let directory =
+        nofollow::create_below_unlinked(home, parent, Mode::from_raw_mode(0o755)).await?;
     if !acquire(&directory, parent, cancel, contended).await? {
         return Ok(Fetched::Cancelled);
     }
@@ -323,6 +330,12 @@ pub(super) async fn fetch_verified(
 pub(super) struct Verified {
     url: String,
     expected: String,
+}
+
+impl Verified {
+    pub(super) fn digest(&self) -> String {
+        self.expected.clone()
+    }
 }
 
 pub(super) fn verify_inputs(inputs: &MiseInputs) -> Result<Verified, ExecError> {

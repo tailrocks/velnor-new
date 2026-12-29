@@ -150,6 +150,7 @@ pub(crate) fn git_bytes(workspace: &Path, name: &str) -> Result<Vec<u8>> {
 
 pub(crate) fn cancel_during_paths(world: &World) -> Result<String> {
     let hung = world.temp().join("paths-hung");
+    world.allow_mise_writes(world.temp());
     world.configure_double(&[("HANG_PATHS", &hung.to_string_lossy())])?;
     let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
     let runner = world.start(&job, &[])?;

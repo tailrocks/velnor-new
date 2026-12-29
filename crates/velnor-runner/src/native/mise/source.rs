@@ -1,17 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use rustix::fs::{FileType, Mode, OFlags, fstat};
+use rustix::fs::{FileType, OFlags, fstat};
 use rustix::io::Errno;
 
-use super::binary::nofollow::create_below;
+use super::binary::nofollow::linked;
 use super::binary::{BINARY, expected_digest, locate_binary};
 use super::inputs::MiseInputs;
 use super::isolation::StoreEnv;
 use super::key::ToolsKey;
 use super::readonly::require_read_only_store;
+use super::store::JobStore;
 use super::tools::{Tools, open_tools};
 use crate::exec::{ExecError, StepContext};
 
@@ -106,16 +107,20 @@ impl Install {
 }
 
 impl Install {
-    pub(super) async fn create_homes(&self) -> Result<(), ExecError> {
-        let root = job_home().await?;
-        for home in [
-            &self.store.data,
-            &self.store.rustup_home,
-            &self.store.cargo_home,
-        ] {
-            create_below(&root, home, Mode::from_raw_mode(0o755)).await?;
-        }
-        Ok(())
+    pub(super) async fn create_homes(&self, digest: String) -> Result<JobStore, ExecError> {
+        let roots = [
+            self.store.data.as_path(),
+            self.store.rustup_home.as_path(),
+            self.store.cargo_home.as_path(),
+        ];
+        JobStore::create(
+            &job_home().await?,
+            roots,
+            &self.store.shims,
+            &self.binary,
+            digest,
+        )
+        .await
     }
 }
 
@@ -165,19 +170,34 @@ fn host_ready(tools: Option<&Tools>, key: &ToolsKey) -> Result<bool, ExecError> 
     Ok(FileType::from_raw_mode(stats.st_mode) == FileType::RegularFile)
 }
 
+const HOME_REFUSAL: &str = "mise policy: HOME must be an absolute directory below the root; tools cannot be installed into this job";
+
+fn refused() -> ExecError {
+    ExecError::Invalid(HOME_REFUSAL.to_owned())
+}
+
+fn normalize_home(given: &Path) -> Result<PathBuf, ExecError> {
+    if !given.is_absolute() || given.components().any(|part| part == Component::ParentDir) {
+        return Err(refused());
+    }
+    let home: PathBuf = given.components().collect();
+    if !home
+        .components()
+        .any(|part| matches!(part, Component::Normal(_)))
+    {
+        return Err(refused());
+    }
+    Ok(home)
+}
+
 pub(super) async fn job_home() -> Result<PathBuf, ExecError> {
-    let refused = || {
-        ExecError::Invalid(
-            "mise policy: HOME is not an absolute directory; tools cannot be installed into this job"
-                .to_owned(),
-        )
-    };
-    let home = std::env::var_os("HOME")
+    let given = std::env::var_os("HOME")
         .map(PathBuf::from)
-        .filter(|home| home.is_absolute())
         .ok_or_else(refused)?;
-    match tokio::fs::metadata(&home).await {
+    let home = normalize_home(&given)?;
+    match tokio::fs::symlink_metadata(&home).await {
         Ok(stats) if stats.is_dir() => Ok(home),
+        Ok(stats) if stats.is_symlink() => Err(linked(&home)),
         _ => Err(refused()),
     }
 }

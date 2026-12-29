@@ -56,6 +56,7 @@ impl ControllerPollOutcome {
                 None
                 | Some(
                     PositiveAdmission::Deferred(_)
+                    | PositiveAdmission::OwnedInFlight(_)
                     | PositiveAdmission::NoAcquire
                     | PositiveAdmission::KnownNoAcquire(_)
                     | PositiveAdmission::OwnedTerminal(_),

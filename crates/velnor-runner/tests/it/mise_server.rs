@@ -4,8 +4,9 @@
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 
@@ -18,6 +19,11 @@ pub(crate) enum Reply {
     Stall {
         announced: usize,
         partial: Vec<u8>,
+    },
+    Split {
+        first: Vec<u8>,
+        rest: Vec<u8>,
+        release: Arc<(Mutex<bool>, Condvar)>,
     },
     Status(u16),
 }
@@ -70,6 +76,32 @@ fn answer(mut stream: TcpStream, reply: &Reply) {
                 .and_then(|()| stream.flush());
             let mut sink = [0_u8; 64];
             while sent.is_ok() && stream.read(&mut sink).is_ok_and(|read| read > 0) {}
+            Ok(())
+        }
+        Reply::Split {
+            first,
+            rest,
+            release,
+        } => {
+            let total = first.len() + rest.len();
+            let head =
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n");
+            let sent = stream
+                .write_all(head.as_bytes())
+                .and_then(|()| stream.write_all(first))
+                .and_then(|()| stream.flush());
+            if sent.is_ok() {
+                let (lock, ready) = &**release;
+                let guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                let (guard, _) = ready
+                    .wait_timeout_while(guard, Duration::from_secs(15), |released| !*released)
+                    .unwrap_or_else(PoisonError::into_inner);
+                let released = *guard;
+                drop(guard);
+                if released {
+                    let _ = stream.write_all(rest).and_then(|()| stream.flush());
+                }
+            }
             Ok(())
         }
     };

@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use velnor_model::LintSyntax;
+
 use super::{
     BuildTools, FAMILY_TAG_PUSH_CONCURRENCY_HELPER, HelperRelease, MAX_WORKFLOW_BYTES,
     PrivateSources, RELEASE_HEADER, RELEASE_WORKFLOW_PATH, ReleasePlan, RepoPath, RuleViolation,
@@ -15,9 +17,10 @@ pub fn trusted_release_steps(
     private: Option<&PrivateSources>,
     mise: Option<&velnor_model::MiseBinary>,
     tools: Option<&BuildTools>,
+    syntax: LintSyntax,
 ) -> Result<String, Vec<RuleViolation>> {
     rendered_release(plan, helper, private, (mise, None), tools)
-        .map(|rendered| crate::token_trust::trusted_steps(&rendered))
+        .map(|rendered| crate::token_trust::trusted_steps(&rendered, syntax))
 }
 
 pub fn render_release_with_mise(
@@ -30,12 +33,13 @@ pub fn render_release_with_mise(
         Option<velnor_model::SelfHostedPools<'_>>,
     ),
     tools: Option<&BuildTools>,
+    syntax: LintSyntax,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let source = source_of(plan);
     let rendered = rendered_release(plan, helper, private, (mise, self_hosted), tools)?;
     let workflow = [
         Some(entry("name", text("Release"))),
-        Some(entry("on", trigger(plan, branch, &source))),
+        Some(entry("on", trigger(plan, branch, &source, syntax))),
         Some(entry("permissions", Yaml::Map(Vec::new()))),
         Some(entry(
             "concurrency",
@@ -68,7 +72,7 @@ pub fn render_release_with_mise(
                 rendered
                     .jobs
                     .iter()
-                    .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs)))
+                    .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs, syntax)))
                     .collect(),
             ),
         )),
@@ -76,7 +80,7 @@ pub fn render_release_with_mise(
     .into_iter()
     .flatten()
     .collect::<Vec<_>>();
-    let file = crate::seal(RELEASE_HEADER, &emit(&workflow));
+    let file = crate::seal(RELEASE_HEADER, &emit(&workflow, syntax));
     if file.len() > MAX_WORKFLOW_BYTES {
         return Err(vec![crate::rule_messages::size_report::too_large(
             RELEASE_WORKFLOW_PATH.as_str(),
@@ -90,8 +94,11 @@ pub fn render_release_with_mise(
         helper,
         branch,
         private,
-        (mise, self_hosted),
-        tools,
+        crate::release_preview::PreviewRender {
+            pinned: (mise, self_hosted),
+            tools,
+            syntax,
+        },
     )?;
     Ok(files)
 }

@@ -4,12 +4,12 @@
 use std::future::Future;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
+use std::process::ExitStatus;
 use std::time::Duration;
 
 use rustix::process::Pid;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -20,9 +20,9 @@ use super::lines::split_lines;
 use super::output::{LINE_LIMIT, Output};
 use super::private;
 use super::shell;
+use super::spawn::{ExecSpec, spawn};
 use super::timeout::{Timeout, interrupted, stop_result};
 use super::{AnnotationLevel, ExecError, JobCancel, StepResult};
-use crate::broker::isolate;
 
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
 const LINE_BUFFER: usize = 64;
@@ -37,6 +37,7 @@ pub(super) struct ProcessSpec<'a> {
     pub(super) dir: &'a Path,
     pub(super) env: &'a [(String, String)],
     pub(super) isolated: bool,
+    pub(super) exec: ExecSpec<'a>,
 }
 
 pub(super) struct Limits<'a> {
@@ -55,22 +56,6 @@ pub(super) struct ScriptStep {
 enum Ending {
     Exited(ExitStatus),
     Interrupted,
-}
-
-fn spawn(spec: &ProcessSpec<'_>) -> std::io::Result<Child> {
-    let mut command = Command::new(spec.program);
-    command.args(spec.args).current_dir(spec.dir).env_clear();
-    if spec.isolated {
-        isolate(command.as_std_mut());
-    }
-    command
-        .envs(spec.env.iter().map(|(name, value)| (name, value)))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .kill_on_drop(true)
-        .spawn()
 }
 
 struct Chunk {
@@ -387,6 +372,7 @@ pub(super) async fn run_script(
         dir: &step.dir,
         env: &step.env,
         isolated: false,
+        exec: ExecSpec::direct(),
     };
     let result = run(&spec, limits, out).await;
     let _ = tokio::fs::remove_file(&path).await;

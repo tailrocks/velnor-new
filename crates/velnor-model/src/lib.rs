@@ -81,7 +81,7 @@ pub use image::{
     ImageVisibility, PinnedImage,
 };
 pub use job_authority_limit::JobAuthorityLimit;
-pub use lint::{LintCommand, LintJob, LintKind, LintPlacement};
+pub use lint::{LintCommand, LintJob, LintKind, LintPlacement, LintSyntax};
 pub use mbx::{MBX_GRANT_JOB, MBX_TICKET_OUTPUT, MbxMode, MbxStats};
 pub use mbx_config::{
     MBX_ACTION_RELEASE, MBX_BACKEND, MBX_SHIM_MODE, MBX_TOOL, MbxConflict, MbxDeclaration, MbxRule,
