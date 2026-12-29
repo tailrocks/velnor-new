@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::helper_gates::LINT_READS_HELPER;
-use velnor_model::{RepoPath, Step, StepKind};
+use velnor_model::{RepoPath, Step, StepKind, When};
 
 use super::RootJobs;
 use crate::audit_job::{AuditLocation, audit_when, audits_per_root};
@@ -19,7 +19,7 @@ impl RootJobs<'_> {
         {
             return Vec::new();
         }
-        let Some(when) = audit_when(self.facts) else {
+        let Some(when) = audit_when(self.facts).map(on_every_push) else {
             return Vec::new();
         };
         let directory = self
@@ -69,6 +69,7 @@ impl RootJobs<'_> {
             ..audit.clone()
         };
         audit.kind = StepKind::InputsAuditRootWithLintReads {
+            lint_job: self.id(LINT_JOB),
             directory,
             file: RepoPath::from_static("velnor-lint-reads"),
         };
@@ -94,5 +95,12 @@ impl RootJobs<'_> {
 
     fn artifact_prefix(&self) -> String {
         format!("velnor-input-reads-{}", self.unit.slug)
+    }
+}
+
+const fn on_every_push(audit: When) -> When {
+    match audit {
+        When::FullAuditOrPullRequest => When::FullAuditOrPushOrPullRequest,
+        other => other,
     }
 }
