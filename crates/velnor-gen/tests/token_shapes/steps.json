@@ -5100,40 +5100,6 @@
   },
   {
     "jobs": [
-      "release-pr",
-      "release-pr-2"
-    ],
-    "regions": [
-      "window"
-    ],
-    "step": {
-      "env": {
-        "CARGO_BUILD_RUSTC": "rustc",
-        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
-        "CARGO_BUILD_RUSTC_WRAPPER": "",
-        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
-        "GIT_CONFIG_COUNT": "3",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_KEY_0": "core.hooksPath",
-        "GIT_CONFIG_KEY_1": "tag.gpgSign",
-        "GIT_CONFIG_KEY_2": "commit.gpgSign",
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_VALUE_0": "/dev/null",
-        "GIT_CONFIG_VALUE_1": "false",
-        "GIT_CONFIG_VALUE_2": "false",
-        "GIT_TOKEN": "${{ steps.app.outputs.token }}",
-        "RUSTC": "rustc",
-        "RUSTC_WORKSPACE_WRAPPER": "",
-        "RUSTC_WRAPPER": "",
-        "RUSTUP_TOOLCHAIN": "1.100.1"
-      },
-      "if": "${{ steps.newest.outputs.newest == 'true' }}",
-      "name": "Open the release pull request of the repository root",
-      "run": "\"$RUNNER_TEMP/release-plz\" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml"
-    }
-  },
-  {
-    "jobs": [
       "tag",
       "tag-2",
       "tag-3",
@@ -5152,44 +5118,6 @@
       "if": "${{ steps.newest.outputs.newest == 'true' }}",
       "name": "Check that release-plz would tag the verified commit",
       "run": "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --branch-prefix=release-plz-"
-    }
-  },
-  {
-    "jobs": [
-      "tag",
-      "tag-2",
-      "tag-3",
-      "tag-4",
-      "tag-5",
-      "tag-6"
-    ],
-    "regions": [
-      "window"
-    ],
-    "step": {
-      "env": {
-        "CARGO_BUILD_RUSTC": "rustc",
-        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
-        "CARGO_BUILD_RUSTC_WRAPPER": "",
-        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
-        "GIT_CONFIG_COUNT": "3",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_KEY_0": "core.hooksPath",
-        "GIT_CONFIG_KEY_1": "tag.gpgSign",
-        "GIT_CONFIG_KEY_2": "commit.gpgSign",
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_VALUE_0": "/dev/null",
-        "GIT_CONFIG_VALUE_1": "false",
-        "GIT_CONFIG_VALUE_2": "false",
-        "GIT_TOKEN": "${{ steps.app.outputs.token }}",
-        "RUSTC": "rustc",
-        "RUSTC_WORKSPACE_WRAPPER": "",
-        "RUSTC_WRAPPER": "",
-        "RUSTUP_TOOLCHAIN": "1.100.1"
-      },
-      "if": "${{ steps.newest.outputs.newest == 'true' }}",
-      "name": "Tag the releases of the repository root",
-      "run": "\"$RUNNER_TEMP/release-plz\" release --no-verify --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""
     }
   },
   {
@@ -5375,6 +5303,80 @@
         "sha256-linux-x64": "c5d2c4f8639d9c22b2e58f7b6d793ce0b4721de72522051361d175effae23425",
         "version": "0.1.143"
       }
+    }
+  },
+  {
+    "jobs": [
+      "release-pr",
+      "release-pr-2"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "CARGO_HOME": "${{ runner.temp }}/velnor-release-plz/cargo-home",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "GIT_CONFIG_COUNT": "3",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_KEY_0": "core.hooksPath",
+        "GIT_CONFIG_KEY_1": "tag.gpgSign",
+        "GIT_CONFIG_KEY_2": "commit.gpgSign",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_VALUE_0": "/dev/null",
+        "GIT_CONFIG_VALUE_1": "false",
+        "GIT_CONFIG_VALUE_2": "false",
+        "GIT_TOKEN": "${{ steps.app.outputs.token }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.1"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Open the release pull request of the repository root",
+      "run": "\"$RUNNER_TEMP/release-plz\" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml"
+    }
+  },
+  {
+    "jobs": [
+      "tag",
+      "tag-2",
+      "tag-3",
+      "tag-4",
+      "tag-5",
+      "tag-6"
+    ],
+    "regions": [
+      "window"
+    ],
+    "step": {
+      "env": {
+        "CARGO_BUILD_RUSTC": "rustc",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+        "CARGO_BUILD_RUSTC_WRAPPER": "",
+        "CARGO_HOME": "${{ runner.temp }}/velnor-release-plz/cargo-home",
+        "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+        "GIT_CONFIG_COUNT": "3",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_KEY_0": "core.hooksPath",
+        "GIT_CONFIG_KEY_1": "tag.gpgSign",
+        "GIT_CONFIG_KEY_2": "commit.gpgSign",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_VALUE_0": "/dev/null",
+        "GIT_CONFIG_VALUE_1": "false",
+        "GIT_CONFIG_VALUE_2": "false",
+        "GIT_TOKEN": "${{ steps.app.outputs.token }}",
+        "RUSTC": "rustc",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTC_WRAPPER": "",
+        "RUSTUP_TOOLCHAIN": "1.100.1"
+      },
+      "if": "${{ steps.newest.outputs.newest == 'true' }}",
+      "name": "Tag the releases of the repository root",
+      "run": "\"$RUNNER_TEMP/release-plz\" release --no-verify --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""
     }
   }
 ]

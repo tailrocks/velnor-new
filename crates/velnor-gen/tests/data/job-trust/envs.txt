@@ -46,6 +46,7 @@ CACHE_PREFIX=${{ needs.{id}.outputs.sources_prefix }}
 CARGO_BUILD_RUSTC=rustc
 CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER=
 CARGO_BUILD_RUSTC_WRAPPER=
+CARGO_HOME=${{ runner.temp }}/velnor-release-plz/cargo-home
 CARGO_HOME=${{ runner.temp }}/velnor-sources/image-cluster-svc-build
 CARGO_HOME=${{ runner.temp }}/velnor-sources/rust
 CARGO_HOME=${{ runner.temp }}/velnor-sources/rust-root

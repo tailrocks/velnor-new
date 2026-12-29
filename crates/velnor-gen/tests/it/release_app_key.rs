@@ -176,6 +176,13 @@ fn a_release_below_helper_0_1_143_is_refused_because_preflight_takes_the_app()
             matches!(&refused, Some(GenerateError::PreflightAppHelperTooOld(found)) if found.to_string() == helper),
             "{helper}: {refused:?}"
         );
+        if helper == "0.1.142" {
+            let message = refused.map_or_default(|error| error.to_string());
+            assert!(
+                message.contains("pin velnor-ci 0.1.143 or later"),
+                "{message}"
+            );
+        }
     }
     let mut view = release_view(&[APP], Some("roots = [\".\"]\n"))?;
     view.files.insert(

@@ -102,7 +102,7 @@ What each kind of workflow accepts:
 
 `fork_runner` is not a pool and is not checked: the fence label `velnor-refused-public-fork` stays as it is. A GitHub-hosted image preinstalls more than a self-hosted one need do. The runner image of the pools holds:
 
-- `bash`, `git`, `curl`, `tar`, `gzip` and the GNU coreutils (`sha256sum`), which the generated steps and `setup-velnor` call.
+- `bash`, `git`, `curl`, `tar`, `gzip` and the GNU coreutils (`sha256sum`), which the generated steps and `setup-velnor` call. A job that holds the release App token and runs release-plz sets `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_COUNT` to cancel host git configuration; those variables need `git` 2.32 or later, so a credentials pool runner must have at least that version.
 - `rustup`, for `release-pr`, `tag`, the family version job and the image builds.
 - A C compiler and linker, and the system libraries that your crates link, for the release and image builds.
 - `dpkg-deb`, for an `[[image]]` with `openssl = "sysroot"`.

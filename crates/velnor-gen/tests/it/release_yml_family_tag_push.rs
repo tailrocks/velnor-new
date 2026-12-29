@@ -198,6 +198,35 @@ pub(crate) fn tag_push_with_private_sources(
 }
 
 #[test]
+fn a_tag_push_workflow_below_the_preflight_app_floor_is_still_accepted() -> TestResult {
+    assert!(expected_files(&tag_push_view("0.1.125", false)?).is_ok());
+    Ok(())
+}
+
+#[test]
+fn a_release_plz_workflow_below_the_preflight_app_floor_names_the_required_helper()
+-> TestResult {
+    for helper in ["0.1.142", "0.1.143"] {
+        let mut view = release_view(&[APP], Some("roots = [\".\"]\n"))?;
+        view.files
+            .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
+        let rendered = expected_files(&view);
+        if helper == "0.1.142" {
+            let refused = rendered.err();
+            assert!(
+                matches!(&refused, Some(GenerateError::PreflightAppHelperTooOld(found)) if found.to_string() == helper),
+                "{helper}: {refused:?}"
+            );
+            let message = refused.map_or_default(|error| error.to_string());
+            assert!(message.contains("0.1.143"), "{message}");
+        } else {
+            assert!(rendered.is_ok(), "{:?}", rendered.err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn tag_push_with_private_sources_needs_a_helper_that_mints_the_release_token() {
     assert_eq!(
         tag_push_with_private_sources("0.1.111", true).map(|_| ()),

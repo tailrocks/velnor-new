@@ -129,6 +129,26 @@ fn the_release_plz_steps_cancel_every_program_hook_cargo_reads_from_the_environm
 }
 
 #[test]
+fn the_release_plz_steps_keep_cargo_configuration_out_of_the_runner_cargo_home() -> TestResult {
+    let (_, tree) = app()?;
+    for (id, all) in token_jobs(&tree)? {
+        let steps: Vec<&Node> = all
+            .iter()
+            .filter(|step| run(step).starts_with("\"$RUNNER_TEMP/release-plz\" release"))
+            .collect();
+        assert!(!steps.is_empty(), "{id}");
+        for step in steps {
+            assert_eq!(
+                step.at(&["env", "CARGO_HOME"]).and_then(Node::text),
+                Some("${{ runner.temp }}/velnor-release-plz/cargo-home"),
+                "{id}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn the_release_plz_steps_cancel_every_git_configuration_hook_and_signing_setting() -> TestResult {
     let (_, tree) = app()?;
     for (id, all) in token_jobs(&tree)? {

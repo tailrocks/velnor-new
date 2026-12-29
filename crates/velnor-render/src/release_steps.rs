@@ -262,6 +262,10 @@ fn release_plz_step(name: String, run: String) -> RenderedStep {
     let mut env = variables(&[
         ("GITHUB_TOKEN", APP_TOKEN_OUTPUT),
         ("GIT_TOKEN", APP_TOKEN_OUTPUT),
+        (
+            "CARGO_HOME",
+            "${{ runner.temp }}/velnor-release-plz/cargo-home",
+        ),
     ]);
     env.push((
         "RUSTUP_TOOLCHAIN".to_owned(),
