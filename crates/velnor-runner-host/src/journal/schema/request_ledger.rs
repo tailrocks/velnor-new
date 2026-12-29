@@ -101,7 +101,8 @@ pub(super) async fn validate_v40(conn: &turso::Connection) -> Result<(), HostErr
 pub(super) async fn migrate_v62_to_v63(conn: &turso::Connection) -> Result<(), HostError> {
     super::validate_persisted_schema(conn).await?;
     let mut sql = authorization_table_sql(conn).await?;
-    if !sql.contains("acquire_dispatched") {
+    let had_dispatched = sql.contains("acquire_dispatched");
+    if !had_dispatched {
         let marker = if sql.contains("connection_intents (id), PRIMARY KEY") {
             "connection_intents (id), PRIMARY KEY"
         } else {
@@ -131,9 +132,16 @@ pub(super) async fn migrate_v62_to_v63(conn: &turso::Connection) -> Result<(), H
         return Err(HostError::Journal);
     }
     execute(conn, create.as_str()).await?;
+    let dispatched = if had_dispatched {
+        "acquire_dispatched"
+    } else {
+        "NULL"
+    };
     execute(
         conn,
-        "INSERT INTO connection_request_authorizations_v63 (connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_json, acquire_response_digest, started_message_id, started_event_digest, started_job_id, started_runner_id, started_runner_name, completed_message_id, completed_event_digest, completed_job_id, completed_result, completed_runner_id, completed_runner_name, completed_intent_id, acquire_dispatched) SELECT connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_json, acquire_response_digest, started_message_id, started_event_digest, started_job_id, started_runner_id, started_runner_name, completed_message_id, completed_event_digest, completed_job_id, completed_result, completed_runner_id, completed_runner_name, completed_intent_id, NULL FROM connection_request_authorizations",
+        &format!(
+            "INSERT INTO connection_request_authorizations_v63 (connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_json, acquire_response_digest, started_message_id, started_event_digest, started_job_id, started_runner_id, started_runner_name, completed_message_id, completed_event_digest, completed_job_id, completed_result, completed_runner_id, completed_runner_name, completed_intent_id, acquire_dispatched) SELECT connection_id, scale_set_id, request_id, message_id, policy_mode, authority_model, binding_digest, source_digest, source_json, acquire_state, acquire_response_json, acquire_response_digest, started_message_id, started_event_digest, started_job_id, started_runner_id, started_runner_name, completed_message_id, completed_event_digest, completed_job_id, completed_result, completed_runner_id, completed_runner_name, completed_intent_id, {dispatched} FROM connection_request_authorizations",
+        ),
     )
     .await?;
     let references = suspend_schema_objects(conn).await?;

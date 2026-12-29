@@ -8,37 +8,28 @@ use crate::scale_set::EnsureError;
 
 pub(super) async fn resume(prepared: &mut PreparedConnection) -> Result<(), HostError> {
     let evidence = prepared.scope.requested_acquire_evidence().await?;
-    if needs_transport(&evidence) && prepared.credentials.is_none() {
-        return Err(HostError::Keychain);
-    }
     for item in evidence {
-        match item {
-            RequestedAcquireEvidence::Unknown => {}
+        let outcome = match item {
+            RequestedAcquireEvidence::Unknown => Ok(()),
             RequestedAcquireEvidence::Unsent {
                 request,
                 reservation_id: _,
                 already_assigned: true,
-            } => record_local_acquire(prepared, &request).await?,
+            } => record_local_acquire(prepared, &request).await,
             RequestedAcquireEvidence::Unsent {
                 request,
                 reservation_id: _,
                 already_assigned: false,
-            } => post_unsent(prepared, request).await?,
+            } => post_unsent(prepared, request).await,
+        };
+        if let Err(error) = outcome {
+            eprintln!(
+                "The controller cannot resume a requested acquire. connection={} reason={error}",
+                prepared.binding.connection_id
+            );
         }
     }
     Ok(())
-}
-
-fn needs_transport(evidence: &[RequestedAcquireEvidence]) -> bool {
-    evidence.iter().any(|item| {
-        matches!(
-            item,
-            RequestedAcquireEvidence::Unsent {
-                already_assigned: false,
-                ..
-            }
-        )
-    })
 }
 
 async fn record_local_acquire(
@@ -62,23 +53,25 @@ async fn post_unsent(
     let token = credentials.session.token().to_owned();
     let admin = credentials.link.base().to_owned();
     let mut lane = crate::launch::HostLane::new(&mut credentials.link, admin, None);
-    accepted(
-        crate::launch::steps::run_claimed(
-            &mut lane,
-            &token,
-            &prepared.scope,
-            crate::launch::steps::ClaimedAcquire::new(request),
-            false,
-        )
-        .await,
+    let request_id = request.request_id();
+    match crate::launch::steps::run_claimed(
+        &mut lane,
+        &token,
+        &prepared.scope,
+        crate::launch::steps::ClaimedAcquire::new(request),
+        false,
     )
-}
-
-fn accepted(
-    result: Result<crate::launch::steps::AcquireDisposition, EnsureError>,
-) -> Result<(), HostError> {
-    match result {
-        Ok(_) | Err(EnsureError::Uncertain) => Ok(()),
+    .await
+    {
+        Ok(_) => Ok(()),
+        Err(EnsureError::Uncertain) => {
+            eprintln!(
+                "The controller leaves a requested acquire held. connection={} request={request_id:?} reason={}",
+                prepared.binding.connection_id,
+                EnsureError::Uncertain
+            );
+            Ok(())
+        }
         Err(error) => Err(HostError::poll(&error)),
     }
 }

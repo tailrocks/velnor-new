@@ -1,27 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use bollard::models::SystemInfo;
-use sha2::{Digest, Sha256};
-use velnor_runner_github::{
-    Exchange, InnerJob, InnerKind, Method, ParsedBatch, SessionRequest, SourceMetadata, Transport,
-    TransportFail,
-};
+use velnor_runner_github::{Exchange, Method, SessionRequest, Transport, TransportFail};
 
-use crate::config::{ApprovedJobAuthorityPolicy, HostConfig, RepositoryConnection};
+use crate::config::{HostConfig, RepositoryConnection};
 use crate::journal::{
     AssignmentKey, CapacityLimits, ConnectionJournal, Journal, OperationalCapacityLimits,
-    RequestAcquireState, StorageInodePolicy, StorageMedium, StoragePoolLimit, StorageProfile,
-    StorageRole, StorageRoleLimit,
+    RequestAcquireState,
 };
 use crate::launch::{Drive, Lane, Rest, SelectedEngineContext};
 use crate::scale_set::EnsureError;
 
-use super::{ScopedProvisioningOutcome, TestResult};
+use super::super::ScopedProvisioningOutcome;
+use super::TestResult;
+use super::world_setup::{authority, batch, profile, system_info};
+use crate::launch::steps::authorize_offer_for_test;
 
-pub(super) const REQUEST_ID: i64 = 5;
-const ENGINE_ID: &str = "engine-test";
-const HOST_CONFIG: &str = r#"schema = 2
+pub(crate) const REQUEST_ID: i64 = 5;
+pub(super) const ENGINE_ID: &str = "engine-test";
+const FIRST_SAMPLE: &str = "ffffffffffffffffffffffffffffffff";
+const SECOND_SAMPLE: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+pub(crate) const HOST_CONFIG: &str = r#"schema = 2
 [[connections]]
 connection_id = "conn-test-1"
 repository_id = 42
@@ -49,7 +48,7 @@ context = "orbstack"
 platform = "linux/amd64"
 endpoint = "unix:///docker.sock"
 "#;
-const BINDING: &str = "INSERT INTO connection_runtime_bindings (connection_id, scale_set_id, scale_set_name, set_ownership, engine_id, docker_endpoint, platform) VALUES ('conn-test-1', 7, 'ubuntu-26.04-scale-set', 'created', 'engine-test', 'unix:///docker.sock', 'linux/amd64')";
+pub(super) const BINDING: &str = "INSERT INTO connection_runtime_bindings (connection_id, scale_set_id, scale_set_name, set_ownership, engine_id, docker_endpoint, platform) VALUES ('conn-test-1', 7, 'ubuntu-26.04-scale-set', 'created', 'engine-test', 'unix:///docker.sock', 'linux/amd64')";
 const WORKFLOW: &str = r#"{"id":9,"path":".github/workflows/ci.yml"}"#;
 const RUN: &str = r#"{"id":1,"event":"push","path":".github/workflows/ci.yml","head_branch":"main","head_sha":"1111111111111111111111111111111111111111","workflow_id":9,"run_attempt":1,"repository":{"id":42,"name":"repo","full_name":"owner/repo","private":true,"owner":{"login":"owner"}}}"#;
 
@@ -69,9 +68,16 @@ impl RecordingLane {
 impl Transport for RecordingLane {
     fn exchange(&mut self, request: &SessionRequest) -> Result<Exchange, TransportFail> {
         self.requests.push(request.path.clone());
+        let ids: Vec<i64> =
+            serde_json::from_slice(&request.body).map_err(|_| TransportFail::Reset)?;
         Ok(Exchange {
             status: 200,
-            body: format!(r#"{{"count":1,"value":[{REQUEST_ID}]}}"#).into_bytes(),
+            body: format!(
+                r#"{{"count":{},"value":{}}}"#,
+                ids.len(),
+                serde_json::to_string(&ids).map_err(|_| TransportFail::Reset)?
+            )
+            .into_bytes(),
         })
     }
 }
@@ -108,7 +114,7 @@ impl Transport for GitHub {
     }
 }
 
-pub(super) struct World {
+pub(crate) struct World {
     directory: tempfile::TempDir,
     journal: Journal,
     binding: RepositoryConnection,
@@ -119,7 +125,7 @@ pub(super) struct World {
 }
 
 impl World {
-    pub(super) async fn new(assigned: bool) -> TestResult<Self> {
+    pub(crate) async fn new(assigned: bool) -> TestResult<Self> {
         let directory = tempfile::tempdir()?;
         let state = directory.path().join("state");
         std::fs::create_dir(&state)?;
@@ -132,9 +138,9 @@ impl World {
         journal
             .configure_capacity_with_operational_limits(
                 CapacityLimits {
-                    jobs: 2,
-                    cpu_millicores: 4_000,
-                    memory_bytes: 9 << 30,
+                    jobs: 4,
+                    cpu_millicores: 8_000,
+                    memory_bytes: 18 << 30,
                 },
                 OperationalCapacityLimits {
                     cpu_millicores: 1_000,
@@ -148,17 +154,10 @@ impl World {
         let policy = authority(&journal, &scope).await?;
         let selected = scope.engine_context().await?.ok_or("engine context")?;
         let engine = SelectedEngineContext::capture(&selected, &system_info())?;
-        let batch = batch(assigned);
-        super::super::super::offer_authorization::authorize_offer_with_transport(
-            Some(&binding),
-            Some(&scope),
-            "pat",
-            &batch,
-            REQUEST_ID,
-            &mut GitHub,
-        )
-        .await?
-        .ok_or("source receipt")?;
+        let batch = batch(REQUEST_ID, assigned);
+        authorize_offer_for_test(&binding, &scope, &batch, REQUEST_ID, &mut GitHub)
+            .await?
+            .ok_or("source receipt")?;
         let mut drive = Drive::from_rest(
             7,
             "https://queue.example.com/messages".to_owned(),
@@ -191,35 +190,89 @@ impl World {
         })
     }
 
-    pub(super) fn scope(&self) -> &ConnectionJournal {
+    pub(crate) fn binding(&self) -> &RepositoryConnection {
+        &self.binding
+    }
+
+    pub(crate) fn engine(&self) -> &SelectedEngineContext {
+        &self.engine
+    }
+
+    pub(crate) fn state_dir(&self) -> std::path::PathBuf {
+        self.directory.path().join("state")
+    }
+
+    pub(crate) async fn host_config(&self) -> TestResult<HostConfig> {
+        let config = HostConfig::parse(HOST_CONFIG)?;
+        let connection = self.journal.connection().await?;
+        let mut rows = connection
+            .query(
+                "SELECT policy_json FROM connection_job_authority_policies WHERE connection_id = ?1 ORDER BY generation DESC LIMIT 1",
+                (self.binding.connection_id.as_str(),),
+            )
+            .await?;
+        let policy: String = rows.next().await?.ok_or("policy")?.get(0)?;
+        Ok(config.with_job_authority_policy_json(&self.binding.connection_id, &policy)?)
+    }
+
+    pub(crate) async fn acquire_request(
+        &mut self,
+        request_id: i64,
+        assigned: bool,
+    ) -> TestResult<ScopedProvisioningOutcome> {
+        let authorized = batch(request_id, assigned);
+        authorize_offer_for_test(
+            &self.binding,
+            &self.scope,
+            &authorized,
+            request_id,
+            &mut GitHub,
+        )
+        .await?
+        .ok_or("source receipt")?;
+        let permit = crate::launch::resource_probe::permit_for_test_with_sample(
+            self.engine.engine_id(),
+            self.engine.docker_root_digest(),
+            SECOND_SAMPLE,
+        )
+        .ok_or("start permit")?;
+        super::super::acquire_authorized_request(
+            &mut self.lane,
+            &self.drive,
+            request_id,
+            permit,
+            &self.engine,
+        )
+        .await
+        .map_err(|error| format!("acquire: {error:?}").into())
+    }
+
+    pub(crate) fn scope(&self) -> &ConnectionJournal {
         &self.scope
     }
 
-    pub(super) fn journal(&self) -> &Journal {
+    pub(crate) fn journal(&self) -> &Journal {
         &self.journal
     }
 
-    pub(super) fn into_kept(self) -> (std::path::PathBuf, std::path::PathBuf) {
+    pub(crate) fn into_kept(self) -> (std::path::PathBuf, std::path::PathBuf) {
         let journal = self.journal.path().to_owned();
         let root = self.directory.keep();
         (journal, root)
     }
 
-    pub(super) fn queue_token(&self) -> &str {
-        &self.drive.queue_token
-    }
-
-    pub(super) async fn another_scope(&self) -> TestResult<ConnectionJournal> {
+    pub(crate) async fn another_scope(&self) -> TestResult<ConnectionJournal> {
         self.journal
             .connection_scope(&self.binding)
             .await
             .map_err(Into::into)
     }
 
-    pub(super) async fn acquire(&mut self) -> TestResult<ScopedProvisioningOutcome> {
-        let permit = crate::launch::resource_probe::permit_for_test(
+    pub(crate) async fn acquire(&mut self) -> TestResult<ScopedProvisioningOutcome> {
+        let permit = crate::launch::resource_probe::permit_for_test_with_sample(
             self.engine.engine_id(),
             self.engine.docker_root_digest(),
+            FIRST_SAMPLE,
         )
         .ok_or("start permit")?;
         super::super::acquire_authorized_request(
@@ -233,7 +286,7 @@ impl World {
         .map_err(|error| format!("acquire: {error:?}").into())
     }
 
-    pub(super) async fn acquire_state(&self) -> TestResult<Option<RequestAcquireState>> {
+    pub(crate) async fn acquire_state(&self) -> TestResult<Option<RequestAcquireState>> {
         let request = self
             .scope
             .assignment_identity(AssignmentKey::AssignedRequest {
@@ -244,7 +297,7 @@ impl World {
     }
 }
 
-pub(super) async fn open_scope(path: &std::path::Path) -> TestResult<(Journal, ConnectionJournal)> {
+pub(crate) async fn open_scope(path: &std::path::Path) -> TestResult<(Journal, ConnectionJournal)> {
     let config = HostConfig::parse(HOST_CONFIG)?;
     let binding = config.connections().first().ok_or("connection")?.clone();
     let journal = Journal::open(path).await?;
@@ -252,131 +305,12 @@ pub(super) async fn open_scope(path: &std::path::Path) -> TestResult<(Journal, C
     Ok((journal, scope))
 }
 
-fn batch(assigned: bool) -> ParsedBatch {
-    ParsedBatch {
-        message_id: 9,
-        raw_body: String::new(),
-        statistics: None,
-        jobs: vec![InnerJob {
-            kind: if assigned {
-                InnerKind::Assigned
-            } else {
-                InnerKind::Available
-            },
-            request_id: Some(REQUEST_ID),
-            runner_id: None,
-            runner_name: None,
-            result: None,
-            job_id: None,
-            labels: Vec::new(),
-            fields: Vec::new(),
-            source: SourceMetadata {
-                owner_name: Some("owner".to_owned()),
-                repository_name: Some("repo".to_owned()),
-                job_workflow_ref: Some(
-                    "owner/repo/.github/workflows/ci.yml@refs/heads/main".to_owned(),
-                ),
-                workflow_run_id: Some(1),
-                event_name: Some("push".to_owned()),
-            },
-        }],
-    }
+pub(crate) fn binding_from_config() -> TestResult<RepositoryConnection> {
+    let config = HostConfig::parse(HOST_CONFIG)?;
+    Ok(config.connections().first().ok_or("connection")?.clone())
 }
 
-fn system_info() -> SystemInfo {
-    SystemInfo {
-        id: Some(ENGINE_ID.to_owned()),
-        docker_root_dir: Some("/var/lib/docker".to_owned()),
-        os_type: Some("linux".to_owned()),
-        architecture: Some("x86_64".to_owned()),
-        ..SystemInfo::default()
-    }
-}
-
-async fn authority(
-    journal: &Journal,
-    scope: &ConnectionJournal,
-) -> TestResult<ApprovedJobAuthorityPolicy> {
-    let binding = scope.source_authorization_binding().await?;
-    let binding = binding.binding_digest();
-    let mut value = serde_json::json!({"schema_version":2,"connection_id":"conn-test-1","binding_sha256":binding,"generation":1,"policy_sha256":"0".repeat(64),"generator":{"source_sha":"1".repeat(40),"artifact_sha256":"2".repeat(64)},"workflows":[{"repository_id":42,"path":".github/workflows/ci.yml","content_sha256":"3".repeat(64),"calls":[],"jobs":[]}]});
-    let policy: ApprovedJobAuthorityPolicy = serde_json::from_value(value.clone())?;
-    let digest = crate::digest_hex::lowercase_hex(&Sha256::digest(policy.canonical_json()?));
-    value["policy_sha256"] = serde_json::json!(digest);
-    let policy: ApprovedJobAuthorityPolicy = serde_json::from_value(value)?;
-    let json = serde_json::to_string(&policy)?;
-    let connection = journal.connection().await?;
-    for sql in [
-        format!(
-            "INSERT INTO connection_job_authority_policies (connection_id,generation,binding_digest,policy_digest,policy_json) VALUES ('conn-test-1',1,'{binding}','{digest}','{json}')"
-        ),
-        format!(
-            "INSERT INTO connection_active_job_authority (connection_id,generation,policy_digest) VALUES ('conn-test-1',1,'{digest}')"
-        ),
-        format!(
-            "INSERT INTO connection_scale_set_intents(connection_id,binding_digest,repository_id,repository,selector_name,selector_labels,runner_group_id,state,remote_id,remote_name,remote_labels,disable_update,ownership) VALUES('conn-test-1','{binding}',42,'owner/repo','ubuntu-26.04-scale-set','[\"velnor\",\"ubuntu-26.04-scale-set\"]',1,'created',7,'ubuntu-26.04-scale-set','[\"velnor\",\"ubuntu-26.04-scale-set\"]',1,'created')"
-        ),
-    ] {
-        connection.execute(&sql, ()).await?;
-    }
-    Ok(policy)
-}
-
-fn profile() -> TestResult<StorageProfile> {
-    let disk_pool = "0".repeat(64);
-    let mut pools = vec![StoragePoolLimit::new_with_inode_policy(
-        disk_pool.clone(),
-        StorageMedium::Disk,
-        StorageInodePolicy::Finite,
-        80_000_000_000,
-        800_000,
-        0,
-        0,
-    )?];
-    let mut roles = Vec::new();
-    for (index, role) in StorageRole::PHYSICAL.into_iter().enumerate() {
-        let medium = role.contract().ok_or("role contract")?.medium;
-        let disk = medium == StorageMedium::Disk;
-        let pool = if disk {
-            disk_pool.clone()
-        } else {
-            format!("{:064x}", index + 1)
-        };
-        if !disk {
-            pools.push(StoragePoolLimit::new_with_inode_policy(
-                pool.clone(),
-                medium,
-                StorageInodePolicy::Finite,
-                64 << 20,
-                4096,
-                0,
-                0,
-            )?);
-        }
-        roles.push(StorageRoleLimit::new(
-            role,
-            pool,
-            medium,
-            64 << 20,
-            4096,
-            if disk { 0 } else { 64 << 20 },
-        )?);
-    }
-    let work = roles
-        .iter()
-        .find(|r| r.role() == StorageRole::RunnerWork)
-        .ok_or("work role")?
-        .pool_id()
-        .to_owned();
-    for role in [StorageRole::CacheLive, StorageRole::CacheStage] {
-        roles.push(StorageRoleLimit::new_alias(
-            role,
-            work.clone(),
-            StorageMedium::Tmpfs,
-            StorageRole::RunnerWork,
-            1 << 20,
-            128,
-        )?);
-    }
-    Ok(StorageProfile::new("b".repeat(32), pools, roles)?)
+pub(crate) async fn engine_for(scope: &ConnectionJournal) -> TestResult<SelectedEngineContext> {
+    let selected = scope.engine_context().await?.ok_or("engine context")?;
+    Ok(SelectedEngineContext::capture(&selected, &system_info())?)
 }

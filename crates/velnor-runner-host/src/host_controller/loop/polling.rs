@@ -31,6 +31,9 @@ mod positive_offer;
 mod pre_jit;
 #[path = "polling/recovery.rs"]
 mod recovery;
+#[cfg(test)]
+#[path = "polling/requested_acquire_tests.rs"]
+mod requested_acquire_tests;
 #[path = "polling/requested_acquires.rs"]
 mod requested_acquires;
 #[cfg(test)]
