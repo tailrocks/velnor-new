@@ -190,8 +190,10 @@ fn mise_action_refuses_a_partial_swapped_mid_download_and_keeps_the_destination(
             std::fs::read(&kept)? == body,
             "{label}: the kept original did not receive the whole download"
         );
+        let destination = std::fs::read(world.job_binary())
+            .with_context(|| format!("{label}: the pre-existing destination was removed"))?;
         ensure!(
-            std::fs::read(world.job_binary())? == sentinel,
+            destination == sentinel,
             "{label}: the pre-existing destination changed"
         );
         let after = std::fs::symlink_metadata(world.job_binary())?;
